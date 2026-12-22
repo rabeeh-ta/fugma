@@ -170,7 +170,7 @@ final class Browser: NSObject {
   }
   /// Saves the place in the file, and a picture of it made from what is already on screen.
   func remember() {
-    let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, let b = LastView.base(u) else { return }
+    let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, !e.unsaved, let b = LastView.base(u) else { return }     // changes may still be thrown away, so they never end up in the picture
     try? JSONEncoder().encode(LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom)).write(to: b.appendingPathExtension("json"))
     guard c.idle, let k = c.keep() else { return }
     Self.saver.async { guard let im = k.picture(), let d = CGImageDestinationCreateWithURL(b.appendingPathExtension("png") as CFURL, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
