@@ -32,6 +32,7 @@ final class Canvas: NSView {
   private var drawing: (start: CGPoint, parent: Node)?, grip = CGPoint(x: 1, y: 1)
   private var drag: (start: CGPoint, frame: CGRect, resize: Bool)?, panning = false, space = false, ghost: CGRect?
   var idle: Bool { pending.isEmpty }
+  var waitingFor: String { "tiles waited for \(pending.count), here \(tiles.count), size \(Int(bounds.width))x\(Int(bounds.height)), zoom \(zoom)" }
   let tile: CGFloat = 512, budget = 100
 
   override init(frame: NSRect) {

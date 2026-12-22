@@ -12,7 +12,7 @@ extension Scene {
       else { try strings(f.type, &r, path + "/" + f.name, &out) }
     }
     if d.kind == .structure { for f in d.fields { try field(f) }; return }
-    while true { let id = try r.varuint(); if id == 0 { return }; guard let f = d.fields.first(where: { $0.id == id }) else { throw FigError.bad("field \(id)") }; try field(f) }
+    while true { let id = try r.varuint(); if id == 0 { return }; try field(doc.schema.field(t, id)) }
   }
   /// Matches per word, counted the way the search panel counts them.
   public func countSlowly(_ words: [String]) throws -> [Int] {

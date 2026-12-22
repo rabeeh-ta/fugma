@@ -12,7 +12,7 @@ final class Driver {
     beat = Timer.scheduledTimer(withTimeInterval: 0.004, repeats: true) { [weak self] _ in guard let self else { return }; let n = Date(); self.worst = max(self.worst, n.timeIntervalSince(self.last)); self.last = n }
     waitReady()
   }
-  func waitReady() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if (self.editor.complete && self.editor.canvas.idle) || self.editor.browser.session?.problem != nil || (self.editor.browser.sessions.isEmpty && ProcessInfo.processInfo.environment["TERN_HOME"] != nil) { self.next() } else { self.waitReady() } } }
+  func waitReady(_ n: Int = 0) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if n == 75 { self.log += "NOT READY after 15 s: files \(self.editor.browser.sessions.count), layers \(self.editor.complete), drawn \(self.editor.canvas.idle), \(self.editor.canvas.waitingFor)\n" }; if n >= 75 || (self.editor.complete && self.editor.canvas.idle) || self.editor.browser.session?.problem != nil || (self.editor.browser.sessions.isEmpty && ProcessInfo.processInfo.environment["TERN_HOME"] != nil) { self.next() } else { self.waitReady(n + 1) } } }
   func at(_ x: String, _ y: String) -> NSPoint { NSPoint(x: Double(x) ?? 0, y: editor.window.contentView!.bounds.height - (Double(y) ?? 0)) }
   func flags(_ s: [String]) -> NSEvent.ModifierFlags { var f: NSEvent.ModifierFlags = []; for m in s { switch m { case "cmd": f.insert(.command); case "shift": f.insert(.shift); case "alt": f.insert(.option); case "ctrl": f.insert(.control); default: break } }; return f }
   func mouse(_ t: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags, _ n: Int = 1) {
