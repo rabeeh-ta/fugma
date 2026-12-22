@@ -17,6 +17,7 @@ if a.count > 2, a[2] == "outline" {   // figtool file outline : one checksum ove
   for (i, n) in scene.heads.enumerated() { add(n.guid); add(n.parent); add(UInt64(n.type)); for b in n.order.utf8 { add(UInt64(b)) }; for b in n.name.utf8 { add(UInt64(b)) }; add(UInt64(doc.nodes[i].lowerBound)); add(UInt64(doc.nodes[i].upperBound)) }
   for b in doc.blobs { add(UInt64(b.lowerBound)); add(UInt64(b.upperBound)) }
   print("nodes", doc.nodes.count, "blobs", doc.blobs.count, "checksum", String(h, radix: 16), "pages", scene.pages); exit(0) }
+if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool file arrangetest page out.fig [rounds] | pastetest page out.fig other.fig
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }
 if a[2] == "fuzz" {   // figtool file fuzz rounds : damaged copies, in memory, must be refused or drawn, never crash
   var rng = SystemRandomNumberGenerator(), refused = 0, drawn = 0, late = 0

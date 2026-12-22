@@ -1,0 +1,226 @@
+import AppKit
+import FigCodec
+
+/// Copied layers. The clipboard only carries a ticket, so the layers stay out of other apps.
+final class Clip {
+  static var current: Clip?
+  static let kind = NSPasteboard.PasteboardType("local.tern.layers")
+  let ticket = UUID().uuidString, copied: Scene.Copied, box: CGRect, page: Int
+  weak var engine: Engine?
+  private var parcel: Result<Parcel, Error>?, packing: DispatchGroup?
+  init(_ c: Scene.Copied, _ e: Engine, _ b: CGRect, page: Int) { copied = c; engine = e; box = b; self.page = page }
+  static var ready: Clip? { current.flatMap { NSPasteboard.general.string(forType: kind) == $0.ticket ? $0 : nil } }
+  /// Takes along what the layers need. Runs aside while the file is being closed.
+  func pack() {
+    guard parcel == nil, packing == nil, let e = engine else { return }
+    let g = DispatchGroup(); packing = g; g.enter()
+    DispatchQueue.global(qos: .userInitiated).async { let r = Result { try e.sync { try e.scene.parcel(self.copied, e.archive) } }; self.parcel = r; g.leave() }
+  }
+  func contents() throws -> Parcel {
+    pack(); packing?.wait()
+    guard let p = parcel else { throw Refusal(message: "The file you copied from is closed. Open it and copy again") }
+    return try p.get()
+  }
+}
+extension Refusal { init(_ m: String) { self.init(message: m) } }
+
+extension Editor {
+  var picked: [Node] { canvas.selection }
+  func say(_ r: Refusal) { if let v = root { Toast.show(r.message, .info, in: v) } else { NSSound.beep() } }
+
+  func wireSelection() {
+    canvas.arranger.onRefuse = { [weak self] in self?.say($0) }
+    canvas.arranger.onMove = { [weak self] dx, dy, copy in guard let self else { return }; if copy { self.duplicatePicked(CGPoint(x: dx, y: dy)) } else { self.shift(dx, dy) } }
+    canvas.arranger.onResize = { [weak self] in self?.fitPicked(from: $0, to: $1) }
+    canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty else { return }; self.shift($0, $1) }
+    layers.allowsMultipleSelection = true
+    layers.drags = LayerDrag(self)
+  }
+
+  // MARK: One action, one undo step
+
+  /// Runs a change, records it, and shows it. `f` returns the layers to select afterwards, or nil to keep the selection.
+  func act(_ f: (Engine) throws -> (Step, [Node]?)) {
+    endTrial(); guard let g = engine else { return }
+    let old = picked, was = areas(old)
+    do {
+      let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
+      remember(s, old, new ?? old); show(s, was, select: new ?? old)
+    } catch let r as Refusal { say(r) } catch { NSAlert(error: error).runModal() }
+  }
+  private func remember(_ s: Step, _ before: [Node], _ after: [Node]) {
+    undo.registerUndo(withTarget: self) { me in
+      guard let g = me.engine else { return }
+      let was = me.areas(me.touched(s)); let back = g.sync { g.scene.revert(s, g.archive) }
+      me.remember(back, after, before); me.show(back, was, select: before)
+    }
+  }
+  private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
+  private func areas(_ l: [Node]) -> [CGRect] { engine?.sync { l.filter(attached).map { $0.extent.applying($0.toPage) } } ?? [] }
+  /// The layers that look different now: ones with new values, and ones that came or went.
+  private func touched(_ s: Step) -> [Node] {
+    engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
+  private func show(_ s: Step, _ was: [CGRect], select l: [Node]) {
+    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
+    let keep = engine?.sync { l.filter(attached) } ?? []
+    updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
+    fill(canvas.selected); canvas.invalidate(was + areas(touched(s))); showStatus(); showCount()
+  }
+  /// Changes only the rows that differ, so long lists stay quick and open rows stay open.
+  private func updateRows(_ s: Step) {
+    quiet = true; defer { quiet = false }
+    let lists = s.parents
+    if !lists.isEmpty, found != nil { found = nil; search.value = ""; layers.reloadData(); return }
+    let open = lists.compactMap { p in shelf(p.node).map { (p.node, $0.item, Array(p.before.reversed()), Array(kids(p.node).reversed())) } }
+    layers.beginUpdates()
+    var work = open.map { l -> (Any?, [Node], [Node]) in
+      let stay = Set(l.3.map(ObjectIdentifier.init)), gone = IndexSet(l.2.indices.filter { !stay.contains(ObjectIdentifier(l.2[$0])) })
+      if !gone.isEmpty { layers.removeItems(at: gone, inParent: l.1, withAnimation: []) }
+      return (l.1, l.2.filter { stay.contains(ObjectIdentifier($0)) }, l.3) }
+    for k in work.indices {
+      let (item, _, new) = work[k]; var now = work[k].1
+      for i in new.indices where i >= now.count || now[i] !== new[i] {
+        if let j = now.indices.dropFirst(i).first(where: { now[$0] === new[i] }) { layers.moveItem(at: j, inParent: item, to: i, inParent: item); now.insert(now.remove(at: j), at: i) }
+        else { layers.insertItems(at: [i], inParent: item, withAnimation: []); now.insert(new[i], at: i) } }
+      work[k].1 = now
+    }
+    layers.endUpdates()
+    for p in lists where p.node !== canvas.page { layers.reloadItem(p.node) }
+    if s.changed.count < 200 { for n in s.changed where layers.row(forItem: n) >= 0 { layers.reloadItem(n) } } else { layers.reloadData() }
+  }
+
+  // MARK: Moving and sizing
+
+  /// The same move on the page for each layer, whatever its parent's own angle.
+  private func moved(_ n: Node, _ dx: CGFloat, _ dy: CGFloat) -> Edit {
+    var up = n.parent?.toPage ?? .identity; up.tx = 0; up.ty = 0; let v = CGPoint(x: dx, y: dy).applying(up.inverted()), t = n.p.transform ?? .identity
+    return .move(CGPoint(x: t.tx + v.x, y: t.ty + v.y)) }
+  func shift(_ dx: CGFloat, _ dy: CGFloat) { act { g in (try g.scene.change(g.scene.tops(picked).map { ($0, [moved($0, dx, dy)]) }), nil) } }
+  func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
+  func fitPicked(from a: CGRect, to b: CGRect) {
+    act { g in (try g.scene.change(g.scene.tops(picked).map { n in let f = n.pageFrame, q = Arranger.fit(f, from: a, to: b), s = n.p.size ?? .zero
+      return (n, [moved(n, q.minX - f.minX, q.minY - f.minY), .resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }), nil) }
+  }
+  /// Lines layers up with the box around all of them, or a single one with its parent.
+  func alignPicked(_ h: Int, _ v: Int) {
+    act { g in
+      let l = g.scene.tops(picked); guard let first = l.first else { throw Refusal("Select a layer first") }
+      if l.count == 1, ["CANVAS", "SECTION"].contains(first.parent?.p.type ?? "CANVAS") { throw Refusal("Select two or more layers to align them") }
+      let box = l.count == 1 ? CGRect(origin: .zero, size: first.parent!.p.size ?? .zero).applying(first.parent!.toPage) : canvas.selectionFrame!
+      return (try g.scene.change(l.map { n in let f = n.pageFrame
+        return (n, [moved(n, h < 0 ? 0 : box.minX + (box.width - f.width) * CGFloat(h) / 2 - f.minX, v < 0 ? 0 : box.minY + (box.height - f.height) * CGFloat(v) / 2 - f.minY)]) }), nil) }
+  }
+  /// Makes the gaps between layers equal. The outer two stay where they are.
+  func distribute(across: Bool) {
+    act { g in
+      let l = g.scene.tops(picked).map { ($0, $0.pageFrame) }.sorted { across ? $0.1.midX < $1.1.midX : $0.1.midY < $1.1.midY }; guard l.count > 2 else { throw Refusal("Select three or more layers to space them evenly") }
+      let lo = l.map { across ? $0.1.minX : $0.1.minY }.min()!, hi = l.map { across ? $0.1.maxX : $0.1.maxY }.max()!, sum = l.reduce(0) { $0 + (across ? $1.1.width : $1.1.height) }, gap = (hi - lo - sum) / CGFloat(l.count - 1)
+      var at = lo; return (try g.scene.change(l.map { n, f in defer { at += (across ? f.width : f.height) + gap }; return (n, [across ? moved(n, at - f.minX, 0) : moved(n, 0, at - f.minY)]) }), nil) }
+  }
+
+  // MARK: Structure
+
+  func duplicatePicked(_ by: CGPoint) { guard !picked.isEmpty else { return }; act { g in let r = try g.scene.duplicate(picked, by: by); return (r.0, r.1) } }
+  func deletePicked() { guard !picked.isEmpty else { return }; act { g in (try g.scene.delete(picked), []) } }
+  func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
+  @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; let r = try g.scene.group(picked, frame: false); return (r.0, [r.1]) } }
+  @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; let r = try g.scene.group(picked, frame: true); return (r.0, [r.1]) } }
+  @objc func ungroupLayers() { act { g in let r = try g.scene.ungroup(picked); let rest = picked.filter { p in p.parent.map { q in q.children.contains { $0 === p } } ?? false && !r.1.contains { $0 === p } }; return (r.0, rest + r.1) } }
+  func place(_ l: [Node], in p: Node, at: Int) { act { g in (try g.scene.move(l, into: p, at: at), l) } }
+  @objc func bringForward() { orderPicked(up: true, all: false) }
+  @objc func sendBackward() { orderPicked(up: false, all: false) }
+  @objc func alignLeft() { alignPicked(0, -1) }
+  @objc func alignMiddleAcross() { alignPicked(1, -1) }
+  @objc func alignRight() { alignPicked(2, -1) }
+  @objc func alignTop() { alignPicked(-1, 0) }
+  @objc func alignMiddleDown() { alignPicked(-1, 1) }
+  @objc func alignBottom() { alignPicked(-1, 2) }
+  @objc func spaceAcross() { distribute(across: true) }
+  @objc func spaceDown() { distribute(across: false) }
+
+  /// Every layer beside the selected one, or everything on the page.
+  @objc func selectAll(_ sender: Any?) {
+    guard let p = canvas.selected?.parent ?? canvas.page else { return }
+    let l = kids(p).filter { $0.p.visible != false && $0.p.size != nil }; canvas.select(l); reveal(canvas.selected); fill(canvas.selected)
+  }
+
+  // MARK: Copy and paste
+
+  @objc func copy(_ sender: Any?) { _ = copyPicked() }
+  @objc func cut(_ sender: Any?) {
+    guard !picked.isEmpty, let g = engine else { return }
+    // Check first, so a refused cut leaves the clipboard alone.
+    do { let l = g.sync { g.scene.tops(picked) }; for n in l { if let o = g.scene.obstacle(n) { throw o } } } catch { if let r = error as? Refusal { say(r) }; return }
+    if copyPicked() { deletePicked() }
+  }
+  private func copyPicked() -> Bool {
+    guard let g = engine, let f = canvas.selectionFrame else { return false }
+    do {
+      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = NSPasteboard.general; b.clearContents(); b.setString(c.ticket, forType: Clip.kind); Clip.current = c
+      let words = picked.compactMap(\.p.text); if words.count == picked.count { b.setString(words.joined(separator: "\n"), forType: .string) }
+      return true
+    } catch let r as Refusal { say(r) } catch { NSSound.beep() }
+    return false
+  }
+  @objc func paste(_ sender: Any?) {
+    guard let g = engine, let page = canvas.page else { return }
+    guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }
+    let here = c.engine === g
+    act { g in
+      var into = page, above: Node?
+      let l = g.scene.tops(picked)
+      if l.count == 1, let n = l.first, g.scene.holds(n), !n.isGroup, !n.arranges, !(here && c.copied.isFrom(n)) { into = n } else if let n = l.last, let p = n.parent { into = p; above = n }
+      // Frames that arrange their own layers can't take another, so go up to the first place that can.
+      while g.scene.obstacle(into: into) != nil, let p = into.parent { above = into; into = p }
+      let view = canvas.visiblePage, room = into === page ? view : into.pageFrame, home = here && c.page == pageIndex && c.copied.isBeside(into)
+      let to = room.intersection(view).isEmpty ? room : room.intersection(view), stay = home || (into === page ? view.intersects(c.box) : room.contains(c.box) && here && c.page == pageIndex)
+      let d = stay ? CGPoint.zero : CGPoint(x: (to.midX - c.box.midX).rounded(), y: (to.midY - c.box.midY).rounded()), t = CGAffineTransform(translationX: d.x, y: d.y)
+      let r = here ? try g.scene.paste(c.copied, into: into, above: above) { $0.concatenating(t) } : try g.scene.paste(c.contents(), into: into, above: above, g.archive) { $0.concatenating(t) }
+      return (r.0, r.1)
+    }
+  }
+
+  // MARK: Properties of several layers
+
+  func fillMany() {
+    let l = picked; guard let g = engine else { return }
+    kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { !$0.insideInstance }, loose = own && l.allSatisfy { g.scene.obstacle($0) == nil }
+    fields["Name"]!.isHidden = true; eye.isEnabled = own; eye.isOn = l.contains { $0.p.visible != false }
+    note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component. You can view them, but not edit them yet."; note.isHidden = loose
+    aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
+    func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
+    let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") }, sized = l.allSatisfy(canvas.canResize)
+    set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
+    set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
+    set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", own) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", own && boxes) { Double($0.p.radii?.max() ?? 0) }
+    extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    guard own, l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
+    manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+  }
+  private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
+    func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
+    let same = Set(all.map(look)).count == 1, first = l[0], ps = all[0]
+    let plus = Button("", icon: "plus", .ghost, help: same ? "Add " + title.lowercased() : "Replace with one " + title.lowercased()) { [weak self] in
+      self?.change { n in same ? [.paint(list, .add)] : ((list == .fills ? n.p.fills : n.p.strokes) ?? []).indices.reversed().map { .paint(list, .remove($0)) } + [.paint(list, .add)] } }
+    var rows: [NSView] = []
+    if same { rows = ps.enumerated().reversed().map { paintRow(first, list, $0, $1, $1.type == 0 ? NSView() : ValueRow($1.type == 5 ? "Image" : $1.type < 5 ? "Gradient" : "Other", Field.text(Double($1.opacity) * 100) + "%")) } }
+    else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
+    if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") }) {
+      let f = Field("W", range: 0...1000, help: "Stroke width"), w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
+      let set = { [weak self] (v: Double) in self?.change { _ in [.strokeWeight(CGFloat(v))] }; return () }
+      f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f)
+    }
+    let g = Group(title, rows, accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
+  }
+  /// Turns off what the frame around a single layer decides.
+  func limit(_ n: Node) {
+    fields["Name"]!.isHidden = false; spaces.isHidden = true
+    guard !n.insideInstance, let o = engine?.scene.obstacle(n) else { return }
+    for k in ["X", "Y", "Width", "Height", "Rotation"] { fields[k]!.isEnabled = false }; aligns.isHidden = true
+    note.isHidden = false; note.stringValue = o == .combined ? "Part of a combined shape, so it can't be moved yet." : "Its position is set by the frame around it, so it can't be moved by hand."
+  }
+}
+
+extension LayerList {
+  override func selectAll(_ sender: Any?) { if let e = delegate as? Editor { e.selectAll(sender) } }
+}

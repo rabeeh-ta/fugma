@@ -1,0 +1,85 @@
+import AppKit
+import FigCodec
+
+/// Shows where dragged layers will land in the list: a line between rows, or a frame around the row that takes them.
+private final class DropMark: NSView {
+  var into = false { didSet { needsDisplay = true } }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ p: NSPoint) -> NSView? { nil }
+  override func draw(_ r: NSRect) {
+    if into { let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5); UI.tint.setFill(); p.fill(); UI.accent.setStroke(); p.lineWidth = 1.5; p.stroke(); return }
+    UI.accent.setStroke(); UI.accent.setFill(); let o = NSBezierPath(ovalIn: NSRect(x: 1, y: bounds.midY - 2.5, width: 5, height: 5)); o.lineWidth = 1.5; o.stroke()
+    NSRect(x: 6.5, y: bounds.midY - 0.75, width: bounds.width - 10, height: 1.5).fill()
+  }
+}
+
+/// Clicks and drags in the layer list. The list does this itself so that it looks and behaves the same in both themes and never needs the window in front.
+final class LayerDrag {
+  unowned let editor: Editor; private let mark = DropMark()
+  private var anchor: Node?, spot: (parent: Node, at: Int)?, refusal: Refusal?
+  private(set) var last = ""                   // for the test driver
+  init(_ e: Editor) { editor = e; mark.isHidden = true }
+  private var list: LayerList { editor.layers }
+  private func node(_ r: Int) -> Node? { list.item(atRow: r) as? Node }
+
+  func down(_ e: NSEvent, _ r: Int) {
+    guard let n = node(r) else { return }
+    list.window?.makeFirstResponder(list)
+    let shift = e.modifierFlags.contains(.shift), cmd = e.modifierFlags.contains(.command), was = list.selectedRowIndexes; var later: IndexSet?
+    if e.clickCount == 2 { list.selectRowIndexes([r], byExtendingSelection: false); editor.canvas.fit(n.pageFrame); return }
+    if shift, let a = anchor.map({ list.row(forItem: $0) }), a >= 0 { list.selectRowIndexes(IndexSet(integersIn: min(a, r)...max(a, r)), byExtendingSelection: false) }
+    else if shift || cmd { var s = was; if s.contains(r) { s.remove(r) } else { s.insert(r) }; anchor = n; list.selectRowIndexes(s, byExtendingSelection: false) }
+    else { anchor = n; if was.contains(r) { later = [r] } else { list.selectRowIndexes([r], byExtendingSelection: false) } }
+    // Follow the pointer until release.
+    let from = e.locationInWindow; var dragging = false, where_ = from, hover: (row: Int, since: Date)?
+    defer { NSEvent.stopPeriodicEvents(); mark.removeFromSuperview(); mark.isHidden = true }
+    while let q = list.window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .periodic, .keyDown]) {
+      if q.type == .keyDown { if q.keyCode == 53, dragging { last = "cancelled"; return }; continue }
+      if q.type == .leftMouseDragged { where_ = q.locationInWindow }
+      if q.type == .leftMouseUp {
+        if dragging { drop() } else if let later { list.selectRowIndexes(later, byExtendingSelection: false) }
+        return }
+      if !dragging {
+        guard hypot(where_.x - from.x, where_.y - from.y) > 4, editor.found == nil else { continue }
+        dragging = true; NSEvent.startPeriodicEvents(afterDelay: 0.2, withPeriod: 0.05); list.addSubview(mark) }
+      if q.type == .periodic { scroll(list.convert(where_, from: nil)) }
+      let p = list.convert(where_, from: nil); aim(p)
+      // Resting on a closed layer opens it.
+      let h = list.row(at: p); if hover?.row != h { hover = (h, Date()) } else if let t = hover, Date().timeIntervalSince(t.since) > 0.7, h >= 0, let k = node(h), list.isExpandable(k), !list.isItemExpanded(k) { list.expandItem(k); hover = (h, Date()) }
+    }
+  }
+  private func scroll(_ p: NSPoint) {
+    let v = list.visibleRect, edge: CGFloat = 24, d: CGFloat = p.y < v.minY + edge ? -10 : p.y > v.maxY - edge ? 10 : 0; guard d != 0, let c = list.enclosingScrollView?.contentView else { return }
+    let y = min(max(c.bounds.minY + d, 0), max(list.frame.height - c.bounds.height, 0)); if y != c.bounds.minY { c.scroll(to: NSPoint(x: c.bounds.minX, y: y)); list.enclosingScrollView?.reflectScrolledClipView(c) }
+  }
+  /// Works out the parent and place under the pointer. Further left means further out.
+  private func aim(_ p: NSPoint) {
+    guard let page = editor.canvas.page, let g = editor.engine, list.numberOfRows > 0 else { return }
+    spot = nil; refusal = nil
+    var r = list.row(at: NSPoint(x: 10, y: p.y)); if r < 0 { r = p.y < 0 ? 0 : list.numberOfRows - 1 }
+    let box = list.rect(ofRow: r), part = (p.y - box.minY) / max(box.height, 1); guard let n = node(r) else { return }
+    let moving = editor.picked, bad = { (k: Node) in moving.contains { $0 === k || k.isInside($0) } }
+    if part > 0.28, part < 0.72, g.scene.holds(n) { spot = (n, editor.kids(n).count); mark.into = true; mark.frame = box.insetBy(dx: 4, dy: 0) }
+    else {
+      var above = part < 0.5 ? r - 1 : r, y = part < 0.5 ? box.minY : box.maxY; if above < 0 { above = -1; y = box.minY + 1 }
+      let next = node(above + 1); var parent = page, at = editor.kids(page).count, level = 0
+      if above >= 0, let a = node(above) {
+        if list.isItemExpanded(a), let k = next, k.parent === a { parent = a; at = editor.kids(a).count; level = list.level(forRow: above) + 1 }
+        else {
+          // After `a`, or after any parent it is the last layer of.
+          var c = a; level = list.level(forRow: above); let least = next.map { _ in list.level(forRow: above + 1) } ?? 0, want = Int(((p.x - 16) / list.indentationPerLevel).rounded(.down))
+          while level > max(least, want), let up = c.parent, up !== page { c = up; level -= 1 }
+          parent = c.parent ?? page; at = editor.kids(parent).firstIndex { $0 === c } ?? 0 } }
+      spot = (parent, at); mark.into = false; let x = 14 + CGFloat(level) * list.indentationPerLevel; mark.frame = NSRect(x: x, y: y - 4, width: list.bounds.width - x - 4, height: 8)
+    }
+    if let s = spot {
+      if bad(s.parent) { refusal = Refusal("A layer can't go inside itself") } else { refusal = g.sync { g.scene.obstacle(into: s.parent) ?? moving.lazy.filter { $0.parent !== s.parent }.compactMap { g.scene.obstacle($0) }.first } } }
+    mark.isHidden = refusal != nil; (refusal != nil ? NSCursor.operationNotAllowed : NSCursor.arrow).set()
+  }
+  private func drop() {
+    NSCursor.arrow.set(); guard let s = spot else { return }
+    last = "into '\(s.parent.p.name ?? "")' at \(s.at) of \(editor.kids(s.parent).count)"
+    if let r = refusal { last += " refused: " + r.message; editor.say(r); return }
+    editor.place(editor.picked, in: s.parent, at: s.at)
+  }
+}

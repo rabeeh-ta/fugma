@@ -14,12 +14,12 @@ final class Driver {
   }
   func waitReady() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if self.editor.complete && self.editor.canvas.idle { self.next() } else { self.waitReady() } } }
   func at(_ x: String, _ y: String) -> NSPoint { NSPoint(x: Double(x) ?? 0, y: editor.window.contentView!.bounds.height - (Double(y) ?? 0)) }
-  func flags(_ s: [String]) -> NSEvent.ModifierFlags { var f: NSEvent.ModifierFlags = []; for m in s { switch m { case "cmd": f.insert(.command); case "shift": f.insert(.shift); case "alt": f.insert(.option); default: break } }; return f }
+  func flags(_ s: [String]) -> NSEvent.ModifierFlags { var f: NSEvent.ModifierFlags = []; for m in s { switch m { case "cmd": f.insert(.command); case "shift": f.insert(.shift); case "alt": f.insert(.option); case "ctrl": f.insert(.control); default: break } }; return f }
   func mouse(_ t: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags, _ n: Int = 1) {
     if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { NSApp.postEvent(e, atStart: false) }
   }
   static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
-    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o")]
+    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "w": (13, "w")]
   func key(_ k: String, _ f: NSEvent.ModifierFlags) {
     let c = Self.codes[k] ?? (0xFFFF, k)
     for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
@@ -62,7 +62,7 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
-    default: log += "?? \(line)\n" }
+    default: if !arrange(w, line) { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
