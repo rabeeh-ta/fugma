@@ -127,11 +127,15 @@ extension Scene {
   }
 
   // MARK: Component copies
+  /// One field of a message, without looking at the ones after it.
+  private func field(_ type: String, _ src: Data, _ name: String) throws -> Data? {
+    guard let def = doc.schema.index[type] else { throw FigError.badSchema(type) }
+    return try read(src) { r in while true { let id = try r.varuint(); if id == 0 { return nil }; let f = try doc.schema.field(def, id), s = r.pos; try doc.schema.skip(f, &r); if f.name == name { return Data(bytes: r.base + s, count: r.pos - s) } } } }
   /// Stores where layers inside a component copy are now. The file keeps that with the copy, addressed by path.
   func writeInside(_ copy: Node, _ layers: [Node]) throws {
     func key(_ n: Node) throws -> GUID { try load(n.index).overrideKey ?? heads[n.index].guid }
-    var all = try items("NodeChange", fields("NodeChange", doc.bytes(copy.index))["derivedSymbolData"]), at: [Data: Int] = [:], seen = Set<ObjectIdentifier>()
-    for (i, d) in all.enumerated() { if let p = try fields("NodeChange", d)["guidPath"].flatMap({ try fields("GUIDPath", $0)["guids"] }) { at[p] = i } }
+    var all = try items("NodeChange", field("NodeChange", doc.bytes(copy.index), "derivedSymbolData")), at: [Data: Int] = [:], seen = Set<ObjectIdentifier>()
+    for (i, d) in all.enumerated() { if let p = try field("NodeChange", d, "guidPath").flatMap({ try field("GUIDPath", $0, "guids") }) { at[p] = i } }
     for n in layers where seen.insert(ObjectIdentifier(n)).inserted {
       var path = [try key(n)], k = n.parent; while let q = k, q !== copy { if q.p.type == "INSTANCE" { path.insert(try key(q), at: 0) }; k = q.parent }
       var g = Writer(); g.uint(path.count); for p in path { g.uint(Int(p >> 32)); g.uint(Int(p & 0xffffffff)) }

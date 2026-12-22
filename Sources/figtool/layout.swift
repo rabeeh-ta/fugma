@@ -12,9 +12,48 @@ struct LayoutCheck {
     case "layoutshow": for i in a[3...] { print(Solver.show(try scene.layer(Int(i)!))) }
     case "layoutslow": let page = try scene.page(Int(a[4])!); defer { withExtendedLifetime(page) {} }; guard let n = Arranging(zip, doc, scene).all(page).first(where: { $0.index == Int(a[3])! }) else { print("not on that page"); return true }; for _ in 0..<(a.count > 5 ? Int(a[5])! : 8) { let t = Date(), s = try scene.change([(n, [.visible(false)])]); print("hide", ms(t), "layers", s.count, s.changed.count); let u = Date(); _ = scene.revert(s); print("back", ms(u)) }
       let u = n.parent!; print(Solver.show(u).prefix(3000)); let t = Date(); _ = scene.arranges(u); print("judge", ms(t))
+    case "holdcheck": try holds()
+    case "flowtest": try settings(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 60)
     case "layouttest": try edits(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 200)
     default: return false }
     return true
+  }
+  /// Copies of components that were resized, against resizing the component: the file has the answer for both.
+  func holds() throws {
+    var all = 0, ok = 0, layers = 0, right = 0, why: [String: (Int, [String])] = [:]
+    try pages(hidden: false) { n, _ in
+      guard n.p.type == "INSTANCE", (n.p.stack ?? 0) == 0, abs((n.p.factor ?? 1) - 1) < 1e-6, let g = n.p.swapped ?? n.p.symbol, let z = n.p.size, let i = scene.index(g) else { return }
+      let main = try scene.layer(i), k = main.children, l = n.children; guard (main.p.stack ?? 0) == 0, let m = main.p.size, abs(m.width - z.width) > 0.5 || abs(m.height - z.height) > 0.5, k.count == l.count, !k.isEmpty else { return }
+      let (_, moved) = scene.layout(main, width: z.width, height: z.height); all += 1; var good = true
+      for (a, b) in Swift.zip(k, l) { guard a.p.visible != false, b.p.visible != false, a.p.type == b.p.type, let was = b.p.size else { continue }
+        let q = moved.first { $0.node === a }, s = q?.size ?? a.p.size ?? .zero, t = q?.at ?? a.p.transform ?? .identity, u = b.p.transform ?? .identity; layers += 1
+        if abs(s.width - was.width) < 0.05, abs(s.height - was.height) < 0.05, abs(t.tx - u.tx) < 0.05, abs(t.ty - u.ty) < 0.05 { right += 1 } else { good = false
+          let w = "\(a.p.type ?? "") across \(a.p.flow?.across ?? 0) down \(a.p.flow?.down ?? 0)\(abs(t.b) > 1e-6 ? " turned" : "")"; why[w, default: (0, [])].0 += 1; if why[w]!.1.count < 2 { why[w]!.1.append("#\(n.index)/#\(a.index) \(m)->\(z): \(s) at \(t.tx),\(t.ty) file \(was) at \(u.tx),\(u.ty)") } } }
+      if good { ok += 1 } }
+    print("resized copies: \(all), all contents where the file has them: \(ok) | layers: \(layers), right: \(right)"); for (k, v) in why.sorted(by: { $0.value.0 > $1.value.0 }).prefix(12) { print(v.0, k, v.1) }
+  }
+  /// Turns auto layout on and off and changes its settings, then saves and reopens.
+  func settings(_ pg: Int, _ out: String, _ rounds: Int) throws {
+    let page = try scene.page(pg), h = Arranging(zip, doc, scene), t = Arranging.Tally(); var rng = SystemRandomNumberGenerator(), refused: [String: Int] = [:], done = 0, slow = 0.0, slow2 = 0.0, steps: [Step] = [], worst = ""
+    let start = h.signature(scene, page), all = h.all(page), frames = all.filter { $0.p.type == "FRAME" && !$0.isGroup && !$0.children.isEmpty && scene.obstacle($0) == nil && $0.p.visible != false }
+    for _ in 0..<rounds { guard let n = frames.randomElement(using: &rng), !scene.isGone(n.index) else { continue }
+      if n.arranges, !scene.arranges(n) { continue }
+      let was = doc.edits.filter { !$0.value.isEmpty }, kid = n.children.randomElement(using: &rng)!, v = CGFloat(Int.random(in: 0...40, using: &rng)), d = Int.random(in: 0...1, using: &rng)
+      let c: (Node, FlowChange) = [(n, .gap(v)), (n, .pads([v, nil, v / 2, 3])), (n, .direction(Int.random(in: 0...2, using: &rng))), (n, .between(true)), (n, .align(main: 1, cross: 2)), (n, .wrap(true)), (n, .size(d, n.sizings(d).randomElement(using: &rng)!)), (kid, .size(d, kid.sizings(d).randomElement(using: &rng)!)), (kid, .absolute(true)), (kid, .limits(d, least: 20, most: 300))].randomElement(using: &rng)!
+      let go = !n.arranges ? (n, FlowChange.start) : c
+      do { let t0 = Date(), s = try scene.change([(go.0, [.flow(go.1)])]), ms = Date().timeIntervalSince(t0) * 1000; if ms > slow { slow = ms; worst += " | \(String(format: "%.1f", ms)) ms: \(go.1) #\(go.0.index), \(s.count) layers" }; done += 1
+        if n.arranges { t.check("\(go.1) #\(go.0.index): frame #\(n.index) in order (\(Solver.off(n) ?? ""))", scene.arranges(n)) }
+        if case .size(let e, let how) = go.1 { t.check("\(go.1) #\(go.0.index) took hold", go.0.sizing(e) == how) }
+        let back = scene.revert(s); t.check("undo \(go.1) #\(go.0.index)", doc.edits.filter { !$0.value.isEmpty } == was); _ = back; let t1 = Date(), s3 = try scene.change([(go.0, [.flow(go.1)])]), m2 = Date().timeIntervalSince(t1) * 1000; if m2 > slow2 { slow2 = m2; worst += " | when repeated \(String(format: "%.1f", m2)) ms: \(go.1) #\(go.0.index), \(s3.count) layers" }; steps.append(s3)
+      } catch let r as Refusal { refused[r.message, default: 0] += 1 } }
+    let end = h.signature(scene, page), aimed = Set(doc.edits.keys); try scene.export(from: zip, to: URL(fileURLWithPath: out))
+    let d2 = try FigDocument(canvas: Archive(URL(fileURLWithPath: out)).read("canvas.fig")!), s2 = try Scene(d2), p2 = try s2.page(pg), again = h.signature(s2, p2); t.check("reopened page is the same", h.agree(end, again))
+    if !h.agree(end, again) { for (x, y) in Swift.zip(end, again) where !h.alike(x, y) { print("  in Tern ", x, "\n  reopened", y); break } }
+    t.check("only intended layers changed", doc.nodes.indices.allSatisfy { d2.message[d2.nodes[$0]] == doc.message[doc.nodes[$0]] || aimed.contains($0) })
+    // Reopened frames are still in order, so another app that arranges them gets the same picture.
+    var odd = 0; for n in h.all(p2) where n.arranges && aimed.contains(n.index) && n.p.visible != false && !s2.arranges(n) && scene.arranges((all.first { $0.index == n.index }) ?? n) { odd += 1 }; t.check("\(odd) reopened frames out of order", odd == 0)
+    for s in steps.reversed() { _ = scene.revert(s) }; t.check("undoing everything gives the original", !doc.hasChanges && h.signature(scene, page) == start && doc.encodeMessage() == doc.message)
+    print("changes:", done, "refused:", refused, "| slowest \(String(format: "%.1f", slow)) ms:", worst); print(t.bad == 0 ? "PASS" : "FAIL", "checks passed:", t.ok, "failed:", t.bad)
   }
   /// Changes layers in frames that arrange them, then changes them back by hand. The file's own values are the answer to compare with.
   func edits(_ pg: Int, _ out: String, _ rounds: Int) throws {

@@ -425,7 +425,7 @@ extension Scene {
   /// Component copies keep some of their own values twice: on the layer, and in a change addressed to their main component.
   /// Both have to say the same, or the old value comes back when the file is opened again.
   func alsoOwn(_ i: Int, _ d: Data, _ changes: [String: Data?]) throws -> Data {
-    guard typeNames[heads[i].type] == "INSTANCE", let data = try parts("NodeChange", d).first(where: { $0.name == "symbolData" })?.value,
+    guard typeNames[heads[i].type] == "INSTANCE", changes.keys.contains(where: { $0 != "derivedSymbolData" }), let data = try parts("NodeChange", d).first(where: { $0.name == "symbolData" })?.value,
       let list = try parts("SymbolData", data).first(where: { $0.name == "symbolOverrides" })?.value, let nc = doc.schema.index["NodeChange"] else { return d }
     let own = try load(i); guard let main = own.symbol else { return d }
     let keys: Set<GUID> = [main, (try? byGUID[main].map(load))??.overrideKey ?? main]; var out: [Data] = [], hit = false
