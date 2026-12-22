@@ -2,11 +2,13 @@ import AppKit
 import FigCodec
 
 /// Test driver lines for agent access.
+///   agent-open <path>, agent-size <w> <h>   open another file in this window, or resize it
 ///   agents              who is here, what they are doing and where their cursors are
 ///   agent-menu          every item in the Agent Access menu, plus the undo menu titles
 ///   agent-pick <title>  choose an item from that menu
 ///   agent-shot <name>   open the menu from the chip and take a picture of it
 ///   agent-hold <path>   wait until a file appears at <path>, logging the longest stutter and the memory used
+///   agent-hold <path> pan   the same, with a person scrolling around the whole time
 extension Driver {
   func agentLine(_ w: [String], _ line: String) -> String? {
     let a = editor.agents
@@ -20,19 +22,24 @@ extension Driver {
       _ = a.chips.accessibilityPerformPress()
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.windows(w[1]); Popup.current?.close() }
       return "chip menu: " + a.entries().map { $0.kind == .separator ? "|" : ($0.checked ? "✓ " : "") + $0.title + ($0.usable || $0.kind == .header ? "" : " (off)") }.joined(separator: ", ") + "\n"
-    case "agent-hold": hold(w[1]); return ""
+    case "agent-hold": hold(w[1], pan: w.count > 2); return ""
+    case "agent-open": editor.open(URL(fileURLWithPath: String(line.dropFirst(11)))); return ""
+    case "agent-size": var f = editor.window.frame; f.size = NSSize(width: Double(w[1]) ?? 1200, height: Double(w[2]) ?? 800); editor.window.setFrame(f, display: true); return ""
     default: return nil }
   }
-  private static var meter: Timer?, tick = Date(), worst = 0.0, from = 0.0, peak = 0.0
+  private static var meter: Timer?, tick = Date(), worst = 0.0, from = 0.0, peak = 0.0, slow = 0, ticks = 0
   /// The app runs normally meanwhile: the line puts itself back until the file is there.
-  private func hold(_ path: String) {
+  private func hold(_ path: String, pan: Bool) {
     if Self.meter == nil {
-      Self.tick = Date(); Self.worst = 0; Self.from = memory(); Self.peak = Self.from
-      Self.meter = Timer.scheduledTimer(withTimeInterval: 0.004, repeats: true) { _ in let n = Date(); Self.worst = max(Self.worst, n.timeIntervalSince(Self.tick)); Self.tick = n } }
+      Self.tick = Date(); Self.worst = 0; Self.slow = 0; Self.ticks = 0; Self.from = memory(); Self.peak = Self.from
+      Self.meter = Timer.scheduledTimer(withTimeInterval: 0.004, repeats: true) { [weak self] _ in
+        let n = Date(), gap = n.timeIntervalSince(Self.tick); Self.worst = max(Self.worst, gap); if gap > 0.016 { Self.slow += 1 }; Self.tick = n; Self.ticks += 1
+        guard pan, Self.ticks % 4 == 0, let c = self?.editor.canvas, let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Self.ticks % 800 < 400 ? 6 : -6, wheel2: Self.ticks % 1600 < 800 ? 6 : -6, wheel3: 0).flatMap(NSEvent.init(cgEvent:)) else { return }
+        c.scrollWheel(with: e) } }
     Self.peak = max(Self.peak, memory())
-    guard FileManager.default.fileExists(atPath: path) else { lines.insert("agent-hold " + path, at: 0); return }
+    guard FileManager.default.fileExists(atPath: path) else { lines.insert("agent-hold " + path + (pan ? " pan" : ""), at: 0); return }
     Self.meter?.invalidate(); Self.meter = nil
-    log += String(format: "held: longest stutter %.0f ms, memory %.0f MB -> %.0f MB, peak %.0f MB\n", Self.worst * 1000, Self.from, memory(), Self.peak)
+    log += String(format: "held: longest stutter %.0f ms, over 16 ms: %d times, memory %.0f MB -> %.0f MB, peak %.0f MB\n", Self.worst * 1000, Self.slow, Self.from, memory(), Self.peak)
   }
   private func memory() -> Double {
     var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4)
