@@ -34,6 +34,8 @@ public struct PropsData {
   public var font: [String]?, fontSize: CGFloat?, stack: Int?, gap: CGFloat?
   /// Placed by hand inside a frame that arranges its other layers.
   public var absolute: Bool?
+  /// How the layer arranges what is in it and how it is arranged itself. nil when the file says nothing about it.
+  public var flow: Flow?
   public var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?
   /// Stroke weights in the order top, right, bottom, left. NaN where not set.
   public var sides: [CGFloat]?, dash: [CGFloat]?, decorations: [Decoration]?, background: [CGFloat]?, arc: [CGFloat]?, copies: [Copies]?
@@ -46,6 +48,7 @@ public struct PropsData {
     if let v = o.stack { stack = v }
     if let v = o.gap { gap = v }
     if let v = o.absolute { absolute = v }
+    if let v = o.flow { flow = flow.map { v.over($0) } ?? v }
     if let v = o.strokeAlign { strokeAlign = v }
     if let v = o.strokeCap { strokeCap = v }
     if let v = o.strokeJoin { strokeJoin = v }
@@ -409,7 +412,7 @@ public final class Scene {
             case .legacyDerivedTextData: v.glyphs = try self.glyphs(.DerivedTextData, &r); default: break } }
           a[id] = v }
         p.assigns = a
-      default: break } }
+      default: try self.flow(n, &r, &p) } }
   }
   func load(_ i: Int) throws -> Props {
     if let c = cache[i] { return c }
@@ -453,7 +456,7 @@ public final class Scene {
     if p.type == "INSTANCE" {
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid] else { return node }
       let sym = try load(si)
-      var q = sym; q.guid = p.guid; q.type = "INSTANCE"
+      var q = sym; q.guid = p.guid; q.type = "INSTANCE"; q.absolute = nil; q.flow = q.flow?.inherited()
       let keep = (p.name, p.visible, p.opacity, p.size, p.transform), inside = grown * (p.factor ?? 1)
       if inside != 1 { q.enlarge(inside) }
       if let a = q.size, let b = p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01 { q.fillGeo = nil; q.strokeGeo = nil }   // drawn for another size

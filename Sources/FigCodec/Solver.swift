@@ -1,0 +1,233 @@
+import Foundation
+import CoreGraphics
+
+extension Node {
+  /// Takes part in the arrangement of the frame around it.
+  var flows: Bool { p.visible != false && p.absolute != true && p.size != nil }
+  /// Whether the layer works out its own size along a direction (0 across, 1 down) from its contents.
+  func hugs(_ d: Int) -> Bool {
+    if p.type == "TEXT" { let a = p.flow?.autoSize ?? 0; return a == 1 || a == 2 && d == 1 }
+    guard let m = p.stack, m == 1 || m == 2 else { return false }
+    // The format leaves out hugging along the direction of the layers, and a fixed size across it.
+    return d == m - 1 ? (p.flow?.sizeMain ?? 1) != 0 : (p.flow?.sizeCross ?? 0) != 0 }
+  /// Whether the frame around this layer decides its size along a direction. A layer that is as large as its contents stays that way.
+  func fills(_ d: Int) -> Bool {
+    guard let m = parent?.p.stack, m == 1 || m == 2, p.absolute != true, !hugs(d) else { return false }
+    return d == m - 1 ? (p.flow?.grow ?? 0) > 0 : p.flow?.alignSelf == 3 }
+}
+private extension CGSize {
+  subscript(_ d: Int) -> CGFloat { get { d == 0 ? width : height } set { if d == 0 { width = newValue } else { height = newValue } } }
+}
+private extension CGPoint { subscript(_ d: Int) -> CGFloat { get { d == 0 ? x : y } set { if d == 0 { x = newValue } else { y = newValue } } } }
+
+/// Works out where layers go and how large they are, without changing any of them.
+///
+/// A layer that nothing has touched, and that is given the size it already has, is taken as it is. So the work follows what
+/// changed and is not repeated for the rest of the screen.
+public final class Solver {
+  /// One layer's place in its parent.
+  public struct Seat { public let node: Node; public var size: CGSize, at: CGAffineTransform; var w: CGFloat?, h: CGFloat? }
+  struct Answer { var size: CGSize, seats: [Seat]? }        // nil: the contents stay as they are
+  private struct Key: Hashable { let n: ObjectIdentifier, w: CGFloat?, h: CGFloat? }
+  private var memo: [Key: Answer] = [:], trust: [ObjectIdentifier: Bool] = [:]
+  /// Layers that have to be worked out again even if their size is given.
+  var touched = Set<ObjectIdentifier>()
+  /// Work everything out again. Only for tests.
+  public var everything = false
+  /// Leave frames alone whose places in the file Tern would not have arrived at.
+  public var careful = true
+  /// Frames that were left alone.
+  public private(set) var strangers: [Node] = []
+  /// The size of a text layer that has changed or gets another width. nil when its font is missing.
+  public var measure: (Node, CGFloat?) -> CGSize? = { _, _ in nil }
+  public static let close: CGFloat = 0.05
+  public init() {}
+  func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 0.005 }
+
+  // MARK: What a layer says
+  static func pads(_ n: Node) -> [CGFloat] {     // left, top, right, bottom
+    var o = n.p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0]
+    if n.p.flow?.borders == true { let b = edges(n); for i in 0..<4 { o[i] += b[i] } }
+    return o }
+  /// The room its lines take inside its box: left, top, right, bottom.
+  static func edges(_ n: Node) -> [CGFloat] {
+    guard (n.p.strokes ?? []).contains(where: \.visible) else { return [0, 0, 0, 0] }
+    let w = n.p.strokeWeight ?? 0, k: CGFloat = [0.5, 1, 0][min(Int(n.p.strokeAlign ?? 0), 2)]
+    if n.p.sided == true, let s = n.p.sides { let v = s.map { ($0.isNaN ? 0 : $0) * k }; return [v[3], v[0], v[1], v[2]] }
+    return [w * k, w * k, w * k, w * k] }
+  /// The room its padding and lines need along a direction.
+  static func least(_ n: Node, _ d: Int) -> CGFloat {
+    guard let m = n.p.stack, m == 1 || m == 2 else { return 0 }; let p = n.p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0], e = edges(n); return p[d] + p[d + 2] + e[d] + e[d + 2] }
+  static func limits(_ n: Node, _ d: Int) -> ClosedRange<CGFloat> {
+    let lo = max(1, n.p.flow?.least?[d] ?? 0), hi = n.p.flow?.most?[d] ?? 0; return lo...max(lo, hi > 0 ? hi : .infinity) }
+  static func clamp(_ v: CGFloat, _ r: ClosedRange<CGFloat>) -> CGFloat { min(max(v, r.lowerBound), r.upperBound) }
+
+  // MARK: Turned layers take the room of the box around them
+  private static func turn(_ n: Node) -> CGAffineTransform? { guard let t = n.p.transform, abs(t.b) > 1e-6 || abs(t.c) > 1e-6 || t.a < 0 || t.d < 0 else { return nil }; return CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0) }
+  private static func box(_ n: Node, _ z: CGSize) -> CGRect {
+    var r = CGRect(origin: .zero, size: z)
+    if n.p.type == "LINE", n.parent?.p.flow?.borders == true { let w = n.p.strokeWeight ?? 0; r = CGRect(x: 0, y: -w, width: z.width, height: w) }     // a line has no height of its own
+    return turn(n).map { r.applying($0) } ?? r }
+  private static func quarter(_ n: Node) -> Bool { turn(n).map { abs($0.a) < 1e-6 && abs($0.d) < 1e-6 } ?? false }
+
+  // MARK: Solving
+  func solve(_ n: Node, _ w: CGFloat? = nil, _ h: CGFloat? = nil) -> Answer {
+    let now = n.p.size ?? .zero, dirty = everything || touched.contains(ObjectIdentifier(n))
+    // Its stored size answers for a direction it decides itself, but not for one its parent stretched it in.
+    func fits(_ v: CGFloat?, _ d: Int) -> Bool { v.map { near($0, now[d]) } ?? true }
+    if !dirty, fits(w, 0), fits(h, 1) { return Answer(size: now, seats: nil) }
+    let key = Key(n: ObjectIdentifier(n), w: w, h: h); if let a = memo[key] { return a }
+    let a = work(n, w, h, now, dirty); memo[key] = a; return a
+  }
+  private func work(_ n: Node, _ w: CGFloat?, _ h: CGFloat?, _ now: CGSize, _ dirty: Bool) -> Answer {
+    if n.p.type == "TEXT" {
+      let a = n.p.flow?.autoSize ?? 0
+      guard a != 0, h == nil || !near(h!, now.height) || !near(w ?? now.width, now.width) || dirty else { return Answer(size: CGSize(width: w ?? now.width, height: h ?? now.height), seats: nil) }
+      let z = a == 0 ? now : measure(n, w ?? (a == 1 ? nil : now.width)) ?? now
+      return Answer(size: CGSize(width: w ?? z.width, height: h ?? z.height), seats: nil) }
+    let m = n.p.stack ?? 0
+    if m == 1 || m == 2 {
+      if careful, !trusts(n) { return Answer(size: CGSize(width: w ?? now.width, height: h ?? now.height), seats: nil) }
+      return stack(n, w, h) }
+    var z = CGSize(width: w ?? now.width, height: h ?? now.height)
+    if m == 0, let r = n.p.flow?.ratio, r.width > 0, r.height > 0 { if w != nil, h == nil { z.height = z.width * r.height / r.width } else if h != nil, w == nil { z.width = z.height * r.width / r.height } }
+    guard n.hasChildren, m == 0, n.p.type != "BOOLEAN_OPERATION" else { return Answer(size: z, seats: nil) }
+    return Answer(size: z, seats: loose(n, n.children, from: now, to: z))
+  }
+
+  // MARK: Ordinary frames: layers follow the sides they are held to
+  /// Where layers go when the box they are in changes size.
+  private func loose(_ n: Node, _ l: [Node], from a: CGSize, to b: CGSize) -> [Seat] {
+    l.compactMap { k in guard let z = k.p.size else { return nil }
+      let t = k.p.transform ?? .identity; var want: [CGFloat?] = [nil, nil], at = Self.box(k, z).offsetBy(dx: t.tx, dy: t.ty)
+      let was = at, side = Self.quarter(k)
+      for d in 0...1 where !near(a[d], b[d]) {
+        let c = d == 0 ? k.p.flow?.across ?? 0 : k.p.flow?.down ?? 0, lo = d == 0 ? was.minX : was.minY, len = was.size[d]; var o = lo, s = len
+        switch c { case 1: o = lo + (b[d] - a[d]) / 2; case 2, 6: o = lo + b[d] - a[d]; case 3: s = max(0, len + b[d] - a[d]); case 4: let q = a[d] > 0 ? b[d] / a[d] : 1; o = lo * q; s = len * q; default: break }
+        if !near(s, len), Self.turn(k) == nil || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
+        at.origin[d] = o }
+      let got = solve(k, want[0], want[1]); let box = Self.box(k, got.size)
+      return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX, ty: at.minY - box.minY), w: want[0], h: want[1]) }
+  }
+
+  // MARK: Frames that arrange their layers
+  private struct Kid { let node: Node, fillMain: Bool, fillCross: Bool, side: Bool; var size = CGSize.zero, box = CGRect.zero, w: CGFloat?, h: CGFloat? }
+  private func size(_ k: inout Kid, main d: Int, _ m: CGFloat?, _ c: CGFloat?) {
+    var g: [CGFloat?] = [nil, nil]; g[k.side ? 1 - d : d] = m; g[k.side ? d : 1 - d] = c; (k.w, k.h) = (g[0], g[1])
+    k.size = solve(k.node, k.w, k.h).size; k.box = Self.box(k.node, k.size) }
+  private func stack(_ n: Node, _ w: CGFloat?, _ h: CGFloat?) -> Answer {
+    let d = n.p.stack! - 1, now = n.p.size ?? .zero, f = n.p.flow, pad = Self.pads(n)
+    let lead = [pad[0], pad[1]], both = [pad[0] + pad[2], pad[1] + pad[3]], given = [w, h]
+    /// The size it has before looking at its contents, or nil if they decide.
+    func fixed(_ e: Int) -> CGFloat? { given[e] ?? (n.hugs(e) ? nil : now[e]) }
+    var kids = n.children.filter(\.flows).map { k in let q = Self.quarter(k); return Kid(node: k, fillMain: (k.p.flow?.grow ?? 0) > 0 && !k.hugs(q ? 1 - d : d), fillCross: k.p.flow?.alignSelf == 3 && !k.hugs(q ? d : 1 - d), side: q) }
+    var main = fixed(d), cross = fixed(1 - d)
+    if kids.isEmpty {     // nothing to go by
+      let s = CGSize(width: w ?? now.width, height: h ?? now.height); return Answer(size: s, seats: held(n, now, s)) }
+    let even = f?.alignMain == 3 || f?.alignMain == 4, new = (f?.version ?? 0) > 0, gap = n.p.gap ?? 0, room = main.map { $0 - both[d] }
+    if f?.wrap == true, d == 0 { return wrapped(n, kids, main, cross, now) }
+
+    func arrange(_ cross: CGFloat?) {
+      let inner = cross.map { max(0, $0 - both[1 - d]) }
+      func across(_ k: Kid) -> CGFloat? { k.fillCross ? inner.map { Self.clamp($0, Self.limits(k.node, k.side ? d : 1 - d)) } : nil }
+      for i in kids.indices where !kids[i].fillMain || main == nil { size(&kids[i], main: d, nil, across(kids[i])) }
+      if main == nil {
+        let sum = kids.reduce(both[d] + (even ? 0 : gap) * CGFloat(kids.count - 1)) { $0 + $1.box.size[d] }, z = Self.clamp(sum, Self.limits(n, d))
+        if near(z, sum) || !kids.contains(where: \.fillMain) { return }
+        share(z - both[d], across) } else { share(room!, across) }
+    }
+    /// Gives the layers that fill an equal part of what the others leave. Newer frames add their padding and lines on top of that part.
+    func share(_ room: CGFloat, _ across: (Kid) -> CGFloat?) {
+      var open = kids.indices.filter { kids[$0].fillMain }, left = room - (even ? 0 : gap) * CGFloat(kids.count - 1) - kids.reduce(0) { $0 + ($1.fillMain ? 0 : $1.box.size[d]) }
+      var got: [Int: CGFloat] = [:], own: [Int: CGFloat] = [:]; for i in open { let k = kids[i]; own[i] = new ? Self.least(k.node, k.side ? 1 - d : d) : 0 }
+      while !open.isEmpty {
+        let each = max(0, left - open.reduce(0) { $0 + own[$1]! }) / CGFloat(open.count), r = open.map { ($0, Self.clamp(each + own[$0]!, Self.limits(kids[$0].node, kids[$0].side ? 1 - d : d))) }, off = r.reduce(0) { $0 + $1.1 - each - own[$1.0]! }
+        // Layers held by a limit keep it, and the rest share again.
+        let stop = r.filter { let e = each + own[$0.0]!; return off > 0.001 ? $0.1 > e : off < -0.001 ? $0.1 < e : true }
+        for (i, v) in stop { got[i] = v; left -= v }; if stop.isEmpty { for (i, v) in r { got[i] = v }; break }; let gone = Set(stop.map(\.0)); open.removeAll(where: gone.contains) }
+      for (i, v) in got { size(&kids[i], main: d, v, across(kids[i])) }
+    }
+    arrange(cross)
+    if cross == nil { let top = f?.alignCross == 3 && d == 0 ? kids.map { base($0) }.max()! : nil
+      cross = Self.clamp((kids.map { k in k.box.size[1 - d] + (k.fillCross || top == nil ? 0 : top! - base(k)) }.max() ?? 0) + both[1 - d], Self.limits(n, 1 - d)); if kids.contains(where: \.fillCross) { arrange(cross) } }
+    let sum = kids.reduce(0) { $0 + $1.box.size[d] }
+    if main == nil { main = Self.clamp(sum + both[d] + (even ? 0 : gap) * CGFloat(kids.count - 1), Self.limits(n, d)) }
+    let free = main! - both[d] - sum, step = even ? (kids.count > 1 ? max(new ? 0 : -.infinity, free / CGFloat(kids.count - 1)) : 0) : gap, spare = free - step * CGFloat(kids.count - 1)
+    var at = lead[d] + (even ? (kids.count == 1 && f?.alignMain == 3 && !new ? spare / 2 : 0) : f?.alignMain == 1 ? spare / 2 : f?.alignMain == 2 ? spare : 0); let inner = cross! - both[1 - d]
+    let line = f?.alignCross == 3 && d == 0 ? kids.map { base($0) }.max() ?? 0 : 0
+    var seats: [Seat] = []
+    for k in kids {
+      var o = CGPoint.zero; o[d] = at; o[1 - d] = lead[1 - d] + cross0(k, inner - k.box.size[1 - d], f?.alignCross ?? 0, line); at += k.box.size[d] + step
+      seats.append(seat(k, o)) }
+    var z = CGSize.zero; z[d] = main!; z[1 - d] = cross!
+    return Answer(size: z, seats: seats + held(n, now, z))
+  }
+  private func cross0(_ k: Kid, _ free: CGFloat, _ align: Int, _ line: CGFloat) -> CGFloat {
+    let own = k.node.p.flow?.alignSelf ?? 4, a = own < 3 ? own : align
+    return a == 1 ? free / 2 : a == 2 ? free : a == 3 && own != 3 ? line - base(k) : 0 }
+  private func seat(_ k: Kid, _ o: CGPoint) -> Seat { let t = k.node.p.transform ?? .identity; return Seat(node: k.node, size: k.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: o.x - k.box.minX, ty: o.y - k.box.minY), w: k.w, h: k.h) }
+  /// Layers placed by hand follow the frame's sides, as in an ordinary frame.
+  private func held(_ n: Node, _ a: CGSize, _ b: CGSize) -> [Seat] { loose(n, n.children.filter { $0.p.absolute == true }, from: a, to: b) }
+  /// How far down the first line of text sits.
+  private func base(_ k: Kid) -> CGFloat { line(k.node) ?? k.box.height }
+  private func line(_ n: Node) -> CGFloat? {
+    if n.p.type == "TEXT" { return n.p.glyphs?.first?.position.y.rounded() }
+    for k in n.children where k.flows { if let b = line(k) { return b + (k.p.transform?.ty ?? 0) } }; return nil }
+
+  private func wrapped(_ n: Node, _ list: [Kid], _ w: CGFloat?, _ h: CGFloat?, _ now: CGSize) -> Answer {
+    var kids = list; let f = n.p.flow, pad = Self.pads(n), gap = n.p.gap ?? 0, even = f?.alignMain == 3 || f?.alignMain == 4, new = (f?.version ?? 0) > 0
+    let limit = w ?? (Self.limits(n, 0).upperBound), room = limit - pad[0] - pad[2], least = even ? 0 : gap
+    for i in kids.indices { size(&kids[i], main: 0, nil, nil) }
+    // A filling layer is as wide as it must be when lines are made, then takes what is left on its line.
+    func width(_ k: Kid) -> CGFloat { k.fillMain ? max(Self.limits(k.node, 0).lowerBound, 0) : k.box.width }
+    var rows: [Range<Int>] = [], from = 0, x: CGFloat = 0
+    for i in kids.indices { let v = width(kids[i]); if i > from, x + least + v > room + 0.01 { rows.append(from..<i); from = i; x = v } else { x += (i > from ? least : 0) + v } }
+    rows.append(from..<kids.count)
+    var tall: [CGFloat] = []
+    for r in rows {
+      let grow = r.filter { kids[$0].fillMain }
+      if !grow.isEmpty, room.isFinite { let each = max(0, room - least * CGFloat(r.count - 1) - r.reduce(0) { $0 + (kids[$1].fillMain ? 0 : kids[$1].box.width) }) / CGFloat(grow.count); for i in grow { size(&kids[i], main: 0, Self.clamp(each, Self.limits(kids[i].node, 0)), nil) } }
+      tall.append(r.map { kids[$0].box.height }.max() ?? 0) }
+    let wide = w ?? Self.clamp((rows.map { r in r.reduce(0) { $0 + kids[$1].box.width } + least * CGFloat(r.count - 1) }.max() ?? 0) + pad[0] + pad[2], Self.limits(n, 0)), between = f?.crossGap ?? 0
+    let sum = tall.reduce(0, +), high = h ?? Self.clamp(sum + between * CGFloat(rows.count - 1) + pad[1] + pad[3], Self.limits(n, 1))
+    let free = high - pad[1] - pad[3] - sum, apart = f?.spread == 1 && rows.count > 1 ? max(0, free / CGFloat(rows.count - 1)) : between, spare = free - apart * CGFloat(rows.count - 1)
+    var y = pad[1] + (f?.spread == 1 ? 0 : f?.alignCross == 1 ? spare / 2 : f?.alignCross == 2 ? spare : 0), seats: [Seat] = []
+    for (r, t) in zip(rows, tall) {
+      for i in r where kids[i].fillCross { size(&kids[i], main: 0, kids[i].fillMain ? kids[i].box.width : nil, Self.clamp(t, Self.limits(kids[i].node, 1))) }
+      let left = wide - pad[0] - pad[2] - r.reduce(0) { $0 + kids[$1].box.width }, step = even ? (r.count > 1 ? max(0, left / CGFloat(r.count - 1)) : 0) : gap, slack = left - step * CGFloat(r.count - 1)
+      var x = pad[0] + (even ? (r.count == 1 && f?.alignMain == 3 && !new ? slack / 2 : 0) : f?.alignMain == 1 ? slack / 2 : f?.alignMain == 2 ? slack : 0); let line = f?.alignCross == 3 ? r.map { base(kids[$0]) }.max() ?? 0 : 0
+      for i in r { seats.append(seat(kids[i], CGPoint(x: x, y: y + cross0(kids[i], t - kids[i].box.height, f?.alignCross ?? 0, line)))); x += kids[i].box.width + step }
+      y += t + apart }
+    let z = CGSize(width: wide, height: high); return Answer(size: z, seats: seats + held(n, now, z))
+  }
+
+  // MARK: Checking against the file
+  /// Whether arranging a frame again, as the file has it, puts everything where it is now.
+  func trusts(_ n: Node) -> Bool {
+    let id = ObjectIdentifier(n); if let t = trust[id] { return t }
+    let ok = Solver.agrees(n); trust[id] = ok; if !ok { strangers.append(n) }; return ok }
+  /// Remembers frames that were in order before a change, so they can be judged after it.
+  func vouch(_ n: Node) { _ = trusts(n) }
+  public static func agrees(_ n: Node) -> Bool { off(n) == nil }
+  /// What Tern would place differently in one frame, taking the sizes of its contents from the file.
+  public static func off(_ n: Node, _ c: CGFloat = close) -> String? {
+    let s = Solver(); s.careful = false; s.touched = [ObjectIdentifier(n)]; let z = n.p.size ?? .zero
+    let a = s.solve(n, n.fills(0) || !n.hugs(0) ? z.width : nil, n.fills(1) || !n.hugs(1) ? z.height : nil)
+    return s.differs(n, a, c) }
+  func differs(_ n: Node, _ a: Answer, _ c: CGFloat) -> String? {
+    let z = n.p.size ?? .zero
+    if abs(a.size.width - z.width) > c { return "width" }; if abs(a.size.height - z.height) > c { return "height" }
+    for s in a.seats ?? [] { let q = s.node.p.size ?? .zero, t = s.node.p.transform ?? .identity
+      if abs(q.width - s.size.width) > c { return "layer width" }; if abs(q.height - s.size.height) > c { return "layer height" }
+      if abs(t.tx - s.at.tx) > c { return "x" }; if abs(t.ty - s.at.ty) > c { return "y" } }
+    return nil }
+  /// One frame in words, with where the file has things and where Tern would put them. For tests.
+  public static func show(_ n: Node) -> String {
+    func num(_ v: CGFloat) -> String { String(format: "%.3f", v) }
+    func say(_ n: Node) -> String { let f = n.p.flow ?? Flow(), z = n.p.size ?? .zero, t = n.p.transform ?? .identity
+      return "#\(n.index) \(n.p.type ?? "") '\((n.p.name ?? "").prefix(24))' \(num(z.width))x\(num(z.height)) at \(num(t.tx)),\(num(t.ty))\(abs(t.b) > 1e-6 ? " turned" : "") stack=\(n.p.stack ?? 0) gap=\(n.p.gap ?? 0) pads=\(f.pads.map { $0.map { "\($0)" } ?? "-" }.joined(separator: ",")) align=\(f.alignMain ?? 0)/\(f.alignCross ?? 0) size=\(f.sizeMain.map(String.init) ?? "-")/\(f.sizeCross.map(String.init) ?? "-") wrap=\(f.wrap ?? false) cross=\(f.crossGap ?? -1) spread=\(f.spread ?? -1) borders=\(f.borders ?? false) stroke=\((n.p.strokes ?? []).filter(\.visible).count)x\(n.p.strokeWeight ?? 0)/\(n.p.strokeAlign ?? 0)\(n.p.sided == true ? " sides \(n.p.sides ?? [])" : "") grow=\(f.grow ?? 0) self=\(f.alignSelf ?? -1) min=\(f.least ?? .zero) max=\(f.most ?? .zero) hold=\(f.across ?? 0)/\(f.down ?? 0) auto=\(f.autoSize ?? -1) ratio=\(f.ratio ?? .zero) \(n.p.visible == false ? "HIDDEN" : "") \(n.p.absolute == true ? "ABS" : "")" }
+    let s = Solver(); s.careful = false; s.touched = [ObjectIdentifier(n)]; let z = n.p.size ?? .zero, a = s.solve(n, n.fills(0) || !n.hugs(0) ? z.width : nil, n.fills(1) || !n.hugs(1) ? z.height : nil)
+    var o = say(n) + "\n   -> \(num(a.size.width))x\(num(a.size.height)) in \(n.parent.map(say) ?? "?")"
+    for k in n.children { let q = a.seats?.first { $0.node === k }; o += "\n   " + say(k) + (q.map { "\n        -> \(num($0.size.width))x\(num($0.size.height)) at \(num($0.at.tx)),\(num($0.at.ty))" } ?? "") }
+    return o }
+}

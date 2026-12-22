@@ -20,12 +20,15 @@ enum F: UInt8, CaseIterable {
   case parameterConsumptionMap, variableField, propRefValue, defId, uniformScaleFactor, slotContentIdValue
   case transformModifiers, count, repeatType, axis, unitType, order
   case tint, shadows, highlights, detail, exposure, vignette, temperature, vibrance, contrast, brightness
+  case stackHorizontalPadding, stackVerticalPadding, stackPaddingRight, stackPaddingBottom, stackPrimaryAlignItems, stackCounterAlignItems, stackPrimarySizing, stackCounterSizing
+  case stackChildPrimaryGrow, stackChildAlignSelf, stackWrap, stackCounterSpacing, stackCounterAlignContent, minSize, maxSize, bordersTakeSpace, stackReverseZIndex, stackLayoutVersion
+  case horizontalConstraint, verticalConstraint, textAutoResize, targetAspectRatio, proportionsConstrained
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
 }
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {
   case NodeChange, Paint, Image, VariableData, VariableAnyValue, VariableID, AssetRef, VariableSetID, VariableDataValues, VariableDataValuesEntry, VariableSetMode
-  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, PropRefValue, SlotContentId
+  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, OptionalVector, PropRefValue, SlotContentId
 }
 
 /// The schema flattened to small integers, so stepping over a field needs no reference counting or string comparison.
