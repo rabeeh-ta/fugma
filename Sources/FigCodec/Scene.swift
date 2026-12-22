@@ -22,6 +22,14 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
     @inline(__always) _modify { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; yield &box.d[keyPath: k] }
   }
   mutating func enlarge(_ k: CGFloat) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.enlarge(k) }
+  /// Forgets outlines that were drawn for another shape than the one `o` gives.
+  mutating func shed(_ o: Props) {
+    let p = box.d, n = o.box.d; guard p.fillGeo != nil || p.strokeGeo != nil, Painter.boxes.contains(p.type ?? "") else { return }
+    func differs(_ a: CGSize?, _ b: CGSize?) -> Bool { guard let a, let b else { return false }; return abs(a.width - b.width) + abs(a.height - b.height) > 0.01 }
+    let shape = differs(p.size, n.size) || (n.radii != nil && n.radii != p.radii), line = shape || (n.strokeWeight != nil && n.strokeWeight != p.strokeWeight) || (n.strokeAlign != nil && n.strokeAlign != p.strokeAlign) || n.sides != nil || (n.sided != nil && n.sided != p.sided)
+    guard line else { return }; if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }
+    if shape { box.d.fillGeo = nil }; box.d.strokeGeo = nil
+  }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
 }
 /// Every field is optional so the same type describes nodes, overrides and derived data.
@@ -434,8 +442,8 @@ public final class Scene {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
     if grown != 1 { p.enlarge(grown) }
     let key = p.overrideKey ?? heads[i].guid; var slot: GUID?
-    let inner = scopes.map { s in var s = s; s.path.append(key); return s }
-    for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; p.merge(o) } }      // outermost wins
+    let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
+    for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
       guard let v = scopes.last?.assigns[r.def] else { continue }
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
@@ -444,7 +452,7 @@ public final class Scene {
       case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g }
       default: break }
     }
-    for s in inner.reversed() { if var d = s.derived[s.path] { if s.outside != 1 { d.enlarge(s.outside) }; p.merge(d) } }
+    for s in inner.reversed() { if var d = s.derived[s.path] { if s.outside != 1 { d.enlarge(s.outside) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d) } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
     let node = Node(p, i)
@@ -454,10 +462,13 @@ public final class Scene {
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid] else { return node }
       let sym = try load(si)
       var q = sym; q.guid = p.guid; q.type = "INSTANCE"
-      let keep = (p.name, p.visible, p.opacity, p.size, p.transform), inside = grown * (p.factor ?? 1)
+      var keep = (p.name, p.visible, p.opacity, p.size, p.transform); let inside = grown * (p.factor ?? 1)
       if inside != 1 { q.enlarge(inside) }
       if let a = q.size, let b = p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01 { q.fillGeo = nil; q.strokeGeo = nil }   // drawn for another size
-      q.merge(p); (q.name, q.visible, q.opacity, q.size, q.transform) = keep
+      // The record repeats the look of the component it was made from. Once another one is put in its place, that look is gone.
+      if let old = p.symbol, old != sid, p.swapped != nil { if p.opacity == byGUID[old].flatMap({ try? load($0) })?.opacity { keep.2 = sym.opacity }; q.mask = p.mask; q.absolute = p.absolute; q.factor = p.factor; q.overrides = p.overrides; q.derived = p.derived; q.symbol = p.symbol; q.assigns = p.assigns; q.shed(given); q.merge(given); if let o = given.opacity { keep.2 = o } }
+      else { q.merge(p) }
+      (q.name, q.visible, q.opacity, q.size, q.transform) = keep
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t
       let over = t.over
