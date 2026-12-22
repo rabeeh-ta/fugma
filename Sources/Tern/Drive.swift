@@ -1,0 +1,56 @@
+import AppKit
+import FigCodec
+
+/// Test driver. TERN_DRIVE=/path/script sends ordinary mouse and key events through the app's own event queue,
+/// so hit-testing, focus, menus and field editing all run as they do for a person. Results go to <script>.log.
+final class Driver {
+  let editor: Editor, base: String; var lines: [String], log = "", last = Date(), worst = 0.0, beat: Timer?
+  init?(_ e: Editor) {
+    guard let p = ProcessInfo.processInfo.environment["TERN_DRIVE"], let s = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
+    editor = e; base = p; lines = s.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
+    // Longest gap between main-thread ticks: what a person feels as a stutter.
+    beat = Timer.scheduledTimer(withTimeInterval: 0.004, repeats: true) { [weak self] _ in guard let self else { return }; let n = Date(); self.worst = max(self.worst, n.timeIntervalSince(self.last)); self.last = n }
+    waitReady()
+  }
+  func waitReady() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if self.editor.complete && self.editor.canvas.idle { self.next() } else { self.waitReady() } } }
+  func at(_ x: String, _ y: String) -> NSPoint { NSPoint(x: Double(x) ?? 0, y: editor.window.contentView!.bounds.height - (Double(y) ?? 0)) }
+  func flags(_ s: [String]) -> NSEvent.ModifierFlags { var f: NSEvent.ModifierFlags = []; for m in s { switch m { case "cmd": f.insert(.command); case "shift": f.insert(.shift); case "alt": f.insert(.option); default: break } }; return f }
+  func mouse(_ t: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags, _ n: Int = 1) {
+    if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { NSApp.postEvent(e, atStart: false) }
+  }
+  static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
+    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o")]
+  func key(_ k: String, _ f: NSEvent.ModifierFlags) {
+    let c = Self.codes[k] ?? (0xFFFF, k)
+    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
+  }
+  func next() {
+    guard !lines.isEmpty else { try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); editor.unsaved = false; NSApp.terminate(nil); return }
+    let line = lines.removeFirst(), w = line.split(separator: " ").map(String.init); var pause = 0.3
+    worst = 0; last = Date()
+    switch w[0] {
+    case "click": let p = at(w[1], w[2]), f = flags(Array(w.dropFirst(3))); mouse(.mouseMoved, p, f); mouse(.leftMouseDown, p, f); mouse(.leftMouseUp, p, f)
+    case "double": let p = at(w[1], w[2]); for n in 1...2 { mouse(.leftMouseDown, p, [], n); mouse(.leftMouseUp, p, [], n) }
+    case "drag":
+      let a = at(w[1], w[2]), b = at(w[3], w[4]), f = flags(Array(w.dropFirst(5))); mouse(.leftMouseDown, a, f)
+      for i in 1...12 { let k = Double(i) / 12; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), f) }; mouse(.leftMouseUp, b, f)
+    case "key": key(w[1], flags(Array(w.dropFirst(2))))
+    case "type": for c in line.dropFirst(5) { key(String(c), []) }
+    case "wait": pause = Double(w[1]) ?? 0.5
+    case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 1.5
+    case "shot": shot(w[1])
+    default: log += "?? \(line)\n" }
+    DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
+  }
+  func settle(_ line: String, _ n: Int) {
+    if !editor.canvas.idle, n < 40 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.settle(line, n + 1) }; return }
+    let s = editor.canvas.selected, f = s?.pageFrame ?? .zero
+    log += String(format: "%@  ->  sel=%@ [%.0f,%.0f %.0fx%.0f] zoom=%.0f%% edited=%@ focus=%@ stall=%.0fms\n", line, s.map { "\($0.p.type ?? "?") '\($0.p.name ?? "")'\($0.insideInstance ? " (in component)" : "")" } ?? "none", f.minX, f.minY, f.width, f.height, editor.canvas.zoom * 100, editor.unsaved ? "yes" : "no", String(describing: type(of: editor.window.firstResponder ?? editor.window)), worst * 1000)
+    next()
+  }
+  func shot(_ name: String) {
+    guard let v = editor.window.contentView, let l = v.layer, let c = CGContext(data: nil, width: Int(v.bounds.width * 2), height: Int(v.bounds.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+    c.scaleBy(x: 2, y: 2); l.render(in: c)
+    if let im = c.makeImage(), let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(base)_\(name).png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
+  }
+}

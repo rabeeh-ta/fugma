@@ -74,7 +74,7 @@ final class Canvas: NSView {
 
   func refresh() {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
-    let back = window?.backingScaleFactor ?? 2, level = Int(ceil(log2(zoom * back) - 0.25)), s = size(level), v = visiblePage
+    let back = window?.backingScaleFactor ?? 2, level = Int(ceil(log2(zoom * back) - 0.01)), s = size(level), v = visiblePage
     world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
     world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom))
     guard page != nil, bounds.width > 1, let engine else { return }

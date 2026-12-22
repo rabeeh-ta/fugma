@@ -65,6 +65,8 @@ public final class FigDocument {
 
   /// Current bytes of a record, including edits.
   func bytes(_ i: Int) -> Data { edits[i] ?? message.subdata(in: nodes[i]) }
+  /// False again once every change has been undone. A layer that was added and then undone does not count.
+  public var hasChanges: Bool { edits.contains { !(nodes[$0.key].isEmpty && $0.value.isEmpty) } }
   func addSlot() -> Int { nodes.append(0..<0); return nodes.count - 1 }
 
   private func buildIndex() throws {

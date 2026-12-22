@@ -130,6 +130,14 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onSelect = { [weak self] n in self?.reveal(n); self?.fill(n) }
     canvas.onEdit = { [weak self] n, e in self?.apply(n, e) }
     canvas.onView = { [weak self] in self?.showStatus() }
+    // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+      guard let self, self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), r !== self.canvas else { return e }
+      if e.modifierFlags.contains(.command) { return self.key(e) ? nil : e }
+      if r === self.layers, [123, 124, 125, 126].contains(e.keyCode) { return e }
+      if r is Control, [36, 48, 49, 76, 125].contains(e.keyCode) { return e }
+      self.window.makeFirstResponder(self.canvas); self.canvas.keyDown(with: e); return nil
+    }
     canvas.onSharp = { [weak self] in self?.sharp() }
     home()
   }
@@ -191,7 +199,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
 
   // Adding, copying, removing and ordering layers
   func changed(_ r: CGRect, select n: Node?) {
-    unsaved = exported || !(engine?.scene.doc.edits.isEmpty ?? true); window.isDocumentEdited = unsaved; found = nil; layers.reloadData(); canvas.selected = n; reveal(n); fill(n); canvas.invalidate(r); showStatus(); showCount()
+    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved; found = nil; search.value = ""; layers.reloadData(); canvas.selected = n; reveal(n); fill(n); canvas.invalidate(r); showStatus(); showCount()
   }
   func attempt(_ f: () throws -> Void) { do { try f() } catch { NSSound.beep() } }
   func draw(_ type: String, _ f: CGRect, _ parent: Node) {
@@ -271,6 +279,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let e = engine, i < e.scene.pages.count else { return }
     e.dropBackground(); pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
     guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(i) }) else { return }
+    window.makeFirstResponder(canvas)
     canvas.page = page; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
     var left = ids.count, placed = view != nil
@@ -348,7 +357,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let before = me.area(n), now = g.sync { () -> Snapshot in let now = g.scene.state(n); g.scene.restore(n, s); return now }
       me.register(n, now); me.done(n, before) }
   }
-  func done(_ n: Node, _ before: CGRect) { unsaved = exported || !(engine?.scene.doc.edits.isEmpty ?? true); window.isDocumentEdited = unsaved; canvas.invalidate(before.union(area(n))); layers.reloadItem(n); if canvas.selected === n { fill(n) }; canvas.drawSelection(); showStatus() }
+  func done(_ n: Node, _ before: CGRect) { unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved; canvas.invalidate(before.union(area(n))); layers.reloadItem(n); if canvas.selected === n { fill(n) }; canvas.drawSelection(); showStatus() }
   func fill(_ n: Node?) {
     guard ready else { return }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
@@ -388,6 +397,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
   }
   func commit(_ k: String, _ text: String) {
+    if let e = NSApp.currentEvent, e.type == .keyDown, [36, 76].contains(e.keyCode) { DispatchQueue.main.async { self.window.makeFirstResponder(self.canvas) } }
     guard let n = canvas.selected, !n.insideInstance else { return }
     if k == "Name" { apply(n, .rename(text)); return }
     guard let d = Double(text) else { fill(n); return }
@@ -431,6 +441,10 @@ func angle(_ t: CGAffineTransform) -> Double { let d = -atan2(Double(t.b), Doubl
     let p = NSSavePanel(); p.allowedContentTypes = [figType]; p.nameFieldStringValue = u.deletingPathExtension().lastPathComponent + " edited.fig"
     guard p.runModal() == .OK, let out = p.url else { return }
     guard out.resolvingSymlinksInPath().path.lowercased() != u.resolvingSymlinksInPath().path.lowercased() else { let a = NSAlert(); a.messageText = "Choose a different name"; a.informativeText = "Tern never replaces the original file."; a.runModal(); return }
+    write(to: out)
+  }
+  func write(to out: URL) {
+    guard let e = engine else { return }
     status.stringValue = "Exporting…"
     e.run(urgent: true) { let r = Result { try e.scene.export(from: e.archive, to: out) }
       DispatchQueue.main.async { if case .failure(let x) = r { NSAlert(error: x).runModal() } else { self.exported = true; self.unsaved = false; self.window.isDocumentEdited = false }; self.showStatus() } }
@@ -465,7 +479,10 @@ func angle(_ t: CGAffineTransform) -> Double { let d = -atan2(Double(t.b), Doubl
     NSLayoutConstraint.activate([b.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -8), b.centerYAnchor.constraint(equalTo: r.centerYAnchor), b.heightAnchor.constraint(equalToConstant: 24), b.widthAnchor.constraint(equalToConstant: 24)])
     return r
   }
-  func outlineViewSelectionDidChange(_ o: Notification) { guard !quiet else { return }; let n = layers.item(atRow: layers.selectedRow) as? Node; canvas.selected = n; fill(n) }
+  func outlineViewSelectionDidChange(_ o: Notification) { guard !quiet else { return }; let n = layers.item(atRow: layers.selectedRow) as? Node; canvas.selected = n; fill(n)
+    // Picking a layer you can't see, or a search result, takes you to it.
+    if let n, found != nil || !canvas.visiblePage.intersects(n.pageFrame) { canvas.fit(n.pageFrame) }
+  }
   func reveal(_ n: Node?) {
     quiet = true; defer { quiet = false }
     guard let n else { layers.deselectAll(nil); return }
@@ -483,7 +500,7 @@ final class PanelScroll: NSScrollView {
 }
 
 final class App: NSObject, NSApplicationDelegate {
-  var editor: Editor!, waiting: URL?
+  var editor: Editor!, waiting: URL?, driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
     editor = Editor(); let bar = NSMenu()
     func menu(_ t: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags, AnyObject?)]) { let m = NSMenu(title: t); for i in items { let x = m.addItem(withTitle: i.0, action: i.1, keyEquivalent: i.2); x.keyEquivalentModifierMask = i.3; x.target = i.4 }; let h = NSMenuItem(); h.submenu = m; bar.addItem(h) }
@@ -492,6 +509,7 @@ final class App: NSObject, NSApplicationDelegate {
     menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor)])
     NSApp.mainMenu = bar; editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    driver = Driver(editor)
     if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) }
   }
   func application(_ a: NSApplication, open urls: [URL]) { guard let u = urls.first else { return }; if editor == nil { waiting = u } else { editor.open(u) } }
