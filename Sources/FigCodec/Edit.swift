@@ -60,7 +60,7 @@ extension Scene {
       }
       for (name, v) in changes.sorted(by: { $0.key < $1.key }) { if let v { w.uint(try fieldID("NodeChange", name)); w.d.append(v) } }
       w.uint(0)
-      return try w.d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q) }
+      return try w.d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q, w.d) }
     }
     doc.edits[i] = w.d; cache[i] = fresh; tables[i] = nil
   }

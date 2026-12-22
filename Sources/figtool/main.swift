@@ -8,7 +8,7 @@ func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSinc
 let a = CommandLine.arguments
 var t = Date(); Trace.mark("start")
 let zip = try Archive(URL(fileURLWithPath: a[1]))
-guard let canvas = try zip.read("canvas.fig") else { fatalError("no canvas.fig in archive") }
+guard let canvas = try zip.view("canvas.fig") else { fatalError("no canvas.fig in archive") }
 let doc = try FigDocument(canvas: canvas), scene = try Scene(doc)
 print("open:", ms(t))
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }
@@ -65,6 +65,8 @@ for pass in ["first draw:", "second draw:"] {
   painter.skipped = [:]; painter.drawn = 0; t = Date()
   let im = painter.render(page, region, scale: scale)!
   print(pass, ms(t), "layers:", painter.drawn, "not fully supported:", painter.skipped)
+  Trace.mark(pass)
   let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: a[3]) as CFURL, "public.png" as CFString, 1, nil)!
   CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d)
+  if ProcessInfo.processInfo.environment["FIG_ONCE"] != nil { break }   // keep the first picture, to check it matches the second
 }
