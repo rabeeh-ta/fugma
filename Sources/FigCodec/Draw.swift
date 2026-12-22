@@ -6,14 +6,16 @@ public final class Painter {
   let scene: Scene, archive: Archive
   var paths: [Int: CGPath] = [:]
   let images = NSCache<NSString, CGImage>()      // safe to use from any thread
-  private var job = Job()
+  var job = Job()
+  let softs = { let c = NSCache<NSString, Soft>(); c.totalCostLimit = 48 << 20; return c }()   // blurred pictures, see Effects
+  var glass: [ObjectIdentifier: Glass] = [:]
   public var skipped: [String: Int] = [:], drawn = 0
   public init(_ s: Scene, _ a: Archive) { scene = s; archive = a; images.totalCostLimit = 128 << 20 }
   /// ImageIO takes tens of milliseconds to set itself up on first use, so start that while the file is being read.
   static let warmUp: Void = DispatchQueue.global(qos: .userInitiated).async {
     if let s = CGImageSourceCreateWithData(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")! as CFData, nil) { _ = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary) }
   }
-  public func trim() { paths = [:]; images.removeAllObjects() }
+  public func trim() { paths = [:]; softs.removeAllObjects(); glass = [:]; images.removeAllObjects() }
 
   /// A text layer being typed in. The window draws it instead.
   public weak var hiding: Node?
@@ -47,14 +49,16 @@ public final class Painter {
     paths[blob] = out; return out
   }
   /// An image to decode, at the nearest size that is sharp enough rather than full resolution.
-  public struct ImageRequest: Hashable, Sendable { let name: String, side: Int; var key: NSString { "\(name)@\(side)" as NSString } }
+  public struct ImageRequest: Hashable, Sendable { let name: String, side: Int; var adjust: [Float]?; var key: NSString { "\(name)@\(side)\(adjust.map { "\($0)" } ?? "")" as NSString } }
   /// Results of decoding. nil means the image is absent or unreadable, so it is not asked for again.
   public typealias Decoded = [ImageRequest: CGImage?]
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
-  private struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, apart: ((() -> Void) -> Void)?, cancelled = false }
+  /// `root` is what is being drawn. While the background of a see-through layer is drawn, `stop` is that layer: everything from there on is left out.
+  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, apart: ((() -> Void) -> Void)?, cancelled = false
+    var root: Node?, stop: Node?, reached = false, ground: CGColor? }
 
-  func image(_ name: String, _ pixels: CGFloat) -> CGImage? {
-    let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048)
+  func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
+    let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, adjust: adjust)
     if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
     if let i = images.object(forKey: r.key) { job.held[r] = i; return i }
     job.missing.insert(r); return nil
@@ -79,10 +83,11 @@ public final class Painter {
   func decoded(_ r: ImageRequest) -> CGImage? { images.object(forKey: r.key) ?? autoreleasepool { decode(r) } }
   private func decode(_ r: ImageRequest) -> CGImage? {
     guard let d = try? archive.view("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
-      let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+      var i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+    if let v = r.adjust { i = adjusted(i, v) }
     images.setObject(i, forKey: r.key, cost: i.bytesPerRow * i.height); return i
   }
-  static let blends: [Int: CGBlendMode] = [2: .darken, 3: .multiply, 5: .colorBurn, 6: .lighten, 7: .screen, 8: .plusLighter, 9: .colorDodge, 10: .overlay,
+  static let blends: [Int: CGBlendMode] = [2: .darken, 3: .multiply, 4: .plusDarker, 5: .colorBurn, 6: .lighten, 7: .screen, 8: .plusLighter, 9: .colorDodge, 10: .overlay,
     11: .softLight, 12: .hardLight, 13: .difference, 14: .exclusion, 15: .hue, 16: .saturation, 17: .color, 18: .luminosity]
   let space = CGColorSpace(name: CGColorSpace.sRGB)!
   func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor { CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])! }
@@ -102,16 +107,14 @@ public final class Painter {
       case 1, 2, 3, 4:
         guard !p.stops.isEmpty, abs(p.transform.a * p.transform.d - p.transform.b * p.transform.c) > 1e-9,
           let g = CGGradient(colorsSpace: space, colors: p.stops.map { color($0.0, p.opacity) } as CFArray, locations: p.stops.map(\.1)) else { continue }
-        if p.type > 2 { skipped["angular/diamond gradient drawn as radial", default: 0] += 1 }
         c.scaleBy(x: w, y: h); c.concatenate(p.transform.inverted())
         let o: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation], m = CGPoint(x: 0.5, y: 0.5)
         if p.type == 1 { c.drawLinearGradient(g, start: CGPoint(x: 0, y: 0.5), end: CGPoint(x: 1, y: 0.5), options: o) }
+        else if p.type == 3 { turning(g, c) } else if p.type == 4 { diamond(g, c) }
         else { c.drawRadialGradient(g, startCenter: m, startRadius: 0, endCenter: m, endRadius: 0.5, options: o) }
       case 5:
         guard let id = p.image else { continue }
-        let q = c.ctm, z = sqrt(abs(q.a * q.d - q.b * q.c))
-        // Cropped and tiled images show only part of themselves, so ask for more detail.
-        guard let im = image(id, p.scaleMode == 3 ? 2048 : max(w, h) * z * (p.scaleMode == 0 ? 2 : 1.5)) else { continue }
+        guard let im = image(id, imagePixels(p, size, c), p.adjust) else { continue }
         c.setAlpha(p.opacity); c.interpolationQuality = .medium
         let iw = CGFloat(im.width), ih = CGFloat(im.height)
         var r = CGRect(x: 0, y: 0, width: w, height: h)
@@ -124,35 +127,18 @@ public final class Painter {
     }
   }
   public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION", "ELLIPSE"]
-  func box(_ n: Node) -> CGPath {
-    if n.p.type == "ELLIPSE" { return CGPath(ellipseIn: CGRect(origin: .zero, size: n.p.size ?? .zero), transform: nil) }
-    let s = n.p.size ?? .zero, m = min(s.width, s.height) / 2, r = (n.p.radii ?? [0, 0, 0, 0]).map { min(max($0, 0), m) }, p = CGMutablePath()
-    if r.allSatisfy({ $0 == 0 }) { p.addRect(CGRect(origin: .zero, size: s)); return p }
-    p.move(to: CGPoint(x: r[0], y: 0))
-    p.addArc(tangent1End: CGPoint(x: s.width, y: 0), tangent2End: CGPoint(x: s.width, y: s.height), radius: r[1])
-    p.addArc(tangent1End: CGPoint(x: s.width, y: s.height), tangent2End: CGPoint(x: 0, y: s.height), radius: r[2])
-    p.addArc(tangent1End: CGPoint(x: 0, y: s.height), tangent2End: .zero, radius: r[3])
-    p.addArc(tangent1End: .zero, tangent2End: CGPoint(x: s.width, y: 0), radius: r[0]); p.closeSubpath(); return p
-  }
   func tileScale(_ p: Paint, _ w: CGFloat) -> CGFloat { p.imageWidth > 0 && w > 0 ? p.imageWidth / w : 1 }
-  func shape(_ n: Node) -> CGPath? {
-    if n.p.fillGeo == nil, Self.boxes.contains(n.p.type ?? "") { return box(n) }
-    guard let g = n.p.fillGeo, !g.isEmpty else { return nil }
-    if g.count == 1 { return path(g[0].blob) }
-    let m = CGMutablePath(); for q in g { if let p = path(q.blob) { m.addPath(p) } }; return m
-  }
-
   private func heavy(_ g: PathRef) -> Bool { let b = scene.doc.blobs; return b.indices.contains(g.blob) && b[g.blob].count > 32 << 10 }
   public func draw(_ n: Node, _ c: CGContext) {
-    if job.cancelled || n === hiding { return }
+    if n === hiding { return }
+    if job.cancelled || job.reached { return }
+    if n === job.stop { job.reached = true; return }
     if let pause = job.pause, !pause() { job.cancelled = true; return }
     let p = n.p
     guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
     c.saveGState(); defer { c.restoreGState() }
     if let t = p.transform { c.concatenate(t) }
-    let size = p.size ?? .zero, page = p.type == "CANVAS", clips = n.clips
-    let bounds = CGRect(origin: .zero, size: size)
-    let fx = (p.effects ?? []).filter(\.visible)
+    let size = p.size ?? .zero, page = p.type == "CANVAS"
     if !page, !c.boundingBoxOfClipPath.intersects(n.extent) { return }
     let ctm = c.ctm, px = sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
     if !page, max(size.width, size.height) * px < 0.75 { return }
@@ -161,47 +147,55 @@ public final class Painter {
     let group = (p.opacity ?? 1) < 1 || Self.blends[p.blend ?? 0] != nil
     if group { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.normal) }
     defer { if group { c.endTransparencyLayer() } }
-    for e in fx where e.type > 1 { skipped["effect type \(e.type)", default: 0] += 1 }
-
-    let shadow = fx.first { $0.type == 1 && ($0.radius + abs($0.offset.x) + abs($0.offset.y)) * px >= 1 }
-    if let e = shadow {
-      let m = c.ctm, k = sqrt(abs(m.a * m.d - m.b * m.c))
-      c.saveGState(); c.setShadow(offset: CGSize(width: e.offset.x * k, height: -e.offset.y * k), blur: e.radius * k, color: color(e.color)); c.beginTransparencyLayer(auxiliaryInfo: nil)
+    let fx = page ? [] : (p.effects ?? []).filter(\.visible)
+    // Copies lie over each other from the first up.
+    if let list = p.copies { let at = list.flatMap { $0.places(size) }; layers(n, c, px, fx); for t in at where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
+    if fx.isEmpty { return layers(n, c, px, fx) }
+    if let e = fx.first(where: { $0.type == 2 }), blurred(n, c, e, px, { self.layers(n, $0, px, fx) }) { return }
+    layers(n, c, px, fx)
+  }
+  func path(_ n: Node, _ g: PathRef) -> CGPath? {
+    guard let k = n.p.geoScale, k != 1 else { return path(g.blob) }
+    var t = CGAffineTransform(scaleX: k, y: k); return path(g.blob)?.copy(using: &t)
+  }
+  /// The outlines a layer fills. A box without one is filled as a box.
+  func fills(_ n: Node, _ c: CGContext) {
+    let size = n.p.size ?? .zero
+    if let list = fillGeometry(n) { for g in list { if let s = path(n, g) { fill(c, s, g.evenOdd, n.p.fills ?? [], size, heavy: heavy(g)) } } }
+    else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, n.p.fills ?? [], size) }
+  }
+  /// Everything inside a layer, from the back: shadows, what shows through it, fills, contents, border.
+  private func layers(_ n: Node, _ c: CGContext, _ scale: CGFloat, _ fx: [Effect]) {
+    let p = n.p, size = p.size ?? .zero, page = p.type == "CANVAS", ctm = c.ctm, px = page ? scale : sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
+    if !fx.isEmpty {
+      if fx.contains(where: { $0.type == 1 }) {
+        if contentsWithShadow(n, c, fx, px, { self.layers(n, $0, px, fx.filter { $0.type != 1 }) }) { return }
+        dropShadows(n, c, fx, px)
+      }
+      if let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { backdrop(n, c, e, px) }
     }
-    if p.type == "TEXT" { text(n, c, size) }
-    else if !page, p.fillGeo == nil, Self.boxes.contains(p.type ?? "") { fill(c, box(n), false, p.fills ?? [], size) }
-    else if !page { for g in p.fillGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.fills ?? [], size, heavy: heavy(g)) } } }
-    if shadow != nil { c.endTransparencyLayer(); c.restoreGState() }
-    // Inner shadow: clip to the shape and let an inverted copy cast its shadow inward.
-    for e in fx where e.type == 0 && !page && (e.radius + abs(e.offset.x) + abs(e.offset.y)) * px >= 1 {
-      guard let s = shape(n) else { continue }
-      c.saveGState(); c.addPath(s); c.clip()
-      c.setShadow(offset: CGSize(width: e.offset.x * px, height: -e.offset.y * px), blur: e.radius * px, color: color(e.color))
-      let pad = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y) + 10
-      c.addRect(s.boundingBox.insetBy(dx: -pad, dy: -pad)); c.addPath(s)
-      c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath(using: .evenOdd); c.restoreGState()
+    if p.type == "TEXT" || p.type == "TEXT_PATH" { text(n, c, size) } else if !page { fills(n, c) }
+    if !fx.isEmpty {
+      innerShadows(n, c, fx, px)
+      for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, px) } else if e.type == 4 || e.type == 5 || e.type == 6 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
     }
-
     if p.type != "BOOLEAN_OPERATION", n.hasChildren, page || n.loaded || max(size.width, size.height) * px >= 8 {
       c.saveGState()
-      if clips { if let s = shape(n) { c.addPath(s); c.clip() } else { c.clip(to: bounds) } }
-      var masked = false
+      if n.clips { if let s = shape(n) { c.addPath(s); c.clip(using: rule(n)) } else { c.clip(to: CGRect(origin: .zero, size: size)) } }
+      var masked: Masked?
       if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true }
       for k in job.cancelled ? [] : n.children {
         if k.p.mask == true, k.p.visible != false {
-          if masked { c.restoreGState() }
-          c.saveGState(); masked = true
-          if let s = shape(k) { var t = k.p.transform ?? .identity; if let q = s.copy(using: &t) { c.addPath(q); c.clip() } } else { skipped["group mask", default: 0] += 1 }
-        } else { draw(k, c) }
+          if let m = masked { end(m, c) }
+          masked = begin(k, c)
+        } else if let m = masked { if let into = m.into { draw(k, into) } } else { draw(k, c) }
       }
-      if masked { c.restoreGState() }
+      if let m = masked { end(m, c) }
       c.restoreGState()
     }
-    if !page, p.strokeGeo == nil, p.fillGeo == nil, !(p.strokes ?? []).isEmpty, let w = p.strokeWeight, w > 0, Self.boxes.contains(p.type ?? "") {
-      c.saveGState(); let b = box(n); c.addPath(b); c.clip()
-      fill(c, b.copy(strokingWithWidth: w * 2, lineCap: .butt, lineJoin: .miter, miterLimit: 4), false, p.strokes ?? [], size); c.restoreGState()
-    }
-    if !page { for g in p.strokeGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } } }
+    if page { return }
+    if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
+    for g in p.strokeGeo ?? [] { if let s = path(n, g) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } }
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
     if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }
@@ -218,11 +212,17 @@ public final class Painter {
       if !y.isNaN { bars.append(CGRect(x: x0, y: y - big * 0.5, width: x1 - x0, height: big * 0.5)) }
       c.fill(bars); return
     }
-    guard let gs = n.p.glyphs else { skipped["text without outlines", default: 0] += 1; return }
-    let ids = n.p.charStyles ?? [], table = n.p.styleTable ?? [:], base = n.p.fills ?? []
+    guard n.p.glyphs != nil else { skipped["text without outlines", default: 0] += 1; return }
+    let table = n.p.styleTable ?? [:], base = n.p.fills ?? []
+    for (id, s) in runs(n) { fill(c, s, false, table[id] ?? base, size) }
+    for g in n.p.glyphs ?? [] where !g.emoji.isEmpty { emoji(g, c) }
+  }
+  /// Letters and the lines drawn with them, joined by style.
+  private func runs(_ n: Node) -> [Int: CGMutablePath] {
+    let gs = n.p.glyphs ?? [], ids = n.p.charStyles ?? [], table = n.p.styleTable ?? [:]
     var runs: [Int: CGMutablePath] = [:]
     for g in gs {
-      if !g.emoji.isEmpty { emoji(g, c); continue }
+      if !g.emoji.isEmpty { continue }
       guard let s = path(g.blob) else { continue }
       let t = CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)
       let id = g.char < ids.count ? ids[g.char] : 0
@@ -230,8 +230,10 @@ public final class Painter {
       if runs[key] == nil { runs[key] = CGMutablePath() }
       runs[key]!.addPath(s, transform: t)
     }
-    for (id, s) in runs { fill(c, s, false, table[id] ?? base, size) }
+    for d in n.p.decorations ?? [] { let key = table[d.style] == nil ? 0 : d.style; if runs[key] == nil { runs[key] = CGMutablePath() }; runs[key]!.addRects(d.rects) }
+    return runs
   }
+  func letters(_ n: Node) -> CGPath { let all = CGMutablePath(); for r in runs(n).values { all.addPath(r) }; return all }
   public static func bounds(_ n: Node) -> CGRect {
     n.children.filter { $0.p.visible != false }.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.p.transform ?? .identity)) }
   }
@@ -257,7 +259,8 @@ public final class Painter {
     guard w > 0, h > 0, w * h < 100_000_000, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
     // A pause can let another picture be drawn in the middle of this one.
     let outer = job; job = j; defer { job = outer }
-    c.setFillColor(CGColor(gray: 0.9, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    let ground = color((page.p.background ?? [0.9, 0.9, 0.9]).prefix(3) + [1]); job.root = page; job.ground = ground
+    c.setFillColor(ground); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -region.minX, y: -region.minY)
     draw(page, c); return job.cancelled ? nil : c.makeImage().map { ($0, job.missing, job.held) }
   }

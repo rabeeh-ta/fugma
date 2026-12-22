@@ -62,7 +62,8 @@ final class Harness {
             left -= 1; if let n { built[k] = n }
             let w = Date(); e.sync { page.children = built.sorted { $0.key < $1.key }.map(\.value) }
             if let n { let r = e.sync { n.extent.applying(n.p.transform ?? .identity) }; waits.append(Date().timeIntervalSince(w) * 1000)
-              for k in Set(tiles.keys).union(pending.keys) where rect(k).intersects(r) { stale.insert(k); pending[k] = nil }
+              let wide = e.sync { e.painter.affected(r) }
+              for k in Set(tiles.keys).union(pending.keys) where rect(k).intersects(wide) { stale.insert(k); pending[k] = nil }
               refresh() }
             if left == 0 { print(String(format: "layers ready: %.0f ms", now)); if pending.isEmpty { finish() } }
           } } }

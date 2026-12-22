@@ -21,7 +21,15 @@ if a.count > 2, a[2] == "outline" {   // figtool file outline : one checksum ove
   print("nodes", doc.nodes.count, "blobs", doc.blobs.count, "checksum", String(h, radix: 16), "pages", scene.pages); exit(0) }
 if a.count > 2, ["find", "findcheck", "library"].contains(a[2]) { browse(a, scene); exit(0) }
 if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool file arrangetest page out.fig [rounds] | pastetest page out.fig other.fig
+if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
+if a.count > 2, a[2] == "gaps" { try gaps(doc, scene); exit(0) }
+if a.count > 3, a[2] == "findlayers" { try find(doc, a[3]); exit(0) }
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }
+if a[2] == "schema" { showSchema(doc, Array(a[3...])); exit(0) }
+if a[2] == "shot" { try shots(scene, zip, Array(a[3...])); exit(0) }
+if a[2] == "look" { try look(scene, Array(a[3...])); exit(0) }
+if a[2] == "thumb" { try thumb(scene, zip, Int(a[3])!, a[4]); exit(0) }
+if a[2] == "fidelity" { try fidelity(scene, zip, Int(a[3])!); exit(0) }
 if a[2] == "fuzz" {   // figtool file fuzz rounds : damaged copies, in memory, must be refused or drawn, never crash
   var rng = SystemRandomNumberGenerator(), refused = 0, drawn = 0, late = 0
   func attempt(_ canvas: Data) {
@@ -102,6 +110,7 @@ if a[2] == "vars" {   // how stored paint colours compare with their resolved va
   print(tally); ex.forEach { print($0, $1) }; exit(0) }
 if a[2] == "guid" { for g in a[3...] { let q = g.split(separator: ":").map { UInt64($0)! }, id = q[0] << 32 | q[1]
   if let i = scene.heads.firstIndex(where: { $0.guid == id }) { print(try scene.dump(node: i, skip: ["editInfo", "pluginData"]), "\n") } else { print(g, "not found") } }; exit(0) }
+if a[2] == "all" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["pluginData", "editInfo"]), "\n") }; exit(0) }
 if a[2] == "dump" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["fillGeometry", "strokeGeometry", "derivedTextData", "pluginData", "derivedSymbolData", "editInfo"]), "\n") }; exit(0) }
 t = Date(); let page = try scene.page(Int(a[2])!); print("build page:", ms(t), "top-level:", page.children.count)
 let painter = Painter(scene, zip)

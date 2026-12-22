@@ -95,7 +95,7 @@ final class AgentEdits {
       self.record(back, name); self.settle(back, dirty) }
     editor.undo.setActionName(name)
   }
-  private func mark(_ n: Node, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex { r = r.union(n.extent.applying(n.toPage)) } }
+  private func mark(_ n: Node, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex { let a = n.extent.applying(n.toPage); r = r.union(editor.engine?.painter.affected(a) ?? a) } }
 
   // Bringing the window up to date without moving anything the person is using
   private var rows: [Node] = [], structure = false, waiting = false, stale = false

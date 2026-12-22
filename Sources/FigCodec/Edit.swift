@@ -90,7 +90,7 @@ extension Scene {
     case .strokeWeight(let v):
       let r = max(v, 0); w.float(r)
       try patch(n.index, ["strokeWeight": w.d, "borderStrokeWeightsIndependent": Data([0]), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
-      n.p.strokeWeight = r; n.p.fillGeo = nil; n.p.strokeGeo = nil
+      n.p.strokeWeight = r; n.p.sided = false; n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .paint(let list, let change):
       var raw = try rawPaints(n.index, list)
       func edit(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw FigError.truncated }; raw[i] = try rewrite("Paint", raw[i], ch) }

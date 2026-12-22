@@ -56,7 +56,7 @@ extension Editor {
     }
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
-  private func areas(_ l: [Node]) -> [CGRect] { engine?.sync { l.filter(attached).map { $0.extent.applying($0.toPage) } } ?? [] }
+  private func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { l.filter(attached).map { e.painter.affected($0.extent.applying($0.toPage)) } } } ?? [] }
   /// The layers that look different now: ones with new values, and ones that came or went.
   private func touched(_ s: Step) -> [Node] {
     engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
