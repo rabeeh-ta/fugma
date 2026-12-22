@@ -1,0 +1,216 @@
+import AppKit
+import FigCodec
+
+enum Look { static let ground = UI.c(236, 236, 231), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
+
+/// Owns the document on one background thread. Visible tiles always run before page building.
+final class Engine {
+  let archive: Archive, scene: Scene, painter: Painter
+  private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [() -> Void] = [], stopped = false
+  let access = NSRecursiveLock()
+  init(_ url: URL) throws {
+    archive = try Archive(url)
+    guard let c = try archive.read("canvas.fig") else { throw FigError.badHeader }
+    scene = try Scene(FigDocument(canvas: c)); painter = Painter(scene, archive)
+    let t = Thread { [weak self] in while let job = self?.next() { autoreleasepool { self?.access.lock(); job(); self?.access.unlock() } } }
+    t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()
+  }
+  private func next() -> (() -> Void)? {
+    lock.lock(); defer { lock.unlock() }
+    while urgent.isEmpty && later.isEmpty && !stopped { lock.wait() }
+    if stopped { return nil }
+    return urgent.isEmpty ? later.removeFirst() : urgent.removeFirst()
+  }
+  func run(urgent u: Bool, _ job: @escaping () -> Void) { lock.lock(); if u { urgent.append(job) } else { later.append(job) }; lock.signal(); lock.unlock() }
+  func dropBackground() { lock.lock(); later = []; lock.unlock() }
+  func stop() { lock.lock(); stopped = true; urgent = []; later = []; lock.signal(); lock.unlock() }
+  func sync<T>(_ f: () throws -> T) rethrows -> T { access.lock(); defer { access.unlock() }; return try f() }
+}
+
+final class Canvas: NSView {
+  struct Key: Hashable { let level, x, y: Int }
+  var engine: Engine?, page: Node?
+  var origin = CGPoint.zero, zoom: CGFloat = 1      // page point at top-left, view points per page unit
+  var selected: Node? { didSet { drawSelection() } }
+  var onSelect: (Node?) -> Void = { _ in }, onEdit: (Node, Edit) -> Void = { _, _ in }, onView: () -> Void = {}, onSharp: () -> Void = {}, onTool: (Bool) -> Void = { _ in }
+  private var tiles: [Key: CALayer] = [:], pending: [Key: Int] = [:], ticket = 0, stale = Set<Key>(), generation = 0
+  // Requests still worth drawing. Read by the drawing thread, which must never wait for the main thread.
+  private let liveLock = NSLock(); private var live = Set<Int>()
+  private func isLive(_ t: Int) -> Bool { liveLock.lock(); defer { liveLock.unlock() }; return live.contains(t) }
+  private let world = CALayer(), outline = CAShapeLayer(), handle = CAShapeLayer(), preview = CALayer()
+  private let hoverLine = CAShapeLayer(), badge = CATextLayer()
+  private var hovered: Node?
+  var hand = false { didSet { window?.invalidateCursorRects(for: self) } }
+  private var drag: (start: CGPoint, frame: CGRect, resize: Bool)?, panning = false, space = false, ghost: CGRect?
+  var idle: Bool { pending.isEmpty }
+  let tile: CGFloat = 512, budget = 100
+
+  override init(frame: NSRect) {
+    super.init(frame: frame); wantsLayer = true; layer!.backgroundColor = Look.ground.cgColor; layer!.masksToBounds = true
+    for l in [preview, world, hoverLine, outline, handle, badge] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
+    outline.fillColor = nil; outline.strokeColor = Look.accent.cgColor; outline.lineWidth = 1.5
+    handle.fillColor = NSColor.white.cgColor; handle.strokeColor = Look.accent.cgColor
+    hoverLine.fillColor = nil; hoverLine.strokeColor = UI.accent.withAlphaComponent(0.55).cgColor; hoverLine.lineWidth = 1
+    badge.font = NSFont.systemFont(ofSize: 11, weight: .semibold); badge.fontSize = 11; badge.alignmentMode = .center; badge.cornerRadius = 4; badge.backgroundColor = UI.accent.cgColor; badge.foregroundColor = NSColor.white.cgColor; badge.contentsScale = 2; badge.isHidden = true
+  }
+  required init?(coder: NSCoder) { nil }
+  override var isFlipped: Bool { true }
+  override var acceptsFirstResponder: Bool { true }
+  override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); refresh() }
+  var visiblePage: CGRect { CGRect(x: origin.x, y: origin.y, width: bounds.width / zoom, height: bounds.height / zoom) }
+
+  func show(preview im: CGImage?) { preview.contents = im; preview.frame = bounds; preview.isHidden = im == nil }
+  func reset() { generation += 1; hovered = nil; hoverLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; stale = []; selected = nil; liveLock.lock(); live = []; liveLock.unlock() }
+  func invalidate(_ r: CGRect) {
+    for k in Set(tiles.keys).union(pending.keys) where rect(k).intersects(r) { stale.insert(k); pending[k] = nil }
+    refresh()
+  }
+  private func size(_ level: Int) -> CGFloat { tile / pow(2, CGFloat(level)) }
+  private func rect(_ k: Key) -> CGRect { let s = size(k.level); return CGRect(x: CGFloat(k.x) * s, y: CGFloat(k.y) * s, width: s, height: s) }
+
+  func refresh() {
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
+    let back = window?.backingScaleFactor ?? 2, level = Int(ceil(log2(zoom * back) - 0.25)), s = size(level), v = visiblePage
+    world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
+    world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom))
+    guard page != nil, bounds.width > 1, let engine else { return }
+    var wanted: [Key] = []
+    for y in Int(floor(v.minY / s))...Int(floor(v.maxY / s)) { for x in Int(floor(v.minX / s))...Int(floor(v.maxX / s)) { wanted.append(Key(level: level, x: x, y: y)) } }
+    let mid = CGPoint(x: v.midX, y: v.midY)
+    wanted.sort { hypot(rect($0).midX - mid.x, rect($0).midY - mid.y) < hypot(rect($1).midX - mid.x, rect($1).midY - mid.y) }
+    let need = Set(wanted), gen = generation
+    for k in wanted where (tiles[k] == nil || stale.contains(k)) && pending[k] == nil {
+      ticket += 1; let t = ticket
+      pending[k] = t; stale.remove(k); liveLock.lock(); live.insert(t); liveLock.unlock()
+      let r = rect(k), page = self.page!
+      engine.run(urgent: true) { [weak self] in
+        guard let self else { return }
+        // Skip work the user has already scrolled past, and results replaced by a newer edit.
+        let im = self.isLive(t) ? engine.painter.render(page, r.insetBy(dx: -r.width / self.tile, dy: -r.width / self.tile), scale: self.tile / r.width) : nil
+        DispatchQueue.main.async {
+          guard self.generation == gen, self.pending[k] == t else { return }
+          self.pending[k] = nil
+          guard let im else { return }
+          self.place(k, im)
+        }
+      }
+    }
+    let wantedNow = Set(pending.filter { need.contains($0.key) }.values)
+    liveLock.lock(); live = wantedNow; liveLock.unlock()
+    // Other zoom levels stay underneath until the sharp tiles have arrived.
+    if tiles.count > budget || need.allSatisfy({ tiles[$0] != nil && !stale.contains($0) }) {
+      for (k, l) in tiles where !need.contains(k) && (k.level != level || tiles.count > budget) { l.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) }
+    }
+  }
+  private func place(_ k: Key, _ im: CGImage) {
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    let l = tiles[k] ?? CALayer()
+    if tiles[k] == nil { l.anchorPoint = .zero; let q = rect(k), o = q.width / tile; l.frame = q.insetBy(dx: -o, dy: -o); l.edgeAntialiasingMask = [];   // one shared pixel hides seams
+      l.zPosition = CGFloat(k.level); l.magnificationFilter = .linear; l.minificationFilter = .linear; world.addSublayer(l); tiles[k] = l }
+    l.contents = im
+    if pending.isEmpty { preview.isHidden = true; refresh(); onSharp() }
+  }
+  func setZoom(_ z: CGFloat, at p: CGPoint) {
+    let q = CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom)
+    zoom = min(max(z, 0.003), 64); origin = CGPoint(x: q.x - p.x / zoom, y: q.y - p.y / zoom); moved()
+  }
+  func fit(_ r: CGRect) {
+    guard !r.isNull, r.width > 0, r.height > 0, bounds.width > 100 else { return }
+    zoom = min(max(min((bounds.width - 80) / r.width, (bounds.height - 80) / r.height), 0.003), 4)
+    origin = CGPoint(x: r.midX - bounds.width / 2 / zoom, y: r.midY - bounds.height / 2 / zoom); moved()
+  }
+  private func moved() { if !preview.isHidden { preview.isHidden = true }; refresh(); onView() }
+
+  override func updateTrackingAreas() {
+    trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas()
+  }
+  override func resetCursorRects() { if hand { addCursorRect(bounds, cursor: .openHand) } }
+  private func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
+  private func hover(_ n: Node?) {
+    hovered = n; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    hoverLine.path = n.flatMap { $0 === selected ? nil : CGPath(rect: screen($0.pageFrame), transform: nil) }
+  }
+  override func mouseMoved(with e: NSEvent) {
+    // Never wait for a drawing in progress just to show a hover outline.
+    guard !hand, !space, let g = engine, g.access.try() else { return }
+    let n = find(pagePoint(e), deep: e.modifierFlags.contains(.command)); g.access.unlock()
+    if n !== hovered { hover(n) }
+  }
+  override func mouseExited(with e: NSEvent) { hover(nil) }
+  func drawSelection() {
+    if hovered != nil { hover(hovered) }
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    guard let n = selected else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
+    let f = ghost ?? n.pageFrame
+    let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
+    outline.path = CGPath(rect: r, transform: nil)
+    let size = "\(Field.text(Double(f.width))) × \(Field.text(Double(f.height)))", bw = CGFloat(size.count) * 6.6 + 12
+    badge.string = size; badge.isHidden = false; badge.frame = CGRect(x: r.midX - bw / 2, y: r.maxY + 7, width: bw, height: 17)
+    handle.path = canResize(n) ? CGPath(rect: CGRect(x: r.maxX - 4, y: r.maxY - 4, width: 8, height: 8), transform: nil) : nil
+  }
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && !n.hasChildren && ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME"].contains(n.p.type ?? "") }
+  func hit(_ p: CGPoint, deep: Bool) -> Node? { engine?.sync { find(p, deep: deep) } }
+  private func find(_ p: CGPoint, deep: Bool) -> Node? {
+    func go(_ n: Node, _ p: CGPoint) -> Node? {
+      guard n.p.visible != false, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
+      let q = p.applying(t.inverted()), inside = CGRect(origin: .zero, size: n.p.size ?? .zero).contains(q)
+      if n.clips && !inside { return nil }
+      if deep || n.p.type == "SECTION" || (n.parent?.p.type == "CANVAS" && n.p.type == "FRAME") || n.parent?.p.type == "SECTION" {
+        for k in n.children.reversed() { if let h = go(k, q) { return h } } }
+      return inside ? n : nil
+    }
+    for k in (page?.children ?? []).reversed() { if let h = go(k, p) { return h } }
+    return nil
+  }
+  func pagePoint(_ e: NSEvent) -> CGPoint { let p = convert(e.locationInWindow, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }
+  override func mouseDown(with e: NSEvent) {
+    window?.makeFirstResponder(self)
+    if space || hand { panning = true; NSCursor.closedHand.push(); return }
+    let p = pagePoint(e)
+    if let n = selected, canResize(n) { let f = n.pageFrame; if hypot(p.x - f.maxX, p.y - f.maxY) * zoom < 9 { drag = (p, f, true); return } }
+    let n = hit(p, deep: e.modifierFlags.contains(.command) || e.clickCount > 1)
+    selected = n; onSelect(n); if let n, !n.insideInstance, n.p.type != "SECTION" { drag = (p, n.pageFrame, false) }
+  }
+  override func mouseDragged(with e: NSEvent) {
+    if panning { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved(); return }
+    guard let d = drag else { return }
+    let p = pagePoint(e), dx = (p.x - d.start.x).rounded(), dy = (p.y - d.start.y).rounded()
+    if ghost == nil, hypot(dx, dy) * zoom < 3 { return }
+    ghost = d.resize ? CGRect(x: d.frame.minX, y: d.frame.minY, width: max(1, d.frame.width + dx), height: max(1, d.frame.height + dy)) : d.frame.offsetBy(dx: dx, dy: dy)
+    drawSelection()
+  }
+  override func mouseUp(with e: NSEvent) {
+    if panning { panning = false; NSCursor.pop(); return }
+    if let d = drag, let g = ghost, let n = selected {
+      ghost = nil
+      if d.resize { onEdit(n, .resize(g.size)) } else { nudge(n, g.minX - d.frame.minX, g.minY - d.frame.minY) }
+    }
+    drag = nil; ghost = nil; drawSelection()
+  }
+  func nudge(_ n: Node, _ dx: CGFloat, _ dy: CGFloat) {
+    var up = n.parent?.toPage ?? .identity; up.tx = 0; up.ty = 0
+    let v = CGPoint(x: dx, y: dy).applying(up.inverted()), t = n.p.transform ?? .identity
+    onEdit(n, .move(CGPoint(x: t.tx + v.x, y: t.ty + v.y)))
+  }
+  override func scrollWheel(with e: NSEvent) {
+    if e.modifierFlags.contains(.command) { setZoom(zoom * exp(e.scrollingDeltaY * 0.01), at: convert(e.locationInWindow, from: nil)); return }
+    let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 12
+    origin.x -= e.scrollingDeltaX * k / zoom; origin.y -= e.scrollingDeltaY * k / zoom; moved()
+  }
+  override func magnify(with e: NSEvent) { setZoom(zoom * (1 + e.magnification), at: convert(e.locationInWindow, from: nil)) }
+  override func keyDown(with e: NSEvent) {
+    let step: CGFloat = e.modifierFlags.contains(.shift) ? 10 : 1
+    switch e.keyCode {
+    case 49: if !space { space = true; NSCursor.openHand.set() }
+    case 9 where !e.modifierFlags.contains(.command): onTool(false)
+    case 4 where !e.modifierFlags.contains(.command): onTool(true)
+    case 53: selected = nil; onSelect(nil)
+    case 123, 124, 125, 126:
+      guard let n = selected, !n.insideInstance else { return }
+      nudge(n, e.keyCode == 123 ? -step : e.keyCode == 124 ? step : 0, e.keyCode == 126 ? -step : e.keyCode == 125 ? step : 0)
+    case 18 where e.modifierFlags.contains(.shift): if let p = page { fit(Painter.bounds(p)) }
+    case 19 where e.modifierFlags.contains(.shift): if let n = selected { fit(n.pageFrame) }
+    default: super.keyDown(with: e) }
+  }
+  override func keyUp(with e: NSEvent) { if e.keyCode == 49 { space = false; NSCursor.arrow.set() } else { super.keyUp(with: e) } }
+}

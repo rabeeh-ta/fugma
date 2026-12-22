@@ -1,0 +1,70 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import FigCodec
+// figtool <file.fig>                         list pages
+// figtool <file.fig> <page> <out.png> [frame] render a page, or its nth top-level layer
+func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSince(t) * 1000) }
+let a = CommandLine.arguments
+var t = Date()
+let zip = try Archive(URL(fileURLWithPath: a[1]))
+guard let canvas = try zip.read("canvas.fig") else { fatalError("no canvas.fig in archive") }
+let doc = try FigDocument(canvas: canvas), scene = try Scene(doc)
+print("open:", ms(t))
+if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }
+if a[2] == "tree" {   // figtool file tree page layer child depth-limit
+  let q = try scene.page(Int(a[3])!).children[Int(a[4])!].children[Int(a[5])!].children[Int(a[6])!]
+  func show(_ n: Node, _ d: Int) {
+    let f = (n.p.fills ?? []).map { "t\($0.type)\($0.visible ? "" : "-off") " + $0.color.map { String(format: "%.2f", Double($0)) }.joined(separator: ",") }
+    print(String(repeating: "  ", count: d), "#\(n.index)", n.p.type ?? "?", "'\(n.p.name ?? "")'", n.p.visible == false ? "HIDDEN" : "", n.p.size.map { "\(Int($0.width))x\(Int($0.height))" } ?? "", f)
+    if n.p.visible != false { for k in n.children { show(k, d + 1) } } }
+  show(q, 0); exit(0)
+}
+if a[2] == "edittest" {   // figtool file edittest nodeIndex out.fig
+  let i = Int(a[3])!, n = try scene.layer(i), before = n.p
+  try scene.edit(n, .move(CGPoint(x: 123.5, y: -7))); try scene.edit(n, .opacity(0.25)); try scene.edit(n, .rename("Edited ✓")); try scene.edit(n, .fill([1, 0, 0, 1]))
+  try scene.export(from: zip, to: URL(fileURLWithPath: a[4]))
+  let z2 = try Archive(URL(fileURLWithPath: a[4])), d2 = try FigDocument(canvas: z2.read("canvas.fig")!), s2 = try Scene(d2), m = try s2.layer(i)
+  print("before:", before.name ?? "", before.transform!.tx, before.transform!.ty, before.opacity ?? 1)
+  print("after reopen:", m.p.name ?? "", m.p.transform!.tx, m.p.transform!.ty, m.p.opacity ?? 1, m.p.fills?.first?.color ?? [])
+  var changed = 0; for k in d2.nodes.indices where d2.message[d2.nodes[k]] != doc.message[doc.nodes[k]] { changed += 1 }
+  print("layers:", d2.nodes.count, "of", doc.nodes.count, "| layers whose bytes changed:", changed, "| files in archive:", z2.entries.count, "of", zip.entries.count)
+  exit(0) }
+if a[2] == "toolstest" {   // figtool file toolstest nodeIndex out.fig : every editing tool, then reopen
+  let i = Int(a[3])!, n = try scene.layer(i), n0 = (n.p.fills ?? []).count, k0 = (n.p.strokes ?? []).count
+  let turn = CGAffineTransform(rotationAngle: .pi / 6).concatenating(CGAffineTransform(translationX: 40, y: 50))
+  for e: Edit in [.transform(turn), .radius(12), .paint(.fills, .add), .paint(.fills, .color(n0, [0, 0.5, 1])), .paint(.fills, .opacity(n0, 0.5)), .paint(.fills, .visible(n0, false)), .paint(.strokes, .add), .strokeWeight(3)] { try scene.edit(n, e) }
+  try scene.export(from: zip, to: URL(fileURLWithPath: a[4]))
+  let d2 = try FigDocument(canvas: Archive(URL(fileURLWithPath: a[4])).read("canvas.fig")!), m = try Scene(d2).layer(i).p, f = m.fills ?? []
+  func near(_ x: CGFloat, _ y: CGFloat) -> Bool { abs(x - y) < 0.001 }
+  print("rotation:", near(m.transform!.b, turn.b) && near(m.transform!.tx, 40), "| radius:", m.radii ?? [], "| fills:", n0, "->", f.count, "| new fill:", f.last.map { near($0.color[1], 0.5) && near($0.opacity, 0.5) && !$0.visible } ?? false, "| strokes:", k0, "->", m.strokes?.count ?? 0, "weight", m.strokeWeight ?? 0)
+  try scene.edit(n, .paint(.fills, .remove(n0))); print("remove fill:", (n.p.fills ?? []).count == n0)
+  var changed = 0; for k in d2.nodes.indices where d2.message[d2.nodes[k]] != doc.message[doc.nodes[k]] { changed += 1 }; print("layers changed:", changed); exit(0) }
+if a[2] == "vars" {   // how stored paint colours compare with their resolved variables
+  var tally: [String: Int] = [:], ex: [String: String] = [:]
+  for i in scene.heads.indices { for p in (try scene.paints(i)) { guard let g = p.colorVar else { continue }
+    guard let v = scene.variable(g) else { tally["unresolved", default: 0] += 1; continue }
+    let rgb = Swift.zip(v, p.color).prefix(3).allSatisfy { abs($0 - $1) < 0.01 }, al = abs(v[3] - p.opacity * p.color[3]) < 0.01
+    let k = "rgb \(rgb ? "same" : "DIFF") alpha \(al ? "same" : "DIFF")"; tally[k, default: 0] += 1
+    if ex[k] == nil { ex[k] = "var \(g >> 32):\(g & 0xffffffff) \(v) stored \(p.color) x \(p.opacity)" } } }
+  print(tally); ex.forEach { print($0, $1) }; exit(0) }
+if a[2] == "guid" { for g in a[3...] { let q = g.split(separator: ":").map { UInt64($0)! }, id = q[0] << 32 | q[1]
+  if let i = scene.heads.firstIndex(where: { $0.guid == id }) { print(try scene.dump(node: i, skip: ["editInfo", "pluginData"]), "\n") } else { print(g, "not found") } }; exit(0) }
+if a[2] == "dump" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["fillGeometry", "strokeGeometry", "derivedTextData", "pluginData", "derivedSymbolData", "editInfo"]), "\n") }; exit(0) }
+t = Date(); let page = try scene.page(Int(a[2])!); print("build page:", ms(t), "top-level:", page.children.count)
+let painter = Painter(scene, zip)
+var region = Painter.bounds(page)
+if a.count > 4 { let k = page.children[Int(a[4])!]; print("layer:", k.p.name ?? ""); region = CGRect(origin: .zero, size: k.p.size!).applying(k.p.transform!) }
+if a.count > 5 { let o = page.children[Int(a[4])!], k = o.children[Int(a[5])!]
+  print("inside:", k.p.name ?? ""); region = CGRect(origin: .zero, size: k.p.size!).applying(k.p.transform!.concatenating(o.p.transform!))
+  if a.count > 6 { let j = k.children[Int(a[6])!]; print("inside:", j.p.name ?? ""); region = CGRect(origin: .zero, size: j.p.size!).applying(j.p.transform!.concatenating(k.p.transform!).concatenating(o.p.transform!)) } }
+print("region:", region)
+if region.isNull || region.isEmpty { print("empty page, nothing to draw"); exit(0) }
+let scale = min(2, 1600 / max(region.width, region.height))
+for pass in ["first draw:", "second draw:"] {
+  painter.skipped = [:]; painter.drawn = 0; t = Date()
+  let im = painter.render(page, region, scale: scale)!
+  print(pass, ms(t), "layers:", painter.drawn, "not fully supported:", painter.skipped)
+  let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: a[3]) as CFURL, "public.png" as CFString, 1, nil)!
+  CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d)
+}

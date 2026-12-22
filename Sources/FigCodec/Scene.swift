@@ -1,0 +1,398 @@
+import Foundation
+import CoreGraphics
+
+public typealias GUID = UInt64
+public struct Paint { public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
+  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0 }
+public struct Effect { public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25] }
+public struct PathRef { public var blob = -1, evenOdd = false }
+public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0 }
+public struct PropRef { var def: GUID = 0, field = "" }
+public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [Glyph]? }
+
+/// Copy-on-write handle: thousands of copies of one component share a single record until one differs.
+@dynamicMemberLookup public struct Props {
+  final class Box { var d: PropsData; init(_ d: PropsData) { self.d = d } }
+  private var box = Box(PropsData())
+  public init() {}
+  public subscript<T>(dynamicMember k: WritableKeyPath<PropsData, T>) -> T {
+    @inline(__always) get { box.d[keyPath: k] }
+    @inline(__always) _modify { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; yield &box.d[keyPath: k] }
+  }
+  mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
+}
+/// Every field is optional so the same type describes nodes, overrides and derived data.
+public struct PropsData {
+  public var guid: GUID?, type: String?, name: String?, visible: Bool?, opacity: CGFloat?, blend: Int?, size: CGSize?, transform: CGAffineTransform?
+  public var fills: [Paint]?, strokes: [Paint]?, fillGeo: [PathRef]?, strokeGeo: [PathRef]?, effects: [Effect]?, noClip: Bool?, resizeToFit: Bool?, mask: Bool?
+  public var symbol: GUID?, swapped: GUID?, overrides: [Props]?, derived: [Props]?, path: [GUID]?, overrideKey: GUID?
+  public var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, fillStyle: GUID?, strokeStyle: GUID?, styleID: Int?
+  public var radii: [CGFloat]?, strokeWeight: CGFloat?
+  public var font: [String]?, fontSize: CGFloat?, stack: Int?, gap: CGFloat?
+  public var assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?
+  mutating func merge(_ o: PropsData) {
+    if let v = o.font { font = v }
+    if let v = o.fontSize { fontSize = v }
+    if let v = o.stack { stack = v }
+    if let v = o.gap { gap = v }
+    if let v = o.radii { radii = v }
+    if let v = o.strokeWeight { strokeWeight = v }
+    if let v = o.name { name = v }
+    if let v = o.visible { visible = v }
+    if let v = o.opacity { opacity = v }
+    if let v = o.blend { blend = v }
+    if let v = o.size { size = v }
+    if let v = o.transform { transform = v }
+    if let v = o.fills { fills = v }
+    if let v = o.strokes { strokes = v }
+    if let v = o.fillGeo { fillGeo = v }
+    if let v = o.strokeGeo { strokeGeo = v }
+    if let v = o.effects { effects = v }
+    if let v = o.noClip { noClip = v }
+    if let v = o.mask { mask = v }
+    if let v = o.swapped { swapped = v }
+    if let v = o.text { text = v }
+    if let v = o.charStyles { charStyles = v }
+    if let v = o.styleTable { styleTable = v }
+    if let v = o.glyphs { glyphs = v }
+    if o.fills != nil && o.fillStyle == nil { fillStyle = nil } else if let v = o.fillStyle { fillStyle = v }
+    if o.strokes != nil && o.strokeStyle == nil { strokeStyle = nil } else if let v = o.strokeStyle { strokeStyle = v }
+    if let a = o.assigns { assigns = (assigns ?? [:]).merging(a) { $1 } }
+  }
+}
+public final class Node {
+  public var p: Props; public let index: Int
+  public internal(set) weak var parent: Node?
+  /// Layers inside a component instance are shared, so they are view-only for now.
+  public internal(set) var insideInstance = false
+  /// Contents are built on first use, so off-screen and tiny layers cost almost nothing.
+  var loader: (() throws -> [Node])?
+  private var built: [Node] = []
+  public internal(set) var hasChildren = false
+  public var loaded: Bool { loader == nil }
+  public var children: [Node] {
+    get { if let l = loader { loader = nil; children = (try? l()) ?? [] }; return built }
+    set { loader = nil; built = newValue; hasChildren = !newValue.isEmpty; for c in newValue { c.parent = self }; dirty() }
+  }
+  var cachedExtent: CGRect?
+  init(_ p: Props, _ i: Int) { self.p = p; index = i }
+  public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
+  /// Everything this layer can paint, in its own coordinates.
+  public var extent: CGRect {
+    if let e = cachedExtent { return e }
+    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -32, dy: -32)
+    for e in p.effects ?? [] where e.visible { let d = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y); r = r.insetBy(dx: -d, dy: -d) }
+    if !loaded {   // unknown contents may overflow: be generous, and do not remember the guess
+      if !clips { r = r.insetBy(dx: -r.width / 2 - 200, dy: -r.height / 2 - 200) }
+      return r
+    }
+    if !clips { for c in children where c.p.visible != false { r = r.union(c.extent.applying(c.p.transform ?? .identity)) } }
+    cachedExtent = r; return r
+  }
+  public func dirty() { var n: Node? = self; while let k = n { k.cachedExtent = nil; n = k.parent } }
+  public var toPage: CGAffineTransform {
+    var t = p.transform ?? .identity, n = parent
+    while let k = n { if let u = k.p.transform { t = t.concatenating(u) }; n = k.parent }
+    return t
+  }
+  public var pageFrame: CGRect { CGRect(origin: .zero, size: p.size ?? .zero).applying(toPage) }
+}
+
+extension Reader {
+  mutating func float() throws -> CGFloat {
+    let b0 = try byte(); if b0 == 0 { return 0 }
+    let v = UInt32(b0) | UInt32(try byte()) << 8 | UInt32(try byte()) << 16 | UInt32(try byte()) << 24
+    return CGFloat(Float(bitPattern: v << 23 | v >> 9))
+  }
+  mutating func bool() throws -> Bool { try byte() != 0 }
+  mutating func guid() throws -> GUID { let s = try varuint(); return UInt64(s & 0xffffffff) << 32 | UInt64(try varuint() & 0xffffffff) }
+  mutating func point() throws -> CGPoint { let x = try float(); return CGPoint(x: x, y: try float()) }
+  mutating func color() throws -> [CGFloat] { [try float(), try float(), try float(), try float()] }
+  mutating func matrix() throws -> CGAffineTransform {
+    let v = [try float(), try float(), try float(), try float(), try float(), try float()]
+    return CGAffineTransform(a: v[0], b: v[3], c: v[1], d: v[4], tx: v[2], ty: v[5])
+  }
+  mutating func list<T>(_ f: (inout Reader) throws -> T) throws -> [T] {
+    let n = try varuint(); var o: [T] = []; for _ in 0..<n { o.append(try f(&self)) }; return o
+  }
+}
+
+/// Document tree. Only guid/type/name/parent are read on open; nodes are decoded when a page is shown.
+public final class Scene {
+  public let doc: FigDocument
+  public struct Head { public var guid: GUID = 0, parent: GUID = 0, order = "", type = 0, name = "" }
+  public private(set) var heads: [Head] = []
+  var byGUID: [GUID: Int] = [:], kids: [GUID: [Int]] = [:], cache: [Int: Props] = [:]
+  let typeNames: [Int: String], propFields: [Int: String]
+  final class Table { let d: [[GUID]: Props]; init(_ d: [[GUID]: Props]) { self.d = d } }
+  var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
+  var tables: [Int: (over: Table, derived: Table)] = [:]
+  public var pages: [Int] = []
+
+  public init(_ d: FigDocument) throws {
+    doc = d
+    typeNames = Dictionary(d.schema.defs[d.schema.index["NodeType"]!].fields.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+    propFields = Dictionary((d.schema.index["ComponentPropNodeField"].map { d.schema.defs[$0].fields } ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+    let n = d.nodes.count, parts = min(8, max(1, n / 2000))
+    var found = [(heads: [Head], keys: [(String, GUID)], error: Error?)](repeating: ([], [], nil), count: parts)
+    let nc = d.schema.defs[d.schema.index["NodeChange"]!].fields
+    func id(_ n: String) -> Int { nc.first { $0.name == n }?.id ?? -1 }
+    let g = id("guid"), pa = id("parentIndex"), ty = id("type"), na = id("name")
+    let vk = id("key"), varType = typeNames.first { $0.value == "VARIABLE" }?.key ?? -1
+    // Records are independent, so read them on every core.
+    found.withUnsafeMutableBufferPointer { out in
+      let slots = SendableSlots(out.baseAddress!)
+      DispatchQueue.concurrentPerform(iterations: parts) { k in
+        var hs: [Head] = [], keys: [(String, GUID)] = [], err: Error?
+        let lo = n * k / parts, hi = n * (k + 1) / parts; hs.reserveCapacity(hi - lo)
+        do { for i in lo..<hi {
+          var h = Head(), key: String?
+          try d.visit(i) { f, r in
+            switch f.id { case g: h.guid = try r.guid(); case pa: h.parent = try r.guid(); h.order = try r.string()
+            case ty: h.type = try r.varuint(); case na: h.name = try r.string(); case vk: key = try r.string(); default: break }
+          }
+          if let key, h.type == varType { keys.append((key, h.guid)) }
+          hs.append(h)
+        } } catch { err = error }
+        slots.p[k] = (hs, keys, err)
+      }
+    }
+    for f in found { if let e = f.error { throw e } }
+    heads.reserveCapacity(n)
+    for f in found { heads += f.heads; for (k, g) in f.keys { varKeys[k] = g } }
+    for (i, h) in heads.enumerated() { byGUID[h.guid] = i }
+    for (i, h) in heads.enumerated() { kids[h.parent, default: []].append(i) }
+    for k in kids.keys { kids[k]!.sort { heads[$0].order.utf8.lexicographicallyPrecedes(heads[$1].order.utf8) } }
+    pages = try heads.indices.filter { try typeNames[heads[$0].type] == "CANVAS" && load($0).visible != false }.sorted { heads[$0].order.utf8.lexicographicallyPrecedes(heads[$1].order.utf8) }
+  }
+
+  func each(_ def: String, _ r: inout Reader, _ body: (String, inout Reader) throws -> Void) throws {
+    guard let di = doc.schema.index[def] else { throw FigError.badSchema(def) }
+    while true {
+      let id = try r.varuint(); if id == 0 { return }
+      let f = try doc.schema.field(di, id)
+      let start = r.pos; try body(f.name, &r); if r.pos == start { try doc.schema.skip(f, &r) }
+    }
+  }
+  func paint(_ r: inout Reader) throws -> Paint {
+    var p = Paint()
+    try each("Paint", &r) { n, r in switch n {
+      case "type": p.type = try r.varuint()
+      case "color": p.color = try r.color()
+      case "opacity": p.opacity = try r.float()
+      case "visible": p.visible = try r.bool()
+      case "blendMode": p.blend = try r.varuint()
+      case "colorVar": p.colorVar = try self.alias(&r).alias
+      case "stops": p.stops = try r.list { (try $0.color(), try $0.float()) }
+      case "transform": p.transform = try r.matrix()
+      case "imageScaleMode": p.scaleMode = try r.varuint()
+      case "scale": p.scale = try r.float()
+      case "originalImageWidth": p.imageWidth = CGFloat(try r.varuint())
+      case "image": try each("Image", &r) { n, r in if n == "hash" { p.image = try r.list { try $0.byte() }.map { String(format: "%02x", $0) }.joined() } }
+      default: break } }
+    if let g = p.colorVar, let v = variable(g) { p.color = [v[0], v[1], v[2], p.color[3]] }   // layer keeps its own opacity
+    return p
+  }
+  /// Reads a VariableData: either a link to another variable or a literal colour.
+  func alias(_ r: inout Reader) throws -> (alias: GUID?, color: [CGFloat]?) {
+    var out: (alias: GUID?, color: [CGFloat]?) = (nil, nil)
+    try each("VariableData", &r) { n, r in if n == "value" { try self.each("VariableAnyValue", &r) { n, r in
+      if n == "colorValue" { out.color = try r.color() }
+      if n == "alias" { try self.each("VariableID", &r) { n, r in
+        if n == "guid" { out.alias = try r.guid() }
+        if n == "assetRef" { try self.each("AssetRef", &r) { n, r in if n == "key" { out.alias = self.varKeys[try r.string()] } } } } } } } }
+    return out
+  }
+  /// Follows a colour variable to its literal value in the collection's default mode.
+  public func variable(_ g: GUID, _ depth: Int = 0) -> [CGFloat]? {
+    if let c = varCache[g] { return c }
+    guard depth < 16, let i = byGUID[g] else { return nil }
+    var set: GUID?, values: [(GUID, GUID?, [CGFloat]?)] = [], result: [CGFloat]?
+    try? doc.visit(i) { f, r in
+      if f.name == "variableSetID" { try self.each("VariableSetID", &r) { n, r in if n == "guid" { set = try r.guid() } } }
+      if f.name == "variableDataValues" { try self.each("VariableDataValues", &r) { n, r in if n == "entries" { _ = try r.list { r in
+        var m: GUID = 0, v: (alias: GUID?, color: [CGFloat]?) = (nil, nil)
+        try self.each("VariableDataValuesEntry", &r) { n, r in if n == "modeID" { m = try r.guid() } else if n == "variableData" { v = try self.alias(&r) } }
+        values.append((m, v.alias, v.color)) } } } }
+    }
+    var modes: [(GUID, String)] = []
+    if let s = set, let si = byGUID[s] { try? doc.visit(si) { f, r in if f.name == "variableSetModes" { _ = try r.list { r in
+      var id: GUID = 0, o = ""
+      try self.each("VariableSetMode", &r) { n, r in if n == "id" { id = try r.guid() } else if n == "sortPosition" { o = try r.string() } }
+      modes.append((id, o)) } } } }
+    let first = modes.min { $0.1.utf8.lexicographicallyPrecedes($1.1.utf8) }?.0
+    if let v = values.first(where: { $0.0 == first }) ?? values.first { result = v.2 ?? v.1.flatMap { variable($0, depth + 1) } }
+    if let c = result { varCache[g] = c }
+    return result
+  }
+  func effect(_ r: inout Reader) throws -> Effect {
+    var e = Effect()
+    try each("Effect", &r) { n, r in switch n {
+      case "type": e.type = try r.varuint(); case "color": e.color = try r.color(); case "offset": e.offset = try r.point()
+      case "radius": e.radius = try r.float(); case "visible": e.visible = try r.bool(); default: break } }
+    return e
+  }
+  func geo(_ r: inout Reader) throws -> [PathRef] { try r.list { r in
+    var p = PathRef()
+    try self.each("Path", &r) { n, r in if n == "commandsBlob" { p.blob = try r.varuint() } else if n == "windingRule" { p.evenOdd = try r.varuint() == 1 } }
+    return p } }
+  func glyphs(_ def: String, _ r: inout Reader) throws -> [Glyph]? {
+    var out: [Glyph]?
+    try each(def, &r) { n, r in if n == "glyphs" { out = try r.list { r in
+      var g = Glyph()
+      try self.each("Glyph", &r) { n, r in switch n {
+        case "commandsBlob": g.blob = try r.varuint(); case "position": g.position = try r.point(); case "fontSize": g.size = try r.float()
+        case "firstCharacter": g.char = try r.varuint(); case "styleID": g.style = try r.varuint(); case "rotation": g.rotation = try r.float(); default: break } }
+      return g } } }
+    return out
+  }
+  func textData(_ r: inout Reader, _ p: inout Props) throws {
+    try each("TextData", &r) { n, r in switch n {
+      case "characters": p.text = try r.string()
+      case "characterStyleIDs": p.charStyles = try r.list { try $0.varuint() }
+      case "styleOverrideTable":
+        var t: [Int: [Paint]] = [:]
+        for s in try r.list({ try self.props(&$0) }) { if let id = s.styleID, let f = self.styled(s.fillStyle) ?? s.fills { t[id] = f } }
+        p.styleTable = t
+      default: break } }
+  }
+  func style(_ r: inout Reader) throws -> GUID? { var g: GUID?; try each("StyleId", &r) { n, r in if n == "guid" { g = try r.guid() } }; return g }
+  func value(_ r: inout Reader) throws -> PropValue {
+    var v = PropValue()
+    try each("ComponentPropValue", &r) { n, r in switch n {
+      case "boolValue": v.bool = try r.bool(); case "guidValue": v.guid = try r.guid()
+      case "textValue": var p = Props(); try self.textData(&r, &p); v.text = p.text
+      default: break } }
+    return v
+  }
+  func props(_ r: inout Reader) throws -> Props {
+    var p = Props()
+    let fields = propFields
+    try each("NodeChange", &r) { n, r in switch n {
+      case "guid": p.guid = try r.guid()
+      case "type": p.type = self.typeNames[try r.varuint()]
+      case "name": p.name = try r.string()
+      case "visible": p.visible = try r.bool()
+      case "opacity": p.opacity = try r.float()
+      case "cornerRadius": let v = try r.float(); if p.radii == nil { p.radii = [v, v, v, v] }
+      case "rectangleTopLeftCornerRadius": p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![0] = try r.float()
+      case "rectangleTopRightCornerRadius": p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![1] = try r.float()
+      case "rectangleBottomRightCornerRadius": p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![2] = try r.float()
+      case "rectangleBottomLeftCornerRadius": p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![3] = try r.float()
+      case "strokeWeight": p.strokeWeight = try r.float()
+      case "fontName": p.font = [try r.string(), try r.string(), try r.string()]
+      case "fontSize": p.fontSize = try r.float()
+      case "stackMode": p.stack = try r.varuint()
+      case "stackSpacing": p.gap = try r.float()
+      case "blendMode": p.blend = try r.varuint()
+      case "size": let s = try r.point(); p.size = CGSize(width: s.x, height: s.y)
+      case "transform": p.transform = try r.matrix()
+      case "fillPaints": p.fills = try r.list { try self.paint(&$0) }
+      case "strokePaints": p.strokes = try r.list { try self.paint(&$0) }
+      case "fillGeometry": p.fillGeo = try self.geo(&r)
+      case "strokeGeometry": p.strokeGeo = try self.geo(&r)
+      case "effects": p.effects = try r.list { try self.effect(&$0) }
+      case "frameMaskDisabled": p.noClip = try r.bool()
+      case "resizeToFit": p.resizeToFit = try r.bool()
+      case "mask": p.mask = try r.bool()
+      case "overrideKey": p.overrideKey = try r.guid()
+      case "overriddenSymbolID": p.swapped = try r.guid()
+      case "styleID": p.styleID = try r.varuint()
+      case "styleIdForFill": p.fillStyle = try self.style(&r)
+      case "styleIdForStrokeFill": p.strokeStyle = try self.style(&r)
+      case "guidPath": try self.each("GUIDPath", &r) { n, r in if n == "guids" { p.path = try r.list { try $0.guid() } } }
+      case "derivedSymbolData": p.derived = try r.list { try self.props(&$0) }
+      case "symbolData": try self.each("SymbolData", &r) { n, r in
+        if n == "symbolID" { p.symbol = try r.guid() } else if n == "symbolOverrides" { p.overrides = try r.list { try self.props(&$0) } } }
+      case "textData": try self.textData(&r, &p)
+      case "derivedTextData": p.glyphs = try self.glyphs("DerivedTextData", &r)
+      case "componentPropRefs": p.refs = try r.list { r in
+        var c = PropRef()
+        try self.each("ComponentPropRef", &r) { n, r in if n == "defID" { c.def = try r.guid() } else if n == "componentPropNodeField" { c.field = fields[try r.varuint()] ?? "" } }
+        return c }
+      case "componentPropAssignments":
+        var a: [GUID: PropValue] = [:]
+        _ = try r.list { r in
+          var id: GUID = 0, v = PropValue()
+          try self.each("ComponentPropAssignment", &r) { n, r in switch n { case "defID": id = try r.guid(); case "value": let n = try self.value(&r); v.bool = v.bool ?? n.bool; v.text = v.text ?? n.text; v.guid = v.guid ?? n.guid
+            case "varValue": try self.each("VariableData", &r) { n, r in if n == "value" { try self.each("VariableAnyValue", &r) { n, r in switch n {
+              case "boolValue": v.bool = try r.bool()
+              case "textValue": v.text = try r.string()
+              case "textDataValue": var q = Props(); try self.textData(&r, &q); v.text = q.text
+              case "symbolIdValue": try self.each("SymbolId", &r) { n, r in if n == "guid" { v.guid = try r.guid() } }
+              default: break } } } }
+            case "legacyDerivedTextData": v.glyphs = try self.glyphs("DerivedTextData", &r); default: break } }
+          a[id] = v }
+        p.assigns = a
+      default: break } }
+    return p
+  }
+  func load(_ i: Int) throws -> Props {
+    if let c = cache[i] { return c }
+    let p = try doc.message.withUnsafeBytes { raw -> Props in
+      var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: doc.nodes[i].upperBound, pos: doc.nodes[i].lowerBound)
+      return try props(&r) }
+    cache[i] = p; return p
+  }
+  func styled(_ g: GUID?) -> [Paint]? { guard let g, let i = byGUID[g] else { return nil }; return (try? load(i))?.fills }
+
+  /// One enclosing instance: its overrides by path, and where we are below it.
+  struct Scope { var over: Table, derived: Table, path: [GUID], assigns: [GUID: PropValue] }
+
+  func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
+    var p = try load(i)
+    let key = p.overrideKey ?? heads[i].guid
+    let inner = scopes.map { s in var s = s; s.path.append(key); return s }
+    for s in inner.reversed() { if let o = s.over.d[s.path] { p.merge(o) } }      // outermost wins
+    for r in p.refs ?? [] {
+      guard let v = scopes.last?.assigns[r.def] else { continue }
+      switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
+      case "TEXT_DATA": if let t = v.text { p.text = t; if let g = v.glyphs { p.glyphs = g } }
+      case "OVERRIDDEN_SYMBOL_ID": if let g = v.guid, byGUID[g] != nil { p.swapped = g }
+      default: break }
+    }
+    for s in inner.reversed() { if let d = s.derived.d[s.path] { p.merge(d) } }
+    if let f = styled(p.fillStyle) { p.fills = f }
+    if let f = styled(p.strokeStyle) { p.strokes = f }
+    let node = Node(p, i)
+    node.insideInstance = !scopes.isEmpty
+    guard depth < 64 else { return node }
+    if p.type == "INSTANCE" {
+      guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid] else { return node }
+      let sym = try load(si)
+      var q = sym; q.guid = p.guid; q.type = "INSTANCE"
+      let keep = (p.name, p.visible, p.opacity, p.size, p.transform)
+      q.merge(p); (q.name, q.visible, q.opacity, q.size, q.transform) = keep
+      func table(_ l: [Props]?) -> [[GUID]: Props] { Dictionary((l ?? []).compactMap { o in o.path.map { ($0, o) } }, uniquingKeysWith: { a, b in var a = a; a.merge(b); return a }) }
+      let own = try load(i)
+      let t = tables[i] ?? (Table(table(own.overrides)), Table(table(own.derived)))
+      tables[i] = t
+      let over = t.over.d
+      for own in [[], [sid], [sym.overrideKey ?? sid]] { if let o = over[own] { q.merge(o) } }
+      if let f = styled(q.fillStyle) { q.fills = f }
+      if let f = styled(q.strokeStyle) { q.strokes = f }
+      node.p = q
+      let scope = Scope(over: t.over, derived: t.derived, path: [], assigns: p.assigns ?? [:])
+      let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
+      if !ids.isEmpty { node.loader = { [unowned self] in try ids.map { try self.build($0, inner + [scope], depth + 1) } } }
+    } else {
+      // Paths address layers by their own key, so plain frames do not add a path step.
+      let ids = kids[heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
+      if !ids.isEmpty { node.loader = { [unowned self] in try ids.map { try self.build($0, scopes, depth + 1) } } }
+    }
+    return node
+  }
+  public func paints(_ i: Int) throws -> [Paint] {
+    var out: [Paint] = []
+    try doc.visit(i) { f, r in if f.name == "fillPaints" || f.name == "strokePaints" { out += try r.list { try self.paint(&$0) } } }
+    return out
+  }
+  /// The page with no layers yet, plus its layer indices, so a window can fill in progressively.
+  public func emptyPage(_ n: Int) throws -> (Node, [Int]) { (Node(try load(pages[n]), pages[n]), kids[heads[pages[n]].guid] ?? []) }
+  /// Forget decoded layers from the previous page. Edits live in the document, not here.
+  public func trim() { cache = [:]; tables = [:] }
+  public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
+  public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }
+}
+
+private struct SendableSlots: @unchecked Sendable { let p: UnsafeMutablePointer<(heads: [Scene.Head], keys: [(String, GUID)], error: Error?)>; init(_ p: UnsafeMutablePointer<(heads: [Scene.Head], keys: [(String, GUID)], error: Error?)>) { self.p = p } }
