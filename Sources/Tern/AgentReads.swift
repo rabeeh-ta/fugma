@@ -181,7 +181,8 @@ struct AgentReads {
       let base = try main.map { try scene.fields($0, Self.layout) } ?? [:], v = base.merging(raw) { $1 }, l = tidy((v["stackHorizontalPadding"] as? Double) ?? 0), t = tidy((v["stackVerticalPadding"] as? Double) ?? 0)
       var s: JSON = ["direction": ["", "HORIZONTAL", "VERTICAL", "GRID"][min(m, 3)], "gap": tidy(p.gap ?? 0), "padding": ["left": l, "top": t, "right": (v["stackPaddingRight"] as? Double).map { tidy($0) } ?? 0, "bottom": (v["stackPaddingBottom"] as? Double).map { tidy($0) } ?? 0] as JSON,
         "align_main": v["stackPrimaryAlignItems"] ?? "MIN", "align_cross": v["stackCounterAlignItems"] ?? "MIN"]
-      func sizing(_ k: String) -> String { (v[k] as? String ?? "FIXED").hasPrefix("RESIZE_TO_FIT") ? "HUG" : "FIXED" }; s["size_main"] = sizing("stackPrimarySizing"); s["size_cross"] = sizing("stackCounterSizing")
+      // Left out, the main direction fits its contents and the other is fixed.
+      func sizing(_ k: String) -> String { (v[k] as? String ?? (k == "stackPrimarySizing" ? "RESIZE_TO_FIT" : "FIXED")).hasPrefix("RESIZE_TO_FIT") ? "HUG" : "FIXED" }; s["size_main"] = sizing("stackPrimarySizing"); s["size_cross"] = sizing("stackCounterSizing")
       if v["stackWrap"] as? String == "WRAP" { s["wrap"] = true; if let g = v["stackCounterSpacing"] as? Double { s["cross_gap"] = tidy(g) } }
       if m == 3 { for (k, q) in [("gridRowGap", "row_gap"), ("gridColumnGap", "column_gap")] { if let g = v[k] as? Double { s[q] = tidy(g) } } }
       o["auto_layout"] = s }

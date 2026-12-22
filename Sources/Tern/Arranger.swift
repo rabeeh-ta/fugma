@@ -111,7 +111,7 @@ final class Arranger {
   static let tint = NSColor(srgbRed: 0.78, green: 0.2, blue: 0.36, alpha: 1).cgColor
   init(_ c: Canvas) {
     canvas = c
-    slot.fillColor = nil; slot.strokeColor = Look.mark.cgColor; slot.lineWidth = 3; slot.lineCap = .round
+    slot.fillColor = nil; slot.strokeColor = Self.tint; slot.lineWidth = 3; slot.lineCap = .round
     for l in [band, lines, slot] { l.actions = ["path": NSNull(), "hidden": NSNull()]; c.layer?.addSublayer(l) }
     lines.fillColor = nil; lines.strokeColor = Self.tint; lines.lineWidth = 1
     band.fillColor = Look.mark.withAlphaComponent(0.1).cgColor; band.strokeColor = Look.mark.cgColor; band.lineWidth = 1

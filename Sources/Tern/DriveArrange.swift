@@ -1,6 +1,8 @@
 import AppKit
 import FigCodec
 
+/// Where a held drag will be let go.
+private var held2: (NSPoint, NSEvent.ModifierFlags)?
 /// Test commands for selecting and arranging.
 extension Driver {
   private func describe(_ n: Node) -> String {
@@ -28,6 +30,17 @@ extension Driver {
     case "fields":
       var l: [String] = []; for k in ["X", "Y", "Width", "Height", "Rotation", "Opacity", "Radius"] { let f = editor.fields[k]!, v = f.isMixed ? "Mixed" : f.value, off = f.isEnabled ? "" : " (off)"; l.append("\(k)=\(v)\(off)") }
       log += "fields: \(l.joined(separator: ", ")) | \(editor.kind.stringValue)\n"
+    case "pull":        // pull i j part : drags the selected layer's child i to child j, part 0 is its start and 1 its end. `out x y` drags it to a point. `hold` keeps it there
+      guard let p = c.selected, let k = p.children.indices.contains(Int(w[1])!) ? p.children[Int(w[1])!] : nil else { break }; c.select([k]); let a = c.convert(NSPoint(x: c.screen(k.pageFrame).midX, y: c.screen(k.pageFrame).midY), to: nil); var b = a
+      if w[2] == "out" { b = at(w[3], w[4]) } else { let r = c.screen(p.children[Int(w[2])!].pageFrame), q = CGFloat(Double(w[3])!); b = c.convert(p.p.stack == 2 ? NSPoint(x: r.midX, y: r.minY + r.height * q) : NSPoint(x: r.minX + r.width * q, y: r.midY), to: nil) }
+      let f = flags(w); mouse(.leftMouseDown, a, f); for i in 1...12 { let t = Double(i) / 12; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), f) }; if !w.contains("hold") { mouse(.leftMouseUp, b, f) } else { held2 = (b, f) }
+    case "letgo": if let h = held2 { mouse(.leftMouseUp, h.0, h.1); held2 = nil }
+    case "order": log += "order: " + (c.selected.map { n in (n.p.type == "TEXT" || !n.hasChildren ? n.parent! : n) }.map { n in "in '\(n.p.name ?? "")': " + n.children.map { "#\($0.index) \($0.p.name ?? "")" }.joined(separator: ", ") } ?? "") + "\n"
+    case "textlike":    // textlike words … : selects the first text that starts like this, can grow, and is not covered by a hidden layer
+      var hit: Node?; func look(_ n: Node) { if hit != nil || n.p.visible == false || n.p.type == "INSTANCE" { return }; if n.p.type == "TEXT", n.p.text?.hasPrefix(String(line.dropFirst(9))) == true, let m = try? editor.engine?.scene.textModel(n.index), m.maxLines == 0, n.p.flow?.autoSize == 2 { hit = n } else { n.children.forEach(look) } }
+      editor.engine?.sync { c.page.map(look) }; if let n = hit { c.selected = n; editor.reveal(n); editor.fill(n); c.fit(n.pageFrame.insetBy(dx: -160, dy: -160)); log += "found #\(n.index)\n" } else { log += "no such text\n" }
+    case "words":       // words … : sets the text of the selected layer, as typing would
+      if let n = c.selected, var m = try? editor.engine?.sync({ try editor.engine!.scene.textModel(n.index) }) { m.replace(0..<m.chars.count, with: String(line.dropFirst(6)), style: m.ids.first ?? 0); editor.changeText(n) { try $0.write(n, m) }; log += String(format: "words: %.1f ms, of which layout and records %.1f\n", Editor.cost, Editor.wrote) }
     case "slot": log += "slot: \(c.arranger.dropText)\n"
     case "flow": if let n = c.selected { log += "flow: \(Solver.show(n))\n" }
     case "stack": editor.autoLayout()
@@ -35,7 +48,8 @@ extension Driver {
       guard let n = c.selected else { break }; let v = CGFloat(Double(w[2]) ?? 0), how: Sizing = w[2] == "hug" ? .hug : w[2] == "fill" ? .fill : .fixed; var e: FlowChange?
       switch w[1] { case "gap": e = .gap(v); case "pad": e = .pads((0..<4).map { $0 == Int(v) ? CGFloat(Double(w[3])!) : nil }); case "main": e = .align(main: Int(v), cross: nil); case "cross": e = .align(main: nil, cross: Int(v)); case "way": e = .direction(Int(v)); case "wrap": e = .wrap(v > 0)
       case "even": e = .between(v > 0); case "width": e = .size(0, how); case "height": e = .size(1, how); case "free": e = .absolute(v > 0); default: break }
-      if let e { let t = CACurrentMediaTime(); editor.apply(flow: n, [e]); log += String(format: "set %@: %.1f ms on the main thread\n", w.dropFirst().joined(separator: " "), (CACurrentMediaTime() - t) * 1000) }
+      if let e { let t = CACurrentMediaTime(); var own = 0.0; editor.act { g in let u = CACurrentMediaTime(); defer { own = (CACurrentMediaTime() - u) * 1000 }; return (try g.scene.change([(n, [.flow(e)])]), nil) }
+        log += String(format: "set %@: %.1f ms on the main thread, of which layout and records %.1f\n", w.dropFirst().joined(separator: " "), (CACurrentMediaTime() - t) * 1000, own) }
     case "toast": log += "message: \(editor.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "none")\n"
     case "dropped": log += "drop: \(l.drags?.last ?? "")\n"
     case "clip": let t = NSPasteboard.general.string(forType: .string) ?? "none"; log += "clipboard text: \(t.prefix(60)), layers: \(Clip.ready != nil)\n"

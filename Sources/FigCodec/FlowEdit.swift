@@ -137,6 +137,11 @@ extension Scene {
     ch["stackCounterAlignItems"] = align == 0 ? nil as Data? : try code("StackAlign", ["MIN", "CENTER", "MAX"][align]); if loose { ch["resizeToFit"] = .some(nil) }
     try write(flow: ch, n); flow.insist(n)
   }
+  /// Turns auto layout on for a frame just put around layers. Around a single layer it takes over how that layer fills the space.
+  func wrap(_ made: Node, _ l: [Node], _ s: Step) throws {
+    let up = made.parent?.p.stack ?? 0, one = l.count == 1 && (up == 1 || up == 2) ? l[0] : nil
+    try start(made, one == nil ? nil : up, s, reflow(s)); guard let one else { return }
+    if (one.p.flow?.grow ?? 0) > 0, !one.hugs(up - 1) { try size(made, up - 1, .fill, s, reflow(s)) }; if one.p.flow?.alignSelf == 3, !one.hugs(2 - up) { try size(made, 2 - up, .fill, s, reflow(s)) } }
   /// Turns auto layout on for a frame, or puts the layers in a new frame that has it. Returns the frame.
   public func autoLayout(_ nodes: [Node]) throws -> (Step, Node) {
     let l = tops(nodes); guard let n = l.first else { throw Refusal(message: "Select a frame, or the layers to put in one") }

@@ -10,6 +10,8 @@ struct LayoutCheck {
     case "layoutsurvey": try survey()
     case "layoutcheck": try check(false); try check(true)
     case "layoutshow": for i in a[3...] { print(Solver.show(try scene.layer(Int(i)!))) }
+    case "layoutslow": let page = try scene.page(Int(a[4])!); defer { withExtendedLifetime(page) {} }; guard let n = Arranging(zip, doc, scene).all(page).first(where: { $0.index == Int(a[3])! }) else { print("not on that page"); return true }; for _ in 0..<(a.count > 5 ? Int(a[5])! : 8) { let t = Date(), s = try scene.change([(n, [.visible(false)])]); print("hide", ms(t), "layers", s.count, s.changed.count); let u = Date(); _ = scene.revert(s); print("back", ms(u)) }
+      let u = n.parent!; print(Solver.show(u).prefix(3000)); let t = Date(); _ = scene.arranges(u); print("judge", ms(t))
     case "layouttest": try edits(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 200)
     default: return false }
     return true
@@ -34,10 +36,12 @@ struct LayoutCheck {
       let now = h.signature(scene, screen); func line(_ l: [String]) -> [String: String] { Dictionary(l.map { ($0.split(separator: "|", maxSplits: 1).first.map(String.init) ?? "", $0) }, uniquingKeysWith: { a, _ in a }) }
       let x = line(sig), y = line(now), aims = Set(aim.map(\.index))
       for (i, d) in bytes() where was[i] != d && i < doc.nodes.count && !aims.contains(i) && was[i] == nil {
-        let g = scene.heads[i].guid.description; if d == doc.message.subdata(in: doc.nodes[i]) { t.check("\(name) #\(n.index): #\(i) rewritten for nothing", false) } else if x[g] == y[g], x[g] != nil { still += 1 } }
+        let g = scene.heads[i].guid.description; if d == doc.message.subdata(in: doc.nodes[i]) { t.check("\(name) #\(n.index): #\(i) rewritten for nothing", false) } else if x[g] == y[g], x[g] != nil { let q = s.changed.first { $0.index == i }, o = try old.layer(i).p; func far(_ a: CGFloat?, _ b: CGFloat?) -> Bool { abs((a ?? 0) - (b ?? 0)) > 0.009 }
+          // Its place on the page may be the same because the frame around it moved the other way.
+          if let q, !far(q.p.size?.width, o.size?.width), !far(q.p.size?.height, o.size?.height), !far(q.p.transform?.tx, o.transform?.tx), !far(q.p.transform?.ty, o.transform?.ty) { still += 1; if still < 9 { print("  same values: \(name) #\(n.index) rewrote #\(i)", q.p.type ?? "", q.p.size ?? .zero, q.p.transform ?? .identity) } } } }
       let back = scene.revert(s); t.check("undo \(name) #\(n.index)", h.signature(scene, screen) == sig && bytes() == was); return scene.revert(back)
     }
-    var still = 0
+    var still = 0; let old = try Scene(FigDocument(canvas: zip.view("canvas.fig")!))
     func home(_ what: String, _ n: Node) { let now = h.signature(scene, screen); let ok = h.agree(now, start)
       t.check("\(what) and back #\(n.index)", ok); if !ok, shownBad < 6 { shownBad += 1; for (x, y) in Swift.zip(start, now) where !h.alike(x, y) { print("  was", x, "\n  now", y); break } } }
     var shownBad = 0

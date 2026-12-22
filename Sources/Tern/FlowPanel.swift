@@ -52,9 +52,9 @@ final class FlowPanel: NSStackView {
   }
 
   private func sizes(_ placed: Bool) -> Group {
-    let names: [Sizing: String] = [.fixed: "Set size", .hug: "Fit contents", .fill: "Fill space"]
+    let names: [Sizing: String] = [.fixed: "Fixed", .hug: "Fit", .fill: "Fill"]
     func menu(_ d: Int) -> Dropdown {
-      let l = node.sizings(d), m = Dropdown(help: d == 0 ? "How wide it is" : "How tall it is"); m.icon = d == 0 ? "arrow.left.and.right" : "arrow.up.and.down"; m.items = l.map { names[$0]! }; m.index = l.firstIndex(of: node.sizing(d)) ?? 0
+      let l = node.sizings(d), m = Dropdown(help: d == 0 ? "Width: fixed, fit its contents, or fill the space" : "Height: fixed, fit its contents, or fill the space"); m.icon = d == 0 ? "arrow.left.and.right" : "arrow.up.and.down"; m.items = l.map { names[$0]! }; m.index = l.firstIndex(of: node.sizing(d)) ?? 0
       m.pick = { [weak self] in self?.set(.size(d, l[$0])) }; return m }
     var out: [NSView] = [Group.pair(menu(0), menu(1))]
     let lo = node.p.flow?.least ?? .zero, hi = node.p.flow?.most ?? .zero, any = [lo.width, lo.height].contains { $0 > 0 } || [hi.width, hi.height].contains { $0 > 0 && $0.isFinite }

@@ -390,7 +390,7 @@ extension Scene {
       let bytes = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(home, key), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d, "size": sz.d,
         "transform": matrix(CGAffineTransform(translationX: r.minX, y: r.minY)), "strokeWeight": one.d, "strokeAlign": Data([1]), "strokeJoin": Data([0]), "frameMaskDisabled": Data([0]), "resizeToFit": frame ? nil as Data? : Data([1])])
       made = try include([insert(bytes, Head(guid: id, parent: home, order: key, type: type, name: name), s)], in: p, s)[0]
-      note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); if stack { try start(made, nil, s, reflow(s)) }; try refit(old + (stack ? [made] : []), s)
+      note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); if stack { try wrap(made, l, s) }; try refit(old + (stack ? [made] : []), s)
     }
     return (s, made)
   }

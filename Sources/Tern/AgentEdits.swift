@@ -13,7 +13,12 @@ final class AgentEdits {
 
   /// Undoes one change and returns the way to redo it.
   private final class Step { let node: Node, page: Int, list: Bool, back: (Scene) throws -> Step
+    /// Layers that moved along, such as the frames around a text that got longer.
+    var along: [Node] = []
     init(_ n: Node, _ p: Int, list: Bool = false, _ b: @escaping (Scene) throws -> Step) { node = n; page = p; self.list = list; back = b } }
+  /// A change that keeps the frames around it in order.
+  private func whole(_ n: Node, _ p: Int, _ s: FigCodec.Step) -> Step {
+    let q = Step(n, p, list: !s.parents.isEmpty) { [unowned self] scene in whole(n, p, scene.revert(s)) }; q.along = s.changed + s.parents.map(\.node); return q }
   private func edited(_ n: Node, _ p: Int, _ old: Snapshot) -> Step { Step(n, p) { [unowned self] s in let now = s.state(n); s.restore(n, old); return edited(n, p, now) } }
   private func added(_ n: Node, _ p: Int) -> Step { Step(n, p, list: true) { [unowned self] s in removed(n, p, try s.remove(n)) } }
   private func removed(_ n: Node, _ p: Int, _ old: Scene.Removed) -> Step { Step(n, p, list: true) { [unowned self] s in s.putBack(n, old); return added(n, p) } }
@@ -91,11 +96,11 @@ final class AgentEdits {
     editor.undo.registerUndo(withTarget: editor) { [weak self] ed in
       guard let self, let g = ed.engine else { return }
       var back: [Step] = [], dirty = CGRect.null
-      g.sync { for s in steps.reversed() { self.mark(s.node, s.page, &dirty); if let r = try? s.back(g.scene) { back.append(r) }; self.mark(s.node, s.page, &dirty) } }
+      g.sync { for s in steps.reversed() { ([s.node] + s.along).forEach { self.mark($0, s.page, &dirty) }; if let r = try? s.back(g.scene) { back.append(r) }; ([s.node] + s.along).forEach { self.mark($0, s.page, &dirty) } } }
       self.record(back, name); self.settle(back, dirty) }
     editor.undo.setActionName(name)
   }
-  private func mark(_ n: Node, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex { let a = n.extent.applying(n.toPage); r = r.union(editor.engine?.painter.affected(a) ?? a) } }
+  private func mark(_ n: Node, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex, n.p.type != "CANVAS" { let a = n.extent.applying(n.toPage); r = r.union(editor.engine?.painter.affected(a) ?? a) } }
 
   // Bringing the window up to date without moving anything the person is using
   private var rows: [Node] = [], structure = false, waiting = false, stale = false
@@ -105,8 +110,8 @@ final class AgentEdits {
     if let g = e.engine, e.canvas.selection.contains(where: { g.scene.isGone($0.index) }) { e.canvas.select(e.canvas.selection.filter { !g.scene.isGone($0.index) }); e.fill(e.canvas.selected) }
     if !dirty.isNull { e.canvas.invalidate(dirty) }
     e.canvas.drawSelection(); e.showStatus()
-    rows += mine.map(\.node); if mine.contains(where: \.list) { structure = true }
-    if mine.contains(where: { s in e.canvas.selection.contains { $0 === s.node } }) { stale = true }
+    rows += mine.map(\.node) + mine.flatMap(\.along); if mine.contains(where: \.list) { structure = true }
+    if mine.contains(where: { s in e.canvas.selection.contains { k in k === s.node || s.along.contains { $0 === k } } }) { stale = true }
     if !waiting, structure || stale || !rows.isEmpty { waiting = true; later() }
   }
   private func later(_ tries: Int = 0) {
@@ -172,14 +177,18 @@ final class AgentEdits {
     let isBox = Painter.boxes.contains(type), stacked = (n.parent?.p.stack ?? 0) > 0
     mark(n, page, &dirty); defer { mark(n, page, &dirty) }
     func make(_ e: Edit) throws { steps.append(edited(n, page, try s.edit(n, e))) }
+    /// For changes that others may have to make room for.
+    func reflow(_ f: () throws -> FigCodec.Step) throws {
+      do { let q = whole(n, page, try f()); steps.append(q); for k in q.along { mark(k, page, &dirty) }; if q.along.count > 1 { mark(n.parent ?? n, page, &dirty) } } catch let r as Refusal { throw AgentRefusal(r.message + ".") } }
     switch tool {
     case "move_layer":
       guard num("x") != nil || num("y") != nil else { throw AgentRefusal("Give x, y or both.") }
-      try make(.move(CGPoint(x: num("x") ?? t.tx, y: num("y") ?? t.ty))); if stacked { out.notes.append("Its parent uses auto layout, so other apps may move it back.") }
+      if s.seated(n) { throw AgentRefusal("Its parent uses auto layout, which decides where it goes. Use reorder_layer to change its place.") }
+      try reflow { try s.change([(n, [.move(CGPoint(x: num("x") ?? t.tx, y: num("y") ?? t.ty))])]) }
     case "resize_layer":
       guard num("width") != nil || num("height") != nil else { throw AgentRefusal("Give width, height or both.") }
-      guard editor.canvas.canResize(n) else { throw AgentRefusal((n.p.stack ?? 0) > 0 ? "Frames with auto layout can't be resized yet." : n.p.resizeToFit == true ? "Groups can't be resized yet." : ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(type) ? "Rotated or flipped layers can't be resized yet." : "\(AgentReads.type(type)) layers can't be resized yet.") }
-      try make(.resize(CGSize(width: num("width") ?? size.width, height: num("height") ?? size.height))); if stacked { out.notes.append("Its parent uses auto layout. The layers next to it have not moved.") }
+      guard editor.canvas.canResize(n) else { throw AgentRefusal(n.p.stack == 3 ? "Frames that use a grid can't be resized yet." : n.p.resizeToFit == true ? "Groups can't be resized yet." : ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(type) ? "Rotated or flipped layers can't be resized yet." : "\(AgentReads.type(type)) layers can't be resized yet.") }
+      try reflow { try s.change([(n, [.resize(CGSize(width: num("width") ?? size.width, height: num("height") ?? size.height))])]) }
     case "rotate_layer": try make(.transform(editor.turned(t, size, (num("degrees") ?? 0) - CGFloat(angle(t)))))
     case "flip_layer": let h = a["direction"] as? String == "horizontal"; try make(.transform(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? size.width : 0, ty: h ? 0 : size.height).concatenating(t)))
     case "set_text":
@@ -193,10 +202,10 @@ final class AgentEdits {
       if r.isEmpty, new.count == old.count { out.notes.append("It already says that."); break }
       var part = String.UnicodeScalarView(); part.append(contentsOf: new[head..<(new.count - tail)])
       m.replace(r, with: String(part), style: m.ids.isEmpty ? 0 : m.ids[min(!r.isEmpty ? r.lowerBound : max(0, r.lowerBound - 1), m.ids.count - 1)])
-      let was = s.state(n); do { try s.write(n, m) } catch { s.restore(n, was); throw error }; steps.append(edited(n, page, was))
-      out.notes.append("Frames don't grow with their text, so check a screenshot if the text got longer.")
+      try reflow { try s.changeText(n) { try $0.write(n, m) } }
+      if !stacked { out.notes.append("Only frames with auto layout grow with their text, so check a screenshot if the text got longer.") }
     case "set_opacity": try make(.opacity(num("opacity") ?? 1))
-    case "set_visible": try make(.visible(a["visible"] as? Bool ?? true))
+    case "set_visible": try reflow { try s.change([(n, [.visible(a["visible"] as? Bool ?? true)])]) }
     case "rename_layer": try make(.rename((a["name"] as? String ?? "").replacingOccurrences(of: "\0", with: "")))
     case "set_corner_radius":
       guard isBox, !["SECTION", "ELLIPSE"].contains(type) else { throw AgentRefusal("\(AgentReads.type(type)) layers don't have corners to round.") }
@@ -204,14 +213,16 @@ final class AgentEdits {
     case "set_fill", "set_stroke": try paint(n, type, tool == "set_fill" ? .fills : .strokes, a, isBox, make, &out)
     case "duplicate_layer":
       guard s.canCopy(n) else { throw AgentRefusal("Main components and sections, or layers holding them, can't be copied yet.") }
+      if stacked { var c: [Node] = []; try reflow { let r = try s.duplicate([n], by: .zero); c = r.1; return r.0 }; out.node = c.first; break }
       let c = try s.duplicate(n, offset: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); steps.append(added(c, page)); mark(c, page, &dirty); out.node = c
     case "delete_layer":
-      steps.append(removed(n, page, try s.remove(n))); out.gone = true
+      if stacked, type != "SYMBOL" { try reflow { try s.delete([n]) } } else { steps.append(removed(n, page, try s.remove(n))) }; out.gone = true
       if type == "SYMBOL" { out.notes.append("That was a main component. Instances of it can no longer show their contents.") }
     case "reorder_layer":
       let to = a["to"] as? String ?? ""
+      if stacked { let was = n.parent?.children.firstIndex { $0 === n }; try reflow { try s.reorder([n], up: to == "front" || to == "forward", all: to == "front" || to == "back") }
+        out.notes.append(n.parent?.children.firstIndex { $0 === n } == was ? "It was already there." : "Its parent uses auto layout, so this also moved it."); break }
       if let old = try s.reorder(n, up: to == "front" || to == "forward", all: to == "front" || to == "back") { steps.append(moved(n, page, old)) } else { out.notes.append("It was already there.") }
-      if stacked { out.notes.append("Its parent uses auto layout, so order also sets position. Other apps may move it.") }
     default: throw AgentRefusal("There is no tool called \(tool.prefix(60)).") }
     return out
   }
