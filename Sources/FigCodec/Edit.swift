@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 public enum Edit { case move(CGPoint), resize(CGSize), opacity(CGFloat), visible(Bool), rename(String), fill([CGFloat])
-  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange) }
+  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange), flow(FlowChange) }
 public enum PaintList: String { case fills = "fillPaints", strokes = "strokePaints" }
 public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(Int, CGFloat), visible(Int, Bool) }
 public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props }
@@ -109,6 +109,7 @@ extension Scene {
       try patch(n.index, ch)
       if list == .fills { n.p.fills = cache[n.index]?.fills ?? []; n.p.fillStyle = nil }
       else { n.p.strokes = cache[n.index]?.strokes ?? []; n.p.strokeStyle = nil; if isBox { n.p.fillGeo = nil; n.p.strokeGeo = nil } }
+    case .flow(let c): try setFlow(n, c)
     case .fill(let c):
       // Replace the first solid paint, or add one, keeping any other paints as they were.
       let src = doc.edits[n.index] ?? doc.message.subdata(in: doc.nodes[n.index]), pd = doc.schema.index["Paint"]!

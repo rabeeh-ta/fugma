@@ -27,7 +27,7 @@ private extension CGPoint { subscript(_ d: Int) -> CGFloat { get { d == 0 ? x : 
 public final class Solver {
   /// One layer's place in its parent.
   public struct Seat { public let node: Node; public var size: CGSize, at: CGAffineTransform; var w: CGFloat?, h: CGFloat? }
-  struct Answer { var size: CGSize, seats: [Seat]? }        // nil: the contents stay as they are
+  struct Answer { var size: CGSize, seats: [Seat]?, shift = CGPoint.zero }        // no seats: the contents stay as they are. `shift` is where a group's corner went
   private struct Key: Hashable { let n: ObjectIdentifier, w: CGFloat?, h: CGFloat? }
   private var memo: [Key: Answer] = [:], trust: [ObjectIdentifier: Bool] = [:]
   /// Layers that have to be worked out again even if their size is given.
@@ -41,7 +41,12 @@ public final class Solver {
   /// The size of a text layer that has changed or gets another width. nil when its font is missing.
   public var measure: (Node, CGFloat?) -> CGSize? = { _, _ in nil }
   public static let close: CGFloat = 0.05
+  /// Whether a layer's contents may be placed.
+  public var enter: (Node) -> Bool = { _ in true }
   public init() {}
+  /// Forgets what was worked out, but not which frames were in order.
+  func forget() { memo = [:]; touched = [] }
+  func insist(_ n: Node) { trust[ObjectIdentifier(n)] = true; strangers.removeAll { $0 === n } }
   func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 0.005 }
 
   // MARK: What a layer says
@@ -59,7 +64,9 @@ public final class Solver {
   static func least(_ n: Node, _ d: Int) -> CGFloat {
     guard let m = n.p.stack, m == 1 || m == 2 else { return 0 }; let p = n.p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0], e = edges(n); return p[d] + p[d + 2] + e[d] + e[d + 2] }
   static func limits(_ n: Node, _ d: Int) -> ClosedRange<CGFloat> {
-    let lo = max(1, n.p.flow?.least?[d] ?? 0), hi = n.p.flow?.most?[d] ?? 0; return lo...max(lo, hi > 0 ? hi : .infinity) }
+    let lo = max(0, n.p.flow?.least?[d] ?? 0), hi = n.p.flow?.most?[d] ?? 0; return lo...max(lo, hi > 0 ? hi : .infinity) }
+  /// The same for a layer that fills: it never gets smaller than its own padding, or than one pixel.
+  static func reach(_ n: Node, _ d: Int) -> ClosedRange<CGFloat> { let r = limits(n, d), lo = max(1, least(n, d), r.lowerBound); return lo...max(lo, r.upperBound) }
   static func clamp(_ v: CGFloat, _ r: ClosedRange<CGFloat>) -> CGFloat { min(max(v, r.lowerBound), r.upperBound) }
 
   // MARK: Turned layers take the room of the box around them
@@ -80,6 +87,7 @@ public final class Solver {
     let a = work(n, w, h, now, dirty); memo[key] = a; return a
   }
   private func work(_ n: Node, _ w: CGFloat?, _ h: CGFloat?, _ now: CGSize, _ dirty: Bool) -> Answer {
+    if n.isGroup, dirty, w == nil, h == nil { return group(n, now) }
     if n.p.type == "TEXT" {
       let a = n.p.flow?.autoSize ?? 0
       guard a != 0, h == nil || !near(h!, now.height) || !near(w ?? now.width, now.width) || dirty else { return Answer(size: CGSize(width: w ?? now.width, height: h ?? now.height), seats: nil) }
@@ -87,12 +95,24 @@ public final class Solver {
       return Answer(size: CGSize(width: w ?? z.width, height: h ?? z.height), seats: nil) }
     let m = n.p.stack ?? 0
     if m == 1 || m == 2 {
-      if careful, !trusts(n) { return Answer(size: CGSize(width: w ?? now.width, height: h ?? now.height), seats: nil) }
+      if !enters(n) || careful && !trusts(n) { return Answer(size: CGSize(width: w ?? now.width, height: h ?? now.height), seats: nil) }
       return stack(n, w, h) }
     var z = CGSize(width: w ?? now.width, height: h ?? now.height)
     if m == 0, let r = n.p.flow?.ratio, r.width > 0, r.height > 0 { if w != nil, h == nil { z.height = z.width * r.height / r.width } else if h != nil, w == nil { z.width = z.height * r.width / r.height } }
-    guard n.hasChildren, m == 0, n.p.type != "BOOLEAN_OPERATION" else { return Answer(size: z, seats: nil) }
+    guard n.hasChildren, m == 0, n.p.type != "BOOLEAN_OPERATION", enters(n), dirty || !near(z.width, now.width) || !near(z.height, now.height) else { return Answer(size: z, seats: nil) }
     return Answer(size: z, seats: loose(n, n.children, from: now, to: z))
+  }
+
+  /// Whether its contents are its own to place. Scaled copies of components keep theirs in another scale.
+  private func enters(_ n: Node) -> Bool { !(n.p.type == "INSTANCE" && abs((n.p.factor ?? 1) - 1) > 1e-6) && enter(n) }
+  /// A group is the box around its layers.
+  private func group(_ n: Node, _ now: CGSize) -> Answer {
+    var l: [Seat] = [], r = CGRect.null, hidden = false
+    for k in n.children { guard k.p.size != nil else { continue }; let a = solve(k), t = CGAffineTransform(translationX: a.shift.x, y: a.shift.y).concatenating(k.p.transform ?? .identity); l.append(Seat(node: k, size: a.size, at: t))
+      if k.p.mask == true { hidden = true } else if hidden { continue }; r = r.union(CGRect(origin: .zero, size: a.size).applying(t)) }
+    guard !l.isEmpty, r.width.isFinite, r.height.isFinite, r.minX.isFinite, r.minY.isFinite else { return Answer(size: now, seats: nil) }
+    let o = abs(r.minX) > 0.002 || abs(r.minY) > 0.002 ? r.origin : .zero
+    return Answer(size: r.size, seats: l.map { var s = $0; s.at = s.at.concatenating(.init(translationX: -o.x, y: -o.y)); return s }, shift: o)
   }
 
   // MARK: Ordinary frames: layers follow the sides they are held to
@@ -107,7 +127,7 @@ public final class Solver {
         if !near(s, len), Self.turn(k) == nil || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
         at.origin[d] = o }
       let got = solve(k, want[0], want[1]); let box = Self.box(k, got.size)
-      return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX, ty: at.minY - box.minY), w: want[0], h: want[1]) }
+      return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX + got.shift.x, ty: at.minY - box.minY + got.shift.y), w: want[0], h: want[1]) }
   }
 
   // MARK: Frames that arrange their layers
@@ -129,7 +149,7 @@ public final class Solver {
 
     func arrange(_ cross: CGFloat?) {
       let inner = cross.map { max(0, $0 - both[1 - d]) }
-      func across(_ k: Kid) -> CGFloat? { k.fillCross ? inner.map { Self.clamp($0, Self.limits(k.node, k.side ? d : 1 - d)) } : nil }
+      func across(_ k: Kid) -> CGFloat? { k.fillCross ? inner.map { Self.clamp($0, Self.reach(k.node, k.side ? d : 1 - d)) } : nil }
       for i in kids.indices where !kids[i].fillMain || main == nil { size(&kids[i], main: d, nil, across(kids[i])) }
       if main == nil {
         let sum = kids.reduce(both[d] + (even ? 0 : gap) * CGFloat(kids.count - 1)) { $0 + $1.box.size[d] }, z = Self.clamp(sum, Self.limits(n, d))
@@ -141,7 +161,7 @@ public final class Solver {
       var open = kids.indices.filter { kids[$0].fillMain }, left = room - (even ? 0 : gap) * CGFloat(kids.count - 1) - kids.reduce(0) { $0 + ($1.fillMain ? 0 : $1.box.size[d]) }
       var got: [Int: CGFloat] = [:], own: [Int: CGFloat] = [:]; for i in open { let k = kids[i]; own[i] = new ? Self.least(k.node, k.side ? 1 - d : d) : 0 }
       while !open.isEmpty {
-        let each = max(0, left - open.reduce(0) { $0 + own[$1]! }) / CGFloat(open.count), r = open.map { ($0, Self.clamp(each + own[$0]!, Self.limits(kids[$0].node, kids[$0].side ? 1 - d : d))) }, off = r.reduce(0) { $0 + $1.1 - each - own[$1.0]! }
+        let each = max(0, left - open.reduce(0) { $0 + own[$1]! }) / CGFloat(open.count), r = open.map { ($0, Self.clamp(each + own[$0]!, Self.reach(kids[$0].node, kids[$0].side ? 1 - d : d))) }, off = r.reduce(0) { $0 + $1.1 - each - own[$1.0]! }
         // Layers held by a limit keep it, and the rest share again.
         let stop = r.filter { let e = each + own[$0.0]!; return off > 0.001 ? $0.1 > e : off < -0.001 ? $0.1 < e : true }
         for (i, v) in stop { got[i] = v; left -= v }; if stop.isEmpty { for (i, v) in r { got[i] = v }; break }; let gone = Set(stop.map(\.0)); open.removeAll(where: gone.contains) }
@@ -152,7 +172,7 @@ public final class Solver {
       cross = Self.clamp((kids.map { k in k.box.size[1 - d] + (k.fillCross || top == nil ? 0 : top! - base(k)) }.max() ?? 0) + both[1 - d], Self.limits(n, 1 - d)); if kids.contains(where: \.fillCross) { arrange(cross) } }
     let sum = kids.reduce(0) { $0 + $1.box.size[d] }
     if main == nil { main = Self.clamp(sum + both[d] + (even ? 0 : gap) * CGFloat(kids.count - 1), Self.limits(n, d)) }
-    let free = main! - both[d] - sum, step = even ? (kids.count > 1 ? max(new ? 0 : -.infinity, free / CGFloat(kids.count - 1)) : 0) : gap, spare = free - step * CGFloat(kids.count - 1)
+    let free = main! - both[d] - sum, step = even ? (kids.count > 1 ? max(new || f?.alignMain == 4 ? 0 : -.infinity, free / CGFloat(kids.count - 1)) : 0) : gap, spare = free - step * CGFloat(kids.count - 1)
     var at = lead[d] + (even ? (kids.count == 1 && f?.alignMain == 3 && !new ? spare / 2 : 0) : f?.alignMain == 1 ? spare / 2 : f?.alignMain == 2 ? spare : 0); let inner = cross! - both[1 - d]
     let line = f?.alignCross == 3 && d == 0 ? kids.map { base($0) }.max() ?? 0 : 0
     var seats: [Seat] = []

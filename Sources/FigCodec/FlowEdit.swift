@@ -1,0 +1,147 @@
+import Foundation
+import CoreGraphics
+
+/// How a layer gets its width or height: a set number, from its contents, or from the frame around it.
+public enum Sizing: Equatable { case fixed, hug, fill }
+/// One change to how a frame arranges its layers, or how a layer sits in such a frame.
+public enum FlowChange {
+  /// 0 lets layers be placed by hand again. 1 across, 2 down.
+  case direction(Int)
+  /// Turns auto layout on, with the direction and distances the layers already have.
+  case start
+  case gap(CGFloat), crossGap(CGFloat), wrap(Bool), between(Bool)
+  /// left, top, right, bottom. nil keeps a side as it is.
+  case pads([CGFloat?])
+  /// 0 start, 1 middle, 2 end, along the layers and across them. nil keeps it.
+  case align(main: Int?, cross: Int?)
+  /// 0 is the width, 1 the height.
+  case size(Int, Sizing)
+  case absolute(Bool)
+  /// What a layer follows when an ordinary frame around it changes size. nil keeps it.
+  case hold(across: Int?, down: Int?)
+  /// The smallest and largest width (0) or height (1). Zero means no limit.
+  case limits(Int, least: CGFloat?, most: CGFloat?)
+}
+
+extension Node {
+  public func sizing(_ d: Int) -> Sizing { hugs(d) ? .hug : fills(d) ? .fill : .fixed }
+  /// The ways a layer can get its width (0) or height (1).
+  public func sizings(_ d: Int) -> [Sizing] {
+    var o: [Sizing] = [.fixed]; if p.type == "TEXT" || p.type != "INSTANCE" && (p.stack == 1 || p.stack == 2) || hugs(d) { o.append(.hug) }
+    if let m = parent?.p.stack, m == 1 || m == 2, p.absolute != true { o.append(.fill) }; return o }
+  /// left, top, right, bottom
+  public var pads: [CGFloat] { p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0] }
+  public var spreads: Bool { [3, 4].contains(p.flow?.alignMain ?? 0) }
+}
+
+extension Scene {
+  private func number(_ v: CGFloat) -> Data { var w = Writer(); w.float(v); return w.d }
+  private func code(_ type: String, _ name: String) throws -> Data {
+    guard let i = doc.schema.index[type], let f = doc.schema.defs[i].fields.first(where: { $0.name == name }) else { throw FigError.badSchema(name) }
+    var w = Writer(); w.uint(f.id); return w.d }
+  private func known(_ ch: [String: Data?]) -> [String: Data?] { ch.filter { (try? fieldID("NodeChange", $0.key)) != nil } }
+
+  func mayFlow(_ n: Node, _ c: FlowChange) throws {
+    if n.insideInstance { throw Refusal.instance }
+    switch c {
+    case .size, .absolute: if let o = obstacle(n) { throw o }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
+    case .hold, .limits: break
+    case .direction, .start: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack == 3 { throw Refusal(message: "Auto layout works on frames") }
+    default: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal(message: "This frame has no auto layout") } }
+  }
+  /// Writes the fields of one change and reads the layer's values back.
+  func write(flow ch: [String: Data?], _ n: Node) throws {
+    let keep = n.p; try patch(n.index, known(ch)); let p = try load(n.index); n.p = keep
+    n.p.stack = p.stack; n.p.gap = p.gap; n.p.absolute = p.absolute; n.p.resizeToFit = p.resizeToFit; n.p.flow = p.flow
+    // A copy of a component takes what it does not say from the component.
+    if p.type == "INSTANCE" { n.p.stack = p.stack ?? keep.stack; n.p.gap = p.gap ?? keep.gap; if let g = p.swapped ?? p.symbol, let i = byGUID[g], let f = try load(i).flow?.inherited() { n.p.flow = p.flow?.over(f) ?? f } }
+    n.dirty() }
+  func setFlow(_ n: Node, _ c: FlowChange) throws {
+    var ch: [String: Data?] = [:]
+    switch c {
+    case .direction(let m):
+      if m == 0 { for k in ["stackMode", "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimarySizing", "stackCounterSizing", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackWrap", "stackCounterSpacing", "stackCounterAlignContent", "stackLayoutVersion", "stackReverseZIndex", "bordersTakeSpace"] { ch[k] = .some(nil) } }
+      else {
+        ch["stackMode"] = try code("StackMode", m == 1 ? "HORIZONTAL" : "VERTICAL")
+        if n.p.stack != nil, n.p.stack != 0 { ch.merge(try own([n.hugs(0), n.hugs(1)], m, n)) { $1 } } else { var w = Writer(); w.uint(1); ch["stackLayoutVersion"] = w.d }
+        if m == 2 { ch["stackWrap"] = .some(nil) } }
+    case .gap(let v): ch["stackSpacing"] = number(v)
+    case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
+    case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
+    case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : nil as Data?
+    case .pads(let v): for (k, x) in zip(["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"], v) { if let x { ch[k] = number(max(0, x)) } }
+    case .align(let a, let b): let names = ["MIN", "CENTER", "MAX", "BASELINE"]
+      if let a { ch["stackPrimaryAlignItems"] = a == 0 ? nil as Data? : try code("StackJustify", names[a]) }; if let b { ch["stackCounterAlignItems"] = b == 0 ? nil as Data? : try code("StackAlign", names[b]) }
+    case .absolute(let on): ch["stackPositioning"] = on ? try code("StackPositioning", "ABSOLUTE") : nil as Data?
+    case .hold(let a, let b): let names = ["MIN", "CENTER", "MAX", "STRETCH", "SCALE"]
+      if let a { ch["horizontalConstraint"] = try code("ConstraintType", names[a]) }; if let b { ch["verticalConstraint"] = try code("ConstraintType", names[b]) }
+    case .limits(let d, let least, let most):
+      func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
+        if z.width == none, z.height == none { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
+      if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
+    case .size, .start: return }
+    try write(flow: ch, n)
+  }
+  /// Fields that say which sides a frame works out from its contents. The usual choices are left out of the file, except in copies, which would take the component's.
+  private func own(_ hugs: [Bool], _ m: Int, _ n: Node) throws -> [String: Data?] {
+    let a = hugs[m - 1], b = hugs[2 - m], copy = n.p.type == "INSTANCE", fit = try code("StackSize", "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE"), set = try code("StackSize", "FIXED")
+    return ["stackPrimarySizing": a ? (copy ? fit : nil as Data?) : set, "stackCounterSizing": b ? fit : (copy ? set : nil as Data?)] }
+  /// Gives a side of a layer a new way to get its size.
+  private func size(_ n: Node, _ d: Int, _ how: Sizing, _ s: Step, _ flow: Reflow) throws {
+    note(n, s); var ch: [String: Data?] = [:]
+    if let m = n.p.stack, m == 1 || m == 2 { var h = [n.hugs(0), n.hugs(1)]; if h[d] != (how == .hug) { h[d] = how == .hug; ch = try own(h, m, n); flow.look(n) } }
+    if let q = n.parent, let m = q.p.stack, m == 1 || m == 2 {
+      if d == m - 1 { ch["stackChildPrimaryGrow"] = how == .fill ? number(1) : nil as Data? } else { ch["stackChildAlignSelf"] = how == .fill ? try code("StackCounterAlign", "STRETCH") : nil as Data? }
+      // A layer can't fill a frame that is as large as its layers, so the frame keeps the size it has now.
+      if how == .fill, q.hugs(d) { try size(q, d, .fixed, s, flow) } }
+    if n.p.type == "TEXT" { let a = n.p.flow?.autoSize ?? 0, to = d == 0 ? (how == .hug ? 1 : a == 1 ? 2 : a) : how == .hug ? max(a, 2) == 2 && a != 1 ? 2 : 1 : 0
+      if to != a { try flow.retune(n, to); var w = Writer(); w.uint(to); ch["textAutoResize"] = w.d } }
+    if !ch.isEmpty { try write(flow: ch, n) }
+  }
+  /// A size typed or dragged by hand stays, whatever decided it before.
+  func pin(_ n: Node, _ z: CGSize, _ s: Step) throws {
+    let was = n.p.size ?? .zero
+    for d in 0...1 where n.p.type != "TEXT" || n.fills(d) { if abs(d == 0 ? z.width - was.width : z.height - was.height) > 0.005, n.sizing(d) != .fixed { try size(n, d, .fixed, s, reflow(s)) } } }
+  func flowEdit(_ n: Node, _ c: FlowChange, _ s: Step, _ flow: Reflow) throws {
+    switch c {
+    case .size(let d, let how): try size(n, d, how, s, flow); if how == .hug, n.arranges { flow.insist(n) }
+    case .start: if !n.arranges { try start(n, nil, s, flow) }
+    case .direction(let m):
+      if m > 0, !n.arranges { try start(n, m, s, flow); return }
+      // Layers that filled the width still do.
+      if m > 0, m != n.p.stack { for k in n.children { let a = (k.p.flow?.grow ?? 0) > 0, b = k.p.flow?.alignSelf == 3; guard a != b else { continue }; note(k, s)
+        try write(flow: ["stackChildPrimaryGrow": b ? number(1) : nil as Data?, "stackChildAlignSelf": a ? try code("StackCounterAlign", "STRETCH") : nil as Data?], k) } }
+      try setFlow(n, c); if m > 0 { flow.insist(n) }
+    case .hold, .limits, .absolute: try setFlow(n, c)
+    default: try setFlow(n, c); flow.insist(n) }
+  }
+
+  // MARK: Turning auto layout on
+  /// Direction, gap, padding and order come from where the layers are now, so little moves.
+  func start(_ n: Node, _ want: Int?, _ s: Step, _ flow: Reflow) throws {
+    note(n, s); let loose = n.isGroup, kids = n.children.filter { $0.p.visible != false && $0.p.size != nil }.map { ($0, CGRect(origin: .zero, size: $0.p.size!).applying($0.p.transform ?? .identity)) }, z = n.p.size ?? .zero
+    func lined(_ d: Int) -> [CGFloat] { let l = kids.map(\.1).sorted { d == 0 ? $0.minX < $1.minX : $0.minY < $1.minY }; return zip(l, l.dropFirst()).map { d == 0 ? $1.minX - $0.maxX : $1.minY - $0.maxY } }
+    let x = lined(0), y = lined(1), down = want.map { $0 == 2 } ?? (kids.count > 1 && (x.min()! < -1 || y.min()! > x.min()!)), d = down ? 1 : 0
+    let order = kids.sorted { down ? ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) : ($0.1.minX, $0.1.minY) < ($1.1.minX, $1.1.minY) }
+    if !zip(order, kids).allSatisfy({ $0.0 === $1.0 }) { try put(order.map(\.0), in: n, at: n.children.count, s) }
+    let r = kids.reduce(CGRect.null) { $0.union($1.1) }, gaps = (down ? y : x).sorted(), gap = gaps.isEmpty ? 10 : max(0, gaps[gaps.count / 2].rounded())
+    func tidy(_ v: CGFloat) -> CGFloat { max(0, (v * 100).rounded() / 100) }
+    let empty = kids.isEmpty, l = empty ? 0 : tidy(r.minX), t = empty ? 0 : tidy(r.minY), right = empty ? 0 : tidy(z.width - r.maxX), bottom = empty ? 0 : tidy(z.height - r.maxY)
+    // The side the layers line up on best.
+    let spots = kids.map { down ? ($0.1.minX, $0.1.midX, $0.1.maxX) : ($0.1.minY, $0.1.midY, $0.1.maxY) }
+    func spread(_ v: [CGFloat]) -> CGFloat { (v.max() ?? 0) - (v.min() ?? 0) }
+    let off = [spread(spots.map(\.0)), spread(spots.map(\.1)), spread(spots.map(\.2))], align = kids.count < 2 ? 0 : off[0] <= 0.5 ? 0 : off.firstIndex(of: off.min()!)!
+    let hug = loose ? [true, true] : [!empty && abs(right - l) <= 1, !empty && abs(bottom - t) <= 1]
+    var ch: [String: Data?] = try own(hug, d + 1, n); ch["stackMode"] = try code("StackMode", down ? "VERTICAL" : "HORIZONTAL"); var one = Writer(); one.uint(1); ch["stackLayoutVersion"] = one.d
+    ch["stackSpacing"] = number(gap); ch["stackHorizontalPadding"] = number(l); ch["stackVerticalPadding"] = number(t); ch["stackPaddingRight"] = number(min(right, hug[0] ? right : l)); ch["stackPaddingBottom"] = number(min(bottom, hug[1] ? bottom : t))
+    ch["stackCounterAlignItems"] = align == 0 ? nil as Data? : try code("StackAlign", ["MIN", "CENTER", "MAX"][align]); if loose { ch["resizeToFit"] = .some(nil) }
+    try write(flow: ch, n); flow.insist(n)
+  }
+  /// Turns auto layout on for a frame, or puts the layers in a new frame that has it. Returns the frame.
+  public func autoLayout(_ nodes: [Node]) throws -> (Step, Node) {
+    let l = tops(nodes); guard let n = l.first else { throw Refusal(message: "Select a frame, or the layers to put in one") }
+    guard l.count == 1, ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.arranges else { return try group(l, frame: true, stack: true) }
+    if n.insideInstance { throw Refusal.instance }
+    return (try change([(n, [.flow(.start)])]), n)
+  }
+}
