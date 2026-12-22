@@ -4,7 +4,7 @@ import FigCodec
 /// Names above the screens on the canvas. Always the same size, cut to the width of the screen, gone when screens get tiny.
 /// Moving the canvas only shifts one layer; pictures of the names are drawn on another thread.
 final class ScreenNames {
-  private struct Item { let node: Node, box: CGRect, name: String }
+  private struct Item { let node: Node, box: CGRect, name: String, dark: Bool }
   private struct Key: Hashable { let name: String, width: Int, tint: Int, dark: Bool }
   private final class Tag: CALayer { var key: Key?, node: Node? }
   let root = CALayer()
@@ -26,27 +26,30 @@ final class ScreenNames {
     // Never wait for a drawing in progress.
     guard e.access.try() else { return changed() }; defer { e.access.unlock() }
     var out: [Item] = []
-    func add(_ n: Node, _ depth: Int) {
+    func light(_ n: Node, over l: CGFloat) -> CGFloat {
+      (n.p.fills ?? []).reduce(l) { l, f in guard f.visible, f.type == 0, f.color.count > 3 else { return l }; let a = f.color[3] * f.opacity; return l * (1 - a) + (f.color[0] * 0.3 + f.color[1] * 0.59 + f.color[2] * 0.11) * a } }
+    /// `l` is how light the ground behind the name is. Pages keep their own colours in both themes.
+    func add(_ n: Node, _ depth: Int, _ l: CGFloat) {
       guard n.p.visible != false else { return }
       let t = n.p.type
-      if t == "SECTION" { out.append(Item(node: n, box: n.pageFrame, name: n.p.name ?? "")); if depth < 4 { if n.loaded { for k in n.children { add(k, depth + 1) } } } }   // a section not drawn yet is read once it is
-      else if ["FRAME", "SYMBOL", "INSTANCE"].contains(t) { out.append(Item(node: n, box: n.pageFrame, name: n.p.name ?? "")) }
+      if t == "SECTION" { out.append(Item(node: n, box: n.pageFrame, name: n.p.name ?? "", dark: l < 0.5)); if depth < 4 { if n.loaded { let l = light(n, over: l); for k in n.children { add(k, depth + 1, l) } } } }   // a section not drawn yet is read once it is
+      else if ["FRAME", "SYMBOL", "INSTANCE"].contains(t) { out.append(Item(node: n, box: n.pageFrame, name: n.p.name ?? "", dark: l < 0.5)) }
     }
-    for n in p.children { add(n, 0) }
+    let l = light(p, over: 0.9); for n in p.children { add(n, 0, l) }
     items = out; zoom = 0; update()
   }
   func update() {
     guard let c = canvas, !hidden else { return }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     root.position = CGPoint(x: -c.origin.x * c.zoom, y: -c.origin.y * c.zoom)
-    let v = c.visiblePage.insetBy(dx: 0, dy: -30 / c.zoom), dark = c.effectiveAppearance.isDark
+    let v = c.visiblePage.insetBy(dx: 0, dy: -30 / c.zoom)
     var keep = Set<ObjectIdentifier>()
     for i in items where i.box.width * c.zoom >= 60 && i.box.height * c.zoom >= 30 && v.intersects(i.box) {
       if keep.count >= 150 { break }
       let id = ObjectIdentifier(i.node), on = i.node === c.selected, over = i.node === c.hovered, room = i.box.width * c.zoom
       let t = tags[id] ?? { let t = spare.popLast() ?? Tag(); t.actions = still; t.contentsGravity = .left; t.contentsScale = 2; t.masksToBounds = true; t.anchorPoint = .zero; t.contents = nil; t.key = nil; t.node = i.node; tags[id] = t; root.addSublayer(t); return t }()
       keep.insert(id)
-      let key = Key(name: i.name, width: room > 320 ? 320 : Int(room / 12) * 12, tint: on || over ? 1 : 0, dark: dark)
+      let key = Key(name: i.name, width: room > 320 ? 320 : Int(room / 12) * 12, tint: on || over ? 1 : 0, dark: i.dark)
       if t.key != key { if let im = pictures[key] { t.contents = im; t.key = key } else { ask(key) } }
       let w = t.contents.map { min(CGFloat(($0 as! CGImage).width) / 2, room) } ?? 0
       let f = CGRect(x: i.box.minX * c.zoom, y: i.box.minY * c.zoom - Self.height - 4, width: w, height: Self.height); if t.frame != f { t.frame = f }
