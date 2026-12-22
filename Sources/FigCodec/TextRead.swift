@@ -1,5 +1,15 @@
 import Foundation
 import CoreGraphics
+import CoreText
+
+extension Painter {
+  /// Emoji are stored as characters, not outlines.
+  func emoji(_ g: Glyph, _ c: CGContext) {
+    var s = String.UnicodeScalarView(); s.append(contentsOf: g.emoji.compactMap { Unicode.Scalar($0) })
+    let l = CTLineCreateWithAttributedString(NSAttributedString(string: String(s), attributes: [kCTFontAttributeName as NSAttributedString.Key: CTFontCreateWithName("Apple Color Emoji" as CFString, max(g.size, 1), nil)]))
+    c.saveGState(); c.translateBy(x: g.position.x, y: g.position.y); c.rotate(by: g.rotation); c.scaleBy(x: 1, y: -1); c.textMatrix = .identity; c.textPosition = .zero; CTLineDraw(l, c); c.restoreGState()
+  }
+}
 
 /// One message split into its fields, each with its raw bytes. Slower than `props`, so only used for the layer being edited.
 extension Scene {

@@ -176,7 +176,7 @@ public final class FigDocument {
 
   /// Everything that has changed. Taking one is instant, and it can be written out while editing goes on.
   public struct Changes: Sendable { let edits: [Int: Data], added: Int, blobs: [Data] }
-  public var changes: Changes { var b = newBlobs; while b.last?.isEmpty == true { b.removeLast() }; return Changes(edits: edits, added: added, blobs: b) }
+  public var changes: Changes { var b = hasChanges ? newBlobs : []; while b.last?.isEmpty == true { b.removeLast() }; return Changes(edits: edits, added: added, blobs: b) }
   public func encodeMessage(_ c: Changes? = nil) -> Data {
     let c = c ?? changes, edits = c.edits, added = c.added
     var out = Data(capacity: message.count), at = 0

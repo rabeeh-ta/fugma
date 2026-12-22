@@ -9,6 +9,8 @@ public struct TextStyle: Equatable {
   public var family = "Inter", style = "Regular", postscript = "", size: CGFloat = 12
   public var line = Measure(100, 2), spacing = Measure(0, 2), textCase = 0, decoration = 0
   public var features: [String: Int] = [:], variations: [Axis] = []
+  /// Red, green, blue and opacity, for text with a colour of its own. nil means the layer's.
+  public var color: [CGFloat]?
   /// A link, as it is written in the file.
   var link: Data?
   public init() {}
@@ -22,6 +24,11 @@ public struct TextModel {
   public var base = TextStyle(), styles: [Int: TextStyle] = [:]
   /// Style 0 is the layer's own. The others are kept as written, so fields Tern does not know survive.
   var raw: [Int: Data] = [:]
+  /// Layer fields to write along with the text, and variables that no longer decide a field.
+  var layer: [String: Data?] = [:], unlinked = Set<String>(), fresh = Set<Int>()
+  /// The layer follows a shared text style, with these values. Its paints, as written in the file.
+  var sharesStyle = false, shared: [String: Data] = [:], paints: Data?
+  public init() {}
   public var alignH = 0, alignV = 0, autoSize = 0, box = CGSize.zero, paragraphGap: CGFloat = 0, indent: CGFloat = 0, maxLines = 0, truncates = false
   /// Bulleted, numbered or quoted lines, which Tern does not lay out yet.
   public var hasLists = false, trims = false
@@ -70,6 +77,13 @@ extension Scene {
         for (t, v) in s.features where v == on && !["liga", "calt", "smcp", "c2sc"].contains(t) { s.features[t] = nil }
         for id in try read(d, { try $0.list { try $0.varuint() } }) { if let n = names[id] { s.features[n] = on } } } } }
   }
+  /// One colour to show for a list of paints: the first visible one.
+  private func color(_ f: [String: Data]) throws -> [CGFloat]? {
+    let shared = try f["styleIdForFill"].flatMap { styled(try read($0) { try self.style(&$0) }) }
+    guard let all = try shared ?? f["fillPaints"].map({ try read($0) { try $0.list { try self.paint(&$0) } } }) else { return nil }
+    guard let p = all.first(where: \.visible) else { return [0, 0, 0, 0] }
+    let c = p.type == 0 ? p.color : p.stops.first?.0 ?? [0.5, 0.5, 0.5, 1]; return [c[0], c[1], c[2], c[3] * p.opacity]
+  }
   /// Everything needed to lay out and edit a text layer.
   public func textModel(_ i: Int) throws -> TextModel { try textModel(fields("NodeChange", doc.bytes(i))) }
   func textModel(_ f: [String: Data]) throws -> TextModel {
@@ -77,6 +91,8 @@ extension Scene {
     func code(_ k: String, _ d: [String: Data]) throws -> Int? { try d[k].map { try read($0) { try $0.varuint() } } }
     func float(_ k: String) throws -> CGFloat { try own[k].map { try read($0) { try $0.float() } } ?? 0 }
     try apply(own.merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &m.base)
+    if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), byGUID[g] != nil { m.sharesStyle = true; m.shared = own }
+    m.paints = f["fillPaints"]; m.base.color = try color(f) ?? [0, 0, 0, 1]
     m.alignH = try code("textAlignHorizontal", f) ?? 0; m.alignV = try code("textAlignVertical", f) ?? 0; m.autoSize = try code("textAutoResize", f) ?? 0
     m.paragraphGap = try float("paragraphSpacing"); m.indent = try float("paragraphIndent"); m.trims = (try code("leadingTrim", own) ?? 0) != 0
     m.truncates = (try code("textTruncation", f) ?? 0) == 1; m.maxLines = m.truncates ? try f["maxLines"].map { try read($0) { try $0.varint() } } ?? 0 : 0
@@ -88,7 +104,7 @@ extension Scene {
     m.ids = ids + Array(repeating: 0, count: m.chars.count - ids.count)
     for d in try items("NodeChange", t["styleOverrideTable"]) {
       let o = try fields("NodeChange", d); guard let id = try code("styleID", o), id != 0 else { continue }
-      var s = m.base; try apply(try settled(o).merging(o.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &s); m.styles[id] = s; m.raw[id] = d }
+      var s = m.base; try apply(try settled(o).merging(o.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &s); s.color = try color(o); m.styles[id] = s; m.raw[id] = d }
     m.hasLists = try items("TextLineData", t["lines"]).contains { let l = try fields("TextLineData", $0); let kind = try code("lineType", l) ?? 0, deep = try code("indentationLevel", l) ?? 0; return kind != 0 || deep != 0 }
     return m
   }

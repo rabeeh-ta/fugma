@@ -18,6 +18,7 @@ public struct TextLayout {
   /// How many of `marks` show when the text is cut short, and the height that shows.
   private(set) var shown = -1, shownHeight: CGFloat = -1
   private(set) var paragraphs: [Bool] = []
+  var isRTL: Bool { paragraphs.contains(true) }
   /// An empty last line has a height but is not listed.
   var listed: ArraySlice<Line> { lines.last?.range.isEmpty == true ? lines.dropLast() : lines[...] }
 

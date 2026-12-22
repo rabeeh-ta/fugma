@@ -220,6 +220,7 @@ public final class Painter {
     let ids = n.p.charStyles ?? [], table = n.p.styleTable ?? [:], base = n.p.fills ?? []
     var runs: [Int: CGMutablePath] = [:]
     for g in gs {
+      if !g.emoji.isEmpty { emoji(g, c); continue }
       guard let s = path(g.blob) else { continue }
       let t = CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)
       let id = g.char < ids.count ? ids[g.char] : 0
