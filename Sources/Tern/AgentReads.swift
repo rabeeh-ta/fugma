@@ -48,7 +48,7 @@ struct AgentReads {
     case "show_user": return try agents.edits.reveal(agent, engine, a["id"] as? String ?? "")
     default: throw Refusal("There is no tool called \(name.prefix(80)).") }
   }
-  private func page(_ n: Int) -> JSON { scene.pages.indices.contains(n) ? ["id": Scene.name(scene.heads[scene.pages[n]].guid), "name": scene.title(scene.pages[n])] : [:] }
+  private func page(_ n: Int) -> JSON { scene.pages.indices.contains(n) ? ["id": Scene.name(scene.guid(of: scene.pages[n])), "name": scene.title(scene.pages[n])] : [:] }
 
   // Naming things the way design tools do
   static func type(_ raw: String?) -> String { ["CANVAS": "PAGE", "SYMBOL": "COMPONENT", "ROUNDED_RECTANGLE": "RECTANGLE", "REGULAR_POLYGON": "POLYGON"][raw ?? ""] ?? raw ?? "UNKNOWN" }
@@ -81,7 +81,7 @@ struct AgentReads {
       var o: JSON = [:], kids = 0
       switch item {
       case .plain(let i):
-        let p = try scene.look(i), instance = p.type == "INSTANCE"; if use { o = brief(Scene.name(scene.heads[i].guid), i, p) }
+        let p = try scene.look(i), instance = p.type == "INSTANCE"; if use { o = brief(Scene.name(scene.guid(of: i)), i, p) }
         if instance {
           if open || d == 0 { let node = try scene.layer(i); let k = node.children; kids = k.count; if d < depth { for q in k.reversed() { stack.append((.built(q, keep: node), d + 1)) } } } else if use { o["instance"] = true }
         } else { let k = scene.inside(i); kids = k.count; if d < depth { for q in k.reversed() { stack.append((.plain(q), d + 1)) } } }
@@ -102,7 +102,7 @@ struct AgentReads {
     var stack: [(Int, Int)] = [], n = 0, out: [JSON] = [], more = false, first: (Int, CGRect)?
     try once {
       let all = scene.pages.indices.map { (scene.pages[$0], $0) }
-      if let id = a["page"] as? String { guard let p = all.first(where: { Scene.name(scene.heads[$0.0].guid) == id }) else { throw Refusal("There is no page \(id.prefix(80)). Call list_pages.") }; stack = [p] } else { stack = all.reversed() } }
+      if let id = a["page"] as? String { guard let p = all.first(where: { Scene.name(scene.guid(of: $0.0)) == id }) else { throw Refusal("There is no page \(id.prefix(80)). Call list_pages.") }; stack = [p] } else { stack = all.reversed() } }
     func has(_ s: String) -> Bool { s.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     let whole = try turns {
       guard let (i, p) = stack.popLast() else { return false }
@@ -115,9 +115,9 @@ struct AgentReads {
         if !named { guard place != "name", kind == "TEXT" || kind == "INSTANCE", let t = scene.words(i).first(where: has) else { return true }; hit = t } }
       let props = try scene.look(i); if want == "GROUP" || want == "FRAME" || want == "COMPONENT_SET", type(i, props) != want { return true }
       if out.count == limit { more = true; n -= 1; return false }
-      var o = brief(Scene.name(scene.heads[i].guid), i, props); o["page"] = scene.title(scene.pages[p]); let up = path(i); if !up.isEmpty { o["in"] = up }
+      var o = brief(Scene.name(scene.guid(of: i)), i, props); o["page"] = scene.title(scene.pages[p]); let up = path(i); if !up.isEmpty { o["in"] = up }
       if let hit { let at = hit.range(of: q, options: [.caseInsensitive, .diacriticInsensitive])!.lowerBound, s = hit.index(at, offsetBy: -60, limitedBy: hit.startIndex) ?? hit.startIndex; o["text"] = String(hit[s...].prefix(160)) }
-      if first == nil, let f = try scene.lookUp(Scene.name(scene.heads[i].guid)) { first = (p, f.box) }
+      if first == nil, let f = try scene.lookUp(Scene.name(scene.guid(of: i))) { first = (p, f.box) }
       out.append(o); return true }
     if let first { agents.show(agent, "Found \(out.count)\(more ? "+" : "") for “\(q.isEmpty ? want ?? "" : String(q.prefix(40)))”", page: first.0, [first.1]) }
     var r: JSON = ["results": out]; if more || !whole { r["next_cursor"] = "\(n)"; if !more { r["note"] = "The file is large and the search is not finished. Pass next_cursor to carry on." } }
@@ -157,7 +157,7 @@ struct AgentReads {
     var o = brief(scene.id(n), i, p); o["text"] = nil; o["page"] = page(f.page)
     if p.type == "CANVAS" { o["children"] = scene.inside(i).count; return o }
     o["on_page"] = box(f.box)
-    if let q = n.parent { o["parent"] = scene.id(q) } else if let q = scene.parent(i) { o["parent"] = Scene.name(scene.heads[q].guid) }
+    if let q = n.parent { o["parent"] = scene.id(q) } else if let q = scene.parent(i) { o["parent"] = Scene.name(scene.guid(of: q)) }
     if !n.insideInstance { let up = path(i); if !up.isEmpty { o["in"] = up } }
     let deg = angle(p.transform ?? .identity); if deg != 0 { o["rotation"] = tidy(deg) }
     if let v = p.opacity, v < 0.995 { o["opacity"] = tidy(v) }
@@ -188,12 +188,12 @@ struct AgentReads {
     var fit: JSON = [:]; if let g = raw["stackChildPrimaryGrow"] as? Double, g > 0 { fit["main"] = "FILL" }; if raw["stackChildAlignSelf"] as? String == "STRETCH" { fit["cross"] = "FILL" }; if raw["stackPositioning"] as? String == "ABSOLUTE" { fit["position"] = "ABSOLUTE" }; if !fit.isEmpty { o["in_auto_layout"] = fit }
     if let h = raw["horizontalConstraint"], let v = raw["verticalConstraint"] { o["constraints"] = ["horizontal": h, "vertical": v] }
     if let m = main {
-      var c: JSON = ["id": Scene.name(scene.heads[m].guid), "name": scene.title(m)]; let owner = scene.parent(m).flatMap { isSet($0) ? $0 : nil }
-      if let s = owner { c["set"] = ["id": Scene.name(scene.heads[s].guid), "name": scene.title(s)] }; o["component"] = c
+      var c: JSON = ["id": Scene.name(scene.guid(of: m)), "name": scene.title(m)]; let owner = scene.parent(m).flatMap { isSet($0) ? $0 : nil }
+      if let s = owner { c["set"] = ["id": Scene.name(scene.guid(of: s)), "name": scene.title(s)] }; o["component"] = c
       let set = properties(raw["componentPropAssignments"], of: owner ?? m); if !set.isEmpty { o["properties"] = set } }
     if p.type == "SYMBOL" || type(i, p) == "COMPONENT_SET" {
       if let d = (raw["symbolDescription"] ?? raw["description"]) as? String, !d.isEmpty { o["description"] = String(d.prefix(4000)) }
-      if let s = scene.parent(i), p.type == "SYMBOL", isSet(s) { o["set"] = ["id": Scene.name(scene.heads[s].guid), "name": scene.title(s)] }
+      if let s = scene.parent(i), p.type == "SYMBOL", isSet(s) { o["set"] = ["id": Scene.name(scene.guid(of: s)), "name": scene.title(s)] }
       let d = (try scene.fields(i, ["componentPropDefs"])["componentPropDefs"] as? [JSON] ?? []).compactMap { $0["name"] as? String }; if !d.isEmpty { o["property_names"] = d } }
     var bound: JSON = [:]
     for e in (raw["variableConsumptionMap"] as? JSON)?["entries"] as? [JSON] ?? [] { if let k = e["variableField"] as? String, let v = link(((e["variableData"] as? JSON)?["value"] as? JSON)?["alias"]) { bound[k.lowercased()] = v } }
@@ -233,7 +233,7 @@ struct AgentReads {
         if let c = v["colorValue"] as? JSON { let k = ["r", "g", "b", "a"].map { CGFloat(c[$0] as? Double ?? 1) }; values[mode] = hex(k) + (k[3] < 0.995 ? " \(tidy(k[3] * 100))%" : "") }
         else if let x = v["floatValue"] as? Double { values[mode] = tidy(x) } else if let x = v["textValue"] ?? v["boolValue"] { values[mode] = x }
         else if let l = link(v["alias"]) { values[mode] = ["variable": l["name"] ?? l["library_key"] ?? ""] } }
-      out.append(["id": Scene.name(scene.heads[i].guid), "name": name, "collection": s.0, "type": type, "values": values]); return true }
+      out.append(["id": Scene.name(scene.guid(of: i)), "name": name, "collection": s.0, "type": type, "values": values]); return true }
     var r: JSON = ["variables": out]; if more || !whole { r["next_cursor"] = "\(n)" }; return text(r)
   }
   private func styles(_ a: JSON) throws -> JSON {
@@ -245,7 +245,7 @@ struct AgentReads {
       let f = try scene.fields(i, ["styleType", "isSoftDeleted", "isSoftDeletedStyle", "lineHeight", "letterSpacing", "effects", "layoutGrids", "styleDescription", "description"]), name = scene.title(i)
       guard let type = f["styleType"] as? String, type != "NONE", want == nil || want == type, f["isSoftDeleted"] as? Bool != true, f["isSoftDeletedStyle"] as? Bool != true, q.isEmpty || name.localizedCaseInsensitiveContains(q) else { return true }
       if out.count == limit { more = true; n -= 1; return false }
-      let p = try scene.look(i); var o: JSON = ["id": Scene.name(scene.heads[i].guid), "name": name, "type": type]
+      let p = try scene.look(i); var o: JSON = ["id": Scene.name(scene.guid(of: i)), "name": name, "type": type]
       if let d = (f["styleDescription"] ?? f["description"]) as? String, !d.isEmpty { o["description"] = String(d.prefix(500)) }
       switch type {
       case "FILL": o["fills"] = (p.fills ?? []).map(paint)

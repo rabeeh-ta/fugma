@@ -34,7 +34,7 @@ final class AgentMark: CALayer {
     let p = CGMutablePath(); for r in boxes { p.addRect(screen(r)) }; outline.path = p
     let s = screen(b), to = CGPoint(x: s.minX + min(s.width * 0.5, 120), y: s.minY + min(s.height * 0.5, 80))
     pointer.removeAnimation(forKey: "glide"); pointer.position = to
-    if glide, was, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    if glide, was, !UI.calm {
       let a = CABasicAnimation(keyPath: "position"); a.fromValue = NSValue(point: old); a.toValue = NSValue(point: to); a.duration = 0.4; a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); pointer.add(a, forKey: "glide") }
   }
 }
@@ -70,14 +70,14 @@ final class AgentChips: Control {
       if short { let q = NSRect(x: x + 3, y: 3, width: 22, height: 22), p = NSBezierPath(ovalIn: q); c.color.setFill(); p.fill(); write(String(c.name.prefix(1)), .white, q.midX, center: true)
         if c.busy { c.color.setStroke(); let o = NSBezierPath(ovalIn: q.insetBy(dx: -2, dy: -2)); o.lineWidth = 1.5; o.stroke() } }
       else {
-        c.color.withAlphaComponent(hovering ? 0.2 : 0.12).setFill(); NSBezierPath(roundedRect: b, xRadius: b.height / 2, yRadius: b.height / 2).fill()
+        c.color.withAlphaComponent(pressed ? 0.3 : hovering ? 0.24 : 0.16).setFill(); NSBezierPath(roundedRect: b, xRadius: b.height / 2, yRadius: b.height / 2).fill()
         let d = NSRect(x: x + 9, y: bounds.midY - 4, width: 8, height: 8); c.color.setFill(); NSBezierPath(ovalIn: d).fill()
         if c.busy { c.color.withAlphaComponent(0.5).setStroke(); let o = NSBezierPath(ovalIn: d.insetBy(dx: -2.5, dy: -2.5)); o.lineWidth = 1.5; o.stroke() }
         write(c.name, UI.ink, x + 23) }
       x += c.width + 4 }
     if more > 0 { write("+\(more)", UI.dim, x + 12, center: true) }
   }
-  private func open() { guard let a = agents else { return }; let m = NSMenu(); a.build(m); m.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self); hovering = false }
+  private func open() { guard let a = agents else { return }; pressed = true; MenuList.show(a.entries(), from: bounds, in: self) { [weak self] in self?.pressed = false; self?.hovering = false } }
   override func mouseDown(with e: NSEvent) { open() }
   override func accessibilityPerformPress() -> Bool { open(); return true }
 }

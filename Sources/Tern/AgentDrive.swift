@@ -17,12 +17,12 @@ extension Driver {
       a.build(a.menu); return say(a.menu, "  ") + "  edit menu: \(editor.undo.undoMenuItemTitle) | \(editor.undo.redoMenuItemTitle)\n"
     case "agent-pick": return a.pick(String(line.dropFirst(11))) ? "picked\n" : "NOT FOUND\n"
     case "agent-shot":
-      let t = Timer(timeInterval: 0.6, repeats: false) { _ in self.windows(w[1]); Self.open?.cancelTracking() }
-      RunLoop.main.add(t, forMode: .common); let m = NSMenu(); a.build(m); Self.open = m; m.popUp(positioning: nil, at: NSPoint(x: 0, y: a.chips.bounds.height + 4), in: a.chips); Self.open = nil; return ""
+      _ = a.chips.accessibilityPerformPress()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.windows(w[1]); Popup.current?.close() }
+      return "chip menu: " + a.entries().map { $0.kind == .separator ? "|" : ($0.checked ? "✓ " : "") + $0.title + ($0.usable || $0.kind == .header ? "" : " (off)") }.joined(separator: ", ") + "\n"
     case "agent-hold": hold(w[1]); return ""
     default: return nil }
   }
-  private static var open: NSMenu?
   private static var meter: Timer?, tick = Date(), worst = 0.0, from = 0.0, peak = 0.0
   /// The app runs normally meanwhile: the line puts itself back until the file is there.
   private func hold(_ path: String) {
@@ -43,7 +43,7 @@ extension Driver {
     typealias Make = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }; var k = 0
-    for w in list where w[kCGWindowOwnerPID as String] as? Int32 == getpid() && w[kCGWindowLayer as String] as? Int != 0 {
+    for w in list where w[kCGWindowOwnerPID as String] as? Int32 == getpid() && w[kCGWindowNumber as String] as? Int != editor.window.windowNumber {
       guard let id = w[kCGWindowNumber as String] as? UInt32, let im = unsafeBitCast(f, to: Make.self)(.null, 8, id, 1)?.takeRetainedValue() else { continue }
       if let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(base)_\(name)\(k).png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }; k += 1 }
     log += "menu windows captured: \(k)\n" }

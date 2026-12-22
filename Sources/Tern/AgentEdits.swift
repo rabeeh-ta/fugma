@@ -53,6 +53,7 @@ final class AgentEdits {
   private struct Outcome { var node: Node?, page: Int, steps: [Step], notes: [String] = [], gone = false }
 
   private func apply(_ a: Agent, _ g: Engine, _ list: [(String, JSON)], many: Bool) -> Result<JSON, Refusal> {
+    editor.endTrial()
     if home !== editor.canvas.page { others = [:]; home = editor.canvas.page }
     var steps: [Step] = [], results: [JSON] = [], made: [Int: (Node, Int)] = [:], dirty = CGRect.null, touched: [(Node, Int)] = []
     let failed = g.sync { () -> Refusal? in
@@ -145,7 +146,7 @@ final class AgentEdits {
     for k in chain.reversed().dropFirst() { guard let next = n.children.first(where: { $0.index == k }) else { throw Refusal("Layer \(id.prefix(80)) could not be reached.") }; n = next }
     for s in steps.dropFirst() {
       var q = n.children, k = 0, hit: Node?; let want = Scene.guid(s)
-      while k < q.count, k < 20_000 { let x = q[k]; k += 1; if g.scene.heads[x.index].guid == want { hit = x; break }; if x.p.type != "INSTANCE" { q += x.children } }
+      while k < q.count, k < 20_000 { let x = q[k]; k += 1; if g.scene.guid(of: x.index) == want { hit = x; break }; if x.p.type != "INSTANCE" { q += x.children } }
       guard let hit else { throw Refusal("There is no layer \(id.prefix(80)).") }; n = hit }
     return (n, page)
   }
@@ -157,7 +158,7 @@ final class AgentEdits {
     let s = g.scene
     func num(_ k: String) -> CGFloat? { (a[k] as? NSNumber).map { CGFloat($0.doubleValue) } }
     if tool == "create_layer" {
-      let here = Scene.name(s.heads[s.pages[editor.pageIndex]].guid), (parent, page) = try live(g, a["parent"] as? String ?? here, made), kind = parent.p.type ?? ""
+      let here = Scene.name(s.guid(of: s.pages[editor.pageIndex])), (parent, page) = try live(g, a["parent"] as? String ?? here, made), kind = parent.p.type ?? ""
       guard kind == "CANVAS" || ["FRAME", "SECTION"].contains(kind) && (parent.p.stack ?? 0) == 0 && parent.p.resizeToFit != true else { throw Refusal("New layers can go on a page, or in a frame or section that isn't a group and doesn't use auto layout.") }
       let type = a["type"] as? String ?? "", color = try (a["color"] as? String).map(hex), name = a["name"] as? String ?? ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
       let n = try s.create(type == "RECTANGLE" ? "ROUNDED_RECTANGLE" : type, name: name, in: parent, frame: CGRect(x: num("x") ?? 0, y: num("y") ?? 0, width: num("width") ?? 100, height: num("height") ?? 100))

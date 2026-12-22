@@ -13,9 +13,13 @@ extension Scene {
 
   public func isGone(_ i: Int) -> Bool { doc.edits[i]?.isEmpty ?? false }
   public func position(_ g: GUID) -> Int? { byGUID[g].flatMap { isGone($0) ? nil : $0 } }
-  public func inside(_ i: Int) -> [Int] { (kids[heads[i].guid] ?? []).map { $0 } }
-  public func parent(_ i: Int) -> Int? { byGUID[heads[i].parent] }
-  public func kind(_ i: Int) -> String { typeNames[heads[i].type] ?? "UNKNOWN" }
+  // The columns answer these without reading any names, which matters when walking a whole file.
+  private func inFile(_ i: Int) -> Bool { i < doc.columns.guid.count }
+  public func guid(of i: Int) -> GUID { inFile(i) ? doc.columns.guid[i] : heads[i].guid }
+  public func inside(_ i: Int) -> [Int] { (kids[guid(of: i)] ?? []).map { Int($0) } }
+  public func parent(_ i: Int) -> Int? { byGUID[inFile(i) ? doc.columns.parent[i] : heads[i].parent] }
+  private func kindNumber(_ i: Int) -> Int { inFile(i) ? Int(doc.columns.type[i]) : heads[i].type }
+  public func kind(_ i: Int) -> String { typeNames[kindNumber(i)] ?? "UNKNOWN" }
   /// The name as it is now, including a rename that is not exported yet.
   public func title(_ i: Int) -> String { doc.edits[i] == nil ? heads[i].name : (try? fields(i, ["name"]))?["name"] as? String ?? heads[i].name }
   /// The layers from `i` up to its page, and which page that is. nil for anything not on a visible page.
@@ -88,18 +92,18 @@ extension Scene {
     for s in steps.dropFirst() {
       guard let want = Self.guid(s) else { return nil }
       var next: Node?, queue = n.children, k = 0
-      while k < queue.count, k < 20_000 { let q = queue[k]; k += 1; if heads[q.index].guid == want { next = q; break }; if q.p.type != "INSTANCE" { queue += q.children } }
+      while k < queue.count, k < 20_000 { let q = queue[k]; k += 1; if guid(of: q.index) == want { next = q; break }; if q.p.type != "INSTANCE" { queue += q.children } }
       guard let found = next else { return nil }; n = found
     }
     return Found(root: root, node: n, up: up, page: page)
   }
   public func id(_ n: Node) -> String {
-    let own = Self.name(heads[n.index].guid); guard n.insideInstance else { return own }
-    var steps = [own], k = n.parent; while let q = k { if q.p.type == "INSTANCE" { steps.append(Self.name(heads[q.index].guid)) }; if !q.insideInstance { break }; k = q.parent }
+    let own = Self.name(guid(of: n.index)); guard n.insideInstance else { return own }
+    var steps = [own], k = n.parent; while let q = k { if q.p.type == "INSTANCE" { steps.append(Self.name(guid(of: q.index))) }; if !q.insideInstance { break }; k = q.parent }
     return "I" + steps.reversed().joined(separator: ";")
   }
   /// Layers of one record type anywhere in the document, in stored order.
-  public func all(_ type: String) -> [Int] { guard let t = typeNames.first(where: { $0.value == type })?.key else { return [] }; return heads.indices.filter { heads[$0].type == t && !isGone($0) } }
+  public func all(_ type: String) -> [Int] { guard let t = typeNames.first(where: { $0.value == type })?.key else { return [] }; return (0..<heads.count).filter { kindNumber($0) == t && !isGone($0) } }
   /// Shared styles are kept with the variables, on a page that is never shown.
   public func styleRecords() -> [Int] { all("CANVAS").filter { !pages.contains($0) }.flatMap(inside).filter { !["VARIABLE", "VARIABLE_SET"].contains(kind($0)) && !isGone($0) } }
   /// A layer's own values, before anything an instance changes.

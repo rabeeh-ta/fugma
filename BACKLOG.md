@@ -3,9 +3,10 @@
 Worked top to bottom. An item is ticked only after it has been used by hand (TERN_DRIVE) and, if it changes files, exported and reopened. Tern keeps its own design, name and icons.
 
 ## 1. Speed
-- [ ] 255 MB file fully drawn in under 1.5 s on first open
+- [x] 255 MB file fully drawn in under 1.5 s (0.87 s in the app, 22 Dec 2026; 42 MB file 0.46 s)
 - [ ] No main-thread stall over 16 ms while scrolling, zooming, searching or drawing
-- [ ] Memory under 500 MB with the 255 MB file
+- [x] Memory under 500 MB with the 255 MB file open (455 MB)
+- [ ] Export of the 255 MB file still peaks near 1 GB: compress in a stream
 - [ ] Hands-on session with the 255 MB file, including trackpad scroll and pinch
 
 ## 2. Looks exactly as designed
@@ -46,7 +47,9 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [ ] Drag to reorder in the layer list; add, rename and delete pages
 
 ## 6. Interface polish
-- [ ] Component library merged: light and dark themes, colour picker, searchable dropdown, icons instead of letter labels
+- [x] Component library merged: light and dark themes, colour picker, searchable dropdown, icons for opacity and corners
+- [x] Menus and pickers stay inside the window; picker can be dragged
+- [ ] Right-click menu in the app's own style
 - [ ] App icon
 - [ ] Shortcut sheet, tooltips with shortcuts
 - [ ] Clear messages for damaged, unsupported or very large files
@@ -65,3 +68,41 @@ AI features, prototyping, comments, sharing, live collaboration, plugins, pen to
 - [ ] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
 - [ ] Write: everything a person can do in Tern, shown live and undoable in one step
 - [ ] Join and leave are visible; off switch and read-only switch
+
+## 9. Second round: functions people expect from a design tool
+Built in Tern's own design. Ordered by how useful they are to someone who mostly browses.
+
+### Looking and handing over
+- [ ] Inspect view: size, spacing, colours, text style and CSS / Swift / Android values of a layer, click to copy
+- [ ] Export several layers at once; SVG, PDF, JPG, PNG; the designer's own export settings from the file
+- [ ] Compare two versions of a file and highlight what changed
+- [ ] Rulers, guides, layout grids and pixel grid, including the ones saved in the file
+- [ ] Outline view, and pixel preview
+- [ ] Play a prototype: follow the links and transitions the designer already set (viewing only)
+- [ ] Read comments or notes if the file contains them
+- [ ] Contrast check for text
+
+### Finding and changing
+- [ ] Command panel: type any action or menu item
+- [ ] Find and replace text, colours and fonts across the file
+- [ ] Select all with the same fill, stroke, font or component
+- [ ] All colours in a selection, changed in one place
+- [ ] Copy and paste properties between layers
+- [ ] Batch rename
+
+### Components and variables
+- [ ] Swap an instance, change its variant and properties
+- [ ] Edit overrides, reset them, detach, go to the main component
+- [ ] Switch variable modes (for example light and dark) on a frame or page
+- [ ] Apply and edit colour, text and effect styles
+
+### Building
+- [ ] Auto layout: direction, gap, padding, alignment, wrap, fill / hug / fixed, with live reflow
+- [ ] Constraints when a frame is resized
+- [ ] Gradient, image fill, shadow and blur editing
+- [ ] Line, arrow, polygon, star; combine shapes; masks
+- [ ] Scale tool; place images by drag and drop or paste
+- [ ] Pen tool and vector point editing
+
+### Keeping work safe
+- [ ] Local version history with names and restore

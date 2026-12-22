@@ -180,21 +180,30 @@ final class Agents: NSObject, NSMenuDelegate {
     m.addItem(.separator())
     _ = item("Copy Setup Command for Claude Code", #selector(copySetup), "claude mcp add --scope user tern -- "); _ = item("Copy Setup Command for Codex", #selector(copySetup), "codex mcp add tern -- ")
   }
+  /// The same choices in Tern's own menu, opened from the chip.
+  func entries() -> [MenuEntry] {
+    var o = [MenuEntry.header("Agent access")] + Access.allCases.map { a in MenuEntry(a.title, checked: a == Access.current) { [weak self] in self?.set(a) } }
+    for a in here { o += [.separator, .header("\(a.name) · \(a.doing)"),
+      MenuEntry("Go to \(a.name)", icon: "scope", enabled: a.spot != nil && a.page == editor.pageIndex) { [weak self, weak a] in if let a { self?.go(a) } },
+      MenuEntry("Disconnect", icon: "xmark.circle", destructive: true) { [weak self, weak a] in if let a { self?.cut(a) } }] }
+    if !away.isEmpty { o.append(.separator) }
+    return o + away.sorted { $0.value < $1.value }.map { s, n in MenuEntry("Let \(n) back in", icon: "arrow.uturn.backward") { [weak self] in self?.away[s] = nil } }
+  }
   @objc private func nothing() {}
   @objc private func choose(_ i: NSMenuItem) {
-    guard let a = (i.representedObject as? String).flatMap(Access.init) else { return }
-    Access.current = a; if a == .off { here.forEach(remove) }; chips.update()
-  }
-  @objc private func follow(_ i: NSMenuItem) { if let a = here.first(where: { $0.session == i.representedObject as? String }), let b = a.spot { editor.canvas.fit(b.insetBy(dx: -60, dy: -60)) } }
-  @objc private func disconnect(_ i: NSMenuItem) {
-    guard let s = i.representedObject as? String, let a = here.first(where: { $0.session == s }) else { return }
-    away[s] = a.name; for (fd, q) in sockets where q == s { shutdown(fd, SHUT_RD) }; remove(a)
-  }
+    if let a = (i.representedObject as? String).flatMap(Access.init) { set(a) } }
+  private func set(_ a: Access) { Access.current = a; if a == .off { here.forEach(remove) }; chips.update() }
+  private func agent(_ i: NSMenuItem) -> Agent? { here.first { $0.session == i.representedObject as? String } }
+  @objc private func follow(_ i: NSMenuItem) { if let a = agent(i) { go(a) } }
+  private func go(_ a: Agent) { if let b = a.spot { editor.canvas.fit(b.insetBy(dx: -60, dy: -60)) } }
+  @objc private func disconnect(_ i: NSMenuItem) { if let a = agent(i) { cut(a) } }
+  private func cut(_ a: Agent) { away[a.session] = a.name; for (fd, q) in sockets where q == a.session { shutdown(fd, SHUT_RD) }; remove(a) }
   @objc private func allow(_ i: NSMenuItem) { if let s = i.representedObject as? String { away[s] = nil } }
   static var helper: String { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/tern-mcp").path }
   @objc private func copySetup(_ i: NSMenuItem) {
     guard let c = i.representedObject as? String else { return }
     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c + "'" + Self.helper.replacingOccurrences(of: "'", with: "'\\''") + "'", forType: .string)
+    if let r = editor.root, editor.ready { Toast.show("Copied. Paste it into Terminal and press Return.", .done, in: r) }
   }
   func pick(_ title: String) -> Bool {     // used by the test driver
     build(menu); func find(_ m: NSMenu) -> NSMenuItem? { for i in m.items { if i.title == title { return i }; if let s = i.submenu, let k = find(s) { return k } }; return nil }
@@ -204,9 +213,10 @@ final class Agents: NSObject, NSMenuDelegate {
 
 struct Refusal: Error { let text: String; init(_ t: String) { text = t } }
 
-extension Editor: NSMenuItemValidation {
-  func validateMenuItem(_ i: NSMenuItem) -> Bool {
+extension Editor {
+  /// Undo and Redo say what they will change and who changed it. Nil for any other menu item.
+  func undoItem(_ i: NSMenuItem) -> Bool? {
     if i.action == #selector(undoEdit) { i.title = undo.undoMenuItemTitle; return undo.canUndo }
     if i.action == #selector(redoEdit) { i.title = undo.redoMenuItemTitle; return undo.canRedo }
-    return true }
+    return nil }
 }

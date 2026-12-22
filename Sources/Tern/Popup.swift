@@ -1,0 +1,234 @@
+import AppKit
+
+/// Floating surface for menus and pickers. One is open at a time. Closes on an outside click, Escape or leaving the app.
+final class Popup: NSPanel {
+  enum Side { case below, left }
+  static private(set) var current: Popup?
+  /// Keeps popups off the screen while the gallery runs its checks.
+  static var silent = false
+  /// The control it opened from, on screen. A click there only closes the popup.
+  var anchor: NSRect { let o = host?.frame.origin ?? .zero; return local.offsetBy(dx: o.x, dy: o.y) }
+  private var local = NSRect.zero   // relative to the app window, so it stays right when that window moves
+  /// Set while the screen eyedropper is active, so picking does not close the popup.
+  var holding = false
+  private var monitor: Any?, away: NSObjectProtocol?, resized: NSObjectProtocol?, onClose: () -> Void = {}
+  private(set) weak var host: NSWindow?
+  override var canBecomeKey: Bool { true }
+
+  @discardableResult static func show(_ content: NSView, from rect: NSRect, in view: NSView, side: Side = .below, focus: NSView? = nil, onClose: @escaping () -> Void = {}) -> Popup? {
+    guard let w = view.window else { return nil }
+    current?.close(); Tooltip.hide()
+    let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.onClose = onClose
+    let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s
+    p.local = view.convert(rect, to: nil); p.place(size, side); p.autorecalculatesKeyViewLoop = true
+    if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
+    p.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak p] e in
+      guard let p, !p.holding else { return e }
+      if e.type == .keyDown { guard e.keyCode == 53, e.window === p, !(p.firstResponder is NSTextView) else { return e }; p.close(); return nil }
+      if e.window === p { return e }
+      let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; p.close(); return hit ? nil : e }
+    p.away = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak p] _ in if p?.holding == false { p?.close() } }
+    p.resized = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak p] _ in p?.close() }
+    current = p; NSAccessibility.post(element: p, notification: .created); return p
+  }
+  /// Where popups may be: inside the app window, below its top bar, and on the screen.
+  private var room: NSRect {
+    let screen = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main)?.visibleFrame ?? anchor
+    guard let h = host else { return screen }
+    var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48; let q = r.intersection(screen); return q.isEmpty ? r : q
+  }
+  func inside(_ o: NSPoint) -> NSPoint { let r = room; return NSPoint(x: max(r.minX, min(o.x, r.maxX - frame.width)), y: min(r.maxY - frame.height, max(o.y, r.minY))) }
+  private func place(_ size: NSSize, _ side: Side) {
+    let r = room; var o: NSPoint
+    switch side {
+    case .below: o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < r.minY, anchor.maxY + 4 + size.height <= r.maxY { o.y = anchor.maxY + 4 }
+    case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 } }
+    setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true)
+  }
+  override func close() {
+    guard Popup.current === self else { super.close(); return }
+    makeFirstResponder(nil); Popup.current = nil   // commits any text still being typed
+    if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil; if let a = away { NotificationCenter.default.removeObserver(a) }; away = nil; if let r = resized { NotificationCenter.default.removeObserver(r) }; resized = nil
+    let h = host; h?.removeChildWindow(self); super.close(); if NSApp.isActive { h?.makeKey() }
+    let done = onClose; onClose = {}; done()
+  }
+}
+
+/// A picker with a title. Drag the title to move it; it always stays inside the app window.
+final class TitledPanel: NSView {
+  private var from: NSPoint?
+  override var isFlipped: Bool { true }
+  init(_ title: String, _ body: NSView) {
+    let top: CGFloat = 38; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top - 2))
+    let t = NSTextField(labelWithString: title); t.font = .systemFont(ofSize: 12, weight: .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 10, y: 11, width: frame.width - 60, height: 16); addSubview(t)
+    let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { Popup.current?.close() }; x.frame = NSRect(x: frame.width - 32, y: 8, width: 22, height: 22); addSubview(x)
+    body.frame.origin = NSPoint(x: 0, y: top - 2); addSubview(body)
+  }
+  required init?(coder: NSCoder) { nil }
+  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 1, y: 37, width: bounds.width - 2, height: 1).fill() }
+  override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v is NSTextField && (v?.superview === self) ? self : v }
+  override func mouseDown(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); from = p.y < 38 ? e.locationInWindow : nil }
+  override func mouseDragged(with e: NSEvent) {
+    guard let f = from, let w = window as? Popup else { return }
+    w.setFrameOrigin(w.inside(NSPoint(x: w.frame.minX + e.locationInWindow.x - f.x, y: w.frame.minY + e.locationInWindow.y - f.y)))
+  }
+  override func mouseUp(with e: NSEvent) { from = nil }
+}
+
+/// Rounded popover background with a hairline edge.
+final class Surface: NSView {
+  override var isFlipped: Bool { true }
+  override func draw(_ r: NSRect) {
+    let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
+    UI.popover.setFill(); p.fill(); UI.popoverEdge.setStroke(); p.stroke()
+  }
+}
+
+/// One line of a dropdown, split button or context menu.
+struct MenuEntry {
+  enum Kind { case item, separator, header }
+  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, run: () -> Void = {}
+  init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
+    self.title = title; self.icon = icon; self.shortcut = shortcut; self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
+  private init(kind: Kind, _ title: String) { self.kind = kind; self.title = title }
+  static let separator = MenuEntry(kind: .separator, "")
+  static func header(_ t: String) -> MenuEntry { MenuEntry(kind: .header, t) }
+  var usable: Bool { kind == .item && enabled }
+  var height: CGFloat { kind == .separator ? 9 : kind == .header ? 24 : 26 }
+}
+
+/// The list inside every menu. Arrows, Home, End, Return, Escape and type to select, or a search box for long lists.
+final class MenuList: NSView, NSTextFieldDelegate {
+  let rows = MenuRows(), all: [MenuEntry], input: NSTextField?
+  private let scroll = PanelScroll()
+  override var isFlipped: Bool { true }
+  init(_ entries: [MenuEntry], search: Bool = false, minWidth: CGFloat = 160, maxHeight: CGFloat = 420) {
+    all = entries; input = search ? NSTextField() : nil; super.init(frame: .zero)
+    rows.entries = entries; rows.hot = entries.firstIndex { $0.checked && $0.usable }
+    let top: CGFloat = search ? 41 : 0, w = min(max(minWidth, rows.wanted), 340), h = min(maxHeight, top + rows.total)
+    frame = NSRect(x: 0, y: 0, width: w, height: h)
+    scroll.frame = NSRect(x: 1, y: top, width: w - 2, height: h - top - 1); scroll.autoresizingMask = [.width, .height]; scroll.drawsBackground = false; scroll.hasVerticalScroller = h < top + rows.total; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
+    rows.frame = NSRect(x: 0, y: 0, width: w - 2, height: rows.total); rows.autoresizingMask = [.width]; scroll.documentView = rows; addSubview(scroll)
+    if let f = input {
+      f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none; f.font = .systemFont(ofSize: 12); f.textColor = UI.ink; f.delegate = self; f.cell?.isScrollable = true; f.cell?.wraps = false
+      f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search")
+      f.frame = NSRect(x: 30, y: 12, width: w - 42, height: 17); f.autoresizingMask = [.width]; addSubview(f)
+    }
+    showHot()
+  }
+  required init?(coder: NSCoder) { nil }
+  func showHot() { if let h = rows.hot { rows.scrollToVisible(rows.rect(h).insetBy(dx: 0, dy: -6)) } }
+  override func draw(_ r: NSRect) {
+    guard input != nil else { return }
+    if let m = UI.symbol("magnifyingglass", 11, UI.dim) { m.paint(in: NSRect(x: 10, y: 12, width: 16, height: 17)) }
+    UI.line.setFill(); NSRect(x: 1, y: 40, width: bounds.width - 2, height: 1).fill()
+  }
+  func filter(_ q: String) {
+    let t = q.trimmingCharacters(in: .whitespaces)
+    rows.entries = t.isEmpty ? all : all.filter { $0.kind == .item && $0.title.localizedStandardContains(t) }
+    rows.hot = t.isEmpty ? all.firstIndex { $0.checked && $0.usable } : rows.entries.firstIndex { $0.usable }
+    rows.frame.size.height = max(rows.total, scroll.contentSize.height); rows.scroll(.zero); showHot()
+  }
+  func controlTextDidChange(_ n: Notification) { filter(input?.stringValue ?? "") }
+  func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
+    switch s {
+    case #selector(moveUp(_:)): rows.step(-1)
+    case #selector(moveDown(_:)): rows.step(1)
+    case #selector(insertNewline(_:)): rows.choose(rows.hot)
+    case #selector(cancelOperation(_:)): Popup.current?.close()
+    default: return false }
+    return true
+  }
+  /// Press, drag and release in one movement.
+  func track(_ p: NSPoint, release: Bool) {
+    guard let w = window else { return }
+    let q = rows.convert(w.convertPoint(fromScreen: p), from: nil), i = scroll.frame.contains(convert(w.convertPoint(fromScreen: p), from: nil)) ? rows.row(at: q) : nil
+    rows.hot = i; if release, let i { rows.choose(i) }
+  }
+  @discardableResult static func show(_ entries: [MenuEntry], from rect: NSRect, in view: NSView, search: Bool = false, onClose: @escaping () -> Void = {}) -> MenuList? {
+    let m = MenuList(entries, search: search, minWidth: max(160, rect.width)); return Popup.show(m, from: rect, in: view, focus: m.input ?? m.rows, onClose: onClose) == nil ? nil : m }
+}
+
+final class MenuRows: NSView {
+  var entries: [MenuEntry] = [] { didSet { measure(); needsDisplay = true } }
+  var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
+  private var tops: [CGFloat] = [], typed = "", typedAt = Date.distantPast, iconed = false, marked = false
+  private(set) var total: CGFloat = 0, wanted: CGFloat = 0
+  override var isFlipped: Bool { true }
+  override var acceptsFirstResponder: Bool { true }
+  private func measure() {
+    var y: CGFloat = 5; tops = entries.map { let t = y; y += $0.height; return t }; total = (entries.isEmpty ? 31 : y) + 5
+    iconed = entries.contains { $0.icon != nil }; marked = entries.contains { $0.checked }
+    // Width from character counts first, so a very long list only measures its longest titles.
+    let long = entries.sorted { $0.title.count + $0.shortcut.count > $1.title.count + $1.shortcut.count }.prefix(12)
+    wanted = ceil(long.map { NSAttributedString(string: $0.title, attributes: [.font: NSFont.systemFont(ofSize: 12)]).size().width + ($0.shortcut.isEmpty ? 0 : 24 + NSAttributedString(string: $0.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11)]).size().width) }.max() ?? 0) + lead + 24
+  }
+  private var lead: CGFloat { 14 + (marked ? 18 : 0) + (iconed ? 22 : 0) }
+  func rect(_ i: Int) -> NSRect { NSRect(x: 5, y: tops[i], width: bounds.width - 10, height: entries[i].height) }
+  func row(at p: NSPoint) -> Int? { guard p.x >= 0, p.x <= bounds.width else { return nil }; return entries.indices.first { p.y >= tops[$0] && p.y < tops[$0] + entries[$0].height && entries[$0].usable } }
+  override func draw(_ r: NSRect) {
+    let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail
+    if entries.isEmpty { NSAttributedString(string: "No matches", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]).draw(at: NSPoint(x: 14, y: 11)); return }
+    for (i, e) in entries.enumerated() {
+      let q = rect(i); guard q.intersects(r) else { continue }
+      if e.kind == .separator { UI.line.setFill(); NSRect(x: 0, y: q.midY.rounded(.down), width: bounds.width, height: 1).fill(); continue }
+      if e.kind == .header { NSAttributedString(string: e.title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: q.minY + 6, width: bounds.width - 28, height: 15)); continue }
+      if i == hot { UI.tint.setFill(); NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill() }
+      let ink = !e.enabled ? UI.faint : e.destructive ? UI.danger : UI.ink; var x: CGFloat = 14
+      if marked { if e.checked { UI.symbol("checkmark", 10, UI.accent)?.paint(in: NSRect(x: 11, y: q.minY, width: 14, height: q.height)) }; x += 18 }
+      if iconed { if let n = e.icon { UI.symbol(n, 12, !e.enabled || e.destructive ? ink : UI.dim)?.paint(in: NSRect(x: x - 2, y: q.minY, width: 18, height: q.height)) }; x += 22 }
+      var right = bounds.width - 14
+      if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: e.enabled ? UI.dim : UI.faint]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
+      NSAttributedString(string: e.title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: e.checked ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5.5, width: max(0, right - x), height: 16))
+    }
+  }
+  override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
+  override func mouseMoved(with e: NSEvent) { hot = row(at: convert(e.locationInWindow, from: nil)) }
+  override func mouseExited(with e: NSEvent) { hot = nil }
+  override func mouseDown(with e: NSEvent) {}
+  override func mouseUp(with e: NSEvent) { choose(row(at: convert(e.locationInWindow, from: nil))) }
+  func choose(_ i: Int?) { guard let i, entries.indices.contains(i), entries[i].usable else { return }; let run = entries[i].run; if let p = Popup.current, p === window { p.close() }; run() }
+  func step(_ d: Int) {
+    let ok = entries.indices.filter { entries[$0].usable }; guard !ok.isEmpty else { return }
+    let at = hot.flatMap { h in ok.firstIndex(of: h) }
+    hot = at.map { ok[($0 + d + ok.count) % ok.count] } ?? (d > 0 ? ok.first : ok.last); if let h = hot { scrollToVisible(rect(h).insetBy(dx: 0, dy: -6)) }
+  }
+  override func keyDown(with e: NSEvent) {
+    switch e.keyCode {
+    case 125: step(1)
+    case 126: step(-1)
+    case 115: hot = nil; step(1)
+    case 119: hot = nil; step(-1)
+    case 36, 49, 76: choose(hot)
+    case 53, 48: Popup.current?.close()
+    default:
+      guard let t = e.characters, let u = t.unicodeScalars.first, u.value > 32, u.value < 0xF700, !e.modifierFlags.contains(.command) else { super.keyDown(with: e); return }
+      typed = Date().timeIntervalSince(typedAt) < 0.8 ? typed + t : t; typedAt = Date()
+      if let i = entries.indices.first(where: { entries[$0].usable && entries[$0].title.range(of: typed, options: [.caseInsensitive, .anchored, .diacriticInsensitive]) != nil }) { hot = i; scrollToVisible(rect(i).insetBy(dx: 0, dy: -6)) }
+    }
+  }
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .menu }
+  override func accessibilityChildren() -> [Any]? {
+    entries.indices.filter { entries[$0].kind == .item }.map { i in let e = entries[i]; return Part(self, .menuItem, e.title, value: e.checked ? "Selected" : nil, on: e.enabled, { [weak self] in self.map { $0.entries.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.choose(i) } } }
+}
+
+/// Right-click menus in the same style. Call from `rightMouseDown` or `menu(for:)`.
+enum ContextMenu {
+  @discardableResult static func show(_ entries: [MenuEntry], at e: NSEvent, in v: NSView) -> MenuList? { let p = v.convert(e.locationInWindow, from: nil); return MenuList.show(entries, from: NSRect(x: p.x, y: p.y, width: 1, height: 1), in: v) }
+}
+
+/// Accessibility element for one part of a control that draws several.
+final class Part: NSAccessibilityElement {
+  private weak var view: NSView?; private let rect: () -> NSRect, press: () -> Void, on: Bool
+  init(_ v: NSView, _ role: NSAccessibility.Role, _ label: String, value: Any? = nil, on: Bool = true, _ rect: @escaping () -> NSRect, press: @escaping () -> Void) {
+    view = v; self.rect = rect; self.press = press; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }
+  override func accessibilityFrame() -> NSRect { guard let v = view, let w = v.window else { return .zero }; return w.convertToScreen(v.convert(rect(), to: nil)) }
+  override func accessibilityPerformPress() -> Bool { guard on else { return false }; press(); return true }
+}
+
+extension NSImage {
+  /// Draws centred in `r` at its own size, on whole points.
+  func paint(in r: NSRect, alpha: CGFloat = 1) { draw(in: NSRect(x: (r.midX - size.width / 2).rounded(), y: ((r.midY - size.height / 2) * 2).rounded() / 2, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil) }
+}
