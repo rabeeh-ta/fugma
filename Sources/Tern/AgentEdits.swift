@@ -26,7 +26,7 @@ final class AgentEdits {
     let end = Date().addingTimeInterval(10)
     while true {
       let (same, ready) = DispatchQueue.main.sync { (editor.engine === g, editor.complete && !(NSApp.isActive && NSEvent.pressedMouseButtons != 0)) }
-      guard same else { throw Refusal("The person closed that file. Nothing was changed.") }
+      guard same else { throw Refusal("The person closed that file or switched to another. Nothing was changed.") }
       if ready { break }
       if Date() > end { throw Refusal("Tern is still loading this page, or the person is in the middle of a drag. Nothing was changed. Try again in a moment.") }
       usleep(30_000)
@@ -44,7 +44,7 @@ final class AgentEdits {
       if e.1["file"] != nil { throw Refusal("Edit \(i): pass file once, next to edits. Nothing was changed.") }
       if let p = problem(e.1, t.schema) { throw Refusal("Edit \(i) (\(e.0)): \(p). Nothing was changed.") } } }
     let r: Result<JSON, Refusal> = try change(g) { [self] in
-      guard editor.engine === g else { return .failure(Refusal("The person closed that file. Nothing was changed.")) }
+      guard editor.engine === g else { return .failure(Refusal("The person closed that file or switched to another. Nothing was changed.")) }
       guard Access.current == .write else { return .failure(Refusal(Access.current == .off ? Access.refusal : Self.readOnly)) }     // it may have changed while waiting
       return apply(a, g, list, many: many) }
     return Wire.text(String(decoding: Wire.encode(try r.get()), as: UTF8.self))

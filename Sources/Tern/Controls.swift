@@ -307,7 +307,7 @@ final class Field: Control, NSTextFieldDelegate {
   func controlTextDidBeginEditing(_ n: Notification) { begin() }
   private func begin() { if !editing { original = input.stringValue; editing = true; cancelled = false } }
   func controlTextDidEndEditing(_ n: Notification) {
-    let was = editing; editing = false; guard was, !cancelled else { input.stringValue = was ? original : input.stringValue; return }
+    let was = editing; editing = false; guard was, !cancelled else { if was { let t = input.stringValue != original; input.stringValue = original; if t { typed?(original) } }; return }
     guard input.stringValue != original else { return }
     if numeric { guard let v = Self.evaluate(input.stringValue) else { input.stringValue = original; if !isMixed { NSSound.beep() }; return }
       input.stringValue = Self.text(clamp(v)) }

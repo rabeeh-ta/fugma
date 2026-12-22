@@ -1,0 +1,65 @@
+import AppKit
+import FigCodec
+
+/// One open file. `Editor` always works on the active one: its own properties (engine, undo, canvas.page, selection...) are
+/// the live copy, and `stash` / `resume` in Browser move them in and out. A session that is not active holds no tiles.
+/// With no engine it is asleep: only its place in the file is kept, and it is read again when it is shown.
+final class Session {
+  private static var made = 0
+  /// Stays the same while the tab is open, asleep or not. Agents use it to say which file they mean.
+  let id: Int
+  let url: URL; var title: String { url.deletingPathExtension().lastPathComponent }
+  var engine: Engine?, page: Node?, pageIndex = 0, pages: [String] = [], complete = false, reading = false, seen = false
+  var origin = CGPoint.zero, zoom: CGFloat = 1
+  var selected: Node?, undo = UndoManager(), unsaved = false, exported = false, revision = 0, exporting = 0
+  var colours: [NSColor] = [], coloursOf: Node?
+  /// Paths of layer indices, which survive a sleep: the selected layer and the open rows of the list.
+  var chosen: [Int] = [], open: [[Int]] = [], listTop: CGFloat = 0
+  /// What the canvas showed, for an instant return. Tiles are handed over first and turned into one picture in the background.
+  var tiles: Canvas.Kept?, picture: CGImage?
+  /// Where to go once the page is there.
+  var goal: [Int]?, goalFits = true, whole: CGRect?
+  var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?, lastSeen = Date()
+  let queue = DispatchQueue(label: "tern.search", qos: .userInitiated)
+  init(_ u: URL) { url = u; Self.made += 1; id = Self.made }
+  static func stamp(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
+  /// Layer indices from the page down to a layer.
+  static func path(_ n: Node) -> [Int] { var o: [Int] = [], k: Node? = n; while let q = k, q.p.type != "CANVAS" { o.append(q.index); k = q.parent }; return o.reversed() }
+  /// The layer at a path, or the deepest one on the way. Call with the document to yourself.
+  static func find(_ path: [Int], in page: Node) -> Node? { var n: Node?; for i in path { guard let k = (n ?? page).children.first(where: { $0.index == i }) else { break }; n = k }; return n }
+  /// Can be read from disk again without losing anything.
+  var canSleep: Bool { engine != nil && !unsaved && !undo.canUndo && !undo.canRedo && !reading && exporting == 0 && engine?.scene.doc.hasChanges != true }
+  func sleep() { if let n = selected { chosen = Self.path(n) }; engine?.stop(); engine = nil; page = nil; selected = nil; search = nil; searchAt = -1; library = nil; coloursOf = nil; undo.removeAllActions(); complete = false }
+}
+
+/// Why a file cannot be shown, in words, and what can be done about it.
+struct Problem {
+  let icon: String, title: String, detail: String, again: Bool
+  static func about(_ u: URL, _ e: Error) -> Problem {
+    let name = "“\(u.lastPathComponent)”"
+    if !FileManager.default.fileExists(atPath: u.path) { return Problem(icon: "questionmark.folder", title: "This file isn’t there any more", detail: "\(name) was moved, renamed or deleted. If it is on an external disk, connect it and try again.", again: true) }
+    if !FileManager.default.isReadableFile(atPath: u.path) { return Problem(icon: "lock", title: "Tern can’t read this file", detail: "Your Mac account doesn’t have permission to open \(name). Change it in Finder with Get Info, then try again.", again: true) }
+    let head = (try? FileHandle(forReadingFrom: u)).flatMap { h -> Data? in defer { try? h.close() }; return try? h.read(upToCount: 8) } ?? Data()
+    if head.isEmpty { return Problem(icon: "doc", title: "This file is empty", detail: "\(name) has nothing in it. The download may not have finished. Get a new copy and open that.", again: true) }
+    if !head.starts(with: Data("PK".utf8)) && !head.starts(with: Data("fig-".utf8)) { return Problem(icon: "doc.questionmark", title: "This isn’t a design file", detail: "\(name) ends in .fig, but there is something else inside. Ask for the file to be exported again.", again: false) }
+    let broken = Problem(icon: "exclamationmark.triangle", title: "This file is damaged", detail: "Part of \(name) is missing or unreadable. The download may have been cut short. Get a new copy and open that.", again: true)
+    let other = Problem(icon: "doc.questionmark", title: "This kind of file isn’t supported", detail: "\(name) was saved in a format Tern doesn’t know. Tern opens design files; boards and slides may not work.", again: false)
+    switch e as? FigError {
+    case .badSchema?, .unknownField?: return other
+    case .badHeader?: // A sound archive without a design in it is another kind of file; an archive that does not end properly was cut short.
+      return (try? Archive(u)) != nil ? other : broken
+    case .decompress(let s)? where s.contains("memory"): return Problem(icon: "memorychip", title: "Not enough memory for this file", detail: "Close other tabs or apps, then try again.", again: true)
+    case .truncated?, .decompress?: return broken
+    case nil: return Problem(icon: "exclamationmark.triangle", title: "This file couldn’t be opened", detail: (e as NSError).localizedDescription, again: true) }
+  }
+}
+final class ProblemView: NSView {
+  init(_ p: Problem, again: @escaping () -> Void, other: @escaping () -> Void, close: @escaping () -> Void) {
+    super.init(frame: .zero); fill(UI.ground)
+    let e = EmptyState(icon: p.icon, p.title, p.detail)
+    let row = NSStackView(views: (p.again ? [Button("Try Again", .primary, help: "Read the file again", run: again)] : []) + [Button("Open Another File…", p.again ? .secondary : .primary, help: "Open a design (⌘O)", run: other), Button("Close Tab", .secondary, help: "Close (⌘W)", run: close)]); row.spacing = 8
+    let s = NSStackView(views: [e, row]); s.orientation = .vertical; s.spacing = 20; s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
+    NSLayoutConstraint.activate([s.centerXAnchor.constraint(equalTo: centerXAnchor), s.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -20), e.widthAnchor.constraint(equalToConstant: 340)])
+  }
+  required init?(coder: NSCoder) { nil }
+}

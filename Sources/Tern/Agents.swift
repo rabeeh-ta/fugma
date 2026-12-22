@@ -15,7 +15,7 @@ enum Access: String, CaseIterable {
 /// One agent in the file. Main thread only.
 final class Agent {
   let session: String, name: String, color: NSColor, mark: AgentMark
-  var lines = 0, busy = false, doing = "Joined", page = -1, spot: CGRect?, last = Date()
+  var lines = 0, busy = false, doing = "Joined", page = -1, file = 0, spot: CGRect?, last = Date()
   init(_ s: String, _ n: String, _ c: NSColor) { session = s; name = n; color = c; mark = AgentMark(n, c) }
 }
 
@@ -25,7 +25,6 @@ final class Agents: NSObject, NSMenuDelegate {
   private(set) var here: [Agent] = []
   private var away: [String: String] = [:]     // sessions the person disconnected
   private var sockets: [Int32: String] = [:], listening: Int32 = -1, trouble: String?
-  private var docs = 0; private weak var lastEngine: Engine?
   let chips = AgentChips(), menu = NSMenu(title: "Agent Access")
   private static let limit = 24
   // No gold or yellow, and nothing near Tern's own green selection.
@@ -96,10 +95,11 @@ final class Agents: NSObject, NSMenuDelegate {
     close(fd)
   }
 
-  /// Main thread. The number changes whenever another file is opened, so ids from one file are never used in another.
+  /// Main thread. Every tab has its own number, so ids from one file are never used in another.
   private func document() -> (engine: Engine, id: Int)? {
-    guard let e = editor.engine, editor.canvas.page != nil else { return nil }
-    if e !== lastEngine { lastEngine = e; docs += 1 }; return (e, docs) }
+    guard let e = editor.engine, editor.canvas.page != nil, let s = editor.browser.session else { return nil }; return (e, s.id) }
+  private var file: Int { editor.browser.session?.id ?? 0 }
+  private func inView(_ a: Agent) -> Bool { a.spot != nil && a.file == file && a.page == editor.pageIndex && editor.engine != nil }
   private var fileName: String { editor.url?.deletingPathExtension().lastPathComponent ?? "" }
   private func fileID(_ n: Int) -> String { "\(getpid())-\(n)" }
   private func status() -> JSON {
@@ -137,8 +137,8 @@ final class Agents: NSObject, NSMenuDelegate {
     guard let (agent, doc) = DispatchQueue.main.sync(execute: { here.first { $0.session == session }.map { ($0, document()) } }) else { return no(away(session)) }
     guard let doc else { return no("No file is open in Tern. Ask the person to open a .fig file.") }
     var args = given; let file = args.removeValue(forKey: "file") as? String
-    if let file, file != fileID(doc.id) { return no("That file is no longer open here. Call list_open_files to see what is.") }
-    if seen != 0, seen != doc.id, name != "get_file", file == nil { return no("The person opened a different file since your last call, so ids you have may not match. Call get_file to see which one, then carry on.") }
+    if let file, file != fileID(doc.id) { return no("The person isn't looking at that file now, so it can't be read or changed. Call list_open_files to see which one they have in front.") }
+    if seen != 0, seen != doc.id, name != "get_file", file == nil { return no("The person switched to a different file since your last call, so ids you have may not match. Call get_file to see which one, then carry on.") }
     seen = doc.id
     DispatchQueue.main.async { agent.busy = true; self.chips.update() }
     defer { DispatchQueue.main.async { agent.busy = false; agent.last = Date(); self.chips.update() } }
@@ -148,17 +148,17 @@ final class Agents: NSObject, NSMenuDelegate {
     } catch let e as Refusal { return no(e.text) } catch { return no("Tern couldn't do that (\(error)).") }
   }
   private func away(_ s: String) -> String { DispatchQueue.main.sync { self.away[s] } != nil ? "The person disconnected you from Tern. Stop using it unless they ask you to carry on." : "Not joined." }
-  func fileInfo(_ e: Engine) -> JSON { DispatchQueue.main.sync { ["file_id": fileID(docs), "name": fileName, "access": Access.current == .write ? "read and write" : "read only", "unsaved_changes": editor.unsaved] } }
+  func fileInfo(_ e: Engine) -> JSON { DispatchQueue.main.sync { ["file_id": fileID(file), "name": fileName, "access": Access.current == .write ? "read and write" : "read only", "unsaved_changes": editor.unsaved] } }
 
   /// Shows where an agent is working. Any thread.
   func show(_ a: Agent, _ doing: String, page: Int = -1, _ boxes: [CGRect] = []) {
     DispatchQueue.main.async { [self] in
       a.doing = doing; a.last = Date()
-      if let b = boxes.last { a.page = page; a.spot = b; a.mark.point(boxes); place(a, glide: true) }
+      if let b = boxes.last { a.page = page; a.file = file; a.spot = b; a.mark.point(boxes); place(a, glide: true) }
       chips.update() }
   }
   private func place() { for a in here { place(a, glide: false) } }
-  private func place(_ a: Agent, glide: Bool) { let c = editor.canvas; a.mark.place(origin: c.origin, zoom: c.zoom, visible: a.spot != nil && a.page == editor.pageIndex && editor.engine != nil, glide: glide) }
+  private func place(_ a: Agent, glide: Bool) { let c = editor.canvas; a.mark.place(origin: c.origin, zoom: c.zoom, visible: inView(a), glide: glide) }
 
   // Menu
   func menuNeedsUpdate(_ m: NSMenu) { build(m) }
@@ -173,7 +173,7 @@ final class Agents: NSObject, NSMenuDelegate {
       let i = item(a.name, #selector(nothing)), s = NSMenu(); s.autoenablesItems = false; i.submenu = s
       i.image = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in a.color.setFill(); NSBezierPath(ovalIn: r).fill(); return true }
       _ = item(a.doing, nil, in: s); s.addItem(.separator())
-      item("Go to \(a.name)", #selector(follow), a.session, in: s).isEnabled = a.spot != nil && a.page == editor.pageIndex
+      item("Go to \(a.name)", #selector(follow), a.session, in: s).isEnabled = inView(a)
       _ = item("Disconnect", #selector(disconnect), a.session, in: s)
     }
     for (s, n) in away.sorted(by: { $0.value < $1.value }) { _ = item("Let \(n) Back In", #selector(allow), s) }
@@ -184,7 +184,7 @@ final class Agents: NSObject, NSMenuDelegate {
   func entries() -> [MenuEntry] {
     var o = [MenuEntry.header("Agent access")] + Access.allCases.map { a in MenuEntry(a.title, checked: a == Access.current) { [weak self] in self?.set(a) } }
     for a in here { o += [.separator, .header("\(a.name) · \(a.doing)"),
-      MenuEntry("Go to \(a.name)", icon: "scope", enabled: a.spot != nil && a.page == editor.pageIndex) { [weak self, weak a] in if let a { self?.go(a) } },
+      MenuEntry("Go to \(a.name)", icon: "scope", enabled: inView(a)) { [weak self, weak a] in if let a { self?.go(a) } },
       MenuEntry("Disconnect", icon: "xmark.circle", destructive: true) { [weak self, weak a] in if let a { self?.cut(a) } }] }
     if !away.isEmpty { o.append(.separator) }
     return o + away.sorted { $0.value < $1.value }.map { s, n in MenuEntry("Let \(n) back in", icon: "arrow.uturn.backward") { [weak self] in self?.away[s] = nil } }

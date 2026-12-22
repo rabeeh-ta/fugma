@@ -75,6 +75,8 @@ final class Toast: NSView {
     timer?.invalidate(); if Toast.current === self { Toast.current = nil }
     NSAnimationContext.runAnimationGroup({ $0.duration = UI.calm ? 0 : 0.16; animator().alphaValue = 0 }, completionHandler: { self.removeFromSuperview() })
   }
+  /// Takes away a message that no longer holds.
+  static func clear() { current?.dismiss() }
   /// Shows a message over `host`, replacing the one before it. Problems stay longer.
   @discardableResult static func show(_ message: String, _ kind: Kind = .done, in host: NSView, action: (title: String, run: () -> Void)? = nil) -> Toast {
     current?.timer?.invalidate(); current?.removeFromSuperview()
