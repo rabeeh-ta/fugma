@@ -157,13 +157,17 @@ public final class Scene {
         slots.p[k] = (hs, keys, err)
       }
     }
+    Trace.mark("heads")
     for f in found { if let e = f.error { throw e } }
     heads.reserveCapacity(n)
     for f in found { heads += f.heads; for (k, g) in f.keys { varKeys[k] = g } }
     for (i, h) in heads.enumerated() { byGUID[h.guid] = i }
     for (i, h) in heads.enumerated() { kids[h.parent, default: []].append(i) }
+    Trace.mark("maps")
     for k in kids.keys { kids[k]!.sort { heads[$0].order.utf8.lexicographicallyPrecedes(heads[$1].order.utf8) } }
+    Trace.mark("sorted")
     pages = try heads.indices.filter { try typeNames[heads[$0].type] == "CANVAS" && load($0).visible != false }.sorted { heads[$0].order.utf8.lexicographicallyPrecedes(heads[$1].order.utf8) }
+    Trace.mark("pages")
   }
 
   func each(_ def: String, _ r: inout Reader, _ body: (String, inout Reader) throws -> Void) throws {

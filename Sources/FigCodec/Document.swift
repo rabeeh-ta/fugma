@@ -45,6 +45,7 @@ public final class FigDocument {
   var nodeSection = 0..<0
 
   public init(canvas: Data) throws {
+    Trace.mark("document start")
     let d = Data(canvas)
     guard d.count > 16, d.prefix(8) == Data("fig-kiwi".utf8) else { throw FigError.badHeader }
     func u32(_ o: Int) -> Int { (0..<4).reduce(0) { $0 | Int(d[o + $1]) << (8 * $1) } }
@@ -57,10 +58,12 @@ public final class FigDocument {
     }
     guard chunks.count == 2 else { throw FigError.badHeader }
     func open(_ c: Data) throws -> Data { c.prefix(4) == Data([0x28, 0xb5, 0x2f, 0xfd]) ? try unzstd(c) : try inflateRaw(c) }
+    Trace.mark("chunks split")
     schemaChunk = chunks[0]
     schema = try Schema(open(chunks[0]))
-    message = try open(chunks[1])
-    try buildIndex()
+    Trace.mark("schema")
+    message = try open(chunks[1]); Trace.mark("decompressed \(message.count)")
+    try buildIndex(); Trace.mark("indexed \(nodes.count) nodes \(blobs.count) blobs")
   }
 
   private func buildIndex() throws {

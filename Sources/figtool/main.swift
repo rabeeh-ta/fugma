@@ -6,7 +6,7 @@ import FigCodec
 // figtool <file.fig> <page> <out.png> [frame] render a page, or its nth top-level layer
 func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSince(t) * 1000) }
 let a = CommandLine.arguments
-var t = Date()
+var t = Date(); Trace.mark("start")
 let zip = try Archive(URL(fileURLWithPath: a[1]))
 guard let canvas = try zip.read("canvas.fig") else { fatalError("no canvas.fig in archive") }
 let doc = try FigDocument(canvas: canvas), scene = try Scene(doc)
