@@ -56,7 +56,7 @@ extension Editor {
     }
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
-  private func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { l.filter(attached).map { e.painter.affected($0.extent.applying($0.toPage)) } } } ?? [] }
+  private func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { e.painter.affected(l.filter(attached).map { $0.extent.applying($0.toPage) }) } } ?? [] }
   /// The layers that look different now: ones with new values, and ones that came or went.
   private func touched(_ s: Step) -> [Node] {
     engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
@@ -86,7 +86,16 @@ extension Editor {
     }
     layers.endUpdates()
     for p in lists where p.node !== canvas.page { layers.reloadItem(p.node) }
-    if s.changed.count < 200 { for n in s.changed where layers.row(forItem: n) >= 0 { layers.reloadItem(n) } } else { layers.reloadData() }
+    // Rows out of sight are filled in when they scroll into view.
+    let seen = layers.rows(in: layers.visibleRect), near = seen.location == NSNotFound ? 0..<0 : max(seen.location - 40, 0)..<(seen.location + seen.length + 40)
+    if s.changed.count < 200 { for n in s.changed { let r = layers.row(forItem: n); if r >= 0, near.contains(r) || n.p.type == "INSTANCE" { refresh(n, r) } } } else { layers.reloadData() }
+  }
+
+  /// Shows a layer's new name and state in its row. Only an instance can also have got other layers inside.
+  func refresh(_ n: Node, _ r: Int) {
+    if n.p.type == "INSTANCE" { layers.reloadItem(n); return }
+    if layers.view(atColumn: 0, row: r, makeIfNecessary: false) != nil { layers.reloadData(forRowIndexes: [r], columnIndexes: [0]) }
+    (layers.rowView(atRow: r, makeIfNecessary: false) as? LayerRow)?.forced = n.p.visible == false
   }
 
   // MARK: Moving and sizing
@@ -193,9 +202,10 @@ extension Editor {
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
     set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", own) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", own && boxes) { Double($0.p.radii?.max() ?? 0) }
-    extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    guard own, l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
-    manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+    panel { [self] in
+      extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      guard own, l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
+      manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l) }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }

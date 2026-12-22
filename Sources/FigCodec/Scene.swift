@@ -21,6 +21,22 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
     @inline(__always) get { box.d[keyPath: k] }
     @inline(__always) _modify { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; yield &box.d[keyPath: k] }
   }
+  // The values read most. Written out, because a lookup by key path from another module is many times slower.
+  public var guid: GUID? { get { box.d.guid } _modify { own(); yield &box.d.guid } }
+  public var type: String? { get { box.d.type } _modify { own(); yield &box.d.type } }
+  public var name: String? { get { box.d.name } _modify { own(); yield &box.d.name } }
+  public var visible: Bool? { get { box.d.visible } _modify { own(); yield &box.d.visible } }
+  public var opacity: CGFloat? { get { box.d.opacity } _modify { own(); yield &box.d.opacity } }
+  public var blend: Int? { get { box.d.blend } _modify { own(); yield &box.d.blend } }
+  public var size: CGSize? { get { box.d.size } _modify { own(); yield &box.d.size } }
+  public var transform: CGAffineTransform? { get { box.d.transform } _modify { own(); yield &box.d.transform } }
+  public var fills: [Paint]? { get { box.d.fills } _modify { own(); yield &box.d.fills } }
+  public var strokes: [Paint]? { get { box.d.strokes } _modify { own(); yield &box.d.strokes } }
+  public var effects: [Effect]? { get { box.d.effects } _modify { own(); yield &box.d.effects } }
+  public var mask: Bool? { get { box.d.mask } _modify { own(); yield &box.d.mask } }
+  public var strokeWeight: CGFloat? { get { box.d.strokeWeight } _modify { own(); yield &box.d.strokeWeight } }
+  public var noClip: Bool? { get { box.d.noClip } _modify { own(); yield &box.d.noClip } }
+  private mutating func own() { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) } }
   mutating func enlarge(_ k: CGFloat) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.enlarge(k) }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
 }

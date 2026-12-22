@@ -9,11 +9,15 @@ func label(_ s: String, _ size: CGFloat = 12, _ c: NSColor = Look.dim, _ w: NSFo
 
 /// The last view of each file, shown immediately on reopening.
 struct LastView: Codable { var page: Int, x, y, zoom: Double
+  private static let lock = NSLock()
+  private static var known: [String: (Date?, Any?, URL)] = [:]
   static func base(_ u: URL) -> URL? {
     guard let a = try? FileManager.default.attributesOfItem(atPath: u.path), let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("Tern") else { return nil }
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    lock.lock(); defer { lock.unlock() }; if let k = known[u.path], k.0 == a[.modificationDate] as? Date, k.1 as? Int == a[.size] as? Int { return k.2 }
     let key = "\(u.path)|\(a[.size] ?? 0)|\((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
-    return dir.appendingPathComponent(SHA256.hash(data: Data(key.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined())
+    let out = dir.appendingPathComponent(SHA256.hash(data: Data(key.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined())
+    known[u.path] = (a[.modificationDate] as? Date, a[.size] as? Int, out); return out
   }
 }
 
@@ -343,7 +347,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func sharp() {
     TextEditing.settle(canvas)
     if let t = nextTry { nextTry = nil; DispatchQueue.main.async { if self.canvas.selected === t.node { self.tryOut(t.node, t.edits) } } }
-    collectColours()
+    collectColours(); Warm.input()
     guard let shot else { return }
     mark("view drawn"); sharpAt = Date(); guard complete, !finishing else { return }; finishing = true
     if ProcessInfo.processInfo.environment["TERN_SELECT"] != nil, let n = canvas.page?.children.first.flatMap({ kids($0).first }) {
@@ -404,9 +408,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     endTrial()
     guard ready else { return }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
-    guard let n else { empty.stringValue = "Select a layer to see and edit its properties.\n\nDouble-click to select inside a frame.\n⌘ scroll to zoom, Space to pan.\n⇧1 fits the page, ⇧2 fits the selection."; return }
+    Later.cancel("panel"); guard let n else { empty.stringValue = "Select a layer to see and edit its properties.\n\nDouble-click to select inside a frame.\n⌘ scroll to zoom, Space to pan.\n⇧1 fits the page, ⇧2 fits the selection."; return }
     if picked.count > 1 { fillMany(); return }
-    details(n); aligns.isHidden = !canAlign(n)
+    panel { [self] in details(n) }; aligns.isHidden = !canAlign(n)
     kind.stringValue = n.isGroup ? "Group" : ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "BOOLEAN_OPERATION": "Combined shape"][n.p.type ?? ""] ?? "Layer"
     let ok = !n.insideInstance, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
@@ -414,6 +418,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     for (k, f) in fields { f.value = v[k]!; f.isEnabled = ok && (!["Width", "Height"].contains(k) || canvas.canResize(n)) && (k != "Radius" || isBox) }
     eye.isEnabled = ok; eye.isOn = n.p.visible != false
     note.stringValue = "Part of a component. You can view it, but not edit it yet."; note.isHidden = ok; limit(n)
+  }
+  /// Builds the lower half of the panel once the selection itself is on screen.
+  func panel(_ f: @escaping () -> Void) {
+    let l = picked, p = canvas.page
+    Later.run("panel") { [weak self] in guard let self, self.ready, self.canvas.page === p, self.picked.count == l.count, zip(self.picked, l).allSatisfy({ $0 === $1 }) else { return }
+      let at = self.focused(in: self.extra); f(); self.focus(at, in: self.extra); if l.count == 1, l[0].p.type == "TEXT" { self.canvas.drawSelection() } }
   }
   func details(_ n: Node) {
     extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -514,15 +524,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 14), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 6), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -34)]); return v }()
     let icon = ["TEXT": "character", "INSTANCE": "shippingbox", "SYMBOL": "shippingbox.fill", "SECTION": "rectangle.dashed", "FRAME": "rectangle.split.2x1", "ELLIPSE": "circle", "VECTOR": "scribble", "LINE": "line.diagonal"][n.p.type ?? ""] ?? "square"
     v.textField!.stringValue = (n.p.name ?? "").split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? Look.dim.withAlphaComponent(0.5) : Look.ink
-    v.imageView!.image = NSImage(systemSymbolName: icon, accessibilityDescription: n.p.type); v.imageView!.contentTintColor = Look.dim; return v
+    v.imageView!.image = Self.icon(icon, n.p.type); v.imageView!.contentTintColor = Look.dim; return v
   }
+  private static var icons: [String: NSImage] = [:]
+  private static func icon(_ name: String, _ type: String?) -> NSImage? { let k = name + (type ?? ""); if let i = icons[k] { return i }; let i = NSImage(systemSymbolName: name, accessibilityDescription: type); icons[k] = i; return i }
   func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
-    let n = item as! Node, r = LayerRow()
-    guard !n.insideInstance else { return r }
-    let b = Button("", icon: n.p.visible == false ? "eye.slash" : "eye", .ghost, help: "Show or hide layer") { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }
-    b.translatesAutoresizingMaskIntoConstraints = false; r.addSubview(b); r.eye = b; r.forced = n.p.visible == false
-    NSLayoutConstraint.activate([b.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -8), b.centerYAnchor.constraint(equalTo: r.centerYAnchor), b.heightAnchor.constraint(equalToConstant: 24), b.widthAnchor.constraint(equalToConstant: 24)])
-    return r
+    let n = item as! Node, id = NSUserInterfaceItemIdentifier("row"), r = o.makeView(withIdentifier: id, owner: nil) as? LayerRow ?? { let r = LayerRow(); r.identifier = id; return r }()
+    r.hover = false; r.toggle = n.insideInstance ? nil : { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }; r.forced = n.p.visible == false; return r
   }
   func outlineViewSelectionDidChange(_ o: Notification) { guard !quiet else { return }; let n = layers.item(atRow: layers.selectedRow) as? Node; canvas.select(layers.selectedRowIndexes.compactMap { layers.item(atRow: $0) as? Node }.filter { $0 !== n } + (n.map { [$0] } ?? [])); fill(n)
     // Picking a layer you can't see, or a search result, takes you to it.
@@ -533,7 +541,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let n else { layers.deselectAll(nil); return }
     var opened = Set<ObjectIdentifier>(); let l = n === canvas.selected ? picked : [n]
     for m in l { var chain: [Node] = [], k = m.parent; while let q = k, !opened.contains(ObjectIdentifier(q)) { chain.append(q); opened.insert(ObjectIdentifier(q)); k = q.parent }
-      for q in chain.reversed() where q !== canvas.page { layers.expandItem(q) } }
+      let shut = chain.reversed().filter { $0 !== canvas.page && !layers.isItemExpanded($0) }
+      // In one go, so the rows in view are made one time.
+      if !shut.isEmpty { NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; layers.beginUpdates(); for q in shut { layers.expandItem(q) }; layers.endUpdates(); NSAnimationContext.endGrouping() } }
     let rows = IndexSet(l.map { layers.row(forItem: $0) }.filter { $0 >= 0 }); if rows != layers.selectedRowIndexes { layers.selectRowIndexes(rows, byExtendingSelection: false) }
     let r = layers.row(forItem: n); if r >= 0 { layers.scrollRowToVisible(r) }
   }

@@ -137,9 +137,14 @@ extension Painter {
     c.interpolationQuality = near ? .none : .high; c.draw(im, in: r)
   }
   /// Everything to redraw when `r` of a page has changed: layers that blur what is behind them show it a little further out.
-  public func affected(_ r: CGRect) -> CGRect {
-    var r = r, left = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }, more = true
-    if left.count != glass.count { glass = glass.filter { $0.value.node != nil } }
+  public func affected(_ r: CGRect) -> CGRect { affected([r])[0] }
+  /// The same for many areas, looking up those layers once.
+  public func affected(_ l: [CGRect]) -> [CGRect] {
+    let all = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }; if all.count != glass.count { glass = glass.filter { $0.value.node != nil } }
+    return l.map { affected($0, all) }
+  }
+  private func affected(_ r: CGRect, _ all: [(CGRect, CGFloat)]) -> CGRect {
+    var r = r, left = all, more = true
     while more { more = false; left.removeAll { f, reach in if f.insetBy(dx: -reach, dy: -reach).intersects(r) { if !r.contains(f) { r = r.union(f.intersection(r.insetBy(dx: -reach, dy: -reach))); more = true }; return true }; return false } }
     return r
   }

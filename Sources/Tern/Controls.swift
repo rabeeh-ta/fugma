@@ -180,7 +180,7 @@ final class Segmented: Control {
     for (i, x) in items.enumerated() {
       let q = rect(i).insetBy(dx: 0.5, dy: 0.5), p = NSBezierPath(roundedRect: q, xRadius: 4.5, yRadius: 4.5)
       if i == index {
-        NSGraphicsContext.saveGraphicsState(); let s = NSShadow(); s.shadowBlurRadius = 2; s.shadowOffset = NSSize(width: 0, height: -1); s.shadowColor = NSColor.black.withAlphaComponent(0.16); s.set(); UI.thumb.setFill(); p.fill(); NSGraphicsContext.restoreGraphicsState()
+        NSGraphicsContext.saveGraphicsState(); let t = NSAffineTransform(); t.translateX(by: 0, yBy: isFlipped ? 0.75 : -0.75); t.concat(); NSColor.black.withAlphaComponent(0.1).setFill(); p.fill(); NSGraphicsContext.restoreGraphicsState(); UI.thumb.setFill(); p.fill()
         UI.popoverEdge.setStroke(); p.lineWidth = 0.5; p.stroke()
       } else if i == hot { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
       else if i > 0, i != hot, i - 1 != index, i - 1 != hot { UI.line.setFill(); NSRect(x: q.minX - 0.5, y: 8, width: 1, height: bounds.height - 16).fill() }
@@ -457,9 +457,17 @@ final class Group: NSStackView {
 
 /// Rounded selection and hover for layer rows.
 final class LayerRow: NSTableRowView {
-  var hover = false { didSet { needsDisplay = true; eye?.isHidden = !(hover || forced) } }
-  weak var eye: NSView? { didSet { eye?.isHidden = !(hover || forced) } }
-  var forced = false { didSet { eye?.isHidden = !(hover || forced) } }
+  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye() } } }
+  /// Shows or hides the layer. Nil where that can't be changed.
+  var toggle: (() -> Void)? { didSet { showEye() } }
+  /// The layer is hidden, so its eye always shows.
+  var forced = false { didSet { showEye() } }
+  private(set) var eye: Button?
+  /// Most rows are never pointed at, so the button is made when it is first needed.
+  private func showEye() {
+    let on = toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, help: "Show or hide layer") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
+    eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye" }
+  override func layout() { super.layout(); eye?.frame = NSRect(x: bounds.width - 32, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24) }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseEntered(with e: NSEvent) { hover = true }
   override func mouseExited(with e: NSEvent) { hover = false }

@@ -45,7 +45,8 @@ final class SearchPanel: NSView, NSTextFieldDelegate {
   private func act(_ i: Int) {
     guard lines.indices.contains(i), heads[i] == nil else { return }
     let l = lines[i]; if case .more = l { return }
-    Popup.current?.close(); switch l { case .page(let p): goPage(p); case .hit(let h): goNode(h.node); case .more: break }
+    let page = goPage, node = goNode; Popup.current?.close()
+    Later.run("jump") { switch l { case .page(let p): page(p); case .hit(let h): node(h.node); case .more: break } }
   }
   private func isLive(_ t: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return ticket == t }
   func stop() { lock.lock(); ticket += 1; lock.unlock() }
