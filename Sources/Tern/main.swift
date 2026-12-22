@@ -162,7 +162,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     for v in [titles, tools, actions] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }
     NSLayoutConstraint.activate([titles.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12), tools.centerXAnchor.constraint(equalTo: bar.centerXAnchor), actions.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12)])
     // Pages and layers
-    let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
+    let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 28; layers.indentationPerLevel = 14; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
     let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
     pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a screen"; search.typed = { [weak self] in self?.find($0) }

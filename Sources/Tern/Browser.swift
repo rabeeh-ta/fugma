@@ -86,14 +86,15 @@ final class Browser: NSObject {
     let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.window.isDocumentEdited = s.unsaved; e.window.title = s.title
     e.pages.items = s.pages; e.pages.index = s.pageIndex; library.pages = s.pages
     if let p = s.problem { problem(p); return }
-    e.layout(); e.fill(nil); e.layers.reloadData(); e.showCount()
+    e.layout()
     if let p = s.page, let g = s.engine {
       let c = e.canvas; e.engine = g; c.engine = g; e.pageIndex = s.pageIndex; e.complete = s.complete; e.colours = s.colours; e.coloursOf = s.coloursOf
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
       if let k = s.tiles { c.restore(k) } else { c.show(preview: s.picture) }; s.tiles = nil; s.picture = nil
-      e.layers.reloadData(); e.showCount(); if s.complete { reopen(s, p) }
-      c.selected = s.selected; e.quiet = true; e.reveal(s.selected); e.quiet = false; e.fill(s.selected); listTop(s); c.arrange(); e.window.makeFirstResponder(c); showLibrary()
+      e.layers.reloadData(); e.showCount(); if s.complete { reopen(s, p); listTop(s) }
+      c.selected = s.selected; if s.selected != nil { e.reveal(s.selected); listTop(s) }; e.fill(s.selected); c.arrange(); e.window.makeFirstResponder(c); showLibrary()
     } else {
+      e.fill(nil); e.layers.reloadData(); e.showCount()
       if let im = s.picture { e.canvas.show(preview: im) } else if !s.seen, let b = LastView.base(s.url), let src = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil) { e.canvas.show(preview: CGImageSourceCreateImageAtIndex(src, 0, nil)); e.mark("last view shown") }
       e.status.stringValue = "Reading…"; library.data = nil
       if s.engine != nil { adopt(s) } else if !s.reading { read(s) }
@@ -101,6 +102,8 @@ final class Browser: NSObject {
   }
   private func reopen(_ s: Session, _ page: Node) {
     guard let g = s.engine, !s.open.isEmpty else { return }; editor.quiet = true; defer { editor.quiet = false }
+    // All at once, so the rows in view are made one time.
+    NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; editor.layers.beginUpdates(); defer { editor.layers.endUpdates(); NSAnimationContext.endGrouping() }
     for p in s.open.prefix(400) { if let n = g.sync({ Session.find(p, in: page) }) { editor.layers.expandItem(n) } }
   }
   private func listTop(_ s: Session) { if let v = editor.layers.enclosingScrollView { v.contentView.scroll(to: NSPoint(x: 0, y: s.listTop)); v.reflectScrolledClipView(v.contentView) } }
@@ -158,10 +161,11 @@ final class Browser: NSObject {
   }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {
-    let idle = sessions.filter { $0 !== session && $0.canSleep }.sorted { $0.lastSeen > $1.lastSeen }; var next: TimeInterval?
+    let idle = sessions.filter { $0 !== session && $0.canSleep }.sorted { $0.lastSeen > $1.lastSeen }; var next: TimeInterval?, slept = false
     for (k, s) in idle.enumerated() {
-      let limit = after ?? (k >= keep ? 0 : 60), left = limit - Date().timeIntervalSince(s.lastSeen)
-      if left <= 0 { s.sleep() } else { next = min(next ?? left, left) } }
+      let limit = after ?? (k >= keep ? 0 : (s.engine?.scene.doc.message.count ?? 0) > 200 << 20 ? 20 : 60), left = limit - Date().timeIntervalSince(s.lastSeen)
+      if left <= 0 { s.sleep(); slept = true } else { next = min(next ?? left, left) } }
+    if slept { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { malloc_zone_pressure_relief(nil, 0) } }
     if let n = next { DispatchQueue.main.asyncAfter(deadline: .now() + n + 0.5) { [weak self] in self?.tidy() } }
   }
   /// Saves the place in the file, and a picture of it made from what is already on screen.
@@ -177,7 +181,7 @@ final class Browser: NSObject {
   func built(_ s: Session, _ index: Int) { if s === session, let g = s.goal, g.first == index { reach(s) } }
   func ready(_ s: Session) {
     guard s === session, let p = s.page else { return }
-    if s.goal != nil { reach(s) }; if !s.open.isEmpty { reopen(s, p); listTop(s); s.open = [] }; editor.canvas.names.changed()
+    s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { reopen(s, p); listTop(s); s.open = [] }; editor.canvas.names.changed()
   }
   private func reach(_ s: Session) {
     guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.sync({ Session.find(g, in: p) }) else { return }

@@ -41,7 +41,7 @@ final class ScreenNames {
     root.position = CGPoint(x: -c.origin.x * c.zoom, y: -c.origin.y * c.zoom)
     let v = c.visiblePage.insetBy(dx: 0, dy: -30 / c.zoom), dark = c.effectiveAppearance.isDark
     var keep = Set<ObjectIdentifier>()
-    for i in items where i.box.width * c.zoom >= 44 && i.box.height * c.zoom >= 20 && v.intersects(i.box) {
+    for i in items where i.box.width * c.zoom >= 60 && i.box.height * c.zoom >= 30 && v.intersects(i.box) {
       if keep.count >= 150 { break }
       let id = ObjectIdentifier(i.node), on = i.node === c.selected, over = i.node === c.hovered, room = i.box.width * c.zoom
       let t = tags[id] ?? { let t = spare.popLast() ?? Tag(); t.actions = still; t.contentsGravity = .left; t.contentsScale = 2; t.masksToBounds = true; t.anchorPoint = .zero; t.contents = nil; t.key = nil; t.node = i.node; tags[id] = t; root.addSublayer(t); return t }()
