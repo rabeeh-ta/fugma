@@ -273,7 +273,7 @@ final class Browser: NSObject {
     let file = bar.items.first { $0.submenu?.title == "File" }?.submenu, edit = bar.items.first { $0.submenu?.title == "Edit" }?.submenu, view = bar.items.first { $0.submenu?.title == "View" }?.submenu
     if let m = file { m.addItem(.separator()); item(m, "Close Tab", #selector(closeTab), "w"); item(m, "Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]) }
     if let m = edit { m.addItem(.separator()); item(m, "Search the Whole File…", #selector(searchFile), "f") }
-    if let m = view { m.insertItem(.separator(), at: 0); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 0); item(m, "Hide or Show Panels", #selector(togglePanels), "\\", at: 0) }
+    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 0); item(m, "Hide or Show Panels", #selector(togglePanels), "\\", at: 0) }
     let go = NSMenu(title: "Go"); item(go, "Go to Page or Screen…", #selector(goTo), "p"); go.addItem(.separator())
     // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.
     item(go, "Next Screen", #selector(nextScreen)); item(go, "Previous Screen", #selector(previousScreen)); item(go, "Next Page", #selector(nextPage)); item(go, "Previous Page", #selector(previousPage)); go.addItem(.separator())

@@ -2,8 +2,8 @@
 # Builds build/Tern.app
 set -e
 cd "$(dirname "$0")"
-swift build -c release --product Tern
-swift build -c release --product tern-mcp
+swift build -c release -j 4 --product Tern
+swift build -c release -j 4 --product tern-mcp
 A=build/Tern.app/Contents; mkdir -p "$A/MacOS"
 cp .build/release/Tern "$A/MacOS/Tern"; strip -x "$A/MacOS/Tern"
 cp .build/release/tern-mcp "$A/MacOS/tern-mcp"; strip -x "$A/MacOS/tern-mcp"; codesign --force -s - "$A/MacOS/tern-mcp"

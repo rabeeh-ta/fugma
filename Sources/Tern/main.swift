@@ -103,7 +103,7 @@ final class ValueRow: Control {
     NSAttributedString(string: copied ? "Copied" : value, attributes: [.font: UI.font(12, .medium), .foregroundColor: copied ? UI.accent : UI.ink, .paragraphStyle: right]).draw(in: NSRect(x: 84, y: 6, width: bounds.width - 84, height: 17))
   }
   override func mouseDown(with e: NSEvent) { press() }
-  private func press() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(copy, forType: .string); copied = true; needsDisplay = true
+  private func press() { Share.copy(copy); copied = true; needsDisplay = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.copied = false; self?.needsDisplay = true } }
   override func accessibilityPerformPress() -> Bool { press(); return true }
 }
@@ -116,6 +116,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var undo = UndoManager()
   lazy var agents = Agents(self)
   lazy var browser = Browser(self)
+  lazy var handover = Handover(self)
   var unsaved = false { didSet { revision += 1; browser.editedChanged() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
   var texting: TextEditing?, textPanel: TextPanel?
@@ -182,8 +183,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     note.maximumNumberOfLines = 0; note.lineBreakMode = .byWordWrapping; note.preferredMaxLayoutWidth = 230; empty.maximumNumberOfLines = 0; empty.lineBreakMode = .byWordWrapping; empty.preferredMaxLayoutWidth = 230
     extra.orientation = .vertical; extra.alignment = .leading; extra.spacing = 0
     groups = [Group("Layer", [kind, fields["Name"]!, note], accessory: eye), Group("Position", [aligns, spaces, Group.pair(fields["X"]!, fields["Y"]!), Group.pair(fields["Width"]!, fields["Height"]!), Group.pair(fields["Rotation"]!, flips)]), Group("Appearance", [Group.pair(fields["Opacity"]!, fields["Radius"]!)]), extra, Group("Page", [empty])]
-    let stack = NSStackView(views: groups); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0; stack.translatesAutoresizingMaskIntoConstraints = false
-    for v in groups { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+    let stack = NSStackView(views: [handover.head] + groups + [handover.panel]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0; stack.translatesAutoresizingMaskIntoConstraints = false
+    for v in stack.arrangedSubviews { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
     let doc = TopView(); doc.translatesAutoresizingMaskIntoConstraints = false; doc.addSubview(stack)
     let right = PanelScroll(); right.documentView = doc; right.hasVerticalScroller = true; right.verticalScroller = SlimScroller(); right.scrollerStyle = .overlay; right.drawsBackground = true; right.backgroundColor = UI.panel; right.automaticallyAdjustsContentInsets = false
     for v in [left, right] as [NSView] { v.fill(UI.panel) }
@@ -203,7 +204,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
   func edge() -> NSView { let v = NSView(); v.fill(UI.line); v.widthAnchor.constraint(equalToConstant: 1).isActive = true; return v }
-  func tool(hand: Bool = false, shape: String? = nil) { canvas.hand = hand; canvas.shape = shape; moveTool.chosen = !hand && shape == nil; handTool.chosen = hand; for t in shapeTools { t.button.chosen = t.type == shape } }
+  func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { handover.toggle() }; canvas.hand = hand; canvas.shape = shape; moveTool.chosen = !hand && shape == nil; handTool.chosen = hand; for t in shapeTools { t.button.chosen = t.type == shape } }
 
   // Adding, copying, removing and ordering layers
   func changed(_ r: CGRect, select n: Node?, list: (() -> Void)? = nil) {
@@ -266,8 +267,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     m.addItem(.separator()); item("Zoom to Layer", #selector(zoomToSelection), "2", .shift); return m
   }
   func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }
-  @objc func copyText() { if let t = canvas.selected?.p.text { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string) } }
-  @objc func copyPicture() { guard let d = picture(2) else { NSSound.beep(); return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setData(d, forType: .png) }
+  @objc func copyText() { if let t = canvas.selected?.p.text { Share.copy(t) } }
+  @objc func copyPicture() { guard let d = picture(2) else { NSSound.beep(); return }; Share.board.clearContents(); Share.board.setData(d, forType: .png) }
   @objc func savePicture() {
     guard let n = canvas.selected else { NSSound.beep(); return }
     let p = NSSavePanel(), size = NSPopUpButton(); size.addItems(withTitles: ["1x", "2x", "3x"]); size.selectItem(at: 1); size.sizeToFit()
@@ -402,7 +403,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func done(_ n: Node, _ before: CGRect) { unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved; canvas.invalidate(before.union(area(n))); layers.reloadItem(n); if canvas.selected === n { fill(n) }; canvas.drawSelection(); showStatus() }
   func fill(_ n: Node?) {
     endTrial()
-    guard ready else { return }
+    guard ready, !handover.fill(n) else { return }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
     guard let n else { empty.stringValue = "Select a layer to see and edit its properties.\n\nDouble-click to select inside a frame.\n⌘ scroll to zoom, Space to pan.\n⇧1 fits the page, ⇧2 fits the selection."; return }
     if picked.count > 1 { fillMany(); return }
