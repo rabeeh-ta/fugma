@@ -7,5 +7,7 @@ let package = Package(
     .target(name: "FigCodec", dependencies: ["CZstd"],
             linkerSettings: [.unsafeFlags(["/opt/homebrew/opt/zstd/lib/libzstd.a"])]),
     .executableTarget(name: "figtool", dependencies: ["FigCodec"]),
-    .executableTarget(name: "Tern", dependencies: ["FigCodec"]),
+    .target(name: "AgentKit"),
+    .executableTarget(name: "tern-mcp", dependencies: ["AgentKit"]),
+    .executableTarget(name: "Tern", dependencies: ["FigCodec", "AgentKit"]),
   ])

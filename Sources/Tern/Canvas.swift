@@ -42,7 +42,7 @@ final class Canvas: NSView {
   private(set) var hovered: Node?
   private let gaps = CAShapeLayer(), gapText = [CATextLayer(), CATextLayer()]
   private(set) var distances: [Int] = []
-  var menuFor: (Node) -> NSMenu? = { _ in nil }
+  var menuFor: (Node) -> NSMenu? = { _ in nil }, onOverlay: () -> Void = {}
   var hand = false { didSet { window?.invalidateCursorRects(for: self) } }
   /// "FRAME", "ROUNDED_RECTANGLE" or "ELLIPSE" while a drawing tool is active.
   var shape: String? { didSet { window?.invalidateCursorRects(for: self) } }
@@ -177,6 +177,7 @@ final class Canvas: NSView {
     return selected.flatMap(menuFor)
   }
   func drawSelection() {
+    defer { onOverlay() }
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }

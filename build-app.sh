@@ -3,8 +3,10 @@
 set -e
 cd "$(dirname "$0")"
 swift build -c release --product Tern
+swift build -c release --product tern-mcp
 A=build/Tern.app/Contents; mkdir -p "$A/MacOS"
 cp .build/release/Tern "$A/MacOS/Tern"; strip -x "$A/MacOS/Tern"
+cp .build/release/tern-mcp "$A/MacOS/tern-mcp"; strip -x "$A/MacOS/tern-mcp"; codesign --force -s - "$A/MacOS/tern-mcp"
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

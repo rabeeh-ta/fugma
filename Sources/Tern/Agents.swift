@@ -1,0 +1,212 @@
+import AppKit
+import AgentKit
+import FigCodec
+
+/// How much an agent may do. Read from the settings on every call, so the menu always has the last word.
+enum Access: String, CaseIterable {
+  case off, read, write
+  var title: String { ["off": "Off", "read": "Read only", "write": "Read and write"][rawValue]! }
+  /// TERN_SETTINGS=<name> keeps test runs out of the person's own settings.
+  private static let store = ProcessInfo.processInfo.environment["TERN_SETTINGS"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
+  static var current: Access { get { store.string(forKey: "agentAccess").flatMap(Access.init) ?? .off } set { store.set(newValue.rawValue, forKey: "agentAccess") } }
+  static let refusal = "Agent access is off in Tern, so nothing can be read or changed. Only the person can turn it on: in Tern's menu bar, choose Agent Access, then Read only or Read and write. Ask them to do that, then try again."
+}
+
+/// One agent in the file. Main thread only.
+final class Agent {
+  let session: String, name: String, color: NSColor, mark: AgentMark
+  var lines = 0, busy = false, doing = "Joined", page = -1, spot: CGRect?, last = Date()
+  init(_ s: String, _ n: String, _ c: NSColor) { session = s; name = n; color = c; mark = AgentMark(n, c) }
+}
+
+/// Lets agents on this Mac join the open file. Tern only listens here: it never contacts anything itself.
+final class Agents: NSObject, NSMenuDelegate {
+  unowned let editor: Editor
+  private(set) var here: [Agent] = []
+  private var away: [String: String] = [:]     // sessions the person disconnected
+  private var sockets: [Int32: String] = [:], listening: Int32 = -1, trouble: String?
+  private var docs = 0; private weak var lastEngine: Engine?
+  let chips = AgentChips(), menu = NSMenu(title: "Agent Access")
+  private static let limit = 24
+  // No gold or yellow, and nothing near Tern's own green selection.
+  private static let colors = [UI.c(112, 72, 190), UI.c(30, 98, 200), UI.c(184, 44, 100), UI.c(70, 84, 110), UI.c(150, 62, 34), UI.c(142, 50, 146)]
+  lazy var edits = AgentEdits(self)
+
+  init(_ e: Editor) {
+    editor = e; super.init(); chips.agents = self; menu.delegate = self; menu.autoenablesItems = false
+    e.canvas.onOverlay = { [weak self] in self?.place() }
+  }
+  func menuItem() -> NSMenuItem { let i = NSMenuItem(title: "Agent Access", action: nil, keyEquivalent: ""); i.submenu = menu; return i }
+
+  // Listening
+  func start() {
+    let dir = Wire.folder.path, pid = getpid(), path = Wire.path(pid)
+    do {
+      try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      var s = stat(); guard lstat(dir, &s) == 0, s.st_mode & S_IFMT == S_IFDIR, s.st_uid == geteuid(), chmod(dir, 0o700) == 0 else { throw POSIXError(.EPERM) }
+      for p in Wire.sockets() where p != pid { if let fd = Wire.connect(p) { close(fd) } else if kill(p, 0) != 0, errno == ESRCH { unlink(Wire.path(p)) } }     // left by a crash
+      unlink(path)
+      guard let a = Wire.address(path) else { throw POSIXError(.ENAMETOOLONG) }
+      listening = socket(AF_UNIX, SOCK_STREAM, 0)
+      guard listening >= 0, Wire.withAddress(a, { Darwin.bind(listening, $0, $1) }) == 0, chmod(path, 0o600) == 0, listen(listening, 16) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+      _ = fcntl(listening, F_SETFD, FD_CLOEXEC)
+    } catch { trouble = error.localizedDescription; if listening >= 0 { close(listening); listening = -1 }; return }
+    NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in unlink(path) }
+    let fd = listening
+    thread { [weak self] in
+      while true {
+        let c = accept(fd, nil, nil)
+        if c < 0 { if errno == EBADF || errno == EINVAL { return }; usleep(100_000); continue }
+        guard Wire.sameUser(c) else { close(c); continue }
+        Wire.prepare(c, wait: 20)
+        self?.thread { self?.serve(c) }
+      } }
+  }
+  private func thread(_ f: @escaping () -> Void) { let t = Thread { f() }; t.stackSize = 16 << 20; t.qualityOfService = .userInitiated; t.start() }     // deep designs need a deep stack
+
+  /// One connection, on its own thread. Anything it asks of the app goes through the main thread.
+  private func serve(_ fd: Int32) {
+    var session: String?, seen = 0
+    let room = DispatchQueue.main.sync { () -> Bool in guard sockets.count < Self.limit else { return false }; sockets[fd] = ""; return true }
+    guard room else { Wire.send(fd, Wire.failure(nil, -32000, "Too many agents are connected to Tern.")); close(fd); return }
+    let lines = LineReader(fd, limit: Wire.requestLimit)
+    reading: while true {
+      switch lines.next() {
+      case .closed: break reading
+      case .tooLong: Wire.send(fd, Wire.failure(nil, -32600, "That request is larger than \(Wire.requestLimit >> 20) MB.")); break reading
+      case .line(let d):
+        let ok = autoreleasepool { () -> Bool in
+          guard let o = (try? JSONSerialization.jsonObject(with: d)) as? JSON, let method = o["method"] as? String else { return Wire.send(fd, Wire.failure(nil, -32700, "Not a JSON-RPC request")) }
+          let p = o["params"] as? JSON ?? [:], id = o["id"]
+          switch method {
+          case "status": return Wire.send(fd, Wire.reply(id, DispatchQueue.main.sync { status() }))
+          case "join":
+            let s = String((p["session"] as? String ?? UUID().uuidString).prefix(200)), name = Wire.displayName(p["name"] as? String ?? "")
+            guard Access.current != .off else { return Wire.send(fd, Wire.failure(id, -32001, Access.refusal)) }
+            if let no = DispatchQueue.main.sync(execute: { join(fd, s, name, was: session) }) { return Wire.send(fd, Wire.failure(id, -32002, no)) }
+            session = s; return Wire.send(fd, Wire.reply(id, [:]))
+          case "call":
+            guard let s = session else { return Wire.send(fd, Wire.failure(id, -32600, "Send join first")) }
+            return Wire.send(fd, Wire.reply(id, call(s, p["name"] as? String ?? "", p["arguments"] as? JSON ?? [:], &seen)))
+          default: return Wire.send(fd, Wire.failure(id, -32601, "Unknown method")) }
+        }
+        if !ok { break reading }
+      } }
+    DispatchQueue.main.sync { sockets[fd] = nil; if let session { left(session) } }
+    close(fd)
+  }
+
+  /// Main thread. The number changes whenever another file is opened, so ids from one file are never used in another.
+  private func document() -> (engine: Engine, id: Int)? {
+    guard let e = editor.engine, editor.canvas.page != nil else { return nil }
+    if e !== lastEngine { lastEngine = e; docs += 1 }; return (e, docs) }
+  private var fileName: String { editor.url?.deletingPathExtension().lastPathComponent ?? "" }
+  private func fileID(_ n: Int) -> String { "\(getpid())-\(n)" }
+  private func status() -> JSON {
+    guard Access.current != .off else { return ["access": "off", "message": Access.refusal] }
+    guard let d = document() else { return ["access": Access.current.rawValue] }
+    return ["access": Access.current.rawValue, "file_id": fileID(d.id), "name": fileName]
+  }
+  private func join(_ fd: Int32, _ s: String, _ name: String, was: String?) -> String? {
+    if let n = away[s] { return "The person disconnected \(n) from Tern. Stop using Tern unless they ask you to carry on; they can let you back in from the Agent Access menu." }
+    let known = here.first { $0.session == s }
+    if let was, was == s, known != nil { return nil }
+    if let was, was != s { left(was) }
+    let a = known ?? {
+      let used = here.map(\.color), names = Set(here.map(\.name)); var n = name, k = 2; while names.contains(n) { n = "\(name) \(k)"; k += 1 }
+      let a = Agent(s, n, Self.colors.first { !used.contains($0) } ?? Self.colors[here.count % Self.colors.count])
+      here.append(a); editor.canvas.layer?.addSublayer(a.mark); return a }()
+    a.lines += 1; sockets[fd] = s; chips.update(); return nil
+  }
+  private func left(_ s: String) {
+    guard let a = here.first(where: { $0.session == s }) else { return }
+    a.lines -= 1; guard a.lines <= 0 else { return }
+    // Single calls come and go, so they stay visible for a moment.
+    if s.hasPrefix("cli:") { DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self, weak a] in if let a, a.lines <= 0 { self?.remove(a) } } } else { remove(a) }
+  }
+  private func remove(_ a: Agent) { a.mark.removeFromSuperlayer(); here.removeAll { $0 === a }; chips.update() }
+
+  // Calls
+  private func call(_ session: String, _ name: String, _ given: JSON, _ seen: inout Int) -> JSON {
+    func no(_ s: String) -> JSON { Wire.text(s, error: true) }
+    guard Access.current != .off else { return no(Access.refusal) }
+    guard let tool = Tool.named[name] else { return no("There is no tool called \(name.prefix(80)).") }
+    if name == "set_text" { return no("Not supported yet: Tern cannot edit text. Nothing was changed.") }
+    if tool.writes, Access.current != .write { return no(AgentEdits.readOnly) }
+    if let e = problem(given, tool.schema) { return no("\(name): \(e)." + (tool.writes ? " Nothing was changed." : "")) }
+    guard let (agent, doc) = DispatchQueue.main.sync(execute: { here.first { $0.session == session }.map { ($0, document()) } }) else { return no(away(session)) }
+    guard let doc else { return no("No file is open in Tern. Ask the person to open a .fig file.") }
+    var args = given; let file = args.removeValue(forKey: "file") as? String
+    if let file, file != fileID(doc.id) { return no("That file is no longer open here. Call list_open_files to see what is.") }
+    if seen != 0, seen != doc.id, name != "get_file", file == nil { return no("The person opened a different file since your last call, so ids you have may not match. Call get_file to see which one, then carry on.") }
+    seen = doc.id
+    DispatchQueue.main.async { agent.busy = true; self.chips.update() }
+    defer { DispatchQueue.main.async { agent.busy = false; agent.last = Date(); self.chips.update() } }
+    do {
+      if tool.writes { return try edits.run(agent, doc.engine, name, args) }
+      return try AgentReads(self, agent, doc.engine).run(name, args)
+    } catch let e as Refusal { return no(e.text) } catch { return no("Tern couldn't do that (\(error)).") }
+  }
+  private func away(_ s: String) -> String { DispatchQueue.main.sync { self.away[s] } != nil ? "The person disconnected you from Tern. Stop using it unless they ask you to carry on." : "Not joined." }
+  func fileInfo(_ e: Engine) -> JSON { DispatchQueue.main.sync { ["file_id": fileID(docs), "name": fileName, "access": Access.current == .write ? "read and write" : "read only", "unsaved_changes": editor.unsaved] } }
+
+  /// Shows where an agent is working. Any thread.
+  func show(_ a: Agent, _ doing: String, page: Int = -1, _ boxes: [CGRect] = []) {
+    DispatchQueue.main.async { [self] in
+      a.doing = doing; a.last = Date()
+      if let b = boxes.last { a.page = page; a.spot = b; a.mark.point(boxes); place(a, glide: true) }
+      chips.update() }
+  }
+  private func place() { for a in here { place(a, glide: false) } }
+  private func place(_ a: Agent, glide: Bool) { let c = editor.canvas; a.mark.place(origin: c.origin, zoom: c.zoom, visible: a.spot != nil && a.page == editor.pageIndex && editor.engine != nil, glide: glide) }
+
+  // Menu
+  func menuNeedsUpdate(_ m: NSMenu) { build(m) }
+  func build(_ m: NSMenu) {
+    m.removeAllItems(); m.autoenablesItems = false
+    func item(_ t: String, _ a: Selector?, _ o: Any? = nil, in n: NSMenu? = nil) -> NSMenuItem { let i = (n ?? m).addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.representedObject = o; i.isEnabled = a != nil; return i }
+    if let trouble { _ = item("Agents can't connect: \(trouble)", nil); m.addItem(.separator()) }
+    for a in Access.allCases { item(a.title, #selector(choose), a.rawValue).state = a == Access.current ? .on : .off }
+    m.addItem(.separator())
+    if here.isEmpty { _ = item(Access.current == .off ? "Agents can't join while this is off" : "No agents connected", nil) }
+    for a in here {
+      let i = item(a.name, #selector(nothing)), s = NSMenu(); s.autoenablesItems = false; i.submenu = s
+      i.image = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in a.color.setFill(); NSBezierPath(ovalIn: r).fill(); return true }
+      _ = item(a.doing, nil, in: s); s.addItem(.separator())
+      item("Go to \(a.name)", #selector(follow), a.session, in: s).isEnabled = a.spot != nil && a.page == editor.pageIndex
+      _ = item("Disconnect", #selector(disconnect), a.session, in: s)
+    }
+    for (s, n) in away.sorted(by: { $0.value < $1.value }) { _ = item("Let \(n) Back In", #selector(allow), s) }
+    m.addItem(.separator())
+    _ = item("Copy Setup Command for Claude Code", #selector(copySetup), "claude mcp add --scope user tern -- "); _ = item("Copy Setup Command for Codex", #selector(copySetup), "codex mcp add tern -- ")
+  }
+  @objc private func nothing() {}
+  @objc private func choose(_ i: NSMenuItem) {
+    guard let a = (i.representedObject as? String).flatMap(Access.init) else { return }
+    Access.current = a; if a == .off { here.forEach(remove) }; chips.update()
+  }
+  @objc private func follow(_ i: NSMenuItem) { if let a = here.first(where: { $0.session == i.representedObject as? String }), let b = a.spot { editor.canvas.fit(b.insetBy(dx: -60, dy: -60)) } }
+  @objc private func disconnect(_ i: NSMenuItem) {
+    guard let s = i.representedObject as? String, let a = here.first(where: { $0.session == s }) else { return }
+    away[s] = a.name; for (fd, q) in sockets where q == s { shutdown(fd, SHUT_RD) }; remove(a)
+  }
+  @objc private func allow(_ i: NSMenuItem) { if let s = i.representedObject as? String { away[s] = nil } }
+  static var helper: String { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/tern-mcp").path }
+  @objc private func copySetup(_ i: NSMenuItem) {
+    guard let c = i.representedObject as? String else { return }
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c + "'" + Self.helper.replacingOccurrences(of: "'", with: "'\\''") + "'", forType: .string)
+  }
+  func pick(_ title: String) -> Bool {     // used by the test driver
+    build(menu); func find(_ m: NSMenu) -> NSMenuItem? { for i in m.items { if i.title == title { return i }; if let s = i.submenu, let k = find(s) { return k } }; return nil }
+    guard let i = find(menu), i.isEnabled, let a = i.action else { return false }; NSApp.sendAction(a, to: i.target, from: i); return true
+  }
+}
+
+struct Refusal: Error { let text: String; init(_ t: String) { text = t } }
+
+extension Editor: NSMenuItemValidation {
+  func validateMenuItem(_ i: NSMenuItem) -> Bool {
+    if i.action == #selector(undoEdit) { i.title = undo.undoMenuItemTitle; return undo.canUndo }
+    if i.action == #selector(redoEdit) { i.title = undo.redoMenuItemTitle; return undo.canRedo }
+    return true }
+}

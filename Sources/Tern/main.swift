@@ -115,6 +115,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var url: URL?, engine: Engine?, pageIndex = 0, unsaved = false, exported = false, quiet = false, started = Date()
   let undo = UndoManager()
   var root: NSView?
+  lazy var agents = Agents(self)
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
     "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
     "Rotation": Field("R", suffix: "°", range: -360...360, help: "Rotation"), "Opacity": Field("O", suffix: "%", range: 0...100, help: "Layer opacity"), "Radius": Field("C", range: 0...1e5, help: "Corner radius")]
@@ -155,7 +156,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let tools = NSStackView(views: [moveTool, handTool, rule()] + shapeTools.map(\.button) + [rule(), Button("", icon: "arrow.uturn.backward", .ghost, help: "Undo (⌘Z)") { [weak self] in self?.undoEdit() }, Button("", icon: "arrow.uturn.forward", .ghost, help: "Redo (⇧⌘Z)") { [weak self] in self?.redoEdit() }]); tools.spacing = 4
     let actions = NSStackView(views: [Button("", icon: "minus.magnifyingglass", .ghost, help: "Zoom out (⌘−)") { [weak self] in self?.zoomOut() }, status, Button("", icon: "plus.magnifyingglass", .ghost, help: "Zoom in (⌘+)") { [weak self] in self?.zoomIn() },
       Button("Fit", .secondary, help: "Show the whole page (⇧1)") { [weak self] in guard let self, let p = self.canvas.page else { return }; self.canvas.fit(Painter.bounds(p)) }, Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file (⇧⌘E)") { [weak self] in self?.export() }])
-    actions.spacing = 4; actions.setCustomSpacing(8, after: actions.views[3]); status.alignment = .center; status.font = UI.font(12, .medium); status.textColor = UI.ink; status.widthAnchor.constraint(equalToConstant: 48).isActive = true
+    actions.insertArrangedSubview(agents.chips, at: 0)
+    actions.spacing = 4; actions.setCustomSpacing(8, after: actions.views[4]); status.alignment = .center; status.font = UI.font(12, .medium); status.textColor = UI.ink; status.widthAnchor.constraint(equalToConstant: 48).isActive = true
     for v in [titles, tools, actions] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }
     NSLayoutConstraint.activate([titles.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84), tools.centerXAnchor.constraint(equalTo: bar.centerXAnchor), actions.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12)])
     // Pages and layers
@@ -305,12 +307,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func load(_ i: Int, _ view: LastView? = nil) {
     guard let e = engine, i < e.scene.pages.count else { return }
-    e.dropBackground(); pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
+    complete = false; e.dropBackground(); pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
     guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(i) }) else { return }
     window.makeFirstResponder(canvas)
     canvas.page = page; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
-    var left = ids.count, placed = view != nil
+    var left = ids.count, placed = view != nil; complete = ids.isEmpty
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
       let boxes = ids.map { (try? e.scene.frame($0)) ?? .null }, all = boxes.reduce(CGRect.null) { $0.union($1) }
@@ -439,7 +441,6 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     case "Radius": apply(n, .radius(v))
     default: apply(n, .opacity(v / 100)) }
   }
-func angle(_ t: CGAffineTransform) -> Double { let d = -atan2(Double(t.b), Double(t.a)) * 180 / .pi; return abs(d) < 0.005 ? 0 : d }
   /// Turns a layer about its own centre. Positive is anticlockwise.
   func turned(_ t: CGAffineTransform, _ s: CGSize, _ degrees: CGFloat) -> CGAffineTransform {
     let c = CGPoint(x: s.width / 2, y: s.height / 2).applying(t)
@@ -536,6 +537,7 @@ final class App: NSObject, NSApplicationDelegate {
     menu("File", [("Open…", #selector(Editor.browse), "o", .command, editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Save Layer as PNG…", #selector(Editor.savePicture), "", .command, editor)])
     menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil), ("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor)])
+    bar.addItem(editor.agents.menuItem()); editor.agents.start()
     NSApp.mainMenu = bar; editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     driver = Driver(editor)
     if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) }

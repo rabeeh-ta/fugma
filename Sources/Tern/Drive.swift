@@ -44,7 +44,7 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 1.5
     case "shot": shot(w[1])
-    default: log += "?? \(line)\n" }
+    default: log += agentLine(w, line) ?? "?? \(line)\n" }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
