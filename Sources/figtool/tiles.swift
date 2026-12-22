@@ -40,6 +40,11 @@ final class Harness {
     let w = waits.sorted()
     print(String(format: "fully drawn: %.0f ms, tiles: %d, asked for: %d, drafts: %d, footprint: %d MB", now, tiles.count, asked, drafts, footprint() >> 20))
     if !w.isEmpty { print(String(format: "main thread waits: %d, total %.0f ms, median %.2f ms, 99%% %.1f ms, longest %.1f ms", w.count, w.reduce(0, +), w[w.count / 2], w[w.count * 99 / 100], w.last!)) }
+    if ProcessInfo.processInfo.environment["FIG_SUM"] != nil {   // one checksum over the pixels of every tile
+      var h: UInt64 = 14695981039346656037
+      for k in tiles.keys.sorted(by: { ($0.y, $0.x) < ($1.y, $1.x) }) { for b in tiles[k]!.dataProvider!.data! as Data { h = (h ^ UInt64(b)) &* 1099511628211 } }
+      print("pixels:", String(h, radix: 16))
+    }
     exit(0)
   }
   func open(_ n: Int, probe: Bool) throws -> Never {
