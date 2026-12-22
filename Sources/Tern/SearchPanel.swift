@@ -39,7 +39,7 @@ final class SearchPanel: NSView, NSTextFieldDelegate {
     case .hit(let h):
       var t = source.title(h).split(whereSeparator: \.isNewline).joined(separator: " ")
       // Long text starts a little before the match.
-      if let w = words.first, let r = t.range(of: w, options: .caseInsensitive), t.distance(from: t.startIndex, to: r.lowerBound) > 40 { t = "…" + t[t.index(r.lowerBound, offsetBy: -24)...] }
+      if let w = words.first, let r = t.range(of: w, options: .caseInsensitive), t.distance(from: t.startIndex, to: r.lowerBound) > 45 { let from = t.index(r.lowerBound, offsetBy: -28); t = "…" + t[(t[from..<r.lowerBound].firstIndex(of: " ").map { t.index(after: $0) } ?? from)...] }
       return QuickRow(title: t, detail: source.screen(of: h.node) ?? "", icon: h.kind == .screen ? "rectangle" : h.kind == .text ? "character" : Self.icon(source.type(h.node)), words: words) }
   }
   private func act(_ i: Int) {

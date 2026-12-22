@@ -56,11 +56,12 @@ final class ScreenNames {
   private func ask(_ k: Key) {
     guard asked.insert(k).inserted else { return }
     let color = NSAppearance(named: k.dark ? .darkAqua : .aqua)!.resolve(k.tint == 1 ? UI.accent : UI.dim)
+    let space = canvas?.window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!     // the screen's own, so nothing is converted later
     Self.queue.async { [weak self] in
       let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
       let s = NSAttributedString(string: k.name.split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: color, .paragraphStyle: st])
       let w = max(1, min(ceil(s.size().width) + 1, CGFloat(k.width)))
-      let g = CGContext(data: nil, width: Int(w * 2), height: Int(Self.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+      let g = CGContext(data: nil, width: Int(w * 2), height: Int(Self.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
       if let g { g.scaleBy(x: 2, y: 2); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: false); s.draw(with: NSRect(x: 0, y: 3, width: w, height: 13), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]); NSGraphicsContext.restoreGraphicsState() }
       let im = g?.makeImage()
       DispatchQueue.main.async { guard let self else { return }; self.asked.remove(k); if self.pictures.count > 600 { self.pictures = [:] }; if let im { self.pictures[k] = im; self.soon() } }

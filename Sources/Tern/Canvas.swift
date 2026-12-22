@@ -1,5 +1,6 @@
 import AppKit
 import FigCodec
+import IOSurface
 
 enum Look { static let ground = UI.ground, mark = UI.c(22, 120, 94), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
 
@@ -77,11 +78,12 @@ final class Canvas: NSView {
       let r = rect(k), page = self.page!
       // Drop work the user has already scrolled past, and results replaced by a newer edit.
       engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
+        let shown: Any? = { switch out { case .draft(let im), .final(let im): return TileSurface.make(im) ?? im; case .cancelled: return nil } }()
         DispatchQueue.main.async {
           guard let self, self.generation == gen, self.pending[k] == t else { return }
           switch out {
-          case .draft(let im): if self.tiles[k] == nil { self.place(k, im) }
-          case .final(let im): self.pending[k] = nil; self.place(k, im)
+          case .draft: if self.tiles[k] == nil, let im = shown { self.place(k, im) }
+          case .final: self.pending[k] = nil; if let im = shown { self.place(k, im) }
           case .cancelled: self.pending[k] = nil; if self.rect(k).intersects(self.visiblePage) { self.refresh() }    // it came back into view
           }
         }
@@ -94,7 +96,7 @@ final class Canvas: NSView {
       for (k, l) in tiles where !need.contains(k) && (k.level != level || tiles.count > budget) { l.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) }
     }
   }
-  private func place(_ k: Key, _ im: CGImage, tidy: Bool = true) {
+  private func place(_ k: Key, _ im: Any, tidy: Bool = true) {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     let l = tiles[k] ?? CALayer()
     if tiles[k] == nil { l.anchorPoint = .zero; let q = rect(k), o = q.width / tile; l.frame = q.insetBy(dx: -o, dy: -o); l.edgeAntialiasingMask = [];   // one shared pixel hides seams
@@ -103,7 +105,7 @@ final class Canvas: NSView {
     if tidy, pending.isEmpty { preview.isHidden = true; refresh(); names.changed(); onSharp() }
   }
   func keep() -> Kept? {
-    var out: [Key: CGImage] = [:]; for (k, l) in tiles where rect(k).intersects(visiblePage) && !stale.contains(k) { if let c = l.contents { out[k] = (c as! CGImage) } }
+    var out: [Key: Any] = [:]; for (k, l) in tiles where rect(k).intersects(visiblePage) && !stale.contains(k) { if let c = l.contents { out[k] = c } }
     return out.isEmpty ? nil : Kept(out, self) }
   func restore(_ k: Kept) { for (key, im) in k.tiles { place(key, im, tidy: false) } }
   var previewShown: Bool { !preview.isHidden && preview.contents != nil }
@@ -278,12 +280,13 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
 
 extension Canvas {
   /// What the canvas shows, without the layers that show it. Pictures never change, so this can be read on any thread.
-  final class Kept { let tiles: [Key: CGImage], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat
-    init(_ t: [Key: CGImage], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.window?.backingScaleFactor ?? 2; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile }
+  final class Kept: @unchecked Sendable { let tiles: [Key: Any], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat
+    init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.window?.backingScaleFactor ?? 2; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile }
     func picture() -> CGImage? {
       guard let g = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
       g.setFillColor(ground); g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height)); g.scaleBy(x: scale, y: scale); g.interpolationQuality = .medium
-      for (k, im) in tiles.sorted(by: { $0.key.level < $1.key.level }) {
+      for (k, x) in tiles.sorted(by: { $0.key.level < $1.key.level }) {
+        guard let im = (x as? IOSurface).flatMap(TileSurface.image) ?? (CFGetTypeID(x as CFTypeRef) == CGImage.typeID ? (x as! CGImage) : nil) else { continue }
         let s = tile / pow(2, CGFloat(k.level)), o = s / tile, r = CGRect(x: CGFloat(k.x) * s - o, y: CGFloat(k.y) * s - o, width: s + 2 * o, height: s + 2 * o)
         g.draw(im, in: CGRect(x: (r.minX - origin.x) * zoom, y: size.height - (r.maxY - origin.y) * zoom, width: r.width * zoom, height: r.height * zoom)) }
       return g.makeImage()
