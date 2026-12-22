@@ -117,7 +117,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var agents = Agents(self)
   lazy var browser = Browser(self)
   lazy var handover = Handover(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged() } }
+  lazy var safety = Safety(self)
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
   var texting: TextEditing?, textPanel: TextPanel?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
@@ -497,7 +498,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     status.stringValue = "Exporting…"; s.exporting += 1
     let now = e.sync { e.scene.doc.changes }, at = revision
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { try e.scene.export(from: e.archive, to: out, changes: now) }
-      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).runModal() } else { if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.browser.showTabs() } }
+      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).runModal() } else { if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); self.browser.showTabs() } }
         if let r = self.root { Toast.show("Exported " + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) } }; self.showStatus() } }
   }
   func windowShouldClose(_ w: NSWindow) -> Bool { NSApp.terminate(nil); return false }

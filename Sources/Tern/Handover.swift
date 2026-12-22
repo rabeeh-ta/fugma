@@ -175,6 +175,9 @@ extension Driver {
     case "row!": // row! name : clicks the row of the panel with that name
       func find(_ v: NSView) -> ValueRow? { for s in v.subviews { if let r = s as? ValueRow, r.name == w.dropFirst().joined(separator: " ") { return r }; if let r = find(s) { return r } }; return nil }
       if let r = find(h.panel) { r.scrollToVisible(r.bounds); let p = r.convert(NSPoint(x: r.bounds.midX, y: r.bounds.midY), to: nil); mouse(.leftMouseDown, p, []); mouse(.leftMouseUp, p, []) } else { log += "no such row\n" }
+    case "set": editor.commit(w[1], w[2])        // set Opacity 50
+    case "saved": log += "saved work: \(editor.safety.saves) saves, last \(editor.safety.note)\n"
+    case "crash": try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); kill(getpid(), SIGKILL)     // no goodbye, as in a real crash
     case "panel": // panel y : scrolls the right panel
       if let s = h.head.enclosingScrollView { s.contentView.scroll(to: NSPoint(x: 0, y: Double(w[1])!)); s.reflectScrolledClipView(s.contentView) }
     default: return false }
