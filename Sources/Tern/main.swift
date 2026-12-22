@@ -443,6 +443,7 @@ final class PanelScroll: NSScrollView {
 final class App: NSObject, NSApplicationDelegate {
   var editor: Editor!, waiting: URL?
   func applicationDidFinishLaunching(_ n: Notification) {
+    Theme.apply(); if Gallery.start() { return }
     editor = Editor(); let bar = NSMenu()
     func menu(_ t: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags, AnyObject?)]) { let m = NSMenu(title: t); for i in items { let x = m.addItem(withTitle: i.0, action: i.1, keyEquivalent: i.2); x.keyEquivalentModifierMask = i.3; x.target = i.4 }; let h = NSMenuItem(); h.submenu = m; bar.addItem(h) }
     menu("Tern", [("Quit Tern", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
