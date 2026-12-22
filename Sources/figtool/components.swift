@@ -98,3 +98,21 @@ func drawIDs(_ scene: Scene, _ zip: Archive, _ a: [String]) throws {
   for (k, id) in a.dropFirst(2).enumerated() { guard let f = try scene.lookUp(id) else { print("no", id); continue }
     guard let im = painter.picture(f.node, scale: CGFloat(Double(a[0])!)) else { print("cannot draw", id); continue }; save(im, k == 0 ? a[1] : a[1].replacingOccurrences(of: ".png", with: "-\(k).png")); print(id, "#\(f.node.index)", f.node.p.name ?? "", im.width, im.height) }
 }
+/// figtool file rootlook : where a copy's record looks different from its component plus the copy's own changes
+func rootLook(_ scene: Scene) throws {
+  var n = 0, by: [String: (n: Int, ex: String)] = [:]
+  func say(_ k: String, _ i: Int) { by[k] = ((by[k]?.n ?? 0) + 1, by[k]?.ex ?? "#\(i)") }
+  for i in scene.all("INSTANCE") { autoreleasepool { guard let r = try? scene.look(i), let q = (try? scene.layer(i))?.p else { return }; n += 1
+    func d<T>(_ k: String, _ a: T?, _ b: T?) { if let a, "\(a)" != b.map({ "\($0)" }) { say(k + (b == nil ? " only on record" : ""), i) } }
+    func colors(_ p: [Paint]?) -> String? { p?.map { "\($0.type) \($0.color.map { Int(($0 * 255).rounded()) }) \($0.visible) \(Int($0.opacity * 100)) \($0.image ?? "")" }.joined() }
+    if r.fillStyle == nil { d("fills", colors(r.fills), colors(q.fills)) }; if r.strokeStyle == nil { d("strokes", colors(r.strokes), colors(q.strokes)) }
+    d("radii", r.radii, q.radii); d("weight", r.strokeWeight, q.strokeWeight); d("opacity", r.opacity, q.opacity); d("stack", r.stack, q.stack); d("effects", r.effects?.map { "\($0.type)\($0.radius)\($0.visible)" }, q.effects?.map { "\($0.type)\($0.radius)\($0.visible)" }); d("noClip", r.noClip, q.noClip); d("sided", r.sided, q.sided); d("dash", r.dash, q.dash); d("blend", r.blend, q.blend); d("mask", r.mask, q.mask) }; if n % 5000 == 0 { scene.trim() } }
+  print("copies", n); for (k, v) in by.sorted(by: { $0.value.n > $1.value.n }) { print(v.n, k, v.ex) }
+}
+/// figtool file styledfill : how changed paints say that they no longer follow a style
+func styledFill(_ scene: Scene) throws {
+  var c: [String: (Int, String)] = [:]
+  for i in scene.all("INSTANCE") { let f = try scene.fields(i, ["symbolData"]); guard let l = (f["symbolData"] as? Dict)?["symbolOverrides"] as? [Dict] else { continue }
+    for o in l where o["fillPaints"] != nil || o["strokePaints"] != nil { let k = "fill \(o["fillPaints"] != nil) style \((o["styleIdForFill"] as? Dict)?["guid"] as? String == "4294967295:4294967295" ? "none" : o["styleIdForFill"] != nil ? "yes" : "-") stroke \(o["strokePaints"] != nil) style \((o["styleIdForStrokeFill"] as? Dict)?["guid"] as? String == "4294967295:4294967295" ? "none" : o["styleIdForStrokeFill"] != nil ? "yes" : "-")"; c[k] = ((c[k]?.0 ?? 0) + 1, "#\(i)") } }
+  for (k, v) in c.sorted(by: { $0.value.0 > $1.value.0 }) { print(v, k) }
+}

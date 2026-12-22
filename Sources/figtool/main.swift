@@ -23,6 +23,8 @@ if a.count > 2, ["find", "findcheck", "library"].contains(a[2]) { browse(a, scen
 if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool file arrangetest page out.fig [rounds] | pastetest page out.fig other.fig
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }
+if a.count > 2, a[2] == "rootlook" { try rootLook(scene); exit(0) }
+if a.count > 2, a[2] == "styledfill" { try styledFill(scene); exit(0) }
 if a.count > 5, a[2] == "draw" { try drawIDs(scene, zip, Array(a[3...])); exit(0) }
 if a.count > 3, a[2] == "loose" { try loose(scene, Int(a[3])!); exit(0) }
 if a.count > 4, a[2] == "under" { try under(scene, Array(a[3...])); exit(0) }

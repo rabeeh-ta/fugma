@@ -164,13 +164,13 @@ extension Scene {
     for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
     return out
   }
-  private func isSet(_ i: Int) throws -> Bool {
+  func isSet(_ i: Int) throws -> Bool {
     guard let f = doc.schema.defs[doc.schema.index["NodeChange"]!].fields.first(where: { $0.name == "isStateGroup" }) else { return false }
     let d = doc.bytes(i), def = doc.schema.index["NodeChange"]!
     return try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); while true { let id = try r.varuint(); if id == 0 { return false }; if id == f.id { return try r.bool() }; try doc.schema.skip(doc.schema.field(def, id), &r) } }
   }
   /// The hidden page where files keep components that came from elsewhere. Made if there is none.
-  private func attic(_ s: Step) throws -> GUID {
+  func attic(_ s: Step) throws -> GUID {
     if let i = heads.indices.first(where: { heads[$0].name == "Internal Only Canvas" && typeNames[heads[$0].type] == "CANVAS" && doc.edits[$0]?.isEmpty != true }) { return heads[i].guid }
     let id = fresh(), root: GUID = 0, key = newOrders(inRecord: root, 1)[0], type = try typeID("CANVAS")
     var g = Writer(), ty = Writer(), nm = Writer(), one = Writer(); g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(type); nm.string("Internal Only Canvas"); one.float(1)
