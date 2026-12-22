@@ -60,7 +60,7 @@ extension Scene {
       }
       for (name, v) in changes.sorted(by: { $0.key < $1.key }) { if let v { w.uint(try fieldID("NodeChange", name)); w.d.append(v) } }
       w.uint(0)
-      return try w.d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q) }
+      return try w.d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q, w.d) }
     }
     doc.edits[i] = w.d; cache[i] = fresh; tables[i] = nil
   }
@@ -138,22 +138,29 @@ extension Scene {
   public func restore(_ n: Node, _ s: Snapshot) { doc.edits[n.index] = s.bytes; cache[n.index] = s.cached; tables[n.index] = nil; n.p = s.shown; n.dirty() }
 
   /// Writes a complete new .fig. Images are copied from the source archive unchanged.
-  public func export(from src: Archive, to url: URL) throws {
-    var out = Data(), dir = Data(), count = 0
+  public func export(from src: Archive, to url: URL, changes: FigDocument.Changes? = nil) throws {
+    // Written piece by piece beside the target, then moved into place, so a large file never sits in memory or half finished.
+    let fm = FileManager.default, dirURL = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true), temp = dirURL.appendingPathComponent("export.fig")
+    defer { try? fm.removeItem(at: dirURL) }
+    guard fm.createFile(atPath: temp.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+    let file = try FileHandle(forWritingTo: temp); defer { try? file.close() }
+    var written = 0, dir = Data(), count = 0
+    func send(_ d: Data) throws { try file.write(contentsOf: d); written += d.count }
     func put(_ d: inout Data, _ v: Int, _ n: Int) { for s in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (8 * s))) } }
     for name in src.entries.keys.sorted(by: { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }) {
       try autoreleasepool {
-        let body = name == "canvas.fig" ? try doc.encodeCanvas() : try src.read(name) ?? Data()
-        let crc = Int(crc32(body)), at = out.count, path = Data(name.utf8)
+        let body = name == "canvas.fig" ? try doc.encodeCanvas(changes) : try src.read(name) ?? Data()
+        let crc = Int(crc32(body)), at = written, path = Data(name.utf8)
         func common(_ d: inout Data) { put(&d, 20, 2); put(&d, 0x800, 2); put(&d, 0, 2); put(&d, 0, 2); put(&d, 0x5C21, 2); put(&d, crc, 4); put(&d, body.count, 4); put(&d, body.count, 4); put(&d, path.count, 2); put(&d, 0, 2) }
-        put(&out, 0x04034b50, 4); common(&out); out.append(path); out.append(body)
+        var head = Data(); put(&head, 0x04034b50, 4); common(&head); head.append(path); try send(head); try send(body)
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }
     }
-    let start = out.count; out.append(dir)
+    let start = written; var out = dir
     put(&out, 0x06054b50, 4); put(&out, 0, 4); put(&out, count, 2); put(&out, count, 2); put(&out, dir.count, 4); put(&out, start, 4); put(&out, 0, 2)
-    try out.write(to: url, options: .atomic)
+    try send(out); try file.synchronize(); try file.close()
+    if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temp) } else { try fm.moveItem(at: temp, to: url) }
   }
 }
 private let crcTable: [UInt32] = (0..<256).map { i in (0..<8).reduce(UInt32(i)) { c, _ in c & 1 == 1 ? 0xEDB88320 ^ (c >> 1) : c >> 1 } }

@@ -2,6 +2,7 @@ import AppKit
 
 /// Shared hover, press, focus, disabled, tooltip and keyboard handling.
 class Control: NSControl {
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
   var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
   /// Draws the focus ring without real focus. Used by the gallery.

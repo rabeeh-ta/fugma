@@ -35,6 +35,7 @@ public struct Definition { public let name: String; public let kind: Kind; publi
 public struct Schema {
   public let defs: [Definition]
   public let index: [String: Int]
+  let plan: Plan
   public init(_ data: Data) throws {
     defs = try data.withUnsafeBytes { raw in
       guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
@@ -61,31 +62,13 @@ public struct Schema {
       return out
     }
     index = Dictionary(defs.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
+    plan = Plan(defs, index)
   }
   public func field(_ def: Int, _ id: Int) throws -> Field {
     let t = defs[def].byID
     guard id < t.count, let f = t[id] else { throw FigError.unknownField(defs[def].name, id) }
     return f
   }
-  public func skip(_ f: Field, _ r: inout Reader) throws {
-    guard f.isArray else { return try skipOne(f.type, &r) }
-    let n = try r.varuint()
-    if f.type == -2 { return try r.advance(n) }
-    for _ in 0..<n { try skipOne(f.type, &r) }
-  }
-  func skipOne(_ t: Int, _ r: inout Reader) throws {
-    switch t {
-    case -1, -2: try r.advance(1)
-    case -3, -4: _ = try r.varuint()
-    case -5: if try r.byte() != 0 { try r.advance(3) }
-    case -6: try r.skipString()
-    case -7, -8: for i in 0..<9 { if try r.byte() & 128 == 0 || i == 8 { break } }
-    default:
-      switch defs[t].kind {
-      case .enumeration: _ = try r.varuint()
-      case .structure: for f in defs[t].fields { try skip(f, &r) }
-      case .message: while true { let id = try r.varuint(); if id == 0 { return }; try skip(field(t, id), &r) }
-      }
-    }
-  }
+  public func skip(_ f: Field, _ r: inout Reader) throws { var o = plan.one(f.type); o.array = f.isArray; try r.skip(plan, o) }
+  func skipOne(_ t: Int, _ r: inout Reader) throws { try r.skip(plan, plan.one(t)) }
 }

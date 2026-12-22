@@ -111,9 +111,10 @@ final class Bar: NSView { override var mouseDownCanMoveWindow: Bool { true }
   override func draw(_ r: NSRect) { UI.panel.setFill(); bounds.fill(); UI.line.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill() } }
 
 final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate {
-  let window: NSWindow, canvas = Canvas(frame: .zero), layers = NSOutlineView(), pages = Dropdown(help: "Page"), status = label("", 11)
-  var url: URL?, engine: Engine?, pageIndex = 0, unsaved = false, exported = false, quiet = false, started = Date()
+  let window: NSWindow, canvas = Canvas(frame: .zero), layers = LayerList(), pages = Dropdown(help: "Page"), status = label("", 11)
+  var url: URL?, engine: Engine?, pageIndex = 0, revision = 0, exported = false, quiet = false, started = Date()
   let undo = UndoManager()
+  var unsaved = false { didSet { revision += 1 } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, nextTry: (node: Node, edits: [Edit])?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
     "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
@@ -200,8 +201,11 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func tool(hand: Bool = false, shape: String? = nil) { canvas.hand = hand; canvas.shape = shape; moveTool.chosen = !hand && shape == nil; handTool.chosen = hand; for t in shapeTools { t.button.chosen = t.type == shape } }
 
   // Adding, copying, removing and ordering layers
-  func changed(_ r: CGRect, select n: Node?) {
-    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved; found = nil; search.value = ""; layers.reloadData(); canvas.selected = n; reveal(n); fill(n); canvas.invalidate(r); showStatus(); showCount()
+  func changed(_ r: CGRect, select n: Node?, list: (() -> Void)? = nil) {
+    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
+    let searching = found != nil; found = nil; search.value = ""
+    quiet = true; if let list, !searching { list() } else { layers.reloadData() }; quiet = false
+   ; canvas.selected = n; reveal(n); fill(n); canvas.invalidate(r); showStatus(); showCount()
   }
   func attempt(_ f: () throws -> Void) { do { try f() } catch { NSSound.beep() } }
   func draw(_ type: String, _ f: CGRect, _ parent: Node) {
@@ -216,11 +220,19 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     var up = n.parent?.toPage ?? .identity; up.tx = 0; up.ty = 0
     attempt { let c = try g.sync { try g.scene.duplicate(n, offset: by.applying(up.inverted())) }; added(c) }
   }
-  func added(_ n: Node) { undo.registerUndo(withTarget: self) { $0.removeLayer(n) }; changed(area(n), select: n) }
+  func added(_ n: Node) { undo.registerUndo(withTarget: self) { $0.removeLayer(n) }
+    changed(area(n), select: n) { [self] in
+      guard let p = n.parent, let i = kids(p).firstIndex(where: { $0 === n }) else { return }
+      if let row = shelf(p) { layers.insertItems(at: [kids(p).count - 1 - i], inParent: row.item, withAnimation: []) } else { layers.reloadItem(p) } } }
+  /// Where a layer's contents show in the list: nil if they are folded away. The page itself is the top level.
+  func shelf(_ p: Node) -> (item: Any?, Void)? { p === canvas.page ? (nil, ()) : layers.isItemExpanded(p) ? (p, ()) : nil }
   func removeLayer(_ n: Node) {
     endTrial()
-    guard let g = engine else { return }; let r = area(n)
-    attempt { let old = try g.sync { try g.scene.remove(n) }; undo.registerUndo(withTarget: self) { me in g.sync { g.scene.putBack(n, old) }; me.added(n) }; changed(r, select: nil) }
+    guard let g = engine else { return }; let r = area(n), p = n.parent, row = p.flatMap { q in kids(q).firstIndex { $0 === n }.map { kids(q).count - 1 - $0 } }
+    attempt { let old = try g.sync { try g.scene.remove(n) }; undo.registerUndo(withTarget: self) { me in g.sync { g.scene.putBack(n, old) }; me.added(n) }
+      changed(r, select: nil) { [self] in
+        guard let p, let row else { return }
+        if let s = shelf(p) { layers.removeItems(at: [row], inParent: s.item, withAnimation: []); if s.item != nil { layers.reloadItem(p) } } else { layers.reloadItem(p) } } }
   }
   func order(_ n: Node, up: Bool, all: Bool) {
     endTrial()
@@ -508,8 +520,9 @@ func angle(_ t: CGAffineTransform) -> Double { let d = -atan2(Double(t.b), Doubl
     endTrial()
     guard let e = engine else { return }
     status.stringValue = "Exporting…"
-    e.run(urgent: true) { let r = Result { try e.scene.export(from: e.archive, to: out) }
-      DispatchQueue.main.async { if case .failure(let x) = r { NSAlert(error: x).runModal() } else { self.exported = true; self.unsaved = false; self.window.isDocumentEdited = false
+    let now = e.sync { e.scene.doc.changes }, at = revision
+    DispatchQueue.global(qos: .userInitiated).async { let r = Result { try e.scene.export(from: e.archive, to: out, changes: now) }
+      DispatchQueue.main.async { if case .failure(let x) = r { NSAlert(error: x).runModal() } else { self.exported = true; if self.engine === e, self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false }
         if let r = self.root { Toast.show("Exported " + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) } }; self.showStatus() } }
   }
   func leave() -> Bool {
@@ -531,7 +544,7 @@ func angle(_ t: CGAffineTransform) -> Double { let d = -atan2(Double(t.b), Doubl
       for q in [t, i] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 14), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 6), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -34)]); return v }()
     let icon = ["TEXT": "character", "INSTANCE": "shippingbox", "SYMBOL": "shippingbox.fill", "SECTION": "rectangle.dashed", "FRAME": "rectangle.split.2x1", "ELLIPSE": "circle", "VECTOR": "scribble", "LINE": "line.diagonal"][n.p.type ?? ""] ?? "square"
-    v.textField!.stringValue = n.p.name ?? ""; v.textField!.textColor = n.p.visible == false ? Look.dim.withAlphaComponent(0.5) : Look.ink
+    v.textField!.stringValue = (n.p.name ?? "").split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? Look.dim.withAlphaComponent(0.5) : Look.ink
     v.imageView!.image = NSImage(systemSymbolName: icon, accessibilityDescription: n.p.type); v.imageView!.contentTintColor = Look.dim; return v
   }
   func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
@@ -566,6 +579,7 @@ extension Editor: NSMenuItemValidation {
   }
 }
 
+final class LayerList: NSOutlineView { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 final class TopView: NSView { override var isFlipped: Bool { true }
   override func draw(_ r: NSRect) { UI.panel.setFill(); r.fill() } }
 /// Keeps the slim scroller floating over the content, whatever the system mouse setting is.

@@ -4,9 +4,15 @@ import ImageIO
 
 public final class Painter {
   let scene: Scene, archive: Archive
-  var paths: [Int: CGPath] = [:], images = NSCache<NSString, CGImage>()
+  var paths: [Int: CGPath] = [:]
+  let images = NSCache<NSString, CGImage>()      // safe to use from any thread
+  private var job = Job()
   public var skipped: [String: Int] = [:], drawn = 0
   public init(_ s: Scene, _ a: Archive) { scene = s; archive = a; images.totalCostLimit = 128 << 20 }
+  /// ImageIO takes tens of milliseconds to set itself up on first use, so start that while the file is being read.
+  static let warmUp: Void = DispatchQueue.global(qos: .userInitiated).async {
+    if let s = CGImageSourceCreateWithData(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")! as CFData, nil) { _ = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary) }
+  }
   public func trim() { paths = [:]; images.removeAllObjects() }
 
   func path(_ blob: Int) -> CGPath? {
@@ -36,24 +42,56 @@ public final class Painter {
     if !ok { skipped["bad path", default: 0] += 1 }
     paths[blob] = out; return out
   }
-  /// Decoded at the nearest size that is sharp enough, not at full resolution.
+  /// An image to decode, at the nearest size that is sharp enough rather than full resolution.
+  public struct ImageRequest: Hashable, Sendable { let name: String, side: Int; var key: NSString { "\(name)@\(side)" as NSString } }
+  /// Results of decoding. nil means the image is absent or unreadable, so it is not asked for again.
+  public typealias Decoded = [ImageRequest: CGImage?]
+  /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
+  private struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, apart: ((() -> Void) -> Void)?, cancelled = false }
+
   func image(_ name: String, _ pixels: CGFloat) -> CGImage? {
-    let side = pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, hash = "\(name)@\(side)"
-    if let i = images.object(forKey: hash as NSString) { return i }
-    guard let d = try? archive.read("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil),
-      let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { skipped["missing image", default: 0] += 1; return nil }
-    images.setObject(i, forKey: hash as NSString, cost: i.bytesPerRow * i.height); return i
+    let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048)
+    if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
+    if let i = images.object(forKey: r.key) { job.held[r] = i; return i }
+    job.missing.insert(r); return nil
+  }
+  /// How many images are decoded at once. More was no faster on an M1.
+  static let decoders = 6
+  /// Decodes on several cores. Touches neither the scene nor this painter's drawing state, so it needs no lock.
+  public func decode(_ list: some Collection<ImageRequest>) -> Decoded {
+    // Largest first, so one big image does not start last.
+    let todo = list.sorted { (archive.entries["images/" + $0.name]?.size ?? 0, $0.name, $0.side) > (archive.entries["images/" + $1.name]?.size ?? 0, $1.name, $1.side) }
+    let lock = NSLock(); var next = 0, out: Decoded = [:]
+    DispatchQueue.concurrentPerform(iterations: min(Self.decoders, todo.count)) { _ in
+      while true {
+        lock.lock(); let i = next; next += 1; lock.unlock()
+        guard i < todo.count else { return }
+        let im = decoded(todo[i])
+        lock.lock(); out.updateValue(im, forKey: todo[i]); lock.unlock()
+      }
+    }
+    return out
+  }
+  func decoded(_ r: ImageRequest) -> CGImage? { images.object(forKey: r.key) ?? autoreleasepool { decode(r) } }
+  private func decode(_ r: ImageRequest) -> CGImage? {
+    guard let d = try? archive.view("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
+      let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+    images.setObject(i, forKey: r.key, cost: i.bytesPerRow * i.height); return i
   }
   static let blends: [Int: CGBlendMode] = [2: .darken, 3: .multiply, 5: .colorBurn, 6: .lighten, 7: .screen, 8: .plusLighter, 9: .colorDodge, 10: .overlay,
     11: .softLight, 12: .hardLight, 13: .difference, 14: .exclusion, 15: .hue, 16: .saturation, 17: .color, 18: .luminosity]
   let space = CGColorSpace(name: CGColorSpace.sRGB)!
   func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor { CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])! }
 
-  func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize) {
+  func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize, heavy: Bool = false) {
+    if job.hurry, !job.missing.isEmpty, !paints.contains(where: { $0.type == 5 }) { return }   // this picture will be drawn again
     for p in paints where p.visible && p.opacity > 0 {
       c.saveGState(); defer { c.restoreGState() }
       if let b = Self.blends[p.blend] { c.setBlendMode(b) }
-      if p.type == 0 { c.addPath(shape); c.setFillColor(color(p.color, p.opacity)); c.fillPath(using: evenOdd ? .evenOdd : .winding); continue }
+      if p.type == 0 { c.addPath(shape); c.setFillColor(color(p.color, p.opacity))
+        // One huge outline can take longer than a frame. Filling it needs nothing from the document.
+        if heavy, let apart = job.apart { apart { c.fillPath(using: evenOdd ? .evenOdd : .winding) } } else { c.fillPath(using: evenOdd ? .evenOdd : .winding) }
+        continue }
       c.addPath(shape); c.clip(using: evenOdd ? .evenOdd : .winding)
       let w = max(size.width, 0.001), h = max(size.height, 0.001)
       switch p.type {
@@ -85,6 +123,7 @@ public final class Painter {
   func box(_ n: Node) -> CGPath {
     if n.p.type == "ELLIPSE" { return CGPath(ellipseIn: CGRect(origin: .zero, size: n.p.size ?? .zero), transform: nil) }
     let s = n.p.size ?? .zero, m = min(s.width, s.height) / 2, r = (n.p.radii ?? [0, 0, 0, 0]).map { min(max($0, 0), m) }, p = CGMutablePath()
+    if r.allSatisfy({ $0 == 0 }) { p.addRect(CGRect(origin: .zero, size: s)); return p }
     p.move(to: CGPoint(x: r[0], y: 0))
     p.addArc(tangent1End: CGPoint(x: s.width, y: 0), tangent2End: CGPoint(x: s.width, y: s.height), radius: r[1])
     p.addArc(tangent1End: CGPoint(x: s.width, y: s.height), tangent2End: CGPoint(x: 0, y: s.height), radius: r[2])
@@ -99,7 +138,10 @@ public final class Painter {
     let m = CGMutablePath(); for q in g { if let p = path(q.blob) { m.addPath(p) } }; return m
   }
 
+  private func heavy(_ g: PathRef) -> Bool { let b = scene.doc.blobs; return b.indices.contains(g.blob) && b[g.blob].count > 32 << 10 }
   public func draw(_ n: Node, _ c: CGContext) {
+    if job.cancelled { return }
+    if let pause = job.pause, !pause() { job.cancelled = true; return }
     let p = n.p
     guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
     c.saveGState(); defer { c.restoreGState() }
@@ -124,7 +166,7 @@ public final class Painter {
     }
     if p.type == "TEXT" { text(n, c, size) }
     else if !page, p.fillGeo == nil, Self.boxes.contains(p.type ?? "") { fill(c, box(n), false, p.fills ?? [], size) }
-    else if !page { for g in p.fillGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.fills ?? [], size) } } }
+    else if !page { for g in p.fillGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.fills ?? [], size, heavy: heavy(g)) } } }
     if shadow != nil { c.endTransparencyLayer(); c.restoreGState() }
     // Inner shadow: clip to the shape and let an inverted copy cast its shadow inward.
     for e in fx where e.type == 0 && !page && (e.radius + abs(e.offset.x) + abs(e.offset.y)) * px >= 1 {
@@ -140,7 +182,8 @@ public final class Painter {
       c.saveGState()
       if clips { if let s = shape(n) { c.addPath(s); c.clip() } else { c.clip(to: bounds) } }
       var masked = false
-      for k in n.children {
+      if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true }
+      for k in job.cancelled ? [] : n.children {
         if k.p.mask == true, k.p.visible != false {
           if masked { c.restoreGState() }
           c.saveGState(); masked = true
@@ -154,9 +197,10 @@ public final class Painter {
       c.saveGState(); let b = box(n); c.addPath(b); c.clip()
       fill(c, b.copy(strokingWithWidth: w * 2, lineCap: .butt, lineJoin: .miter, miterLimit: 4), false, p.strokes ?? [], size); c.restoreGState()
     }
-    if !page { for g in p.strokeGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } } }
+    if !page { for g in p.strokeGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } } }
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
+    if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }
     // Below about 3 device pixels letters are unreadable: draw one soft bar per line instead.
     let m = c.ctm, k = sqrt(abs(m.a * m.d - m.b * m.c))
     if let gs = n.p.glyphs, let big = gs.map(\.size).max(), big * k < 3 {
@@ -186,12 +230,30 @@ public final class Painter {
   public static func bounds(_ n: Node) -> CGRect {
     n.children.filter { $0.p.visible != false }.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.p.transform ?? .identity)) }
   }
-  /// Renders a region of a page. Coordinates are page coordinates, y down.
-  public func render(_ page: Node, _ region: CGRect, scale: CGFloat) -> CGImage? {
+  /// Renders a region of a page. Coordinates are page coordinates, y down. Images it needs are decoded first, on several cores.
+  /// `pause` is called between layers, so another thread can be let in. Returning false gives the picture up.
+  public func render(_ page: Node, _ region: CGRect, scale: CGFloat, pause: (() -> Bool)? = nil) -> CGImage? {
+    var held: Decoded = [:]; let counts = (skipped, drawn)
+    while true {
+      (skipped, drawn) = counts
+      guard let r = pass(page, region, scale, Job(held: held, hurry: true, pause: pause)) else { return nil }
+      if r.missing.isEmpty { return r.image }
+      // Every pass adds images to `held` and there are finitely many, so this ends.
+      held.merge(r.held) { $1 }; held.merge(decode(r.missing)) { $1 }
+    }
+  }
+  /// Renders with the images at hand and reports the ones that are not decoded yet.
+  /// `apart` runs slow work that touches neither the scene nor this painter, so a lock can be let go meanwhile.
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, apart: ((() -> Void) -> Void)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(held: held, pause: pause, apart: apart))
+  }
+  private func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))
     guard w > 0, h > 0, w * h < 100_000_000, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+    // A pause can let another picture be drawn in the middle of this one.
+    let outer = job; job = j; defer { job = outer }
     c.setFillColor(CGColor(gray: 0.9, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -region.minX, y: -region.minY)
-    draw(page, c); return c.makeImage()
+    draw(page, c); return job.cancelled ? nil : c.makeImage().map { ($0, job.missing, job.held) }
   }
 }

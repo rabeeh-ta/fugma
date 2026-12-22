@@ -3,30 +3,6 @@ import FigCodec
 
 enum Look { static let ground = UI.ground, mark = UI.c(22, 120, 94), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
 
-/// Owns the document on one background thread. Visible tiles always run before page building.
-final class Engine {
-  let archive: Archive, scene: Scene, painter: Painter
-  private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [() -> Void] = [], stopped = false
-  let access = NSRecursiveLock()
-  init(_ url: URL) throws {
-    archive = try Archive(url)
-    guard let c = try archive.read("canvas.fig") else { throw FigError.badHeader }
-    scene = try Scene(FigDocument(canvas: c)); painter = Painter(scene, archive)
-    let t = Thread { [weak self] in while let job = self?.next() { autoreleasepool { self?.access.lock(); job(); self?.access.unlock() } } }
-    t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()
-  }
-  private func next() -> (() -> Void)? {
-    lock.lock(); defer { lock.unlock() }
-    while urgent.isEmpty && later.isEmpty && !stopped { lock.wait() }
-    if stopped { return nil }
-    return urgent.isEmpty ? later.removeFirst() : urgent.removeFirst()
-  }
-  func run(urgent u: Bool, _ job: @escaping () -> Void) { lock.lock(); if u { urgent.append(job) } else { later.append(job) }; lock.signal(); lock.unlock() }
-  func dropBackground() { lock.lock(); later = []; lock.unlock() }
-  func stop() { lock.lock(); stopped = true; urgent = []; later = []; lock.signal(); lock.unlock() }
-  func sync<T>(_ f: () throws -> T) rethrows -> T { access.lock(); defer { access.unlock() }; return try f() }
-}
-
 final class Canvas: NSView {
   struct Key: Hashable { let level, x, y: Int }
   var engine: Engine?, page: Node?
@@ -92,15 +68,15 @@ final class Canvas: NSView {
       ticket += 1; let t = ticket
       pending[k] = t; stale.remove(k); liveLock.lock(); live.insert(t); liveLock.unlock()
       let r = rect(k), page = self.page!
-      engine.run(urgent: true) { [weak self] in
-        guard let self else { return }
-        // Skip work the user has already scrolled past, and results replaced by a newer edit.
-        let im = self.isLive(t) ? engine.painter.render(page, r.insetBy(dx: -r.width / self.tile, dy: -r.width / self.tile), scale: self.tile / r.width) : nil
+      // Drop work the user has already scrolled past, and results replaced by a newer edit.
+      engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
         DispatchQueue.main.async {
-          guard self.generation == gen, self.pending[k] == t else { return }
-          self.pending[k] = nil
-          guard let im else { return }
-          self.place(k, im)
+          guard let self, self.generation == gen, self.pending[k] == t else { return }
+          switch out {
+          case .draft(let im): if self.tiles[k] == nil { self.place(k, im) }
+          case .final(let im): self.pending[k] = nil; self.place(k, im)
+          case .cancelled: self.pending[k] = nil; if self.rect(k).intersects(self.visiblePage) { self.refresh() }    // it came back into view
+          }
         }
       }
     }

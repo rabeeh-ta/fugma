@@ -6,12 +6,39 @@ import FigCodec
 // figtool <file.fig> <page> <out.png> [frame] render a page, or its nth top-level layer
 func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSince(t) * 1000) }
 let a = CommandLine.arguments
-var t = Date()
+var t = Date(); Trace.mark("start")
+if a.count > 3, a[2] == "tiles" { try Harness(URL(fileURLWithPath: a[1])).open(Int(a[3])!, probe: a.count > 4) }   // figtool file tiles page [probe]
 let zip = try Archive(URL(fileURLWithPath: a[1]))
-guard let canvas = try zip.read("canvas.fig") else { fatalError("no canvas.fig in archive") }
+guard let canvas = try zip.view("canvas.fig") else { fatalError("no canvas.fig in archive") }
 let doc = try FigDocument(canvas: canvas), scene = try Scene(doc)
 print("open:", ms(t))
+if a.count > 2, a[2] == "outline" {   // figtool file outline : one checksum over what the first pass found
+  var h: UInt64 = 14695981039346656037; func add(_ v: UInt64) { h = (h ^ v) &* 1099511628211 }
+  for (i, n) in scene.heads.enumerated() { add(n.guid); add(n.parent); add(UInt64(n.type)); for b in n.order.utf8 { add(UInt64(b)) }; for b in n.name.utf8 { add(UInt64(b)) }; add(UInt64(doc.nodes[i].lowerBound)); add(UInt64(doc.nodes[i].upperBound)) }
+  for b in doc.blobs { add(UInt64(b.lowerBound)); add(UInt64(b.upperBound)) }
+  print("nodes", doc.nodes.count, "blobs", doc.blobs.count, "checksum", String(h, radix: 16), "pages", scene.pages); exit(0) }
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }
+if a[2] == "fuzz" {   // figtool file fuzz rounds : damaged copies, in memory, must be refused or drawn, never crash
+  var rng = SystemRandomNumberGenerator(), refused = 0, drawn = 0, late = 0
+  func attempt(_ canvas: Data) {
+    do {
+      let d = try FigDocument(canvas: canvas), s = try Scene(d), p = Painter(s, zip); drawn += 1
+      for n in s.pages.indices.prefix(2) { do { let page = try s.page(n); _ = p.render(page, CGRect(x: -2000, y: -2000, width: 8000, height: 8000), scale: 0.05) } catch { late += 1 } }
+    } catch { refused += 1 } }
+  func id(_ def: String, _ f: String) -> [UInt8] { var v = doc.schema.defs[doc.schema.index[def]!].fields.first { $0.name == f }!.id, o: [UInt8] = []; repeat { let b = UInt8(v & 127); v >>= 7; o.append(v > 0 ? b | 128 : b) } while v > 0; return o }
+  // Overrides inside overrides, far deeper than any real file.
+  let step = id("NodeChange", "symbolData") + id("SymbolData", "symbolOverrides") + [1]
+  for depth in [200, 400, 100_000] { var deep: [UInt8] = []; for _ in 0..<depth { deep += step }; deep += [0]; for _ in 0..<depth { deep += [0, 0] }
+    doc.edits = [doc.nodes.count / 2: Data(deep)]; attempt(try doc.encodeCanvas()); print("depth", depth, "refused so far:", refused) }
+  doc.edits = [:]; let good = try doc.encodeCanvas()
+  for k in 0..<Int(a[3])! {
+    if k % 4 == 0 { attempt(good.prefix(Int.random(in: 0..<good.count, using: &rng))); continue }
+    if k % 4 == 1 { var c = good; for _ in 0..<3 { c[Int.random(in: 12..<c.count, using: &rng)] = .random(in: 0...255, using: &rng) }; attempt(c); continue }
+    doc.edits = [:]
+    for _ in 0..<(k % 4 == 2 ? 1 : 40) { let i = Int.random(in: 0..<doc.nodes.count, using: &rng); var n = doc.message.subdata(in: doc.nodes[i]); n[Int.random(in: 0..<n.count, using: &rng)] = .random(in: 0...255, using: &rng); doc.edits[i] = n }
+    attempt(try doc.encodeCanvas())
+  }
+  print("refused:", refused, "opened:", drawn, "pages refused:", late); exit(0) }
 if a[2] == "tree" {   // figtool file tree page layer child depth-limit
   let q = try scene.page(Int(a[3])!).children[Int(a[4])!].children[Int(a[5])!].children[Int(a[6])!]
   func show(_ n: Node, _ d: Int) {
@@ -82,6 +109,8 @@ for pass in ["first draw:", "second draw:"] {
   painter.skipped = [:]; painter.drawn = 0; t = Date()
   let im = painter.render(page, region, scale: scale)!
   print(pass, ms(t), "layers:", painter.drawn, "not fully supported:", painter.skipped)
+  Trace.mark(pass)
   let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: a[3]) as CFURL, "public.png" as CFString, 1, nil)!
   CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d)
+  if ProcessInfo.processInfo.environment["FIG_ONCE"] != nil { break }   // keep the first picture, to check it matches the second
 }

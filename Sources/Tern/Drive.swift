@@ -42,6 +42,11 @@ final class Driver {
     case "probe": let v = editor.window.contentView!, h = v.hitTest(at(w[1], w[2])); log += "probe: hit=\(h.map { String(describing: type(of: $0)) } ?? "nil") tool=\(editor.canvas.shape ?? "move") hand=\(editor.canvas.hand) key=\(editor.window.isKeyWindow) active=\(NSApp.isActive) children=\(editor.canvas.selected?.parent?.children.count ?? -1)\n"
     case "away": NSApp.deactivate()
     case "theme": NSApp.appearance = NSAppearance(named: w[1] == "dark" ? .darkAqua : .aqua)
+    case "rows":
+      // What the list shows, against what it should show given which rows are open.
+      let l = editor.layers; func want(_ p: Node?) -> [Node] { editor.kids(p).reversed().flatMap { [$0] + (l.isItemExpanded($0) ? want($0) : []) } }
+      let shown = (0..<l.numberOfRows).compactMap { l.item(atRow: $0) as? Node }, right = want(nil)
+      log += "rows: \(shown.count) \(shown.count == right.count && zip(shown, right).allSatisfy { $0 === $1 } ? "match" : "WRONG, expected \(right.count)") selected row \(l.selectedRow)\n"
     case "where":
       if let p = Popup.current { let a = p.frame, h = editor.window.frame; log += String(format: "popup: left %.0f, right %.0f, top %.0f, bottom %.0f from window edges, inside=%@\n", a.minX - h.minX, h.maxX - a.maxX, h.maxY - a.maxY, a.minY - h.minY, h.contains(a) ? "yes" : "NO") } else { log += "no popup open\n" }
     case "movewin": editor.window.setFrameOrigin(NSPoint(x: editor.window.frame.minX + (Double(w[1]) ?? 0), y: editor.window.frame.minY + (Double(w[2]) ?? 0)))
@@ -55,7 +60,7 @@ final class Driver {
     case "paint": log += "fill: \(editor.canvas.selected?.p.fills?.first.map { "\($0.color) \($0.opacity)" } ?? "none") undo=\(editor.undo.canUndo) trial=\(editor.trial != nil) colours=\(editor.colours.count)\n"
     case "live": if let n = editor.canvas.selected { for i in 0..<20 { editor.tryOut(n, [.paint(.fills, .color(0, [CGFloat(i) / 20, 0.2, 0.4]))]) } }
     case "wait": pause = Double(w[1]) ?? 0.5
-    case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 1.5
+    case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
     default: log += "?? \(line)\n" }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
