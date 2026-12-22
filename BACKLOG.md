@@ -73,6 +73,7 @@ AI features, prototyping, comments, sharing, live collaboration, plugins, pen to
 - [x] Join and leave are visible; off switch and read-only switch
 
 ## 9. Second round: functions people expect from a design tool
+On hold: the user decided on 22 December 2026 to finish the main app (sections 1 to 8) first and do these later.
 Built in Tern's own design. Ordered by how useful they are to someone who mostly browses.
 
 ### Looking and handing over
