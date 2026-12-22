@@ -30,7 +30,7 @@ final class TabStrip: Control {
       if on { UI.pair(UI.popover, UI.raised).setFill(); p.fill(); UI.lineHover.withAlphaComponent(0.7).setStroke(); p.stroke() } else if over { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
       else if i + 1 < tabs.count, i + 1 != index, spot != .tab(i + 1), spot != .close(i + 1) { UI.lineHover.setFill(); NSRect(x: q.maxX + 0.5, y: 10, width: 1, height: bounds.height - 20).fill() }
       if on, focused { let f = NSBezierPath(roundedRect: q.insetBy(dx: 0.75, dy: 1.75), xRadius: 7, yRadius: 7); f.lineWidth = 1.5; UI.accent.setStroke(); f.stroke() }
-      write(t.title, font2, on ? UI.ink : UI.dim, in: NSRect(x: q.minX + 12, y: 0, width: q.width - 40, height: bounds.height))
+      write(t.title, font2, on || over ? UI.ink : UI.dim, in: NSRect(x: q.minX + 12, y: 0, width: q.width - 40, height: bounds.height))
       let c = cross(i)
       if spot == .close(i) || (over && !t.edited) || (on && !t.edited) { if spot == .close(i) { UI.raisedDown.setFill(); NSBezierPath(roundedRect: c, xRadius: 4, yRadius: 4).fill() }; symbol("xmark", 9, spot == .close(i) ? UI.ink : UI.dim)?.paint(in: c) }
       else if t.edited { UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: c.midX - 3, y: c.midY - 3, width: 6, height: 6)).fill() }

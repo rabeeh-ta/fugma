@@ -183,7 +183,7 @@ final class Segmented: Control {
         UI.popoverEdge.setStroke(); p.lineWidth = 0.5; p.stroke()
       } else if i == hot { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
       else if i > 0, i != hot, i - 1 != index, i - 1 != hot { UI.line.setFill(); NSRect(x: q.minX - 0.5, y: 8, width: 1, height: bounds.height - 16).fill() }
-      let c = i == index ? UI.ink : UI.dim
+      let c = i == index || i == hot ? UI.ink : UI.dim
       if let n = x.icon { symbol(n, 12, c)?.paint(in: rect(i)) } else { write(x.title, font2, c, in: rect(i), .center) }
     }
   }
