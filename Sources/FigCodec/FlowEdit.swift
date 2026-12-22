@@ -145,3 +145,34 @@ extension Scene {
     return (try change([(n, [.flow(.start)])]), n)
   }
 }
+
+// MARK: Dropping layers
+extension Scene {
+  /// The place among a frame's layers nearest to a point on the page, and the line that shows it.
+  public func spot(in p: Node, at page: CGPoint, moving: [Node]) -> (index: Int, line: (CGPoint, CGPoint))? {
+    guard let m = p.p.stack, m == 1 || m == 2, let z = p.p.size else { return nil }
+    let up = p.toPage; guard abs(up.a * up.d - up.b * up.c) > 1e-9 else { return nil }
+    let across = m == 1, q = page.applying(up.inverted()), pad = p.pads, gap = min(max(p.p.gap ?? 0, 0), 40)
+    func lo(_ r: CGRect) -> CGFloat { across ? r.minX : r.minY }; func hi(_ r: CGRect) -> CGFloat { across ? r.maxX : r.maxY }
+    var l = p.children.enumerated().filter { k in k.element.flows && !moving.contains { $0 === k.element } }.map { (i: $0.offset, r: CGRect(origin: .zero, size: $0.element.p.size!).applying($0.element.p.transform ?? .identity)) }
+    func line(_ v: CGFloat, _ a: CGFloat, _ b: CGFloat) -> (CGPoint, CGPoint) { across ? (CGPoint(x: v, y: a).applying(up), CGPoint(x: v, y: b).applying(up)) : (CGPoint(x: a, y: v).applying(up), CGPoint(x: b, y: v).applying(up)) }
+    if l.isEmpty { return (p.children.count, line(across ? pad[0] : pad[1], across ? pad[1] : pad[0], across ? max(z.height - pad[3], pad[1] + 8) : max(z.width - pad[2], pad[0] + 8))) }
+    // With several lines, only the nearest one counts.
+    if across, p.p.flow?.wrap == true { func far(_ r: CGRect) -> CGFloat { max(r.minY - q.y, q.y - r.maxY, 0) }; let near = l.min { far($0.r) < far($1.r) }!.r; l = l.filter { $0.r.minY < near.maxY && $0.r.maxY > near.minY } }
+    let v = across ? q.x : q.y, k = l.firstIndex { v < (lo($0.r) + hi($0.r)) / 2 } ?? l.count, box = l.reduce(CGRect.null) { $0.union($1.r) }
+    let at = k == 0 ? lo(l[0].r) - gap / 2 : k == l.count ? hi(l[k - 1].r) + gap / 2 : (hi(l[k - 1].r) + lo(l[k].r)) / 2
+    return (k == l.count ? l[k - 1].i + 1 : l[k].i, line(at, across ? box.minY : box.minX, across ? box.maxY : box.maxX))
+  }
+  /// Puts dragged layers, or copies of them, in a frame. In one that doesn't arrange its layers they land where they were let go.
+  public func drop(_ nodes: [Node], into p: Node, at: Int, by d: CGPoint, copy: Bool) throws -> (Step, [Node]) {
+    var l = tops(nodes), all: Step?
+    func add(_ s: Step) { if let a = all { a.absorb(s) } else { all = s } }
+    do {
+      var at = at
+      if copy { let before = p.children.prefix(at).map(\.index), r = try duplicate(l, by: .zero); add(r.0); l = r.1; at = before.last.flatMap { b in p.children.firstIndex { $0.index == b } }.map { $0 + 1 } ?? 0 }
+      add(try move(l, into: p, at: at))
+      if !p.arranges { var up = p.toPage; up.tx = 0; up.ty = 0; let v = d.applying(up.inverted()); add(try change(l.map { n in let t = n.p.transform ?? .identity; return (n, [.move(CGPoint(x: t.tx + v.x, y: t.ty + v.y))]) })) }
+    } catch { if let a = all { _ = revert(a) }; throw error }
+    return (all!, l)
+  }
+}

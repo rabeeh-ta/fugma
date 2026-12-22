@@ -30,6 +30,9 @@ public final class Step {
   public var parents: [(node: Node, before: [Node])] { lists.values.map { ($0.node, $0.children) } }
   /// Nothing happened, so there is nothing to undo.
   public var isEmpty: Bool { records.isEmpty }
+  /// Takes in a step that came right after this one, so both are undone together.
+  func absorb(_ s: Step) {
+    records.merge(s.records) { a, _ in a }; props.merge(s.props) { a, _ in a }; lists.merge(s.lists) { a, _ in a }; blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; kept += s.kept }
   /// How many layers it touched.
   public var count: Int { records.count }
 }

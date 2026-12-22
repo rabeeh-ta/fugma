@@ -103,14 +103,16 @@ final class Arranger {
   private var job: Job?, start = CGPoint.zero, base = CGRect.zero, begun = false, before: [Node] = []
   /// Selected on release if the pointer has not moved.
   private var onClick: [Node]?
-  private var snapper: Snapper?
-  private let lines = CAShapeLayer(), band = CAShapeLayer(); private var labels: [CATextLayer] = []
+  private var snapper: Snapper?, drop: Drop?, moved: [Node] = []
+  var onDrop: (Drop, Bool) -> Void = { _, _ in }
+  private let lines = CAShapeLayer(), slot = CAShapeLayer(), band = CAShapeLayer(); private var labels: [CATextLayer] = []
   private(set) var shown: [Snapper.Guide] = []
   var onMove: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }, onResize: (CGRect, CGRect) -> Void = { _, _ in }, onRefuse: (Refusal) -> Void = { _ in }
   static let tint = NSColor(srgbRed: 0.78, green: 0.2, blue: 0.36, alpha: 1).cgColor
   init(_ c: Canvas) {
     canvas = c
-    for l in [band, lines] { l.actions = ["path": NSNull(), "hidden": NSNull()]; c.layer?.addSublayer(l) }
+    slot.fillColor = nil; slot.strokeColor = Look.mark.cgColor; slot.lineWidth = 3; slot.lineCap = .round
+    for l in [band, lines, slot] { l.actions = ["path": NSNull(), "hidden": NSNull()]; c.layer?.addSublayer(l) }
     lines.fillColor = nil; lines.strokeColor = Self.tint; lines.lineWidth = 1
     band.fillColor = Look.mark.withAlphaComponent(0.1).cgColor; band.strokeColor = Look.mark.cgColor; band.lineWidth = 1
   }
@@ -168,7 +170,8 @@ final class Arranger {
     case .move:
       var r = base.offsetBy(dx: dx, dy: dy); let lock = shift ? abs(dx) >= abs(dy) : nil as Bool?
       if lock == true { r.origin.y = base.minY } else if lock == false { r.origin.x = base.minX }
-      if !free, let s = snapper { let (q, g) = s.move(r, reach: reach, across: lock != false, down: lock != true); r = q; show(g) } else { show([]) }
+      drop = lock == nil ? aim(p, moved, by: CGPoint(x: dx, y: dy), free: free) : nil
+      if let d = drop { show([]); show(d) } else if !free, let s = snapper { show(nil as Drop?); let (q, g) = s.move(r, reach: reach, across: lock != false, down: lock != true); r = q; show(g) } else { show([]); show(nil as Drop?) }
       canvas.ghost = r
     case .resize(let grip):
       let f = base; var r = f
@@ -185,6 +188,7 @@ final class Arranger {
     let l = g.sync { g.scene.tops(canvas.selection) }
     if l.contains(where: { $0.p.type == "SECTION" }) { return false }
     if let o = l.lazy.compactMap({ g.scene.obstacle($0) }).first { onRefuse(o); return false }
+    moved = l; if case .resize = j {} else if l.contains(where: { g.scene.seated($0) }) { snapper = nil; return true }
     snapper = l.first?.parent.map { snaps($0, without: l) }; return true
   }
   private func snaps(_ parent: Node, without l: [Node]) -> Snapper {
@@ -206,10 +210,13 @@ final class Arranger {
     guard begun else { if let l = onClick { pick(l) } else if case .marquee = job, !e.modifierFlags.contains(.shift), !canvas.selection.isEmpty { pick([]) }; return }
     if case .marquee = job { canvas.onSelect(canvas.selected); return }
     guard let g = canvas.ghost else { return }; canvas.ghost = nil
+    if case .move = job, let d = drop { drop = nil; onDrop(d, e.modifierFlags.contains(.option)); return }
+    // Let go outside any place it could go: it stays where it was.
+    if case .move = job, moved.contains(where: { canvas.engine?.scene.seated($0) == true }) { return }
     if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, e.modifierFlags.contains(.option)) } }
     if case .resize = job, g != base { onResize(base, g) }
   }
-  private func finish() { job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
+  private func finish() { drop = nil; moved = []; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
   func clear() { snapper = nil; show([]) }
   /// Escape during a drag puts everything back.
   func cancel() -> Bool {
@@ -223,6 +230,14 @@ final class Arranger {
     let (q, g, x, y) = s.point(p, reach: 6 / canvas.zoom); show(g); return CGPoint(x: x ? q.x : r.x, y: y ? q.y : r.y)
   }
 
+  private func show(_ d: Drop?) {
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    guard let d, let l = d.line else { slot.path = nil; return }
+    func at(_ q: CGPoint) -> CGPoint { canvas.screen(CGRect(origin: q, size: .zero)).origin }
+    let p = CGMutablePath(); p.move(to: at(l.0)); p.addLine(to: at(l.1)); slot.path = p
+  }
+  /// For the test driver.
+  var dropText: String { drop.map { "into '\($0.into.p.name ?? "")' at \($0.at)\($0.seated ? "" : " by hand")" } ?? "none" }
   private func show(_ l: [Snapper.Guide]) {
     if l.isEmpty, shown.isEmpty { return }
     shown = l; let p = CGMutablePath(); var k = 0; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }

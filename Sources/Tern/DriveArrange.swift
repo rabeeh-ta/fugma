@@ -28,6 +28,14 @@ extension Driver {
     case "fields":
       var l: [String] = []; for k in ["X", "Y", "Width", "Height", "Rotation", "Opacity", "Radius"] { let f = editor.fields[k]!, v = f.isMixed ? "Mixed" : f.value, off = f.isEnabled ? "" : " (off)"; l.append("\(k)=\(v)\(off)") }
       log += "fields: \(l.joined(separator: ", ")) | \(editor.kind.stringValue)\n"
+    case "slot": log += "slot: \(c.arranger.dropText)\n"
+    case "flow": if let n = c.selected { log += "flow: \(Solver.show(n))\n" }
+    case "stack": editor.autoLayout()
+    case "set":         // set gap 24 | pad 0 24 | main 1 | cross 1 | way 2 | wrap 1 | even 1 | width hug | height fill | free 1
+      guard let n = c.selected else { break }; let v = CGFloat(Double(w[2]) ?? 0), how: Sizing = w[2] == "hug" ? .hug : w[2] == "fill" ? .fill : .fixed; var e: FlowChange?
+      switch w[1] { case "gap": e = .gap(v); case "pad": e = .pads((0..<4).map { $0 == Int(v) ? CGFloat(Double(w[3])!) : nil }); case "main": e = .align(main: Int(v), cross: nil); case "cross": e = .align(main: nil, cross: Int(v)); case "way": e = .direction(Int(v)); case "wrap": e = .wrap(v > 0)
+      case "even": e = .between(v > 0); case "width": e = .size(0, how); case "height": e = .size(1, how); case "free": e = .absolute(v > 0); default: break }
+      if let e { let t = CACurrentMediaTime(); editor.apply(flow: n, [e]); log += String(format: "set %@: %.1f ms on the main thread\n", w.dropFirst().joined(separator: " "), (CACurrentMediaTime() - t) * 1000) }
     case "toast": log += "message: \(editor.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "none")\n"
     case "dropped": log += "drop: \(l.drags?.last ?? "")\n"
     case "clip": let t = NSPasteboard.general.string(forType: .string) ?? "none"; log += "clipboard text: \(t.prefix(60)), layers: \(Clip.ready != nil)\n"

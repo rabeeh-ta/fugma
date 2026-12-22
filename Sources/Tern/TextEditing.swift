@@ -256,7 +256,7 @@ extension Editor {
     guard let root, !n.insideInstance else { NSSound.beep(); return }
     let wasCut = cut(n) != nil, t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }
     act { g in do { let s = try g.scene.changeText(n, f); Self.wrote = (CACurrentMediaTime() - t0) * 1000; return (s, nil) } catch { throw Refusal("This text couldn't be changed") } }
-    // Frames don't grow with their text yet, so say when part of it disappears.
+    // Frames of a set size don't grow, so say when part of the text disappears.
     if !wasCut, let p = cut(n) { Toast.show("Part of this text is hidden: \(p.p.name ?? "its frame") is too small", .info, in: root) }
   }
   /// The nearest frame that hides part of a layer.

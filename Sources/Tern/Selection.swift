@@ -32,7 +32,8 @@ extension Editor {
     canvas.arranger.onRefuse = { [weak self] in self?.say($0) }
     canvas.arranger.onMove = { [weak self] dx, dy, copy in guard let self else { return }; if copy { self.duplicatePicked(CGPoint(x: dx, y: dy)) } else { self.shift(dx, dy) } }
     canvas.arranger.onResize = { [weak self] in self?.fitPicked(from: $0, to: $1) }
-    canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty else { return }; self.shift($0, $1) }
+    canvas.arranger.onDrop = { [weak self] in self?.dropPicked($0, copy: $1) }
+    canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty, !self.stepSeated($0, $1) else { return }; self.shift($0, $1) }
     layers.allowsMultipleSelection = true; layers.autoresizesOutlineColumn = false
     layers.drags = LayerDrag(self)
   }
@@ -45,7 +46,7 @@ extension Editor {
     let old = picked, was = areas(old)
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
-      remember(s, old, new ?? old); show(s, was, select: new ?? old)
+      remember(s, old, new ?? old); show(s, was, select: new ?? old); warn(s)
     } catch let r as Refusal { say(r) } catch { NSAlert(error: error).runModal() }
   }
   private func remember(_ s: Step, _ before: [Node], _ after: [Node]) {
@@ -99,7 +100,7 @@ extension Editor {
   func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
   func fitPicked(from a: CGRect, to b: CGRect) {
     act { g in (try g.scene.change(g.scene.tops(picked).map { n in let f = n.pageFrame, q = Arranger.fit(f, from: a, to: b), s = n.p.size ?? .zero
-      return (n, [moved(n, q.minX - f.minX, q.minY - f.minY), .resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }), nil) }
+      return (n, (g.scene.seated(n) ? [] : [moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }), nil) }
   }
   /// Lines layers up with the box around all of them, or a single one with its parent.
   func alignPicked(_ h: Int, _ v: Int) {
@@ -169,7 +170,7 @@ extension Editor {
     act { g in
       var into = page, above: Node?
       let l = g.scene.tops(picked)
-      if l.count == 1, let n = l.first, g.scene.holds(n), !n.isGroup, !n.arranges, !(here && c.copied.isFrom(n)) { into = n } else if let n = l.last, let p = n.parent { into = p; above = n }
+      if l.count == 1, let n = l.first, g.scene.holds(n), !n.isGroup, !(here && c.copied.isFrom(n)) { into = n } else if let n = l.last, let p = n.parent { into = p; above = n }
       // Frames that arrange their own layers can't take another, so go up to the first place that can.
       while g.scene.obstacle(into: into) != nil, let p = into.parent { above = into; into = p }
       let view = canvas.visiblePage, room = into === page ? view : into.pageFrame, home = here && c.page == pageIndex && c.copied.isBeside(into)
@@ -184,7 +185,7 @@ extension Editor {
 
   func fillMany() {
     let l = picked; guard let g = engine else { return }
-    kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { !$0.insideInstance }, loose = own && l.allSatisfy { g.scene.obstacle($0) == nil }
+    kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { !$0.insideInstance }, loose = own && l.allSatisfy { g.scene.obstacle($0) == nil && !g.scene.seated($0) }
     fields["Name"]!.isHidden = true; eye.isEnabled = own; eye.isOn = l.contains { $0.p.visible != false }
     note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component. You can view them, but not edit them yet."; note.isHidden = loose
     aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
@@ -215,7 +216,10 @@ extension Editor {
   /// Turns off what the frame around a single layer decides.
   func limit(_ n: Node) {
     fields["Name"]!.isHidden = false; spaces.isHidden = true
-    guard !n.insideInstance, let o = engine?.scene.obstacle(n) else { return }
+    guard !n.insideInstance, let g = engine else { return }
+    if g.scene.obstacle(n) == nil, g.scene.seated(n) {
+      for k in ["X", "Y"] { fields[k]!.isEnabled = false }; aligns.isHidden = true; note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }
+    guard let o = g.scene.obstacle(n) else { return }
     for k in ["X", "Y", "Width", "Height", "Rotation"] { fields[k]!.isEnabled = false }; aligns.isHidden = true
     note.isHidden = false; note.stringValue = o == .combined ? "Part of a combined shape, so it can't be moved yet." : "Its position is set by the frame around it, so it can't be moved by hand."
   }
