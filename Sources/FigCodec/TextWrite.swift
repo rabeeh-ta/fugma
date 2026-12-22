@@ -97,7 +97,7 @@ extension Scene {
       switch c {
       case .font, .replaceMissing:
         if own["fontName"] == nil, own["styleIdForText"] == nil { if s.fontName == old.fontName { (s.family, s.style, s.postscript, s.variations) = (m.base.family, m.base.style, m.base.postscript, m.base.variations) } }
-        else { var d = c; if case .font(let family, _) = c { d = .font(family, nil) }; let (g, gone) = try written(d, &s); if g.isEmpty { continue }; raw = try detached(raw); raw = try rewrite("NodeChange", raw, g.merging(try unlink(fields("NodeChange", raw), gone)) { $1 }) }
+        else { let (g, gone) = try written(c, &s); if g.isEmpty { continue }; raw = try detached(raw); raw = try rewrite("NodeChange", raw, g.merging(try unlink(fields("NodeChange", raw), gone)) { $1 }) }
       default:
         let (g, gone) = try written(c, &s); if case .color = c { s.color = nil }
         if own["styleIdForText"] != nil, !isColor { raw = try detached(raw); raw = try rewrite("NodeChange", raw, g.merging(try unlink(fields("NodeChange", raw), gone)) { $1 }) }
@@ -245,6 +245,8 @@ extension Fonts {
     guard let n = try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize, n < 12 << 20, let data = try? Data(contentsOf: u, options: .mappedIfSafe) else { return nil }
     let d = Data(Insecure.SHA1.hash(data: data)); seen[u] = d; return d
   }
+  /// Reads the files of these fonts in the background, so that writing the text doesn't wait for it.
+  public static func prepare(_ s: [TextStyle]) { let f = s.compactMap { font($0) }; DispatchQueue.global(qos: .userInitiated).async { for x in f { _ = digest(x) } } }
   static func weight(_ f: CTFont) -> Int {
     if let v = CTFontCopyVariation(f) as? [Int: CGFloat], let w = v[0x77676874] { return Int(w.rounded()) }
     guard let t = CTFontCopyTable(f, CTFontTableTag(kCTFontTableOS2), []) as Data?, t.count > 5 else { return 400 }

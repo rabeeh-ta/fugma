@@ -22,7 +22,7 @@ final class Driver {
     "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "t": (17, "t"), "b": (11, "b"), "c": (8, "c"), "x": (7, "x")]
   func key(_ k: String, _ f: NSEvent.ModifierFlags) {
     let c = Self.codes[k] ?? (0xFFFF, k)
-    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
+    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (Popup.current ?? editor.window).windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
   }
   func next() {
     guard !lines.isEmpty else { try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); editor.unsaved = false; NSApp.terminate(nil); return }

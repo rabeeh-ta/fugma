@@ -30,7 +30,7 @@ final class TextEditing: NSView, NSTextInputClient {
     let c = editor.canvas; c.addSubview(self); c.texting = true; editor.texting = self; Field.returnFocus = self; window?.makeFirstResponder(self)
     if let p { let i = layout.position(at: p.applying(place.inverted())); from = i; to = i } else { from = 0; to = model.chars.count }
     if let n = node { editor.engine?.sync { editor.engine?.painter.hiding = n }; c.invalidate(editor.area(n)) }
-    window?.invalidateCursorRects(for: self); awake(); editor.textPanel?.show(model, selection)
+    window?.invalidateCursorRects(for: self); awake(); editor.textPanel?.show(model, selection); Fonts.prepare(model.used)
   }
   /// Ends the session and writes the text if it changed.
   func finish() {
@@ -83,7 +83,8 @@ final class TextEditing: NSView, NSTextInputClient {
     let now = Date(); if kind != lastKind || kind.isEmpty || now.timeIntervalSince(lastTime) > 1.2 { past.append(Moment(model: model, from: from, to: to)); if past.count > 500 { past.removeFirst() } }
     lastKind = kind; lastTime = now; future = []
   }
-  private func arrange() { if let l = TextLayout(model) { layout = l } }
+  private func arrange() { if let l = TextLayout(model) { layout = l }; if model.used != ready { ready = model.used; Fonts.prepare(ready) } }
+  private var ready: [TextStyle] = []
   private func put(_ s: String, in r: Range<Int>, _ kind: String) {
     note(kind); let id = model.ids.isEmpty ? 0 : !r.isEmpty ? model.ids[r.lowerBound] : model.ids[max(0, r.lowerBound - 1)], n = model.chars.count
     model.replace(r, with: s, style: id); arrange(); let end = r.upperBound + model.chars.count - n; from = end; to = end; goal = nil; moved()
@@ -116,7 +117,7 @@ final class TextEditing: NSView, NSTextInputClient {
   override func rightMouseDown(with e: NSEvent) {
     guard box.contains(spot(e)) else { finish(); editor.canvas.rightMouseDown(with: e); return }
     let some = !selection.isEmpty
-    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: NSPasteboard.general.string(forType: .string) != nil) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select All", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
+    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select All", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
   }
   /// The word or paragraph around a place.
   private func around(_ i: Int, _ clicks: Int) -> Range<Int> {
@@ -138,11 +139,13 @@ final class TextEditing: NSView, NSTextInputClient {
     if let to = Fonts.nearest(s.family, to: heavy ? (s.style.contains("Italic") ? "Italic" : "Regular") : (s.style.contains("Italic") ? "Bold Italic" : "Bold"), of: s.family) { change(.font(s.family, to)) }
   }
   override func selectAll(_ x: Any?) { from = 0; to = model.chars.count; moved() }
+  /// The test driver has its own, so it never replaces what the user copied.
+  private static let board = ProcessInfo.processInfo.environment["TERN_DRIVE"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("tern.test"))
   private var picked: String { var s = String.UnicodeScalarView(); s.append(contentsOf: model.chars[selection]); return String(s) }
-  @objc func copy(_ x: Any?) { guard !selection.isEmpty else { return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setString(picked, forType: .string) }
+  @objc func copy(_ x: Any?) { guard !selection.isEmpty else { return }; Self.board.clearContents(); Self.board.setString(picked, forType: .string) }
   @objc func cut(_ x: Any?) { guard !selection.isEmpty else { return }; copy(x); put("", in: selection, "") }
   @objc func paste(_ x: Any?) {
-    guard let s = NSPasteboard.general.string(forType: .string) else { return }
+    guard let s = Self.board.string(forType: .string) else { return }
     let t = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
     put(String(String.UnicodeScalarView(t.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.value >= 32 && $0.value != 127 })), in: selection, "")
   }
@@ -224,7 +227,8 @@ extension Editor {
     if n.insideInstance { if p == nil { Toast.show("Text inside a component can't be edited here", .info, in: root) }; return false }
     guard let m = try? g.sync({ try g.scene.textModel(n.index) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }
-    func start(_ m2: TextModel) { endTrial(); TextEditing(self, n, in: parent, m2, first: m, at: n.toPage)?.begin(at: p) }
+    func start(_ m2: TextModel) { endTrial(); let t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }; guard let t = TextEditing(self, n, in: parent, m2, first: m, at: n.toPage) else { NSSound.beep(); return }
+      if !m.missingFonts.isEmpty { textPanel?.removeFromSuperview(); put(TextPanel(self, n, m2)) }; t.begin(at: p) }
     if m.missingFonts.isEmpty { start(m); return true }
     let r = n.pageFrame, c = canvas, spot = NSRect(x: (r.minX - c.origin.x) * c.zoom, y: (r.minY - c.origin.y) * c.zoom, width: r.width * c.zoom, height: r.height * c.zoom).intersection(c.bounds)
     FontChoice.ask(m, from: spot.isNull ? NSRect(x: c.bounds.midX, y: c.bounds.midY, width: 1, height: 1) : spot, in: c, self) { [weak self] family in
@@ -249,10 +253,19 @@ extension Editor {
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {
     endTrial(); guard let g = engine, let root, !n.insideInstance else { NSSound.beep(); return }
-    let before = area(n), old = g.sync { g.scene.state(n) }
-    do { try g.sync { try f(g.scene) }; register(n, old) } catch { g.sync { g.scene.restore(n, old) }; Toast.show("This text couldn't be changed", .problem, in: root) }
+    let before = area(n), old = g.sync { g.scene.state(n) }, wasCut = cut(n) != nil, t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }
+    do { try g.sync { try f(g.scene) }; Self.wrote = (CACurrentMediaTime() - t0) * 1000; register(n, old) } catch { g.sync { g.scene.restore(n, old) }; Toast.show("This text couldn't be changed", .problem, in: root) }
     done(n, before)
+    // Frames don't grow with their text yet, so say when part of it disappears.
+    if !wasCut, let p = cut(n) { Toast.show("Part of this text is hidden: \(p.p.name ?? "its frame") is too small", .info, in: root) }
   }
+  /// The nearest frame that hides part of a layer.
+  private func cut(_ n: Node) -> Node? {
+    let r = n.pageFrame.insetBy(dx: 0.5, dy: 0.5); var up = n.parent
+    while let p = up, p.p.type != "CANVAS" { if p.clips, !p.pageFrame.contains(r) { return p }; up = p.parent }; return nil
+  }
+  /// Milliseconds the last change held the main thread, for the test driver.
+  static var cost = 0.0, wrote = 0.0
   func put(_ p: TextPanel) { textPanel = p; extra.insertArrangedSubview(p, at: 0); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   /// Shows the text settings of a layer. False if it is not a text layer, or one that can only be viewed.
   func showText(_ n: Node) -> Bool {
@@ -270,9 +283,9 @@ extension TextModel {
 // For the test driver
 extension Editor {
   func textReport() -> String {
-    if let t = texting { return "text: typing \(t.model.text.debugDescription) selected \(t.selection) looks \(t.model.looks(t.selection).map { "\($0.fontName) \($0.size)" })" }
+    if let t = texting { return "text: \(String(format: "%.1f", Self.cost)) ms typing \(t.model.text.debugDescription) selected \(t.selection) looks \(t.model.looks(t.selection).map { "\($0.fontName) \($0.size)" })" }
     guard let n = canvas.selected, let g = engine, let m = try? g.sync({ try g.scene.textModel(n.index) }) else { return "text: none" }
-    return "text: #\(n.index) \(m.text.debugDescription) name \((n.p.name ?? "").debugDescription) glyphs \(n.p.glyphs?.count ?? -1) size \(n.p.size ?? .zero) at \(n.p.transform?.tx ?? 0),\(n.p.transform?.ty ?? 0) looks \(m.looks(nil).map { "\($0.fontName) \($0.size)" }) undo \(undo.canUndo) typing over"
+    return "text: \(String(format: "%.1f", Self.cost)) ms (writing \(String(format: "%.1f", Self.wrote))) #\(n.index) \(m.text.debugDescription) name \((n.p.name ?? "").debugDescription) glyphs \(n.p.glyphs?.count ?? -1) size \(n.p.size ?? .zero) at \(n.p.transform?.tx ?? 0),\(n.p.transform?.ty ?? 0) looks \(m.looks(nil).map { "\($0.fontName) \($0.size)" }) undo \(undo.canUndo) typing over"
   }
   /// Selects a layer by its number in the file and shows it. True once its page is open.
   func seek(_ i: Int) -> Bool {

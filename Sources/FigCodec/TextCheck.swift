@@ -87,6 +87,13 @@ public func textTool(_ a: [String], _ zip: Archive, _ doc: FigDocument, _ scene:
     print("kinds: \(picked.count), edited: \(list.count), read back right: \(good) | records changed: \(touched), of those not edited: \(wrong) | old outlines unchanged: \(blobs), outlines \(doc.blobs.count) -> \(d2.blobs.count) | records \(doc.nodes.count) -> \(d2.nodes.count), new layer reads back: \(same)")
     print(try s2.dump(node: doc.nodes.count, skip: []).prefix(2500)); exit(0)
   }
+  if a[2] == "textdiff" {   // figtool file textdiff exported.fig : which records and outlines differ
+    let d2 = try FigDocument(canvas: Archive(URL(fileURLWithPath: a[3])).read("canvas.fig")!), s2 = try Scene(d2)
+    for k in d2.nodes.indices where k >= doc.nodes.count || d2.message[d2.nodes[k]] != doc.message[doc.nodes[k]] {
+      let new = try s2.fields("NodeChange", d2.bytes(k)), old = k < doc.nodes.count ? try scene.fields("NodeChange", doc.bytes(k)) : [:]
+      print(k < doc.nodes.count ? "changed" : "added", "#\(k)", s2.heads[k].name.debugDescription, "fields:", Set(new.keys).union(old.keys).filter { new[$0] != old[$0] }.sorted().joined(separator: ", ").prefix(500)) }
+    print("records \(doc.nodes.count) -> \(d2.nodes.count), outlines \(doc.blobs.count) -> \(d2.blobs.count), old outlines unchanged:", doc.blobs.indices.allSatisfy { d2.message[d2.blobs[$0]] == doc.message[doc.blobs[$0]] }); exit(0)
+  }
   if a[2] == "textfonts" {
     var n: [String: (Int, Int)] = [:]
     for i in all { try autoreleasepool {

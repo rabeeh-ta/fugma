@@ -65,7 +65,7 @@ final class TextPanel: NSStackView {
     set(size, Field.text(Double(s.size)), one(\.size)); set(line, Self.lineText(s.line), one(\.line)); set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
     across.index = min(m.alignH, 3); down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
     // The Fill section below colours the whole layer. This row is for letters of their own colour.
-    let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
+    let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
     if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
   }
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }

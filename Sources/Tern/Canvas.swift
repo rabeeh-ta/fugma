@@ -28,7 +28,7 @@ final class Canvas: NSView {
   var idle: Bool { pending.isEmpty }
   /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
   var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
-  var texting = false { didSet { drawSelection() } }
+  var texting = false { didSet { hover(nil); drawSelection() } }
   let tile: CGFloat = 512, budget = 100
 
   override init(frame: NSRect) {
