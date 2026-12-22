@@ -34,12 +34,18 @@ final class Handover: NSObject {
 
   /// Shows the selected layers when inspecting. False when the panel is for editing.
   func fill(_ n: Node?) -> Bool {
-    let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }
     editor.canvas.inspecting = inspecting; panel.isHidden = !inspecting; guard inspecting else { return false }
-    editor.groups.forEach { $0.isHidden = true }; clear()
-    guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its size, spacing, colours and code.\n\nPoint at another layer to measure the distance to it.\nDouble-click or ⌘ click to reach layers inside.")])); return true }
-    if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
+    editor.groups.forEach { $0.isHidden = true }
+    // Shown a moment later, after the selection itself, so moving through layers never waits for this panel.
+    turn += 1; let t = turn; DispatchQueue.main.async { [weak self] in if let self, self.turn == t, self.inspecting, self.editor.ready { self.show(self.editor.canvas.selected) } }
     return true
+  }
+  private var turn = 0
+  func show(_ n: Node?) {
+    let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }
+    clear()
+    guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its size, spacing, colours and code.\n\nPoint at another layer to measure the distance to it.\nDouble-click or ⌘ click to reach layers inside.")])); return }
+    if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
   }
   func add(_ v: NSView) { panel.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true }
   private func add(_ t: String, _ rows: [NSView], _ accessory: NSView? = nil) {
@@ -100,7 +106,9 @@ final class Handover: NSObject {
     add("Shadows and blur", style(s.effectStyle) + s.shades.reversed().flatMap { e -> [NSView] in
       guard e.type < 2 else { return [ValueRow(names[e.type] ?? "Effect", num(e.radius))] }; let h = Specs.hex(e.color)
       return [ValueRow(names[e.type]!, h + "  \(num(e.color[3] * 100))%", tint: colour(e.color, e.color[3]), copy: h)] + (e.token.map { [ValueRow("Variable", $0.name)] } ?? []) + [ValueRow("X, Y", "\(num(e.offset.x)), \(num(e.offset.y))"), ValueRow("Blur, spread", "\(num(e.radius)), \(num(e.spread))")] })
-    // Code
+    let t = turn; DispatchQueue.main.async { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }
+  }
+  private func codes(_ s: Specs) {
     let all = Specs.Code.allCases, pick = Segmented(all.map { .init($0.rawValue, help: $0 == .compose ? "Android, Jetpack Compose" : $0.rawValue) }, index: all.firstIndex(of: language) ?? 0, help: "Kind of code"), box = CodeBox(s.code(language)); code = box
     pick.pick = { [weak self] i in self?.language = all[i]; box.text = s.code(all[i]) }
     add("Code", [pick, box], Button("Copy", icon: "doc.on.doc", .ghost, size: .compact, help: "Copy this code") { [weak box] in box?.copyAll() })
@@ -161,7 +169,7 @@ extension Driver {
     case "inspect": // what the panel shows, or a switch with "inspect on" and "inspect off"
       if w.count > 1 { if h.inspecting != (w[1] == "on") { h.toggle() } } else {
         func rows(_ v: NSView) -> [String] { v.subviews.flatMap { s -> [String] in (s as? ValueRow).map { ["\($0.name)=\($0.value)"] } ?? (s is SpacingMap ? ["[spacing map]"] : rows(s)) } }
-        let t = CACurrentMediaTime(); editor.window.contentView?.layoutSubtreeIfNeeded(); let l = CACurrentMediaTime(); editor.fill(editor.canvas.selected); let f = CACurrentMediaTime(); editor.window.contentView?.layoutSubtreeIfNeeded(); let m = CACurrentMediaTime(); editor.window.displayIfNeeded(); let d = CACurrentMediaTime()
+        let t = CACurrentMediaTime(); editor.window.contentView?.layoutSubtreeIfNeeded(); let l = CACurrentMediaTime(); h.show(editor.canvas.selected); let f = CACurrentMediaTime(); editor.window.contentView?.layoutSubtreeIfNeeded(); let m = CACurrentMediaTime(); editor.window.displayIfNeeded(); let d = CACurrentMediaTime()
         log += String(format: "cost: before %.1f, fill %.1f (read %.1f), layout %.1f, draw %.1f ms\n", (l - t) * 1000, (f - l) * 1000, h.read, (m - f) * 1000, (d - m) * 1000)
         log += "inspect: \(h.inspecting ? "on" : "off") " + rows(h.panel).joined(separator: "; ") + "\n" }
     case "row!": // row! name : clicks the row of the panel with that name
