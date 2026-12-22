@@ -1,0 +1,280 @@
+import AppKit
+import FigCodec
+
+/// The strip of open files above whatever is showing.
+final class Shell: NSView {
+  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
+  init(home run: @escaping () -> Void) {
+    super.init(frame: .zero); home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs", run: run)
+    for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    for v in [home, tabs] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
+    tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .defaultHigh; lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
+    NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), tall,
+      content.topAnchor.constraint(equalTo: bar.bottomAnchor), content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
+      lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.centerYAnchor.constraint(equalTo: bar.centerYAnchor), wide, tabs.trailingAnchor.constraint(lessThanOrEqualTo: bar.trailingAnchor, constant: -16)])
+  }
+  required init?(coder: NSCoder) { nil }
+  func show(_ v: NSView) { guard v.superview !== content else { return }; content.subviews.forEach { $0.removeFromSuperview() }; v.frame = content.bounds; v.autoresizingMask = [.width, .height]; v.translatesAutoresizingMaskIntoConstraints = true; content.addSubview(v) }
+  func fitTabs() { wide.constant = CGFloat(tabs.tabs.count) * 190 + 36 }
+  func strip(_ on: Bool) { tall.constant = on ? 38 : 0; bar.isHidden = !on }
+  /// Window buttons are away in full screen.
+  func buttons(_ on: Bool) { lead.constant = on ? 84 : 12 }
+}
+
+/// Files, pages, search, library and showing. Owns every open tab; the editor works on the active one.
+final class Browser: NSObject {
+  unowned let editor: Editor
+  private(set) var sessions: [Session] = [], session: Session?
+  private(set) lazy var shell = Shell { [weak self] in self?.goHome() }
+  private var closed: [URL] = [], sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
+  let library = LibraryView(), mode = Segmented([.init("Layers"), .init("Components"), .init("Styles")], index: 0, help: "What the panel lists"); private var layerViews: [NSView] = []
+  var panelsHidden = false, showing: Showing?; let caption = Caption()
+  /// Tests keep the window as it is instead of taking over the screen.
+  static var windowed = false
+  private static let saver = DispatchQueue(label: "tern.pictures", qos: .utility)
+
+  init(_ e: Editor) {
+    editor = e; super.init()
+    shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.editor.browse() }
+    let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.tidy(keep: 0, after: 0) }; p.resume(); pressure = p
+    let c = NotificationCenter.default
+    c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(true); self?.stopPresenting() }
+    c.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(false) }
+    c.addObserver(forName: NSView.frameDidChangeNotification, object: e.canvas, queue: .main) { [weak self] _ in if self?.showing != nil { self?.place() } }
+    e.canvas.postsFrameChangedNotifications = true
+    e.canvas.keepInside = { [weak self] in self?.keepInside() }; e.canvas.onAdvance = { [weak self] in self?.flip(1) }
+    library.go = { [weak self] in self?.go(to: $0) }; mode.pick = { [weak self] in self?.pickMode($0) }
+  }
+  func show(_ v: NSView) { if editor.window.contentView !== shell { shell.frame = editor.window.contentView?.bounds ?? .zero; editor.window.contentView = shell }; shell.show(v); shell.layoutSubtreeIfNeeded() }
+  /// Called once, when the editor has built its panels. `panels` disappear when panels are hidden.
+  func install(_ panels: [NSView]) { sides = panels }
+  /// The left panel under the page list: a switch, then either the layer list or the library.
+  func leftPanel(_ layers: [NSView]) -> [NSView] { layerViews = layers; library.isHidden = true; return [mode] + layers + [library] }
+
+  // Tabs
+  func showTabs() {
+    shell.tabs.tabs = sessions.map { .init($0.title, edited: $0 === session ? editor.unsaved : $0.unsaved) }
+    shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs()
+  }
+  func editedChanged() { guard let s = session, let i = sessions.firstIndex(where: { $0 === s }), shell.tabs.tabs.indices.contains(i), shell.tabs.tabs[i].edited != editor.unsaved else { return }; shell.tabs.tabs[i].edited = editor.unsaved }
+
+  func open(_ u: URL) {
+    let u = u.standardizedFileURL
+    if let i = sessions.firstIndex(where: { $0.url.path == u.path }) { if sessions[i] !== session { activate(i) } else if session?.problem != nil { retry() }; return }
+    let s = Session(u); let at = session.flatMap { a in sessions.firstIndex { $0 === a } }.map { $0 + 1 } ?? sessions.count
+    sessions.insert(s, at: at); activate(at)
+  }
+  func activate(_ i: Int) {
+    guard sessions.indices.contains(i), sessions[i] !== session else { return }
+    stash(); let s = sessions[i]; session = s; resume(s); showTabs(); tidy()
+  }
+  /// Moves the live state of the active file out of the editor.
+  private func stash() {
+    guard let s = session else { return }; stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
+    let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
+    if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selected; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
+    s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
+    if s.complete { let l = editor.layers; s.open = (0..<l.numberOfRows).compactMap { l.item(atRow: $0) as? Node }.filter { l.isItemExpanded($0) }.map(Session.path); s.listTop = l.enclosingScrollView?.contentView.bounds.minY ?? 0 }
+    if c.idle, s.complete, let k = c.keep() { s.tiles = k; s.picture = nil
+      Self.saver.async { let im = k.picture(); DispatchQueue.main.async { if s.tiles === k { s.tiles = nil; s.picture = im } } } }
+    editor.nextTry = nil; session = nil
+  }
+  private func clearEditor() {
+    let e = editor; e.engine = nil; e.canvas.engine = nil; e.canvas.reset(); e.canvas.page = nil; e.canvas.show(preview: nil); e.found = nil; e.search.value = ""; e.colours = []; e.coloursOf = nil; e.trial = nil; e.nextTry = nil; e.complete = false
+  }
+  private func resume(_ s: Session) {
+    let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.window.isDocumentEdited = s.unsaved; e.window.title = s.title
+    e.pages.items = s.pages; e.pages.index = s.pageIndex; library.pages = s.pages
+    if let p = s.problem { problem(p); return }
+    e.layout(); e.fill(nil); e.layers.reloadData(); e.showCount()
+    if let p = s.page, let g = s.engine {
+      let c = e.canvas; e.engine = g; c.engine = g; e.pageIndex = s.pageIndex; e.complete = s.complete; e.colours = s.colours; e.coloursOf = s.coloursOf
+      c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
+      if let k = s.tiles { c.restore(k) } else { c.show(preview: s.picture) }; s.tiles = nil; s.picture = nil
+      e.layers.reloadData(); e.showCount(); if s.complete { reopen(s, p) }
+      c.selected = s.selected; e.quiet = true; e.reveal(s.selected); e.quiet = false; e.fill(s.selected); listTop(s); c.arrange(); e.window.makeFirstResponder(c); showLibrary()
+    } else {
+      if let im = s.picture { e.canvas.show(preview: im) } else if !s.seen, let b = LastView.base(s.url), let src = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil) { e.canvas.show(preview: CGImageSourceCreateImageAtIndex(src, 0, nil)); e.mark("last view shown") }
+      e.status.stringValue = "Reading…"; library.data = nil
+      if s.engine != nil { adopt(s) } else if !s.reading { read(s) }
+    }
+  }
+  private func reopen(_ s: Session, _ page: Node) {
+    guard let g = s.engine, !s.open.isEmpty else { return }; editor.quiet = true; defer { editor.quiet = false }
+    for p in s.open.prefix(400) { if let n = g.sync({ Session.find(p, in: page) }) { editor.layers.expandItem(n) } }
+  }
+  private func listTop(_ s: Session) { if let v = editor.layers.enclosingScrollView { v.contentView.scroll(to: NSPoint(x: 0, y: s.listTop)); v.reflectScrolledClipView(v.contentView) } }
+  private func read(_ s: Session) {
+    s.reading = true; s.problem = nil; let now = Session.stamp(s.url), changed = s.stamp != nil && s.stamp != now; s.stamp = now
+    DispatchQueue.global(qos: .userInteractive).async {
+      let r = Result { try Engine(s.url) }, trouble: Problem? = { if case .failure(let e) = r { return Problem.about(s.url, e) }; return nil }()
+      DispatchQueue.main.async { [self] in
+        s.reading = false
+        guard sessions.contains(where: { $0 === s }) else { if case .success(let e) = r { e.stop() }; return }
+        if let trouble { s.problem = trouble; s.picture = nil; if session === s { problem(trouble) }; return }
+        guard case .success(let e) = r else { return }
+        s.engine = e; if session === s { adopt(s); if changed, let v = editor.root { Toast.show("This file changed on disk. You are seeing the new version.", .info, in: v) } }
+      } }
+  }
+  /// The active file has been read: show its page.
+  private func adopt(_ s: Session) {
+    guard let g = s.engine else { return }; let e = editor; e.mark("file read"); e.engine = g; e.canvas.engine = g; Recent.add(s.url)
+    if g.scene.pages.isEmpty { g.stop(); e.engine = nil; e.canvas.engine = nil; s.engine = nil; let p = Problem(icon: "doc", title: "There is nothing to show", detail: "“\(s.url.lastPathComponent)” opened, but it has no pages.", again: false); s.problem = p; problem(p); return }
+    s.pages = g.scene.pages.map { g.scene.heads[$0].name }; e.pages.items = s.pages; library.pages = s.pages
+    var view: LastView?
+    if s.seen { view = LastView(page: s.pageIndex, x: s.origin.x, y: s.origin.y, zoom: s.zoom); if !s.chosen.isEmpty, s.goal == nil { s.goal = s.chosen; s.goalFits = false } }
+    else if let b = LastView.base(s.url), let d = try? Data(contentsOf: b.appendingPathExtension("json")) { view = try? JSONDecoder().decode(LastView.self, from: d) }
+    let first = g.scene.pages.indices.first { !PageList.isDivider(s.pages[$0]) } ?? 0
+    s.seen = true; e.load(min(max(view?.page ?? first, 0), g.scene.pages.count - 1), view); showLibrary()
+  }
+  private func problem(_ p: Problem) {
+    editor.ready = false; show(ProblemView(p, again: { [weak self] in self?.retry() }, other: { [weak self] in self?.editor.browse() }, close: { [weak self] in self?.closeTab() })) }
+  private func retry() { guard let s = session, !s.reading else { return }; s.problem = nil; resume(s) }
+
+  @objc func closeTab() { if let s = session, let i = sessions.firstIndex(where: { $0 === s }) { close(i) } else { editor.window.performClose(nil) } }
+  func close(_ i: Int) {
+    guard sessions.indices.contains(i) else { return }; let s = sessions[i]
+    if s === session ? editor.unsaved : s.unsaved {
+      if s !== session { activate(i) }     // show what is about to be lost
+      let a = NSAlert(); a.messageText = "“\(s.title)” has changes that aren’t exported"; a.informativeText = "They will be lost if you close it."; a.addButton(withTitle: "Keep Editing"); a.addButton(withTitle: "Export…"); a.addButton(withTitle: "Discard Changes").hasDestructiveAction = true
+      switch a.runModal() { case .alertSecondButtonReturn: editor.export(); return; case .alertThirdButtonReturn: break; default: return }
+    }
+    let active = s === session; if active { stash() }
+    s.engine?.stop(); s.engine = nil; s.page = nil; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url)
+    if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs()
+  }
+  @objc func reopenTab() { while let u = closed.popLast() { if FileManager.default.fileExists(atPath: u.path) { open(u); return } }; NSSound.beep() }
+  private func turn(_ d: Int) { guard !sessions.isEmpty else { return }; let i = session.flatMap { s in sessions.firstIndex { $0 === s } }; activate(i.map { ($0 + d + sessions.count) % sessions.count } ?? (d > 0 ? 0 : sessions.count - 1)) }
+  @objc func nextTab() { turn(1) }
+  @objc func previousTab() { turn(-1) }
+  func goHome() { stash(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = UndoManager(); editor.window.isDocumentEdited = false; editor.window.title = "Tern"; editor.home(); showTabs(); tidy() }
+  func mayQuit() -> Bool {
+    remember(); let list = sessions.filter { $0 === session ? editor.unsaved : $0.unsaved }
+    if !list.isEmpty {
+      let a = NSAlert(); a.messageText = list.count == 1 ? "“\(list[0].title)” has changes that aren’t exported" : "\(list.count) files have changes that aren’t exported"
+      a.informativeText = (list.count > 1 ? list.map(\.title).joined(separator: "\n") + "\n\n" : "") + "They will be lost if you quit."; a.addButton(withTitle: "Keep Editing"); a.addButton(withTitle: "Discard and Quit").hasDestructiveAction = true
+      if a.runModal() != .alertSecondButtonReturn { if session == nil || !list.contains(where: { $0 === session }), let i = sessions.firstIndex(where: { $0 === list[0] }) { activate(i) }; return false } }
+    Self.saver.sync {}; return true
+  }
+  /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
+  func tidy(keep: Int = 1, after: TimeInterval? = nil) {
+    let idle = sessions.filter { $0 !== session && $0.canSleep }.sorted { $0.lastSeen > $1.lastSeen }; var next: TimeInterval?
+    for (k, s) in idle.enumerated() {
+      let limit = after ?? (k >= keep ? 0 : 60), left = limit - Date().timeIntervalSince(s.lastSeen)
+      if left <= 0 { s.sleep() } else { next = min(next ?? left, left) } }
+    if let n = next { DispatchQueue.main.asyncAfter(deadline: .now() + n + 0.5) { [weak self] in self?.tidy() } }
+  }
+  /// Saves the place in the file, and a picture of it made from what is already on screen.
+  func remember() {
+    let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, let b = LastView.base(u) else { return }
+    try? JSONEncoder().encode(LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom)).write(to: b.appendingPathExtension("json"))
+    guard c.idle, let k = c.keep() else { return }
+    Self.saver.async { guard let im = k.picture(), let d = CGImageDestinationCreateWithURL(b.appendingPathExtension("png") as CFURL, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
+  }
+
+  // Page progress, reported by Editor.load
+  /// One of the page's own layers is there.
+  func built(_ s: Session, _ index: Int) { if s === session, let g = s.goal, g.first == index { reach(s) } }
+  func ready(_ s: Session) {
+    guard s === session, let p = s.page else { return }
+    if s.goal != nil { reach(s) }; if !s.open.isEmpty { reopen(s, p); listTop(s); s.open = [] }; editor.canvas.names.changed()
+  }
+  private func reach(_ s: Session) {
+    guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.sync({ Session.find(g, in: p) }) else { return }
+    s.goal = nil; let fits = s.goalFits; s.goalFits = true; pickLayer(n); if fits { frame(n) } }
+  func pickLayer(_ n: Node) { editor.canvas.selected = n; editor.reveal(n); editor.fill(n) }
+  /// Brings a layer into view: a screen fills the view, a small layer keeps some of its surroundings.
+  private func frame(_ n: Node) {
+    let f = n.pageFrame, screen = n.parent.map { ["CANVAS", "SECTION"].contains($0.p.type) } ?? true
+    editor.canvas.fit(screen ? f : f.insetBy(dx: -max(f.width * 0.6, 160), dy: -max(f.height * 0.6, 120)))
+  }
+
+  // Search
+  private func fileSearch(_ s: Session, _ g: Engine) -> (FileSearch, () -> Void) {
+    let f = s.search ?? g.sync { FileSearch(g.scene) }; s.search = f; let stale = s.searchAt != editor.revision; s.searchAt = editor.revision
+    return (f, { if !f.ready { f.prepare() }; if stale { g.sync { f.refresh() } } })
+  }
+  private func find(screens: Bool) {
+    guard editor.ready, showing == nil, let s = session, let g = s.engine ?? editor.engine, let root = editor.root else { NSSound.beep(); return }
+    if let p = Popup.current, let v = p.contentView?.subviews.first as? SearchPanel { v.filter.index = screens ? 1 : 0; v.filter.pick(v.filter.index!); return }
+    let (f, prep) = fileSearch(s, g), once = Once(prep), b = root.bounds
+    let v = SearchPanel(f, pages: s.pages, current: editor.pageIndex, query: screens ? "" : s.query, screens: screens, height: min(480, b.height - 110), queue: s.queue) { once.run() }
+    v.goPage = { [weak self] in self?.goPage($0) }; v.goNode = { [weak self] in self?.go(to: $0) }; if !screens { v.changed = { s.query = $0 } }
+    let top = root.isFlipped ? 60 : b.height - 60
+    Popup.show(v, from: NSRect(x: b.midX - 280, y: top, width: 560, height: 0), in: root, focus: v.input) { [weak v] in v?.stop() }; v.input.currentEditor()?.selectAll(nil)
+  }
+  private final class Once { var f: (() -> Void)?; init(_ f: @escaping () -> Void) { self.f = f }; func run() { f?(); f = nil } }
+  @objc func searchFile() { find(screens: false) }
+  @objc func goTo() { find(screens: true) }
+  func goPage(_ i: Int) { guard i != editor.pageIndex else { return }; editor.pages.index = i; editor.changePage(i) }
+  /// Shows a layer anywhere in the file, switching page if needed.
+  func go(to i: Int) {
+    guard let s = session, let g = editor.engine else { return }; let f = fileSearch(s, g).0
+    guard f.ready, let p = f.page(i) else { NSSound.beep(); return }
+    s.goal = f.path(i); s.goalFits = true
+    if p != editor.pageIndex {
+      // Go straight to the place, so its layers are read first.
+      var view: LastView?; let c = editor.canvas
+      if let top = s.goal?.first, let r = try? g.sync({ try g.scene.frame(top) }), !r.isNull, r.width > 0, r.height > 0 { let z = min(max(min((c.bounds.width - 80) / r.width, (c.bounds.height - 80) / r.height), 0.003), 1); view = LastView(page: p, x: r.midX - c.bounds.width / 2 / z, y: r.midY - c.bounds.height / 2 / z, zoom: z) }
+      editor.pages.index = p; editor.changePage(p, view); return }
+    if editor.found != nil { editor.found = nil; editor.search.value = ""; editor.layers.reloadData(); editor.showCount() }
+    reach(s)
+  }
+
+  // Library
+  private func pickMode(_ i: Int) { layerViews.forEach { $0.isHidden = i != 0 }; library.isHidden = i == 0; if i > 0 { library.mode = i == 1 ? .components : .styles }; showLibrary() }
+  private func showLibrary() {
+    guard (mode.index ?? 0) > 0, let s = session, let g = editor.engine else { return }
+    let d = s.library ?? { let d = LibraryData(); d.thumbs = Thumbs(g); s.library = d; return d }(); library.pages = s.pages; if library.data !== d { library.data = d }
+    guard d.revision != editor.revision else { return }; d.revision = editor.revision
+    let (f, prep) = fileSearch(s, g)
+    s.queue.async { prep(); let c = g.sync { g.scene.heads }.isEmpty ? [] : g.scene.components(f)
+      g.run(urgent: false) { let l = g.scene.library(); DispatchQueue.main.async { [weak self] in d.components = c; d.library = l; d.ready = true; if self?.library.data === d { self?.library.show() } } } }
+  }
+
+  // Panels
+  /// Shows or hides what surrounds the canvas, keeping the design where it is on screen.
+  func frame(panels: Bool, strip: Bool) {
+    let c = editor.canvas, was = c.convert(NSPoint.zero, to: nil); shell.strip(strip)
+    for v in sides { v.isHidden = !panels; for k in v.constraints where k.secondItem == nil && k.firstItem === v && [.width, .height].contains(k.firstAttribute) {
+      if panels { if let t = sizes[ObjectIdentifier(k)] { k.constant = t } } else if k.constant > 0 { sizes[ObjectIdentifier(k)] = k.constant; k.constant = 0 } } }
+    shell.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
+  }
+  private var sizes: [ObjectIdentifier: CGFloat] = [:]
+  @objc func togglePanels() { guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
+    if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press ⌘\\ to bring them back.", .info, in: r) } }
+  @objc func shortcuts() { guard let r = editor.window.contentView, showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { Popup.current?.close(); return }
+    let s = ShortcutSheet(), v = TitledPanel("Shortcuts", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
+    Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s) }
+  @objc func nextPage() { if editor.ready, !editor.pages.step(1) { NSSound.beep() } }
+  @objc func previousPage() { if editor.ready, !editor.pages.step(-1) { NSSound.beep() } }
+
+  /// Keys that browse. Runs before the editor's own.
+  func key(_ e: NSEvent) -> Bool {
+    if showing != nil { return presentKey(e) }
+    let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers ?? ""
+    switch e.keyCode {
+    case 121 where f.isEmpty: nextPage(); return true
+    case 116 where f.isEmpty: previousPage(); return true
+    case 48 where f == .control: nextTab(); return true
+    case 48 where f == [.control, .shift]: previousTab(); return true
+    default: break }
+    if f.isEmpty || f == .shift { if c.lowercased() == "n" { screen(f == .shift ? -1 : 1); return true }; if c == "?" { shortcuts(); return true } }
+    return false
+  }
+  @objc func pickTab(_ i: NSMenuItem) { activate(i.tag == 9 ? sessions.count - 1 : i.tag - 1) }
+  func menus(_ bar: NSMenu) {
+    func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, at: Int? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; if let at { m.insertItem(i, at: at) } else { m.addItem(i) } }
+    func key(_ v: Int) -> String { String(UnicodeScalar(UInt16(v))!) }
+    let file = bar.items.first { $0.submenu?.title == "File" }?.submenu, edit = bar.items.first { $0.submenu?.title == "Edit" }?.submenu, view = bar.items.first { $0.submenu?.title == "View" }?.submenu
+    if let m = file { m.addItem(.separator()); item(m, "Close Tab", #selector(closeTab), "w"); item(m, "Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]) }
+    if let m = edit { m.addItem(.separator()); item(m, "Search the Whole File…", #selector(searchFile), "f") }
+    if let m = view { m.insertItem(.separator(), at: 0); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 0); item(m, "Hide or Show Panels", #selector(togglePanels), "\\", at: 0) }
+    let go = NSMenu(title: "Go"); item(go, "Go to Page or Screen…", #selector(goTo), "p"); go.addItem(.separator())
+    // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.
+    item(go, "Next Screen", #selector(nextScreen)); item(go, "Previous Screen", #selector(previousScreen)); item(go, "Next Page", #selector(nextPage)); item(go, "Previous Page", #selector(previousPage)); go.addItem(.separator())
+    item(go, "Next Tab", #selector(nextTab), "\t", .control); item(go, "Previous Tab", #selector(previousTab), "\t", [.control, .shift])
+    let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 9 ? "Last Tab" : "Tab \(n)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
+    let h = NSMenuItem(); h.submenu = go; bar.addItem(h); let help = NSMenu(title: "Help"); item(help, "Shortcuts", #selector(shortcuts)); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
+  }
+}

@@ -111,17 +111,18 @@ final class Bar: NSView { override var mouseDownCanMoveWindow: Bool { true }
   override func draw(_ r: NSRect) { UI.panel.setFill(); bounds.fill(); UI.line.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill() } }
 
 final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate {
-  let window: NSWindow, canvas = Canvas(frame: .zero), layers = LayerList(), pages = Dropdown(help: "Page"), status = label("", 11)
+  let window: NSWindow, canvas = Canvas(frame: .zero), layers = LayerList(), pages = PageList(), status = label("", 11)
   var url: URL?, engine: Engine?, pageIndex = 0, revision = 0, exported = false, quiet = false, started = Date()
-  let undo = UndoManager()
-  var unsaved = false { didSet { revision += 1 } }
+  var undo = UndoManager()
+  lazy var browser = Browser(self)
+  var unsaved = false { didSet { revision += 1; browser.editedChanged() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, nextTry: (node: Node, edits: [Edit])?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
     "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
     "Rotation": Field("R", suffix: "°", range: -360...360, help: "Rotation"), "Opacity": Field(icon: "tern.opacity", suffix: "%", range: 0...100, help: "Layer opacity"), "Radius": Field(icon: "tern.corner", range: 0...1e5, help: "Corner radius")]
   let note = label("", 11), empty = label("Select a layer to see its properties.", 12)
   var eye: Button!, groups: [NSView] = [], ready = false
-  let extra = NSStackView(), kind = label("", 11, UI.dim, .medium), fileName = label("", 13, UI.ink, .semibold), edited = label("Edited", 11, UI.accent, .medium), count = label("", 11), search = Field(icon: "magnifyingglass", numeric: false, help: "Find a screen or section")
+  let extra = NSStackView(), kind = label("", 11, UI.dim, .medium), edited = label("Edited", 11, UI.accent, .medium), count = label("", 11), search = Field(icon: "magnifyingglass", numeric: false, help: "Find a screen or section")
   var moveTool: Button!, handTool: Button!, shapeTools: [(type: String, button: Button)] = [], aligns: NSStackView!, found: [Node]?
 
   override init() {
@@ -143,31 +144,31 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onSharp = { [weak self] in self?.sharp() }
     home()
   }
-  func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; window.contentView = s }
+  func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; browser.show(s) }
   @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.runModal() == .OK, let u = p.url { open(u) } }
 
   func layout() {
-    if let r = root { window.contentView = r; ready = true; return }
+    if let r = root { browser.show(r); ready = true; return }
     // Top bar
-    let bar = Bar(), home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs") { [weak self] in self?.goHome() }
+    let bar = Bar(), panelsButton = Button("", icon: "sidebar.squares.leading", .ghost, help: "Hide panels (⌘\\)") { [weak self] in self?.browser.togglePanels() }, searchButton = Button("", icon: "magnifyingglass", .ghost, help: "Search the whole file (⌘F)") { [weak self] in self?.browser.searchFile() }
     moveTool = Button("", icon: "cursorarrow", .ghost, help: "Move (V)") { [weak self] in self?.tool(hand: false) }
     handTool = Button("", icon: "hand.raised", .ghost, help: "Hand (H, or hold Space)") { [weak self] in self?.tool(hand: true) }
-    let titles = NSStackView(views: [home, fileName, edited]); titles.spacing = 8; fileName.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+    let titles = NSStackView(views: [panelsButton, searchButton, edited]); titles.spacing = 4; titles.setCustomSpacing(10, after: searchButton)
     shapeTools = [("FRAME", "square.dashed", "Frame (F)"), ("ROUNDED_RECTANGLE", "rectangle", "Rectangle (R)"), ("ELLIPSE", "circle", "Ellipse (O)")].map { i in (i.0, Button("", icon: i.1, .ghost, help: i.2) { [weak self] in self?.tool(shape: i.0) }) }
     let tools = NSStackView(views: [moveTool, handTool, rule()] + shapeTools.map(\.button) + [rule(), Button("", icon: "arrow.uturn.backward", .ghost, help: "Undo (⌘Z)") { [weak self] in self?.undoEdit() }, Button("", icon: "arrow.uturn.forward", .ghost, help: "Redo (⇧⌘Z)") { [weak self] in self?.redoEdit() }]); tools.spacing = 4
     let actions = NSStackView(views: [Button("", icon: "minus.magnifyingglass", .ghost, help: "Zoom out (⌘−)") { [weak self] in self?.zoomOut() }, status, Button("", icon: "plus.magnifyingglass", .ghost, help: "Zoom in (⌘+)") { [weak self] in self?.zoomIn() },
-      Button("Fit", .secondary, help: "Show the whole page (⇧1)") { [weak self] in guard let self, let p = self.canvas.page else { return }; self.canvas.fit(Painter.bounds(p)) }, Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file (⇧⌘E)") { [weak self] in self?.export() }])
-    actions.spacing = 4; actions.setCustomSpacing(8, after: actions.views[3]); status.alignment = .center; status.font = UI.font(12, .medium); status.textColor = UI.ink; status.widthAnchor.constraint(equalToConstant: 48).isActive = true
+      Button("Fit", .secondary, help: "Show the whole page (⇧1)") { [weak self] in guard let self, let p = self.canvas.page else { return }; self.canvas.fit(Painter.bounds(p)) }, Button("Show", icon: "play.rectangle", .secondary, help: "Show screens full screen (⌥⌘↩)") { [weak self] in self?.browser.present() }, Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file (⇧⌘E)") { [weak self] in self?.export() }])
+    actions.spacing = 4; for k in 3...4 { actions.setCustomSpacing(8, after: actions.views[k]) }; status.alignment = .center; status.font = UI.font(12, .medium); status.textColor = UI.ink; status.widthAnchor.constraint(equalToConstant: 48).isActive = true
     for v in [titles, tools, actions] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }
-    NSLayoutConstraint.activate([titles.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84), tools.centerXAnchor.constraint(equalTo: bar.centerXAnchor), actions.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12)])
+    NSLayoutConstraint.activate([titles.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12), tools.centerXAnchor.constraint(equalTo: bar.centerXAnchor), actions.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12)])
     // Pages and layers
     let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 28; layers.indentationPerLevel = 14; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
     let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
     pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a screen"; search.typed = { [weak self] in self?.find($0) }
     let head = NSStackView(views: [label("Layers", 11, UI.ink, .semibold), NSView(), count])
-    let left = NSStackView(views: [pages, search, head, scroll]); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
-    for v in [pages, search, head] as [NSView] { v.widthAnchor.constraint(equalToConstant: 236).isActive = true }; scroll.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true
+    let left = NSStackView(views: [pages] + browser.leftPanel([search, head, scroll])); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.setCustomSpacing(12, after: pages); left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
+    for v in [browser.mode, search, head] as [NSView] { v.widthAnchor.constraint(equalToConstant: 236).isActive = true }; for v in [pages, scroll, browser.library] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true }
     // Properties
     for (k, f) in fields { f.commit = { [weak self] in self?.commit(k, $0) }; f.scrubbed = { [weak self] in self?.commit(k, Field.text($0)) } }
     eye = Button("", icon: "eye", .ghost, help: "Show or hide layer") { [weak self] in guard let self, let n = self.canvas.selected else { return }; self.apply(n, .visible(n.p.visible == false)) }
@@ -194,7 +195,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onCopy = { [weak self] in self?.copyLayer($0, $1) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
     canvas.undoGroup = { [weak self] on in if on { self?.undo.beginUndoGrouping() } else { self?.undo.endUndoGrouping() } }
     canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    window.contentView = root; root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
+    browser.install([bar, left, right, e1, e2]); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
   func edge() -> NSView { let v = NSView(); v.fill(UI.line); v.widthAnchor.constraint(equalToConstant: 1).isActive = true; return v }
@@ -241,6 +242,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func reorderUndo(_ n: Node, _ old: (order: String, bytes: Data?)) { undo.registerUndo(withTarget: self) { me in guard let g = me.engine else { return }; me.reorderUndo(n, g.sync { g.scene.setOrder(n, old) }) }; changed(area(n), select: n) }
   func key(_ e: NSEvent) -> Bool {
+    if browser.key(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
     if !cmd, !alt, !shift, let t = ["f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE"][c] { tool(shape: t); return true }
     guard let n else { return false }
@@ -280,7 +282,6 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func deleteLayer() { if let n = canvas.selected { removeLayer(n) } }
   @objc func zoomToSelection() { if let n = canvas.selected { canvas.fit(n.pageFrame) } }
   @objc func duplicateLayer() { if let n = canvas.selected { copyLayer(n, .zero) } }
-  func goHome() { guard leave() else { return }; engine?.stop(); engine = nil; canvas.engine = nil; canvas.reset(); canvas.page = nil; found = nil; layers.reloadData(); url = nil; unsaved = false; window.isDocumentEdited = false; undo.removeAllActions(); home() }
   /// Matches top-level layers and the screens directly inside them.
   func find(_ q: String) {
     let t = q.trimmingCharacters(in: .whitespaces)
@@ -295,56 +296,33 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func canAlign(_ n: Node) -> Bool { !n.insideInstance && n.parent != nil && !["CANVAS", "SECTION"].contains(n.parent!.p.type ?? "") && (n.parent!.p.stack ?? 0) == 0 && abs(n.p.transform?.b ?? 0) < 1e-6 && abs(n.p.transform?.c ?? 0) < 1e-6 }
 
-  func open(_ u: URL) {
-    guard leave() else { return }
-    started = Date(); url = u; engine?.stop(); engine = nil; canvas.reset(); canvas.page = nil; undo.removeAllActions(); unsaved = false; exported = false; window.isDocumentEdited = false
-    window.title = u.deletingPathExtension().lastPathComponent; fileName.stringValue = window.title; found = nil; search.value = ""; if !ready { layout() } else { layers.reloadData() }
-    var last: LastView?
-    if let b = LastView.base(u), let d = try? Data(contentsOf: b.appendingPathExtension("json")) {
-      last = try? JSONDecoder().decode(LastView.self, from: d)
-      if let s = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil) { canvas.show(preview: CGImageSourceCreateImageAtIndex(s, 0, nil)); mark("last view shown") }
-    }
-    status.stringValue = "Reading…"
-    DispatchQueue.global(qos: .userInteractive).async {
-      let r = Result { try Engine(u) }
-      DispatchQueue.main.async {
-        guard self.url == u else { return }
-        switch r {
-        case .failure(let e): let a = NSAlert(); a.messageText = "This file couldn't be opened"; a.informativeText = "\(e)"; a.runModal(); self.url = nil; self.window.title = "Tern"; self.home()
-        case .success(let e):
-          self.mark("file read")
-          self.engine = e; self.canvas.engine = e; Recent.add(u)
-          self.pages.items = e.scene.pages.map { e.scene.heads[$0].name }
-          self.load(min(max(last?.page ?? 0, 0), max(e.scene.pages.count - 1, 0)), last)
-        }
-      }
-    }
-  }
+  func open(_ u: URL) { browser.open(u) }
   func load(_ i: Int, _ view: LastView? = nil) {
-    guard let e = engine, i < e.scene.pages.count else { return }
-    e.dropBackground(); pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
+    guard let e = engine, let s = browser.session, i < e.scene.pages.count else { return }
+    e.dropBackground(); s.library?.thumbs?.forget(); complete = false; s.complete = false; pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
     guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(i) }) else { return }
     window.makeFirstResponder(canvas)
-    canvas.page = page; found = nil; search.value = ""; layers.reloadData()
+    canvas.page = page; s.page = page; s.pageIndex = i; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
     var left = ids.count, placed = view != nil
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
       let boxes = ids.map { (try? e.scene.frame($0)) ?? .null }, all = boxes.reduce(CGRect.null) { $0.union($1) }
       DispatchQueue.main.async {
-        guard self.canvas.page === page else { return }
-        if !placed { placed = true; self.canvas.fit(all) }
+        guard s.page === page else { return }     // the tab may be in the background by now: go on, but leave the canvas alone
+        if !placed { placed = true; if self.canvas.page === page { self.canvas.fit(all) } else { s.whole = all } }
         let v = self.canvas.visiblePage
         let order = ids.indices.sorted { hypot(boxes[$0].midX - v.midX, boxes[$0].midY - v.midY) < hypot(boxes[$1].midX - v.midX, boxes[$1].midY - v.midY) }
         var built: [Int: Node] = [:]
         for k in order { e.run(urgent: false) {
           let n = try? e.scene.layer(ids[k])
           DispatchQueue.main.async {
-            guard self.canvas.page === page else { return }
+            guard s.page === page else { return }
             left -= 1; if let n { built[k] = n }
             e.sync { page.children = built.sorted { $0.key < $1.key }.map(\.value) }
+            if left == 0 { s.complete = true }; guard self.canvas.page === page else { return }; self.browser.built(s, ids[k])
             if let n { self.canvas.invalidate(e.sync { n.extent.applying(n.p.transform ?? .identity) }) }
-            if left == 0 { self.layers.reloadData(); self.showCount(); self.complete = true; self.mark("layers ready"); if self.canvas.idle { self.sharp() } }
+            if left == 0 { self.layers.reloadData(); self.showCount(); self.complete = true; self.browser.ready(s); self.mark("layers ready"); if self.canvas.idle { self.sharp() } }
             self.showStatus()
           } } }
       }
@@ -392,16 +370,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     }
   }
   func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.stringValue = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%" }
-  func changePage(_ i: Int) { remember(); started = Date(); undo.removeAllActions(); load(i) }
+  func changePage(_ i: Int, _ view: LastView? = nil) { browser.remember(); started = Date(); undo.removeAllActions(); load(i, view) }
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
-
-  func remember() {
-    guard let u = url, let e = engine, let p = canvas.page, canvas.bounds.width > 10, let b = LastView.base(u) else { return }
-    let v = LastView(page: pageIndex, x: canvas.origin.x, y: canvas.origin.y, zoom: canvas.zoom)
-    try? JSONEncoder().encode(v).write(to: b.appendingPathExtension("json"))
-    guard let im = e.sync({ e.painter.render(p, canvas.visiblePage, scale: canvas.zoom) }), let d = CGImageDestinationCreateWithURL(b.appendingPathExtension("png") as CFURL, "public.png" as CFString, 1, nil) else { return }
-    CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d)
-  }
 
   // Editing
   func area(_ n: Node) -> CGRect { engine?.sync { n.extent.applying(n.toPage) } ?? n.pageFrame }
@@ -518,17 +488,12 @@ func angle(_ t: CGAffineTransform) -> Double { let d = -atan2(Double(t.b), Doubl
   }
   func write(to out: URL) {
     endTrial()
-    guard let e = engine else { return }
-    status.stringValue = "Exporting…"
+    guard let e = engine, let s = browser.session else { return }
+    status.stringValue = "Exporting…"; s.exporting += 1
     let now = e.sync { e.scene.doc.changes }, at = revision
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { try e.scene.export(from: e.archive, to: out, changes: now) }
-      DispatchQueue.main.async { if case .failure(let x) = r { NSAlert(error: x).runModal() } else { self.exported = true; if self.engine === e, self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false }
+      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).runModal() } else { if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.browser.showTabs() } }
         if let r = self.root { Toast.show("Exported " + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) } }; self.showStatus() } }
-  }
-  func leave() -> Bool {
-    remember(); guard unsaved else { return true }
-    let a = NSAlert(); a.messageText = "You have changes that aren't exported"; a.informativeText = "They will be lost if you continue."; a.addButton(withTitle: "Keep Editing"); a.addButton(withTitle: "Discard Changes")
-    return a.runModal() == .alertSecondButtonReturn
   }
   func windowShouldClose(_ w: NSWindow) -> Bool { NSApp.terminate(nil); return false }
 
@@ -605,12 +570,12 @@ final class App: NSObject, NSApplicationDelegate {
     menu("File", [("Open…", #selector(Editor.browse), "o", .command, editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Save Layer as PNG…", #selector(Editor.savePicture), "", .command, editor)])
     menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil), ("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
-    NSApp.mainMenu = bar; editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    editor.browser.menus(bar); NSApp.mainMenu = bar; editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     driver = Driver(editor)
     if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) }
   }
-  func application(_ a: NSApplication, open urls: [URL]) { guard let u = urls.first else { return }; if editor == nil { waiting = u } else { editor.open(u) } }
-  func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.leave() ? .terminateNow : .terminateCancel }
+  func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting = urls.first } else { urls.forEach(editor.open) } }
+  func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }
 }
 let app = NSApplication.shared, delegate = App()
 app.setActivationPolicy(.regular); app.delegate = delegate; app.run()
