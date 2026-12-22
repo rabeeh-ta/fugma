@@ -35,6 +35,9 @@ final class Canvas: NSView {
   var shape: String? { didSet { window?.invalidateCursorRects(for: self) } }
   var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onShape: (String?) -> Void = { _ in }
   private var drawing: (start: CGPoint, parent: Node)?
+  /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
+  weak var knobs: NSView?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
+  private var ruling: Bool { shape == "LINE" || shape == "ARROW" }
   private var panning = false, space = false; var ghost: CGRect?
   var idle: Bool { pending.isEmpty }
   var waitingFor: String { "tiles waited for \(pending.count), here \(tiles.count), size \(Int(bounds.width))x\(Int(bounds.height)), zoom \(zoom)" }
@@ -178,9 +181,10 @@ final class Canvas: NSView {
     return selected.flatMap(menuFor)
   }
   func drawSelection() {
-    defer { onOverlay() }
+    defer { onOverlay(); knobs?.needsDisplay = true }
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }
     guard !texting, let whole = selectionFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     let f = ghost ?? whole
@@ -207,7 +211,8 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
   private func find(_ p: CGPoint, deep: Bool) -> Node? {
     func go(_ n: Node, _ p: CGPoint) -> Node? {
       guard n.p.visible != false, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
-      let q = p.applying(t.inverted()), inside = CGRect(origin: .zero, size: n.p.size ?? .zero).contains(q)
+      // A line has no height, so a press close to it counts.
+      let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = (n.p.type == "LINE" ? box.insetBy(dx: -near, dy: -near) : box).contains(q)
       if n.clips && !inside { return nil }
       if deep || n.p.type == "SECTION" || (n.parent?.p.type == "CANVAS" && n.p.type == "FRAME") || n.parent?.p.type == "SECTION" {
         for k in n.children.reversed() { if let h = go(k, q) { return h } } }
@@ -230,7 +235,9 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
   override func mouseDragged(with e: NSEvent) {
     if panning { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved(); return }
     if let w = drawing {
-      let p = arranger.corner(pagePoint(e), free: e.modifierFlags.contains(.control) || e.modifierFlags.contains(.shift)); var x = p.x - w.start.x, y = p.y - w.start.y
+      let p = arranger.corner(pagePoint(e), free: e.modifierFlags.contains(.control) || e.modifierFlags.contains(.shift))
+      if ruling { rule = (w.start, e.modifierFlags.contains(.shift) ? Editor.straight(w.start, p) : p); drawSelection(); return }
+      var x = p.x - w.start.x, y = p.y - w.start.y
       if e.modifierFlags.contains(.shift) { let m = max(abs(x), abs(y)); x = x < 0 ? -m : m; y = y < 0 ? -m : m }
       ghost = CGRect(x: min(w.start.x, w.start.x + x), y: min(w.start.y, w.start.y + y), width: abs(x), height: abs(y)); drawSelection(); return
     }
@@ -238,6 +245,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
   }
   override func mouseUp(with e: NSEvent) {
     if panning { panning = false; NSCursor.pop(); return }
+    if let w = drawing, ruling { let to = rule.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) * zoom > 2 ? $0.1 : nil } ?? nil; drawing = nil; rule = nil; arranger.clear(); onLine(shape == "ARROW", w.start, to ?? CGPoint(x: w.start.x + 100, y: w.start.y), w.parent); return }
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil; arranger.clear()
       if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
@@ -261,7 +269,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     case 49: if !space { space = true; NSCursor.openHand.set() }
     case 9 where !e.modifierFlags.contains(.command): onTool(false)
     case 4 where !e.modifierFlags.contains(.command): onTool(true)
-    case 53: if arranger.cancel() { return }; if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
+    case 53: if (knobs as? Knobs)?.stop() == true || arranger.cancel() { return }; if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
     case 123, 124, 125, 126:
       onNudge(e.keyCode == 123 ? -step : e.keyCode == 124 ? step : 0, e.keyCode == 126 ? -step : e.keyCode == 125 ? step : 0)
     case 18 where e.modifierFlags.contains(.shift): if let p = page { fit(Painter.bounds(p)) }

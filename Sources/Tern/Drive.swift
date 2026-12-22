@@ -18,7 +18,7 @@ final class Driver {
   func mouse(_ t: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags, _ n: Int = 1) {
     if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { NSApp.postEvent(e, atStart: false) }
   }
-  static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
+  static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "l": (37, "l"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
     "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "n": (45, "n"), "p": (35, "p"), "b": (11, "b"), "w": (13, "w"), "t": (17, "t"), "\\": (42, "\\"), "?": (44, "?"), "pageup": (116, "\u{F72C}"), "pagedown": (121, "\u{F72D}")]
   func key(_ k: String, _ f: NSEvent.ModifierFlags) {
     let c = Self.codes[k] ?? (0xFFFF, k)
@@ -68,7 +68,7 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
-    default: if arrange(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) { pause = p } else { log += "?? \(line)\n" } }
+    default: if arrange(w, line) || paintwork(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
