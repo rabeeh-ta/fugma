@@ -64,10 +64,10 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 AI features, prototyping, comments, sharing, live collaboration, plugins, pen tool, building components.
 
 ## 8. Claude and Codex as a second user
-- [ ] Built-in local connection: an agent joins the open file with its own name, cursor and selection
-- [ ] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
-- [ ] Write: everything a person can do in Tern, shown live and undoable in one step
-- [ ] Join and leave are visible; off switch and read-only switch
+- [x] Built-in local connection: an agent joins the open file with its own name, cursor and selection
+- [x] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
+- [ ] Write: everything a person can do in Tern, shown live and undoable in one step (all done except text, which waits for text editing)
+- [x] Join and leave are visible; off switch and read-only switch
 
 ## 9. Second round: functions people expect from a design tool
 Built in Tern's own design. Ordered by how useful they are to someone who mostly browses.
