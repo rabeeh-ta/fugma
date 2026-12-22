@@ -37,14 +37,15 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [x] Move, resize, rotate, flip, corners, opacity, fills, strokes, rename, hide, undo
 - [x] Draw frame, rectangle, ellipse; duplicate, delete, reorder
 - [ ] Edit text, with fonts installed on this Mac and a clear notice when one is missing
-- [ ] Select several layers, marquee, edit them together
-- [ ] Snapping and alignment guides
-- [ ] Copy, cut and paste, also between files
-- [ ] Group, ungroup, frame selection
+- [x] Select several layers, marquee, edit them together
+- [x] Snapping and alignment guides
+- [x] Copy, cut and paste, also between files
+- [x] Group, ungroup, frame selection
 - [ ] Effects editing, gradients editing, line tool
 - [ ] Auto layout editing with reflow
 - [ ] Edit layers inside component instances
-- [ ] Drag to reorder in the layer list; add, rename and delete pages
+- [x] Drag to reorder and change parent in the layer list
+- [ ] Add, rename and delete pages
 
 ## 6. Interface polish
 - [x] Component library merged: light and dark themes, colour picker, searchable dropdown, icons for opacity and corners

@@ -5,7 +5,7 @@ import CoreGraphics
 public struct Refusal: Error, Equatable { public let message: String
   public init(message: String) { self.message = message }
   static let instance = Refusal(message: "Layers in a component copy can't be changed yet")
-  static let stack = Refusal(message: "This frame places its own layers for now")
+  static let stack = Refusal(message: "This frame decides where its layers go")
   public static let combined = Refusal(message: "Parts of a combined shape can't be changed yet")
   static let component = Refusal(message: "Main components can't be copied or deleted yet")
   static let variants = Refusal(message: "A component can't move in or out of its set yet")

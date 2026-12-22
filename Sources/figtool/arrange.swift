@@ -106,7 +106,7 @@ struct Arranging {
     func screens(_ n: Node) -> [Node] { n.children.flatMap { $0.p.type == "SECTION" ? screens($0) : [$0] } }
     var made: [(Node, CGImage?)] = [], steps: [Step] = []
     var saved = 0
-    let picks = screens(page).filter { !$0.insideInstance && $0.p.visible != false && (try? scene.copyable([$0])) != nil && max($0.p.size?.width ?? 0, $0.p.size?.height ?? 0) > 8 }.prefix(12)
+    let picks = screens(page).filter { !$0.insideInstance && $0.p.visible != false && (try? scene.copyable([$0])) != nil && min($0.p.size?.width ?? 0, $0.p.size?.height ?? 0) > 8 }.prefix(12)
     for n in picks {
       let k = min(1, 700 / max(n.p.size!.width, n.p.size!.height)), was = shot(from, n, k), t0 = Date()
       let parcel = try scene.parcel(scene.copied([n]), zip), t1 = Date()
