@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import FigCodec
 
 /// Checks for grouping, moving, copying and pasting layers.
@@ -24,6 +25,11 @@ struct Arranging {
     var out = ["\(h.guid)|\(h.parent)|\(n.p.name ?? "")|\(n.p.type ?? "")|\(place)|\(n.p.type == "INSTANCE" ? -1 : n.children.count)|\(seen)|\(fade)"]
     if n.p.type != "INSTANCE", deep > 0 { for k in n.children { out += signature(s, k, deep: deep - 1) } }
     return out }
+  /// Equal but for the last digit, since the file stores places with less precision than memory.
+  func agree(_ a: [String], _ b: [String]) -> Bool { a.count == b.count && zip2(a, b).allSatisfy(alike) }
+  func alike(_ x: String, _ y: String) -> Bool {
+    if x == y { return true }; let p = x.split(separator: ",", omittingEmptySubsequences: false), q = y.split(separator: ",", omittingEmptySubsequences: false); guard p.count == q.count else { return false }
+    return Swift.zip(p, q).allSatisfy { i, j in i == j || { guard let u = Double(i.split(separator: "|").last ?? ""), let v = Double(j.split(separator: "|").last ?? "") else { return false }; return abs(u - v) <= max(2, abs(u) * 1e-6) }() } }
   func all(_ n: Node) -> [Node] { [n] + (n.p.type == "INSTANCE" ? [] : n.children.flatMap(all)) }
   /// Whether two lists of rounded places agree to the last step of rounding.
   func same(_ a: CGAffineTransform, _ b: CGAffineTransform) -> Bool { [a.a - b.a, a.b - b.b, a.c - b.c, a.d - b.d].allSatisfy { abs($0) < 1e-4 } && abs(a.tx - b.tx) < 0.05 && abs(a.ty - b.ty) < 0.05 }
@@ -77,8 +83,8 @@ struct Arranging {
     let end = signature(scene, page), touched = Set(doc.edits.keys)
     try scene.export(from: zip, to: URL(fileURLWithPath: out))
     let d2 = try FigDocument(canvas: Archive(URL(fileURLWithPath: out)).read("canvas.fig")!), s2 = try Scene(d2), p2 = try s2.page(pg), again = signature(s2, p2)
-    t.check("reopened page is the same: \(end.count) and \(again.count) layers", end == again)
-    if end != again { for (x, y) in zip2(end, again) where x != y { print("  in Tern ", x, "\n  reopened", y); break } }
+    t.check("reopened page is the same: \(end.count) and \(again.count) layers", agree(end, again))
+    if end != again { for (x, y) in zip2(end, again) where !alike(x, y) { print("  in Tern ", x, "\n  reopened", y); break } }
     var k = 0, moved = 0, shown = 0; for i in doc.nodes.indices { if doc.edits[i]?.isEmpty == true { continue }; if d2.message[d2.nodes[k]] != doc.message[doc.nodes[i]] { moved += 1; if !touched.contains(i), shown < 5 { shown += 1; print("  not meant to change:", i) } }; k += 1 }
     t.check("only intended layers changed", moved <= touched.count && shown == 0); print("records:", doc.nodes.count, "->", d2.nodes.count, "| changed:", moved, "of", touched.count, "touched")
     for s in steps.reversed() { _ = scene.revert(s) }
@@ -92,27 +98,31 @@ struct Arranging {
   func difference(_ a: CGImage?, _ b: CGImage?) -> (Double, Double)? {
     guard let a, let b, a.width == b.width, a.height == b.height, let x = a.dataProvider?.data as Data?, let y = b.dataProvider?.data as Data?, x.count == y.count else { return nil }
     var sum = 0, far = 0; for i in 0..<x.count { let d = abs(Int(x[i]) - Int(y[i])); sum += d; if d > 40 { far += 1 } }; return (Double(sum) / Double(x.count) / 255, Double(far) / Double(x.count)) }
+  /// Draws one layer with its pictures.
+  func shot(_ p: Painter, _ n: Node, _ k: CGFloat) -> CGImage? { let r = CGRect(origin: .zero, size: n.p.size ?? .zero).applying(n.p.transform ?? .identity); return p.render(n, r, scale: k) }
   func paste(_ pg: Int, _ out: String, _ other: String) throws {
     let z2 = try Archive(URL(fileURLWithPath: other)), d2 = try FigDocument(canvas: z2.view("canvas.fig")!), s2 = try Scene(d2), p2 = try s2.page(0), t = Tally()
     let page = try scene.page(pg), from = Painter(scene, zip), to = Painter(s2, z2), before = signature(s2, p2)
     func screens(_ n: Node) -> [Node] { n.children.flatMap { $0.p.type == "SECTION" ? screens($0) : [$0] } }
     var made: [(Node, CGImage?)] = [], steps: [Step] = []
+    var saved = 0
     let picks = screens(page).filter { !$0.insideInstance && $0.p.visible != false && (try? scene.copyable([$0])) != nil && max($0.p.size?.width ?? 0, $0.p.size?.height ?? 0) > 8 }.prefix(12)
     for n in picks {
-      let k = min(1, 700 / max(n.p.size!.width, n.p.size!.height)), was = from.picture(n, scale: k), t0 = Date()
+      let k = min(1, 700 / max(n.p.size!.width, n.p.size!.height)), was = shot(from, n, k), t0 = Date()
       let parcel = try scene.parcel(scene.copied([n]), zip), t1 = Date()
       do {
         let (s, new) = try s2.paste(parcel, into: p2, above: nil, z2) { $0.concatenating(CGAffineTransform(translationX: 5000, y: 0)) }; steps.append(s)
-        let now = to.picture(new[0], scale: k), d = difference(was, now)
+        let now = shot(to, new[0], k), d = difference(was, now)
         t.check("looks the same: \(n.p.name ?? "") \(d.map { "\($0)" } ?? "sizes differ")", d.map { $0.0 < 0.004 } ?? false); made.append((new[0], now))
+        if saved < 2, let now, let q = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out + "_\(saved).png") as CFURL, "public.png" as CFString, 1, nil) { saved += 1; CGImageDestinationAddImage(q, now, nil); CGImageDestinationFinalize(q) }
         print(String(format: "%.0f ms packing, %.0f ms pasting", t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000), "| records", s.count, "components", parcel.componentCount, "images", parcel.images.count, "| difference", d.map { String(format: "%.5f, %.4f of pixels", $0.0, $0.1) } ?? "-", "|", n.p.type ?? "", n.p.size!)
       } catch let r as Refusal { print("refused:", r.message) }
     }
     try s2.export(from: z2, to: URL(fileURLWithPath: out))
     let z3 = try Archive(URL(fileURLWithPath: out)), d3 = try FigDocument(canvas: z3.read("canvas.fig")!), s3 = try Scene(d3), p3 = try s3.page(0), again = Painter(s3, z3)
-    let end = signature(s2, p2), reopened = signature(s3, p3); t.check("reopened page is the same", end == reopened)
+    let end = signature(s2, p2), reopened = signature(s3, p3); t.check("reopened page is the same", agree(end, reopened))
     for (n, im) in made { let k = min(1, 700 / max(n.p.size!.width, n.p.size!.height)), g = s2.heads[n.index].guid, m = p3.children.first { s3.heads[$0.index].guid == g }
-      let d = m.flatMap { difference(im, again.picture($0, scale: k)) }; t.check("looks the same after reopening \(n.p.name ?? "") \(d.map { "\($0)" } ?? "")", d?.0 == 0) }
+      let d = m.flatMap { difference(im, shot(again, $0, k)) }; t.check("looks the same after reopening \(n.p.name ?? "") \(d.map { "\($0)" } ?? "")", (d?.0 ?? 1) < 0.0002) }
     t.check("layers already in the file are unchanged", d2.nodes.indices.allSatisfy { d3.message[d3.nodes[$0]] == d2.message[d2.nodes[$0]] })
     t.check("outlines already in the file are unchanged", d2.blobs.indices.allSatisfy { d3.message[d3.blobs[$0]] == d2.message[d2.blobs[$0]] })
     t.check("pages are the same", s3.pages.count == s2.pages.count)

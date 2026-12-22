@@ -77,10 +77,9 @@ public final class Parcel {
   public fileprivate(set) var images: [String: Data] = [:]
   public var count: Int { roots.count }
   public var componentCount: Int { components.count }
-  /// Ids already given out in the file last pasted into, so its components are added only once.
-  fileprivate weak var home: Scene?
-  fileprivate var names: [GUID: GUID] = [:]
-  init(_ s: Schema, _ t: [Int: String]) { schema = s; types = t }
+  /// The opened file it came from. Its components are added to another file only once, however often layers are pasted.
+  let source: UUID
+  init(_ s: Schema, _ t: [Int: String], from: UUID) { schema = s; types = t; source = from }
 }
 
 private final class Packer: Carrier {
@@ -136,8 +135,8 @@ private final class Unpacker: Carrier {
   override func guid(_ g: GUID, _ field: String) throws -> GUID {
     if g >> 32 == 0 || g & 0xffffffff == 0xffffffff || field == "publishID" || field == "sourceNodeId" { return g }
     if let n = names[g] { return n }                  // same id in, same id out, so links inside the parcel keep working
-    if let n = parcel.names[g] { return n }
-    let n = scene.fresh(); parcel.names[g] = n; return n
+    if let n = scene.carried[parcel.source]?[g] { return n }
+    let n = scene.fresh(); scene.carried[parcel.source, default: [:]][g] = n; return n
   }
   override func blob(_ i: Int) throws -> Int { if let b = blobs[i] { return b }; guard let d = parcel.blobs[i] else { return i == 0xffffffff ? i : try add(i, Data([0])) }; return try add(i, d) }
   private func add(_ i: Int, _ d: Data) throws -> Int { guard !scene.doc.blobSection.isEmpty else { throw Refusal(message: "That file is too different to paste these layers into") }; let n = scene.addBlob(d, s); blobs[i] = n; return n }
@@ -148,7 +147,7 @@ private final class Unpacker: Carrier {
 extension Scene {
   /// Makes copied layers independent of this file.
   public func parcel(_ c: Copied, _ a: Archive) throws -> Parcel {
-    let out = Parcel(doc.schema, typeNames), p = Packer(self)
+    let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self)
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records {
       let own = try rewrite("NodeChange", r.bytes, ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?])
@@ -181,7 +180,6 @@ extension Scene {
   /// Pastes layers from another file. `place` is where each layer goes on the page.
   public func paste(_ c: Parcel, into p: Node, above: Node?, _ a: Archive, place: (CGAffineTransform) -> CGAffineTransform) throws -> (Step, [Node]) {
     if let o = obstacle(into: p) { throw o }
-    if c.home !== self { c.home = self; c.names = [:] }
     var made: [Node] = []
     let types = Dictionary(typeNames.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
     let s = try step(a) { s in
@@ -194,7 +192,7 @@ extension Scene {
         return insert(b, Head(guid: id, parent: up, order: order, type: t, name: l.head.name), s)
       }
       // Components first. Ones added by an earlier paste are used again if they are still there.
-      let there = Set(c.components.compactMap { l in c.names[l.head.guid].flatMap { g in byGUID[g].flatMap { doc.edits[$0]?.isEmpty == false ? l.head.guid : nil } } })
+      let there = Set(c.components.compactMap { l in carried[c.source]?[l.head.guid].flatMap { g in byGUID[g].flatMap { doc.edits[$0]?.isEmpty == false ? l.head.guid : nil } } })
       let new = c.components.filter { !there.contains($0.head.guid) }
       if !new.isEmpty {
         let own = Set(c.components.map(\.head.guid)), top = new.filter { !own.contains($0.head.parent) }, attic = try attic(s), spots = Dictionary(uniqueKeysWithValues: zip(top.map(\.head.guid), newOrders(inRecord: attic, top.count)))

@@ -38,7 +38,9 @@ extension Driver {
     case "page": editor.pages.index = Int(w[1])!; editor.changePage(Int(w[1])!)
     case "many":        // many n : n small boxes on the page, to try long lists of neighbours
       guard let g = editor.engine, let p = c.page else { break }; let n = Int(w[1])!, o = c.visiblePage
-      let made = (try? g.sync { try (0..<n).map { i in try g.scene.create("ROUNDED_RECTANGLE", name: "Box \(i + 1)", in: p, frame: CGRect(x: o.minX.rounded() + 20 + CGFloat(i % 25) * 30, y: o.minY.rounded() + 20 + CGFloat(i / 25) * 30, width: 20, height: 20)) } }) ?? []
+      var made: [Node] = []
+      g.sync { for i in 0..<n { let x = o.minX.rounded() + 20 + CGFloat(i % 25) * 30, y = o.minY.rounded() + 20 + CGFloat(i / 25) * 30
+        if let q = try? g.scene.create("ROUNDED_RECTANGLE", name: "Box \(i + 1)", in: p, frame: CGRect(x: x, y: y, width: 20, height: 20)) { made.append(q) } } }
       l.reloadData(); c.select(made); editor.reveal(c.selected); editor.fill(c.selected); c.refresh(); c.invalidate(o)
     default: return false }
     return true
