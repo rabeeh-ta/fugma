@@ -1,0 +1,61 @@
+import AppKit
+
+/// Tabs for open files. Arrows switch, Delete closes, middle click closes. Tabs shrink first, then scroll.
+final class TabStrip: Control {
+  struct Tab { var title: String, edited = false; init(_ t: String, edited: Bool = false) { title = t; self.edited = edited } }
+  private enum Spot: Equatable { case tab(Int), close(Int), add }
+  var tabs: [Tab] = [] { didSet { reveal(); needsDisplay = true } }
+  var index = 0 { didSet { reveal(); needsDisplay = true; setAccessibilityValue(tabs.indices.contains(index) ? tabs[index].title : "") } }
+  var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }; var add: (() -> Void)? { didSet { needsDisplay = true } }
+  /// Forces a look on one tab. Used by the gallery.
+  var showsHover: Int? { didSet { spot = showsHover.map { .tab($0) } } }
+  private var spot: Spot? { didSet { if spot != oldValue { needsDisplay = true } } }; private var shift: CGFloat = 0 { didSet { needsDisplay = true } }
+  private let font2 = NSFont.systemFont(ofSize: 12, weight: .medium)
+  init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Open files") }
+  required init?(coder: NSCoder) { nil }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 32) }
+  override var acceptsFirstResponder: Bool { takesFocus && !tabs.isEmpty }
+  private var room: CGFloat { max(0, bounds.width - (add == nil ? 0 : 34)) }
+  private var each: CGFloat { min(190, max(92, room / CGFloat(max(tabs.count, 1)))) }
+  private var most: CGFloat { max(0, each * CGFloat(tabs.count) - room) }
+  private func rect(_ i: Int) -> NSRect { NSRect(x: CGFloat(i) * each - shift, y: 0, width: each - 2, height: bounds.height) }
+  private func cross(_ i: Int) -> NSRect { let q = rect(i); return NSRect(x: q.maxX - 24, y: (bounds.height - 18) / 2, width: 18, height: 18) }
+  private var plus: NSRect { NSRect(x: min(CGFloat(tabs.count) * each, room) + 4, y: (bounds.height - 26) / 2, width: 26, height: 26) }
+  private func reveal() { guard tabs.indices.contains(index), room > 0 else { return }; shift = min(max(shift, CGFloat(index + 1) * each - room), CGFloat(index) * each); shift = min(max(shift, 0), most) }
+  override func layout() { super.layout(); reveal() }
+  override func draw(_ r: NSRect) {
+    NSGraphicsContext.saveGraphicsState(); NSRect(x: 0, y: 0, width: room, height: bounds.height).clip()
+    for (i, t) in tabs.enumerated() {
+      let q = rect(i), on = i == index, over = spot == .tab(i) || spot == .close(i), p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 1.5), xRadius: 7, yRadius: 7); guard q.intersects(r) else { continue }
+      if on { UI.pair(UI.popover, UI.raised).setFill(); p.fill(); UI.lineHover.withAlphaComponent(0.7).setStroke(); p.stroke() } else if over { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
+      else if i + 1 < tabs.count, i + 1 != index, spot != .tab(i + 1), spot != .close(i + 1) { UI.lineHover.setFill(); NSRect(x: q.maxX + 0.5, y: 10, width: 1, height: bounds.height - 20).fill() }
+      if on, focused { let f = NSBezierPath(roundedRect: q.insetBy(dx: 0.75, dy: 1.75), xRadius: 7, yRadius: 7); f.lineWidth = 1.5; UI.accent.setStroke(); f.stroke() }
+      write(t.title, font2, on || over ? UI.ink : UI.dim, in: NSRect(x: q.minX + 12, y: 0, width: q.width - 40, height: bounds.height))
+      let c = cross(i)
+      if spot == .close(i) || (over && !t.edited) || (on && !t.edited) { if spot == .close(i) { UI.raisedDown.setFill(); NSBezierPath(roundedRect: c, xRadius: 4, yRadius: 4).fill() }; symbol("xmark", 9, spot == .close(i) ? UI.ink : UI.dim)?.paint(in: c) }
+      else if t.edited { UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: c.midX - 3, y: c.midY - 3, width: 6, height: 6)).fill() }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    if add != nil { if spot == .add { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: plus, xRadius: 6, yRadius: 6).fill() }; symbol("plus", 12, UI.dim)?.paint(in: plus) }
+  }
+  private func spot(_ e: NSEvent) -> Spot? {
+    let p = convert(e.locationInWindow, from: nil); if add != nil, plus.contains(p) { return .add }; guard p.x < room else { return nil }
+    for i in tabs.indices { if cross(i).insetBy(dx: -2, dy: -2).contains(p) { return .close(i) }; if rect(i).contains(p) { return .tab(i) } }; return nil }
+  private func area(_ s: Spot) -> NSRect { switch s { case .tab(let i): return rect(i); case .close(let i): return cross(i); case .add: return plus } }
+  private func act(_ s: Spot) { switch s { case .tab(let i): if i != index, tabs.indices.contains(i) { index = i; pick(i) }; case .close(let i): if tabs.indices.contains(i) { close(i) }; case .add: add?() } }
+  override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
+  override func mouseMoved(with e: NSEvent) {
+    guard isEnabled else { return }; let s = spot(e); guard s != spot else { return }; spot = s
+    switch s { case .tab(let i)?: Tooltip.schedule(tabs[i].title + (tabs[i].edited ? ", not exported yet" : ""), for: rect(i), in: self); case .close(let i)?: Tooltip.schedule("Close (⌘W)", for: cross(i), in: self); case .add?: Tooltip.schedule("Open a file (⌘O)", for: plus, in: self); case nil: Tooltip.hide() } }
+  override func mouseExited(with e: NSEvent) { spot = nil; Tooltip.hide() }
+  override func mouseDown(with e: NSEvent) {
+    guard isEnabled, let s = spot(e) else { return }; settle(); if case .tab = s { act(s); return }   // switching happens on press, closing on release
+    if press(in: area(s), { pressed = $0 }) { act(s) }; spot = nil }
+  override func otherMouseUp(with e: NSEvent) { guard isEnabled else { return }; switch spot(e) { case .tab(let i)?, .close(let i)?: act(.close(i)); default: break } }
+  override func scrollWheel(with e: NSEvent) { guard most > 0 else { super.scrollWheel(with: e); return }; shift = min(max(shift - (abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY), 0), most) }
+  override func keyDown(with e: NSEvent) { switch e.keyCode { case 123: act(.tab(max(index - 1, 0))); case 124: act(.tab(min(index + 1, tabs.count - 1))); case 51, 117: act(.close(index)); default: super.keyDown(with: e) } }
+  override func accessibilityChildren() -> [Any]? {
+    let t = tabs.indices.map { i in Part(self, .radioButton, tabs[i].title + (tabs[i].edited ? ", edited" : ""), value: i == index ? 1 : 0, on: isEnabled, { [weak self] in self?.rect(i) ?? .zero }) { [weak self] in self?.act(.tab(i)) } }
+    let c = tabs.indices.map { i in Part(self, .button, "Close " + tabs[i].title, on: isEnabled, { [weak self] in self?.cross(i) ?? .zero }) { [weak self] in self?.act(.close(i)) } }
+    return t + c + (add == nil ? [] : [Part(self, .button, "Open a file", on: isEnabled, { [weak self] in self?.plus ?? .zero }) { [weak self] in self?.act(.add) }]) }
+}
