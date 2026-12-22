@@ -1,8 +1,9 @@
 import Foundation
 
-/// Fields the scene decodes. Anything else is stepped over without a call.
-enum F: String, CaseIterable {
-  case none = ""
+/// Fields the scene decodes, named as in the schema. Anything else is stepped over without a call.
+/// No String raw values: `==` would then compare text.
+enum F: UInt8, CaseIterable {
+  case none
   case guid, type, name, visible, opacity, cornerRadius, strokeWeight, fontName, fontSize, stackMode, stackSpacing, blendMode, size, transform
   case rectangleTopLeftCornerRadius, rectangleTopRightCornerRadius, rectangleBottomRightCornerRadius, rectangleBottomLeftCornerRadius
   case fillPaints, strokePaints, fillGeometry, strokeGeometry, effects, frameMaskDisabled, resizeToFit, mask, overrideKey, overriddenSymbolID, styleID
@@ -50,7 +51,7 @@ final class Plan {
         if d.fields.allSatisfy({ plain($0) == .varuint }) { return Op(kind: .varuints, n: Int32(d.fields.count)) }
         return Op(kind: .structure, n: Int32(t)) }
     }
-    let tags = Dictionary(uniqueKeysWithValues: F.allCases.map { ($0.rawValue, $0) })
+    let tags = Dictionary(uniqueKeysWithValues: F.allCases.map { ("\($0)", $0) })
     func op(_ f: Field) -> Op { var o = leaf(f.type); o.array = f.isArray; o.tag = tags[f.name] ?? .none; return o }
     var all: [Op] = [], table: [Span] = []
     for d in defs {

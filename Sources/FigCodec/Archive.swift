@@ -8,6 +8,7 @@ public final class Archive {
     return (0..<n).reduce(0) { $0 | Int(d[o + $1]) << (8 * $1) }
   }
   public init(_ url: URL) throws {
+    _ = Painter.warmUp
     d = try Data(contentsOf: url, options: .mappedIfSafe)
     var e = d.count - 22
     while e >= 0, try u(e, 4) != 0x06054b50 { e -= 1; if d.count - e > 70000 { throw FigError.badHeader } }
