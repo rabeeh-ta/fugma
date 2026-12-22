@@ -10,21 +10,23 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [ ] Hands-on session with the 255 MB file, including trackpad scroll and pinch
 
 ## 2. Looks exactly as designed
-- [ ] Layer blur, background blur, noise
-- [ ] Angular and diamond gradients, pattern fills
-- [ ] Masks made from groups, alpha masks
-- [ ] Emoji and text decoration (underline, strikethrough)
-- [ ] Page background colour from the file
+- [x] Layer blur, background blur, noise
+- [x] Angular and diamond gradients (no real file here uses them, so only tested on made-up layers)
+- [ ] Pattern fills
+- [x] Masks made from groups, alpha masks
+- [x] Underline and strikethrough
+- [ ] Check emoji on a real file
+- [x] Page background colour from the file
 - [ ] Close-up check of 20 screens across both files
 
 ## 3. Browsing
 - [x] Reopen where you left off
-- [ ] Search the whole file, not only the current page
-- [ ] Previous and next page and screen shortcuts
-- [ ] Tabs for several open files
-- [ ] Screen names above frames on the canvas
-- [ ] Assets and colour variables browser
-- [ ] Full-screen view with panels hidden
+- [x] Search the whole file, not only the current page
+- [x] Previous and next page and screen shortcuts
+- [x] Tabs for several open files
+- [x] Screen names above frames on the canvas
+- [x] Assets and colour variables browser
+- [x] Full-screen view with panels hidden
 
 ## 4. Getting things out
 - [ ] Save or copy any layer as PNG (1x, 2x, 3x)
@@ -53,7 +55,7 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [ ] Right-click menu in the app's own style
 - [ ] App icon
 - [ ] Shortcut sheet, tooltips with shortcuts
-- [ ] Clear messages for damaged, unsupported or very large files
+- [x] Clear messages for damaged, unsupported or very large files
 - [ ] VoiceOver and full keyboard check
 
 ## 7. Trust
@@ -67,7 +69,7 @@ AI features, prototyping, comments, sharing, live collaboration, plugins, pen to
 ## 8. Claude and Codex as a second user
 - [x] Built-in local connection: an agent joins the open file with its own name, cursor and selection
 - [x] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
-- [ ] Write: everything a person can do in Tern, shown live and undoable in one step (all done except text, which waits for text editing)
+- [x] Write: everything a person can do in Tern, shown live and undoable in one step
 - [x] Join and leave are visible; off switch and read-only switch
 
 ## 9. Second round: functions people expect from a design tool
