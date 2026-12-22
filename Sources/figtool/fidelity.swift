@@ -47,13 +47,14 @@ func fidelity(_ scene: Scene, _ zip: Archive, _ n: Int) throws {
   for (kind, all) in found.sorted(by: { $0.key < $1.key }) { for scale: CGFloat in [0.5, 2] { for k in [all[0], all[all.count / 2]] {
     let r = k.pageFrame.insetBy(dx: -40, dy: -40), side = 200 / scale   // tiles much smaller than in the app, so that more edges are looked at
     let w = min(Int(ceil(r.width / side)), 5), h = min(Int(ceil(r.height / side)), 5), x0 = floor(r.minX / side) * side, y0 = floor(r.minY / side) * side
-    guard let whole = painter.render(page, CGRect(x: x0, y: y0, width: side * CGFloat(w), height: side * CGFloat(h)), scale: scale) else { continue }
-    let fresh = Painter(scene, zip); var n = 0, worst = 0
+    guard let whole = painter.render(page, CGRect(x: x0, y: y0, width: side * CGFloat(w), height: side * CGFloat(h)).insetBy(dx: -1 / scale, dy: -1 / scale), scale: scale)?.cropping(to: CGRect(x: 1, y: 1, width: w * 200, height: h * 200)) else { continue }
+    let fresh = Painter(scene, zip); var n = 0, worst = 0, where_ = ""
     for y in 0..<h { for x in 0..<w {
       let one = CGRect(x: x0 + side * CGFloat(x), y: y0 + side * CGFloat(y), width: side, height: side)
       let im = fresh.render(page, one.insetBy(dx: -1 / scale, dy: -1 / scale), scale: scale)!.cropping(to: CGRect(x: 1, y: 1, width: 200, height: 200))!, part = whole.cropping(to: CGRect(x: x * 200, y: y * 200, width: 200, height: 200))!
-      let d = differing(plainCopy(im), plainCopy(part), by: 3); n += d.count; worst = max(worst, d.worst) } }
-    say(n <= w * h * 4, "\(kind) at \(scale)x, \(w * h) tiles: \(n) pixels differ, worst \(worst) of 255, layer #\(k.index)")
+      let d = differing(plainCopy(im), plainCopy(part), by: 3); n += d.count; if d.worst > worst { worst = d.worst; where_ = ", tile \(x),\(y) at \(Int(d.at.x)),\(Int(d.at.y))" }
+      if d.count > 4, let dir = ProcessInfo.processInfo.environment["FIG_DIFF"] { save(im, "\(dir)/d-\(k.index)-\(x)\(y)-tile.png"); save(part, "\(dir)/d-\(k.index)-\(x)\(y)-whole.png") } } }
+    say(n <= w * h * 4, "\(kind) at \(scale)x, \(w * h) tiles: \(n) pixels differ, worst \(worst) of 255\(where_), layer #\(k.index)")
   } } }
   // Hide layers behind and inside soft ones: nothing may change outside the part that would be redrawn.
   for kind in ["effect 1", "effect 2", "effect 3"] { for k in (found[kind] ?? []).prefix(4) {

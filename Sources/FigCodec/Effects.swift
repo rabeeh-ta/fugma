@@ -215,7 +215,6 @@ extension Painter {
   }
 
   // MARK: Noise and glass
-  private static let grainSide = 256
   /// Share of the surface that grains cover. Grain strength is spread like a bell around the middle and density moves the cut-off,
   /// so full density covers about half and half density only a few percent.
   static func covered(_ density: CGFloat) -> CGFloat { 0.5 * erfc((0.5 - 0.51 * density) / 0.12 / 2.squareRoot()) }
@@ -228,25 +227,27 @@ extension Painter {
       if x.noise == 2 { c.setFillColor(color(x.second, share)); c.fill(c.boundingBoxOfClipPath) }
       return
     }
-    guard let im = grains(e, x) else { return }
-    c.interpolationQuality = .none
-    let w = CGFloat(Self.grainSide); c.draw(im, in: CGRect(x: 0, y: 0, width: w * max(x.grain.x, 0.1), height: w * max(x.grain.y, 0.1)), byTiling: true)
-  }
-  private func grains(_ e: Effect, _ x: EffectExtra) -> CGImage? {
-    let key = "grain \(x.noise) \(x.density) \(x.opacity) \(e.color) \(x.second)" as NSString
-    if let i = images.object(forKey: key) { return i }
-    let side = Self.grainSide; guard let c = surface(CGRect(x: 0, y: 0, width: side, height: side)), let d = c.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-    var r: UInt64 = 0x9E3779B97F4A7C15
-    func next() -> CGFloat { r ^= r << 13; r ^= r >> 7; r ^= r << 17; return CGFloat(r >> 40) / CGFloat(1 << 24) }
-    func bell() -> CGFloat { (next() + next() + next() + next() - 2) / 0.577 }
-    let share = Self.covered(x.density)
-    for y in 0..<side { for i in 0..<side {
-      let v = next(), hit = v < share, o = y * c.bytesPerRow + i * 4; var q: [CGFloat] = [0, 0, 0, 0]
-      if x.noise == 0 { let v = [0.5 + bell() * 0.24, 0.5 + bell() * 0.24, 0.5 + bell() * 0.24]; if hit { q = v + [x.opacity] } } else if hit { q = e.color } else if x.noise == 2, v > 1 - share { q = x.second }
-      for (j, k) in [2, 1, 0].enumerated() { d[o + j] = UInt8(min(max(q[k], 0), 1) * q[3] * 255) }; d[o + 3] = UInt8(min(max(q[3], 0), 1) * 255)
-    } }
-    guard let im = c.makeImage() else { return nil }
-    images.setObject(im, forKey: key, cost: im.bytesPerRow * side); return im
+    // Each pixel asks which grain it lies in, so a tile never depends on where it starts.
+    let r = reachable(c); guard !r.isEmpty, let to = surface(r), let d = to.data?.assumingMemoryBound(to: UInt8.self) else { return }
+    let back = c.ctm.inverted(), gx = max(x.grain.x, 0.1), gy = max(x.grain.y, 0.1), limit = UInt32(share * 65536), second = UInt32((1 - share) * 65536)
+    func ink(_ q: [CGFloat]) -> UInt32 { let a = min(max(q[3], 0), 1); return [q[2], q[1], q[0], 1].enumerated().reduce(0) { $0 | UInt32(min(max($1.1, 0), 1) * a * 255) << UInt32($1.0 * 8) } }
+    let first = ink(e.color), other = ink(x.second), alpha = UInt32(min(max(x.opacity, 0), 1) * 255)
+    for row in 0..<to.height {
+      let line = UnsafeMutableRawPointer(d + row * to.bytesPerRow).assumingMemoryBound(to: UInt32.self)
+      var p = CGPoint(x: r.minX + 0.5, y: r.maxY - CGFloat(row) - 0.5).applying(back); p.x = p.x / gx + 0.37; p.y = p.y / gy + 0.37
+      let sx = back.a / gx, sy = back.b / gy
+      for i in 0..<to.width {
+        let u = Int64(floor(p.x + sx * CGFloat(i))), v = Int64(floor(p.y + sy * CGFloat(i)))
+        var h = UInt64(bitPattern: u &* 0x1F123BB5 ^ v &* 0x5D588B65 &+ 0x9E3779B9); h = (h ^ h >> 30) &* 0xBF58476D1CE4E5B9; h = (h ^ h >> 27) &* 0x94D049BB133111EB; h ^= h >> 31
+        let level = UInt32(h & 0xFFFF)
+        if level < limit {
+          if !many { line[i] = first; continue }
+          // Two dice per channel gather around the middle.
+          var c: UInt32 = alpha << 24; for k in 0..<3 { let b = UInt32(h >> (16 + 16 * UInt64(k)) & 0xFF) + UInt32(h >> (24 + 16 * UInt64(k)) & 0xFF); c |= (b / 2 * alpha / 255) << UInt32(k * 8) }; line[i] = c
+        } else if x.noise == 2, level > second { line[i] = other }
+      }
+    }
+    if let im = to.makeImage() { onDevice(c) { c.draw(im, in: r) } }
   }
   /// A bright line along the lit edges of glass. Bending of what is behind is not drawn.
   func shine(_ n: Node, _ c: CGContext, _ px: CGFloat) {
