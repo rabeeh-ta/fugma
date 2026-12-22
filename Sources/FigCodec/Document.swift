@@ -178,25 +178,7 @@ public final class FigDocument {
   public struct Changes: Sendable { let edits: [Int: Data], added: Int, blobs: [Data] }
   public var changes: Changes { var b = hasChanges ? newBlobs : []; while b.last?.isEmpty == true { b.removeLast() }; return Changes(edits: edits, added: added, blobs: b) }
   public func encodeMessage(_ c: Changes? = nil) -> Data {
-    let c = c ?? changes, edits = c.edits, added = c.added
-    var out = Data(capacity: message.count), at = 0
-    func number(_ v: Int) { var n = v; repeat { let b = UInt8(n & 127); n >>= 7; out.append(n > 0 ? b | 128 : b) } while n > 0 }
-    func putNodes() {
-      out.append(message[at..<nodeSection.lowerBound]); at = nodeSection.upperBound
-      number(nodes.count + added - edits.values.filter(\.isEmpty).count)   // empty means removed
-      for (i, r) in nodes.enumerated() { out.append(edits[i] ?? message[r]) }
-      for i in nodes.count..<(nodes.count + added) { out.append(edits[i] ?? Data()) }
-    }
-    func putBlobs() {
-      guard !c.blobs.isEmpty, !blobSection.isEmpty else { return }
-      out.append(message[at..<blobSection.lowerBound]); at = blobSection.upperBound
-      number(blobs.count + c.blobs.count)
-      if blobs.count > 0 { out.append(message[blobs[0].lowerBound..<blobSection.upperBound]) }
-      for b in c.blobs { out.append(b.isEmpty ? Data([0]) : b) }
-    }
-    if blobSection.lowerBound < nodeSection.lowerBound { putBlobs(); putNodes() } else { putNodes(); putBlobs() }
-    out.append(message[at...])
-    return out
+    var out = Data(capacity: message.count); try? pieces(c ?? changes) { out.append(contentsOf: $0) }; return out
   }
   public func encodeCanvas(_ c: Changes? = nil) throws -> Data {
     var out = Data("fig-kiwi".utf8)

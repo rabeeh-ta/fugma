@@ -24,7 +24,7 @@ extension Painter {
     onDevice(c) { c.clip(to: m.area, mask: grey); c.draw(im, in: m.area) }
   }
   /// The outline of a mask that hides or shows but never fades. nil when it has to be drawn.
-  private func clipShape(_ k: Node) -> (path: CGPath, rule: CGPathFillRule)? {
+  func clipShape(_ k: Node) -> (path: CGPath, rule: CGPathFillRule)? {
     let p = k.p
     if p.maskType == 1 || p.maskType == nil && p.maskOutline == true {
       let own = (p.fills ?? []).contains { $0.visible }

@@ -41,6 +41,7 @@ extension Scene {
       let f = try doc.schema.field(def, id); if wanted.contains(f.name) { out[f.name] = try plain(f, &r) } else { try doc.schema.skip(f, &r) } } }
     return out
   }
+  func value(_ f: Field, _ r: inout Reader) throws -> Any { try plain(f, &r) }
   private func plain(_ f: Field, _ r: inout Reader) throws -> Any {
     guard f.isArray else { return try plain(f.type, &r) }
     let n = try r.varuint(); if f.type == -2 { try r.advance(n); return "\(n) bytes" }
