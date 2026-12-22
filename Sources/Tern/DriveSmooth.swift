@@ -33,6 +33,8 @@ extension Driver {
     case "tap": let p = at(w[1], w[2]), f = flags(Array(w.dropFirst(3))); mouse(.mouseMoved, p, f)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.mouse(.leftMouseDown, p, f) }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) { self.mouse(.leftMouseUp, p, f) }; return 0.4
     case "profile": let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/sample"); p.arguments = ["\(getpid())", w[2], "1", "-mayDie", "-file", "\(base)_\(w[1]).sample"]; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; try? p.run(); return 0.8
+    case "hear": log += hear(w.count > 1); return 0.02
+    case "holder": log += holder(); return 0.02
     default: return nil }
   }
 }

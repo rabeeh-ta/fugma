@@ -61,7 +61,7 @@ extension Painter {
     }
     guard let w = p.strokeWeight, w > 0 else { return nil }
     let cap: CGLineCap = p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, join: CGLineJoin = p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter
-    var line = b; if let d = p.dash, d.contains(where: { $0 > 0 }) { line = b.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }
+    var line = b; if let d = p.dash, d.contains(where: { $0 > 0 }), b.reach / d.reduce(0, +) < 50_000 { line = b.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }
     return (line.copy(strokingWithWidth: align == 0 ? w : w * 2, lineCap: cap, lineJoin: join, miterLimit: 4), align == 1, align == 2)
   }
   func drawBorder(_ n: Node, _ c: CGContext) {
@@ -71,4 +71,13 @@ extension Painter {
     if b.outside { c.addRect(b.path.boundingBox.insetBy(dx: -8, dy: -8)); c.addPath(box(n)); c.clip(using: .evenOdd) }
     fill(c, b.path, n.p.sided == true && n.p.type != "ELLIPSE", n.p.strokes ?? [], n.p.size ?? .zero)
   }
+}
+
+private extension CGPath {
+  /// About how long the line is. A pattern far finer than the line is long would make millions of dashes, and looks solid anyway.
+  var reach: CGFloat {
+    var sum: CGFloat = 0, at = CGPoint.zero, from = CGPoint.zero
+    applyWithBlock { e in let n = e.pointee.type == .addCurveToPoint ? 3 : e.pointee.type == .addQuadCurveToPoint ? 2 : e.pointee.type == .closeSubpath ? 0 : 1
+      if e.pointee.type == .moveToPoint { at = e.pointee.points[0]; from = at } else if n == 0 { sum += hypot(from.x - at.x, from.y - at.y); at = from } else { for k in 0..<n { let q = e.pointee.points[k]; sum += hypot(q.x - at.x, q.y - at.y); at = q } } }
+    return sum }
 }

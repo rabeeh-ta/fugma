@@ -22,8 +22,8 @@ extension Painter {
   /// Runs `f` with device pixels as coordinates.
   func onDevice(_ c: CGContext, _ f: () -> Void) { c.saveGState(); c.concatenate(c.ctm.inverted()); c.interpolationQuality = .none; f(); c.restoreGState() }
 
-  static func blur(_ c: CGContext, _ sigma: CGFloat) {
-    guard let data = c.data, sigma > 0.01 else { return }
+  static func blur(_ c: CGContext, _ strength: CGFloat) {
+    guard let data = c.data, strength > 0.01 else { return }; let sigma = min(strength, 4096)
     var a = vImage_Buffer(data: data, height: vImagePixelCount(c.height), width: vImagePixelCount(c.width), rowBytes: c.bytesPerRow)
     guard let other = malloc(c.height * c.bytesPerRow) else { return }; defer { free(other) }
     var b = vImage_Buffer(data: other, height: a.height, width: a.width, rowBytes: a.rowBytes)

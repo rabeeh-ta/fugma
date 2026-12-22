@@ -6,7 +6,7 @@ public final class Engine: @unchecked Sendable {
   public let archive: Archive, scene: Scene, painter: Painter
   /// Protects the scene and the painter. The drawing thread must never wait for the main thread while holding it.
   public let access = NSRecursiveLock()
-  private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [() -> Void] = [], stopped = false, spent = 0.0
+  private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [(job: () -> Void, keep: Bool)] = [], stopped = false, spent = 0.0
   private let gate = NSCondition(); private var waiting = 0
   private let loader = OperationQueue(), loadLock = NSLock(); private var loads: [Painter.ImageRequest: [(CGImage?) -> Void]] = [:]
   /// Building goes first for this long, so a tile is drawn once with many layers instead of once per layer.
@@ -26,11 +26,12 @@ public final class Engine: @unchecked Sendable {
     while urgent.isEmpty && later.isEmpty && !stopped { lock.wait() }
     if stopped { return nil }
     if !urgent.isEmpty, later.isEmpty || spent >= Self.buildTurn { spent = 0; return urgent.removeFirst() }
-    let job = later.removeFirst()
+    let job = later.removeFirst().job
     return { [self] in let t = Date(); job(); spent += Date().timeIntervalSince(t) }     // only the drawing thread uses `spent`
   }
-  public func run(urgent u: Bool, _ job: @escaping () -> Void) { lock.lock(); if u { urgent.append(job) } else { later.append(job) }; lock.signal(); lock.unlock() }
-  public func dropBackground() { lock.lock(); later = []; lock.unlock() }
+  /// `keep`: work for the whole file, which has to be done even when the page changes first.
+  public func run(urgent u: Bool, keep: Bool = false, _ job: @escaping () -> Void) { lock.lock(); if u { urgent.append(job) } else { later.append((job, keep)) }; lock.signal(); lock.unlock() }
+  public func dropBackground() { lock.lock(); later.removeAll { !$0.keep }; lock.unlock() }
   public func stop() { lock.lock(); stopped = true; urgent = []; later = []; lock.signal(); lock.unlock(); loader.cancelAllOperations() }
 
   /// Runs `f` with the document to itself. A tile being drawn stops at its next layer to make room.

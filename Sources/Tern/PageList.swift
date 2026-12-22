@@ -22,7 +22,7 @@ final class PageList: NSView {
     tall = box.heightAnchor.constraint(equalToConstant: 28)
     NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: topAnchor), s.bottomAnchor.constraint(equalTo: bottomAnchor), s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
       head.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -24), find.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -24), box.widthAnchor.constraint(equalTo: s.widthAnchor), tall])
-    let l = box.list; l.empty = "No page with that name"
+    let l = box.list; l.name = "Pages"; l.empty = "No page with that name"
     l.make = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return QuickRow() }; let p = self.shown[i]; return QuickRow(title: self.items[p], icon: p == self.index ? "doc.fill" : "doc", checked: p == self.index, words: self.query.isEmpty ? [] : [self.query]) }
     l.act = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return }; let p = self.shown[i]; if self.searching { self.search() }; self.go(p) }
     setAccessibilityElement(false)

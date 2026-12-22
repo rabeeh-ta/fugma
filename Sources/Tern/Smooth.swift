@@ -63,3 +63,8 @@ extension Editor {
     if v !== top, v.acceptsFirstResponder, !v.isHiddenOrHasHiddenAncestor { window.makeFirstResponder(v) } else { window.makeFirstResponder(canvas) }
   }
 }
+
+extension Editor {
+  /// For work that asks about many layers in a row. Each question would otherwise wait for its own gap in the drawing.
+  func steady(_ f: () -> Void) { if let g = engine { g.sync(f) } else { f() } }
+}

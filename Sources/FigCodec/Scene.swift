@@ -160,7 +160,7 @@ extension Reader {
   mutating func float() throws -> CGFloat {
     let b0 = try byte(); if b0 == 0 { return 0 }
     let v = UInt32(b0) | UInt32(try byte()) << 8 | UInt32(try byte()) << 16 | UInt32(try byte()) << 24
-    return CGFloat(Float(bitPattern: v << 23 | v >> 9))
+    let f = Float(bitPattern: v << 23 | v >> 9); return abs(f) < 1e12 ? CGFloat(f) : 0      // damage: endless, not a number, or far outside any design
   }
   mutating func bool() throws -> Bool { try byte() != 0 }
   mutating func guid() throws -> GUID { let s = try varuint(); return UInt64(s & 0xffffffff) << 32 | UInt64(try varuint() & 0xffffffff) }
@@ -208,6 +208,7 @@ public final class Scene {
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   public var pages: [Int] = []
+  public private(set) var made = 0; static let most = 400_000
   /// Which ids here stand for ones in other files that layers were pasted from.
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
@@ -444,8 +445,12 @@ public final class Scene {
   /// One enclosing instance: its overrides by path, and where we are below it.
   struct Scope { var over: Table, derived: Table, path: PathKey, assigns: [GUID: PropValue]
     /// Size of what is inside, and of where the instance sits, compared with how they were drawn.
-    var inside: CGFloat = 1, outside: CGFloat = 1 }
+    var inside: CGFloat = 1, outside: CGFloat = 1
+    /// Components and slots being shown. One that holds itself is damage and would never end.
+    var open: [GUID] = [] }
 
+  /// Layers built for the page on show. Components inside components can multiply without end.
+  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node { made += 1; guard made < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth) }
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
     if grown != 1 { p.enlarge(grown) }
@@ -465,9 +470,9 @@ public final class Scene {
     if let f = styled(p.strokeStyle) { p.strokes = f }
     let node = Node(p, i)
     node.insideInstance = !scopes.isEmpty
-    guard depth < 64 else { return node }
+    guard depth < 64, depth == 0 || p.type != "CANVAS" else { return node }; let open = scopes.last?.open ?? []
     if p.type == "INSTANCE" {
-      guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid] else { return node }
+      guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid], !open.contains(sid) else { return node }
       let sym = try load(si)
       var q = sym; q.guid = p.guid; q.type = "INSTANCE"
       let keep = (p.name, p.visible, p.opacity, p.size, p.transform), inside = grown * (p.factor ?? 1)
@@ -482,16 +487,17 @@ public final class Scene {
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
       node.p = q
-      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], inside: inside, outside: grown)
+      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], inside: inside, outside: grown, open: open + [sid])
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], below, depth + 1) }) }
+      if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(counted: ids[$0], below, depth + 1) }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
       var scopes = scopes
-      if slot != nil { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown)) }
+      if let s = slot, open.contains(s) { return node }
+      if let s = slot { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown, open: open + [s])) }
       let ids = kids[slot ?? heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], scopes, depth + 1) }) }
+      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self] in try self.build(counted: ids[$0], scopes, depth + 1) }) }
     }
     return node
   }
@@ -503,7 +509,7 @@ public final class Scene {
   /// The page with no layers yet, plus its layer indices, so a window can fill in progressively.
   public func emptyPage(_ n: Int) throws -> (Node, [Int]) { (Node(try load(pages[n]), pages[n]), kids[heads[pages[n]].guid] ?? []) }
   /// Forget decoded layers from the previous page. Edits live in the document, not here.
-  public func trim() { cache = [:]; tables = [:] }
+  public func trim() { cache = [:]; tables = [:]; made = 0 }
   public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }
 }

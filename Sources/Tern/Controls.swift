@@ -244,6 +244,9 @@ final class Field: Control, NSTextFieldDelegate {
   var options: (() -> [MenuEntry])? { didSet { tail.constant = options == nil ? -8 : -22; needsDisplay = true } }
   /// Gets the keyboard after Return or Escape. Set it to the canvas so shortcuts keep working.
   static weak var returnFocus: NSView?
+  /// The keyboard goes to the text inside, never to the box around it.
+  override var acceptsFirstResponder: Bool { false }
+  override var focused: Bool { showsFocus || editing }
   func controlTextDidChange(_ n: Notification) { typed?(input.stringValue) }
   private let input = Input(), tag2: NSTextField, unit: NSTextField; private var tail: NSLayoutConstraint!
   private var editing = false { didSet { needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
@@ -254,7 +257,7 @@ final class Field: Control, NSTextFieldDelegate {
     tag2 = NSTextField(labelWithString: icon == nil ? caption : ""); unit = NSTextField(labelWithString: suffix); super.init(frame: .zero)
     toolTip = help; tag2.textColor = UI.dim; unit.textColor = UI.dim; tag2.font = UI.font(11, .medium); unit.font = UI.font(11)
     input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(); input.textColor = UI.ink; input.delegate = self
-    input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
+    input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.cell?.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
     for v in [tag2, input, unit] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v); v.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true }
     tail = unit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
     NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? 16 : 0),

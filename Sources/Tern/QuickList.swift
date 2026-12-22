@@ -18,6 +18,8 @@ final class QuickList: NSView {
   /// Rows on their way into view, for pictures that are made when needed.
   var showing: (Range<Int>) -> Void = { _ in }
   var hot: Int? { didSet { if hot != oldValue { repaint(oldValue); repaint(hot) } } }
+  /// What a screen reader calls the list.
+  var name = "Results"
   var empty = "Nothing here", rowHeight: CGFloat = 28
   /// Rows that show their detail under the title instead of at the right.
   var below: (Int) -> Bool = { _ in false }
@@ -27,7 +29,8 @@ final class QuickList: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown && !kinds.isEmpty }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-  override func becomeFirstResponder() -> Bool { if hot == nil { step(1) }; return super.becomeFirstResponder() }
+  override func becomeFirstResponder() -> Bool { if hot == nil { if let i = kinds.indices.first(where: { kinds[$0] == .item && kinds.count < 2000 && make($0).checked }) { hot = i; show(i) } else { step(1) } }; needsDisplay = true; return super.becomeFirstResponder() }
+  override func resignFirstResponder() -> Bool { if !sticky { hot = nil }; needsDisplay = true; return super.resignFirstResponder() }
   func set(_ k: [QuickRow.Kind], heights: ((Int) -> CGFloat)? = nil) {
     kinds = k; hot = nil; var y: CGFloat = 0; tops = [0]; tops.reserveCapacity(k.count + 1)
     for (i, x) in k.enumerated() { y += heights?(i) ?? (x == .header ? 28 : x == .divider ? 11 : rowHeight); tops.append(y) }
@@ -56,7 +59,7 @@ final class QuickList: NSView {
         NSAttributedString(string: r.title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: q.maxY - 20, width: q.width - 40 - w, height: 15))
         d.draw(at: NSPoint(x: q.width - 14 - w, y: q.maxY - 20)); continue }
       let body = q.insetBy(dx: 6, dy: 0.5)
-      if i == hot { UI.tint.setFill(); NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6).fill() } else if r.checked { UI.raised.setFill(); NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6).fill() }
+      if i == hot { let b = NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6); UI.tint.setFill(); b.fill(); if window?.firstResponder === self { UI.accent.setStroke(); let l = NSBezierPath(roundedRect: body.insetBy(dx: 0.75, dy: 0.75), xRadius: 5.5, yRadius: 5.5); l.lineWidth = 1.5; l.stroke() } } else if r.checked { UI.raised.setFill(); NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6).fill() }
       var x: CGFloat = 14, right = q.width - 14
       if r.card {
         let s = q.height - 10, c = NSRect(x: 12, y: q.minY + 5, width: s, height: s), p = NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6)
@@ -87,13 +90,15 @@ final class QuickList: NSView {
   func step(_ d: Int) {
     guard kinds.contains(.item) else { return }; var i = hot ?? (d > 0 ? -1 : kinds.count)
     repeat { i = (i + d + kinds.count) % kinds.count } while kinds[i] != .item
-    hot = i; show(i)
+    hot = i; show(i); let r = make(i); Spoken.say(r.title + (r.detail.isEmpty ? "" : ", " + r.detail), self)
   }
   func choose() { if let i = hot { act(i) } }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 125: step(1); case 126: step(-1); case 36, 49, 76: choose(); default: super.keyDown(with: e) } }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .list }
+  override func isAccessibilityEnabled() -> Bool { true }
+  override func accessibilityLabel() -> String? { name }
   override func accessibilityChildren() -> [Any]? {
     rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i); return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.act(i) } } }
 }

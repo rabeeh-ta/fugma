@@ -39,7 +39,7 @@ public struct Schema {
   public init(_ data: Data) throws {
     defs = try data.withUnsafeBytes { raw in
       guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
-      var r = Reader(base, count: raw.count), out: [Definition] = []
+      var r = Reader(base, count: raw.count), out: [Definition] = [], room = 1 << 20     // places in all lookup tables together
       for _ in 0..<(try r.varuint()) {
         let name = try r.string()
         guard let kind = Kind(rawValue: try r.byte()) else { throw FigError.badSchema(name) }
@@ -51,7 +51,7 @@ public struct Schema {
         var table: [Field?] = []
         if kind == .message {
           let top = fields.map(\.id).max() ?? 0
-          guard top < 65536 else { throw FigError.badSchema(name) }
+          room -= top + 1; guard top < 65536, room > 0 else { throw FigError.badSchema(name) }
           table = Array(repeating: nil, count: top + 1)
           for f in fields { table[f.id] = f }
         }
