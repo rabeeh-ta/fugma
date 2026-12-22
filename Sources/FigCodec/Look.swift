@@ -51,7 +51,7 @@ extension Scene {
     try each(.VariableDataMap, &r) { f, r in if f == .entries { _ = try r.list { r in
       var c = PropRef(), found = false
       try self.each(.VariableDataMapEntry, &r) { f, r in switch f {
-        case .variableField: let v = try r.varuint(); c.field = v == 10 ? "VISIBLE" : v == 11 ? "TEXT_DATA" : v == 37 ? "OVERRIDDEN_SYMBOL_ID" : ""
+        case .variableField: let v = try r.varuint(); c.field = v == 10 ? "VISIBLE" : v == 11 ? "TEXT_DATA" : v == 37 ? "OVERRIDDEN_SYMBOL_ID" : v == 40 ? "SLOT_CONTENT_ID" : ""
         case .variableData: try self.each(.VariableData, &r) { f, r in if f == .value { try self.each(.VariableAnyValue, &r) { f, r in if f == .propRefValue {
           try self.each(.PropRefValue, &r) { f, r in if f == .defId { c.def = try r.guid(); found = true } } } } } }
         default: break } }

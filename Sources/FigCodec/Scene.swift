@@ -240,7 +240,11 @@ public final class Scene {
       case .paintFilter: p.adjust = try self.adjustments(&r)
       case .image: try each(.Image, &r) { n, r in if n == .hash { p.image = try r.hex() } }
       default: break } }
-    if let g = p.colorVar, let v = variable(g) { p.color = [v[0], v[1], v[2], p.color[3]] }   // layer keeps its own opacity
+    if let g = p.colorVar, let v = variable(g) {
+      // The layer keeps its own opacity, unless its stored colour is from before the variable became see-through.
+      let old = zip(v.prefix(3), p.color).contains { abs($0 - $1) > 0.004 } && p.opacity == 1 && p.color[3] == 1
+      p.color = [v[0], v[1], v[2], old ? v[3] : p.color[3]]
+    }
     return p
   }
   /// Reads a VariableData: either a link to another variable or a literal colour.
@@ -289,13 +293,15 @@ public final class Scene {
     try self.each(.Path, &r) { n, r in if n == .commandsBlob { p.blob = try r.varuint() } else if n == .windingRule { p.evenOdd = try r.varuint() == 1 } }
     return p } }
   func glyphs(_ def: D, _ r: inout Reader, lines: (([Decoration]) -> Void)? = nil) throws -> [Glyph]? {
-    var out: [Glyph]?
-    try each(def, &r) { n, r in if n == .decorations, let lines { lines(try self.decorations(&r)) } else if n == .glyphs { out = try r.list { r in
+    var out: [Glyph]?, cut = -1
+    try each(def, &r) { n, r in if n == .truncationStartIndex { let v = try r.varuint(); cut = v >> 1 ^ -(v & 1) } else if n == .decorations, let lines { lines(try self.decorations(&r)) } else if n == .glyphs { out = try r.list { r in
       var g = Glyph()
       try self.each(.Glyph, &r) { n, r in switch n {
         case .commandsBlob: g.blob = try r.varuint(); case .position: g.position = try r.point(); case .fontSize: g.size = try r.float()
         case .firstCharacter: g.char = try r.varuint(); case .styleID: g.style = try r.varuint(); case .rotation: g.rotation = try r.float(); default: break } }
       return g } } }
+    // Shortened text keeps every letter. The dots, which point back at character 0, stand just before the hidden ones.
+    if cut >= 0, let g = out { if let dots = g.indices.dropFirst().first(where: { g[$0].char == 0 }) { out = Array(g[...dots]) } else { out = g.filter { $0.char < cut } } }
     return out
   }
   func textData(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
@@ -387,6 +393,7 @@ public final class Scene {
               case .boolValue: v.bool = try r.bool()
               case .textValue: v.text = try r.string()
               case .textDataValue: var q = PropsData(); try self.textData(&r, nil, &q); v.text = q.text
+              case .slotContentIdValue: try self.each(.SlotContentId, &r) { n, r in if n == .guid { v.guid = try r.guid() } }
               case .symbolIdValue: try self.each(.SymbolId, &r) { n, r in if n == .guid { v.guid = try r.guid() } }
               default: break } } } }
             case .legacyDerivedTextData: v.glyphs = try self.glyphs(.DerivedTextData, &r); default: break } }
@@ -416,7 +423,7 @@ public final class Scene {
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
     if grown != 1 { p.enlarge(grown) }
-    let key = p.overrideKey ?? heads[i].guid
+    let key = p.overrideKey ?? heads[i].guid; var slot: GUID?
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }
     for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
@@ -424,6 +431,7 @@ public final class Scene {
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
       case "TEXT_DATA": if let t = v.text { p.text = t; if let g = v.glyphs { p.glyphs = g; p.decorations = [] } }
       case "OVERRIDDEN_SYMBOL_ID": if let g = v.guid, byGUID[g] != nil { p.swapped = g }
+      case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g }
       default: break }
     }
     for s in inner.reversed() { if var d = s.derived[s.path] { if s.outside != 1 { d.enlarge(s.outside) }; p.merge(d) } }
@@ -453,8 +461,11 @@ public final class Scene {
       if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], below, depth + 1) }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
-      let ids = kids[heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], scopes, depth + 1) }) }
+      // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
+      var scopes = scopes
+      if slot != nil { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown)) }
+      let ids = kids[slot ?? heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
+      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], scopes, depth + 1) }) }
     }
     return node
   }
