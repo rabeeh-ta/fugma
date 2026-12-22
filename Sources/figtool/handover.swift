@@ -74,6 +74,10 @@ func handover(_ a: [String], _ zip: Archive, _ scene: Scene) throws -> Bool {
       let was = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(png.data as CFData, nil)!, 0, nil), d = farApart(was, c.makeImage())
       worst.append((d.map { Double($0.0) } ?? 1, name + " " + (n.p.name ?? ""))); print(name, w, h, "ms", took.map { Int($0) }, "KB", png.data.count / 1024, svg.data.count / 1024, pdf.data.count / 1024, "pdf difference", d.map { "\($0)" } ?? "size", svg.pictures, svg.different) } }
     print("worst:", worst.sorted { $0.0 > $1.0 }.prefix(5)); print("pictures:", pics, "different:", odd); return true
+  case "outone":      // figtool file outone node out-folder : one layer in every format, with times and memory
+    let dir = URL(fileURLWithPath: a[4]), n = try scene.layer(Int(a[3])!), p = Painter(scene, zip); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    for f in ExportSpec.Format.allCases { let t = Date(), e = try p.export(n, ExportSpec(f)); try e.data.write(to: dir.appendingPathComponent("one." + f.ending)); print(f.rawValue, String(format: "%.2f s", -t.timeIntervalSinceNow), e.data.count / 1024, "KB", e.size, e.pictures, e.different, "memory peak", memoryUse().peak, "MB") }
+    return true
   case "outcheck":    // figtool file outcheck out-folder : made-up layers with the paints and effects that are hardest to keep
     let dir = URL(fileURLWithPath: a[3]); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let page = try scene.page(0), p = Painter(scene, zip)
     let sheet = try scene.create("FRAME", name: "Sheet", in: page, frame: CGRect(x: 90_000, y: 90_000, width: 640, height: 480)); var white = Paint.plain; white.color = [1, 0.97, 0.94, 1]; sheet.p.fills = [white]
