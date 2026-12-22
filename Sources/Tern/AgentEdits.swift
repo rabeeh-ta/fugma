@@ -26,9 +26,9 @@ final class AgentEdits {
     let end = Date().addingTimeInterval(10)
     while true {
       let (same, ready) = DispatchQueue.main.sync { (editor.engine === g, editor.complete && !(NSApp.isActive && NSEvent.pressedMouseButtons != 0)) }
-      guard same else { throw Refusal("The person closed that file or switched to another. Nothing was changed.") }
+      guard same else { throw AgentRefusal("The person closed that file or switched to another. Nothing was changed.") }
       if ready { break }
-      if Date() > end { throw Refusal("Tern is still loading this page, or the person is in the middle of a drag. Nothing was changed. Try again in a moment.") }
+      if Date() > end { throw AgentRefusal("Tern is still loading this page, or the person is in the middle of a drag. Nothing was changed. Try again in a moment.") }
       usleep(30_000)
     }
     // Without this the main thread could wait for a tile to finish drawing, which people feel as a stutter.
@@ -40,23 +40,23 @@ final class AgentEdits {
 
   func run(_ a: Agent, _ g: Engine, _ tool: String, _ args: JSON) throws -> JSON {
     let list: [(String, JSON)] = tool == "batch" ? (args["edits"] as? [JSON] ?? []).map { ($0["tool"] as? String ?? "", $0["arguments"] as? JSON ?? [:]) } : [(tool, args)], many = tool == "batch"
-    if many { for (i, e) in list.enumerated() { guard let t = Tool.named[e.0], Tool.batchable.contains(e.0) else { throw Refusal("Edit \(i) uses \(e.0.prefix(60)), which can't go in a batch. Nothing was changed.") }
-      if e.1["file"] != nil { throw Refusal("Edit \(i): pass file once, next to edits. Nothing was changed.") }
-      if let p = problem(e.1, t.schema) { throw Refusal("Edit \(i) (\(e.0)): \(p). Nothing was changed.") } } }
-    let r: Result<JSON, Refusal> = try change(g) { [self] in
-      guard editor.engine === g else { return .failure(Refusal("The person closed that file or switched to another. Nothing was changed.")) }
-      guard Access.current == .write else { return .failure(Refusal(Access.current == .off ? Access.refusal : Self.readOnly)) }     // it may have changed while waiting
+    if many { for (i, e) in list.enumerated() { guard let t = Tool.named[e.0], Tool.batchable.contains(e.0) else { throw AgentRefusal("Edit \(i) uses \(e.0.prefix(60)), which can't go in a batch. Nothing was changed.") }
+      if e.1["file"] != nil { throw AgentRefusal("Edit \(i): pass file once, next to edits. Nothing was changed.") }
+      if let p = problem(e.1, t.schema) { throw AgentRefusal("Edit \(i) (\(e.0)): \(p). Nothing was changed.") } } }
+    let r: Result<JSON, AgentRefusal> = try change(g) { [self] in
+      guard editor.engine === g else { return .failure(AgentRefusal("The person closed that file or switched to another. Nothing was changed.")) }
+      guard Access.current == .write else { return .failure(AgentRefusal(Access.current == .off ? Access.refusal : Self.readOnly)) }     // it may have changed while waiting
       return apply(a, g, list, many: many) }
     return Wire.text(String(decoding: Wire.encode(try r.get()), as: UTF8.self))
   }
 
   private struct Outcome { var node: Node?, page: Int, steps: [Step], notes: [String] = [], gone = false }
 
-  private func apply(_ a: Agent, _ g: Engine, _ list: [(String, JSON)], many: Bool) -> Result<JSON, Refusal> {
+  private func apply(_ a: Agent, _ g: Engine, _ list: [(String, JSON)], many: Bool) -> Result<JSON, AgentRefusal> {
     editor.endTrial()
     if home !== editor.canvas.page { others = [:]; home = editor.canvas.page }
     var steps: [Step] = [], results: [JSON] = [], made: [Int: (Node, Int)] = [:], dirty = CGRect.null, touched: [(Node, Int)] = []
-    let failed = g.sync { () -> Refusal? in
+    let failed = g.sync { () -> AgentRefusal? in
       for (i, e) in list.enumerated() {
         do {
           let o = try one(g, e.0, e.1, made, &steps, &dirty)
@@ -67,8 +67,8 @@ final class AgentEdits {
           results.append(r)
         } catch {
           for s in steps.reversed() { _ = try? s.back(g.scene) }
-          let why = (error as? Refusal)?.text ?? "Tern couldn't make this change (\(error))."
-          return Refusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
+          let why = (error as? AgentRefusal)?.text ?? "Tern couldn't make this change (\(error))."
+          return AgentRefusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
       }
       return nil }
     if let failed { settle(steps, dirty); return .failure(failed) }
@@ -102,11 +102,11 @@ final class AgentEdits {
   private func settle(_ steps: [Step], _ dirty: CGRect) {
     let e = editor; e.unsaved = e.exported || (e.engine?.scene.doc.hasChanges ?? false); e.window.isDocumentEdited = e.unsaved
     let mine = steps.filter { $0.page == e.pageIndex }
-    if let s = e.canvas.selected, e.engine?.scene.isGone(s.index) ?? false { e.canvas.selected = nil; e.fill(nil) }
+    if let g = e.engine, e.canvas.selection.contains(where: { g.scene.isGone($0.index) }) { e.canvas.select(e.canvas.selection.filter { !g.scene.isGone($0.index) }); e.fill(e.canvas.selected) }
     if !dirty.isNull { e.canvas.invalidate(dirty) }
     e.canvas.drawSelection(); e.showStatus()
     rows += mine.map(\.node); if mine.contains(where: \.list) { structure = true }
-    if mine.contains(where: { $0.node === e.canvas.selected }) { stale = true }
+    if mine.contains(where: { s in e.canvas.selection.contains { $0 === s.node } }) { stale = true }
     if !waiting, structure || stale || !rows.isEmpty { waiting = true; later() }
   }
   private func later(_ tries: Int = 0) {
@@ -118,8 +118,8 @@ final class AgentEdits {
         if structure {
           let was = e.quiet, view = e.layers.enclosingScrollView?.contentView.bounds.origin; e.quiet = true
           if e.found != nil { e.find(e.search.value) } else { e.layers.reloadData(); e.showCount() }
-          let r = e.canvas.selected.map { e.layers.row(forItem: $0) } ?? -1
-          if r >= 0 { e.layers.selectRowIndexes([r], byExtendingSelection: false) } else { e.layers.deselectAll(nil) }
+          let r = IndexSet(e.canvas.selection.map { e.layers.row(forItem: $0) }.filter { $0 >= 0 })
+          if !r.isEmpty { e.layers.selectRowIndexes(r, byExtendingSelection: false) } else { e.layers.deselectAll(nil) }
           if let view, let s = e.layers.enclosingScrollView { s.contentView.scroll(to: view); s.reflectScrolledClipView(s.contentView) }
           e.quiet = was
         } else { var seen = Set<ObjectIdentifier>(); for n in rows where seen.insert(ObjectIdentifier(n)).inserted { if e.layers.row(forItem: n) >= 0 { e.layers.reloadItem(n) } } }
@@ -137,21 +137,21 @@ final class AgentEdits {
 
   // Finding layers. Main thread, holding the document.
   private func live(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool = false) throws -> (Node, Int) {
-    if id.hasPrefix("$") { guard let k = Int(id.dropFirst()), let n = made[k] else { throw Refusal("\(id.prefix(20)) does not point to a layer made earlier in this batch.") }; return n }
+    if id.hasPrefix("$") { guard let k = Int(id.dropFirst()), let n = made[k] else { throw AgentRefusal("\(id.prefix(20)) does not point to a layer made earlier in this batch.") }; return n }
     let steps = id.hasPrefix("I") ? id.dropFirst().split(separator: ";", omittingEmptySubsequences: false).map(String.init) : [id]
-    if steps.count > 1, !view { throw Refusal("Layer \(id.prefix(80)) is inside a component instance, so it can't be changed. Change the main component, or the instance itself.") }
-    guard let i = Scene.guid(steps[0]).flatMap(g.scene.position), let (chain, page) = g.scene.climb(i) else { throw Refusal("There is no layer \(id.prefix(80)). It may have been deleted.") }
+    if steps.count > 1, !view { throw AgentRefusal("Layer \(id.prefix(80)) is inside a component instance, so it can't be changed. Change the main component, or the instance itself.") }
+    guard let i = Scene.guid(steps[0]).flatMap(g.scene.position), let (chain, page) = g.scene.climb(i) else { throw AgentRefusal("There is no layer \(id.prefix(80)). It may have been deleted.") }
     if page != editor.pageIndex, others[page] == nil { others[page] = try g.scene.page(page) }
-    guard var n = page == editor.pageIndex ? editor.canvas.page : others[page] else { throw Refusal("That page isn't ready yet.") }
-    for k in chain.reversed().dropFirst() { guard let next = n.children.first(where: { $0.index == k }) else { throw Refusal("Layer \(id.prefix(80)) could not be reached.") }; n = next }
+    guard var n = page == editor.pageIndex ? editor.canvas.page : others[page] else { throw AgentRefusal("That page isn't ready yet.") }
+    for k in chain.reversed().dropFirst() { guard let next = n.children.first(where: { $0.index == k }) else { throw AgentRefusal("Layer \(id.prefix(80)) could not be reached.") }; n = next }
     for s in steps.dropFirst() {
       var q = n.children, k = 0, hit: Node?; let want = Scene.guid(s)
       while k < q.count, k < 20_000 { let x = q[k]; k += 1; if g.scene.guid(of: x.index) == want { hit = x; break }; if x.p.type != "INSTANCE" { q += x.children } }
-      guard let hit else { throw Refusal("There is no layer \(id.prefix(80)).") }; n = hit }
+      guard let hit else { throw AgentRefusal("There is no layer \(id.prefix(80)).") }; n = hit }
     return (n, page)
   }
   private func hex(_ s: String) throws -> [CGFloat] {
-    guard let c = ColorField.parse(s)?.usingColorSpace(.sRGB) else { throw Refusal("\"\(s.prefix(30))\" is not a hex colour such as #1A73E8.") }; return [c.redComponent, c.greenComponent, c.blueComponent] }
+    guard let c = ColorField.parse(s)?.usingColorSpace(.sRGB) else { throw AgentRefusal("\"\(s.prefix(30))\" is not a hex colour such as #1A73E8.") }; return [c.redComponent, c.greenComponent, c.blueComponent] }
 
   /// Makes one change. Steps are added as they happen, so a failure part way can be taken back.
   private func one(_ g: Engine, _ tool: String, _ a: JSON, _ made: [Int: (Node, Int)], _ steps: inout [Step], _ dirty: inout CGRect) throws -> Outcome {
@@ -159,26 +159,26 @@ final class AgentEdits {
     func num(_ k: String) -> CGFloat? { (a[k] as? NSNumber).map { CGFloat($0.doubleValue) } }
     if tool == "create_layer" {
       let here = Scene.name(s.guid(of: s.pages[editor.pageIndex])), (parent, page) = try live(g, a["parent"] as? String ?? here, made), kind = parent.p.type ?? ""
-      guard kind == "CANVAS" || ["FRAME", "SECTION"].contains(kind) && (parent.p.stack ?? 0) == 0 && parent.p.resizeToFit != true else { throw Refusal("New layers can go on a page, or in a frame or section that isn't a group and doesn't use auto layout.") }
+      guard kind == "CANVAS" || ["FRAME", "SECTION"].contains(kind) && (parent.p.stack ?? 0) == 0 && parent.p.resizeToFit != true else { throw AgentRefusal("New layers can go on a page, or in a frame or section that isn't a group and doesn't use auto layout.") }
       let type = a["type"] as? String ?? "", color = try (a["color"] as? String).map(hex), name = a["name"] as? String ?? ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
       let n = try s.create(type == "RECTANGLE" ? "ROUNDED_RECTANGLE" : type, name: name, in: parent, frame: CGRect(x: num("x") ?? 0, y: num("y") ?? 0, width: num("width") ?? 100, height: num("height") ?? 100))
       steps.append(added(n, page)); if let color { steps.append(edited(n, page, try s.edit(n, .paint(.fills, .color(0, color))))) }
       mark(n, page, &dirty); return Outcome(node: n, page: page, steps: steps)
     }
     let (n, page) = try live(g, a["id"] as? String ?? "", made), t = n.p.transform ?? .identity, size = n.p.size ?? .zero, type = n.p.type ?? ""
-    guard type != "CANVAS" else { throw Refusal("That is a page. Pages can't be changed yet.") }
-    guard !s.isGone(n.index) else { throw Refusal("That layer has been deleted.") }
+    guard type != "CANVAS" else { throw AgentRefusal("That is a page. Pages can't be changed yet.") }
+    guard !s.isGone(n.index) else { throw AgentRefusal("That layer has been deleted.") }
     var out = Outcome(node: n, page: page, steps: [])
     let isBox = Painter.boxes.contains(type), stacked = (n.parent?.p.stack ?? 0) > 0
     mark(n, page, &dirty); defer { mark(n, page, &dirty) }
     func make(_ e: Edit) throws { steps.append(edited(n, page, try s.edit(n, e))) }
     switch tool {
     case "move_layer":
-      guard num("x") != nil || num("y") != nil else { throw Refusal("Give x, y or both.") }
+      guard num("x") != nil || num("y") != nil else { throw AgentRefusal("Give x, y or both.") }
       try make(.move(CGPoint(x: num("x") ?? t.tx, y: num("y") ?? t.ty))); if stacked { out.notes.append("Its parent uses auto layout, so other apps may move it back.") }
     case "resize_layer":
-      guard num("width") != nil || num("height") != nil else { throw Refusal("Give width, height or both.") }
-      guard editor.canvas.canResize(n) else { throw Refusal((n.p.stack ?? 0) > 0 ? "Frames with auto layout can't be resized yet." : n.p.resizeToFit == true ? "Groups can't be resized yet." : ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(type) ? "Rotated or flipped layers can't be resized yet." : "\(AgentReads.type(type)) layers can't be resized yet.") }
+      guard num("width") != nil || num("height") != nil else { throw AgentRefusal("Give width, height or both.") }
+      guard editor.canvas.canResize(n) else { throw AgentRefusal((n.p.stack ?? 0) > 0 ? "Frames with auto layout can't be resized yet." : n.p.resizeToFit == true ? "Groups can't be resized yet." : ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(type) ? "Rotated or flipped layers can't be resized yet." : "\(AgentReads.type(type)) layers can't be resized yet.") }
       try make(.resize(CGSize(width: num("width") ?? size.width, height: num("height") ?? size.height))); if stacked { out.notes.append("Its parent uses auto layout. The layers next to it have not moved.") }
     case "rotate_layer": try make(.transform(editor.turned(t, size, (num("degrees") ?? 0) - CGFloat(angle(t)))))
     case "flip_layer": let h = a["direction"] as? String == "horizontal"; try make(.transform(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? size.width : 0, ty: h ? 0 : size.height).concatenating(t)))
@@ -186,11 +186,11 @@ final class AgentEdits {
     case "set_visible": try make(.visible(a["visible"] as? Bool ?? true))
     case "rename_layer": try make(.rename((a["name"] as? String ?? "").replacingOccurrences(of: "\0", with: "")))
     case "set_corner_radius":
-      guard isBox, !["SECTION", "ELLIPSE"].contains(type) else { throw Refusal("\(AgentReads.type(type)) layers don't have corners to round.") }
+      guard isBox, !["SECTION", "ELLIPSE"].contains(type) else { throw AgentRefusal("\(AgentReads.type(type)) layers don't have corners to round.") }
       try make(.radius(num("radius") ?? 0))
     case "set_fill", "set_stroke": try paint(n, type, tool == "set_fill" ? .fills : .strokes, a, isBox, make, &out)
     case "duplicate_layer":
-      guard s.canCopy(n) else { throw Refusal("Main components and sections, or layers holding them, can't be copied yet.") }
+      guard s.canCopy(n) else { throw AgentRefusal("Main components and sections, or layers holding them, can't be copied yet.") }
       let c = try s.duplicate(n, offset: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); steps.append(added(c, page)); mark(c, page, &dirty); out.node = c
     case "delete_layer":
       steps.append(removed(n, page, try s.remove(n))); out.gone = true
@@ -199,27 +199,27 @@ final class AgentEdits {
       let to = a["to"] as? String ?? ""
       if let old = try s.reorder(n, up: to == "front" || to == "forward", all: to == "front" || to == "back") { steps.append(moved(n, page, old)) } else { out.notes.append("It was already there.") }
       if stacked { out.notes.append("Its parent uses auto layout, so order also sets position. Other apps may move it.") }
-    default: throw Refusal("There is no tool called \(tool.prefix(60)).") }
+    default: throw AgentRefusal("There is no tool called \(tool.prefix(60)).") }
     return out
   }
   private func paint(_ n: Node, _ type: String, _ list: PaintList, _ a: JSON, _ isBox: Bool, _ make: (Edit) throws -> Void, _ out: inout Outcome) throws {
-    guard type != "SECTION" else { throw Refusal("Section colours can't be changed yet.") }
+    guard type != "SECTION" else { throw AgentRefusal("Section colours can't be changed yet.") }
     func now() -> [Paint] { (list == .fills ? n.p.fills : n.p.strokes) ?? [] }
     let what = list == .fills ? "fill" : "stroke", action = a["action"] as? String ?? "set", color = try (a["color"] as? String).map(hex), opacity = (a["opacity"] as? NSNumber).map { CGFloat($0.doubleValue) }, visible = a["visible"] as? Bool, weight = (a["weight"] as? NSNumber).map { CGFloat($0.doubleValue) }
-    if weight != nil, !isBox { throw Refusal("The stroke width of \(AgentReads.type(type)) layers can't be changed yet.") }
-    guard action != "set" || color != nil || opacity != nil || visible != nil || weight != nil else { throw Refusal("Say what to change: color, opacity\(list == .strokes ? ", weight" : "") or visible.") }
+    if weight != nil, !isBox { throw AgentRefusal("The stroke width of \(AgentReads.type(type)) layers can't be changed yet.") }
+    guard action != "set" || color != nil || opacity != nil || visible != nil || weight != nil else { throw AgentRefusal("Say what to change: color, opacity\(list == .strokes ? ", weight" : "") or visible.") }
     let paints = now(); var at = a["index"] as? Int ?? paints.firstIndex { $0.type == 0 }
-    if a["index"] != nil, action != "add", !paints.indices.contains(at!) { throw Refusal("There is no \(what) \(at!). This layer has \(paints.count).") }
+    if a["index"] != nil, action != "add", !paints.indices.contains(at!) { throw AgentRefusal("There is no \(what) \(at!). This layer has \(paints.count).") }
     let linked = (list == .fills ? n.p.fillStyle : n.p.strokeStyle) != nil || at.map { paints.indices.contains($0) && paints[$0].colorVar != nil } ?? false
     if action == "remove" {
-      guard let at = at ?? (paints.count == 1 ? 0 : nil) else { throw Refusal(paints.isEmpty ? "This layer has no \(what)." : "Say which \(what) to remove, with index.") }
+      guard let at = at ?? (paints.count == 1 ? 0 : nil) else { throw AgentRefusal(paints.isEmpty ? "This layer has no \(what)." : "Say which \(what) to remove, with index.") }
       try make(.paint(list, .remove(at)))
     } else if action == "add" || color != nil || opacity != nil || visible != nil {
       if action == "add" || at == nil {
-        guard action == "add" || color != nil else { throw Refusal(paints.isEmpty ? "This layer has no \(what) yet. Give a color to add one." : "This layer has no solid \(what). Say which one to change, with index.") }
+        guard action == "add" || color != nil else { throw AgentRefusal(paints.isEmpty ? "This layer has no \(what) yet. Give a color to add one." : "This layer has no solid \(what). Say which one to change, with index.") }
         try make(.paint(list, .add)); at = now().count - 1 }
       guard let at else { return }
-      if let color { guard now()[at].type == 0 else { throw Refusal("That \(what) is a gradient or picture, so its colour can't be changed yet. Add a new one, or remove it first.") }; try make(.paint(list, .color(at, color))) }
+      if let color { guard now()[at].type == 0 else { throw AgentRefusal("That \(what) is a gradient or picture, so its colour can't be changed yet. Add a new one, or remove it first.") }; try make(.paint(list, .color(at, color))) }
       if let opacity { try make(.paint(list, .opacity(at, opacity))) }
       if let visible { try make(.paint(list, .visible(at, visible))) }
       if linked, action == "set" { out.notes.append("The \(what) was linked to a variable or style\(color != nil ? " and is now a plain colour" : "").") }

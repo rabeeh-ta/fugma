@@ -19,6 +19,7 @@ if a.count > 2, a[2] == "outline" {   // figtool file outline : one checksum ove
   for b in doc.blobs { add(UInt64(b.lowerBound)); add(UInt64(b.upperBound)) }
   print("nodes", doc.nodes.count, "blobs", doc.blobs.count, "checksum", String(h, radix: 16), "pages", scene.pages); exit(0) }
 if a.count > 2, ["find", "findcheck", "library"].contains(a[2]) { browse(a, scene); exit(0) }
+if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool file arrangetest page out.fig [rounds] | pastetest page out.fig other.fig
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }
 if a[2] == "fuzz" {   // figtool file fuzz rounds : damaged copies, in memory, must be refused or drawn, never crash
   var rng = SystemRandomNumberGenerator(), refused = 0, drawn = 0, late = 0
@@ -69,6 +70,10 @@ if a[2] == "toolstest" {   // figtool file toolstest nodeIndex out.fig : every e
   print("rotation:", near(m.transform!.b, turn.b) && near(m.transform!.tx, 40), "| radius:", m.radii ?? [], "| fills:", n0, "->", f.count, "| new fill:", f.last.map { near($0.color[1], 0.5) && near($0.opacity, 0.5) && !$0.visible } ?? false, "| strokes:", k0, "->", m.strokes?.count ?? 0, "weight", m.strokeWeight ?? 0)
   try scene.edit(n, .paint(.fills, .remove(n0))); print("remove fill:", (n.p.fills ?? []).count == n0)
   var changed = 0; for k in d2.nodes.indices where d2.message[d2.nodes[k]] != doc.message[doc.nodes[k]] { changed += 1 }; print("layers changed:", changed); exit(0) }
+if a[2] == "orders" {   // figtool file orders : which characters layer order keys use
+  var used = [Int](repeating: 0, count: 256), first = used, last = used; for h in scene.heads { let k = Array(h.order.utf8); for c in k { used[Int(c)] += 1 }; if let c = k.first { first[Int(c)] += 1 }; if let c = k.last { last[Int(c)] += 1 } }
+  func say(_ n: String, _ u: [Int]) { let r = u.indices.filter { u[$0] > 0 }; print(n, r.first ?? 0, "to", r.last ?? 0, "| spaces:", u[32], "| '!':", u[33]) }
+  say("any", used); say("first", first); say("last", last); let pg = try scene.page(0); print("lowest on page 0:", pg.children.prefix(3).map { Array(scene.heads[$0.index].order.utf8) }); exit(0) }
 if a[2] == "structtest" {   // figtool file structtest page out.fig : add, copy, reorder, remove, undo, reopen
   let pg = try scene.page(Int(a[3])!), before = pg.children.map(\.index), total = doc.nodes.count
   let r = try scene.create("ROUNDED_RECTANGLE", name: "New box", in: pg, frame: CGRect(x: 10, y: 20, width: 300, height: 200)), e = try scene.create("ELLIPSE", name: "New oval", in: pg, frame: CGRect(x: 50, y: 60, width: 80, height: 90))

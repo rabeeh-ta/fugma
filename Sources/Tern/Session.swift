@@ -11,7 +11,7 @@ final class Session {
   let url: URL; var title: String { url.deletingPathExtension().lastPathComponent }
   var engine: Engine?, page: Node?, pageIndex = 0, pages: [String] = [], complete = false, reading = false, seen = false
   var origin = CGPoint.zero, zoom: CGFloat = 1
-  var selected: Node?, undo = UndoManager(), unsaved = false, exported = false, revision = 0, exporting = 0
+  var selected: [Node] = [], undo = UndoManager(), unsaved = false, exported = false, revision = 0, exporting = 0
   var colours: [NSColor] = [], coloursOf: Node?
   /// Paths of layer indices, which survive a sleep: the selected layer and the open rows of the list.
   var chosen: [Int] = [], open: [[Int]] = [], listTop: CGFloat = 0
@@ -20,6 +20,8 @@ final class Session {
   /// Where to go once the page is there.
   var goal: [Int]?, goalFits = true, whole: CGRect?
   var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?, lastSeen = Date()
+  /// Layers copied from this file can still be pasted once it is closed or asleep.
+  func packClip() { if let c = Clip.ready, c.engine === engine { c.pack() } }
   let queue = DispatchQueue(label: "tern.search", qos: .userInitiated)
   init(_ u: URL) { url = u; Self.made += 1; id = Self.made }
   static func stamp(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
@@ -29,7 +31,7 @@ final class Session {
   static func find(_ path: [Int], in page: Node) -> Node? { var n: Node?; for i in path { guard let k = (n ?? page).children.first(where: { $0.index == i }) else { break }; n = k }; return n }
   /// Can be read from disk again without losing anything.
   var canSleep: Bool { engine != nil && !unsaved && !undo.canUndo && !undo.canRedo && !reading && exporting == 0 && engine?.scene.doc.hasChanges != true }
-  func sleep() { if let n = selected { chosen = Self.path(n) }; engine?.stop(); engine = nil; page = nil; selected = nil; search = nil; searchAt = -1; library = nil; coloursOf = nil; undo.removeAllActions(); complete = false }
+  func sleep() { if let n = selected.last { chosen = Self.path(n) }; packClip(); engine?.stop(); engine = nil; page = nil; selected = []; search = nil; searchAt = -1; library = nil; coloursOf = nil; undo.removeAllActions(); complete = false }
 }
 
 /// Why a file cannot be shown, in words, and what can be done about it.

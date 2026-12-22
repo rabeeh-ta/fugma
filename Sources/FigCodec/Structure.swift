@@ -3,25 +3,26 @@ import CoreGraphics
 
 /// Adding, removing, copying and reordering layers. An empty record means "not in the file".
 extension Scene {
-  /// A position key strictly between two others, using the format's printable-ASCII ordering.
+  /// A position key strictly between two others, using the format's printable-ASCII ordering. A space is the lowest
+  /// character: real files use it inside a key but never at its end.
   static func between(_ a: String, _ b: String?) -> String {
     let lo = Array(a.utf8), hi = b.map { Array($0.utf8) }
     var out: [UInt8] = [], i = 0, bounded = hi != nil
     while true {
       let l = i < lo.count ? Int(lo[i]) : 32, h = bounded ? (i < hi!.count ? Int(hi![i]) : 127) : 127
       if h - l > 1 { out.append(UInt8((l + h) / 2)); return String(decoding: out, as: UTF8.self) }
-      out.append(UInt8(max(l, 33))); if h != l { bounded = false }; i += 1
+      out.append(UInt8(l)); if h != l { bounded = false }; i += 1
     }
   }
-  private func parentField(_ parent: GUID, _ order: String) -> Data {
+  func parentField(_ parent: GUID, _ order: String) -> Data {
     var w = Writer(); w.uint(Int(parent >> 32)); w.uint(Int(parent & 0xffffffff)); w.string(order); return w.d
   }
-  private func fresh() -> GUID { if nextLocal == 0 { nextSession = (doc.columns.guid.lazy.map { $0 >> 32 }.max() ?? 0) + 1 }; nextLocal += 1; return nextSession << 32 | nextLocal }
-  private func enlist(_ i: Int) { let h = heads[i]; if byGUID[h.guid] == nil { byGUID[h.guid] = i }; var k = kids[h.parent] ?? []; let at = k.firstIndex { h.order.utf8.lexicographicallyPrecedes(heads[$0].order.utf8) } ?? k.count; k.insert(i, at: at); kids[h.parent] = k }
+  func fresh() -> GUID { if nextLocal == 0 { nextSession = (doc.columns.guid.lazy.map { $0 >> 32 }.max() ?? 0) + 1 }; nextLocal += 1; return nextSession << 32 | nextLocal }
+  func enlist(_ i: Int) { let h = heads[i]; if byGUID[h.guid] == nil { byGUID[h.guid] = i }; var k = kids[h.parent] ?? []; let at = k.firstIndex { h.order.utf8.lexicographicallyPrecedes(heads[$0].order.utf8) } ?? k.count; k.insert(i, at: at); kids[h.parent] = k }
   private func delist(_ i: Int) { kids[heads[i].parent]?.removeAll { $0 == i } }
 
   /// Adds a record and returns its index.
-  private func append(_ bytes: Data, _ h: Head) -> Int { let i = doc.addSlot(); doc.edits[i] = bytes; appendHead(h); enlist(i); return i }
+  func append(_ bytes: Data, _ h: Head) -> Int { let i = doc.addSlot(); doc.edits[i] = bytes; appendHead(h); enlist(i); return i }
   func typeID(_ n: String) throws -> Int { guard let v = doc.schema.defs[doc.schema.index["NodeType"]!].fields.first(where: { $0.name == n }) else { throw FigError.badSchema(n) }; return v.id }
 
   /// Draws a new frame, rectangle or ellipse on top of `parent`.
@@ -37,7 +38,7 @@ extension Scene {
     let i = append(bytes, Head(guid: id, parent: pg, order: order, type: try typeID(type), name: name))
     let n = try layer(i); parent.children.append(n); return n
   }
-  private func family(_ i: Int) -> [Int] { [i] + (kids[heads[i].guid] ?? []).flatMap(family) }
+  func family(_ i: Int) -> [Int] { [i] + (kids[heads[i].guid] ?? []).flatMap(family) }
   public func canCopy(_ n: Node) -> Bool { !n.insideInstance && n.p.type != "CANVAS" && !family(n.index).contains { ["SYMBOL", "SECTION"].contains(typeNames[heads[$0].type] ?? "") } }
 
   /// Copies a layer and everything in it, placed directly above the original.

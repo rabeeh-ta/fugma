@@ -24,9 +24,9 @@ struct AgentReads {
     }
   }
   private func once<T>(_ f: () throws -> T) rethrows -> T { try engine.sync { try scene.passing(f) } }
-  private func found(_ id: String) throws -> Scene.Found { guard let f = try scene.lookUp(id) else { throw Refusal("There is no layer \(id.prefix(80)). It may have been deleted. Use search or get_tree to find it.") }; return f }
+  private func found(_ id: String) throws -> Scene.Found { guard let f = try scene.lookUp(id) else { throw AgentRefusal("There is no layer \(id.prefix(80)). It may have been deleted. Use search or get_tree to find it.") }; return f }
   private func text(_ o: JSON) -> JSON { Wire.text(String(decoding: Wire.encode(o), as: UTF8.self)) }
-  private func offset(_ a: JSON) throws -> Int { guard let c = a["cursor"] as? String else { return 0 }; guard let n = Int(c), n >= 0 else { throw Refusal("That cursor is not one Tern gave out.") }; return n }
+  private func offset(_ a: JSON) throws -> Int { guard let c = a["cursor"] as? String else { return 0 }; guard let n = Int(c), n >= 0 else { throw AgentRefusal("That cursor is not one Tern gave out.") }; return n }
 
   func run(_ name: String, _ a: JSON) throws -> JSON {
     switch name {
@@ -46,7 +46,7 @@ struct AgentReads {
     case "get_selection": return try selection()
     case "get_screenshot": return try picture(a)
     case "show_user": return try agents.edits.reveal(agent, engine, a["id"] as? String ?? "")
-    default: throw Refusal("There is no tool called \(name.prefix(80)).") }
+    default: throw AgentRefusal("There is no tool called \(name.prefix(80)).") }
   }
   private func page(_ n: Int) -> JSON { scene.pages.indices.contains(n) ? ["id": Scene.name(scene.guid(of: scene.pages[n])), "name": scene.title(scene.pages[n])] : [:] }
 
@@ -96,13 +96,13 @@ struct AgentReads {
   // Search
   private func search(_ a: JSON) throws -> JSON {
     let q = (a["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), place = a["where"] as? String ?? "any", want = a["type"] as? String, limit = a["limit"] as? Int ?? 50, from = try offset(a)
-    guard !q.isEmpty || want != nil else { throw Refusal("Give some words to look for, a type, or both.") }
+    guard !q.isEmpty || want != nil else { throw AgentRefusal("Give some words to look for, a type, or both.") }
     let raw = want.map { t in ["COMPONENT": "SYMBOL", "RECTANGLE": "ROUNDED_RECTANGLE", "POLYGON": "REGULAR_POLYGON", "GROUP": "FRAME", "COMPONENT_SET": "FRAME"][t] ?? t }
     agents.show(agent, q.isEmpty ? "Searching" : "Searching for “\(q.prefix(40))”")
     var stack: [(Int, Int)] = [], n = 0, out: [JSON] = [], more = false, first: (Int, CGRect)?
     try once {
       let all = scene.pages.indices.map { (scene.pages[$0], $0) }
-      if let id = a["page"] as? String { guard let p = all.first(where: { Scene.name(scene.guid(of: $0.0)) == id }) else { throw Refusal("There is no page \(id.prefix(80)). Call list_pages.") }; stack = [p] } else { stack = all.reversed() } }
+      if let id = a["page"] as? String { guard let p = all.first(where: { Scene.name(scene.guid(of: $0.0)) == id }) else { throw AgentRefusal("There is no page \(id.prefix(80)). Call list_pages.") }; stack = [p] } else { stack = all.reversed() } }
     func has(_ s: String) -> Bool { s.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     let whole = try turns {
       guard let (i, p) = stack.popLast() else { return false }
@@ -258,9 +258,9 @@ struct AgentReads {
   }
 
   private func selection() throws -> JSON {
-    let (page, view, zoom, sel) = DispatchQueue.main.sync { let c = agents.editor.canvas; return (agents.editor.pageIndex, c.visiblePage, c.zoom, c.selected) }
+    let (page, view, zoom, all) = DispatchQueue.main.sync { let c = agents.editor.canvas; return (agents.editor.pageIndex, c.visiblePage, c.zoom, c.selection) }
     var o: JSON = ["view": box(view), "zoom_percent": tidy(zoom * 100)]
-    try once { o["page"] = self.page(page); if let sel, !scene.isGone(sel.index) { o["selected"] = try details(found(scene.id(sel))) } else { o["selected"] = NSNull() } }
+    try once { o["page"] = self.page(page); let live = all.filter { !scene.isGone($0.index) }; if live.count > 1 { o["selected_ids"] = live.prefix(500).map { scene.id($0) }; o["selected_count"] = live.count }; if let sel = live.last { o["selected"] = try details(found(scene.id(sel))) } else { o["selected"] = NSNull() } }
     agents.show(agent, "Looking at your selection"); return text(o)
   }
 
@@ -268,14 +268,14 @@ struct AgentReads {
     let id = a["id"] as? String ?? ""
     let (pic, scale, f) = try once { () -> (StripPicture, CGFloat, Scene.Found) in
       let f = try found(id), isPage = f.node.p.type == "CANVAS", b = isPage ? Painter.bounds(f.node) : f.node.pageFrame, long = max(b.width, b.height)
-      if f.node.p.visible == false { throw Refusal("That layer is hidden, so its picture would be empty.") }
-      guard !b.isNull, long > 0 else { throw Refusal("There is nothing to draw in \(id.prefix(80)).") }
+      if f.node.p.visible == false { throw AgentRefusal("That layer is hidden, so its picture would be empty.") }
+      guard !b.isNull, long > 0 else { throw AgentRefusal("There is nothing to draw in \(id.prefix(80)).") }
       let s = min((a["scale"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? min(2, 1568 / long), 4096 / long)
-      guard let p = StripPicture(engine.painter, f, scale: s) else { throw Refusal("That layer is too small or too thin to draw at this scale. Try a larger scale.") }; return (p, s, f) }
+      guard let p = StripPicture(engine.painter, f, scale: s) else { throw AgentRefusal("That layer is too small or too thin to draw at this scale. Try a larger scale.") }; return (p, s, f) }
     agents.show(agent, "Looking at “\(f.node.p.name ?? "")”", page: f.page, f.node.p.type == "CANVAS" ? [] : [f.box])
     // One strip at a time, so the person can keep working while a large layer is drawn.
     while once({ autoreleasepool { pic.step() } }) { usleep(400) }
-    guard let d = pic.png() else { throw Refusal("Tern couldn't make that picture.") }
+    guard let d = pic.png() else { throw AgentRefusal("Tern couldn't make that picture.") }
     return ["content": [["type": "image", "data": d.base64EncodedString(), "mimeType": "image/png"], ["type": "text", "text": String(decoding: Wire.encode(["id": id, "width": pic.width, "height": pic.height, "scale_percent": tidy(scale * 100)]), as: UTF8.self)]], "isError": false]
   }
 }

@@ -17,9 +17,11 @@ public final class Painter {
 
   func path(_ blob: Int) -> CGPath? {
     if let p = paths[blob] { return p }
-    guard blob >= 0, blob < scene.doc.blobs.count else { return nil }
-    let range = scene.doc.blobs[blob], out = CGMutablePath()
-    let ok: Bool = scene.doc.message.withUnsafeBytes { raw in
+    guard blob >= 0 else { return nil }
+    let old = blob < scene.doc.blobs.count, out = CGMutablePath()
+    guard let own = old ? scene.doc.message : scene.doc.blobRecord(blob) else { return nil }
+    let range = old ? scene.doc.blobs[blob] : 0..<own.count
+    let ok: Bool = own.withUnsafeBytes { raw in
       var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: range.upperBound, pos: range.lowerBound)
       guard (try? r.varuint()) != nil else { return false }
       func pt() -> CGPoint? {

@@ -59,7 +59,7 @@ extension Scene {
         if !changes.keys.contains(f.name) { w.d.append(base + s, count: r.pos - s) }
       }
       for (name, v) in changes.sorted(by: { $0.key < $1.key }) { if let v { w.uint(try fieldID("NodeChange", name)); w.d.append(v) } }
-      w.uint(0)
+      w.uint(0); w.d = try alsoOwn(i, w.d, changes)
       return try w.d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q, w.d) }
     }
     doc.edits[i] = w.d; cache[i] = fresh; tables[i] = nil
@@ -147,7 +147,8 @@ extension Scene {
     var written = 0, dir = Data(), count = 0
     func send(_ d: Data) throws { try file.write(contentsOf: d); written += d.count }
     func put(_ d: inout Data, _ v: Int, _ n: Int) { for s in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (8 * s))) } }
-    for name in src.entries.keys.sorted(by: { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }) {
+    let names = Array(src.entries.keys) + Array(src.added.keys)
+    for name in names.sorted(by: { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }) {
       try autoreleasepool {
         let body = name == "canvas.fig" ? try doc.encodeCanvas(changes) : try src.read(name) ?? Data()
         let crc = Int(crc32(body)), at = written, path = Data(name.utf8)

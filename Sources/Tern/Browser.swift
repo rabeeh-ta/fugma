@@ -72,7 +72,7 @@ final class Browser: NSObject {
   private func stash() {
     guard let s = session else { return }; stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
-    if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selected; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
+    if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
     if s.complete { let l = editor.layers; s.open = (0..<l.numberOfRows).compactMap { l.item(atRow: $0) as? Node }.filter { l.isItemExpanded($0) }.map(Session.path); s.listTop = l.enclosingScrollView?.contentView.bounds.minY ?? 0 }
     if c.idle, s.complete, let k = c.keep() { s.tiles = k; s.picture = nil
@@ -92,7 +92,7 @@ final class Browser: NSObject {
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
       if let k = s.tiles { c.restore(k) } else { c.show(preview: s.picture) }; s.tiles = nil; s.picture = nil
       e.layers.reloadData(); e.showCount(); if s.complete { reopen(s, p); listTop(s) }
-      c.selected = s.selected; if s.selected != nil { e.reveal(s.selected); listTop(s) }; e.fill(s.selected); c.arrange(); e.window.makeFirstResponder(c); showLibrary()
+      c.select(s.selected); if let n = c.selected { e.reveal(n); listTop(s) }; e.fill(c.selected); c.arrange(); e.window.makeFirstResponder(c); showLibrary()
     } else {
       e.fill(nil); e.layers.reloadData(); e.showCount()
       if let im = s.picture { e.canvas.show(preview: im) } else if !s.seen, let b = LastView.base(s.url), let src = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil) { e.canvas.show(preview: CGImageSourceCreateImageAtIndex(src, 0, nil)); e.mark("last view shown") }
@@ -143,7 +143,7 @@ final class Browser: NSObject {
       switch a.runModal() { case .alertSecondButtonReturn: editor.export(); return; case .alertThirdButtonReturn: break; default: return }
     }
     let active = s === session; if active { stash() }
-    s.engine?.stop(); s.engine = nil; s.page = nil; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url)
+    s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url)
     if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs()
   }
   @objc func reopenTab() { while let u = closed.popLast() { if FileManager.default.fileExists(atPath: u.path) { open(u); return } }; NSSound.beep() }

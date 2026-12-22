@@ -19,9 +19,13 @@ final class Driver {
     if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { NSApp.postEvent(e, atStart: false) }
   }
   static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
-    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "n": (45, "n"), "p": (35, "p"), "w": (13, "w"), "t": (17, "t"), "\\": (42, "\\"), "?": (44, "?"), "pageup": (116, "\u{F72C}"), "pagedown": (121, "\u{F72D}")]
+    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "n": (45, "n"), "p": (35, "p"), "w": (13, "w"), "t": (17, "t"), "\\": (42, "\\"), "?": (44, "?"), "pageup": (116, "\u{F72C}"), "pagedown": (121, "\u{F72D}")]
   func key(_ k: String, _ f: NSEvent.ModifierFlags) {
     let c = Self.codes[k] ?? (0xFFFF, k)
+    // Shifted shortcuts come from the system itself, which works out the characters just as it does for a keyboard.
+    if f.contains(.shift), f.contains(.command), c.0 != 0xFFFF {
+      for down in [true, false] { if let g = CGEvent(keyboardEventSource: nil, virtualKey: c.0, keyDown: down) { g.flags = CGEventFlags(rawValue: UInt64(f.rawValue)); if let e = NSEvent(cgEvent: g) { NSApp.postEvent(e, atStart: false) } } }
+      return }
     for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
   }
   func next() {
@@ -62,13 +66,14 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
-    default: if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) { pause = p } else { log += "?? \(line)\n" } }
+    default: if arrange(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
     if held || (!editor.canvas.idle && n < 40) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.settle(line, n + 1) }; return }
     let s = editor.canvas.selected, f = s?.pageFrame ?? .zero
     log += String(format: "%@  ->  sel=%@ [%.0f,%.0f %.0fx%.0f] zoom=%.0f%% edited=%@ focus=%@ stall=%.0fms active=%@ tool=%@\n", line, s.map { "\($0.p.type ?? "?") '\($0.p.name ?? "")'\($0.insideInstance ? " (in component)" : "")" } ?? "none", f.minX, f.minY, f.width, f.height, editor.canvas.zoom * 100, editor.unsaved ? "yes" : "no", String(describing: type(of: editor.window.firstResponder ?? editor.window)), worst * 1000, NSApp.isActive && editor.window.isKeyWindow ? "yes" : "NO", editor.canvas.shape ?? "move")
+    try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8)   // kept up to date, in case a step never ends
     if !editor.canvas.distances.isEmpty { log += "   distances: \(editor.canvas.distances)\n" }
     next()
   }

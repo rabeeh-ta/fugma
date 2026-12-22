@@ -30,12 +30,15 @@ public struct PropsData {
   public var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, fillStyle: GUID?, strokeStyle: GUID?, styleID: Int?
   public var radii: [CGFloat]?, strokeWeight: CGFloat?
   public var font: [String]?, fontSize: CGFloat?, stack: Int?, gap: CGFloat?
+  /// Placed by hand inside a frame that arranges its other layers.
+  public var absolute: Bool?
   public var assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?
   mutating func merge(_ o: PropsData) {
     if let v = o.font { font = v }
     if let v = o.fontSize { fontSize = v }
     if let v = o.stack { stack = v }
     if let v = o.gap { gap = v }
+    if let v = o.absolute { absolute = v }
     if let v = o.radii { radii = v }
     if let v = o.strokeWeight { strokeWeight = v }
     if let v = o.name { name = v }
@@ -144,18 +147,18 @@ public final class Scene {
   public struct Head { public var guid: GUID = 0, parent: GUID = 0, order = "", type = 0, name = "" }
   /// One entry per node. Names are read from the message when asked for, not stored.
   public struct Heads: RandomAccessCollection {
-    let doc: FigDocument, more: [Head], moved: [Int: String]
+    let doc: FigDocument, more: [Head], moved: [Int: String], parents: [Int: GUID]
     public var startIndex: Int { 0 }
     public var endIndex: Int { doc.columns.guid.count + more.count }
     public subscript(i: Int) -> Head {
       let c = doc.columns, n = c.guid.count
       if i >= n { return more[i - n] }
-      return Head(guid: c.guid[i], parent: c.parent[i], order: moved[i] ?? doc.text(at: c.order[i]), type: Int(c.type[i]), name: doc.text(at: c.name[i]))
+      return Head(guid: c.guid[i], parent: parents[i] ?? c.parent[i], order: moved[i] ?? doc.text(at: c.order[i]), type: Int(c.type[i]), name: doc.text(at: c.name[i]))
     }
   }
-  public var heads: Heads { Heads(doc: doc, more: newHeads, moved: newOrder) }
+  public var heads: Heads { Heads(doc: doc, more: newHeads, moved: newOrder, parents: newParent) }
   /// Layers added, and positions changed, since opening. The lists read from the file stay as they are.
-  private var newHeads: [Head] = [], newOrder: [Int: String] = [:]
+  private var newHeads: [Head] = [], newOrder: [Int: String] = [:], newParent: [Int: GUID] = [:]
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
   let typeNames: [Int: String], propFields: [Int: String]
@@ -163,9 +166,13 @@ public final class Scene {
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   public var pages: [Int] = []
+  /// Which ids here stand for ones in other files that layers were pasted from.
+  let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
   func appendHead(_ h: Head) { newHeads.append(h) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
+
+  func setHeadParent(_ i: Int, _ g: GUID) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].parent = g } else { newParent[i] = g } }
 
   public init(_ d: FigDocument) throws {
     doc = d
@@ -308,6 +315,7 @@ public final class Scene {
       case .fontSize: p.fontSize = try r.float()
       case .stackMode: p.stack = try r.varuint()
       case .stackSpacing: p.gap = try r.float()
+      case .stackPositioning: p.absolute = try r.varuint() == 1
       case .blendMode: p.blend = try r.varuint()
       case .size: let s = try r.point(); p.size = CGSize(width: s.x, height: s.y)
       case .transform: p.transform = try r.matrix()

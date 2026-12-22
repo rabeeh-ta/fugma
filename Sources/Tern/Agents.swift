@@ -145,7 +145,7 @@ final class Agents: NSObject, NSMenuDelegate {
     do {
       if tool.writes { return try edits.run(agent, doc.engine, name, args) }
       return try AgentReads(self, agent, doc.engine).run(name, args)
-    } catch let e as Refusal { return no(e.text) } catch { return no("Tern couldn't do that (\(error)).") }
+    } catch let e as AgentRefusal { return no(e.text) } catch { return no("Tern couldn't do that (\(error)).") }
   }
   private func away(_ s: String) -> String { DispatchQueue.main.sync { self.away[s] } != nil ? "The person disconnected you from Tern. Stop using it unless they ask you to carry on." : "Not joined." }
   func fileInfo(_ e: Engine) -> JSON { DispatchQueue.main.sync { ["file_id": fileID(file), "name": fileName, "access": Access.current == .write ? "read and write" : "read only", "unsaved_changes": editor.unsaved] } }
@@ -212,7 +212,7 @@ final class Agents: NSObject, NSMenuDelegate {
   }
 }
 
-struct Refusal: Error { let text: String; init(_ t: String) { text = t } }
+struct AgentRefusal: Error { let text: String; init(_ t: String) { text = t } }
 
 extension Editor {
   /// Undo and Redo say what they will change and who changed it. Nil for any other menu item.
