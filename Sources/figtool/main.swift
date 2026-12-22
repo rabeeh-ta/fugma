@@ -23,6 +23,8 @@ if a.count > 2, ["find", "findcheck", "library"].contains(a[2]) { browse(a, scen
 if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool file arrangetest page out.fig [rounds] | pastetest page out.fig other.fig
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
 if a.count > 3, a[2] == "pagestest" { try pagesTest(zip, doc, scene, a[3]); exit(0) }
+if a.count > 3, a[2] == "painttest" { try paintTest(zip, doc, scene, a[3]); exit(0) }
+if a.count > 3, a[2] == "blobs" { blobs(doc, a[3...].compactMap(Int.init)); exit(0) }
 if a.count > 2, a[2] == "samples" { try samples(doc, scene); exit(0) }
 if a.count > 2, a[2] == "gaps" { try gaps(doc, scene); exit(0) }
 if a.count > 3, a[2] == "findlayers" { try find(doc, a[3]); exit(0) }

@@ -149,7 +149,7 @@ extension Scene {
   // MARK: Values
 
   func matrix(_ t: CGAffineTransform) -> Data { var w = Writer(); for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }; return w.d }
-  private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform: return true; default: return false } }
+  private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {

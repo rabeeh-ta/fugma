@@ -21,3 +21,13 @@ func samples(_ doc: FigDocument, _ scene: Scene) throws {
     _ = fx; _ = grad } }
   print("lines", lines, "pages", pages); for (k, v) in shapes.sorted(by: { $0.value.0 > $1.value.0 }) { print(v.0, "first #\(v.1)", k) }
 }
+/// figtool file blobs n... : the bytes of outlines and vector networks, as numbers
+func blobs(_ doc: FigDocument, _ list: [Int]) {
+  for n in list {
+    guard let d = doc.outlineBytes(n) else { continue }; let r = [UInt8](d)
+    func u(_ i: Int) -> UInt32 { var v: UInt32 = 0; for k in 0..<4 { v |= UInt32(r[i + k]) << UInt32(8 * k) }; return v }
+    var words: [String] = [], shifted: [String] = []; var i = 0
+    while i + 4 <= min(r.count, 240) { let v = u(i); words.append(v < 100000 ? String(v) : String(Float(bitPattern: v))); i += 4 }
+    i = 1; while i + 4 <= min(r.count, 160) { shifted.append(String(Float(bitPattern: u(i)))); i += 4 }
+    print("blob", n, "bytes", r.count, "first", r.prefix(1)); print("  words", words.joined(separator: " ")); print("  after one byte", shifted.joined(separator: " ")) }
+}

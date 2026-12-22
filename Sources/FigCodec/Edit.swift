@@ -2,9 +2,11 @@ import Foundation
 import CoreGraphics
 
 public enum Edit { case move(CGPoint), resize(CGSize), opacity(CGFloat), visible(Bool), rename(String), fill([CGFloat])
-  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange) }
+  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange), effect(EffectChange), line(LineChange) }
 public enum PaintList: String { case fills = "fillPaints", strokes = "strokePaints" }
-public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(Int, CGFloat), visible(Int, Bool) }
+public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(Int, CGFloat), visible(Int, Bool)
+  /// Another kind of paint, the colours along a gradient, and where the gradient runs.
+  case kind(Int, Int), stops(Int, [([CGFloat], CGFloat)]), transform(Int, CGAffineTransform) }
 public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props }
 
 struct Writer {
@@ -75,9 +77,12 @@ extension Scene {
       for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }
       try patch(n.index, ["transform": w.d]); n.p.transform = t
     case .resize(let s):
+      if n.p.type == "LINE" { w.float(max(s.width, 0.01)); w.float(0); try patch(n.index, ["size": w.d]); n.p.size = CGSize(width: max(s.width, 0.01), height: 0); try redraw(line: n); break }
       let z = CGSize(width: max(s.width, 0.01), height: max(s.height, 0.01)); w.float(z.width); w.float(z.height)
       try patch(n.index, ["size": w.d, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
       n.p.size = z; n.p.fillGeo = nil; n.p.strokeGeo = nil
+    case .effect(let c): try change(n, c)
+    case .line(let c): try change(n, c)
     case .opacity(let v): w.float(min(max(v, 0), 1)); try patch(n.index, ["opacity": w.d]); n.p.opacity = min(max(v, 0), 1)
     case .visible(let v): w.d.append(v ? 1 : 0); try patch(n.index, ["visible": w.d]); n.p.visible = v
     case .rename(let s): w.string(s); try patch(n.index, ["name": w.d]); n.p.name = s
@@ -93,6 +98,7 @@ extension Scene {
       let r = max(v, 0); w.float(r)
       try patch(n.index, ["strokeWeight": w.d, "borderStrokeWeightsIndependent": Data([0]), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
       n.p.strokeWeight = r; n.p.sided = false; n.p.fillGeo = nil; n.p.strokeGeo = nil
+      if n.p.type == "LINE" { try redraw(line: n) }
     case .paint(let list, let change):
       var raw = try rawPaints(n.index, list)
       func edit(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw FigError.truncated }; raw[i] = try rewrite("Paint", raw[i], ch) }
@@ -103,7 +109,10 @@ extension Scene {
       case .remove(let i): guard raw.indices.contains(i) else { throw FigError.truncated }; raw.remove(at: i)
       case .color(let i, let v): var c = Writer(); for x in [v[0], v[1], v[2], 1] { c.float(x) }; try edit(i, ["color": c.d, "colorVar": nil as Data?, "authoredColor": nil as Data?])
       case .opacity(let i, let v): var o = Writer(); o.float(min(max(v, 0), 1)); try edit(i, ["opacity": o.d, "authoredColor": nil as Data?])
-      case .visible(let i, let v): try edit(i, ["visible": Data([v ? 1 : 0])]) }
+      case .visible(let i, let v): try edit(i, ["visible": Data([v ? 1 : 0])])
+      case .kind(let i, _), .stops(let i, _), .transform(let i, _):
+        let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []; guard shown.indices.contains(i), raw.indices.contains(i) else { throw FigError.truncated }
+        try edit(i, gradient(raw[i], shown[i], change).filter { (try? fieldID("Paint", $0.key)) != nil }) }
       w.uint(raw.count); for q in raw { w.d.append(q) }
       var ch: [String: Data?] = [list.rawValue: w.d, list == .fills ? "styleIdForFill" : "styleIdForStrokeFill": nil as Data?]
       let isBox = Painter.boxes.contains(n.p.type ?? "")
