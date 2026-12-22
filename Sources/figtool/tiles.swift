@@ -8,7 +8,7 @@ func footprint() -> Int {
   return Int(i.phys_footprint)
 }
 /// Opens a page the way the app does, without a window: same engine, tile size and invalidation, in a 1240 x 860 point view at 2x.
-/// Every 5 ms the main thread asks for the document, as a click or an edit would, and the wait is recorded.
+/// Every 5 ms the main thread asks for the document, as a click or an edit would. Those waits, and the ones for adding layers, are recorded.
 final class Harness {
   struct Key: Hashable { let x, y: Int }
   let t0 = Date(), e: Engine, view = CGSize(width: 1240, height: 860)
@@ -39,7 +39,7 @@ final class Harness {
   func finish() {
     let w = waits.sorted()
     print(String(format: "fully drawn: %.0f ms, tiles: %d, asked for: %d, drafts: %d, footprint: %d MB", now, tiles.count, asked, drafts, footprint() >> 20))
-    if !w.isEmpty { print(String(format: "main thread waits: %d, median %.2f ms, 99%% %.1f ms, longest %.1f ms", w.count, w[w.count / 2], w[w.count * 99 / 100], w.last!)) }
+    if !w.isEmpty { print(String(format: "main thread waits: %d, total %.0f ms, median %.2f ms, 99%% %.1f ms, longest %.1f ms", w.count, w.reduce(0, +), w[w.count / 2], w[w.count * 99 / 100], w.last!)) }
     exit(0)
   }
   func open(_ n: Int, probe: Bool) throws -> Never {
@@ -55,8 +55,8 @@ final class Harness {
         for k in ids.indices { e.run(urgent: false) { [self] in let n = try? e.scene.layer(ids[k])
           DispatchQueue.main.async { [self] in
             left -= 1; if let n { built[k] = n }
-            e.sync { page.children = built.sorted { $0.key < $1.key }.map(\.value) }
-            if let n { let r = e.sync { n.extent.applying(n.p.transform ?? .identity) }
+            let w = Date(); e.sync { page.children = built.sorted { $0.key < $1.key }.map(\.value) }
+            if let n { let r = e.sync { n.extent.applying(n.p.transform ?? .identity) }; waits.append(Date().timeIntervalSince(w) * 1000)
               for k in Set(tiles.keys).union(pending.keys) where rect(k).intersects(r) { stale.insert(k); pending[k] = nil }
               refresh() }
             if left == 0 { print(String(format: "layers ready: %.0f ms", now)); if pending.isEmpty { finish() } }

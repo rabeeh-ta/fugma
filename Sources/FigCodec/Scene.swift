@@ -67,13 +67,25 @@ public final class Node {
   /// Layers inside a component instance are shared, so they are view-only for now.
   public internal(set) var insideInstance = false
   /// Contents are built on first use, so off-screen and tiny layers cost almost nothing.
-  var loader: (() throws -> [Node])?
+  var loader: (count: Int, make: (Int) throws -> Node)?
   private var built: [Node] = []
   public internal(set) var hasChildren = false
   public var loaded: Bool { loader == nil }
   public var children: [Node] {
-    get { if let l = loader { loader = nil; children = (try? l()) ?? [] }; return built }
+    get { if let l = loader { loader = nil; children = (try? (0..<l.count).map(l.make)) ?? [] }; return built }
     set { loader = nil; built = newValue; hasChildren = !newValue.isEmpty; for c in newValue { c.parent = self }; dirty() }
+  }
+  /// Builds the contents one layer at a time, calling `pause` in between. Another thread may load or edit this layer during a
+  /// pause, so the result is only kept if nobody else has loaded it. False means `pause` asked to stop.
+  func load(pause: () -> Bool) -> Bool {
+    guard let l = loader else { return true }
+    var made: [Node] = []; made.reserveCapacity(l.count)
+    for i in 0..<l.count {
+      guard let n = try? l.make(i) else { made = []; break }
+      made.append(n); if !pause() { return false }
+    }
+    if !loaded { children = made }
+    return true
   }
   var cachedExtent: CGRect?
   init(_ p: Props, _ i: Int) { self.p = p; index = i }
@@ -374,11 +386,11 @@ public final class Scene {
       node.p = q
       let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:])
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { node.loader = { [unowned self] in try ids.map { try self.build($0, inner + [scope], depth + 1) } } }
+      if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], below, depth + 1) }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       let ids = kids[heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { node.loader = { [unowned self] in try ids.map { try self.build($0, scopes, depth + 1) } } }
+      if !ids.isEmpty { node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], scopes, depth + 1) }) }
     }
     return node
   }

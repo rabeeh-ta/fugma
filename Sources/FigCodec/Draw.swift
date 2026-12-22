@@ -176,7 +176,8 @@ public final class Painter {
       c.saveGState()
       if clips { if let s = shape(n) { c.addPath(s); c.clip() } else { c.clip(to: bounds) } }
       var masked = false
-      for k in n.children {
+      if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true }
+      for k in job.cancelled ? [] : n.children {
         if k.p.mask == true, k.p.visible != false {
           if masked { c.restoreGState() }
           c.saveGState(); masked = true
