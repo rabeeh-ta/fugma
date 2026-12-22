@@ -15,6 +15,8 @@ public final class Painter {
   }
   public func trim() { paths = [:]; images.removeAllObjects() }
 
+  /// A text layer being typed in. The window draws it instead.
+  public weak var hiding: Node?
   func path(_ blob: Int) -> CGPath? {
     if let p = paths[blob] { return p }
     guard blob >= 0 else { return nil }
@@ -142,7 +144,7 @@ public final class Painter {
 
   private func heavy(_ g: PathRef) -> Bool { let b = scene.doc.blobs; return b.indices.contains(g.blob) && b[g.blob].count > 32 << 10 }
   public func draw(_ n: Node, _ c: CGContext) {
-    if job.cancelled { return }
+    if job.cancelled || n === hiding { return }
     if let pause = job.pause, !pause() { job.cancelled = true; return }
     let p = n.p
     guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
@@ -220,6 +222,7 @@ public final class Painter {
     let ids = n.p.charStyles ?? [], table = n.p.styleTable ?? [:], base = n.p.fills ?? []
     var runs: [Int: CGMutablePath] = [:]
     for g in gs {
+      if !g.emoji.isEmpty { emoji(g, c); continue }
       guard let s = path(g.blob) else { continue }
       let t = CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)
       let id = g.char < ids.count ? ids[g.char] : 0

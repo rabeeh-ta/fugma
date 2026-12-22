@@ -131,7 +131,6 @@ final class Agents: NSObject, NSMenuDelegate {
     func no(_ s: String) -> JSON { Wire.text(s, error: true) }
     guard Access.current != .off else { return no(Access.refusal) }
     guard let tool = Tool.named[name] else { return no("There is no tool called \(name.prefix(80)).") }
-    if name == "set_text" { return no("Not supported yet: Tern cannot edit text. Nothing was changed.") }
     if tool.writes, Access.current != .write { return no(AgentEdits.readOnly) }
     if let e = problem(given, tool.schema) { return no("\(name): \(e)." + (tool.writes ? " Nothing was changed." : "")) }
     guard let (agent, doc) = DispatchQueue.main.sync(execute: { here.first { $0.session == session }.map { ($0, document()) } }) else { return no(away(session)) }

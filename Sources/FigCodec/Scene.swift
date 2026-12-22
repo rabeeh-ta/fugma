@@ -6,7 +6,7 @@ public struct Paint { public var type = 0, opacity: CGFloat = 1, visible = true,
   public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0 }
 public struct Effect { public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25] }
 public struct PathRef { public var blob = -1, evenOdd = false }
-public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0 }
+public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0, emoji: [Int] = [] }
 public struct PropRef { var def: GUID = 0, field = "" }
 public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [Glyph]? }
 
@@ -169,6 +169,8 @@ public final class Scene {
   /// Which ids here stand for ones in other files that layers were pasted from.
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
+  /// Letter outlines added since opening: font and glyph -> number.
+  var outlineNumbers: [String: Int] = [:]
   func appendHead(_ h: Head) { newHeads.append(h) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
 
@@ -267,13 +269,14 @@ public final class Scene {
     try self.each(.Path, &r) { n, r in if n == .commandsBlob { p.blob = try r.varuint() } else if n == .windingRule { p.evenOdd = try r.varuint() == 1 } }
     return p } }
   func glyphs(_ def: D, _ r: inout Reader) throws -> [Glyph]? {
-    var out: [Glyph]?
-    try each(def, &r) { n, r in if n == .glyphs { out = try r.list { r in
+    var out: [Glyph]?, cut = -1
+    try each(def, &r) { n, r in if n == .truncationStartIndex { cut = try r.varint() } else if n == .glyphs { out = try r.list { r in
       var g = Glyph()
       try self.each(.Glyph, &r) { n, r in switch n {
         case .commandsBlob: g.blob = try r.varuint(); case .position: g.position = try r.point(); case .fontSize: g.size = try r.float()
-        case .firstCharacter: g.char = try r.varuint(); case .styleID: g.style = try r.varuint(); case .rotation: g.rotation = try r.float(); default: break } }
+        case .firstCharacter: g.char = try r.varuint(); case .styleID: g.style = try r.varuint(); case .rotation: g.rotation = try r.float(); case .emojiCodePoints: g.emoji = try r.list { try $0.varuint() }; default: break } }
       return g } } }
+    if cut >= 0, let g = out { return Array(g.prefix(cut)) }   // the rest is stored but not shown
     return out
   }
   func textData(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {

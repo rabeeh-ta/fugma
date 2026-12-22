@@ -65,14 +65,14 @@ extension Scene {
     return o
   }
 
-  private static let textFields: Set<String> = ["textData", "symbolData", "symbolOverrides", "componentPropAssignments", "varValue", "value", "textDataValue", "textValue", "characters"]
+  private static let inspectedText: Set<String> = ["textData", "symbolData", "symbolOverrides", "componentPropAssignments", "varValue", "value", "textDataValue", "textValue", "characters"]
   /// Text written on this layer: its own, or what an instance changes inside its component.
   public func words(_ i: Int) -> [String] {
     var out: [String] = []
     func go(_ def: Int, _ r: inout Reader) throws {
       while true { let id = try r.varuint(); if id == 0 { return }
         let f = try doc.schema.field(def, id)
-        guard Self.textFields.contains(f.name) else { try doc.schema.skip(f, &r); continue }
+        guard Self.inspectedText.contains(f.name) else { try doc.schema.skip(f, &r); continue }
         if f.type == -6, !f.isArray { let s = try r.string(); if !s.isEmpty, !out.contains(s) { out.append(s) }; continue }
         guard f.type >= 0, doc.schema.defs[f.type].kind == .message else { try doc.schema.skip(f, &r); continue }
         if f.isArray { for _ in 0..<(try r.varuint()) { try go(f.type, &r) } } else { try go(f.type, &r) } }

@@ -204,7 +204,7 @@ extension Scene {
         return try add(l, parent: home, order: keys[k]) { try self.rewrite("NodeChange", $0, ["transform": self.matrix(places[k])]) }
       }
       for (n, d) in c.images { addImage(n, d, s, a) }
-      try fitted(p, s) { made = try list(at, in: p, s) }
+      try fitted(p, s) { made = try include(at, in: p, s) }
     }
     return (s, made)
   }

@@ -19,16 +19,16 @@ final class AgentEdits {
   private func removed(_ n: Node, _ p: Int, _ old: Scene.Removed) -> Step { Step(n, p, list: true) { [unowned self] s in s.putBack(n, old); return added(n, p) } }
   private func moved(_ n: Node, _ p: Int, _ old: (order: String, bytes: Data?)) -> Step { Step(n, p, list: true) { [unowned self] s in moved(n, p, s.setOrder(n, old)) } }
 
-  private static let verbs = ["move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder"]
+  private static let verbs = ["move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder"]
 
   /// Waits for a moment when the person isn't dragging and the drawing thread has let go, then runs `f` on the main thread.
   private func change<T>(_ g: Engine, _ f: @escaping () -> T) throws -> T {
     let end = Date().addingTimeInterval(10)
     while true {
-      let (same, ready) = DispatchQueue.main.sync { (editor.engine === g, editor.complete && !(NSApp.isActive && NSEvent.pressedMouseButtons != 0)) }
+      let (same, ready) = DispatchQueue.main.sync { (editor.engine === g, editor.complete && editor.texting == nil && !(NSApp.isActive && NSEvent.pressedMouseButtons != 0)) }
       guard same else { throw AgentRefusal("The person closed that file or switched to another. Nothing was changed.") }
       if ready { break }
-      if Date() > end { throw AgentRefusal("Tern is still loading this page, or the person is in the middle of a drag. Nothing was changed. Try again in a moment.") }
+      if Date() > end { throw AgentRefusal("Tern is still loading this page, or the person is dragging or typing. Nothing was changed. Try again in a moment.") }
       usleep(30_000)
     }
     // Without this the main thread could wait for a tile to finish drawing, which people feel as a stutter.
@@ -182,6 +182,19 @@ final class AgentEdits {
       try make(.resize(CGSize(width: num("width") ?? size.width, height: num("height") ?? size.height))); if stacked { out.notes.append("Its parent uses auto layout. The layers next to it have not moved.") }
     case "rotate_layer": try make(.transform(editor.turned(t, size, (num("degrees") ?? 0) - CGFloat(angle(t)))))
     case "flip_layer": let h = a["direction"] as? String == "horizontal"; try make(.transform(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? size.width : 0, ty: h ? 0 : size.height).concatenating(t)))
+    case "set_text":
+      guard type == "TEXT" else { throw AgentRefusal("\(AgentReads.type(type)) layers have no text to change.") }
+      var m = try s.textModel(n.index); if let why = m.untouchable { throw AgentRefusal(why + ".") }
+      if !m.missingFonts.isEmpty { throw AgentRefusal("This text uses \(m.missingFonts.joined(separator: ", ")), which isn't installed on this Mac. Ask the person to install it, or to choose another font in Tern.") }
+      // Letters that stay keep their own styles; new ones take the style they are next to.
+      let new = Array((a["text"] as? String ?? "").replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars), old = m.chars, head = zip(old, new).prefix { $0 == $1 }.count
+      let tail = zip(old.dropFirst(head).reversed(), new.dropFirst(head).reversed()).prefix { $0 == $1 }.count, r = head..<(old.count - tail)
+      guard !new.isEmpty else { throw AgentRefusal("Give some text. To remove the layer, use delete_layer.") }
+      if r.isEmpty, new.count == old.count { out.notes.append("It already says that."); break }
+      var part = String.UnicodeScalarView(); part.append(contentsOf: new[head..<(new.count - tail)])
+      m.replace(r, with: String(part), style: m.ids.isEmpty ? 0 : m.ids[min(!r.isEmpty ? r.lowerBound : max(0, r.lowerBound - 1), m.ids.count - 1)])
+      let was = s.state(n); do { try s.write(n, m) } catch { s.restore(n, was); throw error }; steps.append(edited(n, page, was))
+      out.notes.append("Frames don't grow with their text, so check a screenshot if the text got longer.")
     case "set_opacity": try make(.opacity(num("opacity") ?? 1))
     case "set_visible": try make(.visible(a["visible"] as? Bool ?? true))
     case "rename_layer": try make(.rename((a["name"] as? String ?? "").replacingOccurrences(of: "\0", with: "")))

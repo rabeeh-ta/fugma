@@ -38,6 +38,9 @@ final class Canvas: NSView {
   private var panning = false, space = false; var ghost: CGRect?
   var idle: Bool { pending.isEmpty }
   var waitingFor: String { "tiles waited for \(pending.count), here \(tiles.count), size \(Int(bounds.width))x\(Int(bounds.height)), zoom \(zoom)" }
+  /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
+  var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
+  var texting = false { didSet { hover(nil); drawSelection() } }
   let tile: CGFloat = 512, budget = 100
 
   override init(frame: NSRect) {
@@ -179,7 +182,7 @@ final class Canvas: NSView {
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }
-    guard let whole = selectionFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
+    guard !texting, let whole = selectionFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     let f = ghost ?? whole
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
     let lines = CGMutablePath(); lines.addRect(r)
@@ -193,7 +196,7 @@ let knobs = CGMutablePath()
   }
 static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Resizing keeps contents where they are, so frames that lay out their own children are excluded.
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "") && n.p.resizeToFit != true && (n.p.stack ?? 0) == 0 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && (n.p.stack ?? 0) == 0 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// The innermost frame under a point, where a new shape should go.
   func container(_ p: CGPoint) -> Node? {
     engine?.sync { var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.children.reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
@@ -218,8 +221,10 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     window?.makeFirstResponder(self); if only != nil { onAdvance(); return }
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
     let p = pagePoint(e)
+    if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT", !n.insideInstance { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = container(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount > 1 { selected = title; onSelect(title); fit(title.pageFrame); return }     // twice on a name goes there
+    if title == nil, e.clickCount == 2, let n = hit(p, deep: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
     arranger.down(e, p, on: title)
   }
   override func mouseDragged(with e: NSEvent) {
@@ -235,7 +240,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     if panning { panning = false; NSCursor.pop(); return }
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil; arranger.clear()
-      if g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
+      if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
       onDraw(type, g, w.parent); return
     }
     arranger.up(e)

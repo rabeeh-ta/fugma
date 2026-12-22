@@ -1,5 +1,6 @@
 import Foundation
 extension Scene {
+  static let dumpLimit = Int(ProcessInfo.processInfo.environment["FIG_DUMP"] ?? "") ?? 12
   /// Debug view of any value, driven by the schema. Long arrays are shortened.
   func dump(_ t: Int, _ r: inout Reader, _ skip: Set<String>) throws -> String {
     switch t {
@@ -20,7 +21,7 @@ extension Scene {
       let n = try r.varuint()
       if f.type == -2 { try r.advance(n); return "\(f.name)=<\(n) bytes>" }
       var out: [String] = []
-      for i in 0..<n { let s = try dump(f.type, &r, skip); if i < 12 { out.append(s) } }
+      for i in 0..<n { let s = try dump(f.type, &r, skip); if i < Self.dumpLimit { out.append(s) } }
       return "\(f.name)[\(n)]=[\(out.joined(separator: ", "))]"
     }
     var parts: [String] = []

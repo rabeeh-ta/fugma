@@ -11,6 +11,7 @@ enum F: UInt8, CaseIterable {
   case componentPropRefs, componentPropAssignments, defID, componentPropNodeField, value, varValue, legacyDerivedTextData
   case boolValue, textValue, guidValue, textDataValue, symbolIdValue, colorValue, alias, assetRef, key, parentIndex
   case color, colorVar, stops, imageScaleMode, scale, originalImageWidth, image, hash, offset, radius, commandsBlob, windingRule
+  case truncationStartIndex, emojiCodePoints
   case glyphs, position, firstCharacter, rotation, characters, characterStyleIDs, styleOverrideTable
   case stackPositioning
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition

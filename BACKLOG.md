@@ -36,7 +36,7 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 ## 5. Editing
 - [x] Move, resize, rotate, flip, corners, opacity, fills, strokes, rename, hide, undo
 - [x] Draw frame, rectangle, ellipse; duplicate, delete, reorder
-- [ ] Edit text, with fonts installed on this Mac and a clear notice when one is missing
+- [x] Edit text, with fonts installed on this Mac and a clear notice when one is missing
 - [x] Select several layers, marquee, edit them together
 - [x] Snapping and alignment guides
 - [x] Copy, cut and paste, also between files

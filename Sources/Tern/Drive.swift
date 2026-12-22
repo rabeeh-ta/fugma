@@ -19,14 +19,14 @@ final class Driver {
     if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { NSApp.postEvent(e, atStart: false) }
   }
   static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
-    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "n": (45, "n"), "p": (35, "p"), "w": (13, "w"), "t": (17, "t"), "\\": (42, "\\"), "?": (44, "?"), "pageup": (116, "\u{F72C}"), "pagedown": (121, "\u{F72D}")]
+    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "n": (45, "n"), "p": (35, "p"), "b": (11, "b"), "w": (13, "w"), "t": (17, "t"), "\\": (42, "\\"), "?": (44, "?"), "pageup": (116, "\u{F72C}"), "pagedown": (121, "\u{F72D}")]
   func key(_ k: String, _ f: NSEvent.ModifierFlags) {
     let c = Self.codes[k] ?? (0xFFFF, k)
     // Shifted shortcuts come from the system itself, which works out the characters just as it does for a keyboard.
     if f.contains(.shift), f.contains(.command), c.0 != 0xFFFF {
       for down in [true, false] { if let g = CGEvent(keyboardEventSource: nil, virtualKey: c.0, keyDown: down) { g.flags = CGEventFlags(rawValue: UInt64(f.rawValue)); if let e = NSEvent(cgEvent: g) { NSApp.postEvent(e, atStart: false) } } }
       return }
-    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
+    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (Popup.current ?? editor.window).windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
   }
   func next() {
     guard !lines.isEmpty else { try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); editor.unsaved = false; editor.browser.sessions.forEach { $0.unsaved = false }; NSApp.terminate(nil); return }
@@ -44,6 +44,8 @@ final class Driver {
     case "png": try? editor.picture(CGFloat(Double(w[1]) ?? 1))?.write(to: URL(fileURLWithPath: base + "_layer.png"))
     case "menu": log += "menu: " + (editor.canvas.selected.map { editor.menu($0).items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: ", ") } ?? "nothing selected") + "\n"
     case "probe": let v = editor.window.contentView!, h = v.hitTest(at(w[1], w[2])); log += "probe: hit=\(h.map { String(describing: type(of: $0)) } ?? "nil") tool=\(editor.canvas.shape ?? "move") hand=\(editor.canvas.hand) key=\(editor.window.isKeyWindow) active=\(NSApp.isActive) children=\(editor.canvas.selected?.parent?.children.count ?? -1)\n"
+    case "text": log += editor.textReport() + "\n"
+    case "seek": if !editor.seek(Int(w[1])!) { lines.insert(line, at: 0) }; pause = 0.5
     case "away": NSApp.deactivate()
     case "theme": NSApp.appearance = NSAppearance(named: w[1] == "dark" ? .darkAqua : .aqua)
     case "rows":

@@ -144,10 +144,13 @@ extension Scene {
       for e in edits { if moves(e), let o = obstacle(n) { throw o }; if case .visible = e, let o = obstacle(n), o == .stack || o == .combined, !n.isGroupPart { throw o } }
     }
     return try step { s in
-      watch(list.compactMap(\.node.parent), s); for (n, edits) in list { note(n, s); for e in edits { try edit(n, e) } }
+      watch(list.compactMap(\.node.parent), s); for (n, edits) in list { note(n, s); for e in edits { if n.p.type == "TEXT", case .resize(let z) = e { try resizeText(n, z) } else { try edit(n, e) } } }
       try refit(list.filter { $0.edits.contains(where: moves) }.compactMap(\.node.parent), s)
     }
   }
+  /// Rewrites one text layer. Groups around it are fitted again.
+  public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
+    try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
   private func watch(_ l: [Node], _ s: Step) {
     for n in l { var g: Node? = n; while let q = g, q.isGroup, !s.snug.contains(ObjectIdentifier(q)) {
       let r = box(q.children), z = q.p.size ?? .zero
@@ -248,7 +251,7 @@ extension Scene {
   private func transform(_ d: Data) throws -> CGAffineTransform { try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); return try props(&r, d).transform ?? .identity } }
   /// A new record that nobody lists yet.
   func insert(_ b: Data, _ h: Head, _ s: Step) -> Int { let i = doc.addSlot(); doc.edits[i] = Data(); appendHead(h); note(i, s); doc.edits[i] = b; return i }
-  func list(_ i: [Int], in p: Node, _ s: Step) throws -> [Node] { note(list: p, s); enlist(i); let new = try i.filter { heads[$0].parent == heads[p.index].guid }.map { try layer($0) }; arrange(p, adding: new); return new }
+  func include(_ i: [Int], in p: Node, _ s: Step) throws -> [Node] { note(list: p, s); enlist(i); let new = try i.filter { heads[$0].parent == heads[p.index].guid }.map { try layer($0) }; arrange(p, adding: new); return new }
   func newOrders(in p: Node, above n: Node?, _ count: Int) -> [String] { let rest = kids[heads[p.index].guid] ?? []; return orders(rest, n.flatMap { n in rest.firstIndex(of: n.index).map { $0 + 1 } } ?? rest.count, count) }
   func newOrders(inRecord g: GUID, _ count: Int) -> [String] { let rest = kids[g] ?? []; return orders(rest, rest.count, count) }
   func listRecords(_ i: [Int]) { enlist(i) }
@@ -364,7 +367,7 @@ extension Scene {
       // The same fields a group has in files made elsewhere.
       let bytes = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(home, key), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d, "size": sz.d,
         "transform": matrix(CGAffineTransform(translationX: r.minX, y: r.minY)), "strokeWeight": one.d, "strokeAlign": Data([1]), "strokeJoin": Data([0]), "frameMaskDisabled": Data([0]), "resizeToFit": frame ? nil as Data? : Data([1])])
-      made = try list([insert(bytes, Head(guid: id, parent: home, order: key, type: type, name: name), s)], in: p, s)[0]
+      made = try include([insert(bytes, Head(guid: id, parent: home, order: key, type: type, name: name), s)], in: p, s)[0]
       note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); try refit(old, s)
     }
     return (s, made)
@@ -391,7 +394,7 @@ private extension Node { var isGroupPart: Bool { parent?.isGroup == true } }
 
 extension Scene {
   /// The fields of one message, still encoded.
-  func fields(_ type: String, _ d: Data) throws -> [(name: String, value: Data)] {
+  func parts(_ type: String, _ d: Data) throws -> [(name: String, value: Data)] {
     guard let def = doc.schema.index[type] else { throw FigError.badSchema(type) }
     return try d.withUnsafeBytes { raw in
       var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), out: [(String, Data)] = []
@@ -400,15 +403,15 @@ extension Scene {
   /// Component copies keep some of their own values twice: on the layer, and in a change addressed to their main component.
   /// Both have to say the same, or the old value comes back when the file is opened again.
   func alsoOwn(_ i: Int, _ d: Data, _ changes: [String: Data?]) throws -> Data {
-    guard typeNames[heads[i].type] == "INSTANCE", let data = try fields("NodeChange", d).first(where: { $0.name == "symbolData" })?.value,
-      let list = try fields("SymbolData", data).first(where: { $0.name == "symbolOverrides" })?.value, let nc = doc.schema.index["NodeChange"] else { return d }
+    guard typeNames[heads[i].type] == "INSTANCE", let data = try parts("NodeChange", d).first(where: { $0.name == "symbolData" })?.value,
+      let list = try parts("SymbolData", data).first(where: { $0.name == "symbolOverrides" })?.value, let nc = doc.schema.index["NodeChange"] else { return d }
     let own = try load(i); guard let main = own.symbol else { return d }
     let keys: Set<GUID> = [main, (try? byGUID[main].map(load))??.overrideKey ?? main]; var out: [Data] = [], hit = false
     try list.withUnsafeBytes { raw in
       var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count)
       for _ in 0..<(try r.varuint()) {
         let s = r.pos; try doc.schema.skipOne(nc, &r); var one = Data(bytes: r.base + s, count: r.pos - s)
-        let has = try fields("NodeChange", one), path = try has.first { $0.name == "guidPath" }.flatMap { try fields("GUIDPath", $0.value).first { $0.name == "guids" }?.value }
+        let has = try parts("NodeChange", one), path = try has.first { $0.name == "guidPath" }.flatMap { try parts("GUIDPath", $0.value).first { $0.name == "guids" }?.value }
         let g: GUID? = try path?.withUnsafeBytes { p in var q = Reader(p.bindMemory(to: UInt8.self).baseAddress!, count: p.count); return try q.varuint() == 1 ? q.guid() : nil }
         if let g, keys.contains(g) { let same = changes.filter { c in has.contains { $0.name == c.key } }; if !same.isEmpty { one = try rewrite("NodeChange", one, same); hit = true } }
         out.append(one) }
