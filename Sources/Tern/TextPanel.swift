@@ -1,0 +1,114 @@
+import AppKit
+import FigCodec
+import UniformTypeIdentifiers
+
+/// Font, size, spacing, alignment and colour of a text layer, or of the letters selected while typing.
+final class TextPanel: NSStackView {
+  /// New text starts out like the last new text.
+  static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 16; s.color = [0.1, 0.1, 0.1, 1]; return s }()
+  private static var families: [String] = [], loading = false
+
+  private weak var editor: Editor?; private let node: Node?; private var model: TextModel, range: Range<Int>?
+  private let family = Dropdown(help: "Font"), style = Dropdown(help: "Weight and style"), size = Field(icon: "textformat.size", range: 1...2000, help: "Font size")
+  private let line = Field(icon: "arrow.up.and.down.text.horizontal", numeric: false, help: "Line height"), tracking = Field(icon: "arrow.left.and.right.text.vertical", numeric: false, help: "Letter spacing")
+  private let across = Segmented([.init(icon: "text.alignleft", help: "Left"), .init(icon: "text.aligncenter", help: "Centre"), .init(icon: "text.alignright", help: "Right"), .init(icon: "text.justify", help: "Justified")], help: "Text alignment")
+  private let down = Segmented([.init(icon: "arrow.up.to.line", help: "Top"), .init(icon: "arrow.up.and.down", help: "Middle"), .init(icon: "arrow.down.to.line", help: "Bottom")], help: "Vertical alignment")
+  private let box = Segmented([.init("Fit text", help: "The layer is as wide as its text"), .init("Set width", help: "Text wraps; the height follows"), .init("Set size", help: "Width and height stay as they are")], help: "Layer size")
+  private let color = ColorField()
+  private var styles: [String] = []
+
+  init(_ e: Editor, _ n: Node?, _ m: TextModel) {
+    editor = e; node = n; model = m; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+    var rows: [NSView] = []
+    let missing = m.missingFonts, why = m.untouchable
+    if let why { rows.append(Self.words(why + ".")) }
+    else if !missing.isEmpty {
+      rows.append(Self.words((missing.count == 1 ? "\(missing[0]) isn't on this Mac." : missing.joined(separator: ", ") + " aren't on this Mac.") + " Add the font or choose another to edit this text."))
+      let pick = Button("Choose Font", .secondary, help: "Use another font instead") { [weak self] in self?.replace() }, add = Button("Add Font File…", .secondary, help: "Use a font file you have") { [weak self] in self?.addFont() }
+      rows.append(Group.pair(add, pick)) }
+    rows += [family, Group.pair(style, size), Group.pair(line, tracking), across, Group.pair(down, NSView()), box, color]
+    let g = Group("Text", rows); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
+    size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
+    size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
+    line.placeholder = "Auto"; line.commit = { [weak self] in self?.setLine($0) }; tracking.commit = { [weak self] in self?.setSpacing($0) }
+    line.options = { [weak self] in [MenuEntry("Auto") { self?.change(.line(.init(100, 2))) }] + [100, 120, 140, 150, 160].map { v in MenuEntry("\(v)%") { self?.change(.line(.init(CGFloat(v) / 100, 0))) } } }
+    family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }
+    style.pick = { [weak self] in guard let self, self.styles.indices.contains($0), let f = self.model.looks(self.range).first?.family else { return }; self.change(.font(f, self.styles[$0])) }
+    across.pick = { [weak self] in self?.change(.alignH($0)) }; down.pick = { [weak self] in self?.change(.alignV($0)) }; box.pick = { [weak self] in self?.change(.autoSize([1, 2, 0][$0])) }
+    func parts(_ c: NSColor) -> [CGFloat]? { c.usingColorSpace(.sRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } }
+    color.commit = { [weak self] in if let q = parts($0) { self?.change(.color(q)) } }
+    color.pick = { [weak self] in guard let self, var q = parts($0) else { return }; q[3] = CGFloat((Double(self.color.alpha.value) ?? 100) / 100); self.change(.color(q)) }
+    color.alpha.commit = { [weak self] t in guard let self, let v = Double(t), let s = self.model.looks(self.range).first else { return }; var q = self.model.color(s); q[3] = CGFloat(v / 100); self.change(.color(q)) }
+    color.preview = { [weak self] in if let q = parts($0) { self?.editor?.texting?.change(.color(q), live: true) } }
+    show(m, nil); Self.warm { [weak self] in guard let self else { return }; self.show(self.model, self.range) }
+  }
+  required init?(coder: NSCoder) { nil }
+  private static func words(_ s: String) -> NSTextField { let l = label(s, 12); l.maximumNumberOfLines = 0; l.lineBreakMode = .byWordWrapping; l.preferredMaxLayoutWidth = 230; return l }
+  /// The list of fonts takes a moment to read, so it is read once, away from the main thread.
+  static func warm(_ done: @escaping () -> Void) {
+    guard families.isEmpty, !loading else { return }; loading = true
+    DispatchQueue.global(qos: .userInitiated).async { let f = Fonts.families; DispatchQueue.main.async { families = f; loading = false; done() } }
+  }
+  static func reload() { families = [] }
+
+  func show(_ m: TextModel, _ r: Range<Int>?) {
+    model = m; range = r?.isEmpty == true ? nil : r
+    let all = m.looks(range), s = all[0]; func one<T: Equatable>(_ f: (TextStyle) -> T) -> Bool { all.allSatisfy { f($0) == f(s) } }
+    let list = Self.families.contains(s.family) ? Self.families : Self.families.isEmpty ? [s.family] : Self.families
+    if family.items != list { family.items = list }
+    if one(\.family), let i = list.firstIndex(of: s.family) { family.index = i } else if one(\.family) { family.items = [s.family] + list; family.index = 0 } else { family.isMixed = true }
+    styles = Fonts.styles(s.family).map(\.name); if !styles.contains(where: { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } }) { styles.insert(s.style, at: 0) }
+    if style.items != styles { style.items = styles }
+    if one(\.fontName) { style.index = styles.firstIndex { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } } ?? 0 } else { style.isMixed = true }
+    func set(_ f: Field, _ v: String, _ same: Bool) { if same { f.value = v } else { f.isMixed = true } }
+    set(size, Field.text(Double(s.size)), one(\.size)); set(line, Self.lineText(s.line), one(\.line)); set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
+    across.index = min(m.alignH, 3); down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
+    // The Fill section below colours the whole layer. This row is for letters of their own colour.
+    let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
+    if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
+  }
+  private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
+  /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.
+  private func setLine(_ t: String) {
+    let s = t.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "px", with: "")
+    if s.isEmpty || s == "auto" { change(.line(.init(100, 2))) } else if let v = Field.evaluate(s), v > 0, v < 10000 { change(.line(s.contains("%") ? .init(CGFloat(v) / 100, 0) : .init(CGFloat(v), 1))) } else { NSSound.beep(); show(model, range) }
+  }
+  private func setSpacing(_ t: String) {
+    let s = t.trimmingCharacters(in: .whitespaces).lowercased(), px = s.hasSuffix("px"), now = model.looks(range)[0].spacing.units
+    if s.isEmpty { change(.spacing(.init(0, 2))) } else if let v = Field.evaluate(s.replacingOccurrences(of: "px", with: "")), abs(v) < 1000 { change(.spacing(.init(CGFloat(v), px ? 1 : s.contains("%") ? 2 : now == 1 ? 1 : 2))) } else { NSSound.beep(); show(model, range) }
+  }
+  private func change(_ c: TextChange) {
+    guard let e = editor else { return }
+    if let t = e.texting { t.change(c); return }
+    guard let n = node, e.canvas.selected === n else { return }
+    e.changeText(n) { s in var m = try s.textModel(n.index); try s.restyle(&m, nil, c); try s.write(n, m) }
+  }
+  private func replace() { FontChoice.list(from: family.bounds, in: family) { [weak self] f in self?.change(.replaceMissing(f)) } }
+  private func addFont() { guard let e = editor, let n = node else { return }; FontChoice.add(e) { e.fill(n); e.canvas.drawSelection() } }
+}
+
+/// Asks what to do when a text layer uses a font this Mac does not have. Nothing changes until the user picks.
+enum FontChoice {
+  static func ask(_ m: TextModel, from r: NSRect, in v: NSView, _ e: Editor, then: @escaping (String?) -> Void) {
+    let names = m.missingFonts, body = NSStackView(), w: CGFloat = 316
+    let title = label(names.count == 1 ? "\(names[0]) isn't on this Mac" : "Some fonts aren't on this Mac", 13, UI.ink, .semibold)
+    let words = label((names.count == 1 ? "" : names.joined(separator: ", ") + ". ") + "Add the font file, or choose another font for this text. Nothing changes until you do.", 12)
+    title.lineBreakMode = .byWordWrapping; title.maximumNumberOfLines = 2; title.preferredMaxLayoutWidth = w - 32; words.maximumNumberOfLines = 0; words.lineBreakMode = .byWordWrapping; words.preferredMaxLayoutWidth = w - 32
+    let add = Button("Add Font File…", .secondary, help: "Use a font file you have") { Popup.current?.close(); FontChoice.add(e) { then(nil) } }
+    let pick = Button("Choose Font", .primary, help: "Use another font instead") { Popup.current?.close(); DispatchQueue.main.async { list(from: r, in: v) { then($0) } } }
+    let row = NSStackView(views: [add, pick]); row.spacing = 8
+    for x in [title, words, row] as [NSView] { body.addArrangedSubview(x) }
+    body.orientation = .vertical; body.alignment = .leading; body.spacing = 6; body.setCustomSpacing(14, after: words); body.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+    body.widthAnchor.constraint(equalToConstant: w).isActive = true; body.frame.size = body.fittingSize
+    Popup.show(body, from: r, in: v, focus: pick)
+  }
+  static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(Fonts.families.map { f in MenuEntry(f) { then(f) } }, from: r, in: v, search: true) }
+  static func add(_ e: Editor, then: @escaping () -> Void) {
+    let p = NSOpenPanel(); p.allowedContentTypes = [.font]; p.allowsMultipleSelection = true; p.message = "Choose font files to use in Tern"; p.prompt = "Add"
+    guard p.runModal() == .OK, let root = e.root else { return }
+    let got = p.urls.compactMap(Fonts.add).flatMap { $0 }
+    TextPanel.reload(); Toast.show(got.isEmpty ? "That file isn't a font Tern can use" : "Added " + Array(Set(got)).sorted().prefix(3).joined(separator: ", "), got.isEmpty ? .problem : .done, in: root)
+    if !got.isEmpty { then() }
+  }
+}

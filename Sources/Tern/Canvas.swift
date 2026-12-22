@@ -26,6 +26,9 @@ final class Canvas: NSView {
   private var drawing: (start: CGPoint, parent: Node)?, grip = CGPoint(x: 1, y: 1)
   private var drag: (start: CGPoint, frame: CGRect, resize: Bool)?, panning = false, space = false, ghost: CGRect?
   var idle: Bool { pending.isEmpty }
+  /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
+  var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
+  var texting = false { didSet { drawSelection() } }
   let tile: CGFloat = 512, budget = 100
 
   override init(frame: NSRect) {
@@ -156,7 +159,7 @@ final class Canvas: NSView {
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }
-    guard let n = selected else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
+    guard let n = selected, !texting else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     let f = ghost ?? n.pageFrame
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
     outline.path = CGPath(rect: r, transform: nil)
@@ -168,7 +171,7 @@ let knobs = CGMutablePath()
   }
 static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Resizing keeps contents where they are, so frames that lay out their own children are excluded.
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "") && n.p.resizeToFit != true && (n.p.stack ?? 0) == 0 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && (n.p.stack ?? 0) == 0 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// The innermost frame under a point, where a new shape should go.
   private func container(_ p: CGPoint) -> Node? {
     engine?.sync { var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.children.reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
@@ -193,11 +196,13 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     window?.makeFirstResponder(self)
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
     let p = pagePoint(e)
+    if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT", !n.insideInstance { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = container(p) { selected = nil; drawing = (CGPoint(x: p.x.rounded(), y: p.y.rounded()), c) }; return }
     if let n = selected, canResize(n) { let f = n.pageFrame
       if let g = Self.grips.first(where: { hypot(p.x - f.minX - f.width * $0.x, p.y - f.minY - f.height * $0.y) * zoom < 8 }) { grip = g; drag = (p, f, true); return } }
     let n = hit(p, deep: e.modifierFlags.contains(.command) || e.clickCount > 1)
-    selected = n; onSelect(n); if let n, !n.insideInstance, n.p.type != "SECTION" { drag = (p, n.pageFrame, false) }
+    selected = n; onSelect(n); if e.clickCount == 2, let n, n.p.type == "TEXT", onText(n, p) { return }
+    if let n, !n.insideInstance, n.p.type != "SECTION" { drag = (p, n.pageFrame, false) }
   }
   override func mouseDragged(with e: NSEvent) {
     if panning { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved(); return }
@@ -222,7 +227,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     if panning { panning = false; NSCursor.pop(); return }
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil
-      if g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
+      if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
       onDraw(type, g, w.parent); return
     }
     if let d = drag, let g = ghost, let n = selected {

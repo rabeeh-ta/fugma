@@ -115,6 +115,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var url: URL?, engine: Engine?, pageIndex = 0, revision = 0, exported = false, quiet = false, started = Date()
   let undo = UndoManager()
   var unsaved = false { didSet { revision += 1 } }
+  var texting: TextEditing?, textPanel: TextPanel?
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, nextTry: (node: Node, edits: [Edit])?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
     "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
@@ -130,10 +131,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     window.title = "Tern"; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.minSize = NSSize(width: 980, height: 600); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
     canvas.onSelect = { [weak self] n in self?.reveal(n); self?.fill(n) }
     canvas.onEdit = { [weak self] n, e in self?.apply(n, e) }
-    canvas.onView = { [weak self] in self?.showStatus() }
+    canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-      guard let self, self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), r !== self.canvas else { return e }
+      guard let self, self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if e.modifierFlags.contains(.command) { return self.key(e) ? nil : e }
       if r === self.layers, [123, 124, 125, 126].contains(e.keyCode) { return e }
       if r is Control, [36, 48, 49, 76, 125].contains(e.keyCode) { return e }
@@ -153,7 +154,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     moveTool = Button("", icon: "cursorarrow", .ghost, help: "Move (V)") { [weak self] in self?.tool(hand: false) }
     handTool = Button("", icon: "hand.raised", .ghost, help: "Hand (H, or hold Space)") { [weak self] in self?.tool(hand: true) }
     let titles = NSStackView(views: [home, fileName, edited]); titles.spacing = 8; fileName.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
-    shapeTools = [("FRAME", "square.dashed", "Frame (F)"), ("ROUNDED_RECTANGLE", "rectangle", "Rectangle (R)"), ("ELLIPSE", "circle", "Ellipse (O)")].map { i in (i.0, Button("", icon: i.1, .ghost, help: i.2) { [weak self] in self?.tool(shape: i.0) }) }
+    shapeTools = [("FRAME", "square.dashed", "Frame (F)"), ("ROUNDED_RECTANGLE", "rectangle", "Rectangle (R)"), ("ELLIPSE", "circle", "Ellipse (O)"), ("TEXT", "character.cursor.ibeam", "Text (T)")].map { i in (i.0, Button("", icon: i.1, .ghost, help: i.2) { [weak self] in self?.tool(shape: i.0) }) }
     let tools = NSStackView(views: [moveTool, handTool, rule()] + shapeTools.map(\.button) + [rule(), Button("", icon: "arrow.uturn.backward", .ghost, help: "Undo (⌘Z)") { [weak self] in self?.undoEdit() }, Button("", icon: "arrow.uturn.forward", .ghost, help: "Redo (⇧⌘Z)") { [weak self] in self?.redoEdit() }]); tools.spacing = 4
     let actions = NSStackView(views: [Button("", icon: "minus.magnifyingglass", .ghost, help: "Zoom out (⌘−)") { [weak self] in self?.zoomOut() }, status, Button("", icon: "plus.magnifyingglass", .ghost, help: "Zoom in (⌘+)") { [weak self] in self?.zoomIn() },
       Button("Fit", .secondary, help: "Show the whole page (⇧1)") { [weak self] in guard let self, let p = self.canvas.page else { return }; self.canvas.fit(Painter.bounds(p)) }, Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file (⇧⌘E)") { [weak self] in self?.export() }])
@@ -193,6 +194,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.menuFor = { [weak self] in self?.menu($0) }
     canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onCopy = { [weak self] in self?.copyLayer($0, $1) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
     canvas.undoGroup = { [weak self] on in if on { self?.undo.beginUndoGrouping() } else { self?.undo.endUndoGrouping() } }
+    canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.onTool = { [weak self] in self?.tool(hand: $0) }
     window.contentView = root; root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
@@ -211,6 +213,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func draw(_ type: String, _ f: CGRect, _ parent: Node) {
     endTrial()
     guard let g = engine else { return }
+    if type == "TEXT" { newText(f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
     attempt { let n = try g.sync { try g.scene.create(type, name: name, in: parent, frame: r) }; added(n) }; tool()
   }
@@ -242,10 +245,11 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func reorderUndo(_ n: Node, _ old: (order: String, bytes: Data?)) { undo.registerUndo(withTarget: self) { me in guard let g = me.engine else { return }; me.reorderUndo(n, g.sync { g.scene.setOrder(n, old) }) }; changed(area(n), select: n) }
   func key(_ e: NSEvent) -> Bool {
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
-    if !cmd, !alt, !shift, let t = ["f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE"][c] { tool(shape: t); return true }
+    if !cmd, !alt, !shift, let t = ["f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE", "t": "TEXT"][c] { tool(shape: t); return true }
     guard let n else { return false }
     switch e.keyCode {
     case 51, 117: removeLayer(n); return true
+    case 36 where !shift && n.p.type == "TEXT": _ = editText(n); return true
     case 36: let to = shift ? n.parent : kids(n).last; if let to, to.p.type != "CANVAS" { canvas.selected = to; reveal(to); fill(to) }; return true
     case 48: if let s = n.parent.map({ kids($0) }), let i = s.firstIndex(where: { $0 === n }) { let to = s[(i + (shift ? 1 : s.count - 1)) % s.count]; canvas.selected = to; reveal(to); fill(to) }; return true
     case 30 where cmd: order(n, up: true, all: alt); return true
@@ -366,6 +370,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       DispatchQueue.main.async { if self.canvas.page === p { self.colours = top.compactMap(ColorField.parse) } } }
   }
   func sharp() {
+    TextEditing.settle(canvas)
     if let t = nextTry { nextTry = nil; DispatchQueue.main.async { if self.canvas.selected === t.node { self.tryOut(t.node, t.edits) } } }
     collectColours()
     guard let shot else { return }
@@ -396,6 +401,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
   func remember() {
+    endTrial()
     guard let u = url, let e = engine, let p = canvas.page, canvas.bounds.width > 10, let b = LastView.base(u) else { return }
     let v = LastView(page: pageIndex, x: canvas.origin.x, y: canvas.origin.y, zoom: canvas.zoom)
     try? JSONEncoder().encode(v).write(to: b.appendingPathExtension("json"))
@@ -414,12 +420,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let before = area(n); g.sync { for e in edits { _ = try? g.scene.edit(n, e) } }; canvas.invalidate(before.union(area(n)))
   }
   func endTrial() {
-    nextTry = nil
+    texting?.finish(); nextTry = nil
     guard let t = trial, let g = engine else { trial = nil; return }; trial = nil
     let before = area(t.node); g.sync { g.scene.restore(t.node, t.old) }; canvas.invalidate(before.union(area(t.node)))
   }
   func apply(_ n: Node, _ e: Edit) {
     endTrial()
+    if n.p.type == "TEXT", case .resize(let s) = e { changeText(n) { try $0.resizeText(n, s) }; return }
     guard let g = engine, !n.insideInstance else { NSSound.beep(); return }
     let before = area(n)
     do { let old = try g.sync { try g.scene.edit(n, e) }; register(n, old); done(n, before) } catch { NSAlert(error: error).runModal() }
@@ -454,7 +461,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let names = [1: "Linear gradient", 2: "Radial gradient", 3: "Angular gradient", 4: "Diamond gradient", 5: "Image", 7: "Video", 8: "Pattern"]
       let hexes = p.stops.map { "#" + ColorField.hex(NSColor(srgbRed: $0.0[0], green: $0.0[1], blue: $0.0[2], alpha: 1)) }
       return ValueRow(names[p.type] ?? "Other", hexes.isEmpty ? (pct.isEmpty ? "100%" : pct) : hexes.joined(separator: " → ")) }
-    if let f = n.p.font, n.p.type == "TEXT" { add("Text", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
+    if showText(n) {} else if let f = n.p.font, n.p.type == "TEXT" { add("Text", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
     if let m = n.p.stack, m > 0 { add("Auto layout", [ValueRow("Direction", ["", "Horizontal", "Vertical", "Grid"][min(m, 3)]), ValueRow("Gap", num(n.p.gap ?? 0))]) }
     if let r = n.p.radii, Set(r).count > 1 { add("Separate corners", [ValueRow("Radius", r.map(num).joined(separator: ", "))]) }
     let canEdit = !n.insideInstance && n.p.type != "SECTION"
@@ -504,8 +511,8 @@ func angle(_ t: CGAffineTransform) -> Double { let d = -atan2(Double(t.b), Doubl
     main.setContentHuggingPriority(.init(1), for: .horizontal)
     let row = NSStackView(views: [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(6, after: main); return row
   }
-  @objc func undoEdit() { endTrial(); undo.undo() }
-  @objc func redoEdit() { endTrial(); undo.redo() }
+  @objc func undoEdit() { if let t = texting { t.back(); return }; endTrial(); undo.undo() }
+  @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }
   @objc func zoomIn() { canvas.setZoom(canvas.zoom * 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
   @objc func zoomOut() { canvas.setZoom(canvas.zoom / 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
   @objc func actual() { canvas.setZoom(1, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }

@@ -87,7 +87,8 @@ extension Scene {
       return
     }
     // The whole layer: change its own style, and the same thing in every stretch that had its own value.
-    if !isColor, m.sharesStyle { for (k, v) in m.shared { m.layer[k] = v }; m.layer["styleIdForText"] = .some(nil); m.sharesStyle = false }
+    var changes = true; if case .replaceMissing = c { changes = m.base.missing }
+    if !isColor, changes, m.sharesStyle { for (k, v) in m.shared { m.layer[k] = v }; m.layer["styleIdForText"] = .some(nil); m.sharesStyle = false }
     let old = m.base; let (f, gone) = try written(c, &m.base)
     if isColor { m.layer["fillPaints"] = try recolored(m.paints, m.base.color!); m.layer["styleIdForFill"] = .some(nil) } else { for (k, v) in f { m.layer[k] = v } }
     m.unlinked.formUnion(gone)
@@ -248,5 +249,33 @@ extension Fonts {
     if let v = CTFontCopyVariation(f) as? [Int: CGFloat], let w = v[0x77676874] { return Int(w.rounded()) }
     guard let t = CTFontCopyTable(f, CTFontTableTag(kCTFontTableOS2), []) as Data?, t.count > 5 else { return 400 }
     return Int(t[t.startIndex + 4]) << 8 | Int(t[t.startIndex + 5])
+  }
+}
+
+extension TextModel {
+  /// True when nothing would be written.
+  public func same(as o: TextModel) -> Bool { chars == o.chars && ids == o.ids && base == o.base && styles == o.styles && raw == o.raw && layer == o.layer && alignH == o.alignH && alignV == o.alignV && autoSize == o.autoSize && box == o.box }
+  /// The first look that a stretch of text has, and what differs within it. nil means the whole text.
+  public func looks(_ r: Range<Int>?) -> [TextStyle] {
+    guard let r, !r.isEmpty else { return used }
+    var out: [TextStyle] = []; for id in Set(ids[r]).sorted() { let s = style(id); if !out.contains(s) { out.append(s) } }; return out
+  }
+  public func color(_ s: TextStyle) -> [CGFloat] { s.color ?? base.color ?? [0, 0, 0, 1] }
+}
+extension TextLayout {
+  /// Draws the letters that show, in the layer's own coordinates with y down.
+  public func draw(_ c: CGContext, _ m: TextModel) {
+    c.saveGState(); defer { c.restoreGState() }
+    c.setShouldSmoothFonts(false); c.setShouldSubpixelPositionFonts(true); c.setShouldSubpixelQuantizeFonts(false); c.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+    var k = 0; let all = shown >= 0 ? marks.prefix(shown) : marks[...]
+    while k < all.count {
+      // Neighbours in the same font and style go in one call.
+      let g = all[k]; var e = k, gs: [CGGlyph] = [], ps: [CGPoint] = []
+      while e < all.count, all[e].style == g.style, all[e].shape?.font === g.shape?.font { if let s = all[e].shape { gs.append(s.glyph); ps.append(CGPoint(x: all[e].at.x, y: -all[e].at.y)) }; e += 1 }
+      let q = m.color(m.style(g.style)); c.setFillColor(CGColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: q[3]))
+      if let f = g.shape?.font { CTFontDrawGlyphs(f, gs, ps, gs.count, c) }
+      k = e
+    }
+    for d in decorations { let q = m.color(m.style(d.style)); c.setFillColor(CGColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: q[3])); c.fill(d.rects) }
   }
 }

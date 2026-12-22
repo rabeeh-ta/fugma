@@ -13,6 +13,7 @@ extension Painter {
 
 /// One message split into its fields, each with its raw bytes. Slower than `props`, so only used for the layer being edited.
 extension Scene {
+  public func index(_ g: GUID) -> Int? { byGUID[g] }
   func fields(_ type: String, _ src: Data) throws -> [String: Data] {
     guard let def = doc.schema.index[type] else { throw FigError.badSchema(type) }
     var out: [String: Data] = [:]
