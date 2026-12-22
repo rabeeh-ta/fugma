@@ -111,6 +111,17 @@ extension Scene {
     if doc.edits[s] == nil { for k in ["fillGeometry", "strokeGeometry"] { if let g = f[k] { out[k] = g } } }
     return out
   }
+  /// A copy whose own changes hold the values it shows, for when the variables behind them are left behind.
+  func steady(_ d: Data, _ h: Head) throws -> Data {
+    guard typeNames[h.type] == "INSTANCE" else { return d }
+    let f = try fields("NodeChange", d); guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return d }
+    let names = try selves(s), look = try dressed(f, as: s); var list = try overrides(f), hit = false
+    for i in list.indices where names.contains(list[i].path) { let e = try fields("NodeChange", list[i].data); var ch: [String: Data?] = [:]
+      for k in ["fillPaints", "strokePaints"] where e[k] != nil && e[k] != look[k] && look[k] == f[k] { ch[k] = f[k] }
+      if e["rectangleCornerRadiiIndependent"] != nil { for (k, v) in f where (k == "cornerRadius" || k.hasPrefix("rectangle")) && e[k] == nil { ch[k] = v } }
+      if !ch.isEmpty { list[i].data = try rewrite("NodeChange", list[i].data, ch); hit = true } }
+    return hit ? try rewrite("NodeChange", d, ["symbolData": with(raw, list)]) : d
+  }
   /// The paths by which a copy speaks of itself.
   func selves(_ s: Int) throws -> [[GUID]] { [[guid(of: s)], [try key(s)], []] }
   func rawPaints(_ n: Node, _ list: PaintList) throws -> [Data] { try items("Paint", merged(n)[list.rawValue]) }

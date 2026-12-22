@@ -150,14 +150,14 @@ extension Scene {
     let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self)
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records {
-      let own = try rewrite("NodeChange", r.bytes, ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?])
+      let own = try rewrite("NodeChange", steady(r.bytes, r.head), ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?])
       out.layers.append(.init(bytes: try p.pack(own), head: r.head)) }
     var sets = Set<Int>(), k = 0
     while k < p.symbols.count {
       let i = p.symbols[k]; k += 1
       // A variant needs the set that names it, though not the other variants in it.
       if let q = byGUID[heads[i].parent], typeNames[heads[q].type] == "FRAME", try load(q).size != nil, sets.insert(q).inserted, try isSet(q) { out.components.append(.init(bytes: try p.pack(doc.bytes(q)), head: heads[q])) }
-      for j in family(i) { out.components.append(.init(bytes: try p.pack(doc.bytes(j)), head: heads[j])) }
+      for j in family(i) { out.components.append(.init(bytes: try p.pack(steady(doc.bytes(j), heads[j])), head: heads[j])) }
       guard out.components.count + out.layers.count < 40_000 else { throw Refusal(message: "That's too much to copy to another file at once") }
     }
     for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }

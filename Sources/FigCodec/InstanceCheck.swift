@@ -22,7 +22,8 @@ public enum InstanceCheck {
     print(hosts.count, "copies,", kinds.count, "kinds of layer inside them")
     var want: [(id: String, look: String, what: String)] = [], touched = Set<Int>(), done: [Step] = []
     for (kind, k) in kinds.sorted(by: { $0.key < $1.key }) {
-      let host = k.outer!, id = scene.id(k), was = whole(host), bytes = scene.doc.bytes(host.index), clean = scene.doc.edits[host.index], path = try scene.spot(k).path
+      guard let host = k.outer else { say(false, "\(kind): its layer was built anew by a change elsewhere, so this kind wasn't tried"); continue }
+      let id = scene.id(k), was = whole(host), bytes = scene.doc.bytes(host.index), clean = scene.doc.edits[host.index], path = try scene.spot(k).path
       func others(_ d: Data) throws -> [Data] { let f = try scene.fields("NodeChange", d); return try (scene.overrides(f) + scene.derived(f)).filter { $0.path != path && !(kind.contains("property") && $0.path == Array(path.dropLast())) }.map(\.data) }
       func attempt(_ what: String, _ ok: () -> Bool, _ f: () throws -> Step) throws {
         let a = whole(host); let s: Step; do { s = try f() } catch { say(false, "\(kind) \(what) \(id): \(error)"); return }

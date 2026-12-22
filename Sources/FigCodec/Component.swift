@@ -89,6 +89,8 @@ extension Scene {
       for (what, set) in Self.kinds { let s = set.intersection(has.keys); if !s.isEmpty { if let i = out.firstIndex(where: { $0.path == e.path && $0.what == what }) { out[i] = Difference(layer: name, what: what, path: e.path, fields: out[i].fields.union(s), def: nil) } else { out.append(Difference(layer: name, what: what, path: e.path, fields: s, def: nil)) } } }
       try props(has["componentPropAssignments"], e.path, name, here && copy ? n : nil)
     }
+    // Words and visibility can be decided by a property of the copy around the layer.
+    if n.insideInstance, let near = n.nearest, let r = try? home(near) { for (field, what) in [("TEXT_DATA", "Text"), ("VISIBLE", "Visibility")] { if let d = linked(n, field), properties(near).contains(where: { $0.id == d && $0.changed }) { out.removeAll { $0.what == what && $0.def == nil && field == "TEXT_DATA" }; out.append(Difference(layer: n.p.name ?? "", what: what, path: r.path, fields: [], def: d)) } } }
     return out
   }
 
@@ -172,7 +174,7 @@ extension Scene {
         try relist(host.index) { a, b in try set(&a, d.path, Dictionary(uniqueKeysWithValues: d.fields.map { ($0, nil as Data?) })); if shape { try set(&b, d.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } } }
       if let m = component(of: host) { try become(host.index, dressed(own(host.index), as: m)) }
       try renew(host); if n.insideInstance, n.top !== host.top { return }
-      for t in (n.p.type == "TEXT" ? [n] : below(n)) where t.p.type == "TEXT" { guard let at = try? spot(t), texts.contains(at.path) || linked(t, "TEXT_DATA").map(defs.contains) == true else { continue }
+      for t in (n.p.type == "TEXT" ? (defs.isEmpty ? [n] : below(n.nearest ?? n)) : below(n)) where t.p.type == "TEXT" { guard let at = try? spot(t), texts.contains(at.path) || linked(t, "TEXT_DATA").map(defs.contains) == true else { continue }
         if try !relay(t) { try relist(host.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } } }
     }
   }

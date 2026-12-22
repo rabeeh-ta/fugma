@@ -17,6 +17,8 @@ extension Editor {
       rows.append(ValueRow("Component", main ?? "Missing"))
       let go = Button("Go to Main", .secondary, help: "Show the main component") { [weak self] in self?.goToMain() }, cut = Button("Detach", .secondary, help: "Turn this copy into a plain frame") { [weak self] in self?.detachCopies() }
       go.isEnabled = main != nil; cut.isEnabled = main != nil && !n.insideInstance; let r = NSStackView(views: [go, cut]); r.spacing = 8; rows.append(r) }
+    var at = 0
+    func put(_ v: Group) { extra.insertArrangedSubview(v, at: at); at += 1; v.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     if !rows.isEmpty { put(Group("Component", rows)) }
     guard !d.isEmpty else { return }
     let most = 12, all = Button("Reset All", .ghost, help: "Take back every change here") { [weak self] in self?.takeBack(n, d) }
@@ -27,7 +29,6 @@ extension Editor {
     if d.count > most { l.append(label("And \(d.count - most) more", 12)) }
     put(Group("Changed here", l, accessory: all)); for r in l { r.widthAnchor.constraint(equalTo: r.superview!.widthAnchor, constant: -24).isActive = true }
   }
-  private func put(_ v: Group) { extra.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   func takeBack(_ n: Node, _ d: [Difference]) { act { g in (try g.scene.reset(n, d), nil) } }
 
   func componentMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
@@ -40,7 +41,7 @@ extension Editor {
     guard let g = engine, let n = canvas.selected, let c = n.p.type == "INSTANCE" ? n : n.nearest else { say(Refusal("Select a component copy first")); return }
     guard let i = g.sync({ g.scene.component(of: c) }) else { say(Refusal("This copy's component isn't in the file")); return }
     switch g.sync({ g.scene.mainPlace(i) }) {
-    case .page(let i): browser.go(to: i)
+    case .page(let i): browser.visit(i)
     case .library: say(Refusal("The main component is in another file"))
     case .deleted: say(Refusal("The main component was deleted")) }
   }
