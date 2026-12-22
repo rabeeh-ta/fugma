@@ -46,7 +46,9 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [ ] Drag to reorder in the layer list; add, rename and delete pages
 
 ## 6. Interface polish
-- [ ] Component library merged: light and dark themes, colour picker, searchable dropdown, icons instead of letter labels
+- [x] Component library merged: light and dark themes, colour picker, searchable dropdown, icons for opacity and corners
+- [x] Menus and pickers stay inside the window; picker can be dragged
+- [ ] Right-click menu in the app's own style
 - [ ] App icon
 - [ ] Shortcut sheet, tooltips with shortcuts
 - [ ] Clear messages for damaged, unsupported or very large files

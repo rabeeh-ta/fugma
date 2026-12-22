@@ -7,10 +7,11 @@ final class Popup: NSPanel {
   /// Keeps popups off the screen while the gallery runs its checks.
   static var silent = false
   /// The control it opened from, on screen. A click there only closes the popup.
-  private(set) var anchor = NSRect.zero
+  var anchor: NSRect { let o = host?.frame.origin ?? .zero; return local.offsetBy(dx: o.x, dy: o.y) }
+  private var local = NSRect.zero   // relative to the app window, so it stays right when that window moves
   /// Set while the screen eyedropper is active, so picking does not close the popup.
   var holding = false
-  private var monitor: Any?, away: NSObjectProtocol?, onClose: () -> Void = {}
+  private var monitor: Any?, away: NSObjectProtocol?, resized: NSObjectProtocol?, onClose: () -> Void = {}
   private(set) weak var host: NSWindow?
   override var canBecomeKey: Bool { true }
 
@@ -18,9 +19,9 @@ final class Popup: NSPanel {
     guard let w = view.window else { return nil }
     current?.close(); Tooltip.hide()
     let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = .popUpMenu; p.appearance = view.effectiveAppearance; p.host = w; p.onClose = onClose
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.onClose = onClose
     let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s
-    p.anchor = w.convertToScreen(view.convert(rect, to: nil)); p.place(size, side); p.autorecalculatesKeyViewLoop = true
+    p.local = view.convert(rect, to: nil); p.place(size, side); p.autorecalculatesKeyViewLoop = true
     if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
     p.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak p] e in
       guard let p, !p.holding else { return e }
@@ -28,24 +29,51 @@ final class Popup: NSPanel {
       if e.window === p { return e }
       let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; p.close(); return hit ? nil : e }
     p.away = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak p] _ in if p?.holding == false { p?.close() } }
+    p.resized = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak p] _ in p?.close() }
     current = p; NSAccessibility.post(element: p, notification: .created); return p
   }
+  /// Where popups may be: inside the app window, below its top bar, and on the screen.
+  private var room: NSRect {
+    let screen = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main)?.visibleFrame ?? anchor
+    guard let h = host else { return screen }
+    var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48; let q = r.intersection(screen); return q.isEmpty ? r : q
+  }
+  func inside(_ o: NSPoint) -> NSPoint { let r = room; return NSPoint(x: max(r.minX, min(o.x, r.maxX - frame.width)), y: min(r.maxY - frame.height, max(o.y, r.minY))) }
   private func place(_ size: NSSize, _ side: Side) {
-    let screen = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main)?.visibleFrame.insetBy(dx: 8, dy: 8) ?? anchor
-    var o: NSPoint
+    let r = room; var o: NSPoint
     switch side {
-    case .below: o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < screen.minY, anchor.maxY + 4 + size.height <= screen.maxY { o.y = anchor.maxY + 4 }
-    case .left: o = NSPoint(x: anchor.minX - 12 - size.width, y: anchor.maxY - size.height); if o.x < screen.minX { o.x = anchor.maxX + 12 } }
-    o.x = max(screen.minX, min(o.x, screen.maxX - size.width)); o.y = max(screen.minY, min(o.y, screen.maxY - size.height))
-    setFrame(NSRect(origin: o, size: size), display: true)
+    case .below: o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < r.minY, anchor.maxY + 4 + size.height <= r.maxY { o.y = anchor.maxY + 4 }
+    case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 } }
+    setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true)
   }
   override func close() {
     guard Popup.current === self else { super.close(); return }
     makeFirstResponder(nil); Popup.current = nil   // commits any text still being typed
-    if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil; if let a = away { NotificationCenter.default.removeObserver(a) }; away = nil
+    if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil; if let a = away { NotificationCenter.default.removeObserver(a) }; away = nil; if let r = resized { NotificationCenter.default.removeObserver(r) }; resized = nil
     let h = host; h?.removeChildWindow(self); super.close(); if NSApp.isActive { h?.makeKey() }
     let done = onClose; onClose = {}; done()
   }
+}
+
+/// A picker with a title. Drag the title to move it; it always stays inside the app window.
+final class TitledPanel: NSView {
+  private var from: NSPoint?
+  override var isFlipped: Bool { true }
+  init(_ title: String, _ body: NSView) {
+    let top: CGFloat = 38; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top - 2))
+    let t = NSTextField(labelWithString: title); t.font = .systemFont(ofSize: 12, weight: .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 10, y: 11, width: frame.width - 60, height: 16); addSubview(t)
+    let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { Popup.current?.close() }; x.frame = NSRect(x: frame.width - 32, y: 8, width: 22, height: 22); addSubview(x)
+    body.frame.origin = NSPoint(x: 0, y: top - 2); addSubview(body)
+  }
+  required init?(coder: NSCoder) { nil }
+  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 1, y: 37, width: bounds.width - 2, height: 1).fill() }
+  override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v is NSTextField && (v?.superview === self) ? self : v }
+  override func mouseDown(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); from = p.y < 38 ? e.locationInWindow : nil }
+  override func mouseDragged(with e: NSEvent) {
+    guard let f = from, let w = window as? Popup else { return }
+    w.setFrameOrigin(w.inside(NSPoint(x: w.frame.minX + e.locationInWindow.x - f.x, y: w.frame.minY + e.locationInWindow.y - f.y)))
+  }
+  override func mouseUp(with e: NSEvent) { from = nil }
 }
 
 /// Rounded popover background with a hairline edge.

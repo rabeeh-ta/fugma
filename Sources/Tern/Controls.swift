@@ -425,7 +425,7 @@ final class PickerSession {
   }
   private static func color(_ s: Swatch) -> NSColor { s.owner?.full ?? s.color ?? .white }
   func open() {
-    popup = Popup.show(picker, from: swatch.bounds, in: swatch, side: .left, focus: picker.area) { [self] in swatch.pressed = false; if PickerSession.current === self { PickerSession.current = nil } }
+    popup = Popup.show(TitledPanel("Colour", picker), from: swatch.bounds, in: swatch, side: .left, focus: picker.area) { [self] in swatch.pressed = false; if PickerSession.current === self { PickerSession.current = nil } }
     if popup != nil { PickerSession.current = self } else { swatch.pressed = false }
   }
   fileprivate func lost(_ s: Swatch) {

@@ -1,7 +1,7 @@
 import AppKit
 import FigCodec
 
-enum Look { static let ground = UI.c(236, 236, 231), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
+enum Look { static let ground = UI.ground, mark = UI.c(22, 120, 94), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
 
 /// Owns the document on one background thread. Visible tiles always run before page building.
 final class Engine {
@@ -53,12 +53,12 @@ final class Canvas: NSView {
   let tile: CGFloat = 512, budget = 100
 
   override init(frame: NSRect) {
-    super.init(frame: frame); wantsLayer = true; layer!.backgroundColor = Look.ground.cgColor; layer!.masksToBounds = true
+    super.init(frame: frame); fill(Look.ground); layer!.masksToBounds = true
     for l in [preview, world, hoverLine, outline, handle, badge, gaps] + gapText as [CALayer] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
-    outline.fillColor = nil; outline.strokeColor = Look.accent.cgColor; outline.lineWidth = 1.5
-    handle.fillColor = NSColor.white.cgColor; handle.strokeColor = Look.accent.cgColor
-    hoverLine.fillColor = nil; hoverLine.strokeColor = UI.accent.withAlphaComponent(0.55).cgColor; hoverLine.lineWidth = 1
-    badge.font = NSFont.systemFont(ofSize: 11, weight: .semibold); badge.fontSize = 11; badge.alignmentMode = .center; badge.cornerRadius = 4; badge.backgroundColor = UI.accent.cgColor; badge.foregroundColor = NSColor.white.cgColor; badge.contentsScale = 2; badge.isHidden = true
+    outline.fillColor = nil; outline.strokeColor = Look.mark.cgColor; outline.lineWidth = 1.5
+    handle.fillColor = NSColor.white.cgColor; handle.strokeColor = Look.mark.cgColor
+    hoverLine.fillColor = nil; hoverLine.strokeColor = Look.mark.withAlphaComponent(0.65).cgColor; hoverLine.lineWidth = 1
+    badge.font = NSFont.systemFont(ofSize: 11, weight: .semibold); badge.fontSize = 11; badge.alignmentMode = .center; badge.cornerRadius = 4; badge.backgroundColor = Look.mark.cgColor; badge.foregroundColor = NSColor.white.cgColor; badge.contentsScale = 2; badge.isHidden = true
   }
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }

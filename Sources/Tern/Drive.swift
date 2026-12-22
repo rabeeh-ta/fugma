@@ -41,6 +41,19 @@ final class Driver {
     case "menu": log += "menu: " + (editor.canvas.selected.map { editor.menu($0).items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: ", ") } ?? "nothing selected") + "\n"
     case "probe": let v = editor.window.contentView!, h = v.hitTest(at(w[1], w[2])); log += "probe: hit=\(h.map { String(describing: type(of: $0)) } ?? "nil") tool=\(editor.canvas.shape ?? "move") hand=\(editor.canvas.hand) key=\(editor.window.isKeyWindow) active=\(NSApp.isActive) children=\(editor.canvas.selected?.parent?.children.count ?? -1)\n"
     case "away": NSApp.deactivate()
+    case "theme": NSApp.appearance = NSAppearance(named: w[1] == "dark" ? .darkAqua : .aqua)
+    case "where":
+      if let p = Popup.current { let a = p.frame, h = editor.window.frame; log += String(format: "popup: left %.0f, right %.0f, top %.0f, bottom %.0f from window edges, inside=%@\n", a.minX - h.minX, h.maxX - a.maxX, h.maxY - a.maxY, a.minY - h.minY, h.contains(a) ? "yes" : "NO") } else { log += "no popup open\n" }
+    case "movewin": editor.window.setFrameOrigin(NSPoint(x: editor.window.frame.minX + (Double(w[1]) ?? 0), y: editor.window.frame.minY + (Double(w[2]) ?? 0)))
+    case "popdrag":
+      if let win = Popup.current, let h = win.contentView?.bounds.height {
+        let v = w.dropFirst().map { Double($0) ?? 0 }
+        for i in 0...10 { let k = Double(i) / 10, p = NSPoint(x: v[0] + (v[2] - v[0]) * k, y: h - (v[1] + (v[3] - v[1]) * k))
+          if let e = NSEvent.mouseEvent(with: i == 0 ? .leftMouseDown : i == 10 ? .leftMouseUp : .leftMouseDragged, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) } }
+      } else { log += "no popup open\n" }
+    case "pop": if let v = Popup.current?.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: base + "_\(w[1]).png")) } else { log += "no popup open\n" }
+    case "paint": log += "fill: \(editor.canvas.selected?.p.fills?.first.map { "\($0.color) \($0.opacity)" } ?? "none") undo=\(editor.undo.canUndo) trial=\(editor.trial != nil) colours=\(editor.colours.count)\n"
+    case "live": if let n = editor.canvas.selected { for i in 0..<20 { editor.tryOut(n, [.paint(.fills, .color(0, [CGFloat(i) / 20, 0.2, 0.4]))]) } }
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 1.5
     case "shot": shot(w[1])
