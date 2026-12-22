@@ -71,6 +71,7 @@ AI features, prototyping, comments, sharing, live collaboration, plugins, pen to
 - [x] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
 - [x] Write: everything a person can do in Tern, shown live and undoable in one step
 - [x] Join and leave are visible; off switch and read-only switch
+- [ ] Use it over SSH: Claude or Codex on a server, Tern on this Mac (work out with the user after the main app is built)
 
 ## 9. Second round: functions people expect from a design tool
 On hold: the user decided on 22 December 2026 to finish the main app (sections 1 to 8) first and do these later.
