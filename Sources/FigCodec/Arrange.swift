@@ -17,7 +17,7 @@ public final class Step {
   var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
   fileprivate var blobs: [Int: Data] = [:], images: [String: Data?] = [:]
   /// Copies whose contents have to be built again.
-  var hosts: [ObjectIdentifier: Node] = [:]
+  public internal(set) var hosts: [ObjectIdentifier: Node] = [:]
   /// Groups that fitted their contents before the change. Others were sized some other way and are left alone.
   fileprivate var snug = Set<ObjectIdentifier>()
   /// Layers whose own values changed.

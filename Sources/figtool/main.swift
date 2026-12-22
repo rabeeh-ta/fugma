@@ -90,6 +90,7 @@ if a[2] == "orders" {   // figtool file orders : which characters layer order ke
   var used = [Int](repeating: 0, count: 256), first = used, last = used; for h in scene.heads { let k = Array(h.order.utf8); for c in k { used[Int(c)] += 1 }; if let c = k.first { first[Int(c)] += 1 }; if let c = k.last { last[Int(c)] += 1 } }
   func say(_ n: String, _ u: [Int]) { let r = u.indices.filter { u[$0] > 0 }; print(n, r.first ?? 0, "to", r.last ?? 0, "| spaces:", u[32], "| '!':", u[33]) }
   say("any", used); say("first", first); say("last", last); let pg = try scene.page(0); print("lowest on page 0:", pg.children.prefix(3).map { Array(scene.heads[$0.index].order.utf8) }); exit(0) }
+if a.count > 4, a[2] == "instancetest" { exit(try InstanceCheck.run(scene, zip, page: Int(a[3])!, out: URL(fileURLWithPath: a[4])) ? 0 : 1) }   // figtool file instancetest page out.fig
 if a[2] == "structtest" {   // figtool file structtest page out.fig : add, copy, reorder, remove, undo, reopen
   let pg = try scene.page(Int(a[3])!), before = pg.children.map(\.index), total = doc.nodes.count
   let r = try scene.create("ROUNDED_RECTANGLE", name: "New box", in: pg, frame: CGRect(x: 10, y: 20, width: 300, height: 200)), e = try scene.create("ELLIPSE", name: "New oval", in: pg, frame: CGRect(x: 50, y: 60, width: 80, height: 90))

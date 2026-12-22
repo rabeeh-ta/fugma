@@ -144,7 +144,7 @@ extension Scene {
     if !n.insideInstance {
       var f = try own(host.index); f["symbolData"] = try rewrite("SymbolData", f["symbolData"] ?? Data([0]), ["symbolID": me]); f["componentPropAssignments"] = props; f["size"] = encoded(size.width, size.height)
       if title(host.index) == componentName(old) || title(host.index) == title(old) { var w = Writer(); w.string(componentName(to)); f["name"] = w.d }
-      try become(host.index, dressed(f, as: to)) }
+      try become(host.index, dressed(f, as: to, new: true)) }
     try renew(host)
     // Words and text styles that carried over need their letters arranged for the new place.
     let over = try overrides(own(host.index)), mine = Set(try over.filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))

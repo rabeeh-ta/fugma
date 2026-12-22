@@ -193,7 +193,8 @@ public final class Scene {
   }
   public var heads: Heads { Heads(doc: doc, more: newHeads, moved: newOrder, parents: newParent) }
   /// Layers added, and positions changed, since opening. The lists read from the file stay as they are.
-  private var newHeads: [Head] = [], newOrder: [Int: String] = [:], newParent: [Int: GUID] = [:]
+  private(set) var newParent: [Int: GUID] = [:]
+  private var newHeads: [Head] = [], newOrder: [Int: String] = [:]
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
   let typeNames: [Int: String], propFields: [Int: String]
@@ -202,6 +203,8 @@ public final class Scene {
   var tables: [Int: (over: Table, derived: Table)] = [:]
   /// The page on screen, whose copies must follow a component that changes on another page.
   public weak var shown: Node?
+  /// Whether the window is using layers inside a copy, so that they have to stay the same objects. Without an answer they stay.
+  public var held: ((Node) -> Bool)?
   /// Copies drawn anew since somebody last asked, with where they were and are.
   public var renewed: [(root: Node, rect: CGRect)] = []
   var reshaped: [Int: (words: Bool, shape: Bool)] = [:]

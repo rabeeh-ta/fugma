@@ -64,7 +64,7 @@ extension Editor {
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
-    fill(canvas.selected); canvas.invalidate(was + areas(touched(s))); showStatus(); showCount()
+    fill(canvas.selected); canvas.invalidate(was + areas(touched(s)) + fresher()); showStatus(); showCount()
   }
   /// Changes only the rows that differ, so long lists stay quick and open rows stay open.
   private func updateRows(_ s: Step) {
@@ -86,6 +86,8 @@ extension Editor {
     }
     layers.endUpdates()
     for p in lists where p.node !== canvas.page { layers.reloadItem(p.node) }
+    // A copy built again can have other layers inside.
+    for h in s.hosts.values where layers.isItemExpanded(h) { layers.reloadItem(h, reloadChildren: true) }
     if s.changed.count < 200 { for n in s.changed where layers.row(forItem: n) >= 0 { layers.reloadItem(n) } } else { layers.reloadData() }
   }
 
@@ -185,16 +187,16 @@ extension Editor {
   func fillMany() {
     let l = picked; guard let g = engine else { return }
     kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { !$0.insideInstance }, loose = own && l.allSatisfy { g.scene.obstacle($0) == nil }
-    fields["Name"]!.isHidden = true; eye.isEnabled = own; eye.isOn = l.contains { $0.p.visible != false }
-    note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component. You can view them, but not edit them yet."; note.isHidden = loose
+    fields["Name"]!.isHidden = true; eye.isEnabled = true; eye.isOn = l.contains { $0.p.visible != false }
+    note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component copy. Their place and size come from the component."; note.isHidden = loose
     aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
     let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") }, sized = l.allSatisfy(canvas.canResize)
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
-    set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", own) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", own && boxes) { Double($0.p.radii?.max() ?? 0) }
+    set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
     extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    guard own, l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
+    guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
     manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {

@@ -95,12 +95,20 @@ extension Scene {
     return f
   }
   /// A copy's record with the look of component `s`, and then the copy's own changes to itself.
-  func dressed(_ f: [String: Data], as s: Int) throws -> [String: Data] {
+  func dressed(_ f: [String: Data], as s: Int, new: Bool = false) throws -> [String: Data] {
     var out = f.filter { Self.placed.contains($0.key) }
     for (k, v) in try own(s) where !Self.placed.contains(k) && !Self.mainOnly.contains(k) { out[k] = v }
     if let a = number(f["size"]), let b = number(out["size"]), a != b { out["fillGeometry"] = nil; out["strokeGeometry"] = nil }
     let names = try selves(s)
     for e in try overrides(f) where names.contains(e.path) { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "size", "name", "visible"].contains(k) { out[k] = v } }
+    guard !new else { return out }
+    // The same exceptions as when drawing: values that follow a variable, and ones only the record has.
+    func vars(_ d: Data?) -> [GUID]? { let l = try? items("Paint", d).map { d in try read(d) { try self.paint(&$0) }.colorVar }; guard let l, !l.isEmpty, !l.contains(nil) else { return nil }; return l.compactMap { $0 } }
+    for k in ["fillPaints", "strokePaints"] { if let v = f[k], let a = vars(v), a == vars(out[k]) { out[k] = v } }
+    let round = f.keys.filter { $0 == "cornerRadius" || $0.hasPrefix("rectangle") }
+    if let r = f["rectangleCornerRadiiIndependent"], out["rectangleCornerRadiiIndependent"] == r || !out.keys.contains(where: { $0 == "cornerRadius" || $0.hasPrefix("rectangle") }) { for k in round { out[k] = f[k] } }
+    for k in ["fillPaints", "strokePaints", "frameMaskDisabled"] where out[k] == nil { out[k] = f[k] }
+    if doc.edits[s] == nil { for k in ["fillGeometry", "strokeGeometry"] { if let g = f[k] { out[k] = g } } }
     return out
   }
   /// The paths by which a copy speaks of itself.
@@ -178,4 +186,12 @@ extension Scene {
       var old: Data?; for e in l where e.path == s.path { if let x = try fields("NodeChange", e.data)["componentPropAssignments"] { old = encoded(list: try items("ComponentPropAssignment", old) + items("ComponentPropAssignment", x)) } }
       try set(&l, s.path, ["componentPropAssignments": try replacing(old, def, with: a)]) }
   }
+
+  /// Why a layer inside a copy can't be changed, or nil.
+  public func closed(_ n: Node, text: Bool = true) -> String? {
+    guard n.insideInstance else { return nil }
+    do { _ = try spot(n); if text { try plainSize(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
+  }
+  /// One edit without asking whether the frame around the layer allows it. Copies of a component still follow.
+  public func direct(_ n: Node, _ e: Edit) throws -> Step { n.insideInstance ? try change([(n, [e])]) : try step { s in note(n, s); _ = try edit(n, e) } }
 }

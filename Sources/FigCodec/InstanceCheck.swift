@@ -1,0 +1,84 @@
+import Foundation
+import CoreGraphics
+
+/// Changes layers inside component copies the way the app does, takes them back, exports, reopens and compares. For figtool.
+public enum InstanceCheck {
+  public static func run(_ scene: Scene, _ zip: Archive, page n: Int, out: URL) throws -> Bool {
+    setvbuf(stdout, nil, _IOLBF, 0); var bad = 0; func say(_ ok: Bool, _ s: String) { print(ok ? "pass" : "FAIL", s); if !ok { bad += 1 } }
+    let page = try scene.page(n), painter = Painter(scene, zip); scene.shown = page; scene.held = { _ in false }
+    func look(_ k: Node) -> String { let p = k.p; return "\(p.fills.map { "\($0.map { ($0.type, $0.color, $0.opacity, $0.visible) })" } ?? "-") \(p.strokes.map { "\($0.map { ($0.color, $0.opacity) })" } ?? "-") \(p.opacity ?? 1) \(p.visible ?? true) \(p.radii ?? []) \(p.strokeWeight ?? 0) \(p.text ?? "-") \(p.glyphs?.count ?? -1) \(p.glyphs?.first.map { "\($0)".suffix(60) } ?? "") \(p.size ?? .zero) \(p.transform ?? .identity) \(k.clips) \(p.effects?.count ?? -1) \(p.strokeAlign ?? 9) \(p.sided ?? false) \(p.sides ?? []) \(p.blend ?? -1) \(p.mask ?? false) \(p.smoothing ?? 0) \(p.factor ?? 1) \(p.background ?? []) \(p.dash ?? [])" }
+    func whole(_ k: Node) -> [String] { [look(k)] + k.children.flatMap(whole) }
+    func shot(_ k: Node) -> Data? { painter.picture(k, scale: 1)?.dataProvider?.data as Data? }
+    var kinds: [String: Node] = [:], hosts: [Node] = [], seen = 0
+    func walk(_ k: Node, _ deep: Int) { guard k.p.visible != false, seen < 60_000 else { return }; seen += 1
+      if k.p.type == "INSTANCE", !k.insideInstance { hosts.append(k) }
+      if k.insideInstance, (try? scene.spot(k)) != nil {
+        let d = min((try? scene.spot(k).path.count) ?? 0, 4), type = k.p.type ?? "", tied = scene.linked(k, "TEXT_DATA") != nil
+        if type == "TEXT", let t = k.p.text, !t.isEmpty, let m = try? scene.textModel(k), m.missingFonts.isEmpty, !m.hasLists, !m.trims, (try? scene.plainSize(k)) != nil { let q = "text \(tied ? "property" : "own") \(d)"; if kinds[q] == nil { kinds[q] = k } }
+        else if Painter.boxes.contains(type), !(k.p.fills ?? []).isEmpty { let q = "\(type) \(d)\((k.outer?.p.factor ?? 1) != 1 ? " scaled" : "")"; if kinds[q] == nil { kinds[q] = k } }
+        else if type == "VECTOR" { let q = "VECTOR \(d)"; if kinds[q] == nil { kinds[q] = k } } }
+      for c in k.children { walk(c, deep + 1) } }
+    for k in page.children { walk(k, 0) }
+    print(hosts.count, "copies,", kinds.count, "kinds of layer inside them")
+    var want: [(id: String, look: String, what: String)] = [], touched = Set<Int>(), done: [Step] = []
+    for (kind, k) in kinds.sorted(by: { $0.key < $1.key }) {
+      let host = k.outer!, id = scene.id(k), was = whole(host), bytes = scene.doc.bytes(host.index), clean = scene.doc.edits[host.index], path = try scene.spot(k).path
+      func others(_ d: Data) throws -> [Data] { let f = try scene.fields("NodeChange", d); return try (scene.overrides(f) + scene.derived(f)).filter { $0.path != path && !(kind.contains("property") && $0.path == Array(path.dropLast())) }.map(\.data) }
+      func attempt(_ what: String, _ ok: () -> Bool, _ f: () throws -> Step) throws {
+        let a = whole(host); let s: Step; do { s = try f() } catch { say(false, "\(kind) \(what) \(id): \(error)"); return }
+        let shown = ok(), now = whole(host), fresh = try whole(scene.layer(host.index)); say(shown && now != a, "\(kind): \(what) shows (\(id))"); if !shown, let m = try? scene.textModel(k) { print("   ", m.looks(nil).map { "\($0.fontName) \($0.size)" }, m.base.size, m.sharesStyle, k.p.text ?? "-", "\(try scene.changes(scene.fields("SymbolData", scene.own(host.index)["symbolData"] ?? Data([0]))["symbolOverrides"]).filter { $0.path == path }.map { try scene.parts("NodeChange", $0.data).map(\.name) })") }; if now != fresh { say(false, "\(kind): \(what) differs from a fresh build") }
+        let redo = scene.revert(s, zip); say(whole(host) == a, "\(kind): undo of \(what)"); let again = scene.revert(redo, zip); say(whole(host) == now, "\(kind): redo of \(what)"); done.append(again) }
+      if kind.hasPrefix("text") {
+        try attempt("new words", { k.p.text == "Årgang 2 fi" && k.p.glyphs != nil }) { try scene.changeText(k) { s in var m = try s.textModel(k); m.replace(0..<m.chars.count, with: "Årgang 2 fi", style: m.ids.first ?? 0); try s.write(k, m) } }
+        try attempt("bigger letters", { (try? scene.textModel(k))?.looks(nil).allSatisfy { $0.size == 31 } == true }) { try scene.changeText(k) { s in var m = try s.textModel(k); try s.restyle(&m, nil, .size(31)); try s.write(k, m) } }
+      }
+      try attempt("colour", { k.p.fills?.first { $0.type == 0 }?.color.first == 1 }) { try scene.change([(k, [.fill([1, 0, 0.5])])]) }
+      try attempt("opacity", { k.p.opacity == 0.5 }) { try scene.change([(k, [.opacity(0.5)])]) }
+      if !kind.hasPrefix("text"), !kind.hasPrefix("VECTOR") {
+        try attempt("stroke", { !(k.p.strokes ?? []).isEmpty }) { try scene.change([(k, [.paint(.strokes, .add), .strokeWeight(3)])]) }
+        say(abs((k.p.strokeWeight ?? 0) - 3) < 0.01, "\(kind): stroke width is \(k.p.strokeWeight ?? -1)")
+        if !kind.hasPrefix("ELL") { try attempt("corners", { k.p.radii?.allSatisfy { abs($0 - 7) < 0.01 } == true }) { try scene.change([(k, [.radius(7)])]) } } }
+      say(try others(bytes) == others(scene.doc.bytes(host.index)), "\(kind): the copy's other changes kept their bytes")
+      let list = scene.differences(k); say(!list.isEmpty, "\(kind): lists \(list.map(\.what).joined(separator: ", "))")
+      // Taking everything back gives the component's own look.
+      let r = try scene.reset(k, list), left = scene.differences(k); say(left.isEmpty, "\(kind): reset leaves \(left.map(\.what))"); _ = scene.revert(r, zip)
+      if kind.contains("own 1") || kind.hasPrefix("FRAME 1") { try attempt("hiding", { k.p.visible == false }) { try scene.change([(k, [.visible(false)])]) } }
+      want.append((id, look(k), kind)); touched.insert(host.index)
+      var back: [Step] = []; for s in done.reversed() { back.append(scene.revert(s, zip)) }
+      say(whole(host) == was && scene.doc.edits[host.index] == clean, "\(kind): undoing it all gives back the same bytes"); for s in back.reversed() { _ = scene.revert(s, zip) }; done = [] }
+    // Detaching must not change the picture.
+    var same = 0, tried = 0, x0 = 15; for h in stride(from: 0, to: hosts.count, by: max(1, hosts.count / 40)).map({ hosts[$0] }) where !touched.contains(h.index) && h.parent != nil && h.p.size.map({ $0.width * $0.height < 4e6 }) == true {
+      guard let before = shot(h) else { continue }; let a = try scene.layer(h.index); _ = whole(a); let p = h.parent!, kids = p.children.map(\.index)
+      do { let (s, new) = try scene.detach([h]); tried += 1; if shot(new[0]) == before { same += 1 } else {
+        // A plain frame holding the same things. Say which layer first looks different.
+        func first(_ x: Node, _ y: Node, _ way: String) -> String? { if x !== a, look(x) != look(y) { return way + " " + (x.p.name ?? "") + "\n      " + look(x) + "\n      " + look(y) }; if x.children.count != y.children.count { return way + " \(x.p.name ?? "") children \(x.children.count) \(y.children.count)" }
+          ; for (q, w) in Swift.zip(x.children, y.children) { if let r = first(q, w, way + "/" + (q.p.type ?? "")) { return r } }; return nil }
+        if x0 > 0 { x0 -= 1; let q = shot(new[0]) ?? Data(), z = Swift.zip(before, q).map { abs(Int($0) - Int($1)) }; print("  differs: sizes \(before.count) \(q.count), \(z.filter { $0 > 0 }.count) bytes by up to \(z.max() ?? 0)", scene.id(h), h.p.name ?? "", first(a, new[0], "") ?? "nowhere: " + look(a) + "\n      " + look(new[0])) } }; _ = scene.revert(s, zip); if p.children.map(\.index) != kids || p.children.first(where: { $0 === h }).flatMap(shot) != before { say(false, "undo of detach \(scene.id(h))") } } catch let e as Refusal { print("  not detached:", e.message) } }
+    say(same == tried && tried > 0, "\(same) of \(tried) detached copies look exactly the same")
+    // A component on this page, or one used here, changes; its copies follow.
+    var uses: [Int: [Node]] = [:]; for h in hosts where !touched.contains(h.index) { if let i = scene.component(of: h) { uses[i, default: []].append(h) } }
+    let busy = uses.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.key < $1.key }.prefix(4); var mainLooks: [(String, String)] = []
+    for (main, l) in busy { let m = try scene.layer(main); m.children.forEach { _ = $0 }
+      let t = Date(), s = try scene.change([(m, [.fill([0, 0.5, 0.25])])]), ms = Date().timeIntervalSince(t) * 1000
+      let plain = l.filter { h in !scene.differences(h).contains { $0.what == "Fill" && $0.layer == h.p.name } }
+      say(plain.allSatisfy { $0.p.fills?.first { $0.type == 0 }?.color == [0, 0.5, 0.25, 1] }, "\(plain.count) of \(l.count) copies of #\(main) take its new colour, \(String(format: "%.1f", ms)) ms"); say(l.allSatisfy { h in (try? whole(scene.layer(h.index))) == whole(h) }, "#\(main): same as a fresh build")
+      if let h = plain.first { mainLooks.append((scene.id(h), look(h))) }
+      let u = scene.revert(s, zip); say(l.allSatisfy { h in (try? whole(scene.layer(h.index))) == whole(h) } && plain.allSatisfy { $0.p.fills?.first { $0.type == 0 }?.color != [0, 0.5, 0.25, 1] }, "#\(main): undo reaches the copies"); _ = scene.revert(u, zip)
+      func text(_ k: Node) -> Node? { k.p.type == "TEXT" && !k.insideInstance && (try? scene.textModel(k).missingFonts.isEmpty) == true ? k : k.children.lazy.compactMap(text).first }
+      if let x = text(m) { let old = x.p.text ?? "", t = Date(); _ = try scene.changeText(x) { s in var q = try s.textModel(x); q.replace(0..<q.chars.count, with: "Changed", style: q.ids.first ?? 0); try s.write(x, q) }; let ms = Date().timeIntervalSince(t) * 1000
+        var hit = 0, of = 0; for h in l { func go(_ k: Node) { if k.index == x.index, k.outer === h { of += 1; if k.p.text == "Changed", k.p.glyphs?.count == 7 { hit += 1; if mainLooks.last?.0.hasPrefix("I") != true { mainLooks.append((scene.id(k), look(k))) } } else if k.p.text == old { say(false, "a copy still says the old words \(scene.id(k))") } }; k.children.forEach(go) }; go(h) }
+        print("  #\(main) text: \(hit) of \(of) copies follow, the rest have their own words, \(String(format: "%.1f", ms)) ms") } }
+    // Copying and deleting a component on the page.
+    func find(_ k: Node) -> Node? { k.p.type == "SYMBOL" ? k : k.insideInstance ? nil : k.children.lazy.compactMap(find).first }
+    if let m = page.children.lazy.compactMap(find).first { let l = uses[m.index] ?? []
+      let (d, made) = try scene.duplicate([m], by: CGPoint(x: 10, y: 0)); say(made.first?.p.type == "INSTANCE" && scene.component(of: made[0]) == m.index && look(made[0]).prefix(60) == look(m).prefix(60), "duplicating a component gives a copy of it"); _ = scene.revert(d, zip)
+      let before = l.first.flatMap(shot), s = try scene.delete([m]); say(l.first.flatMap(shot) == before && scene.mainPlace(m.index) == .deleted, "deleting a component leaves its \(l.count) copies as they were"); _ = scene.revert(s, zip); say(scene.mainPlace(m.index) == .page(m.index), "undo puts the component back") } else { print("  no main component on this page") }
+    // Out and in again.
+    let mains = Set(scene.doc.edits.keys.filter { $0 < scene.doc.nodes.count && scene.kind($0) != "INSTANCE" }); try scene.export(from: zip, to: out)
+    let z2 = try Archive(out), s2 = try Scene(FigDocument(canvas: z2.view("canvas.fig")!)); for w in want { guard let f = try s2.lookUp(w.id) else { say(false, "\(w.what): lost"); continue }; say(look(f.node) == w.look, "\(w.what): the same after reopening"); if look(f.node) != w.look { print("   ", w.look, "\n   ", look(f.node)) } }
+    for m in mainLooks { let f = try s2.lookUp(m.0); say(f.map { look($0.node) } == m.1, "copy \(m.0) of a changed component is the same after reopening"); if let f, look(f.node) != m.1 { print("   ", m.1, "\n   ", look(f.node)) } }
+    var other = 0, extra = 0; for i in 0..<scene.doc.nodes.count where scene.doc.message[scene.doc.nodes[i]] != s2.doc.message[s2.doc.nodes[i]] { if scene.doc.edits[i] == nil { extra += 1; if scene.kind(i) != "INSTANCE" { other += 1 } } }
+    say(other == 0 && s2.heads.count == scene.doc.nodes.count, "\(touched.count) copies and \(mains.count) component layers changed; \(extra) other copies lost outdated letters or outlines, nothing else differs")
+    print(bad == 0 ? "all passed" : "\(bad) failed"); return bad == 0
+  }
+}

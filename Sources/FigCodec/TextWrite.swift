@@ -143,6 +143,8 @@ extension Scene {
     let s = try spot(n); try plainSize(n); let worked: Set<String> = ["derivedTextData", "size", "transform", "fillGeometry", "strokeGeometry"]
     var over = ch.filter { !worked.contains($0.key) && $0.key != "name" }
     if let f = over["fillPaints"], f != nil, over["styleIdForFill"] != nil { over["styleIdForFill"] = .some(try merged(n)["styleIdForFill"] == nil ? nil : maker("StyleId")([("guid", encoded(guid: Self.noStyle))])) }
+    // A text style on the component would win over the copy's own size and font.
+    if let st = over["styleIdForText"], st == nil, try merged(n)["styleIdForText"] != nil { over["styleIdForText"] = maker("StyleId")([("guid", encoded(guid: Self.noStyle))]) }
     if let t = ch["textData"], let t, changed, let d = linked(n, "TEXT_DATA") { try assign(s.near, d, .text(m.text), rich: t); over["textData"] = .some(nil) }
     try relist(s.host.index) { a, b in try set(&a, s.path, over); try set(&b, s.path, ch.filter { worked.contains($0.key) }) }
     try renew(s.host)

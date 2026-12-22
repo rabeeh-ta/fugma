@@ -4,9 +4,10 @@ import CoreGraphics
 /// Keeping copies on the page up to date with their component, and with their own changes.
 extension Scene {
   /// Builds a copy again. Layers that are still there stay the same objects, so a selection survives. Contents that were never looked at stay unbuilt.
-  func renew(_ h: Node) throws {
+  /// With `fold`, layers inside are forgotten until something draws them, which keeps a component with hundreds of copies quick to change.
+  func renew(_ h: Node, fold: Bool = false) throws {
     func box() -> CGRect { h.extent.applying(h.toPage) }
-    let was = box(); tables[h.index] = nil; adopt(h, try layer(h.index)); h.dirty(); renewed.append((h.top, was.union(box())))
+    let was = box(), f = try layer(h.index); tables[h.index] = nil; if fold { h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
     if renewed.count > 4000 { renewed.removeFirst(2000) }
   }
   private func adopt(_ o: Node, _ f: Node) {
@@ -41,8 +42,13 @@ extension Scene {
     var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
     for r in roots { for h in copies(of: mains, on: r) where s.hosts[ObjectIdentifier(h)] == nil {
-      s.hosts[ObjectIdentifier(h)] = h; try renew(h)
-      if !texts.isEmpty { try reword(h, texts, s) } } }
+      s.hosts[ObjectIdentifier(h)] = h; let words = try !texts.isEmpty && wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
+      try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
+  }
+  /// Whether a copy has its own arrangement of one of these texts, and not its own words.
+  private func wordy(_ h: Node, _ texts: Set<Int>) throws -> Bool {
+    let f = try own(h.index); guard let d = f["derivedSymbolData"] else { return false }; let set = f["componentPropAssignments"]
+    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
   }
   /// Copies that arranged this text for themselves, because they are narrower or styled differently, arrange it again.
   private func reword(_ h: Node, _ texts: Set<Int>, _ s: Step) throws {
@@ -112,7 +118,7 @@ extension Scene {
     if let name { var w = Writer(); w.string(name); ch["name"] = w.d }
     return try rewrite("NodeChange", Data([0]), ch)
   }
-  func holdsMain(_ i: Int) -> Bool { family(i).contains { kind($0) == "SYMBOL" } }
+  public func holdsMain(_ i: Int) -> Bool { family(i).contains { kind($0) == "SYMBOL" } }
   /// The records that make a copy of layer `i`. Main components become copies of themselves, and a set becomes a copy of its first variant.
   func taken(_ i: Int) throws -> [(index: Int, bytes: Data, head: Head)] {
     var h = heads[i], main: Int?, name: String?

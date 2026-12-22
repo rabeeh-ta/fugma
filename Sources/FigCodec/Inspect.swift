@@ -17,7 +17,7 @@ extension Scene {
   private func inFile(_ i: Int) -> Bool { i < doc.columns.guid.count }
   public func guid(of i: Int) -> GUID { inFile(i) ? doc.columns.guid[i] : heads[i].guid }
   public func inside(_ i: Int) -> [Int] { (kids[guid(of: i)] ?? []).map { Int($0) } }
-  public func parent(_ i: Int) -> Int? { byGUID[inFile(i) ? doc.columns.parent[i] : heads[i].parent] }
+  public func parent(_ i: Int) -> Int? { byGUID[inFile(i) ? newParent[i] ?? doc.columns.parent[i] : heads[i].parent] }
   private func kindNumber(_ i: Int) -> Int { inFile(i) ? Int(doc.columns.type[i]) : heads[i].type }
   public func kind(_ i: Int) -> String { typeNames[kindNumber(i)] ?? "UNKNOWN" }
   /// The name as it is now, including a rename that is not exported yet.

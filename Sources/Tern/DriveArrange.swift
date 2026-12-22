@@ -44,7 +44,7 @@ extension Driver {
       g.sync { for i in 0..<n { let x = o.minX.rounded() + 20 + CGFloat(i % 25) * 30, y = o.minY.rounded() + 20 + CGFloat(i / 25) * 30
         if let q = try? g.scene.create("ROUNDED_RECTANGLE", name: "Box \(i + 1)", in: p, frame: CGRect(x: x, y: y, width: 20, height: 20)) { made.append(q) } } }
       l.reloadData(); c.select(made); editor.reveal(c.selected); editor.fill(c.selected); c.refresh(); c.invalidate(o)
-    default: return false }
+    default: return instances(w, line) }
     return true
   }
 }
