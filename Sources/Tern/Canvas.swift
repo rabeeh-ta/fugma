@@ -41,6 +41,10 @@ final class Canvas: NSView {
   private let hoverLine = CAShapeLayer(), badge = CATextLayer()
   private var hovered: Node?
   var hand = false { didSet { window?.invalidateCursorRects(for: self) } }
+  /// "FRAME", "ROUNDED_RECTANGLE" or "ELLIPSE" while a drawing tool is active.
+  var shape: String? { didSet { window?.invalidateCursorRects(for: self) } }
+  var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onCopy: (Node, CGPoint) -> Void = { _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onShape: (String?) -> Void = { _ in }
+  private var drawing: (start: CGPoint, parent: Node)?, grip = CGPoint(x: 1, y: 1)
   private var drag: (start: CGPoint, frame: CGRect, resize: Bool)?, panning = false, space = false, ghost: CGRect?
   var idle: Bool { pending.isEmpty }
   let tile: CGFloat = 512, budget = 100
@@ -124,7 +128,7 @@ final class Canvas: NSView {
   override func updateTrackingAreas() {
     trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas()
   }
-  override func resetCursorRects() { if hand { addCursorRect(bounds, cursor: .openHand) } }
+  override func resetCursorRects() { if hand { addCursorRect(bounds, cursor: .openHand) } else if shape != nil { addCursorRect(bounds, cursor: .crosshair) } }
   private func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
   private func hover(_ n: Node?) {
     hovered = n; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
@@ -132,7 +136,7 @@ final class Canvas: NSView {
   }
   override func mouseMoved(with e: NSEvent) {
     // Never wait for a drawing in progress just to show a hover outline.
-    guard !hand, !space, let g = engine, g.access.try() else { return }
+    guard !hand, !space, shape == nil, let g = engine, g.access.try() else { return }
     let n = find(pagePoint(e), deep: e.modifierFlags.contains(.command)); g.access.unlock()
     if n !== hovered { hover(n) }
   }
@@ -140,15 +144,26 @@ final class Canvas: NSView {
   func drawSelection() {
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }
     guard let n = selected else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     let f = ghost ?? n.pageFrame
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
     outline.path = CGPath(rect: r, transform: nil)
     let size = "\(Field.text(Double(f.width))) × \(Field.text(Double(f.height)))", bw = CGFloat(size.count) * 6.6 + 12
     badge.string = size; badge.isHidden = false; badge.frame = CGRect(x: r.midX - bw / 2, y: r.maxY + 7, width: bw, height: 17)
-    handle.path = canResize(n) ? CGPath(rect: CGRect(x: r.maxX - 4, y: r.maxY - 4, width: 8, height: 8), transform: nil) : nil
+let knobs = CGMutablePath()
+    if canResize(n) { for k in Self.grips where (k.x != 0.5 || r.width > 30) && (k.y != 0.5 || r.height > 30) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
+    handle.path = knobs
   }
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && !n.hasChildren && ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME"].contains(n.p.type ?? "") }
+static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
+  /// Resizing keeps contents where they are, so frames that lay out their own children are excluded.
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "") && n.p.resizeToFit != true && (n.p.stack ?? 0) == 0 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  /// The innermost frame under a point, where a new shape should go.
+  private func container(_ p: CGPoint) -> Node? {
+    engine?.sync { var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.children.reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
+      guard let t = k.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); if CGRect(origin: .zero, size: k.p.size ?? .zero).contains(q) { best = k; go(k, q); return } } }
+      if let r = page { go(r, p) }; return best } ?? page
+  }
   func hit(_ p: CGPoint, deep: Bool) -> Node? { engine?.sync { find(p, deep: deep) } }
   private func find(_ p: CGPoint, deep: Bool) -> Node? {
     func go(_ n: Node, _ p: CGPoint) -> Node? {
@@ -167,26 +182,46 @@ final class Canvas: NSView {
     window?.makeFirstResponder(self)
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
     let p = pagePoint(e)
-    if let n = selected, canResize(n) { let f = n.pageFrame; if hypot(p.x - f.maxX, p.y - f.maxY) * zoom < 9 { drag = (p, f, true); return } }
+    if shape != nil { if let c = container(p) { selected = nil; drawing = (CGPoint(x: p.x.rounded(), y: p.y.rounded()), c) }; return }
+    if let n = selected, canResize(n) { let f = n.pageFrame
+      if let g = Self.grips.first(where: { hypot(p.x - f.minX - f.width * $0.x, p.y - f.minY - f.height * $0.y) * zoom < 8 }) { grip = g; drag = (p, f, true); return } }
     let n = hit(p, deep: e.modifierFlags.contains(.command) || e.clickCount > 1)
     selected = n; onSelect(n); if let n, !n.insideInstance, n.p.type != "SECTION" { drag = (p, n.pageFrame, false) }
   }
   override func mouseDragged(with e: NSEvent) {
     if panning { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved(); return }
+    if let w = drawing {
+      let p = pagePoint(e); var x = (p.x - w.start.x).rounded(), y = (p.y - w.start.y).rounded()
+      if e.modifierFlags.contains(.shift) { let m = max(abs(x), abs(y)); x = x < 0 ? -m : m; y = y < 0 ? -m : m }
+      ghost = CGRect(x: min(w.start.x, w.start.x + x), y: min(w.start.y, w.start.y + y), width: abs(x), height: abs(y)); drawSelection(); return
+    }
     guard let d = drag else { return }
-    let p = pagePoint(e), dx = (p.x - d.start.x).rounded(), dy = (p.y - d.start.y).rounded()
+    let p = pagePoint(e), shift = e.modifierFlags.contains(.shift); var dx = (p.x - d.start.x).rounded(), dy = (p.y - d.start.y).rounded()
     if ghost == nil, hypot(dx, dy) * zoom < 3 { return }
-    ghost = d.resize ? CGRect(x: d.frame.minX, y: d.frame.minY, width: max(1, d.frame.width + dx), height: max(1, d.frame.height + dy)) : d.frame.offsetBy(dx: dx, dy: dy)
+    if d.resize {
+      let f = d.frame; var r = f
+      if grip.x == 0 { let m = min(dx, f.width - 1); r.origin.x += m; r.size.width -= m } else if grip.x == 1 { r.size.width = max(1, f.width + dx) }
+      if grip.y == 0 { let m = min(dy, f.height - 1); r.origin.y += m; r.size.height -= m } else if grip.y == 1 { r.size.height = max(1, f.height + dy) }
+      if shift, grip.x != 0.5, grip.y != 0.5 { let k = max(r.width / max(f.width, 1), r.height / max(f.height, 1)), w = f.width * k, h = f.height * k; r = CGRect(x: grip.x == 0 ? f.maxX - w : f.minX, y: grip.y == 0 ? f.maxY - h : f.minY, width: w, height: h) }
+      ghost = r
+    } else { if shift { if abs(dx) >= abs(dy) { dy = 0 } else { dx = 0 } }; ghost = d.frame.offsetBy(dx: dx, dy: dy) }
     drawSelection()
   }
   override func mouseUp(with e: NSEvent) {
     if panning { panning = false; NSCursor.pop(); return }
+    if let w = drawing, let type = shape {
+      var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil
+      if g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
+      onDraw(type, g, w.parent); return
+    }
     if let d = drag, let g = ghost, let n = selected {
       ghost = nil
-      if d.resize { onEdit(n, .resize(g.size)) } else { nudge(n, g.minX - d.frame.minX, g.minY - d.frame.minY) }
+      if d.resize { undoGroup(true); if g.origin != d.frame.origin { nudge(n, g.minX - d.frame.minX, g.minY - d.frame.minY) }; onEdit(n, .resize(g.size)); undoGroup(false) }
+      else if e.modifierFlags.contains(.option) { onCopy(n, CGPoint(x: g.minX - d.frame.minX, y: g.minY - d.frame.minY)) } else { nudge(n, g.minX - d.frame.minX, g.minY - d.frame.minY) }
     }
     drag = nil; ghost = nil; drawSelection()
   }
+  var undoGroup: (Bool) -> Void = { _ in }
   func nudge(_ n: Node, _ dx: CGFloat, _ dy: CGFloat) {
     var up = n.parent?.toPage ?? .identity; up.tx = 0; up.ty = 0
     let v = CGPoint(x: dx, y: dy).applying(up.inverted()), t = n.p.transform ?? .identity
@@ -200,11 +235,12 @@ final class Canvas: NSView {
   override func magnify(with e: NSEvent) { setZoom(zoom * (1 + e.magnification), at: convert(e.locationInWindow, from: nil)) }
   override func keyDown(with e: NSEvent) {
     let step: CGFloat = e.modifierFlags.contains(.shift) ? 10 : 1
+    if onKey(e) { return }
     switch e.keyCode {
     case 49: if !space { space = true; NSCursor.openHand.set() }
     case 9 where !e.modifierFlags.contains(.command): onTool(false)
     case 4 where !e.modifierFlags.contains(.command): onTool(true)
-    case 53: selected = nil; onSelect(nil)
+    case 53: if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
     case 123, 124, 125, 126:
       guard let n = selected, !n.insideInstance else { return }
       nudge(n, e.keyCode == 123 ? -step : e.keyCode == 124 ? step : 0, e.keyCode == 126 ? -step : e.keyCode == 125 ? step : 0)

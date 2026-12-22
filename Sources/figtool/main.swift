@@ -40,6 +40,23 @@ if a[2] == "toolstest" {   // figtool file toolstest nodeIndex out.fig : every e
   print("rotation:", near(m.transform!.b, turn.b) && near(m.transform!.tx, 40), "| radius:", m.radii ?? [], "| fills:", n0, "->", f.count, "| new fill:", f.last.map { near($0.color[1], 0.5) && near($0.opacity, 0.5) && !$0.visible } ?? false, "| strokes:", k0, "->", m.strokes?.count ?? 0, "weight", m.strokeWeight ?? 0)
   try scene.edit(n, .paint(.fills, .remove(n0))); print("remove fill:", (n.p.fills ?? []).count == n0)
   var changed = 0; for k in d2.nodes.indices where d2.message[d2.nodes[k]] != doc.message[doc.nodes[k]] { changed += 1 }; print("layers changed:", changed); exit(0) }
+if a[2] == "structtest" {   // figtool file structtest page out.fig : add, copy, reorder, remove, undo, reopen
+  let pg = try scene.page(Int(a[3])!), before = pg.children.map(\.index), total = doc.nodes.count
+  let r = try scene.create("ROUNDED_RECTANGLE", name: "New box", in: pg, frame: CGRect(x: 10, y: 20, width: 300, height: 200)), e = try scene.create("ELLIPSE", name: "New oval", in: pg, frame: CGRect(x: 50, y: 60, width: 80, height: 90))
+  print("order after create:", pg.children.suffix(2).map { $0.p.name! })
+  _ = try scene.reorder(e, up: false, all: true); print("sent to back:", pg.children.first === e)
+  func pick(_ n: Node) -> Node? { for k in n.children { if scene.canCopy(k), k.hasChildren, k.p.type == "FRAME" { return k }; if let h = pick(k) { return h } }; return nil }
+  guard let src = pick(pg) else { print("FAIL: no copyable layer on this page"); exit(1) }
+  let c = try scene.duplicate(src, offset: CGPoint(x: 5, y: 5))
+  func size(_ n: Node) -> Int { n.p.type == "INSTANCE" ? 1 : 1 + n.children.reduce(0) { $0 + size($1) } }
+  print("copy has the same layers:", size(src) == size(c), size(c))
+  let gone = pg.children.first { $0 !== e && $0 !== r }!, n0 = size(gone), back = try scene.remove(gone); scene.putBack(gone, back); print("remove then undo restores order:", pg.children.contains { $0 === gone })
+  _ = try scene.remove(r)
+  try scene.export(from: zip, to: URL(fileURLWithPath: a[4]))
+  let d2 = try FigDocument(canvas: Archive(URL(fileURLWithPath: a[4])).read("canvas.fig")!), s2 = try Scene(d2), p2 = try s2.page(Int(a[3])!)
+  print("reopened: oval at back:", p2.children.first?.p.name == "New oval", "| box removed:", !p2.children.contains { $0.p.name == "New box" }, "| page layers:", before.count, "->", p2.children.count, "| records:", total, "->", d2.nodes.count, "expected", total + 1 + size(c), "| first kept:", n0 > 0)
+  let same = (0..<total).allSatisfy { d2.message[d2.nodes[$0]] == doc.message[doc.nodes[$0]] }; print("existing layers byte-identical:", same)
+  scene.trim(); try scene.edit(src, .opacity(0.5)); scene.trim(); print("edit survives page change:", try scene.layer(src.index).p.opacity == 0.5); exit(0) }
 if a[2] == "vars" {   // how stored paint colours compare with their resolved variables
   var tally: [String: Int] = [:], ex: [String: String] = [:]
   for i in scene.heads.indices { for p in (try scene.paints(i)) { guard let g = p.colorVar else { continue }

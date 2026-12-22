@@ -128,6 +128,9 @@ public final class Scene {
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   public var pages: [Int] = []
+  var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
+  func appendHead(_ h: Head) { heads.append(h) }
+  func setHeadOrder(_ i: Int, _ o: String) { heads[i].order = o }
 
   public init(_ d: FigDocument) throws {
     doc = d
@@ -329,9 +332,14 @@ public final class Scene {
   }
   func load(_ i: Int) throws -> Props {
     if let c = cache[i] { return c }
-    let p = try doc.message.withUnsafeBytes { raw -> Props in
-      var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: doc.nodes[i].upperBound, pos: doc.nodes[i].lowerBound)
-      return try props(&r) }
+    let p: Props
+    if let e = doc.edits[i] {   // edited layers must keep their edits after the cache is cleared
+      p = try e.withUnsafeBytes { raw -> Props in guard let b = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }; var r = Reader(b, count: raw.count); return try props(&r) }
+    } else {
+      p = try doc.message.withUnsafeBytes { raw -> Props in
+        var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: doc.nodes[i].upperBound, pos: doc.nodes[i].lowerBound)
+        return try props(&r) }
+    }
     cache[i] = p; return p
   }
   func styled(_ g: GUID?) -> [Paint]? { guard let g, let i = byGUID[g] else { return nil }; return (try? load(i))?.fills }

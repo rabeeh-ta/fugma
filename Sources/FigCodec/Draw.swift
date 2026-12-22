@@ -81,8 +81,9 @@ public final class Painter {
       default: skipped["paint type \(p.type)", default: 0] += 1 }
     }
   }
-  public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION"]
+  public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION", "ELLIPSE"]
   func box(_ n: Node) -> CGPath {
+    if n.p.type == "ELLIPSE" { return CGPath(ellipseIn: CGRect(origin: .zero, size: n.p.size ?? .zero), transform: nil) }
     let s = n.p.size ?? .zero, m = min(s.width, s.height) / 2, r = (n.p.radii ?? [0, 0, 0, 0]).map { min(max($0, 0), m) }, p = CGMutablePath()
     p.move(to: CGPoint(x: r[0], y: 0))
     p.addArc(tangent1End: CGPoint(x: s.width, y: 0), tangent2End: CGPoint(x: s.width, y: s.height), radius: r[1])

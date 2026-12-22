@@ -63,6 +63,10 @@ public final class FigDocument {
     try buildIndex()
   }
 
+  /// Current bytes of a record, including edits.
+  func bytes(_ i: Int) -> Data { edits[i] ?? message.subdata(in: nodes[i]) }
+  func addSlot() -> Int { nodes.append(0..<0); return nodes.count - 1 }
+
   private func buildIndex() throws {
     guard let msg = schema.index["Message"] else { throw FigError.badSchema("Message") }
     try message.withUnsafeBytes { raw in
@@ -97,7 +101,7 @@ public final class FigDocument {
   public func encodeMessage() -> Data {
     var out = Data(capacity: message.count)
     out.append(message[..<nodeSection.lowerBound])
-    var n = nodes.count
+    var n = nodes.count - edits.values.filter(\.isEmpty).count   // empty means removed
     repeat { let b = UInt8(n & 127); n >>= 7; out.append(n > 0 ? b | 128 : b) } while n > 0
     for (i, r) in nodes.enumerated() { out.append(edits[i] ?? message[r]) }
     out.append(message[nodeSection.upperBound...])
