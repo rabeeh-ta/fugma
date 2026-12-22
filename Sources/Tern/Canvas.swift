@@ -178,7 +178,7 @@ final class Canvas: NSView {
   override func menu(for e: NSEvent) -> NSMenu? {
     guard shape == nil, !hand, only == nil else { return nil }
     let p = pagePoint(e); if let n = names.hit(convert(e.locationInWindow, from: nil)) { if !selection.contains(where: { $0 === n }) { selected = n; onSelect(n) } } else if !selection.contains(where: { $0.pageFrame.contains(p) }) { selected = hit(p, deep: e.modifierFlags.contains(.command)); onSelect(selected) }
-    return selected.flatMap(menuFor)
+    if let m = selected.flatMap(menuFor) { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
   func drawSelection() {
     defer { onOverlay() }

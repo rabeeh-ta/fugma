@@ -47,6 +47,9 @@ public final class Engine: @unchecked Sendable {
     if asked { access.unlock(); letOthersIn(); access.lock() }
   }
 
+  /// Runs long work with the document on the calling thread, which must not be the main one. Calling `pause` now and then lets others in.
+  public func shared<T>(_ f: (@escaping () -> Bool) throws -> T) rethrows -> T { letOthersIn(); access.lock(); defer { access.unlock() }; return try f { self.pause(); return true } }
+
   public enum Tile { case draft(CGImage), final(CGImage), cancelled }
   /// Draws one tile. Images still to be decoded are left out of a draft, and the final tile follows when they are ready.
   /// `live` and `done` run on the drawing thread and must not wait for the main thread.

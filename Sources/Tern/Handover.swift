@@ -178,6 +178,11 @@ extension Driver {
     case "set": editor.commit(w[1], w[2])        // set Opacity 50
     case "saved": log += "saved work: \(editor.safety.saves) saves, last \(editor.safety.note)\n"
     case "crash": try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); kill(getpid(), SIGKILL)     // no goodbye, as in a real crash
+    case "exportset": editor.shareOut.set(w.dropFirst().map { t in let p = t.split(separator: ":"); return ExportSpec(ExportSpec.Format(rawValue: String(p[0]))!, .times(CGFloat(Double(p[1])!))) })     // exportset PNG:1 SVG:1
+    case "bottom": if let s = h.head.enclosingScrollView, let d = s.documentView { d.layoutSubtreeIfNeeded(); s.contentView.scroll(to: NSPoint(x: 0, y: max(0, d.frame.height - s.contentView.bounds.height))); s.reflectScrolledClipView(s.contentView) }
+    case "export!": editor.shareOut.run(to: URL(fileURLWithPath: w[1]))       // export! folder
+    case "exports": log += "exports: \(editor.shareOut.specs.map { "\($0.format.rawValue) \($0.size)" }) from the file: \(editor.shareOut.stored) | \(editor.shareOut.report)\n"
+    case "right": let p = at(w[1], w[2]); mouse(.rightMouseDown, p, []); mouse(.rightMouseUp, p, [])
     case "panel": // panel y : scrolls the right panel
       if let s = h.head.enclosingScrollView { s.contentView.scroll(to: NSPoint(x: 0, y: Double(w[1])!)); s.reflectScrolledClipView(s.contentView) }
     default: return false }

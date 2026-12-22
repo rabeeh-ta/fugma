@@ -4,14 +4,16 @@ set -e
 cd "$(dirname "$0")"
 swift build -c release -j 4 --product Tern
 swift build -c release -j 4 --product tern-mcp
-A=build/Tern.app/Contents; mkdir -p "$A/MacOS"
+A=build/Tern.app/Contents; mkdir -p "$A/MacOS" "$A/Resources"
+# The icon is drawn in code, and only again when that code changes.
+[ "$A/Resources/Tern.icns" -nt assets/icon.swift ] || swift assets/icon.swift "$A/Resources/Tern.icns"
 cp .build/release/Tern "$A/MacOS/Tern"; strip -x "$A/MacOS/Tern"
 cp .build/release/tern-mcp "$A/MacOS/tern-mcp"; strip -x "$A/MacOS/tern-mcp"; codesign --force -s - "$A/MacOS/tern-mcp"
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.tern.editor</string><key>CFBundleName</key><string>Tern</string><key>CFBundleExecutable</key><string>Tern</string>
+<key>CFBundleIdentifier</key><string>local.tern.editor</string><key>CFBundleName</key><string>Tern</string><key>CFBundleIconFile</key><string>Tern</string><key>CFBundleExecutable</key><string>Tern</string>
 <key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.1</string><key>LSMinimumSystemVersion</key><string>14.0</string><key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Design file</string><key>CFBundleTypeExtensions</key><array><string>fig</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string></dict></array>
 </dict></plist>
