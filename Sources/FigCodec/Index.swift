@@ -64,40 +64,60 @@ struct Children {
   }
 }
 
-/// Values for the layers inside one instance, by path. Entries are found on first use and decoded only when a layer asks.
+/// A path of layer ids, folded into 64 bits. The seed is random, so a file cannot be built to make two paths meet.
+struct PathKey {
+  private static let seed = UInt64.random(in: .min ... .max)
+  private(set) var bits = seed
+  init() {}
+  init(_ g: GUID) { append(g) }
+  @inline(__always) mutating func append(_ g: GUID) {
+    let m = (bits ^ g).multipliedFullWidth(by: 0x9E3779B97F4A7C15); let k = (m.high ^ m.low ^ g) &+ 0xD1B54A32D192ED03
+    let q = k.multipliedFullWidth(by: 0xBF58476D1CE4E5B9 ^ Self.seed | 1); bits = q.high ^ q.low
+  }
+}
+/// Overrides or derived values left undecoded: most belong to layers that are never drawn.
+public struct RawList {
+  let source: Data?                          // nil means the document's message
+  let entries: [(path: UInt64, at: UInt32)], end: Int
+}
+
+/// Values for the layers inside one instance, by path, decoded only when a layer asks.
 final class Table {
   private unowned let scene: Scene
-  private var raw: RawList?, found: [[GUID]: [Int]] = [:], ready: [[GUID]: Props] = [:]
-  init(_ s: Scene, _ r: RawList?) { scene = s; raw = r; pending = r != nil }
-  private var pending: Bool
-  subscript(path: [GUID]) -> Props? {
-    guard let raw else { return nil }
-    if pending { pending = false; found = (try? scene.paths(raw)) ?? [:] }
-    if let p = ready[path] { return p }
-    guard let at = found[path] else { return nil }
+  private let raw: RawList?
+  private var sorted: [(path: UInt64, at: UInt32)]?, ready: [UInt64: Props] = [:]
+  init(_ s: Scene, _ r: RawList?) { scene = s; raw = r }
+  subscript(path: PathKey) -> Props? {
+    guard let raw, !raw.entries.isEmpty else { return nil }
+    if sorted == nil { sorted = raw.entries.sorted { ($0.path, $0.at) < ($1.path, $1.at) } }
+    let k = path.bits, l = sorted!; var lo = 0, hi = l.count
+    while lo < hi { let m = (lo + hi) / 2; if l[m].path < k { lo = m + 1 } else { hi = m } }
+    guard lo < l.count, l[lo].path == k else { return nil }
+    if let p = ready[k] { return p }
     var out: Props?
-    for o in at { if let p = try? scene.entry(raw, o) { if out == nil { out = p } else { out!.merge(p) } } }
-    if let out { ready[path] = out }
+    while lo < l.count, l[lo].path == k {
+      if let p = try? scene.entry(raw, Int(l[lo].at)) { if out == nil { out = p } else { out!.merge(p) } }
+      lo += 1
+    }
+    if let out { ready[k] = out }
     return out
   }
 }
 extension Scene {
-  func bytes<T>(_ l: RawList, _ at: Int, _ f: (inout Reader) throws -> T) throws -> T {
+  func entry(_ l: RawList, _ at: Int) throws -> Props {
     try (l.source ?? doc.message).withUnsafeBytes { raw in
       guard l.end <= raw.count, let b = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
-      var r = Reader(b, count: l.end, pos: at); return try f(&r) }
+      var r = Reader(b, count: l.end, pos: at); return try props(&r, l.source) }
   }
-  func entry(_ l: RawList, _ at: Int) throws -> Props { try bytes(l, at) { try self.props(&$0, l.source) } }
-  /// Reads only the path of each entry. Entries without one apply to nothing.
-  func paths(_ l: RawList) throws -> [[GUID]: [Int]] {
-    try bytes(l, l.start) { r in
-      let n = try r.varuint(); var out: [[GUID]: [Int]] = [:]; out.reserveCapacity(min(n, 1 << 12))
-      for _ in 0..<n {
-        let at = r.pos; var path: [GUID]?
-        try self.each(.NodeChange, &r) { f, r in if f == .guidPath { try self.each(.GUIDPath, &r) { f, r in if f == .guids { path = try r.list { try $0.guid() } } } } }
-        if let path { out[path, default: []].append(at) }
-      }
-      return out
+  /// Steps over a list of node changes, noting only the path and place of each. Entries without a path apply to nothing.
+  func raw(_ r: inout Reader, _ src: Data?) throws -> RawList {
+    let n = try r.varuint(); var out: [(path: UInt64, at: UInt32)] = []; out.reserveCapacity(min(n, r.count - r.pos, 4096))
+    for _ in 0..<n {
+      let at = r.pos; var path: PathKey?
+      try each(.NodeChange, &r) { f, r in if f == .guidPath { try self.each(.GUIDPath, &r) { f, r in if f == .guids {
+        var k = PathKey(); for _ in 0..<(try r.varuint()) { k.append(try r.guid()) }; path = k } } } }
+      if let path { out.append((path.bits, UInt32(at))) }
     }
+    return RawList(source: src, entries: out, end: r.pos)
   }
 }

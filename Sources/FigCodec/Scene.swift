@@ -10,10 +10,6 @@ public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFlo
 public struct PropRef { var def: GUID = 0, field = "" }
 public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [Glyph]? }
 
-/// Overrides or derived values left undecoded: most belong to layers that are never drawn.
-public struct RawList { let start: Int, end: Int, source: Data?   // nil means the document's message
-}
-
 /// Copy-on-write handle: thousands of copies of one component share a single record until one differs.
 @dynamicMemberLookup public struct Props {
   init(_ d: PropsData) { box = Box(d) }
@@ -145,7 +141,7 @@ public final class Scene {
   let byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
   let typeNames: [Int: String], propFields: [Int: String]
-  private let plan: Plan, defs: [Int], derivedOp: Plan.Op, overridesOp: Plan.Op
+  private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   public var pages: [Int] = []
@@ -156,11 +152,6 @@ public final class Scene {
     propFields = Dictionary((d.schema.index["ComponentPropNodeField"].map { d.schema.defs[$0].fields } ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
     plan = d.schema.plan
     defs = D.allCases.map { (try? d.schema.plan.def($0)) ?? -1 }
-    func op(_ def: String, _ f: String) -> Plan.Op {
-      guard let i = d.schema.index[def], let f = d.schema.defs[i].fields.first(where: { $0.name == f }) else { return Plan.Op() }
-      var o = d.schema.plan.one(f.type); o.array = f.isArray; return o
-    }
-    derivedOp = op("NodeChange", "derivedSymbolData"); overridesOp = op("SymbolData", "symbolOverrides")
     for k in d.columns.keys { varKeys[d.text(at: k.at)] = d.columns.guid[Int(k.node)] }
     byGUID = GUIDMap(d.columns.guid); Trace.mark("guid map")
     kids = Children(d, byGUID); Trace.mark("children")
@@ -180,7 +171,6 @@ public final class Scene {
       let start = r.pos; try body(op.tag, &r); if r.pos == start { try r.skip(plan, op) }
     }
   }
-  private func raw(_ o: Plan.Op, _ r: inout Reader, _ src: Data?) throws -> RawList { let s = r.pos; try r.skip(plan, o); return RawList(start: s, end: r.pos, source: src) }
   func node(_ i: Int, _ body: (F, inout Reader) throws -> Void) throws {
     try doc.message.withUnsafeBytes { raw in
       let at = doc.nodes[i]; var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: at.upperBound, pos: at.lowerBound)
@@ -314,9 +304,9 @@ public final class Scene {
       case .styleIdForFill: p.fillStyle = try self.style(&r)
       case .styleIdForStrokeFill: p.strokeStyle = try self.style(&r)
       case .guidPath: try self.each(.GUIDPath, &r) { n, r in if n == .guids { p.path = try r.list { try $0.guid() } } }
-      case .derivedSymbolData: p.derived = try self.raw(self.derivedOp, &r, src)
+      case .derivedSymbolData: p.derived = try self.raw(&r, src)
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
-        if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(self.overridesOp, &r, src) } }
+        if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } }
       case .textData: try self.textData(&r, src, &p)
       case .derivedTextData: p.glyphs = try self.glyphs(.DerivedTextData, &r)
       case .componentPropRefs: p.refs = try r.list { r in
@@ -349,7 +339,7 @@ public final class Scene {
   func styled(_ g: GUID?) -> [Paint]? { guard let g, let i = byGUID[g] else { return nil }; return (try? load(i))?.fills }
 
   /// One enclosing instance: its overrides by path, and where we are below it.
-  struct Scope { var over: Table, derived: Table, path: [GUID], assigns: [GUID: PropValue] }
+  struct Scope { var over: Table, derived: Table, path: PathKey, assigns: [GUID: PropValue] }
 
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
     var p = try load(i)
@@ -378,11 +368,11 @@ public final class Scene {
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t
       let over = t.over
-      for own in [[], [sid], [sym.overrideKey ?? sid]] { if let o = over[own] { q.merge(o) } }
+      for own in [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] { if let o = over[own] { q.merge(o) } }
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
       node.p = q
-      let scope = Scope(over: t.over, derived: t.derived, path: [], assigns: p.assigns ?? [:])
+      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:])
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { node.loader = { [unowned self] in try ids.map { try self.build($0, inner + [scope], depth + 1) } } }
     } else {
