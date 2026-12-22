@@ -1,0 +1,264 @@
+import Foundation
+import CoreGraphics
+import Accelerate
+
+/// Blurs, shadows, noise and glass.
+/// Anything softened by more than a few pixels is drawn small and enlarged. The small picture covers the whole layer and is kept until
+/// something it shows changes, so neighbouring tiles use the same pixels and zooming costs nothing.
+extension Painter {
+  /// A blurred picture and what it was made from. `node` is weak because layers come and go.
+  final class Soft { weak var node: Node?; let stamp: Int, image: CGImage; init(_ n: Node, _ s: Int, _ i: CGImage) { node = n; stamp = s; image = i } }
+  /// A layer that blurs what is behind it.
+  struct Glass { weak var node: Node?; let reach: CGFloat }
+  static let sharpest: CGFloat = 5, largest: CGFloat = 1_500_000
+
+  /// A clear canvas whose coordinates continue those of the canvas it will be drawn on. `r` is in device pixels.
+  func surface(_ r: CGRect) -> CGContext? {
+    guard r.width >= 1, r.height >= 1, r.width * r.height < 40_000_000, let c = CGContext(data: nil, width: Int(r.width), height: Int(r.height), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+    c.translateBy(x: -r.minX, y: -r.minY); return c
+  }
+  /// The part of the canvas that can still be painted, in device pixels.
+  func reachable(_ c: CGContext) -> CGRect { c.boundingBoxOfClipPath.applying(c.ctm).integral }
+  /// Runs `f` with device pixels as coordinates.
+  func onDevice(_ c: CGContext, _ f: () -> Void) { c.saveGState(); c.concatenate(c.ctm.inverted()); c.interpolationQuality = .none; f(); c.restoreGState() }
+
+  static func blur(_ c: CGContext, _ sigma: CGFloat) {
+    guard let data = c.data, sigma > 0.01 else { return }
+    var a = vImage_Buffer(data: data, height: vImagePixelCount(c.height), width: vImagePixelCount(c.width), rowBytes: c.bytesPerRow)
+    guard let other = malloc(c.height * c.bytesPerRow) else { return }; defer { free(other) }
+    var b = vImage_Buffer(data: other, height: a.height, width: a.width, rowBytes: a.rowBytes)
+    let edge = vImage_Flags(kvImageEdgeExtend); var clear: [UInt8] = [0, 0, 0, 0]
+    if sigma <= sharpest + 0.01 {
+      let r = Int(ceil(sigma * 3)), g = (-r...r).map { exp(-Double($0 * $0) / Double(2 * sigma * sigma)) }, sum = g.reduce(0, +)
+      var k = g.map { Int16(($0 / sum * 16384).rounded()) }; k[r] += Int16(16384 - k.reduce(0) { $0 + Int($1) })
+      vImageConvolve_ARGB8888(&a, &b, nil, 0, 0, k, 1, UInt32(k.count), 16384, &clear, edge)
+      vImageConvolve_ARGB8888(&b, &a, nil, 0, 0, k, UInt32(k.count), 1, 16384, &clear, edge); return
+    }
+    // Three averages in a row are very close to a true blur, and take the same time for any strength.
+    let ideal = (4 * sigma * sigma + 1).squareRoot(); var low = Int(ideal); if low % 2 == 0 { low -= 1 }
+    let few = Int(((12 * sigma * sigma - CGFloat(3 * low * low + 12 * low + 9)) / CGFloat(-4 * low - 4)).rounded())
+    let d = (0..<3).map { UInt32($0 < few ? low : low + 2) }
+    vImageBoxConvolve_ARGB8888(&a, &b, nil, 0, 0, d[0], d[0], &clear, edge)
+    vImageBoxConvolve_ARGB8888(&b, &a, nil, 0, 0, d[1], d[1], &clear, edge)
+    vImageBoxConvolve_ARGB8888(&a, &b, nil, 0, 0, d[2], d[2], &clear, edge)
+    memcpy(data, other, c.height * c.bytesPerRow)
+  }
+  /// Blurs more and more from one line to another. `along` gives how far a pixel is between them.
+  static func blur(_ c: CGContext, from: CGFloat, to: CGFloat, along t: CGAffineTransform) {
+    let steps = 6, n = c.height * c.bytesPerRow; guard let data = c.data else { return }
+    let source = Data(bytes: data, count: n)
+    let made: [Data] = (0...steps).map { i in
+      source.withUnsafeBytes { memcpy(data, $0.baseAddress!, n) }
+      blur(c, from + (to - from) * CGFloat(i) / CGFloat(steps)); return Data(bytes: data, count: n) }
+    let out = data.assumingMemoryBound(to: UInt8.self), w = c.width, h = c.height, row = c.bytesPerRow
+    withExtendedLifetime(made) {
+      let from = made.map { $0.withUnsafeBytes { $0.bindMemory(to: UInt8.self).baseAddress! } }
+      for y in 0..<h { for x in 0..<w {
+        // Rows run from the top, coordinates from the bottom.
+        let q = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(h - y) - 0.5).applying(t).x, f = min(max(q, 0), 1) * CGFloat(steps), k = min(Int(f), steps - 1), m = Int((f - CGFloat(k)) * 256), o = y * row + x * 4
+        for j in o..<o + 4 { out[j] = UInt8((Int(from[k][j]) * (256 - m) + Int(from[k + 1][j]) * m) >> 8) }
+      } }
+    }
+  }
+  /// Turns a pixel of `r` into its position along the effect's direction.
+  private func direction(_ x: EffectExtra, _ n: Node, _ toDevice: CGAffineTransform, _ r: CGRect) -> CGAffineTransform {
+    let s = n.p.size ?? .zero, a = CGPoint(x: x.from.x * s.width, y: x.from.y * s.height), b = CGPoint(x: x.to.x * s.width, y: x.to.y * s.height)
+    let d = CGPoint(x: b.x - a.x, y: b.y - a.y), l = max(d.x * d.x + d.y * d.y, 1e-6)
+    let line = CGAffineTransform(a: d.x / l, b: 0, c: d.y / l, d: 0, tx: -(a.x * d.x + a.y * d.y) / l, ty: 0)
+    return CGAffineTransform(translationX: r.minX, y: r.minY).concatenating(toDevice.inverted()).concatenating(line)
+  }
+  private func soften(_ s: CGContext, _ e: Effect, _ n: Node, _ toDevice: CGAffineTransform, _ r: CGRect, _ k: CGFloat) {
+    if let x = e.extra, x.progressive { Self.blur(s, from: x.startRadius / 2 * k, to: e.radius / 2 * k, along: direction(x, n, toDevice, r)) } else { Self.blur(s, e.radius / 2 * k) }
+  }
+  /// A power of two at which a blur of `sigma` spans a few pixels.
+  private func level(_ sigma: CGFloat) -> CGFloat { pow(2, floor(log2(Self.sharpest / sigma))) }
+  private func kept(_ n: Node, _ kind: String, _ level: CGFloat, _ stamp: Int) -> CGImage? {
+    guard let s = softs.object(forKey: "\(ObjectIdentifier(n).hashValue)\(kind)\(level)" as NSString), s.node === n, s.stamp == stamp else { return nil }; return s.image
+  }
+  private func keep(_ n: Node, _ kind: String, _ level: CGFloat, _ stamp: Int, _ i: CGImage) {
+    guard job.missing.isEmpty, !job.cancelled else { return }
+    softs.setObject(Soft(n, stamp, i), forKey: "\(ObjectIdentifier(n).hashValue)\(kind)\(level)" as NSString, cost: i.bytesPerRow * i.height)
+  }
+
+  /// Layer blur. Returns false when it is too small to see, and the layer is then drawn as usual.
+  func blurred(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat, _ body: (CGContext) -> Void) -> Bool {
+    let sigma = max(e.radius, e.extra?.startRadius ?? 0) / 2, progressive = e.extra?.progressive == true
+    guard sigma * px >= 0.3 else { return false }
+    // While drawing what lies behind a layer inside this one, only part of this one exists.
+    var up = job.stop?.parent; while let k = up { if k === n { return false }; up = k.parent }
+    if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true; return true }
+    let near = progressive || sigma * px <= Self.sharpest, l = level(sigma), grid = near ? c.ctm : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l
+    let whole = n.extent.applying(grid).integral, part = c.boundingBoxOfClipPath.applying(grid).insetBy(dx: -sigma * k * 3 - 3, dy: -sigma * k * 3 - 3).integral.intersection(whole)
+    let all = !near && whole.width * whole.height <= Self.largest, r = all ? whole : part
+    guard !r.isEmpty else { return true }
+    var im = all ? kept(n, "layer", l, n.stamp) : nil
+    if im == nil {
+      guard let s = surface(r) else { return false }
+      s.concatenate(grid); body(s); if job.cancelled { return true }
+      soften(s, e, n, grid, r, k); im = s.makeImage()
+      if all, let im { keep(n, "layer", l, n.stamp, im) }
+    }
+    guard let im else { return false }
+    c.saveGState(); c.concatenate(grid.inverted()); c.interpolationQuality = near ? .none : .high; c.draw(im, in: r); c.restoreGState(); return true
+  }
+
+  /// Blurs what is behind a layer, inside its outline.
+  func backdrop(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
+    guard let root = job.root, let s = shape(n) else { return }
+    let sigma = max(e.radius, e.extra?.startRadius ?? 0) / 2, progressive = e.extra?.progressive == true
+    // Nothing shows through a solid fill.
+    guard sigma > 0, !(n.p.fills ?? []).contains(where: \.solid) else { return }
+    var outer = CGAffineTransform.identity, up: Node? = n
+    while let k = up { outer = outer.concatenating(k.p.transform ?? .identity); if k === root { break }; up = k.parent }
+    guard up != nil, abs(outer.a * outer.d - outer.b * outer.c) > 1e-9 else { return }
+    let grow = sqrt(abs(outer.a * outer.d - outer.b * outer.c))
+    glass[ObjectIdentifier(n)] = Glass(node: n, reach: sigma * grow * 3 + 2)
+    guard sigma * px >= 0.5 else { return }
+    let base = outer.inverted().concatenating(c.ctm), near = progressive || sigma * px <= Self.sharpest, l = level(sigma * grow), grid = near ? base : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l * grow
+    let local = near ? c.boundingBoxOfClipPath.intersection(s.boundingBox) : s.boundingBox; guard !local.isNull else { return }
+    func area(_ q: CGRect) -> CGRect { q.applying(outer).applying(grid).insetBy(dx: -sigma * k * 3 - 3, dy: -sigma * k * 3 - 3).integral }
+    var r = area(local); let all = !near && r.width * r.height <= Self.largest
+    if !near, !all { r = area(c.boundingBoxOfClipPath.intersection(s.boundingBox)) }
+    guard !r.isNull, !r.isEmpty else { return }
+    var im = all ? kept(n, "behind", l, root.stamp) : nil
+    if im == nil {
+      guard let t = surface(r) else { return }
+      if let g = job.ground { t.setFillColor(g); t.fill(r) }
+      t.concatenate(grid)
+      let before = (job.stop, job.reached); job.stop = n; job.reached = false
+      draw(root, t); let reached = job.reached; (job.stop, job.reached) = before
+      guard reached, !job.cancelled else { return }
+      soften(t, e, n, outer.concatenating(grid), r, k); im = t.makeImage()
+      if all, let im { keep(n, "behind", l, root.stamp, im) }
+    }
+    guard let im else { return }
+    c.saveGState(); defer { c.restoreGState() }
+    c.addPath(s); c.clip(using: rule(n)); c.concatenate(grid.inverted().concatenating(base).concatenating(c.ctm.inverted()))
+    c.interpolationQuality = near ? .none : .high; c.draw(im, in: r)
+  }
+  /// Everything to redraw when `r` of a page has changed: layers that blur what is behind them show it a little further out.
+  public func affected(_ r: CGRect) -> CGRect {
+    var r = r, left = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }, more = true
+    if left.count != glass.count { glass = glass.filter { $0.value.node != nil } }
+    while more { more = false; left.removeAll { f, reach in if f.insetBy(dx: -reach, dy: -reach).intersects(r) { if !r.contains(f) { r = r.union(f.intersection(r.insetBy(dx: -reach, dy: -reach))); more = true }; return true }; return false } }
+    return r
+  }
+
+  // MARK: Shadows
+  /// Offset of a shadow in device pixels. It turns with the layer.
+  private func shift(_ e: Effect, _ c: CGContext) -> CGSize { let m = c.ctm; return CGSize(width: e.offset.x * m.a + e.offset.y * m.c, height: e.offset.x * m.b + e.offset.y * m.d) }
+  /// Draws only the shadow of what `body` paints, by painting it far outside the canvas.
+  private func shadowOnly(_ c: CGContext, _ e: Effect, _ px: CGFloat, _ strength: CGFloat = 1, _ body: () -> Void) {
+    let away = CGFloat(c.width) * 2 + 20000, o = shift(e, c), m = c.ctm
+    c.setShadow(offset: CGSize(width: o.width + away, height: o.height), blur: e.radius * px, color: color(e.color, strength))
+    c.concatenate(m.concatenating(CGAffineTransform(translationX: -away, y: 0)).concatenating(m.inverted()))
+    body()
+  }
+  private func visibleSize(_ e: Effect, _ px: CGFloat) -> Bool { (e.radius + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread)) * px >= 1 }
+  func dropShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
+    let list = fx.filter { $0.type == 1 && visibleSize($0, px) }; guard !list.isEmpty else { return }
+    let p = n.p, size = p.size ?? .zero, fills = (p.fills ?? []).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
+    // A picture with see-through parts, or text, casts the shadow of what it shows.
+    let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.type == 5 && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
+    if cutOut || p.type == "TEXT" || p.type == "TEXT_PATH" {
+      let far = list.map(\.reach).max()! * px, all = n.extent.applying(c.ctm).integral, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(all)
+      guard let s = surface(r) else { return }
+      s.concatenate(c.ctm); if p.type == "TEXT" || p.type == "TEXT_PATH" { text(n, s, size) } else { self.fills(n, s) }
+      guard let im = s.makeImage() else { return }
+      for e in list { castImage(im, r, c, e, px) }
+      return
+    }
+    var whole: CGPath = CGMutablePath(), strength: CGFloat = 0
+    func add(_ s: CGPath) { if strength < 0.996, p.strokeAlign != 2, !whole.isEmpty { whole = whole.union(s) } else { let m = CGMutablePath(); m.addPath(whole); m.addPath(s); whole = m } }
+    if !fills.isEmpty, let s = shape(n) { whole = s; strength = 1 - fills.reduce(1) { $0 * (1 - $1.cover) } }
+    if !strokes.isEmpty, fills.isEmpty || p.strokeAlign != 1 {
+      for g in p.strokeGeo ?? [] { if let s = path(g.blob) { add(s) } }
+      strength = max(strength, 1 - strokes.reduce(1) { $0 * (1 - $1.cover) })
+    }
+    guard !whole.isEmpty, strength > 0.004 else { return }
+    for e in list {
+      c.saveGState()
+      if !e.behind, strength < 0.996 { c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
+      let cast = e.spread != 0 && Self.boxes.contains(p.type ?? "") ? grown(n, e.spread) : whole
+      shadowOnly(c, e, px, strength) { c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(cast); c.fillPath(using: cast === whole ? rule(n) : .winding) }
+      c.restoreGState()
+    }
+  }
+  private func castImage(_ im: CGImage, _ r: CGRect, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
+    let away = CGFloat(c.width) * 2 + 20000, o = shift(e, c)
+    onDevice(c) { c.setShadow(offset: CGSize(width: o.width + away, height: o.height), blur: e.radius * px, color: color(e.color)); c.draw(im, in: r.offsetBy(dx: -away, dy: 0)) }
+  }
+  /// A layer without a fill of its own casts the shadow of its contents.
+  func contentsWithShadow(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat, _ body: (CGContext) -> Void) -> Bool {
+    let list = fx.filter { $0.type == 1 && visibleSize($0, px) }
+    guard !list.isEmpty, n.hasChildren, !(n.p.fills ?? []).contains(where: { $0.visible && $0.opacity > 0 }) else { return false }
+    let far = list.map(\.reach).max()! * px, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(n.extent.applying(c.ctm).integral)
+    guard !r.isEmpty, let s = surface(r) else { return false }
+    s.concatenate(c.ctm); body(s); guard !job.cancelled, let im = s.makeImage() else { return true }
+    for e in list { castImage(im, r, c, e, px) }
+    onDevice(c) { c.draw(im, in: r) }; return true
+  }
+  private func grown(_ n: Node, _ d: CGFloat) -> CGPath {
+    let f = CGRect(origin: .zero, size: n.p.size ?? .zero).insetBy(dx: -d, dy: -d); guard !f.isNull, f.width > 0, f.height > 0 else { return CGMutablePath() }
+    if n.p.type == "ELLIPSE" { return CGPath(ellipseIn: f, transform: nil) }
+    return Self.box(f, (n.p.radii ?? [0, 0, 0, 0]).map { $0 > 0 ? max($0 + d, 0) : 0 }, CGFloat(n.p.smoothing ?? 0))
+  }
+  /// The shape is a hole in a large sheet, and the sheet casts its shadow inward.
+  func innerShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
+    for e in fx where e.type == 0 && visibleSize(e, px) {
+      guard let s = shape(n) else { continue }
+      let hole = e.spread != 0 && Self.boxes.contains(n.p.type ?? "") ? grown(n, -e.spread) : s, pad = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread) + 10
+      c.saveGState(); c.addPath(s); c.clip(using: rule(n))
+      shadowOnly(c, e, px) { c.addRect(s.boundingBox.insetBy(dx: -pad, dy: -pad)); c.addPath(hole); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath(using: .evenOdd) }
+      c.restoreGState()
+    }
+  }
+
+  // MARK: Noise and glass
+  private static let grainSide = 256
+  /// Share of the surface that grains cover. Grain strength is spread like a bell around the middle and density moves the cut-off,
+  /// so full density covers about half and half density only a few percent.
+  static func covered(_ density: CGFloat) -> CGFloat { 0.5 * erfc((0.5 - 0.51 * density) / 0.12 / 2.squareRoot()) }
+  func noise(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
+    guard let x = e.extra, let s = shape(n), x.density > 0 else { return }
+    let cell = max(min(x.grain.x, x.grain.y), 0.1), many = x.noise == 0, share = Self.covered(x.density)
+    c.saveGState(); defer { c.restoreGState() }; c.addPath(s); c.clip(using: rule(n))
+    if cell * px < 0.6 {   // finer than the screen: what is left is an even tint
+      c.setFillColor(many ? CGColor(gray: 0.5, alpha: x.opacity * share) : color(e.color, share)); c.fill(c.boundingBoxOfClipPath)
+      if x.noise == 2 { c.setFillColor(color(x.second, share)); c.fill(c.boundingBoxOfClipPath) }
+      return
+    }
+    guard let im = grains(e, x) else { return }
+    c.interpolationQuality = .none
+    let w = CGFloat(Self.grainSide); c.draw(im, in: CGRect(x: 0, y: 0, width: w * max(x.grain.x, 0.1), height: w * max(x.grain.y, 0.1)), byTiling: true)
+  }
+  private func grains(_ e: Effect, _ x: EffectExtra) -> CGImage? {
+    let key = "grain \(x.noise) \(x.density) \(x.opacity) \(e.color) \(x.second)" as NSString
+    if let i = images.object(forKey: key) { return i }
+    let side = Self.grainSide; guard let c = surface(CGRect(x: 0, y: 0, width: side, height: side)), let d = c.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+    var r: UInt64 = 0x9E3779B97F4A7C15
+    func next() -> CGFloat { r ^= r << 13; r ^= r >> 7; r ^= r << 17; return CGFloat(r >> 40) / CGFloat(1 << 24) }
+    func bell() -> CGFloat { (next() + next() + next() + next() - 2) / 0.577 }
+    let share = Self.covered(x.density)
+    for y in 0..<side { for i in 0..<side {
+      let v = next(), hit = v < share, o = y * c.bytesPerRow + i * 4; var q: [CGFloat] = [0, 0, 0, 0]
+      if x.noise == 0 { let v = [0.5 + bell() * 0.24, 0.5 + bell() * 0.24, 0.5 + bell() * 0.24]; if hit { q = v + [x.opacity] } } else if hit { q = e.color } else if x.noise == 2, v > 1 - share { q = x.second }
+      for (j, k) in [2, 1, 0].enumerated() { d[o + j] = UInt8(min(max(q[k], 0), 1) * q[3] * 255) }; d[o + 3] = UInt8(min(max(q[3], 0), 1) * 255)
+    } }
+    guard let im = c.makeImage() else { return nil }
+    images.setObject(im, forKey: key, cost: im.bytesPerRow * side); return im
+  }
+  /// A bright line along the lit edges of glass. Bending of what is behind is not drawn.
+  func shine(_ n: Node, _ c: CGContext, _ px: CGFloat) {
+    guard let s = shape(n), px > 0.2, let g = CGGradient(colorsSpace: space, colors: [color([1, 1, 1, 0.55]), color([1, 1, 1, 0]), color([1, 1, 1, 0]), color([1, 1, 1, 0.3])] as CFArray, locations: [0, 0.35, 0.65, 1]) else { return }
+    let b = s.boundingBox; c.saveGState(); defer { c.restoreGState() }
+    c.addPath(s); c.clip(using: rule(n)); c.addPath(s.copy(strokingWithWidth: 2, lineCap: .butt, lineJoin: .round, miterLimit: 4)); c.clip()
+    c.drawLinearGradient(g, start: b.origin, end: CGPoint(x: b.maxX, y: b.maxY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+  }
+}
+extension Paint {
+  /// Hides everything under it.
+  var solid: Bool { type == 0 && visible && opacity * color[3] >= 0.999 && blend <= 1 }
+  /// Rough share of what is behind that this paint hides.
+  var cover: CGFloat { type == 0 ? opacity * color[3] : stops.isEmpty ? opacity : opacity * stops.reduce(0) { $0 + $1.0[3] } / CGFloat(stops.count) }
+}

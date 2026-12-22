@@ -3,8 +3,9 @@ import CoreGraphics
 
 public typealias GUID = UInt64
 public struct Paint { public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
-  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0 }
-public struct Effect { public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25] }
+  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]? }
+public struct Effect { public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
+  public var spread: CGFloat = 0, behind = false, extra: EffectExtra? }
 public struct PathRef { public var blob = -1, evenOdd = false }
 public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0 }
 public struct PropRef { var def: GUID = 0, field = "" }
@@ -30,12 +31,26 @@ public struct PropsData {
   public var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, fillStyle: GUID?, strokeStyle: GUID?, styleID: Int?
   public var radii: [CGFloat]?, strokeWeight: CGFloat?
   public var font: [String]?, fontSize: CGFloat?, stack: Int?, gap: CGFloat?
+  public var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?
+  /// Stroke weights in the order top, right, bottom, left. NaN where not set.
+  public var sides: [CGFloat]?, dash: [CGFloat]?, decorations: [Decoration]?, background: [CGFloat]?, arc: [CGFloat]?, copies: [Copies]?
   public var assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?
   mutating func merge(_ o: PropsData) {
     if let v = o.font { font = v }
     if let v = o.fontSize { fontSize = v }
     if let v = o.stack { stack = v }
     if let v = o.gap { gap = v }
+    if let v = o.strokeAlign { strokeAlign = v }
+    if let v = o.strokeCap { strokeCap = v }
+    if let v = o.strokeJoin { strokeJoin = v }
+    if let v = o.sided { sided = v }
+    if let v = o.sides { sides = sides.map { old in (0..<4).map { v[$0].isNaN ? old[$0] : v[$0] } } ?? v }
+    if let v = o.dash { dash = v }
+    if let v = o.maskType { maskType = v }
+    if let v = o.maskOutline { maskOutline = v }
+    if let v = o.smoothing { smoothing = v }
+    if let v = o.decorations { decorations = v }
+    if let v = o.arc { arc = v }
     if let v = o.radii { radii = v }
     if let v = o.strokeWeight { strokeWeight = v }
     if let v = o.name { name = v }
@@ -72,9 +87,12 @@ public final class Node {
   public internal(set) var hasChildren = false
   public var loaded: Bool { loader == nil }
   public var children: [Node] {
-    get { if let l = loader { loader = nil; children = (try? (0..<l.count).map(l.make)) ?? [] }; return built }
-    set { loader = nil; built = newValue; hasChildren = !newValue.isEmpty; for c in newValue { c.parent = self }; dirty() }
+    get { if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
+    set { adopt(newValue); dirty() }
   }
+  private func adopt(_ v: [Node]) { loader = nil; built = v; hasChildren = !v.isEmpty; for c in v { c.parent = self }; forgetExtents() }
+  /// Goes up whenever this layer or anything inside it changes, so blurred pictures of it can be kept until then.
+  private(set) var stamp = 0
   /// Builds the contents one layer at a time, calling `pause` in between. Another thread may load or edit this layer during a
   /// pause, so the result is only kept if nobody else has loaded it. False means `pause` asked to stop.
   func load(pause: () -> Bool) -> Bool {
@@ -84,7 +102,7 @@ public final class Node {
       guard let n = try? l.make(i) else { made = []; break }
       made.append(n); if !pause() { return false }
     }
-    if !loaded { children = made }
+    if !loaded { adopt(made) }
     return true
   }
   var cachedExtent: CGRect?
@@ -93,16 +111,20 @@ public final class Node {
   /// Everything this layer can paint, in its own coordinates.
   public var extent: CGRect {
     if let e = cachedExtent { return e }
-    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -32, dy: -32)
-    for e in p.effects ?? [] where e.visible { let d = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y); r = r.insetBy(dx: -d, dy: -d) }
+    let edge = max(32, (p.strokeWeight ?? 0) * 2)
+    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
+    if let list = p.copies { let s = r; for t in list.flatMap({ $0.places(p.size ?? .zero) }) { r = r.union(s.applying(t)) } }
+    // Shadows and blurs also spread whatever the contents paint outside the box.
+    func spread(_ r: CGRect) -> CGRect { var r = r; for e in p.effects ?? [] where e.visible && e.type != 3 { let d = e.reach; r = r.insetBy(dx: -d, dy: -d) }; return r }
     if !loaded {   // unknown contents may overflow: be generous, and do not remember the guess
       if !clips { r = r.insetBy(dx: -r.width / 2 - 200, dy: -r.height / 2 - 200) }
-      return r
+      return spread(r)
     }
     if !clips { for c in children where c.p.visible != false { r = r.union(c.extent.applying(c.p.transform ?? .identity)) } }
-    cachedExtent = r; return r
+    r = spread(r); cachedExtent = r; return r
   }
-  public func dirty() { var n: Node? = self; while let k = n { k.cachedExtent = nil; n = k.parent } }
+  private func forgetExtents() { var n: Node? = self; while let k = n { k.cachedExtent = nil; n = k.parent } }
+  public func dirty() { forgetExtents(); var n: Node? = self; while let k = n { k.stamp &+= 1; n = k.parent } }
   public var toPage: CGAffineTransform {
     var t = p.transform ?? .identity, n = parent
     while let k = n { if let u = k.p.transform { t = t.concatenating(u) }; n = k.parent }
@@ -211,6 +233,7 @@ public final class Scene {
       case .imageScaleMode: p.scaleMode = try r.varuint()
       case .scale: p.scale = try r.float()
       case .originalImageWidth: p.imageWidth = CGFloat(try r.varuint())
+      case .paintFilter: p.adjust = try self.adjustments(&r)
       case .image: try each(.Image, &r) { n, r in if n == .hash { p.image = try r.hex() } }
       default: break } }
     if let g = p.colorVar, let v = variable(g) { p.color = [v[0], v[1], v[2], p.color[3]] }   // layer keeps its own opacity
@@ -252,16 +275,18 @@ public final class Scene {
     var e = Effect()
     try each(.Effect, &r) { n, r in switch n {
       case .type: e.type = try r.varuint(); case .color: e.color = try r.color(); case .offset: e.offset = try r.point()
-      case .radius: e.radius = try r.float(); case .visible: e.visible = try r.bool(); default: break } }
+      case .radius: e.radius = try r.float(); case .visible: e.visible = try r.bool()
+      case .spread: e.spread = try r.float(); case .showShadowBehindNode: e.behind = try r.bool()
+      default: try self.extra(n, &r, &e) } }
     return e
   }
   func geo(_ r: inout Reader) throws -> [PathRef] { try r.list { r in
     var p = PathRef()
     try self.each(.Path, &r) { n, r in if n == .commandsBlob { p.blob = try r.varuint() } else if n == .windingRule { p.evenOdd = try r.varuint() == 1 } }
     return p } }
-  func glyphs(_ def: D, _ r: inout Reader) throws -> [Glyph]? {
+  func glyphs(_ def: D, _ r: inout Reader, lines: (([Decoration]) -> Void)? = nil) throws -> [Glyph]? {
     var out: [Glyph]?
-    try each(def, &r) { n, r in if n == .glyphs { out = try r.list { r in
+    try each(def, &r) { n, r in if n == .decorations, let lines { lines(try self.decorations(&r)) } else if n == .glyphs { out = try r.list { r in
       var g = Glyph()
       try self.each(.Glyph, &r) { n, r in switch n {
         case .commandsBlob: g.blob = try r.varuint(); case .position: g.position = try r.point(); case .fontSize: g.size = try r.float()
@@ -304,6 +329,19 @@ public final class Scene {
       case .rectangleBottomRightCornerRadius: p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![2] = try r.float()
       case .rectangleBottomLeftCornerRadius: p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![3] = try r.float()
       case .strokeWeight: p.strokeWeight = try r.float()
+      case .strokeAlign: p.strokeAlign = UInt8(truncatingIfNeeded: try r.varuint())
+      case .strokeCap: p.strokeCap = UInt8(truncatingIfNeeded: try r.varuint())
+      case .strokeJoin: p.strokeJoin = UInt8(truncatingIfNeeded: try r.varuint())
+      case .dashPattern: p.dash = try r.list { try $0.float() }
+      case .borderStrokeWeightsIndependent: p.sided = try r.bool()
+      case .borderTopWeight, .borderRightWeight, .borderBottomWeight, .borderLeftWeight:
+        p.sides = p.sides ?? [.nan, .nan, .nan, .nan]; p.sides![Int(n.rawValue - F.borderTopWeight.rawValue)] = try r.float()
+      case .cornerSmoothing: p.smoothing = Float(try r.float())
+      case .maskType: p.maskType = UInt8(truncatingIfNeeded: try r.varuint())
+      case .maskIsOutline: p.maskOutline = try r.bool()
+      case .backgroundColor: if p.type == "CANVAS" { p.background = try r.color() }
+      case .transformModifiers: p.copies = try self.copies(&r)
+      case .arcData: p.arc = try self.arc(&r)
       case .fontName: p.font = [try r.string(), try r.string(), try r.string()]
       case .fontSize: p.fontSize = try r.float()
       case .stackMode: p.stack = try r.varuint()
@@ -329,7 +367,7 @@ public final class Scene {
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
         if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } }
       case .textData: try self.textData(&r, src, &p)
-      case .derivedTextData: p.glyphs = try self.glyphs(.DerivedTextData, &r)
+      case .derivedTextData: var lines: [Decoration]?; p.glyphs = try self.glyphs(.DerivedTextData, &r) { lines = $0 }; p.decorations = lines ?? (p.glyphs == nil ? nil : [])
       case .componentPropRefs: p.refs = try r.list { r in
         var c = PropRef()
         try self.each(.ComponentPropRef, &r) { n, r in if n == .defID { c.def = try r.guid() } else if n == .componentPropNodeField { c.field = fields[try r.varuint()] ?? "" } }
@@ -375,7 +413,7 @@ public final class Scene {
     for r in p.refs ?? [] {
       guard let v = scopes.last?.assigns[r.def] else { continue }
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
-      case "TEXT_DATA": if let t = v.text { p.text = t; if let g = v.glyphs { p.glyphs = g } }
+      case "TEXT_DATA": if let t = v.text { p.text = t; if let g = v.glyphs { p.glyphs = g; p.decorations = [] } }
       case "OVERRIDDEN_SYMBOL_ID": if let g = v.guid, byGUID[g] != nil { p.swapped = g }
       default: break }
     }

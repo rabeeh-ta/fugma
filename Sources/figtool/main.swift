@@ -17,7 +17,15 @@ if a.count > 2, a[2] == "outline" {   // figtool file outline : one checksum ove
   for (i, n) in scene.heads.enumerated() { add(n.guid); add(n.parent); add(UInt64(n.type)); for b in n.order.utf8 { add(UInt64(b)) }; for b in n.name.utf8 { add(UInt64(b)) }; add(UInt64(doc.nodes[i].lowerBound)); add(UInt64(doc.nodes[i].upperBound)) }
   for b in doc.blobs { add(UInt64(b.lowerBound)); add(UInt64(b.upperBound)) }
   print("nodes", doc.nodes.count, "blobs", doc.blobs.count, "checksum", String(h, radix: 16), "pages", scene.pages); exit(0) }
+if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
+if a.count > 2, a[2] == "gaps" { try gaps(doc, scene); exit(0) }
+if a.count > 3, a[2] == "find" { try find(doc, a[3]); exit(0) }
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }
+if a[2] == "schema" { showSchema(doc, Array(a[3...])); exit(0) }
+if a[2] == "shot" { try shots(scene, zip, Array(a[3...])); exit(0) }
+if a[2] == "look" { try look(scene, Array(a[3...])); exit(0) }
+if a[2] == "thumb" { try thumb(scene, zip, Int(a[3])!, a[4]); exit(0) }
+if a[2] == "fidelity" { try fidelity(scene, zip, Int(a[3])!); exit(0) }
 if a[2] == "fuzz" {   // figtool file fuzz rounds : damaged copies, in memory, must be refused or drawn, never crash
   var rng = SystemRandomNumberGenerator(), refused = 0, drawn = 0, late = 0
   func attempt(_ canvas: Data) {

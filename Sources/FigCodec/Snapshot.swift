@@ -5,6 +5,15 @@ import ImageIO
 extension Painter {
   /// Draws one layer by itself on a transparent background.
   public func picture(_ n: Node, scale: CGFloat) -> CGImage? {
+    // The drawing thread may be paused in the middle of a tile, so its place is kept.
+    let outer = job; defer { job = outer }; var held = Decoded()
+    while true {
+      job = Job(held: held, hurry: true, root: n)
+      let im = shot(n, scale); if job.missing.isEmpty { return im }
+      held.merge(job.held) { $1 }; held.merge(decode(job.missing)) { $1 }
+    }
+  }
+  private func shot(_ n: Node, _ scale: CGFloat) -> CGImage? {
     let f = n.pageFrame, w = Int((f.width * scale).rounded(.up)), h = Int((f.height * scale).rounded(.up))
     guard w > 0, h > 0, w < 20000, h < 20000, w * h < 120_000_000,
       let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }

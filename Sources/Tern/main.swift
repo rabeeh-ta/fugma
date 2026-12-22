@@ -343,7 +343,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
             guard self.canvas.page === page else { return }
             left -= 1; if let n { built[k] = n }
             e.sync { page.children = built.sorted { $0.key < $1.key }.map(\.value) }
-            if let n { self.canvas.invalidate(e.sync { n.extent.applying(n.p.transform ?? .identity) }) }
+            if let n { self.canvas.invalidate(e.sync { e.painter.affected(n.extent.applying(n.p.transform ?? .identity)) }) }
             if left == 0 { self.layers.reloadData(); self.showCount(); self.complete = true; self.mark("layers ready"); if self.canvas.idle { self.sharp() } }
             self.showStatus()
           } } }
@@ -404,7 +404,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
 
   // Editing
-  func area(_ n: Node) -> CGRect { engine?.sync { n.extent.applying(n.toPage) } ?? n.pageFrame }
+  func area(_ n: Node) -> CGRect { engine.map { e in e.sync { e.painter.affected(n.extent.applying(n.toPage)) } } ?? n.pageFrame }
   /// Draws an edit while a colour is being dragged. Nothing is recorded: `endTrial` puts the layer back, then the final edit is applied once.
   func tryOut(_ n: Node, _ edits: [Edit]) {
     guard let g = engine, !n.insideInstance else { return }
