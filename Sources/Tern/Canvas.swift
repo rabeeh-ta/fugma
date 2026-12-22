@@ -31,7 +31,7 @@ final class Canvas: NSView {
   struct Key: Hashable { let level, x, y: Int }
   var engine: Engine?, page: Node?
   var origin = CGPoint.zero, zoom: CGFloat = 1      // page point at top-left, view points per page unit
-  var selected: Node? { didSet { drawSelection() } }
+  var selected: Node? { didSet { drawSelection(); measure(false) } }
   var onSelect: (Node?) -> Void = { _ in }, onEdit: (Node, Edit) -> Void = { _, _ in }, onView: () -> Void = {}, onSharp: () -> Void = {}, onTool: (Bool) -> Void = { _ in }
   private var tiles: [Key: CALayer] = [:], pending: [Key: Int] = [:], ticket = 0, stale = Set<Key>(), generation = 0
   // Requests still worth drawing. Read by the drawing thread, which must never wait for the main thread.
@@ -39,7 +39,10 @@ final class Canvas: NSView {
   private func isLive(_ t: Int) -> Bool { liveLock.lock(); defer { liveLock.unlock() }; return live.contains(t) }
   private let world = CALayer(), outline = CAShapeLayer(), handle = CAShapeLayer(), preview = CALayer()
   private let hoverLine = CAShapeLayer(), badge = CATextLayer()
-  private var hovered: Node?
+  private(set) var hovered: Node?
+  private let gaps = CAShapeLayer(), gapText = [CATextLayer(), CATextLayer()]
+  private(set) var distances: [Int] = []
+  var menuFor: (Node) -> NSMenu? = { _ in nil }
   var hand = false { didSet { window?.invalidateCursorRects(for: self) } }
   /// "FRAME", "ROUNDED_RECTANGLE" or "ELLIPSE" while a drawing tool is active.
   var shape: String? { didSet { window?.invalidateCursorRects(for: self) } }
@@ -51,7 +54,7 @@ final class Canvas: NSView {
 
   override init(frame: NSRect) {
     super.init(frame: frame); wantsLayer = true; layer!.backgroundColor = Look.ground.cgColor; layer!.masksToBounds = true
-    for l in [preview, world, hoverLine, outline, handle, badge] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
+    for l in [preview, world, hoverLine, outline, handle, badge, gaps] + gapText as [CALayer] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
     outline.fillColor = nil; outline.strokeColor = Look.accent.cgColor; outline.lineWidth = 1.5
     handle.fillColor = NSColor.white.cgColor; handle.strokeColor = Look.accent.cgColor
     hoverLine.fillColor = nil; hoverLine.strokeColor = UI.accent.withAlphaComponent(0.55).cgColor; hoverLine.lineWidth = 1
@@ -60,6 +63,8 @@ final class Canvas: NSView {
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
+  // The click that brings Tern forward also does its job.
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); refresh() }
   var visiblePage: CGRect { CGRect(x: origin.x, y: origin.y, width: bounds.width / zoom, height: bounds.height / zoom) }
 
@@ -139,8 +144,38 @@ final class Canvas: NSView {
     guard !hand, !space, shape == nil, let g = engine, g.access.try() else { return }
     let n = find(pagePoint(e), deep: e.modifierFlags.contains(.command)); g.access.unlock()
     if n !== hovered { hover(n) }
+    measure(e.modifierFlags.contains(.option))
   }
-  override func mouseExited(with e: NSEvent) { hover(nil) }
+  override func mouseExited(with e: NSEvent) { hover(nil); measure(false) }
+  override func flagsChanged(with e: NSEvent) { measure(e.modifierFlags.contains(.option)); super.flagsChanged(with: e) }
+  /// Horizontal and vertical distance between the selected layer and the one under the pointer.
+  func measure(_ on: Bool) {
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    distances = []; gapText.forEach { $0.isHidden = true }; gaps.path = nil
+    guard on, ghost == nil, let a = selected?.pageFrame, let n = hovered, n !== selected else { return }
+    let b = n.pageFrame, p = CGMutablePath(), tint = NSColor(srgbRed: 0.78, green: 0.2, blue: 0.36, alpha: 1).cgColor
+    p.addRect(screen(b)); var k = 0
+    func line(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat) {
+      let d = Int((abs(x1 - x0) + abs(y1 - y0)).rounded()); guard d > 0, k < 2 else { return }
+      let s = screen(CGRect(x: x0, y: y0, width: 0, height: 0)).origin, e = screen(CGRect(x: x1, y: y1, width: 0, height: 0)).origin; p.move(to: s); p.addLine(to: e); distances.append(d)
+      let t = gapText[k], w = CGFloat("\(d)".count) * 7 + 10; k += 1
+      t.string = "\(d)"; t.font = NSFont.systemFont(ofSize: 11, weight: .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
+      t.frame = CGRect(x: (s.x + e.x) / 2 - w / 2, y: (s.y + e.y) / 2 - 8, width: w, height: 16)
+    }
+    let inside = b.contains(a) || a.contains(b), midY = inside ? a.intersection(b).midY : max(a.minY, b.minY) < min(a.maxY, b.maxY) ? (max(a.minY, b.minY) + min(a.maxY, b.maxY)) / 2 : a.midY
+    let midX = inside ? a.intersection(b).midX : max(a.minX, b.minX) < min(a.maxX, b.maxX) ? (max(a.minX, b.minX) + min(a.maxX, b.maxX)) / 2 : a.midX
+    if inside { line(min(a.minX, b.minX), midY, max(a.minX, b.minX), midY); line(midX, min(a.minY, b.minY), midX, max(a.minY, b.minY)) }
+    else {
+      if a.maxX <= b.minX { line(a.maxX, midY, b.minX, midY) } else if b.maxX <= a.minX { line(b.maxX, midY, a.minX, midY) }
+      if a.maxY <= b.minY { line(midX, a.maxY, midX, b.minY) } else if b.maxY <= a.minY { line(midX, b.maxY, midX, a.minY) }
+    }
+    gaps.path = p; gaps.fillColor = nil; gaps.strokeColor = tint; gaps.lineWidth = 1
+  }
+  override func menu(for e: NSEvent) -> NSMenu? {
+    guard shape == nil, !hand else { return nil }
+    let p = pagePoint(e); if selected.map({ !$0.pageFrame.contains(p) }) ?? true { selected = hit(p, deep: e.modifierFlags.contains(.command)); onSelect(selected) }
+    return selected.flatMap(menuFor)
+  }
   func drawSelection() {
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }

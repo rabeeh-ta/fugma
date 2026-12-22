@@ -188,6 +188,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       e2.trailingAnchor.constraint(equalTo: right.leadingAnchor), right.widthAnchor.constraint(equalToConstant: 260), right.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       stack.topAnchor.constraint(equalTo: doc.topAnchor), stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor), stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor), stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
       doc.widthAnchor.constraint(equalTo: right.contentView.widthAnchor), doc.topAnchor.constraint(equalTo: right.contentView.topAnchor), doc.leadingAnchor.constraint(equalTo: right.contentView.leadingAnchor)])
+    canvas.menuFor = { [weak self] in self?.menu($0) }
     canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onCopy = { [weak self] in self?.copyLayer($0, $1) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
     canvas.undoGroup = { [weak self] on in if on { self?.undo.beginUndoGrouping() } else { self?.undo.endUndoGrouping() } }
     canvas.onTool = { [weak self] in self?.tool(hand: $0) }
@@ -234,6 +235,33 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     case 33 where cmd: order(n, up: false, all: alt); return true
     default: return false }
   }
+  // Getting things out
+  func menu(_ n: Node) -> NSMenu {
+    let m = NSMenu(); m.autoenablesItems = false; let own = !n.insideInstance
+    func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
+    if n.p.text != nil { item("Copy Text", #selector(copyText)) }
+    item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Save as PNG…", #selector(savePicture)); m.addItem(.separator())
+    item("Bring to Front", #selector(toFront), "]", [.command, .option], on: own); item("Send to Back", #selector(toBack), "[", [.command, .option], on: own); m.addItem(.separator())
+    item(n.p.visible == false ? "Show" : "Hide", #selector(toggleShown), on: own); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own)
+    m.addItem(.separator()); item("Zoom to Layer", #selector(zoomToSelection), "2", .shift); return m
+  }
+  func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }
+  @objc func copyText() { if let t = canvas.selected?.p.text { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string) } }
+  @objc func copyPicture() { guard let d = picture(2) else { NSSound.beep(); return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setData(d, forType: .png) }
+  @objc func savePicture() {
+    guard let n = canvas.selected else { NSSound.beep(); return }
+    let p = NSSavePanel(), size = NSPopUpButton(); size.addItems(withTitles: ["1x", "2x", "3x"]); size.selectItem(at: 1); size.sizeToFit()
+    let row = NSStackView(views: [NSTextField(labelWithString: "Size:"), size]); row.edgeInsets = NSEdgeInsets(top: 8, left: 20, bottom: 8, right: 20); row.frame.size = NSSize(width: 160, height: 44)
+    p.accessoryView = row; p.allowedContentTypes = [.png]; p.nameFieldStringValue = (n.p.name ?? "Layer").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".png"
+    guard p.runModal() == .OK, let u = p.url else { return }
+    guard let d = picture(CGFloat(size.indexOfSelectedItem + 1)) else { let a = NSAlert(); a.messageText = "This layer is too large to save at that size"; a.informativeText = "Try a smaller size, or pick a layer inside it."; a.runModal(); return }
+    do { try d.write(to: u, options: .atomic) } catch { NSAlert(error: error).runModal() }
+  }
+  @objc func toFront() { if let n = canvas.selected { order(n, up: true, all: true) } }
+  @objc func toBack() { if let n = canvas.selected { order(n, up: false, all: true) } }
+  @objc func toggleShown() { if let n = canvas.selected { apply(n, .visible(n.p.visible == false)) } }
+  @objc func deleteLayer() { if let n = canvas.selected { removeLayer(n) } }
+  @objc func zoomToSelection() { if let n = canvas.selected { canvas.fit(n.pageFrame) } }
   @objc func duplicateLayer() { if let n = canvas.selected { copyLayer(n, .zero) } }
   func goHome() { guard leave() else { return }; engine?.stop(); engine = nil; canvas.engine = nil; canvas.reset(); canvas.page = nil; found = nil; layers.reloadData(); url = nil; unsaved = false; window.isDocumentEdited = false; undo.removeAllActions(); home() }
   /// Matches top-level layers and the screens directly inside them.
@@ -505,8 +533,8 @@ final class App: NSObject, NSApplicationDelegate {
     editor = Editor(); let bar = NSMenu()
     func menu(_ t: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags, AnyObject?)]) { let m = NSMenu(title: t); for i in items { let x = m.addItem(withTitle: i.0, action: i.1, keyEquivalent: i.2); x.keyEquivalentModifierMask = i.3; x.target = i.4 }; let h = NSMenuItem(); h.submenu = m; bar.addItem(h) }
     menu("Tern", [("Quit Tern", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
-    menu("File", [("Open…", #selector(Editor.browse), "o", .command, editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor)])
-    menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil)])
+    menu("File", [("Open…", #selector(Editor.browse), "o", .command, editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Save Layer as PNG…", #selector(Editor.savePicture), "", .command, editor)])
+    menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil), ("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor)])
     NSApp.mainMenu = bar; editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     driver = Driver(editor)

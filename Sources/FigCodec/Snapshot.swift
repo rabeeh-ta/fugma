@@ -1,0 +1,19 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+
+extension Painter {
+  /// Draws one layer by itself on a transparent background.
+  public func picture(_ n: Node, scale: CGFloat) -> CGImage? {
+    let f = n.pageFrame, w = Int((f.width * scale).rounded(.up)), h = Int((f.height * scale).rounded(.up))
+    guard w > 0, h > 0, w < 20000, h < 20000, w * h < 120_000_000,
+      let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+    c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -f.minX, y: -f.minY)
+    if let up = n.parent?.toPage { c.concatenate(up) }
+    draw(n, c); return c.makeImage()
+  }
+  public static func png(_ im: CGImage) -> Data? {
+    let d = NSMutableData(); guard let w = CGImageDestinationCreateWithData(d, "public.png" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(w, im, nil); return CGImageDestinationFinalize(w) ? d as Data : nil
+  }
+}

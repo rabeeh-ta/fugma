@@ -36,6 +36,11 @@ final class Driver {
       for i in 1...12 { let k = Double(i) / 12; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), f) }; mouse(.leftMouseUp, b, f)
     case "key": key(w[1], flags(Array(w.dropFirst(2))))
     case "type": for c in line.dropFirst(5) { key(String(c), []) }
+    case "hover": let p = at(w[1], w[2]); mouse(.mouseMoved, p, flags(Array(w.dropFirst(3))))
+    case "png": try? editor.picture(CGFloat(Double(w[1]) ?? 1))?.write(to: URL(fileURLWithPath: base + "_layer.png"))
+    case "menu": log += "menu: " + (editor.canvas.selected.map { editor.menu($0).items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: ", ") } ?? "nothing selected") + "\n"
+    case "probe": let v = editor.window.contentView!, h = v.hitTest(at(w[1], w[2])); log += "probe: hit=\(h.map { String(describing: type(of: $0)) } ?? "nil") tool=\(editor.canvas.shape ?? "move") hand=\(editor.canvas.hand) key=\(editor.window.isKeyWindow) active=\(NSApp.isActive) children=\(editor.canvas.selected?.parent?.children.count ?? -1)\n"
+    case "away": NSApp.deactivate()
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 1.5
     case "shot": shot(w[1])
@@ -45,7 +50,8 @@ final class Driver {
   func settle(_ line: String, _ n: Int) {
     if !editor.canvas.idle, n < 40 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.settle(line, n + 1) }; return }
     let s = editor.canvas.selected, f = s?.pageFrame ?? .zero
-    log += String(format: "%@  ->  sel=%@ [%.0f,%.0f %.0fx%.0f] zoom=%.0f%% edited=%@ focus=%@ stall=%.0fms\n", line, s.map { "\($0.p.type ?? "?") '\($0.p.name ?? "")'\($0.insideInstance ? " (in component)" : "")" } ?? "none", f.minX, f.minY, f.width, f.height, editor.canvas.zoom * 100, editor.unsaved ? "yes" : "no", String(describing: type(of: editor.window.firstResponder ?? editor.window)), worst * 1000)
+    log += String(format: "%@  ->  sel=%@ [%.0f,%.0f %.0fx%.0f] zoom=%.0f%% edited=%@ focus=%@ stall=%.0fms active=%@ tool=%@\n", line, s.map { "\($0.p.type ?? "?") '\($0.p.name ?? "")'\($0.insideInstance ? " (in component)" : "")" } ?? "none", f.minX, f.minY, f.width, f.height, editor.canvas.zoom * 100, editor.unsaved ? "yes" : "no", String(describing: type(of: editor.window.firstResponder ?? editor.window)), worst * 1000, NSApp.isActive && editor.window.isKeyWindow ? "yes" : "NO", editor.canvas.shape ?? "move")
+    if !editor.canvas.distances.isEmpty { log += "   distances: \(editor.canvas.distances)\n" }
     next()
   }
   func shot(_ name: String) {
