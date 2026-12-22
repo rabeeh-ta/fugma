@@ -89,7 +89,7 @@ final class Table {
   init(_ s: Scene, _ r: RawList?) { scene = s; raw = r }
   subscript(path: PathKey) -> Props? {
     guard let raw, !raw.entries.isEmpty else { return nil }
-    if sorted == nil { sorted = raw.entries.sorted { ($0.path, $0.at) < ($1.path, $1.at) } }
+    if sorted == nil { sorted = raw.entries.sorted { $0.path != $1.path ? $0.path < $1.path : $0.at < $1.at } }
     let k = path.bits, l = sorted!; var lo = 0, hi = l.count
     while lo < hi { let m = (lo + hi) / 2; if l[m].path < k { lo = m + 1 } else { hi = m } }
     guard lo < l.count, l[lo].path == k else { return nil }

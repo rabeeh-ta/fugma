@@ -47,7 +47,7 @@ public final class Painter {
   /// Results of decoding. nil means the image is absent or unreadable, so it is not asked for again.
   public typealias Decoded = [ImageRequest: CGImage?]
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
-  private struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, cancelled = false }
+  private struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, apart: ((() -> Void) -> Void)?, cancelled = false }
 
   func image(_ name: String, _ pixels: CGFloat) -> CGImage? {
     let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048)
@@ -83,12 +83,15 @@ public final class Painter {
   let space = CGColorSpace(name: CGColorSpace.sRGB)!
   func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor { CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])! }
 
-  func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize) {
+  func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize, heavy: Bool = false) {
     if job.hurry, !job.missing.isEmpty, !paints.contains(where: { $0.type == 5 }) { return }   // this picture will be drawn again
     for p in paints where p.visible && p.opacity > 0 {
       c.saveGState(); defer { c.restoreGState() }
       if let b = Self.blends[p.blend] { c.setBlendMode(b) }
-      if p.type == 0 { c.addPath(shape); c.setFillColor(color(p.color, p.opacity)); c.fillPath(using: evenOdd ? .evenOdd : .winding); continue }
+      if p.type == 0 { c.addPath(shape); c.setFillColor(color(p.color, p.opacity))
+        // One huge outline can take longer than a frame. Filling it needs nothing from the document.
+        if heavy, let apart = job.apart { apart { c.fillPath(using: evenOdd ? .evenOdd : .winding) } } else { c.fillPath(using: evenOdd ? .evenOdd : .winding) }
+        continue }
       c.addPath(shape); c.clip(using: evenOdd ? .evenOdd : .winding)
       let w = max(size.width, 0.001), h = max(size.height, 0.001)
       switch p.type {
@@ -119,6 +122,7 @@ public final class Painter {
   public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION"]
   func box(_ n: Node) -> CGPath {
     let s = n.p.size ?? .zero, m = min(s.width, s.height) / 2, r = (n.p.radii ?? [0, 0, 0, 0]).map { min(max($0, 0), m) }, p = CGMutablePath()
+    if r.allSatisfy({ $0 == 0 }) { p.addRect(CGRect(origin: .zero, size: s)); return p }
     p.move(to: CGPoint(x: r[0], y: 0))
     p.addArc(tangent1End: CGPoint(x: s.width, y: 0), tangent2End: CGPoint(x: s.width, y: s.height), radius: r[1])
     p.addArc(tangent1End: CGPoint(x: s.width, y: s.height), tangent2End: CGPoint(x: 0, y: s.height), radius: r[2])
@@ -133,6 +137,7 @@ public final class Painter {
     let m = CGMutablePath(); for q in g { if let p = path(q.blob) { m.addPath(p) } }; return m
   }
 
+  private func heavy(_ g: PathRef) -> Bool { let b = scene.doc.blobs; return b.indices.contains(g.blob) && b[g.blob].count > 32 << 10 }
   public func draw(_ n: Node, _ c: CGContext) {
     if job.cancelled { return }
     if let pause = job.pause, !pause() { job.cancelled = true; return }
@@ -160,7 +165,7 @@ public final class Painter {
     }
     if p.type == "TEXT" { text(n, c, size) }
     else if !page, p.fillGeo == nil, Self.boxes.contains(p.type ?? "") { fill(c, box(n), false, p.fills ?? [], size) }
-    else if !page { for g in p.fillGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.fills ?? [], size) } } }
+    else if !page { for g in p.fillGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.fills ?? [], size, heavy: heavy(g)) } } }
     if shadow != nil { c.endTransparencyLayer(); c.restoreGState() }
     // Inner shadow: clip to the shape and let an inverted copy cast its shadow inward.
     for e in fx where e.type == 0 && !page && (e.radius + abs(e.offset.x) + abs(e.offset.y)) * px >= 1 {
@@ -191,7 +196,7 @@ public final class Painter {
       c.saveGState(); let b = box(n); c.addPath(b); c.clip()
       fill(c, b.copy(strokingWithWidth: w * 2, lineCap: .butt, lineJoin: .miter, miterLimit: 4), false, p.strokes ?? [], size); c.restoreGState()
     }
-    if !page { for g in p.strokeGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } } }
+    if !page { for g in p.strokeGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } } }
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
     if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }
@@ -237,8 +242,9 @@ public final class Painter {
     }
   }
   /// Renders with the images at hand and reports the ones that are not decoded yet.
-  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
-    pass(page, region, scale, Job(held: held, pause: pause))
+  /// `apart` runs slow work that touches neither the scene nor this painter, so a lock can be let go meanwhile.
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, apart: ((() -> Void) -> Void)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(held: held, pause: pause, apart: apart))
   }
   private func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))

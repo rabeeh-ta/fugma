@@ -54,7 +54,7 @@ public final class Engine: @unchecked Sendable {
   private func tile(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ held: Painter.Decoded, _ live: @escaping () -> Bool, _ done: @escaping (Tile) -> Void) {
     run(urgent: true) { [weak self] in
       guard let self, live() else { return done(.cancelled) }
-      guard let d = painter.draft(page, region, scale: scale, with: held, pause: { self.pause(); return live() }) else { return done(.cancelled) }
+      guard let d = painter.draft(page, region, scale: scale, with: held, pause: { self.pause(); return live() }, apart: { work in self.access.unlock(); work(); self.letOthersIn(); self.access.lock() }) else { return done(.cancelled) }
       if d.missing.isEmpty { return done(.final(d.image)) }
       if held.isEmpty { done(.draft(d.image)) }
       // `held` keeps every image of the earlier passes, so each pass needs fewer and this ends.
