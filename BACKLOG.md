@@ -68,3 +68,41 @@ AI features, prototyping, comments, sharing, live collaboration, plugins, pen to
 - [ ] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
 - [ ] Write: everything a person can do in Tern, shown live and undoable in one step
 - [ ] Join and leave are visible; off switch and read-only switch
+
+## 9. Second round: functions people expect from a design tool
+Built in Tern's own design. Ordered by how useful they are to someone who mostly browses.
+
+### Looking and handing over
+- [ ] Inspect view: size, spacing, colours, text style and CSS / Swift / Android values of a layer, click to copy
+- [ ] Export several layers at once; SVG, PDF, JPG, PNG; the designer's own export settings from the file
+- [ ] Compare two versions of a file and highlight what changed
+- [ ] Rulers, guides, layout grids and pixel grid, including the ones saved in the file
+- [ ] Outline view, and pixel preview
+- [ ] Play a prototype: follow the links and transitions the designer already set (viewing only)
+- [ ] Read comments or notes if the file contains them
+- [ ] Contrast check for text
+
+### Finding and changing
+- [ ] Command panel: type any action or menu item
+- [ ] Find and replace text, colours and fonts across the file
+- [ ] Select all with the same fill, stroke, font or component
+- [ ] All colours in a selection, changed in one place
+- [ ] Copy and paste properties between layers
+- [ ] Batch rename
+
+### Components and variables
+- [ ] Swap an instance, change its variant and properties
+- [ ] Edit overrides, reset them, detach, go to the main component
+- [ ] Switch variable modes (for example light and dark) on a frame or page
+- [ ] Apply and edit colour, text and effect styles
+
+### Building
+- [ ] Auto layout: direction, gap, padding, alignment, wrap, fill / hug / fixed, with live reflow
+- [ ] Constraints when a frame is resized
+- [ ] Gradient, image fill, shadow and blur editing
+- [ ] Line, arrow, polygon, star; combine shapes; masks
+- [ ] Scale tool; place images by drag and drop or paste
+- [ ] Pen tool and vector point editing
+
+### Keeping work safe
+- [ ] Local version history with names and restore
