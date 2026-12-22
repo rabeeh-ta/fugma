@@ -3,9 +3,10 @@
 Worked top to bottom. An item is ticked only after it has been used by hand (TERN_DRIVE) and, if it changes files, exported and reopened. Tern keeps its own design, name and icons.
 
 ## 1. Speed
-- [ ] 255 MB file fully drawn in under 1.5 s on first open
+- [x] 255 MB file fully drawn in under 1.5 s (0.87 s in the app, 22 Dec 2026; 42 MB file 0.46 s)
 - [ ] No main-thread stall over 16 ms while scrolling, zooming, searching or drawing
-- [ ] Memory under 500 MB with the 255 MB file
+- [x] Memory under 500 MB with the 255 MB file open (455 MB)
+- [ ] Export of the 255 MB file still peaks near 1 GB: compress in a stream
 - [ ] Hands-on session with the 255 MB file, including trackpad scroll and pinch
 
 ## 2. Looks exactly as designed

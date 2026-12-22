@@ -579,7 +579,15 @@ extension Editor: NSMenuItemValidation {
   }
 }
 
-final class LayerList: NSOutlineView { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
+final class LayerList: NSOutlineView {
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  /// AppKit ignores a click on a row while the window is not in front. Here it selects, like everywhere else in Tern.
+  override func mouseDown(with e: NSEvent) {
+    let front = window?.isKeyWindow ?? true, p = convert(e.locationInWindow, from: nil), r = row(at: p)
+    super.mouseDown(with: e)
+    if !front, r >= 0, r < numberOfRows, selectedRow != r, !frameOfOutlineCell(atRow: r).contains(p) { selectRowIndexes([r], byExtendingSelection: false) }
+  }
+}
 final class TopView: NSView { override var isFlipped: Bool { true }
   override func draw(_ r: NSRect) { UI.panel.setFill(); r.fill() } }
 /// Keeps the slim scroller floating over the content, whatever the system mouse setting is.
