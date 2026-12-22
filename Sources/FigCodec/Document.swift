@@ -46,7 +46,12 @@ public final class FigDocument {
   var columns = Columns()
   /// Replacement bytes for edited nodes, keyed by node index.
   public var edits: [Int: Data] = [:]
-  var nodeSection = 0..<0
+  var nodeSection = 0..<0, blobSection = 0..<0
+  /// Outlines added since opening, as whole records. They are numbered after the ones in the file; an empty one is not written unless a later one needs its place.
+  private var newBlobs: [Data] = []
+  func blobRecord(_ i: Int) -> Data? { i < 0 ? nil : i < blobs.count ? message.subdata(in: blobs[i]) : i - blobs.count < newBlobs.count ? newBlobs[i - blobs.count] : nil }
+  func addBlob(record d: Data) -> Int { newBlobs.append(d); return blobs.count + newBlobs.count - 1 }
+  func setBlob(_ i: Int, _ d: Data) { newBlobs[i - blobs.count] = d }
 
   public init(canvas: Data) throws {
     Trace.mark("document start")
@@ -121,7 +126,7 @@ public final class FigDocument {
       if id == blobField {
         let one = plan.one(schema.defs[msg].byID[id]!.type)
         for _ in 0..<n { try step { try plan.value(one, $0, $1, 0) }; list.append(UInt32(p - base)) }
-        blobs = Spans(starts: list); continue
+        blobs = Spans(starts: list); blobSection = start..<(p - base); continue
       }
       guard schema.defs[msg].byID[id]!.type == nc else { throw FigError.badSchema("nodeChanges") }
       let reader = NodeReader(plan: plan, def: nc, variable: variable, base: base)
@@ -170,17 +175,27 @@ public final class FigDocument {
   }
 
   /// Everything that has changed. Taking one is instant, and it can be written out while editing goes on.
-  public struct Changes: Sendable { let edits: [Int: Data], added: Int }
-  public var changes: Changes { Changes(edits: edits, added: added) }
+  public struct Changes: Sendable { let edits: [Int: Data], added: Int, blobs: [Data] }
+  public var changes: Changes { var b = newBlobs; while b.last?.isEmpty == true { b.removeLast() }; return Changes(edits: edits, added: added, blobs: b) }
   public func encodeMessage(_ c: Changes? = nil) -> Data {
-    let edits = c?.edits ?? edits, added = c?.added ?? added
-    var out = Data(capacity: message.count)
-    out.append(message[..<nodeSection.lowerBound])
-    var n = nodes.count + added - edits.values.filter(\.isEmpty).count   // empty means removed
-    repeat { let b = UInt8(n & 127); n >>= 7; out.append(n > 0 ? b | 128 : b) } while n > 0
-    for (i, r) in nodes.enumerated() { out.append(edits[i] ?? message[r]) }
-    for i in nodes.count..<(nodes.count + added) { out.append(edits[i] ?? Data()) }
-    out.append(message[nodeSection.upperBound...])
+    let c = c ?? changes, edits = c.edits, added = c.added
+    var out = Data(capacity: message.count), at = 0
+    func number(_ v: Int) { var n = v; repeat { let b = UInt8(n & 127); n >>= 7; out.append(n > 0 ? b | 128 : b) } while n > 0 }
+    func putNodes() {
+      out.append(message[at..<nodeSection.lowerBound]); at = nodeSection.upperBound
+      number(nodes.count + added - edits.values.filter(\.isEmpty).count)   // empty means removed
+      for (i, r) in nodes.enumerated() { out.append(edits[i] ?? message[r]) }
+      for i in nodes.count..<(nodes.count + added) { out.append(edits[i] ?? Data()) }
+    }
+    func putBlobs() {
+      guard !c.blobs.isEmpty, !blobSection.isEmpty else { return }
+      out.append(message[at..<blobSection.lowerBound]); at = blobSection.upperBound
+      number(blobs.count + c.blobs.count)
+      if blobs.count > 0 { out.append(message[blobs[0].lowerBound..<blobSection.upperBound]) }
+      for b in c.blobs { out.append(b.isEmpty ? Data([0]) : b) }
+    }
+    if blobSection.lowerBound < nodeSection.lowerBound { putBlobs(); putNodes() } else { putNodes(); putBlobs() }
+    out.append(message[at...])
     return out
   }
   public func encodeCanvas(_ c: Changes? = nil) throws -> Data {

@@ -1,0 +1,95 @@
+import Foundation
+import CoreGraphics
+
+/// How one stretch of text looks.
+public struct TextStyle: Equatable {
+  public struct Axis: Equatable { public var tag: Int, value: CGFloat }
+  /// 0: times the font size. 1: pixels. 2: per cent, of the font's own line height or of the font size.
+  public struct Measure: Equatable { public var value: CGFloat, units: Int; public init(_ v: CGFloat, _ u: Int) { value = v; units = u } }
+  public var family = "Inter", style = "Regular", postscript = "", size: CGFloat = 12
+  public var line = Measure(100, 2), spacing = Measure(0, 2), textCase = 0, decoration = 0
+  public var features: [String: Int] = [:], variations: [Axis] = []
+  /// A link, as it is written in the file.
+  var link: Data?
+  public init() {}
+  public var fontName: String { family + " " + style }
+  public var missing: Bool { !Fonts.has(family, style) }
+}
+
+/// The text of one layer. Positions count Unicode scalars, as the format does.
+public struct TextModel {
+  public var chars: [Unicode.Scalar] = [], ids: [Int] = []
+  public var base = TextStyle(), styles: [Int: TextStyle] = [:]
+  /// Style 0 is the layer's own. The others are kept as written, so fields Tern does not know survive.
+  var raw: [Int: Data] = [:]
+  public var alignH = 0, alignV = 0, autoSize = 0, box = CGSize.zero, paragraphGap: CGFloat = 0, indent: CGFloat = 0, maxLines = 0, truncates = false
+  /// Bulleted, numbered or quoted lines, which Tern does not lay out yet.
+  public var hasLists = false, trims = false
+  public var text: String { get { var s = String.UnicodeScalarView(); s.append(contentsOf: chars); return String(s) } }
+  public func style(_ id: Int) -> TextStyle { styles[id] ?? base }
+  public func style(at i: Int) -> TextStyle { ids.indices.contains(i) ? style(ids[i]) : ids.last.map { style($0) } ?? base }
+  /// Styles used by at least one character, or the layer's own when there is no text.
+  public var used: [TextStyle] { var out: [TextStyle] = []; for id in Set(ids).sorted() { let s = style(id); if !out.contains(s) { out.append(s) } }; return out.isEmpty ? [base] : out }
+  public var missingFonts: [String] { var out: [String] = []; for s in used where s.missing && !out.contains(s.fontName) { out.append(s.fontName) }; return out }
+
+  public mutating func replace(_ r: Range<Int>, with t: String, style id: Int) {
+    let new = t.unicodeScalars.filter { $0 != "\0" && $0 != "\r" }
+    chars.replaceSubrange(r, with: new); ids.replaceSubrange(r, with: repeatElement(id, count: new.count))
+  }
+}
+
+extension Scene {
+  /// Text fields that a shared text style decides for the layers using it.
+  static let textFields = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "toggledOnOTFeatures", "toggledOffOTFeatures", "fontVariations", "paragraphSpacing", "paragraphIndent", "leadingTrim", "fontVersion",
+    "fontVariantCommonLigatures", "fontVariantContextualLigatures", "fontVariantDiscretionaryLigatures", "fontVariantHistoricalLigatures", "fontVariantOrdinal", "fontVariantSlashedZero", "fontVariantNumericFigure", "fontVariantNumericSpacing", "fontVariantNumericFraction", "fontVariantCaps", "fontVariantPosition"]
+  /// The text fields in force for a layer or an override: those of its shared style when it has one, else its own.
+  func settled(_ f: [String: Data]) throws -> [String: Data] {
+    var own = f.filter { Self.textFields.contains($0.key) }
+    if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), let i = byGUID[g], !doc.bytes(i).isEmpty {
+      for (k, v) in try fields("NodeChange", doc.bytes(i)) where Self.textFields.contains(k) { own[k] = v } }
+    return own
+  }
+  func apply(_ f: [String: Data], to s: inout TextStyle) throws {
+    func number(_ k: String) throws -> TextStyle.Measure? { try f[k].map { try read($0) { r in TextStyle.Measure(try r.float(), try r.varuint()) } } }
+    func code(_ k: String) throws -> Int? { try f[k].map { try read($0) { try $0.varuint() } } }
+    if let d = f["fontName"] { (s.family, s.style, s.postscript) = try read(d) { r in (try r.string(), try r.string(), try r.string()) } }
+    if let d = f["fontSize"] { s.size = try read(d) { try $0.float() } }
+    if let m = try number("lineHeight") { s.line = m }; if let m = try number("letterSpacing") { s.spacing = m }
+    if let v = try code("textCase") { s.textCase = v; s.features["smcp"] = v == 4 || v == 5 ? 1 : nil; s.features["c2sc"] = v == 5 ? 1 : nil }
+    if let v = try code("textDecoration") { s.decoration = v }
+    if let d = f["hyperlink"] { s.link = d }
+    if let d = f["fontVariations"], let def = doc.schema.index["FontVariation"], doc.schema.defs[def].kind == .message {
+      s.variations = try items("FontVariation", d).compactMap { let v = try fields("FontVariation", $0); guard let t = v["axisTag"], let x = v["value"] else { return nil }; return .init(tag: try read(t) { try $0.varuint() }, value: try read(x) { try $0.float() }) } }
+    for (k, tag, off) in [("fontVariantCommonLigatures", "liga", 1), ("fontVariantContextualLigatures", "calt", 1), ("fontVariantDiscretionaryLigatures", "dlig", 0), ("fontVariantHistoricalLigatures", "hlig", 0), ("fontVariantOrdinal", "ordn", 0), ("fontVariantSlashedZero", "zero", 0)] {
+      if let v = try code(k) { s.features[tag] = v == off ? nil : v } }
+    for (k, tags) in [("fontVariantNumericFigure", ["", "lnum", "onum"]), ("fontVariantNumericSpacing", ["", "pnum", "tnum"]), ("fontVariantNumericFraction", ["", "frac", "afrc"]), ("fontVariantPosition", ["", "subs", "sups"])] {
+      if let v = try code(k) { for t in tags.dropFirst() { s.features[t] = nil }; if v > 0, v < tags.count { s.features[tags[v]] = 1 } } }
+    if let v = try code("fontVariantCaps"), v > 0 { for t in [[], ["smcp"], ["smcp", "c2sc"], ["pcap"], ["pcap", "c2pc"], ["unic"], ["titl"]][min(v, 6)] { s.features[t] = 1 } }
+    if let e = doc.schema.index["OpenTypeFeature"] { let names = Dictionary(doc.schema.defs[e].fields.map { ($0.id, $0.name.lowercased()) }, uniquingKeysWith: { a, _ in a })
+      for (k, on) in [("toggledOnOTFeatures", 1), ("toggledOffOTFeatures", 0)] { if let d = f[k] {
+        for (t, v) in s.features where v == on && !["liga", "calt", "smcp", "c2sc"].contains(t) { s.features[t] = nil }
+        for id in try read(d, { try $0.list { try $0.varuint() } }) { if let n = names[id] { s.features[n] = on } } } } }
+  }
+  /// Everything needed to lay out and edit a text layer.
+  public func textModel(_ i: Int) throws -> TextModel { try textModel(fields("NodeChange", doc.bytes(i))) }
+  func textModel(_ f: [String: Data]) throws -> TextModel {
+    var m = TextModel(); let own = try settled(f)
+    func code(_ k: String, _ d: [String: Data]) throws -> Int? { try d[k].map { try read($0) { try $0.varuint() } } }
+    func float(_ k: String) throws -> CGFloat { try own[k].map { try read($0) { try $0.float() } } ?? 0 }
+    try apply(own.merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &m.base)
+    m.alignH = try code("textAlignHorizontal", f) ?? 0; m.alignV = try code("textAlignVertical", f) ?? 0; m.autoSize = try code("textAutoResize", f) ?? 0
+    m.paragraphGap = try float("paragraphSpacing"); m.indent = try float("paragraphIndent"); m.trims = (try code("leadingTrim", own) ?? 0) != 0
+    m.truncates = (try code("textTruncation", f) ?? 0) == 1; m.maxLines = m.truncates ? try f["maxLines"].map { try read($0) { try $0.varint() } } ?? 0 : 0
+    if let s = f["size"] { let p = try read(s) { try $0.point() }; m.box = CGSize(width: p.x, height: p.y) }
+    let t = try fields("TextData", f["textData"] ?? Data([0]))
+    m.chars = Array(try t["characters"].map { try read($0) { try $0.string() } }?.unicodeScalars ?? "".unicodeScalars)
+    var ids = try t["characterStyleIDs"].map { try read($0) { try $0.list { try $0.varuint() } } } ?? []
+    if ids.count > m.chars.count { ids.removeLast(ids.count - m.chars.count) }
+    m.ids = ids + Array(repeating: 0, count: m.chars.count - ids.count)
+    for d in try items("NodeChange", t["styleOverrideTable"]) {
+      let o = try fields("NodeChange", d); guard let id = try code("styleID", o), id != 0 else { continue }
+      var s = m.base; try apply(try settled(o).merging(o.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &s); m.styles[id] = s; m.raw[id] = d }
+    m.hasLists = try items("TextLineData", t["lines"]).contains { let l = try fields("TextLineData", $0); let kind = try code("lineType", l) ?? 0, deep = try code("indentationLevel", l) ?? 0; return kind != 0 || deep != 0 }
+    return m
+  }
+}
