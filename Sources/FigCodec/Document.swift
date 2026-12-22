@@ -80,16 +80,16 @@ public final class FigDocument {
     let flow = try Inflow(total: size)
     message = Data(bytesNoCopy: flow.base, count: flow.total, deallocator: .free)
     flow.fill(chunks[1])
-    do { try buildIndex(flow.base, flow.total, flow.wait) } catch { try? flow.finish(cancel: true); throw error }
+    do { try buildIndex(flow.base, flow.total) { try flow.wait(for: $0) } } catch { try? flow.finish(cancel: true); throw error }
     Trace.mark("indexed \(nodes.count) nodes \(blobs.count) blobs, \(flow.total) bytes")
     try flow.finish(cancel: false)
   }
 
   /// One pass over the message: where every node and blob starts, and the few fields the document tree needs.
   /// `wait` returns how many bytes can be read, at least as many as asked for unless that is everything.
-  private func buildIndex(_ base: Plan.Ptr, _ total: Int, _ wait: (Int) throws -> Int) throws {
+  private func buildIndex(_ base: Plan.Ptr, _ total: Int, _ wait: @escaping @Sendable (Int) throws -> Int) throws {
     guard let msg = schema.index["Message"], schema.defs[msg].kind == .message else { throw FigError.badSchema("Message") }
-    let plan = schema.plan, nc = try plan.def(.NodeChange), text = Plan.Op(kind: .string)
+    let plan = schema.plan, nc = try plan.def(.NodeChange)
     guard let nt = schema.index["NodeType"] else { throw FigError.badSchema("NodeType") }
     let variable = Int32(truncatingIfNeeded: schema.defs[nt].fields.first { $0.name == "VARIABLE" }?.id ?? -1)
     func field(_ name: String) -> Int { schema.defs[msg].fields.first { $0.name == name && $0.isArray }?.id ?? -1 }
@@ -116,29 +116,28 @@ public final class FigDocument {
         blobs = Spans(starts: list); continue
       }
       guard schema.defs[msg].byID[id]!.type == nc else { throw FigError.badSchema("nodeChanges") }
-      c = Columns(); c.guid.reserveCapacity(room); c.parent.reserveCapacity(room); c.type.reserveCapacity(room); c.order.reserveCapacity(room); c.name.reserveCapacity(room)
-      for i in 0..<n {
-        var guid: GUID = 0, parent: GUID = 0, type: Int32 = 0, order = Columns.missing, name = Columns.missing, key = Columns.missing
-        try step { s, end in
-          var q = s; key = Columns.missing
-          func id2() throws -> GUID { let a = try Plan.varuint(&q, end); return UInt64(a & 0xffffffff) << 32 | UInt64(try Plan.varuint(&q, end) & 0xffffffff) }
-          while true {
-            let id = try Plan.varuint(&q, end); if id == 0 { return q }
-            let op = try plan.op(nc, id)
-            switch op.tag {
-            case .guid: guid = try id2()
-            case .type: type = Int32(truncatingIfNeeded: try Plan.varuint(&q, end))
-            case .parentIndex: parent = try id2(); order = UInt32(q - base); q = try plan.value(text, q, end, 0)
-            case .name: name = UInt32(q - base); q = try plan.value(text, q, end, 0)
-            case .key: key = UInt32(q - base); q = try plan.value(text, q, end, 0)
-            default: q = try plan.skip(op, q, end)
-            }
+      let reader = NodeReader(plan: plan, def: nc, variable: variable, base: base)
+      c = Columns(); c.reserve(room)
+      func plainStep() throws { var row = Columns.Row(); try step { try reader.read($0, $1, &row) }; c.append(row); list.append(UInt32(p - base)) }
+      if n > 20_000 {
+        // Read ahead on other cores from guessed starting points. Only positions this thread reaches itself are used.
+        let ahead = ReadAhead(reader, from: p - base, total: total, wait: wait); defer { ahead.stop() }
+        while c.guid.count < n, let part = ahead.next() {
+          var k = 0
+          while c.guid.count < n, k < part.starts.count {
+            let at = UInt32(p - base)
+            while k < part.starts.count, part.starts[k] < at { k += 1 }
+            guard k < part.starts.count else { break }
+            if part.starts[k] > at { try plainStep(); continue }
+            let take = min(part.columns.guid.count - k, n - c.guid.count)
+            guard take > 0 else { break }
+            c.append(part.columns, k..<k + take); list += part.starts[(k + 1)...(k + take)]
+            p = base + Int(list.last!); break
           }
         }
-        list.append(UInt32(p - base))
-        c.guid.append(guid); c.parent.append(parent); c.type.append(type); c.order.append(order); c.name.append(name)
-        if type == variable, key != Columns.missing { c.keys.append((key, Int32(i))) }
+        end = base + (try wait(p - base + 1))
       }
+      while c.guid.count < n { try plainStep() }
       nodes = Spans(starts: list); nodeSection = start..<(p - base)
     }
     columns = c
