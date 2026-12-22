@@ -21,6 +21,7 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
     @inline(__always) get { box.d[keyPath: k] }
     @inline(__always) _modify { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; yield &box.d[keyPath: k] }
   }
+  mutating func enlarge(_ k: CGFloat) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.enlarge(k) }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
 }
 /// Every field is optional so the same type describes nodes, overrides and derived data.
@@ -34,6 +35,8 @@ public struct PropsData {
   public var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?
   /// Stroke weights in the order top, right, bottom, left. NaN where not set.
   public var sides: [CGFloat]?, dash: [CGFloat]?, decorations: [Decoration]?, background: [CGFloat]?, arc: [CGFloat]?, copies: [Copies]?
+  /// How much larger an instance shows its component. `geoScale` is set on outlines stored at another size.
+  public var factor: CGFloat?, geoScale: CGFloat?
   public var assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?
   mutating func merge(_ o: PropsData) {
     if let v = o.font { font = v }
@@ -61,7 +64,8 @@ public struct PropsData {
     if let v = o.transform { transform = v }
     if let v = o.fills { fills = v }
     if let v = o.strokes { strokes = v }
-    if let v = o.fillGeo { fillGeo = v }
+    if let v = o.fillGeo { fillGeo = v; geoScale = o.geoScale }
+    if let v = o.factor { factor = v }
     if let v = o.strokeGeo { strokeGeo = v }
     if let v = o.effects { effects = v }
     if let v = o.noClip { noClip = v }
@@ -316,7 +320,8 @@ public final class Scene {
   /// `src` owns the bytes when they are not the document's message.
   func props(_ r: inout Reader, _ src: Data?) throws -> Props { var p = PropsData(); try props(&r, src, &p); return Props(p) }
   private func props(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
-    let fields = propFields
+    let fields = propFields; var newer: [PropRef] = []
+    defer { if !newer.isEmpty { p.refs = newer + (p.refs ?? []).filter { r in !newer.contains { $0.field == r.field } } } }
     try each(.NodeChange, &r) { n, r in switch n {
       case .guid: p.guid = try r.guid()
       case .type: p.type = self.typeNames[try r.varuint()]
@@ -365,7 +370,8 @@ public final class Scene {
       case .guidPath: try self.each(.GUIDPath, &r) { n, r in if n == .guids { p.path = try r.list { try $0.guid() } } }
       case .derivedSymbolData: p.derived = try self.raw(&r, src)
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
-        if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } }
+        if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } else if n == .uniformScaleFactor { p.factor = try r.float() } }
+      case .parameterConsumptionMap: newer = try self.links(&r)
       case .textData: try self.textData(&r, src, &p)
       case .derivedTextData: var lines: [Decoration]?; p.glyphs = try self.glyphs(.DerivedTextData, &r) { lines = $0 }; p.decorations = lines ?? (p.glyphs == nil ? nil : [])
       case .componentPropRefs: p.refs = try r.list { r in
@@ -403,13 +409,16 @@ public final class Scene {
   func styled(_ g: GUID?) -> [Paint]? { guard let g, let i = byGUID[g] else { return nil }; return (try? load(i))?.fills }
 
   /// One enclosing instance: its overrides by path, and where we are below it.
-  struct Scope { var over: Table, derived: Table, path: PathKey, assigns: [GUID: PropValue] }
+  struct Scope { var over: Table, derived: Table, path: PathKey, assigns: [GUID: PropValue]
+    /// Size of what is inside, and of where the instance sits, compared with how they were drawn.
+    var inside: CGFloat = 1, outside: CGFloat = 1 }
 
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
-    var p = try load(i)
+    var p = try load(i); let grown = scopes.last?.inside ?? 1
+    if grown != 1 { p.enlarge(grown) }
     let key = p.overrideKey ?? heads[i].guid
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }
-    for s in inner.reversed() { if let o = s.over[s.path] { p.merge(o) } }      // outermost wins
+    for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
       guard let v = scopes.last?.assigns[r.def] else { continue }
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
@@ -417,7 +426,7 @@ public final class Scene {
       case "OVERRIDDEN_SYMBOL_ID": if let g = v.guid, byGUID[g] != nil { p.swapped = g }
       default: break }
     }
-    for s in inner.reversed() { if let d = s.derived[s.path] { p.merge(d) } }
+    for s in inner.reversed() { if var d = s.derived[s.path] { if s.outside != 1 { d.enlarge(s.outside) }; p.merge(d) } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
     let node = Node(p, i)
@@ -427,16 +436,19 @@ public final class Scene {
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid] else { return node }
       let sym = try load(si)
       var q = sym; q.guid = p.guid; q.type = "INSTANCE"
-      let keep = (p.name, p.visible, p.opacity, p.size, p.transform)
+      let keep = (p.name, p.visible, p.opacity, p.size, p.transform), inside = grown * (p.factor ?? 1)
+      if inside != 1 { q.enlarge(inside) }
+      if let a = q.size, let b = p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01 { q.fillGeo = nil; q.strokeGeo = nil }   // drawn for another size
       q.merge(p); (q.name, q.visible, q.opacity, q.size, q.transform) = keep
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t
       let over = t.over
-      for own in [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] { if let o = over[own] { q.merge(o) } }
+      for own in [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] { if var o = over[own] { if inside != 1 { o.enlarge(inside) }; q.merge(o) } }
+      (q.size, q.transform) = (keep.3, keep.4)     // overrides give the size before scaling
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
       node.p = q
-      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:])
+      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], inside: inside, outside: grown)
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], below, depth + 1) }) }
     } else {

@@ -102,12 +102,16 @@ func survey(_ doc: FigDocument, _ scene: Scene) throws {
 func gaps(_ doc: FigDocument, _ scene: Scene) throws {
   var c: [String: (Int, String)] = [:]
   func add(_ k: String, _ p: String) { c[k] = ((c[k]?.0 ?? 0) + 1, c[k]?.1 ?? p) }
+  let painter = Painter(scene, try Archive(URL(fileURLWithPath: CommandLine.arguments[1])))
   for p in scene.pages.indices { try autoreleasepool {
     func walk(_ n: Node, _ path: String) { guard n.p.visible != false, (n.p.opacity ?? 1) > 0, let s = n.p.size, max(s.width, s.height) > 0 else { return }
       let t = n.p.type ?? "?", fills = (n.p.fills ?? []).contains { $0.visible && $0.opacity > 0 }, strokes = (n.p.strokes ?? []).contains { $0.visible && $0.opacity > 0 } && (n.p.strokeWeight ?? 1) > 0
       let path = path + " #\(n.index)"
       if fills, t != "TEXT" { if n.p.fillGeo == nil { add("no fill outline \(t)", path) } else if n.p.fillGeo!.isEmpty, !["LINE", "VECTOR"].contains(t) { add("empty fill outline \(t)", path) } }
       if strokes { if n.p.strokeGeo == nil { add("no stroke outline \(t)", path) } else if n.p.strokeGeo!.isEmpty { add("empty stroke outline \(t)", path) } }
+      if t != "TEXT", n.p.fillGeo?.isEmpty == false, let b = painter.outlineBox(n), !b.isNull {
+        let box = Painter.boxes.contains(t), off = box ? max(abs(b.minX), abs(b.minY), abs(b.maxX - s.width), abs(b.maxY - s.height)) : max(-b.minX, -b.minY, b.maxX - s.width, b.maxY - s.height), small = !box && max(b.width / max(s.width, 1), b.height / max(s.height, 1)) < 0.7
+        if off > 1.5 || small { add("\(box ? "box" : "shape") outline does not fit \(fills ? "" : "(no fill) ")\(n.insideInstance ? "in instance" : "plain")", path) } else { add("outline fits", path) } }
       if t == "TEXT" { let txt = n.p.text ?? ""; if n.p.glyphs == nil, !txt.isEmpty { add("text without letters", path) }
         if txt.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) { add("text with emoji", path) } }
       if n.p.type == "INSTANCE", !n.hasChildren, !fills { add("instance with no contents", path) }

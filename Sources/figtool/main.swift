@@ -102,6 +102,7 @@ if a[2] == "vars" {   // how stored paint colours compare with their resolved va
   print(tally); ex.forEach { print($0, $1) }; exit(0) }
 if a[2] == "guid" { for g in a[3...] { let q = g.split(separator: ":").map { UInt64($0)! }, id = q[0] << 32 | q[1]
   if let i = scene.heads.firstIndex(where: { $0.guid == id }) { print(try scene.dump(node: i, skip: ["editInfo", "pluginData"]), "\n") } else { print(g, "not found") } }; exit(0) }
+if a[2] == "all" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["pluginData", "editInfo"]), "\n") }; exit(0) }
 if a[2] == "dump" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["fillGeometry", "strokeGeometry", "derivedTextData", "pluginData", "derivedSymbolData", "editInfo"]), "\n") }; exit(0) }
 t = Date(); let page = try scene.page(Int(a[2])!); print("build page:", ms(t), "top-level:", page.children.count)
 let painter = Painter(scene, zip)

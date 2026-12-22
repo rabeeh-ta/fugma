@@ -149,10 +149,14 @@ public final class Painter {
     if let e = fx.first(where: { $0.type == 2 }), blurred(n, c, e, px, { self.layers(n, $0, px, fx) }) { return }
     layers(n, c, px, fx)
   }
+  func path(_ n: Node, _ g: PathRef) -> CGPath? {
+    guard let k = n.p.geoScale, k != 1 else { return path(g.blob) }
+    var t = CGAffineTransform(scaleX: k, y: k); return path(g.blob)?.copy(using: &t)
+  }
   /// The outlines a layer fills. A box without one is filled as a box.
   func fills(_ n: Node, _ c: CGContext) {
     let size = n.p.size ?? .zero
-    if let list = fillGeometry(n) { for g in list { if let s = path(g.blob) { fill(c, s, g.evenOdd, n.p.fills ?? [], size, heavy: heavy(g)) } } }
+    if let list = fillGeometry(n) { for g in list { if let s = path(n, g) { fill(c, s, g.evenOdd, n.p.fills ?? [], size, heavy: heavy(g)) } } }
     else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, n.p.fills ?? [], size) }
   }
   /// Everything inside a layer, from the back: shadows, what shows through it, fills, contents, border.
@@ -185,8 +189,8 @@ public final class Painter {
       c.restoreGState()
     }
     if page { return }
-    if p.strokeGeo == nil, p.fillGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
-    for g in p.strokeGeo ?? [] { if let s = path(g.blob) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } }
+    if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
+    for g in p.strokeGeo ?? [] { if let s = path(n, g) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } }
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
     if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }

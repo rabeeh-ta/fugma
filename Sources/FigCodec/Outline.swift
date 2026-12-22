@@ -40,9 +40,10 @@ extension Painter {
   /// The outline a layer's fill covers. Boxes that gained a fill inside an instance carry an empty outline, so those are worked out too.
   func shape(_ n: Node) -> CGPath? {
     guard let g = fillGeometry(n) else { return Self.boxes.contains(n.p.type ?? "") ? box(n) : nil }
-    if g.count == 1 { return path(g[0].blob) }
-    let m = CGMutablePath(); for q in g { if let p = path(q.blob) { m.addPath(p) } }; return m
+    if g.count == 1 { return path(n, g[0]) }
+    let m = CGMutablePath(); for q in g { if let p = path(n, q) { m.addPath(p) } }; return m
   }
+  public func outlineBox(_ n: Node) -> CGRect? { shape(n)?.boundingBoxOfPath }
   func fillGeometry(_ n: Node) -> [PathRef]? { guard let g = n.p.fillGeo, !g.isEmpty else { return nil }; return g }
   func rule(_ n: Node) -> CGPathFillRule { n.p.fillGeo?.contains(where: \.evenOdd) == true ? .evenOdd : .winding }
 

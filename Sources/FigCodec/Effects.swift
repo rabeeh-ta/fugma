@@ -172,7 +172,7 @@ extension Painter {
     func add(_ s: CGPath) { if strength < 0.996, p.strokeAlign != 2, !whole.isEmpty { whole = whole.union(s) } else { let m = CGMutablePath(); m.addPath(whole); m.addPath(s); whole = m } }
     if !fills.isEmpty, let s = shape(n) { whole = s; strength = 1 - fills.reduce(1) { $0 * (1 - $1.cover) } }
     if !strokes.isEmpty, fills.isEmpty || p.strokeAlign != 1 {
-      for g in p.strokeGeo ?? [] { if let s = path(g.blob) { add(s) } }
+      for g in p.strokeGeo ?? [] { if let s = path(n, g) { add(s) } }
       strength = max(strength, 1 - strokes.reduce(1) { $0 * (1 - $1.cover) })
     }
     guard !whole.isEmpty, strength > 0.004 else { return }

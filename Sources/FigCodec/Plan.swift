@@ -15,6 +15,7 @@ enum F: UInt8, CaseIterable {
   case strokeAlign, strokeCap, strokeJoin, dashPattern, borderTopWeight, borderRightWeight, borderBottomWeight, borderLeftWeight, borderStrokeWeightsIndependent
   case cornerSmoothing, maskType, maskIsOutline, backgroundColor, arcData, startingAngle, endingAngle, innerRadius, decorations, rects
   case spread, showShadowBehindNode, blurOpType, startOffset, endOffset, startRadius, noiseSize, noiseType, density, secondaryColor, paintFilter
+  case parameterConsumptionMap, variableField, propRefValue, defId, uniformScaleFactor
   case transformModifiers, count, repeatType, axis, unitType, order
   case tint, shadows, highlights, detail, exposure, vignette, temperature, vibrance, contrast, brightness
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
@@ -22,7 +23,7 @@ enum F: UInt8, CaseIterable {
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {
   case NodeChange, Paint, Image, VariableData, VariableAnyValue, VariableID, AssetRef, VariableSetID, VariableDataValues, VariableDataValuesEntry, VariableSetMode
-  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier
+  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, PropRefValue
 }
 
 /// The schema flattened to small integers, so stepping over a field needs no reference counting or string comparison.

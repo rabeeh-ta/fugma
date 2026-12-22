@@ -26,7 +26,38 @@ public struct Copies { var count = 1, radial = false, down = false, relative = f
       return CGAffineTransform(translationX: down ? 0 : k.x * CGFloat(i), y: down ? k.y * CGFloat(i) : 0) } }
 }
 
+extension PropsData {
+  /// Every length times `k`. Outlines of boxes are worked out again, other outlines remember the difference.
+  mutating func enlarge(_ k: CGFloat) {
+    if let s = size { size = CGSize(width: s.width * k, height: s.height * k) }
+    if transform != nil { transform!.tx *= k; transform!.ty *= k }
+    if let w = strokeWeight { strokeWeight = w * k }
+    if let v = sides { sides = v.map { $0 * k } }
+    if let v = radii { radii = v.map { $0 * k } }
+    if let v = dash { dash = v.map { $0 * k } }
+    if let v = fontSize { fontSize = v * k }
+    if let v = gap { gap = v * k }
+    if let v = effects { effects = v.map { var e = $0; e.radius *= k; e.spread *= k; e.offset = CGPoint(x: e.offset.x * k, y: e.offset.y * k); return e } }
+    if let v = glyphs { glyphs = v.map { var g = $0; g.size *= k; g.position = CGPoint(x: g.position.x * k, y: g.position.y * k); return g } }
+    if let v = decorations, !v.isEmpty { decorations = v.map { var d = $0; d.rects = d.rects.map { $0.applying(CGAffineTransform(scaleX: k, y: k)) }; return d } }
+    if fillGeo != nil || strokeGeo != nil { if let t = type, Painter.boxes.contains(t) { fillGeo = nil; strokeGeo = nil } else { geoScale = (geoScale ?? 1) * k } }
+  }
+}
+
 extension Scene {
+  /// Which property of the component sets which field of a layer. Newer files keep this here instead of in componentPropRefs.
+  func links(_ r: inout Reader) throws -> [PropRef] {
+    var out: [PropRef] = []
+    try each(.VariableDataMap, &r) { f, r in if f == .entries { _ = try r.list { r in
+      var c = PropRef(), found = false
+      try self.each(.VariableDataMapEntry, &r) { f, r in switch f {
+        case .variableField: let v = try r.varuint(); c.field = v == 10 ? "VISIBLE" : v == 11 ? "TEXT_DATA" : v == 37 ? "OVERRIDDEN_SYMBOL_ID" : ""
+        case .variableData: try self.each(.VariableData, &r) { f, r in if f == .value { try self.each(.VariableAnyValue, &r) { f, r in if f == .propRefValue {
+          try self.each(.PropRefValue, &r) { f, r in if f == .defId { c.def = try r.guid(); found = true } } } } } }
+        default: break } }
+      if found, !c.field.isEmpty { out.append(c) } } } }
+    return out
+  }
   func copies(_ r: inout Reader) throws -> [Copies]? {
     let all: [Copies] = try r.list { r in
       var c = Copies(), kind = 0
