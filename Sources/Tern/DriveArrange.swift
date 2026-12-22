@@ -16,6 +16,8 @@ extension Driver {
     case "press":       // press x y, then drag to x y and hold: for pictures in the middle of a drag
       let a = at(w[1], w[2]), b = at(w[3], w[4]), f = flags(Array(w.dropFirst(5))); mouse(.leftMouseDown, a, f)
       for i in 1...12 { let k = Double(i) / 12; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), f) }
+    case "move": mouse(.leftMouseDragged, at(w[1], w[2]), flags(Array(w.dropFirst(3))))
+    case "wave": for i in 0..<120 { mouse(.leftMouseDragged, at("\(560 + i * 3)", "\(200 + (i * 7) % 300)"), []) }      // a long drag, for its smoothness
     case "release": mouse(.leftMouseUp, at(w[1], w[2]), flags(Array(w.dropFirst(3))))
     case "row": let p = row(Int(w[1])!, 0.5, 120), f = flags(Array(w.dropFirst(2))); l.scrollRowToVisible(Int(w[1])!); mouse(.leftMouseDown, p, f); mouse(.leftMouseUp, p, f)
     case "rowdrag":     // rowdrag from to part x : part 0 is the top edge of the row, 1 the bottom

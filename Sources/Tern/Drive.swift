@@ -21,7 +21,7 @@ final class Driver {
   static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
     "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "w": (13, "w")]
   func key(_ k: String, _ f: NSEvent.ModifierFlags) {
-    let c = Self.codes[k] ?? (0xFFFF, k)
+    var c = Self.codes[k] ?? (0xFFFF, k); if f.contains(.shift) { c.1 = c.1.uppercased() }      // as a keyboard reports it
     for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { NSApp.postEvent(e, atStart: false) } }
   }
   func next() {

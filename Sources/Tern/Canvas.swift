@@ -169,7 +169,7 @@ final class Canvas: NSView {
     if selection.count > 1 { for n in selection { lines.addRect(screen(Arranger.fit(n.pageFrame, from: whole, to: f))) } }
     outline.path = lines
     let size = "\(Field.text(Double(f.width))) × \(Field.text(Double(f.height)))", bw = CGFloat(size.count) * 6.6 + 12
-    badge.string = size; badge.isHidden = false; badge.frame = CGRect(x: r.midX - bw / 2, y: r.maxY + 7, width: bw, height: 17)
+    badge.string = size; badge.isHidden = arranger.moving; badge.frame = CGRect(x: r.midX - bw / 2, y: r.maxY + 7, width: bw, height: 17)
 let knobs = CGMutablePath()
     if selection.allSatisfy(canResize) { for k in Self.grips where (k.x != 0.5 || r.width > 30) && (k.y != 0.5 || r.height > 30) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
     handle.path = knobs

@@ -70,16 +70,18 @@ struct Snapper {
       let me = turned ? Self.turn(r) : r; guard !hits.isEmpty else { return }
       func pt(_ a: CGFloat, _ b: CGFloat) -> CGPoint { turned ? CGPoint(x: b, y: a) : CGPoint(x: a, y: b) }
       var lo = me.minY, hi = me.maxY, close: (CGFloat, CGFloat)?
-      for i in hits { let b = turned ? Self.turn(boxes[i]) : boxes[i]
-        if i == outer { lo = min(lo, b.minY); hi = max(hi, b.maxY); continue }
-        lo = min(lo, b.minY); hi = max(hi, b.maxY)
+      // The line reaches the nearest match on each side; in a tight grid it would otherwise cross everything.
+      let all = hits.map { (i: $0, b: turned ? Self.turn(boxes[$0]) : boxes[$0]) }, up = all.filter { $0.i != outer && $0.b.maxY <= me.minY }.max { $0.b.maxY < $1.b.maxY }, down = all.filter { $0.i != outer && $0.b.minY >= me.maxY }.min { $0.b.minY < $1.b.minY }
+      let near = [up, down].compactMap { $0 } + all.filter { $0.i == outer || ($0.b.maxY > me.minY && $0.b.minY < me.maxY) }
+      for (i, b) in near {
+        lo = min(lo, b.minY); hi = max(hi, b.maxY); if i == outer { continue }
         let g: (CGFloat, CGFloat)? = b.maxY <= me.minY ? (b.maxY, me.minY) : b.minY >= me.maxY ? (me.maxY, b.minY) : nil
         if let g, close == nil || g.1 - g.0 < close!.1 - close!.0 { close = g } }
       out.append(.line(pt(v, lo), pt(v, hi)))
-      if let c = close, c.1 - c.0 >= 0.5 { out.append(.gap(pt(v, c.0), pt(v, c.1), Self.text(c.1 - c.0))) }
+      if let c = close, c.1 - c.0 >= 0.5, !(turned ? gapX : gapY) { out.append(.gap(pt(v, c.0), pt(v, c.1), Self.text(c.1 - c.0))) }
     }
-    if across { for v in vx { along(v, match(x, v) + (cx == nil ? match(mx, v) : []), turned: false) }; if let cx { along(cx, match(mx, cx), turned: false) } }
-    if down { for v in vy { along(v, match(y, v) + (cy == nil ? match(my, v) : []), turned: true) }; if let cy { along(cy, match(my, cy), turned: true) } }
+    if across { for v in vx { along(v, match(x, v) + (cx == nil ? match(mx, v) : []), turned: false) }; if let cx, !vx.allSatisfy({ !match(x, $0).isEmpty }) { along(cx, match(mx, cx), turned: false) } }
+    if down { for v in vy { along(v, match(y, v) + (cy == nil ? match(my, v) : []), turned: true) }; if let cy, !vy.allSatisfy({ !match(y, $0).isEmpty }) { along(cy, match(my, cy), turned: true) } }
     func spaces(turned: Bool) {
       let me = turned ? Self.turn(r) : r, (l, g) = row(me, turned: turned); var runs: [(CGFloat, CGFloat, CGFloat)] = []
       func add(_ a: CGRect, _ b: CGRect) { let lo = max(a.minY, b.minY), hi = min(a.maxY, b.maxY); runs.append((a.maxX, b.minX, lo < hi ? (lo + hi) / 2 : me.midY)) }
@@ -122,7 +124,10 @@ final class Arranger {
     let shift = e.modifierFlags.contains(.shift), deep = e.modifierFlags.contains(.command) || e.clickCount > 1, chosen = canvas.selection
     if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canResize), let g = Canvas.grips.first(where: { hypot(p.x - f.minX - f.width * $0.x, p.y - f.minY - f.height * $0.y) * canvas.zoom < 8 }) {
       job = .resize(g); base = f; return }
-    let n = canvas.hit(p, deep: deep), has = n.map { n in chosen.contains { $0 === n } } ?? false
+    var n = canvas.hit(p, deep: deep)
+    // Inside a frame, Shift adds a neighbour of what is already selected.
+    if shift, !deep, let home = chosen.last?.parent, home !== canvas.page, var k = canvas.hit(p, deep: true) { while let up = k.parent, up !== home { k = up }; if k.parent === home { n = k } }
+    let has = n.map { n in chosen.contains { $0 === n } } ?? false
     if shift {
       guard let n else { job = canvas.page.map { .marquee($0, deep: deep) }; return }
       if has { onClick = chosen.filter { $0 !== n } }
@@ -232,6 +237,8 @@ final class Arranger {
     for t in labels.dropFirst(k) { t.isHidden = true }
     lines.path = p
   }
+  /// The size label would only get in the way of the distances.
+  var moving: Bool { if begun, case .move? = job { return true }; return false }
   /// For the test driver.
   var guideText: String { shown.map { switch $0 { case .line(let a, let b): return String(format: "line %.1f,%.1f to %.1f,%.1f", a.x, a.y, b.x, b.y); case .gap(_, _, let s): return "gap \(s)" } }.joined(separator: "; ") }
 }

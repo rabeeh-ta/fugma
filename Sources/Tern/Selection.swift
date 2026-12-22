@@ -18,7 +18,7 @@ final class Clip {
   }
   func contents() throws -> Parcel {
     pack(); packing?.wait()
-    guard let p = parcel else { throw Refusal(message: "The file you copied from is closed. Open it and copy again") }
+    guard let p = parcel else { throw Refusal(message: "That file is closed. Open it and copy again") }
     return try p.get()
   }
 }
@@ -33,7 +33,7 @@ extension Editor {
     canvas.arranger.onMove = { [weak self] dx, dy, copy in guard let self else { return }; if copy { self.duplicatePicked(CGPoint(x: dx, y: dy)) } else { self.shift(dx, dy) } }
     canvas.arranger.onResize = { [weak self] in self?.fitPicked(from: $0, to: $1) }
     canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty else { return }; self.shift($0, $1) }
-    layers.allowsMultipleSelection = true
+    layers.allowsMultipleSelection = true; layers.autoresizesOutlineColumn = false
     layers.drags = LayerDrag(self)
   }
 

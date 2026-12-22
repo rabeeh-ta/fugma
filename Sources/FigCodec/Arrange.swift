@@ -4,8 +4,8 @@ import CoreGraphics
 /// Why something was not done, in words for the person using the app.
 public struct Refusal: Error, Equatable { public let message: String
   public init(message: String) { self.message = message }
-  static let instance = Refusal(message: "Layers inside a component copy can't be changed here yet")
-  static let stack = Refusal(message: "This frame arranges its own layers, so they can't be changed by hand yet")
+  static let instance = Refusal(message: "Layers in a component copy can't be changed yet")
+  static let stack = Refusal(message: "This frame places its own layers for now")
   public static let combined = Refusal(message: "Parts of a combined shape can't be changed yet")
   static let component = Refusal(message: "Main components can't be copied or deleted yet")
   static let variants = Refusal(message: "A component can't move in or out of its set yet")
