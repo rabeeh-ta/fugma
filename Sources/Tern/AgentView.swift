@@ -31,7 +31,8 @@ final class AgentMark: CALayer {
     let old = at, was = shown; view = now; shown = visible; isHidden = !visible
     guard visible, let b = boxes.last else { return }
     func screen(_ r: CGRect) -> CGRect { CGRect(x: (r.minX - o.x) * z, y: (r.minY - o.y) * z, width: r.width * z, height: r.height * z) }
-    let p = CGMutablePath(); for r in boxes { p.addRect(screen(r)) }; outline.path = p
+    let p = CGMutablePath(); for r in boxes { p.addRect(screen(r).insetBy(dx: -3, dy: -3)) }     // just outside, so the person's own selection stays visible
+    outline.path = p
     let s = screen(b), to = CGPoint(x: s.minX + min(s.width * 0.5, 120), y: s.minY + min(s.height * 0.5, 80))
     pointer.removeAnimation(forKey: "glide"); pointer.position = to
     if glide, was, !UI.calm {
@@ -63,14 +64,14 @@ final class AgentChips: Control {
   }
   override var intrinsicContentSize: NSSize { NSSize(width: chips.reduce(0) { $0 + $1.width + 4 } + (more > 0 ? 28 : 0), height: UI.height) }
   override func draw(_ r: NSRect) {
-    var x: CGFloat = 0
+    var x: CGFloat = 0; let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     func write(_ s: String, _ c: NSColor, _ at: CGFloat, center: Bool = false) { let t = NSAttributedString(string: s, attributes: [.font: center ? NSFont.systemFont(ofSize: 11, weight: .semibold) : Self.font, .foregroundColor: c]), z = t.size(); t.draw(at: NSPoint(x: center ? at - z.width / 2 : at, y: (bounds.height - z.height) / 2)) }
     for c in chips {
       let b = NSRect(x: x, y: 2, width: c.width, height: bounds.height - 4)
-      if short { let q = NSRect(x: x + 3, y: 3, width: 22, height: 22), p = NSBezierPath(ovalIn: q); c.color.setFill(); p.fill(); write(String(c.name.prefix(1)), .white, q.midX, center: true)
+      if short { let q = NSRect(x: x + 3, y: 3, width: 22, height: 22), p = NSBezierPath(ovalIn: q); c.color.setFill(); p.fill(); write(String(c.name.prefix(2)), .white, q.midX, center: true)
         if c.busy { c.color.setStroke(); let o = NSBezierPath(ovalIn: q.insetBy(dx: -2, dy: -2)); o.lineWidth = 1.5; o.stroke() } }
       else {
-        c.color.withAlphaComponent(pressed ? 0.3 : hovering ? 0.24 : 0.16).setFill(); NSBezierPath(roundedRect: b, xRadius: b.height / 2, yRadius: b.height / 2).fill()
+        c.color.withAlphaComponent((pressed ? 0.3 : hovering ? 0.24 : 0.16) + (dark ? 0.2 : 0)).setFill(); NSBezierPath(roundedRect: b, xRadius: b.height / 2, yRadius: b.height / 2).fill()
         let d = NSRect(x: x + 9, y: bounds.midY - 4, width: 8, height: 8); c.color.setFill(); NSBezierPath(ovalIn: d).fill()
         if c.busy { c.color.withAlphaComponent(0.5).setStroke(); let o = NSBezierPath(ovalIn: d.insetBy(dx: -2.5, dy: -2.5)); o.lineWidth = 1.5; o.stroke() }
         write(c.name, UI.ink, x + 23) }

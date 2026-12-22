@@ -200,9 +200,10 @@ final class Agents: NSObject, NSMenuDelegate {
   private func cut(_ a: Agent) { away[a.session] = a.name; for (fd, q) in sockets where q == a.session { shutdown(fd, SHUT_RD) }; remove(a) }
   @objc private func allow(_ i: NSMenuItem) { if let s = i.representedObject as? String { away[s] = nil } }
   static var helper: String { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/tern-mcp").path }
+  static func setup(_ c: String) -> String { c + "'" + helper.replacingOccurrences(of: "'", with: "'\\''") + "'" }
   @objc private func copySetup(_ i: NSMenuItem) {
     guard let c = i.representedObject as? String else { return }
-    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c + "'" + Self.helper.replacingOccurrences(of: "'", with: "'\\''") + "'", forType: .string)
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.setup(c), forType: .string)
     if let r = editor.root, editor.ready { Toast.show("Copied. Paste it into Terminal and press Return.", .done, in: r) }
   }
   func pick(_ title: String) -> Bool {     // used by the test driver

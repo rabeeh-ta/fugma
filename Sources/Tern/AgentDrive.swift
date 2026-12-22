@@ -16,7 +16,7 @@ extension Driver {
     case "agents": return a.here.map { "agent: \($0.name) busy=\($0.busy) doing=\($0.doing) page=\($0.page) hidden=\($0.mark.isHidden) cursor=\(Int($0.mark.at.x)),\(Int($0.mark.at.y))\n" }.joined() + (a.here.isEmpty ? "agent: none\n" : "") + "chip: hidden=\(a.chips.isHidden) width=\(Int(a.chips.frame.width))\n"
     case "agent-menu":
       func say(_ m: NSMenu, _ d: String) -> String { m.items.map { d + ($0.isSeparatorItem ? "--" : ($0.state == .on ? "✓ " : "") + $0.title + ($0.isEnabled ? "" : " (off)")) + "\n" + ($0.submenu.map { say($0, d + "    ") } ?? "") }.joined() }
-      a.build(a.menu); return say(a.menu, "  ") + "  edit menu: \(editor.undo.undoMenuItemTitle) | \(editor.undo.redoMenuItemTitle)\n"
+      a.build(a.menu); return say(a.menu, "  ") + "  edit menu: \(editor.undo.undoMenuItemTitle) | \(editor.undo.redoMenuItemTitle)\n" + a.menu.items.compactMap { ($0.representedObject as? String).flatMap { $0.contains(" mcp add ") ? "  copies: \(Agents.setup($0))\n" : nil } }.joined()
     case "agent-pick": return a.pick(String(line.dropFirst(11))) ? "picked\n" : "NOT FOUND\n"
     case "agent-shot":
       _ = a.chips.accessibilityPerformPress()
