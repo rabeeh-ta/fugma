@@ -23,6 +23,8 @@ final class QuickList: NSView {
   var below: (Int) -> Bool = { _ in false }
   /// Keeps the highlight when the pointer leaves. For lists driven from a search box.
   var sticky = false
+  /// Takes over a press on a row, dividers included, and right clicks.
+  var press: ((NSEvent, Int) -> Void)?, menuAt: ((NSEvent, Int?) -> Void)?
   private var copied: Int?, copiedAt = Date.distantPast
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown && !kinds.isEmpty }
@@ -81,8 +83,9 @@ final class QuickList: NSView {
   private func usable(_ i: Int?) -> Int? { i.flatMap { kinds[$0] == .item ? $0 : nil } }
   override func mouseMoved(with e: NSEvent) { let i = usable(row(at: convert(e.locationInWindow, from: nil).y)); if i != hot { if let i { hot = i; Tooltip.schedule(help(i), for: rect(i), in: self) } else { Tooltip.hide(); if !sticky { hot = nil } } } }
   override func mouseExited(with e: NSEvent) { Tooltip.hide(); if !sticky, window?.firstResponder !== self { hot = nil } }
-  override func mouseDown(with e: NSEvent) { hot = usable(row(at: convert(e.locationInWindow, from: nil).y)) ?? hot }
-  override func mouseUp(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); if bounds.contains(p), let i = usable(row(at: p.y)) { act(i) } }
+  override func rightMouseDown(with e: NSEvent) { if let menuAt { Tooltip.hide(); menuAt(e, row(at: convert(e.locationInWindow, from: nil).y)) } else { super.rightMouseDown(with: e) } }
+  override func mouseDown(with e: NSEvent) { if let press, let i = row(at: convert(e.locationInWindow, from: nil).y) { hot = usable(i); press(e, i); return }; hot = usable(row(at: convert(e.locationInWindow, from: nil).y)) ?? hot }
+  override func mouseUp(with e: NSEvent) { if press != nil { return }; let p = convert(e.locationInWindow, from: nil); if bounds.contains(p), let i = usable(row(at: p.y)) { act(i) } }
   func show(_ i: Int) { scrollToVisible(rect(i).insetBy(dx: 0, dy: -30)) }
   func step(_ d: Int) {
     guard kinds.contains(.item) else { return }; var i = hot ?? (d > 0 ? -1 : kinds.count)

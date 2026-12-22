@@ -45,15 +45,18 @@ extension Editor {
     let old = picked, was = areas(old)
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
-      remember(s, old, new ?? old); show(s, was, select: new ?? old)
+      s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old)
     } catch let r as Refusal { say(r) } catch { NSAlert(error: error).runModal() }
   }
-  private func remember(_ s: Step, _ before: [Node], _ after: [Node]) {
+  /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
+  func remember(_ s: Step, _ name: String? = nil) {
     undo.registerUndo(withTarget: self) { me in
       guard let g = me.engine else { return }
-      let was = me.areas(me.touched(s)); let back = g.sync { g.scene.revert(s, g.archive) }
-      me.remember(back, after, before); me.show(back, was, select: before)
+      if s.isLoose { if let back = me.replay(s) { me.remember(back, name) }; return }
+      let was = me.areas(me.touched(s)), back = g.sync { g.scene.revert(s, g.archive) }
+      me.remember(back, name); me.show(back, was, select: back.picks.after ?? me.picked)
     }
+    if let name { undo.setActionName(name) }
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
   private func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { l.filter(attached).map { e.painter.affected($0.extent.applying($0.toPage)) } } } ?? [] }

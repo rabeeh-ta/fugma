@@ -248,8 +248,8 @@ extension Editor {
     extra.arrangedSubviews.forEach { $0.removeFromSuperview() }; put(TextPanel(self, nil, m)); t.begin(at: nil)
   }
   func addText(_ m: TextModel, in parent: Node, at o: CGPoint) {
-    guard let g = engine else { return }; TextPanel.lastStyle = m.base
-    attempt { let n = try g.sync { try g.scene.createText(m, in: parent, at: o) }; added(n) }
+    TextPanel.lastStyle = m.base
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
   }
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {

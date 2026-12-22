@@ -191,7 +191,14 @@ public final class Scene {
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
-  public var pages: [Int] = []
+  public internal(set) var pages: [Int] = []
+  /// The pages are not those of the file that was opened, so a place in it can't be told by number.
+  public var pagesMoved: Bool { pages != opened }
+  private var opened: [Int] = []
+  /// Every step that is still held somewhere, so all of them can let go of layers at once.
+  let steps = NSHashTable<Step>.weakObjects()
+  /// Takes note of everything that changes while `recorded` runs.
+  var recorder: Step?
   /// Which ids here stand for ones in other files that layers were pasted from.
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
@@ -213,7 +220,7 @@ public final class Scene {
     kids = Children(d, byGUID); Trace.mark("children")
     let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) })
     let found = try d.columns.type.indices.filter { try canvas.contains(d.columns.type[$0]) && load($0).visible != false }
-    pages = kids.ordered(found)
+    pages = kids.ordered(found); opened = pages
     Trace.mark("pages")
   }
 

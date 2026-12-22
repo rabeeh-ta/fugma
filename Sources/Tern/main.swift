@@ -168,7 +168,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 28; layers.indentationPerLevel = 14; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
     let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
-    pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a screen"; search.typed = { [weak self] in self?.find($0) }
+    wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a screen"; search.typed = { [weak self] in self?.find($0) }
     let head = NSStackView(views: [label("Layers", 11, UI.ink, .semibold), NSView(), count])
     let left = NSStackView(views: [pages] + browser.leftPanel([search, head, scroll])); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.setCustomSpacing(12, after: pages); left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
     for v in [browser.mode, search, head] as [NSView] { v.widthAnchor.constraint(equalToConstant: 236).isActive = true }; for v in [pages, scroll, browser.library] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true }
@@ -206,34 +206,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func tool(hand: Bool = false, shape: String? = nil) { canvas.hand = hand; canvas.shape = shape; moveTool.chosen = !hand && shape == nil; handTool.chosen = hand; for t in shapeTools { t.button.chosen = t.type == shape } }
 
   // Adding, copying, removing and ordering layers
-  func changed(_ r: CGRect, select n: Node?, list: (() -> Void)? = nil) {
-    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
-    let searching = found != nil; found = nil; search.value = ""
-    quiet = true; if let list, !searching { list() } else { layers.reloadData() }; quiet = false
-   ; canvas.selected = n; reveal(n); fill(n); canvas.invalidate(r); showStatus(); showCount()
-  }
-  func attempt(_ f: () throws -> Void) { do { try f() } catch { NSSound.beep() } }
   func draw(_ type: String, _ f: CGRect, _ parent: Node) {
     endTrial()
-    guard let g = engine else { return }
+    guard engine != nil else { return }
     if type == "TEXT" { newText(f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
-    attempt { let n = try g.sync { try g.scene.create(type, name: name, in: parent, frame: r) }; added(n) }; tool()
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: name, in: parent, frame: r) }; return (s, [n]) }; tool()
   }
-  func added(_ n: Node) { undo.registerUndo(withTarget: self) { $0.removeLayer(n) }
-    changed(area(n), select: n) { [self] in
-      guard let p = n.parent, let i = kids(p).firstIndex(where: { $0 === n }) else { return }
-      if let row = shelf(p) { layers.insertItems(at: [kids(p).count - 1 - i], inParent: row.item, withAnimation: []) } else { layers.reloadItem(p) } } }
   /// Where a layer's contents show in the list: nil if they are folded away. The page itself is the top level.
   func shelf(_ p: Node) -> (item: Any?, Void)? { p === canvas.page ? (nil, ()) : layers.isItemExpanded(p) ? (p, ()) : nil }
-  func removeLayer(_ n: Node) {
-    endTrial()
-    guard let g = engine else { return }; let r = area(n), p = n.parent, row = p.flatMap { q in kids(q).firstIndex { $0 === n }.map { kids(q).count - 1 - $0 } }
-    attempt { let old = try g.sync { try g.scene.remove(n) }; undo.registerUndo(withTarget: self) { me in g.sync { g.scene.putBack(n, old) }; me.added(n) }
-      changed(r, select: nil) { [self] in
-        guard let p, let row else { return }
-        if let s = shelf(p) { layers.removeItems(at: [row], inParent: s.item, withAnimation: []); if s.item != nil { layers.reloadItem(p) } } else { layers.reloadItem(p) } } }
-  }
   func key(_ e: NSEvent) -> Bool {
     if browser.key(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
@@ -296,7 +277,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func load(_ i: Int, _ view: LastView? = nil) {
     guard let e = engine, let s = browser.session, i < e.scene.pages.count else { return }
     e.dropBackground(); s.library?.thumbs?.forget(); complete = false; s.complete = false; pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
-    guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(i) }) else { return }
+    guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); e.scene.loosenSteps(); return try e.scene.emptyPage(i) }) else { return }
     window.makeFirstResponder(canvas)
     canvas.page = page; s.page = page; s.pageIndex = i; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
@@ -368,7 +349,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     }
   }
   func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.stringValue = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%" }
-  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); undo.removeAllActions(); load(i, view) }
+  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); load(i, view) }
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
   // Editing
@@ -394,12 +375,6 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     var all = false; if case .paint = e { all = picked.count > 1 && picked.contains { $0 === n } }
     act { g in (try g.scene.change((all ? picked : [n]).map { ($0, [e]) }), nil) }
   }
-  func register(_ n: Node, _ s: Snapshot) {
-    undo.registerUndo(withTarget: self) { me in guard let g = me.engine else { return }
-      let before = me.area(n), now = g.sync { () -> Snapshot in let now = g.scene.state(n); g.scene.restore(n, s); return now }
-      me.register(n, now); me.done(n, before) }
-  }
-  func done(_ n: Node, _ before: CGRect) { unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved; canvas.invalidate(before.union(area(n))); layers.reloadItem(n); if canvas.selected === n { fill(n) }; canvas.drawSelection(); showStatus() }
   func fill(_ n: Node?) {
     endTrial()
     guard ready else { return }
@@ -579,6 +554,7 @@ final class App: NSObject, NSApplicationDelegate {
       ("Bring to Front", #selector(Editor.toFront), "]", [.command, .option], editor), ("Bring Forward", #selector(Editor.bringForward), "]", .command, editor), ("Send Backward", #selector(Editor.sendBackward), "[", .command, editor), ("Send to Back", #selector(Editor.toBack), "[", [.command, .option], editor),
       ("Align Left", #selector(Editor.alignLeft), "", .command, editor), ("Align Centre", #selector(Editor.alignMiddleAcross), "", .command, editor), ("Align Right", #selector(Editor.alignRight), "", .command, editor), ("Align Top", #selector(Editor.alignTop), "", .command, editor), ("Align Middle", #selector(Editor.alignMiddleDown), "", .command, editor), ("Align Bottom", #selector(Editor.alignBottom), "", .command, editor),
       ("Space Evenly Across", #selector(Editor.spaceAcross), "", .command, editor), ("Space Evenly Down", #selector(Editor.spaceDown), "", .command, editor), ("Show or Hide", #selector(Editor.toggleShown), "h", [.command, .shift], editor)])
+    menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
     NSApp.mainMenu = bar; editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)

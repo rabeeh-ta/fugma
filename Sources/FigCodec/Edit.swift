@@ -48,6 +48,7 @@ extension Scene {
   }
   /// Rewrites only the named fields of one node. Everything else is copied byte for byte. nil removes a field.
   func patch(_ i: Int, _ changes: [String: Data?]) throws {
+    if let r = recorder { note(i, r) }
     let src = doc.edits[i] ?? doc.message.subdata(in: doc.nodes[i]), def = doc.schema.index["NodeChange"]!
     var w = Writer()
     let fresh: Props = try src.withUnsafeBytes { raw in
@@ -65,6 +66,7 @@ extension Scene {
     doc.edits[i] = w.d; cache[i] = fresh; tables[i] = nil
   }
   @discardableResult public func edit(_ n: Node, _ e: Edit) throws -> Snapshot {
+    if let r = recorder { note(n, r) }
     let old = Snapshot(bytes: doc.edits[n.index], cached: cache[n.index], shown: n.p)
     var w = Writer()
     switch e {

@@ -123,7 +123,7 @@ final class Browser: NSObject {
   private func adopt(_ s: Session) {
     guard let g = s.engine else { return }; let e = editor; e.mark("file read"); e.engine = g; e.canvas.engine = g; Recent.add(s.url)
     if g.scene.pages.isEmpty { g.stop(); e.engine = nil; e.canvas.engine = nil; s.engine = nil; let p = Problem(icon: "doc", title: "There is nothing to show", detail: "“\(s.url.lastPathComponent)” opened, but it has no pages.", again: false); s.problem = p; problem(p); return }
-    s.pages = g.scene.pages.map { g.scene.heads[$0].name }; e.pages.items = s.pages; library.pages = s.pages
+    s.pages = g.scene.pages.map(g.scene.title); e.pages.items = s.pages; library.pages = s.pages
     var view: LastView?
     if s.seen { view = LastView(page: s.pageIndex, x: s.origin.x, y: s.origin.y, zoom: s.zoom); if !s.chosen.isEmpty, s.goal == nil { s.goal = s.chosen; s.goalFits = false } }
     else if let b = LastView.base(s.url), let d = try? Data(contentsOf: b.appendingPathExtension("json")) { view = try? JSONDecoder().decode(LastView.self, from: d) }
@@ -170,7 +170,7 @@ final class Browser: NSObject {
   }
   /// Saves the place in the file, and a picture of it made from what is already on screen.
   func remember() {
-    let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, !e.unsaved, let b = LastView.base(u) else { return }     // changes may still be thrown away, so they never end up in the picture
+    let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, !e.unsaved, e.engine?.scene.pagesMoved != true, let b = LastView.base(u) else { return }     // changes may still be thrown away, so they never end up in the picture
     try? JSONEncoder().encode(LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom)).write(to: b.appendingPathExtension("json"))
     guard c.idle, let k = c.keep() else { return }
     Self.saver.async { guard let im = k.picture(), let d = CGImageDestinationCreateWithURL(b.appendingPathExtension("png") as CFURL, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
@@ -227,6 +227,7 @@ final class Browser: NSObject {
 
   // Library
   private func pickMode(_ i: Int) { layerViews.forEach { $0.isHidden = i != 0 }; library.isHidden = i == 0; if i > 0 { library.mode = i == 1 ? .components : .styles }; showLibrary() }
+  func refreshLibrary() { showLibrary() }
   private func showLibrary() {
     guard (mode.index ?? 0) > 0, let s = session, let g = editor.engine else { return }
     let d = s.library ?? { let d = LibraryData(); d.thumbs = Thumbs(g); s.library = d; return d }(); library.pages = s.pages; if library.data !== d { library.data = d }
