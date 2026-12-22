@@ -318,6 +318,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.page = page; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
     var left = ids.count, placed = view != nil
+    if ids.isEmpty { complete = true; showStatus() }          // an empty page has nothing to wait for
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
       let boxes = ids.map { (try? e.scene.frame($0)) ?? .null }, all = boxes.reduce(CGRect.null) { $0.union($1) }
@@ -429,7 +430,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let n else { empty.stringValue = "Select a layer to see and edit its properties.\n\nDouble-click to select inside a frame.\n⌘ scroll to zoom, Space to pan.\n⇧1 fits the page, ⇧2 fits the selection."; return }
     if picked.count > 1 { fillMany(); return }
     details(n); aligns.isHidden = !canAlign(n)
-    kind.stringValue = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "BOOLEAN_OPERATION": "Combined shape"][n.p.type ?? ""] ?? "Layer"
+    kind.stringValue = n.isGroup ? "Group" : ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "BOOLEAN_OPERATION": "Combined shape"][n.p.type ?? ""] ?? "Layer"
     let ok = !n.insideInstance, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
     let isBox = Painter.boxes.contains(n.p.type ?? "") && !["SECTION", "ELLIPSE"].contains(n.p.type ?? "")

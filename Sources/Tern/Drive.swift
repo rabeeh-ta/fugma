@@ -69,6 +69,7 @@ final class Driver {
     if !editor.canvas.idle, n < 40 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.settle(line, n + 1) }; return }
     let s = editor.canvas.selected, f = s?.pageFrame ?? .zero
     log += String(format: "%@  ->  sel=%@ [%.0f,%.0f %.0fx%.0f] zoom=%.0f%% edited=%@ focus=%@ stall=%.0fms active=%@ tool=%@\n", line, s.map { "\($0.p.type ?? "?") '\($0.p.name ?? "")'\($0.insideInstance ? " (in component)" : "")" } ?? "none", f.minX, f.minY, f.width, f.height, editor.canvas.zoom * 100, editor.unsaved ? "yes" : "no", String(describing: type(of: editor.window.firstResponder ?? editor.window)), worst * 1000, NSApp.isActive && editor.window.isKeyWindow ? "yes" : "NO", editor.canvas.shape ?? "move")
+    try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8)   // kept up to date, in case a step never ends
     if !editor.canvas.distances.isEmpty { log += "   distances: \(editor.canvas.distances)\n" }
     next()
   }

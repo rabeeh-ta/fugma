@@ -117,7 +117,7 @@ final class Canvas: NSView {
   }
   override func resetCursorRects() { if hand { addCursorRect(bounds, cursor: .openHand) } else if shape != nil { addCursorRect(bounds, cursor: .crosshair) } }
   func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
-  private func hover(_ n: Node?) {
+  func hover(_ n: Node?) {
     hovered = n; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     hoverLine.path = n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
   }
