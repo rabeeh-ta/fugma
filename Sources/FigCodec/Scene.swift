@@ -59,6 +59,8 @@ public struct PropsData {
   public var font: [String]?, fontSize: CGFloat?, stack: Int?, gap: CGFloat?
   /// Placed by hand inside a frame that arranges its other layers.
   public var absolute: Bool?
+  /// How the layer arranges what is in it and how it is arranged itself. nil when the file says nothing about it.
+  public var flow: Flow?
   public var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?
   /// Stroke weights in the order top, right, bottom, left. NaN where not set.
   public var sides: [CGFloat]?, dash: [CGFloat]?, decorations: [Decoration]?, background: [CGFloat]?, arc: [CGFloat]?, copies: [Copies]?
@@ -71,6 +73,7 @@ public struct PropsData {
     if let v = o.stack { stack = v }
     if let v = o.gap { gap = v }
     if let v = o.absolute { absolute = v }
+    if let v = o.flow { flow = flow.map { v.over($0) } ?? v }
     if let v = o.strokeAlign { strokeAlign = v }
     if let v = o.strokeCap { strokeCap = v }
     if let v = o.strokeJoin { strokeJoin = v }
@@ -129,7 +132,12 @@ public final class Node {
     get { if isCopy { return Latch.with(serial) { built } }; if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
     set { adopt(newValue); dirty() }
   }
-  private func adopt(_ v: [Node]) { loader = nil; built = v; hasChildren = !v.isEmpty; for c in v { c.parent = self }; forgetExtents() }
+  private func adopt(_ v: [Node]) { for c in v { c.parent = self }; Self.door.lock(); let old = built; loader = nil; built = v; hasChildren = !v.isEmpty; Self.door.unlock(); withExtendedLifetime(old) {}; forgetExtents() }
+  /// Held only while the contents of a layer are put in place or looked up, so nobody waits for it.
+  private static let door = NSLock()
+  /// The contents if they are there already, nil if they still have to be built. For the main thread, which makes every change to layers itself:
+  /// it can look at them while another thread draws. Everyone else needs the document to themselves.
+  public var ready: [Node]? { Self.door.lock(); defer { Self.door.unlock() }; return loader == nil ? built : nil }
   /// Goes up whenever this layer or anything inside it changes, so blurred pictures of it can be kept until then.
   private(set) var stamp = 0
   /// Builds the contents one layer at a time, calling `pause` in between. Another thread may load or edit this layer during a
@@ -471,7 +479,7 @@ public final class Scene {
             case .legacyDerivedTextData: v.glyphs = try self.glyphs(.DerivedTextData, &r); default: break } }
           a[id] = v }
         p.assigns = a
-      default: break } }
+      default: try self.flow(n, &r, &p) } }
   }
   func load(_ i: Int) throws -> Props {
     if let c = cache[i] { return c }
@@ -519,13 +527,13 @@ public final class Scene {
     if p.type == "INSTANCE" {
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid], !open.contains(sid) else { return node }
       let sym = try load(si)
-      var q = sym; q.guid = p.guid; q.type = "INSTANCE"; let inside = grown * (p.factor ?? 1)
+      var q = sym; q.guid = p.guid; q.type = "INSTANCE"; q.flow = q.flow?.inherited(); let inside = grown * (p.factor ?? 1)
       if inside != 1 { q.enlarge(inside) }
       if let a = q.size, let b = p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01 { q.fillGeo = nil; q.strokeGeo = nil }   // drawn for another size
       // A copy's record repeats the look of its component as it was when the file was saved. What really differs is among its overrides,
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
-      q.mask = p.mask; q.absolute = p.absolute; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
+      q.mask = p.mask; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t; q.size = p.size
       for key in [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] { if var o = t.over[key] { if inside != 1 { o.enlarge(inside) }; o.size = nil

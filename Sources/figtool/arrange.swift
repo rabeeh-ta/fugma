@@ -66,7 +66,9 @@ struct Arranging {
       var live = Array(all(page).dropFirst()); if k % 4 != 0 { live = live.filter { $0.parent?.arranges == false } }; live = Array(live.shuffled(using: &rng).prefix(1000)); guard let first = live.randomElement(using: &rng) else { break }
       let near = first.parent!.children.shuffled(using: &rng).prefix(Int.random(in: 1...4, using: &rng)), pick = Int.random(in: 0...4, using: &rng) == 0 ? Array(live.shuffled(using: &rng).prefix(3)) : Array(near)
       let tops = scene.tops(pick), places = tops.map(\.toPage)
-      func still(_ what: String) { t.check("\(what) keeps places on the page", zip2(tops, places).allSatisfy { $0.parent == nil || same($0.toPage, $1) }) }
+      // Frames with auto layout around a layer may move it, before or after the change.
+      func led(_ n: Node) -> Bool { var k = n.parent; while let q = k { if q.arranges { return true }; k = q.parent }; return false }; let free = tops.map { !led($0) }
+      func still(_ what: String) { t.check("\(what) keeps places on the page", zip2(tops, Array(zip2(places, free))).allSatisfy { n, v in n.parent == nil || !v.1 || led(n) || same(n.toPage, v.0) }) }
       switch Int.random(in: 0...9, using: &rng) {
       case 0: act("move") { try scene.change(tops.map { n in (n, [.move(CGPoint(x: (n.p.transform?.tx ?? 0) + 13, y: (n.p.transform?.ty ?? 0) - 7))]) }) }
       case 1: act("fade") { try scene.change(tops.map { ($0, [.opacity(0.5), .rename("Renamed")]) }) }

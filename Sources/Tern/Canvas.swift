@@ -178,8 +178,9 @@ final class Canvas: NSView {
   }
   override func mouseMoved(with e: NSEvent) {
     // Never wait for a drawing in progress just to show a hover outline.
-    guard !hand, !space, shape == nil, only == nil, let g = engine, g.access.try() else { return }
-    let n = names.hit(convert(e.locationInWindow, from: nil)) ?? find(pagePoint(e), deep: e.modifierFlags.contains(.command)); g.access.unlock()
+    guard !hand, !space, shape == nil, only == nil, let g = engine else { return }
+    let p = pagePoint(e), deep = e.modifierFlags.contains(.command); var n = names.hit(convert(e.locationInWindow, from: nil))
+    if n == nil { guard let found = g.glance({ find(p, deep: deep, $0) }) else { return }; n = found }
     if n !== hovered { hover(n) }
     measure(e.modifierFlags.contains(.option))
   }
@@ -233,26 +234,26 @@ let knobs = CGMutablePath()
     handle.path = knobs
   }
 static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
-  /// Resizing keeps contents where they are, so frames that lay out their own children are excluded.
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && (n.p.stack ?? 0) == 0 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  /// Frames arranged in a grid keep their size, since Tern can't redo a grid.
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// The innermost frame under a point, where a new shape should go.
   func container(_ p: CGPoint) -> Node? {
-    engine?.sync { var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.children.reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
+    engine?.peek { kids in var best = page; func go(_ n: Node, _ p: CGPoint) { for k in kids(n).reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
       guard let t = k.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); if CGRect(origin: .zero, size: k.p.size ?? .zero).contains(q) { best = k; go(k, q); return } } }
       if let r = page { go(r, p) }; return best } ?? page
   }
-  func hit(_ p: CGPoint, deep: Bool) -> Node? { engine?.sync { find(p, deep: deep) } }
-  private func find(_ p: CGPoint, deep: Bool) -> Node? {
+  func hit(_ p: CGPoint, deep: Bool) -> Node? { engine?.peek { find(p, deep: deep, $0) } }
+  private func find(_ p: CGPoint, deep: Bool, _ kids: (Node) -> [Node]) -> Node? {
     func go(_ n: Node, _ p: CGPoint) -> Node? {
       guard n.p.visible != false, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
       // A line has no height, so a press close to it counts.
       let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = (n.p.type == "LINE" ? box.insetBy(dx: -near, dy: -near) : box).contains(q)
       if n.clips && !inside { return nil }
       if deep || n.p.type == "SECTION" || (n.parent?.p.type == "CANVAS" && n.p.type == "FRAME") || n.parent?.p.type == "SECTION" {
-        for k in n.children.reversed() { if let h = go(k, q) { return h } } }
+        for k in kids(n).reversed() { if let h = go(k, q) { return h } } }
       return inside ? n : nil
     }
-    for k in (page?.children ?? []).reversed() { if let h = go(k, p) { return h } }
+    for k in (page.map(kids) ?? []).reversed() { if let h = go(k, p) { return h } }
     return nil
   }
   func pagePoint(_ e: NSEvent) -> CGPoint { let p = convert(e.locationInWindow, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }

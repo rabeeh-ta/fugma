@@ -10,10 +10,12 @@ public final class SavedWork {
   public struct Found { public let file: URL, info: Info, date: Date, layers: Int
     /// The design is still the version the work was made on.
     public let fits: Bool
+    /// Put away on purpose when the design was closed, rather than left by a crash.
+    public let kept: Bool
     /// A copy of that version, if the disk could make one without using space.
     public var original: URL? { let u = SavedWork.copy(of: file); return FileManager.default.fileExists(atPath: u.path) ? u : nil } }
   /// The state of everything that changed.
-  struct State { var edits: [Int: Data] = [:], added = 0, blobs: [Data] = [], images: [String: Data] = [:], date = Date.distantPast
+  struct State { var edits: [Int: Data] = [:], added = 0, blobs: [Data] = [], images: [String: Data] = [:], date = Date.distantPast, kept = false
     var bytes: Int { edits.values.reduce(0) { $0 + $1.count + 9 } + blobs.reduce(0) { $0 + $1.count + 9 } + images.values.reduce(0) { $0 + $1.count + 80 } } }
   private static let magic = Data("TERNWORK1\n".utf8)
   static func copy(of f: URL) -> URL { f.deletingPathExtension().appendingPathExtension("original") }
@@ -69,6 +71,11 @@ public final class SavedWork {
     // A copy of the design as it is now shares its space on disk with the original until one of them changes.
     if let u = needsCopy { needsCopy = nil; let to = Self.copy(of: file); if clonefile(u.path, to.path, 0) == 0 { chmod(to.path, 0o600); if (try? Archive(to))?.version != info.version { try? fm.removeItem(at: to) } } }
   }
+  /// Puts the work away for the next time the design is opened. It is safely on disk when this returns. Nothing can be added to it afterwards.
+  public func keep() throws {
+    guard let h = handle else { throw CocoaError(.fileWriteUnknown) }; try h.write(contentsOf: Self.batch(Self.part("K", 0, Data()))); try h.synchronize()
+    let (_, s, _) = try Self.read(file); guard s.kept, s.edits.count == last.edits.count, s.blobs.count == last.blobs.count, s.images.count == last.images.count, s.added == last.added else { throw CocoaError(.fileWriteUnknown) }
+    try h.close(); handle = nil }
   /// The work was exported, undone or thrown away.
   public func discard() { guard handle != nil else { return }; Self.delete(file); handle = nil; last = State(); size = 0; needsCopy = URL(fileURLWithPath: info.path) }
   public static func delete(_ f: URL) { try? FileManager.default.removeItem(at: f); try? FileManager.default.removeItem(at: copy(of: f)) }
@@ -94,6 +101,7 @@ public final class SavedWork {
         case "b": s.blobs = Array(s.blobs.prefix(i))
         case "P": guard i <= b.count else { throw FigError.truncated }; s.images[String(decoding: b.prefix(i), as: UTF8.self)] = Data(b.dropFirst(i))
         case "D": s.date = Date(timeIntervalSince1970: b.withUnsafeBytes { $0.loadUnaligned(as: Double.self) }); done = s; good = end
+        case "K": done.kept = true; good = end
         default: break }
       }
       at = end; if infoOnly { break }
@@ -106,7 +114,7 @@ public final class SavedWork {
     return l.filter { $0.pathExtension == "work" }.compactMap { f -> Found? in
       guard let (i, _, _) = try? read(f, infoOnly: true), i.path == design.path || i.version == a.version, let h = lock(f) else { return nil }
       try? h.close(); guard let (_, s, _) = try? read(f), !s.edits.isEmpty else { return nil }
-      return Found(file: f, info: i, date: s.date, layers: s.edits.count, fits: i.version == a.version) }.sorted { $0.date > $1.date }
+      return Found(file: f, info: i, date: s.date, layers: s.edits.count, fits: i.version == a.version, kept: s.kept) }.sorted { $0.date > $1.date }
   }
 }
 

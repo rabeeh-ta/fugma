@@ -26,7 +26,7 @@ struct AgentReads {
   private func once<T>(_ f: () throws -> T) rethrows -> T { try engine.sync { try scene.passing(f) } }
   private func found(_ id: String) throws -> Scene.Found { guard let f = try scene.lookUp(id) else { throw AgentRefusal("There is no layer \(id.prefix(80)). It may have been deleted. Use search or get_tree to find it.") }; return f }
   private func text(_ o: JSON) -> JSON { Wire.text(String(decoding: Wire.encode(o), as: UTF8.self)) }
-  private func offset(_ a: JSON) throws -> Int { guard let c = a["cursor"] as? String else { return 0 }; guard let n = Int(c), n >= 0 else { throw AgentRefusal("That cursor is not one Tern gave out.") }; return n }
+  private func offset(_ a: JSON) throws -> Int { guard let c = a["cursor"] as? String else { return 0 }; guard let n = Int(c), n >= 0 else { throw AgentRefusal("That cursor is not one \(appName) gave out.") }; return n }
 
   func run(_ name: String, _ a: JSON) throws -> JSON {
     switch name {
@@ -181,7 +181,8 @@ struct AgentReads {
       let base = try main.map { try scene.fields($0, Self.layout) } ?? [:], v = base.merging(raw) { $1 }, l = tidy((v["stackHorizontalPadding"] as? Double) ?? 0), t = tidy((v["stackVerticalPadding"] as? Double) ?? 0)
       var s: JSON = ["direction": ["", "HORIZONTAL", "VERTICAL", "GRID"][min(m, 3)], "gap": tidy(p.gap ?? 0), "padding": ["left": l, "top": t, "right": (v["stackPaddingRight"] as? Double).map { tidy($0) } ?? 0, "bottom": (v["stackPaddingBottom"] as? Double).map { tidy($0) } ?? 0] as JSON,
         "align_main": v["stackPrimaryAlignItems"] ?? "MIN", "align_cross": v["stackCounterAlignItems"] ?? "MIN"]
-      func sizing(_ k: String) -> String { (v[k] as? String ?? "FIXED").hasPrefix("RESIZE_TO_FIT") ? "HUG" : "FIXED" }; s["size_main"] = sizing("stackPrimarySizing"); s["size_cross"] = sizing("stackCounterSizing")
+      // Left out, the main direction fits its contents and the other is fixed.
+      func sizing(_ k: String) -> String { (v[k] as? String ?? (k == "stackPrimarySizing" ? "RESIZE_TO_FIT" : "FIXED")).hasPrefix("RESIZE_TO_FIT") ? "HUG" : "FIXED" }; s["size_main"] = sizing("stackPrimarySizing"); s["size_cross"] = sizing("stackCounterSizing")
       if v["stackWrap"] as? String == "WRAP" { s["wrap"] = true; if let g = v["stackCounterSpacing"] as? Double { s["cross_gap"] = tidy(g) } }
       if m == 3 { for (k, q) in [("gridRowGap", "row_gap"), ("gridColumnGap", "column_gap")] { if let g = v[k] as? Double { s[q] = tidy(g) } } }
       o["auto_layout"] = s }
@@ -276,7 +277,7 @@ struct AgentReads {
     agents.show(agent, "Looking at “\(f.node.p.name ?? "")”", page: f.page, f.node.p.type == "CANVAS" ? [] : [f.box])
     // One strip at a time, so the person can keep working while a large layer is drawn.
     while once({ autoreleasepool { pic.step() } }) { usleep(400) }
-    guard let d = pic.png() else { throw AgentRefusal("Tern couldn't make that picture.") }
+    guard let d = pic.png() else { throw AgentRefusal("\(appName) couldn't make that picture.") }
     return ["content": [["type": "image", "data": d.base64EncodedString(), "mimeType": "image/png"], ["type": "text", "text": String(decoding: Wire.encode(["id": id, "width": pic.width, "height": pic.height, "scale_percent": tidy(scale * 100)]), as: UTF8.self)]], "isError": false]
   }
 }

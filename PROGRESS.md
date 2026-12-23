@@ -1,6 +1,6 @@
 # Fugma progress
 
-**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 12:08.
+**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 13:12.
 
 ## Now: coding, no windows
 | Part | State | In your app |
@@ -8,6 +8,7 @@
 | **Blank squares while scrolling** (your recording) | Fixed: 16 s down to about 1 s for the slowest screen, with a rough picture first | Yes, 23 Dec 09:40 |
 | Very fast flicks into new areas | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Pages, shadows, gradients, lines and arrows | Combined and passing every test that needs no window; waiting for the screen session | No |
+| Shortcuts, wording, saving when closing, the name Fugma, new icon | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Damaged files, keyboard use, fewer pauses | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Frames that grow with their contents | Finishing | No |
 | Editing inside component copies | Combined and passing every test that needs no window; waiting for the screen session | No |

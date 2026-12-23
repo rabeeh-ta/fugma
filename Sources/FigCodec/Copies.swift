@@ -41,7 +41,7 @@ extension Scene {
     guard !mains.isEmpty else { return }
     var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
-    for r in roots { for h in copies(of: mains, on: r) where s.hosts[ObjectIdentifier(h)] == nil {
+    for r in roots { for h in copies(of: mains, on: r) {
       hold(h, s); let words = try !texts.isEmpty && wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
       try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }

@@ -6,9 +6,10 @@ Figma's older brother: a fast, light Mac app for opening, reading and editing `.
 
 ## Build
 
-There is no download yet. You need a Mac with Apple's command line tools (`xcode-select --install`, Swift 6).
+There is no download yet. You need an Apple silicon Mac with Apple's command line tools (`xcode-select --install`, Swift 6) and [Homebrew](https://brew.sh).
 
 ```
+brew install zstd
 ./build-app.sh
 ```
 

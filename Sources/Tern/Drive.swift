@@ -69,7 +69,7 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
-    default: if arrange(w, line) || paintwork(w, line) || handover(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) ?? smooth(w) { pause = p } else { log += "?? \(line)\n" } }
+    default: if arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) ?? smooth(w) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
@@ -84,6 +84,9 @@ final class Driver {
   func shot(_ name: String) {
     guard let v = editor.window.contentView, let l = v.layer, let c = CGContext(data: nil, width: Int(v.bounds.width * 2), height: Int(v.bounds.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
     c.scaleBy(x: 2, y: 2); l.render(in: c)
+    // Menus, pickers and tooltips are windows of their own, so they are drawn on top where they are.
+    for k in editor.window.childWindows ?? [] { if let p = k.contentView, let r = p.bitmapImageRepForCachingDisplay(in: p.bounds) { p.cacheDisplay(in: p.bounds, to: r)
+      if let im = r.cgImage { let o = editor.window.contentLayoutOrigin(of: k); c.draw(im, in: CGRect(origin: o, size: k.frame.size)) } } }
     if let im = c.makeImage(), let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(base)_\(name).png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
   }
 }

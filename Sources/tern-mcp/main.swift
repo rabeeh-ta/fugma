@@ -30,30 +30,30 @@ final class Link {
     open[pid] = (fd, LineReader(fd, limit: Wire.replyLimit)); return open[pid]
   }
   private func ask(_ pid: Int32, _ method: String, _ params: JSON) throws -> JSON {
-    guard let c = line(pid) else { throw Trouble(text: "Tern isn't running. Ask the person to open Tern and a .fig file.") }
+    guard let c = line(pid) else { throw Trouble(text: "\(appName) isn't running. Ask the person to open \(appName) and a .fig file.") }
     count += 1; let id = count
-    guard Wire.send(c.fd, ["jsonrpc": "2.0", "id": id, "method": method, "params": params]) else { drop(pid); throw Trouble(text: "Tern closed the connection. Nothing was sent. Try again.") }
+    guard Wire.send(c.fd, ["jsonrpc": "2.0", "id": id, "method": method, "params": params]) else { drop(pid); throw Trouble(text: "\(appName) closed the connection. Nothing was sent. Try again.") }
     while case .line(let d) = c.reader.next() {
       guard let o = (try? JSONSerialization.jsonObject(with: d)) as? JSON, o["id"] as? Int == id else { continue }
       if let r = o["result"] as? JSON { return r }
-      throw Trouble(text: (o["error"] as? JSON)?["message"] as? String ?? "Tern sent an answer that could not be read.")
+      throw Trouble(text: (o["error"] as? JSON)?["message"] as? String ?? "\(appName) sent an answer that could not be read.")
     }
-    drop(pid); throw Trouble(text: "Tern closed or stopped answering during this call. If it was a change, read the layer again to see whether it was made.")
+    drop(pid); throw Trouble(text: "\(appName) closed or stopped answering during this call. If it was a change, read the layer again to see whether it was made.")
   }
   /// Every reachable Tern, without joining it.
   private func windows() -> [(pid: Int32, state: JSON)] { Wire.sockets().compactMap { p in (try? ask(p, "status", [:])).map { (p, $0) } } }
 
   func call(_ tool: String, _ args: JSON) throws -> JSON {
     let want = args["file"] as? String, all = windows()
-    guard !all.isEmpty else { throw Trouble(text: "Tern isn't running. Ask the person to open Tern and a .fig file.") }
+    guard !all.isEmpty else { throw Trouble(text: "\(appName) isn't running. Ask the person to open \(appName) and a .fig file.") }
     let allowed = all.filter { $0.state["access"] as? String != "off" }
-    guard !allowed.isEmpty else { throw Trouble(text: all[0].state["message"] as? String ?? "Agent access is off in Tern.") }
+    guard !allowed.isEmpty else { throw Trouble(text: all[0].state["message"] as? String ?? "Agent access is off in \(appName).") }
     let files = allowed.filter { $0.state["file_id"] is String }
     if tool == "list_open_files" { let s = Wire.encode(["files": files.map(\.state)]); return Wire.text(String(decoding: s, as: UTF8.self)) }
-    guard !files.isEmpty else { throw Trouble(text: "No file is open in Tern. Ask the person to open a .fig file.") }
+    guard !files.isEmpty else { throw Trouble(text: "No file is open in \(appName). Ask the person to open a .fig file.") }
     let pick: [(pid: Int32, state: JSON)] = want.map { w in files.filter { $0.state["file_id"] as? String == w } } ?? files
-    guard let to = pick.first else { throw Trouble(text: "That file is no longer open in Tern. Call list_open_files to see what is.") }
-    guard pick.count == 1 else { throw Trouble(text: "Several files are open in Tern. Pass one of these as file: " + files.map { "\($0.state["file_id"] ?? "") (\($0.state["name"] ?? ""))" }.joined(separator: ", ")) }
+    guard let to = pick.first else { throw Trouble(text: "That file is no longer open in \(appName). Call list_open_files to see what is.") }
+    guard pick.count == 1 else { throw Trouble(text: "Several files are open in \(appName). Pass one of these as file: " + files.map { "\($0.state["file_id"] ?? "") (\($0.state["name"] ?? ""))" }.joined(separator: ", ")) }
     _ = try ask(to.pid, "join", ["name": name, "session": session, "once": once])
     return try ask(to.pid, "call", ["name": tool, "arguments": args])
   }
@@ -87,7 +87,7 @@ if let first = argv.first {
 
 // MCP. Revisions up to 2025-11-25 open with `initialize`; from 2026-07-28 every request carries its own version and nothing is remembered.
 var greeted = false
-let me: JSON = ["name": "tern", "title": "Tern", "version": version]
+let me: JSON = ["name": appName.lowercased(), "title": appName, "version": version]
 func answer(_ o: JSON) -> JSON? {
   guard let method = o["method"] as? String else { return o["result"] != nil || o["error"] != nil ? nil : Wire.failure(o["id"], -32600, "Not a JSON-RPC request") }
   guard let id = o["id"] else { return nil }     // a notification

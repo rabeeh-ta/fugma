@@ -4,15 +4,15 @@ import FigCodec
 
 /// Applies an agent's changes on the main thread, with the same document edits and the same undo history as a person's.
 final class AgentEdits {
-  static let readOnly = "Tern is set to Read only, so nothing was changed. Only the person can allow changes: in Tern's menu bar, choose Agent Access, then Read and write."
+  static let readOnly = "\(appName) is set to Read only, so nothing was changed. Only the person can allow changes: in \(appName)'s menu bar, choose Agent Access, then Read and write."
   unowned let agents: Agents
   private var editor: Editor { agents.editor }
   /// Layers on pages the person isn't looking at. Dropped when they change page.
   private var others: [Int: Node] = [:], home: Node?
   init(_ a: Agents) { agents = a }
 
-  /// A layer that changed, for bringing the window up to date.
-  private struct Touch { let node: Node, page: Int; var list = false }
+  /// A layer that changed, for bringing the window up to date. `along` are layers that moved with it, such as the frames around a text that got longer.
+  private struct Touch { let node: Node, page: Int; var list = false, along: [Node] = [] }
   /// The file changed under the layers kept here, so they are read again when needed.
   func forget() { others = [:] }
 
@@ -28,7 +28,7 @@ final class AgentEdits {
       if !step.isEmpty { g.sync { s.loosen(step) }; alone { editor.remember(step, "\(tool == "add_page" ? "Add" : "Rename") Page by \(a.name)") }; editor.pagesChanged() }
       let title = g.sync { s.title(made) }; agents.show(a, (tool == "add_page" ? "Added" : "Renamed") + " a page: “\(title)”")
       return .success(["id": Scene.name(s.guid(of: made)), "name": title])
-    } catch { return .failure((error as? AgentRefusal) ?? AgentRefusal(((error as? Refusal)?.message ?? "Tern couldn't make this change") + ". Nothing was changed.")) }
+    } catch { return .failure((error as? AgentRefusal) ?? AgentRefusal(((error as? Refusal)?.message ?? "\(appName) couldn't make this change") + ". Nothing was changed.")) }
   }
 
   /// Waits for a moment when the person isn't dragging and the drawing thread has let go, then runs `f` on the main thread.
@@ -38,7 +38,7 @@ final class AgentEdits {
       let (same, ready) = DispatchQueue.main.sync { (editor.engine === g, editor.complete && editor.texting == nil && !(NSApp.isActive && NSEvent.pressedMouseButtons != 0)) }
       guard same else { throw AgentRefusal("The person closed that file or switched to another. Nothing was changed.") }
       if ready { break }
-      if Date() > end { throw AgentRefusal("Tern is still loading this page, or the person is dragging or typing. Nothing was changed. Try again in a moment.") }
+      if Date() > end { throw AgentRefusal("\(appName) is still loading this page, or the person is dragging or typing. Nothing was changed. Try again in a moment.") }
       usleep(30_000)
     }
     // Without this the main thread could wait for a tile to finish drawing, which people feel as a stutter.
@@ -77,9 +77,9 @@ final class AgentEdits {
           if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
           results.append(r)
         } catch {
-          let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "Tern couldn't make this change (\(error))."
+          let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "\(appName) couldn't make this change (\(error))."
           throw AgentRefusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
-      } } } catch { return error as? AgentRefusal ?? AgentRefusal("Tern couldn't make this change. Nothing was changed.") }
+      } } } catch { return error as? AgentRefusal ?? AgentRefusal("\(appName) couldn't make this change. Nothing was changed.") }
       return nil }
     if let failed { settle(steps, dirty); return .failure(failed) }
     if let taken, !taken.isEmpty {
@@ -98,7 +98,7 @@ final class AgentEdits {
     while u.groupingLevel > 0 { u.endUndoGrouping() }
     u.groupsByEvent = false; u.beginUndoGrouping(); f(); u.endUndoGrouping(); u.groupsByEvent = true
   }
-  private func mark(_ n: Node, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex { let a = n.extent.applying(n.toPage); r = r.union(editor.engine?.painter.affected(a) ?? a) } }
+  private func mark(_ n: Node, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex, n.p.type != "CANVAS" { let a = n.extent.applying(n.toPage); r = r.union(editor.engine?.painter.affected(a) ?? a) } }
 
   // Bringing the window up to date without moving anything the person is using
   private var rows: [Node] = [], structure = false, waiting = false, stale = false
@@ -108,8 +108,8 @@ final class AgentEdits {
     if let g = e.engine, e.canvas.selection.contains(where: { g.scene.isGone($0.index) }) { e.canvas.select(e.canvas.selection.filter { !g.scene.isGone($0.index) }); e.fill(e.canvas.selected) }
     let more = e.fresher(); if !dirty.isNull || !more.isEmpty { e.canvas.invalidate((dirty.isNull ? [] : [dirty]) + more) }
     e.canvas.drawSelection(); e.showStatus()
-    rows += mine.map(\.node); if mine.contains(where: \.list) { structure = true }
-    if mine.contains(where: { s in e.canvas.selection.contains { $0 === s.node } }) { stale = true }
+    rows += mine.map(\.node) + mine.flatMap(\.along); if mine.contains(where: \.list) { structure = true }
+    if mine.contains(where: { s in e.canvas.selection.contains { k in k === s.node || s.along.contains { $0 === k } } }) { stale = true }
     if !waiting, structure || stale || !rows.isEmpty { waiting = true; later() }
   }
   private func later(_ tries: Int = 0) {
@@ -177,21 +177,25 @@ final class AgentEdits {
     let isBox = Painter.boxes.contains(type), stacked = (n.parent?.p.stack ?? 0) > 0
     mark(n, page, &dirty); defer { mark(n, page, &dirty) }
     func make(_ e: Edit) throws { if let why = s.closed(n, text: false) { throw AgentRefusal(why + ".") }; try s.edit(n, e); steps.append(Touch(node: n, page: page)) }
+    /// For changes that others may have to make room for.
+    func reflow(_ f: () throws -> Step) throws {
+      do { let r = try f(), q = r.changed + r.parents.map(\.node); steps.append(Touch(node: n, page: page, list: !r.parents.isEmpty, along: q)); for k in q { mark(k, page, &dirty) }; if q.count > 1 { mark(n.parent ?? n, page, &dirty) } } catch let r as Refusal { throw AgentRefusal(r.message + ".") } }
     switch tool {
     case "move_layer":
       guard num("x") != nil || num("y") != nil else { throw AgentRefusal("Give x, y or both.") }
-      try make(.move(CGPoint(x: num("x") ?? t.tx, y: num("y") ?? t.ty))); if stacked { out.notes.append("Its parent uses auto layout, so other apps may move it back.") }
+      if s.seated(n) { throw AgentRefusal("Its parent uses auto layout, which decides where it goes. Use reorder_layer to change its place.") }
+      try reflow { try s.change([(n, [.move(CGPoint(x: num("x") ?? t.tx, y: num("y") ?? t.ty))])]) }
     case "resize_layer":
       guard num("width") != nil || num("height") != nil else { throw AgentRefusal("Give width, height or both.") }
-      guard editor.canvas.canResize(n) else { throw AgentRefusal((n.p.stack ?? 0) > 0 ? "Frames with auto layout can't be resized yet." : n.p.resizeToFit == true ? "Groups can't be resized yet." : ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(type) ? "Rotated or flipped layers can't be resized yet." : "\(AgentReads.type(type)) layers can't be resized yet.") }
-      try make(.resize(CGSize(width: num("width") ?? size.width, height: num("height") ?? size.height))); if stacked { out.notes.append("Its parent uses auto layout. The layers next to it have not moved.") }
+      guard editor.canvas.canResize(n) else { throw AgentRefusal(n.p.stack == 3 ? "Frames that use a grid can't be resized yet." : n.p.resizeToFit == true ? "Groups can't be resized yet." : ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(type) ? "Rotated or flipped layers can't be resized yet." : "\(AgentReads.type(type)) layers can't be resized yet.") }
+      try reflow { try s.change([(n, [.resize(CGSize(width: num("width") ?? size.width, height: num("height") ?? size.height))])]) }
     case "rotate_layer": try make(.transform(editor.turned(t, size, (num("degrees") ?? 0) - CGFloat(angle(t)))))
     case "flip_layer": let h = a["direction"] as? String == "horizontal"; try make(.transform(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? size.width : 0, ty: h ? 0 : size.height).concatenating(t)))
     case "set_text":
       guard type == "TEXT" else { throw AgentRefusal("\(AgentReads.type(type)) layers have no text to change.") }
       if let why = s.closed(n) { throw AgentRefusal(why + ".") }
       var m = try s.textModel(n); if let why = m.untouchable { throw AgentRefusal(why + ".") }
-      if !m.missingFonts.isEmpty { throw AgentRefusal("This text uses \(m.missingFonts.joined(separator: ", ")), which isn't installed on this Mac. Ask the person to install it, or to choose another font in Tern.") }
+      if !m.missingFonts.isEmpty { throw AgentRefusal("This text uses \(m.missingFonts.joined(separator: ", ")), which isn't installed on this Mac. Ask the person to install it, or to choose another font in \(appName).") }
       // Letters that stay keep their own styles; new ones take the style they are next to.
       let new = Array((a["text"] as? String ?? "").replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars), old = m.chars, head = zip(old, new).prefix { $0 == $1 }.count
       let tail = zip(old.dropFirst(head).reversed(), new.dropFirst(head).reversed()).prefix { $0 == $1 }.count, r = head..<(old.count - tail)
@@ -199,10 +203,10 @@ final class AgentEdits {
       if r.isEmpty, new.count == old.count { out.notes.append("It already says that."); break }
       var part = String.UnicodeScalarView(); part.append(contentsOf: new[head..<(new.count - tail)])
       m.replace(r, with: String(part), style: m.ids.isEmpty ? 0 : m.ids[min(!r.isEmpty ? r.lowerBound : max(0, r.lowerBound - 1), m.ids.count - 1)])
-      try s.write(n, m); steps.append(Touch(node: n, page: page))
-      out.notes.append("Frames don't grow with their text, so check a screenshot if the text got longer.")
+      try reflow { try s.changeText(n) { try $0.write(n, m) } }
+      if !stacked || n.insideInstance { out.notes.append("Only frames with auto layout grow with their text, so check a screenshot if the text got longer.") }
     case "set_opacity": try make(.opacity(num("opacity") ?? 1))
-    case "set_visible": try make(.visible(a["visible"] as? Bool ?? true))
+    case "set_visible": try reflow { try s.change([(n, [.visible(a["visible"] as? Bool ?? true)])]) }
     case "rename_layer": try make(.rename((a["name"] as? String ?? "").replacingOccurrences(of: "\0", with: "")))
     case "set_corner_radius":
       guard isBox, !["SECTION", "ELLIPSE"].contains(type) else { throw AgentRefusal("\(AgentReads.type(type)) layers don't have corners to round.") }
@@ -213,10 +217,11 @@ final class AgentEdits {
         let (st, new) = try s.duplicate([n], by: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); _ = st; steps.append(Touch(node: n, page: page, list: true)); guard let c = new.first else { break }
         mark(c, page, &dirty); out.node = c; out.notes.append("Copying a main component gives an instance of it."); break }
       guard s.canCopy(n) else { throw AgentRefusal("Sections, or layers holding them, can't be copied yet.") }
+      if stacked { var c: [Node] = []; try reflow { let r = try s.duplicate([n], by: .zero); c = r.1; return r.0 }; out.node = c.first; break }
       let c = try s.duplicate(n, offset: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); steps.append(Touch(node: c, page: page, list: true)); mark(c, page, &dirty); out.node = c
     case "delete_layer":
       if s.holdsMain(n.index) { _ = try s.delete([n]); steps.append(Touch(node: n, page: page, list: true)); out.gone = true; out.notes.append("Its instances keep working. The component is kept out of sight in the file."); break }
-      _ = try s.remove(n); steps.append(Touch(node: n, page: page, list: true)); out.gone = true
+      if stacked { try reflow { try s.delete([n]) } } else { _ = try s.remove(n); steps.append(Touch(node: n, page: page, list: true)) }; out.gone = true
     case "set_property":
       let name = a["name"] as? String ?? "", all = s.properties(n); guard type == "INSTANCE" else { throw AgentRefusal("Only component instances have properties.") }
       guard let p = all.first(where: { $0.name == name }) else { throw AgentRefusal("This instance has no property called \(name.prefix(60)). It has: \(all.filter { $0.kind == .text || $0.kind == .bool }.map(\.name).joined(separator: ", ")).") }
@@ -232,8 +237,9 @@ final class AgentEdits {
       let (st, new) = try s.detach([n]); _ = st; steps.append(Touch(node: n, page: page, list: true)); if let c = new.first { out.node = c; mark(c, page, &dirty) }
     case "reorder_layer":
       let to = a["to"] as? String ?? ""
+      if stacked { let was = n.parent?.children.firstIndex { $0 === n }; try reflow { try s.reorder([n], up: to == "front" || to == "forward", all: to == "front" || to == "back") }
+        out.notes.append(n.parent?.children.firstIndex { $0 === n } == was ? "It was already there." : "Its parent uses auto layout, so this also moved it."); break }
       if try s.reorder(n, up: to == "front" || to == "forward", all: to == "front" || to == "back") != nil { steps.append(Touch(node: n, page: page, list: true)) } else { out.notes.append("It was already there.") }
-      if stacked { out.notes.append("Its parent uses auto layout, so order also sets position. Other apps may move it.") }
     default: throw AgentRefusal("There is no tool called \(tool.prefix(60)).") }
     return out
   }

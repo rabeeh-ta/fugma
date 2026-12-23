@@ -25,7 +25,7 @@ extension Scene {
 
   /// Runs any mix of edits as one step.
   public func recorded(_ a: Archive? = nil, _ f: () throws -> Void) throws -> Step {
-    try step(a) { s in let was = recorder; recorder = s; defer { recorder = was }; try f() } }
+    try step(a) { s in let was = recorder; recorder = s; defer { recorder = was }; try f(); was?.absorb(s) } }
   /// Steps keep the layers they changed, and with them everything inside. When a page is left they keep only records.
   public func loosenSteps() { for s in steps.allObjects { s.loosen() } }
   public func loosen(_ s: Step) { s.loosen() }

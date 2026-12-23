@@ -20,17 +20,17 @@ final class Caption: NSView {
 
 extension Browser {
   /// Screens of a page in reading order: top to bottom, then left to right. Sections are read one after the other.
-  static func screens(_ page: Node) -> [(path: [Int], box: CGRect, name: String)] {
+  static func screens(_ page: Node, _ kids: (Node) -> [Node] = { $0.children }) -> [(path: [Int], box: CGRect, name: String)] {
     func order(_ l: [Node]) -> [Node] {
       var rest = l.map { ($0, $0.pageFrame) }.sorted { ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) }, out: [Node] = []
       while let f = rest.first { let row = rest.prefix { $0.1.minY < f.1.midY }; out += row.sorted { $0.1.minX < $1.1.minX }.map(\.0); rest.removeFirst(row.count) }
       return out }
     func go(_ n: Node, _ depth: Int) -> [Node] {
-      let k = order(n.children.filter { $0.p.visible != false && ["FRAME", "SECTION"].contains($0.p.type) })
+      let k = order(kids(n).filter { $0.p.visible != false && ["FRAME", "SECTION"].contains($0.p.type) })
       return k.flatMap { $0.p.type == "SECTION" ? (depth < 4 ? go($0, depth + 1) : []) : [$0] } }
     return go(page, 0).map { (Session.path($0), $0.pageFrame, $0.p.name ?? "") }
   }
-  private func list() -> [(path: [Int], box: CGRect, name: String)] { guard let e = editor.engine, let p = editor.canvas.page else { return [] }; return e.sync { Self.screens(p) } }
+  private func list() -> [(path: [Int], box: CGRect, name: String)] { guard let e = editor.engine, let p = editor.canvas.page else { return [] }; return e.peek { Self.screens(p, $0) } }
   /// The screen that holds the selection, or the one nearest the middle of the view.
   private func nearest(_ l: [(path: [Int], box: CGRect, name: String)]) -> (at: Int, inside: Bool)? {
     guard !l.isEmpty else { return nil }
@@ -44,7 +44,7 @@ extension Browser {
     if showing != nil { flip(d); return }
     let l = list(); guard let n = nearest(l) else { NSSound.beep(); return }
     let i = n.inside ? n.at + d : n.at; guard l.indices.contains(i) else { NSSound.beep(); return }
-    if let k = editor.engine?.sync({ editor.canvas.page.flatMap { Session.find(l[i].path, in: $0) } }) { pickLayer(k) }; editor.canvas.fit(l[i].box)
+    if let k = editor.engine?.peek({ kids in editor.canvas.page.flatMap { Session.find(l[i].path, in: $0, kids) } }) { pickLayer(k) }; editor.canvas.fit(l[i].box)
   }
   @objc func nextScreen() { screen(1) }
   @objc func previousScreen() { screen(-1) }
