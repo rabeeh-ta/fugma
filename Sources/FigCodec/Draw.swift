@@ -255,7 +255,7 @@ public final class Painter {
       if n.clips { timed("clip") { if let s = shape(n) { clip(c, s, rule(n)) } else { clip(c, CGPath(rect: CGRect(origin: .zero, size: size), transform: nil), nil) } } }
       var masked: Masked?
       let list = kids(n)
-      if n.isCopy, job.stop == nil, let spots = n.spots {
+      if n.isCopy, job.stop == nil, !list.isEmpty, let (list, spots) = n.placed {
         let seen = c.boundingBoxOfClipPath, m = c.ctm, d = m.a * m.d - m.b * m.c
         if !seen.isEmpty { for s in spots where !s.misses(seen, d) { draw(list[s.at], c); if job.cancelled { break } } }
         c.restoreGState(); return
