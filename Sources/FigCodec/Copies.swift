@@ -7,8 +7,23 @@ extension Scene {
   /// With `fold`, layers inside are forgotten until something draws them, which keeps a component with hundreds of copies quick to change.
   func renew(_ h: Node, fold: Bool = false) throws {
     func box() -> CGRect { h.extent.applying(h.toPage) }
-    let was = box(), f = try layer(h.index); tables[h.index] = nil; if fold { if h.loaded { Leftovers.drop(h.children) }; h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
-    if renewed.count > 4000 { renewed.removeFirst(2000) }
+    let was = box(); if !fold { tables[h.index] = nil }; let f = try layer(h.index); if !fold { tables[h.index] = nil }; if fold { if h.loaded { Leftovers.drop(h.children) }; h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
+    if renewed.count > 4000 { fewer() }
+  }
+  /// The same for a copy that itself looks as before, and only has something in it that changed: its contents are built when somebody looks.
+  func empty(_ h: Node, _ old: inout [[Node]]) {
+    let area = h.extent.applying(h.toPage), i = h.index; if h.loaded { old.append(h.children) }
+    guard let main = component(of: h) else { return }; let count = inside(main).count; h.children = []; guard count > 0 else { renewed.append((h.top, area)); return }
+    var made: Node?; h.hasChildren = true
+    h.loader = (count, { [unowned self] k in if made == nil { made = try self.layer(i) }; guard let l = made?.loader, k < l.count else { throw FigError.truncated }; return try l.make(k) })
+    renewed.append((h.top, area)); if renewed.count > 4000 { fewer() }
+  }
+  /// With thousands of areas, the earlier ones become a few large ones. None may get lost, or old pictures would stay.
+  private func fewer() {
+    var out: [(root: Node, rect: CGRect)] = []
+    for part in stride(from: 0, to: 2000, by: 100) { let from = out.count
+      for r in renewed[part..<part + 100] where !r.rect.isNull { if out.count > from, out[out.count - 1].root === r.root { out[out.count - 1].rect = out[out.count - 1].rect.union(r.rect) } else { out.append(r) } } }
+    renewed.replaceSubrange(0..<2000, with: out)
   }
   private func adopt(_ o: Node, _ f: Node) {
     o.p = f.p; o.hasChildren = f.hasChildren; o.cachedExtent = nil; o.touch()
@@ -22,7 +37,8 @@ extension Scene {
   private func mains(_ i: Int, _ was: Step.Record?) -> [Int] {
     func up(_ i: Int?) -> Int? { var k = i, n = 0; while let c = k, n < 200 { if kind(c) == "SYMBOL" { return c }; k = parent(c); n += 1 }; return nil }
     if kind(i) == "SYMBOL" {
-      let place: [String: Data?] = ["transform": nil as Data?, "parentIndex": nil as Data?, "name": nil as Data?, "ancestorPathBeforeDeletion": nil as Data?], now = doc.bytes(i)
+      if let t = was?.type, typeNames[t] != "SYMBOL" { return [] }     // it has just become one
+      let place: [String: Data?] = ["transform": nil as Data?, "parentIndex": nil as Data?, "name": nil as Data?, "ancestorPathBeforeDeletion": nil as Data?, "componentPropDefs": nil as Data?, "variantPropSpecs": nil as Data?], now = doc.bytes(i)
       let old = was.flatMap { $0.bytes ?? (i < doc.nodes.count ? doc.message.subdata(in: doc.nodes[i]) : nil) }
       if now.isEmpty { return [] }; if let old, !old.isEmpty, let a = try? rewrite("NodeChange", old, place), let b = try? rewrite("NodeChange", now, place), a == b { return [] }
       return [i] }
@@ -35,31 +51,67 @@ extension Scene {
     func uses(_ n: Node) -> Bool {
       if n.p.type == "INSTANCE", let s = n.p.swapped ?? n.p.symbol, one.map({ $0 == s }) ?? ids.contains(s) { return true }
       return n.hasChildren && n.loaded && n.children.contains(where: uses) }
-    var out: [Node] = [], todo = [page]
-    while let n = todo.popLast() { if n.p.type == "INSTANCE" { if uses(n) { out.append(n) } } else if n.loaded { todo += n.children } }
+    // Large pages have hundreds of thousands of layers, so several cores look, each at some of the branches.
+    var out: [Node] = [], tops = [page], deep = 0
+    while deep < 8, tops.count < 2000 { deep += 1; var next: [Node] = []; for n in tops { if n.p.type == "INSTANCE" { next.append(n) } else if n.loaded { next += n.children } }; tops = next }
+    let lock = NSLock(), parts = min(tops.count, 256); guard parts > 0 else { return [] }
+    DispatchQueue.concurrentPerform(iterations: parts) { c in
+      var mine: [Node] = []
+      for k in stride(from: c, to: tops.count, by: parts) { var todo = [tops[k]]; while let n = todo.popLast() { if n.p.type == "INSTANCE" { if uses(n) { mine.append(n) } } else if n.loaded { todo += n.children } } }
+      if !mine.isEmpty { lock.lock(); out += mine; lock.unlock() } }
     return out
+  }
+  /// Splits copies into ones in view and ones that can wait a moment.
+  func sorted(_ l: [Node], _ view: CGRect) -> (now: [Node], later: [Node]) {
+    var far = [Bool](repeating: false, count: l.count); let step = 512
+    far.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b; DispatchQueue.concurrentPerform(iterations: (l.count + step - 1) / step) { c in for i in (c * step)..<min(l.count, (c + 1) * step) { b[i] = !l[i].extent.applying(l[i].toPage).intersects(view) } } }
+    return (l.indices.filter { !far[$0] }.map { l[$0] }, l.indices.filter { far[$0] }.map { l[$0] })
+  }
+  /// Brings one copy up to date. `free` copies are not in use, so their contents are only built again when somebody looks.
+  func refresh(_ h: Node, free: Bool, own changed: Bool, _ old: inout [[Node]]) throws { if free, !changed { empty(h, &old) } else { try renew(h, fold: free) } }
+  /// Works on copies out of view that still show their component as it was. What they get is always read fresh, so it doesn't matter what happened since. True when there are more.
+  @discardableResult public func catchUp(for seconds: Double = .infinity) -> Bool {
+    guard !waiting.isEmpty else { return false }; let end = Date().addingTimeInterval(min(seconds, 1e6)), tied = remembered(); var old: [[Node]] = [], n = 0
+    while let h = waiting.popLast() { n += 1; try? refresh(h, free: held?(h) == false && !tied.contains(ObjectIdentifier(h)), own: true, &old); if n % 32 == 0, Date() > end { break } }
+    if !old.isEmpty { Leftovers.drop(old) }; return !waiting.isEmpty
   }
   /// After a component changed: its copies on the page change with it.
   func follow(_ s: Step) throws {
     var mains = Set<Int>(); for (i, r) in s.records { mains.formUnion(self.mains(i, r)) }
     guard !mains.isEmpty else { return }
-    var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
+    var roots: [Node] = []; for n in [shown].compactMap({ $0 }) + s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
-    for r in roots { for h in copies(of: mains, on: r) {
-      hold(h, s); let words = try !texts.isEmpty && wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
-      try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
+    // With many texts, each copy's list is read once instead of being searched for every one of them.
+    let keys = texts.count < 24 ? nil : Dictionary(try texts.map { (try key($0), [$0]) }, uniquingKeysWith: +), ids = keys == nil ? try texts.map { encoded(guid: try key($0)) } : []
+    // Replacing works on layers of its own beside the ones in the window: each copy is done once, on the page in the window if it is built there.
+    var seen = Set<Int>(), old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
+    for r in roots {
+      var all = copies(of: mains, on: r); if !seen.isEmpty { all.removeAll { seen.contains($0.index) } }; let many = all.count > 40, tied = many ? remembered() : [], pulse = Memo.of(self)?.pulse
+      s.hosts.reserveCapacity(s.hosts.count + all.count); for h in all { hold(h, s); if roots.count > 1, h.loaded { seen.insert(h.index) } }
+      if all.count > 300, r === shown, texts.isEmpty, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
+      for h in all {
+        try pulse?(); if texts.isEmpty || keys == nil && !says(h.index, ids) { let free = held?(h) == false && (doc.edits[h.index] == nil || many && !tied.contains(ObjectIdentifier(h))); try refresh(h, free: free, own: component(of: h).map { s.records[$0] != nil } ?? true, &old); continue }
+        let words = try wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
+        try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
+  /// Whether a record mentions any of these ids at all.
+  private func says(_ i: Int, _ keys: [Data]) -> Bool {
+    func look(_ b: UnsafeRawPointer?, _ n: Int) -> Bool { guard let b else { return false }; return keys.contains { k in k.withUnsafeBytes { memmem(b, n, $0.baseAddress!, $0.count) != nil } } }
+    if let e = doc.edits[i] { return e.withUnsafeBytes { look($0.baseAddress, $0.count) } }; let r = doc.nodes[i]; return doc.message.withUnsafeBytes { look($0.baseAddress.map { $0 + r.lowerBound }, r.count) } }
   /// Whether a copy has its own arrangement of one of these texts, and not its own words.
-  func wordy(_ h: Node, _ texts: Set<Int>) throws -> Bool {
+  func wordy(_ h: Node, _ texts: Set<Int>, _ keys: [GUID: [Int]]?) throws -> Bool {
     let f = try own(h.index); guard let d = f["derivedSymbolData"] else { return false }; let set = f["componentPropAssignments"]
-    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
+    func free(_ i: Int) throws -> Bool { try !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
+    if let keys { return try derived(f).contains { e in try e.path.last.flatMap { keys[$0] }?.contains(where: free) == true } }
+    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && free(i) }
   }
   /// Copies that arranged this text for themselves, because they are narrower or styled differently, arrange it again.
   func reword(_ h: Node, _ texts: Set<Int>, _ s: Step) throws {
     var mine = Set<[GUID]>(); for e in try derived(own(h.index)) where try parts("NodeChange", e.data).contains(where: { $0.name == "derivedTextData" }) { mine.insert(e.path) }
-    guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false
+    guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false, write: [([GUID], [String: Data?])] = []
     while let n = todo.popLast() { if n.loaded { todo += n.children }
-      if texts.contains(n.index), let at = try? spot(n), mine.contains(at.path) { note(h.index, s); if try !relay(n) { try relist(h.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } }; hit = true } }
+      if texts.contains(n.index), let at = try? spot(n), mine.contains(at.path) { hit = true; if (try? relay(n, into: { write.append(($1, $2)) })) != true { write.append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])) } } }
+    if hit { note(h.index, s); try relist(h.index) { _, b in for (path, ch) in write { try set(&b, path, ch) } } }
     if hit { try renew(h) }
   }
   /// Direct edits, outside a step, report here. `i` is a record that changed or got or lost a layer.

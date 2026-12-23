@@ -115,7 +115,7 @@ extension Scene {
       r.last = "copies"; let l = r.copies!, texts = r.kind == .text ? Set(r.parts.filter { kind($0) == "TEXT" }) : []
       _ = try step { s in
         while r.copyAt < l.count { let h = l[r.copyAt]; r.copyAt += 1; guard h.top === shown, doc.edits[h.index]?.isEmpty != true else { continue }
-          rects.append(box(h)); hold(h, s); let words = try !texts.isEmpty && wordy(h, texts); try renew(h, fold: !(words || doc.edits[h.index] != nil || held?(h) != false)); if words { try reword(h, texts, s) }; rects.append(box(h))
+          rects.append(box(h)); hold(h, s); let words = try !texts.isEmpty && wordy(h, texts, nil); try renew(h, fold: !(words || doc.edits[h.index] != nil || held?(h) != false)); if words { try reword(h, texts, s) }; rects.append(box(h))
           if CFAbsoluteTimeGetCurrent() > end { break } } }
       if r.copyAt >= l.count { r.copies = nil; r.parts = [] }
     }

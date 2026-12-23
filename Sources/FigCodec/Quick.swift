@@ -5,7 +5,7 @@ import CoreGraphics
 /// Each can be switched off, so that tests can compare it with the exact way.
 extension Painter {
   nonisolated(unsafe) public static var exactText = false, exactOutlines = false, exactBlurs = false
-  public static func exact(_ on: Bool) { exactShadows = on; exactText = on; exactOutlines = on; exactBlurs = on; exactTints = on }
+  public static func exact(_ on: Bool) { exactShadows = on; exactText = on; exactOutlines = on; exactBlurs = on; exactTints = on; exactPlains = on }
 
   /// A letter as straight lines, in parts of its size. `box` holds all of it.
   final class Strokes { let box: (Float, Float, Float, Float), lines: [SIMD4<Float>]
@@ -36,7 +36,8 @@ extension Painter {
     }
   }
   private func strokes(_ blob: Int, fine: Bool) -> Strokes? {
-    let key = blob * 2 + (fine ? 1 : 0); if let s = stores.strokes(key) { return s }
+    let key = blob * 2 + (fine ? 1 : 0); if let s = desk.strokes[key] { return s }
+    if let s = stores.strokes(key) { if job.fetch != nil { desk.strokes[key] = s }; return s }
     guard let p = path(blob) else { return nil }
     var l: [SIMD4<Float>] = [], at = CGPoint.zero, from = CGPoint.zero
     func add(_ q: CGPoint) { if q.y != at.y { l.append(SIMD4(Float(at.x), Float(at.y), Float(q.x), Float(q.y))) }; at = q }
@@ -67,26 +68,45 @@ extension Painter {
     let marks = (n.p.decorations ?? []).map { d in (style: table[d.style] == nil ? 0 : d.style, rects: d.rects) }
     for d in marks { for r in d.rects { area = area.union(r.applying(m)) }; if let f = found.first, d.style != f.style { one = false } }
     area = area.insetBy(dx: -1, dy: -1).integral.intersection(seen); guard !area.isNull, area.width >= 1, area.height >= 1 else { return true }
-    for id in one ? [found.first?.style ?? marks.first?.style ?? 0] : Array(Set(found.map(\.style) + marks.map(\.style))).sorted() {
+    let sheet = desk.sheet; for id in one ? [found.first?.style ?? marks.first?.style ?? 0] : Array(Set(found.map(\.style) + marks.map(\.style))).sorted() {
       let paints = (table[id] ?? base).filter { $0.visible && $0.opacity > 0 }; guard !paints.isEmpty else { continue }
-      var sheet = Sheet(area)
+      sheet.start(area)
       for f in found where one || f.style == id { sheet.add(f.s.lines, f.t) }
       for d in marks where d.style == id { for r in d.rects { let p = [r.origin, CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map { SIMD2(Float($0.x), Float($0.y)) }
         sheet.add((0..<4).map { SIMD4(p[$0].x, p[$0].y, p[($0 + 1) % 4].x, p[($0 + 1) % 4].y) }, m) } }
       sheet.finish()
-      for p in paints { if let im = sheet.image([p.color[0], p.color[1], p.color[2], p.color[3] * p.opacity], space) { onDevice(c) { c.draw(im, in: area) } } }
+      for p in paints { sheet.with([p.color[0], p.color[1], p.color[2], p.color[3] * p.opacity], space, lasting: c.data == nil) { im in onDevice(c) { c.draw(im, in: area) } } }
+      sheet.clear()
     }
     return true
   }
 
   /// How much of each pixel is covered. Every line adds the area to its right, row by row; adding up a row then gives the coverage.
-  struct Sheet {
-    let w: Int, h: Int, row: Int, x: Float, y: Float; private var cells: [Float], covered: [UInt8] = []
-    init(_ r: CGRect) { w = Int(r.width); h = Int(r.height); row = w + 2; x = Float(r.minX); y = Float(r.maxY); cells = [Float](repeating: 0, count: row * h) }
+  /// Its memory is used again for the next text. Between two texts all of it is zero, and only the part of each row that letters touch is ever looked at.
+  final class Sheet {
+    private(set) var w = 0, h = 0; private var row = 0, x: Float = 0, y: Float = 0, room = 0, rows = 0
+    private var cells = UnsafeMutablePointer<Float>.allocate(capacity: 1), covered = UnsafeMutablePointer<UInt8>.allocate(capacity: 1), dots = UnsafeMutablePointer<UInt32>.allocate(capacity: 1), ends = UnsafeMutablePointer<SIMD2<Int32>>.allocate(capacity: 1)
+    private var inks: [SIMD4<Double>: [UInt32]] = [:]
+    static let none = SIMD2<Int32>(.max, -1), most = 1 << 21
+    private func drop() { cells.deallocate(); covered.deallocate(); dots.deallocate(); ends.deallocate() }
+    deinit { drop() }
+    func start(_ r: CGRect) {
+      w = Int(r.width); h = Int(r.height); row = w + 2; x = Float(r.minX); y = Float(r.maxY)
+      if row * h > room || h > rows {
+        drop(); room = max(row * h, room); rows = max(h, rows)
+        cells = .allocate(capacity: room); cells.initialize(repeating: 0, count: room); covered = .allocate(capacity: room); dots = .allocate(capacity: room); dots.initialize(repeating: 0, count: room)
+        ends = .allocate(capacity: rows); ends.initialize(repeating: Self.none, count: rows)
+      }
+    }
+    /// Makes everything zero again. A very large text does not keep its memory.
+    func clear() {
+      if room > Self.most { drop(); room = 0; rows = 0; cells = .allocate(capacity: 1); covered = .allocate(capacity: 1); dots = .allocate(capacity: 1); ends = .allocate(capacity: 1); return }
+      for y in 0..<h { let e = ends[y]; if e.y < 0 { continue }; let a = Int(e.x), n = min(Int(e.y) + 1, w) - a; if n > 0 { (dots + y * w + a).update(repeating: 0, count: n) }; ends[y] = Self.none }
+    }
     /// Rows run from the top, device coordinates from the bottom.
-    mutating func add(_ l: [SIMD4<Float>], _ t: CGAffineTransform) {
-      let a = Float(t.a), b = Float(-t.b), c = Float(t.c), d = Float(-t.d), tx = Float(t.tx) - x, ty = y - Float(t.ty), right = Float(w), h = h, row = row, down = Float(h)
-      cells.withUnsafeMutableBufferPointer { o in let o = o.baseAddress!
+    func add(_ l: [SIMD4<Float>], _ t: CGAffineTransform) {
+      let a = Float(t.a), b = Float(-t.b), c = Float(t.c), d = Float(-t.d), tx = Float(t.tx) - x, ty = y - Float(t.ty), right = Float(w), h = h, row = row, down = Float(h), o = cells, ends = ends
+      l.withUnsafeBufferPointer { l in
         for s in l {
           var x0 = a * s.x + c * s.y + tx, y0 = b * s.x + d * s.y + ty, x1 = a * s.z + c * s.w + tx, y1 = b * s.z + d * s.w + ty, way: Float = 1
           if y0 == y1 { continue }; if y0 > y1 { swap(&x0, &x1); swap(&y0, &y1); way = -1 }
@@ -95,7 +115,7 @@ extension Painter {
           var x = x0, i = Int(y0), top = y0
           while top < y1, i < h {
             let bottom = min(Float(i + 1), y1), dy = bottom - top, next = x + slope * dy, share = dy * way, line = o + i * row
-            let l = min(max(min(x, next), 0), right), r = min(max(max(x, next), 0), right), li = Int(l)
+            let l = min(max(min(x, next), 0), right), r = min(max(max(x, next), 0), right), li = Int(l); var far = li + 1
             if r <= Float(li + 1) { let mid = (l + r) * 0.5 - Float(li); line[li] += share * (1 - mid); line[li + 1] += share * mid }
             else {     // crosses several pixels in this row
               let inv = 1 / (r - l), lf = l - Float(li), first = 0.5 * inv * (1 - lf) * (1 - lf), ri = Int(r.rounded(.up)), rf = r - Float(ri) + 1, last = 0.5 * inv * rf * rf
@@ -103,25 +123,38 @@ extension Painter {
               if ri == li + 2 { line[li + 1] += share * (1 - first - last) }
               else { let second = inv * (1.5 - lf); line[li + 1] += share * (second - first); var k = li + 2; while k < ri - 1 { line[k] += share * inv; k += 1 }
                 let before = second + Float(ri - li - 3) * inv; line[ri - 1] += share * (1 - before - last) }
-              line[ri] += share * last
+              line[ri] += share * last; far = ri
             }
+            let e = ends[i]; ends[i] = SIMD2(min(e.x, Int32(truncatingIfNeeded: li)), max(e.y, Int32(truncatingIfNeeded: far)))
             x = next; top = bottom; i += 1
           }
         } }
     }
-    mutating func finish() {
-      covered = [UInt8](unsafeUninitializedCapacity: w * h) { o, n in n = w * h
-        cells.withUnsafeBufferPointer { c in for y in 0..<h { var sum: Float = 0; let from = c.baseAddress! + y * row, to = o.baseAddress! + y * w; for x in 0..<w { sum += from[x]; to[x] = UInt8(min(abs(sum), 1) * 255 + 0.5) } } } }
+    func finish() {
+      for y in 0..<h { let e = ends[y]; if e.y < 0 { continue }; var sum: Float = 0; let from = cells + y * row, to = covered + y * w, a = Int(e.x), b = Int(e.y) + 1
+        for x in a..<max(min(b, w), a) { sum += from[x]; to[x] = UInt8(min(abs(sum), 1) * 255 + 0.5) }
+        (from + a).update(repeating: 0, count: b - a)
+        // An outline that is not closed goes on to the end of the row.
+        let rest = UInt8(min(abs(sum), 1) * 255 + 0.5); if rest > 0, b < w { (to + b).update(repeating: rest, count: w - b); ends[y].y = Int32(w - 1) } }
     }
-    func image(_ c: [CGFloat], _ space: CGColorSpace) -> CGImage? {
-      // Every strength of the colour, worked out once.
-      let ink: [UInt32] = (0..<256).map { i in let a = Double(i) * Double(min(max(c[3], 0), 1)); func v(_ k: Int) -> UInt32 { UInt32((Double(min(max(c[k], 0), 1)) * a).rounded()) }; return v(2) | v(1) << 8 | v(0) << 16 | UInt32(a.rounded()) << 24 }
-      var d = Data(count: w * h * 4)
-      d.withUnsafeMutableBytes { o in let o = o.bindMemory(to: UInt32.self).baseAddress!; covered.withUnsafeBufferPointer { f in ink.withUnsafeBufferPointer { ink in for i in 0..<w * h { o[i] = ink[Int(f[i])] } } } }
-      guard let from = CGDataProvider(data: d as CFData) else { return nil }
-      return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: from, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    /// Every strength of a colour, worked out once.
+    private func ink(_ c: [CGFloat]) -> [UInt32] {
+      let key = SIMD4(Double(c[0]), Double(c[1]), Double(c[2]), Double(c[3])); if let l = inks[key] { return l }
+      let l: [UInt32] = (0..<256).map { i in let a = Double(i) * min(max(key.w, 0), 1); func v(_ k: Int) -> UInt32 { UInt32((min(max(key[k], 0), 1) * a).rounded()) }; return v(2) | v(1) << 8 | v(0) << 16 | UInt32(a.rounded()) << 24 }
+      if inks.count > 200 { inks = [:] }; inks[key] = l; return l
+    }
+    /// The letters in one colour, as a picture that is only good while `f` runs, unless it has to be `lasting`.
+    func with(_ c: [CGFloat], _ space: CGColorSpace, lasting: Bool, _ f: (CGImage) -> Void) {
+      let ink = ink(c)
+      ink.withUnsafeBufferPointer { ink in for y in 0..<h { let e = ends[y]; if e.y < 0 { continue }; let from = covered + y * w, to = dots + y * w; for x in Int(e.x)..<max(min(Int(e.y) + 1, w), Int(e.x)) { to[x] = ink[Int(from[x])] } } }
+      let n = w * h * 4
+      guard let from = lasting ? CGDataProvider(data: Data(bytes: dots, count: n) as CFData) : CGDataProvider(dataInfo: nil, data: dots, size: n, releaseData: { _, _, _ in }),
+        let im = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: from, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return }
+      f(im)
     }
   }
+  /// What one painter keeps to itself, so that threads need not ask each other for it.
+  final class Desk { let sheet = Sheet(); var glaze: Glaze?, all: [CGPoint] = [], on: [CGPoint] = [], steps: [CGPoint] = [], strokes: [Int: Strokes] = [:], paths: [Int: CGPath] = [:], colors: [SIMD4<Double>: CGColor] = [:], era = -1 }
 
   /// An outline without the detail that is much finer than a pixel. Made once for each doubling of the zoom.
   final class Lean { let path: CGPath?; init(_ p: CGPath?) { path = p } }

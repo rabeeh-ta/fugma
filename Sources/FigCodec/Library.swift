@@ -18,7 +18,7 @@ extension Scene {
     for i in all.indices where symbol.contains(all[i].type) {
       guard let p = s.page(i) else { continue }
       if let up = s.parent(i) {
-        if isSet[up] == nil { var v = false; if up < doc.nodes.count { try? doc.visit(up) { f, r in if f.name == "isStateGroup" { v = try r.bool() } } }; isSet[up] = v }
+        if isSet[up] == nil { var v = false; if let k = s.isSet(up) { v = k } else if up < doc.nodes.count { try? doc.visit(up) { f, r in if f.name == "isStateGroup" { v = try r.bool() } } }; isSet[up] = v }
         if isSet[up] == true { if let q = sets[up] { sets[up] = (q.first, q.count + 1) } else { sets[up] = (i, 1) }; continue } }
       out.append(.init(node: i, name: s.name(i), page: p, place: place(i), variants: 0, picture: i))
     }

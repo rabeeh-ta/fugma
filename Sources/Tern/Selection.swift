@@ -184,7 +184,7 @@ extension Editor {
   }
   @objc func paste(_ sender: Any?) {
     guard let g = engine, let page = canvas.page else { return }
-    guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }
+    guard let c = Clip.ready else { if pastePictures() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
     let here = c.engine === g
     act { g in
       var into = page, above: Node?
@@ -216,7 +216,7 @@ extension Editor {
     panel { [self] in
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
-      showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+      scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
       effects(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
@@ -230,7 +230,7 @@ extension Editor {
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" }) {
       let f = Field("W", range: 0...1000, help: "Stroke width"), w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
       let set = { [weak self] (v: Double) in self?.change { _ in [.strokeWeight(CGFloat(v))] }; return () }
-      f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f)
+      f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f); rows += strokeRows(l)
     }
     let g = Group(title, rows, accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
   }

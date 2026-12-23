@@ -90,16 +90,16 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 - [ ] Contrast check for text
 
 ### Finding and changing
-- [ ] Command panel: type any action or menu item
-- [ ] Find and replace text, colours and fonts across the file
+- [x] Command panel: type any action or menu item
+- [x] Find and replace text, colours and fonts across the file
 - [ ] Select all with the same fill, stroke, font or component
 - [ ] All colours in a selection, changed in one place
 - [ ] Copy and paste properties between layers
 - [ ] Batch rename
 
 ### Components and variables
-- [ ] Swap an instance, change its variant and properties
-- [ ] Edit overrides, reset them, detach, go to the main component
+- [x] Swap an instance, change its variant and properties
+- [x] Edit overrides, reset them, detach, go to the main component
 - [ ] Switch variable modes (for example light and dark) on a frame or page
 - [ ] Apply and edit colour, text and effect styles
 

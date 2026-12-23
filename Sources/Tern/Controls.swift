@@ -262,7 +262,7 @@ final class Field: Control, NSTextFieldDelegate {
     input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.cell?.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
     for v in [tag2, input, unit] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v); v.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true }
     tail = unit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
-    NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? 16 : 0),
+    NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0),
       input.leadingAnchor.constraint(equalTo: tag2.trailingAnchor, constant: leads ? 2 : 0), input.trailingAnchor.constraint(equalTo: unit.leadingAnchor, constant: suffix.isEmpty ? 0 : -2), tail])
     unit.setContentHuggingPriority(.required, for: .horizontal); unit.setContentCompressionResistancePriority(.required, for: .horizontal); input.setContentCompressionResistancePriority(.init(1), for: .horizontal)
   }

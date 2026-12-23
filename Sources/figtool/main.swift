@@ -8,6 +8,7 @@ func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSinc
 let a = CommandLine.arguments
 var t = Date(); Trace.mark("start")
 if let v = ProcessInfo.processInfo.environment["SMALLEST"] { Painter.smallest = CGFloat(Double(v)!) }
+Painter.exactPlains = ProcessInfo.processInfo.environment["EXACT_PLAINS"] != nil
 if let k = ProcessInfo.processInfo.environment["TERN_KEPT"] { Kept.folder = URL(fileURLWithPath: k) }
 if a.count > 3, a[2] == "kepttest" { try keptTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 3, a[2] == "shadowcheck" { try shadowCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? Int(a[4])! : 40); exit(0) }
@@ -22,7 +23,12 @@ if a.count > 2, a[2] == "exits" { try exits(URL(fileURLWithPath: a[1]), a.count 
 if a.count > 2, a[2] == "newsample" { try newSample(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 3, a[2] == "comparetest" { try compareTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), keep: a.last == "keep"); exit(0) }
 if a.count > 3, a[2] == "compare" { try compareFiles(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
+if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
 if a.count > 2, a[2] == "newtest" { try newTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "replacetest" { try replaceTest(URL(fileURLWithPath: a[1])); exit(0) }; if a.count > 2, a[2] == "replacememory" { try replaceMemory(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
 if a.count > 3, a[2] == "playtiles" { try playTiles(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
 if a.count > 2, a[2] == "threads" { threadsCheck(); exit(0) }
 if a.count > 2, a[2] == "patternthreads" { print(try Engine(URL(fileURLWithPath: a[1])).patternsMatch() ? "pass patterns drawn on several threads" : "FAIL patterns drawn on several threads"); exit(0) }
@@ -32,6 +38,9 @@ if a.count > 7, a[2] == "spin" { try spin(URL(fileURLWithPath: a[1]), Int(a[3])!
 if a.count > 4, a[2] == "quickcheck" { try quickCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 6, a.count > 6 ? a[6] : nil); exit(0) }
 if a.count > 4, a[2] == "tilesurvey" { try tileSurvey(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12, a.count > 6 ? a[6] : nil); exit(0) }
 if a.count > 4, a[2] == "screens" { try screenSurvey(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 3); exit(0) }
+if a.count > 4, a[2] == "drawspeed" { try drawSpeed(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 2); exit(0) }
+if a.count > 4, a[2] == "plaincheck" { try plainCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 6); exit(0) }
+if a.count > 6, a[2] == "drawsum" { try drawSum(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, Int(a[5])!, a[6]); exit(0) }
 if a.count > 3, a[1] == "pictures" { try pictures(a[2], a[3], a.count > 4 ? a[4] : nil); exit(0) }   // figtool pictures one.png other.png [out.png]
 if a.count > 2, a[1] == "damage" { try damage(a[2], a.count > 3 ? a[3] : nil) }   // figtool damage folder
 if a.count > 3, a[2] == "endure" { try endure(URL(fileURLWithPath: a[1]), Int(a[3])!) }
@@ -55,6 +64,8 @@ if a.count > 2, try LayoutCheck(zip: zip, doc: doc, scene: scene).run(a) { exit(
 if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, exports: see handover.swift
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
+if a.count > 2, a[2] == "sizesurvey" { try sizeSurvey(doc, scene, zip); exit(0) }
+if a.count > 3, a[2] == "scaletest" { try scaleTest(scene, zip, Int(a[3])!, a.count > 4 ? Int(a[4])! : 6); exit(0) }
 if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }

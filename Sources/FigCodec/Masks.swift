@@ -4,13 +4,13 @@ import CoreGraphics
 /// Masks. A plain opaque shape becomes a clip. Anything else is drawn, turned into grey, and laid over the layers it masks.
 extension Painter {
   /// One run of layers under a mask. `into` is where they are drawn. nil means nothing of them can show.
-  struct Masked { var into: CGContext?, grey: CGImage?, area = CGRect.zero, clipped = false }
+  struct Masked { var into: CGContext?, grey: CGImage?, area = CGRect.zero, clipped = false, open: Plain? }
 
   func begin(_ k: Node, _ c: CGContext) -> Masked {
     if let s = clipShape(k) {
       c.saveGState(); var t = k.p.transform ?? .identity
-      if let q = s.path.copy(using: &t) { c.addPath(q); c.clip(using: s.rule) }
-      return Masked(into: c.boundingBoxOfClipPath.isEmpty ? nil : c, clipped: true)
+      let open = plain; if let q = s.path.copy(using: &t) { clip(c, q, s.rule) }
+      return Masked(into: c.boundingBoxOfClipPath.isEmpty ? nil : c, clipped: true, open: open)
     }
     let r = reachable(c).intersection(k.extent.applying(k.p.transform ?? .identity).applying(c.ctm).integral)
     guard !r.isNull, !r.isEmpty, let m = surface(r), let body = surface(r) else { return Masked() }
@@ -19,7 +19,7 @@ extension Painter {
     body.concatenate(c.ctm); return Masked(into: body, grey: grey, area: r)
   }
   func end(_ m: Masked, _ c: CGContext) {
-    if m.clipped { c.restoreGState(); return }
+    if m.clipped { c.restoreGState(); plain = m.open; return }
     guard let grey = m.grey, let im = m.into?.makeImage() else { return }
     onDevice(c) { c.clip(to: m.area, mask: grey); c.draw(im, in: m.area) }
   }

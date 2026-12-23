@@ -50,6 +50,6 @@ func copyKeepTest(_ path: String, _ zip: Archive, _ scene: Scene, _ n: Int, _ ou
   let a = dir.appendingPathComponent("direct.fig"), b = dir.appendingPathComponent("restored.fig"); try scene.export(from: zip, to: a); work = nil
   let z = try Archive(design), s = try Scene(FigDocument(canvas: z.view("canvas.fig")!)); if let f = SavedWork.find(design, z).first { try s.restore(f, z); try s.export(from: z, to: b)
     t.check("saved work: looks the same", try s.page(n).children.map(look) == last); t.check("saved work: exports identical", FileManager.default.contentsEqual(atPath: a.path, andPath: b.path)); work = try SavedWork(f); work!.discard() } else { t.check("saved work found", false) }
-  let z2 = try Archive(a), s2 = try Scene(FigDocument(canvas: z2.view("canvas.fig")!)); t.check("exported and opened again: looks the same", try s2.page(n).children.map(look) == last)
+  let z2 = try Archive(a), s2 = try Scene(FigDocument(canvas: z2.view("canvas.fig")!)); told = 0; same("exported and opened again: looks the same", try s2.page(n).children.map(look), last)
   for u in [a, b, SavedWork.folder] { try? FileManager.default.removeItem(at: u) }; print("ok", t.ok, "failed", t.bad)
 }

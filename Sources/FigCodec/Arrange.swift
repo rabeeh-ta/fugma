@@ -14,7 +14,7 @@ public struct Refusal: Error, Equatable { public let message: String
 
 /// Everything one action touched, as it was before. Reverting gives back the opposite step.
 public final class Step {
-  struct Record { var bytes: Data?, parent: GUID, order: String }
+  struct Record { var bytes: Data?, parent: GUID, order: String, type: Int? = nil }
   /// Bytes of records that keep their place, as when a whole page goes. Much lighter than `records` for tens of thousands of them.
   var plain: [Int: Data?] = [:]
   /// What was selected before and after, for undo. Paths take over when the layers themselves are let go of.
@@ -104,7 +104,7 @@ extension Scene {
 
   // MARK: Steps
 
-  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order) }; if let r = recorder, r !== s { note(i, r) } }
+  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order, type: h.type) }; if let r = recorder, r !== s { note(i, r) } }
   func note(_ n: Node, _ s: Step) { if n.insideInstance, let h = n.outer { note(h.index, s); hold(h, s) } else { note(n.index, s) }; let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(n, r) } }
   func note(list n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.lists[id] == nil { s.lists[id] = (n, n.children) }; if let r = recorder, r !== s { note(list: n, r) } }
   /// A copy whose contents have to be built again when this step is undone.
@@ -114,7 +114,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try agree(s); try grown(s); try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
@@ -129,19 +129,22 @@ extension Scene {
     var moved: [Int] = []
     for (i, r) in s.records { let h = heads[i]; if h.parent != r.parent || h.order != r.order || (doc.edits[i]?.isEmpty ?? false) != (r.bytes?.isEmpty ?? false) { moved.append(i) } }
     unlist(moved)
-    for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
+    for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; if let t = r.type, t != heads[i].type { setHeadType(i, t) } }
     for i in moved { setHeadParent(i, s.records[i]!.parent); setHeadOrder(i, s.records[i]!.order) }
     enlist(moved.filter { doc.edits[$0]?.isEmpty != true })
     for v in s.props.values { v.node.p = v.p; v.node.dirty() }
     for v in s.lists.values { v.node.children = v.children }
     // With many copies, those nobody has open or remembers a layer of are built again only when they are drawn, as after the change itself.
     let many = s.hosts.count > 40, tied = many ? remembered() : []
-    for (k, h) in s.hosts { back.hosts[k] = h; try? renew(h, fold: many && s.records[h.index] == nil && doc.edits[h.index] == nil && !tied.contains(k) && held?(h) == false) }
+    var old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
+    back.hosts = s.hosts; var all = Array(s.hosts.values)
+    if all.count > 300, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
+    for h in all { let free = many && !tied.contains(ObjectIdentifier(h)) && held?(h) == false; try? refresh(h, free: free, own: s.records[h.index] != nil || component(of: h).map { s.records[$0] != nil } ?? true, &old) }
     if s.records.keys.contains(where: isPage) { findPages() }
     return back
   }
   /// Copies that some step still knows a layer inside of.
-  private func remembered() -> Set<ObjectIdentifier> {
+  func remembered() -> Set<ObjectIdentifier> {
     var out = Set<ObjectIdentifier>()
     func add(_ n: Node) { if n.insideInstance, let h = n.outer { out.insert(ObjectIdentifier(h)) } }
     for s in steps.allObjects { s.props.values.forEach { add($0.node) }; s.lists.values.forEach { add($0.node) }; s.picks.before?.forEach(add); s.picks.after?.forEach(add); s.kept.forEach(add) }
@@ -178,7 +181,7 @@ extension Scene {
 
   func matrix(_ t: CGAffineTransform) -> Data { var w = Writer(); for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }; return w.d }
   /// Whether the layers around this one, or in it, may have to move.
-  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .line(.ends): return true; case .line: return false; default: return true } }
+  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side): return true; case .look: return false; case .line(.ends): return true; case .line: return false; default: return true } }
   private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
@@ -190,7 +193,7 @@ extension Scene {
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } }, s); let flow = s.flow!
       for (n, edits) in list { note(n, s); for e in edits {
         switch e {
-        case .resize(let z): try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, e) } }
+        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
         case .flow(let c): try flowEdit(n, c, s, flow)
         default: try edit(n, e) } } }
       let around = list.filter { !$0.node.insideInstance && $0.edits.contains(where: matters) }
@@ -200,12 +203,12 @@ extension Scene {
   /// Rewrites one text layer. Groups around it are fitted again.
   public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
     try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
-  private func watch(_ l: [Node], _ s: Step) {
+  func watch(_ l: [Node], _ s: Step) {
     if s.flow == nil { s.flow = Reflow(self, s) }; l.forEach { s.flow!.look($0) }
     for n in l { var g: Node? = n; while let q = g, q.isGroup, !s.snug.contains(ObjectIdentifier(q)) { if fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }
   }
   /// Puts everything around a change in order again.
-  private func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try s.flow?.settle(l) }
+  func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try s.flow?.settle(l) }
   func reflow(_ s: Step) -> Reflow { if s.flow == nil { s.flow = Reflow(self, s) }; return s.flow! }
   /// Fits groups to their contents again, and removes empty ones. Layers stay where they are on the page.
   private func refitGroups(_ l: [Node], _ s: Step) throws {
@@ -254,6 +257,7 @@ extension Scene {
     unlist(l.map(\.index).filter { !kept.contains($0) }); for i in mains { try shelve(i, s) }
     for i in all { doc.edits[i] = Data(); cache[i] = nil; tables[i] = nil }
     for p in unique(l.compactMap(\.parent)) { let gone = Set(l.map(\.index)); p.children = p.children.filter { !gone.contains($0.index) } }
+    if !mains.isEmpty { for p in unique(l.compactMap(\.parent)) where !isGone(p.index) && p.p.type == "FRAME" { if try isSet(p.index) { try thinned(p, s) } } }
   }
   private func unique(_ l: [Node]) -> [Node] { var seen = Set<ObjectIdentifier>(); return l.filter { seen.insert(ObjectIdentifier($0)).inserted } }
 
@@ -287,7 +291,7 @@ extension Scene {
     if l.contains(where: \.insideInstance) { throw Refusal.instance }
   }
   /// Adds copies of whole families of records. Layers that belong to a component stop belonging to it when they leave it.
-  private func clone(_ roots: [Int], into p: Node, _ keys: [String], leaving: Bool = false, from given: [Int: (Data, Head)]? = nil, _ s: Step, _ t: (CGAffineTransform) -> CGAffineTransform) throws -> [Node] {
+  func clone(_ roots: [Int], into p: Node, _ keys: [String], leaving: Bool = false, from given: [Int: (Data, Head)]? = nil, _ s: Step, _ t: (CGAffineTransform) -> CGAffineTransform) throws -> [Node] {
     note(list: p, s); let home = heads[p.index].guid; var tops: [Int] = []
     var below: [GUID: [Int]] = [:]; if let given { for i in given.keys.sorted() { below[given[i]!.1.parent, default: []].append(i) } }
     func whole(_ i: Int) -> [Int] { given == nil ? family(i) : [i] + (below[given![i]!.1.guid] ?? []).flatMap(whole) }
@@ -314,7 +318,8 @@ extension Scene {
   func newOrders(in p: Node, above n: Node?, _ count: Int) -> [String] { let rest = kids[heads[p.index].guid] ?? []; return orders(rest, n.flatMap { n in rest.firstIndex(of: n.index).map { $0 + 1 } } ?? rest.count, count) }
   func newOrders(inRecord g: GUID, _ count: Int) -> [String] { let rest = kids[g] ?? []; return orders(rest, rest.count, count) }
   func listRecords(_ i: [Int]) { enlist(i) }
-  func fitted(_ p: Node, _ s: Step, _ f: () throws -> Void) throws { watch([p], s); try f(); try refit([p], s) }
+  func fitted(_ p: Node, _ s: Step, _ f: () throws -> Void) throws { try fitted([p], s, f) }
+  func fitted(_ l: [Node], _ s: Step, _ f: () throws -> Void) throws { watch(l, s); try f(); try refit(l, s); s.flow = nil }
   /// Whether a group's stored size is the one Tern would give it.
   public func fits(_ g: Node) -> Bool {
     let r = box(g.children), z = g.p.size ?? .zero; return g.children.isEmpty || (abs(r.minX) < 0.05 && abs(r.minY) < 0.05 && abs(r.width - z.width) < 0.05 && abs(r.height - z.height) < 0.05) }

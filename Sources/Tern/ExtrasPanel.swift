@@ -1,0 +1,196 @@
+import AppKit
+import FigCodec
+
+extension NoteCategory {
+  private static let shades: [NSColor] = [UI.pair(UI.c(118, 122, 26), UI.c(206, 210, 110)), UI.pair(UI.c(178, 84, 24), UI.c(244, 160, 104)), UI.pair(UI.c(172, 45, 40), UI.c(255, 145, 135)), UI.pair(UI.c(170, 48, 110), UI.c(244, 150, 200)),
+    UI.pair(UI.c(108, 72, 186), UI.c(186, 164, 250)), UI.pair(UI.c(36, 98, 180), UI.c(130, 180, 250)), UI.pair(UI.c(18, 116, 124), UI.c(110, 206, 212)), UI.pair(UI.c(40, 122, 62), UI.c(136, 212, 152))]
+  var shade: NSColor { color.map { NSColor($0) } ?? tint.flatMap { Self.shades.indices.contains($0) ? Self.shades[$0] : nil } ?? UI.accent }
+}
+
+/// Several lines of text to write in. What was typed counts once the keyboard goes elsewhere, or with ⌘ Return. Escape takes it back.
+/// Until someone writes, the words are only drawn: a text view takes far longer to make than the rest of the panel.
+final class NoteField: NSView, NSTextViewDelegate {
+  private(set) var text: NSTextView?; private let old: String; private var over = false, tall: NSLayoutConstraint!
+  private static let font = NSFont.systemFont(ofSize: 12)
+  var commit: (String) -> Void = { _ in }
+  override var isFlipped: Bool { true }
+  init(_ s: String) {
+    old = s; super.init(frame: NSRect(x: 0, y: 0, width: 236, height: 40)); wantsLayer = true; layer?.cornerRadius = UI.radius; layer?.borderWidth = 1; fill(UI.field); themed { v in v.layer?.borderColor = UI.line.cgColor; v.needsDisplay = true }
+    tall = heightAnchor.constraint(equalToConstant: 40); tall.isActive = true; fit(); toolTip = "Click to write"; setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Note"); setAccessibilityValue(s) }
+  required init?(coder: NSCoder) { nil }
+  private var words: String { text?.string ?? old }
+  private func look(_ s: String, _ c: NSColor) -> NSAttributedString { NSAttributedString(string: s, attributes: [.font: Self.font, .foregroundColor: c]) }
+  private func fit() {
+    guard bounds.width > 30 else { return }; var h: CGFloat = 0
+    if let t = text, let l = t.layoutManager, let c = t.textContainer { l.ensureLayout(for: c); h = l.usedRect(for: c).height } else if !old.isEmpty { h = look(old, UI.ink).boundingRect(with: NSSize(width: bounds.width - 18, height: 100_000), options: .usesLineFragmentOrigin).height }
+    h = max(40, ceil(h) + 13); if tall.constant != h { tall.constant = h } }
+  override func draw(_ r: NSRect) {
+    if text != nil, !words.isEmpty { return }; let s = words.isEmpty ? look("Write a note", UI.dim) : look(old, UI.ink)
+    s.draw(with: NSRect(x: 9, y: 6, width: bounds.width - 18, height: bounds.height - 6), options: .usesLineFragmentOrigin) }
+  override func setFrameSize(_ s: NSSize) { let w = frame.width; super.setFrameSize(s); if s.width != w { fit() } }
+  override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil { over = true } }     // the panel is being made anew
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+  override func mouseDown(with e: NSEvent) { edit(); text?.mouseDown(with: e) }
+  override var acceptsFirstResponder: Bool { text == nil }
+  override func becomeFirstResponder() -> Bool { DispatchQueue.main.async { [weak self] in self?.edit() }; return true }
+  /// Puts the keyboard into the words.
+  func edit() {
+    if text == nil {
+      let t = NSTextView(usingTextLayoutManager: false); t.string = old; t.font = Self.font; t.textColor = UI.ink; t.insertionPointColor = UI.ink; t.drawsBackground = false; t.isRichText = false; t.allowsUndo = true; t.delegate = self; t.isVerticallyResizable = false
+      t.textContainerInset = NSSize(width: 4, height: 6); t.textContainer?.widthTracksTextView = true; t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isContinuousSpellCheckingEnabled = false; t.isAutomaticSpellingCorrectionEnabled = false; t.isAutomaticTextReplacementEnabled = false; t.isAutomaticTextCompletionEnabled = false; t.setAccessibilityLabel("Note"); t.frame = bounds; t.autoresizingMask = [.width, .height]; text = t; addSubview(t); setAccessibilityElement(false); needsDisplay = true }
+    window?.makeFirstResponder(text) }
+  func textDidChange(_ n: Notification) { fit(); needsDisplay = true }
+  func textDidBeginEditing(_ n: Notification) { edge(true) }
+  func textDidEndEditing(_ n: Notification) { edge(false); let s = words; guard !over, s != old else { return }; over = true; DispatchQueue.main.async { self.commit(s) } }
+  private func edge(_ on: Bool) { layer?.borderWidth = on ? 1.5 : 1; layer?.borderColor = effectiveAppearance.resolve(on ? UI.accent : UI.line).cgColor }
+  func textView(_ t: NSTextView, doCommandBy s: Selector) -> Bool {
+    if s == #selector(NSResponder.cancelOperation(_:)) { t.string = old; fit(); leave(); return true }
+    if s == #selector(NSResponder.insertTab(_:)) { window?.selectNextKeyView(nil); return true }
+    if s == #selector(NSResponder.insertNewline(_:)), NSApp.currentEvent?.modifierFlags.contains(.command) == true { leave(); return true }
+    return false }
+  private func leave() { if let c = Field.returnFocus, c.window === window { window?.makeFirstResponder(c) } else { window?.makeFirstResponder(nil) } }
+}
+
+/// What is written beside a layer, to read. The values are the ones the layer has now.
+final class NoteCard: NSView {
+  override var isFlipped: Bool { true }
+  init(_ x: Extras, _ n: Node, _ l: [LayerNote], _ kinds: [NoteCategory], _ s: Scene) {
+    super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 10)); var rows: [NSView] = []
+    for (i, v) in l.enumerated() { if i > 0 { let e = NSView(); e.fill(UI.line); e.heightAnchor.constraint(equalToConstant: 1).isActive = true; rows.append(e) }; rows += x.reading(v, kinds, s, n, width: 252) }
+    if !x.editor.handover.inspecting, s.noteRefusal(n) == nil {
+      let b = Button("Edit", .secondary, help: "Change this note in the panel on the right") { Popup.current?.close(); x.write(n) }, r = Button(l.count > 1 ? "Remove All" : "Remove", .ghost, help: "Take this away. You can undo it") { Popup.current?.close(); x.removeAll(n) }
+      let h = NSStackView(views: [b, r, NSView()]); h.spacing = 4; rows.append(h) }
+    let st = NSStackView(views: rows); st.orientation = .vertical; st.alignment = .leading; st.spacing = 8; st.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14); st.translatesAutoresizingMaskIntoConstraints = false
+    let w = PanelScroll(), doc = TopView(); doc.addSubview(st); st.widthAnchor.constraint(equalToConstant: 280).isActive = true; for r in rows { r.widthAnchor.constraint(equalToConstant: 252).isActive = true }
+    let h = ceil(st.fittingSize.height); doc.frame = NSRect(x: 0, y: 0, width: 280, height: h); st.topAnchor.constraint(equalTo: doc.topAnchor).isActive = true; st.leadingAnchor.constraint(equalTo: doc.leadingAnchor).isActive = true
+    frame.size.height = min(h, 420); w.frame = NSRect(x: 1, y: 0, width: 278, height: frame.height - 1); w.documentView = doc; w.drawsBackground = false; w.hasVerticalScroller = h > 420; w.verticalScroller = SlimScroller(); w.scrollerStyle = .overlay; w.automaticallyAdjustsContentInsets = false; w.wantsLayer = true; w.layer?.cornerRadius = 9; w.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]; w.layer?.masksToBounds = true; addSubview(w)
+  }
+  required init?(coder: NSCoder) { nil }
+}
+
+extension Extras {
+  /// One note as rows to read: what it is filed under, the words, and the pinned values.
+  func reading(_ v: LayerNote, _ kinds: [NoteCategory], _ s: Scene, _ n: Node, width: CGFloat) -> [NSView] {
+    var out: [NSView] = []
+    if let c = kinds.first(where: { $0.id != nil && $0.id == v.category }) { out.append(Named(c.name, c.shade)) }
+    if !v.text.isEmpty { let t = label(v.text, 12, UI.ink); t.isSelectable = true; t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = width; out.append(t) }
+    return out + zip(v.pins, s.pinned(n, v.pins)).map { ValueRow(Scene.pinName($0), $1 ?? "None") } }
+  /// For Inspect: the notes and grids of a layer, only to read.
+  func inspect(_ n: Node, _ add: (Group) -> Void) {
+    guard let g = editor.engine else { return }; let (notes, l, kinds) = g.sync { () -> ([LayerNote], [LayoutGrid], [NoteCategory]) in let a = n.insideInstance ? [] : g.scene.notes(n.index); return (a, ["FRAME", "SYMBOL", "INSTANCE"].contains(n.p.type ?? "") ? g.scene.grids(n).list : [], a.isEmpty ? [] : g.scene.noteCategories()) }
+    if !notes.isEmpty { add(Group(notes.count == 1 ? "Note" : "Notes", g.sync { notes.flatMap { reading($0, kinds, g.scene, n, width: 230) } })) }
+    if !l.isEmpty { add(Group("Layout grid", l.map { ValueRow(Self.names[$0.shape.rawValue], Self.words($0)) })) } }
+
+  /// The lower part of the panel: the notes on a layer first, its grids last.
+  func panel(_ n: Node) {
+    guard let g = editor.engine else { return }; let box = editor.extra
+    func put(_ v: NSView, at i: Int? = nil) { if let i { box.insertArrangedSubview(v, at: i) } else { box.addArrangedSubview(v) }; v.widthAnchor.constraint(equalTo: box.widthAnchor).isActive = true }
+    let (refused, l, kinds) = g.sync { () -> (String?, [LayerNote], [NoteCategory]) in let r = g.scene.noteRefusal(n), a = r == nil ? g.scene.notes(n.index) : []; return (r, a, r == nil ? g.scene.noteCategories() : []) }
+    if g.sync({ g.scene.gridRefusal(n) }) == nil { put(gridGroup(n, g)) } else if n.p.type == "INSTANCE" || n.insideInstance && n.p.type == "FRAME", case let l = g.sync({ g.scene.grids(n).list }), !l.isEmpty { put(Group("Layout grid", l.map { ValueRow(Self.names[$0.shape.rawValue], Self.words($0)) })) }
+    guard refused == nil else { return }; if draft?.layer != n.index { draft = nil }
+    let plus = Button("", icon: "plus", .ghost, help: "Write a note on this layer") { [weak self] in self?.write(n, new: true) }
+    var rows: [NSView] = []; for (i, v) in l.enumerated() { rows.append(noteRow(n, i, v, kinds, g)) }; if let d = draft { rows.append(noteRow(n, nil, d.note, kinds, g)) }
+    let group = Group("Notes", rows, accessory: plus); group.spacing = 12; put(group, at: rows.isEmpty ? nil : 0) }
+  private func column(_ v: [NSView]) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = 6; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }
+  private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 2; s.setCustomSpacing(6, after: main); return s }
+
+  // MARK: Notes
+  /// Puts the keyboard into the note, or into a new one.
+  func write(_ n: Node, new: Bool = false) {
+    guard editor.canvas.selected === n else { return }; if editor.handover.inspecting { editor.handover.toggle() }
+    if new { if let r = editor.engine?.scene.noteRefusal(n) { editor.say(Refusal(r)); return }; if draft == nil { draft = (n.index, LayerNote()) }; editor.fill(n) }
+    Later.now("panel"); func all(_ v: NSView) -> [NoteField] { (v as? NoteField).map { [$0] } ?? v.subviews.flatMap(all) }
+    let f = all(editor.extra); if let t = new ? f.last : f.first { t.scrollToVisible(t.bounds.insetBy(dx: 0, dy: -60)); t.edit() } }
+  func removeAll(_ n: Node) { guard let g = editor.engine else { return }; editor.act { _ in (try g.scene.recorded { for _ in g.scene.notes(n.index) { _ = try g.scene.change(notes: n, .remove(0)) } }, nil) } }
+  /// `i` is nil for one that is not in the design yet.
+  private func noteRow(_ n: Node, _ i: Int?, _ v: LayerNote, _ kinds: [NoteCategory], _ g: Engine) -> NSView {
+    func save(_ w: LayerNote, file: String? = nil) {
+      if let i { change(n, w.isEmpty ? .remove(i) : .set(i, w), file: w.isEmpty ? nil : file) }
+      else if !w.isEmpty { draft = nil; change(n, .add(w), file: file) } else { draft = (n.index, w); editor.fill(n) } }
+    let kind = Dropdown(help: "What the note is about"); kind.items = ["No category"] + kinds.map(\.name); kind.index = kinds.firstIndex { $0.id != nil && $0.id == v.category }.map { $0 + 1 } ?? 0; kind.icon = "tag"
+    kind.pick = { k in var w = v; let c = k == 0 ? nil : kinds[k - 1]; w.category = c?.id
+      // A file without categories gets them with the first note that uses one.
+      if let c, c.id == nil { if w.isEmpty { self.editor.say(Refusal("Write the note first, then choose what it is about")); self.editor.fill(n) } else { save(w, file: c.preset) } } else { save(w) } }
+    let text = NoteField(v.text); text.commit = { s in var w = v; w.text = s; save(w) }
+    let bin = Button("", icon: "minus", .ghost, help: "Remove this note") { [weak self] in if let i { self?.change(n, .remove(i)) } else { self?.draft = nil; self?.editor.fill(n) } }
+    let values = g.sync { g.scene.pinned(n, v.pins) }
+    var rows: [NSView] = [tools(kind, [bin]), text] + zip(v.pins, values).enumerated().map { k, p in tools(ValueRow(Scene.pinName(p.0), p.1 ?? "None"), [Button("", icon: "minus", .ghost, size: .compact, help: "Take this value off the note") { var w = v; w.pins.remove(at: k); save(w) }]) }
+    var more: Button!; more = Button("Add a Value", icon: "plus", .ghost, size: .compact, help: "Pin a value of the layer to the note") { [weak self] in
+      guard let self, self.editor.engine === g else { return }; let left = Scene.pins.filter { !v.pins.contains($0.kind) }, now = g.sync { g.scene.pinned(n, left.map(\.kind)) }     // only what the layer has
+      MenuList.show(zip(left, now).compactMap { p, x in x.map { MenuEntry(p.name, shortcut: String($0.prefix(18))) { var w = v; w.pins.append(p.kind); save(w) } } }, from: more.bounds, in: more) }
+    let line = NSStackView(views: [more, NSView()]); rows.append(line); return column(rows) }
+
+  // MARK: Layout grids
+  static let names = ["Squares", "Columns", "Rows"]
+  static func words(_ g: LayoutGrid) -> String {
+    let n = { (v: CGFloat) in Field.text(Double(v)) }; if g.shape == .squares { return n(g.size) }
+    let many = g.isAuto ? "Auto" : "\(g.count)", side = g.shape == .columns ? ["left", "centre", "", "right"] : ["top", "middle", "", "bottom"]
+    return g.fit == .stretch ? "\(many), gap \(n(g.gutter))" + (g.offset == 0 ? "" : ", margin \(n(g.offset))") : "\(many) × \(n(g.size)), \(side[g.fit.rawValue])" }
+  private func gridGroup(_ n: Node, _ g: Engine) -> NSView {
+    let (l, style) = g.sync { let r = g.scene.grids(n); return (r.list, r.style.map(g.scene.title)) }; if open.map({ !l.indices.contains($0) }) == true { open = nil }
+    var plus: Button!; plus = Button("", icon: "plus", .ghost, help: "Add a layout grid") { [weak self] in
+      guard let self, self.editor.engine === g else { return }; let shared = g.sync { g.scene.sharedGrids() }
+      let own = [LayoutGrid.Shape.columns, .rows, .squares].map { s in MenuEntry(Self.names[s.rawValue], icon: s == .columns ? "rectangle.split.3x1" : s == .rows ? "rectangle.split.1x2" : "grid") { self.open = l.count; self.change(n, .add(LayoutGrid(s))) } }
+      MenuList.show(own + (shared.isEmpty ? [] : [.separator, .header("Shared")] + shared.map { s in MenuEntry(s.name, checked: s.name == style) { self.change(n, .follow(s.id)) } }), from: plus.bounds, in: plus) }
+    var rows = l.enumerated().map { gridRow(n, $0, $1) }
+    if let style { let t = label("Shared: " + style, 12, UI.ink); t.setContentCompressionResistancePriority(.init(1), for: .horizontal); rows.insert(tools(t, [Button("Detach", .secondary, size: .compact, help: "Give this frame a grid of its own") { [weak self] in self?.change(n, .detach) }]), at: 0) }
+    return Group("Layout grid", rows, accessory: plus) }
+  private func gridRow(_ n: Node, _ i: Int, _ g: LayoutGrid) -> NSView {
+    let isOpen = open == i, c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); change(n, .set(i, w)) }
+    let head = SampleRow(Self.names[g.shape.rawValue], g.shape == .squares ? Self.words(g) : g.isAuto ? "Auto" : "\(g.count)", open: isOpen, dim: !g.shown, sample: { r in
+      UI.field.setFill(); let q = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); q.fill(); c.withAlphaComponent(max(c.alphaComponent, 0.45)).setFill()
+      switch g.shape { case .columns: for k in 0..<3 { NSRect(x: r.minX + 3 + CGFloat(k) * 4, y: r.minY + 2, width: 2, height: 12).fill() }; case .rows: for k in 0..<3 { NSRect(x: r.minX + 2, y: r.minY + 3 + CGFloat(k) * 4, width: 12, height: 2).fill() }
+      case .squares: for k in 0..<3 { let v = 3.5 + CGFloat(k) * 4; NSRect(x: r.minX + v, y: r.minY + 1, width: 1, height: 14).fill(); NSRect(x: r.minX + 1, y: r.minY + v, width: 14, height: 1).fill() } }
+      UI.lineHover.setStroke(); q.stroke() }) { [weak self] in self?.open = isOpen ? nil : i; self?.editor.rebuild() }
+    let bar = tools(head, [Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: "Show or hide") { set { $0.shown.toggle() } }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.open = nil; self?.change(n, .remove(i)) }]); guard isOpen else { return bar }
+    func number(_ t: String, _ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ f: @escaping (inout LayoutGrid, CGFloat) -> Void) -> Field {
+      let x = Field(t, range: range, help: help); x.value = Field.text(Double(v)); x.commit = { s in if let v = Double(s) { set { f(&$0, CGFloat(v)) } } }; x.scrubbed = { v in set { f(&$0, CGFloat(v)) } }; return x }
+    let shape = Segmented(Self.names.map { .init($0) }, index: g.shape.rawValue, help: "Kind of grid"); shape.pick = { k in set { let was = $0.shape; $0.shape = LayoutGrid.Shape(rawValue: k)!; if k == 0 { $0.fit = .start } else if was == .squares { $0.fit = .stretch }; if k > 0, $0.isAuto { $0.count = 5 } } }
+    let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(g.color[3] * 100)); f.alpha.toolTip = "Opacity"
+    f.pick = { x in set { $0.color = Array(x.parts.prefix(3)) + [g.color[3]] } }; f.commit = { x in set { $0.color = x.parts } }; f.preview = { _ in }; f.alpha.commit = { s in if let v = Double(s) { set { $0.color[3] = CGFloat(v) / 100 } } }
+    if g.shape == .squares { return column([bar, shape, number("Size", g.size, 1...10_000, "Size of a square") { $0.size = $1 }, f]) }
+    let across = g.shape == .columns, count = number("Count", CGFloat(g.count), 1...1000, "How many") { $0.count = Int($1) }; if g.isAuto { count.value = ""; count.placeholder = "Auto" }
+    let fit = Dropdown(help: across ? "Where the columns are" : "Where the rows are"), order: [LayoutGrid.Fit] = [.stretch, .start, .center, .end]; fit.items = across ? ["Stretch", "Left", "Centre", "Right"] : ["Stretch", "Top", "Middle", "Bottom"]; fit.index = order.firstIndex(of: g.fit) ?? 0; fit.pick = { k in set { $0.fit = order[k] } }
+    let gap = number("Gap", g.gutter, 0...10_000, across ? "Space between columns" : "Space between rows") { $0.gutter = $1 }, size = number(across ? "Width" : "Height", g.size, 1...10_000, across ? "Width of a column" : "Height of a row") { $0.size = $1 }
+    let edge = number(g.fit == .stretch ? "Margin" : "Offset", g.offset, -10_000...10_000, g.fit == .stretch ? "Space at both ends" : "Distance from the side") { $0.offset = $1 }
+    let rest: [NSView] = g.fit == .stretch ? [Group.pair(edge, gap)] : g.fit == .center ? [Group.pair(size, gap)] : [Group.pair(size, gap), Group.pair(edge, NSView())]
+    return column([bar, shape, Group.pair(count, fit)] + rest + [f]) }
+}
+
+/// A name with its colour.
+private final class Named: NSView {
+  private let name: String, tint: NSColor
+  init(_ n: String, _ c: NSColor) { name = n; tint = c; super.init(frame: .zero); heightAnchor.constraint(equalToConstant: 16).isActive = true; setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(n) }
+  required init?(coder: NSCoder) { nil }
+  override var isFlipped: Bool { true }
+  override func draw(_ r: NSRect) { tint.setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 4, width: 8, height: 8), xRadius: 3, yRadius: 3).fill()
+    let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail; NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 1, width: bounds.width - 14, height: 15)) }
+}
+
+/// Every note in the file, page by page, where the pages and layers usually are.
+final class NotesPanel: NSView {
+  private enum Line { case head(String, Int), item(NotedLayer, LayerNote) }
+  var close: () -> Void = {}, go: (NotedLayer) -> Void = { _ in }
+  private let title = label("Notes", 13, UI.ink, .semibold), total = label("", 11), box = QuickScroll(); private var shut: Button!, lines: [Line] = [], colours: [GUID: NSColor] = [:], picked: Int?
+  override var isFlipped: Bool { true }
+  init() {
+    super.init(frame: .zero); fill(UI.panel); shut = Button("", icon: "xmark", .ghost, size: .compact, help: "Close the list") { [weak self] in self?.close() }
+    for v in [title, total, box, shut] as [NSView] { addSubview(v) }; let l = box.list; l.name = "Notes"; l.empty = "Looking for notes…"; l.rowHeight = 42; l.below = { _ in true }
+    l.make = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return QuickRow() }
+      switch self.lines[i] { case .head(let t, let n): return QuickRow(title: t, detail: n.formatted())
+      case .item(let y, let v): return QuickRow(title: v.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? v.pins.map(Scene.pinName).joined(separator: ", "), detail: y.title, swatch: v.category.flatMap { self.colours[$0] } ?? UI.accent, checked: i == self.picked) } }
+    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i), case .item(let y, let v) = self.lines[i] else { return nil }; return String(v.text.prefix(400)) + "\nOn “\(y.title.prefix(80))”" }
+    l.act = { [weak self] i in guard let self, self.lines.indices.contains(i), case .item(let y, _) = self.lines[i] else { return }; self.picked = i; self.box.list.needsDisplay = true; self.go(y) }
+    setAccessibilityElement(false) }
+  required init?(coder: NSCoder) { nil }
+  override func layout() { super.layout(); let w = bounds.width; title.frame = NSRect(x: 12, y: 14, width: w - 54, height: 17); shut.frame = NSRect(x: w - 34, y: 11, width: 22, height: 22); total.frame = NSRect(x: 12, y: 34, width: w - 24, height: 15); box.frame = NSRect(x: 0, y: 60, width: w, height: max(0, bounds.height - 60)) }
+  override func mouseDown(with e: NSEvent) {}
+  func show(_ l: [NotedLayer], _ kinds: [NoteCategory], _ pages: [String]) {
+    lines = []; colours = [:]; for k in kinds { if let i = k.id { colours[i] = k.shade } }; var k: [QuickRow.Kind] = [], n = 0
+    for p in Set(l.map(\.page)).sorted() { let here = l.filter { $0.page == p }, all = here.flatMap { y in y.notes.map { (y, $0) } }; n += all.count; lines.append(.head(pages.indices.contains(p) ? pages[p] : "", all.count)); k.append(.header); for (y, v) in all { lines.append(.item(y, v)); k.append(.item) } }
+    if picked.map({ $0 >= lines.count }) == true { picked = nil }
+    total.stringValue = n == 0 ? "" : "\(n.formatted()) \(n == 1 ? "note" : "notes") on \(Set(l.map(\.page)).count == 1 ? "one page" : "\(Set(l.map(\.page)).count) pages")"; box.list.empty = "There are no notes in this design."; box.list.set(k) }
+  /// For tests: how much is listed, no words.
+  var report: String { "\(total.stringValue) | rows \(lines.count)" }
+  func item(_ n: Int) { let r = lines.indices.filter { if case .item = lines[$0] { return true }; return false }; if r.indices.contains(n) { box.list.act(r[n]) } }
+}

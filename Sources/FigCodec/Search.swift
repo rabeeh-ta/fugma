@@ -9,14 +9,14 @@ public final class FileSearch: @unchecked Sendable {
   public struct Group: Sendable { public let page: Int; public var hits: [Hit] = [], total = 0 }
   public static let most = 1000
 
-  private let scene: Scene, message: Data, columns: Columns, pages: [Int]
+  let scene: Scene; private let message: Data, columns: Columns, pages: [Int]
   private var map: GUIDMap, heads: Scene.Heads
   private var pageOf: [Int16]                                  // index into `pages`, or -1 when not on a page people can see
   private var words: [(node: Int32, at: UInt32)] = []          // every piece of text, in node order
   private let text, instance, screenTypes: Set<Int32>
   /// Edited and added layers, whose bytes are not in the message.
   private var own: [Int: (name: String, texts: [String], page: Int16)] = [:]
-  private var edits: [Int: Data] = [:]
+  private(set) var edits: [Int: Data] = [:]
   public private(set) var ready = false
 
   /// Call with the document to yourself. Then call `prepare` anywhere.

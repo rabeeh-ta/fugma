@@ -30,8 +30,8 @@ extension Scene {
       return (k, now.filter { a in a.0 != axis && v.contains { $0 == a } }.count) }
     let best = fit.map(\.1).max(); return fit.first { $0.1 == best }?.0
   }
-  private struct Def { var id: GUID, up: GUID?, name: String, type: String, order: String, initial: Value?, gone: Bool }
-  private func defs(_ i: Int) -> [Def] {
+  struct Def { var id: GUID, up: GUID?, name: String, type: String, order: String, initial: Value?, gone: Bool }
+  func defs(_ i: Int) -> [Def] {
     ((try? fields(i, ["componentPropDefs"]))?["componentPropDefs"] as? [[String: Any]] ?? []).compactMap { d in
       guard let id = (d["id"] as? String).flatMap(Self.guid) else { return nil }
       let a = d["initialValue"] as? [String: Any] ?? [:], b = (d["varValue"] as? [String: Any])?["value"] as? [String: Any] ?? [:]
@@ -41,7 +41,7 @@ extension Scene {
       return Def(id: id, up: (d["parentPropDefId"] as? String).flatMap(Self.guid), name: d["name"] as? String ?? "", type: d["type"] as? String ?? "", order: d["sortPosition"] as? String ?? "", initial: v, gone: d["isDeleted"] as? Bool ?? false) }
   }
   /// Properties of component `i`, with what a variant takes from its set.
-  private func allDefs(_ i: Int) -> [Def] {
+  func allDefs(_ i: Int) -> [Def] {
     let above = setOf(i).map(defs) ?? []
     return defs(i).map { d in guard let u = above.first(where: { $0.id == d.up }) else { return d }; var o = d; o.name = u.name; o.type = u.type; o.order = u.order; o.initial = d.initial ?? u.initial; o.gone = d.gone || u.gone; return o }.filter { !$0.gone }.sorted { $0.order.utf8.lexicographicallyPrecedes($1.order.utf8) }
   }
@@ -114,7 +114,7 @@ extension Scene {
   }
   private func plain(_ l: [Node]) throws { for k in l where try !relay(k) { let m = try textModel(k); throw Refusal(message: m.missingFonts.isEmpty ? "Text with quotes or checklists can't be changed yet" : "\(m.missingFonts[0]) isn't on this Mac, so this text can't be changed") } }
   /// All layers inside, down through nested copies.
-  private func below(_ n: Node) -> [Node] { var out: [Node] = [], todo = [n]; while let k = todo.popLast(), out.count < 20_000 { let c = k.children; out += c; todo += c }; return out }
+  func below(_ n: Node) -> [Node] { var out: [Node] = [], todo = [n]; while let k = todo.popLast(), out.count < 20_000 { let c = k.children; out += c; todo += c }; return out }
   /// Shows another component in place of this one. Text and other changes carry over to layers of the same name.
   public func swap(_ n: Node, to: Int) throws -> Step { try hostStep(n) { s, _ in try exchange(n, to) } }
 
@@ -133,7 +133,7 @@ extension Scene {
     let from = allDefs(a); var out: [GUID: GUID] = [:]
     for d in allDefs(b) { if let o = from.first(where: { $0.up != nil && $0.up == d.up }) ?? from.first(where: { $0.id == d.id }) ?? from.first(where: { $0.name == d.name && $0.type == d.type }) { out[d.id] = o.id } }
     return out }
-  private func exchange(_ n: Node, _ to: Int) throws {
+  func exchange(_ n: Node, _ to: Int) throws {
     guard let old = component(of: n), old != to else { return }; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
     let (host, base) = try home(n); if let owner = host.p.type == "SYMBOL" ? host : host.ancestor("SYMBOL") { if owner.index == to { throw Refusal.nested }; try notNested([copyRecord(of: to)], in: owner) }
     let map = try pairs(old, to), k = n.p.factor ?? 1, was = try load(old).size ?? .zero, new = try load(to).size ?? .zero, now = n.p.size ?? .zero, scale = k * (n.insideInstance ? host.p.factor ?? 1 : 1)

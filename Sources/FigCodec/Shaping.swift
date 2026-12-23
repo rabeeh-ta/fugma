@@ -1,0 +1,70 @@
+import Foundation
+import CoreGraphics
+
+/// Changes to a layer's outline and shape, and to its picture fills.
+public enum LookChange {
+  /// Keeps width and height in proportion.
+  case locked(Bool)
+  /// How gently corners go over into the sides, 0 to 1.
+  case smoothing(CGFloat)
+  /// Lengths of dashes and gaps. Empty for a solid line.
+  case dash([CGFloat])
+  /// 0 on the edge, 1 inside it, 2 outside it.
+  case side(Int)
+  /// The picture in one of the paints. One past the last paint adds a new one.
+  case picture(PaintList, Int, PictureChange)
+}
+
+extension Node {
+  /// Width and height that belong together, when this layer keeps its proportions.
+  public var proportions: CGSize? {
+    if let r = p.flow?.ratio, r.width > 0, r.height > 0 { return r }
+    guard p.flow?.locked == true, let z = p.size, z.width > 0, z.height > 0 else { return nil }; return z }
+  /// The frame around it holds this layer by its sides, so it can say what the layer follows.
+  public var holdable: Bool { guard !insideInstance, let q = parent, ["FRAME", "SYMBOL"].contains(q.p.type ?? ""), !q.isGroup else { return false }; return !q.arranges || p.absolute == true }
+  /// What the layer follows when the frame around it changes size: 0 start, 1 middle, 2 end, 3 both sides, 4 in proportion.
+  public func hold(_ d: Int) -> Int { let v = (d == 0 ? p.flow?.across : p.flow?.down) ?? 0; return v == 5 ? 0 : v == 6 ? 2 : v }
+  /// A line around this layer is worked out from its box, so it can be redrawn.
+  public var isBox: Bool { Painter.boxes.contains(p.type ?? "") }
+}
+
+extension Scene {
+  /// Refuses changes inside scaled copies, where the file keeps lengths in the component's own measure.
+  func plainScaled(_ n: Node) throws {
+    guard n.insideInstance || n.p.type == "INSTANCE" else { return }
+    var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "This can't be changed in a scaled copy yet") }; k = c.insideInstance ? c.nearest : nil } }
+
+  func change(_ n: Node, _ c: LookChange) throws {
+    let bare: [String: Data?] = ["fillGeometry": nil, "strokeGeometry": nil]
+    switch c {
+    case .locked(let on):
+      if n.insideInstance { throw Refusal.instance }; guard let z = n.p.size, z.width > 0, z.height > 0 else { throw Refusal(message: "This layer has no proportions to keep") }
+      try write(flow: ["targetAspectRatio": on ? try rewrite("OptionalVector", Data([0]), ["value": encoded(z.width, z.height)]) : nil as Data?, "proportionsConstrained": nil as Data?], n)
+    case .smoothing(let v):
+      guard n.isBox, n.p.type != "ELLIPSE" else { throw Refusal(message: "This layer has no corners to smooth") }
+      let v = min(max(v, 0), 1); try put(n, bare.merging(["cornerSmoothing": encoded(v)]) { $1 }); n.p.smoothing = Float(v); n.p.fillGeo = nil; n.p.strokeGeo = nil
+    case .dash(let d):
+      if n.p.type == "LINE" { if n.insideInstance { throw Refusal(message: "Lines in a component copy can't be changed yet") }; return try change(n, LineChange.dash(d)) }
+      guard n.isBox else { throw Refusal(message: "Only boxes, circles and lines can have dashes for now") }; try plainScaled(n)
+      let d = d.map { max($0, 0) }, on = d.contains { $0 > 0 }
+      // Inside a copy an empty pattern has to be spelled out, or the component's own would show.
+      try put(n, bare.merging(["dashPattern": on ? encoded(list: d.map { encoded($0) }) : n.insideInstance || n.p.type == "INSTANCE" ? encoded(0) : nil as Data?]) { $1 }); n.p.dash = on ? d : nil; n.p.fillGeo = nil; n.p.strokeGeo = nil
+    case .side(let v):
+      guard n.isBox else { throw Refusal(message: "The stroke of this shape can't be moved yet") }
+      try put(n, bare.merging(["strokeAlign": encoded(min(max(v, 0), 2))]) { $1 }); n.p.strokeAlign = UInt8(min(max(v, 0), 2)); n.p.fillGeo = nil; n.p.strokeGeo = nil
+    case .picture(let list, let i, let what): try picture(n, list, i, what) }
+  }
+
+  /// The size a layer takes when `z` is asked for: within its limits, and in proportion when it keeps its proportions.
+  public func allowed(_ n: Node, _ z: CGSize) -> CGSize {
+    let was = n.p.size ?? z, least = n.p.flow?.least ?? .zero, most = n.p.flow?.most ?? .zero
+    func top(_ v: CGFloat) -> CGFloat { v > 0 ? v : .infinity }
+    guard n.p.type != "TEXT", n.p.type != "LINE", let r = n.proportions else { return CGSize(width: max(min(z.width, top(most.width)), least.width), height: max(min(z.height, top(most.height)), least.height)) }
+    // The side that changed more decides, unless both already fit together.
+    let dx = abs(z.width / max(was.width, 0.01) - 1), dy = abs(z.height / max(was.height, 0.01) - 1)
+    if max(dx, dy) < 1e-6 { return z }
+    var w = dx >= dy ? z.width : z.height * r.width / r.height
+    w = min(w, top(most.width), top(most.height) * r.width / r.height); w = max(w, least.width, least.height * r.width / r.height)
+    return CGSize(width: w, height: w * r.height / r.width)
+  }
+}
