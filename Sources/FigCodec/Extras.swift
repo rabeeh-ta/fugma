@@ -288,7 +288,6 @@ extension Scene {
     guard let d = doc.schema.index[type], let f = doc.schema.defs[d].fields.first(where: { $0.name == name }) else { throw FigError.badSchema(name) }; return encoded(f.id) }
   private func whole(_ v: Int) -> Data { encoded(v >= 0 ? v * 2 : -v * 2 - 1) }
   private func string(_ s: String) -> Data { var w = Writer(); w.string(s); return w.d }
-  private func knows(_ type: String, _ f: String) -> Bool { (try? fieldID(type, f)) != nil }
   private func at(_ i: Int, _ l: [Data]) throws { guard l.indices.contains(i) else { throw Refusal(message: "That isn't there any more") } }
 
   private func written(_ g: LayoutGrid, over old: Data?) throws -> Data {
