@@ -9,7 +9,7 @@ final class Clip {
   weak var engine: Engine?
   private var parcel: Result<Parcel, Error>?, packing: DispatchGroup?
   init(_ c: Scene.Copied, _ e: Engine, _ b: CGRect, page: Int) { copied = c; engine = e; box = b; self.page = page }
-  static var ready: Clip? { current.flatMap { NSPasteboard.general.string(forType: kind) == $0.ticket ? $0 : nil } }
+  static var ready: Clip? { current.flatMap { Share.board.string(forType: kind) == $0.ticket ? $0 : nil } }
   /// Takes along what the layers need. Runs aside while the file is being closed.
   func pack() {
     guard parcel == nil, packing == nil, let e = engine else { return }
@@ -159,7 +159,7 @@ extension Editor {
   private func copyPicked() -> Bool {
     guard let g = engine, let f = canvas.selectionFrame else { return false }
     do {
-      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = NSPasteboard.general; b.clearContents(); b.setString(c.ticket, forType: Clip.kind); Clip.current = c
+      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; b.clearContents(); b.setString(c.ticket, forType: Clip.kind); Clip.current = c
       let words = picked.compactMap(\.p.text); if words.count == picked.count { b.setString(words.joined(separator: "\n"), forType: .string) }
       return true
     } catch let r as Refusal { say(r) } catch { NSSound.beep() }

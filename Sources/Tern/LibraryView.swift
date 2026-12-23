@@ -77,7 +77,7 @@ final class LibraryView: NSView {
   }
   private func act(_ i: Int) {
     guard lines.indices.contains(i) else { return }
-    switch lines[i] { case .part(let c): go(c.node); case .value(let s, _): NSPasteboard.general.clearContents(); NSPasteboard.general.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
+    switch lines[i] { case .part(let c): go(c.node); case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
   }
   func show() {
     lines = []; let w = FileSearch.split(query); func ok(_ s: String) -> Bool { w.allSatisfy { s.localizedCaseInsensitiveContains($0) } }

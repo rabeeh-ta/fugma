@@ -64,6 +64,10 @@ extension Editor {
   /// Brings the window up to date after pages changed without anything on screen changing.
   func pagesChanged() { guard let g = engine, let s = browser.session else { return }; unsaved = exported || g.scene.doc.hasChanges; window.isDocumentEdited = unsaved; listPages(s, g); showStatus() }
   /// The page list, the search and the library say the same as the file.
+  /// Shows a design whose saved changes were just put back, on the same page if it is still there.
+  func showRestored(_ s: Session, _ g: Engine) {
+    let c = canvas, was = c.page?.index; listPages(s, g)
+    if let i = was.flatMap(g.scene.pages.firstIndex(of:)) { load(i, LastView(page: i, x: c.origin.x, y: c.origin.y, zoom: c.zoom)) } else { load(min(pageIndex, g.scene.pages.count - 1)) } }
   private func listPages(_ s: Session, _ g: Engine) {
     let names = g.sync { g.scene.pages.map(g.scene.title) }, here = canvas.page?.index
     agents.edits.forget(); s.pages = names; pages.items = names; s.search = nil; s.searchAt = -1

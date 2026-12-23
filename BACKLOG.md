@@ -6,7 +6,7 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [x] 255 MB file fully drawn in under 1.5 s (0.87 s in the app, 22 Dec 2026; 42 MB file 0.46 s)
 - [ ] No main-thread stall over 16 ms while scrolling, zooming, searching or drawing
 - [x] Memory under 500 MB with the 255 MB file open (455 MB)
-- [ ] Export of the 255 MB file still peaks near 1 GB: compress in a stream
+- [x] Export of the 255 MB file still peaks near 1 GB: compress in a stream
 - [ ] Hands-on session with the 255 MB file, including trackpad scroll and pinch
 
 ## 2. Looks exactly as designed
@@ -29,9 +29,9 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [x] Full-screen view with panels hidden
 
 ## 4. Getting things out
-- [ ] Save or copy any layer as PNG (1x, 2x, 3x)
-- [ ] Save as SVG and PDF
-- [ ] Copy text, copy colour
+- [x] Save or copy any layer as PNG (1x, 2x, 3x)
+- [x] Save as SVG and PDF
+- [x] Copy text, copy colour
 - [x] Distances between layers while holding Option
 - [x] Right-click menu
 
@@ -52,14 +52,14 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 ## 6. Interface polish
 - [x] Component library merged: light and dark themes, colour picker, searchable dropdown, icons for opacity and corners
 - [x] Menus and pickers stay inside the window; picker can be dragged
-- [ ] Right-click menu in the app's own style
-- [ ] App icon
+- [x] Right-click menu in the app's own style
+- [x] App icon
 - [ ] Shortcut sheet, tooltips with shortcuts
 - [x] Clear messages for damaged, unsupported or very large files
 - [ ] VoiceOver and full keyboard check
 
 ## 7. Trust
-- [ ] Autosave edits so a crash loses nothing
+- [x] Autosave edits so a crash loses nothing
 - [ ] Exported file imports into Figma (needs an upload; only if asked)
 - [ ] Damaged-file tests for the reader
 
@@ -71,6 +71,7 @@ AI features, prototyping, comments, sharing, live collaboration, plugins, pen to
 - [x] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
 - [x] Write: everything a person can do in Tern, shown live and undoable in one step
 - [x] Join and leave are visible; off switch and read-only switch
+- [ ] Use it over SSH: Claude or Codex on a server, Tern on this Mac (work out with the user after the main app is built)
 
 ## 9. Second round: functions people expect from a design tool
 On hold: the user decided on 22 December 2026 to finish the main app (sections 1 to 8) first and do these later.

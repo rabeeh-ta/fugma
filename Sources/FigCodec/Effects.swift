@@ -184,7 +184,7 @@ extension Painter {
       c.restoreGState()
     }
   }
-  private func castImage(_ im: CGImage, _ r: CGRect, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
+  func castImage(_ im: CGImage, _ r: CGRect, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
     let away = CGFloat(c.width) * 2 + 20000, o = shift(e, c)
     onDevice(c) { c.setShadow(offset: CGSize(width: o.width + away, height: o.height), blur: e.radius * px, color: color(e.color)); c.draw(im, in: r.offsetBy(dx: -away, dy: 0)) }
   }

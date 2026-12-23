@@ -1,0 +1,92 @@
+import AppKit
+import FigCodec
+
+/// Keeps changes that are not exported yet safe from a crash, and offers them again when the design is next opened.
+/// Everything is written on its own thread; the main thread only says that something changed.
+final class Safety {
+  unowned let editor: Editor
+  private let queue = DispatchQueue(label: "tern.safety", qos: .utility)
+  private var works: [Int: SavedWork] = [:], busy = Set<Int>(), again = Set<Int>(), later = Set<URL>(), told = false, drafting = false
+  /// Saves so far and the last one's size and time, for the test driver.
+  private(set) var saves = 0, note = "nothing saved yet"
+  init(_ e: Editor) { editor = e }
+
+  /// Called after every change, undo and export.
+  func changed() {
+    guard let s = editor.browser.session, let g = editor.engine else { return }
+    if editor.unsaved, g.scene.doc.hasChanges { save(s, g) } else { forget(s) }
+  }
+  private func save(_ s: Session, _ g: Engine, _ draft: FigDocument.Changes? = nil) {
+    // Changes that arrive during a save are written together right after it.
+    if busy.contains(s.id) { again.insert(s.id); return }; busy.insert(s.id)
+    let w = works[s.id] ?? SavedWork(s.url, g.archive); works[s.id] = w
+    queue.async { [weak self] in
+      let c = draft ?? g.sync { g.scene.doc.changes }, t = CACurrentMediaTime(), r = Result { try w.save(c, images: g.archive.added) }, ms = (CACurrentMediaTime() - t) * 1000
+      DispatchQueue.main.async { guard let self else { return }
+        self.busy.remove(s.id); self.saves += 1
+        switch r {
+        case .success(let n): self.note = String(format: "%d bytes in %.1f ms", n, ms); self.told = false
+        case .failure(let e): self.note = "failed: \(e.localizedDescription)"
+          if !self.told, let v = self.editor.root { self.told = true; Toast.show("Your changes can’t be kept safe right now. Export them soon.", .problem, in: v) } }
+        if self.again.remove(s.id) != nil, self.works[s.id] === w { if self.editor.browser.session === s { self.changed() } else if s.unsaved { self.save(s, g) } } } }
+  }
+  /// While someone types, the text is kept every moment, although the design itself changes only when they are done.
+  func typing() {
+    guard !drafting else { return }; drafting = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in guard let self else { return }; self.drafting = false
+      if let t = self.editor.texting, let s = self.editor.browser.session, let g = self.editor.engine, let c = t.draft() { self.save(s, g, c) } }
+  }
+  /// The changes were exported, undone or thrown away on purpose.
+  func forget(_ s: Session) { again.remove(s.id); guard let w = works.removeValue(forKey: s.id) else { return }; queue.async { w.discard() } }
+  func finish() { queue.sync {} }
+
+  /// Looks for work left by a crash. Called once a design is on screen.
+  func offer(_ s: Session, _ g: Engine) {
+    guard works[s.id] == nil else { return }
+    queue.async { [weak self] in
+      let l = SavedWork.find(s.url, g.archive); guard !l.isEmpty else { return }
+      // Not from inside the main queue, so everything else keeps going while the question is up.
+      RunLoop.main.perform { guard let self, let f = l.first(where: { !self.later.contains($0.file) }), self.editor.browser.session === s, self.editor.engine === g, !g.scene.doc.hasChanges, NSApp.modalWindow == nil else { return }; self.ask(f, s, g) }
+      CFRunLoopWakeUp(CFRunLoopGetMain()) }
+  }
+  private func ask(_ f: SavedWork.Found, _ s: Session, _ g: Engine) {
+    let when = RelativeDateTimeFormatter().localizedString(for: min(f.date, Date()), relativeTo: Date()), many = f.layers == 1 ? "1 layer" : "\(f.layers) layers", a = NSAlert()
+    if f.fits {
+      a.messageText = "Bring back your changes to “\(s.title)”?"; a.informativeText = "Tern closed before they were exported. The last change was \(when), and \(many) changed."
+      a.addButton(withTitle: "Bring Back"); a.addButton(withTitle: "Not Now"); a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
+      switch a.runModal() { case .alertFirstButtonReturn: restore(f, s, g); case .alertThirdButtonReturn: drop(f); default: later.insert(f.file) }; return }
+    a.messageText = "“\(s.title)” is a different version now"; let old = f.original
+    a.informativeText = "You changed \(many) \(when), but the file has been replaced since. Your changes don’t fit the new version, so Tern has left it as it is." + (old == nil ? "\n\nThey are kept in case the earlier version comes back." : "\n\nThe version you worked on is still here, and you can open it with your changes.")
+    if old != nil { a.addButton(withTitle: "Open Earlier Version") }; a.addButton(withTitle: "Use New Version"); a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
+    let r = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (old == nil ? 1 : 0)
+    if r == 2 { drop(f) } else if r == 0, let old { earlier(old, f, s, g) } else { later.insert(f.file) }
+  }
+  private func drop(_ f: SavedWork.Found) { queue.async { SavedWork.delete(f.file) } }
+  private func restore(_ f: SavedWork.Found, _ s: Session, _ g: Engine, old: Bool = false) {
+    let e = editor
+    do {
+      try g.sync { try g.scene.restore(f, g.archive) }; works[s.id] = try? SavedWork(f)
+      if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g) }
+      e.unsaved = true; e.window.isDocumentEdited = true; e.showStatus()
+      if let v = e.root { Toast.show(old ? "This is the earlier version, with your changes" : "Your changes are back", .done, in: v) }
+    } catch { later.insert(f.file); let a = NSAlert(); a.messageText = "Your changes couldn’t be brought back"; a.informativeText = "The design is as it was, and the changes are still kept."; a.runModal() }
+  }
+  /// Opens Tern's own copy of the version the work was made on.
+  private func earlier(_ u: URL, _ f: SavedWork.Found, _ s: Session, _ g: Engine) {
+    DispatchQueue.global(qos: .userInitiated).async { let r = try? Engine(u)
+      DispatchQueue.main.async { [self] in
+        guard let r, editor.browser.session === s, editor.engine === g, !g.scene.doc.hasChanges else { r?.stop(); NSSound.beep(); return }
+        g.stop(); s.engine = r; s.search = nil; s.searchAt = -1; s.library = nil; restore(f, s, r, old: true) } }
+  }
+}
+
+extension TextEditing {
+  /// The design as it would be if typing ended now. Nothing stays changed.
+  func draft() -> FigDocument.Changes? {
+    guard let g = editor.engine, !model.same(as: first) else { return nil }; let m = model
+    return g.sync {
+      if let n = node { guard let s = try? g.scene.changeText(n, { try $0.write(n, m) }) else { return nil }; let c = g.scene.doc.changes; _ = g.scene.revert(s, g.archive); return c }
+      guard m.chars.contains(where: { !$0.properties.isWhitespace }), let n = try? g.scene.createText(m, in: parent, at: origin) else { return nil }
+      let c = g.scene.doc.changes; _ = try? g.scene.remove(n); return c }
+  }
+}

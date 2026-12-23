@@ -165,7 +165,7 @@ public final class Painter {
     else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, n.p.fills ?? [], size) }
   }
   /// Everything inside a layer, from the back: shadows, what shows through it, fills, contents, border.
-  private func layers(_ n: Node, _ c: CGContext, _ scale: CGFloat, _ fx: [Effect]) {
+  func layers(_ n: Node, _ c: CGContext, _ scale: CGFloat, _ fx: [Effect]) {
     let p = n.p, size = p.size ?? .zero, page = p.type == "CANVAS", ctm = c.ctm, px = page ? scale : sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
     if !fx.isEmpty {
       if fx.contains(where: { $0.type == 1 }) {
@@ -218,7 +218,7 @@ public final class Painter {
     for g in n.p.glyphs ?? [] where !g.emoji.isEmpty { emoji(g, c) }
   }
   /// Letters and the lines drawn with them, joined by style.
-  private func runs(_ n: Node) -> [Int: CGMutablePath] {
+  func runs(_ n: Node) -> [Int: CGMutablePath] {
     let gs = n.p.glyphs ?? [], ids = n.p.charStyles ?? [], table = n.p.styleTable ?? [:]
     var runs: [Int: CGMutablePath] = [:]
     for g in gs {
