@@ -1,0 +1,68 @@
+import AppKit
+import FigCodec
+
+private weak var pressed: NSView?
+extension Driver {
+  /// The system gives no events to a window that is never shown, so a hidden one gets them straight from here, in the same order.
+  func send(_ e: NSEvent) {
+    guard Self.hidden else { NSApp.postEvent(e, atStart: false); return }
+    DispatchQueue.main.async { [self] in
+      switch e.type {
+      case .leftMouseDown: let v = editor.window.contentView?.hitTest(e.locationInWindow); pressed = v
+        // Buttons wait for the next event of their window, and none would come.
+        if let c = v as? Control, !(c is DragControl), !(c is Field) { pressed = nil; if let s = c as? Segmented { s.press(at: s.convert(e.locationInWindow, from: nil)) } else { _ = c.accessibilityPerformPress() } } else { v?.mouseDown(with: e) }
+      case .leftMouseDragged: pressed?.mouseDragged(with: e)
+      case .leftMouseUp: pressed?.mouseUp(with: e); pressed = nil
+      case .mouseMoved: editor.window.contentView?.hitTest(e.locationInWindow)?.mouseMoved(with: e)
+      case .keyDown: if !e.modifierFlags.contains(.command) || NSApp.mainMenu?.performKeyEquivalent(with: e) != true { editor.window.firstResponder?.keyDown(with: e) }
+      case .keyUp: editor.window.firstResponder?.keyUp(with: e)
+      default: break }
+      // Each event ends its own undo step, as it does in a window that is shown.
+      if let x = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(x, atStart: false) } } }
+}
+extension Segmented { func press(at p: NSPoint) { let i = min(max(Int(p.x / bounds.width * CGFloat(items.count)), 0), items.count - 1); if i != index { index = i; pick(i) } } }
+
+/// Test commands for sizes, pictures and the scale tool.
+extension Driver {
+  private func look<T: NSView>(_ v: NSView, _ f: (T) -> Bool) -> T? { if let t = v as? T, f(t) { return t }; for k in v.subviews { if let r: T = look(k, f) { return r } }; return nil }
+  private func pull(_ a: NSPoint, _ dx: Double, _ dy: Double, _ f: NSEvent.ModifierFlags, hold: Bool = false) {
+    mouse(.leftMouseDown, a, f); for i in 1...12 { let k = Double(i) / 12; mouse(.leftMouseDragged, NSPoint(x: a.x + dx * k, y: a.y - dy * k), f) }; if !hold { mouse(.leftMouseUp, NSPoint(x: a.x + dx, y: a.y - dy), f) } }
+  /// Returns false for a line it does not know.
+  func sizing(_ w: [String], _ line: String) -> Bool {
+    let c = editor.canvas, e = editor, rest = w.dropFirst().joined(separator: " "), parts = rest.components(separatedBy: " = ")
+    switch w[0] {
+    case "corner", "keepcorner":       // corner i dx dy [shift] : drags one of the eight squares around the selection, in reading order. keepcorner doesn't let go
+      guard let f = c.selectionFrame else { log += "NOT FOUND selection\n"; break }; let r = c.screen(f), g = Canvas.grips[Int(w[1])!]
+      pull(c.convert(NSPoint(x: r.minX + r.width * g.x, y: r.minY + r.height * g.y), to: nil), Double(w[2])!, Double(w[3])!, flags(w), hold: w[0] == "keepcorner")
+    case "crop":         // crop i dx dy : drags one of the dots of an open picture
+      guard let k = e.work.knobs, k.dots().indices.contains(Int(w[1])!) else { log += "NOT FOUND dot\n"; break }; let p = k.dots()[Int(w[1])!].at; pull(c.convert(c.screen(CGRect(origin: p, size: .zero)).origin, to: nil), Double(w[2])!, Double(w[3])!, flags(w))
+    case "control":      // control Help text : presses the control with that help
+      guard let v: Control = look(e.root!, { $0.toolTip == rest && !$0.isHiddenOrHasHiddenAncestor }) else { log += "NOT FOUND control\n"; break }
+      v.scrollToVisible(v.bounds); let p = v.convert(NSPoint(x: v is Toggle ? 14 : v.bounds.midX, y: v.bounds.midY), to: nil); mouse(.mouseMoved, p, []); mouse(.leftMouseDown, p, []); mouse(.leftMouseUp, p, [])
+    case "put":          // put Help text = value
+      guard let v: Field = look(e.root!, { $0.toolTip == parts[0] }) else { log += "NOT FOUND field\n"; break }; v.value = parts[1]; v.commit(parts[1])
+    case "scrub":        // scrub Help text = value : as if the label had been dragged there
+      guard let v: Field = look(e.root!, { $0.toolTip == parts[0] }) else { log += "NOT FOUND field\n"; break }; let x = Double(parts[1])!; for i in 1...10 { v.scrubbing?(x * Double(i) / 10) }; v.scrubbed(x)
+    case "choose":       // choose Help text = title
+      guard let v: Dropdown = look(e.extra, { $0.toolTip == parts[0] }), let i = v.items.firstIndex(of: parts[1]) else { log += "NOT FOUND choice\n"; break }; v.pick(i)
+    case "openpaint":    // openpaint : opens or closes the first fill
+      if let n = c.selected, !(n.p.fills ?? []).isEmpty { e.work.open = e.work.open == nil ? (.fills, n.p.fills!.count - 1) : nil; e.rebuild() }
+    case "adjust":       // adjust Exposure 0.5 : drags that line
+      guard let v: AdjustRow = look(e.extra, { $0.name == w[1] }) else { log += "NOT FOUND line\n"; break }; v.scrollToVisible(v.bounds); let t = v.bounds.width - 78 - 40, from = v.convert(NSPoint(x: 78 + t / 2, y: v.bounds.midY), to: nil); pull(from, Double(t) / 2 * Double(w[2])!, 0, [])
+    case "dropfiles":    // dropfiles x y [alt] file|file : as if let go there
+      let p = c.convert(at(w[1], w[2]), from: nil), l = String(line[line.firstIndex(of: "/")!...]).components(separatedBy: "|").map { Outside.file(URL(fileURLWithPath: $0)) }
+      let t = CACurrentMediaTime(), ok = c.take(l, at: CGPoint(x: c.origin.x + p.x / c.zoom, y: c.origin.y + p.y / c.zoom), apart: w[3] == "alt"); log += String(format: "taken %@ in %.1f ms\n", "\(ok)", (CACurrentMediaTime() - t) * 1000)
+    case "copyfile":     // copyfile file : puts a picture on the clipboard, as another app would
+      if let d = FileManager.default.contents(atPath: rest) { Share.board.clearContents(); Share.board.setData(d, forType: rest.hasSuffix("png") ? .png : .tiff) }
+    case "shape":        // shape : what the selected layer has of all this
+      guard let n = c.selected else { break }
+      let f = n.p.fills?.last, t = f?.transform ?? .identity; log += "shape: hold \(n.hold(0)),\(n.hold(1)) proportions \(n.proportions.map { "\($0.width):\($0.height)" } ?? "free") smoothing \(n.p.smoothing ?? 0) dash \(n.p.dash ?? []) side \(n.p.strokeAlign ?? 1) stroke \(n.p.strokeWeight ?? 0) radii \(n.p.radii ?? []) text \(n.p.fontSize ?? 0)"
+      log += " fill \(f?.type ?? -1) mode \(f?.scaleMode ?? -1) \(f?.image?.prefix(6) ?? "") crop \([t.a, t.b, t.c, t.d, t.tx, t.ty].map { Field.text(Double($0)) }) adjust \(f?.adjust?.map { Field.text(Double($0)) } ?? []) pictures added \(e.engine?.archive.added.count ?? 0)\n"
+    case "redo": e.redoEdit()
+    case "undo": e.undoEdit()
+    case "pastehere": e.paste(nil)
+    case "kids": log += "kids: " + (c.selected?.children.map { k in let f = k.pageFrame; return [f.minX, f.minY, f.width, f.height].map { Field.text(Double($0)) }.joined(separator: ",") }.joined(separator: " | ") ?? "") + "\n"
+    default: return false }
+    return true
+  }
+}
