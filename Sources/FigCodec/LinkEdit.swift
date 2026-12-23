@@ -1,0 +1,180 @@
+import CoreGraphics
+import Foundation
+
+/// A link of a layer, as the prototype panel shows it.
+public struct LinkItem {
+  /// How the file tells links apart.
+  public let id: Data
+  /// When it happens. Its `actions` are only those that can be played, see `steps`.
+  public let link: Link
+  /// Everything it does, in the file's order.
+  public let steps: [Step]
+  public enum Step { case does(Link.Action), nowhere
+    /// Something Fugma can't show, such as setting a variable. It stays in the file as it is.
+    case other }
+}
+/// One change to the links of a layer.
+public enum LinkChange {
+  case add(Link.Action), remove, when(Link.Event, wait: Double, keys: [Int])
+  /// What a step does. One past the last adds a step.
+  case step(Int, Link.Action), removeStep(Int)
+}
+/// How a frame scrolls, how a layer behaves in one that does, and how a screen opens over another.
+public struct PlayTraits {
+  /// 1 across, 2 down, 3 both.
+  public var scrolls = 0
+  /// 1 stays in place, 2 stops at the top.
+  public var stays = 0
+  /// Where it opens: 0 centre, 1 to 6 top left, top, top right, bottom left, bottom, bottom right, 7 where the link says.
+  public var place = 0
+  public var closesOutside = false, veil: [CGFloat]?, start: String?
+}
+public enum PlayChange { case scrolls(Int), stays(Int), place(Int), closesOutside(Bool), veil([CGFloat]?)
+  /// nil takes the starting point away.
+  case start(String?) }
+
+extension Scene {
+  private func word(_ type: String, _ name: String) throws -> Data {
+    guard let i = doc.schema.index[type], let f = doc.schema.defs[i].fields.first(where: { $0.name == name }) else { throw FigError.badSchema(name) }
+    return encoded(f.id) }
+  private func known(_ type: String, _ ch: [String: Data?]) -> [String: Data?] { ch.filter { (try? fieldID(type, $0.key)) != nil } }
+  private func made(_ type: String, _ f: [String: Data]) throws -> Data { try rewrite(type, Data([0]), f.mapValues { .some($0) }) }
+  private func linkID(_ d: Data) throws -> Data? { try fields("PrototypeInteraction", d)["id"] }
+
+  // MARK: Reading
+  /// All links of a layer, also those that lead nowhere yet. `memory` can be shared while nothing changes.
+  public func linkItems(_ n: Node, _ memory: LinkMemory = LinkMemory()) -> [LinkItem] {
+    let l = (try? rawLinks(n, memory, { try self.key($0.index) })) ?? []
+    return l.compactMap { r in guard let id = r.id, let l = try? link(r.f, empty: true), let acts = try? items("PrototypeAction", r.f["actions"]) else { return nil }
+      return LinkItem(id: id, link: l, steps: acts.map { d in guard let f = try? fields("PrototypeAction", d) else { return .other }; if let a = try? action(f) { return .does(a) }
+        return f["connectionType"].map { d in ["INTERNAL_NODE", "NONE"].contains { (try? word("ConnectionType", $0)) == d } } ?? true ? .nowhere : .other }) } }
+  /// The states a layer can switch to: those of the copy it is part of, or its neighbours in a set of components.
+  public func statesNear(_ n: Node) -> [Int] {
+    var k: Node? = n; while let c = k { if let i = c.p.type == "SYMBOL" ? c.index : component(of: c), let s = setOf(i) { return inside(s).filter { kind($0) == "SYMBOL" } }; k = c.parent }; return [] }
+  /// Every screen of a page, also those in sections.
+  public func screens(_ page: Int) -> [Int] { var out: [Int] = []; func look(_ i: Int, _ deep: Int) { for k in inside(i) { switch kind(k) { case "FRAME" where (try? isSet(k)) != true, "SYMBOL", "INSTANCE": out.append(k); case "SECTION" where deep < 4: look(k, deep + 1); default: break } } }; look(page, 0); return out }
+  public func playTraits(_ n: Node) -> PlayTraits {
+    var t = PlayTraits(); guard let f = try? merged(n), let own = try? own(n.index) else { return t }
+    func number(_ f: [String: Data], _ k: String) -> Int { f[k].flatMap { d in try? read(d) { try $0.varuint() } } ?? 0 }
+    t.scrolls = number(f, "scrollDirection"); t.stays = number(f, "scrollBehavior"); t.place = number(own, "overlayPositionType"); t.closesOutside = number(own, "overlayBackgroundInteraction") == 1
+    if let d = own["overlayBackgroundAppearance"], let v = try? fields("OverlayBackgroundAppearance", d), number(v, "backgroundType") == 1 { t.veil = (try? v["backgroundColor"].map { try read($0) { try $0.color() } }) ?? [0, 0, 0, 0.25] }
+    if let d = own["prototypeStartingPoint"], let v = try? fields("PrototypeStartingPoint", d), let p = v["position"], (try? read(p, { try $0.string() }))?.isEmpty == false { t.start = (try? v["name"].map { try read($0) { try $0.string() } }) ?? title(n.index) }
+    return t }
+
+  // MARK: Links
+  /// Changes one link of a layer, or adds one. In a copy only the copy changes, never its component.
+  public func changeLink(_ n: Node, _ id: Data?, _ c: LinkChange) throws -> (step: Step, id: Data) {
+    var made = id ?? Data()
+    let s = try recorded { if let r = recorder { note(n, r) }
+      let memory = LinkMemory(), all = try rawLinks(n, memory) { try self.key($0.index) }
+      if case .add(let a) = c {
+        try fits(n, a); made = encoded(guid: fresh())
+        let e = try event(nil, .click, 0, []), d = try self.made("PrototypeInteraction", known("PrototypeInteraction", ["id": made, "event": e, "actions": encoded(list: [try step(nil, a)]), "isDeleted": Data([0]), "stateManagementVersion": try version()]).compactMapValues { $0 })
+        return try keep(n, made, d, all) }
+      guard let r = all.first(where: { $0.id == id }) else { throw Refusal(message: "That link isn't there any more") }
+      var f = r.f; f["isDeleted"] = Data([0]); var acts = try items("PrototypeAction", f["actions"])
+      switch c {
+      case .add: return
+      case .remove: return try keep(n, made, nil, all)
+      case .when(let e, let wait, let keys): f["event"] = try event(f["event"], e, wait, keys)
+      case .step(let i, let a): try fits(n, a); if acts.indices.contains(i) { let new = try step(acts[i], a); if new == acts[i] { return }; acts[i] = new } else { acts.append(try step(nil, a)) }; f["actions"] = encoded(list: acts)
+      case .removeStep(let i): guard acts.indices.contains(i) else { return }; if acts.count == 1 { return try keep(n, made, nil, all) }; acts.remove(at: i); f["actions"] = encoded(list: acts) }
+      if f["event"] == r.f["event"], f["actions"] == r.f["actions"] { return }
+      // The fields it had keep their order and bytes.
+      let was = try sources(n).first { try linkID($0) == made }
+      let ch = f.filter { r.f[$0.key] != $0.value }.mapValues { Data?.some($0) }, d = try was.flatMap { try fields("PrototypeInteraction", $0).keys.count == r.f.keys.count ? rewrite("PrototypeInteraction", $0, ch) : nil } ?? self.made("PrototypeInteraction", f)
+      try keep(n, made, d, all) }
+    return (s, made) }
+  private func version() throws -> Data? { (try? fieldID("PrototypeInteraction", "stateManagementVersion")) == nil ? nil : signed(1) }
+  private func fits(_ n: Node, _ a: Link.Action) throws {
+    switch a.kind {
+    case .url(let u): guard !u.trimmingCharacters(in: .whitespaces).isEmpty else { throw Refusal(message: "Type a web address first") }
+    case .back, .close: break
+    case .state: guard let t = a.target, statesNear(n).contains(t) else { throw Refusal(message: "Choose one of the states of this component") }
+    case .scroll: guard let t = a.target, t != n.index else { throw Refusal(message: "Choose a layer to scroll to") }
+    case .go, .over, .swap: guard let t = a.target, !isGone(t), ["FRAME", "SYMBOL", "INSTANCE"].contains(kind(t)) else { throw Refusal(message: "Choose a screen to go to") }
+      if t == screen(of: n.index), !n.insideInstance || n.outer.map({ screen(of: $0.index) }) == t { throw Refusal(message: "A screen can't lead to itself") } } }
+  private func event(_ old: Data?, _ e: Link.Event, _ wait: Double, _ keys: [Int]) throws -> Data {
+    var ch: [String: Data?] = ["interactionType": try word("InteractionType", e.rawValue)]
+    ch["transitionTimeout"] = .some(e == .wait ? encoded(CGFloat(max(wait, 0.001))) : nil)
+    ch["keyTrigger"] = .some(e == .key ? try made("KeyTrigger", ["keyCodes": encoded(list: keys.map { signed($0) }), "triggerDevice": try word("TriggerDevice", "KEYBOARD")]) : nil)
+    if [.enter, .leave, .down, .up].contains(e) { ch["interactionMaintained"] = Data([0]); ch["interactionDuration"] = encoded(CGFloat(0)) }
+    return try rewrite("PrototypeEvent", old ?? Data([0]), known("PrototypeEvent", ch)) }
+  private func signed(_ v: Int) -> Data { encoded(v >= 0 ? v << 1 : (-v << 1) - 1) }
+  /// Writes only what differs from `old`, so whatever else the file says about this step stays.
+  private func step(_ old: Data?, _ a: Link.Action) throws -> Data {
+    let was = try old.map { try fields("PrototypeAction", $0) } ?? [:], before = try old == nil ? nil : action(was); var ch: [String: Data?] = [:]
+    func put(_ k: String, _ v: Data?) { if was[k] != v { ch[k] = .some(v) } }
+    let kinds: (String, String?); var inner = true
+    switch a.kind { case .go: kinds = ("INTERNAL_NODE", "NAVIGATE"); case .over: kinds = ("INTERNAL_NODE", "OVERLAY"); case .swap: kinds = ("INTERNAL_NODE", "SWAP"); case .state: kinds = ("INTERNAL_NODE", "SWAP_STATE"); case .scroll: kinds = ("INTERNAL_NODE", "SCROLL_TO")
+    case .back: kinds = ("BACK", nil); inner = false; case .close: kinds = ("CLOSE", nil); inner = false; case .url: kinds = ("URL", nil); inner = false }
+    put("connectionType", try word("ConnectionType", kinds.0)); put("navigationType", try kinds.1.map { try word("NavigationType", $0) })
+    put("transitionNodeID", inner ? a.target.map { encoded(guid: guid(of: $0)) } : nil)
+    if case .url(let u) = a.kind { var w = Writer(); w.string(u.trimmingCharacters(in: .whitespacesAndNewlines)); put("connectionURL", w.d); if was["openUrlInNewTab"] == nil { put("openUrlInNewTab", Data([1])) } } else { put("connectionURL", nil); put("openUrlInNewTab", nil) }
+    let moves = inner && a.move != "INSTANT_TRANSITION"
+    if before?.move != a.move || !inner || old == nil { put("transitionType", inner ? try word("TransitionType", a.move) : nil) }
+    // Numbers are compared as they were read, so one that only looks rounded stays as it is.
+    if !moves { for k in ["transitionDuration", "easingType", "easingFunction"] { put(k, nil) } } else {
+      if before?.time != a.time || was["transitionDuration"] == nil { put("transitionDuration", encoded(CGFloat(a.time))) }
+      if before?.curve != a.curve || was["easingType"] == nil { put("easingType", try word("EasingType", a.curve)) }
+      if before?.bezier != a.bezier { put("easingFunction", a.bezier.isEmpty ? nil : encoded(list: a.bezier.map { encoded($0) })) } }
+    if before?.offset != a.offset || !inner { put("overlayRelativePosition", inner ? a.offset.map { encoded($0.x, $0.y) } : nil) }
+    if case .go = a.kind { if before?.keepsPlace != a.keepsPlace { put("transitionPreserveScroll", a.keepsPlace ? Data([1]) : nil); if old == nil || was["transitionResetScrollPosition"] != nil { put("transitionResetScrollPosition", Data([a.keepsPlace ? 0 : 1])) } } } else { put("transitionPreserveScroll", nil) }
+    if !inner { for k in ["transitionResetScrollPosition", "transitionResetVideoPosition", "transitionResetInteractiveComponents"] { put(k, nil) } }
+    return try rewrite("PrototypeAction", old ?? Data([0]), known("PrototypeAction", ch)) }
+
+  /// The record's own list, or the entry of the outermost copy.
+  private func sources(_ n: Node) throws -> [Data] {
+    if !n.insideInstance { return try items("PrototypeInteraction", own(n.index)["prototypeInteractions"]) }
+    let s = try spot(n); return try overrides(own(s.host.index)).filter { $0.path == s.path }.flatMap { try items("PrototypeInteraction", fields("NodeChange", $0.data)["prototypeInteractions"]) } }
+  /// Ids of links that come from below: the component, or copies further in. Taking one away has to be written down.
+  private func below(_ n: Node) throws -> Set<Data> {
+    var out: [Data] = []; func add(_ d: Data?) throws { out += try items("PrototypeInteraction", d).compactMap { try linkID($0) } }
+    if let s = component(of: n) { try add(own(s)["prototypeInteractions"]) }
+    guard n.insideInstance else { return Set(out) }; try add(own(n.index)["prototypeInteractions"])
+    if n.p.type == "INSTANCE", let s = component(of: n) { let names = try selves(s); for e in try overrides(own(n.index)) where names.contains(e.path) { try add(fields("NodeChange", e.data)["prototypeInteractions"]) } }
+    var path = [try key(n.index)], k = n.nearest; while let c = k, c.insideInstance { for e in try overrides(own(c.index)) where e.path == path { try add(fields("NodeChange", e.data)["prototypeInteractions"]) }; path.insert(try key(c.index), at: 0); k = c.nearest }
+    return Set(out) }
+  /// Puts one link in its place. nil takes it away.
+  private func keep(_ n: Node, _ id: Data, _ d: Data?, _ all: [(id: Data?, f: [String: Data])]) throws {
+    func placed(_ l: [Data], _ d: Data?) throws -> [Data] { var l = l; let at = try l.firstIndex { try linkID($0) == id }; if let at { if let d { l[at] = d } else { l.remove(at: at) } } else if let d { l.append(d) }; return l }
+    func field(_ l: [Data]) -> Data? { l.isEmpty ? nil : encoded(list: l) }
+    // A link that the component has is not left out but marked, as the format does.
+    func mark() throws -> Data? { try below(n).contains(id) ? made("PrototypeInteraction", known("PrototypeInteraction", ["id": id, "isDeleted": Data([1]), "stateManagementVersion": try version()]).compactMapValues { $0 }) : nil }
+    if n.insideInstance { let s = try spot(n), new = try placed(sources(n), try d ?? mark()); return try relist(s.host.index) { a, _ in try set(&a, s.path, ["prototypeInteractions": field(new)]) } }
+    guard n.p.type == "INSTANCE", let s = component(of: n) else { return try patch(n.index, ["prototypeInteractions": field(try placed(sources(n), d))]) }
+    // A copy's record repeats every link it has; the entry for the copy itself says only what differs from the component.
+    let f = try own(n.index), have = Dictionary(try items("PrototypeInteraction", f["prototypeInteractions"]).compactMap { d in try linkID(d).map { ($0, d) } }, uniquingKeysWith: { a, _ in a })
+    var list = try all.compactMap { r in try r.id.map { try have[$0] ?? made("PrototypeInteraction", r.f) } }; list = try placed(list, d)
+    var over = try overrides(f); let names = try selves(s), mine = over.filter { names.contains($0.path) }
+    let old = try mine.flatMap { try items("PrototypeInteraction", fields("NodeChange", $0.data)["prototypeInteractions"]) }, new = try placed(old, try d ?? mark())
+    let path = try mine.first { try fields("NodeChange", $0.data)["overrideLevel"] == nil }?.path ?? [key(s)]
+    for p in Set(mine.map(\.path)) where p != path { try set(&over, p, ["prototypeInteractions": nil as Data?]) }
+    try set(&over, path, ["prototypeInteractions": field(new)])
+    try patch(n.index, ["prototypeInteractions": field(list), "symbolData": try with(f["symbolData"], over)]) }
+
+  // MARK: Frames
+  public func changePlay(_ n: Node, _ c: PlayChange) throws -> Step {
+    try recorded { if let r = recorder { note(n, r) }
+      var ch: [String: Data?] = [:]; let copy = n.insideInstance || n.p.type == "INSTANCE"
+      func pick(_ k: String, _ type: String, _ i: Int) throws { let names = doc.schema.index[type].map { doc.schema.defs[$0].fields } ?? []; guard names.contains(where: { $0.id == i }) else { throw FigError.badSchema(type) }; ch[k] = .some(i == 0 && !copy ? nil : encoded(i)) }
+      switch c {
+      case .scrolls(let v): try pick("scrollDirection", "ScrollDirection", v)
+      case .stays(let v): try pick("scrollBehavior", "ScrollBehavior", v)
+      case .place(let v): try pick("overlayPositionType", "OverlayPositionType", v)
+      case .closesOutside(let v): try pick("overlayBackgroundInteraction", "OverlayBackgroundInteraction", v ? 1 : 0)
+      case .veil(let v): ch["overlayBackgroundAppearance"] = try .some(v.map { try made("OverlayBackgroundAppearance", ["backgroundType": word("OverlayBackgroundType", "SOLID_COLOR"), "backgroundColor": encoded($0[0], $0[1], $0[2], $0[3])]) })
+      case .start(let name): guard !n.insideInstance else { throw Refusal.instance }
+        if let name { let was = try own(n.index)["prototypeStartingPoint"].map { try fields("PrototypeStartingPoint", $0) } ?? [:]; var f = was, w = Writer(); w.string(name.isEmpty ? title(n.index) : name); f["name"] = w.d
+          if f["description"] == nil { f["description"] = Data([0]) }
+          if try f["position"].map({ try read($0) { try $0.string() }.isEmpty }) ?? true { var q = Writer(); q.string(Self.between(try lastStart(n.index), nil)); f["position"] = q.d }
+          ch["prototypeStartingPoint"] = try made("PrototypeStartingPoint", f) } else { ch["prototypeStartingPoint"] = .some(nil) } }
+      if n.insideInstance { try put(n, ch); return }
+      try patch(n.index, ch)
+      // What a copy says about itself only counts in its own entry.
+      if n.p.type == "INSTANCE", let s = component(of: n), case .scrolls = c { let names = try selves(s)
+        try relist(n.index) { a, _ in let path = try a.first { try names.contains($0.path) && fields("NodeChange", $0.data)["overrideLevel"] == nil }?.path ?? [key(s)]; try set(&a, path, ch) } } } }
+  private func lastStart(_ i: Int) throws -> String {
+    var page = i; while let p = parent(page) { page = p; if isPage(p) { break } }
+    return try screens(page).compactMap { k in try own(k)["prototypeStartingPoint"].flatMap { try fields("PrototypeStartingPoint", $0)["position"] }.map { try read($0) { try $0.string() } } }.max { $0.utf8.lexicographicallyPrecedes($1.utf8) } ?? "" }
+}

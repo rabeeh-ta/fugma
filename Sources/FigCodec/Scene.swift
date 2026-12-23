@@ -47,6 +47,8 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
     guard line else { return }; if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }
     if shape { box.d.fillGeo = nil }; box.d.strokeGeo = nil
   }
+  /// The very same record, not only the same values.
+  func shares(_ o: Props) -> Bool { box === o.box }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
 }
 /// Values that few layers have are kept in parts of their own, so that a layer stays small and copying one costs little. Parts are shared until one differs.

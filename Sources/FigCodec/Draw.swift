@@ -281,11 +281,13 @@ public final class Painter {
   }
   /// Renders a region of a page. Coordinates are page coordinates, y down. Images it needs are decoded first, on several cores.
   /// `pause` is called between layers, so another thread can be let in. Returning false gives the picture up.
-  public func render(_ page: Node, _ region: CGRect, scale: CGFloat, pause: (() -> Bool)? = nil) -> CGImage? {
+  /// `below` leaves out that layer and everything over it.
+  public func render(_ page: Node, _ region: CGRect, scale: CGFloat, pause: (() -> Bool)? = nil, below: Node? = nil) -> CGImage? {
     var held: Decoded = [:]; let counts = (skipped, drawn)
     while true {
       (skipped, drawn) = counts
-      guard let r = pass(page, region, scale, Job(held: held, hurry: true, pause: pause)) else { return nil }
+      var j = Job(held: held, hurry: true, pause: pause); if let n = below { j.stop = n; j.around = around(n) }
+      guard let r = pass(page, region, scale, j) else { return nil }
       if r.missing.isEmpty { return r.image }
       // Every pass adds images to `held` and there are finitely many, so this ends.
       held.merge(r.held) { $1 }; held.merge(decode(r.missing)) { $1 }

@@ -5,7 +5,8 @@ import Foundation
 public struct Link {
   public enum Event: String { case click = "ON_CLICK", wait = "AFTER_TIMEOUT", hover = "ON_HOVER", press = "ON_PRESS", down = "MOUSE_DOWN", up = "MOUSE_UP", enter = "MOUSE_ENTER", leave = "MOUSE_LEAVE", mouseIn = "MOUSE_IN", mouseOut = "MOUSE_OUT", drag = "DRAG", key = "ON_KEY_DOWN" }
   public enum Kind { case go, over, swap, state, scroll, back, close, url(String) }
-  public struct Action { public var kind: Kind, target: Int? = nil, move = "INSTANT_TRANSITION", time = 0.0, curve = "OUT_CUBIC", bezier: [CGFloat] = [], offset: CGPoint? = nil, keepsPlace = false }
+  public struct Action { public var kind: Kind, target: Int? = nil, move = "INSTANT_TRANSITION", time = 0.0, curve = "OUT_CUBIC", bezier: [CGFloat] = [], offset: CGPoint? = nil, keepsPlace = false
+    public init(kind k: Kind, target t: Int? = nil) { kind = k; target = t } }
   public var event: Event, wait = 0.0, keys: [Int] = [], actions: [Action] = []
 }
 /// A place where a prototype starts.
@@ -29,7 +30,7 @@ extension Scene {
     return encoded(list: try y.enumerated().map { k, d in let n = try fields("PrototypeAction", d); guard n["connectionType"] == nil, x.indices.contains(k) else { return d }; return try rewrite("PrototypeAction", x[k], n.mapValues { .some($0) }) }) }
   private func ids(_ i: Int) throws -> [Data] { try list(own(i)["prototypeInteractions"]).compactMap(\.id) }
   /// What has been read for other layers already. A copy lists its changes for everything inside it, and all states of a component are asked for each copy.
-  final class LinkMemory { fileprivate var changes: [Int: [(path: [GUID], links: Data)]] = [:], states: [Int: [(state: Int, ids: [Data])]] = [:] }
+  public final class LinkMemory { public init() {}; fileprivate var changes: [Int: [(path: [GUID], links: Data)]] = [:], states: [Int: [(state: Int, ids: [Data])]] = [:] }
   private func changes(_ i: Int, _ f: [String: Data]?, _ m: LinkMemory) throws -> [(path: [GUID], links: Data)] {
     if let l = m.changes[i] { return l }
     let l = try overrides(f ?? own(i)).compactMap { e in try fields("NodeChange", e.data)["prototypeInteractions"].map { (path: e.path, links: $0) } }; m.changes[i] = l; return l }
@@ -38,7 +39,9 @@ extension Scene {
 
   /// The links of a layer, with those of its component and what the copies around it change.
   /// `name` gives the id that the copies around a layer know it by.
-  func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] {
+  func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] { try rawLinks(n, memory, name).compactMap { try link($0.f) } }
+  /// The same, still encoded, with their ids. For changing them.
+  func rawLinks(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [(id: Data?, f: [String: Data])] {
     let mine = try own(n.index); var out: [Raw] = [], other = Set<Data>()
     if let s = component(of: n) {
       out = try list(own(s)["prototypeInteractions"]); let here = Set(out.compactMap(\.id))
@@ -51,18 +54,19 @@ extension Scene {
     if n.insideInstance {
       var path = [try name(n)], k = n.nearest
       while let c = k { for e in try changes(c.index, nil, memory) where e.path == path { try merge(&out, e.links, not: other) }; path.insert(try name(c), at: 0); k = c.insideInstance ? c.nearest : nil } }
-    return try out.compactMap { gone($0) ? nil : try link($0.f) }
+    return out.filter { !gone($0) }
   }
   private func number(_ d: Data?) throws -> Double { try d.map { Double(try read($0) { try $0.float() }) } ?? 0 }
   private func word(_ type: String, _ d: Data?) throws -> String? { guard let d, let i = doc.schema.index[type] else { return nil }; let v = try read(d) { try $0.varuint() }; return doc.schema.defs[i].fields.first { $0.id == v }?.name }
-  private func link(_ f: [String: Data]) throws -> Link? {
+  /// `empty` also gives links that lead nowhere yet.
+  func link(_ f: [String: Data], empty: Bool = false) throws -> Link? {
     guard let e = try f["event"].map({ try fields("PrototypeEvent", $0) }), let w = try word("InteractionType", e["interactionType"]), let on = Link.Event(rawValue: w) else { return nil }
     var l = Link(event: on); l.wait = try number(e["transitionTimeout"]); if l.wait == 0 { l.wait = try number(e["interactionDuration"]) }
     if let k = e["keyTrigger"] { l.keys = try fields("KeyTrigger", k)["keyCodes"].map { try read($0) { try $0.list { let v = try $0.varuint(); return v >> 1 ^ -(v & 1) } } } ?? [] }
     for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if let x = try action(a) { l.actions.append(x) } }
-    return l.actions.isEmpty ? nil : l
+    return l.actions.isEmpty && !empty ? nil : l
   }
-  private func action(_ a: [String: Data]) throws -> Link.Action? {
+  func action(_ a: [String: Data]) throws -> Link.Action? {
     let to = try a["transitionNodeID"].map { try read($0) { try $0.guid() } }.flatMap { byGUID[$0] }.flatMap { isGone($0) ? nil : $0 }; let kind: Link.Kind
     switch try word("ConnectionType", a["connectionType"]) ?? "NONE" {
     case "INTERNAL_NODE": guard to != nil else { return nil }
