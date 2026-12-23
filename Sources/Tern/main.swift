@@ -128,7 +128,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var handover = Handover(self)
   lazy var safety = Safety(self)
   lazy var shareOut = ShareOut(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed() } }
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
   let work = Paintwork()
   var texting: TextEditing?, textPanel: TextPanel?
@@ -614,6 +614,7 @@ final class App: NSObject, NSApplicationDelegate {
     menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
+    CompareMenu.add(to: bar, editor)
     NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     driver = Driver(editor)
     if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) }

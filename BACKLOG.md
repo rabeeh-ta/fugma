@@ -82,7 +82,7 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 - [x] Create a new design from nothing: start screen and ⌘N
 - [x] Inspect view: size, spacing, colours, text style and CSS / Swift / Android values of a layer, click to copy
 - [x] Export several layers at once; SVG, PDF, JPG, PNG; the designer's own export settings from the file
-- [ ] Compare two versions of a file and highlight what changed
+- [x] Compare two versions of a file and highlight what changed (File > Compare with…)
 - [ ] Rulers, guides, layout grids and pixel grid, including the ones saved in the file
 - [ ] Outline view, and pixel preview
 - [x] Play a prototype: follow the links and transitions the designer already set (viewing only)
