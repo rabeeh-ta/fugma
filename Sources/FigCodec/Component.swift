@@ -95,7 +95,7 @@ extension Scene {
   }
 
   /// Whether a copy's record itself sets a property, on itself or on a copy inside it.
-  private func given(_ def: GUID, to path: [GUID], by f: [String: Data], _ over: [Change]) throws -> Bool {
+  func given(_ def: GUID, to path: [GUID], by f: [String: Data], _ over: [Change]) throws -> Bool {
     let lists = try path.isEmpty ? [f["componentPropAssignments"]] : over.filter { $0.path == path }.map { try fields("NodeChange", $0.data)["componentPropAssignments"] }
     return try lists.contains { l in try items("ComponentPropAssignment", l).contains { try fields("ComponentPropAssignment", $0)["defID"].map { try read($0) { try $0.guid() } } == def } }
   }

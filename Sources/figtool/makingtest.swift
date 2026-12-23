@@ -81,10 +81,52 @@ func makingTest(_ dir: URL, _ design: URL?) throws {
   // All the way back and forth
   var undone: [Step] = []; for x in steps.reversed() { undone.append(s.revert(x, g.archive)) }; check("undone to the start", try now(g, p) == start && now(g) == start && !s.doc.hasChanges)
   for x in undone.reversed() { _ = s.revert(x, g.archive) }; check("done again", try now(g) == last); try same("after doing all again"); g.stop()
+  try hugging(dir, check)
   try many(dir, check)
   if let design { try makingIn(design, v, check) }
   print(ok, "passed,", bad, "failed")
 }
+/// Components as large as what they hold: copies with the same words grow along, copies with their own are arranged from those, ones of a fixed size follow the component.
+/// On the page of the components and on another one, alone and inside other components, after undo and after export.
+private func hugging(_ dir: URL, _ check: (String, Bool) -> Void) throws {
+  let u = dir.appendingPathComponent("hug.fig"), v = dir.appendingPathComponent("hug-out.fig"); defer { for x in [u, v] { try? FileManager.default.removeItem(at: x) } }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); s.shown = p; s.held = { _ in false }; defer { g.stop() }; _ = try s.addPage("Other", at: 1); let q = try s.page(1)
+  func text(_ t: String, _ n: Node, _ x: CGFloat) throws -> Node { var m = TextModel(); m.base.size = 14; m.autoSize = 1; m.replace(0..<0, with: t, style: 0); return try s.createText(m, in: n, at: CGPoint(x: x, y: 10)) }
+  func row(_ n: Node) throws { _ = try s.change([(n, [.flow(.direction(1))])]); _ = try s.change([(n, [.flow(.gap(8)), .flow(.pads([10, 6, 10, 6])), .flow(.size(0, .hug)), .flow(.size(1, .hug))])]) }
+  func box(_ n: Node, _ name: String, _ x: Int) throws -> Node { try s.create("ROUNDED_RECTANGLE", name: name, in: n, frame: CGRect(x: x, y: 8, width: 16, height: 16)) }
+  func say(_ t: Node, _ w: String) throws -> Step { let m = try s.textModel(t); return try s.changeText(t) { var k = m; k.replace(0..<k.chars.count, with: w, style: k.ids.first ?? 0); try $0.write(t, k) } }
+  func first(_ n: Node, _ type: String) -> Node { func go(_ n: Node) -> Node? { for k in n.children { if k.p.type == type { return k }; if let f = go(k) { return f } }; return nil }; return go(n)! }
+  func wide(_ n: Node) -> CGFloat { n.p.size?.width ?? 0 }
+  // Every frame in a layer is where its contents put it, and nothing sticks out.
+  func tidy(_ n: Node) -> Bool { (n.p.stack == nil || Solver.agrees(n)) && n.children.allSatisfy(tidy) }
+  let button = try s.create("FRAME", name: "Button", in: p, frame: CGRect(x: 0, y: 0, width: 120, height: 32)); let icon = try box(button, "Start", 4), label = try text("Send", button, 30); _ = try box(button, "End", 90); try row(button); _ = try s.makeComponent([button]); _ = try s.makeProperty(label, .text, name: "Label")
+  let card = try s.create("FRAME", name: "Card", in: p, frame: CGRect(x: 0, y: 100, width: 300, height: 60)); _ = try s.placeCopy(of: button.index, in: card, at: CGPoint(x: 60, y: 120)); _ = try box(card, "Dot", 200); try row(card); _ = try s.makeComponent([card])
+  let plate = try s.create("FRAME", name: "Plate", in: p, frame: CGRect(x: 0, y: 200, width: 100, height: 40)); let word = try text("Fixed", plate, 8); _ = try s.makeComponent([plate]); _ = try s.makeProperty(word, .text, name: "Word")
+  func place(_ m: Node, _ at: Int, _ o: Node, _ own: String?) throws -> Node { let n = try s.placeCopy(of: m.index, in: o, at: CGPoint(x: 800 + 300 * (at % 2), y: 60 + 60 * at)).1; if let own { _ = try say(first(n, "TEXT"), own) }; return n }
+  var at = 0; func pair(_ m: Node, _ o: Node) throws -> (same: Node, own: Node) { at += 2; return (try place(m, at, o, nil), try place(m, at + 1, o, "My own words")) }
+  let near = (try pair(button, p), try pair(card, p), try pair(plate, p)), far = (try pair(button, q), try pair(card, q), try pair(plate, q)); let ids = [near.0, near.1, near.2, far.0, far.1, far.2].flatMap { [s.id($0.same), s.id($0.own)] }
+  func now(_ s: Scene) throws -> [Node] { try ids.map { try s.lookUp($0)!.node } }; func tell(_ n: Node) -> String { "\(n.p.type ?? "") \(n.p.text ?? "") \(n.p.glyphs?.count ?? -1) \(n.p.size ?? .zero) \(n.p.transform ?? .identity)\n" + n.children.map(tell).joined() }
+  func all(_ s: Scene) throws -> String { try (now(s) + [button, card, plate].map { try s.lookUp(s.id($0))!.node }).map(tell).joined() }
+  // Typing inside a copy in a copy leaves the outer one as it is. In real files it is in order, so it is put in order here first.
+  for w in [17, 16] { _ = try s.change([(icon, [.resize(CGSize(width: w, height: 16))])]) }
+  check("hugging: in order to begin with", try now(s).allSatisfy(tidy) && tidy(card)); check("hugging: own words make a copy wider", wide(near.0.own) > wide(near.0.same) && wide(near.0.same) == wide(button))
+  func each(_ w: String, _ f: () throws -> Step, _ ok: (_ was: [CGFloat], _ is: [CGFloat], _ by: CGFloat, _ outer: CGFloat, _ plate: CGFloat) -> Bool) throws {
+    let was = try now(s).map(wide), old = [button, card, plate].map(wide), before = try all(s), x = try f(), after = try now(s), d = zip3([button, card, plate].map(wide), old)
+    let good = ok(was, after.map(wide), d[0], d[1], d[2]); check("hugging, \(w): sizes", good); if !good { print("  was", was, "\n  is ", after.map(wide), "\n  components by", d) }
+    check("hugging, \(w): all in order", after.allSatisfy(tidy) && tidy(button) && tidy(card)); check("hugging, \(w): the window agrees", [near.0.same, near.0.own, near.1.same, near.1.own, near.2.same, near.2.own].map(tell) == after.prefix(6).map(tell))
+    let done = try all(s); try s.export(from: g.archive, to: v); let e = try Engine(v); check("hugging, \(w): the same after export", try all(e.scene) == done); e.stop()
+    let back = s.revert(x, g.archive); check("hugging, \(w): undone", try all(s) == before && near.0.own.p.size?.width == was[1]); _ = s.revert(back, g.archive); check("hugging, \(w): done again", try all(s) == done) }
+  func like(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.06 }
+  func moved(_ was: [CGFloat], _ is: [CGFloat], _ by: [CGFloat]) -> Bool { by.indices.allSatisfy { like(`is`[$0] - was[$0], by[$0]) && like(`is`[$0 + 6] - was[$0 + 6], by[$0]) } }
+  try each("longer words", { try say(label, "Send everything now") }) { a, b, by, up, _ in by > 20 && like(up, by) && moved(a, b, [by, 0, up, 0, 0, 0]) }
+  try each("shorter words", { try say(label, "Go") }) { a, b, by, up, _ in by < -20 && like(up, by) && moved(a, b, [by, 0, up, 0, 0, 0]) }
+  try each("a wider part", { try s.change([(icon, [.resize(CGSize(width: 30, height: 16))])]) }) { a, b, by, up, _ in like(by, 14) && like(up, by) && moved(a, b, [by, by, by, by, 0, 0]) }
+  try each("a wider gap", { try s.change([(button, [.flow(.gap(12))])]) }) { a, b, by, up, _ in like(by, 8) && moved(a, b, [by, by, by, by, 0, 0]) }
+  try each("a fixed size", { try s.change([(plate, [.resize(CGSize(width: 160, height: 40))])]) }) { a, b, _, _, by in by == 60 && moved(a, b, [0, 0, 0, 0, 60, 60]) }
+  try each("words in a fixed size", { try say(word, "Fixed as before") }) { a, b, _, _, by in by == 0 && moved(a, b, [0, 0, 0, 0, 0, 0]) }
+}
+private func zip3(_ a: [CGFloat], _ b: [CGFloat]) -> [CGFloat] { a.indices.map { a[$0] - b[$0] } }
+
 /// One component with 19,000 copies on the page.
 private func many(_ dir: URL, _ check: (String, Bool) -> Void) throws {
   let u = dir.appendingPathComponent("many.fig"); defer { try? FileManager.default.removeItem(at: u) }; try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); s.shown = p; s.held = { _ in false }; defer { g.stop() }
