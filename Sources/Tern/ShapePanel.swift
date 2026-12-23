@@ -58,7 +58,7 @@ extension Editor {
   /// How the border of a shape runs, for the stroke group.
   func borderRows(_ n: Node) -> [NSView] {
     guard !n.insideInstance, n.isShape || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
-    let join = choice("Corners of the stroke", [("Sharp corners", 0), ("Cut corners", 1), ("Round corners", 2)], look.join) { [weak self] v in self?.apply(n, .shape(.join(v))) }; guard n.p.type == "VECTOR" else { return [join] }
+    let join = choice("Corners of the stroke", [("Sharp join", 0), ("Cut join", 1), ("Round join", 2)], look.join) { [weak self] v in self?.apply(n, .shape(.join(v))) }; guard n.p.type == "VECTOR" else { return [join] }
     return [Group.pair(join, choice("Ends of the line", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) })] }
   /// For several layers at once.
   func showCombine() {
