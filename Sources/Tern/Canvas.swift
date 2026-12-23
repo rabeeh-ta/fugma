@@ -323,7 +323,7 @@ extension Canvas {
       g.setFillColor(ground); g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height)); g.scaleBy(x: scale, y: scale); g.interpolationQuality = .medium
       for (k, x) in tiles.sorted(by: { $0.key.level < $1.key.level }) {
         guard let im = (x as? IOSurface).flatMap(TileSurface.image) ?? (CFGetTypeID(x as CFTypeRef) == CGImage.typeID ? (x as! CGImage) : nil) else { continue }
-        let s = size(k.level), o = s / tile, r = CGRect(x: CGFloat(k.x) * s - o, y: CGFloat(k.y) * s - o, width: s + 2 * o, height: s + 2 * o)
+        let s = CanvasLevel.size(k.level), o = s / tile, r = CGRect(x: CGFloat(k.x) * s - o, y: CGFloat(k.y) * s - o, width: s + 2 * o, height: s + 2 * o)
         g.draw(im, in: CGRect(x: (r.minX - origin.x) * zoom, y: size.height - (r.maxY - origin.y) * zoom, width: r.width * zoom, height: r.height * zoom)) }
       return g.makeImage()
     } }

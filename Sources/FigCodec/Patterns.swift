@@ -130,3 +130,20 @@ extension Scene {
     w.uint(0); return w.d
   }
 }
+extension Engine {
+  /// A layer filled with copies of a frame that holds others, drawn by the square threads and by one thread: the pixels have to be the same.
+  public func patternsMatch() throws -> Bool {
+    let page: Node = try sync {
+      let real = try scene.page(0), src = try scene.create("FRAME", name: "Copy me", in: real, frame: CGRect(x: 9000, y: 9000, width: 60, height: 40)); try scene.edit(src, .fill([1, 0, 0, 1]))
+      let dot = try scene.create("ELLIPSE", name: "Inside", in: src, frame: CGRect(x: 10, y: 5, width: 30, height: 20)); try scene.edit(dot, .fill([0, 0, 1, 1]))
+      func over(_ gap: CGFloat, _ x: CGFloat) -> Node { let w = Pattern(); w.source = scene.heads[src.index].guid; w.gap = CGPoint(x: gap, y: gap); w.kind = 1; var p = Paint(); p.type = 8; p.pattern = w; p.opacity = 0.7
+        var d = PropsData(); d.type = "RECTANGLE"; d.size = CGSize(width: 240, height: 400); d.transform = CGAffineTransform(translationX: x, y: 3.3); d.fills = [p]; return Node(Props(d), 0) }
+      var q = PropsData(); q.type = "CANVAS"; q.background = [1, 1, 1, 1]; let pg = Node(Props(q), 0); pg.children = [over(0.5, 4.4), over(0, 260.2)]; return pg }
+    let r = CGRect(x: 0, y: 0, width: 512, height: 512), want = sync { painter.render(page, r, scale: 1)?.dataProvider?.data as Data? }
+    let all = DispatchGroup(), l = NSLock(); var same = 0
+    for _ in 0..<40 { all.enter(); tile(page, r, scale: 1, live: { true }) { if case .final(let im) = $0 { let ok = (im.dataProvider?.data as Data?) == want; l.lock(); if ok { same += 1 }; l.unlock(); all.leave() } else if case .cancelled = $0 { all.leave() } } }
+    guard all.wait(timeout: .now() + 20) == .success, let want else { return false }
+    let blue = stride(from: 0, to: want.count - 4, by: 4).contains { want[$0] > 200 && want[$0 + 2] < 100 }     // the frame's contents are there at all
+    return same == 40 && blue
+  }
+}
