@@ -11,6 +11,7 @@ public final class Engine: @unchecked Sendable {
   // All guarded by `lock`.
   private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [(job: () -> Void, keep: Bool)] = [], squares: [Square] = [], stopped = false, spent = 0.0, turns = 0, builder = false
   private let gate = NSCondition(); private var waiting = 0
+  private var asides: [() -> Void] = [], besides = false, breath: UInt64 = 0
   private let loader = OperationQueue(), loadLock = NSLock(); private var loads: [Painter.ImageRequest: (work: Operation, then: [(CGImage?) -> Void])] = [:]
   /// Building goes first for this long, so a square is drawn once with many layers instead of once per layer.
   static let buildTurn = 0.03
@@ -95,8 +96,18 @@ public final class Engine: @unchecked Sendable {
     if asked { access.unlock(); letOthersIn(); access.lock() }
   }
 
-  /// For jobs given to `run` that take a while: lets whoever waits have the document first.
-  public func breathe() { pause() }
+  // MARK: Beside the drawing
+  /// Work of some length that must not hold up anything on the screen: one piece after another, on a thread made for the first of them.
+  /// It has the document while it runs, and calls `breathe` often to give it up for a moment.
+  public func aside(_ job: @escaping () -> Void) {
+    lock.lock(); asides.append(job); let first = !besides; besides = true; lock.broadcast(); lock.unlock(); guard first else { return }
+    let t = Thread { [weak self] in while let job = self?.nextAside() { autoreleasepool { self?.turn(job) } } }; t.stackSize = 16 << 20; t.qualityOfService = .userInitiated; t.start() }
+  private func nextAside() -> (() -> Void)? { lock.lock(); defer { lock.unlock() }; while asides.isEmpty && !stopped { lock.wait() }; return stopped ? nil : asides.removeFirst() }
+  /// Draws for work of that kind only, as a picture can be half done when it breathes.
+  public private(set) lazy var second = Painter(sharing: painter)
+  public func breathe() {
+    pause(); guard DispatchTime.now().uptimeNanoseconds > breath + 1_500_000 else { return }
+    access.unlock(); usleep(50); letOthersIn(); access.lock(); breath = DispatchTime.now().uptimeNanoseconds }
   /// The same for a part that needs only files and pictures: others have the document until it is done.
   public func apart(_ f: () -> Void) { access.unlock(); f(); letOthersIn(); access.lock() }
 

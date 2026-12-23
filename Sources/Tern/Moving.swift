@@ -123,8 +123,8 @@ final class PlayMotion {
   func change(_ s: Player.Screen, _ area: CGRect, _ p: Plan?) {
     let c = s.canvas; guard let p else { c.invalidate(area); return }
     p.area = p.area.union(area); asked.append(p); let k = scale(c), v = view(s), start = Date(), pace = Pace(p.how), smart = Self.smart.contains(p.how.move)
-    engine.run(urgent: true) { [weak self, engine] in
-      let m = Mover(engine.painter, p.before, scale: k, view: v, within: max(0.15 - Date().timeIntervalSince(start), 0.02)), plain = m.look(engine).change(smart: smart, over: pace.over); var out: Motion?; engine.apart { out = Moving.ready(plain) }; let took = Date().timeIntervalSince(start) * 1000
+    engine.aside { [weak self, engine] in
+      let m = Mover(engine.second, p.before, scale: k, view: v, within: max(0.15 - Date().timeIntervalSince(start), 0.02)), plain = m.look(engine).change(smart: smart, over: pace.over); var out: Motion?; engine.apart { out = Moving.ready(plain) }; let took = Date().timeIntervalSince(start) * 1000
       DispatchQueue.main.async { guard let self, self.asked.contains(where: { $0 === p }) else { return }; self.asked.removeAll { $0 === p }; self.spent.append(took)
         if let out, c.superview != nil { self.lay(out, pace, s, ground: nil) } else { self.skipped += 1 }; c.invalidate(p.area) } } }
   private func lay(_ m: Motion, _ pace: Pace, _ s: Player.Screen, ground: CGColor?) {
@@ -161,8 +161,7 @@ final class PlayMotion {
       self.next = (a, b, a.canvas.origin, b.canvas.origin, c, self.ready(a, b, 0.8, ahead: true)) } }
   private func ready(_ a: Player.Screen, _ b: Player.Screen, _ most: Double, ahead: Bool = false) -> Turn {
     let t = Turn(), k = scale(b.canvas), o = a.canvas.origin, w = b.canvas.origin, v = view(b).union(view(a).offsetBy(dx: w.x - o.x, dy: w.y - o.y)), start = Date()
-    // After the squares of the new screen: that must be there whatever comes of this.
-    engine.run(urgent: false, keep: true) { [weak self, engine] in let q = Mover(engine.painter, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: ahead ? most : max(most - Date().timeIntervalSince(start), 0.01)); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; let plain = q.turn(to: b.stage); var m: Motion?; engine.apart { m = Moving.ready(plain) }
+    engine.aside { [weak self, engine] in let q = Mover(engine.second, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: ahead ? most : max(most - Date().timeIntervalSince(start), 0.01)); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; let plain = q.turn(to: b.stage); var m: Motion?; engine.apart { m = Moving.ready(plain) }
       DispatchQueue.main.async { t.motion = m; t.waiting = false; self?.spent.append(Date().timeIntervalSince(start) * 1000); if m == nil { self?.skipped += 1 } } }
     return t }
   func play(_ m: Motion, on s: Player.Screen, _ a: Link.Action) { let g = s.stage.page.p.background ?? [0.9, 0.9, 0.9]; lay(m, Pace(a), s, ground: CGColor(srgbRed: g[0], green: g[1], blue: g[2], alpha: 1)) }
@@ -178,14 +177,14 @@ final class PlayMotion {
     m.move(l, "position", out ? at : far, out ? far : at) }
   func open(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect, _ a: Link.Action) {
     let c = s.canvas; stir(); guard moves(a) else { c.invalidate(area); return }; opened[ObjectIdentifier(o.node)] = a; let k = scale(c), v = view(s), start = Date()
-    engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
+    engine.aside { [weak self, engine] in let pic = Mover(engine.second, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, s.stage.holds(o.node), c.superview != nil else { c.invalidate(area); return }; self.spent.append(Date().timeIntervalSince(start) * 1000)
         CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if let q = p.veil { m.move(q, "opacity", 0, 1) }; self.slide(m, p.over, a, v, out: false); if self.held != nil { m.layer.speed = 0 }; c.lay(m.layer); CATransaction.commit()
         // The canvas keeps showing the screen without it until it has arrived.
         self.pendingOver[ObjectIdentifier(m)] = { c.invalidate(area) }; self.follow(m, s) { [weak self] in self?.pendingOver.removeValue(forKey: ObjectIdentifier(m))?() } } } }
   func shut(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect) {
     let c = s.canvas; guard let a = opened.removeValue(forKey: ObjectIdentifier(o.node)), moves(a) else { settle(); c.invalidate(area); return }; let k = scale(c), v = view(s)
-    engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
+    engine.aside { [weak self, engine] in let pic = Mover(engine.second, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, c.superview != nil else { c.invalidate(area); return }
         self.settle(); CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if self.held != nil { m.layer.speed = 0 }; c.lay(m.layer); CATransaction.commit(); self.running.append((m, s)); c.invalidate(area)
         func go(_ t: Date) { guard self.running.contains(where: { $0.show === m }) else { return }; if !c.idle, Date().timeIntervalSince(t) < 0.4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { go(t) }; return }

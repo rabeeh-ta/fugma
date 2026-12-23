@@ -106,6 +106,7 @@ public final class Mover {
   // MARK: Pictures
   /// What a layer paints, in its own coordinates, without the wide margin that reading ahead needs.
   private func tight(_ n: Node, _ p: Props, _ kids: [Node], _ old: Bool, alone: Bool = false) -> CGRect {
+    _ = pause?()
     let id = ObjectIdentifier(n); if !old, !alone, let r = tights[id] { return r }
     let box = CGRect(origin: .zero, size: p.size ?? .zero), has = !(p.strokes ?? []).filter({ $0.visible }).isEmpty, w = p.strokeWeight ?? 0; var out: CGFloat = 1
     if has { out += p.type == "LINE" || p.type == "VECTOR" ? w * 5 : p.strokeAlign == 1 ? 0 : w }
