@@ -8,6 +8,7 @@ func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSinc
 let a = CommandLine.arguments
 var t = Date(); Trace.mark("start")
 if let v = ProcessInfo.processInfo.environment["SMALLEST"] { Painter.smallest = CGFloat(Double(v)!) }
+Painter.exactPlains = ProcessInfo.processInfo.environment["EXACT_PLAINS"] != nil
 if let k = ProcessInfo.processInfo.environment["TERN_KEPT"] { Kept.folder = URL(fileURLWithPath: k) }
 if a.count > 3, a[2] == "kepttest" { try keptTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 3, a[2] == "shadowcheck" { try shadowCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? Int(a[4])! : 40); exit(0) }
@@ -32,6 +33,9 @@ if a.count > 7, a[2] == "spin" { try spin(URL(fileURLWithPath: a[1]), Int(a[3])!
 if a.count > 4, a[2] == "quickcheck" { try quickCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 6, a.count > 6 ? a[6] : nil); exit(0) }
 if a.count > 4, a[2] == "tilesurvey" { try tileSurvey(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12, a.count > 6 ? a[6] : nil); exit(0) }
 if a.count > 4, a[2] == "screens" { try screenSurvey(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 3); exit(0) }
+if a.count > 4, a[2] == "drawspeed" { try drawSpeed(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 2); exit(0) }
+if a.count > 4, a[2] == "plaincheck" { try plainCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 6); exit(0) }
+if a.count > 6, a[2] == "drawsum" { try drawSum(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, Int(a[5])!, a[6]); exit(0) }
 if a.count > 3, a[1] == "pictures" { try pictures(a[2], a[3], a.count > 4 ? a[4] : nil); exit(0) }   // figtool pictures one.png other.png [out.png]
 if a.count > 2, a[1] == "damage" { try damage(a[2], a.count > 3 ? a[3] : nil) }   // figtool damage folder
 if a.count > 3, a[2] == "endure" { try endure(URL(fileURLWithPath: a[1]), Int(a[3])!) }

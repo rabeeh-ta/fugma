@@ -102,7 +102,7 @@ extension Painter {
     guard !r.isEmpty else { return true }
     func make() -> CGImage? {
       guard let s = surface(r) else { return nil }
-      s.concatenate(grid); body(s); if job.cancelled { return nil }
+      s.concatenate(grid); directly(s) { body(s) }; if job.cancelled { return nil }
       soften(s, e, n, grid, r, k); return s.makeImage()
     }
     let got = all ? shared(n, "layer", l, n.stamp, r, make) : make().map { ($0, r) }; if job.cancelled { return true }
@@ -133,7 +133,7 @@ extension Painter {
       if let g = job.ground { t.setFillColor(g); t.fill(r) }
       t.concatenate(grid)
       let before = (job.stop, job.reached, job.trail, job.around); job.stop = n; job.reached = false; job.trail = []; job.around = above
-      draw(root, t); let reached = job.reached; (job.stop, job.reached, job.trail, job.around) = before
+      directly(t) { draw(root, t) }; let reached = job.reached; (job.stop, job.reached, job.trail, job.around) = before
       guard reached, !job.cancelled else { return nil }
       soften(t, e, n, outer.concatenating(grid), r, k); return t.makeImage()
     }
@@ -165,12 +165,12 @@ extension Painter {
   /// Offset of a shadow in device pixels. It turns with the layer.
   private func shift(_ e: Effect, _ c: CGContext) -> CGSize { let m = c.ctm; return CGSize(width: e.offset.x * m.a + e.offset.y * m.c, height: e.offset.x * m.b + e.offset.y * m.d) }
   /// Draws only the shadow of what `body` paints, by painting it far outside the canvas.
-  private func shadowOnly(_ c: CGContext, _ e: Effect, _ px: CGFloat, _ area: CGRect, _ strength: CGFloat = 1, _ body: () -> Void) {
+  private func shadowOnly(_ c: CGContext, _ e: Effect, _ px: CGFloat, _ area: CGRect, _ strength: CGFloat = 1, _ body: (CGContext) -> Void) {
     let away = CGFloat(c.width) * 2 + 20000, o = shift(e, c), m = c.ctm
-    faded(c, e.color, strength, area.offsetBy(dx: e.offset.x, dy: e.offset.y).insetBy(dx: -e.radius * 1.5 - 2 / px, dy: -e.radius * 1.5 - 2 / px)) { q in
+    faded(c, e.color, strength, area.offsetBy(dx: e.offset.x, dy: e.offset.y).insetBy(dx: -e.radius * 1.5 - 2 / px, dy: -e.radius * 1.5 - 2 / px)) { c, q in
       c.setShadow(offset: CGSize(width: o.width + away, height: o.height), blur: e.radius * px, color: q)
       c.concatenate(m.concatenating(CGAffineTransform(translationX: -away, y: 0)).concatenating(m.inverted()))
-      body()
+      body(c)
     }
   }
   private func visibleSize(_ e: Effect, _ px: CGFloat) -> Bool { (e.radius + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread)) * px >= 1 }
@@ -262,18 +262,18 @@ extension Painter {
     let rest = stackedShadows(n, c, list, px, strength, { $0.spread != 0 && spreads ? grown(n, $0.spread) : whole }) { c, s in c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(s); c.fillPath(using: s === whole ? self.rule(n) : .winding) }
     c.restoreGState()
     for e in rest {
-      c.saveGState()
-      if !e.behind, strength < 0.996 { c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
+      c.saveGState(); let open = plain; defer { plain = open }
+      if !e.behind, strength < 0.996 { plain = nil; c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
       let cast = e.spread != 0 && Self.boxes.contains(p.type ?? "") ? grown(n, e.spread) : whole
       let paint = { (c: CGContext) in c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(cast); c.fillPath(using: cast === whole ? self.rule(n) : .winding) }
-      if !wideShadow(n, "drop", c, e, px, strength, cast.boundingBoxOfPath, paint) { shadowOnly(c, e, px, cast.boundingBoxOfPath, strength) { paint(c) } }
+      if !wideShadow(n, "drop", c, e, px, strength, cast.boundingBoxOfPath, paint) { shadowOnly(c, e, px, cast.boundingBoxOfPath, strength) { paint($0) } }
       c.restoreGState()
     }
   }
   func castImage(_ im: CGImage, _ r: CGRect, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
     let away = CGFloat(c.width) * 2 + 20000, o = shift(e, c)
     let far = e.radius * px * 1.5 + 2
-    onDevice(c) { faded(c, e.color, 1, r.offsetBy(dx: o.width, dy: o.height).insetBy(dx: -far, dy: -far)) { q in c.setShadow(offset: CGSize(width: o.width + away, height: o.height), blur: e.radius * px, color: q); c.draw(im, in: r.offsetBy(dx: -away, dy: 0)) } }
+    onDevice(c) { faded(c, e.color, 1, r.offsetBy(dx: o.width, dy: o.height).insetBy(dx: -far, dy: -far)) { c, q in c.setShadow(offset: CGSize(width: o.width + away, height: o.height), blur: e.radius * px, color: q); c.draw(im, in: r.offsetBy(dx: -away, dy: 0)) } }
   }
   /// A layer without a fill of its own casts the shadow of its contents.
   func contentsWithShadow(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat, _ body: (CGContext) -> Void) -> Bool {
@@ -286,7 +286,7 @@ extension Painter {
     if job.cancelled { return true }; if fine.isEmpty { body(c); return true }
     let far = fine.map(\.reach).max()! * px, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(n.extent.applying(c.ctm).integral)
     guard !r.isEmpty, let s = surface(r) else { return false }
-    s.concatenate(c.ctm); body(s); guard !job.cancelled, let im = s.makeImage() else { return true }
+    s.concatenate(c.ctm); directly(s) { body(s) }; guard !job.cancelled, let im = s.makeImage() else { return true }
     for e in fine { castImage(im, r, c, e, px) }
     onDevice(c) { c.draw(im, in: r) }; return true
   }
@@ -300,9 +300,9 @@ extension Painter {
     for e in fx where e.type == 0 && visibleSize(e, px) {
       guard let s = shape(n) else { continue }
       let hole = e.spread != 0 && Self.boxes.contains(n.p.type ?? "") ? grown(n, -e.spread) : s, pad = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread) + 10
-      c.saveGState(); c.addPath(s); c.clip(using: rule(n))
+      c.saveGState(); let open = plain; defer { plain = open }; clip(c, s, rule(n))
       let paint = { (c: CGContext) in c.addRect(s.boundingBox.insetBy(dx: -pad, dy: -pad)); c.addPath(hole); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath(using: .evenOdd) }
-      if !wideShadow(n, "inner", c, e, px, 1, s.boundingBox.insetBy(dx: -abs(e.offset.x), dy: -abs(e.offset.y)), paint) { shadowOnly(c, e, px, s.boundingBox) { paint(c) } }
+      if !wideShadow(n, "inner", c, e, px, 1, s.boundingBox.insetBy(dx: -abs(e.offset.x), dy: -abs(e.offset.y)), paint) { shadowOnly(c, e, px, s.boundingBox) { paint($0) } }
       c.restoreGState()
     }
   }
@@ -314,7 +314,7 @@ extension Painter {
   func noise(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
     guard let x = e.extra, let s = shape(n), x.density > 0 else { return }
     let cell = max(min(x.grain.x, x.grain.y), 0.1), many = x.noise == 0, share = Self.covered(x.density)
-    c.saveGState(); defer { c.restoreGState() }; c.addPath(s); c.clip(using: rule(n))
+    c.saveGState(); let open = plain; defer { c.restoreGState(); plain = open }; plain = nil; c.addPath(s); c.clip(using: rule(n))
     if cell * px < 0.6 {   // finer than the screen: what is left is an even tint
       let all = c.boundingBoxOfClipPath; if many { tint(c, [0.5, 0.5, 0.5, 1], x.opacity * share, all) } else { tint(c, e.color, share, all) }
       if x.noise == 2 { tint(c, x.second, share, all) }
