@@ -1,4 +1,4 @@
-# Tern progress
+# Fugma progress
 
 **Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 09:43.
 
@@ -32,7 +32,7 @@
 How many times faster than Figma this is isn't known yet: Figma hasn't been timed on the same files.
 
 ## Waiting for a screen session
-Tests that open Tern windows interrupt the person using this Mac, so they are saved up and run together, by the main session only.
+Tests that open Fugma windows interrupt the person using this Mac, so they are saved up and run together, by the main session only.
 
 | Part | What to check |
 |---|---|
