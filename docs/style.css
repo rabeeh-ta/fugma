@@ -1,4 +1,4 @@
-/* Paper, ink and one grey. The questions and the drawings do the work. */
+/* Paper, ink and one grey. The questions and the drawings do the work; the two logos are the only colour. */
 :root { --ink: #111; --ink-2: #555; --paper: #fff;
   --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; --mono: ui-monospace, Menlo, Consolas, monospace; }
 * { box-sizing: border-box; }
