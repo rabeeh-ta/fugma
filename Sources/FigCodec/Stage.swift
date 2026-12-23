@@ -50,7 +50,7 @@ public final class Stage {
     return try pairing(was, now).names[k] ?? k }
   func note(_ n: Node, _ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ depth: Int, _ loose: Bool, _ s: Scene) {
     if loose { loosened.insert(ObjectIdentifier(n)) } else { loosened.remove(ObjectIdentifier(n)) }
-    made[ObjectIdentifier(n)] = (Weak(n), key(i, scopes, inner), { [unowned s, weak self] in try s.build(i, scopes, depth, self) })
+    named[key(i, scopes, inner)] = Weak(n); made[ObjectIdentifier(n)] = (Weak(n), key(i, scopes, inner), { [unowned s, weak self] in try s.build(i, scopes, depth, self) })
   }
   private func own(_ n: Node) -> (key: Key, again: () throws -> Node)? { made[ObjectIdentifier(n)].flatMap { $0.node.node === n ? ($0.key, $0.again) : nil } }
   public func key(_ n: Node) -> Key? { own(n)?.key }
@@ -102,7 +102,10 @@ public final class Stage {
     while let c = k { if c.clips { r = r.intersection(c.pageFrame.insetBy(dx: -2, dy: -2)) }; k = c.parent }
     return r }
   /// The copy that has this key now.
-  public func copy(_ k: Key) -> Node? { for e in made.values where e.key == k { if let n = e.node.node, n.top === page { return n } }; return nil }
+  public func copy(_ k: Key) -> Node? { named[k]?.node.flatMap { $0.top === page ? $0 : nil } }
+  private var named: [Key: Weak] = [:]
+  /// Whether a layer is still part of what is on show.
+  public func holds(_ n: Node) -> Bool { n.top === page }
 
   // MARK: Under the pointer
   /// Layers under a point, each with those around it: the first way is the one on top, inside out.

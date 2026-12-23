@@ -112,3 +112,9 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 
 ### Keeping work safe
 - [ ] Local version history with names and restore
+
+## 10. Last step: let others install it
+- [ ] A disk image to download from GitHub Releases, with a link on the website
+- [ ] How to allow the app in System Settings (Privacy & Security, Open Anyway): in the installation window that opens with the download, since macOS blocks the app before it opens (not on the website)
+- [ ] A short welcome in the app the first time it opens
+- [ ] Decide about a paid Apple certificate, which takes the warning away

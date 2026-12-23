@@ -39,6 +39,16 @@ extension Driver {
     case "nonames": c.names.hidden = w[1] == "on"
     case "clip": log += "   clipboard: \(Share.board.string(forType: .string) ?? "nothing")\n"
     case "windowed": Browser.windowed = true
+    case "play":   // play [layer]: from that screen, or as ⇧Space does. Then: playmove x y, playclick x y, playwheel x y dy, playkey code, playstate, playshot
+      if w.count > 1 { c.selected = c.page.flatMap { p in editor.engine?.sync { p.children.flatMap { [$0] + ($0.p.type == "SECTION" ? $0.children : []) }.first { $0.index == Int(w[1])! } } } }; let t = Date(); b.play(); log += String(format: "   play: %@ in %.0f ms\n", b.player.map { "#\($0.now.stage.index)" } ?? "nothing", Date().timeIntervalSince(t) * 1000)
+    case "playmove": b.player?.move(CGPoint(x: Double(w[1])!, y: Double(w[2])!))
+    case "playclick": let p = CGPoint(x: Double(w[1])!, y: Double(w[2])!); b.player?.move(p); b.player?.down(p); b.player?.up(p)
+    case "playwheel": b.player?.wheel(CGPoint(x: Double(w[1])!, y: Double(w[2])!), CGPoint(x: 0, y: Double(w[3])!))
+    case "playback": b.player?.goBack()
+    case "playsize": b.player?.toggleSize()
+    case "playflash": b.player?.flash(2)
+    case "playclose": b.player?.close()
+    case "playstate": if let p = b.player { log += "   on #\(p.now.stage.index), kept \(p.kept), spots \(p.now.spots.count), sharp \(p.isReady), states \(p.stateTimes.map { String(format: "%.1f", $0) }), switches \(p.switchTimes.map { String(format: "%.1f", $0) })\n\(p.story)" } else { log += "   not playing\n" }
     case "answer": if let v = NSApp.modalWindow?.contentView { func all(_ v: NSView) -> [NSButton] { v.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? all($0) } }; log += "   alert: \(all(v).map(\.title))\n"; all(v).first { $0.title == w.dropFirst().joined(separator: " ") }?.performClick(nil) } else { log += "   no alert\n" }
     case "find": // what the open search panel lists
       if let v = Popup.current?.contentView?.subviews.first as? SearchPanel { log += "   search: \(v.note.stringValue) | rows \(v.box.list.kinds.count) | " + v.box.list.kinds.indices.prefix(7).map { let r = v.box.list.make($0); return r.title.prefix(30) + (r.detail.isEmpty ? "" : " <\(r.detail.prefix(20))>") }.joined(separator: "; ") + "\n" } else { log += "   no search panel\n" }

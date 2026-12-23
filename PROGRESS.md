@@ -2,6 +2,10 @@
 
 **Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 14:51.
 
+## Now: extras, one at a time
+1. **Play prototypes**: built and tested without a window; next a short test in the real app
+2. Then: compare two versions, comments, command panel, find and replace
+
 ## Done on 23 December
 | Part | State | In your app |
 |---|---|---|

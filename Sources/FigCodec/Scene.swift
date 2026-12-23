@@ -530,7 +530,8 @@ public final class Scene {
       case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g }
       default: break }
     }
-    for s in inner.reversed() { if var d = s.derived[s.path] { if s.loose { d = d.lettersOnly() }; if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d) } }
+    var drawnAt: CGSize?
+    for s in inner.reversed() { if var d = s.derived[s.path] { if s.loose { drawnAt = d.size; d = d.lettersOnly() }; if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d) } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
     var loose = false, names: [GUID: GUID]?
@@ -564,7 +565,7 @@ public final class Scene {
       node.p = q
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } }; let all = below; node.loader = (ids.count, { [unowned self, weak stage] in try self.build(counted: ids[$0], all, depth + 1, stage) }) }
+      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below; node.loader = (ids.count, { [unowned self, weak stage] in try self.build(counted: ids[$0], all, depth + 1, stage) }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.

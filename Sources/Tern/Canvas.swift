@@ -47,7 +47,7 @@ final class Canvas: NSView {
   var texting = false { didSet { hover(nil); drawSelection() } }
   /// Distances show without holding Option while the panel is for reading.
   var inspecting = false
-  let tile = CanvasLevel.tile, budget = 120
+  let tile = CanvasLevel.tile; var budget = 120
 
   override init(frame: NSRect) {
     super.init(frame: frame); fill(Look.ground); layer!.masksToBounds = true

@@ -47,6 +47,8 @@ func playTest(_ url: URL, _ seconds: Double, _ out: String?) throws {
 /// figtool file under node x y : the layers under a point of a screen, with their links
 func under(_ url: URL, _ i: Int, _ x: Double, _ y: Double) throws {
   let g = try Engine(url), s = g.scene, st = try Stage(s, screen: i, ground: s.pages[0])
+  func tree(_ n: Node, _ d: Int) { print(String(repeating: "  ", count: d) + "#\(n.index) \(n.p.type ?? "") '\(n.p.name ?? "")' seen \(n.p.visible ?? true) \(n.p.size ?? .zero) at \(n.p.transform?.tx ?? 0),\(n.p.transform?.ty ?? 0) fills \(n.p.fills?.count ?? -1) geo \(n.p.fillGeo?.count ?? -1)/\(n.p.strokeGeo?.count ?? -1) shows \(s.component(of: n) ?? -1)"); if d < 7 { for k in n.children { tree(k, d + 1) } } }
+  a: for w in st.ways(CGPoint(x: x, y: y)) { for n in w { for l in st.links(n) where l.event == .hover { if let t = l.actions.first?.target, let c = st.holder(n, t) { print("BEFORE"); tree(c, 0); if let z = try st.show(c, t) { print("AFTER"); tree(z.node, 0) }; break a } } } }
   for w in st.ways(CGPoint(x: x, y: y)) { print("way"); for n in w { print("  #\(n.index) \(n.p.type ?? "") clips \(n.clips) stack \(n.p.stack ?? 0) reversed \(n.p.flow?.reversed ?? false) at \(n.pageFrame) kids \(n.children.count)", st.links(n).map { "\($0.event) \($0.actions.map { "\("\($0.kind)".prefix(5)) \($0.target ?? -1)" })" }) } }
 }
 /// figtool file texts node… : the words inside these layers
