@@ -12,6 +12,19 @@ func looks(_ doc: FigDocument, _ scene: Scene, _ zip: Archive, _ a: [String]) th
   case "patterncheck":
     let all = try Painter.patternChecks(scene, zip); for (n, ok) in all { print(ok ? "pass" : "FAIL", n) }
     print(all.allSatisfy(\.1) ? "all passed" : "\(all.filter { !$0.1 }.count) failed")
+  case "bordersides":   // figtool file bordersides : how far stored border outlines reach in and out of boxes, in border widths
+    let nd = doc.schema.index["NodeChange"]!; var n: [String: Int] = [:]
+    for i in doc.nodes.indices { try autoreleasepool { let d = try doc.message.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: doc.nodes[i].upperBound, pos: doc.nodes[i].lowerBound); return try plain(doc.schema, nd, &r) as! Dict }
+      guard let g = d["strokeGeometry"] as? [Dict], !g.isEmpty, let z = d["size"] as? Dict, let w = d["strokeWeight"].map({ _ in d.num("strokeWeight") }), w > 0, let kind = d["type"] as? String else { return }
+      var lo = CGFloat.infinity, hi = -CGFloat.infinity, inner = -CGFloat.infinity; let W = CGFloat(z.num("x")), H = CGFloat(z.num("y"))
+      for q in g { guard let k = q["commandsBlob"] as? Int, let b = doc.outlineBytes(k).map([UInt8].init) else { continue }; var i = 0; let need = [0, 8, 8, 16, 24]
+        while i < b.count, Int(b[i]) < 5 { let c = need[Int(b[i])]; i += 1; guard i + c <= b.count else { break }
+          for o in stride(from: 0, to: c, by: 8) { func f(_ i: Int) -> CGFloat { CGFloat(Float(bitPattern: UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24)) }
+            let x = f(i + o), y = f(i + o + 4); lo = min(lo, x, y, W - x, H - y); if y > H * 0.4, y < H * 0.6 || H < 30 { hi = max(hi, min(x, W - x)) }; inner = max(inner, min(x, y, W - x, H - y)) }
+          i += c } }
+      let own = (d["borderStrokeWeightsIndependent"] as? Bool) == true
+      n["\(kind) \(d["strokeAlign"] as? String ?? "none")\(own ? " sides" : "") out \(String(format: "%.1f", -lo / CGFloat(w))) in \(String(format: "%.1f", min(inner / CGFloat(w), 9)))", default: 0] += 1 } }
+    for (k, v) in n.sorted(by: { $0.value > $1.value }).prefix(60) { print(v, k) }
   case "closeup": try closeup(scene, zip, Array(a[1...]))
   default: return false }
   return true
