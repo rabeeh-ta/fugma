@@ -183,8 +183,40 @@ extension Painter {
     c.saveGState(); c.translateBy(x: e.offset.x, y: e.offset.y); c.setAlpha(e.color[3] * strength); c.concatenate(grid.inverted()); c.interpolationQuality = .low; c.draw(im, in: r); c.restoreGState()
     return true
   }
+  /// Designers stack several soft shadows on one box. This blends them once into a single small picture. Returns the shadows that still have to be drawn.
+  private func stackedShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat, _ strength: CGFloat, _ cast: (Effect) -> CGPath, _ paint: (CGContext, CGPath) -> Void) -> [Effect] {
+    guard !Self.exactShadows else { return fx }
+    let wide = fx.filter { $0.radius / 2 * px > Self.sharpest }; guard wide.count > 1, wide.allSatisfy({ $0.behind == wide[0].behind }) else { return fx }
+    // Fine shadows lie on top of the wide ones only if they come later, so the order has to allow taking the wide ones first.
+    guard let last = fx.lastIndex(where: { $0.radius / 2 * px > Self.sharpest }), last == wide.count - 1 || fx.prefix(last + 1).allSatisfy({ $0.color.prefix(3) == wide[0].color.prefix(3) }) else { return fx }
+    let rest = fx.filter { $0.radius / 2 * px <= Self.sharpest }
+    let l = level(wide.map(\.radius).min()! / 2), grid = CGAffineTransform(scaleX: l, y: -l), paths = wide.map(cast)
+    let r = zip(wide, paths).reduce(CGRect.null) { $0.union($1.1.boundingBoxOfPath.offsetBy(dx: $1.0.offset.x, dy: $1.0.offset.y).insetBy(dx: -$1.0.radius * 1.5, dy: -$1.0.radius * 1.5)) }.applying(grid).insetBy(dx: -3, dy: -3).integral
+    guard !r.isNull, r.width * r.height <= Self.largest else { return fx }
+    let name = "stack" + wide.map { "\($0.radius),\($0.spread)" }.joined(separator: ";")
+    // The strongest it can get. The picture uses all its steps up to there, so faint shadows stay smooth.
+    let most = max(1 - wide.reduce(1) { $0 * (1 - $1.color[3] * strength) }, 0.001)
+    var im = kept(n, name, l, n.stamp)
+    if im == nil {
+      let w = Int(r.width), h = Int(r.height); var sum = [Float](repeating: 0, count: w * h * 4)      // blue, green, red, how much is covered
+      for (e, p) in zip(wide, paths) {
+        guard let s = surface(r) else { return fx }
+        s.saveGState(); s.concatenate(grid); s.translateBy(x: e.offset.x, y: e.offset.y); paint(s, p); s.restoreGState(); Self.blur(s, e.radius / 2 * l)
+        guard let d = s.data?.assumingMemoryBound(to: UInt32.self) else { return fx }
+        let row = s.bytesPerRow / 4, a = Float(e.color[3] * strength) / 255, tint = [Float(e.color[2]), Float(e.color[1]), Float(e.color[0]), 1]
+        sum.withUnsafeMutableBufferPointer { o in for y in 0..<h { for x in 0..<w {
+          let k = Float(d[y * row + x] >> 24) * a; if k == 0 { continue }; let i = (y * w + x) * 4; for j in 0..<4 { o[i + j] = o[i + j] * (1 - k) + tint[j] * k } } } }
+      }
+      guard let s = surface(r), let d = s.data?.assumingMemoryBound(to: UInt32.self) else { return fx }
+      let row = s.bytesPerRow / 4, up = Float(255 / most)
+      for y in 0..<h { for x in 0..<w { let i = (y * w + x) * 4; if sum[i + 3] == 0 { continue }; let q = (0..<4).map { UInt32(min(max(sum[i + $0] * up, 0), 255) + 0.5) }; let a = q[3]; d[y * row + x] = min(q[0], a) | min(q[1], a) << 8 | min(q[2], a) << 16 | a << 24 } }
+      im = s.makeImage(); if let im { keep(n, name, l, n.stamp, im) }
+    }
+    guard let im else { return fx }
+    c.saveGState(); c.setAlpha(most); c.concatenate(grid.inverted()); c.interpolationQuality = .low; c.draw(im, in: r); c.restoreGState(); return rest
+  }
   func dropShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
-    let list = fx.filter { $0.type == 1 && visibleSize($0, px) }; guard !list.isEmpty else { return }
+    let list = fx.filter { $0.type == 1 && visibleSize($0, px) && $0.color[3] > 0.001 }; guard !list.isEmpty else { return }
     let p = n.p, size = p.size ?? .zero, fills = (p.fills ?? []).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
     // A picture with see-through parts, or text, casts the shadow of what it shows.
     let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.type == 5 && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
@@ -211,7 +243,12 @@ extension Painter {
       let round = (p.radii ?? []).max() ?? 0, inside = CGRect(origin: .zero, size: size).insetBy(dx: round, dy: 0), other = CGRect(origin: .zero, size: size).insetBy(dx: 0, dy: round), seen = c.boundingBoxOfClipPath
       if inside.contains(seen) || other.contains(seen) { return }
     }
-    for e in list {
+    let spreads = Self.boxes.contains(p.type ?? "")
+    func outside() { c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
+    c.saveGState(); if !list[0].behind, strength < 0.996 { outside() }
+    let rest = stackedShadows(n, c, list, px, strength, { $0.spread != 0 && spreads ? grown(n, $0.spread) : whole }) { c, s in c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(s); c.fillPath(using: s === whole ? self.rule(n) : .winding) }
+    c.restoreGState()
+    for e in rest {
       c.saveGState()
       if !e.behind, strength < 0.996 { c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
       let cast = e.spread != 0 && Self.boxes.contains(p.type ?? "") ? grown(n, e.spread) : whole
