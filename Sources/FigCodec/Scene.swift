@@ -507,14 +507,19 @@ public final class Scene {
     /// Size of what is inside, and of where the instance sits, compared with how they were drawn.
     var inside: CGFloat = 1, outside: CGFloat = 1
     /// Components and slots being shown. One that holds itself is damage and would never end.
-    var open: [GUID] = [] }
+    var open: [GUID] = []
+    /// A prototype shows another state of another size here, so places and sizes worked out for the first one don't hold.
+    var loose = false
+    /// In another state, layers go by the ids they had in the first one, so that what a copy changes still reaches them.
+    var names: [GUID: GUID]? }
 
   /// Layers built for the page on show. Components inside components can multiply without end.
-  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node { guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth) }
-  func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
+  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth, stage) }
+  /// With a `stage`, component copies show the state they are in while a prototype plays.
+  func build(_ i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage? = nil) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
     if grown != 1 { p.enlarge(grown) }
-    let key = p.overrideKey ?? heads[i].guid; var slot: GUID?
+    let given0 = p.overrideKey ?? heads[i].guid, key = scopes.last?.names?[given0] ?? given0; var slot: GUID?
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
     for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
@@ -525,13 +530,16 @@ public final class Scene {
       case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g }
       default: break }
     }
-    for s in inner.reversed() { if var d = s.derived[s.path] { if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d) } }
+    for s in inner.reversed() { if var d = s.derived[s.path] { if s.loose { d = d.lettersOnly() }; if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d) } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
+    var loose = false, names: [GUID: GUID]?
+    if let stage, p.type == "INSTANCE" { (loose, names) = try stage.turn(i, &p, &given, scopes, inner, grown, self) }
     let node = Node(p, i); node.tally = tally; tally.add(1)
     node.insideInstance = !scopes.isEmpty
     guard depth < 64, depth == 0 || p.type != "CANVAS" else { return node }; let open = scopes.last?.open ?? []
     if p.type == "INSTANCE" {
+      stage?.note(node, i, scopes, inner, depth, loose, self)
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid], !open.contains(sid) else { return node }
       let sym = try load(si)
       var q = sym; q.guid = p.guid; q.type = "INSTANCE"; q.flow = q.flow?.inherited(); let inside = grown * (p.factor ?? 1)
@@ -554,9 +562,9 @@ public final class Scene {
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
       node.p = q
-      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
+      var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(counted: ids[$0], below, depth + 1) }) }
+      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } }; let all = below; node.loader = (ids.count, { [unowned self, weak stage] in try self.build(counted: ids[$0], all, depth + 1, stage) }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
@@ -564,7 +572,7 @@ public final class Scene {
       if let s = slot, open.contains(s) { return node }
       if let s = slot { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown, open: open + [s])) }
       let ids = kids[slot ?? heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self] in try self.build(counted: ids[$0], scopes, depth + 1) }) }
+      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self, weak stage] in try self.build(counted: ids[$0], scopes, depth + 1, stage) }) }
     }
     return node
   }

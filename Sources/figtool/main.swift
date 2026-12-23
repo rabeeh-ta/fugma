@@ -15,6 +15,9 @@ if a.count > 5, a[2] == "viewtest" { try viewTest(URL(fileURLWithPath: a[1]), In
 if a.count > 4, a[2] == "tilecost" { try tileCost(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Double(a[5])! : 40); exit(0) }
 if a.count > 4, a[2] == "parallel" { try parallelCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12); exit(0) }
 if a.count > 3, a[2] == "stress" { try stress(URL(fileURLWithPath: a[1]), Double(a[3])!); exit(0) }
+if a.count > 3, a[2] == "playtest" { try playTest(URL(fileURLWithPath: a[1]), Double(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
+if a.count > 5, a[2] == "under" { try under(URL(fileURLWithPath: a[1]), Int(a[3])!, Double(a[4])!, Double(a[5])!); exit(0) }
+if a.count > 3, a[2] == "texts" { try texts(URL(fileURLWithPath: a[1]), a[3...].map { Int($0)! }); exit(0) }
 if a.count > 2, a[2] == "threads" { threadsCheck(); exit(0) }
 if a.count > 2, a[2] == "patternthreads" { print(try Engine(URL(fileURLWithPath: a[1])).patternsMatch() ? "pass patterns drawn on several threads" : "FAIL patterns drawn on several threads"); exit(0) }
 if a.count > 5, a[2] == "edgesat" { try edgesAt(URL(fileURLWithPath: a[1]), Int(a[3])!, CGFloat(Double(a[4])!), CGFloat(Double(a[5])!), a.count > 6 ? CGFloat(Double(a[6])!) : 4); exit(0) }
@@ -44,6 +47,7 @@ if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool f
 if a.count > 2, try LayoutCheck(zip: zip, doc: doc, scene: scene).run(a) { exit(0) }   // figtool file layoutsurvey | layouttest ...
 if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, exports: see handover.swift
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
+if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }
 if a.count > 2, a[2] == "rootlook" { try rootLook(scene); exit(0) }

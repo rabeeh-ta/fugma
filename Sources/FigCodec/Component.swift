@@ -119,7 +119,7 @@ extension Scene {
   public func swap(_ n: Node, to: Int) throws -> Step { try hostStep(n) { s, _ in try exchange(n, to) } }
 
   /// Pairs the layers of two components: by the key that variants share, or else by names on the way down.
-  private func pairs(_ a: Int, _ b: Int) throws -> [GUID: GUID] {
+  func pairs(_ a: Int, _ b: Int) throws -> [GUID: GUID] {
     func list(_ i: Int) throws -> [(key: GUID, way: String)] { var out: [(GUID, String)] = []; func go(_ i: Int, _ way: String) throws { for k in inside(i) { let w = way + "/" + title(k) + "|" + kind(k); out.append((try key(k), w)); try go(k, w) } }; try go(i, ""); return out }
     let x = try list(a), y = try list(b), have = Set(y.map(\.key)); var free = y.filter { q in !x.contains { $0.key == q.key } }, out: [GUID: GUID] = [:]
     for e in x { if have.contains(e.key) { out[e.key] = e.key } else if let k = free.firstIndex(where: { $0.way == e.way }) { out[e.key] = free.remove(at: k).key } }
@@ -128,6 +128,11 @@ extension Scene {
     if ta.count == 1, tb.count == 1 { let k = try key(ta[0]); if out[k] == nil { out[k] = try key(tb[0]) } }
     return out
   }
+  /// Which property of `a` each property of `b` stands for.
+  func alikeDefs(_ a: Int, _ b: Int) -> [GUID: GUID] {
+    let from = allDefs(a); var out: [GUID: GUID] = [:]
+    for d in allDefs(b) { if let o = from.first(where: { $0.up != nil && $0.up == d.up }) ?? from.first(where: { $0.id == d.id }) ?? from.first(where: { $0.name == d.name && $0.type == d.type }) { out[d.id] = o.id } }
+    return out }
   private func exchange(_ n: Node, _ to: Int) throws {
     guard let old = component(of: n), old != to else { return }; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
     let (host, base) = try home(n); if let owner = host.p.type == "SYMBOL" ? host : host.ancestor("SYMBOL") { if owner.index == to { throw Refusal.nested }; try notNested([copyRecord(of: to)], in: owner) }
