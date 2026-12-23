@@ -52,10 +52,10 @@ extension Painter {
     func lay(_ c: CGContext, _ r: CGRect) {
       for y in g.rows(r) { for x in g.columns(r) where !job.cancelled {
         let o = g.place(x, y); guard CGRect(origin: o, size: g.copy).intersects(r) else { continue }
-        c.saveGState(); c.translateBy(x: o.x, y: o.y); c.scaleBy(x: p.scale, y: p.scale); if spills { c.clip(to: CGRect(origin: .zero, size: box.size)) }; c.translateBy(x: -box.minX, y: -box.minY); draw(n, c); c.restoreGState() } }
+        c.saveGState(); let open = plain; plain = nil; defer { plain = open }; c.translateBy(x: o.x, y: o.y); c.scaleBy(x: p.scale, y: p.scale); if spills { c.clip(to: CGRect(origin: .zero, size: box.size)) }; c.translateBy(x: -box.minX, y: -box.minY); draw(n, c); c.restoreGState() } }
     }
     let group = p.opacity < 1 || Self.blends[p.blend] != nil
-    if group { c.setAlpha(p.opacity); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.normal) }; defer { if group { c.endTransparencyLayer() } }
+    if group { plain = nil; c.setAlpha(p.opacity); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.normal) }; defer { if group { c.endTransparencyLayer() } }
     // Copies that touch would show hairlines between them, and very many take long. Those are drawn once, on whole pixels, and repeated.
     // The choice depends on the whole layer, so that tiles next to each other always agree.
     let cell = g.cell, few = size.width / g.step.width * size.height / g.step.height <= 64, apart = w.gap.x > 0 && w.gap.y > 0

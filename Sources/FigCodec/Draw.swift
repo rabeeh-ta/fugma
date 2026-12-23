@@ -5,7 +5,7 @@ import ImageIO
 public final class Painter {
   let scene: Scene, archive: Archive
   let stores: Stores; var images: NSCache<NSString, CGImage> { stores.images }      // safe to use from any thread
-  var job = Job()
+  var job = Job(); let desk = Desk(); var plain: Plain?
   /// How strong the canvas paints by itself just now, and the colours used, see Tint.
   var veil: CGFloat = 1, dots: [UInt32: CGImage] = [:]
   public var skipped: [String: Int] = [:], drawn = 0
@@ -25,7 +25,8 @@ public final class Painter {
   /// A text layer being typed in. The window draws it instead.
   public weak var hiding: Node?
   func path(_ blob: Int) -> CGPath? {
-    if let p = stores.path(blob) { return p }
+    if let p = desk.paths[blob] { return p }
+    if let p = stores.path(blob) { if job.fetch != nil { desk.paths[blob] = p }; return p }
     guard blob >= 0 else { return nil }
     let old = blob < scene.doc.blobs.count, out = CGMutablePath()
     guard let own = old ? scene.doc.message : scene.doc.blobRecord(blob) else { return nil }
@@ -60,7 +61,7 @@ public final class Painter {
   public typealias Decoded = [ImageRequest: CGImage?]
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
   /// `root` is what is being drawn. While the background of a see-through layer is drawn, `stop` is that layer: everything from there on is left out.
-  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, cancelled = false
+  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), wanted: ((ImageRequest) -> Void)?, hurry = false, pause: (() -> Bool)?, cancelled = false
     var root: Node?, stop: Node?, skip: Node?, reached = false, ground: CGColor?
     /// For copies: gets the contents of one, or says that its layer has changed. Layers being drawn, from the page down, and those around `stop`.
     var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0
@@ -79,10 +80,12 @@ public final class Painter {
   }
 
   func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
-    let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, adjust: adjust)
+    var side = pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048
+    if side > 128, let own = stores.side(name), own > 0, own < side { side = Self.sides.first { $0 >= own } ?? side }     // see `decoded`
+    let r = ImageRequest(name: name, side: side, adjust: adjust)
     if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
     if let i = images.object(forKey: r.key) { job.held[r] = i; return i }
-    job.missing.insert(r); return nil
+    if job.missing.insert(r).inserted { job.wanted?(r) }; return nil
   }
   /// How many images are decoded at once. More was no faster on an M1.
   static let decoders = 6
@@ -101,7 +104,26 @@ public final class Painter {
     }
     return out
   }
-  func decoded(_ r: ImageRequest) -> CGImage? { images.object(forKey: r.key) ?? autoreleasepool { decode(r) } }
+  func decoded(_ r: ImageRequest) -> CGImage? {
+    if let i = images.object(forKey: r.key) { return i }
+    // Asked for larger than it is, an image comes at its own size. So all sizes from there up are one and the same picture, which is decoded and held once.
+    let own = side(of: r.name); guard own > 0, own < r.side, let least = Self.sides.first(where: { $0 >= own }), least < r.side else { return once(r) }
+    return once(ImageRequest(name: r.name, side: least, adjust: r.adjust))
+  }
+  static let sides = [128, 256, 512, 1024, 2048]
+  /// When several threads want the same picture, one of them decodes it.
+  private func once(_ r: ImageRequest) -> CGImage? {
+    let k = "image \(r.key)" as NSString
+    while !stores.claim(k) { if let i = images.object(forKey: r.key) { return i } }
+    defer { stores.release(k) }; return images.object(forKey: r.key) ?? autoreleasepool { decode(r) }
+  }
+  /// The longer side of an image, from its head. 0 when it can't be read.
+  private func side(of name: String) -> Int {
+    if let n = stores.side(name) { return n }
+    let n: Int = autoreleasepool { guard let d = try? archive.view("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return 0 }
+      return max(p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0) }
+    stores.keep(n, name); return n
+  }
   private func decode(_ r: ImageRequest) -> CGImage? {
     guard let d = try? archive.view("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
       var i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
@@ -112,7 +134,10 @@ public final class Painter {
   static let blends: [Int: CGBlendMode] = [2: .darken, 3: .multiply, 4: .plusDarker, 5: .colorBurn, 6: .lighten, 7: .screen, 8: .plusLighter, 9: .colorDodge, 10: .overlay,
     11: .softLight, 12: .hardLight, 13: .difference, 14: .exclusion, 15: .hue, 16: .saturation, 17: .color, 18: .luminosity]
   let space = CGColorSpace(name: CGColorSpace.sRGB)!
-  func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor { CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])! }
+  func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor {
+    let k = SIMD4(Double(c[0]), Double(c[1]), Double(c[2]), Double(c[3] * o)); if let q = desk.colors[k] { return q }
+    let q = CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])!; if desk.colors.count > 500 { desk.colors = [:] }; desk.colors[k] = q; return q
+  }
 
   func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize) {
     if measuring { let t = DispatchTime.now().uptimeNanoseconds; defer { if DispatchTime.now().uptimeNanoseconds - t > 1_000_000 { var n = 0; shape.applyWithBlock { _ in n += 1 }; costs["outline of \(n) parts, \(shape.boundingBox.applying(c.ctm).integral.size)", default: 0] += Double(DispatchTime.now().uptimeNanoseconds - t) / 1e9 } }
@@ -122,7 +147,7 @@ public final class Painter {
       c.saveGState(); defer { c.restoreGState() }
       if let b = Self.blends[p.blend] { c.setBlendMode(b) }
       if p.type == 0 { paint(c, shape, evenOdd ? .evenOdd : .winding, p.color, p.opacity, blended: Self.blends[p.blend] != nil); continue }
-      c.addPath(shape); c.clip(using: evenOdd ? .evenOdd : .winding)
+      let open = plain; defer { plain = open }; clip(c, shape, evenOdd ? .evenOdd : .winding); if p.blend > 1 { plain = nil }
       let w = max(size.width, 0.001), h = max(size.height, 0.001)
       switch p.type {
       case 1, 2, 3, 4:
@@ -171,11 +196,12 @@ public final class Painter {
     c.saveGState(); defer { c.restoreGState() }
     c.concatenate(t)
     drawn += 1; job.trail.append(n); defer { job.trail.removeLast() }
-    if let b = Self.blends[p.blend ?? 0] { c.setBlendMode(b) }
+    let open = plain; defer { plain = open }
+    if let b = Self.blends[p.blend ?? 0] { c.setBlendMode(b); plain = nil }
     let group = (p.opacity ?? 1) < 1 || Self.blends[p.blend ?? 0] != nil
     let simple = group && plain(n)
     let before = veil; defer { veil = before }; veil = 1
-    if simple { veil = Self.blends[p.blend ?? 0] != nil ? min(p.opacity ?? 1, 0.9999) : p.opacity ?? 1; c.setAlpha(veil) } else if group { timed("group") { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(in: n.extent, auxiliaryInfo: nil); c.setBlendMode(.normal) } }
+    if simple { veil = Self.blends[p.blend ?? 0] != nil ? min(p.opacity ?? 1, 0.9999) : p.opacity ?? 1; c.setAlpha(veil) } else if group { plain = nil; timed("group") { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(in: n.extent, auxiliaryInfo: nil); c.setBlendMode(.normal) } }
     defer { if group, !simple { timed("group") { c.endTransparencyLayer() } } }
     let fx = page ? [] : (p.effects ?? []).filter { $0.visible && (own || $0.type == 1 || $0.type == 2) }
     if !own, fx.isEmpty { return contents(n, c, px) }
@@ -225,14 +251,20 @@ public final class Painter {
   private func contents(_ n: Node, _ c: CGContext, _ px: CGFloat) {
     let p = n.p, size = p.size ?? .zero
     if p.type != "BOOLEAN_OPERATION", n.hasChildren, p.type == "CANVAS" || max(size.width, size.height) * px >= Self.smallest {
-      c.saveGState()
-      if n.clips { if let s = shape(n) { timed("clip") { c.addPath(s); c.clip(using: rule(n)) } } else { c.clip(to: CGRect(origin: .zero, size: size)) } }
+      c.saveGState(); let open = plain; defer { plain = open }
+      if n.clips { timed("clip") { if let s = shape(n) { clip(c, s, rule(n)) } else { clip(c, CGPath(rect: CGRect(origin: .zero, size: size), transform: nil), nil) } } }
       var masked: Masked?
-      for k in n.stacked(kids(n)) {
+      let list = kids(n)
+      if n.isCopy, job.stop == nil, !list.isEmpty, let (list, spots) = n.placed {
+        let seen = c.boundingBoxOfClipPath, m = c.ctm, d = m.a * m.d - m.b * m.c
+        if !seen.isEmpty { for s in spots where !s.misses(seen, d) { draw(list[s.at], c); if job.cancelled { break } } }
+        c.restoreGState(); return
+      }
+      for k in n.stacked(list) {
         if k.p.mask == true, k.p.visible != false {
           if let m = masked { end(m, c) }
           masked = begin(k, c)
-        } else if let m = masked { if let into = m.into { draw(k, into) } } else { draw(k, c) }
+        } else if let m = masked { if let into = m.into { if into === c { draw(k, c) } else { directly(into) { draw(k, into) } } } } else { draw(k, c) }
       }
       if let m = masked { end(m, c) }
       c.restoreGState()
@@ -292,18 +324,23 @@ public final class Painter {
     }
   }
   /// Renders with the images at hand and reports the ones that are not decoded yet.
-  /// `fetch` gets the contents of a copied layer.
-  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
-    pass(page, region, scale, Job(held: held, pause: pause, fetch: fetch, source: source))
+  /// `fetch` gets the contents of a copied layer. `wanted` hears of each missing image at once, so its decoding need not wait for the rest of the picture.
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil, wanted: ((ImageRequest) -> Void)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(held: held, wanted: wanted, pause: pause, fetch: fetch, source: source))
   }
   func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))
-    guard w > 0, h > 0, w * h < 100_000_000, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+    // Squares for the screen come one after the other in one size. Anything else gets a canvas of its own.
+    let slab = j.fetch != nil && !Self.exactPlains ? stores.slabs.get(w, h, space) : nil; var kept = false; defer { if let slab, !kept { stores.slabs.back(slab) } }
+    guard w > 0, h > 0, w * h < 100_000_000, let c = slab?.canvas ?? CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
     // A pause can let another picture be drawn in the middle of this one.
     let outer = job; job = j; defer { job = outer }
+    let era = stores.era; if desk.era != era { desk.era = era; desk.strokes = [:]; desk.paths = [:] }     // only filled by painters that draw copies
     let ground = color((page.p.background ?? [0.9, 0.9, 0.9]).prefix(3) + [1]); job.root = page; job.ground = ground
+    c.saveGState(); defer { c.restoreGState() }
     c.setFillColor(ground); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -region.minX, y: -region.minY)
-    draw(page, c); return job.cancelled ? nil : c.makeImage().map { ($0, job.missing, job.held) }
+    directly(c) { draw(page, c) }; if job.cancelled { return nil }
+    if let im = slab?.image() { kept = true; return (im, job.missing, job.held) }; return c.makeImage().map { ($0, job.missing, job.held) }
   }
 }

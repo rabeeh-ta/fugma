@@ -117,7 +117,7 @@ extension Scene {
       var w = Writer(); w.uint(all.count); for (d, r) in zip(all, l) { var v = Writer(); v.uint(r.blob); w.d.append(try rewrite("Path", d, ["commandsBlob": v.d])) }; ch[k] = w.d }
     if !ch.isEmpty { let keep = n.p; try patch(n.index, ch); n.p = keep }
   }
-  private func outline(_ i: Int, _ kx: CGFloat, _ ky: CGFloat) -> Data? {
+  func outline(_ i: Int, _ kx: CGFloat, _ ky: CGFloat) -> Data? {
     guard let d = doc.blobRecord(i) else { return nil }
     return try? d.withUnsafeBytes { raw in
       var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), out = Data(d); _ = try r.varuint()

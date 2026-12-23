@@ -11,7 +11,7 @@ public final class Engine: @unchecked Sendable {
   // All guarded by `lock`.
   private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [(job: () -> Void, keep: Bool)] = [], squares: [Square] = [], stopped = false, spent = 0.0, turns = 0, builder = false
   private let gate = NSCondition(); private var waiting = 0
-  private let loader = OperationQueue(), loadLock = NSLock(); private var loads: [Painter.ImageRequest: [(CGImage?) -> Void]] = [:]
+  private let loader = OperationQueue(), loadLock = NSLock(); private var loads: [Painter.ImageRequest: (work: Operation, then: [(CGImage?) -> Void])] = [:]
   /// Building goes first for this long, so a square is drawn once with many layers instead of once per layer.
   static let buildTurn = 0.03
   /// Squares drawn at once: one for each fast core.
@@ -114,11 +114,11 @@ public final class Engine: @unchecked Sendable {
     while q.live(), !isStopped {
       letOthersIn(); access.lock(); let page = q.page.copyForDrawing(note); painter.hiding = self.painter.hiding; access.unlock()
       // nil also when a layer changed after the copy was made: then again, with a new copy.
-      guard let d = painter.draft(page, q.region, scale: q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }, source: { [unowned self] in source($0) }) else { continue }
+      guard let d = painter.draft(page, q.region, scale: q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }, source: { [unowned self] in source($0) }, wanted: { [unowned self] in loadLock.lock(); start($0, q.rank); loadLock.unlock() }) else { continue }
       if d.missing.isEmpty { return q.done(.final(d.image)) }
       if q.held.isEmpty { q.done(.draft(d.image)) }
       // `held` keeps every image of the earlier passes, so each pass needs fewer and this ends.
-      return load(d.missing) { [weak self] got in self?.add(Square(rank: q.rank, page: q.page, region: q.region, scale: q.scale, held: d.held.merging(got) { $1 }, live: q.live, done: q.done)) }
+      return load(d.missing, q.rank) { [weak self] got in self?.add(Square(rank: q.rank, page: q.page, region: q.region, scale: q.scale, held: d.held.merging(got) { $1 }, live: q.live, done: q.done)) }
     }
     q.done(.cancelled)
   }
@@ -136,20 +136,22 @@ public final class Engine: @unchecked Sendable {
   }
   /// What has to be known about a layer before anything drawn from a copy of it can be on screen.
   private func note(_ n: Node) { painter.note(n) }
-  /// Decodes away from the drawing thread. Tiles that share an image share the work.
-  private func load(_ list: Set<Painter.ImageRequest>, _ done: @escaping (Painter.Decoded) -> Void) {
+  /// Decodes away from the drawing thread. Squares that share an image share the work.
+  private func load(_ list: Set<Painter.ImageRequest>, _ rank: Int, _ done: @escaping (Painter.Decoded) -> Void) {
     var left = list.count, got: Painter.Decoded = [:]     // guarded by loadLock
     loadLock.lock(); defer { loadLock.unlock() }
-    for r in list {
-      let arrived: (CGImage?) -> Void = { got.updateValue($0, forKey: r); left -= 1; if left == 0 { done(got) } }
-      if loads[r] != nil { loads[r]!.append(arrived); continue }
-      loads[r] = [arrived]
-      loader.addOperation { [weak self, painter] in
-        let im = painter.decoded(r)
-        guard let self else { return }
-        loadLock.lock(); defer { loadLock.unlock() }
-        for f in loads.removeValue(forKey: r) ?? [] { f(im) }
-      }
+    for r in list { start(r, rank); loads[r]!.then.append { got.updateValue($0, forKey: r); left -= 1; if left == 0 { done(got) } } }
+  }
+  /// Begins decoding an image if nobody has yet. What is in view goes before what is only being prepared. Only while holding `loadLock`.
+  private func start(_ r: Painter.ImageRequest, _ rank: Int) {
+    let first: Operation.QueuePriority = rank < Self.ahead ? .high : .low
+    if let l = loads[r] { if first == .high, l.work.queuePriority != .high { l.work.queuePriority = .high }; return }
+    let work = BlockOperation { [weak self, painter] in
+      let im = painter.decoded(r)
+      guard let self else { return }
+      loadLock.lock(); defer { loadLock.unlock() }
+      for f in loads.removeValue(forKey: r)?.then ?? [] { f(im) }
     }
+    work.queuePriority = first; loads[r] = (work, []); loader.addOperation(work)
   }
 }

@@ -9,7 +9,7 @@ public enum EffectChange { case add(Int), remove(Int), clear, kind(Int, Int), vi
 extension Scene {
   private func f(_ v: CGFloat...) -> Data { var w = Writer(); for x in v { w.float(x) }; return w.d }
   private func u(_ v: Int) -> Data { var w = Writer(); w.uint(v); return w.d }
-  private func knows(_ type: String, _ field: String) -> Bool { (try? fieldID(type, field)) != nil }
+  func knows(_ type: String, _ field: String) -> Bool { (try? fieldID(type, field)) != nil }
   private func some(_ type: String, _ ch: [String: Data?]) -> [String: Data?] { ch.filter { knows(type, $0.key) } }
   private func list(_ d: Data?, _ type: String) throws -> [Data] {
     guard let d, let t = doc.schema.index[type] else { return [] }

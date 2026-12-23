@@ -45,6 +45,8 @@ final class Canvas: NSView {
   /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
   var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
   var texting = false { didSet { hover(nil); drawSelection() } }
+  /// Guides in view, for lining layers up with.
+  var guideEdges: () -> (x: [CGFloat], y: [CGFloat])? = { nil }
   /// Distances show without holding Option while the panel is for reading.
   var inspecting = false
   let tile = CanvasLevel.tile; var budget = 120
@@ -240,12 +242,14 @@ final class Canvas: NSView {
     let size = "\(Field.text(Double(f.width))) × \(Field.text(Double(f.height)))", bw = CGFloat(size.count) * 6.6 + 12
     badge.string = size; badge.isHidden = arranger.moving; badge.frame = CGRect(x: r.midX - bw / 2, y: r.maxY + 7, width: bw, height: 17)
 let knobs = CGMutablePath()
-    if selection.allSatisfy(canResize) { for k in Self.grips where (k.x != 0.5 || r.width > 30) && (k.y != 0.5 || r.height > 30) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
+    if selection.allSatisfy(canPull) { for k in Self.grips where (k.x != 0.5 || r.width > 30) && (k.y != 0.5 || r.height > 30) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
     handle.path = knobs
   }
 static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Frames arranged in a grid keep their size, since Tern can't redo a grid.
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
+  func canPull(_ n: Node) -> Bool { arranger.scaling ? !n.insideInstance && engine?.scene.obstacle(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
   /// The innermost frame under a point, where a new shape should go.
   func container(_ p: CGPoint) -> Node? {
     engine?.peek { kids in var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(kids(n)).reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
