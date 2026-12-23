@@ -71,7 +71,9 @@ extension Scene {
   }
   /// Changes the look of part of the text, or of all of it when `r` is nil.
   public func restyle(_ m: inout TextModel, _ r: Range<Int>?, _ c: TextChange) throws {
-    if try adorn(&m, r?.isEmpty == true ? nil : r, c) { return }
+    // A caret stands for its own paragraph in lists, and for the whole text in the rest.
+    let lists: Bool; switch c { case .list, .indent: lists = true; default: lists = false }
+    if try adorn(&m, r?.isEmpty == true && !lists ? nil : r, c) { return }
     switch c {
     case .alignH(let v): m.alignH = v; m.layer["textAlignHorizontal"] = uint(v); return
     case .alignV(let v): m.alignV = v; m.layer["textAlignVertical"] = uint(v); return
