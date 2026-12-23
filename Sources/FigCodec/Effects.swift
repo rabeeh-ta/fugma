@@ -141,7 +141,7 @@ extension Painter {
   /// The same for many areas, looking up those layers once.
   public func affected(_ l: [CGRect]) -> [CGRect] {
     let all = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }; if all.count != glass.count { glass = glass.filter { $0.value.node != nil } }
-    return l.map { affected($0, all) }
+    return l.map { woven(affected($0, all)) }
   }
   private func affected(_ r: CGRect, _ all: [(CGRect, CGFloat)]) -> CGRect {
     var r = r, left = all, more = true
@@ -234,7 +234,7 @@ extension Painter {
     func add(_ s: CGPath) { if strength < 0.996, p.strokeAlign != 2, !whole.isEmpty { whole = whole.union(s) } else { let m = CGMutablePath(); m.addPath(whole); m.addPath(s); whole = m } }
     if !fills.isEmpty, let s = shape(n) { whole = s; strength = 1 - fills.reduce(1) { $0 * (1 - $1.cover) } }
     if !strokes.isEmpty, fills.isEmpty || p.strokeAlign != 1 {
-      for g in p.strokeGeo ?? [] { if let s = path(n, g) { add(s) } }
+      for g in p.strokeGeo ?? [] { if let s = path(n, g) { add(fills.isEmpty ? borderShape(n, s) : s) } }
       strength = max(strength, 1 - strokes.reduce(1) { $0 * (1 - $1.cover) })
     }
     guard !whole.isEmpty, strength > 0.004 else { return }

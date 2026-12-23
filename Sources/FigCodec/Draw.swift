@@ -8,14 +8,14 @@ public final class Painter {
   let images = NSCache<NSString, CGImage>()      // safe to use from any thread
   var job = Job()
   let softs = { let c = NSCache<NSString, Soft>(); c.totalCostLimit = 48 << 20; return c }()   // blurred pictures, see Effects
-  var glass: [ObjectIdentifier: Glass] = [:]
+  var glass: [ObjectIdentifier: Glass] = [:], woven: [ObjectIdentifier: Woven] = [:]
   public var skipped: [String: Int] = [:], drawn = 0
   public init(_ s: Scene, _ a: Archive) { scene = s; archive = a; images.totalCostLimit = 128 << 20 }
   /// ImageIO takes tens of milliseconds to set itself up on first use, so start that while the file is being read.
   static let warmUp: Void = DispatchQueue.global(qos: .userInitiated).async {
     if let s = CGImageSourceCreateWithData(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")! as CFData, nil) { _ = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary) }
   }
-  public func trim() { paths = [:]; softs.removeAllObjects(); glass = [:]; images.removeAllObjects() }
+  public func trim() { paths = [:]; softs.removeAllObjects(); glass = [:]; woven = [:]; images.removeAllObjects() }
 
   /// A text layer being typed in. The window draws it instead.
   public weak var hiding: Node?
@@ -55,7 +55,7 @@ public final class Painter {
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
   /// `root` is what is being drawn. While the background of a see-through layer is drawn, `stop` is that layer: everything from there on is left out.
   struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, apart: ((() -> Void) -> Void)?, cancelled = false
-    var root: Node?, stop: Node?, reached = false, ground: CGColor? }
+    var root: Node?, stop: Node?, reached = false, ground: CGColor?, weaving: [GUID] = [] }
 
   func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
     let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, adjust: adjust)
@@ -123,12 +123,13 @@ public final class Painter {
         } else if p.scaleMode == 3 { r.size = CGSize(width: iw * p.scale * tileScale(p, iw), height: ih * p.scale * tileScale(p, iw)) }
         else { let s = p.scaleMode == 1 ? min(w / iw, h / ih) : max(w / iw, h / ih); r = CGRect(x: (w - iw * s) / 2, y: (h - ih * s) / 2, width: iw * s, height: ih * s) }
         c.translateBy(x: 0, y: r.minY + r.maxY); c.scaleBy(x: 1, y: -1); c.draw(im, in: r, byTiling: p.scaleMode == 3)
+      case 8: pattern(p, size, c)
       default: skipped["paint type \(p.type)", default: 0] += 1 }
     }
   }
   public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION", "ELLIPSE"]
   func tileScale(_ p: Paint, _ w: CGFloat) -> CGFloat { p.imageWidth > 0 && w > 0 ? p.imageWidth / w : 1 }
-  private func heavy(_ g: PathRef) -> Bool { let b = scene.doc.blobs; return b.indices.contains(g.blob) && b[g.blob].count > 32 << 10 }
+  func heavy(_ g: PathRef) -> Bool { let b = scene.doc.blobs; return b.indices.contains(g.blob) && b[g.blob].count > 32 << 10 }
   public func draw(_ n: Node, _ c: CGContext) {
     if n === hiding { return }
     if job.cancelled || job.reached { return }
@@ -194,8 +195,9 @@ public final class Painter {
       c.restoreGState()
     }
     if page { return }
+    if (p.fills ?? []).contains(where: { $0.type == 8 }) || (p.strokes ?? []).contains(where: { $0.type == 8 }) { weaves(n) }
     if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
-    for g in p.strokeGeo ?? [] { if let s = path(n, g) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } }
+    storedBorder(n, c)
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
     if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }

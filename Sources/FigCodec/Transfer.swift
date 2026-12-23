@@ -83,12 +83,12 @@ public final class Parcel {
 }
 
 private final class Packer: Carrier {
-  let scene: Scene, nodeDef: Int, paintDef: Int
+  let scene: Scene, nodeDef: Int, paintDef: Int, slotDef: Int
   var blobs = Set<Int>(), hashes = Set<String>(), symbols: [Int] = [], seen = Set<Int>()
   let styles = ["styleIdForFill": ("fillPaints", "fillPaints"), "styleIdForStrokeFill": ("fillPaints", "strokePaints"), "styleIdForEffect": ("effects", "effects"), "styleIdForGrid": ("layoutGrids", "layoutGrids"), "styleIdForText": ("", "")]
   static let words: Set<String> = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "paragraphSpacing", "paragraphIndent"]
   static let bound: Set<String> = ["variableConsumptionMap", "variableModeBySetMap", "prototypeInteractions", "ancestorPathBeforeDeletion", "libraryMoveInfo"]
-  init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; super.init(s.doc.schema, s.doc.schema) }
+  init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; slotDef = s.doc.schema.index["SlotContentId"] ?? -1; super.init(s.doc.schema, s.doc.schema) }
   override func guid(_ g: GUID, _ field: String) throws -> GUID { if let i = scene.byGUID[g], scene.typeNames[scene.heads[i].type] == "SYMBOL", seen.insert(i).inserted { symbols.append(i) }; return g }
   override func blob(_ i: Int) throws -> Int { blobs.insert(i); return i }
   override func picture(_ h: Data) { hashes.insert(h.map { String(format: "%02x", $0) }.joined()) }
@@ -109,6 +109,9 @@ private final class Packer: Carrier {
       if let c = color, let f = from.defs[def].fields.first(where: { $0.name == "color" }) { w.uint(f.id); for v in [c[0], c[1], c[2], alpha] { w.float(v) } }
       w.uint(0); return true
     }
+    if def == slotDef {   // layers put into a slot of a copy are kept apart from it, on the same hidden page as components
+      var q = r; for (f, at) in try parts(def, &q) where f.type == guidDef { var v = Reader(r.base, count: r.count, pos: at); if let i = scene.byGUID[try v.guid()], seen.insert(i).inserted { symbols.append(i) } }
+      return false }
     guard def == nodeDef else {
       // A property set from a variable: drop the link, its plain value is stored beside it.
       return false }

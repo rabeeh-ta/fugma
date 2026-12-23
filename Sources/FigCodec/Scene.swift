@@ -4,7 +4,7 @@ import CoreGraphics
 
 public typealias GUID = UInt64
 public struct Paint { public init() {}; public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
-  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]? }
+  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]?, pattern: Pattern? }
 public struct Effect { public init() {}; public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
   public var spread: CGFloat = 0, behind = false, extra: EffectExtra? }
 public struct PathRef { public var blob = -1, evenOdd = false }
@@ -286,7 +286,7 @@ public final class Scene {
       try each(.NodeChange, &r, body) }
   }
   func paint(_ r: inout Reader) throws -> Paint {
-    var p = Paint()
+    var p = Paint(); func woven() -> Pattern { if let w = p.pattern { return w }; let w = Pattern(); p.pattern = w; return w }; var gap: CGPoint?
     try each(.Paint, &r) { n, r in switch n {
       case .type: p.type = try r.varuint()
       case .color: p.color = try r.color()
@@ -300,8 +300,15 @@ public final class Scene {
       case .scale: p.scale = try r.float()
       case .originalImageWidth: p.imageWidth = CGFloat(try r.varuint())
       case .paintFilter: p.adjust = try self.adjustments(&r)
+      case .sourceNodeId: woven().source = try r.guid()
+      case .spacing: let v = try r.float(); woven().gap = CGPoint(x: v, y: v)      // older files have one gap for both ways
+      case .patternSpacing: gap = try r.point()
+      case .patternTileType: woven().kind = try r.varuint()
+      case .horizontalAlignment: woven().across = try r.varuint()
+      case .verticalAlignment: woven().down = try r.varuint()
       case .image: try each(.Image, &r) { n, r in if n == .hash { p.image = try r.hex() } }
       default: break } }
+    if p.type != 8 { p.pattern = nil } else if let gap { woven().gap = gap }
     if let g = p.colorVar, let v = variable(g) {
       // The layer keeps its own opacity, unless its stored colour is from before the variable became see-through.
       let old = zip(v.prefix(3), p.color).contains { abs($0 - $1) > 0.004 } && p.opacity == 1 && p.color[3] == 1
@@ -432,8 +439,8 @@ public final class Scene {
       case .frameMaskDisabled: p.noClip = try r.bool()
       case .resizeToFit: p.resizeToFit = try r.bool()
       case .mask: p.mask = try r.bool()
-      case .overrideKey: p.overrideKey = try r.guid()
-      case .overriddenSymbolID: p.swapped = try r.guid()
+      case .overrideKey: let g = try r.guid(); if g != .max { p.overrideKey = g }     // the largest id stands for none
+      case .overriddenSymbolID: let g = try r.guid(); if g != .max { p.swapped = g }
       case .styleID: p.styleID = try r.varuint()
       case .styleIdForFill: p.fillStyle = try self.style(&r)
       case .styleIdForStrokeFill: p.strokeStyle = try self.style(&r)
