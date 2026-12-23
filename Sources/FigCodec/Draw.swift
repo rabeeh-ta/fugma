@@ -158,7 +158,13 @@ public final class Painter {
     guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
     // Most layers of a page are too small or lie elsewhere: find out before touching the canvas.
     let size = p.size ?? .zero, page = p.type == "CANVAS", t = p.transform ?? .identity, m = c.ctm, px = sqrt(abs((m.a * m.d - m.b * m.c) * (t.a * t.d - t.b * t.c)))
-    if !page, max(size.width, size.height) * px < 0.75 || !c.boundingBoxOfClipPath.intersects(n.extent.applying(t)) { return }
+    // The extent is a generous guess until everything inside has been read. What is painted must not depend on that: even a layer that lies wholly outside
+    // the clip leaves a trace in a pixel that both cover in part. So a layer that only might reach in through its contents paints nothing itself.
+    var own = true
+    if !page {
+      let seen = c.boundingBoxOfClipPath; if max(size.width, size.height) * px < 0.75 || !seen.intersects(n.extent.applying(t)) { return }
+      if n.hasChildren, p.copies == nil, !seen.intersects(n.ownExtent.applying(t)) { own = false; if n.clips { return }; if n.needsSettling, !ready(n) || !seen.intersects(n.extent.applying(t)) { return } }
+    }
     c.saveGState(); defer { c.restoreGState() }
     c.concatenate(t)
     drawn += 1; job.trail.append(n); defer { job.trail.removeLast() }
@@ -168,7 +174,8 @@ public final class Painter {
     let before = veil; defer { veil = before }; veil = 1
     if simple { veil = Self.blends[p.blend ?? 0] != nil ? min(p.opacity ?? 1, 0.9999) : p.opacity ?? 1; c.setAlpha(veil) } else if group { timed("group") { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(in: n.extent, auxiliaryInfo: nil); c.setBlendMode(.normal) } }
     defer { if group, !simple { timed("group") { c.endTransparencyLayer() } } }
-    let fx = page ? [] : (p.effects ?? []).filter(\.visible)
+    let fx = page ? [] : (p.effects ?? []).filter { $0.visible && (own || $0.type == 1 || $0.type == 2) }
+    if !own, fx.isEmpty { return contents(n, c, px) }
     // Copies lie over each other from the first up.
     if let list = p.copies { let at = list.flatMap { $0.places(size) }; layers(n, c, px, fx); for t in at where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
     if fx.isEmpty { return layers(n, c, px, fx) }
@@ -206,7 +213,14 @@ public final class Painter {
       timed("inner") { innerShadows(n, c, fx, px) }
       for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, px) } else if e.type == 4 || e.type == 5 || e.type == 6 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
     }
-    if p.type != "BOOLEAN_OPERATION", n.hasChildren, page || max(size.width, size.height) * px >= Self.smallest {
+    contents(n, c, px)
+    if page { return }
+    if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
+    for g in p.strokeGeo ?? [] { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } }
+  }
+  private func contents(_ n: Node, _ c: CGContext, _ px: CGFloat) {
+    let p = n.p, size = p.size ?? .zero
+    if p.type != "BOOLEAN_OPERATION", n.hasChildren, p.type == "CANVAS" || max(size.width, size.height) * px >= Self.smallest {
       c.saveGState()
       if n.clips { if let s = shape(n) { timed("clip") { c.addPath(s); c.clip(using: rule(n)) } } else { c.clip(to: CGRect(origin: .zero, size: size)) } }
       var masked: Masked?
@@ -219,9 +233,6 @@ public final class Painter {
       if let m = masked { end(m, c) }
       c.restoreGState()
     }
-    if page { return }
-    if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
-    for g in p.strokeGeo ?? [] { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } }
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
     if measuring { timed("text") { measuring = false; text(n, c, size); measuring = true }; return }

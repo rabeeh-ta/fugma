@@ -150,15 +150,21 @@ public final class Node {
   deinit { tally?.add(-1) }
   init(_ p: Props, _ i: Int) { self.p = p; index = i; isCopy = false; serial = Serial.next() }
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
+  private var base: CGRect {
+    let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
+    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
+    if let list = p.copies { let s = r; for t in list.flatMap({ $0.places(p.size ?? .zero) }) { r = r.union(s.applying(t)) } }
+    return r
+  }
+  /// Shadows and blurs also spread whatever the contents paint outside the box.
+  private func spread(_ r: CGRect) -> CGRect { var r = r; for e in p.effects ?? [] where e.visible && e.type != 3 { let d = e.reach; r = r.insetBy(dx: -d, dy: -d) }; return r }
+  /// What this layer can paint without its contents. Unlike `extent` it never depends on what has been read so far.
+  var ownExtent: CGRect { spread(base) }
   /// Everything this layer can paint, in its own coordinates.
   public var extent: CGRect {
     if isCopy { return Latch.with(serial) { cachedExtent ?? .zero } }
     if let e = cachedExtent { return e }
-    let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
-    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
-    if let list = p.copies { let s = r; for t in list.flatMap({ $0.places(p.size ?? .zero) }) { r = r.union(s.applying(t)) } }
-    // Shadows and blurs also spread whatever the contents paint outside the box.
-    func spread(_ r: CGRect) -> CGRect { var r = r; for e in p.effects ?? [] where e.visible && e.type != 3 { let d = e.reach; r = r.insetBy(dx: -d, dy: -d) }; return r }
+    var r = base
     if !loaded {   // unknown contents may overflow: be generous, and do not remember the guess
       if !clips { r = r.insetBy(dx: -r.width / 2 - 200, dy: -r.height / 2 - 200) }
       return spread(r)
