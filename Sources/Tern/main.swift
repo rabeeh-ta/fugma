@@ -427,7 +427,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let n else { work.keep([]); showKnobs(); showSizes(); return }
     work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); return }
-    panel { [self] in details(n); copyPanel(n); showKnobs() }; aligns.isHidden = !canAlign(n)
+    panel { [self] in details(n); copyPanel(n); makingPanel(n); showKnobs() }; aligns.isHidden = !canAlign(n)
     kind.stringValue = n.isGroup ? "Group" : ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component copy", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "BOOLEAN_OPERATION": "Combined shape"][n.p.type ?? ""] ?? "Layer"
     let ok = !n.insideInstance, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
@@ -470,7 +470,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func commit(_ k: String, _ text: String) {
     guard let one = canvas.selected, !one.insideInstance || ["Opacity", "Radius"].contains(k) else { return }
-    if k == "Name" { apply(one, .rename(text)); return }
+    if k == "Name" { rename(one, text); return }
     guard let d = Double(text) else { fill(one); return }
     let v = CGFloat(d)
     change { [self] n in let t = n.p.transform ?? .identity, s = n.p.size ?? .zero; switch k {
@@ -622,7 +622,7 @@ final class App: NSObject, NSApplicationDelegate {
       ("Bring to Front", #selector(Editor.toFront), "]", [.command, .option], editor), ("Bring Forward", #selector(Editor.bringForward), "]", .command, editor), ("Send Backward", #selector(Editor.sendBackward), "[", .command, editor), ("Send to Back", #selector(Editor.toBack), "[", [.command, .option], editor),
       ("Align Left", #selector(Editor.alignLeft), "", .command, editor), ("Align Centre", #selector(Editor.alignMiddleAcross), "", .command, editor), ("Align Right", #selector(Editor.alignRight), "", .command, editor), ("Align Top", #selector(Editor.alignTop), "", .command, editor), ("Align Middle", #selector(Editor.alignMiddleDown), "", .command, editor), ("Align Bottom", #selector(Editor.alignBottom), "", .command, editor),
       ("Space Evenly Across", #selector(Editor.spaceAcross), "", .command, editor), ("Space Evenly Down", #selector(Editor.spaceDown), "", .command, editor), ("Show or Hide", #selector(Editor.toggleShown), "h", [.command, .shift], editor)])
-    menu("Component", [("Go to Main Component", #selector(Editor.goToMain), "", .command, editor), ("Reset All Changes", #selector(Editor.resetCopies), "", .command, editor), ("Detach", #selector(Editor.detachCopies), "b", [.command, .option], editor)])
+    menu("Component", [("Make Component", #selector(Editor.makeComponent), "k", [.command, .option], editor), ("Combine as Variants", #selector(Editor.combineVariants), "", .command, editor), ("Add Variant", #selector(Editor.addVariant), "", .command, editor), ("Go to Main Component", #selector(Editor.goToMain), "", .command, editor), ("Reset All Changes", #selector(Editor.resetCopies), "", .command, editor), ("Detach", #selector(Editor.detachCopies), "b", [.command, .option], editor)])
     menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()

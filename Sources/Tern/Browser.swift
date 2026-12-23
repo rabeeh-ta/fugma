@@ -44,7 +44,7 @@ final class Browser: NSObject {
     c.addObserver(forName: NSView.frameDidChangeNotification, object: e.canvas, queue: .main) { [weak self] _ in if self?.showing != nil { self?.place() } }
     e.canvas.postsFrameChangedNotifications = true
     e.canvas.keepInside = { [weak self] in self?.keepInside() }; e.canvas.onAdvance = { [weak self] in self?.flip(1) }
-    library.go = { [weak self] in self?.go(to: $0) }; mode.pick = { [weak self] in self?.pickMode($0) }
+    library.go = { [weak self] in self?.go(to: $0) }; wireParts(); mode.pick = { [weak self] in self?.pickMode($0) }
   }
   func show(_ v: NSView) { if editor.window.contentView !== shell { shell.frame = editor.window.contentView?.bounds ?? .zero; editor.window.contentView = shell }; shell.show(v); shell.layoutSubtreeIfNeeded() }
   /// Called once, when the editor has built its panels. `panels` disappear when panels are hidden.

@@ -357,7 +357,7 @@ extension Scene {
         do {
           var m = try textModel(t); let was = m, k = try swapped(&m, what); guard k > 0, !m.same(as: was) else { lost(p, "It has changed since it was found"); continue }
           if let why = stuck(t, m, m.missingFonts) { throw Refusal(message: why) }
-          _ = try changeText(t) { s in try s.write(t, m, tied: true); for o in l.dropFirst() { if try !s.relay(o) { throw Refusal(message: "Another text with the same words can't be changed") } }; if l.count > 1, let h = t.outer { try s.renew(h) } }
+          _ = try changeText(t) { s in try s.write(t, m); for o in l.dropFirst() { if try !s.relay(o) { throw Refusal(message: "Another text with the same words can't be changed") } }; if l.count > 1, let h = t.outer { try s.renew(h) } }
           changed.insert(t.index); out.layers += 1; out.hits += k; out.done.append(p.id)
         } catch let e as Refusal { var q = p; q.reason = e.message; out.refused.append(q) } catch let e as FigError { var q = p; if case .badSchema(let w) = e, w.hasPrefix("font") { q.reason = "A font isn't on this Mac" } else { q.reason = "This text can't be arranged here" }; out.refused.append(q) }
       }

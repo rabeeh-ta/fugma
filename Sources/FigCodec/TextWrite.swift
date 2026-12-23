@@ -119,17 +119,16 @@ extension Scene {
     return CGPoint(x: (old.width - new.width) * [0, 0.5, 1, 0][min(m.alignH, 3)], y: 0)
   }
   /// Writes changed text: the characters and their styles, and everything that is worked out from them. Other fields are copied as they were.
-  /// `tied`: a component's text keeps its property, whose default words follow. Otherwise it lets go of it, and copies with their own words show the new ones.
-  public func write(_ n: Node, _ m: TextModel, tied: Bool = false) throws {
+  /// A component's text keeps its property, whose default words follow. So copies with their own words keep those.
+  public func write(_ n: Node, _ m: TextModel) throws {
     guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }
     if let r = recorder { note(n, r) }
     guard let l = TextLayout(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
     let f = try merged(n), was = try textModel(f), changed = was.chars != m.chars
     var ch = m.layer
     if changed || was.ids != m.ids || was.raw != m.raw { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
-    for (k, v) in try unlink(f, changed && !n.insideInstance ? m.unlinked.union(["TEXT_DATA"]) : m.unlinked) { ch[k] = v }
-    if tied, changed, !n.insideInstance, let d = linked(n, "TEXT_DATA"), let t = ch["textData"], let t {
-      ch["parameterConsumptionMap"] = nil; if let v = try unlink(f, m.unlinked)["parameterConsumptionMap"] { ch["parameterConsumptionMap"] = v }; try setDefault(d, of: n.index, from: was.text, to: t) }
+    for (k, v) in try unlink(f, m.unlinked) { ch[k] = v }
+    if changed, !n.insideInstance, let d = linked(n, "TEXT_DATA"), let t = ch["textData"], let t { try setDefault(d, of: n.index, from: was.text, to: t) }
     ch["derivedTextData"] = try derived(m, l, f["derivedTextData"])
     if changed, let a = f["autoRename"], a != Data([0]) { ch["name"] = string(Self.name(m.text)) }
     let old = n.p.size ?? .zero, by = shift(m, from: old, to: l.size, in: n.parent)

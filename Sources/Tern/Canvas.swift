@@ -240,7 +240,7 @@ let knobs = CGMutablePath()
   }
 static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Frames arranged in a grid keep their size, since Tern can't redo a grid.
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE", "INSTANCE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
   func canPull(_ n: Node) -> Bool { arranger.scaling ? !n.insideInstance && engine?.scene.obstacle(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
   /// The innermost frame under a point, where a new shape should go.
