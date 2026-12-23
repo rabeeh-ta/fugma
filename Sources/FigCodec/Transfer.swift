@@ -199,7 +199,8 @@ extension Scene {
       let new = c.components.filter { !there.contains($0.head.guid) }
       if !new.isEmpty {
         let own = Set(c.components.map(\.head.guid)), top = new.filter { !own.contains($0.head.parent) }, attic = try attic(s), spots = Dictionary(uniqueKeysWithValues: zip(top.map(\.head.guid), newOrders(inRecord: attic, top.count)))
-        listRecords(try new.map { l in try spots[l.head.guid].map { try add(l, parent: attic, order: $0) } ?? add(l, parent: nil, order: l.head.order) })
+        let at = try new.map { l in try spots[l.head.guid].map { try add(l, parent: attic, order: $0) } ?? add(l, parent: nil, order: l.head.order) }
+        listRecords(at); for i in at { pasted[i] = doc.edits[i] }
       }
       let roots = Dictionary(uniqueKeysWithValues: c.roots.enumerated().map { ($1.guid, $0) })
       let at = try c.layers.map { l in

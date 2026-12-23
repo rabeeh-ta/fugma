@@ -239,6 +239,8 @@ public final class Scene {
   public var made: Int { tally.value }; let tally = Tally(); static let most = 400_000
   /// Which ids here stand for ones in other files that layers were pasted from.
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
+  /// Components from another file as they arrived. Until one is changed, the outlines stored in its copies are still right.
+  var pasted: [Int: Data] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
   /// Letter outlines added since opening: font and glyph -> number.
   var outlineNumbers: [String: Int] = [:], lineBlobs: [Data: Int] = [:]
@@ -510,13 +512,12 @@ public final class Scene {
     if p.type == "INSTANCE" {
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid], !open.contains(sid) else { return node }
       let sym = try load(si)
-      if let was = try load(i).symbol, was != sid { try forget(was, of: i, &p, inner) }
       var q = sym; q.guid = p.guid; q.type = "INSTANCE"; let inside = grown * (p.factor ?? 1)
       if inside != 1 { q.enlarge(inside) }
       if let a = q.size, let b = p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01 { q.fillGeo = nil; q.strokeGeo = nil }   // drawn for another size
       // A copy's record repeats the look of its component as it was when the file was saved. What really differs is among its overrides,
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
-      if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
+      if sid == p.symbol, doc.edits[si] == nil || doc.edits[si] == pasted[si] { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
       q.mask = p.mask; q.absolute = p.absolute; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t; q.size = p.size

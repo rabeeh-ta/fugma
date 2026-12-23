@@ -123,7 +123,13 @@ struct Arranging {
     let z3 = try Archive(URL(fileURLWithPath: out)), d3 = try FigDocument(canvas: z3.read("canvas.fig")!), s3 = try Scene(d3), p3 = try s3.page(0), again = Painter(s3, z3)
     let end = signature(s2, p2), reopened = signature(s3, p3); t.check("reopened page is the same", agree(end, reopened))
     for (n, im) in made { let k = min(1, 700 / max(n.p.size!.width, n.p.size!.height)), g = s2.heads[n.index].guid, m = p3.children.first { s3.heads[$0.index].guid == g }
-      let d = m.flatMap { difference(im, shot(again, $0, k)) }; t.check("looks the same after reopening \(n.p.name ?? "") \(d.map { "\($0)" } ?? "")", (d?.0 ?? 1) < 0.0002) }
+      let back = m.flatMap { shot(again, $0, k) }, d = difference(im, back)
+      if let d, d.0 >= 0.0002, let dir = ProcessInfo.processInfo.environment["FIG_DIFF"], let im, let back { save(im, "\(dir)/reopen-was.png"); save(back, "\(dir)/reopen-now.png")
+        if let src = picks.first(where: { $0.p.name == n.p.name }), let o = shot(from, src, k) { print("  original/pasted", difference(o, im) as Any, "original/reopened", difference(o, back) as Any); save(o, "\(dir)/reopen-orig.png") }
+        if let f = shot(Painter(s2, z2), n, k) { print("  pasted, drawn afresh/pasted", difference(f, im) as Any, "afresh/reopened", difference(f, back) as Any) }
+        if let q = try? s2.page(0).children.first(where: { $0.index == n.index }), let f = shot(Painter(s2, z2), q, k) { print("  pasted, read afresh/pasted", difference(f, im) as Any, "/reopened", difference(f, back) as Any) }
+      }
+      t.check("looks the same after reopening \(n.p.name ?? "") \(d.map { "\($0)" } ?? "")", (d?.0 ?? 1) < 0.0002) }
     t.check("layers already in the file are unchanged", d2.nodes.indices.allSatisfy { d3.message[d3.nodes[$0]] == d2.message[d2.nodes[$0]] })
     t.check("outlines already in the file are unchanged", d2.blobs.indices.allSatisfy { d3.message[d3.blobs[$0]] == d2.message[d2.blobs[$0]] })
     t.check("pages are the same", s3.pages.count == s2.pages.count)

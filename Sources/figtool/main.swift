@@ -10,6 +10,7 @@ var t = Date(); Trace.mark("start")
 if a.count > 3, a[2] == "shadowcheck" { try shadowCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? Int(a[4])! : 40); exit(0) }
 if a.count > 5, a[2] == "viewtest" { try viewTest(URL(fileURLWithPath: a[1]), Int(a[3])!, a[4], CGFloat(Double(a[5])!)); exit(0) }
 if a.count > 4, a[2] == "tilecost" { try tileCost(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Double(a[5])! : 40); exit(0) }
+if a.count > 3, a[1] == "pictures" { try pictures(a[2], a[3], a.count > 4 ? a[4] : nil); exit(0) }   // figtool pictures one.png other.png [out.png]
 if a.count > 2, a[1] == "damage" { try damage(a[2], a.count > 3 ? a[3] : nil) }   // figtool damage folder
 if a.count > 3, a[2] == "endure" { try endure(URL(fileURLWithPath: a[1]), Int(a[3])!) }
 if a.count > 2, a[2] == "listwait" { try listwait(URL(fileURLWithPath: a[1])) }

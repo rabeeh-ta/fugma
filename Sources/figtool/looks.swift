@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import FigCodec
 
 /// Tools for checking by eye that designs look as they were made.
@@ -61,4 +62,15 @@ private func closeup(_ scene: Scene, _ zip: Archive, _ a: [String]) throws {
     let f = n.pageFrame, r = v[3] == 0 ? f : CGRect(x: f.minX + v[1], y: f.minY + v[2], width: v[3], height: v[4]); painter.skipped = [:]
     guard let im = painter.render(page, r, scale: v[0]) else { print("cannot draw", job); continue }
     save(im, job[0]); print(job[0], "\(Int(f.width))x\(Int(f.height))", painter.skipped) }
+}
+/// figtool pictures one.png other.png [out.png] : where two pictures differ, by blocks of 40 pixels, and a picture of the differences made stronger
+func pictures(_ a: String, _ b: String, _ out: String?) throws {
+  func load(_ p: String) -> CGImage? { CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.map(plainCopy) }
+  guard let x = load(a), let y = load(b), x.width == y.width, x.height == y.height else { print("sizes differ or not readable"); return }
+  let p = bytes(x), q = bytes(y), row = x.bytesPerRow; var levels = [Int](repeating: 0, count: 256), blocks: [Int: Int] = [:]
+  var d = [UInt8](repeating: 255, count: p.count)
+  for v in 0..<x.height { for u in 0..<x.width { let o = v * row + u * 4; var m = 0; for k in 0..<3 { let e = abs(Int(p[o + k]) - Int(q[o + k])); m = max(m, e); d[o + k] = UInt8(max(0, 255 - e * 8)) }; levels[m] += 1; if m > 8 { blocks[v / 40 * 1000 + u / 40, default: 0] += 1 } } }
+  print("same:", levels[0], "| by 1-2:", levels[1] + levels[2], "| 3-8:", levels[3...8].reduce(0, +), "| more:", levels[9...].reduce(0, +), "| worst", levels.lastIndex { $0 > 0 } ?? 0)
+  if !blocks.isEmpty { print("blocks (x,y):", blocks.keys.sorted().prefix(40).map { "\($0 % 1000 * 40),\($0 / 1000 * 40)" }.joined(separator: " ")) }
+  if let out, let g = CGDataProvider(data: Data(d) as CFData), let im = CGImage(width: x.width, height: x.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: x.colorSpace!, bitmapInfo: x.bitmapInfo, provider: g, decode: nil, shouldInterpolate: false, intent: .defaultIntent) { save(im, out) }
 }
