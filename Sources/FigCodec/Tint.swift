@@ -33,7 +33,8 @@ extension Painter {
     if Self.exactTints || !blended && veil == 1 && q[3] * alpha >= 1 { c.addPath(s); c.setFillColor(color(q, alpha)); c.fillPath(using: rule); return }
     var r = CGRect.zero; let m = c.ctm
     if s.isRect(&r), m.b == 0 && m.c == 0 || m.a == 0 && m.d == 0 {
-      if max(r.width, r.height) * max(abs(m.a), abs(m.b)) < Self.smallTint { return tint(c, q, alpha, r, exactly: true) }
+      // Thinner than a pixel, a picture would be moved to the nearest one.
+      let k = max(abs(m.a), abs(m.b)); if max(r.width, r.height) * k < Self.smallTint, min(r.width, r.height) * k >= 1 { return tint(c, q, alpha, r, exactly: true) }
       c.clip(to: r); return tint(c, q, alpha, c.boundingBoxOfClipPath)
     }
     c.addPath(s); if c.isPathEmpty { return }; c.clip(using: rule)

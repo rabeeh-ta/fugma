@@ -7,6 +7,7 @@ import FigCodec
 func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSince(t) * 1000) }
 let a = CommandLine.arguments
 var t = Date(); Trace.mark("start")
+if let v = ProcessInfo.processInfo.environment["SMALLEST"] { Painter.smallest = CGFloat(Double(v)!) }
 if let k = ProcessInfo.processInfo.environment["TERN_KEPT"] { Kept.folder = URL(fileURLWithPath: k) }
 if a.count > 3, a[2] == "kepttest" { try keptTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 3, a[2] == "shadowcheck" { try shadowCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? Int(a[4])! : 40); exit(0) }

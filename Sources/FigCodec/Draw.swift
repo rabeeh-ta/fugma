@@ -145,8 +145,8 @@ public final class Painter {
       default: skipped["paint type \(p.type)", default: 0] += 1 }
     }
   }
-  /// The contents of anything smaller than this many pixels are left out. It must not depend on what has been read so far, or neighbouring squares would differ.
-  static let smallest: CGFloat = 4
+  /// The contents of anything smaller than this many pixels are left out. Half as much would have twice as many layers read when a large page opens. It must not depend on what has been read so far, or neighbouring squares would differ.
+  nonisolated(unsafe) public static var smallest: CGFloat = 6
   public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION", "ELLIPSE"]
   func tileScale(_ p: Paint, _ w: CGFloat) -> CGFloat { p.imageWidth > 0 && w > 0 ? p.imageWidth / w : 1 }
   public func draw(_ n: Node, _ c: CGContext) {
@@ -248,7 +248,7 @@ public final class Painter {
       }
       if !y.isNaN { bars.append(CGRect(x: x0, y: y - big * 0.5, width: x1 - x0, height: big * 0.5)) }
       if Self.exactTints { c.setFillColor(color(f.color, f.opacity * 0.4)); c.fill(bars); return }
-      c.saveGState(); for b in bars { tint(c, f.color, f.opacity * 0.4, b, exactly: true) }; c.restoreGState(); return
+      c.saveGState(); for b in bars { paint(c, CGPath(rect: b, transform: nil), .winding, f.color, f.opacity * 0.4, blended: false); c.restoreGState(); c.saveGState() }; c.restoreGState(); return
     }
     guard n.p.glyphs != nil else { skipped["text without outlines", default: 0] += 1; return }
     let table = n.p.styleTable ?? [:], base = n.p.fills ?? []
