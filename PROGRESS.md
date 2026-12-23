@@ -1,6 +1,6 @@
 # Fugma progress
 
-**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 14:13.
+**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 14:32.
 
 ## Now: coding, no windows
 | Part | State | In your app |
@@ -10,6 +10,7 @@
 | Pages, shadows, gradients, lines and arrows | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Shortcuts, wording, saving when closing, the name Fugma, new icon | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Damaged files, keyboard use, fewer pauses | Combined and passing every test that needs no window; waiting for the screen session | No |
+| Speed on every page, drawing on several cores | Combined and passing every test that needs no window; one core and several draw the same | No |
 | Border thickness, sizes inside copies, emoji, pattern fills, pasting into other files | Combined and passing every test that needs no window; borders compared by eye | No |
 | Frames that grow with their contents | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Editing inside component copies | Combined and passing every test that needs no window; waiting for the screen session | No |
@@ -23,14 +24,14 @@
 4. SSH setup, together.
 
 ## Speed goals
-| What | Now | Goal |
-|---|---|---|
-| Open the 42 MB file, fully drawn | about 0.44 s | 0.3 s |
-| Open the 255 MB file, fully drawn | about 0.96 s | 0.7 s |
-| Slowest known screen gets sharp (was 14 to 16 s) | 0.2 to 0.6 s, next update | 0.1 to 0.2 s |
-| Rough picture on that screen (was blank) | 0.08 to 0.26 s, next update | 0.03 s |
-| Movement while scrolling and zooming | 60 frames a second, none late in tests | Keep it |
-| Clicks and edits | some still 0.02 to 0.1 s | under 0.016 s |
+Measured without a window on an 8 GB M1 Mac, 23 December.
+
+| What | At the start of the day | Now | Goal |
+|---|---|---|---|
+| Slowest known screen gets sharp | 14 to 16 s | 0.34 s, again 0.1 s | 0.2 s, again 0.1 s |
+| Rough picture on that screen | blank | 0.18 s, again 0.03 s | 0.03 s |
+| 42 MB file: page showing, fully drawn | not measured, 0.9 s | 0.3 s, 1.16 s | 0.15 s, 0.3 s |
+| 255 MB file: page showing, fully drawn | not measured, 0.81 s | 0.3 s, 0.75 s | 0.4 s, 0.7 s |
 
 How many times faster than Figma this is isn't known yet: Figma hasn't been timed on the same files.
 
