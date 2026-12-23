@@ -94,20 +94,9 @@ extension Scene {
       for (k, h) in all.enumerated() {
         if keys != nil, k % 256 == 0 { Memo.of(self)?.fill(all[k..<min(all.count, k + 256)].map(\.index)) }
         try pulse?(); if texts.isEmpty || keys == nil && !says(h.index, ids) { let free = held?(h) == false && (doc.edits[h.index] == nil || many && !tied.contains(ObjectIdentifier(h))); try refresh(h, free: free, own: component(of: h).map { s.records[$0] != nil } ?? true, &old); continue }
-        // Replacing has arranged most of these already. On a page nobody looks at, there is nothing left to do for them.
-        let ready = Memo.of(self)?.knowsTexts == true && h.loaded && arranged(h, texts); if ready, r !== shown { continue }
         let words = try wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
-        try renew(h, fold: !keep); if words, !ready { try reword(h, texts, s) } } }
+        try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
-  /// Whether all of these texts in a copy have their lines from the change that is being made.
-  private func arranged(_ h: Node, _ texts: Set<Int>) -> Bool {
-    guard let m = Memo.of(self) else { return false }; var todo = h.children, own: Set<[GUID]>?
-    while let n = todo.popLast() { if n.loaded { todo += n.children }; guard texts.contains(n.index) else { continue }
-      guard let at = try? spot(n) else { return false }; if m.isArranged(n, at) { continue }
-      // A text without lines of its own shows the component's.
-      if own == nil { own = try? Set(derived(self.own(h.index)).filter { try parts("NodeChange", $0.data).contains { $0.name == "derivedTextData" } }.map(\.path)) }
-      if own?.contains(at.path) != false { return false } }
-    return true }
   /// Whether a record mentions any of these ids at all.
   private func says(_ i: Int, _ keys: [Data]) -> Bool {
     func look(_ b: UnsafeRawPointer?, _ n: Int) -> Bool { guard let b else { return false }; return keys.contains { k in k.withUnsafeBytes { memmem(b, n, $0.baseAddress!, $0.count) != nil } } }

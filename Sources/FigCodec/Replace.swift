@@ -401,7 +401,7 @@ extension Scene {
             else if (try? relay(t, into: { write[$0, default: []].append(($1, $2)) })) == true { continue }
             // Where that can't be done here, the old lines go, so that they are arranged again wherever the file is opened.
             if let at = try? spot(t) { write[at.host.index, default: []].append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])); out.loose += 1 } }
-          for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } }; work.touched(i); Memo.of(self)?.arranged(i, all.map { $0.0 }) } } }
+          for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } }; work.touched(i) } } }
     } } } catch is Stopped { throw CancellationError() }
     out.kept = step.kept.count; loosen(step); return (step, out)
   }

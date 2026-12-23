@@ -26,17 +26,6 @@ final class Memo {
     for (i, r) in zip(l, out) { guard let r else { continue }; records[i] = (e[i], r.f); if let o = r.over { keep(\.over, r.f["symbolData"]!, o) }; if let d = r.drawn { keep(\.drawn, r.f["derivedSymbolData"]!, d) } } }
   /// Keeps lists that were just written, so that they need not be read again.
   func wrote(_ over: (Data, [Change])?, _ drawn: (Data, [Change])?) { if let (d, l) = over, Self.worth(d) { keep(\.over, d, l) }; if let (d, l) = drawn, Self.worth(d) { keep(\.drawn, d, l) } }
-  /// When each record was last written, and which texts of a copy were arranged with that write.
-  private var clock = 0, written: [Int: Int] = [:], arranged: [Int: (at: Int, paths: Set<[GUID]>)] = [:]
-  func touched(_ i: Int) { clock += 1; written[i] = clock }
-  func arranged(_ i: Int, _ l: [[GUID]]) { arranged[i] = (written[i] ?? 0, Set(l)) }
-  /// Records were written that this doesn't know about.
-  func forget() { arranged = [:] }
-  var knowsTexts: Bool { !arranged.isEmpty }
-  /// Whether a text in copy `h` has been arranged since anything it comes from changed: its own record, and the copies around it.
-  func isArranged(_ n: Node, _ at: Spot) -> Bool {
-    guard let a = arranged[at.host.index], written[at.host.index] == a.at, a.paths.contains(at.path), written[n.index] ?? 0 <= a.at else { return false }
-    var k = n.nearest; while let c = k, c !== at.host { if written[c.index] ?? 0 > a.at { return false }; k = c.nearest }; return true }
   static func worth(_ d: Data?) -> Bool { (d?.count ?? 0) > 200 }
   /// The newest lists, up to 48 MB of them.
   fileprivate func keep(_ k: ReferenceWritableKeyPath<Memo, [(from: Data, l: [Change])]>, _ d: Data, _ l: [Change]) {

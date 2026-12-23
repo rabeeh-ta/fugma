@@ -60,7 +60,7 @@ extension Scene {
   }
   /// Rewrites only the named fields of one node. Everything else is copied byte for byte. nil removes a field.
   func patch(_ i: Int, _ changes: [String: Data?]) throws {
-    if let r = recorder { note(i, r) }; Memo.of(self)?.touched(i)
+    if let r = recorder { note(i, r) }
     let def = doc.schema.index["NodeChange"]!; var d: Data
     if let e = doc.edits[i] { d = try e.withUnsafeBytes { try spliced(def, $0, changes) } }
     else { let n = doc.nodes[i]; d = try doc.message.withUnsafeBytes { try spliced(def, UnsafeRawBufferPointer(rebasing: $0[n]), changes) } }

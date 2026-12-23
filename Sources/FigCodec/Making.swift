@@ -106,7 +106,7 @@ extension Scene {
       let i = v.node.index; _ = try load(i); let main = try own(i)
       try fitted(around, s) { var out = [Result<Data, Error>?](repeating: nil, count: new.count)
         out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b; DispatchQueue.concurrentPerform(iterations: (new.count + part - 1) / part) { c in autoreleasepool { for k in c * part..<min(new.count, (c + 1) * part) { b[k] = Result { try resized(new[k].0, new[k].1, main) } } } } }
-        Memo.of(self)?.forget(); s.records.reserveCapacity(s.records.count + new.count); s.hosts.reserveCapacity(s.hosts.count + new.count); s.props.reserveCapacity(s.props.count + new.count); doc.edits.reserveCapacity(doc.edits.count + new.count)
+        s.records.reserveCapacity(s.records.count + new.count); s.hosts.reserveCapacity(s.hosts.count + new.count); s.props.reserveCapacity(s.props.count + new.count); doc.edits.reserveCapacity(doc.edits.count + new.count)
         for ((i, z), d) in zip(new, out) { let d = try d!.get()
           if let n = seen(i) { note(n, s); hold(n, s); n.p.size = z; n.p.fillGeo = nil; n.p.strokeGeo = nil; n.dirty() } else { note(i, s) }
           doc.edits[i] = d; cache[i] = nil; tables[i] = nil; reshaped[i] = nil } }
