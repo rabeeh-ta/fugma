@@ -64,7 +64,9 @@ final class ShareOut: NSObject {
           used.insert((stem + s.format.ending).lowercased()); try e.data.write(to: at(stem, s), options: .atomic); made.append(at(stem, s))
           pictures.merge(e.pictures) { $0 + $1 }; different.merge(e.different) { $0 + $1 }
         } catch { failed.append("\(raw), \(name(s.size)) \(s.format.rawValue): " + ((error as? ExportProblem)?.message ?? error.localizedDescription)) } } } }
-      DispatchQueue.main.async { [self] in busy = false; if !panel.isHidden { show() }; done(made, pictures, different, failed, host) } }
+      DispatchQueue.main.async { [self] in busy = false; if !panel.isHidden { show() }
+        // Not from inside the main queue: the canvas needs it while the message is up.
+        RunLoop.main.perform { self.done(made, pictures, different, failed, host) } } }
   }
   private func done(_ made: [URL], _ pictures: [String: Int], _ different: [String: Int], _ failed: [String], _ host: NSView) {
     func list(_ d: [String: Int]) -> String { d.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" + ($0.value == 1 ? "" : "s") }.joined(separator: ", ") }
