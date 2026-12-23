@@ -98,8 +98,8 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 - [ ] Batch rename
 
 ### Components and variables
-- [ ] Swap an instance, change its variant and properties
-- [ ] Edit overrides, reset them, detach, go to the main component
+- [x] Swap an instance, change its variant and properties
+- [x] Edit overrides, reset them, detach, go to the main component
 - [ ] Switch variable modes (for example light and dark) on a frame or page
 - [ ] Apply and edit colour, text and effect styles
 
