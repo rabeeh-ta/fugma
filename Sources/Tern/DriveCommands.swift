@@ -22,6 +22,10 @@ extension Driver {
       func go(_ m: NSMenu) { for i in m.items where !i.isSeparatorItem && !i.isHidden { if let s = i.submenu { go(s) } else if i.action != nil { n += 1; if !all.contains(where: { $0 === i }) { log += "   not in the panel: \(i.title)\n" } } } }; if let m = NSApp.mainMenu { go(m) }; log += "   covers: \(all.count) of \(n) items\n"
     case "choose": panel?.box.list.choose()
     case "arrow": if let p = panel { _ = p.control(p.input, textView: NSTextView(), doCommandBy: w[1] == "up" ? #selector(NSResponder.moveUp(_:)) : #selector(NSResponder.moveDown(_:))); log += "   on \(p.box.list.hot.map { p.box.list.make($0).title } ?? "nothing")\n" }
+    case "menukey":    // menukey k cmd alt : sends the keys to the menus, like the window does with a shortcut
+      var f: NSEvent.ModifierFlags = []; for m in w.dropFirst(2) { f.insert(m == "cmd" ? .command : m == "alt" ? .option : m == "shift" ? .shift : .control) }
+      let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, characters: w[1], charactersIgnoringModifiers: w[1], isARepeat: false, keyCode: 0)!
+      let hit = NSApp.mainMenu?.performKeyEquivalent(with: e) == true; log += "   keys \(line.dropFirst(8)): \(hit ? "taken" : "FAILED, nobody took them"), command panel \(Popup.current?.contentView?.subviews.first is CommandPanel ? "open" : "closed"), replace \(editor.replacing == nil ? "closed" : "open")\n"
     case "recents": Editor.recentActions = []
     case "state": log += "   page \(editor.pageIndex), zoom \(String(format: "%.2f", editor.canvas.zoom)), selected \(editor.picked.count), panels \(editor.browser.panelsHidden ? "hidden" : "shown"), tool \(editor.canvas.shape ?? "move"), undo “\(editor.undo.undoActionName)” \(editor.undo.canUndo), unsaved \(editor.unsaved)\n"
     case "replace":    // replace open | text a | with b | case on | words on | page | file | colour RRGGBB RRGGBB | font old | newfont name | linked on | one | all | go n | say | close
@@ -37,6 +41,10 @@ extension Driver {
       case "fonts": kind(2); case "newfont": if let i = r.new.items.firstIndex(of: rest(2)) { r.new.index = i; r.count() } else { log += "FAILED: no such font\n" }
       case "one": let t = CACurrentMediaTime(); r.replaceOne(); log += String(format: "   replaced one in %.0f ms, of that the change %.0f ms\n", (CACurrentMediaTime() - t) * 1000, r.took)
       case "all": let t = CACurrentMediaTime(); r.replaceAll(); log += String(format: "   replaced all in %.0f ms, of that the change %.0f ms: %d layers, %d matches, %d refused\n", (CACurrentMediaTime() - t) * 1000, r.took, r.last?.layers ?? -1, r.last?.hits ?? -1, r.last?.refused.count ?? -1)
+      case "esc":      // presses Esc as soon as the change starts listening
+        let was = editor.revision, e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+        NSApp.postEvent(e, atStart: true); let t = CACurrentMediaTime(); r.replaceAll(); log += String(format: "   Esc: back after %.0f ms, ", (CACurrentMediaTime() - t) * 1000) + (editor.revision == was ? "nothing changed\n" : "FAILED, something changed\n")
+      case "box": if let v = editor.root { let b = Waiting(1200); _ = b.show(Int(w[2])!, over: v); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { b.removeFromSuperview() } }
       case "go": r.go(Int(w[2])!); case "close": r.close()
       case "say": log += "   replace: \(r.note.stringValue) | rows \(r.box.list.kinds.count), first after \(Int(r.times.first)) ms, all after \(Int(r.times.last)) ms\(r.busy ? ", busy" : "")\(r.all.isEnabled ? "" : ", all off") | " + r.box.list.kinds.indices.prefix(w.count > 2 ? Int(w[2])! : 0).map { let q = r.box.list.make($0); return q.title.prefix(40) + " <\(q.detail)>" }.joined(separator: ", ") + "\n"
       case "wait": held = true; func check(_ n: Int) { if !r.busy || n > 1000 { held = false } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { check(n + 1) } } }; check(0)

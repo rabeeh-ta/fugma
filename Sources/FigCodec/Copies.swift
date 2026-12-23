@@ -41,21 +41,26 @@ extension Scene {
     guard !mains.isEmpty else { return }
     var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
+    // With many texts, each copy's list is read once instead of being searched for every one of them.
+    let keys = texts.count < 24 ? nil : Dictionary(try texts.map { (try key($0), [$0]) }, uniquingKeysWith: +)
     for r in roots { for h in copies(of: mains, on: r) {
-      hold(h, s); let words = try !texts.isEmpty && wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
+      try Memo.of(self)?.pulse?(); hold(h, s); let words = try !texts.isEmpty && wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
       try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
   /// Whether a copy has its own arrangement of one of these texts, and not its own words.
-  private func wordy(_ h: Node, _ texts: Set<Int>) throws -> Bool {
+  private func wordy(_ h: Node, _ texts: Set<Int>, _ keys: [GUID: [Int]]?) throws -> Bool {
     let f = try own(h.index); guard let d = f["derivedSymbolData"] else { return false }; let set = f["componentPropAssignments"]
-    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
+    func free(_ i: Int) throws -> Bool { try !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
+    if let keys { return try derived(f).contains { e in try e.path.last.flatMap { keys[$0] }?.contains(where: free) == true } }
+    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && free(i) }
   }
   /// Copies that arranged this text for themselves, because they are narrower or styled differently, arrange it again.
   private func reword(_ h: Node, _ texts: Set<Int>, _ s: Step) throws {
     var mine = Set<[GUID]>(); for e in try derived(own(h.index)) where try parts("NodeChange", e.data).contains(where: { $0.name == "derivedTextData" }) { mine.insert(e.path) }
-    guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false
+    guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false, write: [([GUID], [String: Data?])] = []
     while let n = todo.popLast() { if n.loaded { todo += n.children }
-      if texts.contains(n.index), let at = try? spot(n), mine.contains(at.path) { note(h.index, s); if try !relay(n) { try relist(h.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } }; hit = true } }
+      if texts.contains(n.index), let at = try? spot(n), mine.contains(at.path) { hit = true; if (try? relay(n, into: { write.append(($1, $2)) })) != true { write.append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])) } } }
+    if hit { note(h.index, s); try relist(h.index) { _, b in for (path, ch) in write { try set(&b, path, ch) } } }
     if hit { try renew(h) }
   }
   /// Direct edits, outside a step, report here. `i` is a record that changed or got or lost a layer.

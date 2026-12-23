@@ -168,7 +168,7 @@ final class ReplacePanel: NSView {
 }
 
 /// Says how far a long change is. While it shows, only Esc is listened to.
-private final class Waiting: NSView {
+final class Waiting: NSView {
   private let total: Int, text = label("", 12, UI.ink, .medium); private var part = 0.0
   override var isFlipped: Bool { true }
   init(_ n: Int) { total = max(n, 1); super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 78)); text.frame = NSRect(x: 16, y: 14, width: 268, height: 16); addSubview(text); let s = label("Esc to stop", 11); s.frame = NSRect(x: 16, y: 50, width: 268, height: 15); addSubview(s) }
@@ -179,7 +179,7 @@ private final class Waiting: NSView {
   /// False once Esc was pressed. Runs its own small loop: nothing else may touch the design until the change is whole.
   func show(_ n: Int, over v: NSView) -> Bool {
     if superview == nil { frame.origin = NSPoint(x: (v.bounds.width - frame.width) / 2, y: (v.bounds.height - frame.height) / 2); v.addSubview(self) }
-    let k = min(n, total); text.stringValue = "Replacing \(k.formatted()) of \(total.formatted())"; part = Double(k) / Double(total); needsDisplay = true; displayIfNeeded(); CATransaction.flush()
+    let k = min(n, total); text.stringValue = k == total ? "Arranging copies" : "Replacing \(k.formatted()) of \(total.formatted())"; part = Double(k) / Double(total); needsDisplay = true; displayIfNeeded(); CATransaction.flush()
     while let e = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: Self.mode, dequeue: true) { if e.type == .keyDown, e.keyCode == 53 { return false } }
     return true }
   private static let mode = RunLoop.Mode("tern.replacing")
@@ -189,7 +189,7 @@ extension Editor {
   private static var panel: UInt8 = 0
   var replacing: ReplacePanel? { get { objc_getAssociatedObject(self, &Self.panel) as? ReplacePanel } set { objc_setAssociatedObject(self, &Self.panel, newValue, .OBJC_ASSOCIATION_RETAIN) } }
   @objc func replaceAll() {
-    guard ready, engine != nil, browser.showing == nil, browser.player == nil, let root else { NSSound.beep(); return }; endTrial(); replacing?.close()
+    guard ready, engine != nil, browser.showing == nil, browser.player == nil, let root else { NSSound.beep(); return }; Popup.current?.close(); endTrial(); replacing?.close()
     let c = canvas.convert(canvas.bounds, to: root), h = min(560, c.height - 24), v = ReplacePanel(self, height: h); replacing = v
     v.frame.origin = NSPoint(x: c.maxX - ReplacePanel.wide - 12, y: root.isFlipped ? c.minY + 12 : c.maxY - 12 - h); v.autoresizingMask = root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
     root.addSubview(v); v.begin() }

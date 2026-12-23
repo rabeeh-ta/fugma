@@ -156,11 +156,13 @@ extension Scene {
   /// In a scaled copy, sizes are written one way and drawn another. Text there is left alone for now.
   func plainSize(_ n: Node) throws { var k: Node? = n.nearest; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Text in a scaled copy can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
   /// Arranges the letters of a layer in a copy again, for the words and styles it has now. False if a font isn't there.
-  @discardableResult func relay(_ n: Node) throws -> Bool {
+  /// `into` takes what would be written, so that many texts of one copy can be written together.
+  @discardableResult func relay(_ n: Node, into: ((Int, [GUID], [String: Data?]) -> Void)? = nil) throws -> Bool {
     let f = try merged(n), m = try textModel(f); guard m.missingFonts.isEmpty, !m.hasLists, !m.trims, let l = TextLayout(m) else { return false }
     let s = try spot(n), old = m.box; try plainSize(n); var ch: [String: Data?] = ["derivedTextData": try derived(m, l, f["derivedTextData"])]
     if l.size != old { ch["size"] = floats(l.size.width, l.size.height)
       let by = shift(m, from: old, to: l.size, in: n.parent); if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) } }
+    if let into { into(s.host.index, s.path, ch); return true }
     try relist(s.host.index) { _, b in try set(&b, s.path, ch) }; return true
   }
   /// Text without styles, one line entry per paragraph.

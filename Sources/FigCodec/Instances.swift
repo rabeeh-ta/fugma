@@ -56,9 +56,9 @@ extension Scene {
       let p = try parts("NodeChange", d).first { $0.name == "guidPath" }.flatMap { try fields("GUIDPath", $0.value)["guids"] }
       return Change(path: try p.map { try read($0) { try $0.list { try $0.guid() } } } ?? [], data: d) }
   }
-  func overrides(_ f: [String: Data]) throws -> [Change] { try changes(f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolOverrides"] }) }
-  func derived(_ f: [String: Data]) throws -> [Change] { try changes(f["derivedSymbolData"]) }
-  func own(_ i: Int) throws -> [String: Data] { try fields("NodeChange", doc.bytes(i)) }
+  func overrides(_ f: [String: Data]) throws -> [Change] { try memo(\.over, f["symbolData"]) ?? changes(f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolOverrides"] }) }
+  func derived(_ f: [String: Data]) throws -> [Change] { try memo(\.drawn, f["derivedSymbolData"]) ?? changes(f["derivedSymbolData"]) }
+  func own(_ i: Int) throws -> [String: Data] { try Memo.of(self)?.own(i) ?? fields("NodeChange", doc.bytes(i)) }
   func with(_ data: Data?, _ list: [Change]) throws -> Data { try rewrite("SymbolData", data ?? Data([0]), ["symbolOverrides": encoded(list: list.map(\.data))]) }
   /// Rewrites the lists of one copy. Entries that `f` leaves alone keep their bytes.
   func relist(_ i: Int, _ f: (inout [Change], inout [Change]) throws -> Void) throws {

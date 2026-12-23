@@ -35,6 +35,8 @@ public struct SwapResult: Sendable {
   public var refused: [Place] = []
   /// Texts that kept their size because their font isn't here.
   public var kept = 0
+  /// Texts in copies that only follow, whose lines are left for the next reader to arrange.
+  public var loose = 0
 }
 
 /// Looks for words the way people expect: letter by letter, whole letters only.
@@ -279,7 +281,7 @@ public final class SwapFinder: @unchecked Sendable {
     guard live() else { return }
     raw.sort { ($0.host) < ($1.host) }; var i = 0, size = 60
     while i < raw.count, live() { let part = Array(raw[i..<min(raw.count, i + size)]); i += size; size = min(size * 2, 2000)
-      let l = g.shared { pause in live() ? check(part, what) { pause() && live() } : [] }; if live(), !l.isEmpty { found(l) } }
+      let l = g.shared { pause in live() ? Memo.during(scene) { check(part, what) { pause() && live() } } : [] }; if live(), !l.isEmpty { found(l) } }
   }
 }
 
@@ -332,12 +334,12 @@ extension Scene {
   // MARK: Replacing
   /// Replaces in all these places as one step. A place that can't be changed stays exactly as it was and is reported. `progress` returning false takes everything back.
   /// Works on layers of its own, not on those in the window, so the step is loose from the start.
-  public func swap(_ places: [Place], _ what: Swap, progress: (Int) -> Bool = { _ in true }) throws -> (step: Step, result: SwapResult) {
+  public func swap(_ places: [Place], _ what: Swap, progress: @escaping (Int) -> Bool = { _ in true }) throws -> (step: Step, result: SwapResult) {
     var out = SwapResult(), n = 0; struct Stopped: Error {}
     func lost(_ p: Place, _ why: String) { var q = p; q.reason = why; out.refused.append(q) }
     func tick() throws { n += 1; if !progress(n) { throw Stopped() } }
     let step: Step
-    do { step = try recorded {
+    do { step = try Memo.during(self) { Memo.of(self)?.pulse = { if !progress(n) { throw Stopped() } }; return try recorded {
       if case .color(let from, let to, let all) = what {
         var by: [Int: [Place]] = [:], order: [Int] = []; for p in places where !p.linked || all { if by[p.host] == nil { order.append(p.host) }; by[p.host, default: []].append(p) }
         for i in order { let l = by[i]!; let (ch, k) = try recolor(i, l, SwapFinder.bytes(from), to, all); if k > 0 { try patch(i, ch); out.layers += l.count; out.hits += k; out.done += l.map(\.id) }; try tick() }
@@ -359,10 +361,15 @@ extension Scene {
           changed.insert(t.index); out.layers += 1; out.hits += k; out.done.append(p.id)
         } catch let e as Refusal { var q = p; q.reason = e.message; out.refused.append(q) } catch let e as FigError { var q = p; if case .badSchema(let w) = e, w.hasPrefix("font") { q.reason = "A font isn't on this Mac" } else { q.reason = "This text can't be arranged here" }; out.refused.append(q) }
       }
-      for p in places where p.follows { guard !isGone(p.host), let h = host(p) else { continue }
-        for t in spots(in: h, p.path, p.prop, &known) where changed.contains(t.index) { try tick()
-          do { _ = try self.step { s in note(t, s); guard try relay(t) else { throw Refusal(message: "Its lines couldn't be arranged again") } } } catch let e as Refusal { var q = p; q.reason = e.message; q.follows = false; out.refused.append(q) } } }
-    } } catch is Stopped { throw CancellationError() }
+      // Texts that only follow: all of one copy are worked out first and written once.
+      for (_, l) in Dictionary(grouping: places.filter(\.follows), by: \.host).sorted(by: { $0.key < $1.key }) {
+        var write: [Int: [([GUID], [String: Data?])]] = [:]
+        for p in l { guard !isGone(p.host), let h = host(p) else { continue }
+          for t in spots(in: h, p.path, p.prop, &known) where changed.contains(t.index) { try tick()
+            // Where that can't be done here, the old lines go, so that they are arranged again wherever the file is opened.
+            if (try? relay(t, into: { write[$0, default: []].append(($1, $2)) })) != true, let at = try? spot(t) { write[at.host.index, default: []].append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])); out.loose += 1 } } }
+        for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } } } }
+    } } } catch is Stopped { throw CancellationError() }
     out.kept = step.kept.count; loosen(step); return (step, out)
   }
   /// Makes the change in a text. Returns how many matches there were.
