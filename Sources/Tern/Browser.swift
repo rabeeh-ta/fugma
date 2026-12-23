@@ -192,7 +192,7 @@ final class Browser: NSObject {
     s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady { reopen(s, p); listTop(s) }; s.open = [] }; editor.canvas.names.changed()
   }
   private func reach(_ s: Session) {
-    guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.sync({ Session.find(g, in: p) }) else { return }
+    guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.peek({ Session.find(g, in: p, $0) }) else { return }
     s.goal = nil; let fits = s.goalFits; s.goalFits = true; pickLayer(n); if fits { frame(n) } }
   func pickLayer(_ n: Node) { editor.canvas.selected = n; editor.follow(n) }
   /// Brings a layer into view: a screen fills the view, a small layer keeps some of its surroundings.

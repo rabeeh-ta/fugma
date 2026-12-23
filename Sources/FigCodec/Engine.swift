@@ -49,6 +49,23 @@ public final class Engine: @unchecked Sendable {
     gate.lock(); waiting -= 1; if waiting == 0 { gate.broadcast() }; gate.unlock()
     return try f()
   }
+  /// Like `sync`, but gives up after `seconds` and returns nil. A tile being drawn still makes room at its next layer.
+  public func brief<T>(_ seconds: Double, _ f: () throws -> T) rethrows -> T? {
+    var got = access.try()
+    if !got {
+      gate.lock(); waiting += 1; gate.unlock(); let end = DispatchTime.now().uptimeNanoseconds + UInt64(seconds * 1e9)
+      repeat { usleep(100); got = access.try() } while !got && DispatchTime.now().uptimeNanoseconds < end
+      gate.lock(); waiting -= 1; if waiting == 0 { gate.broadcast() }; gate.unlock()
+    }
+    guard got else { return nil }; defer { access.unlock() }; return try f()
+  }
+  /// Answers a question about layers from what is built already, without waiting for a drawing. `f` asks for contents through the function it gets.
+  /// Only if some are missing does it ask again with the document to itself. For the main thread.
+  public func peek<T>(_ f: ((Node) -> [Node]) -> T) -> T { var missing = false; let a = f { $0.ready ?? { missing = true; return [] }() }; return missing ? sync { f { $0.children } } : a }
+  /// The same, but nil instead of waiting when something is missing and the document is busy.
+  public func glance<T>(_ f: ((Node) -> [Node]) -> T) -> T? {
+    var missing = false; let a = f { $0.ready ?? { missing = true; return [] }() }; if !missing { return a }
+    guard access.try() else { return nil }; defer { access.unlock() }; return f { $0.children } }
   /// Only while not holding `access`: a waiting thread needs it to get going.
   private func letOthersIn() { gate.lock(); while waiting > 0 { gate.wait() }; gate.unlock() }
   private func pause() {

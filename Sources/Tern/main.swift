@@ -499,7 +499,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   // Layer list
   func kids(_ i: Any?) -> [Node] {
     if i == nil, let f = found { return f.reversed() }
-    guard let n = i as? Node ?? canvas.page else { return [] }; return engine?.sync { n.children } ?? [] }
+    guard let n = i as? Node ?? canvas.page else { return [] }; return n.ready ?? engine?.sync { n.children } ?? [] }
   func outlineView(_ o: NSOutlineView, numberOfChildrenOfItem i: Any?) -> Int { kids(i).count }
   func outlineView(_ o: NSOutlineView, child x: Int, ofItem i: Any?) -> Any { let k = kids(i); return k[k.count - 1 - x] }
   func outlineView(_ o: NSOutlineView, isItemExpandable i: Any) -> Bool { (i as? Node)?.hasChildren ?? false }
@@ -523,7 +523,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   /// Brings the panels in line with a new selection. The list may have to open many rows, so it comes after the canvas.
   func follow(_ n: Node?) {
-    Later.run("reveal") { [weak self] in guard let self, self.canvas.selected === n else { return }; self.steady { self.reveal(n) } }; fill(n)
+    Later.run("reveal") { [weak self] in guard let self, self.canvas.selected === n else { return }; self.reveal(n) }; fill(n)
   }
   func reveal(_ n: Node?) {
     Later.cancel("reveal")

@@ -28,7 +28,7 @@ final class Session {
   /// Layer indices from the page down to a layer.
   static func path(_ n: Node) -> [Int] { var o: [Int] = [], k: Node? = n; while let q = k, q.p.type != "CANVAS" { o.append(q.index); k = q.parent }; return o.reversed() }
   /// The layer at a path, or the deepest one on the way. Call with the document to yourself.
-  static func find(_ path: [Int], in page: Node) -> Node? { var n: Node?; for i in path { guard let k = (n ?? page).children.first(where: { $0.index == i }) else { break }; n = k }; return n }
+  static func find(_ path: [Int], in page: Node, _ kids: (Node) -> [Node] = { $0.children }) -> Node? { var n: Node?; for i in path { guard let k = kids(n ?? page).first(where: { $0.index == i }) else { break }; n = k }; return n }
   /// Can be read from disk again without losing anything.
   var canSleep: Bool { engine != nil && !unsaved && !undo.canUndo && !undo.canRedo && !reading && exporting == 0 && engine?.scene.doc.hasChanges != true }
   func sleep() { if let n = selected.last { chosen = Self.path(n) }; packClip(); engine?.stop(); engine = nil; page = nil; selected = []; search = nil; searchAt = -1; library = nil; coloursOf = nil; undo.removeAllActions(); complete = false }

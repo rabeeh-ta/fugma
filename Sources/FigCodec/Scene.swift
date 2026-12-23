@@ -114,7 +114,12 @@ public final class Node {
     get { if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
     set { adopt(newValue); dirty() }
   }
-  private func adopt(_ v: [Node]) { loader = nil; built = v; hasChildren = !v.isEmpty; for c in v { c.parent = self }; forgetExtents() }
+  private func adopt(_ v: [Node]) { for c in v { c.parent = self }; Self.door.lock(); let old = built; loader = nil; built = v; hasChildren = !v.isEmpty; Self.door.unlock(); withExtendedLifetime(old) {}; forgetExtents() }
+  /// Held only while the contents of a layer are put in place or looked up, so nobody waits for it.
+  private static let door = NSLock()
+  /// The contents if they are there already, nil if they still have to be built. For the main thread, which makes every change to layers itself:
+  /// it can look at them while another thread draws. Everyone else needs the document to themselves.
+  public var ready: [Node]? { Self.door.lock(); defer { Self.door.unlock() }; return loader == nil ? built : nil }
   /// Goes up whenever this layer or anything inside it changes, so blurred pictures of it can be kept until then.
   private(set) var stamp = 0
   /// Builds the contents one layer at a time, calling `pause` in between. Another thread may load or edit this layer during a
