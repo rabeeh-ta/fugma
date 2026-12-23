@@ -3,6 +3,7 @@ import CoreGraphics
 
 /// Outlines, pictures and blurs that every painter of a file shares. Safe to use from any thread.
 final class Stores: @unchecked Sendable {
+  let slabs = Slabs()
   let images = NSCache<NSString, CGImage>(), softs = NSCache<NSString, Painter.Soft>(), leans = NSCache<NSString, Painter.Lean>()
   private let lock = os_unfair_lock_t.allocate(capacity: 1), state = NSCondition()
   private var paths: [Int: CGPath] = [:], letters: [Int: Painter.Strokes] = [:], glasses: [UInt64: Painter.Glass] = [:], woven: [UInt64: Painter.Woven] = [:], making = Set<NSString>()
@@ -14,8 +15,10 @@ final class Stores: @unchecked Sendable {
   func strokes(_ i: Int) -> Painter.Strokes? { locked { letters[i] } }
   func keep(_ s: Painter.Strokes, _ i: Int) { locked { letters[i] = s } }
   func keep(_ p: CGPath, _ i: Int) { locked { paths[i] = p } }
+  func side(_ image: String) -> Int? { locked { sides[image] } }
+  func keep(_ side: Int, _ image: String) { locked { sides[image] = side } }; private var sides: [String: Int] = [:]
   /// What is held now, so that a long job can put it back and leave nothing behind.
-  var allPaths: [Int: CGPath] { get { locked { paths } } set { locked { paths = newValue } } }
+  var allPaths: [Int: CGPath] { get { locked { paths } } set { locked { paths = newValue; trims += 1 } } }
   func note(_ g: Painter.Glass, _ id: UInt64) { locked { glasses[id] = g } }
   /// Layers that blur what is behind them. Those that are gone are forgotten.
   func glass() -> [(node: Node, reach: CGFloat)] {
@@ -26,7 +29,9 @@ final class Stores: @unchecked Sendable {
   func note(_ w: Painter.Woven, _ id: UInt64) { locked { woven[id] = w } }
   /// Layers filled with copies of another one.
   func wovens() -> [Painter.Woven] { let all = locked { woven }; for (k, w) in all where w.node == nil { locked { if woven[k]?.node == nil { woven[k] = nil } } }; return all.values.filter { $0.node != nil } }
-  func trim() { locked { paths = [:]; letters = [:]; glasses = [:]; woven = [:] }; leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
+  /// Goes up when everything is let go of, so that painters let go of theirs too.
+  var era: Int { locked { trims } }; private var trims = 0
+  func trim() { locked { trims += 1; sides = [:]; paths = [:]; letters = [:]; glasses = [:]; woven = [:] }; slabs.trim(); leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
 
   /// Several squares often need the same blurred picture at once. The first to ask makes it; the others wait for it.
   /// Returns false when somebody else has just finished it, so it is worth looking again.
@@ -43,6 +48,19 @@ enum Serial {
   private static let lock = { let l = os_unfair_lock_t.allocate(capacity: 1); l.initialize(to: os_unfair_lock()); return l }()
   nonisolated(unsafe) private static var last: UInt64 = 0
   static func next() -> UInt64 { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; last += 1; return last }
+}
+/// Enough about a layer to pass it over without looking at it. A large page has thousands that lie outside a square, and every square asks.
+struct Whereabouts {
+  let at: Int, box: CGRect, side: CGFloat, area: CGFloat, shown: Bool, sure: Bool
+  static func all(_ l: [Node], _ order: [Node]) -> [Whereabouts]? {
+    if l.contains(where: { $0.p.mask == true && $0.p.visible != false }) { return nil }
+    var place: [ObjectIdentifier: Int] = [:]; let same = zip(l, order).allSatisfy { $0 === $1 }; if !same { for (i, n) in l.enumerated() { place[ObjectIdentifier(n)] = i } }
+    return order.enumerated().map { i, n in let p = n.p, t = p.transform ?? .identity, s = p.size ?? .zero
+      // The extent is only known for certain when nothing inside can stick out, or there is nothing inside.
+      return Whereabouts(at: same ? i : place[ObjectIdentifier(n)]!, box: n.extent.applying(t), side: max(s.width, s.height), area: t.a * t.d - t.b * t.c, shown: p.visible != false && (p.opacity ?? 1) > 0 && p.type != "VARIABLE" && p.type != "VARIABLE_SET", sure: !n.hasChildren || n.clips) }
+  }
+  /// The same questions `draw` begins with. `seen` is what can be painted, in the coordinates `box` is in, and `m` the area of a unit square on the canvas.
+  @inline(__always) func misses(_ seen: CGRect, _ m: CGFloat) -> Bool { !shown || side * sqrt(abs(m * area)) < 0.75 || sure && !seen.intersects(box) }
 }
 /// Guards the contents of copies. A few locks shared by all of them.
 enum Latch {

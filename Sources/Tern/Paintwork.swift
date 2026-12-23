@@ -80,7 +80,7 @@ extension Editor {
   static let kinds = ["Solid", "Linear", "Radial", "Angular", "Diamond"]
   /// The menu that turns a colour into a gradient, or a gradient into another kind or a colour.
   func kindMenu(_ n: Node, _ list: PaintList, _ i: Int, _ type: Int) -> [MenuEntry] {
-    Self.kinds.enumerated().map { k, t in MenuEntry(t, checked: k == type) { [weak self] in guard let self, k != type else { return }; work.open = k == 0 ? nil : (list, i); work.stop = 0; apply(n, .paint(list, .kind(i, k))) } } }
+    Self.kinds.enumerated().map { k, t in MenuEntry(t, checked: k == type) { [weak self] in guard let self, k != type else { return }; work.open = k == 0 ? nil : (list, i); work.stop = 0; apply(n, .paint(list, .kind(i, k))) } } + [.separator, MenuEntry("Image…") { [weak self] in self?.choosePicture(n, list, i) }] }
   static func paintSample(_ p: Paint, _ r: NSRect, radius: CGFloat = 4) {
     let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius); Checker.draw(under: NSColor(white: 0, alpha: 0.5), o, r)
     if let g = NSGradient(colors: p.stops.map { NSColor($0.0) }, atLocations: p.stops.map(\.1), colorSpace: .sRGB) { if p.type == 1 || p.type == 0 { g.draw(in: o, angle: 0) } else { g.draw(in: o, relativeCenterPosition: .zero) } }
@@ -90,7 +90,7 @@ extension Editor {
     let head = SampleRow(Self.kinds[p.type], "", open: open, dim: !p.visible, sample: { Self.paintSample(p, $0) }) { [weak self] in guard let self else { return }; work.open = open ? nil : (list, i); work.stop = 0; rebuild() }
     let fade = number(n, "", p.opacity * 100, 0...100, "Opacity", "%") { .paint(list, .opacity(i, $0 / 100)) }; fade.widthAnchor.constraint(equalToConstant: 58).isActive = true
     let bar = tools(head, [fade] + end); bar.setCustomSpacing(6, after: fade); guard open else { return bar }
-    let kind = Dropdown(help: "Kind of gradient"); kind.items = Self.kinds; kind.index = p.type; kind.pick = { [weak self] k in guard let self else { return }; if k == 0 { work.open = nil }; apply(n, .paint(list, .kind(i, k))) }
+    let kind = Dropdown(help: "Kind of gradient"); kind.items = Self.kinds + ["Image…"]; kind.index = p.type; kind.pick = { [weak self] k in guard let self else { return }; if k == 5 { rebuild(); choosePicture(n, list, i); return }; if k == 0 { work.open = nil }; apply(n, .paint(list, .kind(i, k))) }
     let flip = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the colours around") { [weak self] in guard let self else { return }; work.stop = p.stops.count - 1 - work.stop; setStops(n, list, i, p.stops.reversed().map { ($0.0, 1 - $0.1) }) }
     let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter") { [weak self] in
       // A quarter about the middle of the layer, in the layer's own box.

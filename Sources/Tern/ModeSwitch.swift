@@ -5,7 +5,7 @@ import FigCodec
 final class ModeBoard: NSObject {
   unowned let editor: Editor
   /// Sets with more than one mode. Looked up once per file, after its first page is complete.
-  private(set) var sets: [Modes.Group] = []; private weak var known: Engine?
+  private(set) var sets: [Modes.Group] = []; private weak var known: Engine?, reading: Engine?
   private var work: Relook?, partial = false, busy = false, again = false, asked = Date()
   /// For tests: how long the last change took until everything in view had its new values, until all of the page had, and how long the main thread was held.
   private(set) var times: (seen: Double, done: Double, longest: Double, layers: Int) = (0, 0, 0, 0)
@@ -24,7 +24,12 @@ final class ModeBoard: NSObject {
   private var family: [Modes.Group] {
     var by: [String: [Modes.Group]] = [:]; for s in sets { by[s.modes.map { $0.name.lowercased() }.joined(separator: "|"), default: []].append(s) }
     func score(_ k: String) -> Int { (k.contains("dark") || k.contains("night") ? 1000 : 0) + by[k]!.count }; return by.keys.max { (score($0), $1) < (score($1), $0) }.flatMap { by[$0] } ?? [] }
-  private func shown(_ s: Modes.Group) -> Int { let m = look[s.id] ?? page.flatMap { scene?.modes.mode(of: s.id, at: $0).id }; return s.modes.firstIndex { $0.id == m } ?? 0 }
+  private func shown(_ s: Modes.Group) -> Int { let m = page.flatMap { mode(s, $0).id }; return s.modes.firstIndex { $0.id == m } ?? 0 }
+  /// The mode in force at a layer, and whether it is its own. As `Modes.mode(of:at:)`, from what the main thread has at hand.
+  private func mode(_ s: Modes.Group, _ n: Node) -> (id: GUID?, own: Bool) {
+    guard let m = scene?.modes else { return (nil, false) }; let isPage = n.p.type == "CANVAS"; if !isPage, let mine = m.own(n)[s.id] { return (mine, true) }
+    var k = isPage ? Optional(n) : n.parent; while let q = k { if q.p.type == "CANVAS" { return (m.look[s.id] ?? m.own(q)[s.id] ?? s.modes.first?.id, isPage && m.own(q)[s.id] != nil) }; if let o = m.own(q)[s.id] { return (o, false) }; k = q.parent }
+    return (s.modes.first?.id, false) }
   func title(_ s: Modes.Group, _ i: Int) -> String { let n = s.modes[i].name.trimmingCharacters(in: .whitespaces); return n.isEmpty ? "Mode \(i + 1)" : n }
 
   /// One press: the next mode, in every set that has the same ones.
@@ -50,7 +55,9 @@ final class ModeBoard: NSObject {
   func ready() {
     guard let e = editor.engine else { return }; if again || e.scene.modes.numbers { again = false; refresh() }
     if known === e { update(); return }
-    e.run(urgent: false, keep: true) { let l = e.scene.modes.groups(items: false); DispatchQueue.main.async { [weak self] in guard let self, self.editor.engine === e else { return }; self.known = e; self.sets = l; self.update(); if self.editor.canvas.selected != nil { self.editor.fill(self.editor.canvas.selected) } } } }
+    guard reading !== e else { return }; reading = e
+    let t = Thread { let l = e.shared { pause in e.scene.modes.groups(items: false) { _ = pause() } }; DispatchQueue.main.async { [weak self] in guard let self else { return }; if self.reading === e { self.reading = nil }; guard self.editor.engine === e else { return }; self.known = e; self.sets = l; self.update(); if self.editor.canvas.selected != nil { self.editor.fill(self.editor.canvas.selected) } } }
+    t.stackSize = 4 << 20; t.qualityOfService = .utility; t.start() }
   /// Another tab, or none.
   func switched() { let e = editor.engine; if e == nil || known !== e { sets = []; known = nil; bar.isHidden = true }; closeList(); if e != nil, editor.complete { if busy { editor.canvas.invalidate(CGRect.infinite) }; ready() } }
 
@@ -80,9 +87,9 @@ final class ModeBoard: NSObject {
     let all = Button("Variables", icon: "list.bullet", .secondary, help: "See and change the file's variables (⇧M)") { [weak self] in self?.variables() }
     for v in [label("Modes", 11, UI.ink, .semibold)] + rows([page]) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalToConstant: 228).isActive = true } }
   private func rows(_ l: [Node]) -> [NSView] {
-    guard let m = scene?.modes, let n = l.first else { return [] }
-    return sets.map { s in let (now, own) = m.mode(of: s.id, at: n), at = s.modes.firstIndex { $0.id == now } ?? 0, isPage = n.p.type == "CANVAS"
-      let same = l.allSatisfy { m.mode(of: s.id, at: $0) == (now, own) }, name = label(s.name, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.name
+    guard let n = l.first else { return [] }
+    return sets.map { s in let isPage = n.p.type == "CANVAS", own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0
+      let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.name, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.name
       var b: Button!; b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the set" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self else { return }
         MenuList.show([MenuEntry(isPage ? "Default" : "Inherit", checked: same && !own) { self.choose(nil, s, l) }, .separator] + s.modes.indices.map { i in MenuEntry(self.title(s, i), checked: same && own && i == at) { self.choose(s.modes[i].id, s, l) } }, from: b.bounds, in: b) }
       let r = NSStackView(views: [name, NSView(), b]); r.spacing = 8; return r } }

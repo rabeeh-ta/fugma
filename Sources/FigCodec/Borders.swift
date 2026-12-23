@@ -17,7 +17,7 @@ extension Painter {
   func storedBorder(_ n: Node, _ c: CGContext) {
     guard let g = n.p.strokeGeo, !g.isEmpty, let l = n.p.strokes, l.contains(where: { $0.visible && $0.opacity > 0 }) else { return }
     c.saveGState(); defer { c.restoreGState() }
-    if let s = borderSide(n) { c.addPath(s.path); c.clip(using: s.rule) }
+    let open = plain; defer { plain = open }; if let s = borderSide(n) { clip(c, s.path, s.rule) }
     for q in g { if let s = lean(q, n, c) { fill(c, s, q.evenOdd, l, n.p.size ?? .zero) } }
   }
   /// The same as an outline, for the shadow it casts.

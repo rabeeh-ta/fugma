@@ -14,12 +14,12 @@ extension Driver {
     case "pagemode": if let p = c.page { m.choose(w[2] == "none" ? nil : set(Int(w[1])!, w[2]), m.sets[Int(w[1])!], [p]) }
     case "vars": if m.list == nil { m.variables() }; if w.count > 1 { m.list?.search(w[1]) }
     case "panelend": if let v = editor.extra.arrangedSubviews.last { v.scrollToVisible(v.bounds) }
-    case "undoit": editor.undoEdit()
+    case "undoit": let t = CACurrentMediaTime(); editor.undoEdit(); log += String(format: "   undone in %.1f ms\n", (CACurrentMediaTime() - t) * 1000)
     case "redoit": editor.redoEdit()
     case "varclose": m.closeList()
     case "varset": if let l = m.list { l.set(at: w[1] == "modes" ? l.groups.indices.first { l.groups[$0].modes.count > 1 && l.groups[$0].items.contains { $0.values.allSatisfy { if case .color? = $0 { true } else { false } } } } ?? 0 : Int(w[1])!) }
     case "varpick": log += "   picked \(m.list?.pickFirst(Int(w[1])!) != nil)\n"
-    case "varcolor": if let l = m.list, let id = l.pickFirst(Int(w[1])!), let g = l.groups.first(where: { $0.items.contains { $0.id == id } }) { let v = Int(w[2], radix: 16)!; editor.act { e in (try e.scene.modes.assign(.color([CGFloat(v >> 16) / 255, CGFloat(v >> 8 & 255) / 255, CGFloat(v & 255) / 255, 1]), to: id, mode: g.modes[Int(w[1])!].id), nil) } }
+    case "varcolor": if let l = m.list, let id = l.pickFirst(Int(w[1])!), let g = l.groups.first(where: { $0.items.contains { $0.id == id } }) { let v = Int(w[2], radix: 16)!; let t = CACurrentMediaTime(); var own = 0.0; editor.act { e in let t = CACurrentMediaTime(); defer { own = CACurrentMediaTime() - t }; return (try e.scene.modes.assign(.color([CGFloat(v >> 16) / 255, CGFloat(v >> 8 & 255) / 255, CGFloat(v & 255) / 255, 1]), to: id, mode: g.modes[Int(w[1])!].id), nil) }; log += String(format: "   value changed: %.1f ms on the main thread, of which records %.1f\n", (CACurrentMediaTime() - t) * 1000, own * 1000) }
     case "varstate": log += "   variables: \(m.list?.state ?? "closed")\n"
     case "looktime": let t = m.times; log += String(format: "   look: in view after %.1f ms, whole page after %.1f ms, main thread at most %.1f ms at a time, %d layers\n", t.seen, t.done, t.longest, t.layers)
     case "flips": // the time from the press until the canvas is sharp again, a few times over

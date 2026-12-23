@@ -86,20 +86,20 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 - [ ] Rulers, guides, layout grids and pixel grid, including the ones saved in the file
 - [ ] Outline view, and pixel preview
 - [x] Play a prototype: follow the links and transitions the designer already set (viewing only)
-- [ ] Read comments or notes if the file contains them
+- [ ] Read, add and change annotations (comments are not part of a .fig file)
 - [ ] Contrast check for text
 
 ### Finding and changing
-- [ ] Command panel: type any action or menu item
-- [ ] Find and replace text, colours and fonts across the file
+- [x] Command panel: type any action or menu item
+- [x] Find and replace text, colours and fonts across the file
 - [ ] Select all with the same fill, stroke, font or component
 - [ ] All colours in a selection, changed in one place
 - [ ] Copy and paste properties between layers
 - [ ] Batch rename
 
 ### Components and variables
-- [ ] Swap an instance, change its variant and properties
-- [ ] Edit overrides, reset them, detach, go to the main component
+- [x] Swap an instance, change its variant and properties
+- [x] Edit overrides, reset them, detach, go to the main component
 - [x] Switch variable modes (for example light and dark) to look at a page, or for good on a frame or page; list and change variables
 - [ ] Apply and edit colour, text and effect styles
 
@@ -113,6 +113,21 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 
 ### Keeping work safe
 - [ ] Local version history with names and restore
+
+## 9b. For the designer who will work in it
+Added 23 December 2026. Taken from what two real designs were built with, most used first (numbers: both together).
+- [ ] Components: make one, variants and sets, properties for yes/no, text, swap and slot (15,000 components, 146,000 copies)
+- [ ] Variables: use one for a colour, size, gap or corner while designing; make and edit sets and modes (3,000 variables)
+- [ ] Shared styles for text, colour and effects: apply, make, change everywhere (111,000 texts use one)
+- [ ] Prototype links: draw them between screens, hover and click states, transitions (65,000 layers)
+- [ ] Constraints, smallest and largest size, fixed proportions (39,000 layers)
+- [ ] Vectors: pen tool, point editing, arcs, combining shapes, outlines (20,000 layers)
+- [ ] Images: place, fit, fill, crop (6,000 fills)
+- [ ] Text: bullets, numbers, links, case, underline, cutting off after some lines
+- [ ] Wrapping and grid auto layout, sections, dashed lines, corner smoothing
+- [ ] Masks, polygons, stars, brushes, noise and glass effects
+- [ ] Animation tracks (one design has 137)
+- [ ] The way back: a file saved here opens in Figma with everything intact
 
 ## 10. Last step: let others install it
 - [ ] A disk image to download from GitHub Releases, with a link on the website

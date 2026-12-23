@@ -5,7 +5,9 @@ import FigCodec
 final class VariableList: NSView {
   private unowned let board: ModeBoard; private weak var engine: Engine?
   private let find = Field(icon: "magnifyingglass", numeric: false, help: "Find a variable by name or value"), left = QuickScroll(), table = VariableTable(), scroll = PanelScroll(), foot = NSView(), head = VariableHead()
-  private(set) var groups: [Modes.Group] = [], at = 0, query = ""; private var picked: (item: GUID, mode: Int)?, loading = false, stale = false
+  private(set) var groups: [Modes.Group] = [], at = 0, query = ""; /// Names of what links lead to, and the colours they end at, read together with the list.
+  private var names: [GUID: String] = [:], ends: [GUID: [NSColor?]] = [:]
+  private var picked: (item: GUID, mode: Int)?, loading = false, stale = false
   private static let side: CGFloat = 180, top: CGFloat = 38, bottom: CGFloat = 48
   override var isFlipped: Bool { true }
   init(_ b: ModeBoard, _ e: Engine, frame f: NSRect) {
@@ -32,8 +34,14 @@ final class VariableList: NSView {
   /// Read away from the main thread, a few at a time.
   private func load() {
     guard let e = engine else { return }; loading = true
-    let t = Thread { let l = e.shared { pause in e.scene.modes.groups(items: true) { _ = pause() } }
-      DispatchQueue.main.async { [weak self] in guard let self else { return }; self.loading = false; let was = self.groups.indices.contains(self.at) ? self.groups[self.at].id : nil, first = self.groups.isEmpty; self.groups = l; self.at = l.firstIndex { $0.id == was } ?? l.firstIndex { $0.modes.count > 1 } ?? 0
+    let t = Thread {
+      let (l, names, ends) = e.shared { pause -> ([Modes.Group], [GUID: String], [GUID: [NSColor?]]) in
+        let m = e.scene.modes, l = m.groups(items: true) { _ = pause() }; var names: [GUID: String] = [:], ends: [GUID: [NSColor?]] = [:], n = 0
+        for g in l { for v in g.items where v.values.contains(where: { if case .link? = $0 { true } else { false } }) {
+          n += 1; if n % 32 == 0 { _ = pause() }; for case .link(let to)? in v.values where names[to] == nil { names[to] = m.name(to) }
+          if v.kind == .color { ends[v.id] = g.modes.map { if case .color(let c)? = m.shown(v.id, set: g.id, mode: $0.id) { NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: c[3]) } else { nil } } } } }
+        return (l, names, ends) }
+      DispatchQueue.main.async { [weak self] in guard let self else { return }; self.loading = false; self.names = names; self.ends = ends; let was = self.groups.indices.contains(self.at) ? self.groups[self.at].id : nil, first = self.groups.isEmpty; self.groups = l; self.at = l.firstIndex { $0.id == was } ?? l.firstIndex { $0.modes.count > 1 } ?? 0
         self.left.list.set(l.map { _ in .item }); self.show(keep: !first); if self.stale { self.stale = false; self.load() } } }
     t.stackSize = 4 << 20; t.qualityOfService = .userInitiated; t.start() }
 
@@ -46,7 +54,7 @@ final class VariableList: NSView {
         if !w.isEmpty { let all = v.name + " " + v.values.map { $0.map(text) ?? "" }.joined(separator: " "); guard w.allSatisfy({ all.localizedCaseInsensitiveContains($0) }) else { continue } }
         if !w.isEmpty, !some { some = true; rows.append(.init(title: g.name, head: true)) }
         if w.isEmpty, group != section { section = group; if !group.isEmpty { rows.append(.init(title: group, head: true)) } }
-        rows.append(.init(title: w.isEmpty ? parts.last ?? v.name : parts.joined(separator: " / "), head: false, id: v.id, cells: zip(g.modes, v.values).map { m, x in cell(x, g, m.id, v.id) })) } }
+        rows.append(.init(title: w.isEmpty ? parts.last ?? v.name : parts.joined(separator: " / "), head: false, id: v.id, cells: v.values.enumerated().map { k, x in cell(x, v.id, k) })) } }
     let columns = w.isEmpty ? groups.indices.contains(at) ? groups[at].modes.count : 1 : max(1, groups.map { $0.modes.count }.max() ?? 1)
     head.titles = w.isEmpty ? groups.indices.contains(at) ? groups[at].modes.indices.map { board.title(groups[at], $0) } : [] : ["Values"]; head.columns = columns; table.empty = groups.isEmpty ? loading ? "" : "This file has no variables." : "Nothing with that name."
     table.set(rows, columns: columns, words: w); if !keep { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }; edit() }
@@ -56,9 +64,9 @@ final class VariableList: NSView {
     for v in l { let k = v.name.lastIndex(of: "/").map { v.name[..<$0] } ?? ""; if let i = at[k] { out[i].append(v) } else { at[k] = out.count; out.append([v]) } }; return out.flatMap { $0 } }
   private func text(_ v: Modes.Value) -> String {
     switch v { case .color(let c): return "#" + ColorField.hex(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1)) + (c[3] < 0.995 ? " \(Field.text(Double(c[3]) * 100))%" : ""); case .number(let d): return Field.text(d); case .text(let s): return s; case .bool(let b): return b ? "On" : "Off"
-      case .link(let g): return engine?.scene.modes.name(g).map { $0.split(separator: "/").suffix(2).joined(separator: "/") } ?? "Missing variable"; case .formula: return "Worked out" } }
-  private func cell(_ v: Modes.Value?, _ g: Modes.Group, _ mode: GUID, _ id: GUID) -> VariableTable.Cell {
-    guard let v else { return .init(text: "–") }; var c: NSColor?, link = false; if case .link = v { link = true }; if case .color(let x)? = link ? engine?.scene.modes.shown(id, set: g.id, mode: mode) : v { c = NSColor(srgbRed: x[0], green: x[1], blue: x[2], alpha: x[3]) }
+      case .link(let g): return names[g].map { $0.split(separator: "/").suffix(2).joined(separator: "/") } ?? "Missing variable"; case .formula: return "Worked out" } }
+  private func cell(_ v: Modes.Value?, _ id: GUID, _ k: Int) -> VariableTable.Cell {
+    guard let v else { return .init(text: "–") }; var c: NSColor?, link = false; if case .link = v { link = true; c = ends[id]?[k] } else if case .color(let x) = v { c = NSColor(srgbRed: x[0], green: x[1], blue: x[2], alpha: x[3]) }
     return .init(text: text(v), color: c, link: link) }
 
   // MARK: Changing a value
@@ -72,7 +80,7 @@ final class VariableList: NSView {
     var controls: [NSView] = []
     switch value {
     case .link(let to)?:
-      let l = label("Follows " + (engine?.scene.modes.name(to) ?? "a missing variable"), 12, UI.dim); l.lineBreakMode = .byTruncatingTail; controls = [l]
+      let l = label("Follows " + (names[to] ?? "a missing variable"), 12, UI.dim); l.lineBreakMode = .byTruncatingTail; controls = [l]
       if let x = engine.flatMap({ e in e.sync { e.scene.modes.shown(v.id, set: g.id, mode: mode) } }) { controls.append(Button("Give it its own value", .secondary, help: "Stops following, and keeps what it shows now") { set(x) }) }
     case .color(let c)?: let f = ColorField(); f.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); f.alpha.value = Field.text(Double(c[3]) * 100)
       f.commit = { x in if let q = x.usingColorSpace(.sRGB) { set(.color([q.redComponent, q.greenComponent, q.blueComponent, q.alphaComponent])) } }; f.pick = { x in if let q = x.usingColorSpace(.sRGB) { set(.color([q.redComponent, q.greenComponent, q.blueComponent, c[3]])) } }

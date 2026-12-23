@@ -10,7 +10,7 @@ final class TabStrip: Control {
   /// Forces a look on one tab. Used by the gallery.
   var showsHover: Int? { didSet { spot = showsHover.map { .tab($0) } } }
   private var spot: Spot? { didSet { if spot != oldValue { needsDisplay = true } } }; private var shift: CGFloat = 0 { didSet { needsDisplay = true } }
-  private let font2 = NSFont.systemFont(ofSize: 12, weight: .medium)
+  private let font2 = NSFont.systemFont(ofSize: 12, weight: .medium), font3 = NSFont.systemFont(ofSize: 12, weight: .semibold)
   init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityLabel("Open files") }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 32) }
@@ -18,7 +18,7 @@ final class TabStrip: Control {
   private var room: CGFloat { max(0, bounds.width - (add == nil ? 0 : 34)) }
   private var each: CGFloat { min(190, max(92, room / CGFloat(max(tabs.count, 1)))) }
   private var most: CGFloat { max(0, each * CGFloat(tabs.count) - room) }
-  private func rect(_ i: Int) -> NSRect { NSRect(x: CGFloat(i) * each - shift, y: 0, width: each - 2, height: bounds.height) }
+  private func rect(_ i: Int) -> NSRect { NSRect(x: CGFloat(i) * each - shift, y: 0, width: each - 5, height: bounds.height) }
   private func cross(_ i: Int) -> NSRect { let q = rect(i); return NSRect(x: q.maxX - 24, y: (bounds.height - 18) / 2, width: 18, height: 18) }
   var plus: NSRect { NSRect(x: min(CGFloat(tabs.count) * each, room) + 4, y: (bounds.height - 26) / 2, width: 26, height: 26) }
   private func reveal() { guard tabs.indices.contains(index), room > 0 else { return }; shift = min(max(shift, CGFloat(index + 1) * each - room), CGFloat(index) * each); shift = min(max(shift, 0), most) }
@@ -27,16 +27,17 @@ final class TabStrip: Control {
     NSGraphicsContext.saveGraphicsState(); NSRect(x: 0, y: 0, width: room, height: bounds.height).clip()
     for (i, t) in tabs.enumerated() {
       let q = rect(i), on = i == index, over = spot == .tab(i) || spot == .close(i), p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 1.5), xRadius: 7, yRadius: 7); guard q.intersects(r) else { continue }
-      if on { UI.pair(UI.popover, UI.raised).setFill(); p.fill(); UI.lineHover.withAlphaComponent(0.7).setStroke(); p.stroke() } else if over { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
-      else if i + 1 < tabs.count, i + 1 != index, spot != .tab(i + 1), spot != .close(i + 1) { UI.lineHover.setFill(); NSRect(x: q.maxX + 0.5, y: 10, width: 1, height: bounds.height - 20).fill() }
+      // Every tab has a body and an edge, so it reads as a tab on either theme. The open one is brighter, bolder and marked.
+      (on ? UI.pair(UI.popover, UI.thumb) : over ? (pressed ? UI.raisedDown : UI.raisedHover) : UI.raised).setFill(); p.fill(); UI.lineHover.withAlphaComponent(on ? 1 : 0.6).setStroke(); p.stroke()
+      if on { UI.accent.setFill(); NSBezierPath(roundedRect: NSRect(x: q.minX + 12, y: isFlipped ? q.maxY - 3.5 : q.minY + 1.5, width: q.width - 26, height: 2), xRadius: 1, yRadius: 1).fill() }
       if on, focused { let f = NSBezierPath(roundedRect: q.insetBy(dx: 0.75, dy: 1.75), xRadius: 7, yRadius: 7); f.lineWidth = 1.5; UI.accent.setStroke(); f.stroke() }
-      write(t.title, font2, on || over ? UI.ink : UI.dim, in: NSRect(x: q.minX + 12, y: 0, width: q.width - 40, height: bounds.height))
+      write(t.title, on ? font3 : font2, UI.ink, in: NSRect(x: q.minX + 12, y: 0, width: q.width - 40, height: bounds.height))
       let c = cross(i)
-      if spot == .close(i) || (over && !t.edited) || (on && !t.edited) { if spot == .close(i) { UI.raisedDown.setFill(); NSBezierPath(roundedRect: c, xRadius: 4, yRadius: 4).fill() }; symbol("xmark", 9, spot == .close(i) ? UI.ink : UI.dim)?.paint(in: c) }
+      if spot == .close(i) || !t.edited { if spot == .close(i) { UI.raisedDown.setFill(); NSBezierPath(roundedRect: c, xRadius: 4, yRadius: 4).fill() }; symbol("xmark", 9, spot == .close(i) ? UI.ink : UI.dim)?.paint(in: c) }
       else if t.edited { UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: c.midX - 3, y: c.midY - 3, width: 6, height: 6)).fill() }
     }
     NSGraphicsContext.restoreGraphicsState()
-    if add != nil { if spot == .add { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: plus, xRadius: 6, yRadius: 6).fill() }; symbol("plus", 12, UI.dim)?.paint(in: plus) }
+    if add != nil { let p = NSBezierPath(roundedRect: plus.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6); (spot == .add ? (pressed ? UI.raisedDown : UI.raisedHover) : UI.raised).setFill(); p.fill(); UI.lineHover.withAlphaComponent(0.6).setStroke(); p.stroke(); symbol("plus", 12, UI.ink)?.paint(in: plus) }
   }
   private func spot(_ e: NSEvent) -> Spot? {
     let p = convert(e.locationInWindow, from: nil); if add != nil, plus.contains(p) { return .add }; guard p.x < room else { return nil }

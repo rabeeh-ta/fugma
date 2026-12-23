@@ -262,7 +262,7 @@ final class Field: Control, NSTextFieldDelegate {
     input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.cell?.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
     for v in [tag2, input, unit] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v); v.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true }
     tail = unit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
-    NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? 16 : 0),
+    NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0),
       input.leadingAnchor.constraint(equalTo: tag2.trailingAnchor, constant: leads ? 2 : 0), input.trailingAnchor.constraint(equalTo: unit.leadingAnchor, constant: suffix.isEmpty ? 0 : -2), tail])
     unit.setContentHuggingPriority(.required, for: .horizontal); unit.setContentCompressionResistancePriority(.required, for: .horizontal); input.setContentCompressionResistancePriority(.init(1), for: .horizontal)
   }
@@ -291,7 +291,7 @@ final class Field: Control, NSTextFieldDelegate {
     window?.makeFirstResponder(nil); pressed = true; defer { pressed = false }
     let x0 = e.locationInWindow.x; var v = start, moved = false
     while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-      let step: Double = n.modifierFlags.contains(.shift) ? 10 : 1
+      let step: Double = n.modifierFlags.contains(.shift) ? Prefs.step : 1
       let was = v; v = clamp(start + Double(((n.locationInWindow.x - x0) / 2).rounded()) * step); input.stringValue = Self.text(v); if v != was { moved = true; scrubbing?(v) }
       if n.type == .leftMouseUp { if v != start { scrubbed(v) } else if !moved { window?.makeFirstResponder(input) }; return } }
   }
@@ -326,7 +326,7 @@ final class Field: Control, NSTextFieldDelegate {
     if options != nil, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 125, e.modifierFlags.contains(.option) { show(); return true }
     guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), let v = Self.evaluate(t.string) else { return false }
     begin(); let up = s == #selector(moveUp(_:)) || s == #selector(moveUpAndModifySelection(_:)), big = s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:))
-    t.string = Self.text(clamp(v + (up ? 1 : -1) * (big ? 10 : 1))); t.selectAll(nil); return true
+    t.string = Self.text(clamp(v + (up ? 1 : -1) * (big ? Prefs.step : 1))); t.selectAll(nil); return true
   }
 }
 

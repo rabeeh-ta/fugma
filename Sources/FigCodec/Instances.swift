@@ -27,9 +27,9 @@ extension Scene {
     "minSize", "maxSize", "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename"]
   /// What only a main component has.
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
-    "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
+    "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "libraryMoveHistory", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "cornerRadius", "rectangleCornerRadiiIndependent",
-    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "variableModeBySetMap"]
+    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing", "variableModeBySetMap"]
 
   func key(_ i: Int) throws -> GUID { try load(i).overrideKey ?? guid(of: i) }
   /// The component a copy shows now.
@@ -56,9 +56,9 @@ extension Scene {
       let p = try parts("NodeChange", d).first { $0.name == "guidPath" }.flatMap { try fields("GUIDPath", $0.value)["guids"] }
       return Change(path: try p.map { try read($0) { try $0.list { try $0.guid() } } } ?? [], data: d) }
   }
-  func overrides(_ f: [String: Data]) throws -> [Change] { try changes(f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolOverrides"] }) }
-  func derived(_ f: [String: Data]) throws -> [Change] { try changes(f["derivedSymbolData"]) }
-  func own(_ i: Int) throws -> [String: Data] { try fields("NodeChange", doc.bytes(i)) }
+  func overrides(_ f: [String: Data]) throws -> [Change] { try memo(\.over, f["symbolData"]) ?? changes(f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolOverrides"] }) }
+  func derived(_ f: [String: Data]) throws -> [Change] { try memo(\.drawn, f["derivedSymbolData"]) ?? changes(f["derivedSymbolData"]) }
+  func own(_ i: Int) throws -> [String: Data] { try Memo.of(self)?.own(i) ?? fields("NodeChange", doc.bytes(i)) }
   func with(_ data: Data?, _ list: [Change]) throws -> Data { try rewrite("SymbolData", data ?? Data([0]), ["symbolOverrides": encoded(list: list.map(\.data))]) }
   /// Rewrites the lists of one copy. Entries that `f` leaves alone keep their bytes.
   func relist(_ i: Int, _ f: (inout [Change], inout [Change]) throws -> Void) throws {
@@ -80,7 +80,8 @@ extension Scene {
   func number(_ d: Data?) -> CGFloat? { d.flatMap { try? read($0) { try $0.float() } } }
 
   // MARK: What a layer has now, still encoded
-  func merged(_ n: Node) throws -> [String: Data] {
+  /// Without `drawn`, what was worked out for the layer is left out, which is quicker.
+  func merged(_ n: Node, drawn: Bool = true) throws -> [String: Data] {
     var f = try own(n.index); guard n.insideInstance || n.p.type == "INSTANCE" else { return f }
     if let s = component(of: n) { f = try dressed(f, as: s) }
     guard n.insideInstance else { return f }
@@ -90,7 +91,7 @@ extension Scene {
     for a in around { for e in try overrides(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) {
       if k == "fillPaints" { f["styleIdForFill"] = nil }; if k == "strokePaints" { f["styleIdForStrokeFill"] = nil }; f[k] = v } } }
     if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
-    for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" { f[k] = v } } }
+    if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" { f[k] = v } } } }
     if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }
     return f
   }

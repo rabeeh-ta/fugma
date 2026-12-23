@@ -1,16 +1,28 @@
 # Fugma progress
 
-**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 15:43.
+**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 20:55.
 
-## Now: extras, one at a time
-1. **Review and speed**: all code from today is reviewed; speed work must keep every picture, file and test the same
-2. Then: compare two versions, comments, command panel, find and replace
+## Being built now
+| Part | For |
+|---|---|
+| Command panel, find and replace | Browsing |
+| Notes left on designs, layout grids, rulers and guides | Browsing |
+| Light and dark versions, variables | Browsing and making |
+| Making components, variants and their properties | The designer |
+| Shared styles, lists and links in text | The designer |
+| Prototype links, and motion while playing | The designer |
+| Rules for resizing, images, scaling | The designer |
+
+Each part goes in only after it was tried in the real app, together with everything else.
 
 ## Done on 23 December
 | Part | State | In your app |
 |---|---|---|
-| **Create a new design**: ⌘N, ⌘S, ready screen sizes, unsaved work comes back | Built; tested without a window. Drawing by mouse in a new design and the save window still need a short look. Opening the file in Figma is not tried yet | Not yet |
+| **Create a new design**: ⌘N, ⌘S, ready screen sizes, unsaved work comes back | Built; tested without a window. Drawing by mouse in a new design and the save window still need a short look. Opening the file in Figma is not tried yet | Yes |
 | **Play prototypes**: links, hover and click states, back, scrolling | Done; checked in the real app on both files, mostly in a hidden window. State changes and smart animate have no motion yet | Yes |
+| **Compare two versions** of a design | Done; tested without a visible window, not yet with two real exports | Yes |
+| **Settings**, clearer tabs, panels that can be dragged, designs of last time | Done; tested without a visible window. Dragging with a real mouse still needs a look | Yes |
+| **Second round of speed** (table below) | Done. A crash it caused was found before installing and fixed: 3 of 3 runs before, 0 of 18 after | Yes |
 | Layers with "first on top" stacking | Done, so opened menus lie over the content below | Yes |
 | **Blank squares while scrolling** (your recording) | Fixed: 16 s down to about 1 s for the slowest screen, with a rough picture first | Yes, 23 Dec 09:40 |
 | Very fast flicks into new areas | Done, checked in the real app | Yes |
@@ -25,9 +37,11 @@
 | Faster SVG and PDF export | Done; tested without the window, only partly in the real app | Yes |
 
 ## Next
-1. SSH setup, together.
-2. The remaining pauses.
-3. The first extras from section 9 of `BACKLOG.md`.
+1. The parts above, tested one by one.
+2. Pen tool and point editing.
+3. A saved file tried in Figma. If that fails, it comes before any new tool.
+4. SSH setup, together.
+5. Last: the download on GitHub and the website.
 
 ## Speed goals
 Measured without a window on an 8 GB M1 Mac, 23 December.
@@ -38,6 +52,18 @@ Measured without a window on an 8 GB M1 Mac, 23 December.
 | Rough picture on that screen | blank | 0.18 s, again 0.03 s | 0.03 s |
 | 42 MB file: page showing, fully drawn | not measured, 0.9 s | 0.3 s, 1.16 s | 0.15 s, 0.3 s |
 | 255 MB file: page showing, fully drawn | not measured, 0.81 s | 0.3 s, 0.75 s | 0.4 s, 0.7 s |
+
+Second round, afternoon of 23 December:
+
+| What | Before | After |
+|---|---|---|
+| Leaving a very big page | 178 to 282 ms | no wait |
+| Changing a component used 19,000 times | 231 ms | 43 ms |
+| Selecting 20 layers | 59 to 76 ms | about 9 ms |
+| Undoing a move | 29 ms | 12 ms |
+| Drawing the 255 MB file again | 4.6 ms | 2.8 ms |
+| Drawing the 42 MB file again | 17.8 ms | 17.2 ms |
+| Opening a design | 114 to 341 ms | 96 to 308 ms |
 
 How many times faster than Figma this is isn't known yet: Figma hasn't been timed on the same files.
 

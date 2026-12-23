@@ -31,7 +31,7 @@ final class Comparison: NSObject {
   private func attach(_ root: NSView) {
     let c = editor.canvas; panel.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(panel)
     // It goes where the pages and layers are, and away with them when panels are hidden.
-    NSLayoutConstraint.activate([panel.topAnchor.constraint(equalTo: c.topAnchor), panel.bottomAnchor.constraint(equalTo: c.bottomAnchor), panel.widthAnchor.constraint(equalToConstant: 260), panel.trailingAnchor.constraint(equalTo: c.leadingAnchor, constant: -1)])
+    NSLayoutConstraint.activate([panel.topAnchor.constraint(equalTo: c.topAnchor), panel.bottomAnchor.constraint(equalTo: c.bottomAnchor), panel.widthAnchor.constraint(equalTo: editor.pages.superview!.widthAnchor), panel.trailingAnchor.constraint(equalTo: c.leadingAnchor, constant: -1)])
     editor.pages.superview?.isHidden = true
     panel.name = url.deletingPathExtension().lastPathComponent; panel.path = url.path
     panel.close = { [weak self] in self?.close() }; panel.look = { [weak self] in self?.look(old: $0) }; panel.act = { [weak self] in self?.go($0) }

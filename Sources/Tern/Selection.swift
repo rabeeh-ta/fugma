@@ -76,20 +76,25 @@ extension Editor {
     let lists = s.parents
     if !lists.isEmpty, found != nil { found = nil; search.value = ""; layers.reloadData(); return }
     let open = lists.compactMap { p in shelf(p.node).map { (p.node, $0.item, Array(p.before.reversed()), Array(kids(p.node).reversed())) } }
-    layers.beginUpdates()
-    var work = open.map { l -> (Any?, [Node], [Node]) in
-      let stay = Set(l.3.map(ObjectIdentifier.init)), gone = IndexSet(l.2.indices.filter { !stay.contains(ObjectIdentifier(l.2[$0])) })
-      if !gone.isEmpty { layers.removeItems(at: gone, inParent: l.1, withAnimation: []) }
-      return (l.1, l.2.filter { stay.contains(ObjectIdentifier($0)) }, l.3) }
-    for k in work.indices {
-      let (item, _, new) = work[k]; var now = work[k].1
-      for i in new.indices where i >= now.count || now[i] !== new[i] {
-        if let j = now.indices.dropFirst(i).first(where: { now[$0] === new[i] }) { layers.moveItem(at: j, inParent: item, to: i, inParent: item); now.insert(now.remove(at: j), at: i) }
-        else { layers.insertItems(at: [i], inParent: item, withAnimation: []); now.insert(new[i], at: i) } }
-      work[k].1 = now
+    // Most steps move or change layers without touching any list. Then the rows that are there stay.
+    func same(_ a: [Node], _ b: [Node]) -> Bool { a.elementsEqual(b, by: ===) }
+    if !open.allSatisfy({ same($0.2, $0.3) }) {
+      layers.beginUpdates()
+      var work = open.map { l -> (Any?, [Node], [Node]) in
+        let stay = Set(l.3.map(ObjectIdentifier.init)), gone = IndexSet(l.2.indices.filter { !stay.contains(ObjectIdentifier(l.2[$0])) })
+        if !gone.isEmpty { layers.removeItems(at: gone, inParent: l.1, withAnimation: []) }
+        return (l.1, l.2.filter { stay.contains(ObjectIdentifier($0)) }, l.3) }
+      for k in work.indices {
+        let (item, _, new) = work[k]; var now = work[k].1
+        for i in new.indices where i >= now.count || now[i] !== new[i] {
+          if let j = now.indices.dropFirst(i).first(where: { now[$0] === new[i] }) { layers.moveItem(at: j, inParent: item, to: i, inParent: item); now.insert(now.remove(at: j), at: i) }
+          else { layers.insertItems(at: [i], inParent: item, withAnimation: []); now.insert(new[i], at: i) } }
+        work[k].1 = now
+      }
+      layers.endUpdates()
     }
-    layers.endUpdates()
-    for p in lists where p.node !== canvas.page { layers.reloadItem(p.node) }
+    // The triangle of a parent only changes when it gets its first layer or loses its last. A folded one forgets what it held.
+    for p in lists where p.node !== canvas.page { let now = kids(p.node); if !same(p.before, now), shelf(p.node) == nil || p.before.isEmpty != now.isEmpty { layers.reloadItem(p.node) } }
     // Rows out of sight are filled in when they scroll into view.
     let seen = layers.rows(in: layers.visibleRect), near = seen.location == NSNotFound ? 0..<0 : max(seen.location - 40, 0)..<(seen.location + seen.length + 40)
     if s.changed.count < 200 { for n in s.changed { let r = layers.row(forItem: n); if r >= 0, near.contains(r) || n.p.type == "INSTANCE" { refresh(n, r) } } } else { layers.reloadData() }
@@ -179,7 +184,7 @@ extension Editor {
   }
   @objc func paste(_ sender: Any?) {
     guard let g = engine, let page = canvas.page else { return }
-    guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }
+    guard let c = Clip.ready else { if pastePictures() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
     let here = c.engine === g
     act { g in
       var into = page, above: Node?
@@ -211,7 +216,7 @@ extension Editor {
     panel { [self] in
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
-      manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+      scaler.show(); showShape(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
       effects(l); modes.fill(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
@@ -225,7 +230,7 @@ extension Editor {
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" }) {
       let f = Field("W", range: 0...1000, help: "Stroke width"), w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
       let set = { [weak self] (v: Double) in self?.change { _ in [.strokeWeight(CGFloat(v))] }; return () }
-      f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f)
+      f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f); rows += strokeRows(l)
     }
     let g = Group(title, rows, accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
   }

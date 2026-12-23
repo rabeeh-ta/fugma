@@ -100,19 +100,20 @@ public final class Modes {
     look = p.filter { s, m in modes(of: s).contains { $0.id == m } }
     on = !look.isEmpty || !explicit.isEmpty || !edited.isEmpty; count() }
   /// Forgets what follows from records, after a variable or a set changed.
-  private func forget() { variables = [:]; sets = [:]; setKeys = nil; ways = [:]; scene.varCache = [:]; numeric = nil; scene.trim() }
+  private func forget() { turn += 1; variables = [:]; sets = [:]; setKeys = nil; ways = [:]; scene.varCache = [:]; numeric = nil; scene.trim() }
   func trim() { for w in ways.values { w.done = [:] } }
 
   /// Sets with modes in which something other than a colour differs.
   private var numeric: Set<GUID>?
-  private func numericSets() -> Set<GUID> {
-    if let n = numeric { return n }; var out = Set<GUID>(), known: [GUID: Set<GUID>] = [:]
+  private var turn = 0
+  private func numericSets(_ pause: () -> Void = {}) -> Set<GUID> {
+    if let n = numeric { return n }; let began = turn; var n = 0; var out = Set<GUID>(), known: [GUID: Set<GUID>] = [:]
     func reach(_ g: GUID, _ depth: Int) -> Set<GUID> {
       if let k = known[g] { return k }; guard depth < 16, let v = variable(g) else { return [] }; var o = Set<GUID>()
       if let s = v.set, modes(of: s).count > 1, v.values.contains(where: { $0.value != v.values[0].value }) { o.insert(s) }
       for x in v.values { if case .link(let to) = x.value { o.formUnion(reach(to, depth + 1)) } }; known[g] = o; return o }
-    for i in scene.records(of: "VARIABLE") where resolved(i) != .color { out.formUnion(reach(scene.guid(of: i), 0)) }
-    numeric = out; return out }
+    for i in scene.records(of: "VARIABLE") where resolved(i) != .color { n += 1; if n % 32 == 0 { pause() }; out.formUnion(reach(scene.guid(of: i), 0)) }
+    if turn == began { numeric = out }; return out }
   private func resolved(_ i: Int) -> Kind {
     guard let d = (try? scene.fields(i: i))?["variableResolvedType"], let n = try? scene.read(d, { try $0.varuint() }) else { return .color }; return n == 0 ? .bool : n == 1 ? .number : n == 4 ? .color : .text }
   private var explicit = Set<GUID>()
@@ -145,7 +146,10 @@ public final class Modes {
 
   /// After a step: whether it changed variables. Runs before copies are built again.
   func changed(_ s: Step) {
-    guard s.records.keys.contains(where: { ["VARIABLE", "VARIABLE_SET", "DOCUMENT"].contains(scene.kind($0)) }) else { return }; forget(); start() }
+    guard s.records.keys.contains(where: { ["VARIABLE", "VARIABLE_SET", "DOCUMENT"].contains(scene.kind($0)) }) else { return }
+    // Another colour changes no other variable, and nothing about sizes.
+    let mine = s.records.keys.filter { scene.kind($0) == "VARIABLE" }, few = !s.records.keys.contains { scene.kind($0) == "VARIABLE_SET" } && mine.allSatisfy { !scene.doc.bytes($0).isEmpty && resolved($0) == .color }
+    if few { for i in mine { variables[scene.guid(of: i)] = nil }; ways = [:]; scene.varCache = [:]; scene.trim() } else { forget() }; start() }
   /// After a step: layers hold what their records say again, and take the values of their modes on top.
   func redress(_ s: Step) {
     guard on else { return }; check(); var hosts: [ObjectIdentifier: Node] = [:]
@@ -333,6 +337,7 @@ public final class Modes {
     var out: [(order: String, g: Group)] = [], at: [GUID: Int] = [:]
     for i in scene.records(of: "VARIABLE_SET") { guard !scene.doc.bytes(i).isEmpty, let f = try? scene.fields(i: i), !gone(f) else { continue }; let g = scene.guid(of: i), m = modes(of: g); if !items, m.count < 2 { continue }
       at[g] = out.count; out.append((scene.heads[i].order, Group(id: g, name: text(f["name"]), modes: m, library: f["sourceLibraryKey"] != nil, items: []))) }
+    if !items, !out.isEmpty { _ = numericSets(pause) }     // read here, so that the first switch doesn't wait for it
     guard items, !out.isEmpty else { return out.sorted { $0.order.utf8.lexicographicallyPrecedes($1.order.utf8) }.map(\.g) }
     var list: [Int: [(String, Item)]] = [:], n = 0
     for i in scene.records(of: "VARIABLE") { n += 1; if n % 32 == 0 { pause() }

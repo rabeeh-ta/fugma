@@ -217,7 +217,11 @@ public final class Node {
   /// The latest copy of this layer. Only used while holding the document.
   var copy: Node?
   var opened: Bool { Latch.with(serial) { filled } }
-  func fill(_ v: [Node], _ e: CGRect) { Latch.with(serial) { if !filled { built = v; cachedExtent = e; filled = true } } }
+  /// For copies: where each layer in here can paint, in the order they are painted. nil when there are masks.
+  private var spots: [Whereabouts]?
+  /// The contents of a copy and where they paint, taken in one go: another thread may be filling this copy right now.
+  var placed: (kids: [Node], spots: [Whereabouts])? { Latch.with(serial) { filled ? spots.map { (built, $0) } : nil } }
+  func fill(_ v: [Node], _ e: CGRect) { let s = Whereabouts.all(v, stacked(v)); Latch.with(serial) { if !filled { built = v; spots = s; cachedExtent = e; filled = true } } }
   init(copyOf n: Node) { p = n.p; index = n.index; insideInstance = n.insideInstance; hasChildren = n.hasChildren; stamp = n.stamp; serial = n.serial; isCopy = true; live = n; cachedExtent = n.extent }
   public var children: [Node] {
     get { if isCopy { return Latch.with(serial) { built } }; if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
@@ -321,18 +325,20 @@ public final class Scene {
   public struct Head { public var guid: GUID = 0, parent: GUID = 0, order = "", type = 0, name = "" }
   /// One entry per node. Names are read from the message when asked for, not stored.
   public struct Heads: RandomAccessCollection {
-    let doc: FigDocument, more: [Head], moved: [Int: String], parents: [Int: GUID]
+    let doc: FigDocument, more: [Head], moved: [Int: String], parents: [Int: GUID], types: [Int: Int]
     public var startIndex: Int { 0 }
     public var endIndex: Int { doc.columns.guid.count + more.count }
     public subscript(i: Int) -> Head {
       let c = doc.columns, n = c.guid.count
       if i >= n { return more[i - n] }
-      return Head(guid: c.guid[i], parent: parents[i] ?? c.parent[i], order: moved[i] ?? doc.text(at: c.order[i]), type: Int(c.type[i]), name: doc.text(at: c.name[i]))
+      return Head(guid: c.guid[i], parent: parents[i] ?? c.parent[i], order: moved[i] ?? doc.text(at: c.order[i]), type: types[i] ?? Int(c.type[i]), name: doc.text(at: c.name[i]))
     }
   }
-  public var heads: Heads { Heads(doc: doc, more: newHeads, moved: newOrder, parents: newParent) }
+  public var heads: Heads { Heads(doc: doc, more: newHeads, moved: newOrder, parents: newParent, types: newType) }
   /// Layers added, and positions changed, since opening. The lists read from the file stay as they are.
   private(set) var newParent: [Int: GUID] = [:]
+  /// Frames that became components, by place in the file.
+  private(set) var newType: [Int: Int] = [:]
   private var newHeads: [Head] = [], newOrder: [Int: String] = [:]
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
@@ -348,6 +354,9 @@ public final class Scene {
   public var held: ((Node) -> Bool)?
   /// Copies drawn anew since somebody last asked, with where they were and are.
   public var renewed: [(root: Node, rect: CGRect)] = []
+  /// The part of the page in view. With it, a change with very many copies does those first and leaves the others to `catchUp`.
+  public var near: (() -> CGRect)?
+  public internal(set) var waiting: [Node] = []
   var reshaped: [Int: (words: Bool, shape: Bool)] = [:]
   public internal(set) var pages: [Int] = []
   /// The pages are not those of the file that was opened, so a place in it can't be told by number.
@@ -367,6 +376,7 @@ public final class Scene {
   func appendHead(_ h: Head) { newHeads.append(h) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
 
+  func setHeadType(_ i: Int, _ t: Int) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].type = t } else { newType[i] = t == Int(doc.columns.type[i]) ? nil : t } }
   func setHeadParent(_ i: Int, _ g: GUID) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].parent = g } else { newParent[i] = g } }
 
   public init(_ d: FigDocument) throws {

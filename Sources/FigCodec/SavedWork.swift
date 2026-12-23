@@ -161,7 +161,7 @@ extension Scene {
     for i in n..<(n + s.added) {
       _ = doc.addSlot(); let p = places[i]; appendHead(p.map { Head(guid: $0.guid, parent: $0.parent, order: $0.order, type: $0.type, name: $0.name) } ?? Head())
       if let p { here.append(i); if p.guid >> 32 > session { session = p.guid >> 32; local = 0 }; if p.guid >> 32 == session { local = max(local, p.guid & 0xffffffff) } } }
-    for i in s.edits.keys where i < n { let h = heads[i]; guard let p = places[i] else { gone.append(i); continue }; if p.parent != h.parent || p.order != h.order { gone.append(i); here.append(i) } }
+    for i in s.edits.keys where i < n { let h = heads[i]; guard let p = places[i] else { gone.append(i); continue }; if p.type != h.type { setHeadType(i, p.type) }; if p.parent != h.parent || p.order != h.order { gone.append(i); here.append(i) } }
     unlist(gone); for i in here where i < n { setHeadParent(i, places[i]!.parent); setHeadOrder(i, places[i]!.order) }
     doc.edits = s.edits; for b in s.blobs { _ = doc.addBlob(record: b) }; for (k, d) in s.images where a.entries[k] == nil { a.added[k] = d }
     listRecords(here); findPages(); trim(); varCache = [:]; modes.start()

@@ -253,7 +253,7 @@ final class PlayTouch: NSView {
 extension Browser {
   /// Plays from the selected screen, or from where the designer lets the prototype start.
   /// Menu items that leave the design alone.
-  static let whilePlaying: Set<Selector> = [#selector(closeTab), #selector(nextTab), #selector(previousTab), #selector(reopenTab), #selector(Editor.browse), #selector(Editor.newDesign), #selector(Editor.light), #selector(Editor.dark), #selector(Editor.system)]
+  static let whilePlaying: Set<Selector> = [#selector(openSettings), #selector(closeTab), #selector(nextTab), #selector(previousTab), #selector(reopenTab), #selector(Editor.browse), #selector(Editor.newDesign), #selector(Editor.light), #selector(Editor.dark), #selector(Editor.system)]
   @objc func play() { start(playing: nil) }
   func start(playing from: Int?) {
     guard player == nil, showing == nil, editor.ready, let g = editor.engine, let r = editor.root, let page = editor.canvas.page, session?.problem == nil else { if player == nil { NSSound.beep() }; return }
