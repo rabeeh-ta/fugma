@@ -1,6 +1,6 @@
 # Fugma progress
 
-**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 12:32.
+**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 13:12.
 
 ## Now: coding, no windows
 | Part | State | In your app |
