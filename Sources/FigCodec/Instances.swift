@@ -29,7 +29,7 @@ extension Scene {
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
     "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "cornerRadius", "rectangleCornerRadiiIndependent",
-    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing"]
+    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing"]
 
   func key(_ i: Int) throws -> GUID { try load(i).overrideKey ?? guid(of: i) }
   /// The component a copy shows now.

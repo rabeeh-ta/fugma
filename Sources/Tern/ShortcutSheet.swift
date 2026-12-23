@@ -8,7 +8,7 @@ final class ShortcutSheet: NSView {
     ("Files", [("New design", "⌘N"), ("Open", "⌘O"), ("Save", "⌘S"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 8, last tab", "⌘1 – ⌘8  ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E"), ("Export layers", "⇧⌘S"), ("Settings", "⌘,")]),
     ("Select", [("Layer inside a frame", "Double-click"), ("Any layer", "⌘ click"), ("Add or remove", "⇧ click"), ("Everything beside it", "⌘A"), ("Into, out of", "↩  ⇧↩"), ("Next, previous layer", "⇥  ⇧⇥"), ("Distances", "Hold ⌥"), ("Nothing", "Esc")]),
     ("Edit", [("Undo, redo", "⌘Z  ⇧⌘Z"), ("Cut, copy, paste", "⌘X  ⌘C  ⌘V"), ("Duplicate", "⌘D"), ("Copy while dragging", "⌥ drag"), ("Copy as PNG", "⇧⌘C"), ("Edit text", "↩"), ("Hide or show", "⇧⌘H"), ("Detach copy", "⌥⌘B"), ("Delete", "⌫")]),
-    ("Tools", [("Move, hand", "V  H"), ("Frame", "F"), ("Rectangle, ellipse", "R  O"), ("Line, arrow", "L  ⇧L"), ("Text", "T")]),
+    ("Tools", [("Move, hand", "V  H"), ("Frame", "F"), ("Rectangle, ellipse", "R  O"), ("Line, arrow", "L  ⇧L"), ("Text", "T"), ("Scale", "K"), ("Place image", "⇧⌘K")]),
     ("Arrange", [("Move by 1, by more", "Arrows  ⇧ arrows"), ("Forward, back", "⌘]  ⌘["), ("To front, to back", "⌥⌘]  ⌥⌘["), ("Group, ungroup", "⌘G  ⇧⌘G"), ("Frame selection", "⌥⌘G"), ("Auto layout", "⌥⌘A"), ("Flip across, down", "⇧H  ⇧V")]),
     ("Align", [("Left, centre, right", "⌥A  ⌥H  ⌥D"), ("Top, middle, bottom", "⌥W  ⌥V  ⌥S"), ("Space across, down", "⌃⌥H  ⌃⌥V")])]
   private static let cols = [[0, 1], [2, 3], [4, 5], [6, 7]], wide: CGFloat = 232

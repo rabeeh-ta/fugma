@@ -107,6 +107,8 @@ final class Arranger {
   var onDrop: (Drop, Bool) -> Void = { _, _ in }
   private let lines = CAShapeLayer(), slot = CAShapeLayer(), band = CAShapeLayer(); private var labels: [CATextLayer] = []
   private(set) var shown: [Snapper.Guide] = []
+  /// The scale tool is on, so dragging a side or corner calls `onScale`.
+  var scaling = false, onScale: (CGRect, CGRect) -> Void = { _, _ in }
   var onMove: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }, onResize: (CGRect, CGRect) -> Void = { _, _ in }, onRefuse: (Refusal) -> Void = { _ in }
   static let tint = NSColor(srgbRed: 0.78, green: 0.2, blue: 0.36, alpha: 1).cgColor
   init(_ c: Canvas) {
@@ -124,7 +126,7 @@ final class Arranger {
   func down(_ e: NSEvent, _ p: CGPoint, on title: Node? = nil) {
     job = nil; onClick = nil; begun = false; start = p; before = canvas.selection
     let shift = e.modifierFlags.contains(.shift), deep = e.modifierFlags.contains(.command) || e.clickCount > 1, chosen = canvas.selection
-    if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canResize), let g = Canvas.grips.first(where: { hypot(p.x - f.minX - f.width * $0.x, p.y - f.minY - f.height * $0.y) * canvas.zoom < 8 }) {
+    if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canPull), let g = Canvas.grips.first(where: { hypot(p.x - f.minX - f.width * $0.x, p.y - f.minY - f.height * $0.y) * canvas.zoom < 8 }) {
       job = .resize(g); base = f; return }
     if let title {     // a screen's name takes hold of the whole screen
       if !chosen.contains(where: { $0 === title }) { pick(shift ? joined(chosen, title) : [title]) } else { onClick = shift ? chosen.filter { $0 !== title } : [title] }
@@ -177,8 +179,9 @@ final class Arranger {
       let f = base; var r = f
       if grip.x == 0 { let m = min(dx, f.width - 1); r.origin.x += m; r.size.width -= m } else if grip.x == 1 { r.size.width = max(1, f.width + dx) }
       if grip.y == 0 { let m = min(dy, f.height - 1); r.origin.y += m; r.size.height -= m } else if grip.y == 1 { r.size.height = max(1, f.height + dy) }
-      if shift, grip.x != 0.5, grip.y != 0.5 { let k = max(r.width / max(f.width, 1), r.height / max(f.height, 1)), w = f.width * k, h = f.height * k; r = CGRect(x: grip.x == 0 ? f.maxX - w : f.minX, y: grip.y == 0 ? f.maxY - h : f.minY, width: w, height: h); show([]) }
+      if let q = even(r, f, grip, shift) { r = q; show([]) }
       else if !free, let s = snapper { let (q, g) = s.resize(r, grip, reach: reach); r = q; show(g) } else { show([]) }
+      r = held(r, f, grip)
       canvas.ghost = r
     }
     canvas.drawSelection()
@@ -214,7 +217,7 @@ final class Arranger {
     // Let go outside any place it could go: it stays where it was.
     if case .move = job, moved.contains(where: { canvas.engine?.scene.seated($0) == true }) { return }
     if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, e.modifierFlags.contains(.option)) } }
-    if case .resize = job, g != base { onResize(base, g) }
+    if case .resize = job, g != base { scaling ? onScale(base, g) : onResize(base, g) }
   }
   private func finish() { drop = nil; moved = []; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
   func clear() { snapper = nil; show([]) }

@@ -174,7 +174,7 @@ extension Scene {
 
   func matrix(_ t: CGAffineTransform) -> Data { var w = Writer(); for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }; return w.d }
   /// Whether the layers around this one, or in it, may have to move.
-  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .line(.ends): return true; case .line: return false; default: return true } }
+  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side): return true; case .look: return false; case .line(.ends): return true; case .line: return false; default: return true } }
   private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
@@ -186,7 +186,7 @@ extension Scene {
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } }, s); let flow = s.flow!
       for (n, edits) in list { note(n, s); for e in edits {
         switch e {
-        case .resize(let z): try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, e) } }
+        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
         case .flow(let c): try flowEdit(n, c, s, flow)
         default: try edit(n, e) } } }
       let around = list.filter { !$0.node.insideInstance && $0.edits.contains(where: matters) }
@@ -196,12 +196,12 @@ extension Scene {
   /// Rewrites one text layer. Groups around it are fitted again.
   public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
     try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
-  private func watch(_ l: [Node], _ s: Step) {
+  func watch(_ l: [Node], _ s: Step) {
     if s.flow == nil { s.flow = Reflow(self, s) }; l.forEach { s.flow!.look($0) }
     for n in l { var g: Node? = n; while let q = g, q.isGroup, !s.snug.contains(ObjectIdentifier(q)) { if fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }
   }
   /// Puts everything around a change in order again.
-  private func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try s.flow?.settle(l) }
+  func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try s.flow?.settle(l) }
   func reflow(_ s: Step) -> Reflow { if s.flow == nil { s.flow = Reflow(self, s) }; return s.flow! }
   /// Fits groups to their contents again, and removes empty ones. Layers stay where they are on the page.
   private func refitGroups(_ l: [Node], _ s: Step) throws {
