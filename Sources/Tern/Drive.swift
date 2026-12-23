@@ -27,7 +27,8 @@ final class Driver {
     if !Self.hidden, f.contains(.shift), f.contains(.command), c.0 != 0xFFFF {
       for down in [true, false] { if let g = CGEvent(keyboardEventSource: nil, virtualKey: c.0, keyDown: down) { g.flags = CGEventFlags(rawValue: UInt64(f.rawValue)); if let e = NSEvent(cgEvent: g) { NSApp.postEvent(e, atStart: false) } } }
       return }
-    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (Popup.current ?? editor.window).windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { send(e) } }
+    let s = f.contains(.shift) && c.1.count == 1 ? c.1.uppercased() : c.1     // as a keyboard sends it
+    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (Popup.current ?? editor.window).windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: c.0) { send(e) } }
   }
   func next() {
     guard !lines.isEmpty else { try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); editor.unsaved = false; editor.browser.sessions.forEach { $0.unsaved = false }; NSApp.terminate(nil); return }

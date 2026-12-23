@@ -23,6 +23,7 @@ func copyKeepTest(_ path: String, _ zip: Archive, _ scene: Scene, _ n: Int, _ ou
   guard let words, let box, words.outer != nil, box.outer != nil else { print("no copies to try on this page"); return }
   // The component of one of them, as it lies in the file, changes too when it is on this page.
   mine = Set([words.outer!.index, box.outer!.index] + (whole.map { [$0.index] } ?? [])); if whole == nil { print("no copy to detach on this page") }
+  let names = [words.outer!, box.outer!].map(scene.id) + (whole.map { [scene.id($0)] } ?? [])
   let clean = scene.doc.edits, first = page.children.map(look), tops = page.children.map(\.index); var steps: [Step] = []
   var work: SavedWork? = SavedWork(design, zip); func save(_ what: String) throws { print("  \(what): \(try work!.save(scene.doc.changes, images: zip.added)) bytes") }
   var told = 0
@@ -50,6 +51,8 @@ func copyKeepTest(_ path: String, _ zip: Archive, _ scene: Scene, _ n: Int, _ ou
   let a = dir.appendingPathComponent("direct.fig"), b = dir.appendingPathComponent("restored.fig"); try scene.export(from: zip, to: a); work = nil
   let z = try Archive(design), s = try Scene(FigDocument(canvas: z.view("canvas.fig")!)); if let f = SavedWork.find(design, z).first { try s.restore(f, z); try s.export(from: z, to: b)
     t.check("saved work: looks the same", try s.page(n).children.map(look) == last); t.check("saved work: exports identical", FileManager.default.contentsEqual(atPath: a.path, andPath: b.path)); work = try SavedWork(f); work!.discard() } else { t.check("saved work found", false) }
-  let z2 = try Archive(a), s2 = try Scene(FigDocument(canvas: z2.view("canvas.fig")!)); told = 0; same("exported and opened again: looks the same", try s2.page(n).children.map(look), last)
+  let z2 = try Archive(a), s2 = try Scene(FigDocument(canvas: z2.view("canvas.fig")!)); told = 0;
+  // Places in the file move when it is written, so the copies to look into are found again by their names.
+  mine = Set(try names.compactMap { try s2.lookUp($0)?.node.index }); same("exported and opened again: looks the same", try s2.page(n).children.map(look), last)
   for u in [a, b, SavedWork.folder] { try? FileManager.default.removeItem(at: u) }; print("ok", t.ok, "failed", t.bad)
 }
