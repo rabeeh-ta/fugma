@@ -11,10 +11,10 @@ final class ShareOut: NSObject {
 
   /// Shows the settings of the selected layers a moment after they are selected, so selecting never waits for it.
   func fill() {
-    Later.run("export") { [weak self] in guard let self else { return }
+    Later.run("export") { [weak self] in self?.editor.steady("export") { guard let self else { return }
       let e = self.editor; guard e.ready, let g = e.engine, let n = e.canvas.selected else { self.panel.isHidden = true; return }
       let l = g.sync { g.scene.exports(n) }; self.stored = !l.isEmpty
-      if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } }
+      if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } } }
   }
   /// What was used last, for layers without settings of their own.
   private var last: [ExportSpec] {
@@ -75,12 +75,12 @@ final class ShareOut: NSObject {
     let files = made.count == 1 ? "1 file exported" : "\(made.count) files exported"
     report = files + (pictures.isEmpty ? "" : " | as pictures: " + list(pictures)) + (different.isEmpty ? "" : " | different: " + list(different)) + (failed.isEmpty ? "" : " | failed: " + failed.joined(separator: "; "))
     let reveal = { NSWorkspace.shared.activateFileViewerSelecting(made) }
-    if failed.isEmpty, pictures.isEmpty, different.isEmpty { Toast.show(files, .done, in: host, action: ("Show", reveal)); return }
+    if failed.isEmpty, pictures.isEmpty, different.isEmpty { Toast.show(files, .done, in: host, action: ("Show in Finder", reveal)); return }
     let a = NSAlert(); a.messageText = made.isEmpty ? "Nothing was exported" : files; var t: [String] = []
     if !pictures.isEmpty { t.append("SVG and PDF can’t describe everything. These parts were saved as pictures inside the file: \(list(pictures)). The rest stays vector.") }
     if !different.isEmpty { t.append("These may look different: \(list(different)).") }
     if !failed.isEmpty { t.append("Not exported:\n" + failed.prefix(6).joined(separator: "\n") + (failed.count > 6 ? "\nand \(failed.count - 6) more" : "")) }
-    a.informativeText = t.joined(separator: "\n\n"); a.addButton(withTitle: "OK"); if !made.isEmpty { a.addButton(withTitle: "Show Files") }
+    a.informativeText = t.joined(separator: "\n\n"); a.addButton(withTitle: "OK"); if !made.isEmpty { a.addButton(withTitle: "Show in Finder") }
     if a.runModal() == .alertSecondButtonReturn { reveal() }
   }
 }

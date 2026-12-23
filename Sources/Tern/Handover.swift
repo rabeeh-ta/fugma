@@ -37,7 +37,7 @@ final class Handover: NSObject {
     editor.canvas.inspecting = inspecting; panel.isHidden = !inspecting; guard inspecting else { return false }
     editor.groups.forEach { $0.isHidden = true }
     // Shown a moment later, after the selection itself, so moving through layers never waits for this panel.
-    turn += 1; Later.cancel("code"); Later.run("inspect") { [weak self] in if let self, self.inspecting, self.editor.ready { let at = self.editor.focused(in: self.panel); self.show(self.editor.canvas.selected); self.editor.focus(at, in: self.panel) } }
+    turn += 1; Later.cancel("code"); Later.run("inspect") { [weak self] in self?.editor.steady("inspect") { if let self, self.inspecting, self.editor.ready { let at = self.editor.focused(in: self.panel); self.show(self.editor.canvas.selected); self.editor.focus(at, in: self.panel) } } }
     return true
   }
   private var turn = 0

@@ -38,13 +38,25 @@ func endure(_ u: URL, _ rounds: Int) throws -> Never {
 }
 
 func listwait(_ u: URL) throws -> Never {
-  let e = try Engine(u); var one: [Double] = [], all: [Double] = [], single: [Double] = [], turn = 0
-  for n in e.scene.pages.indices { for go in [false, true] where turn < 80 {
+  let e = try Engine(u); var one: [Double] = [], all: [Double] = [], single: [Double] = [], look: [Double] = [], under: [Double] = [], short: [Double] = [], tries: [Double] = [], wrong = 0, seen = 0, turn = 0
+  for n in e.scene.pages.indices { for go in 0..<4 where turn < 120 {
     turn += 1; let page = try e.sync { () -> Node in e.scene.trim(); e.painter.trim(); return try e.scene.page(n) }, b = e.sync { Painter.bounds(page) }; guard page.children.count > 3, b.width.isFinite, b.width > 0 else { break }
     // A window over the first layers at 33%, on a sharp screen, as when a tab comes back: every tile still to be drawn.
     let left = Mark(), w: CGFloat = 512 / 0.66, first = page.children[0].pageFrame; for k in 0..<8 { e.tile(page, CGRect(x: first.minX + CGFloat(k % 4) * w, y: first.minY + CGFloat(k / 4) * w, width: w, height: w), scale: 0.66, live: { true }) { if case .draft = $0 { return }; left.up() } }
-    usleep(8000); let t = Date(); _ = e.sync { 0 }; single.append(Date().timeIntervalSince(t) * 1000); let ask = { for _ in 0..<45 { _ = e.sync { page.children.count } } }
-    if go { e.sync(ask) } else { ask() }; let ms = Date().timeIntervalSince(t) * 1000, busy = left.value < 8; if busy { if go { all.append(ms) } else { one.append(ms) } }
+    usleep(8000); let t = Date(); func ms() -> Double { Date().timeIntervalSince(t) * 1000 }
+    switch go {
+    case 0: _ = e.sync { 0 }; single.append(ms()); for _ in 0..<45 { _ = e.sync { page.children.count } }; if left.value < 8 { one.append(ms()) }
+    case 1: e.sync { for _ in 0..<45 { _ = page.children.count } }; if left.value < 8 { all.append(ms()) }
+    case 2: // the way the app asks now
+      for _ in 0..<45 { _ = e.peek { $0(page).count } }; if left.value < 8 { look.append(ms()) }
+      // What is under the pointer, again and again while layers are being built by the drawing. Must agree with asking the slow way.
+      while left.value < 8, ms() < 3000 {
+        let p = CGPoint(x: first.minX + .random(in: 0..<first.width), y: first.minY + .random(in: 0..<first.height)); var way: [(Node, [Node])] = []
+        func deepest(_ l: [Node], _ q: CGPoint, _ kids: (Node) -> [Node]) -> Node? { for k in l.reversed() where k.p.visible != false { guard let t = k.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let r = q.applying(t.inverted()); if CGRect(origin: .zero, size: k.p.size ?? .zero).contains(r) { return deepest(kids(k), r, kids) ?? k } }; return nil }
+        let t1 = Date(), a = e.glance { kids -> Node? in way = []; return deepest(kids(page), p) { let l = kids($0); way.append(($0, l)); return l } }; under.append(Date().timeIntervalSince(t1) * 1000)
+        if a != nil { seen += 1; e.sync { for (n, l) in way where n.children.count != l.count || !Swift.zip(n.children, l).allSatisfy({ $0 === $1 && $0.parent === n }) { wrong += 1 } } } }
+    default: var k = 1.0; while true { let t1 = Date(); let ok = e.brief(0.004) { 0 } != nil; short.append(Date().timeIntervalSince(t1) * 1000); if ok || k > 100 { break }; k += 1 }; tries.append(k) }
     let t2 = Date(); while left.value < 8, Date().timeIntervalSince(t2) < 5 { usleep(1000) } } }
-  for (s, l) in [("a single question", single.sorted()), ("a question per row", one.sorted()), ("all rows in one go", all.sorted())] where !l.isEmpty { print(String(format: "%@: median %.1f ms, longest %.1f ms, over 16 ms %d of %d, 45 rows while tiles are drawn", s, l[l.count / 2], l.last!, l.filter { $0 > 16 }.count, l.count)) }; exit(0)
+  for (s, l) in [("a single question", single.sorted()), ("45 rows, a question each", one.sorted()), ("45 rows in one go", all.sorted()), ("45 rows, looking only", look.sorted()), ("under the pointer, looking only", under.sorted()), ("a short try", short.sorted()), ("short tries needed (count)", tries.sorted())] where !l.isEmpty { print(String(format: "%@: median %.2f, 99%% %.2f, longest %.2f, over 16 in %d of %d", s, l[l.count / 2], l[l.count * 99 / 100], l.last!, l.filter { $0 > 16 }.count, l.count)) }
+  print("milliseconds, while tiles are drawn; \(seen) looks compared with the document, \(wrong) wrong"); exit(wrong == 0 ? 0 : 1)
 }

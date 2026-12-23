@@ -70,7 +70,7 @@ final class Browser: NSObject {
   }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
-    guard let s = session else { return }; Later.now("list"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
+    guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
@@ -96,7 +96,7 @@ final class Browser: NSObject {
       c.select(s.selected); e.fill(c.selected); c.arrange(); e.window.makeFirstResponder(c)
       // The design first, then the list beside it.
       Later.run("list") { [weak self] in guard let self else { return }; defer { self.listed = nil }; guard self.session === s, c.page === p else { return }
-        e.steady { e.layers.reloadData(); _ = e.layers.numberOfRows; if s.complete { self.reopen(s, p); self.listTop(s) }; if let n = c.selected { e.reveal(n); self.listTop(s) } }; e.showCount(); self.showLibrary() }
+        e.layers.reloadData(); _ = e.layers.numberOfRows; if s.complete { self.reopen(s, p); self.listTop(s) }; if let n = c.selected { e.reveal(n); self.listTop(s) }; e.showCount(); self.showLibrary() }
     } else {
       e.fill(nil); e.layers.reloadData(); e.showCount()
       if let im = s.picture { e.canvas.show(preview: im) } else if !s.seen, let b = LastView.base(s.url) {
@@ -112,7 +112,7 @@ final class Browser: NSObject {
     guard let g = s.engine, !s.open.isEmpty else { return }; editor.quiet = true; defer { editor.quiet = false }
     // All at once, so the rows in view are made one time.
     NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; editor.layers.beginUpdates(); defer { editor.layers.endUpdates(); NSAnimationContext.endGrouping() }
-    for p in s.open.prefix(400) { if let n = g.sync({ Session.find(p, in: page) }) { editor.layers.expandItem(n) } }
+    for p in s.open.prefix(400) { if let n = g.peek({ Session.find(p, in: page, $0) }) { editor.layers.expandItem(n) } }
   }
   private func listTop(_ s: Session) { if let v = editor.layers.enclosingScrollView { v.contentView.scroll(to: NSPoint(x: 0, y: s.listTop)); v.reflectScrolledClipView(v.contentView) } }
   private func read(_ s: Session) {
@@ -145,26 +145,34 @@ final class Browser: NSObject {
   @objc func closeTab() { if let s = session, let i = sessions.firstIndex(where: { $0 === s }) { close(i) } else { editor.window.performClose(nil) } }
   func close(_ i: Int) {
     guard sessions.indices.contains(i) else { return }; let s = sessions[i]
-    if s === session ? editor.unsaved : s.unsaved {
-      if s !== session { activate(i) }     // show what is about to be lost
-      let a = NSAlert(); a.messageText = "“\(s.title)” has changes that aren’t exported"; a.informativeText = "They will be lost if you close it."; a.addButton(withTitle: "Keep Editing"); a.addButton(withTitle: "Export…"); a.addButton(withTitle: "Discard Changes").hasDestructiveAction = true
-      switch a.runModal() { case .alertSecondButtonReturn: editor.export(); return; case .alertThirdButtonReturn: break; default: return }
+    if s === session { editor.endTrial() }     // text still being typed counts too
+    if losing(s) {
+      if s !== session { activate(i) }     // show what this is about
+      switch Safety.ask([s.title], quit: false) {
+      case .stay: return
+      case .export: editor.export(); return
+      case .delete: break
+      case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return } }
     }
     let active = s === session; if active { stash() }; editor.safety.forget(s)
     s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url)
     if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs()
   }
+  /// Closing it now would lose something: changes that are neither exported nor undone.
+  private func losing(_ s: Session) -> Bool { s === session ? editor.unsaved && editor.engine?.scene.doc.hasChanges == true : s.unsaved && s.engine?.scene.doc.hasChanges == true }
   @objc func reopenTab() { while let u = closed.popLast() { if FileManager.default.fileExists(atPath: u.path) { open(u); return } }; NSSound.beep() }
   private func turn(_ d: Int) { guard !sessions.isEmpty else { return }; let i = session.flatMap { s in sessions.firstIndex { $0 === s } }; activate(i.map { ($0 + d + sessions.count) % sessions.count } ?? (d > 0 ? 0 : sessions.count - 1)) }
   @objc func nextTab() { turn(1) }
   @objc func previousTab() { turn(-1) }
-  func goHome() { stash(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = UndoManager(); editor.window.isDocumentEdited = false; editor.window.title = "Tern"; editor.home(); showTabs(); tidy() }
+  func goHome() { stash(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = UndoManager(); editor.window.isDocumentEdited = false; editor.window.title = appName; editor.home(); showTabs(); tidy() }
   func mayQuit() -> Bool {
-    remember(); let list = sessions.filter { $0 === session ? editor.unsaved : $0.unsaved }
+    editor.endTrial(); remember(); let list = sessions.filter(losing)
     if !list.isEmpty {
-      let a = NSAlert(); a.messageText = list.count == 1 ? "“\(list[0].title)” has changes that aren’t exported" : "\(list.count) files have changes that aren’t exported"
-      a.informativeText = (list.count > 1 ? list.map(\.title).joined(separator: "\n") + "\n\n" : "") + "They will be lost if you quit."; a.addButton(withTitle: "Keep Editing"); a.addButton(withTitle: "Discard and Quit").hasDestructiveAction = true
-      if a.runModal() != .alertSecondButtonReturn { if session == nil || !list.contains(where: { $0 === session }), let i = sessions.firstIndex(where: { $0 === list[0] }) { activate(i) }; return false } }
+      func show(_ s: Session) { if s !== session, let i = sessions.firstIndex(where: { $0 === s }) { activate(i) } }
+      switch Safety.ask(list.map(\.title), quit: true) {
+      case .delete: break
+      case .keep: for s in list { if !editor.safety.keep(s) { show(s); Safety.sayNotKept(s.title); return false } }
+      default: if !list.contains(where: { $0 === session }) { show(list[0]) }; return false } }
     sessions.forEach(editor.safety.forget); editor.safety.finish(); Self.saver.sync {}; return true
   }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
@@ -189,10 +197,10 @@ final class Browser: NSObject {
   func built(_ s: Session, _ index: Int) { if s === session, let g = s.goal, g.first == index { reach(s) } }
   func ready(_ s: Session) {
     guard s === session, let p = s.page else { return }
-    s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady { reopen(s, p); listTop(s) }; s.open = [] }; editor.canvas.names.changed()
+    s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady("reopen") { [weak self] in guard let self, self.session === s, self.editor.canvas.page === p else { return }; self.reopen(s, p); self.listTop(s); s.open = [] } }; editor.canvas.names.changed()
   }
   private func reach(_ s: Session) {
-    guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.sync({ Session.find(g, in: p) }) else { return }
+    guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.peek({ Session.find(g, in: p, $0) }) else { return }
     s.goal = nil; let fits = s.goalFits; s.goalFits = true; pickLayer(n); if fits { frame(n) } }
   func pickLayer(_ n: Node) { editor.canvas.selected = n; editor.follow(n) }
   /// Brings a layer into view: a screen fills the view, a small layer keeps some of its surroundings.

@@ -162,7 +162,7 @@ final class Arranger {
     case .marquee(let home, let deep):
       let r = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y)), add = e.modifierFlags.contains(.shift)
       band.path = CGPath(rect: canvas.screen(r), transform: nil)
-      let got = canvas.engine?.sync { inside(home, r, deep) } ?? [], l = add ? before.filter { b in !got.contains { $0 === b || $0.isInside(b) || b.isInside($0) } } + got : got
+      let got = canvas.engine?.peek { inside(home, r, deep, $0) } ?? [], l = add ? before.filter { b in !got.contains { $0 === b || $0.isInside(b) || b.isInside($0) } } + got : got
       if l.count != canvas.selection.count || !zip(l, canvas.selection).allSatisfy({ $0 === $1 }) { canvas.select(l) }
       return
     case .move:
@@ -182,7 +182,7 @@ final class Arranger {
   }
   private func begin(_ j: Job) -> Bool {
     guard !canvas.inspecting, let g = canvas.engine, let f = canvas.selectionFrame else { return false }; base = f
-    let l = g.sync { g.scene.tops(canvas.selection) }
+    let l = g.scene.tops(canvas.selection)     // everything above a selected layer is built
     if l.contains(where: { $0.p.type == "SECTION" }) { return false }
     if let o = l.lazy.compactMap({ g.scene.obstacle($0) }).first { onRefuse(o); return false }
     snapper = l.first?.parent.map { snaps($0, without: l) }; return true
@@ -190,13 +190,13 @@ final class Arranger {
   private func snaps(_ parent: Node, without l: [Node]) -> Snapper {
     // Only what can be seen: lining up with something off screen would look like a fault.
     let skip = Set(l.map(ObjectIdentifier.init)), view = canvas.visiblePage, top = parent.p.type == "CANVAS", t = parent.toPage
-    let near = canvas.engine?.sync { parent.children.filter { $0.p.visible != false && $0.p.size != nil && !skip.contains(ObjectIdentifier($0)) }.map { CGRect(origin: .zero, size: $0.p.size!).applying(($0.p.transform ?? .identity).concatenating(t)) } } ?? []
+    let near = canvas.engine?.peek { $0(parent).filter { $0.p.visible != false && $0.p.size != nil && !skip.contains(ObjectIdentifier($0)) }.map { CGRect(origin: .zero, size: $0.p.size!).applying(($0.p.transform ?? .identity).concatenating(t)) } } ?? []
     return Snapper(near.filter(view.intersects), inside: top || parent.isGroup ? nil : parent.pageFrame)
   }
   /// Layers a selection box picks. A screen or section counts when all of it is inside; otherwise its layers do.
-  private func inside(_ home: Node, _ r: CGRect, _ deep: Bool) -> [Node] {
+  private func inside(_ home: Node, _ r: CGRect, _ deep: Bool, _ kids: (Node) -> [Node]) -> [Node] {
     var out: [Node] = []
-    func go(_ n: Node) { for k in n.children where k.p.visible != false && k.p.size != nil { let f = k.pageFrame; guard f.intersects(r) else { continue }
+    func go(_ n: Node) { for k in kids(n) where k.p.visible != false && k.p.size != nil { let f = k.pageFrame; guard f.intersects(r) else { continue }
       if deep, k.hasChildren, !r.contains(f) { go(k) } else if plain(k), !r.contains(f) { go(k) } else { out.append(k) } } }
     go(home); return out
   }

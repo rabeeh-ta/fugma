@@ -22,9 +22,7 @@ final class ScreenNames {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in guard let self else { return }; self.waiting = false; self.read() }
   }
   private func read() {
-    guard let c = canvas, let e = c.engine, let p = c.page else { return clear() }
-    // Never wait for a drawing in progress.
-    guard e.access.try() else { return changed() }; defer { e.access.unlock() }
+    guard let c = canvas, c.engine != nil, let p = c.page else { return clear() }
     var out: [Item] = []
     func light(_ n: Node, over l: CGFloat) -> CGFloat {
       (n.p.fills ?? []).reduce(l) { l, f in guard f.visible, f.type == 0, f.color.count > 3 else { return l }; let a = f.color[3] * f.opacity; return l * (1 - a) + (f.color[0] * 0.3 + f.color[1] * 0.59 + f.color[2] * 0.11) * a } }
@@ -32,10 +30,10 @@ final class ScreenNames {
     func add(_ n: Node, _ depth: Int, _ l: CGFloat) {
       guard n.p.visible != false else { return }
       let t = n.p.type
-      if t == "SECTION" { out.append(Item(node: n, box: n.pageFrame, name: n.p.name ?? "", dark: l < 0.5)); if depth < 4 { if n.loaded { let l = light(n, over: l); for k in n.children { add(k, depth + 1, l) } } } }   // a section not drawn yet is read once it is
+      if t == "SECTION" { out.append(Item(node: n, box: n.pageFrame, name: n.p.name ?? "", dark: l < 0.5)); if depth < 4, let kids = n.ready { let l = light(n, over: l); for k in kids { add(k, depth + 1, l) } } }   // a section not drawn yet is read once it is
       else if ["FRAME", "SYMBOL", "INSTANCE"].contains(t) { out.append(Item(node: n, box: n.pageFrame, name: n.p.name ?? "", dark: l < 0.5)) }
     }
-    let l = light(p, over: 0.9); for n in p.children { add(n, 0, l) }
+    let l = light(p, over: 0.9); for n in p.ready ?? [] { add(n, 0, l) }
     items = out; zoom = 0; update()
   }
   func update() {

@@ -28,7 +28,7 @@ final class Session {
   /// Layer indices from the page down to a layer.
   static func path(_ n: Node) -> [Int] { var o: [Int] = [], k: Node? = n; while let q = k, q.p.type != "CANVAS" { o.append(q.index); k = q.parent }; return o.reversed() }
   /// The layer at a path, or the deepest one on the way. Call with the document to yourself.
-  static func find(_ path: [Int], in page: Node) -> Node? { var n: Node?; for i in path { guard let k = (n ?? page).children.first(where: { $0.index == i }) else { break }; n = k }; return n }
+  static func find(_ path: [Int], in page: Node, _ kids: (Node) -> [Node] = { $0.children }) -> Node? { var n: Node?; for i in path { guard let k = kids(n ?? page).first(where: { $0.index == i }) else { break }; n = k }; return n }
   /// Can be read from disk again without losing anything.
   var canSleep: Bool { engine != nil && !unsaved && !undo.canUndo && !undo.canRedo && !reading && exporting == 0 && engine?.scene.doc.hasChanges != true }
   func sleep() { if let n = selected.last { chosen = Self.path(n) }; packClip(); engine?.stop(); engine = nil; page = nil; selected = []; search = nil; searchAt = -1; library = nil; coloursOf = nil; undo.removeAllActions(); complete = false }
@@ -40,12 +40,12 @@ struct Problem {
   static func about(_ u: URL, _ e: Error) -> Problem {
     let name = "“\(u.lastPathComponent)”"
     if !FileManager.default.fileExists(atPath: u.path) { return Problem(icon: "questionmark.folder", title: "This file isn’t there any more", detail: "\(name) was moved, renamed or deleted. If it is on an external disk, connect it and try again.", again: true) }
-    if !FileManager.default.isReadableFile(atPath: u.path) { return Problem(icon: "lock", title: "Tern can’t read this file", detail: "Your Mac account doesn’t have permission to open \(name). Change it in Finder with Get Info, then try again.", again: true) }
+    if !FileManager.default.isReadableFile(atPath: u.path) { return Problem(icon: "lock", title: "\(appName) can’t read this file", detail: "Your Mac account doesn’t have permission to open \(name). Change it in Finder with Get Info, then try again.", again: true) }
     let head = (try? FileHandle(forReadingFrom: u)).flatMap { h -> Data? in defer { try? h.close() }; return try? h.read(upToCount: 8) } ?? Data()
     if head.isEmpty { return Problem(icon: "doc", title: "This file is empty", detail: "\(name) has nothing in it. The download may not have finished. Get a new copy and open that.", again: true) }
     if !head.starts(with: Data("PK".utf8)) && !head.starts(with: Data("fig-".utf8)) { return Problem(icon: "doc.questionmark", title: "This isn’t a design file", detail: "\(name) ends in .fig, but there is something else inside. Ask for the file to be exported again.", again: false) }
     let broken = Problem(icon: "exclamationmark.triangle", title: "This file is damaged", detail: "Part of \(name) is missing or unreadable. The download may have been cut short. Get a new copy and open that.", again: true)
-    let other = Problem(icon: "doc.questionmark", title: "This kind of file isn’t supported", detail: "\(name) was saved in a format Tern doesn’t know. Tern opens design files; boards and slides may not work.", again: false)
+    let other = Problem(icon: "doc.questionmark", title: "This kind of file isn’t supported", detail: "\(name) was saved in a format \(appName) doesn’t know. \(appName) opens design files; boards and slides may not work.", again: false)
     switch e as? FigError {
     case .badSchema?, .unknownField?: return other
     case .badHeader?: // A sound archive without a design in it is another kind of file; an archive that does not end properly was cut short.

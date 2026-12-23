@@ -26,7 +26,7 @@ struct AgentReads {
   private func once<T>(_ f: () throws -> T) rethrows -> T { try engine.sync { try scene.passing(f) } }
   private func found(_ id: String) throws -> Scene.Found { guard let f = try scene.lookUp(id) else { throw AgentRefusal("There is no layer \(id.prefix(80)). It may have been deleted. Use search or get_tree to find it.") }; return f }
   private func text(_ o: JSON) -> JSON { Wire.text(String(decoding: Wire.encode(o), as: UTF8.self)) }
-  private func offset(_ a: JSON) throws -> Int { guard let c = a["cursor"] as? String else { return 0 }; guard let n = Int(c), n >= 0 else { throw AgentRefusal("That cursor is not one Tern gave out.") }; return n }
+  private func offset(_ a: JSON) throws -> Int { guard let c = a["cursor"] as? String else { return 0 }; guard let n = Int(c), n >= 0 else { throw AgentRefusal("That cursor is not one \(appName) gave out.") }; return n }
 
   func run(_ name: String, _ a: JSON) throws -> JSON {
     switch name {
@@ -276,7 +276,7 @@ struct AgentReads {
     agents.show(agent, "Looking at “\(f.node.p.name ?? "")”", page: f.page, f.node.p.type == "CANVAS" ? [] : [f.box])
     // One strip at a time, so the person can keep working while a large layer is drawn.
     while once({ autoreleasepool { pic.step() } }) { usleep(400) }
-    guard let d = pic.png() else { throw AgentRefusal("Tern couldn't make that picture.") }
+    guard let d = pic.png() else { throw AgentRefusal("\(appName) couldn't make that picture.") }
     return ["content": [["type": "image", "data": d.base64EncodedString(), "mimeType": "image/png"], ["type": "text", "text": String(decoding: Wire.encode(["id": id, "width": pic.width, "height": pic.height, "scale_percent": tidy(scale * 100)]), as: UTF8.self)]], "isError": false]
   }
 }

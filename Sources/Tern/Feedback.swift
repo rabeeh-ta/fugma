@@ -51,7 +51,7 @@ final class Toast: NSView {
   private let text: NSTextField, kind: Kind
   override var isFlipped: Bool { true }
   init(_ message: String, _ kind: Kind = .done, action: (title: String, run: () -> Void)? = nil) {
-    text = NSTextField(labelWithString: message); self.kind = kind; super.init(frame: .zero)
+    text = NSTextField(labelWithString: message.replacingOccurrences(of: "'", with: "’")); self.kind = kind; super.init(frame: .zero)
     text.font = .systemFont(ofSize: 12, weight: .medium); text.textColor = UI.ink; text.lineBreakMode = .byTruncatingTail; addSubview(text)
     close = Button("", icon: "xmark", .ghost, size: .compact, help: "Dismiss") { [weak self] in self?.dismiss() }; addSubview(close)
     if let a = action { let b = Button(a.title, .secondary, size: .compact, help: a.title) { [weak self] in a.run(); self?.dismiss() }; self.action = b; addSubview(b) }

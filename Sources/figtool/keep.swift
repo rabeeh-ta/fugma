@@ -26,5 +26,8 @@ func keepTest(_ path: String, _ zip: Archive, _ doc: FigDocument, _ scene: Scene
   if let c = sizes.first(where: { !scene.hasComponents($0.p) }) { let q = try PageCopy(scene, c.p); try q.make(); _ = try scene.add(q); try save("copy a page of \(c.n) layers") }
   if let g = sizes.first(where: { PageUse(scene, $0.p).run().isEmpty }) { let s = try scene.deletePage(g.p); try save("delete a page of \(g.n) layers"); let b = scene.revert(s); try save("undone"); _ = scene.revert(b); try save("and again") }
   try check("large changes")
+  let n = scene.doc.edits.count; try work!.keep(); let put = SavedWork.find(design, zip); t.check("put away on purpose: found, whole and marked", put.count == 1 && put[0].kept && put[0].fits && put[0].layers == n)
+  t.check("put away: nothing can be added", (try? work!.keep()) == nil); work!.discard(); t.check("put away: closing does not delete it", SavedWork.find(design, zip).count == 1)
+  if let f = put.first { work = try SavedWork(f); _ = try scene.renamePage(scene.pages[0], "Changed again"); try save("carry on"); work = nil; let l = SavedWork.find(design, zip); t.check("carried on: no longer marked", l.count == 1 && !l[0].kept); if let f = l.first { work = try SavedWork(f) } }
   _ = added; _ = was; work!.discard(); t.check("nothing left behind", SavedWork.find(design, zip).isEmpty); try? FileManager.default.removeItem(at: SavedWork.folder); print("ok", t.ok, "failed", t.bad)
 }

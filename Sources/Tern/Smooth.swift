@@ -16,7 +16,9 @@ enum Later {
   }
   static func cancel(_ name: String) { jobs.removeAll { $0.name == name } }
   /// Does a piece at once if it is still waiting.
-  static func now(_ name: String) { if let i = jobs.firstIndex(where: { $0.name == name }) { jobs.remove(at: i).run() } }
+  static func now(_ name: String) { if let i = jobs.firstIndex(where: { $0.name == name }) { let was = forced; forced = true; defer { forced = was }; jobs.remove(at: i).run() } }
+  /// Someone needs the piece that is running to be finished when it returns.
+  private(set) static var forced = false
   static var waiting: Bool { !jobs.isEmpty }
 }
 
@@ -65,6 +67,11 @@ extension Editor {
 }
 
 extension Editor {
-  /// For work that asks about many layers in a row. It waits for the layer being drawn at most once. One heavy layer can still make that wait long.
-  func steady(_ f: () -> Void) { if let g = engine { g.sync(f) } else { f() } }
+  /// For work that asks the document many questions in a row and may come a moment later. If one heavy layer is being drawn, clicks and keys
+  /// go first and it tries again; after a few times it waits. `name` is the one it can be cancelled or hurried by in `Later`.
+  func steady(_ name: String, _ tries: Int = 0, _ f: @escaping () -> Void) {
+    guard let g = engine else { return f() }
+    if Later.forced || tries > 10 { return g.sync(f) }
+    if g.brief(0.004, f) == nil { Later.run(name) { [weak self] in self?.steady(name, tries + 1, f) } }
+  }
 }

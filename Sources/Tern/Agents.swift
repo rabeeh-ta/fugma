@@ -9,7 +9,7 @@ enum Access: String, CaseIterable {
   /// TERN_SETTINGS=<name> keeps test runs out of the person's own settings.
   private static let store = ProcessInfo.processInfo.environment["TERN_SETTINGS"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
   static var current: Access { get { store.string(forKey: "agentAccess").flatMap(Access.init) ?? .off } set { store.set(newValue.rawValue, forKey: "agentAccess") } }
-  static let refusal = "Agent access is off in Tern, so nothing can be read or changed. Only the person can turn it on: in Tern's menu bar, choose Agent Access, then Read only or Read and write. Ask them to do that, then try again."
+  static let refusal = "Agent access is off in \(appName), so nothing can be read or changed. Only the person can turn it on: in \(appName)'s menu bar, choose Agent Access, then Read only or Read and write. Ask them to do that, then try again."
 }
 
 /// One agent in the file. Main thread only.
@@ -67,7 +67,7 @@ final class Agents: NSObject, NSMenuDelegate {
   private func serve(_ fd: Int32) {
     var session: String?, seen = 0
     let room = DispatchQueue.main.sync { () -> Bool in guard sockets.count < Self.limit else { return false }; sockets[fd] = ""; return true }
-    guard room else { Wire.send(fd, Wire.failure(nil, -32000, "Too many agents are connected to Tern.")); close(fd); return }
+    guard room else { Wire.send(fd, Wire.failure(nil, -32000, "Too many agents are connected to \(appName).")); close(fd); return }
     let lines = LineReader(fd, limit: Wire.requestLimit)
     reading: while true {
       switch lines.next() {
@@ -108,7 +108,7 @@ final class Agents: NSObject, NSMenuDelegate {
     return ["access": Access.current.rawValue, "file_id": fileID(d.id), "name": fileName]
   }
   private func join(_ fd: Int32, _ s: String, _ name: String, was: String?) -> String? {
-    if let n = away[s] { return "The person disconnected \(n) from Tern. Stop using Tern unless they ask you to carry on; they can let you back in from the Agent Access menu." }
+    if let n = away[s] { return "The person disconnected \(n) from \(appName). Stop using \(appName) unless they ask you to carry on; they can let you back in from the Agent Access menu." }
     let known = here.first { $0.session == s }
     if let was, was == s, known != nil { return nil }
     if let was, was != s { left(was) }
@@ -134,7 +134,7 @@ final class Agents: NSObject, NSMenuDelegate {
     if tool.writes, Access.current != .write { return no(AgentEdits.readOnly) }
     if let e = problem(given, tool.schema) { return no("\(name): \(e)." + (tool.writes ? " Nothing was changed." : "")) }
     guard let (agent, doc) = DispatchQueue.main.sync(execute: { here.first { $0.session == session }.map { ($0, document()) } }) else { return no(away(session)) }
-    guard let doc else { return no("No file is open in Tern. Ask the person to open a .fig file.") }
+    guard let doc else { return no("No file is open in \(appName). Ask the person to open a .fig file.") }
     var args = given; let file = args.removeValue(forKey: "file") as? String
     if let file, file != fileID(doc.id) { return no("The person isn't looking at that file now, so it can't be read or changed. Call list_open_files to see which one they have in front.") }
     if seen != 0, seen != doc.id, name != "get_file", file == nil { return no("The person switched to a different file since your last call, so ids you have may not match. Call get_file to see which one, then carry on.") }
@@ -144,9 +144,9 @@ final class Agents: NSObject, NSMenuDelegate {
     do {
       if tool.writes { return try edits.run(agent, doc.engine, name, args) }
       return try AgentReads(self, agent, doc.engine).run(name, args)
-    } catch let e as AgentRefusal { return no(e.text) } catch { return no("Tern couldn't do that (\(error)).") }
+    } catch let e as AgentRefusal { return no(e.text) } catch { return no("\(appName) couldn't do that (\(error)).") }
   }
-  private func away(_ s: String) -> String { DispatchQueue.main.sync { self.away[s] } != nil ? "The person disconnected you from Tern. Stop using it unless they ask you to carry on." : "Not joined." }
+  private func away(_ s: String) -> String { DispatchQueue.main.sync { self.away[s] } != nil ? "The person disconnected you from \(appName). Stop using it unless they ask you to carry on." : "Not joined." }
   func fileInfo(_ e: Engine) -> JSON { DispatchQueue.main.sync { ["file_id": fileID(file), "name": fileName, "access": Access.current == .write ? "read and write" : "read only", "unsaved_changes": editor.unsaved] } }
 
   /// Shows where an agent is working. Any thread.
@@ -177,7 +177,7 @@ final class Agents: NSObject, NSMenuDelegate {
     }
     for (s, n) in away.sorted(by: { $0.value < $1.value }) { _ = item("Let \(n) Back In", #selector(allow), s) }
     m.addItem(.separator())
-    _ = item("Copy Setup Command for Claude Code", #selector(copySetup), "claude mcp add --scope user tern -- "); _ = item("Copy Setup Command for Codex", #selector(copySetup), "codex mcp add tern -- ")
+    _ = item("Copy Setup Command for Claude Code", #selector(copySetup), "claude mcp add --scope user \(appName.lowercased()) -- "); _ = item("Copy Setup Command for Codex", #selector(copySetup), "codex mcp add \(appName.lowercased()) -- ")
   }
   /// The same choices in Tern's own menu, opened from the chip.
   func entries() -> [MenuEntry] {
