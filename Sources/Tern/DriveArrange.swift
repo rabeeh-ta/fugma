@@ -52,7 +52,7 @@ extension Driver {
         log += String(format: "set %@: %.1f ms on the main thread, of which layout and records %.1f\n", w.dropFirst().joined(separator: " "), (CACurrentMediaTime() - t) * 1000, own) }
     case "toast": log += "message: \(editor.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "none")\n"
     case "dropped": log += "drop: \(l.drags?.last ?? "")\n"
-    case "clip": let t = NSPasteboard.general.string(forType: .string) ?? "none"; log += "clipboard text: \(t.prefix(60)), layers: \(Clip.ready != nil)\n"
+    case "clip": let t = Share.board.string(forType: .string) ?? "none"; log += "clipboard text: \(t.prefix(60)), layers: \(Clip.ready != nil)\n"
     case "edits":
       let e = editor.engine?.scene.doc.edits ?? [:], gone = e.values.filter(\.isEmpty).count
       log += "edits: \(e.count - gone) removed: \(gone) undo=\(editor.undo.canUndo) redo=\(editor.undo.canRedo)\n"

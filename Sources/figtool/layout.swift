@@ -14,6 +14,7 @@ struct LayoutCheck {
       let u = n.parent!; print(Solver.show(u).prefix(3000)); let t = Date(); _ = scene.arranges(u); print("judge", ms(t))
     case "holdcheck": try holds()
     case "flowtest": try settings(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 60)
+    case "droptest": try drops(Int(a[3])!, a.count > 4 ? Int(a[4])! : 80)
     case "layouttest": try edits(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 200)
     default: return false }
     return true
@@ -32,17 +33,45 @@ struct LayoutCheck {
       if good { ok += 1 } }
     print("resized copies: \(all), all contents where the file has them: \(ok) | layers: \(layers), right: \(right)"); for (k, v) in why.sorted(by: { $0.value.0 > $1.value.0 }).prefix(12) { print(v.0, k, v.1) }
   }
+  /// Drags layers past their neighbours, into other frames and out of them, as the canvas does it.
+  func drops(_ pg: Int, _ rounds: Int) throws {
+    let page = try scene.page(pg), h = Arranging(zip, doc, scene), t = Arranging.Tally(); var rng = SystemRandomNumberGenerator(), done: [String: Int] = [:], refused: [String: Int] = [:], slow = 0.0
+    let all = h.all(page), seated = all.filter { scene.seated($0) && scene.obstacle($0) == nil && $0.p.visible != false && $0.p.type != "SYMBOL" }, stacks = all.filter { scene.arranges($0) && !$0.isGroup && scene.obstacle(into: $0) == nil && $0.p.type != "INSTANCE" && $0.p.visible != false }
+    let loose = all.filter { $0.p.type == "FRAME" && !$0.isGroup && !$0.arranges && scene.obstacle(into: $0) == nil }
+    func mid(_ n: Node, _ x: CGFloat, _ y: CGFloat) -> CGPoint { let f = n.pageFrame; return CGPoint(x: f.minX + f.width * x, y: f.minY + f.height * y) }
+    for k in 0..<rounds { guard let n = seated.first(where: { $0.index == Self.only }) ?? seated.randomElement(using: &rng), let home = n.parent else { break }
+      let was = doc.edits.filter { !$0.value.isEmpty }, copy = k % 4 == 3; var to = home, at = CGPoint.zero, want: Node?, after = false
+      switch k % 3 {
+      case 0: let l = home.children.filter { $0 !== n && $0.p.visible != false && $0.p.absolute != true && $0.p.size != nil }; guard let o = l.randomElement(using: &rng), scene.arranges(home) else { continue }
+        after = .random(using: &rng); want = o; at = mid(o, home.p.stack == 1 ? (after ? 0.9 : 0.1) : 0.5, home.p.stack == 2 ? (after ? 0.9 : 0.1) : 0.5)
+      case 1: guard let o = stacks.randomElement(using: &rng) else { continue }; to = o; at = mid(o, 0.4, 0.4)
+      default: guard let o = loose.randomElement(using: &rng) else { continue }; to = o; at = mid(o, 0.5, 0.5) }
+      do {
+        let d = to.arranges ? scene.spot(in: to, at: at, moving: [n]) : (to.children.count, (at, at)); guard let d else { continue }
+        let place = n.pageFrame.origin, t0 = Date(), (s, l) = try scene.drop([n], into: to, at: d.0, by: CGPoint(x: 7, y: 5), copy: copy); slow = max(slow, Date().timeIntervalSince(t0) * 1000); let m = l[0], name = ["past a neighbour", "into a frame", "out by hand"][k % 3] + (copy ? ", copied" : ""); done[name, default: 0] += 1
+        t.check("\(name) #\(n.index): in the right frame", m.parent === to && (copy == (m !== n)))
+        if to.arranges { t.check("\(name) #\(n.index) into #\(to.index): in order (\(Solver.off(to) ?? ""))", scene.arranges(to)) } else { let f = m.pageFrame.origin; t.check("\(name) #\(n.index): lands where it was let go", abs(f.x - place.x - 7) < 0.05 && abs(f.y - place.y - 5) < 0.05) }
+        // Lines with layers on them also have layers above and below, so only single rows and columns are compared.
+        if let want, to.p.flow?.wrap != true, to.p.flow?.pads != nil || true { let i = to.children.firstIndex { $0 === m } ?? -1, j = to.children.firstIndex { $0 === want } ?? -1; t.check("\(name) #\(n.index): on the side it was dropped", after ? i > j : i < j) }
+        if !copy, home !== to, home.arranges, !home.children.isEmpty, !scene.arranges(home) { print(Solver.show(home)) }; if !copy, home !== to, home.arranges { t.check("\(name) #\(n.index): the frame it left closed up", home.children.isEmpty || scene.arranges(home)) }
+        _ = scene.revert(s); t.check("undo \(name) #\(n.index)", doc.edits.filter { !$0.value.isEmpty } == was && n.parent === home)
+      } catch let r as Refusal { refused[r.message, default: 0] += 1 } }
+    t.check("nothing left behind", !doc.hasChanges); print("drops:", done, "\nrefused:", refused, String(format: "| slowest %.1f ms", slow)); print(t.bad == 0 ? "PASS" : "FAIL", "checks passed:", t.ok, "failed:", t.bad)
+  }
+  /// TERN_ONLY=index repeats a test on one layer, and shows the frames around it after each change.
+  static let only = ProcessInfo.processInfo.environment["TERN_ONLY"].flatMap(Int.init)
+  func around(_ what: String, _ n: Node) { guard Self.only != nil else { return }; print("--", what); var k = n.parent, i = 0; while let q = k, i < 6 { print(Solver.show(q).split(separator: "\n").map { String($0.prefix(260)) }.joined(separator: "\n")); k = q.parent; i += 1 } }
   /// Turns auto layout on and off and changes its settings, then saves and reopens.
   func settings(_ pg: Int, _ out: String, _ rounds: Int) throws {
     let page = try scene.page(pg), h = Arranging(zip, doc, scene), t = Arranging.Tally(); var rng = SystemRandomNumberGenerator(), refused: [String: Int] = [:], done = 0, slow = 0.0, slow2 = 0.0, steps: [Step] = [], worst = ""
     let start = h.signature(scene, page), all = h.all(page), frames = all.filter { $0.p.type == "FRAME" && !$0.isGroup && !$0.children.isEmpty && scene.obstacle($0) == nil && $0.p.visible != false }
-    for _ in 0..<rounds { guard let n = frames.randomElement(using: &rng), !scene.isGone(n.index) else { continue }
+    for _ in 0..<rounds { guard let n = frames.first(where: { $0.index == Self.only }) ?? frames.randomElement(using: &rng), !scene.isGone(n.index) else { continue }
       if n.arranges, !scene.arranges(n) { continue }
       let was = doc.edits.filter { !$0.value.isEmpty }, kid = n.children.randomElement(using: &rng)!, v = CGFloat(Int.random(in: 0...40, using: &rng)), d = Int.random(in: 0...1, using: &rng)
       let c: (Node, FlowChange) = [(n, .gap(v)), (n, .pads([v, nil, v / 2, 3])), (n, .direction(Int.random(in: 0...2, using: &rng))), (n, .between(true)), (n, .align(main: 1, cross: 2)), (n, .wrap(true)), (n, .size(d, n.sizings(d).randomElement(using: &rng)!)), (kid, .size(d, kid.sizings(d).randomElement(using: &rng)!)), (kid, .absolute(true)), (kid, .limits(d, least: 20, most: 300))].randomElement(using: &rng)!
       let go = !n.arranges ? (n, FlowChange.start) : c
       do { let t0 = Date(), s = try scene.change([(go.0, [.flow(go.1)])]), ms = Date().timeIntervalSince(t0) * 1000; if ms > slow { slow = ms; worst += " | \(String(format: "%.1f", ms)) ms: \(go.1) #\(go.0.index), \(s.count) layers" }; done += 1
-        if n.arranges { t.check("\(go.1) #\(go.0.index): frame #\(n.index) in order (\(Solver.off(n) ?? ""))", scene.arranges(n)) }
+        if n.arranges, !scene.arranges(n) { print(Solver.show(n)) }; if n.arranges { t.check("\(go.1) #\(go.0.index): frame #\(n.index) in order (\(Solver.off(n) ?? ""))", scene.arranges(n)) }
         if case .size(let e, let how) = go.1 { t.check("\(go.1) #\(go.0.index) took hold", go.0.sizing(e) == how) }
         let back = scene.revert(s); t.check("undo \(go.1) #\(go.0.index)", doc.edits.filter { !$0.value.isEmpty } == was); _ = back; let t1 = Date(), s3 = try scene.change([(go.0, [.flow(go.1)])]), m2 = Date().timeIntervalSince(t1) * 1000; if m2 > slow2 { slow2 = m2; worst += " | when repeated \(String(format: "%.1f", m2)) ms: \(go.1) #\(go.0.index), \(s3.count) layers" }; steps.append(s3)
       } catch let r as Refusal { refused[r.message, default: 0] += 1 } }
@@ -85,7 +114,7 @@ struct LayoutCheck {
       t.check("\(what) and back #\(n.index)", ok); if !ok, shownBad < 6 { shownBad += 1; for (x, y) in Swift.zip(start, now) where !h.alike(x, y) { print("  was", x, "\n  now", y); break } } }
     var shownBad = 0
     for k in 0..<rounds {
-      guard let n = (k % 3 == 0 ? seated.filter { $0.p.type == "TEXT" } : k % 5 == 0 ? seated.filter { $0.hasChildren && $0.p.type != "INSTANCE" } : seated).randomElement(using: &rng) else { continue }
+      guard let n = (k % 3 == 0 ? seated.filter { $0.p.type == "TEXT" } : k % 5 == 0 ? seated.filter { $0.hasChildren && $0.p.type != "INSTANCE" } : seated).randomElement(using: &rng).map({ r in seated.first { $0.index == Self.only } ?? r }) else { continue }
       screen = n; while let q = screen.parent, q !== page { screen = q; if q.parent?.p.type == "SECTION" { break } }; start = h.signature(scene, screen)
       var steps: [Step] = []
       do {
@@ -93,9 +122,9 @@ struct LayoutCheck {
           var m = try scene.textModel(n.index); let old = m; if m.hasLists || m.trims || !m.missingFonts.isEmpty { refused["text Tern can't lay out", default: 0] += 1; continue }
           guard let l = TextLayout(m), abs(l.size.width - m.box.width) < 0.05, abs(l.size.height - m.box.height) < 0.05 else { refused["text measured differently", default: 0] += 1; continue }
           m.replace(m.chars.count..<m.chars.count, with: " and quite a few more words than before", style: m.ids.last ?? 0); if let l = TextLayout(m) { m.box = l.size }
-          steps.append(try act("text", n, [n]) { try scene.changeText(n) { try $0.write(n, m) } })
-          t.check("text #\(n.index) is not cut off", (TextLayout(try scene.textModel(n.index))?.size.height ?? 0) <= (n.p.size?.height ?? 0) + 0.05 || n.p.flow?.autoSize ?? 0 == 0)
-          steps.append(try act("text back", n, [n]) { try scene.changeText(n) { try $0.write(n, old) } }); home("text", n)
+          around("before", n); steps.append(try act("text", n, [n]) { try scene.changeText(n) { try $0.write(n, m) } })
+          around("text longer", n); t.check("text #\(n.index) is not cut off", (TextLayout(try scene.textModel(n.index))?.size.height ?? 0) <= (n.p.size?.height ?? 0) + 0.05 || n.p.flow?.autoSize ?? 0 == 0)
+          steps.append(try act("text back", n, [n]) { try scene.changeText(n) { try $0.write(n, old) } }); around("text back", n); home("text", n)
         } else if k % 4 == 0, n.p.type != "TEXT", scene.canCopy(n), n.parent!.children.filter({ $0 === n }).count == 1 {
           let r = try scene.duplicate([n], by: .zero); steps.append(r.0); done["copy", default: 0] += 1; for q in r.1 { t.check("copy in order", q.parent.map { scene.arranges($0) } ?? false) }
           steps.append(try scene.delete(r.1)); home("copy", n)

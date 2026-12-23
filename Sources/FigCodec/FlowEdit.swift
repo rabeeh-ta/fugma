@@ -170,13 +170,13 @@ extension Scene {
   }
   /// Puts dragged layers, or copies of them, in a frame. In one that doesn't arrange its layers they land where they were let go.
   public func drop(_ nodes: [Node], into p: Node, at: Int, by d: CGPoint, copy: Bool) throws -> (Step, [Node]) {
-    var l = tops(nodes), all: Step?
+    var l = tops(nodes), all: Step?; let from = l.map(\.pageFrame.origin)   // a copy takes a slot of its own first, so its place is counted from the original
     func add(_ s: Step) { if let a = all { a.absorb(s) } else { all = s } }
     do {
       var at = at
       if copy { let before = p.children.prefix(at).map(\.index), r = try duplicate(l, by: .zero); add(r.0); l = r.1; at = before.last.flatMap { b in p.children.firstIndex { $0.index == b } }.map { $0 + 1 } ?? 0 }
       add(try move(l, into: p, at: at))
-      if !p.arranges { var up = p.toPage; up.tx = 0; up.ty = 0; let v = d.applying(up.inverted()); add(try change(l.map { n in let t = n.p.transform ?? .identity; return (n, [.move(CGPoint(x: t.tx + v.x, y: t.ty + v.y))]) })) }
+      if !p.arranges { var up = p.toPage; up.tx = 0; up.ty = 0; let back = up.inverted(); add(try change(zip(l, from).map { n, o in let t = n.p.transform ?? .identity, f = n.pageFrame.origin, v = CGPoint(x: o.x + d.x - f.x, y: o.y + d.y - f.y).applying(back); return (n, [.move(CGPoint(x: t.tx + v.x, y: t.ty + v.y))]) })) }
     } catch { if let a = all { _ = revert(a) }; throw error }
     return (all!, l)
   }

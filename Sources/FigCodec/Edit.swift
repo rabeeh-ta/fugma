@@ -151,10 +151,17 @@ extension Scene {
     let names = Array(src.entries.keys) + Array(src.added.keys)
     for name in names.sorted(by: { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }) {
       try autoreleasepool {
-        let body = name == "canvas.fig" ? try doc.encodeCanvas(changes) : try src.read(name) ?? Data()
-        let crc = Int(crc32(body)), at = written, path = Data(name.utf8)
-        func common(_ d: inout Data) { put(&d, 20, 2); put(&d, 0x800, 2); put(&d, 0, 2); put(&d, 0, 2); put(&d, 0x5C21, 2); put(&d, crc, 4); put(&d, body.count, 4); put(&d, body.count, 4); put(&d, path.count, 2); put(&d, 0, 2) }
-        var head = Data(); put(&head, 0x04034b50, 4); common(&head); head.append(path); try send(head); try send(body)
+        let at = written, path = Data(name.utf8); var sum = Checksum(), size = 0
+        func common(_ d: inout Data) { put(&d, 20, 2); put(&d, 0x800, 2); put(&d, 0, 2); put(&d, 0, 2); put(&d, 0x5C21, 2); put(&d, sum.value, 4); put(&d, size, 4); put(&d, size, 4); put(&d, path.count, 2); put(&d, 0, 2) }
+        func head() -> Data { var h = Data(); put(&h, 0x04034b50, 4); common(&h); h.append(path); return h }
+        if name == "canvas.fig" {
+          // Its size and checksum are known only once it is written, so the header is filled in afterwards.
+          try send(head()); let start = written, s = try doc.stream(changes ?? doc.changes) { try send($0) }; size = s.size
+          var n = Data(); put(&n, s.length, 4); try file.synchronize(); try file.seek(toOffset: UInt64(start + s.lengthAt)); try file.write(contentsOf: n)
+          let back = try FileHandle(forReadingFrom: temp); defer { try? back.close() }; try back.seek(toOffset: UInt64(start))
+          while let d = try autoreleasepool(invoking: { () -> Data? in guard let d = try back.read(upToCount: 1 << 20), !d.isEmpty else { return nil }; sum.add(d); return d }) { _ = d }
+          try file.seek(toOffset: UInt64(at)); try file.write(contentsOf: head()); try file.seek(toOffset: UInt64(written))
+        } else { let body = try src.view(name) ?? Data(); size = body.count; sum.add(body); try send(head()); try send(body) }
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }
@@ -165,8 +172,6 @@ extension Scene {
     if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temp) } else { try fm.moveItem(at: temp, to: url) }
   }
 }
-private let crcTable: [UInt32] = (0..<256).map { i in (0..<8).reduce(UInt32(i)) { c, _ in c & 1 == 1 ? 0xEDB88320 ^ (c >> 1) : c >> 1 } }
-func crc32(_ d: Data) -> UInt32 { ~d.withUnsafeBytes { $0.reduce(~UInt32(0)) { crcTable[Int(($0 ^ UInt32($1)) & 255)] ^ ($0 >> 8) } } }
 extension Scene {
   /// A layer's box on its parent, without building its contents.
   public func frame(_ i: Int) throws -> CGRect { let p = try load(i); return p.visible == false ? .null : CGRect(origin: .zero, size: p.size ?? .zero).applying(p.transform ?? .identity) }

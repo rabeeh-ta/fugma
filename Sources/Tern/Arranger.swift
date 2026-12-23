@@ -184,7 +184,7 @@ final class Arranger {
     canvas.drawSelection()
   }
   private func begin(_ j: Job) -> Bool {
-    guard let g = canvas.engine, let f = canvas.selectionFrame else { return false }; base = f
+    guard !canvas.inspecting, let g = canvas.engine, let f = canvas.selectionFrame else { return false }; base = f
     let l = g.sync { g.scene.tops(canvas.selection) }
     if l.contains(where: { $0.p.type == "SECTION" }) { return false }
     if let o = l.lazy.compactMap({ g.scene.obstacle($0) }).first { onRefuse(o); return false }

@@ -41,6 +41,8 @@ final class Canvas: NSView {
   /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
   var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
   var texting = false { didSet { hover(nil); drawSelection() } }
+  /// Distances show without holding Option while the panel is for reading.
+  var inspecting = false
   let tile: CGFloat = 512, budget = 100
 
   override init(frame: NSRect) {
@@ -150,7 +152,8 @@ final class Canvas: NSView {
   override func mouseExited(with e: NSEvent) { hover(nil); measure(false) }
   override func flagsChanged(with e: NSEvent) { measure(e.modifierFlags.contains(.option)); super.flagsChanged(with: e) }
   /// Horizontal and vertical distance between the selected layer and the one under the pointer.
-  func measure(_ on: Bool) {
+  func measure(_ held: Bool) {
+    let on = held || inspecting
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     distances = []; gapText.forEach { $0.isHidden = true }; gaps.path = nil
     guard on, ghost == nil, let a = selectionFrame, let n = hovered, !selection.contains(where: { $0 === n }) else { return }
@@ -175,7 +178,7 @@ final class Canvas: NSView {
   override func menu(for e: NSEvent) -> NSMenu? {
     guard shape == nil, !hand, only == nil else { return nil }
     let p = pagePoint(e); if let n = names.hit(convert(e.locationInWindow, from: nil)) { if !selection.contains(where: { $0 === n }) { selected = n; onSelect(n) } } else if !selection.contains(where: { $0.pageFrame.contains(p) }) { selected = hit(p, deep: e.modifierFlags.contains(.command)); onSelect(selected) }
-    return selected.flatMap(menuFor)
+    if let m = selected.flatMap(menuFor) { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
   func drawSelection() {
     defer { onOverlay() }

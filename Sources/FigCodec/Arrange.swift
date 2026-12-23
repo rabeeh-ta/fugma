@@ -115,7 +115,7 @@ extension Scene {
     return back
   }
   /// Takes layers out of their parents' lists.
-  private func unlist(_ l: [Int]) {
+  func unlist(_ l: [Int]) {
     let gone = Set(l); for g in Set(l.map { heads[$0].parent }) { if let k = kids[g] { kids[g] = k.filter { !gone.contains($0) } } }
   }
   /// Puts layers into their parents' lists, in the order the file would give them when opened again.
