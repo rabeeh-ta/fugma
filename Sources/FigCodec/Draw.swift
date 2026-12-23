@@ -6,6 +6,8 @@ public final class Painter {
   let scene: Scene, archive: Archive
   let stores: Stores; var images: NSCache<NSString, CGImage> { stores.images }      // safe to use from any thread
   var job = Job()
+  /// How strong the canvas paints by itself just now, and the last colour used, see Tint.
+  var veil: CGFloat = 1, dot: (ink: UInt32, image: CGImage)?
   public var skipped: [String: Int] = [:], drawn = 0
   /// For tests: seconds spent on each kind of work, while `measuring`.
   public var measuring = false, costs: [String: Double] = [:]
@@ -117,7 +119,7 @@ public final class Painter {
     for p in paints where p.visible && p.opacity > 0 {
       c.saveGState(); defer { c.restoreGState() }
       if let b = Self.blends[p.blend] { c.setBlendMode(b) }
-      if p.type == 0 { c.addPath(shape); c.setFillColor(color(p.color, p.opacity)); c.fillPath(using: evenOdd ? .evenOdd : .winding); continue }
+      if p.type == 0 { paint(c, shape, evenOdd ? .evenOdd : .winding, p.color, p.opacity, blended: Self.blends[p.blend] != nil); continue }
       c.addPath(shape); c.clip(using: evenOdd ? .evenOdd : .winding)
       let w = max(size.width, 0.001), h = max(size.height, 0.001)
       switch p.type {
@@ -163,7 +165,8 @@ public final class Painter {
     if let b = Self.blends[p.blend ?? 0] { c.setBlendMode(b) }
     let group = (p.opacity ?? 1) < 1 || Self.blends[p.blend ?? 0] != nil
     let simple = group && plain(n)
-    if simple { c.setAlpha(p.opacity ?? 1) } else if group { timed("group") { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(in: n.extent, auxiliaryInfo: nil); c.setBlendMode(.normal) } }
+    let before = veil; defer { veil = before }; veil = 1
+    if simple { veil = Self.blends[p.blend ?? 0] != nil ? min(p.opacity ?? 1, 0.9999) : p.opacity ?? 1; c.setAlpha(veil) } else if group { timed("group") { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(in: n.extent, auxiliaryInfo: nil); c.setBlendMode(.normal) } }
     defer { if group, !simple { timed("group") { c.endTransparencyLayer() } } }
     let fx = page ? [] : (p.effects ?? []).filter(\.visible)
     // Copies lie over each other from the first up.
@@ -227,14 +230,14 @@ public final class Painter {
     let m = c.ctm, k = sqrt(abs(m.a * m.d - m.b * m.c))
     if let gs = n.p.glyphs, let big = gs.map(\.size).max(), big * k < 3 {
       guard let f = (n.p.fills ?? []).first(where: { $0.visible && $0.type == 0 }) else { return }
-      c.setFillColor(color(f.color, f.opacity * 0.4))
       var y = CGFloat.nan, x0: CGFloat = 0, x1: CGFloat = 0, bars: [CGRect] = []
       for g in gs {
         if g.position.y != y { if !y.isNaN { bars.append(CGRect(x: x0, y: y - big * 0.5, width: x1 - x0, height: big * 0.5)) }; y = g.position.y; x0 = g.position.x; x1 = x0 }
         x0 = min(x0, g.position.x); x1 = max(x1, g.position.x + g.size * 0.5)
       }
       if !y.isNaN { bars.append(CGRect(x: x0, y: y - big * 0.5, width: x1 - x0, height: big * 0.5)) }
-      c.fill(bars); return
+      if Self.exactTints { c.setFillColor(color(f.color, f.opacity * 0.4)); c.fill(bars); return }
+      c.saveGState(); c.clip(to: bars); tint(c, f.color, f.opacity * 0.4, bars.reduce(.null) { $0.union($1) }); c.restoreGState(); return
     }
     guard n.p.glyphs != nil else { skipped["text without outlines", default: 0] += 1; return }
     let table = n.p.styleTable ?? [:], base = n.p.fills ?? []

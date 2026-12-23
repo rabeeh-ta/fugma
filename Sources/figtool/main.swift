@@ -14,6 +14,8 @@ if a.count > 5, a[2] == "viewtest" { try viewTest(URL(fileURLWithPath: a[1]), In
 if a.count > 4, a[2] == "tilecost" { try tileCost(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Double(a[5])! : 40); exit(0) }
 if a.count > 4, a[2] == "parallel" { try parallelCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12); exit(0) }
 if a.count > 3, a[2] == "stress" { try stress(URL(fileURLWithPath: a[1]), Double(a[3])!); exit(0) }
+if a.count > 2, a[2] == "threads" { threadsCheck(); exit(0) }
+if a.count > 5, a[2] == "edgesat" { try edgesAt(URL(fileURLWithPath: a[1]), Int(a[3])!, CGFloat(Double(a[4])!), CGFloat(Double(a[5])!), a.count > 6 ? CGFloat(Double(a[6])!) : 4); exit(0) }
 if a.count > 6, a[2] == "whydiffer" { try whyDiffer(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, CGFloat(Double(a[5])!), CGFloat(Double(a[6])!), a.count > 7 ? a[7] : nil); exit(0) }
 if a.count > 7, a[2] == "spin" { try spin(URL(fileURLWithPath: a[1]), Int(a[3])!, Double(a[4])!, a[5...].map { Double($0)! }); exit(0) }
 if a.count > 4, a[2] == "quickcheck" { try quickCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 6, a.count > 6 ? a[6] : nil); exit(0) }

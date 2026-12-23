@@ -22,3 +22,14 @@ func spin(_ u: URL, _ p: Int, _ seconds: Double, _ v: [Double]) throws {
     print(String(format: "level %.0f at %.0f,%.0f: best %.1f ms, %d layers", v[i], v[i + 1], v[i + 2], best, e.painter.drawn / max(n, 1)), e.painter.costs.sorted { $0.value > $1.value }.prefix(9).map { "\($0.key) \(String(format: "%.1f", $0.value * 1000))" }.joined(separator: ", "))
   }
 }
+
+/// figtool file edgesat page x y [near] : layers with an edge at a point, without their names.
+func edgesAt(_ u: URL, _ p: Int, _ x: CGFloat, _ y: CGFloat, _ near: CGFloat) throws {
+  let e = try Engine(u), (page, ids) = try e.sync { try e.scene.emptyPage(p) }; page.children = ids.compactMap { try? e.scene.layer($0) }
+  func look(_ n: Node, _ depth: Int) { let f = n.pageFrame, q = n.p
+    if n !== page { if !f.insetBy(dx: -near, dy: -near).contains(CGPoint(x: x, y: y)) || q.visible == false { return }
+      let edge = min(abs(f.minX - x), abs(f.maxX - x), abs(f.minY - y), abs(f.maxY - y)) <= near
+      print(String(repeating: " ", count: depth), edge ? "*" : " ", q.type ?? "?", f, "opacity", q.opacity ?? 1, "blend", q.blend ?? 0, "clips", n.clips, "mask", q.mask ?? false, "fills", (q.fills ?? []).filter(\.visible).map { "\($0.type):\($0.opacity * ($0.color.last ?? 1))" }, "strokes", (q.strokes ?? []).filter(\.visible).count, "effects", (q.effects ?? []).filter(\.visible).map { "\($0.type):\($0.radius)" }, "radii", q.radii ?? [], "outlines", q.fillGeo?.count ?? -1) }
+    for k in n.children { look(k, depth + 1) } }
+  e.sync { look(page, 0) }
+}
