@@ -83,7 +83,7 @@ final class TextPanel: NSStackView {
     let s = t.trimmingCharacters(in: .whitespaces).lowercased(), px = s.hasSuffix("px"), now = model.looks(range)[0].spacing.units
     if s.isEmpty { change(.spacing(.init(0, 2))) } else if let v = Field.evaluate(s.replacingOccurrences(of: "px", with: "")), abs(v) < 1000 { change(.spacing(.init(CGFloat(v), px ? 1 : s.contains("%") ? 2 : now == 1 ? 1 : 2))) } else { NSSound.beep(); show(model, range) }
   }
-  private func change(_ c: TextChange) {
+  func change(_ c: TextChange) {
     guard let e = editor else { return }; if let instead { instead(c); return }
     if let t = e.texting { t.change(c); return }
     guard let n = node, e.canvas.selected === n else { return }

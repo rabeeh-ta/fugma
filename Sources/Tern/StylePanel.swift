@@ -9,7 +9,7 @@ final class StyleDesk {
   /// The lists as last read, so a list is there at once when it opens.
   var lists: [StyleKind: [SharedStyle]] = [:], ready = false
   /// The style whose settings are open in the panel, and the colour chosen along its gradient.
-  var open: (id: GUID, slot: StyleSlot)?, stop = 0, seen = CGRect.null
+  var open: (id: GUID, slot: StyleSlot)?, stop = 0, seen = CGRect.null; private weak var session: Session?
   /// The longest turn and how long the last change took to reach everything, for the test driver.
   var worst = 0.0, took = 0.0, turns = 0
   private init(_ g: Engine, _ e: Editor) { engine = g; editor = e; g.sync { g.scene.onStyleWork { [weak self] in self?.wake() } } }
@@ -19,17 +19,20 @@ final class StyleDesk {
     queue.async { [weak self] in guard let self, let g = engine else { return }
       let l = g.shared { _ in g.scene.readyStyles(); return Dictionary(uniqueKeysWithValues: [StyleKind.fill, .text, .effect].map { ($0, g.scene.sharedStyles($0)) }) }
       DispatchQueue.main.async { self.lists = l; self.ready = true; done() } } }
+  /// Before a change: which page has to follow.
+  func ready(_ e: Editor) { guard let g = engine, e.engine === g else { return }; session = e.browser.session; g.sync { g.scene.show(e.canvas.page) } }
   private func wake() { door.lock(); defer { door.unlock() }; if busy { again = true; return }; busy = true; queue.async { [weak self] in self?.work() } }
   /// Short turns, so whoever needs the document never waits long. What changed on screen is drawn a few times a second.
   private func work() {
     guard let g = engine else { return }; let from = CACurrentMediaTime(); var areas: [CGRect] = [], drawn = from; worst = 0; turns = 0
     func draw() { guard !areas.isEmpty else { return }; let a = areas.count > 80 ? [areas.reduce(CGRect.null) { $0.union($1) }] : areas; areas = []; drawn = CACurrentMediaTime()
       DispatchQueue.main.async { [weak self] in guard let self, let e = editor, e.engine === g else { return }; e.canvas.invalidate(a) } }
-    func look() { DispatchQueue.main.async { [weak self] in guard let self, let e = editor, e.engine === g else { return }; let v = e.canvas.visiblePage; queue.async { self.seen = v } } }
-    look()
+    DispatchQueue.main.async { [weak self] in guard let self, let e = editor, e.engine === g else { return }; let v = e.canvas.visiblePage; door.lock(); seen = v; door.unlock() }
     while true {
-      door.lock(); again = false; door.unlock()
-      let seen = seen, t = CACurrentMediaTime(), w: StyleWork = g.shared { _ in if !seen.isNull { g.scene.look(at: seen) }; let w = g.scene.styleWork(0.005); if case .more(let r) = w, !r.isEmpty { return .more(g.painter.affected(r)) }; return w }
+      door.lock(); again = false; let seen = seen; door.unlock(); let t = CACurrentMediaTime(), s = session
+      // While a page is being read nothing changes, so all of it is read the same way.
+      let w: StyleWork? = g.shared { _ in if let s { guard s.complete || s.page == nil else { return nil }; g.scene.show(s.page) }; if !seen.isNull { g.scene.look(at: seen) }; let w = g.scene.styleWork(0.005); if case .more(let r) = w, !r.isEmpty { return .more(g.painter.affected(r)) }; return w }
+      guard let w else { usleep(20000); continue }
       switch w {
       case .search(let f): f()
       case .more(let r): worst = max(worst, CACurrentMediaTime() - t); turns += 1; areas += r; if CACurrentMediaTime() - drawn > 0.12 { draw() }
@@ -99,12 +102,12 @@ final class StylePanel: NSStackView {
     out += [.separator] + (own ? [] : [.header("From another file")]) + [MenuEntry(shut ? "Edit Style" : "Close Settings", enabled: own) { [weak self] in guard let self else { return }; desk.open = shut ? (t.id, s) : nil; desk.stop = 0; build() },
       MenuEntry("Match Style to Layer", enabled: own && nodes.count == 1 && editor?.texting == nil) { [weak self] in guard let self else { return }; change(t, .like(nodes[0], s)) },
       MenuEntry("Rename…", enabled: own) { [weak self] in DispatchQueue.main.async { guard let self else { return }; NameBox.ask("Rename style", t.name, "Rename", b) { self.change(t, .name($0)) } } }, .separator,
-      MenuEntry("Delete Style", enabled: own, destructive: true) { [weak self] in guard let self else { return }; desk.open = nil; editor?.act { g in (try g.scene.delete(t), nil) }; refresh(); if let r = editor?.root { Toast.show("Style deleted. Layers keep their look.", .done, in: r) } }]
+      MenuEntry("Delete Style", enabled: own, destructive: true) { [weak self] in guard let self else { return }; desk.open = nil; editor?.styled { g in (try g.scene.delete(t), nil) }; refresh(); if let r = editor?.root { Toast.show("Style deleted. Layers keep their look.", .done, in: r) } }]
     return out }
 
   // MARK: What can be done
   private func refresh() { desk.read {} }
-  func change(_ t: SharedStyle, _ c: StyleChange) { guard let e = editor else { return }; let l = nodes; e.act { g in (try g.scene.change(t, c, first: l), nil) }; refresh() }
+  func change(_ t: SharedStyle, _ c: StyleChange) { guard let e = editor else { return }; let l = nodes; desk.ready(e); e.styled { g in (try g.scene.change(t, c, first: l), nil) }; refresh() }
   func choose(_ s: StyleSlot, _ from: NSView) {
     guard let e = editor, from.window != nil else { return }; var now: GUID?; if case .one(let t)? = uses[s] { now = t.id }
     let one = nodes.count == 1 && e.texting == nil
@@ -113,11 +116,11 @@ final class StylePanel: NSStackView {
   func use(_ s: StyleSlot, _ t: SharedStyle) {
     guard let e = editor else { return }
     if s == .text, let w = e.texting { w.alter { k, m, r in try k.wear(&m, r, t) }; return }
-    let l = nodes; e.act { g in (try g.scene.wear(l, s, t), nil) } }
+    let l = nodes; e.styled { g in (try g.scene.wear(l, s, t), nil) } }
   func detach(_ s: StyleSlot) {
     guard let e = editor else { return }; if s == .text, let w = e.texting { w.alter { k, m, _ in try k.leave(&m) }; return }
-    let l = nodes; e.act { g in (try g.scene.leave(l, s), nil) } }
-  func make(_ s: StyleSlot, _ name: String) { guard let e = editor else { return }; let n = nodes[0]; e.act { g in let (x, t) = try g.scene.newStyle(name, from: n, s); return (x, t.kind == s.kind ? nil : nil) }; refresh() }
+    let l = nodes; e.styled { g in (try g.scene.leave(l, s), nil) } }
+  func make(_ s: StyleSlot, _ name: String) { guard let e = editor else { return }; let n = nodes[0]; e.styled { g in let (x, t) = try g.scene.newStyle(name, from: n, s); _ = t; return (x, nil) }; refresh() }
 
   // MARK: Settings of a style, under its row
   private func settings(_ s: StyleSlot, _ t: SharedStyle) -> [NSView] {
@@ -191,7 +194,7 @@ enum StyleLook {
 
 /// A list of styles with a search box, shown over the panel.
 final class StylePicker: NSView, NSTextFieldDelegate {
-  private let box = QuickScroll(), input = NSTextField(), desk: StyleDesk, kind: StyleKind, now: GUID?, use: (SharedStyle) -> Void; private var lines: [SharedStyle?] = [], heads: [Int: (String, String)] = [:], pictures: [Int: CGImage] = [:]
+  private let box = QuickScroll(), input = NSTextField(), desk: StyleDesk, kind: StyleKind, now: GUID?, use: (SharedStyle) -> Void; private var lines: [SharedStyle?] = [], heads: [Int: (String, String)] = [:], pictures: [Int: CGImage] = [:], asked = Set<Int>()
   override var isFlipped: Bool { true }
   /// For the test driver.
   static weak var current: StylePicker?
@@ -209,7 +212,7 @@ final class StylePicker: NSView, NSTextFieldDelegate {
   override func draw(_ r: NSRect) { if let m = UI.symbol("magnifyingglass", 11, UI.dim) { m.paint(in: NSRect(x: 10, y: 12, width: 16, height: 17)) }; UI.line.setFill(); NSRect(x: 1, y: 40, width: bounds.width - 2, height: 1).fill() }
   private func fill() {
     let w = FileSearch.split(input.stringValue), all = desk.lists[kind] ?? [], l = all.filter { s in w.allSatisfy { s.name.localizedCaseInsensitiveContains($0) || StyleLook.words(s).localizedCaseInsensitiveContains($0) } }
-    let hot = box.list.hot.flatMap { lines.indices.contains($0) ? lines[$0]?.id : nil }; lines = []; heads = [:]; pictures = [:]; var last: String?
+    let hot = box.list.hot.flatMap { lines.indices.contains($0) ? lines[$0]?.id : nil }; lines = []; heads = [:]; var last: String?
     // Under the folder names people gave them; the ones from other files come last.
     for s in l { let t = s.isOwn ? s.folder : s.folder.isEmpty ? "From other files" : "From other files · " + s.folder; if t != last { if !t.isEmpty { heads[lines.count] = (t, ""); lines.append(nil) }; last = t }; lines.append(s) }
     box.list.empty = !desk.ready ? "Reading the file…" : all.isEmpty ? "This file has no such styles yet." : "No style with that name."
@@ -220,7 +223,9 @@ final class StylePicker: NSView, NSTextFieldDelegate {
     guard lines.indices.contains(i) else { return QuickRow() }; guard let s = lines[i] else { return QuickRow(title: heads[i]?.0 ?? "", detail: heads[i]?.1 ?? "") }
     var q = QuickRow(title: s.title, detail: StyleLook.words(s), words: FileSearch.split(input.stringValue)); q.checked = s.id == now
     if s.kind == .fill { if let p = s.paints.last(where: \.visible) ?? s.paints.last { if p.type == 0 { q.swatch = NSColor(p.color).withAlphaComponent(p.opacity) } else if p.isGradient, let c = p.stops.first { q.swatch = NSColor(c.0) } else { q.icon = "photo" } }; return q }
-    if pictures[s.node] == nil { pictures[s.node] = StyleLook.picture(s) }; q.picture = pictures[s.node]; q.card = true; return q }
+    // Fonts take a moment the first time, so the samples are drawn beside.
+    if let im = pictures[s.node] { q.picture = im } else if asked.insert(s.node).inserted { DispatchQueue.global(qos: .userInitiated).async { let im = StyleLook.picture(s); DispatchQueue.main.async { [weak self] in self?.pictures[s.node] = im; self?.box.list.needsDisplay = true } } }
+    q.card = true; return q }
   func controlTextDidChange(_ n: Notification) { fill() }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
     switch s { case #selector(moveUp(_:)): box.list.step(-1); case #selector(moveDown(_:)): box.list.step(1); case #selector(insertNewline(_:)): box.list.choose(); case #selector(cancelOperation(_:)): Popup.current?.close(); default: return false }; return true }
@@ -244,7 +249,9 @@ final class NameBox: NSView, NSTextFieldDelegate {
 }
 
 extension Editor {
+  /// `act`, but whatever goes wrong is said inside the window.
+  func styled(_ f: (Engine) throws -> (Step, [Node]?)) { act { g in do { return try f(g) } catch let r as Refusal { throw r } catch { throw Refusal("This style couldn't be changed") } } }
   /// The styles of the selected layers, as a group of its own in the panel.
   func showStyles(_ l: [Node]) {
-    stylePanel = nil; guard !handover.inspecting, let p = StylePanel(self, l) else { return }; stylePanel = p; extra.addArrangedSubview(p); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
+    stylePanel = nil; guard !handover.inspecting, let p = StylePanel(self, l) else { return }; stylePanel = p; extra.insertArrangedSubview(p, at: 0); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
 }

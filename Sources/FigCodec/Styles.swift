@@ -169,7 +169,7 @@ extension Scene {
   // MARK: Making, changing and deleting styles
   /// Makes a style from what a layer has, and gives it to that layer.
   public func newStyle(_ name: String, from n: Node, _ slot: StyleSlot) throws -> (Step, SharedStyle) {
-    var made = 0
+    var made = 0; if slot != .text, try items(slot.kind == .effect ? "Effect" : "Paint", merged(n)[slot.values]).isEmpty { throw Refusal(message: slot == .effect ? "This layer has no effects to make a style from" : "This layer has no \(slot == .fill ? "fill" : "stroke") to make a style from") }
     let s = try step { s in
       let home = try attic(s), id = fresh(), key = newOrders(inRecord: home, 1)[0], last = sharedStyles(slot.kind).filter(\.isOwn).map(\.order).max { $0.utf8.lexicographicallyPrecedes($1.utf8) } ?? ""
       let type = slot == .text ? "TEXT" : "ROUNDED_RECTANGLE", one = Data([1]), mark = "\(id >> 32):\(id & 0xffffffff)"

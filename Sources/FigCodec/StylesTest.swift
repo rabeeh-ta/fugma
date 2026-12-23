@@ -23,6 +23,18 @@ func stylesTest(_ out: URL, _ zip: Archive, _ s: Scene, _ at: Int) throws {
   func did(_ x: Step) { steps.append(x); states.append(s.doc.edits) }
   let red: [CGFloat] = [0.8, 0.1, 0.2]
 
+  // Lists, links, letter case, lines and cutting off, on texts with and without a shared style.
+  var said: [Int: (paras: [TextParagraph], looks: [TextStyle], most: Int)] = [:]
+  for shared in [true, false] { guard let n = texts.dropFirst(6).first(where: { n in said[n.index] == nil && (try? s.textModel(n))?.sharesStyle == shared }) else { print("no text with shared \(shared)"); continue }
+    let was = s.doc.edits, first = try s.textModel(n), high = n.p.size?.height ?? 0; func edit(_ r: Range<Int>?, _ c: TextChange) throws { did(try s.changeText(n) { k in var m = try k.textModel(n); try k.restyle(&m, r, c); try k.write(n, m) }) }
+    let start = steps.count; did(try s.changeText(n) { k in var m = try k.textModel(n); m.replace(0..<m.chars.count, with: "one\ntwo\nthree", style: 0); try k.write(n, m) })
+    try edit(nil, .list(2)); try edit(4..<7, .indent(1)); var m = try s.textModel(n); check("bullets", m.paras.map(\.kind) == [2, 2, 2] && m.paras.map(\.level) == [1, 2, 1] && m.list(nil) == 2)
+    let l = TextLayout(m); check("items stand in from the edge", l.map { $0.marks.filter(\.lead).count == 3 } ?? false)
+    try edit(nil, .list(1)); m = try s.textModel(n); check("numbers", m.markers() == ["1.", "a.", "2."]); try edit(0..<3, .link("https://example.com")); try edit(4..<7, .decoration(2)); try edit(8..<13, .textCase(1))
+    m = try s.textModel(n); check("link", s.address(m.looks(0..<3)[0]) == "https://example.com" && m.looks(0..<3).allSatisfy { $0.decoration == 1 }); check("struck", m.looks(4..<7).allSatisfy { $0.decoration == 2 }); check("upper case", m.looks(8..<13).allSatisfy { $0.textCase == 1 } && m.looks(0..<3).allSatisfy { $0.textCase == first.base.textCase })
+    check("the style stays", m.sharesStyle == shared); try edit(nil, .autoSize(2)); try edit(nil, .maxLines(2)); m = try s.textModel(n); check("cut off after two lines", m.maxLines == 2 && (TextLayout(m)?.shown ?? -1) > 0)
+    said[n.index] = (m.paras, m.looks(nil), m.maxLines); var back: [Step] = []; for x in steps[start...].reversed() { back.append(s.revert(x)) }; check("text goes back exactly", same(s.doc.edits, was) && n.p.size?.height == high); for (k, x) in back.reversed().enumerated() { steps[start + k] = s.revert(x) } }
+
   // A colour style: made, given to others, changed, and followed by a copy of a component.
   t = now(); let (s1, fill) = try s.newStyle("Check / Red", from: plain[0], .fill); did(s1); print("colour style made in", ms(t))
   check("listed", s.sharedStyles(.fill).contains { $0.id == fill.id && $0.isOwn && $0.title == "Red" && $0.folder == "Check" })
@@ -74,6 +86,8 @@ func stylesTest(_ out: URL, _ zip: Archive, _ s: Scene, _ at: Int) throws {
   for i in s.heads.indices { let g = s.guid(of: i), d = s.doc.bytes(i); if d.isEmpty { continue }; guard let k = again.byGUID[g] else { differ += 1; continue }
     if final.edits[i] == nil { if again.doc.bytes(k) != d { differ += 1 } } else { touched += 1; if (final.edits[i] ?? d) != again.doc.bytes(k) { differ += 1 } } }
   check("\(differ) records differ after opening again", differ == 0); print("records changed:", touched)
+  for (i, w) in said { let m = try again.textModel(again.byGUID[s.guid(of: i)]!); check("lists after opening", m.paras.map { [$0.kind, $0.level] } == w.paras.map { [$0.kind, $0.level] } && m.maxLines == w.most); check("letters after opening", m.looks(nil).map { [$0.decoration, $0.textCase] } == w.looks.map { [$0.decoration, $0.textCase] })
+    if let l = TextLayout(m) { let d = try again.fields("DerivedTextData", again.own(again.byGUID[s.guid(of: i)]!)["derivedTextData"]!); check("glyphs in the file", try again.items("Glyph", d["glyphs"]).count == l.marks.filter { $0.emoji.isEmpty }.count) } }
   for i in 0...2 { let k = again.byGUID[s.guid(of: plain[i].index)]!; if let u = again.styleRecord(try again.own(k)["styleIdForFill"]) { check("still follows after opening", again.guid(of: u) == fill.id) } else { check("still follows after opening", false) } }
   for x in steps.reversed() { _ = s.revert(x, zip); settle() }; check("everything taken back", !s.doc.hasChanges); print(ok, "passed,", bad, "failed"); exit(bad == 0 ? 0 : 1)
 }

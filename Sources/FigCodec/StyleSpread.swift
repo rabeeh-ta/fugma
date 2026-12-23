@@ -17,6 +17,8 @@ final class StyleSpread {
   var parts: [Int] = [], inParts = 0, copies: [Node]?, copyAt = 0
   /// A page away from the screen, with only the layers that are needed.
   var away: (page: Int, node: Node, tops: [Int: Node])?
+  /// Frames whose layers are all there, so arranging them again takes one short turn. And what is still to be read of the one being prepared.
+  var warm = Set<Int>(), cold: [Node]?
   /// What the last turn worked on, for finding slow ones.
   var last = ""
   var count = 0, ranked: [(Int, Int, Int)] = []
@@ -33,6 +35,8 @@ public enum StyleWork {
 extension Scene {
   /// Called when there is work for `styleWork`. Can come on any thread that holds the document.
   public func onStyleWork(_ f: @escaping () -> Void) { styles.wake = f }
+  /// The page on screen, so its layers follow along.
+  public func show(_ page: Node?) { if shown !== page { shown = page } }
   /// The part of the page on screen, which goes first.
   public func look(at r: CGRect) { styles.looking = r }
   /// Whether some layers still have the old values of a style.
@@ -99,7 +103,8 @@ extension Scene {
     if r.copies == nil, r.at < r.todo.count, r.parts.isEmpty || r.at < r.inParts {
       _ = try step { s in
         repeat {
-          let i = r.todo[r.at]; r.last = "record \(i)"; let n = shown.flatMap { _ in locate(i, r) }, seen = n.map { $0.top === shown } ?? false, old = seen ? n.map { ($0.parent ?? $0, box($0)) } : nil
+          let i = r.todo[r.at]; if let k = locate(i, r), !warmed(k, r, end) { r.last = "reading"; break }
+          r.last = "record \(i)"; let n = shown.flatMap { _ in locate(i, r) }, seen = n.map { $0.top === shown } ?? false, old = seen ? n.map { ($0.parent ?? $0, box($0)) } : nil
           r.at += 1; if let old { rects.append(box(old.0)) }
           if (try? bring(i, t, r, s)) == true { r.count += 1; if r.kind != .fill, mainOf(i) != nil { r.parts.append(i) } }
           if let old { rects.append(old.1); rects.append(box(old.0)) }
@@ -116,6 +121,12 @@ extension Scene {
     }
     if let main { merge(dummy, into: main, t) }
   }
+  /// Reads what a frame around a layer holds, a bit at a time. False while there is more.
+  private func warmed(_ n: Node, _ r: StyleSpread, _ end: Double) -> Bool {
+    guard r.kind == .text else { return true }; var top = n; while let p = top.parent, p.arranges || p.isGroup { top = p }
+    if top === n || r.warm.contains(top.index) { return true }; var l = r.cold ?? [top]
+    while let k = l.popLast() { if k.hasChildren, k.p.type != "INSTANCE" { l += k.children }; if CFAbsoluteTimeGetCurrent() > end { r.cold = l; return false } }
+    r.cold = nil; r.warm.insert(top.index); return true }
   private func mainOf(_ i: Int) -> Int? { var k: Int? = i, n = 0; while let c = k, n < 200 { if kind(c) == "SYMBOL" { return c }; k = parent(c); n += 1 }; return nil }
   /// Adds what one turn did to the step it belongs to. Steps made since then remember records as they were before them, but after this one:
   /// those memories get the new values too, and this step takes over what they remembered.
@@ -165,7 +176,7 @@ extension Scene {
     var n: Node
     if let p = shown, p.index == page { guard let top = p.children.first(where: { $0.index == k }) else { return nil }; n = top }
     else {
-      if r.away?.page != page || r.away!.tops.count > 60 { guard let p = try? load(page) else { return nil }; if let a = r.away { Leftovers.drop(a) }; r.away = (page, Node(p, page), [:]) }
+      if r.away?.page != page || r.away!.tops.count > 60 { guard let p = try? load(page) else { return nil }; if let a = r.away { Leftovers.drop(a) }; r.warm = []; r.cold = nil; r.away = (page, Node(p, page), [:]) }
       if let t = r.away!.tops[k] { n = t } else { guard let t = try? layer(k) else { return nil }; r.away!.tops[k] = t; r.away!.node.children = Array(r.away!.tops.values); n = t }
     }
     for q in way.dropLast().reversed() { guard let next = n.children.first(where: { $0.index == q }) else { return nil }; n = next }
