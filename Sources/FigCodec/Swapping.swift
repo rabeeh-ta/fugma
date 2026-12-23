@@ -44,8 +44,9 @@ final class Swapping {
       guard let l = s.relaid(m) else { return Laid(m: m, old: m.box, size: m.box, draft: nil) }
       return Laid(m: m, old: m.box, size: l.size, draft: try? s.draft(m, l, s.fontFacts(m, j.f["derivedTextData"]))) }.map { $0 ?? nil } }
 
-  /// Whether a text in a copy has to be written by itself: its words are a property's, or another change to the same layer waits.
-  func alone(_ j: Job, _ r: Ready) -> Bool { r.work!.changed && s.linked(j.node, "TEXT_DATA") != nil || waiting.contains { $0.path == j.spot!.path } }
+  /// Whether a text in a copy has to be written by itself: its words are a property's, another change to the same layer waits,
+  /// or it is right in the copy, which may then get another size.
+  func alone(_ j: Job, _ r: Ready) -> Bool { j.node.parent === j.spot!.host && j.spot!.host.arranges || r.work!.changed && s.linked(j.node, "TEXT_DATA") != nil || waiting.contains { $0.path == j.spot!.path } }
   func add(_ p: Place, _ j: Job, _ r: Ready) throws {
     host = p.host; node = j.spot!.host; s.note(j.node, step); let (over, drawn) = try s.parted(s.placed(j.node, r.work!), j.f); waiting.append((p, r.hits, j.spot!.path, over, drawn)) }
   /// Writes all changes to one copy together. Returns the places that have to be tried one by one, because the copy couldn't be written.

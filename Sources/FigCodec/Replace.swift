@@ -382,7 +382,9 @@ extension Scene {
             case .success(let r):
               guard let r else { lost(p, "It has changed since it was found"); continue }
               if let why = r.why { throw Refusal(message: why) }
-              if p.inCopy { if work.alone(j, r) { try flush(); try alone(p); work.touched(p.host); continue }; try work.add(p, j, r) } else { let t = j.node; _ = try changeText(t) { s in try s.write(t, r.m, [:], r.work!) } }
+              if p.inCopy { if work.alone(j, r) { try flush()
+                // Its lines are known already, unless something else in the copy was written just now.
+                if work.holds(j) { let t = j.node; _ = try changeText(t) { s in try s.write(t, r.m, j.f, r.work!) }; done(p, t.index, r.hits) } else { try alone(p) }; work.touched(p.host); continue }; try work.add(p, j, r) } else { let t = j.node; _ = try changeText(t) { s in try s.write(t, r.m, [:], r.work!) } }
               done(p, j.node.index, r.hits) }
           } catch { try failed(p, error) } }
         try flush() }
