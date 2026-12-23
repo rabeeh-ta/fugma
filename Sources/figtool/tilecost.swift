@@ -36,6 +36,7 @@ func viewTest(_ u: URL, _ n: Int, _ text: String, _ zoom: CGFloat) throws {
   guard let spot = spots.first else { print("text not found"); return }
   let c = e.sync { spot.pageFrame }; print(String(format: "found after %.0f ms at %.0f,%.0f", Date().timeIntervalSince(t0) * 1000, c.midX, c.midY))
   e.sync { e.painter.trim() }
+  do { var up: Node? = spot; while let n = up { let fx = (n.p.effects ?? []).filter(\.visible); if !fx.isEmpty { print("  effects on", n.p.type ?? "", n.p.size ?? .zero, fx.map { String(format: "type %d radius %.0f offset %.0f spread %.0f alpha %.3f", $0.type, $0.radius, $0.offset.y, $0.spread, $0.color[3]) }) }; up = n.parent } }
   let v = CGSize(width: 1320 / zoom, height: 800 / zoom), s = 512 / pow(2, ceil(log2(zoom * 2) - 0.01))
   for (round, off) in [("first look", CGPoint.zero), ("one screen up", CGPoint(x: 0, y: -v.height)), ("one screen right", CGPoint(x: v.width, y: 0)), ("back again", .zero)] {
     let r = CGRect(x: c.midX - v.width / 2 + off.x, y: c.midY - v.height / 2 + off.y, width: v.width, height: v.height)
