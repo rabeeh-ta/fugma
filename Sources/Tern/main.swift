@@ -103,7 +103,7 @@ final class ValueRow: Control {
     NSAttributedString(string: copied ? "Copied" : value, attributes: [.font: UI.font(12, .medium), .foregroundColor: copied ? UI.accent : UI.ink, .paragraphStyle: right]).draw(in: NSRect(x: 84, y: 6, width: bounds.width - 84, height: 17))
   }
   override func mouseDown(with e: NSEvent) { press() }
-  private func press() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(copy, forType: .string); copied = true; needsDisplay = true
+  private func press() { Share.copy(copy); copied = true; needsDisplay = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.copied = false; self?.needsDisplay = true } }
   override func accessibilityPerformPress() -> Bool { press(); return true }
 }
@@ -116,7 +116,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var undo = UndoManager()
   lazy var agents = Agents(self)
   lazy var browser = Browser(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged() } }
+  lazy var handover = Handover(self)
+  lazy var safety = Safety(self)
+  lazy var shareOut = ShareOut(self)
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
   var texting: TextEditing?, textPanel: TextPanel?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
@@ -182,8 +185,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     note.maximumNumberOfLines = 0; note.lineBreakMode = .byWordWrapping; note.preferredMaxLayoutWidth = 230; empty.maximumNumberOfLines = 0; empty.lineBreakMode = .byWordWrapping; empty.preferredMaxLayoutWidth = 230
     extra.orientation = .vertical; extra.alignment = .leading; extra.spacing = 0
     groups = [Group("Layer", [kind, fields["Name"]!, note], accessory: eye), Group("Position", [aligns, spaces, Group.pair(fields["X"]!, fields["Y"]!), Group.pair(fields["Width"]!, fields["Height"]!), Group.pair(fields["Rotation"]!, flips)]), Group("Appearance", [Group.pair(fields["Opacity"]!, fields["Radius"]!)]), extra, Group("Page", [empty])]
-    let stack = NSStackView(views: groups); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0; stack.translatesAutoresizingMaskIntoConstraints = false
-    for v in groups { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+    let stack = NSStackView(views: [handover.head] + groups + [handover.panel, shareOut.panel]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0; stack.translatesAutoresizingMaskIntoConstraints = false
+    for v in stack.arrangedSubviews { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
     let doc = TopView(); doc.translatesAutoresizingMaskIntoConstraints = false; doc.addSubview(stack)
     let right = PanelScroll(); right.documentView = doc; right.hasVerticalScroller = true; right.verticalScroller = SlimScroller(); right.scrollerStyle = .overlay; right.drawsBackground = true; right.backgroundColor = UI.panel; right.automaticallyAdjustsContentInsets = false
     for v in [left, right] as [NSView] { v.fill(UI.panel) }
@@ -203,7 +206,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
   func edge() -> NSView { let v = NSView(); v.fill(UI.line); v.widthAnchor.constraint(equalToConstant: 1).isActive = true; return v }
-  func tool(hand: Bool = false, shape: String? = nil) { canvas.hand = hand; canvas.shape = shape; moveTool.chosen = !hand && shape == nil; handTool.chosen = hand; for t in shapeTools { t.button.chosen = t.type == shape } }
+  func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { handover.toggle() }; canvas.hand = hand; canvas.shape = shape; moveTool.chosen = !hand && shape == nil; handTool.chosen = hand; for t in shapeTools { t.button.chosen = t.type == shape } }
 
   // Adding, copying, removing and ordering layers
   func changed(_ r: CGRect, select n: Node?, list: (() -> Void)? = nil) {
@@ -259,24 +262,16 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
     if n.p.text != nil { item("Copy Text", #selector(copyText)) }
     item("Copy", #selector(copy(_:)), "c", on: own); item("Cut", #selector(cut(_:)), "x", on: own); item("Paste", #selector(paste(_:)), "v", on: Clip.ready != nil); m.addItem(.separator())
-    item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Save as PNG…", #selector(savePicture)); m.addItem(.separator())
+    item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Export…", #selector(exportLayers), "s", [.command, .shift]); m.addItem(.separator())
     item("Bring to Front", #selector(toFront), "]", [.command, .option], on: own); item("Send to Back", #selector(toBack), "[", [.command, .option], on: own); m.addItem(.separator())
     item(n.p.visible == false ? "Show" : "Hide", #selector(toggleShown)); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own); componentMenu(n) { item($0, $1, $2, $3, on: $4) }
     m.addItem(.separator()); item("Group", #selector(groupLayers), "g", on: own); item("Frame Selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift], on: own && picked.contains { $0.p.type == "FRAME" && $0.hasChildren })
     m.addItem(.separator()); item("Zoom to Layer", #selector(zoomToSelection), "2", .shift); return m
   }
   func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }
-  @objc func copyText() { if let t = canvas.selected?.p.text { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string) } }
-  @objc func copyPicture() { guard let d = picture(2) else { NSSound.beep(); return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setData(d, forType: .png) }
-  @objc func savePicture() {
-    guard let n = canvas.selected else { NSSound.beep(); return }
-    let p = NSSavePanel(), size = NSPopUpButton(); size.addItems(withTitles: ["1x", "2x", "3x"]); size.selectItem(at: 1); size.sizeToFit()
-    let row = NSStackView(views: [NSTextField(labelWithString: "Size:"), size]); row.edgeInsets = NSEdgeInsets(top: 8, left: 20, bottom: 8, right: 20); row.frame.size = NSSize(width: 160, height: 44)
-    p.accessoryView = row; p.allowedContentTypes = [.png]; p.nameFieldStringValue = (n.p.name ?? "Layer").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".png"
-    guard p.runModal() == .OK, let u = p.url else { return }
-    guard let d = picture(CGFloat(size.indexOfSelectedItem + 1)) else { let a = NSAlert(); a.messageText = "This layer is too large to save at that size"; a.informativeText = "Try a smaller size, or pick a layer inside it."; a.runModal(); return }
-    do { try d.write(to: u, options: .atomic) } catch { NSAlert(error: error).runModal() }
-  }
+  @objc func copyText() { if let t = canvas.selected?.p.text { Share.copy(t) } }
+  @objc func copyPicture() { guard let d = picture(2) else { NSSound.beep(); return }; Share.board.clearContents(); Share.board.setData(d, forType: .png) }
+  @objc func exportLayers() { shareOut.start() }
   @objc func toFront() { orderPicked(up: true, all: true) }
   @objc func toBack() { orderPicked(up: false, all: true) }
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
@@ -402,7 +397,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func done(_ n: Node, _ before: CGRect) { unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved; canvas.invalidate([before.union(area(n))] + fresher()); layers.reloadItem(n); if canvas.selected === n { fill(n) }; canvas.drawSelection(); showStatus() }
   func fill(_ n: Node?) {
     endTrial()
-    guard ready else { return }
+    shareOut.fill(); guard ready, !handover.fill(n) else { return }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
     guard let n else { empty.stringValue = "Select a layer to see and edit its properties.\n\nDouble-click to select inside a frame.\n⌘ scroll to zoom, Space to pan.\n⇧1 fits the page, ⇧2 fits the selection."; return }
     if picked.count > 1 { fillMany(); return }
@@ -496,7 +491,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     status.stringValue = "Exporting…"; s.exporting += 1
     let now = e.sync { e.scene.doc.changes }, at = revision
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { try e.scene.export(from: e.archive, to: out, changes: now) }
-      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).runModal() } else { if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.browser.showTabs() } }
+      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).runModal() } else { if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); self.browser.showTabs() } }
         if let r = self.root { Toast.show("Exported " + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) } }; self.showStatus() } }
   }
   func windowShouldClose(_ w: NSWindow) -> Bool { NSApp.terminate(nil); return false }
@@ -572,7 +567,7 @@ final class App: NSObject, NSApplicationDelegate {
     editor = Editor(); let bar = NSMenu()
     func menu(_ t: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags, AnyObject?)]) { let m = NSMenu(title: t); for i in items { let x = m.addItem(withTitle: i.0, action: i.1, keyEquivalent: i.2); x.keyEquivalentModifierMask = i.3; x.target = i.4 }; let h = NSMenuItem(); h.submenu = m; bar.addItem(h) }
     menu("Tern", [("Quit Tern", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
-    menu("File", [("Open…", #selector(Editor.browse), "o", .command, editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Save Layer as PNG…", #selector(Editor.savePicture), "", .command, editor)])
+    menu("File", [("Open…", #selector(Editor.browse), "o", .command, editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Export Selected Layers…", #selector(Editor.exportLayers), "s", [.command, .shift], editor)])
     menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Select All", #selector(NSText.selectAll(_:)), "a", .command, nil), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil), ("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], editor)])
     menu("Arrange", [("Group", #selector(Editor.groupLayers), "g", .command, editor), ("Ungroup", #selector(Editor.ungroupLayers), "g", [.command, .shift], editor), ("Frame Selection", #selector(Editor.frameLayers), "g", [.command, .option], editor),
       ("Bring to Front", #selector(Editor.toFront), "]", [.command, .option], editor), ("Bring Forward", #selector(Editor.bringForward), "]", .command, editor), ("Send Backward", #selector(Editor.sendBackward), "[", .command, editor), ("Send to Back", #selector(Editor.toBack), "[", [.command, .option], editor),

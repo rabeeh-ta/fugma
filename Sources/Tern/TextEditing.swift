@@ -7,7 +7,7 @@ final class TextEditing: NSView, NSTextInputClient {
   private struct Moment { let model: TextModel, from: Int, to: Int }
   let editor: Editor, node: Node?, parent: Node
   private(set) var model: TextModel
-  private let first: TextModel, base: CGAffineTransform, size0: CGSize
+  let first: TextModel; private let base: CGAffineTransform, size0: CGSize
   private var layout: TextLayout, from = 0, to = 0        // selection; `to` is where the caret is
   private var marked: Range<Int>?, goal: CGFloat?, past: [Moment] = [], future: [Moment] = [], lastKind = "", lastTime = Date.distantPast
   private var lit = true, blink: Timer?, over = false, before: TextModel?
@@ -39,6 +39,7 @@ final class TextEditing: NSView, NSTextInputClient {
     e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
     if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
     else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted())) } else { e.fill(c.selected) }
+    e.safety.changed()
     // The drawn letters stay until the canvas has caught up, so nothing flickers.
     if c.idle { removeFromSuperview() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.removeFromSuperview() } }
   }
@@ -46,6 +47,8 @@ final class TextEditing: NSView, NSTextInputClient {
 
   // MARK: Places
   private var place: CGAffineTransform { let s = editor.engine?.scene.shift(model, from: size0, to: layout.size, in: parent) ?? .zero; return base.translatedBy(x: s.x, y: s.y) }
+  /// Where new text goes, in the coordinates of its parent.
+  var origin: CGPoint { placed(.zero).applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()) }
   private func placed(_ p: CGPoint) -> CGPoint { p.applying(place) }
   /// Layer coordinates to this view.
   private var onView: CGAffineTransform { let c = editor.canvas; return place.concatenating(CGAffineTransform(translationX: -c.origin.x, y: -c.origin.y)).concatenating(CGAffineTransform(scaleX: c.zoom, y: c.zoom)) }
@@ -80,6 +83,7 @@ final class TextEditing: NSView, NSTextInputClient {
   // MARK: Changes
   /// Remembers the text before a change. Letters typed in one go are taken back together.
   private func note(_ kind: String) {
+    editor.safety.typing()
     let now = Date(); if kind != lastKind || kind.isEmpty || now.timeIntervalSince(lastTime) > 1.2 { past.append(Moment(model: model, from: from, to: to)); if past.count > 500 { past.removeFirst() } }
     lastKind = kind; lastTime = now; future = []
   }
@@ -224,7 +228,7 @@ final class TextEditing: NSView, NSTextInputClient {
 extension Editor {
   /// Opens a text layer for typing. True if the click was for the text, even if a font has to be chosen first.
   func editText(_ n: Node, at p: CGPoint? = nil) -> Bool {
-    guard let g = engine, let parent = n.parent, let root else { return false }
+    guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
     if let why = g.sync({ g.scene.closed(n) }) { Toast.show(why, .info, in: root); return true }
     guard let m = try? g.sync({ try g.scene.textModel(n) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }
