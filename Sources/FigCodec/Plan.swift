@@ -25,11 +25,12 @@ enum F: UInt8, CaseIterable {
   case horizontalConstraint, verticalConstraint, textAutoResize, targetAspectRatio, proportionsConstrained
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
   case sourceNodeId, spacing, patternSpacing, patternTileType, horizontalAlignment, verticalAlignment
+  case variableModeBySetMap, variableModeID, variableConsumptionMap, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString
 }
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {
   case NodeChange, Paint, Image, VariableData, VariableAnyValue, VariableID, AssetRef, VariableSetID, VariableDataValues, VariableDataValuesEntry, VariableSetMode
-  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, OptionalVector, PropRefValue, SlotContentId
+  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, OptionalVector, PropRefValue, SlotContentId, VariableModeBySetMap, VariableModeBySetMapEntry, ColorStopVar, VariableFontStyle
 }
 
 /// The schema flattened to small integers, so stepping over a field needs no reference counting or string comparison.

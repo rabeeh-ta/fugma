@@ -22,6 +22,7 @@ if a.count > 2, a[2] == "exits" { try exits(URL(fileURLWithPath: a[1]), a.count 
 if a.count > 2, a[2] == "newsample" { try newSample(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 3, a[2] == "comparetest" { try compareTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), keep: a.last == "keep"); exit(0) }
 if a.count > 3, a[2] == "compare" { try compareFiles(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "modescheck" { exit(try ModesCheck.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "newtest" { try newTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 3, a[2] == "playtiles" { try playTiles(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
 if a.count > 2, a[2] == "threads" { threadsCheck(); exit(0) }
@@ -55,6 +56,8 @@ if a.count > 2, try LayoutCheck(zip: zip, doc: doc, scene: scene).run(a) { exit(
 if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, exports: see handover.swift
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
+if a.count > 2, a[2] == "modes" { try modeSurvey(doc, scene); exit(0) }
+if a.count > 4, a[2] == "modestest" { exit(try modesTest(doc, scene, URL(fileURLWithPath: a[1]), pages: a[3], out: URL(fileURLWithPath: a[4])) ? 0 : 1) }
 if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }

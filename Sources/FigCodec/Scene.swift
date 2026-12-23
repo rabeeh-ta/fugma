@@ -4,9 +4,9 @@ import CoreGraphics
 
 public typealias GUID = UInt64
 public struct Paint { public init() {}; public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
-  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]?, pattern: Pattern? }
+  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]?, pattern: Pattern?, stopVars: [(Int, GUID)]? }
 public struct Effect { public init() {}; public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
-  public var spread: CGFloat = 0, behind = false, extra: EffectExtra? }
+  public var spread: CGFloat = 0, behind = false, extra: EffectExtra?, vars: [(UInt8, GUID)]? }
 public struct PathRef { public var blob = -1, evenOdd = false }
 public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0, emoji: [Int] = [] }
 public struct PropRef { var def: GUID = 0, field = "" }
@@ -47,6 +47,8 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
     guard line else { return }; if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }
     if shape { box.d.fillGeo = nil }; box.d.strokeGeo = nil
   }
+  /// The very same values, not just equal ones.
+  func same(_ o: Props) -> Bool { box === o.box }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
 }
 /// Values that few layers have are kept in parts of their own, so that a layer stays small and copying one costs little. Parts are shared until one differs.
@@ -89,7 +91,9 @@ struct SeatPart: Part { var stack: Int?, gap: CGFloat?, flow: Flow?
 /// Outlines from the file.
 struct ShapePart: Part { var fillGeo: [PathRef]?, strokeGeo: [PathRef]?, geoScale: CGFloat? }
 /// What only component copies, main components and pages have. Merging takes just three of these along.
-struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]? }
+struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>? }
+/// Modes a layer chooses for sets of variables, and the variables that decide its numbers and words. See Modes.
+struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false }
 
 /// Every field is optional so the same type describes nodes, overrides and derived data.
 public struct PropsData {
@@ -153,7 +157,23 @@ public struct PropsData {
   public var assigns: [GUID: PropValue]? { @inline(__always) get { copyPart?.v.assigns } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.assigns = newValue } }
   public var refs: [PropRef]? { @inline(__always) get { copyPart?.v.refs } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.refs = newValue } }
   public var defs: [GUID: PropValue]? { @inline(__always) get { copyPart?.v.defs } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.defs = newValue } }
+  private var vars: Shared<VarPart>? { @inline(__always) get { copyPart?.v.vars } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.vars = newValue } }
+  private mutating func vary(_ f: (inout VarPart) -> Void) { var v = vars?.v ?? VarPart(); f(&v); vars = Shared(v) }
+  public internal(set) var modes: [GUID: GUID]? { get { vars?.v.modes } set { if newValue == nil, vars == nil { return }; vary { $0.modes = newValue } } }
+  var binds: [UInt8: GUID]? { get { vars?.v.binds } set { if newValue == nil, vars == nil { return }; vary { $0.binds = newValue } } }
+  var textStyle: GUID? { get { vars?.v.textStyle } set { if newValue == nil, vars == nil { return }; vary { $0.textStyle = newValue } } }
+  var words: [UInt8: Modes.Value]? { get { vars?.v.words } set { if newValue == nil, vars == nil { return }; vary { $0.words = newValue } } }
+  var moved: Bool { get { vars?.v.moved ?? false } set { if !newValue, vars == nil { return }; vary { $0.moved = newValue } } }
+  /// A value of its own takes the place of a variable, unless it comes with one.
+  private mutating func rebind(_ o: PropsData) {
+    let new = o.binds; guard var b = binds else { if let new { binds = new }; if let t = o.textStyle { textStyle = t }; return }
+    func own(_ yes: Bool, _ l: UInt8...) { if yes { for k in l { b[k] = nil } } }
+    own(o.radii != nil, 1, 14, 15, 16, 17); own(o.opacity != nil, 31); own(o.visible != nil, 10); own(o.strokeWeight != nil, 4); own(o.sides != nil, 18, 19, 20, 21); own(o.gap != nil, 5); own(o.text != nil, 11); own(o.font != nil, 28, 29); own(o.fontSize != nil, 32)
+    if let f = o.flow { own(f.pads[0] != nil, 6); own(f.pads[1] != nil, 7); own(f.pads[2] != nil, 8); own(f.pads[3] != nil, 9); own(f.crossGap != nil, 23); own(f.least != nil, 24, 26); own(f.most != nil, 25, 27) }
+    binds = b.merging(new ?? [:]) { $1 }; if let t = o.textStyle { textStyle = t }
+  }
   mutating func merge(_ o: PropsData) {
+    if copyPart?.v.vars != nil || o.copyPart?.v.vars != nil { rebind(o); if let m = o.modes { modes = (modes ?? [:]).merging(m) { $1 } } }
     if let p = o.wordPart { if wordPart == nil { wordPart = p } else if wordPart !== p { wordPart.own().v.merge(p.v) } }
     if let p = o.linePart { if linePart == nil { linePart = p } else if linePart !== p { linePart.own().v.merge(p.v) } }
     if let p = o.seatPart { if seatPart == nil { seatPart = p } else if seatPart !== p { seatPart.own().v.merge(p.v) } }
@@ -320,6 +340,8 @@ public final class Scene {
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
+  /// Variables with more than one value, such as light and dark.
+  public private(set) lazy var modes = Modes(self)
   /// The page on screen, whose copies must follow a component that changes on another page.
   public weak var shown: Node?
   /// Whether the window is using layers inside a copy, so that they have to stay the same objects. Without an answer they stay.
@@ -358,7 +380,7 @@ public final class Scene {
     let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) }), one = canvas.count == 1 ? canvas.first : nil
     let found = try d.columns.type.indices.filter { let t = d.columns.type[$0]; return try (one.map { $0 == t } ?? canvas.contains(t)) && load($0).visible != false }
     pages = kids.ordered(found); opened = pages
-    Trace.mark("pages")
+    Trace.mark("pages"); modes.start()
   }
 
   @inline(__always) func each(_ def: D, _ r: inout Reader, _ body: (F, inout Reader) throws -> Void) throws {
@@ -385,6 +407,7 @@ public final class Scene {
       case .visible: p.visible = try r.bool()
       case .blendMode: p.blend = try r.varuint()
       case .colorVar: p.colorVar = try self.alias(&r).alias
+      case .stopsVar: p.stopVars = try self.stopVars(&r)
       case .stops: p.stops = try r.list { (try $0.color(), try $0.float()) }
       case .transform: p.transform = try r.matrix()
       case .imageScaleMode: p.scaleMode = try r.varuint()
@@ -400,7 +423,7 @@ public final class Scene {
       case .image: try each(.Image, &r) { n, r in if n == .hash { p.image = try r.hex() } }
       default: break } }
     if p.type != 8 { p.pattern = nil } else if let gap { woven().gap = gap }
-    if let g = p.colorVar, let v = variable(g) {
+    if let g = p.colorVar, let v = variable(g), !modes.repaint(&p, g, v) {
       // The layer keeps its own opacity, unless its stored colour is from before the variable became see-through.
       let old = zip(v.prefix(3), p.color).contains { abs($0 - $1) > 0.004 } && p.opacity == 1 && p.color[3] == 1
       p.color = [v[0], v[1], v[2], old ? v[3] : p.color[3]]
@@ -421,6 +444,7 @@ public final class Scene {
   public func variable(_ g: GUID, _ depth: Int = 0) -> [CGFloat]? {
     if let c = varCache[g] { return c }
     guard depth < 16, let i = byGUID[g] else { return nil }
+    if !modes.edited.isEmpty || byGUID[g].map({ doc.edits[$0] != nil }) == true { guard case .color(let c)? = modes.plain(g) else { return nil }; varCache[g] = c; return c }
     var set: GUID?, values: [(GUID, GUID?, [CGFloat]?)] = [], result: [CGFloat]?
     try? node(i) { f, r in
       if f == .variableSetID { try self.each(.VariableSetID, &r) { n, r in if n == .guid { set = try r.guid() } } }
@@ -444,6 +468,8 @@ public final class Scene {
     try each(.Effect, &r) { n, r in switch n {
       case .type: e.type = try r.varuint(); case .color: e.color = try r.color(); case .offset: e.offset = try r.point()
       case .radius: e.radius = try r.float(); case .visible: e.visible = try r.bool()
+      case .colorVar: if let g = try self.alias(&r).alias { e.vars = (e.vars ?? []) + [(10, g)] }
+      case .radiusVar, .spreadVar, .xVar, .yVar: if self.modes.numbers, let g = try self.alias(&r).alias { e.vars = (e.vars ?? []) + [(n == .radiusVar ? 9 : n == .spreadVar ? 11 : n == .xVar ? 12 : 13, g)] }
       case .spread: e.spread = try r.float(); case .showShadowBehindNode: e.behind = try r.bool()
       default: try self.extra(n, &r, &e) } }
     return e
@@ -539,7 +565,10 @@ public final class Scene {
       case .derivedSymbolData: p.derived = try self.raw(&r, src)
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
         if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } else if n == .uniformScaleFactor { p.factor = try r.float() } }
-      case .parameterConsumptionMap: newer = try self.links(&r)
+      case .parameterConsumptionMap: let at = r.pos; newer = try self.links(&r); if self.modes.numbers { let end = r.pos; r.pos = at; if let b = try self.binds(&r) { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; r.pos = end }
+      case .variableConsumptionMap: if self.modes.numbers, let b = try self.binds(&r) { p.binds = b.merging(p.binds ?? [:]) { $1 } }
+      case .styleIdForText: if self.modes.numbers { p.textStyle = try self.style(&r) }
+      case .variableModeBySetMap: if let m = try self.ownModes(&r) { p.modes = m }
       case .textData: try self.textData(&r, src, &p)
       case .derivedTextData: var lines: [Decoration]?; p.glyphs = try self.glyphs(.DerivedTextData, &r) { lines = $0 }; p.decorations = lines ?? (p.glyphs == nil ? nil : [])
       case .componentPropRefs: p.refs = try r.list { r in
@@ -592,7 +621,8 @@ public final class Scene {
   private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { if tally.value >= Self.most { Leftovers.settle() }; guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth, stage) }
   /// With a `stage`, component copies show the state they are in while a prototype plays.
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage? = nil) throws -> Node {
-    var p = try load(i); let grown = scopes.last?.inside ?? 1
+    var p = try load(i); let grown = scopes.last?.inside ?? 1; if modes.on, modes.check() { p = try load(i) }
+    let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty)
     if grown != 1 { p.enlarge(grown) }
     let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
@@ -611,10 +641,12 @@ public final class Scene {
     if let f = styled(p.strokeStyle) { p.strokes = f }
     var loose = false, names: [GUID: GUID]?
     if let stage, p.type == "INSTANCE" { (loose, names) = try stage.turn(i, &p, &given, scopes, inner, grown, self) }
+    var way = modes.inside(p, out); if let way, p.type != "INSTANCE" { modes.dress(&p, way, grown, record: i) }
     let node = Node(p, i); node.tally = tally; tally.add(1)
     node.insideInstance = !scopes.isEmpty
     guard depth < 64, depth == 0 || p.type != "CANVAS" else { return node }; let open = scopes.last?.open ?? []
     if p.type == "INSTANCE" {
+      defer { if let way, node.p.same(p) { modes.dress(&node.p, way, grown, record: i) } }
       stage?.note(node, i, scopes, inner, depth, loose, self)
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid], !open.contains(sid) else { return node }
       let sym = try load(si)
@@ -625,6 +657,7 @@ public final class Scene {
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
       q.mask = p.mask; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
+      if modes.on { q.settleVars(p) }
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t; q.size = p.size
       for key in [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] { if var o = t.over[key] { if inside != 1 { o.enlarge(inside) }; o.size = nil
@@ -637,10 +670,11 @@ public final class Scene {
       q.shed(given); q.merge(given); (q.name, q.visible, q.size, q.transform) = (p.name, p.visible, p.size, p.transform)     // overrides give the size before scaling
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
+      if modes.on { way = modes.inside(q, out); if let way { modes.dress(&q, way, inside, record: i) } }
       node.p = q
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below; node.loader = (ids.count, { [unowned self, weak stage] in try self.build(counted: ids[$0], all, depth + 1, stage) }) }
+      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
@@ -648,7 +682,7 @@ public final class Scene {
       if let s = slot, open.contains(s) { return node }
       if let s = slot { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown, open: open + [s])) }
       let ids = kids[slot ?? guid(of: i)] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self, weak stage] in try self.build(counted: ids[$0], scopes, depth + 1, stage) }) }
+      if !ids.isEmpty { let scopes = scopes, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], scopes, depth + 1, stage) } }) }
     }
     return node
   }
@@ -660,7 +694,7 @@ public final class Scene {
   /// The page with no layers yet, plus its layer indices, so a window can fill in progressively.
   public func emptyPage(_ n: Int) throws -> (Node, [Int]) { (Node(try load(pages[n]), pages[n]), kids[heads[pages[n]].guid] ?? []) }
   /// Forget decoded layers from the previous page. Edits live in the document, not here.
-  public func trim() { if cache.count > 1000 { Leftovers.drop((cache, tables)) }; cache = [:]; tables = [:]; reshaped = [:] }
+  public func trim() { if cache.count > 1000 { Leftovers.drop((cache, tables)) }; cache = [:]; tables = [:]; reshaped = [:]; modes.trim() }
   public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }
 }

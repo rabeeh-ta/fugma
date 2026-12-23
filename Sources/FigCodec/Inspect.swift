@@ -14,7 +14,7 @@ extension Scene {
   public func isGone(_ i: Int) -> Bool { doc.edits[i]?.isEmpty ?? false }
   public func position(_ g: GUID) -> Int? { byGUID[g].flatMap { isGone($0) ? nil : $0 } }
   // The columns answer these without reading any names, which matters when walking a whole file.
-  private func inFile(_ i: Int) -> Bool { i < doc.columns.guid.count }
+  func inFile(_ i: Int) -> Bool { i < doc.columns.guid.count }
   public func guid(of i: Int) -> GUID { inFile(i) ? doc.columns.guid[i] : heads[i].guid }
   public func inside(_ i: Int) -> [Int] { (kids[guid(of: i)] ?? []).map { Int($0) } }
   public func parent(_ i: Int) -> Int? { byGUID[inFile(i) ? newParent[i] ?? doc.columns.parent[i] : heads[i].parent] }

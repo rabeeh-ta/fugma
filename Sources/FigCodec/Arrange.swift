@@ -110,7 +110,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try follow(s); modes.redress(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
@@ -128,13 +128,13 @@ extension Scene {
     for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
     for i in moved { setHeadParent(i, s.records[i]!.parent); setHeadOrder(i, s.records[i]!.order) }
     enlist(moved.filter { doc.edits[$0]?.isEmpty != true })
-    for v in s.props.values { v.node.p = v.p; v.node.dirty() }
+    modes.changed(s); for v in s.props.values { v.node.p = v.p; v.node.dirty() }
     for v in s.lists.values { v.node.children = v.children }
     // With many copies, those nobody has open or remembers a layer of are built again only when they are drawn, as after the change itself.
     let many = s.hosts.count > 40, tied = many ? remembered() : []
     for (k, h) in s.hosts { back.hosts[k] = h; try? renew(h, fold: many && s.records[h.index] == nil && doc.edits[h.index] == nil && !tied.contains(k) && held?(h) == false) }
     if s.records.keys.contains(where: isPage) { findPages() }
-    return back
+    modes.redress(s); return back
   }
   /// Copies that some step still knows a layer inside of.
   private func remembered() -> Set<ObjectIdentifier> {

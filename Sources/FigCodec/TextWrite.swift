@@ -200,7 +200,7 @@ extension Scene {
     for k in ["layoutSize", "baselines", "glyphs", "decorations", "blockquotes", "fontMetaData", "hyperlinkBoxes", "truncationStartIndex", "truncatedHeight", "logicalIndexToCharacterOffsetMap", "mentionBoxes", "derivedLines", "minContentHeight", "fallbackFonts"] { ch[k] = .some(nil) }
     return try rewrite("TextData", old, ch)
   }
-  private func derived(_ m: TextModel, _ l: TextLayout, _ old: Data?) throws -> Data {
+  func derived(_ m: TextModel, _ l: TextLayout, _ old: Data?) throws -> Data {
     func point(_ p: CGPoint) -> Data { floats(p.x, p.y) }
     func rect(_ r: CGRect) -> Data { floats(r.minX, r.minY, r.width, r.height) }
     var out: [(String, Data)] = [("layoutSize", floats(l.content.width, l.content.height))]
