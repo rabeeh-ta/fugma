@@ -49,6 +49,9 @@ public final class FigDocument {
   /// Replacement bytes for edited nodes, keyed by node index.
   public var edits: [Int: Data] = [:]
   var nodeSection = 0..<0, blobSection = 0..<0
+  /// Who is inside whom is worked out while the rest is still being read.
+  private var ahead: TreeAhead?
+  func takeTree() -> (map: GUIDMap, tree: Tree) { let t = (ahead ?? TreeAhead(message, guid: columns.guid, parent: columns.parent, order: columns.order)).take(); ahead = nil; return t }
   /// Outlines added since opening, as whole records. They are numbered after the ones in the file; an empty one is not written unless a later one needs its place.
   /// Drawing reads them from several threads.
   private var newBlobs: [Data] { get { blobLock.lock(); defer { blobLock.unlock() }; return blobList } _modify { blobLock.lock(); defer { blobLock.unlock() }; yield &blobList } }
@@ -79,7 +82,7 @@ public final class FigDocument {
       let l = k.lists, at = Kept.list(l[0], Int.self); message = k.message; var c = Columns()
       nodes = Spans(starts: Kept.list(l[1], UInt32.self)); blobs = Spans(starts: Kept.list(l[2], UInt32.self)); nodeSection = at[0]..<at[1]; blobSection = at[2]..<at[3]
       c.guid = Kept.list(l[3], GUID.self); c.parent = Kept.list(l[4], GUID.self); c.type = Kept.list(l[5], Int32.self); c.order = Kept.list(l[6], UInt32.self); c.name = Kept.list(l[7], UInt32.self)
-      c.keys = zip(Kept.list(l[8], UInt32.self), Kept.list(l[9], Int32.self)).map { ($0, $1) }; columns = c; Trace.mark("taken from the caches folder"); return
+      ahead = TreeAhead(message, guid: c.guid, parent: c.parent, order: c.order); c.keys = zip(Kept.list(l[8], UInt32.self), Kept.list(l[9], Int32.self)).map { ($0, $1) }; columns = c; Trace.mark("taken from the caches folder"); return
     }
     let size = isZstd(chunks[1]) ? try zstdSize(chunks[1]) : 0
     guard size > 1 << 16 else {
@@ -95,7 +98,7 @@ public final class FigDocument {
     let flow = try Inflow(total: size)
     message = Data(bytesNoCopy: flow.base, count: flow.total, deallocator: .custom { p, n in Kept.free(p, n) })
     flow.fill(chunks[1])
-    do { try buildIndex(flow.base, flow.total) { try flow.wait(for: $0) } } catch { try? flow.finish(cancel: true); throw error }
+    do { try buildIndex(flow.base, flow.total) { try flow.wait(for: $0) } } catch { try? flow.finish(cancel: true); ahead?.wait(); throw error }
     Trace.mark("indexed \(nodes.count) nodes \(blobs.count) blobs, \(flow.total) bytes")
     try flow.finish(cancel: false)
     Kept.keep(chunks[1], message, lists)
@@ -163,6 +166,7 @@ public final class FigDocument {
       }
       while c.guid.count < n { try plainStep() }
       nodes = Spans(starts: list); nodeSection = start..<(p - base)
+      ahead = n > 20_000 ? TreeAhead(message, guid: c.guid, parent: c.parent, order: c.order) : nil
     }
     columns = c
   }

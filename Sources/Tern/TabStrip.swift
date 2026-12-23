@@ -46,7 +46,7 @@ final class TabStrip: Control {
   override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
   override func mouseMoved(with e: NSEvent) {
     guard isEnabled else { return }; let s = spot(e); guard s != spot else { return }; spot = s
-    switch s { case .tab(let i)?: Tooltip.schedule(tabs[i].title + (tabs[i].edited ? ", not saved yet" : ""), for: rect(i), in: self); case .close(let i)?: Tooltip.schedule("Close (⌘W)", for: cross(i), in: self); case .add?: Tooltip.schedule("Open a file (⌘O)", for: plus, in: self); case nil: Tooltip.hide() } }
+    switch s { case .tab(let i)?: Tooltip.schedule(tabs[i].title + (tabs[i].edited ? ", not saved yet" : ""), for: rect(i), in: self); case .close(let i)?: Tooltip.schedule("Close (⌘W)", for: cross(i), in: self); case .add?: Tooltip.schedule("New design or open a file", for: plus, in: self); case nil: Tooltip.hide() } }
   override func mouseExited(with e: NSEvent) { spot = nil; Tooltip.hide() }
   override func mouseDown(with e: NSEvent) {
     guard isEnabled, let s = spot(e) else { return }; settle(); if case .tab = s { act(s); return }   // switching happens on press, closing on release

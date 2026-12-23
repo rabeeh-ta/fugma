@@ -120,7 +120,7 @@ extension Scene {
 
   /// Pairs the layers of two components: by the key that variants share, or else by names on the way down.
   func pairs(_ a: Int, _ b: Int) throws -> [GUID: GUID] {
-    func list(_ i: Int) throws -> [(key: GUID, way: String)] { var out: [(GUID, String)] = []; func go(_ i: Int, _ way: String) throws { for k in inside(i) { let w = way + "/" + title(k) + "|" + kind(k); out.append((try key(k), w)); try go(k, w) } }; try go(i, ""); return out }
+    func list(_ i: Int) throws -> [(key: GUID, way: String)] { var out: [(GUID, String)] = []; func go(_ i: Int, _ way: String, _ deep: Int) throws { guard deep < 64 else { return }; for k in inside(i) { let w = way + "/" + title(k) + "|" + kind(k); out.append((try key(k), w)); try go(k, w, deep + 1) } }; try go(i, "", 0); return out }
     let x = try list(a), y = try list(b), have = Set(y.map(\.key)); var free = y.filter { q in !x.contains { $0.key == q.key } }, out: [GUID: GUID] = [:]
     for e in x { if have.contains(e.key) { out[e.key] = e.key } else if let k = free.firstIndex(where: { $0.way == e.way }) { out[e.key] = free.remove(at: k).key } }
     // Different components seldom name their one label alike.

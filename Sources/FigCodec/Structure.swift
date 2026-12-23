@@ -39,8 +39,11 @@ extension Scene {
     let i = append(bytes, Head(guid: id, parent: pg, order: order, type: try typeID(type), name: name))
     let n = try layer(i); parent.children.append(n); followed(parent.index, parent); return n
   }
-  func family(_ i: Int) -> [Int] { [i] + (kids[heads[i].guid] ?? []).flatMap(family) }
-  public func canCopy(_ n: Node) -> Bool { !n.insideInstance && n.p.type != "CANVAS" && !family(n.index).contains { ["SYMBOL", "SECTION"].contains(typeNames[heads[$0].type] ?? "") } }
+  func family(_ i: Int) -> [Int] {
+    var out = [i], todo = Array((kids[guid(of: i)] ?? []).reversed())
+    while out.count <= heads.count, let k = todo.popLast() { out.append(k); if let l = kids[guid(of: k)] { todo.append(contentsOf: l.reversed()) } }
+    return out }
+  public func canCopy(_ n: Node) -> Bool { !n.insideInstance && n.p.type != "CANVAS" && !family(n.index).contains { ["SYMBOL", "SECTION"].contains(kind($0)) } }
 
   /// Copies a layer and everything in it, placed directly above the original.
   public func duplicate(_ n: Node, offset: CGPoint) throws -> Node {

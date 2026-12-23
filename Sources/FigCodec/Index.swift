@@ -29,33 +29,60 @@ struct GUIDMap {
   }
 }
 
+/// Who is inside whom, worked out from the first pass on several cores. Safe on any thread.
+struct Tree { fileprivate(set) var start: [Int32], list: [Int32]
+  private struct Ends: @unchecked Sendable { let up: UnsafeMutablePointer<Int32>, at: UnsafeMutablePointer<Int32>, list: UnsafeMutablePointer<Int32> }
+  init(_ message: Data, parent: [GUID], order: [UInt32], _ m: GUIDMap) {
+    let n = parent.count, step = 1 << 14, parts = (n + step - 1) / step
+    var up = [Int32](repeating: -1, count: n), at = [Int32](repeating: 0, count: n + 1)
+    up.withUnsafeMutableBufferPointer { u in
+      guard let u = u.baseAddress else { return }; let o = Ends(up: u, at: u, list: u)
+      DispatchQueue.concurrentPerform(iterations: parts) { c in
+        var last: GUID?, lastUp: Int32 = -1       // siblings are often written together
+        for i in c * step..<min(n, (c + 1) * step) { let g = parent[i]; if g != last { last = g; lastUp = Int32(m[g] ?? -1) }; o.up[i] = lastUp } } }
+    for i in 0..<n where up[i] >= 0 { at[Int(up[i]) + 1] += 1 }
+    for i in 0..<n { at[i + 1] += at[i] }
+    var next = at, out = [Int32](repeating: 0, count: Int(at[n]))
+    for i in 0..<n where up[i] >= 0 { let p = Int(up[i]); out[Int(next[p])] = Int32(i); next[p] += 1 }
+    message.withUnsafeBytes { raw in
+      let b = raw.bindMemory(to: CChar.self).baseAddress!, size = raw.count
+      // The first eight letters as one number settle most comparisons.
+      func rank(_ x: UInt32) -> UInt64 {
+        guard x != Columns.missing else { return 0 }; let p = Int(x)
+        guard p + 8 <= size else { var v: UInt64 = 0, k = p; while k < size, k < p + 8, b[k] != 0 { v |= UInt64(UInt8(bitPattern: b[k])) << UInt64(56 - 8 * (k - p)); k += 1 }; return v }
+        let v = UInt64(bigEndian: raw.loadUnaligned(fromByteOffset: p, as: UInt64.self)), zero = (v &- 0x0101_0101_0101_0101) & ~v & 0x8080_8080_8080_8080
+        guard zero != 0 else { return v }; var k: UInt64 = 0; while (v >> (56 - 8 * k)) & 255 != 0 { k += 1 }
+        return k == 0 ? 0 : (v >> (64 - 8 * k)) << (64 - 8 * k) }
+      at.withUnsafeMutableBufferPointer { a in out.withUnsafeMutableBufferPointer { l in
+        guard let list = l.baseAddress else { return }; let o = Ends(up: list, at: a.baseAddress!, list: list)
+        DispatchQueue.concurrentPerform(iterations: parts) { c in
+          var keyed: [(rank: UInt64, i: Int32)] = []
+          for i in c * step..<min(n, (c + 1) * step) { let from = Int(o.at[i]), count = Int(o.at[i + 1]) - from; guard count > 1 else { continue }
+            keyed.removeAll(keepingCapacity: true); var sorted = true
+            func before(_ x: (rank: UInt64, i: Int32), _ y: (rank: UInt64, i: Int32)) -> Bool { x.rank != y.rank ? x.rank < y.rank : Children.before(b, order[Int(x.i)], order[Int(y.i)], x.i < y.i) }
+            for k in 0..<count { let q = o.list[from + k]; keyed.append((rank(order[Int(q)]), q)); if k > 0, sorted, !before(keyed[k - 1], keyed[k]) { sorted = false } }
+            if sorted { continue }; keyed.sort(by: before); for k in 0..<count { o.list[from + k] = keyed[k].i } } } } }
+    }
+    start = at; list = out
+  }
+}
+/// The same, worked out beside whatever else is going on.
+final class TreeAhead: @unchecked Sendable {
+  private let group = DispatchGroup(); private var made: (map: GUIDMap, tree: Tree)?
+  init(_ message: Data, guid: [GUID], parent: [GUID], order: [UInt32]) {
+    DispatchQueue.global(qos: .userInteractive).async(group: group) { [self] in let m = GUIDMap(guid); made = (m, Tree(message, parent: parent, order: order, m)) } }
+  func take() -> (map: GUIDMap, tree: Tree) { group.wait(); return made! }
+  func wait() { group.wait() }
+}
+
 /// Children of every node in layer order, as one list with a start offset per parent.
 struct Children {
   private var start: [Int32], list: [Int32]
   private let map: GUIDMap, doc: FigDocument
   private var changed: [GUID: [Int]] = [:]      // lists edited since opening
-  init(_ d: FigDocument, _ m: GUIDMap) {
-    map = m; doc = d
-    let n = d.columns.parent.count, c = d.columns
-    var up = [Int32](repeating: -1, count: n), at = [Int32](repeating: 0, count: n + 1)
-    var last: GUID?, lastUp: Int32 = -1       // siblings are often written together
-    for i in 0..<n {
-      let g = c.parent[i]; if g != last { last = g; lastUp = Int32(m[g] ?? -1) }
-      up[i] = lastUp; if lastUp >= 0 { at[Int(lastUp) + 1] += 1 }
-    }
-    for i in 0..<n { at[i + 1] += at[i] }
-    var next = at, out = [Int32](repeating: 0, count: Int(at[n]))
-    for i in 0..<n where up[i] >= 0 { let p = Int(up[i]); out[Int(next[p])] = Int32(i); next[p] += 1 }
-    start = at; list = out
-    d.message.withUnsafeBytes { raw in
-      let b = raw.bindMemory(to: CChar.self).baseAddress!
-      list.withUnsafeMutableBufferPointer { l in
-        for i in 0..<n where at[i + 1] - at[i] > 1 { l[Int(at[i])..<Int(at[i + 1])].sort { Self.before(b, c.order[Int($0)], c.order[Int($1)], $0 < $1) } }
-      }
-    }
-  }
+  init(_ d: FigDocument, _ m: GUIDMap, _ t: Tree) { map = m; doc = d; start = t.start; list = t.list }
   /// Position strings compare byte by byte. The first pass has checked that each one ends inside the message.
-  @inline(__always) private static func before(_ b: UnsafePointer<CChar>, _ x: UInt32, _ y: UInt32, _ tie: Bool) -> Bool {
+  @inline(__always) static func before(_ b: UnsafePointer<CChar>, _ x: UInt32, _ y: UInt32, _ tie: Bool) -> Bool {
     if x == Columns.missing || y == Columns.missing { return x == y ? tie : x == Columns.missing }
     let r = strcmp(b + Int(x), b + Int(y)); return r == 0 ? tie : r < 0
   }
