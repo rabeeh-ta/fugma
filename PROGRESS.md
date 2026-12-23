@@ -1,17 +1,17 @@
 # Tern progress
 
-**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 09:40.
+**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 09:43.
 
 ## Now: coding, no windows
 | Part | State | In your app |
 |---|---|---|
 | **Blank squares while scrolling** (your recording) | Fixed: 16 s down to about 1 s for the slowest screen, with a rough picture first | Yes, 23 Dec 09:40 |
-| Very fast flicks into new areas | Can still show gaps for a moment; working on it | No |
-| Pages, shadows, gradients, lines and arrows | Finished, waiting to be combined | No |
-| Damaged files, keyboard use, fewer pauses | Finished, waiting to be combined; one tab switch got slower and needs another look | No |
+| Very fast flicks into new areas | Combined and passing every test that needs no window; waiting for the screen session | No |
+| Pages, shadows, gradients, lines and arrows | Combined and passing every test that needs no window; waiting for the screen session | No |
+| Damaged files, keyboard use, fewer pauses | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Frames that grow with their contents | Finishing | No |
 | Editing inside component copies | Finishing | No |
-| Faster SVG and PDF export | Written, needs a check | No |
+| Faster SVG and PDF export | Combined and passing every test that needs no window; waiting for the screen session | No |
 
 ## Next
 1. Combine these parts and test them without windows.
