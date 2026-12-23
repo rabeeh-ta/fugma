@@ -1,4 +1,5 @@
 import Foundation
+import os
 import CoreGraphics
 
 public typealias GUID = UInt64
@@ -129,6 +130,8 @@ public final class Node {
     return true
   }
   var cachedExtent: CGRect?
+  var tally: Tally?
+  deinit { tally?.add(-1) }
   init(_ p: Props, _ i: Int) { self.p = p; index = i }
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   /// Everything this layer can paint, in its own coordinates.
@@ -208,7 +211,8 @@ public final class Scene {
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   public var pages: [Int] = []
-  public private(set) var made = 0; static let most = 400_000
+  /// Layers that exist now. The largest page we know has about 100,000; a damaged file can ask for endless ones.
+  public var made: Int { tally.value }; let tally = Tally(); static let most = 400_000
   /// Which ids here stand for ones in other files that layers were pasted from.
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
@@ -450,7 +454,7 @@ public final class Scene {
     var open: [GUID] = [] }
 
   /// Layers built for the page on show. Components inside components can multiply without end.
-  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node { made += 1; guard made < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth) }
+  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node { guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth) }
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
     if grown != 1 { p.enlarge(grown) }
@@ -468,7 +472,7 @@ public final class Scene {
     for s in inner.reversed() { if var d = s.derived[s.path] { if s.outside != 1 { d.enlarge(s.outside) }; p.merge(d) } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
-    let node = Node(p, i)
+    let node = Node(p, i); node.tally = tally; tally.add(1)
     node.insideInstance = !scopes.isEmpty
     guard depth < 64, depth == 0 || p.type != "CANVAS" else { return node }; let open = scopes.last?.open ?? []
     if p.type == "INSTANCE" {
@@ -509,8 +513,17 @@ public final class Scene {
   /// The page with no layers yet, plus its layer indices, so a window can fill in progressively.
   public func emptyPage(_ n: Int) throws -> (Node, [Int]) { (Node(try load(pages[n]), pages[n]), kids[heads[pages[n]].guid] ?? []) }
   /// Forget decoded layers from the previous page. Edits live in the document, not here.
-  public func trim() { cache = [:]; tables = [:]; made = 0 }
+  public func trim() { cache = [:]; tables = [:] }
   public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }
 }
 
+
+/// Counts from any thread.
+final class Tally: @unchecked Sendable {
+  private let lock = os_unfair_lock_t.allocate(capacity: 1); private var n = 0
+  init() { lock.initialize(to: os_unfair_lock()) }
+  deinit { lock.deallocate() }
+  func add(_ d: Int) { os_unfair_lock_lock(lock); n += d; os_unfair_lock_unlock(lock) }
+  var value: Int { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; return n }
+}

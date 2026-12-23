@@ -65,6 +65,6 @@ extension Editor {
 }
 
 extension Editor {
-  /// For work that asks about many layers in a row. Each question would otherwise wait for its own gap in the drawing.
+  /// For work that asks about many layers in a row. It waits for the layer being drawn at most once. One heavy layer can still make that wait long.
   func steady(_ f: () -> Void) { if let g = engine { g.sync(f) } else { f() } }
 }

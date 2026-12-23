@@ -8,6 +8,8 @@ func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSinc
 let a = CommandLine.arguments
 var t = Date(); Trace.mark("start")
 if a.count > 2, a[1] == "damage" { try damage(a[2], a.count > 3 ? a[3] : nil) }   // figtool damage folder
+if a.count > 3, a[2] == "endure" { try endure(URL(fileURLWithPath: a[1]), Int(a[3])!) }
+if a.count > 2, a[2] == "listwait" { try listwait(URL(fileURLWithPath: a[1])) }
 if a.count > 3, a[2] == "tiles" { try Harness(URL(fileURLWithPath: a[1])).open(Int(a[3])!, probe: a.count > 4) }   // figtool file tiles page [probe]
 if a.count > 3, a[2] == "diff" { try compare(a[1], a[3]); exit(0) }   // figtool file diff other
 let zip = try Archive(URL(fileURLWithPath: a[1]))
