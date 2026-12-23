@@ -2,8 +2,8 @@
 # Builds build/Tern.app
 set -e
 cd "$(dirname "$0")"
-swift build -c release -j 4 --product Tern
-swift build -c release -j 4 --product tern-mcp
+swift build -c release -j 3 --product Tern
+swift build -c release -j 3 --product tern-mcp
 A=build/Tern.app/Contents; mkdir -p "$A/MacOS" "$A/Resources"
 # The icon is drawn in code, and only again when that code changes.
 [ "$A/Resources/Tern.icns" -nt assets/icon.swift ] || swift assets/icon.swift "$A/Resources/Tern.icns"
