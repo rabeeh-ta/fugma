@@ -112,7 +112,7 @@ extension Scene {
       try renew(host); try plain(layers.filter { $0.nearest === n && $0.p.type == "TEXT" && linked($0, "TEXT_DATA") == id })
     }
   }
-  private func plain(_ l: [Node]) throws { for k in l where try !relay(k) { let m = try textModel(k); throw Refusal(message: m.missingFonts.isEmpty ? "Text with bullets, numbers or trimmed line spacing can't be changed yet" : "\(m.missingFonts[0]) isn't on this Mac, so this text can't be changed") } }
+  private func plain(_ l: [Node]) throws { for k in l where try !relay(k) { let m = try textModel(k); throw Refusal(message: m.missingFonts.isEmpty ? "Text with quotes or checklists can't be changed yet" : "\(m.missingFonts[0]) isn't on this Mac, so this text can't be changed") } }
   /// All layers inside, down through nested copies.
   func below(_ n: Node) -> [Node] { var out: [Node] = [], todo = [n]; while let k = todo.popLast(), out.count < 20_000 { let c = k.children; out += c; todo += c }; return out }
   /// Shows another component in place of this one. Text and other changes carry over to layers of the same name.

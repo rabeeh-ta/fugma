@@ -95,7 +95,7 @@ public final class Mover {
     if a.type == "TEXT" { return sameLetters(a, b) }
     return Painter.boxes.contains(a.type ?? "") && a.type != "ELLIPSE" || same(a.fillGeo, b.fillGeo) && same(a.strokeGeo, b.strokeGeo) }
   /// The layer itself, apart from its place, its fading and what is in it.
-  private func sameFace(_ a: Props, _ b: Props) -> Bool { a.shares(b) || sameShape(a, b) && same(a.fills, b.fills) && same(a.strokes, b.strokes) && same(a.effects, b.effects) && (a.blend ?? 1) == (b.blend ?? 1) && a.copies == nil && b.copies == nil }
+  private func sameFace(_ a: Props, _ b: Props) -> Bool { a.same(b) || sameShape(a, b) && same(a.fills, b.fills) && same(a.strokes, b.strokes) && same(a.effects, b.effects) && (a.blend ?? 1) == (b.blend ?? 1) && a.copies == nil && b.copies == nil }
   private func shown(_ l: [Node], _ old: Bool) -> [Node] { l.filter { (old ? was.p($0) : $0.p).visible != false && ((old ? was.p($0) : $0.p).opacity ?? 1) > 0 } }
   /// Everything looks the same, wherever it is.
   private func same(_ a: Node, _ b: Node, _ deep: Int = 0) -> Bool {
@@ -210,7 +210,7 @@ public final class Mover {
       let q = Piece(k), at = Piece.Seat(middle: CGPoint(x: s.1.midX, y: s.1.midY), size: s.1.size); q.from = sort == 2 ? nil : at; q.to = sort == 3 ? nil : at; q.face = .picture(s.0, CGRect(origin: .zero, size: s.1.size)); out.append(q) }
     for r in rows { if late || pause?() == false { late = true; return [] }
       let name = (r.new?.p.name ?? r.old.map { was.p($0).name ?? "" } ?? "") + "|" + kind(r.new?.p ?? was.p(r.old!)); let n = seen[name, default: 0]; seen[name] = n + 1; var s = 0
-      if let a = r.old, let b = r.new { if near(was.p(a).transform, b.p.transform), near(was.p(a).opacity ?? 1, b.p.opacity ?? 1), same(a, b), b.p.mask != true { s = 1 } } else if let b = r.new { s = b === r.new && b.p.mask != true ? 2 : 0 } else { s = was.p(r.old!).shares(r.old!.p) ? 3 : 0 }
+      if let a = r.old, let b = r.new { if near(was.p(a).transform, b.p.transform), near(was.p(a).opacity ?? 1, b.p.opacity ?? 1), same(a, b), b.p.mask != true { s = 1 } } else if let b = r.new { s = b === r.new && b.p.mask != true ? 2 : 0 } else { s = was.p(r.old!).same(r.old!.p) ? 3 : 0 }
       if s == 0 || s != sort { close() }; sort = s
       if s > 0 { run.append((r.old, r.new)) } else if let q = pair(r.old, r.new, key + "/" + name + "#\(n)", up, down, deep) { out.append(q) } }
     close(); return out }
@@ -221,7 +221,7 @@ public final class Mover {
     var a = a, b = b, up = b.parent
     while a === b, sameFace(was.p(a), b.p), near(was.p(a).transform, b.p.transform), near(was.p(a).opacity ?? 1, b.p.opacity ?? 1) {
       let x = was.kids(a), y = b.children; guard x.count == y.count else { break }
-      let d = x.indices.filter { i in x[i] !== y[i] || !near(was.p(x[i]).transform, y[i].p.transform) || !was.p(x[i]).shares(y[i].p) && !same(x[i], y[i]) || x[i] === y[i] && !same(x[i], y[i]) }
+      let d = x.indices.filter { i in x[i] !== y[i] || !near(was.p(x[i]).transform, y[i].p.transform) || !was.p(x[i]).same(y[i].p) && !same(x[i], y[i]) || x[i] === y[i] && !same(x[i], y[i]) }
       guard d.count == 1 else { break }; up = b; a = x[d[0]]; b = y[d[0]] }
     return (a, b, up) }
   private func name(_ n: Node) -> String { var o = "", k: Node? = n.parent; while let q = k, q.p.type != "CANVAS" { let at = q.parent?.children.firstIndex { $0 === q } ?? 0; o = "/\(q.p.name ?? "")#\(at)" + o; k = q.parent }; return o }

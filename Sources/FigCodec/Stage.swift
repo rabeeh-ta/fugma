@@ -24,7 +24,7 @@ public final class Stage {
   public init(_ s: Scene, screen i: Int, ground: Int) throws {
     scene = s; index = i; page = Node(try s.load(ground), ground); screen = page
     let n = try s.build(i, [], 1, self); var t = n.p.transform ?? .identity; let f = CGRect(origin: .zero, size: n.p.size ?? .zero).applying(t); t.tx -= f.minX; t.ty -= f.minY
-    n.p.transform = t; n.p.visible = true; screen = n; page.children = [n]
+    n.p.transform = t; n.p.visible = true; screen = n; page.children = [n]; s.modes.settle(n)
   }
   public var size: CGSize { screen.pageFrame.size }
 
@@ -56,7 +56,7 @@ public final class Stage {
   func note(_ n: Node, _ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ depth: Int, _ loose: Bool, _ s: Scene) {
     alone {
     if loose { loosened.insert(ObjectIdentifier(n)) } else { loosened.remove(ObjectIdentifier(n)) }
-    named[key(i, scopes, inner)] = Weak(n); made[ObjectIdentifier(n)] = (Weak(n), key(i, scopes, inner), { [unowned s, weak self] in try s.build(i, scopes, depth, self) }) }
+    named[key(i, scopes, inner)] = Weak(n); made[ObjectIdentifier(n)] = (Weak(n), key(i, scopes, inner), { [unowned s, weak self, around = s.modes.now] in try s.modes.within(around) { try s.build(i, scopes, depth, self) } }) }
   }
   private func own(_ n: Node) -> (key: Key, again: () throws -> Node)? { alone { made[ObjectIdentifier(n)] }.flatMap { $0.node.node === n ? ($0.key, $0.again) : nil } }
   public func key(_ n: Node) -> Key? { own(n)?.key }
@@ -180,7 +180,7 @@ public final class Stage {
   public private(set) var over: [Over] = []
   /// Opens another frame over the screen. `view` is the part of the page in view, `from` the layer that was used.
   public func open(_ i: Int, view: CGRect, from: Node?, offset: CGPoint?) throws -> Over {
-    let n = try scene.build(i, [], 1, self), f = try scene.own(i), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
+    let n = try scene.build(i, [], 1, self); scene.modes.settle(n); let f = try scene.own(i), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
     var at = CGPoint(x: view.midX - s.width / 2, y: view.midY - s.height / 2)
     switch number("overlayPositionType") { case 1, 4: at.x = view.minX; case 3, 6: at.x = view.maxX - s.width; case 7: if let b = from?.pageFrame { at = CGPoint(x: b.minX + (offset?.x ?? 0), y: b.minY + (offset?.y ?? 0)) }; default: break }
     switch number("overlayPositionType") { case 1, 2, 3: at.y = view.minY; case 4, 5, 6: at.y = view.maxY - s.height; default: break }

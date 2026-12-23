@@ -100,7 +100,7 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 ### Components and variables
 - [x] Swap an instance, change its variant and properties
 - [x] Edit overrides, reset them, detach, go to the main component
-- [ ] Switch variable modes (for example light and dark) on a frame or page
+- [x] Switch variable modes (for example light and dark) to look at a page, or for good on a frame or page; list and change variables
 - [ ] Apply and edit colour, text and effect styles
 
 ### Building
@@ -121,11 +121,12 @@ Added 23 December 2026. Taken from what two real designs were built with, most u
 - [ ] Shared styles for text, colour and effects: apply, make, change everywhere (111,000 texts use one)
 - [ ] Prototype links: draw them between screens, hover and click states, transitions (65,000 layers)
 - [ ] Constraints, smallest and largest size, fixed proportions (39,000 layers)
-- [ ] Vectors: pen tool, point editing, arcs, combining shapes, outlines (20,000 layers)
+- [x] Vectors: pen and pencil, point editing, arcs, combining shapes, flatten, outlines of strokes (20,000 layers). Not yet: lines that look hand-drawn, shapes in component copies
 - [ ] Images: place, fit, fill, crop (6,000 fills)
 - [ ] Text: bullets, numbers, links, case, underline, cutting off after some lines
 - [ ] Wrapping and grid auto layout, sections, dashed lines, corner smoothing
-- [ ] Masks, polygons, stars, brushes, noise and glass effects
+- [x] Masks, polygons, stars
+- [ ] Brushes, noise and glass effects
 - [ ] Animation tracks (one design has 137)
 - [ ] The way back: a file saved here opens in Figma with everything intact
 

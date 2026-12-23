@@ -48,7 +48,7 @@ extension Editor {
   /// Takes a step that no longer knows the layers on screen back or forward again, then shows where it happened.
   func replay(_ s: Step) -> Step? {
     endTrial(); guard let g = engine else { return nil }
-    let back = g.sync { g.scene.revert(s, g.archive) }; agents.edits.forget(); land(back); return back
+    let back = g.sync { g.scene.revert(s, g.archive) }; agents.edits.forget(); land(back); modes.followed(back); return back
   }
   /// Shows what a step did: goes to its page if that is another one, and brings the layers on screen up to date if it is this one.
   func land(_ s: Step) {

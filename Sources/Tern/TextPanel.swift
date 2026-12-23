@@ -17,8 +17,10 @@ final class TextPanel: NSStackView {
   private let color = ColorField()
   private var styles: [String] = []
 
-  init(_ e: Editor, _ n: Node?, _ m: TextModel) {
-    editor = e; node = n; model = m; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+  /// Set when a shared style is edited here: its changes go there.
+  private let instead: ((TextChange) -> Void)?; private var tools: TextTools?
+  init(_ e: Editor, _ n: Node?, _ m: TextModel, instead: ((TextChange) -> Void)? = nil) {
+    self.instead = instead; editor = e; node = n; model = m; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
     var rows: [NSView] = []
     let missing = m.missingFonts, why = m.untouchable
     if let why { rows.append(Self.words(why + ".")) }
@@ -27,7 +29,9 @@ final class TextPanel: NSStackView {
       let pick = Button("Choose Font", .secondary, help: "Use another font instead") { [weak self] in self?.replace() }, add = Button("Add Font File…", .secondary, help: "Use a font file you have") { [weak self] in self?.addFont() }
       rows.append(Group.pair(add, pick)) }
     rows += [family, Group.pair(style, size), Group.pair(line, tracking), across, Group.pair(down, NSView()), box, color]
-    let g = Group("Text", rows); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    if instead != nil { rows.removeAll { [across, box, color].contains($0) || $0 === down.superview } }
+    let g = Group(instead == nil ? "Text" : "Type", rows); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
@@ -67,6 +71,7 @@ final class TextPanel: NSStackView {
     // The Fill section below colours the whole layer. This row is for letters of their own colour.
     let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
     if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
+    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); if at != nil { editor?.stylePanel?.typing(m, range) }
   }
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
   /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.
@@ -78,8 +83,8 @@ final class TextPanel: NSStackView {
     let s = t.trimmingCharacters(in: .whitespaces).lowercased(), px = s.hasSuffix("px"), now = model.looks(range)[0].spacing.units
     if s.isEmpty { change(.spacing(.init(0, 2))) } else if let v = Field.evaluate(s.replacingOccurrences(of: "px", with: "")), abs(v) < 1000 { change(.spacing(.init(CGFloat(v), px ? 1 : s.contains("%") ? 2 : now == 1 ? 1 : 2))) } else { NSSound.beep(); show(model, range) }
   }
-  private func change(_ c: TextChange) {
-    guard let e = editor else { return }
+  func change(_ c: TextChange) {
+    guard let e = editor else { return }; if let instead { instead(c); return }
     if let t = e.texting { t.change(c); return }
     guard let n = node, e.canvas.selected === n else { return }
     e.changeText(n) { s in var m = try s.textModel(n); try s.restyle(&m, nil, c); try s.write(n, m) }

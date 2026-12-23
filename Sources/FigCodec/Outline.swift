@@ -5,10 +5,10 @@ import CoreGraphics
 extension Painter {
   func box(_ n: Node) -> CGPath {
     let s = n.p.size ?? .zero
-    if n.p.type == "ELLIPSE" { return oval(s, n.p.arc ?? []) }
+    if n.p.type == "ELLIPSE" { return Self.oval(s, n.p.arc ?? []) }
     return Self.box(CGRect(origin: .zero, size: s), n.p.radii ?? [0, 0, 0, 0], CGFloat(n.p.smoothing ?? 0))
   }
-  private func oval(_ s: CGSize, _ arc: [CGFloat]) -> CGPath {
+  static func oval(_ s: CGSize, _ arc: [CGFloat]) -> CGPath {
     guard arc.count == 3 else { return CGPath(ellipseIn: CGRect(origin: .zero, size: s), transform: nil) }
     let p = CGMutablePath(), t = CGAffineTransform(a: s.width / 2, b: 0, c: 0, d: s.height / 2, tx: s.width / 2, ty: s.height / 2), turn = arc[1] - arc[0], full = abs(abs(turn) - 2 * .pi) < 1e-4
     p.addRelativeArc(center: .zero, radius: 1, startAngle: arc[0], delta: turn, transform: t)

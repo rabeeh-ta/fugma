@@ -36,6 +36,8 @@ extension Scene {
   public func reach(_ s: Step) -> (pages: Set<Int>, back: [Int], listed: Bool) {
     var touched = Set<Int>(), back: [Int] = [], listed = false
     for (i, r) in s.records { if isPage(i) { listed = true; if r.bytes?.isEmpty == true, !isGone(i) { back.append(i) } } else { touched.insert(home(i)) } }
+    // What followed a style only counts on the page that is shown.
+    if !s.spreads.isEmpty, let h = shown?.index, s.plain.keys.contains(where: { home($0) == h }) { touched.insert(h) }
     return (touched, back.sorted { (pages.firstIndex(of: $0) ?? 0) < (pages.firstIndex(of: $1) ?? 0) }, listed)
   }
   /// The path to something a step changed on this page, or to what is left around it.
@@ -51,6 +53,7 @@ extension Scene {
     var tops = Set<Int>()
     for (i, r) in s.records where !isPage(i) { if home(i) == page.index { tops.insert(top(i)) }
       if let up = byGUID[r.parent], home(up) == page.index { tops.insert(isPage(up) ? i : top(up)) } }
+    if !s.spreads.isEmpty { for i in s.plain.keys where home(i) == page.index { tops.insert(top(i)) } }
     page.p = try load(page.index)
     let have = Dictionary(page.children.map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }), list = kids[heads[page.index].guid] ?? []
     let new = try list.map { i in tops.contains(i) ? try layer(i) : try have[i] ?? layer(i) }, stay = Set(new.map(ObjectIdentifier.init)), old = page.children.filter { !stay.contains(ObjectIdentifier($0)) }, was = Set(page.children.map(ObjectIdentifier.init))

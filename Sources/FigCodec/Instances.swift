@@ -29,7 +29,7 @@ extension Scene {
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
     "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "libraryMoveHistory", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "cornerRadius", "rectangleCornerRadiiIndependent",
-    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing"]
+    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing", "variableModeBySetMap"]
 
   func key(_ i: Int) throws -> GUID { try load(i).overrideKey ?? guid(of: i) }
   /// The component a copy shows now.
@@ -85,11 +85,11 @@ extension Scene {
     var f = try own(n.index); guard n.insideInstance || n.p.type == "INSTANCE" else { return f }
     if let s = component(of: n) { f = try dressed(f, as: s) }
     guard n.insideInstance else { return f }
-    // From the nearest copy out: the outermost has the last word.
+    // From the nearest copy out: the outermost has the last word. New paint takes the place of an old style.
     var path = [try key(n.index)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
     while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c.index), at: 0); k = c.insideInstance ? c.nearest : nil }
-    for a in around { for e in try overrides(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) {
-      if k == "fillPaints" { f["styleIdForFill"] = nil }; if k == "strokePaints" { f["styleIdForStrokeFill"] = nil }; f[k] = v } } }
+    for a in around { for e in try overrides(a.f) where e.path == a.path { let g = try fields("NodeChange", e.data)
+      if g["fillPaints"] != nil { f["styleIdForFill"] = nil }; if g["strokePaints"] != nil { f["styleIdForStrokeFill"] = nil }; for (k, v) in g where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) { f[k] = v } } }
     if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
     if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" { f[k] = v } } } }
     if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }

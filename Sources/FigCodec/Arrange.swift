@@ -10,6 +10,7 @@ public struct Refusal: Error, Equatable { public let message: String
   public static let combined = Refusal(message: "Parts of a combined shape can't be changed yet")
   static let variants = Refusal(message: "A component can't move in or out of its set yet")
   static let nested = Refusal(message: "A component can't be placed inside itself")
+  public static let rough = Refusal(message: "This line has a hand-drawn look, which can't be redone yet")
   static let resize = Refusal(message: "This layer can't be resized by hand yet") }
 
 /// Everything one action touched, as it was before. Reverting gives back the opposite step.
@@ -21,6 +22,10 @@ public final class Step {
   public var picks: (before: [Node]?, after: [Node]?) = (nil, nil), paths: (before: [[Int]], after: [[Int]]) = ([], [])
   /// Made on a page that has been left since. It still holds every record, but not the layers that were on screen.
   public internal(set) var isLoose = false
+  /// The order steps were made in, whether this one takes another back, and style changes that are still being carried through.
+  var made = Step.next(), undone = false, spreads: [StyleSpread] = []
+  nonisolated(unsafe) private static var last = 0; private static let door = NSLock(); private static func next() -> Int { door.lock(); defer { door.unlock() }; last += 1; return last }
+  func absorbBlobs(_ s: Step) { blobs.merge(s.blobs) { a, _ in a } }
   var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
   func loosen() {
     guard !isLoose else { return }; isLoose = true; props = [:]; lists = [:]; hosts = [:]; snug = []; kept = []
@@ -45,7 +50,7 @@ public final class Step {
   /// Takes in what another step noted while this one was being made.
   func absorb(_ s: Step) {
     records.merge(s.records) { a, _ in a }; plain.merge(s.plain) { a, _ in a }; props.merge(s.props) { a, _ in a }; lists.merge(s.lists) { a, _ in a }
-    blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; hosts.merge(s.hosts) { a, _ in a } }
+    blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; hosts.merge(s.hosts) { a, _ in a }; for r in s.spreads where !spreads.contains(where: { $0 === r }) { spreads.append(r) } }
   /// How many layers it touched.
   public var count: Int { records.count + plain.count }
 }
@@ -82,18 +87,16 @@ extension Scene {
     if n.insideInstance { return .instance }
     var k = n
     while let q = k.parent {
-      if q.p.type == "BOOLEAN_OPERATION" { return .combined }
       if q.arranges, k.p.absolute != true { return arranges(q) ? nil : .grid }
-      guard q.isGroup else { break }; k = q      // a group changes size with its contents
+      guard q.isGroup || q.isCombined else { break }; k = q      // a group changes size with its contents
     }
     return nil
   }
   /// Whether `parent` can take more layers.
   public func obstacle(into parent: Node) -> Refusal? {
     if parent.insideInstance || parent.p.type == "INSTANCE" { return .instance }
-    if parent.p.type == "BOOLEAN_OPERATION" { return .combined }
     if parent.arranges { return arranges(parent) ? nil : .grid }
-    return parent.isGroup ? obstacle(parent) : nil
+    return parent.isGroup || parent.isCombined ? obstacle(parent) : nil
   }
   public func holds(_ n: Node) -> Bool { !n.insideInstance && ["CANVAS", "FRAME", "SECTION", "SYMBOL"].contains(n.p.type ?? "") }
   private func typed(_ i: Int) -> String { kind(i) }
@@ -110,14 +113,14 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try agree(s); try grown(s); try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
   public func revert(_ s: Step, _ a: Archive? = nil) -> Step {
-    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }
+    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }; back.made = s.made; back.undone = !s.undone; defer { turnStyles(s, back) }
     back.isLoose = s.isLoose; back.picks = (s.picks.after, s.picks.before); back.paths = (s.paths.after, s.paths.before)
-    for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil }
+    for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
     for v in s.props.values { back.props[ObjectIdentifier(v.node)] = (v.node, v.node.p) }
     for v in s.lists.values { back.lists[ObjectIdentifier(v.node)] = (v.node, v.node.children) }
     for (i, d) in s.blobs { back.blobs[i] = doc.blobRecord(i) ?? Data(); doc.setBlob(i, d) }
@@ -128,7 +131,7 @@ extension Scene {
     for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; if let t = r.type, t != heads[i].type { setHeadType(i, t) } }
     for i in moved { setHeadParent(i, s.records[i]!.parent); setHeadOrder(i, s.records[i]!.order) }
     enlist(moved.filter { doc.edits[$0]?.isEmpty != true })
-    for v in s.props.values { v.node.p = v.p; v.node.dirty() }
+    modes.changed(s); for v in s.props.values { v.node.p = v.p; v.node.dirty() }
     for v in s.lists.values { v.node.children = v.children }
     // With many copies, those nobody has open or remembers a layer of are built again only when they are drawn, as after the change itself.
     let many = s.hosts.count > 40, tied = many ? remembered() : []
@@ -137,7 +140,7 @@ extension Scene {
     if all.count > 300, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
     for h in all { let free = many && !tied.contains(ObjectIdentifier(h)) && held?(h) == false; try? refresh(h, free: free, own: s.records[h.index] != nil || component(of: h).map { s.records[$0] != nil } ?? true, &old) }
     if s.records.keys.contains(where: isPage) { findPages() }
-    return back
+    modes.redress(s); return back
   }
   /// Copies that some step still knows a layer inside of.
   func remembered() -> Set<ObjectIdentifier> {
@@ -177,23 +180,23 @@ extension Scene {
 
   func matrix(_ t: CGAffineTransform) -> Data { var w = Writer(); for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }; return w.d }
   /// Whether the layers around this one, or in it, may have to move.
-  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side): return true; case .look: return false; case .line(.ends): return true; case .line: return false; default: return true } }
+  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side): return true; case .look: return false; case .line(.ends): return true; case .line: return false; case .shape(.maskKind): return false; default: return true } }
   private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
-      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in a component copy can't be changed yet"); case .flow: throw Refusal.instance; case .rename: throw Refusal(message: "Layers in a component copy keep the component's names"); default: break } }; continue }
+      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in a component copy can't be changed yet"); case .flow: throw Refusal.instance; case .shape: throw Refusal(message: "Shapes in a component copy can't be changed yet"); case .rename: throw Refusal(message: "Layers in a component copy keep the component's names"); default: break } }; continue }
       for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e { try mayFlow(n, c) } }
     }
     return try step { s in
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } }, s); let flow = s.flow!
       for (n, edits) in list { note(n, s); for e in edits {
         switch e {
-        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
+        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
         case .flow(let c): try flowEdit(n, c, s, flow)
         default: try edit(n, e) } } }
-      let around = list.filter { !$0.node.insideInstance && $0.edits.contains(where: matters) }
-      try refit(around.compactMap(\.node.parent) + around.map(\.node).filter(\.arranges), s)
+      let around = list.filter { !$0.node.insideInstance && ($0.edits.contains(where: matters) || $0.node.parent?.isCombined == true) }
+      try refit(around.compactMap(\.node.parent) + around.map(\.node).filter { $0.arranges || $0.isCombined }, s)
     }
   }
   /// Rewrites one text layer. Groups around it are fitted again.
@@ -201,13 +204,13 @@ extension Scene {
     try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
   func watch(_ l: [Node], _ s: Step) {
     if s.flow == nil { s.flow = Reflow(self, s) }; l.forEach { s.flow!.look($0) }
-    for n in l { var g: Node? = n; while let q = g, q.isGroup, !s.snug.contains(ObjectIdentifier(q)) { if fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }
+    for n in l { var g: Node? = n; while let q = g, q.isGroup || q.isCombined, !s.snug.contains(ObjectIdentifier(q)) { if !q.isCombined, fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }
   }
   /// Puts everything around a change in order again.
-  func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try s.flow?.settle(l) }
+  func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try recombine(around: l, s); try s.flow?.settle(l) }
   func reflow(_ s: Step) -> Reflow { if s.flow == nil { s.flow = Reflow(self, s) }; return s.flow! }
   /// Fits groups to their contents again, and removes empty ones. Layers stay where they are on the page.
-  private func refitGroups(_ l: [Node], _ s: Step) throws {
+  func refitGroups(_ l: [Node], _ s: Step) throws {
     var seen = Set<ObjectIdentifier>()
     for g in l.filter({ $0.isGroup && !$0.insideInstance && seen.insert(ObjectIdentifier($0)).inserted }).map({ ($0, $0.place.count) }).sorted(by: { $0.1 > $1.1 }).map(\.0) {
       guard let up = g.parent else { continue }
@@ -388,7 +391,7 @@ extension Scene {
   /// Moves layers one step, or all the way, among their siblings. Several layers keep their own order.
   public func reorder(_ nodes: [Node], up: Bool, all: Bool) throws -> Step {
     let l = tops(nodes)
-    for n in l { if n.insideInstance { throw Refusal.instance }; if let q = n.parent, q.arranges, !arranges(q) { throw Refusal.grid }; if n.parent?.p.type == "BOOLEAN_OPERATION" { throw Refusal.combined } }
+    for n in l { if n.insideInstance { throw Refusal.instance }; if let q = n.parent, q.arranges, !arranges(q) { throw Refusal.grid } }
     return try step { s in
       watch(l.compactMap(\.parent).filter(\.arranges), s)
       for p in unique(l.compactMap(\.parent)) {
@@ -437,7 +440,7 @@ extension Scene {
   }
   /// Takes groups and frames away and leaves their layers where they are. Returns the layers.
   public func ungroup(_ nodes: [Node]) throws -> (Step, [Node]) {
-    let l = tops(nodes).filter { $0.p.type == "FRAME" && $0.hasChildren && !$0.insideInstance }
+    let l = tops(nodes).filter { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
     guard !l.isEmpty else { throw Refusal(message: "Select a group or a frame to ungroup") }
     for n in l { if let o = obstacle(n) { throw o }; if n.children.contains(where: { $0.p.type == "SYMBOL" }) { throw Refusal.variants } }
     var out: [Node] = []

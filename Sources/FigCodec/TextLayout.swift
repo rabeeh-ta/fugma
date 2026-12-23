@@ -4,7 +4,7 @@ import CoreText
 /// Text arranged into lines, in the layer's own coordinates with y down. Positions in the text count Unicode scalars.
 public struct TextLayout {
   struct Shape { let font: CTFont, glyph: CGGlyph }
-  struct Mark { var shape: Shape?, at: CGPoint, size: CGFloat, char: Int?, advance: CGFloat, style: Int, emoji: [Int] = [] }
+  struct Mark { var shape: Shape?, at: CGPoint, size: CGFloat, char: Int?, advance: CGFloat, style: Int, emoji: [Int] = [], lead = false }     // `lead`: a bullet or number, which stands before `char`
   public struct Line {
     /// Characters on this line. `next` is where the following line starts, after a line break.
     public var range: Range<Int>, next: Int, x: CGFloat, baseline: CGFloat, width: CGFloat, top: CGFloat, height: CGFloat, tall: CGFloat, ascent: CGFloat, rtl = false
@@ -39,20 +39,27 @@ public struct TextLayout {
     func face(_ i: Int) -> Face { m.ids.indices.contains(i) ? faces[m.ids[i]] ?? any : m.ids.last.flatMap { faces[$0] } ?? any }
     let wrap = m.autoSize == 1 ? CGFloat.infinity : m.box.width
     var y: CGFloat = 0, start = 0, wide: CGFloat = 0
+    var at = 0; let signs = m.paras.contains { $0.kind != 0 } ? m.markers() : []
     while start <= m.chars.count, !m.chars.isEmpty {
       let end = m.chars[start...].firstIndex(of: "\n") ?? m.chars.count
-      let p = Self.shape(m, start..<end, faces, any)
+      let p = Self.shape(m, start..<end, faces, any), para: TextParagraph = m.para(at), listed: Bool = para.kind != 0 && at > 0 && m.para(at - 1).kind != 0
+      let top = m.ids.indices.contains(start) ? m.ids[start] : m.ids.last ?? 0, inset = Self.inset(para, m.style(top).size), indent = para.kind == 0 ? m.indent : 0
+      let gap: CGFloat = listed ? (m.listGap ?? m.paragraphGap) : m.paragraphGap, sign: String = signs.indices.contains(at) ? signs[at] : ""; at += 1
       paragraphs.append(p.rtl)
       // The line that ends in an ellipsis fills up letter by letter, not word by word.
       let tall = any.line, room = !m.truncates ? 0 : m.autoSize == 0 ? max(1, Int((m.box.height - (lines.last.map { $0.top + $0.height } ?? 0)) / max(tall, 1) + 0.5)) : m.maxLines > 0 ? m.maxLines - lines.count : 0
-      for (k, r) in p.breaks(wrap, m.indent, tight: room > 0 ? room - 1 : nil).enumerated() {
+      for (k, r) in p.breaks(max(wrap - inset, 1), indent, tight: room > 0 ? room - 1 : nil).enumerated() {
         let laid = p.line(r)
         // The first line sits by its own height; each later one is its line height below the one before. An empty line takes the style of its line break.
-        var up = -CGFloat.infinity, step: CGFloat = 0, tall: CGFloat = 0, rise: CGFloat = 0
-        for i in r.isEmpty ? r.lowerBound..<(r.lowerBound + 1) : r { let f = face(i); up = max(up, f.up); step = max(step, f.line); tall = max(tall, f.natural, f.line); rise = max(rise, f.ascent) }
-        y = lines.isEmpty ? up : y + step + (k == 0 ? m.paragraphGap : 0)
-        var l = Line(range: r, next: r.upperBound, x: k == 0 ? m.indent : 0, baseline: y, width: laid.width, top: y - up, height: step, tall: tall, ascent: rise.rounded(.down), rtl: p.rtl)
+        var cap: CGFloat = 0, up = -CGFloat.infinity, step: CGFloat = 0, tall: CGFloat = 0, rise: CGFloat = 0
+        for i in r.isEmpty ? r.lowerBound..<(r.lowerBound + 1) : r { let f = face(i); up = max(up, f.up); cap = max(cap, CTFontGetCapHeight(f.font)); step = max(step, f.line); tall = max(tall, f.natural, f.line); rise = max(rise, f.ascent) }
+        y = lines.isEmpty ? (m.snug ? cap : up) : y + step + (k == 0 ? gap : 0)
+        var l = Line(range: r, next: r.upperBound, x: inset + (k == 0 ? indent : 0), baseline: y, width: laid.width, top: y - up, height: step, tall: tall, ascent: rise.rounded(.down), rtl: p.rtl)
         l.spots = laid.spots
+        if k == 0, !sign.isEmpty {
+          let f: Face = faces[top] ?? any, front: [Mark] = Self.marker(sign, para.kind, inset: inset, font: f.font, size: m.style(top).size, char: r.lowerBound, style: top)
+          marks += Self.placed(front, l, inset, p.rtl)
+          if p.rtl { l.x = 0 } }
         for var g in laid.marks { g.at.y += l.baseline; marks.append(g) }
         let hang = r.reversed().prefix { m.chars[$0] == " " }.count      // spaces at the very end take no room
         wide = max(wide, l.x + (hang == 0 ? l.width : l.spots.dropLast(hang).last.map { $0.x + $0.width } ?? 0)); lines.append(l)
@@ -60,7 +67,7 @@ public struct TextLayout {
       if end < m.chars.count { lines[lines.count - 1].next = end + 1 }
       start = end + 1
     }
-    let deep = lines.last.map { $0.top + $0.height } ?? any.line
+    let deep = lines.last.map { m.snug ? $0.baseline : $0.top + $0.height } ?? any.line
     // Widths and heights go up to whole pixels.
     func whole(_ v: CGFloat) -> CGFloat { (v - 0.001).rounded(.up) }
     content = CGSize(width: m.autoSize == 1 ? whole(wide) : m.box.width, height: m.autoSize == 0 ? m.box.height : whole(deep)); size = content
@@ -68,7 +75,7 @@ public struct TextLayout {
     decorate(m, faces, any)
   }
   private mutating func align(_ m: TextModel) {
-    let room = m.autoSize == 1 ? content.width : m.box.width, low = lines.isEmpty ? nil : lines[(visible(m) ?? lines.count) - 1], dy = m.autoSize == 0 && low != nil ? (m.box.height - low!.top - low!.height) * [0, 0.5, 1][min(m.alignV, 2)] : 0
+    let room = m.autoSize == 1 ? content.width : m.box.width, low = lines.isEmpty ? nil : lines[(visible(m) ?? lines.count) - 1], dy = m.autoSize == 0 && low != nil ? (m.box.height - (m.snug ? low!.baseline : low!.top + low!.height)) * [0, 0.5, 1][min(m.alignV, 2)] : 0
     var k = 0
     for i in lines.indices {
       let l = lines[i], last = i + 1 == lines.count || l.next > l.range.upperBound
@@ -76,7 +83,7 @@ public struct TextLayout {
       let tail = l.range.reversed().prefix { m.chars[$0] == " " }.reduce(CGFloat(0)) { $0 + l.spots[$1 - l.range.lowerBound].width }, free = room - l.width + (last ? 0 : tail) - l.x
       let side = m.alignH == 3 ? (l.rtl ? 2 : 0) : m.alignH == 0 && l.rtl ? 0 : m.alignH
       let dx = side == 1 ? free / 2 : side == 2 ? free : 0
-      let from = k; while k < marks.count, let c = marks[k].char, c < l.range.upperBound { k += 1 }
+      let from = k; while k < marks.count, let c = marks[k].char, c < l.range.upperBound || marks[k].lead && c <= l.range.lowerBound { k += 1 }
       for j in from..<k { marks[j].at.x += l.x + dx; marks[j].at.y += dy }
       lines[i].x += dx; lines[i].baseline += dy; lines[i].top += dy
       if m.alignH == 3, !last, free > 0 { justify(i, from..<k, free, m) }
@@ -104,14 +111,14 @@ public struct TextLayout {
     var c: UniChar = 0x2026, g: CGGlyph = 0; guard CTFontGetGlyphsForCharacters(f.font, &c, &g, 1) else { return }
     var a = CGSize.zero; CTFontGetAdvancesForGlyphs(f.font, .horizontal, &g, &a, 1)
     let room = m.autoSize == 1 ? content.width : m.box.width
-    let first = marks.firstIndex { ($0.char ?? 0) >= l.range.lowerBound } ?? 0
-    var cut = marks.firstIndex { ($0.char ?? 0) >= l.range.upperBound } ?? marks.count
+    let first = marks.firstIndex { !$0.lead && ($0.char ?? 0) >= l.range.lowerBound } ?? marks.count
+    var cut = marks.firstIndex { ($0.char ?? 0) >= l.range.upperBound && !($0.lead && $0.char == l.range.lowerBound) } ?? marks.count
     // Drop letters, and a space before the dots, until the dots fit.
     var x = l.x + l.width
     while cut > first { let q = marks[cut - 1], blank = q.char.map { m.chars[$0] == " " } ?? false; if !blank, x + a.width <= room + 0.01 { break }; cut -= 1; x = q.at.x }
     let size = m.style(id).size
     marks.insert(Mark(shape: Shape(font: f.font, glyph: g), at: CGPoint(x: x, y: l.baseline), size: size, char: nil, advance: a.width / size, style: id), at: cut)
-    shown = cut + 1; shownHeight = (l.top + l.height - lines[0].top - 0.001).rounded(.up)
+    shown = cut + 1; shownHeight = ((m.snug ? l.baseline : l.top + l.height - lines[0].top) - 0.001).rounded(.up)
     if m.autoSize != 0 { self.size.height = shownHeight }
   }
   private mutating func decorate(_ m: TextModel, _ faces: [Int: Face], _ any: Face) {
