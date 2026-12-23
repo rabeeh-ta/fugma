@@ -184,6 +184,10 @@ public final class Node {
   /// Notes a change here only. The layers around it have to be told as well.
   func touch() { stamp &+= 1 }
   public func dirty() { forgetExtents(); var n: Node? = self; while let k = n { k.stamp &+= 1; n = k.parent } }
+  /// Contents from the bottom up. A frame with auto layout can have its first layer on top; layers placed by hand in it keep their turn.
+  public func stacked(_ l: [Node]) -> [Node] {
+    guard p.flow?.reversed == true, p.stack == 1 || p.stack == 2, l.count > 1, !l.contains(where: { $0.p.mask == true }) else { return l }
+    var turn = l.filter { $0.p.absolute != true }[...]; return l.map { $0.p.absolute == true ? $0 : turn.removeLast() } }
   public var toPage: CGAffineTransform {
     var t = p.transform ?? .identity, n = parent
     while let k = n { if let u = k.p.transform { t = t.concatenating(u) }; n = k.parent }

@@ -115,7 +115,7 @@ public final class Stage {
       guard out.count < most, n.p.visible != false, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return }
       let q = p.applying(t.inverted()), inside = CGRect(origin: .zero, size: n.p.size ?? .zero).contains(q); if n.clips && !inside { return }
       let me = [n] + up, before = out.count
-      if n.hasChildren, n.p.type != "BOOLEAN_OPERATION" { for k in n.children.reversed() { go(k, q, me) } }
+      if n.hasChildren, n.p.type != "BOOLEAN_OPERATION" { for k in n.stacked(n.children).reversed() { go(k, q, me) } }
       if inside, out.count == before { out.append(me) }
     }
     for k in page.children.reversed() { go(k, at, []) }; return out

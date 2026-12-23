@@ -160,7 +160,7 @@ final class VectorWalk {
       if let s = painter.borderSide(n) { pen.clipped(s.path, s.rule, line) } else { line() } }
   }
   private func contents(_ n: Node) {
-    let l = n.children; var i = 0
+    let l = n.stacked(n.children); var i = 0
     func masks(_ k: Node) -> Bool { k.p.mask == true && k.p.visible != false }
     while i < l.count {
       let k = l[i]; i += 1; if !masks(k) { layer(k); continue }

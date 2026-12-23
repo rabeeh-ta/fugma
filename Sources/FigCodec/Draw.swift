@@ -228,7 +228,7 @@ public final class Painter {
       c.saveGState()
       if n.clips { if let s = shape(n) { timed("clip") { c.addPath(s); c.clip(using: rule(n)) } } else { c.clip(to: CGRect(origin: .zero, size: size)) } }
       var masked: Masked?
-      for k in kids(n) {
+      for k in n.stacked(kids(n)) {
         if k.p.mask == true, k.p.visible != false {
           if let m = masked { end(m, c) }
           masked = begin(k, c)

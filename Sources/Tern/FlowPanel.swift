@@ -97,7 +97,7 @@ extension Arranger {
       let seated = moving.contains { g.scene.seated($0) }; if free, !seated { return nil }
       let z = moving.reduce(CGSize.zero) { CGSize(width: max($0.width, $1.p.size?.width ?? 0), height: max($0.height, $1.p.size?.height ?? 0)) }, mine = Set(moving.map(ObjectIdentifier.init))
       var best = page
-      func go(_ n: Node, _ p: CGPoint) { for k in n.children.reversed() where k.p.visible != false && ["FRAME", "SECTION", "SYMBOL"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
+      func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(n.children).reversed() where k.p.visible != false && ["FRAME", "SECTION", "SYMBOL"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
         guard let t = k.p.transform, let s = k.p.size, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); guard CGRect(origin: .zero, size: s).contains(q) else { continue }
         // A neighbour of the same size is something to move past, not to go into.
         if k === home || !k.isGroup && s.width >= z.width && s.height >= z.height && s.width * s.height > z.width * z.height * 1.2 { best = k }

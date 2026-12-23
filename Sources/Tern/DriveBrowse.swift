@@ -19,6 +19,8 @@ final class Smooth: NSObject {
 final class Pinch: NSEvent { var amount: CGFloat = 0, place = NSPoint.zero; override var magnification: CGFloat { amount }; override var locationInWindow: NSPoint { place } }
 
 extension Driver {
+  /// Tests that never show the window, so nobody is disturbed.
+  static let hidden = ProcessInfo.processInfo.environment["TERN_HIDDEN_TEST_WINDOW"] != nil && ProcessInfo.processInfo.environment["TERN_DRIVE"] != nil
   static var smooth: Smooth?
   static var memory: Int { var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }; return Int(i.phys_footprint >> 20) }
   /// Runs one command. nil when it is not a browsing command.
@@ -40,15 +42,31 @@ extension Driver {
     case "clip": log += "   clipboard: \(Share.board.string(forType: .string) ?? "nothing")\n"
     case "windowed": Browser.windowed = true
     case "play":   // play [layer]: from that screen, or as ⇧Space does. Then: playmove x y, playclick x y, playwheel x y dy, playkey code, playstate, playshot
-      if w.count > 1 { c.selected = c.page.flatMap { p in editor.engine?.sync { p.children.flatMap { [$0] + ($0.p.type == "SECTION" ? $0.children : []) }.first { $0.index == Int(w[1])! } } } }; let t = Date(); b.play(); log += String(format: "   play: %@ in %.0f ms\n", b.player.map { "#\($0.now.stage.index)" } ?? "nothing", Date().timeIntervalSince(t) * 1000)
-    case "playmove": b.player?.move(CGPoint(x: Double(w[1])!, y: Double(w[2])!))
-    case "playclick": let p = CGPoint(x: Double(w[1])!, y: Double(w[2])!); b.player?.move(p); b.player?.down(p); b.player?.up(p)
+      let t = Date(); b.start(playing: w.count > 1 ? Int(w[1]) : nil); log += String(format: "   play: %@ in %.0f ms\n", b.player.map { "#\($0.now.stage.index)" } ?? "nothing", Date().timeIntervalSince(t) * 1000)
+    case "playgo":   // playgo layer: opens its page first
+      if let g = editor.engine, let t = g.sync({ g.scene.climb(Int(w[1])!) }) { b.goPage(t.page) }
+    case "playauto": // playauto rounds: points at things that can be used, clicks them, scrolls and goes back
+      held = true; var left = Int(w[1])!, r = SystemRandomNumberGenerator(), blank = 0, sharp: [Double] = [], moves: [Double] = [], none = 0
+      func next() {
+        guard left > 0, let p = b.player, let s = p.now else { log += String(format: "   auto: %d not whole after a click, %d without anything to use, sharp after %@ ms, longest pointer step %.1f ms\n", blank, none, sharp.map { String(format: "%.0f", $0) }.joined(separator: " "), moves.max() ?? 0); held = false; return }
+        left -= 1; if left % 6 == 5 { p.goBack() }; if left % 5 == 3 { for _ in 0..<12 { p.wheel(CGPoint(x: p.bounds.midX, y: 300), CGPoint(x: 0, y: -40)) } }
+        let away = p.now.spots.filter { $0.links.contains { $0.event == .click && $0.actions.contains { if case .go = $0.kind { return true }; return false } } }
+        let v = s.canvas.visiblePage.insetBy(dx: 4, dy: 4), l = (left % 2 == 0 && !away.isEmpty ? away : p.now.spots).compactMap { q -> CGPoint? in guard let n = q.node, q.links.contains(where: { $0.event != .wait && $0.event != .key }) else { return nil }; let f = n.pageFrame; guard f.width > 4, f.width < 1300, v.contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }; let q = s.canvas.screen(f); return CGPoint(x: q.midX, y: q.midY) }
+        guard let at = l.randomElement(using: &r) else { none += 1; DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { next() }; return }
+        let from = CGPoint(x: at.x - 60, y: at.y - 30); for k in 1...6 { let t = CACurrentMediaTime(); p.move(CGPoint(x: from.x + CGFloat(k) * 10, y: from.y + CGFloat(k) * 5)); moves.append((CACurrentMediaTime() - t) * 1000) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { p.down(at); p.up(at); let t = Date()
+          func look() { let c = p.now.canvas; let ms = Date().timeIntervalSince(t) * 1000; if ms > 60, ms < 90, c.coverage.any < 0.999 { blank += 1 }; if c.idle || ms > 1500 { sharp.append(ms); DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { next() } } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { look() } } }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { look() } } }
+      next()
+    case "playmove": if let p = b.player { let q = p.now.canvas.screen(CGRect(x: Double(w[1])!, y: Double(w[2])!, width: 0, height: 0)).origin; p.move(q) }     // in the units of the design
+    case "playclick": if let y = b.player { let p = y.now.canvas.screen(CGRect(x: Double(w[1])!, y: Double(w[2])!, width: 0, height: 0)).origin; y.move(p); y.down(p); y.up(p) }
     case "playwheel": b.player?.wheel(CGPoint(x: Double(w[1])!, y: Double(w[2])!), CGPoint(x: 0, y: Double(w[3])!))
     case "playback": b.player?.goBack()
+    case "playtiles": log += "   squares: \(b.player?.now.canvas.held ?? "")\n"
     case "playsize": b.player?.toggleSize()
     case "playflash": b.player?.flash(2)
     case "playclose": b.player?.close()
-    case "playstate": if let p = b.player { log += "   on #\(p.now.stage.index), kept \(p.kept), spots \(p.now.spots.count), sharp \(p.isReady), states \(p.stateTimes.map { String(format: "%.1f", $0) }), switches \(p.switchTimes.map { String(format: "%.1f", $0) })\n\(p.story)" } else { log += "   not playing\n" }
+    case "playstate": if let p = b.player { log += "   on #\(p.now.stage.index), kept \(p.kept), spots \(p.now.spots.count), sharp \(p.isReady) \(p.now.canvas.coverage), states \(p.stateTimes.map { String(format: "%.1f", $0) }), switches \(p.switchTimes.map { String(format: "%.1f", $0) })\n\(p.story)" } else { log += "   not playing\n" }
     case "answer": if let v = NSApp.modalWindow?.contentView { func all(_ v: NSView) -> [NSButton] { v.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? all($0) } }; log += "   alert: \(all(v).map(\.title))\n"; all(v).first { $0.title == w.dropFirst().joined(separator: " ") }?.performClick(nil) } else { log += "   no alert\n" }
     case "find": // what the open search panel lists
       if let v = Popup.current?.contentView?.subviews.first as? SearchPanel { log += "   search: \(v.note.stringValue) | rows \(v.box.list.kinds.count) | " + v.box.list.kinds.indices.prefix(7).map { let r = v.box.list.make($0); return r.title.prefix(30) + (r.detail.isEmpty ? "" : " <\(r.detail.prefix(20))>") }.joined(separator: "; ") + "\n" } else { log += "   no search panel\n" }

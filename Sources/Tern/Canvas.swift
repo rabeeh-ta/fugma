@@ -134,6 +134,10 @@ final class Canvas: NSView {
     if need.allSatisfy({ tiles[$0] != nil && !stale.contains($0) }) { for k in Array(tiles.keys) where !hold.contains(k) && k.level != level && k.level != rough && k.level != wide { drop(k) } }
     if tiles.count > budget { for k in tiles.keys.filter({ !hold.contains($0) }).map({ ($0, away($0)) }).sorted(by: { $0.1 > $1.1 }).prefix(tiles.count - budget).map(\.0) { drop(k) } }
   }
+  /// Pictures made for tests draw layers in the order they were added, not by height as the screen does.
+  func inOrder() { CATransaction.begin(); CATransaction.setDisableActions(true); world.sublayers = world.sublayers?.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }.map(\.element); CATransaction.commit() }
+  /// Every square that is held, for tests.
+  var held: String { tiles.sorted { ($0.key.level, $0.key.y, $0.key.x) < ($1.key.level, $1.key.y, $1.key.x) }.map { k, l in "\(k.level):\(k.x),\(k.y) \((l.contents as? IOSurface).map { "\($0.width)" } ?? "?") z\(Int(l.zPosition))\(l.superlayer === world ? "" : " OUT")\(stale.contains(k) ? " old" : "")\(needed.contains(k) ? " in view" : "")" }.joined(separator: " | ") }
   /// Share of the view that shows the design at all, and share that is sharp. For tests.
   var coverage: (any: Double, sharp: Double) {
     let v = visiblePage; guard v.width > 0, !needed.isEmpty else { return (1, 1) }
@@ -238,7 +242,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
   func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// The innermost frame under a point, where a new shape should go.
   func container(_ p: CGPoint) -> Node? {
-    engine?.peek { kids in var best = page; func go(_ n: Node, _ p: CGPoint) { for k in kids(n).reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
+    engine?.peek { kids in var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(kids(n)).reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
       guard let t = k.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); if CGRect(origin: .zero, size: k.p.size ?? .zero).contains(q) { best = k; go(k, q); return } } }
       if let r = page { go(r, p) }; return best } ?? page
   }
@@ -250,7 +254,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
       let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = (n.p.type == "LINE" ? box.insetBy(dx: -near, dy: -near) : box).contains(q)
       if n.clips && !inside { return nil }
       if deep || n.p.type == "SECTION" || (n.parent?.p.type == "CANVAS" && n.p.type == "FRAME") || n.parent?.p.type == "SECTION" {
-        for k in kids(n).reversed() { if let h = go(k, q) { return h } } }
+        for k in n.stacked(kids(n)).reversed() { if let h = go(k, q) { return h } } }
       return inside ? n : nil
     }
     for k in (page.map(kids) ?? []).reversed() { if let h = go(k, p) { return h } }

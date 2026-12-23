@@ -84,6 +84,7 @@ final class Driver {
   }
   func shot(_ name: String) {
     guard let v = editor.window.contentView, let l = v.layer, let c = CGContext(data: nil, width: Int(v.bounds.width * 2), height: Int(v.bounds.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+    func sort(_ v: NSView) { (v as? Canvas)?.inOrder(); v.subviews.forEach(sort) }; sort(v)
     c.scaleBy(x: 2, y: 2); l.render(in: c)
     // Menus, pickers and tooltips are windows of their own, so they are drawn on top where they are.
     for k in editor.window.childWindows ?? [] { if let p = k.contentView, let r = p.bitmapImageRepForCachingDisplay(in: p.bounds) { p.cacheDisplay(in: p.bounds, to: r)

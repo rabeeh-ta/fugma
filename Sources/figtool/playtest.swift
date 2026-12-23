@@ -53,3 +53,18 @@ func under(_ url: URL, _ i: Int, _ x: Double, _ y: Double) throws {
 }
 /// figtool file texts node… : the words inside these layers
 func texts(_ url: URL, _ l: [Int]) throws { let s = try Engine(url).scene; for i in l { let n = try s.layer(i); func w(_ n: Node) -> [String] { (n.p.type == "TEXT" ? ["\(n.p.text ?? "") (\(n.p.name ?? ""))"] : []) + n.children.flatMap(w) }; print("#\(i)", s.title(i), w(n)) } }
+/// figtool file exits [most] : screens with the most links to other screens, with where those links are
+func exits(_ url: URL, _ most: Int) throws { let g = try Engine(url), s = g.scene; var l: [(Int, Int, Int, String)] = []
+  for p in s.pages.indices { func look(_ i: Int) { for k in s.inside(i) { if s.kind(k) == "SECTION" { look(k) } else if s.kind(k) == "FRAME", l.count < 400 { guard let st = try? Stage(s, screen: k, ground: s.pages[p]) else { continue }; var n = 0, c = 0, at = ""; st.each { q in c += 1; for x in st.links(q) where x.event == .click { for a in x.actions { if case .go = a.kind, let t = a.target, s.screen(of: t) != k { n += 1; if n < 3 { at += " \(Int(q.pageFrame.midX)),\(Int(q.pageFrame.midY))>\(t) \(a.move)" } } } }; return c < 1500 }; if n > 0 { l.append((n, k, p, at)) } } } }; if l.count < 400 { look(s.pages[p]) } }
+  for x in l.sorted(by: { $0.0 > $1.0 }).prefix(most) { print("\(x.0) links on #\(x.1) page \(x.2):\(x.3)") } }
+/// figtool file playtiles node [folder] : squares of a played screen, drawn the way the window does, against one drawing
+func playTiles(_ url: URL, _ i: Int, _ out: String?) throws {
+  let g = try Engine(url), s = g.scene, st = try g.sync { try Stage(s, screen: i, ground: s.pages[0]) }; let lock = NSLock(); var got: [(Int, Int, CGImage)] = [], left = 0; let done = DispatchSemaphore(value: 0)
+  func round(_ name: String) { left = 24; got = []; for y in 0..<4 { for x in 0..<6 { g.tile(st.page, CGRect(x: x * 256, y: y * 256, width: 256, height: 256).insetBy(dx: -0.5, dy: -0.5), scale: 2, live: { true }) { t in if case .final(let im) = t { lock.lock(); got.append((x, y, im)); left -= 1; if left == 0 { done.signal() }; lock.unlock() } } } }
+    done.wait(); var line = ""
+    for (x, y, im) in got.sorted(by: { ($0.1, $0.0) < ($1.1, $1.0) }) { let r = g.sync { g.painter.render(st.page, CGRect(x: x * 256, y: y * 256, width: 256, height: 256).insetBy(dx: -0.5, dy: -0.5), scale: 2) }!
+      let a = [UInt8](im.dataProvider!.data! as Data), b = [UInt8](r.dataProvider!.data! as Data); var n = 0, w = 0; for k in 0..<min(a.count, b.count) { let d = abs(Int(a[k]) - Int(b[k])); if d > 2 { n += 1; w = max(w, d) } }; line += n == 0 ? " ." : " \(n)/\(w)"; if x == 5 { line += "\n" }
+      if let out, y == 2, x == 2, let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out + "/tile-\(name).png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) } }
+    print(name + "\n" + line) }
+  round("fresh"); round("again")
+}

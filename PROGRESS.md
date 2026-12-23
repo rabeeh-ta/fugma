@@ -1,14 +1,16 @@
 # Fugma progress
 
-**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 14:51.
+**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 15:43.
 
 ## Now: extras, one at a time
-1. **Play prototypes**: built and tested without a window; next a short test in the real app
+1. **Create a new design** from nothing: on the start screen and with ⌘N, saved as a normal .fig
 2. Then: compare two versions, comments, command panel, find and replace
 
 ## Done on 23 December
 | Part | State | In your app |
 |---|---|---|
+| **Play prototypes**: links, hover and click states, back, scrolling | Done; checked in the real app on both files, mostly in a hidden window. State changes and smart animate have no motion yet | Yes |
+| Layers with "first on top" stacking | Done, so opened menus lie over the content below | Yes |
 | **Blank squares while scrolling** (your recording) | Fixed: 16 s down to about 1 s for the slowest screen, with a rough picture first | Yes, 23 Dec 09:40 |
 | Very fast flicks into new areas | Done, checked in the real app | Yes |
 | Pages, shadows, gradients, lines and arrows | Done, checked in the real app | Yes |

@@ -132,8 +132,9 @@ final class Player: NSView {
   @discardableResult private func show(_ m: Node, _ to: Int) -> Bool {
     let s = now!, t = Date(); guard let r = engine.sync({ try? s.stage.show(m, to) }) ?? nil else { return false }
     s.touched = true; s.canvas.only = CGRect(origin: .zero, size: s.stage.size); s.canvas.invalidate(r.area); stateTimes.append(Date().timeIntervalSince(t) * 1000)
-    // Timers of the new state, such as a turning wheel.
-    engine.sync { var n = 0; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; let l = s.stage.links(k); if l.contains(where: { $0.event == .wait }) { arm(k, l, s) }; for c in k.children { go(c) } }; go(r.node) }
+    // What can be used in the new state, and its timers, such as a turning wheel. The layers it replaced are gone.
+    s.spots.removeAll { $0.node.map { !s.stage.holds($0) } ?? true }
+    engine.sync { var n = 0; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; let l = s.stage.links(k); if !l.isEmpty { s.spots.append(Spot(node: k, links: l)) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s) }; for c in k.children { go(c) } }; go(r.node) }
     return true }
   private func arm(_ n: Node?, _ links: [Link], _ s: Screen) {
     guard let n, s === now else { return }
@@ -244,10 +245,11 @@ final class PlayTouch: NSView {
 
 extension Browser {
   /// Plays from the selected screen, or from where the designer lets the prototype start.
-  @objc func play() {
+  @objc func play() { start(playing: nil) }
+  func start(playing from: Int?) {
     guard player == nil, showing == nil, editor.ready, let g = editor.engine, let r = editor.root, let page = editor.canvas.page, session?.problem == nil else { if player == nil { NSSound.beep() }; return }
-    let starts = g.sync { g.scene.flows(editor.pageIndex) }; var i: Int?
-    if let n = editor.canvas.selected { var k = n; while let p = k.parent, p.p.type != "CANVAS", p.p.type != "SECTION" { k = p }; if ["FRAME", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") { i = k.index } }
+    let starts = g.sync { g.scene.flows(editor.pageIndex) }; var i = from
+    if i == nil, let n = editor.canvas.selected { var k = n; while let p = k.parent, p.p.type != "CANVAS", p.p.type != "SECTION" { k = p }; if ["FRAME", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") { i = k.index } }
     if i == nil { i = starts.first?.screen }
     if i == nil { let v = editor.canvas.visiblePage, m = CGPoint(x: v.midX, y: v.midY); let l = g.peek { Self.screens(page, $0) }; if let near = l.min(by: { hypot($0.box.midX - m.x, $0.box.midY - m.y) < hypot($1.box.midX - m.x, $1.box.midY - m.y) }) { i = g.peek { Session.find(near.path, in: page, $0) }?.index } }
     guard let i, let p = try? Player(g, page: editor.pageIndex, screen: i, starts: starts) else { Toast.show("There are no screens on this page to play", .info, in: r); return }
