@@ -188,7 +188,8 @@ final class VectorWalk {
           if p.scaleMode == 0, sound { pen.moved(p.transform.inverted().concatenating(CGAffineTransform(scaleX: w, y: h))) { pen.picture(im, CGRect(x: 0, y: 0, width: 1, height: 1), p.opacity) }; return }
           let iw = CGFloat(im.width), ih = CGFloat(im.height), z = p.scaleMode == 1 ? min(w / iw, h / ih) : max(w / iw, h / ih)
           pen.picture(im, CGRect(x: (w - iw * z) / 2, y: (h - ih * z) / 2, width: iw * z, height: ih * z), p.opacity) }
-      default: different["pattern fill", default: 0] += 1 } } }
+      case 8: whole("pattern fill")
+      default: different["unknown fill", default: 0] += 1 } } }
   }
 }
 

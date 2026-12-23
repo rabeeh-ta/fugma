@@ -114,6 +114,7 @@ struct Arranging {
         let (s, new) = try s2.paste(parcel, into: p2, above: nil, z2) { $0.concatenating(CGAffineTransform(translationX: 5000, y: 0)) }; steps.append(s)
         let now = shot(to, new[0], k), d = difference(was, now)
         t.check("looks the same: \(n.p.name ?? "") \(d.map { "\($0)" } ?? "sizes differ")", d.map { $0.0 < 0.004 } ?? false); made.append((new[0], now))
+        if let d, d.0 >= 0.004, let dir = ProcessInfo.processInfo.environment["FIG_DIFF"], let was, let now { save(was, "\(dir)/paste-\(made.count)-was.png"); save(now, "\(dir)/paste-\(made.count)-now.png") }   // both, to compare by eye
         if saved < 2, let now, let q = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out + "_\(saved).png") as CFURL, "public.png" as CFString, 1, nil) { saved += 1; CGImageDestinationAddImage(q, now, nil); CGImageDestinationFinalize(q) }
         print(String(format: "%.0f ms packing, %.0f ms pasting", t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000), "| records", s.count, "components", parcel.componentCount, "images", parcel.images.count, "| difference", d.map { String(format: "%.5f, %.4f of pixels", $0.0, $0.1) } ?? "-", "|", n.p.type ?? "", n.p.size!)
       } catch let r as Refusal { print("refused:", r.message) }

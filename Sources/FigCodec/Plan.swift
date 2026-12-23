@@ -21,6 +21,7 @@ enum F: UInt8, CaseIterable {
   case transformModifiers, count, repeatType, axis, unitType, order
   case tint, shadows, highlights, detail, exposure, vignette, temperature, vibrance, contrast, brightness
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
+  case sourceNodeId, spacing, patternSpacing, patternTileType, horizontalAlignment, verticalAlignment
 }
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {

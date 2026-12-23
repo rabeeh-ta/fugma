@@ -141,7 +141,7 @@ extension Painter {
   /// The same for many areas, looking up those layers once.
   public func affected(_ l: [CGRect]) -> [CGRect] {
     let all = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }; if all.count != glass.count { glass = glass.filter { $0.value.node != nil } }
-    return l.map { affected($0, all) }
+    return l.map { woven(affected($0, all)) }
   }
   private func affected(_ r: CGRect, _ all: [(CGRect, CGFloat)]) -> CGRect {
     var r = r, left = all, more = true
