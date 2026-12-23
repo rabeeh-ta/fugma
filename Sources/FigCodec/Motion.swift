@@ -34,6 +34,10 @@ public struct Motion {
   public let ground: CGImage?, front: CGImage?, area: CGRect
   /// The old look fades into the new one as a whole.
   public var dissolves = false
+  /// What the screen can show at once instead of a picture. Made by whoever shows it.
+  public var ready: [ObjectIdentifier: AnyObject] = [:]
+  /// Every picture in it.
+  public var pictures: [CGImage] { var l = [ground, front].compactMap { $0 }; func add(_ q: Piece) { switch q.face { case .picture(let i, _), .tinted(let i, _, _, _): l.append(i); case .fade(let a, _, let b, _, _, _): l += [a, b].compactMap { $0 }; case .none, .flat: break }; q.kids.forEach(add) }; pieces.forEach(add); return l }
 }
 
 /// How part of a screen looked before something changed. Taking it only notes which values the layers had.

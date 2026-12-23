@@ -104,9 +104,9 @@ final class Player: NSView {
     func show() {
       guard turn == moving else { return }
       // Whatever is there already is shown at once. Otherwise the old screen stays for a moment, never a blank one.
-      if to.canvas.coverage.any < 0.99 || smart?.waiting == true, Date().timeIntervalSince(t) < 0.4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { show() }; return }
+      if to.canvas.coverage.any < 0.99 && Date().timeIntervalSince(t) < 0.4 || smart?.waiting == true && Date().timeIntervalSince(t) < 0.18 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { show() }; return }
       switchTimes.append(Date().timeIntervalSince(t) * 1000); to.canvas.isHidden = false; for s in ready where s !== to && s !== from { s.canvas.isHidden = true; s.canvas.layer?.removeAllAnimations() }
-      if let m = smart?.motion { from.canvas.isHidden = true; area.addSubview(to.canvas, positioned: .below, relativeTo: touch); motion.play(m, on: to, a!); arrived(to); return }
+      smart?.going = false; if let m = smart?.motion { from.canvas.isHidden = true; area.addSubview(to.canvas, positioned: .below, relativeTo: touch); motion.play(m, on: to, a!); arrived(to); return }
       area.addSubview(to.canvas, positioned: .below, relativeTo: touch); animate(from.canvas, to.canvas, a) { [weak self] in guard let self, self.now === to else { return }; from.canvas.isHidden = true }; arrived(to) }
     show(); story += "screen #\(i)\n" }
   private func animate(_ old: Canvas, _ new: Canvas, _ a: Link.Action?, _ done: @escaping () -> Void) {

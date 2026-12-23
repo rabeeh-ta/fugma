@@ -16,13 +16,13 @@ extension Pace {
 final class Moving {
   private final class Part { let holder = CALayer(); var fill, edge, ink, old, new: CALayer?, gone = false }
   let layer = CALayer(), area: CGRect, pace: Pace, root: String; private(set) var ended = false
-  private let clip = CALayer(); private var parts: [String: Part] = [:]; private let before: Moving?
+  private let clip = CALayer(); private var parts: [String: Part] = [:]; private let before: Moving?, ready: [ObjectIdentifier: AnyObject]
   private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
   private func color(_ c: [CGFloat]) -> CGColor { CGColor(colorSpace: Self.space, components: c)! }
 
   /// `before` is a movement that is cut short: parts start from where they are just now.
   init(_ m: Motion, _ p: Pace, ground: CGColor?, before b: Moving?) {
-    area = m.area; pace = p; root = m.pieces.first?.key ?? ""; before = b
+    area = m.area; pace = p; root = m.pieces.first?.key ?? ""; before = b; ready = m.ready
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     clip.anchorPoint = .zero; clip.bounds = area; clip.position = area.origin; clip.masksToBounds = true; clip.backgroundColor = ground; layer.addSublayer(clip)
     if let g = m.ground { clip.addSublayer(image(g, area)) }
@@ -32,9 +32,13 @@ final class Moving {
     } else { for q in m.pieces { clip.addSublayer(make(q)) } }
     if let f = m.front { clip.addSublayer(image(f, area)) } }
   /// Something simple on layers made elsewhere.
-  init(area a: CGRect, _ p: Pace, _ l: [CALayer]) { area = a; pace = p; root = ""; before = nil; clip.anchorPoint = .zero; clip.bounds = a; clip.position = a.origin; clip.masksToBounds = true; layer.addSublayer(clip); l.forEach(clip.addSublayer) }
+  init(area a: CGRect, _ p: Pace, _ l: [CALayer]) { area = a; pace = p; root = ""; before = nil; ready = [:]; clip.anchorPoint = .zero; clip.bounds = a; clip.position = a.origin; clip.masksToBounds = true; layer.addSublayer(clip); l.forEach(clip.addSublayer) }
 
-  private func image(_ i: CGImage, _ r: CGRect) -> CALayer { let l = CALayer(); l.contents = i; l.frame = r; return l }
+  private func image(_ i: CGImage, _ r: CGRect) -> CALayer { let l = CALayer(); show(i, l); l.frame = r; return l }
+  private func show(_ i: CGImage, _ l: CALayer) { if let s = ready[ObjectIdentifier(i)] { l.contents = s } else { l.contents = i } }
+  /// Pictures would be copied on the main thread when they are first shown. This does it beforehand, for all but small ones.
+  static func sheet(_ i: CGImage) -> AnyObject { if i.width * i.height > 10_000, let s = TileSurface.make(i) { return s }; return i }
+  static func ready(_ m: Motion?) -> Motion? { guard var m else { return nil }; for i in m.pictures where m.ready[ObjectIdentifier(i)] == nil { m.ready[ObjectIdentifier(i)] = sheet(i) }; return m }
   func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any) { l.setValue(b, forKeyPath: key); guard pace.time > 0.01 else { return }; l.add(pace.animation(key, a, b), forKey: key) }
   private func size(_ l: CALayer, _ a: CGSize, _ b: CGSize) {
     l.bounds = CGRect(origin: .zero, size: b); l.position = CGPoint(x: b.width / 2, y: b.height / 2); guard abs(a.width - b.width) + abs(a.height - b.height) > 0.01 else { return }
@@ -66,7 +70,7 @@ final class Moving {
       if x.thick > 0 || y.thick > 0 { let e = q.kids.isEmpty ? l : CALayer(); if e !== l { size(e, a.size, b.size); round(e, r, q.round.1); e.zPosition = 1; h.addSublayer(e) }; part.edge = e; let old = was?.edge?.presentation()
         paint(e, "borderColor", old?.borderColor ?? color(x.edge), y.edge); e.borderWidth = y.thick; if (old?.borderWidth ?? x.thick) != y.thick { move(e, "borderWidth", old?.borderWidth ?? x.thick, y.thick) } }
     case .picture(let i, let r): h.addSublayer(image(i, r))
-    case .tinted(let i, let r, let x, let y): let l = CALayer(); l.frame = r; let m = CALayer(); m.contents = i; m.frame = l.bounds; l.mask = m; part.ink = l; paint(l, "backgroundColor", was?.ink?.presentation()?.backgroundColor ?? color(x), y); h.addSublayer(l)
+    case .tinted(let i, let r, let x, let y): let l = CALayer(); l.frame = r; let m = CALayer(); show(i, m); m.frame = l.bounds; l.mask = m; part.ink = l; paint(l, "backgroundColor", was?.ink?.presentation()?.backgroundColor ?? color(x), y); h.addSublayer(l)
     case .fade(let old, let x, let new, let y, let covers, let stretch):
       func scaled(_ r: CGRect, _ from: CGSize, _ to: CGSize) -> CGRect { guard stretch, from.width > 0, from.height > 0 else { return r }; let w = to.width / from.width, k = to.height / from.height; return CGRect(x: r.minX * w, y: r.minY * k, width: r.width * w, height: r.height * k) }
       func put(_ i: CGImage, _ r: CGRect, _ s: CGRect) -> CALayer { let l = image(i, s); if r != s { move(l, "bounds.size", r.size, s.size); move(l, "position", CGPoint(x: r.midX, y: r.midY), CGPoint(x: s.midX, y: s.midY)) }; h.addSublayer(l); return l }
@@ -118,7 +122,7 @@ final class PlayMotion {
     let c = s.canvas; guard let p else { c.invalidate(area); return }
     p.area = p.area.union(area); asked.append(p); let k = scale(c), v = view(s), start = Date(), pace = Pace(p.how), smart = Self.smart.contains(p.how.move)
     engine.run(urgent: true) { [weak self, engine] in
-      let m = Mover(engine.painter, p.before, scale: k, view: v, within: max(0.15 - Date().timeIntervalSince(start), 0.02)), out = m.look(engine).change(smart: smart, over: pace.over), took = Date().timeIntervalSince(start) * 1000
+      let m = Mover(engine.painter, p.before, scale: k, view: v, within: max(0.15 - Date().timeIntervalSince(start), 0.02)), plain = m.look(engine).change(smart: smart, over: pace.over); var out: Motion?; engine.apart { out = Moving.ready(plain) }; let took = Date().timeIntervalSince(start) * 1000
       DispatchQueue.main.async { guard let self, self.asked.contains(where: { $0 === p }) else { return }; self.asked.removeAll { $0 === p }; self.spent.append(took)
         if let out, c.superview != nil { self.lay(out, pace, s, ground: nil) } else { self.skipped += 1 }; c.invalidate(p.area) } } }
   private func lay(_ m: Motion, _ pace: Pace, _ s: Player.Screen, ground: CGColor?) {
@@ -142,23 +146,24 @@ final class PlayMotion {
   func turn(_ a: Player.Screen, _ b: Player.Screen, _ how: Link.Action?) -> Turn? {
     guard moves(how), let how, Self.smart.contains(how.move), abs(a.canvas.zoom - b.canvas.zoom) < 0.001, a.stage.over.isEmpty, b.stage.over.isEmpty else { return nil }
     if let n = next, n.a === a, n.b === b, n.from == a.canvas.origin, n.to == b.canvas.origin, n.at == changes { next = nil; return n.turn }
-    next?.turn.going = false; next = nil; return ready(a, b, 0.25, urgent: true) }
+    next?.turn.going = false; next = nil; return ready(a, b, 0.16) }
   /// The pointer is on a link that will do this.
   func foresee(_ a: Player.Screen, _ b: Player.Screen, _ how: Link.Action) {
     guard moves(how), Self.smart.contains(how.move), held == nil else { return }; let c = changes
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak a, weak b] in guard let self, let a, let b, c == self.changes, a.canvas.superview != nil, b.canvas.page != nil, abs(a.canvas.zoom - b.canvas.zoom) < 0.001, a.stage.over.isEmpty else { return }
       if let n = self.next, n.a === a, n.b === b, n.at == c, n.from == a.canvas.origin { return }; self.next?.turn.going = false
-      self.next = (a, b, a.canvas.origin, b.canvas.origin, c, self.ready(a, b, 0.8, urgent: false)) } }
-  private func ready(_ a: Player.Screen, _ b: Player.Screen, _ most: Double, urgent: Bool) -> Turn {
+      self.next = (a, b, a.canvas.origin, b.canvas.origin, c, self.ready(a, b, 0.8, ahead: true)) } }
+  private func ready(_ a: Player.Screen, _ b: Player.Screen, _ most: Double, ahead: Bool = false) -> Turn {
     let t = Turn(), k = scale(b.canvas), o = a.canvas.origin, w = b.canvas.origin, v = view(b).union(view(a).offsetBy(dx: w.x - o.x, dy: w.y - o.y)), start = Date()
-    engine.run(urgent: urgent, keep: true) { [weak self, engine] in let q = Mover(engine.painter, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: urgent ? max(most - Date().timeIntervalSince(start), 0.05) : most); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; let m = q.turn(to: b.stage)
+    // After the squares of the new screen: that must be there whatever comes of this.
+    engine.run(urgent: false, keep: true) { [weak self, engine] in let q = Mover(engine.painter, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: ahead ? most : max(most - Date().timeIntervalSince(start), 0.01)); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; let plain = q.turn(to: b.stage); var m: Motion?; engine.apart { m = Moving.ready(plain) }
       DispatchQueue.main.async { t.motion = m; t.waiting = false; self?.spent.append(Date().timeIntervalSince(start) * 1000); if m == nil { self?.skipped += 1 } } }
     return t }
   func play(_ m: Motion, on s: Player.Screen, _ a: Link.Action) { let g = s.stage.page.p.background ?? [0.9, 0.9, 0.9]; lay(m, Pace(a), s, ground: CGColor(srgbRed: g[0], green: g[1], blue: g[2], alpha: 1)) }
 
   // MARK: Over the screen
   private var pendingOver: [ObjectIdentifier: () -> Void] = [:]
-  private func parts(_ s: Player.Screen, _ o: Stage.Over, _ pic: (CGImage, CGRect)) -> (veil: CALayer?, over: CALayer) {
+  private func parts(_ s: Player.Screen, _ o: Stage.Over, _ pic: (AnyObject, CGRect)) -> (veil: CALayer?, over: CALayer) {
     let l = CALayer(), at = o.node.p.transform ?? .identity; l.contents = pic.0; l.frame = pic.1.applying(at)
     let v = o.veil.map { n in let q = CALayer(), f = n.p.fills?.first; q.frame = n.pageFrame; if let c = f?.color { q.backgroundColor = CGColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: f!.opacity) }; return q }; return (v, l) }
   private func slide(_ m: Moving, _ l: CALayer, _ a: Link.Action, _ v: CGRect, out: Bool) {
@@ -167,14 +172,14 @@ final class PlayMotion {
     m.move(l, "position", out ? at : far, out ? far : at) }
   func open(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect, _ a: Link.Action) {
     let c = s.canvas; changes += 1; guard moves(a) else { c.invalidate(area); return }; opened[ObjectIdentifier(o.node)] = a; let k = scale(c), v = view(s), start = Date()
-    engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node)
+    engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, s.stage.holds(o.node), c.superview != nil else { c.invalidate(area); return }; self.spent.append(Date().timeIntervalSince(start) * 1000)
         CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if let q = p.veil { m.move(q, "opacity", 0, 1) }; self.slide(m, p.over, a, v, out: false); c.lay(m.layer); CATransaction.commit()
         // The canvas keeps showing the screen without it until it has arrived.
         self.pendingOver[ObjectIdentifier(m)] = { c.invalidate(area) }; self.follow(m, s) { [weak self] in self?.pendingOver.removeValue(forKey: ObjectIdentifier(m))?() } } } }
   func shut(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect) {
     let c = s.canvas; guard let a = opened.removeValue(forKey: ObjectIdentifier(o.node)), moves(a) else { settle(); c.invalidate(area); return }; let k = scale(c), v = view(s)
-    engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node)
+    engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, c.superview != nil else { c.invalidate(area); return }
         self.settle(); CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); c.lay(m.layer); CATransaction.commit(); self.running.append((m, s)); c.invalidate(area)
         func go(_ t: Date) { guard self.running.contains(where: { $0.show === m }) else { return }; if !c.idle, Date().timeIntervalSince(t) < 0.4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { go(t) }; return }
