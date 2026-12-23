@@ -38,7 +38,7 @@ final class Canvas: NSView {
   /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
   weak var knobs: NSView?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
   private var ruling: Bool { shape == "LINE" || shape == "ARROW" }
-  private var panning = false, space = false; var ghost: CGRect?
+  private var panning = false; private(set) var space = false; var ghost: CGRect?
   /// Everything in view is sharp. Work on what lies around it does not count.
   var idle: Bool { !pending.keys.contains(where: needed.contains) }
   var waitingFor: String { "tiles waited for \(pending.count), here \(tiles.count), size \(Int(bounds.width))x\(Int(bounds.height)), zoom \(zoom)" }
@@ -240,7 +240,7 @@ let knobs = CGMutablePath()
   }
 static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Frames arranged in a grid keep their size, since Tern can't redo a grid.
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "")) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// The innermost frame under a point, where a new shape should go.
   func container(_ p: CGPoint) -> Node? {
     engine?.peek { kids in var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(kids(n)).reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
@@ -270,6 +270,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     if shape != nil { if let c = container(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount > 1 { selected = title; onSelect(title); fit(title.pageFrame); return }     // twice on a name goes there
     if title == nil, e.clickCount == 2, let n = hit(p, deep: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
+    if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
     arranger.down(e, p, on: title)
   }
   override func mouseDragged(with e: NSEvent) {
@@ -293,7 +294,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     }
     arranger.up(e)
   }
-  var onNudge: (CGFloat, CGFloat) -> Void = { _, _ in }
+  var onPoints: (Node) -> Bool = { _ in false }, onNudge: (CGFloat, CGFloat) -> Void = { _, _ in }
   /// The box around everything selected, on the page.
   var selectionFrame: CGRect? { selection.isEmpty ? nil : selection.reduce(CGRect.null) { $0.union($1.pageFrame) } }
   override func scrollWheel(with e: NSEvent) {

@@ -70,7 +70,7 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
-    default: if arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) { pause = p } else { log += "?? \(line)\n" } }
+    default: if points(w) || arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
