@@ -593,4 +593,5 @@ final class App: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }
 }
 let app = NSApplication.shared, delegate = App()
+Kept.folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("Tern/Designs")
 app.setActivationPolicy(.regular); app.delegate = delegate; app.run()

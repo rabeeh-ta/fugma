@@ -7,6 +7,10 @@ public final class Painter {
   let stores: Stores; var images: NSCache<NSString, CGImage> { stores.images }      // safe to use from any thread
   var job = Job()
   public var skipped: [String: Int] = [:], drawn = 0
+  /// For tests: seconds spent on each kind of work, while `measuring`.
+  public var measuring = false, costs: [String: Double] = [:]
+  @inline(__always) func timed<T>(_ name: @autoclosure () -> String, _ f: () -> T) -> T {
+    if !measuring { return f() }; let t = DispatchTime.now().uptimeNanoseconds; defer { costs[name(), default: 0] += Double(DispatchTime.now().uptimeNanoseconds - t) / 1e9 }; return f() }
   public init(_ s: Scene, _ a: Archive) { scene = s; archive = a; stores = Stores() }
   /// Another painter for the same file, for use on another thread. It must be given copies of layers, see Stores.
   init(sharing p: Painter) { scene = p.scene; archive = p.archive; stores = p.stores }
@@ -60,7 +64,7 @@ public final class Painter {
     var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0 }
   /// Has the contents of a layer at hand. False means the picture is given up.
   func ready(_ n: Node) -> Bool {
-    if n.isCopy { if !n.opened, job.fetch?(n) != true { job.cancelled = true } } else if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true }
+    if n.isCopy { if !n.opened, job.fetch?(n) != true { job.cancelled = true } } else if !n.prepare(job.pause ?? { true }) { job.cancelled = true }
     return !job.cancelled
   }
   func kids(_ n: Node) -> [Node] { ready(n) ? n.children : [] }
@@ -106,6 +110,7 @@ public final class Painter {
   func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor { CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])! }
 
   func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize) {
+    if measuring { timed("fill \(paints.first?.type ?? -1)") { measuring = false; fill(c, shape, evenOdd, paints, size); measuring = true }; return }
     if job.hurry, !job.missing.isEmpty, !paints.contains(where: { $0.type == 5 }) { return }   // this picture will be drawn again
     for p in paints where p.visible && p.opacity > 0 {
       c.saveGState(); defer { c.restoreGState() }
@@ -156,14 +161,21 @@ public final class Painter {
     drawn += 1; job.trail.append(n); defer { job.trail.removeLast() }
     if let b = Self.blends[p.blend ?? 0] { c.setBlendMode(b) }
     let group = (p.opacity ?? 1) < 1 || Self.blends[p.blend ?? 0] != nil
-    if group { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.normal) }
-    defer { if group { c.endTransparencyLayer() } }
+    let simple = group && plain(n)
+    if simple { c.setAlpha(p.opacity ?? 1) } else if group { timed("group") { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(in: n.extent, auxiliaryInfo: nil); c.setBlendMode(.normal) } }
+    defer { if group, !simple { timed("group") { c.endTransparencyLayer() } } }
     let fx = page ? [] : (p.effects ?? []).filter(\.visible)
     // Copies lie over each other from the first up.
     if let list = p.copies { let at = list.flatMap { $0.places(size) }; layers(n, c, px, fx); for t in at where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
     if fx.isEmpty { return layers(n, c, px, fx) }
     if let e = fx.first(where: { $0.type == 2 }), blurred(n, c, e, px, { self.layers(n, $0, px, fx) }) { return }
     layers(n, c, px, fx)
+  }
+  /// Painted in one go in one colour, so it can be faded without a picture of its own.
+  private func plain(_ n: Node) -> Bool {
+    let p = n.p; guard !n.hasChildren, p.type != "CANVAS", p.copies == nil, p.styleTable?.isEmpty ?? true, !(p.effects ?? []).contains(where: \.visible), (p.fillGeo?.count ?? 1) <= 1, (p.strokeGeo?.count ?? 1) <= 1, !(p.glyphs ?? []).contains(where: { !$0.emoji.isEmpty }) else { return false }
+    let a = (p.fills ?? []).filter { $0.visible && $0.opacity > 0 }, b = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
+    return a.count + b.count == 1 && (a + b)[0].type == 0 && Self.blends[(a + b)[0].blend] == nil
   }
   func path(_ n: Node, _ g: PathRef) -> CGPath? {
     guard let k = n.p.geoScale, k != 1 else { return path(g.blob) }
@@ -172,7 +184,7 @@ public final class Painter {
   /// The outlines a layer fills. A box without one is filled as a box.
   func fills(_ n: Node, _ c: CGContext) {
     let size = n.p.size ?? .zero
-    if let list = fillGeometry(n) { for g in list { if let s = path(n, g) { fill(c, s, g.evenOdd, n.p.fills ?? [], size) } } }
+    if let list = fillGeometry(n) { for g in list { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, n.p.fills ?? [], size) } } }
     else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, n.p.fills ?? [], size) }
   }
   /// Everything inside a layer, from the back: shadows, what shows through it, fills, contents, border.
@@ -181,18 +193,18 @@ public final class Painter {
     if !fx.isEmpty {
       if fx.contains(where: { $0.type == 1 }) {
         if contentsWithShadow(n, c, fx, px, { self.layers(n, $0, px, fx.filter { $0.type != 1 }) }) { return }
-        dropShadows(n, c, fx, px)
+        timed("shadow") { dropShadows(n, c, fx, px) }
       }
-      if let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { backdrop(n, c, e, px) }
+      if let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { timed("backdrop") { backdrop(n, c, e, px) } }
     }
     if p.type == "TEXT" || p.type == "TEXT_PATH" { text(n, c, size) } else if !page { fills(n, c) }
     if !fx.isEmpty {
-      innerShadows(n, c, fx, px)
+      timed("inner") { innerShadows(n, c, fx, px) }
       for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, px) } else if e.type == 4 || e.type == 5 || e.type == 6 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
     }
     if p.type != "BOOLEAN_OPERATION", n.hasChildren, page || max(size.width, size.height) * px >= Self.smallest {
       c.saveGState()
-      if n.clips { if let s = shape(n) { c.addPath(s); c.clip(using: rule(n)) } else { c.clip(to: CGRect(origin: .zero, size: size)) } }
+      if n.clips { if let s = shape(n) { timed("clip") { c.addPath(s); c.clip(using: rule(n)) } } else { c.clip(to: CGRect(origin: .zero, size: size)) } }
       var masked: Masked?
       for k in kids(n) {
         if k.p.mask == true, k.p.visible != false {
@@ -205,9 +217,10 @@ public final class Painter {
     }
     if page { return }
     if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
-    for g in p.strokeGeo ?? [] { if let s = path(n, g) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } }
+    for g in p.strokeGeo ?? [] { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } }
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
+    if measuring { timed("text") { measuring = false; text(n, c, size); measuring = true }; return }
     if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }
     // Below about 3 device pixels letters are unreadable: draw one soft bar per line instead.
     let m = c.ctm, k = sqrt(abs(m.a * m.d - m.b * m.c))
@@ -224,7 +237,7 @@ public final class Painter {
     }
     guard n.p.glyphs != nil else { skipped["text without outlines", default: 0] += 1; return }
     let table = n.p.styleTable ?? [:], base = n.p.fills ?? []
-    for (id, s) in runs(n) { fill(c, s, false, table[id] ?? base, size) }
+    if !quickText(n, c) { for (id, s) in runs(n).sorted(by: { $0.key < $1.key }) { fill(c, s, false, table[id] ?? base, size) } }
     for g in n.p.glyphs ?? [] where !g.emoji.isEmpty { emoji(g, c) }
   }
   /// Letters and the lines drawn with them, joined by style.

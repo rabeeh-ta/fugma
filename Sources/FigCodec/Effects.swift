@@ -72,6 +72,8 @@ extension Painter {
   }
   /// A power of two at which a blur of `sigma` spans a few pixels.
   private func level(_ sigma: CGFloat) -> CGFloat { pow(2, floor(log2(Self.sharpest / sigma))) }
+  /// The picture of an area at this level can be kept, so it is worth making even when the screen shows it smaller.
+  private func small(_ r: CGRect, _ l: CGFloat) -> Bool { (r.width * l + 8) * (r.height * l + 8) <= Self.largest }
   private func name(_ n: Node, _ kind: String, _ level: CGFloat) -> NSString { "\(n.serial)\(kind)\(level)" as NSString }
   /// The kept picture, or the one `make` makes, which is then kept. When several threads want the same one, one of them makes it.
   private func shared(_ n: Node, _ kind: String, _ level: CGFloat, _ stamp: Int, _ r: CGRect, _ make: () -> CGImage?) -> (image: CGImage, area: CGRect)? {
@@ -94,7 +96,7 @@ extension Painter {
     // While drawing what lies behind a layer inside this one, only part of this one exists.
     if job.stop != nil, job.around.contains(where: { $0 === n }) { return false }
     guard ready(n) else { return true }
-    let near = progressive || sigma * px <= Self.sharpest, l = level(sigma), grid = near ? c.ctm : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l
+    let l = level(sigma), near = progressive || Self.exactBlurs && sigma * px <= Self.sharpest || sigma * px <= Self.sharpest && !small(n.extent, l), grid = near ? c.ctm : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l
     let whole = n.extent.applying(grid).integral, part = c.boundingBoxOfClipPath.applying(grid).insetBy(dx: -sigma * k * 3 - 3, dy: -sigma * k * 3 - 3).integral.intersection(whole)
     let all = !near && whole.width * whole.height <= Self.largest, r = all ? whole : part
     guard !r.isEmpty else { return true }
@@ -120,7 +122,7 @@ extension Painter {
     let grow = sqrt(abs(outer.a * outer.d - outer.b * outer.c))
     stores.note(Glass(node: n.isCopy ? n.live : n, reach: sigma * grow * 3 + 2), n.serial)
     guard sigma * px >= 0.5 else { return }
-    let base = outer.inverted().concatenating(c.ctm), near = progressive || sigma * px <= Self.sharpest, l = level(sigma * grow), grid = near ? base : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l * grow
+    let base = outer.inverted().concatenating(c.ctm), l = level(sigma * grow), near = progressive || Self.exactBlurs && sigma * px <= Self.sharpest || sigma * px <= Self.sharpest && !small(s.boundingBox.applying(outer).insetBy(dx: -sigma * grow * 3, dy: -sigma * grow * 3), l), grid = near ? base : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l * grow
     let local = near ? c.boundingBoxOfClipPath.intersection(s.boundingBox) : s.boundingBox; guard !local.isNull else { return }
     func area(_ q: CGRect) -> CGRect { q.applying(outer).applying(grid).insetBy(dx: -sigma * k * 3 - 3, dy: -sigma * k * 3 - 3).integral }
     var r = area(local); let all = !near && r.width * r.height <= Self.largest

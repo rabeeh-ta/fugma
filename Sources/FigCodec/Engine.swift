@@ -103,8 +103,7 @@ public final class Engine: @unchecked Sendable {
   private func fetch(_ c: Node, _ going: () -> Bool) -> Bool {
     letOthersIn(); access.lock(); defer { access.unlock() }
     guard let n = c.live, n.stamp == c.stamp else { return false }
-    let on = { self.pause(); return going() }, soft = (n.p.effects ?? []).contains { $0.visible && ($0.type == 1 || $0.type == 2) }
-    guard soft ? n.settle(on) : n.load(pause: on), n.stamp == c.stamp else { return false }
+    guard n.prepare({ self.pause(); return going() }), n.stamp == c.stamp else { return false }
     n.open(c, note); return true
   }
   /// What has to be known about a layer before anything drawn from a copy of it can be on screen.

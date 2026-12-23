@@ -7,11 +7,16 @@ import FigCodec
 func ms(_ t: Date) -> String { String(format: "%.0f ms", Date().timeIntervalSince(t) * 1000) }
 let a = CommandLine.arguments
 var t = Date(); Trace.mark("start")
+if let k = ProcessInfo.processInfo.environment["TERN_KEPT"] { Kept.folder = URL(fileURLWithPath: k) }
+if a.count > 3, a[2] == "kepttest" { try keptTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 3, a[2] == "shadowcheck" { try shadowCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? Int(a[4])! : 40); exit(0) }
 if a.count > 5, a[2] == "viewtest" { try viewTest(URL(fileURLWithPath: a[1]), Int(a[3])!, a[4], CGFloat(Double(a[5])!)); exit(0) }
 if a.count > 4, a[2] == "tilecost" { try tileCost(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Double(a[5])! : 40); exit(0) }
 if a.count > 4, a[2] == "parallel" { try parallelCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12); exit(0) }
 if a.count > 3, a[2] == "stress" { try stress(URL(fileURLWithPath: a[1]), Double(a[3])!); exit(0) }
+if a.count > 6, a[2] == "whydiffer" { try whyDiffer(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, CGFloat(Double(a[5])!), CGFloat(Double(a[6])!), a.count > 7 ? a[7] : nil); exit(0) }
+if a.count > 7, a[2] == "spin" { try spin(URL(fileURLWithPath: a[1]), Int(a[3])!, Double(a[4])!, a[5...].map { Double($0)! }); exit(0) }
+if a.count > 4, a[2] == "quickcheck" { try quickCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 6, a.count > 6 ? a[6] : nil); exit(0) }
 if a.count > 4, a[2] == "tilesurvey" { try tileSurvey(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12, a.count > 6 ? a[6] : nil); exit(0) }
 if a.count > 4, a[2] == "screens" { try screenSurvey(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 3); exit(0) }
 if a.count > 2, a[1] == "damage" { try damage(a[2], a.count > 3 ? a[3] : nil) }   // figtool damage folder

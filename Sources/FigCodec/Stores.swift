@@ -3,14 +3,16 @@ import CoreGraphics
 
 /// Outlines, pictures and blurs that every painter of a file shares. Safe to use from any thread.
 final class Stores: @unchecked Sendable {
-  let images = NSCache<NSString, CGImage>(), softs = NSCache<NSString, Painter.Soft>()
+  let images = NSCache<NSString, CGImage>(), softs = NSCache<NSString, Painter.Soft>(), leans = NSCache<NSString, Painter.Lean>()
   private let lock = os_unfair_lock_t.allocate(capacity: 1), state = NSCondition()
-  private var paths: [Int: CGPath] = [:], glasses: [UInt64: Painter.Glass] = [:], making = Set<NSString>()
-  init() { lock.initialize(to: os_unfair_lock()); images.totalCostLimit = 96 << 20; softs.totalCostLimit = 48 << 20 }
+  private var paths: [Int: CGPath] = [:], letters: [Int: Painter.Strokes] = [:], glasses: [UInt64: Painter.Glass] = [:], making = Set<NSString>()
+  init() { lock.initialize(to: os_unfair_lock()); images.totalCostLimit = 96 << 20; softs.totalCostLimit = 48 << 20; leans.totalCostLimit = 24 << 20 }
   deinit { lock.deallocate() }
   @inline(__always) private func locked<T>(_ f: () -> T) -> T { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; return f() }
 
   func path(_ i: Int) -> CGPath? { locked { paths[i] } }
+  func strokes(_ i: Int) -> Painter.Strokes? { locked { letters[i] } }
+  func keep(_ s: Painter.Strokes, _ i: Int) { locked { letters[i] = s } }
   func keep(_ p: CGPath, _ i: Int) { locked { paths[i] = p } }
   /// What is held now, so that a long job can put it back and leave nothing behind.
   var allPaths: [Int: CGPath] { get { locked { paths } } set { locked { paths = newValue } } }
@@ -21,7 +23,7 @@ final class Stores: @unchecked Sendable {
     if live.count != all.count { let dead = all.filter { $0.value.node == nil }.map(\.key); locked { for k in dead { if glasses[k]?.node == nil { glasses[k] = nil } } } }
     return live
   }
-  func trim() { locked { paths = [:]; glasses = [:] }; softs.removeAllObjects(); images.removeAllObjects() }
+  func trim() { locked { paths = [:]; letters = [:]; glasses = [:] }; leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
 
   /// Several squares often need the same blurred picture at once. The first to ask makes it; the others wait for it.
   /// Returns false when somebody else has just finished it, so it is worth looking again.
@@ -63,6 +65,8 @@ extension Node {
       if left > 0 { for (a, b) in zip(n.children, l) where a.loaded && a.hasChildren { todo.append((a, b)) } }
     }
   }
+  /// Loads the contents, and for a layer whose shadow or blur is made from them also what is further inside.
+  func prepare(_ pause: () -> Bool) -> Bool { (p.effects ?? []).contains { $0.visible && ($0.type == 1 || $0.type == 2) } ? settle(pause) : load(pause: pause) }
   /// Loads whatever can stick out of this layer, so that its extent is exact.
   func settle(_ pause: () -> Bool) -> Bool {
     guard load(pause: pause) else { return false }

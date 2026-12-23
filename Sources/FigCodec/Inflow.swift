@@ -6,7 +6,7 @@ final class Inflow: @unchecked Sendable {
   let base: UnsafeMutablePointer<UInt8>, total: Int
   private let cond = NSCondition(); private var ready = 0, failure: Error?, cancelled = false, finished = false
   init(total: Int) throws {
-    guard let p = malloc(max(total, 1)) else { throw FigError.decompress("not enough memory for \(total) bytes") }
+    guard let p = Kept.memory(total) else { throw FigError.decompress("not enough memory for \(total) bytes") }
     self.total = total; base = p.assumingMemoryBound(to: UInt8.self)
   }
   /// Waits until at least `n` bytes, or everything, can be read. Returns how many are ready.

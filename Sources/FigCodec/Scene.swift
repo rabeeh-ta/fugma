@@ -167,6 +167,8 @@ public final class Node {
     r = spread(r); cachedExtent = r; return r
   }
   private func forgetExtents() { var n: Node? = self; while let k = n { k.cachedExtent = nil; n = k.parent } }
+  /// Notes a change here only. The layers around it have to be told as well.
+  func touch() { stamp &+= 1 }
   public func dirty() { forgetExtents(); var n: Node? = self; while let k = n { k.stamp &+= 1; n = k.parent } }
   public var toPage: CGAffineTransform {
     var t = p.transform ?? .identity, n = parent

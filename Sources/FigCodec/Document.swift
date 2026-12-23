@@ -75,6 +75,12 @@ public final class FigDocument {
     schemaChunk = Data(chunks[0])
     schema = try Schema(isZstd(schemaChunk) ? unzstd(schemaChunk, most: 16 << 20) : inflateRaw(schemaChunk, most: 16 << 20))
     Trace.mark("schema")
+    if let k = Kept.find(chunks[1]), k.lists.count == 10 {     // checked, and made by this same code
+      let l = k.lists, at = Kept.list(l[0], Int.self); message = k.message; var c = Columns()
+      nodes = Spans(starts: Kept.list(l[1], UInt32.self)); blobs = Spans(starts: Kept.list(l[2], UInt32.self)); nodeSection = at[0]..<at[1]; blobSection = at[2]..<at[3]
+      c.guid = Kept.list(l[3], GUID.self); c.parent = Kept.list(l[4], GUID.self); c.type = Kept.list(l[5], Int32.self); c.order = Kept.list(l[6], UInt32.self); c.name = Kept.list(l[7], UInt32.self)
+      c.keys = zip(Kept.list(l[8], UInt32.self), Kept.list(l[9], Int32.self)).map { ($0, $1) }; columns = c; Trace.mark("taken from the caches folder"); return
+    }
     let size = isZstd(chunks[1]) ? try zstdSize(chunks[1]) : 0
     guard size > 1 << 16 else {
       message = try isZstd(chunks[1]) ? unzstd(chunks[1]) : inflateRaw(chunks[1])
@@ -87,11 +93,12 @@ public final class FigDocument {
     }
     // Index the message while it is still being decompressed.
     let flow = try Inflow(total: size)
-    message = Data(bytesNoCopy: flow.base, count: flow.total, deallocator: .free)
+    message = Data(bytesNoCopy: flow.base, count: flow.total, deallocator: .custom { p, n in Kept.free(p, n) })
     flow.fill(chunks[1])
     do { try buildIndex(flow.base, flow.total) { try flow.wait(for: $0) } } catch { try? flow.finish(cancel: true); throw error }
     Trace.mark("indexed \(nodes.count) nodes \(blobs.count) blobs, \(flow.total) bytes")
     try flow.finish(cancel: false)
+    Kept.keep(chunks[1], message, lists)
   }
 
   /// Records added since opening come after the ones in the file. Their bytes are always in `edits`.

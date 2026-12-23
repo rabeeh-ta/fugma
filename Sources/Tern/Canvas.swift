@@ -47,7 +47,7 @@ final class Canvas: NSView {
   var texting = false { didSet { hover(nil); drawSelection() } }
   /// Distances show without holding Option while the panel is for reading.
   var inspecting = false
-  let tile: CGFloat = 512, budget = 150
+  let tile = CanvasLevel.tile, budget = 120
 
   override init(frame: NSRect) {
     super.init(frame: frame); fill(Look.ground); layer!.masksToBounds = true
@@ -82,19 +82,19 @@ final class Canvas: NSView {
     for k in Set(tiles.keys).union(pending.keys) where list.contains(where: rect(k).intersects) { stale.insert(k); pending[k] = nil }
     names.changed(); refresh()
   }
-  private func size(_ level: Int) -> CGFloat { tile / pow(2, CGFloat(level)) }
+  private func size(_ level: Int) -> CGFloat { CanvasLevel.size(level) }
   private func rect(_ k: Key) -> CGRect { let s = size(k.level); return CGRect(x: CGFloat(k.x) * s, y: CGFloat(k.y) * s, width: s, height: s) }
 
   func refresh() {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
-    let back = window?.backingScaleFactor ?? 2, level = Int(ceil(log2(zoom * back) - 0.01)), s = size(level), v = visiblePage
+    let back = window?.backingScaleFactor ?? 2, level = CanvasLevel.level(zoom * back), s = size(level), v = visiblePage
     world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
     world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update()
     if let o = only { let p = CGMutablePath(); p.addRect(bounds); p.addRect(screen(o)); curtain.path = p }
     guard page != nil, bounds.width > 1, let engine else { return }
     func keys(_ l: Int, _ v: CGRect) -> [Key] {
       let s = size(l); return (Int(floor(v.minY / s))...Int(floor(v.maxY / s))).flatMap { y in (Int(floor(v.minX / s))...Int(floor(v.maxX / s))).map { Key(level: l, x: $0, y: y) } } }
-    let mid = CGPoint(x: v.midX, y: v.midY), rough = level - 2, wide = level - 4, near = CGSize(width: v.width * 0.75, height: v.height * 0.75)
+    let mid = CGPoint(x: v.midX, y: v.midY), rough = level - CanvasLevel.rough, wide = level - CanvasLevel.wide, near = CGSize(width: v.width * 0.75, height: v.height * 0.75)
     func away(_ k: Key) -> CGFloat { let r = rect(k); return hypot(r.midX - mid.x, r.midY - mid.y) }
     let sharp = keys(level, v), need = Set(sharp), gen = generation; needed = need
     // First a rough picture wherever there is nothing sharp, then the sharp one, then, with nothing else to do, what lies around it.
@@ -322,7 +322,7 @@ extension Canvas {
       g.setFillColor(ground); g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height)); g.scaleBy(x: scale, y: scale); g.interpolationQuality = .medium
       for (k, x) in tiles.sorted(by: { $0.key.level < $1.key.level }) {
         guard let im = (x as? IOSurface).flatMap(TileSurface.image) ?? (CFGetTypeID(x as CFTypeRef) == CGImage.typeID ? (x as! CGImage) : nil) else { continue }
-        let s = tile / pow(2, CGFloat(k.level)), o = s / tile, r = CGRect(x: CGFloat(k.x) * s - o, y: CGFloat(k.y) * s - o, width: s + 2 * o, height: s + 2 * o)
+        let s = size(k.level), o = s / tile, r = CGRect(x: CGFloat(k.x) * s - o, y: CGFloat(k.y) * s - o, width: s + 2 * o, height: s + 2 * o)
         g.draw(im, in: CGRect(x: (r.minX - origin.x) * zoom, y: size.height - (r.maxY - origin.y) * zoom, width: r.width * zoom, height: r.height * zoom)) }
       return g.makeImage()
     } }

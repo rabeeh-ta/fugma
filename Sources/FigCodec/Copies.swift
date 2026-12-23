@@ -11,7 +11,7 @@ extension Scene {
     if renewed.count > 4000 { renewed.removeFirst(2000) }
   }
   private func adopt(_ o: Node, _ f: Node) {
-    o.p = f.p; o.hasChildren = f.hasChildren; o.cachedExtent = nil
+    o.p = f.p; o.hasChildren = f.hasChildren; o.cachedExtent = nil; o.touch()
     guard o.loaded else { o.loader = f.loader; o.dirty(); return }
     let old = o.children, new = f.children
     if old.count == new.count, zip(old, new).allSatisfy({ $0.index == $1.index }) { for (a, b) in zip(old, new) { adopt(a, b) } }

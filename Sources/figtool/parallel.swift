@@ -57,3 +57,20 @@ func stress(_ u: URL, _ seconds: Double) throws {
     } } }
   print("\(wrong == 0 ? "PASS" : "FAIL") rounds \(rounds), edits and undos \(edits), squares drawn \(drawn), compared \(compared), wrong \(wrong), longest wait for the document \(Int(longest * 1000)) ms, memory \(footprint() >> 20) MB")
 }
+
+/// figtool file quickcheck from to [per level] [folder] : squares drawn with the quick methods against the exact ones.
+func quickCheck(_ u: URL, _ a: Int, _ b: Int, _ each: Int, _ dir: String?) throws {
+  let e = try Engine(u); var n = 0, h = [Int](repeating: 0, count: 256), worst: [(Double, Int, String)] = []
+  for p in a...min(b, e.scene.pages.count - 1) {
+    let (page, ids) = try e.sync { e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(p) }; page.children = ids.compactMap { try? e.scene.layer($0) }
+    for level in [-4, -2, -1, 0, 1] { for r in spreadOut(squares(page, CGFloat(level)), each) { autoreleasepool {
+      func shot(_ x: Bool) -> CGImage { Painter.exact(x); defer { Painter.exact(false) }; return e.sync { e.painter.trim(); return e.painter.render(page, r, scale: 512 / r.width)! } }
+      let q = shot(false), x = shot(true); var one = [Int](repeating: 0, count: 256)
+      let i = bytes(q), j = bytes(x); for k in 0..<i.count { one[abs(Int(i[k]) - Int(j[k]))] += 1 }; for k in 0..<256 { h[k] += one[k] }; n += 1
+      let far = one[17...].reduce(0, +), top = one.lastIndex { $0 > 0 } ?? 0; if top > 16 { worst.append((100 * Double(far) / Double(i.count), top, "page \(p) level \(level) at \(Int(r.minX)),\(Int(r.minY))"))
+        if let dir, top > 40 { save(q, "\(dir)/p\(p)l\(level)x\(Int(r.minX))y\(Int(r.minY))-quick.png"); save(x, "\(dir)/p\(p)l\(level)x\(Int(r.minX))y\(Int(r.minY))-exact.png") } }
+    } } } }
+  let all = Double(max(h.reduce(0, +), 1)); func over(_ k: Int) -> String { String(format: "%.4f%%", 100 * Double(h[(k + 1)...].reduce(0, +)) / all) }
+  print("\(n) squares: over 2 levels off \(over(2)), over 8 \(over(8)), over 16 \(over(16)), over 32 \(over(32)), over 64 \(over(64)), worst \(h.lastIndex { $0 > 0 } ?? 0)")
+  for w in worst.sorted(by: { $0.0 > $1.0 }).prefix(10) { print(String(format: "  %.3f%% over 16, worst %d ", w.0, w.1), w.2) }; print("  largest single differences:"); for w in worst.sorted(by: { $0.1 > $1.1 }).prefix(8) { print(String(format: "  %.3f%% over 16, worst %d ", w.0, w.1), w.2) }
+}
