@@ -2,12 +2,11 @@ import AppKit
 import FigCodec
 
 /// Test commands for shapes. Places are in page coordinates and go straight to the point editor, since a hidden window gets no mouse events.
-private var grouped = -1
 extension Driver {
   func points(_ w: [String]) -> Bool {
     var v = w.dropFirst().compactMap(Double.init), f = flags(Array(w.dropFirst())); func at(_ i: Int) -> CGPoint { CGPoint(x: v[i], y: v[i + 1]) }
-    // Real events make undo steps of their own. Here each command that changed something gets one.
-    let u = editor.undo, fresh = editor.revision == grouped; if u.groupingLevel == 1, !fresh { u.endUndoGrouping(); u.beginUndoGrouping(); grouped = editor.revision }
+    // An undo step ends with the event it came from, and a hidden window gets none. This one does nothing else.
+    defer { if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) } }
     switch w[0] {
     case "shapetool": editor.tool(shape: w.count > 1 ? w[1] : nil)
     case "editpoints": if let n = editor.canvas.selected { editor.editPoints(n) }
@@ -30,7 +29,7 @@ extension Driver {
     case "arc": if let n = editor.canvas.selected { editor.apply(n, .shape(.arc(v.map { CGFloat($0) }))) }
     case "stretch": if let f = editor.canvas.selectionFrame { editor.fitPicked(from: f, to: CGRect(x: f.minX, y: f.minY, width: v[0], height: v[1])) }
     case "pview": editor.canvas.setZoom(CGFloat(v[2]), at: .zero); editor.canvas.origin = at(0); editor.canvas.arrange()
-    case "back": if u.groupingLevel == 1, editor.revision == grouped { u.undo() }; editor.undoEdit()     // the first one only closes the empty step
+    case "back": editor.undoEdit()
     case "again": editor.redoEdit()
     case "points": let s = editor.points?.shape ?? { guard let n = editor.canvas.selected, let g = editor.engine else { return nil }; return g.sync { try? g.scene.points(of: n) } }()
       log += "   points: " + (s.map { "\($0.net.points.count) points, \($0.net.pieces.count) lines (\($0.net.pieces.filter { !$0.isStraight }.count) curved), \($0.net.areas.count) areas; first \($0.net.points.prefix(6).map { String(format: "%.1f,%.1f", $0.at.x, $0.at.y) }.joined(separator: " "))" } ?? "none") + ", open \(editor.points != nil), chosen \(editor.points?.chosen.count ?? 0), undo \(editor.undo.canUndo)\n"

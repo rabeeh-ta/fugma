@@ -1,17 +1,19 @@
 # Fugma progress
 
-**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 20:55.
+**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 22:15.
 
 ## Being built now
-| Part | For |
-|---|---|
-| Command panel, find and replace | Browsing |
-| Notes left on designs, layout grids, rulers and guides | Browsing |
-| Light and dark versions, variables | Browsing and making |
-| Making components, variants and their properties | The designer |
-| Shared styles, lists and links in text | The designer |
-| Prototype links, and motion while playing | The designer |
-| Rules for resizing, images, scaling | The designer |
+| Part | For | State |
+|---|---|---|
+| Command panel, find and replace | Browsing | Built, in testing |
+| Notes left on designs, layout grids, rulers and guides | Browsing | Built, in testing |
+| Rules for resizing, images, scaling | The designer | Built, in testing |
+| Making components, variants and their properties | The designer | Built; copies with their own words get stretched, being fixed before anything goes in |
+| Shared styles, lists and links in text | The designer | Built, goes in with the version after that |
+| Light and dark versions, variables | Browsing and making | Being built |
+| Prototype links, and motion while playing | The designer | Being built |
+| Pen tool, points, combining shapes | The designer | Being built |
+| Speed of the new tools: replacing fonts, resizing components, scaling | Everyone | Being built |
 
 Each part goes in only after it was tried in the real app, together with everything else.
 
@@ -38,10 +40,9 @@ Each part goes in only after it was tried in the real app, together with everyth
 
 ## Next
 1. The parts above, tested one by one.
-2. Pen tool and point editing.
-3. A saved file tried in Figma. If that fails, it comes before any new tool.
-4. SSH setup, together.
-5. Last: the download on GitHub and the website.
+2. A saved file tried in Figma. If that fails, it comes before any new tool.
+3. SSH setup, together.
+4. Last: the download on GitHub and the website.
 
 ## Speed goals
 Measured without a window on an 8 GB M1 Mac, 23 December.

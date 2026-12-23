@@ -45,7 +45,7 @@ final class Handover: NSObject {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }
     clear()
     guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its size, spacing, colours and code.\n\nPoint at another layer to measure the distance to it.\nDouble-click or ⌘ click to reach layers inside.")])); return }
-    if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
+    if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s); editor.extras.inspect(n, add) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
   }
   func add(_ v: NSView) { panel.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true }
   private func add(_ t: String, _ rows: [NSView], _ accessory: NSView? = nil) {

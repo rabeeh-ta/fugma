@@ -38,6 +38,8 @@ final class LibraryView: NSView {
   var mode = Mode.components { didSet { if mode != oldValue { find.value = ""; query = "" }; find.placeholder = mode == .components ? "Find a component" : "Find a colour, style or variable"; show(); box.top() } }
   var data: LibraryData? { didSet { data?.thumbs?.arrived = { [weak self] in self?.box.list.needsDisplay = true }; show() } }
   var pages: [String] = [], go: (Int) -> Void = { _ in }
+  /// Dropped somewhere in the window, and put in the middle of the view.
+  var drop: ((Int, NSPoint) -> Void)?, insert: (Int) -> Void = { _ in }
   private let find = Field(icon: "magnifyingglass", numeric: false, help: "Find in this list"), box = QuickScroll()
   private enum Line { case head(String, String), part(Library.Component), value(Library.Style, String) }
   private var lines: [Line] = [], query = ""
@@ -48,7 +50,9 @@ final class LibraryView: NSView {
     NSLayoutConstraint.activate([find.topAnchor.constraint(equalTo: topAnchor), find.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), find.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
       box.topAnchor.constraint(equalTo: find.bottomAnchor, constant: 6), box.leadingAnchor.constraint(equalTo: leadingAnchor), box.trailingAnchor.constraint(equalTo: trailingAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor)])
     let l = box.list; l.make = { [weak self] in self?.row($0) ?? QuickRow() }; l.act = { [weak self] in self?.act($0) }
-    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c): return "Go to \(c.name)"; case .value(let s, _): return "Copy \(self.words(s.value))"; case .head: return nil } }
+    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c): return "Go to \(c.name). Drag it onto the page for a copy"; case .value(let s, _): return "Copy \(self.words(s.value))"; case .head: return nil } }
+    l.press = { [weak self, weak l] e, i in guard let self, let l, self.lines.indices.contains(i) else { return }; if case .part(let c) = self.lines[i] { self.press(e, c, i, l) { self.act(i) } } else { self.act(i) } }
+    l.menuAt = { [weak self, weak l] e, i in guard let self, let l, let i, self.lines.indices.contains(i), case .part(let c) = self.lines[i] else { return }; ContextMenu.show([MenuEntry("Insert a Copy") { [weak self] in self?.insert(c.node) }, MenuEntry("Go to Component") { [weak self] in self?.go(c.node) }], at: e, in: l) }
     l.showing = { [weak self] r in guard let self, let t = self.data?.thumbs else { return }; t.want(r.compactMap { i in if self.lines.indices.contains(i), case .part(let c) = self.lines[i] { return c.picture }; return nil }) }
   }
   required init?(coder: NSCoder) { nil }

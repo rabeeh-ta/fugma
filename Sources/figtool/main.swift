@@ -24,7 +24,12 @@ if a.count > 2, a[2] == "newsample" { try newSample(URL(fileURLWithPath: a[1]));
 if a.count > 3, a[2] == "comparetest" { try compareTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), keep: a.last == "keep"); exit(0) }
 if a.count > 3, a[2] == "compare" { try compareFiles(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "shapetest" { try shapeTest(URL(fileURLWithPath: a[1])); exit(0) }     // figtool folder shapetest
+if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
+if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
 if a.count > 2, a[2] == "newtest" { try newTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "replacetest" { try replaceTest(URL(fileURLWithPath: a[1])); exit(0) }; if a.count > 2, a[2] == "replacememory" { try replaceMemory(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
 if a.count > 3, a[2] == "playtiles" { try playTiles(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
 if a.count > 2, a[2] == "threads" { threadsCheck(); exit(0) }
 if a.count > 2, a[2] == "patternthreads" { print(try Engine(URL(fileURLWithPath: a[1])).patternsMatch() ? "pass patterns drawn on several threads" : "FAIL patterns drawn on several threads"); exit(0) }
@@ -61,6 +66,8 @@ if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, expor
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
 if a.count > 2, a[2] == "vectorsurvey" { if a.count > 3 { for i in a[3...] { try NetworkCheck.show(scene, zip, Int(i)!) } } else { try NetworkCheck.survey(scene, zip) }; exit(0) }   // figtool file vectorsurvey : every vector read, written again and drawn, compared with the file
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
+if a.count > 2, a[2] == "sizesurvey" { try sizeSurvey(doc, scene, zip); exit(0) }
+if a.count > 3, a[2] == "scaletest" { try scaleTest(scene, zip, Int(a[3])!, a.count > 4 ? Int(a[4])! : 6); exit(0) }
 if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }

@@ -42,7 +42,7 @@ extension Editor {
     let f = Field(caption, suffix: suffix, range: range, help: help); f.value = Field.text(Double(v)); f.commit = { [weak self] in if let x = Double($0) { self?.apply(n, e(CGFloat(x))) } }
     f.scrubbing = { [weak self] in self?.tryOut(n, [e(CGFloat($0))]) }; f.scrubbed = { [weak self] in self?.apply(n, e(CGFloat($0))) }; return f }
   private func choice(_ help: String, _ items: [(String, Int)], _ now: Int, _ pick: @escaping (Int) -> Void) -> Dropdown { let d = Dropdown(help: help); d.items = items.map(\.0); d.index = items.firstIndex { $0.1 == now } ?? 0; d.pick = { pick(items[$0].1) }; return d }
-  func showShape(_ n: Node) {
+  func showVector(_ n: Node) {
     guard !n.insideInstance, let g = engine else { return }
     if let p = points, p.node === n { let s = NSStackView(); s.orientation = .vertical; s.alignment = .leading; s.spacing = 0; add(s); p.host = s; showPointPanel() }
     if n.isCombined { let how = g.sync { g.scene.operation(n) }; let s = choice("How the layers inside make one shape", Self.ways.map { ($0.0.title, $0.0.rawValue) }, how.rawValue) { [weak self] v in self?.apply(n, .shape(.combine(Combine(rawValue: v)!))) }
@@ -58,10 +58,8 @@ extension Editor {
   /// How the border of a shape runs, for the stroke group.
   func borderRows(_ n: Node) -> [NSView] {
     guard !n.insideInstance, n.isShape || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
-    var rows: [NSView] = [Group.pair(choice("Where the stroke lies", [("Inside", 1), ("Centre", 0), ("Outside", 2)], look.align) { [weak self] v in self?.apply(n, .shape(.align(v))) }, choice("Corners of the stroke", [("Sharp", 0), ("Cut", 1), ("Round", 2)], look.join) { [weak self] v in self?.apply(n, .shape(.join(v))) })]
-    if n.p.type == "VECTOR" { let all = LineCap.allCases.map { ($0.title, $0.rawValue) }, d = choice("Ends of the line", all, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) }, dash = Field("Dash", numeric: false, help: "Dash and gap, such as 4, 2"); dash.value = look.dash.map { Field.text(Double($0)) }.joined(separator: ", ")
-      dash.commit = { [weak self] t in self?.apply(n, .shape(.dash(t.split { !"0123456789.".contains($0) }.compactMap { Double($0) }.map { CGFloat($0) }.filter { $0 >= 0 }.prefix(8).map { $0 }))) }; rows.append(Group.pair(d, dash)) }
-    return rows }
+    let join = choice("Corners of the stroke", [("Sharp corners", 0), ("Cut corners", 1), ("Round corners", 2)], look.join) { [weak self] v in self?.apply(n, .shape(.join(v))) }; guard n.p.type == "VECTOR" else { return [join] }
+    return [Group.pair(join, choice("Ends of the line", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) })] }
   /// For several layers at once.
   func showCombine() {
     guard picked.count > 1, picked.allSatisfy({ !$0.insideInstance }) else { return }

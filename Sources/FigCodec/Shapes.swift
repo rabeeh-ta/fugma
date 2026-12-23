@@ -119,6 +119,8 @@ extension Scene {
     case .resize(let z): try resize(shape: n, CGSize(width: max(z.width, 0), height: max(z.height, 0)))
     case .radius(let r): try patch(n.index, ["cornerRadius": encoded(max(r, 0))]); try redraw(shape: n)
     case .strokeWeight(let w): try patch(n.index, ["strokeWeight": encoded(max(w, 0))]); n.p.strokeWeight = max(w, 0); try redraw(shape: n)
+    case .look(.side(let v)): try reshape(n, .align(min(max(v, 0), 2)))
+    case .look(.dash(let d)): try reshape(n, .dash(d.contains { $0 > 0 } ? d.map { max($0, 0) } : []))
     default: return false }
     return true }
   private func reshape(_ n: Node, _ c: ShapeChange) throws {
@@ -131,7 +133,7 @@ extension Scene {
     case .align(let v): guard own else { break }; try set(gone.merging(["strokeAlign": encoded(v)]) { $1 })
     case .join(let v): guard own else { break }; try set(gone.merging(["strokeJoin": encoded(v)]) { $1 })
     case .cap(let v): guard own else { break }; try set(gone.merging(["strokeCap": encoded(v)]) { $1 })
-    case .dash(let d): if n.p.type == "LINE" { try change(n, .dash(d)); return }; guard own else { break }; try set(gone.merging(["dashPattern": d.isEmpty ? nil : encoded(d.count) + d.reduce(into: Data()) { $0.append(encoded($1)) }]) { $1 })
+    case .dash(let d): if n.p.type == "LINE" { try change(n, LineChange.dash(d)); return }; guard own else { break }; try set(gone.merging(["dashPattern": d.isEmpty ? nil : encoded(d.count) + d.reduce(into: Data()) { $0.append(encoded($1)) }]) { $1 })
     case .combine(let v): guard n.isCombined else { break }; if Combine.allCases.contains(where: { $0.title == n.p.name }) { try edit(n, .rename(v.title)) }; try set(["booleanOperation": encoded(v.rawValue)])
     case .count(let v): guard points(n) != nil else { break }; try set(["count": encoded(min(max(v, 3), 60))])
     case .inner(let v): guard n.p.type == "STAR" else { break }; try set(["starInnerScale": encoded(min(max(v, 0.001), 1))])
