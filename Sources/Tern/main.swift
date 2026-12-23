@@ -36,9 +36,14 @@ final class FileCard: Control {
       let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named
       detail = [v.contentModificationDate.map { "Edited " + f.localizedString(for: min($0, Date()), relativeTo: Date()) }, v.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: "  ·  ") }
     DispatchQueue.global(qos: .userInitiated).async {
-      let last = LastView.base(u).flatMap { NSImage(contentsOf: $0.appendingPathExtension("png")) }
-      let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap { NSImage(data: $0) }
+      let last = LastView.base(u).flatMap { try? Data(contentsOf: $0.appendingPathExtension("png")) }.flatMap(Self.unpacked)
+      let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap(Self.unpacked)
       DispatchQueue.main.async { self.picture = im; self.needsDisplay = true } }
+  }
+  /// The same picture, unpacked. Done away from the main thread, which would otherwise unpack a whole window while it draws the card.
+  private static func unpacked(_ d: Data) -> NSImage? {
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let c = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary), let size = NSImage(data: d)?.size else { return NSImage(data: d) }
+    return NSImage(cgImage: c, size: size)
   }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: 268, height: 214) }
