@@ -90,8 +90,8 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 - [ ] Contrast check for text
 
 ### Finding and changing
-- [ ] Command panel: type any action or menu item
-- [ ] Find and replace text, colours and fonts across the file
+- [x] Command panel: type any action or menu item
+- [x] Find and replace text, colours and fonts across the file
 - [ ] Select all with the same fill, stroke, font or component
 - [ ] All colours in a selection, changed in one place
 - [ ] Copy and paste properties between layers

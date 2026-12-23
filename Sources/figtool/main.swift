@@ -24,6 +24,7 @@ if a.count > 2, a[2] == "newsample" { try newSample(URL(fileURLWithPath: a[1]));
 if a.count > 3, a[2] == "comparetest" { try compareTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), keep: a.last == "keep"); exit(0) }
 if a.count > 3, a[2] == "compare" { try compareFiles(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "newtest" { try newTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "replacetest" { try replaceTest(URL(fileURLWithPath: a[1])); exit(0) }; if a.count > 2, a[2] == "replacememory" { try replaceMemory(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
 if a.count > 3, a[2] == "playtiles" { try playTiles(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
 if a.count > 2, a[2] == "threads" { threadsCheck(); exit(0) }
 if a.count > 2, a[2] == "patternthreads" { print(try Engine(URL(fileURLWithPath: a[1])).patternsMatch() ? "pass patterns drawn on several threads" : "FAIL patterns drawn on several threads"); exit(0) }
