@@ -1,7 +1,7 @@
 import Foundation
 import FigCodec
 
-/// figtool file toolspeed font <page|full|all> <rounds> | words <page|all> <rounds> | set <rounds> | scale <page> <rounds> | copies <rounds>
+/// figtool file toolspeed font <page|full|all> <rounds> | words <page|all> <rounds> | set <rounds> | typing <component> <rounds> | scale <page> <rounds> | copies <rounds>
 /// How long replacing, scaling, resizing and typing in a set of variants take. Every line ends with a number for what would be written after the change
 /// and after undo, so that two versions of the code can be compared. Never prints names or texts of the design.
 private func timed<T>(_ f: () throws -> T) rethrows -> (T, Double) { let t = DispatchTime.now().uptimeNanoseconds, r = try f(); return (r, Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6) }
@@ -39,6 +39,13 @@ func toolSpeed(_ u: URL, _ a: [String]) throws {
     for k in 0..<Int(a[1])! { try autoreleasepool { let x = "Label \(k % 2)"; let (step, a1) = try timed { try e.sync { var q = try s.textModel(t); q.replace(0..<q.chars.count, with: x, style: q.ids.first ?? 0); return try s.changeText(t) { try $0.write(t, q) } } }
       go.append(a1); rest.append(timed { e.sync { while s.catchUp(for: 0.005) {} } }.1); m.insert(s.fingerprint()); back.append(timed { e.sync { _ = s.revert(step, e.archive) } }.1); e.sync { s.catchUp() }; z.insert(s.fingerprint()) } }
     tell("typing in a set", go, m); tell("  the rest", rest, []); tell("  undo", back, z)
+  case "typing":
+    let i = Int(a[1])!; guard let c = s.climb(i) else { return }; let p = try s.page(c.page); var n: Node? = p; for k in c.chain.reversed() where k != p.index { n = n?.children.first { $0.index == k } }; s.shown = p; s.held = { _ in false }
+    func text(_ n: Node) -> Node? { if n.p.type == "INSTANCE" { return nil }; if n.p.type == "TEXT" { return n }; for k in n.children { if let t = text(k) { return t } }; return nil }
+    guard let n, let t = text(n) else { print("no text there"); return }; s.near = { t.pageFrame.insetBy(dx: -700, dy: -450) }; var go: [Double] = [], rest: [Double] = [], back: [Double] = [], m = Set<String>(), z = Set<String>()
+    for k in 0..<Int(a[2])! { try autoreleasepool { let (step, x) = try timed { try e.sync { var q = try s.textModel(t); q.replace(0..<q.chars.count, with: "Label number \(k % 2)", style: q.ids.first ?? 0); return try s.changeText(t) { try $0.write(t, q) } } }
+      go.append(x); rest.append(timed { e.sync { while s.catchUp(for: 0.005) {} } }.1); m.insert(s.fingerprint()); back.append(timed { e.sync { _ = s.revert(step, e.archive) } }.1); e.sync { s.catchUp() }; z.insert(s.fingerprint()) } }
+    tell("typing in a component", go, m); tell("  the rest", rest, []); tell("  undo", back, z)
   case "scale":
     let p = try s.page(Int(a[1])!), rounds = Int(a[2])!; s.shown = p; var l: [Node] = [], seen: [String: Int] = [:]
     func go(_ n: Node, _ deep: Int) { for k in n.children where k.p.visible != false && deep < 7 { let t = k.p.type ?? "", z = k.p.size ?? .zero
