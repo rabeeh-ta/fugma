@@ -47,7 +47,7 @@ extension Editor {
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s)
-    } catch let r as Refusal { say(r) } catch { NSAlert(error: error).runModal() }
+    } catch let r as Refusal { say(r) } catch { if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).runModal() } }
   }
   /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
   func remember(_ s: Step, _ name: String? = nil) {
@@ -160,6 +160,7 @@ extension Editor {
 
   /// Every layer beside the selected one, or everything on the page.
   @objc func selectAll(_ sender: Any?) {
+    if let p = points { p.choose(Set(p.shape.net.points.indices)); return }
     guard let p = canvas.selected?.parent ?? canvas.page else { return }
     let l = kids(p).filter { $0.p.visible != false && $0.p.size != nil }; canvas.select(l); reveal(canvas.selected); fill(canvas.selected)
   }
@@ -209,7 +210,7 @@ extension Editor {
     note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component copy. Their place and size come from the component."; note.isHidden = loose
     aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
-    let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") }, sized = l.allSatisfy(canvas.canResize)
+    let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize)
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
     set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
@@ -217,7 +218,7 @@ extension Editor {
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
       scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); showKnobs() }
+      effects(l); showCombine(); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
@@ -227,7 +228,7 @@ extension Editor {
     var rows: [NSView] = []
     if same { rows = ps.enumerated().reversed().map { paintRow(first, list, $0, $1, $1.type == 0 ? NSView() : ValueRow($1.type == 5 ? "Image" : $1.type < 5 ? "Gradient" : "Other", Field.text(Double($1.opacity) * 100) + "%")) } }
     else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
-    if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" }) {
+    if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
       let f = Field("W", range: 0...1000, help: "Stroke width"), w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
       let set = { [weak self] (v: Double) in self?.change { _ in [.strokeWeight(CGFloat(v))] }; return () }
       f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f); rows += strokeRows(l)

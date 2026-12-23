@@ -352,7 +352,7 @@ public final class Scene {
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
   /// Letter outlines added since opening: font and glyph -> number.
-  var outlineNumbers: [String: Int] = [:], lineBlobs: [Data: Int] = [:]
+  var outlineNumbers: [String: Int] = [:], lineBlobs: [Data: Int] = [:], making: Step?, trials: [Int] = []
   func appendHead(_ h: Head) { newHeads.append(h) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
 

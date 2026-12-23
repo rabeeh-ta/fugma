@@ -125,7 +125,7 @@ extension Scene {
 
   // MARK: What a copy worked out from the component as it was
   private static let wording: Set<String> = ["textData", "size", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize"]
-  private static let shaping: Set<String> = ["size", "strokeWeight", "strokeAlign", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius"]
+  private static let shaping: Set<String> = ["size", "strokeWeight", "strokeAlign", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "vectorData", "arcData", "count", "starInnerScale", "booleanOperation", "strokeCap", "strokeJoin", "dashPattern"]
   private func differs(_ i: Int, _ now: Data) -> (words: Bool, shape: Bool) {
     guard i < doc.nodes.count, !now.isEmpty, let a = try? fields("NodeChange", doc.message.subdata(in: doc.nodes[i])), let b = try? fields("NodeChange", now) else { return (false, false) }
     func any(_ k: Set<String>) -> Bool { k.contains { a[$0] != b[$0] } }

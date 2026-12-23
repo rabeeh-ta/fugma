@@ -51,7 +51,7 @@ extension Editor {
     let k = work.knobs ?? { let k = Knobs(canvas); work.knobs = k; return k }(); k.clear()
     guard picked.count == 1, let n = canvas.selected, !n.insideInstance else { return }
     if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].type == 5 { if paints(n, o.list)[o.at].scaleMode == 0 { cropKnobs(k, n, o.list, o.at) }; return }
-    if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].isGradient { gradientKnobs(k, n, o.list, o.at) } else if n.p.type == "LINE" { lineKnobs(k, n) }
+    if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].isGradient { gradientKnobs(k, n, o.list, o.at) } else if n.p.type == "LINE" { lineKnobs(k, n) } else if n.p.type == "ELLIPSE" { arcKnobs(k, n) }
   }
   func paints(_ n: Node, _ l: PaintList) -> [Paint] { (l == .fills ? n.p.fills : n.p.strokes) ?? [] }
 

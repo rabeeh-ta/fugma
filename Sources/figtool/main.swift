@@ -23,6 +23,7 @@ if a.count > 2, a[2] == "exits" { try exits(URL(fileURLWithPath: a[1]), a.count 
 if a.count > 2, a[2] == "newsample" { try newSample(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 3, a[2] == "comparetest" { try compareTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), keep: a.last == "keep"); exit(0) }
 if a.count > 3, a[2] == "compare" { try compareFiles(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "shapetest" { try shapeTest(URL(fileURLWithPath: a[1])); exit(0) }     // figtool folder shapetest
 if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
 if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
@@ -63,6 +64,8 @@ if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool f
 if a.count > 2, try LayoutCheck(zip: zip, doc: doc, scene: scene).run(a) { exit(0) }   // figtool file layoutsurvey | layouttest ...
 if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, exports: see handover.swift
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
+if a.count > 2, a[2] == "roughtest" { try NetworkCheck.rough(scene, zip); exit(0) }
+if a.count > 2, a[2] == "vectorsurvey" { if a.count > 3 { for i in a[3...] { try NetworkCheck.show(scene, zip, Int(i)!) } } else { try NetworkCheck.survey(scene, zip) }; exit(0) }   // figtool file vectorsurvey : every vector read, written again and drawn, compared with the file
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
 if a.count > 2, a[2] == "sizesurvey" { try sizeSurvey(doc, scene, zip); exit(0) }
 if a.count > 3, a[2] == "scaletest" { try scaleTest(scene, zip, Int(a[3])!, a.count > 4 ? Int(a[4])! : 6); exit(0) }
