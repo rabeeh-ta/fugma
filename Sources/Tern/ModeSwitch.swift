@@ -92,9 +92,10 @@ final class ModeBoard: NSObject {
     guard let n = l.first else { return [] }
     return sets.map { s in let isPage = n.p.type == "CANVAS", own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0
       let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.name, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.name
-      var b: Button!; b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the set" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self else { return }
+      // The button must not hold on to itself: it would keep the page it is for.
+      weak var place: Button?; let b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the set" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self, let b = place else { return }
         MenuList.show([MenuEntry(isPage ? "Default" : "Inherit", checked: same && !own) { self.choose(nil, s, l) }, .separator] + s.modes.indices.map { i in MenuEntry(self.title(s, i), checked: same && own && i == at) { self.choose(s.modes[i].id, s, l) } }, from: b.bounds, in: b) }
-      let r = NSStackView(views: [name, NSView(), b]); r.spacing = 8; return r } }
+      place = b; let r = NSStackView(views: [name, NSView(), b]); r.spacing = 8; return r } }
   func choose(_ mode: GUID?, _ s: Modes.Group, _ l: [Node]) { editor.act { g in (try g.scene.modes.choose(mode, for: s.id, on: l), nil) }; updatePage() }
   /// Rows for what is selected, under everything else.
   func fill(_ l: [Node]) {
