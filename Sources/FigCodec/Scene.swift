@@ -282,8 +282,7 @@ public final class Scene {
     plan = d.schema.plan
     defs = D.allCases.map { (try? d.schema.plan.def($0)) ?? -1 }
     for k in d.columns.keys { varKeys[d.text(at: k.at)] = d.columns.guid[Int(k.node)] }
-    byGUID = GUIDMap(d.columns.guid); Trace.mark("guid map")
-    kids = Children(d, byGUID); Trace.mark("children")
+    let t = d.takeTree(); byGUID = t.map; kids = Children(d, t.map, t.tree); Trace.mark("children")
     let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) })
     let found = try d.columns.type.indices.filter { try canvas.contains(d.columns.type[$0]) && load($0).visible != false }
     pages = kids.ordered(found); opened = pages
