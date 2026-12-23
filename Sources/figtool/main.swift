@@ -54,6 +54,8 @@ if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool f
 if a.count > 2, try LayoutCheck(zip: zip, doc: doc, scene: scene).run(a) { exit(0) }   // figtool file layoutsurvey | layouttest ...
 if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, exports: see handover.swift
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
+if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
+if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }
