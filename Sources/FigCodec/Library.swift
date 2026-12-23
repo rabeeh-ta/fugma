@@ -34,13 +34,14 @@ extension Scene {
       let type = typeNames[Int(i < doc.columns.type.count ? Int(doc.columns.type[i]) : all[i].type)]
       if type == "VARIABLE_SET" { sets[all[i].guid] = (all[i].order, i); continue }
       if type == "VARIABLE" { if let v = variableEntry(i) { members[v.set, default: []].append((v.order, v.style)) }; continue }
-      guard i < doc.nodes.count, canvases.contains(doc.columns.parent[i]) else { continue }
+      guard canvases.contains(i < doc.nodes.count ? doc.columns.parent[i] : all[i].parent) else { continue }
       var kind = 0, gone = false, line = "", tall: (Double, Int)?
-      try? doc.visit(i) { f, r in switch f.name {
+      if doc.edits[i] != nil { guard let t = style(at: i) else { continue }; kind = t.kind.rawValue; if t.kind == .text { tall = (Double(t.text.line.value), t.text.line.units) } }
+      else { try? doc.visit(i) { f, r in switch f.name {
         case "styleType": kind = try r.varuint()
-        case "isSoftDeletedStyle": gone = try r.bool()
+        case "isSoftDeletedStyle", "isSoftDeleted": gone = try r.bool()
         case "lineHeight": tall = try self.measure(&r)
-        default: break } }
+        default: break } } }
       guard kind > 0, !gone, let p = try? load(i) else { continue }
       let name = p.name ?? ""; guard seen.insert("\(kind)|\(name)").inserted else { continue }
       if let t = tall { line = t.1 == 1 ? num(t.0) : t.1 == 2 ? (t.0 == 100 ? "" : num(t.0) + "%") : t.1 == 0 ? num(t.0 * 100) + "%" : "" }

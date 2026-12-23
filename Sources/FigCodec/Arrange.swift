@@ -21,6 +21,10 @@ public final class Step {
   public var picks: (before: [Node]?, after: [Node]?) = (nil, nil), paths: (before: [[Int]], after: [[Int]]) = ([], [])
   /// Made on a page that has been left since. It still holds every record, but not the layers that were on screen.
   public internal(set) var isLoose = false
+  /// The order steps were made in, whether this one takes another back, and style changes that are still being carried through.
+  var made = Step.next(), undone = false, spreads: [StyleSpread] = []
+  nonisolated(unsafe) private static var last = 0; private static let door = NSLock(); private static func next() -> Int { door.lock(); defer { door.unlock() }; last += 1; return last }
+  func absorbBlobs(_ s: Step) { blobs.merge(s.blobs) { a, _ in a } }
   var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
   func loosen() {
     guard !isLoose else { return }; isLoose = true; props = [:]; lists = [:]; hosts = [:]; snug = []; kept = []
@@ -45,7 +49,7 @@ public final class Step {
   /// Takes in what another step noted while this one was being made.
   func absorb(_ s: Step) {
     records.merge(s.records) { a, _ in a }; plain.merge(s.plain) { a, _ in a }; props.merge(s.props) { a, _ in a }; lists.merge(s.lists) { a, _ in a }
-    blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; hosts.merge(s.hosts) { a, _ in a } }
+    blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; hosts.merge(s.hosts) { a, _ in a }; for r in s.spreads where !spreads.contains(where: { $0 === r }) { spreads.append(r) } }
   /// How many layers it touched.
   public var count: Int { records.count + plain.count }
 }
@@ -115,9 +119,9 @@ extension Scene {
   }
   /// Puts everything back and returns the step that does it again.
   public func revert(_ s: Step, _ a: Archive? = nil) -> Step {
-    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }
+    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }; back.made = s.made; back.undone = !s.undone; defer { turnStyles(s, back) }
     back.isLoose = s.isLoose; back.picks = (s.picks.after, s.picks.before); back.paths = (s.paths.after, s.paths.before)
-    for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil }
+    for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
     for v in s.props.values { back.props[ObjectIdentifier(v.node)] = (v.node, v.node.p) }
     for v in s.lists.values { back.lists[ObjectIdentifier(v.node)] = (v.node, v.node.children) }
     for (i, d) in s.blobs { back.blobs[i] = doc.blobRecord(i) ?? Data(); doc.setBlob(i, d) }

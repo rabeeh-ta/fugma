@@ -47,7 +47,7 @@ final class Safety {
   func keep(_ s: Session) -> Bool {
     guard let g = s === editor.browser.session ? editor.engine : s.engine else { return false }
     again.remove(s.id); let w = works[s.id] ?? SavedWork(s.url, g.archive, saved: s.savedAs); works[s.id] = w
-    let ok = queue.sync { () -> Bool in do { try w.save(g.sync { g.scene.doc.changes }, images: g.archive.added); try w.keep(); return true } catch { return false } }
+    let ok = queue.sync { () -> Bool in do { try w.save(g.settled(), images: g.archive.added); try w.keep(); return true } catch { return false } }
     if ok { works[s.id] = nil; for f in later where f == w.file { later.remove(f) } }
     return ok
   }

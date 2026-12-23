@@ -8,7 +8,11 @@ public enum TextChange {
   case font(String, String?)
   /// Only the parts whose font is not on this Mac get the new family.
   case replaceMissing(String)
-  case size(CGFloat), line(TextStyle.Measure), spacing(TextStyle.Measure), decoration(Int), color([CGFloat])
+  case size(CGFloat), line(TextStyle.Measure), spacing(TextStyle.Measure), decoration(Int), color([CGFloat]), textCase(Int)
+  /// 0 plain, 1 numbered, 2 bullets. How many levels deeper. A web address, or nil for no link.
+  case list(Int), indent(Int), link(String?)
+  /// Cutting off with dots, and after how many lines. Zero lines is where the box ends.
+  case truncate(Bool), maxLines(Int)
   case alignH(Int), alignV(Int), autoSize(Int)
 }
 
@@ -46,7 +50,8 @@ extension Scene {
     case .color(let c):
       s.color = c + (c.count < 4 ? [1] : [])
       return (["fillPaints": many([try solid(c)]), "styleIdForFill": nil as Data?], [])
-    case .alignH, .alignV, .autoSize: return ([:], []) }
+    case .textCase(let v): s.textCase = v; s.features["smcp"] = nil; s.features["c2sc"] = nil; return (["textCase": uint(v)], [])
+    case .alignH, .alignV, .autoSize, .list, .indent, .link, .truncate, .maxLines: return ([:], []) }
   }
   private func solid(_ c: [CGFloat]) throws -> Data { try rewrite("Paint", Data([0]), ["type": Data([0]), "color": floats(c[0], c[1], c[2], 1), "opacity": float(c.count > 3 ? c[3] : 1), "visible": Data([1]), "blendMode": Data([1])]) }
   /// Drops links to variables for fields that now have a value of their own.
@@ -61,11 +66,12 @@ extension Scene {
   /// An override that no longer follows a shared text style: the values it had from the style become its own.
   private func detached(_ raw: Data) throws -> Data {
     let f = try fields("NodeChange", raw); guard let s = f["styleIdForText"], let g = try read(s, { try style(&$0) }), byGUID[g] != nil else { return raw }
-    var ch: [String: Data?] = ["styleIdForText": nil as Data?]; for (k, v) in try settled(f) { ch[k] = v }
+    var ch: [String: Data?] = ["styleIdForText": nil as Data?, "isOverrideOverTextStyle": nil as Data?]; for (k, v) in try settled(f) { ch[k] = v }
     return try rewrite("NodeChange", raw, ch)
   }
   /// Changes the look of part of the text, or of all of it when `r` is nil.
   public func restyle(_ m: inout TextModel, _ r: Range<Int>?, _ c: TextChange) throws {
+    if try adorn(&m, r?.isEmpty == true ? nil : r, c) { return }
     switch c {
     case .alignH(let v): m.alignH = v; m.layer["textAlignHorizontal"] = uint(v); return
     case .alignV(let v): m.alignV = v; m.layer["textAlignVertical"] = uint(v); return
@@ -125,7 +131,7 @@ extension Scene {
     guard let l = TextLayout(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
     let f = try merged(n), was = try textModel(f), changed = was.chars != m.chars
     var ch = m.layer
-    if changed || was.ids != m.ids || was.raw != m.raw { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
+    if changed || was.ids != m.ids || was.raw != m.raw || was.paras != m.paras { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
     for (k, v) in try unlink(f, changed && !n.insideInstance ? m.unlinked.union(["TEXT_DATA"]) : m.unlinked) { ch[k] = v }
     ch["derivedTextData"] = try derived(m, l, f["derivedTextData"])
     if changed, let a = f["autoRename"], a != Data([0]) { ch["name"] = string(Self.name(m.text)) }
@@ -165,7 +171,7 @@ extension Scene {
   public func textModel(_ n: Node) throws -> TextModel { try textModel(merged(n)) }
   /// A layer named after its text: one line, single spaces.
   static func name(_ s: String) -> String { let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return t.isEmpty ? "Text" : t }
-  private func refresh(_ n: Node) throws { var p = try load(n.index); if let f = styled(p.fillStyle) { p.fills = f }; if let f = styled(p.strokeStyle) { p.strokes = f }; n.p = p; n.dirty() }
+  func refresh(_ n: Node) throws { var p = try load(n.index); if let f = styled(p.fillStyle) { p.fills = f }; if let f = styled(p.strokeStyle) { p.strokes = f }; n.p = p; n.dirty() }
   /// Adds a text layer on top of `parent`.
   public func createText(_ m: TextModel, in parent: Node, at o: CGPoint) throws -> Node {
     guard let l = TextLayout(m) else { throw FigError.badSchema("font") }
@@ -187,20 +193,16 @@ extension Scene {
     try write(n, m)
   }
 
-  private func textData(_ m: TextModel, _ old: Data, _ was: TextModel) throws -> Data {
-    let f = try fields("TextData", old), line = maker("TextLineData")
+  func textData(_ m: TextModel, _ old: Data, _ was: TextModel) throws -> Data {
     let table = m.raw.keys.sorted().filter { !m.fresh.contains($0) || m.ids.contains($0) }.map { m.raw[$0]! }
-    // One entry per paragraph. The ones before the first and after the last change stay as they are.
-    let have = try items("TextLineData", f["lines"]), need = m.chars.reduce(1) { $0 + ($1 == "\n" ? 1 : 0) }
-    let head = min(Swift.zip(m.chars, was.chars).prefix { $0 == $1 }.reduce(0) { $0 + ($1.0 == "\n" ? 1 : 0) }, have.count, need), tail = min(have.count, need) - head
-    let plain = line([("lineType", uint(0)), ("styleId", int(0)), ("indentationLevel", int(0)), ("sourceDirectionality", uint(code("SourceDirectionality", "AUTO"))), ("listStartOffset", int(0)), ("isFirstLineOfList", Data([0]))])
-    let lines = Array(have.prefix(head)) + Array(repeating: plain, count: need - head - tail) + Array(have.suffix(tail))
+    // One entry per paragraph. The ones that say the same as before stay as they are.
+    let lines = try m.paras.map(line)
     var ch: [String: Data?] = ["characters": string(m.text), "characterStyleIDs": m.ids.contains { $0 != 0 } ? many(m.ids.map(uint)) : nil, "styleOverrideTable": table.isEmpty ? nil : many(table), "lines": many(lines)]
     // Older files keep a copy of the layout here, which would now be wrong.
     for k in ["layoutSize", "baselines", "glyphs", "decorations", "blockquotes", "fontMetaData", "hyperlinkBoxes", "truncationStartIndex", "truncatedHeight", "logicalIndexToCharacterOffsetMap", "mentionBoxes", "derivedLines", "minContentHeight", "fallbackFonts"] { ch[k] = .some(nil) }
     return try rewrite("TextData", old, ch)
   }
-  private func derived(_ m: TextModel, _ l: TextLayout, _ old: Data?) throws -> Data {
+  func derived(_ m: TextModel, _ l: TextLayout, _ old: Data?) throws -> Data {
     func point(_ p: CGPoint) -> Data { floats(p.x, p.y) }
     func rect(_ r: CGRect) -> Data { floats(r.minX, r.minY, r.width, r.height) }
     var out: [(String, Data)] = [("layoutSize", floats(l.content.width, l.content.height))]
@@ -211,8 +213,8 @@ extension Scene {
       out.append(("glyphs", many(l.marks.map { g in
         var v: [(String, Data)] = []
         if g.emoji.isEmpty, let s = g.shape { v.append(("commandsBlob", uint(outline(s, &names, &fonts)))) }
-        v.append(("position", point(g.at))); if g.char == nil { v.append(("styleID", uint(g.style))) }
-        v.append(("fontSize", float(g.size))); if let c = g.char { v.append(("firstCharacter", uint(c))) }
+        v.append(("position", point(g.at))); if g.char == nil || g.lead { v.append(("styleID", uint(g.style))) }
+        v.append(("fontSize", float(g.size))); if let c = g.char, !g.lead { v.append(("firstCharacter", uint(c))) }
         v.append(("advance", float(g.advance)))
         if !g.emoji.isEmpty { v.append(("emojiCodePoints", many(g.emoji.map(uint)))); v.append(("emojiImageSet", uint(code("EmojiImageSet", "APPLE")))) }
         v.append(("rotation", float(0))); return glyph(v) })))
@@ -283,7 +285,7 @@ extension Fonts {
 
 extension TextModel {
   /// True when nothing would be written.
-  public func same(as o: TextModel) -> Bool { chars == o.chars && ids == o.ids && base == o.base && styles == o.styles && raw == o.raw && layer == o.layer && alignH == o.alignH && alignV == o.alignV && autoSize == o.autoSize && box == o.box }
+  public func same(as o: TextModel) -> Bool { chars == o.chars && ids == o.ids && base == o.base && styles == o.styles && raw == o.raw && layer == o.layer && alignH == o.alignH && alignV == o.alignV && autoSize == o.autoSize && box == o.box && paras == o.paras }
   /// The first look that a stretch of text has, and what differs within it. nil means the whole text.
   public func looks(_ r: Range<Int>?) -> [TextStyle] {
     guard let r, !r.isEmpty else { return used }

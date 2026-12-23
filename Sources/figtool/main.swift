@@ -43,7 +43,7 @@ let zip = try Archive(URL(fileURLWithPath: a[1]))
 guard let canvas = try zip.view("canvas.fig") else { fatalError("no canvas.fig in archive") }
 let doc = try FigDocument(canvas: canvas), scene = try Scene(doc)
 print("open:", ms(t))
-try textTool(a, zip, doc, scene)
+try textTool(a, zip, doc, scene); try styleTool(a, zip, doc, scene)
 if a.count > 2, a[2] == "outline" {   // figtool file outline : one checksum over what the first pass found
   var h: UInt64 = 14695981039346656037; func add(_ v: UInt64) { h = (h ^ v) &* 1099511628211 }
   for (i, n) in scene.heads.enumerated() { add(n.guid); add(n.parent); add(UInt64(n.type)); for b in n.order.utf8 { add(UInt64(b)) }; for b in n.name.utf8 { add(UInt64(b)) }; add(UInt64(doc.nodes[i].lowerBound)); add(UInt64(doc.nodes[i].upperBound)) }

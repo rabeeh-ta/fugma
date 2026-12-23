@@ -29,7 +29,7 @@ extension Scene {
     return Array(Set([up(i), up(was.flatMap { byGUID[$0.parent] })].compactMap { $0 }))
   }
   /// Copies on a page that show any of these components, at any depth. Only looks at what has been built; the rest is read fresh when needed.
-  private func copies(of mains: Set<Int>, on page: Node) -> [Node] {
+  func copies(of mains: Set<Int>, on page: Node) -> [Node] {
     // Compared by id, so that nothing has to be looked up for every layer on the page.
     let ids = Set(mains.map { guid(of: $0) }.filter { byGUID[$0].map(mains.contains) == true }), one = ids.count == 1 ? ids.first : nil; guard !ids.isEmpty else { return [] }
     func uses(_ n: Node) -> Bool {
@@ -50,12 +50,12 @@ extension Scene {
       try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
   /// Whether a copy has its own arrangement of one of these texts, and not its own words.
-  private func wordy(_ h: Node, _ texts: Set<Int>) throws -> Bool {
+  func wordy(_ h: Node, _ texts: Set<Int>) throws -> Bool {
     let f = try own(h.index); guard let d = f["derivedSymbolData"] else { return false }; let set = f["componentPropAssignments"]
     return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
   }
   /// Copies that arranged this text for themselves, because they are narrower or styled differently, arrange it again.
-  private func reword(_ h: Node, _ texts: Set<Int>, _ s: Step) throws {
+  func reword(_ h: Node, _ texts: Set<Int>, _ s: Step) throws {
     var mine = Set<[GUID]>(); for e in try derived(own(h.index)) where try parts("NodeChange", e.data).contains(where: { $0.name == "derivedTextData" }) { mine.insert(e.path) }
     guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false
     while let n = todo.popLast() { if n.loaded { todo += n.children }
@@ -67,7 +67,7 @@ extension Scene {
 
   /// After undo on a page that was built anew: copies elsewhere on it show components the step changed. Their records are right already.
   func refollow(_ s: Step, on page: Node) throws {
-    var l = Set<Int>(); for (i, r) in s.records { l.formUnion(mains(i, r)) }
+    var l = Set<Int>(); for (i, r) in s.records { l.formUnion(mains(i, r)) }; if !s.spreads.isEmpty { for i in s.plain.keys { l.formUnion(mains(i, nil)) } }
     if !l.isEmpty { for h in copies(of: l, on: page) { try renew(h, fold: held?(h) == false) } }
   }
 

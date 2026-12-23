@@ -335,6 +335,7 @@ public final class Scene {
   let steps = NSHashTable<Step>.weakObjects()
   /// Takes note of everything that changes while `recorded` runs.
   var recorder: Step?
+  let styles = StyleShelf()
   /// Layers that exist now. The largest page we know has about 100,000; a damaged file can ask for endless ones.
   public var made: Int { tally.value }; let tally = Tally(); static let most = 400_000
   /// Which ids here stand for ones in other files that layers were pasted from.
@@ -461,7 +462,7 @@ public final class Scene {
         case .firstCharacter: g.char = try r.varuint(); case .styleID: g.style = try r.varuint(); case .rotation: g.rotation = try r.float(); case .emojiCodePoints: g.emoji = try r.list { try $0.varuint() }; default: break } }
       return g } } }
     // Shortened text keeps every letter. The dots, which point back at character 0, stand just before the hidden ones.
-    if cut >= 0, let g = out { if let dots = g.indices.dropFirst().first(where: { g[$0].char == 0 }) { out = Array(g[...dots]) } else { out = g.filter { $0.char < cut } } }
+    if cut >= 0, let g = out { if cut > 1, cut <= g.count, g[cut - 1].char == 0 { out = Array(g[..<cut]) } else if let dots = g.indices.dropFirst().first(where: { g[$0].char == 0 }) { out = Array(g[...dots]) } else { out = g.filter { $0.char < cut } } }
     return out
   }
   func textData(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {

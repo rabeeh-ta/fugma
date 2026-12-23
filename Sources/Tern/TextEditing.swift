@@ -100,7 +100,7 @@ final class TextEditing: NSView, NSTextInputClient {
   func change(_ c: TextChange, live: Bool = false) {
     guard let g = editor.engine else { return }
     if live { if before == nil { before = model }; model = before! } else { if let b = before { model = b; before = nil }; note("") }
-    do { try g.sync { try g.scene.restyle(&model, selection.isEmpty ? nil : selection, c) } } catch { NSSound.beep() }
+    do { try g.sync { try g.scene.restyle(&model, selection.isEmpty && !c.isParagraph ? nil : selection, c) } } catch { NSSound.beep() }
     arrange(); if live { needsDisplay = true } else { moved() }
   }
 
@@ -134,8 +134,9 @@ final class TextEditing: NSView, NSTextInputClient {
   override func keyDown(with e: NSEvent) { if e.keyCode == 36, e.modifierFlags.contains(.command) { finish() } else { NSCursor.setHiddenUntilMouseMoves(true); interpretKeyEvents([e]) } }
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if window?.firstResponder === self, f.contains(.option), !f.contains(.command), !f.contains(.control) { keyDown(with: e); return true }     // accents
+    if window?.firstResponder === self, f == [.command, .shift], shortcut(e) { return true }
     guard window?.firstResponder === self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return super.performKeyEquivalent(with: e) }
-    switch e.charactersIgnoringModifiers { case "a": selectAll(nil); case "b": bold(); default: return super.performKeyEquivalent(with: e) }
+    switch e.charactersIgnoringModifiers { case "a": selectAll(nil); case "b": bold(); case "u": toggle(1); default: return super.performKeyEquivalent(with: e) }
     return true
   }
   private func bold() {
@@ -188,14 +189,15 @@ final class TextEditing: NSView, NSTextInputClient {
     case "moveToEndOfParagraph:": move(around(to, 3).upperBound, ext)
     case "moveToBeginningOfDocument:", "scrollToBeginningOfDocument:": move(0, ext)
     case "moveToEndOfDocument:", "scrollToEndOfDocument:": move(model.chars.count, ext)
-    case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:": erase(to: beside(to, -1))
+    case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:": if !leaveList(anywhere: false) { erase(to: beside(to, -1)) }
     case "deleteForward:": erase(to: beside(to, 1))
     case "deleteWordBackward:": erase(to: word(to, -1))
     case "deleteWordForward:": erase(to: word(to, 1))
     case "deleteToBeginningOfLine:", "deleteToBeginningOfParagraph:": erase(to: edge(-1))
     case "deleteToEndOfLine:", "deleteToEndOfParagraph:": erase(to: edge(1))
-    case "insertNewline:", "insertLineBreak:", "insertNewlineIgnoringFieldEditor:": put("\n", in: selection, "")
-    case "insertTab:", "insertTabIgnoringFieldEditor:": put("\t", in: selection, "")
+    case "insertNewline:", "insertLineBreak:", "insertNewlineIgnoringFieldEditor:": if !leaveList(anywhere: true) { put("\n", in: selection, "") }
+    case "insertTab:", "insertTabIgnoringFieldEditor:": if model.list(selection) != 0 { change(.indent(1)) } else { put("\t", in: selection, "") }
+    case "insertBacktab:": if model.list(selection) != 0 { change(.indent(-1)) }
     case "cancelOperation:": finish()
     default: break }
   }
@@ -207,6 +209,7 @@ final class TextEditing: NSView, NSTextInputClient {
   private func target(_ r: NSRange) -> Range<Int> { r.location != NSNotFound ? narrow(r.location)..<narrow(r.location + r.length) : marked ?? selection }
   func insertText(_ s: Any, replacementRange r: NSRange) {
     let t = plain(s).replacingOccurrences(of: "\r", with: "\n"), at = target(r); guard !t.unicodeScalars.contains(where: { $0.value < 32 && $0 != "\n" && $0 != "\t" || (0xF700...0xF8FF).contains($0.value) }) else { return }
+    if t == " ", marked == nil, startList() { return }
     let was = marked != nil; marked = nil; put(t, in: at, was ? "compose" : t == " " || !selection.isEmpty ? "" : "type"); if t == " " { lastKind = "type" }
   }
   func setMarkedText(_ s: Any, selectedRange q: NSRange, replacementRange r: NSRange) {
@@ -223,6 +226,29 @@ final class TextEditing: NSView, NSTextInputClient {
   func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
   func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { window?.convertToScreen(convert(layout.caret(narrow(r.location)).applying(onView), to: nil)) ?? .zero }
   func characterIndex(for p: NSPoint) -> Int { guard let w = window else { return NSNotFound }; return wide(layout.position(at: convert(w.convertPoint(fromScreen: p), from: nil).applying(onView.inverted()))) }
+}
+
+extension TextChange { /// For whole paragraphs: with only a caret it is about the one the caret is in.
+  var isParagraph: Bool { switch self { case .list, .indent: return true; default: return false } } }
+extension TextEditing {
+  /// Any other change to the text or the selected letters, as one step back.
+  func alter(_ f: (Scene, inout TextModel, Range<Int>?) throws -> Void) {
+    guard let g = editor.engine else { return }; note(""); var m = model
+    do { try g.sync { try f(g.scene, &m, selection.isEmpty ? nil : selection) } } catch { if let r = error as? Refusal { editor.say(r) } else { NSSound.beep() }; return }
+    model = m; arrange(); moved() }
+  private func toggle(_ line: Int) { change(.decoration(model.looks(selection.isEmpty ? nil : selection).allSatisfy { $0.decoration == line } ? 0 : line)) }
+  private func shortcut(_ e: NSEvent) -> Bool {
+    func list(_ k: Int) { change(.list(model.list(selection) == k ? 0 : k)) }
+    switch e.keyCode { case 7: toggle(2); case 26: list(1); case 28: list(2); default: return false }; return true }   // X, 7 and 8
+  /// Return on an empty item, or Backspace before its first letter, ends the list there.
+  private func leaveList(anywhere: Bool) -> Bool {
+    guard selection.isEmpty, model.list(selection) != 0 else { return false }; let p = around(to, 3)
+    guard anywhere ? p.isEmpty : to == p.lowerBound else { return false }; change(anywhere ? .indent(-1) : .list(0)); return true }
+  /// "- " or "1. " at the start of a paragraph begins a list.
+  private func startList() -> Bool {
+    guard selection.isEmpty, model.list(selection) == 0 else { return false }; let p = around(to, 3), n = to - p.lowerBound; guard n > 0, n < 3 else { return false }
+    let s = String(String.UnicodeScalarView(model.chars[p.lowerBound..<to])), k = s == "-" || s == "*" ? 2 : s == "1." ? 1 : 0; guard k > 0 else { return false }
+    put("", in: p.lowerBound..<to, ""); change(.list(k)); return true }
 }
 
 extension Editor {
@@ -281,7 +307,7 @@ extension Editor {
 }
 extension TextModel {
   /// Why this text can only be viewed, or nil.
-  var untouchable: String? { hasLists ? "Text with bullets or numbers can't be edited yet" : trims ? "Text with trimmed line spacing can't be edited yet" : nil }
+  var untouchable: String? { hasLists ? "Text with quotes or checklists can't be edited yet" : trims ? "Text with trimmed line spacing can't be edited yet" : nil }
 }
 
 // For the test driver

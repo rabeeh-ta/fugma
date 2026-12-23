@@ -1,0 +1,28 @@
+import AppKit
+import FigCodec
+
+extension Driver {
+  /// Test commands for shared styles and text tools. Styles go by their number in the file, never by name.
+  func styling(_ w: [String], _ line: String) -> Double? {
+    func slot(_ s: String) -> StyleSlot { ["text": .text, "fill": .fill, "stroke": .stroke, "effect": .effect][s] ?? .fill }
+    func see() { let p = editor.stylePanel, d = StyleDesk.of(editor); log += "   styles: \(p?.report ?? "no panel") | \(d.map { d in [StyleKind.fill, .text, .effect].map { "\(d.lists[$0]?.count ?? 0)" }.joined(separator: "/") } ?? "") undo \(editor.undo.canUndo)\n" }
+    guard let p = editor.stylePanel else { if w[0] == "styles" { see(); return 0.05 }; return nil }
+    switch w[0] {
+    case "styles": see()
+    case "stylemake": p.make(slot(w[1]), w.dropFirst(2).joined(separator: " "))
+    case "stylepick": p.choose(slot(w[1]), p)
+    case "stylefind": StylePicker.current?.type(w.dropFirst().joined(separator: " ")); log += "   listed \(StylePicker.current?.count ?? -1)\n"
+    case "styleuse": guard let d = StyleDesk.of(editor), let s = d.lists.values.joined().first(where: { $0.node == Int(w[2]) }) else { log += "NO SUCH STYLE\n"; return 0.05 }; p.use(slot(w[1]), s)
+    case "styledetach": p.detach(slot(w[1]))
+    case "styleopen": if let t = p.used(slot(w[1])) { StyleDesk.of(editor)?.open = (t.id, slot(w[1])); editor.rebuild() }
+    case "stylecolor": if let t = p.used(slot(w[1])) { p.change(t, .paint(.color(0, w.dropFirst(2).prefix(3).map { CGFloat(Double($0) ?? 0) }))) }
+    case "stylesize": if let t = p.used(.text) { p.change(t, .text(.size(CGFloat(Double(w[1]) ?? 12)))) }
+    case "styleblur": if let t = p.used(.effect) { p.change(t, .effect(.radius(0, CGFloat(Double(w[1]) ?? 0)))) }
+    case "stylewait":
+      // Until every layer has followed.
+      func again(_ n: Int) { let g = editor.engine, more = g?.sync { g!.scene.stylesPending } ?? false; if !more || n > 400 { let d = StyleDesk.of(editor); log += String(format: "   followed after %.0f ms, %d turns, longest %.1f ms, %d records\n", (d?.took ?? 0) * 1000, d?.turns ?? 0, (d?.worst ?? 0) * 1000, g?.sync { g!.scene.spreadCount.done } ?? 0); held = false } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { again(n + 1) } } }
+      held = true; again(0)
+    default: return nil }
+    return 0.3
+  }
+}
