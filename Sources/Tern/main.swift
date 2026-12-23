@@ -36,9 +36,14 @@ final class FileCard: Control {
       let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named
       detail = [v.contentModificationDate.map { "Edited " + f.localizedString(for: min($0, Date()), relativeTo: Date()) }, v.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: "  ·  ") }
     DispatchQueue.global(qos: .userInitiated).async {
-      let last = LastView.base(u).flatMap { NSImage(contentsOf: $0.appendingPathExtension("png")) }
-      let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap { NSImage(data: $0) }
+      let last = LastView.base(u).flatMap { try? Data(contentsOf: $0.appendingPathExtension("png")) }.flatMap(Self.unpacked)
+      let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap(Self.unpacked)
       DispatchQueue.main.async { self.picture = im; self.needsDisplay = true } }
+  }
+  /// The same picture, unpacked. Done away from the main thread, which would otherwise unpack a whole window while it draws the card.
+  private static func unpacked(_ d: Data) -> NSImage? {
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let c = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary), let size = NSImage(data: d)?.size else { return NSImage(data: d) }
+    return NSImage(cgImage: c, size: size)
   }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: 268, height: 214) }
@@ -561,11 +566,11 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     Later.cancel("reveal")
     quiet = true; defer { quiet = false }
     guard let n else { layers.deselectAll(nil); return }
-    var opened = Set<ObjectIdentifier>(); let l = n === canvas.selected ? picked : [n]
+    var opened = Set<ObjectIdentifier>(), shut: [Node] = []; let l = n === canvas.selected ? picked : [n]
     for m in l { var chain: [Node] = [], k = m.parent; while let q = k, !opened.contains(ObjectIdentifier(q)) { chain.append(q); opened.insert(ObjectIdentifier(q)); k = q.parent }
-      let shut = chain.reversed().filter { $0 !== canvas.page && !layers.isItemExpanded($0) }
-      // In one go, so the rows in view are made one time.
-      if !shut.isEmpty { NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; layers.beginUpdates(); for q in shut { layers.expandItem(q) }; layers.endUpdates(); NSAnimationContext.endGrouping() } }
+      shut += chain.reversed().filter { $0 !== canvas.page && !layers.isItemExpanded($0) } }
+    // In one go for all of them, so the rows in view are made one time.
+    if !shut.isEmpty { NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; layers.beginUpdates(); for q in shut { layers.expandItem(q) }; layers.endUpdates(); NSAnimationContext.endGrouping() }
     let rows = IndexSet(l.map { layers.row(forItem: $0) }.filter { $0 >= 0 }); if rows != layers.selectedRowIndexes { layers.selectRowIndexes(rows, byExtendingSelection: false) }
     let r = layers.row(forItem: n); if r >= 0 { layers.scrollRowToVisible(r) }
   }

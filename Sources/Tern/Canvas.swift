@@ -134,8 +134,9 @@ final class Canvas: NSView {
     if need.allSatisfy({ tiles[$0] != nil && !stale.contains($0) }) { for k in Array(tiles.keys) where !hold.contains(k) && k.level != level && k.level != rough && k.level != wide { drop(k) } }
     if tiles.count > budget { for k in tiles.keys.filter({ !hold.contains($0) }).map({ ($0, away($0)) }).sorted(by: { $0.1 > $1.1 }).prefix(tiles.count - budget).map(\.0) { drop(k) } }
   }
-  /// Pictures made for tests draw layers in the order they were added, not by height as the screen does.
-  func inOrder() { CATransaction.begin(); CATransaction.setDisableActions(true); world.sublayers = world.sublayers?.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }.map(\.element); CATransaction.commit() }
+  /// Pictures made for tests draw layers in the order they were added, not by height as the screen does. Squares of one height share a pixel at
+  /// their edges, so they are put in order too: otherwise the picture depends on which one was drawn first.
+  func inOrder() { CATransaction.begin(); CATransaction.setDisableActions(true); world.sublayers = world.sublayers?.enumerated().sorted { ($0.element.zPosition, $0.element.position.y, $0.element.position.x, $0.offset) < ($1.element.zPosition, $1.element.position.y, $1.element.position.x, $1.offset) }.map(\.element); CATransaction.commit() }
   /// Every square that is held, for tests.
   var held: String { tiles.sorted { ($0.key.level, $0.key.y, $0.key.x) < ($1.key.level, $1.key.y, $1.key.x) }.map { k, l in "\(k.level):\(k.x),\(k.y) \((l.contents as? IOSurface).map { "\($0.width)" } ?? "?") z\(Int(l.zPosition))\(l.superlayer === world ? "" : " OUT")\(stale.contains(k) ? " old" : "")\(needed.contains(k) ? " in view" : "")" }.joined(separator: " | ") }
   /// Share of the view that shows the design at all, and share that is sharp. For tests.

@@ -18,7 +18,7 @@ enum Prefs {
 
 /// The settings, opened from the button at the end of the tab strip or with ⌘,
 final class SettingsSheet: NSView {
-  private static let wide: CGFloat = 400
+  private static let wide: CGFloat = 440
   private var y: CGFloat = 14, lines: [CGFloat] = []
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
@@ -94,7 +94,7 @@ extension Editor {
     return [side(left, leftWide, "leftWidth", 200, 1), side(right, rightWide, "rightWidth", 260, -1)] }
   /// The design stays where it is on screen while a panel gets wider or narrower.
   func widen(_ c: NSLayoutConstraint, _ key: String, _ to: CGFloat?) {
-    let other: NSLayoutConstraint = c === leftWide ? rightWide : leftWide, most = min(520, max(Self.usual, (root?.bounds.width ?? 1200) - other.constant - 300)), w = min(to ?? Self.usual, most).rounded(); Prefs.keep(key, to == nil ? nil : w); guard w != c.constant else { return }
+    let other: NSLayoutConstraint = c === leftWide ? rightWide : leftWide, most = min(520, max(Self.usual, (root?.bounds.width ?? 1200) - other.constant - 300)), w = min(max(to ?? Self.usual, c === leftWide ? 200 : Self.usual), most).rounded(); Prefs.keep(key, to == nil ? nil : w); guard w != c.constant else { return }
     let was = canvas.convert(NSPoint.zero, to: nil); c.constant = w; root?.layoutSubtreeIfNeeded(); let now = canvas.convert(NSPoint.zero, to: nil)
     canvas.origin.x += (now.x - was.x) / canvas.zoom; canvas.origin.y -= (now.y - was.y) / canvas.zoom; canvas.arrange() }
 }
