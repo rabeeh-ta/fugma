@@ -10,7 +10,7 @@
 | Pages, shadows, gradients, lines and arrows | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Shortcuts, wording, saving when closing, the name Fugma, new icon | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Damaged files, keyboard use, fewer pauses | Combined and passing every test that needs no window; waiting for the screen session | No |
-| Frames that grow with their contents | Finishing | No |
+| Frames that grow with their contents | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Editing inside component copies | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Landing page | Live at rabeeh-ta.github.io/fugma | Yes |
 | Faster SVG and PDF export | Combined and passing every test that needs no window; waiting for the screen session | No |
