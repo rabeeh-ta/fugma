@@ -13,7 +13,7 @@ brew install zstd
 ./build-app.sh
 ```
 
-The app is written to the `build` folder. It is still called Tern.app there, its old working name.
+The app is written to `build/Fugma.app`. Parts of the code still use its old working name, Tern.
 
 ## Status
 

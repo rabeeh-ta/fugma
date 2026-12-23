@@ -4,7 +4,7 @@ import FigCodec
 /// Test driver. TERN_DRIVE=/path/script sends ordinary mouse and key events through the app's own event queue,
 /// so hit-testing, focus, menus and field editing all run as they do for a person. Results go to <script>.log.
 final class Driver {
-  let editor: Editor, base: String; var lines: [String], log = "", last = Date(), worst = 0.0, beat: Timer?, held = false, stalls = Stalls(), used = 0.0, work = 0.0
+  let editor: Editor, base: String; var lines: [String], log = "", last = Date(), worst = 0.0, beat: Timer?, held = false, seeks = 0, stalls = Stalls(), used = 0.0, work = 0.0
   init?(_ e: Editor) {
     guard let p = ProcessInfo.processInfo.environment["TERN_DRIVE"], let s = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
     editor = e; base = p; lines = Self.unroll(s.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") })
@@ -46,7 +46,8 @@ final class Driver {
     case "menu": log += "menu: " + (editor.canvas.selected.map { editor.menu($0).items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: ", ") } ?? "nothing selected") + "\n"
     case "probe": let v = editor.window.contentView!, h = v.hitTest(at(w[1], w[2])); log += "probe: hit=\(h.map { String(describing: type(of: $0)) } ?? "nil") tool=\(editor.canvas.shape ?? "move") hand=\(editor.canvas.hand) key=\(editor.window.isKeyWindow) active=\(NSApp.isActive) children=\(editor.canvas.selected?.parent?.children.count ?? -1)\n"
     case "text": log += editor.textReport() + "\n"
-    case "seek": if !editor.seek(Int(w[1])!) { lines.insert(line, at: 0) }; pause = 0.5
+    case "seek":   // tries for 10 seconds: a layer that isn't on the page would never be found
+      if editor.seek(Int(w[1])!) { seeks = 0 } else if seeks < 20 { seeks += 1; lines.insert(line, at: 0) } else { seeks = 0; log += "NOT FOUND layer \(w[1])\n" }; pause = 0.5
     case "away": NSApp.deactivate()
     case "theme": NSApp.appearance = NSAppearance(named: w[1] == "dark" ? .darkAqua : .aqua)
     case "rows":

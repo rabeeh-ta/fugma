@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds build/Tern.app
+# Builds build/Fugma.app
 set -e
 cd "$(dirname "$0")"
 swift build -c release -j 3 --product Tern
 swift build -c release -j 3 --product tern-mcp
-A=build/Tern.app/Contents; mkdir -p "$A/MacOS" "$A/Resources"
+A=build/Fugma.app/Contents; mkdir -p "$A/MacOS" "$A/Resources"
 # The icon is drawn in code, and only again when that code changes.
 [ "$A/Resources/Tern.icns" -nt assets/icon.swift ] || swift assets/icon.swift "$A/Resources/Tern.icns"
 cp .build/release/Tern "$A/MacOS/Tern"; strip -x "$A/MacOS/Tern"
@@ -18,4 +18,4 @@ cat > "$A/Info.plist" <<'P'
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Design file</string><key>CFBundleTypeExtensions</key><array><string>fig</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string></dict></array>
 </dict></plist>
 P
-codesign --force -s - build/Tern.app
+codesign --force -s - build/Fugma.app

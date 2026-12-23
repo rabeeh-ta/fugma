@@ -44,25 +44,25 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [x] Snapping and alignment guides
 - [x] Copy, cut and paste, also between files
 - [x] Group, ungroup, frame selection
-- [ ] Effects editing, gradients editing, line tool
+- [x] Effects editing, gradients editing, line tool
 - [x] Auto layout editing with reflow
-- [ ] Edit layers inside component instances
+- [x] Edit layers inside component instances
 - [x] Drag to reorder and change parent in the layer list
-- [ ] Add, rename and delete pages
+- [x] Add, rename and delete pages
 
 ## 6. Interface polish
 - [x] Component library merged: light and dark themes, colour picker, searchable dropdown, icons for opacity and corners
 - [x] Menus and pickers stay inside the window; picker can be dragged
 - [x] Right-click menu in the app's own style
 - [x] App icon
-- [ ] Shortcut sheet, tooltips with shortcuts
+- [x] Shortcut sheet, tooltips with shortcuts
 - [x] Clear messages for damaged, unsupported or very large files
 - [ ] VoiceOver and full keyboard check
 
 ## 7. Trust
 - [x] Autosave edits so a crash loses nothing
 - [ ] Exported file imports into Figma (needs an upload; only if asked)
-- [ ] Damaged-file tests for the reader
+- [x] Damaged-file tests for the reader
 
 ## Left out on purpose
 AI features, prototyping, comments, sharing, live collaboration, plugins, pen tool, building components.
