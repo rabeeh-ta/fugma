@@ -555,11 +555,11 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     Later.cancel("reveal")
     quiet = true; defer { quiet = false }
     guard let n else { layers.deselectAll(nil); return }
-    var opened = Set<ObjectIdentifier>(); let l = n === canvas.selected ? picked : [n]
+    var opened = Set<ObjectIdentifier>(), shut: [Node] = []; let l = n === canvas.selected ? picked : [n]
     for m in l { var chain: [Node] = [], k = m.parent; while let q = k, !opened.contains(ObjectIdentifier(q)) { chain.append(q); opened.insert(ObjectIdentifier(q)); k = q.parent }
-      let shut = chain.reversed().filter { $0 !== canvas.page && !layers.isItemExpanded($0) }
-      // In one go, so the rows in view are made one time.
-      if !shut.isEmpty { NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; layers.beginUpdates(); for q in shut { layers.expandItem(q) }; layers.endUpdates(); NSAnimationContext.endGrouping() } }
+      shut += chain.reversed().filter { $0 !== canvas.page && !layers.isItemExpanded($0) } }
+    // In one go for all of them, so the rows in view are made one time.
+    if !shut.isEmpty { NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; layers.beginUpdates(); for q in shut { layers.expandItem(q) }; layers.endUpdates(); NSAnimationContext.endGrouping() }
     let rows = IndexSet(l.map { layers.row(forItem: $0) }.filter { $0 >= 0 }); if rows != layers.selectedRowIndexes { layers.selectRowIndexes(rows, byExtendingSelection: false) }
     let r = layers.row(forItem: n); if r >= 0 { layers.scrollRowToVisible(r) }
   }
