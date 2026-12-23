@@ -144,7 +144,8 @@ extension Scene {
   public func restore(_ n: Node, _ s: Snapshot) { doc.edits[s.home] = s.bytes; cache[s.home] = s.cached; tables[s.home] = nil; reshaped[s.home] = nil; n.p = s.shown; n.dirty(); if let h = s.host { try? renew(h) } }
 
   /// Writes a complete new .fig. Images are copied from the source archive unchanged.
-  public func export(from src: Archive, to url: URL, changes: FigDocument.Changes? = nil) throws {
+  public func export(from src: Archive, to place: URL, changes: FigDocument.Changes? = nil) throws {
+    let url = place.resolvingSymlinksInPath()     // the file itself, not a link to it
     // Written piece by piece beside the target, then moved into place, so a large file never sits in memory or half finished.
     let fm = FileManager.default, dirURL = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true), temp = dirURL.appendingPathComponent("export.fig")
     defer { try? fm.removeItem(at: dirURL) }

@@ -51,16 +51,22 @@ public final class SavedWork {
     if c.blobs.count < last.blobs.count { out += Self.part("b", c.blobs.count, Data()) }
     if c.added != last.added { out += Self.part("A", c.added, Data()) }
     for (n, d) in images where last.images[n] == nil { let k = Data(n.utf8); out += Self.part("P", k.count, k + d) }
-    guard !out.isEmpty else { return 0 }
+    // Going back to how the design was opened is a change too, once it has been saved in between.
+    guard !out.isEmpty || (handle == nil && info.saved != nil) else { return 0 }
     let now = Date(); out += Self.part("D", 0, withUnsafeBytes(of: now.timeIntervalSince1970) { Data($0) })
     let next = State(edits: c.edits, added: c.added, blobs: c.blobs, images: images, date: now)
     if handle == nil { try start(next); last = next; return size }
     // Old versions of layers pile up; once they are most of the file, write it afresh.
     if size + out.count > 8 << 20, size + out.count > next.bytes * 3 { try start(next); last = next; return size }
-    let b = Self.batch(out); try handle!.write(contentsOf: b); size += b.count; last = next; return b.count
+    let b = Self.batch(out); do { try handle!.write(contentsOf: b) } catch {
+      // Half a batch would hide everything written after it. Without a clean end, the next save starts a new file.
+      do { try handle!.truncate(atOffset: UInt64(size)); try handle!.seekToEnd() } catch { handle = nil }; throw error }
+    size += b.count; last = next; return b.count
   }
   private func start(_ s: State) throws {
     let fm = FileManager.default; try fm.createDirectory(at: Self.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    // Work that goes on from before a save fits nothing but the version that is open, so without a copy of that it would be worthless.
+    if info.saved != nil, let a = source { let to = Self.copy(of: file); if !fm.fileExists(atPath: to.path) { try a.d.write(to: to, options: .atomic); chmod(to.path, 0o600) }; needsCopy = nil }
     let temp = file.appendingPathExtension("new"); try? fm.removeItem(at: temp); guard fm.createFile(atPath: temp.path, contents: nil, attributes: [.posixPermissions: 0o600]), let h = Self.lock(temp) else { throw CocoaError(.fileWriteUnknown) }
     var p = Self.part("I", 0, try JSONEncoder().encode(info)); p += Self.part("A", s.added, Data())
     let first = Self.magic + Self.batch(p); try h.write(contentsOf: first); size = first.count
@@ -72,9 +78,7 @@ public final class SavedWork {
     o += Self.part("D", 0, withUnsafeBytes(of: s.date.timeIntervalSince1970) { Data($0) }); try send(true)
     try h.synchronize(); guard rename(temp.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }; handle = h
     // A copy of the design as it is now shares its space on disk with the original until one of them changes.
-    if let u = needsCopy { needsCopy = nil; let to = Self.copy(of: file); if clonefile(u.path, to.path, 0) == 0 { chmod(to.path, 0o600); if (try? Archive(to))?.version != info.version { try? fm.removeItem(at: to) } }
-      // The file on disk has moved on, so the copy comes from the one that is still open.
-      if info.saved != nil, !fm.fileExists(atPath: to.path), let a = source { try? a.d.write(to: to, options: .atomic); chmod(to.path, 0o600) } }
+    if let u = needsCopy { needsCopy = nil; let to = Self.copy(of: file); if clonefile(u.path, to.path, 0) == 0 { chmod(to.path, 0o600); if (try? Archive(to))?.version != info.version { try? fm.removeItem(at: to) } } }
   }
   /// Puts the work away for the next time the design is opened. It is safely on disk when this returns. Nothing can be added to it afterwards.
   public func keep() throws {
@@ -86,6 +90,12 @@ public final class SavedWork {
   public static func delete(_ f: URL) { try? FileManager.default.removeItem(at: f); try? FileManager.default.removeItem(at: copy(of: f)) }
 
   // MARK: Reading
+  /// Designs that work was left for or is being kept for right now, and when the work was last written.
+  public static var designs: [String: Date] {
+    var out: [String: Date] = [:]; for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where f.pathExtension == "work" {
+      if let (i, _, _) = try? read(f, infoOnly: true) { let d = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast; out[i.path] = max(out[i.path] ?? .distantPast, d) } }
+    return out }
+  public static func waiting(for u: URL) -> Bool { designs[u.path] != nil }
   /// Everything up to the first damaged batch, and how many bytes that is. A state counts once its date has arrived.
   static func read(_ u: URL, infoOnly: Bool = false) throws -> (Info, State, Int) {
     let d = try Data(contentsOf: u, options: .mappedIfSafe); guard d.starts(with: magic) else { throw FigError.badHeader }
@@ -117,9 +127,9 @@ public final class SavedWork {
   public static func find(_ design: URL, _ a: Archive) -> [Found] {
     guard let l = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
     return l.filter { $0.pathExtension == "work" }.compactMap { f -> Found? in
-      guard let (i, _, _) = try? read(f, infoOnly: true), i.path == design.path || i.version == a.version, let h = lock(f) else { return nil }
-      try? h.close(); guard let (_, s, _) = try? read(f), !s.edits.isEmpty else { return nil }
-      let follows = i.version != a.version && i.path == design.path && i.saved == a.version && FileManager.default.fileExists(atPath: copy(of: f).path)
+      guard let (i, _, _) = try? read(f, infoOnly: true), i.path == design.path || i.version == a.version || i.saved == a.version, let h = lock(f) else { return nil }
+      try? h.close(); guard let (_, s, _) = try? read(f), !s.edits.isEmpty || (i.saved != nil && s.date > .distantPast) else { return nil }
+      let follows = i.version != a.version && i.saved == a.version && FileManager.default.fileExists(atPath: copy(of: f).path)
       return Found(file: f, info: i, date: s.date, layers: s.edits.count, fits: i.version == a.version, kept: s.kept, follows: follows) }.sorted { $0.date > $1.date }
   }
 }

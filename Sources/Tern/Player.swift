@@ -14,7 +14,7 @@ final class Player: NSView {
   private struct Mark { let key: Stage.Key?; weak var node: Node?; func same(_ o: Mark) -> Bool { key != nil ? key == o.key : node != nil && node === o.node } }
   private struct Held { let mark: Mark, back: Int, to: Int }
 
-  let engine: Engine, page: Int; private(set) var now: Screen!
+  let engine: Engine, ground: Int; private(set) var now: Screen!
   private let bar = NSView(), area = TopView(), touch = PlayTouch(), title: Button, back: Button, hints = CAShapeLayer(), name = NSTextField(labelWithString: "")
   private var ready: [Screen] = [], clock = 0, past: [Int] = [], first: Int, waits: [Timer] = [], moving = 0
   private var inside: [(mark: Mark, links: [Link])] = [], hovering: [Held] = [], pressing: [Held] = [], pressed: [Mark] = [], last: CGPoint?, linked = false
@@ -23,7 +23,7 @@ final class Player: NSView {
   private(set) var story = "", stateTimes: [Double] = [], switchTimes: [Double] = []
 
   init(_ g: Engine, page p: Int, screen i: Int, starts s: [Start]) throws {
-    engine = g; page = p; first = i; starts = s; var go: () -> Void = {}, menu: () -> Void = {}
+    engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, menu: () -> Void = {}
     back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; title = Button("Start", icon: "flag", .ghost, help: "Where to start") { menu() }
     super.init(frame: .zero); go = { [weak self] in self?.goBack() }; menu = { [weak self] in self?.chooseStart() }
     fill(UI.c(20, 20, 22)); bar.fill(UI.panel); area.fill(UI.c(20, 20, 22)); area.layer?.masksToBounds = true
@@ -50,7 +50,7 @@ final class Player: NSView {
   // MARK: Screens
   private func make(_ i: Int) throws -> Screen {
     clock += 1
-    let st = try engine.sync { try Stage(engine.scene, screen: i, ground: engine.scene.pages[page]) }, c = Canvas(frame: area.bounds)
+    let st = try engine.sync { guard engine.scene.pages.contains(ground) else { throw FigError.truncated }; return try Stage(engine.scene, screen: i, ground: ground) }, c = Canvas(frame: area.bounds)
     c.autoresizingMask = [.width, .height]; c.budget = 48; c.names.hidden = true; c.isHidden = true; c.engine = engine; c.page = st.page; c.only = CGRect(origin: .zero, size: st.size); area.addSubview(c, positioned: .below, relativeTo: touch)
     let s = Screen(st, c); s.used = clock; ready.append(s); if area.bounds.width > 10 { settle(s) }
     while ready.count > 4, let k = ready.indices.filter({ ready[$0] !== now && ready[$0] !== s }).min(by: { ready[$0].used < ready[$1].used }) { drop(ready[k]) }
@@ -76,7 +76,7 @@ final class Player: NSView {
 
   /// The new screen is on show: look for what can be used on it, a little at a time, and get ready for where it leads.
   private func arrived(_ s: Screen) {
-    s.start = Date(); s.touched = false; inside = []; hovering = []; pressing = []; name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; back.isEnabled = !past.isEmpty; back.isOn = !past.isEmpty
+    s.start = Date(); inside = []; hovering = []; pressing = []; name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; back.isEnabled = !past.isEmpty; back.isOn = !past.isEmpty
     waits.forEach { $0.invalidate() }; waits = []; if s.looked { for q in s.spots { arm(q.node, q.links, s) } } else { look(s) }
     if let p = last { move(p) }; NSAccessibility.post(element: self, notification: .layoutChanged) }
   private func look(_ s: Screen) {
@@ -121,7 +121,7 @@ final class Player: NSView {
     switch a.curve { case "LINEAR": return CAMediaTimingFunction(name: .linear); case "IN_CUBIC", "EASE_IN": return CAMediaTimingFunction(name: .easeIn); case "INOUT_CUBIC": return CAMediaTimingFunction(name: .easeInEaseOut); case "OUT_CUBIC": return CAMediaTimingFunction(name: .easeOut); case "OUT_BACK_CUBIC": return CAMediaTimingFunction(controlPoints: 0.45, 1.45, 0.8, 1)
     default: return CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1) } }      // springs, without the swing
   func goBack() { guard let i = past.popLast() else { NSSound.beep(); return }; go(i, remember: false, asLeft: true) }
-  func restart(at i: Int? = nil) { if let i { first = i }; past = []; if now.stage.index == first { now.touched = true; let old = now!; guard let s = try? make(first) else { return }; now = s; settle(s); s.canvas.isHidden = false; drop(old); arrived(s) } else { go(first, remember: false) } }
+  func restart(at i: Int? = nil) { moving += 1; if let i { first = i }; past = []; if now.stage.index == first { now.touched = true; let old = now!; guard let s = try? make(first) else { return }; now = s; settle(s); s.canvas.isHidden = false; drop(old); arrived(s) } else { go(first, remember: false) } }
   private func chooseStart() { MenuList.show([.header("Start from")] + starts.map { s in MenuEntry(s.name, checked: s.screen == first) { [weak self] in self?.restart(at: s.screen) } }, from: title.bounds, in: title) }
   func toggleSize() { actual.toggle(); sizer.title = actual ? "Fit window" : "Actual size"; for s in ready { settle(s) }; hints.opacity = 0 }
   func close() { waits.forEach { $0.invalidate() }; waits = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
@@ -216,6 +216,12 @@ final class Player: NSView {
     case 126, 116: scroll(now, to: now.canvas.origin.y - now.canvas.visiblePage.height * (e.keyCode == 126 ? 0.15 : 0.85))
     default: switch e.charactersIgnoringModifiers?.lowercased() { case "r": restart(); case "f": toggleSize(); case "l": flash(2); default: return false } }
     return true }
+  /// Every key pressed in the window while a prototype plays comes here first: nothing may reach the design behind it.
+  func takes(_ e: NSEvent) -> Bool {
+    let r = window?.firstResponder; if r !== touch, let c = r as? Control, c.isDescendant(of: bar), [36, 48, 49, 76].contains(e.keyCode), !e.modifierFlags.contains(.command) { return false }     // a button in the bar
+    if e.modifierFlags.contains(.command) { return PlayTouch.swallows(e) }
+    if r !== touch { window?.makeFirstResponder(touch) }; if e.keyCode == 48 { return false }
+    _ = key(e); return true }
   var isReady: Bool { now.canvas.idle }
   var kept: [Int] { ready.map(\.stage.index) }
 }
@@ -237,7 +243,8 @@ final class PlayTouch: NSView {
   override func keyDown(with e: NSEvent) { if player?.key(e) != true { super.keyDown(with: e) } }
   /// Shortcuts of the editor would change the design behind the prototype. Only those for the app and the window go through.
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
-    guard player != nil, e.modifierFlags.contains(.command) else { return false }; return !["q", "h", "m", "w", "`", ","].contains(e.charactersIgnoringModifiers?.lowercased() ?? "") }
+    player != nil && e.modifierFlags.contains(.command) && Self.swallows(e) }
+  static func swallows(_ e: NSEvent) -> Bool { !["q", "h", "m", "w", "`", ","].contains(e.charactersIgnoringModifiers?.lowercased() ?? "") }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .group }
   override func accessibilityLabel() -> String? { "Prototype" }
@@ -245,6 +252,8 @@ final class PlayTouch: NSView {
 
 extension Browser {
   /// Plays from the selected screen, or from where the designer lets the prototype start.
+  /// Menu items that leave the design alone.
+  static let whilePlaying: Set<Selector> = [#selector(closeTab), #selector(nextTab), #selector(previousTab), #selector(reopenTab), #selector(Editor.browse), #selector(Editor.newDesign), #selector(Editor.light), #selector(Editor.dark), #selector(Editor.system)]
   @objc func play() { start(playing: nil) }
   func start(playing from: Int?) {
     guard player == nil, showing == nil, editor.ready, let g = editor.engine, let r = editor.root, let page = editor.canvas.page, session?.problem == nil else { if player == nil { NSSound.beep() }; return }

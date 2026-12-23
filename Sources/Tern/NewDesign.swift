@@ -9,6 +9,11 @@ enum Drafts {
     let dir = folder.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let u = dir.appendingPathComponent(name + ".fig"); try Blank.write(to: u); return u }
+  /// Left behind with work in them, newest first.
+  static var waiting: [URL] {
+    let fm = FileManager.default, l = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }.filter { $0.pathExtension == "fig" }.map(\.standardizedFileURL)
+    guard !l.isEmpty else { return [] }; let open = SavedWork.designs
+    return l.compactMap { u in open[u.path].map { (u, $0) } }.sorted { $0.1 > $1.1 }.map(\.0) }
   /// Every new design has a folder to itself, which goes with it.
   static func drop(_ u: URL) { guard has(u) else { return }; let dir = u.standardizedFileURL.deletingLastPathComponent(); guard dir.path != folder.path else { return }; try? FileManager.default.removeItem(at: dir) }
 }
@@ -19,7 +24,7 @@ extension Session {
 
 extension Browser {
   @objc func newDesign() {
-    let used = Set(sessions.map(\.title) + Recent.all.filter(Drafts.has).map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
+    let used = Set(sessions.map(\.title) + Drafts.waiting.map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
     while used.contains(name) { name = "Untitled \(n)"; n += 1 }
     do { open(try Drafts.make(name)) } catch { NSAlert(error: error).runModal() }
   }
@@ -42,18 +47,23 @@ extension Editor {
     guard s.own else { export(); return }; endTrial()
     guard s.exporting == 0 else { NSSound.beep(); return }
     if s.draft { saveAs(s, then); return }
+    // The folder was moved or thrown away: ask for a new place.
+    if !FileManager.default.fileExists(atPath: s.url.path) { saveAs(s, then); return }
     guard unsaved else { if let r = root { Toast.show("Everything is saved", .done, in: r) }; then?(); return }
     // Something else wrote to the file since it was opened: never replace that without asking.
     if let now = Session.stamp(s.url), let was = s.stamp, now != was {
       let a = NSAlert(); a.messageText = "“\(s.title)” was changed outside \(appName)"; a.informativeText = "Saving here replaces that version with yours."
       a.addButton(withTitle: "Save a Copy…"); a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Replace").hasDestructiveAction = true
-      switch a.runModal() { case .alertFirstButtonReturn: saveAs(s, then); return; case .alertThirdButtonReturn: break; default: return } }
+      switch a.runModal() { case .alertFirstButtonReturn: saveAs(s, then); return; case .alertThirdButtonReturn: guard browser.session === s else { return }; default: return } }
     write(to: s.url, saving: true, then: then)
   }
   private func saveAs(_ s: Session, _ then: (() -> Void)?) {
     let p = NSSavePanel(); p.allowedContentTypes = [figType]; p.nameFieldStringValue = s.title + ".fig"
     guard p.runModal() == .OK, let out = p.url else { return }
+    guard browser.session === s else { NSSound.beep(); return }     // another design came to the front meanwhile
     guard free(out, for: s) else { return }
+    if FileManager.default.fileExists(atPath: out.path), let z = try? Archive(out), !z.own {
+      let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” was not made in \(appName)"; a.informativeText = "\(appName) never replaces a designer’s file. Choose a different name."; a.runModal(); return }
     write(to: out, saving: true, then: then)
   }
   /// Another open design must not lose its file.
@@ -65,10 +75,10 @@ extension Editor {
   /// The design has a file now, or a newer one.
   func saved(_ s: Session, _ out: URL, _ version: String?) {
     let old = s.url; s.url = out.standardizedFileURL; s.stamp = Session.stamp(out); s.savedAs = version
-    if old.path != s.url.path { Drafts.drop(old) }; Recent.add(s.url)
+    Recent.add(s.url)
     if browser.session === s { url = s.url; window.title = s.title }
     // Work since the save started belongs to the new version.
-    safety.forget(s); if browser.session === s { safety.changed() }; browser.showTabs()
+    safety.renew(s); if old.path != s.url.path { safety.dropDraft(old) }; browser.showTabs()
   }
 
   // Ready sizes for a first screen

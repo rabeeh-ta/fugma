@@ -186,7 +186,7 @@ public final class Node {
   public func dirty() { forgetExtents(); var n: Node? = self; while let k = n { k.stamp &+= 1; n = k.parent } }
   /// Contents from the bottom up. A frame with auto layout can have its first layer on top; layers placed by hand in it keep their turn.
   public func stacked(_ l: [Node]) -> [Node] {
-    guard p.flow?.reversed == true, p.stack == 1 || p.stack == 2, l.count > 1, !l.contains(where: { $0.p.mask == true }) else { return l }
+    guard p.flow?.reversed == true, p.stack == 1 || p.stack == 2, l.count > 1, !l.contains(where: { $0.p.mask == true && $0.p.visible != false }) else { return l }
     var turn = l.filter { $0.p.absolute != true }[...]; return l.map { $0.p.absolute == true ? $0 : turn.removeLast() } }
   public var toPage: CGAffineTransform {
     var t = p.transform ?? .identity, n = parent

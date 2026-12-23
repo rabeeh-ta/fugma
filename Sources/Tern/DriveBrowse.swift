@@ -21,6 +21,7 @@ final class Pinch: NSEvent { var amount: CGFloat = 0, place = NSPoint.zero; over
 extension Driver {
   /// Tests that never show the window, so nobody is disturbed.
   static let hidden = ProcessInfo.processInfo.environment["TERN_HIDDEN_TEST_WINDOW"] != nil && ProcessInfo.processInfo.environment["TERN_DRIVE"] != nil
+  static var asked = 0
   static var smooth: Smooth?
   static var memory: Int { var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }; return Int(i.phys_footprint >> 20) }
   /// Runs one command. nil when it is not a browsing command.
@@ -31,7 +32,7 @@ extension Driver {
     case "save": editor.save(); return 0.3
     case "saveas": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7))), saving: true); return 0.3
     case "screen": if let z = Editor.sizes.first(where: { $0.0 == w[1] }) { editor.addScreen(z.0, z.2) }
-    case "file": log += "   file: \(b.session.map { "\($0.title) own \($0.own) draft \($0.draft)" } ?? "none") button \(editor.keepButton?.title ?? "") drafts \((try? FileManager.default.contentsOfDirectory(atPath: Drafts.folder.path).count) ?? 0) recent \(Recent.all.first?.lastPathComponent ?? "")\n"
+    case "file": log += "   asked \(Driver.asked) file: \(b.session.map { "\($0.title) own \($0.own) draft \($0.draft)" } ?? "none") button \(editor.keepButton?.title ?? "") drafts \((try? FileManager.default.contentsOfDirectory(atPath: Drafts.folder.path).count) ?? 0) recent \(Recent.all.first?.lastPathComponent ?? "")\n"
     case "open": editor.open(URL(fileURLWithPath: String(line.dropFirst(5)))); return 0.02
     case "tab": b.activate(Int(w[1])!); return 0.02
     case "closetab": let i = Int(w[1])!; RunLoop.main.perform { b.close(i) }     // outside the main queue, so the script goes on while an alert is up

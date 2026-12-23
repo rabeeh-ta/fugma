@@ -28,22 +28,29 @@ extension Scene {
     let x = try items("PrototypeAction", a), y = try items("PrototypeAction", b)
     return encoded(list: try y.enumerated().map { k, d in let n = try fields("PrototypeAction", d); guard n["connectionType"] == nil, x.indices.contains(k) else { return d }; return try rewrite("PrototypeAction", x[k], n.mapValues { .some($0) }) }) }
   private func ids(_ i: Int) throws -> [Data] { try list(own(i)["prototypeInteractions"]).compactMap(\.id) }
+  /// What has been read for other layers already. A copy lists its changes for everything inside it, and all states of a component are asked for each copy.
+  final class LinkMemory { fileprivate var changes: [Int: [(path: [GUID], links: Data)]] = [:], states: [Int: [(state: Int, ids: [Data])]] = [:] }
+  private func changes(_ i: Int, _ f: [String: Data]?, _ m: LinkMemory) throws -> [(path: [GUID], links: Data)] {
+    if let l = m.changes[i] { return l }
+    let l = try overrides(f ?? own(i)).compactMap { e in try fields("NodeChange", e.data)["prototypeInteractions"].map { (path: e.path, links: $0) } }; m.changes[i] = l; return l }
+  private func states(_ set: Int, _ m: LinkMemory) throws -> [(state: Int, ids: [Data])] {
+    if let l = m.states[set] { return l }; let l = try inside(set).filter { kind($0) == "SYMBOL" }.map { (state: $0, ids: try ids($0)) }; m.states[set] = l; return l }
 
   /// The links of a layer, with those of its component and what the copies around it change.
   /// `name` gives the id that the copies around a layer know it by.
-  func links(_ n: Node, _ name: (Node) throws -> GUID) throws -> [Link] {
+  func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] {
     let mine = try own(n.index); var out: [Raw] = [], other = Set<Data>()
     if let s = component(of: n) {
       out = try list(own(s)["prototypeInteractions"]); let here = Set(out.compactMap(\.id))
       // A copy repeats the links of the state it was drawn in. They go when another state is shown.
-      for k in setOf(s).map(inside) ?? [] where k != s && kind(k) == "SYMBOL" { other.formUnion(try ids(k)) }; other.subtract(here)
+      if let set = setOf(s) { for k in try states(set, memory) where k.state != s { other.formUnion(k.ids) } }; other.subtract(here)
       try merge(&out, mine["prototypeInteractions"], not: other)
       let names = try selves(s) + (try load(n.index).symbol.flatMap { byGUID[$0] }.map(selves) ?? [])
-      for e in try overrides(mine) where names.contains(e.path) { try merge(&out, fields("NodeChange", e.data)["prototypeInteractions"], not: other) }
+      for e in try changes(n.index, mine, memory) where names.contains(e.path) { try merge(&out, e.links, not: other) }
     } else { out = try list(mine["prototypeInteractions"]) }
     if n.insideInstance {
       var path = [try name(n)], k = n.nearest
-      while let c = k { for e in try overrides(own(c.index)) where e.path == path { try merge(&out, fields("NodeChange", e.data)["prototypeInteractions"], not: other) }; path.insert(try name(c), at: 0); k = c.insideInstance ? c.nearest : nil } }
+      while let c = k { for e in try changes(c.index, nil, memory) where e.path == path { try merge(&out, e.links, not: other) }; path.insert(try name(c), at: 0); k = c.insideInstance ? c.nearest : nil } }
     return try out.compactMap { gone($0) ? nil : try link($0.f) }
   }
   private func number(_ d: Data?) throws -> Double { try d.map { Double(try read($0) { try $0.float() }) } ?? 0 }
@@ -76,5 +83,5 @@ extension Scene {
     look(pages[page], 0); return out.sorted { $0.0.utf8.lexicographicallyPrecedes($1.0.utf8) }.map(\.1)
   }
   /// The screen that a layer is on, for links that lead to something inside one.
-  public func screen(of i: Int) -> Int { var k = i; while let p = parent(k), !["CANVAS", "SECTION"].contains(kind(p)) { k = p }; return k }
+  public func screen(of i: Int) -> Int { var k = i, n = 0; while n < 200, let p = parent(k), !["CANVAS", "SECTION"].contains(kind(p)) { k = p; n += 1 }; return k }
 }
