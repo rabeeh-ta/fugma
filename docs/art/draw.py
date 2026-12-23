@@ -79,13 +79,14 @@ def boy():
         P("M112,-326 L188,-326 C188,-286 160,-276 160,-262 C160,-248 188,-238 188,-198 L112,-198 C112,-238 140,-248 140,-262 C140,-276 112,-286 112,-326 Z", "#fff", 7),
         P("M126,-304 L174,-304 C168,-284 154,-278 150,-266 C146,-278 132,-284 126,-304 Z", GREY, 0), P("M130,-202 L170,-202 L150,-216 Z", GREY, 0),
         L("M102,-330 L198,-330", 13), L("M102,-194 L198,-194", 13), E(140, -224, 19, 15, "#fff", 7),
-        # head
-        P("M-88,-404 C-118,-412 -122,-362 -88,-364 Z", "#fff", 8), P("M88,-404 C118,-412 122,-362 88,-364 Z", "#fff", 8),
-        P("M0,-478 C-66,-478 -92,-430 -88,-376 C-84,-318 -44,-292 0,-292 C44,-292 84,-318 88,-376 C92,-430 66,-478 0,-478 Z"),
-        P("M-92,-412 C-102,-486 -44,-512 6,-510 C24,-528 44,-524 48,-514 C40,-514 38,-506 40,-502 C82,-488 100,-450 92,-412 C70,-440 50,-448 30,-446 C10,-436 -20,-434 -40,-446 C-60,-442 -78,-432 -92,-412 Z", INK, 5),
-        E(-34, -382, 19, 21, "#fff", 6), E(34, -382, 19, 21, "#fff", 6), f'<circle cx="-30" cy="-374" r="7" fill="{INK}"/><circle cx="38" cy="-374" r="7" fill="{INK}"/>',
-        P("M-53,-386 C-48,-410 -20,-410 -15,-386 Z", LIGHT, 5), P("M15,-386 C20,-410 48,-410 53,-386 Z", LIGHT, 5),
-        L("M-50,-352 Q-34,-344 -20,-352", 4), L("M50,-352 Q34,-344 20,-352", 4), L("M-6,-364 Q0,-354 8,-362", 5), L("M-18,-324 Q0,-334 18,-324", 6)])
+        # his head: five stacked shapes, a joke about the family business
+        '<g transform="translate(0,-318) scale(1.36) translate(0,326)">',
+        P("M0,-516 L-38,-516 A38,38 0 0 0 -38,-440 L0,-440 Z", GREY, 8), P("M0,-516 L38,-516 A38,38 0 0 1 38,-440 L0,-440 Z", LIGHT, 8),
+        P("M0,-440 L-38,-440 A38,38 0 0 0 -38,-364 L0,-364 Z", "#fff", 8), E(38, -402, 38, 38, "#fff", 8),
+        P("M0,-364 L-38,-364 A38,38 0 1 0 0,-326 Z", LIGHT, 8),
+        # tired eyes and a small mouth
+        E(-32, -402, 17, 18, "#fff", 5), E(36, -402, 17, 18, "#fff", 5), f'<circle cx="-28" cy="-395" r="6.5" fill="{INK}"/><circle cx="40" cy="-395" r="6.5" fill="{INK}"/>',
+        P("M-49,-405 C-45,-426 -19,-426 -15,-405 Z", GREY, 5), P("M19,-405 C23,-426 49,-426 53,-405 Z", GREY, 5), L("M-52,-334 Q-37,-344 -22,-334", 5), "</g>"])
 save("brothers.svg", G("translate(-138,20) scale(.96)", man, G("translate(500,208) scale(1.06)", head(12, 4))), G("translate(784,938)", boy()))
 
 # 3. everything he carries: a stack of framed drawings, up on one hand
@@ -114,3 +115,9 @@ lens = "".join([L("M612,610 L700,664", 40), L("M618,613 L694,660", 16, GREY), E(
     f'<rect x="444" y="500" width="152" height="106" rx="8" fill="#fff" stroke="{INK}" stroke-width="7"/>', L("M464,526 L536,526", 9, GREY), L("M464,548 L574,548", 6, LIGHT), f'<rect x="506" y="566" width="70" height="26" rx="6" fill="{INK}"/>', L("M432,520 C442,486 466,464 498,456", 7, LIGHT)])
 right = "".join([forearm("translate(790,664) rotate(-78) scale(.8,.5)", -1), fist("translate(738,690) rotate(-66) scale(.74)", 1), cuff("translate(776,662) rotate(-70) scale(.86)")])
 save("inspect.svg", shadow(500, 962, 430), legs(), torso(), f'<rect x="452" y="684" width="96" height="60" fill="{INK}"/>', arms, G("translate(500,218) scale(1.06) rotate(-3)", head(2, 8)), table, sheet, lens, right)
+
+# 5. the logo: a heavy F in blocks, with half his moustache as the middle bar
+def block(x, y, w, h, tl=0, tr=0, br=0, bl=0):
+    return f'<path fill="{INK}" d="M{x+tl},{y} H{x+w-tr} a{tr},{tr} 0 0 1 {tr},{tr} V{y+h-br} a{br},{br} 0 0 1 -{br},{br} H{x+bl} a{bl},{bl} 0 0 1 -{bl},-{bl} V{y+tl} a{tl},{tl} 0 0 1 {tl},-{tl} Z"/>'
+save("logo.svg", block(10, 10, 108, 108, tl=30), block(128, 10, 150, 108, tr=30, br=30), block(10, 128, 108, 108), block(10, 246, 108, 108, br=30, bl=30),
+    f'<path fill="{INK}" d="M128,128 C176,126 206,150 232,178 C252,198 276,190 270,158 C312,196 284,240 236,232 C196,228 156,226 128,236 Z"/>', box="0 0 300 364")
