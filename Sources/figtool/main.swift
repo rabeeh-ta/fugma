@@ -36,6 +36,7 @@ if a.count > 3, a[2] == "endure" { try endure(URL(fileURLWithPath: a[1]), Int(a[
 if a.count > 2, a[2] == "listwait" { try listwait(URL(fileURLWithPath: a[1])) }
 if a.count > 3, a[2] == "tiles" { try Harness(URL(fileURLWithPath: a[1])).open(Int(a[3])!, probe: a.count > 4) }   // figtool file tiles page [probe]
 if a.count > 3, a[2] == "diff" { try compare(a[1], a[3]); exit(0) }   // figtool file diff other
+if a.count > 3, a[2] == "speed" { try speed(URL(fileURLWithPath: a[1]), a[3], a.count > 4 ? Int(a[4])! : 6); exit(0) }   // figtool file speed open|pages|...: see speed.swift
 let zip = try Archive(URL(fileURLWithPath: a[1]))
 guard let canvas = try zip.view("canvas.fig") else { fatalError("no canvas.fig in archive") }
 let doc = try FigDocument(canvas: canvas), scene = try Scene(doc)

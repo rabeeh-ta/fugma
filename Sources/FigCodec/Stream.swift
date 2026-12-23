@@ -1,5 +1,6 @@
 import Foundation
 import CZstd
+import zlib
 
 /// Writing a design out in small pieces, so exporting needs almost no memory of its own.
 extension FigDocument {
@@ -50,23 +51,28 @@ extension FigDocument {
   }
 }
 
+/// Checksums of stored files, worked out ahead of when they are needed.
+private final class Slots: @unchecked Sendable { var v: [Checksum?]; let lock = NSLock(), group = DispatchGroup(); var stopped = false; init(_ n: Int) { v = Array(repeating: nil, count: n) } }
+final class Sums {
+  private let slots: Slots, at: [String: Int]; private var waited = false
+  init(_ a: Archive, _ names: [String]) {
+    let s = Slots(names.count); slots = s; at = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { x, _ in x })
+    DispatchQueue.global(qos: .userInitiated).async(group: s.group) { DispatchQueue.concurrentPerform(iterations: names.count) { i in
+      s.lock.lock(); let quit = s.stopped; s.lock.unlock(); guard !quit, let d = try? a.view(names[i]) else { return }
+      var c = Checksum(); c.add(d); s.lock.lock(); s.v[i] = c; s.lock.unlock() } }
+  }
+  /// nil when there is none, so it has to be worked out now.
+  func take(_ n: String) -> Checksum? { guard let i = at[n] else { return nil }; if !waited { slots.group.wait(); waited = true }; return slots.v[i] }
+  /// Returns once the archive is no longer being read.
+  func stop() { slots.lock.lock(); slots.stopped = true; slots.lock.unlock(); slots.group.wait() }
+}
+
 /// The checksum used in archives, taken a piece at a time.
 struct Checksum {
-  private var v = ~UInt32(0)
-  // Eight tables, so eight bytes are taken at once.
-  private static let t: [UInt32] = {
-    var t: [UInt32] = []
-    for i in 0..<256 { var c = UInt32(i); for _ in 0..<8 { c = c & 1 == 1 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }; t.append(c) }
-    for k in 1..<8 { for i in 0..<256 { let p: UInt32 = t[(k - 1) * 256 + i]; t.append(t[Int(p & 255)] ^ (p >> 8)) } }
-    return t }()
-  var value: Int { Int(~v) }
+  private var v: uLong = 0; private(set) var count = 0
+  var value: Int { Int(v) }
   mutating func add(_ d: Data) { d.withUnsafeBytes { add($0) } }
-  mutating func add(_ b: UnsafeRawBufferPointer) {
-    var c = v, i = 0; let n = b.count
-    Self.t.withUnsafeBufferPointer { t in
-      while i + 8 <= n { let a = b.loadUnaligned(fromByteOffset: i, as: UInt32.self) ^ c, d = b.loadUnaligned(fromByteOffset: i + 4, as: UInt32.self)
-        c = 0; for k in 0..<4 { let s = UInt32(k * 8); c ^= t[(7 - k) * 256 + Int((a >> s) & 255)] ^ t[(3 - k) * 256 + Int((d >> s) & 255)] }
-        i += 8 }
-      while i < n { c = t[Int((c ^ UInt32(b[i])) & 255)] ^ (c >> 8); i += 1 } }
-    v = c }
+  mutating func add(_ b: UnsafeRawBufferPointer) { guard let p = b.baseAddress, b.count > 0 else { return }; v = crc32_z(v, p.assumingMemoryBound(to: UInt8.self), b.count); count += b.count }
+  /// Takes in what comes after this, whose checksum was made on its own.
+  mutating func add(_ o: Checksum) { v = crc32_combine(v, o.v, o.count); count += o.count }
 }

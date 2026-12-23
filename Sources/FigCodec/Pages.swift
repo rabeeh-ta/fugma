@@ -8,7 +8,7 @@ extension Node {
 }
 
 extension Scene {
-  func isPage(_ i: Int) -> Bool { typeNames[heads[i].type] == "CANVAS" }
+  func isPage(_ i: Int) -> Bool { kind(i) == "CANVAS" }
   private var root: GUID { pages.first.map { heads[$0].parent } ?? 0 }
   /// The pages people can see, in order. Read again after a step touches one.
   func findPages() {

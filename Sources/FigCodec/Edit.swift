@@ -155,19 +155,23 @@ extension Scene {
     func send(_ d: Data) throws { try file.write(contentsOf: d); written += d.count }
     func put(_ d: inout Data, _ v: Int, _ n: Int) { for s in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (8 * s))) } }
     let names = Array(src.entries.keys) + Array(src.added.keys)
-    for name in names.sorted(by: { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }) {
+    let order = names.sorted { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }
+    // Pictures are read and summed on other cores while the layers are being packed.
+    let ahead = Sums(src, order.filter { src.entries[$0]?.method == 0 && $0 != "canvas.fig" }); defer { ahead.stop() }
+    for name in order {
       try autoreleasepool {
         let at = written, path = Data(name.utf8); var sum = Checksum(), size = 0
         func common(_ d: inout Data) { put(&d, 20, 2); put(&d, 0x800, 2); put(&d, 0, 2); put(&d, 0, 2); put(&d, 0x5C21, 2); put(&d, sum.value, 4); put(&d, size, 4); put(&d, size, 4); put(&d, path.count, 2); put(&d, 0, 2) }
         func head() -> Data { var h = Data(); put(&h, 0x04034b50, 4); common(&h); h.append(path); return h }
         if name == "canvas.fig" {
           // Its size and checksum are known only once it is written, so the header is filled in afterwards.
-          try send(head()); let start = written, s = try doc.stream(tidied(changes ?? doc.changes)) { try send($0) }; size = s.size
-          var n = Data(); put(&n, s.length, 4); try file.synchronize(); try file.seek(toOffset: UInt64(start + s.lengthAt)); try file.write(contentsOf: n)
-          let back = try FileHandle(forReadingFrom: temp); defer { try? back.close() }; try back.seek(toOffset: UInt64(start))
-          while let d = try autoreleasepool(invoking: { () -> Data? in guard let d = try back.read(upToCount: 1 << 20), !d.isEmpty else { return nil }; sum.add(d); return d }) { _ = d }
+          try send(head()); let start = written; var first: Data?, rest = Checksum()
+          let s = try doc.stream(tidied(changes ?? doc.changes)) { if first == nil { first = $0 } else { rest.add($0) }; try send($0) }; size = s.size
+          var n = Data(); put(&n, s.length, 4); try file.seek(toOffset: UInt64(start + s.lengthAt)); try file.write(contentsOf: n)
+          // The first piece is as it was before the length went in; everything after it has been summed on the way.
+          var top = first ?? Data(); top.replaceSubrange(top.startIndex + s.lengthAt..<top.startIndex + s.lengthAt + 4, with: n); sum.add(top); sum.add(rest)
           try file.seek(toOffset: UInt64(at)); try file.write(contentsOf: head()); try file.seek(toOffset: UInt64(written))
-        } else { let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try src.view(name) ?? Data(); size = body.count; sum.add(body); try send(head()); try send(body) }
+        } else { let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try src.view(name) ?? Data(); size = body.count; if let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }
