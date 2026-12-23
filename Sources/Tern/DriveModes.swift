@@ -5,6 +5,8 @@ import FigCodec
 extension Driver {
   func modesLine(_ w: [String]) -> Double? {
     let m = editor.modes, c = editor.canvas
+    // An empty event closes the undo step, as the next press of a key or button would.
+    defer { if ["modeof", "pagemode", "varcolor"].contains(w[0]), let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) } }
     func set(_ i: Int, _ t: String) -> GUID? { m.sets[i].modes.first { $0.name.lowercased() == t.lowercased() }?.id }
     switch w[0] {
     case "modes": log += "   modes: \(m.sets.map { "\($0.modes.count) modes" }) look \(editor.engine?.scene.modes.look.count ?? 0) on \(editor.engine?.scene.modes.on ?? false) edited \(editor.unsaved)\n"

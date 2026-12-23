@@ -65,11 +65,13 @@ final class ModeBoard: NSObject {
   /// What is in view first. Another call takes over from one that is still busy.
   func refresh(_ nodes: [Node]? = nil) {
     guard let e = editor.engine, let page else { return }; let nodes = busy && !partial ? nil : busy ? nil : nodes; work?.stop(); partial = nodes != nil; busy = true; if !editor.complete { again = true }
-    let r = Relook(e, page, nodes: nodes, view: editor.canvas.visiblePage), t = asked, c = editor.canvas; work = r
+    let r = Relook(e, page, nodes: nodes, view: editor.canvas.visiblePage), t = asked, c = editor.canvas, was = seenIn(c); work = r
     r.changed = { [weak self, weak r] l in guard let self else { return }; if c.page === page { c.invalidate(l) } else if self.editor.browser.sessions.allSatisfy({ $0.page !== page }) { r?.stop() } }
-    r.seen = { [weak self] in guard let self else { return }; self.times.seen = Date().timeIntervalSince(t) * 1000; if c.page === page { c.drawSelection(); self.editor.fill(c.selected) } }
+    r.seen = { [weak self] in guard let self else { return }; self.times.seen = Date().timeIntervalSince(t) * 1000; if c.page === page { c.drawSelection(); if self.seenIn(c) != was { self.editor.fill(c.selected) } } }
     r.done = { [weak self, weak r] in guard let self, let r, self.work === r else { return }; self.busy = false; self.work = nil; self.times = (self.times.seen, Date().timeIntervalSince(t) * 1000, r.longest, r.layers) }
     r.start() }
+  /// What the panel shows of the selection that a mode can change. Filling the panel again takes longer than asking.
+  private func seenIn(_ c: Canvas) -> [String] { c.selection.prefix(50).map { let p = $0.p; return "\(p.fills ?? []) \(p.strokes ?? []) \(p.effects ?? []) \(p.size ?? .zero) \(p.radii ?? []) \(p.opacity ?? 1) \(p.visible ?? true) \(p.gap ?? 0) \(p.text ?? "")" } }
   /// After any change, and after undo: only looks further when a mode or a variable is part of it.
   func followed(_ s: Step) {
     guard let e = editor.engine, let page, e.scene.modes.on else { return }; asked = Date(); let r = e.sync { e.scene.modes.reach(s, on: page) }
