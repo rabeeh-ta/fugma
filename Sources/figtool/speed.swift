@@ -95,9 +95,9 @@ private func editing(_ z: Archive, _ d: FigDocument, _ s: Scene, _ rounds: Int) 
   let page = try s.page(best.page); _ = everything(page); s.shown = page; s.held = { _ in false }
   let main = try s.layer(best.main); func leaf(_ n: Node) -> Node { n.children.first.map(leaf) ?? n }; let n = leaf(main); var h = Sum()
   for (name, node, edit) in [("the component", main, { (k: Int) in Edit.opacity(0.5 + CGFloat(k) / 200) }), ("a layer in it", n, { (k: Int) in Edit.opacity(0.5 + CGFloat(k) / 200) }), ("a colour in it", n, { (k: Int) in Edit.fill([CGFloat(k) / 100, 0.5, 0.25, 1]) })] where !node.insideInstance {
-    var e: [Double] = [], v: [Double] = [], r: [Double] = [], w: [Double] = []
+    var e: [Double] = [], v: [Double] = [], r: [Double] = [], w: [Double] = [], q: [Double] = []
     for k in 0..<rounds { s.renewed = []; let (st, t) = try timed { try s.change([(node, [edit(k)])]) }; e.append(t); let (back, x) = timed { s.revert(st, z) }; v.append(x); let (again, y) = timed { s.revert(back, z) }; r.append(y)
-      w.append(timed { _ = everything(page) }.1); if k == 0 { var left = 60_000; check(page, &h, &left) }; _ = s.revert(again, z); _ = everything(page) }
-    say("change \(name)", e); say("  undo", v); say("  redo", r); say("  build the copies again", w) }
+      w.append(timed { _ = everything(page) }.1); if k == 0 { var left = 60_000; check(page, &h, &left) }; q.append(timed { _ = s.revert(again, z) }.1); _ = everything(page) }
+    say("change \(name)", e); say("  undo", v); say("  redo", r); say("  undo with every copy read", q); say("  build the copies again", w) }
   print("copies told: \(s.renewed.count), checksum", h.text, "peak \(peak()) MB, layers \(s.made)")
 }
