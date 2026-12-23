@@ -510,6 +510,7 @@ public final class Scene {
     if p.type == "INSTANCE" {
       guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid], !open.contains(sid) else { return node }
       let sym = try load(si)
+      if let was = try load(i).symbol, was != sid { try forget(was, of: i, &p, inner) }
       var q = sym; q.guid = p.guid; q.type = "INSTANCE"; let inside = grown * (p.factor ?? 1)
       if inside != 1 { q.enlarge(inside) }
       if let a = q.size, let b = p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01 { q.fillGeo = nil; q.strokeGeo = nil }   // drawn for another size
