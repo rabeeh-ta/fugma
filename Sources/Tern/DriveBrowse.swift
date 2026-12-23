@@ -42,11 +42,18 @@ extension Driver {
     case "answer": if let v = NSApp.modalWindow?.contentView { func all(_ v: NSView) -> [NSButton] { v.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? all($0) } }; log += "   alert: \(all(v).map(\.title))\n"; all(v).first { $0.title == w.dropFirst().joined(separator: " ") }?.performClick(nil) } else { log += "   no alert\n" }
     case "find": // what the open search panel lists
       if let v = Popup.current?.contentView?.subviews.first as? SearchPanel { log += "   search: \(v.note.stringValue) | rows \(v.box.list.kinds.count) | " + v.box.list.kinds.indices.prefix(7).map { let r = v.box.list.make($0); return r.title.prefix(30) + (r.detail.isEmpty ? "" : " <\(r.detail.prefix(20))>") }.joined(separator: "; ") + "\n" } else { log += "   no search panel\n" }
+    case "fills":  // after a move: how long until the design shows everywhere, and until it is sharp
+      held = true; let t = Date(); var whole: Double?
+      func look() { let k = c.coverage, ms = Date().timeIntervalSince(t) * 1000; if whole == nil, k.any > 0.999 { whole = ms }
+        if k.sharp > 0.999 || ms > 20000 { log += String(format: "   design everywhere after %.0f ms, sharp after %.0f ms\n", whole ?? -1, k.sharp > 0.999 ? ms : -1); held = false } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { look() } } }
+      look(); return 0.02
     case "scroll", "pinch": // scroll x y dx dy frames, pinch x y amount frames
-      let p = at(w[1], w[2]), pinch = w[0] == "pinch", n = Int(w[pinch ? 4 : 5])!, x = Double(w[3])!, y = pinch ? 0 : Double(w[4])!; held = true; let z0 = c.zoom, o0 = c.origin
-      Self.smooth = Smooth(editor, line, n, { [weak self] _ in guard let self else { return }
+      let p = at(w[1], w[2]), pinch = w[0] == "pinch", n = Int(w[pinch ? 4 : 5])!, x = Double(w[3])!, y = pinch ? 0 : Double(w[4])!; held = true; let z0 = c.zoom, o0 = c.origin; var seen: [(any: Double, sharp: Double)] = []
+      Self.smooth = Smooth(editor, line, n, { [weak self] _ in guard let self else { return }; seen.append(c.coverage)
         if pinch { let e = Pinch(); e.amount = x; e.place = p; c.magnify(with: e) }
         else if let g = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(y), wheel2: Int32(x), wheel3: 0), let e = NSEvent(cgEvent: g) { let v = self.editor.window.contentView!.hitTest(p) ?? c; v.scrollWheel(with: e) } }) { [weak self] r in
+          let a = seen.map(\.any), s = seen.map(\.sharp), m = Double(max(seen.count, 1))
+          self?.log += String(format: "   design showing: mean %.0f%%, least %.0f%%, frames with a gap %d of %d | sharp: mean %.0f%%\n", a.reduce(0, +) / m * 100, (a.min() ?? 1) * 100, a.filter { $0 < 0.999 }.count, seen.count, s.reduce(0, +) / m * 100)
           self?.log += "   " + r + String(format: " | zoom %.3f to %.3f, moved %.0f,%.0f, memory %d MB\n", z0, c.zoom, c.origin.x - o0.x, c.origin.y - o0.y, Self.memory); self?.held = false }
       return 0.02
     default: return nil }

@@ -20,7 +20,7 @@ final class Canvas: NSView {
   var only: CGRect? { didSet { curtain.isHidden = only == nil; hover(nil) } }
   var keepInside: () -> Void = {}, onAdvance: () -> Void = {}
   private let curtain = CAShapeLayer()
-  private var tiles: [Key: CALayer] = [:], pending: [Key: Int] = [:], ticket = 0, stale = Set<Key>(), generation = 0
+  private var tiles: [Key: CALayer] = [:], pending: [Key: Int] = [:], ranks: [Key: Int] = [:], needed = Set<Key>(), ticket = 0, stale = Set<Key>(), generation = 0
   // Requests still worth drawing. Read by the drawing thread, which must never wait for the main thread.
   private let liveLock = NSLock(); private var live = Set<Int>()
   private func isLive(_ t: Int) -> Bool { liveLock.lock(); defer { liveLock.unlock() }; return live.contains(t) }
@@ -36,14 +36,15 @@ final class Canvas: NSView {
   var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onShape: (String?) -> Void = { _ in }
   private var drawing: (start: CGPoint, parent: Node)?
   private var panning = false, space = false; var ghost: CGRect?
-  var idle: Bool { pending.isEmpty }
+  /// Everything in view is sharp. Work on what lies around it does not count.
+  var idle: Bool { !pending.keys.contains(where: needed.contains) }
   var waitingFor: String { "tiles waited for \(pending.count), here \(tiles.count), size \(Int(bounds.width))x\(Int(bounds.height)), zoom \(zoom)" }
   /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
   var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
   var texting = false { didSet { hover(nil); drawSelection() } }
   /// Distances show without holding Option while the panel is for reading.
   var inspecting = false
-  let tile: CGFloat = 512, budget = 100
+  let tile: CGFloat = 512, budget = 150
 
   override init(frame: NSRect) {
     super.init(frame: frame); fill(Look.ground); layer!.masksToBounds = true
@@ -63,7 +64,7 @@ final class Canvas: NSView {
   var visiblePage: CGRect { CGRect(x: origin.x, y: origin.y, width: bounds.width / zoom, height: bounds.height / zoom) }
 
   func show(preview im: CGImage?) { preview.contents = im; preview.frame = bounds; preview.isHidden = im == nil }
-  func reset() { generation += 1; hovered = nil; hoverLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
+  func reset() { generation += 1; hovered = nil; hoverLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
   func invalidate(_ r: CGRect) { invalidate([r]) }
   func invalidate(_ list: [CGRect]) {
     for k in Set(tiles.keys).union(pending.keys) where list.contains(where: rect(k).intersects) { stale.insert(k); pending[k] = nil }
@@ -79,34 +80,52 @@ final class Canvas: NSView {
     world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update()
     if let o = only { let p = CGMutablePath(); p.addRect(bounds); p.addRect(screen(o)); curtain.path = p }
     guard page != nil, bounds.width > 1, let engine else { return }
-    var wanted: [Key] = []
-    for y in Int(floor(v.minY / s))...Int(floor(v.maxY / s)) { for x in Int(floor(v.minX / s))...Int(floor(v.maxX / s)) { wanted.append(Key(level: level, x: x, y: y)) } }
-    let mid = CGPoint(x: v.midX, y: v.midY)
-    wanted.sort { hypot(rect($0).midX - mid.x, rect($0).midY - mid.y) < hypot(rect($1).midX - mid.x, rect($1).midY - mid.y) }
-    let need = Set(wanted), gen = generation
-    for k in wanted where (tiles[k] == nil || stale.contains(k)) && pending[k] == nil {
+    func keys(_ l: Int, _ v: CGRect) -> [Key] {
+      let s = size(l); return (Int(floor(v.minY / s))...Int(floor(v.maxY / s))).flatMap { y in (Int(floor(v.minX / s))...Int(floor(v.maxX / s))).map { Key(level: l, x: $0, y: y) } } }
+    let mid = CGPoint(x: v.midX, y: v.midY), rough = level - 2, near = CGSize(width: v.width * 0.75, height: v.height * 0.75)
+    func away(_ k: Key) -> CGFloat { let r = rect(k); return hypot(r.midX - mid.x, r.midY - mid.y) }
+    let sharp = keys(level, v), need = Set(sharp), gen = generation; needed = need
+    // First a rough picture wherever there is nothing sharp, then the sharp one, then, with nothing else to do, what lies around it.
+    let bare = sharp.filter { tiles[$0] == nil }.map(rect)
+    var wanted: [(key: Key, rank: Int)] = keys(rough, v).map { k in (k, bare.contains(where: rect(k).intersects) && tiles[k] == nil ? 0 : Engine.ahead) } + sharp.map { ($0, 1) }
+    let have = Set(wanted.map(\.key))
+    wanted += (keys(rough, v.insetBy(dx: -near.width, dy: -near.height)) + keys(level, v.insetBy(dx: -s * 0.75, dy: -s * 0.75))).filter { !have.contains($0) }.map { ($0, Engine.ahead) }
+    let far = wanted.map { away($0.key) }
+    wanted = wanted.indices.sorted { (wanted[$0].rank, far[$0]) < (wanted[$1].rank, far[$1]) }.map { wanted[$0] }
+    let hold = Set(wanted.map(\.key))
+    for (k, rank) in wanted where tiles[k] == nil || stale.contains(k) {
+      // Something being prepared has come into view: ask again, ahead of the rest.
+      if pending[k] != nil { if rank < (ranks[k] ?? 0) { pending[k] = nil } else { continue } }
       ticket += 1; let t = ticket
-      pending[k] = t; stale.remove(k); liveLock.lock(); live.insert(t); liveLock.unlock()
+      pending[k] = t; ranks[k] = rank; stale.remove(k); liveLock.lock(); live.insert(t); liveLock.unlock()
       let r = rect(k), page = self.page!
       // Drop work the user has already scrolled past, and results replaced by a newer edit.
-      engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
+      engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, rank: rank, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
         let shown: Any? = { switch out { case .draft(let im), .final(let im): return TileSurface.make(im) ?? im; case .cancelled: return nil } }()
         DispatchQueue.main.async {
           guard let self, self.generation == gen, self.pending[k] == t else { return }
           switch out {
           case .draft: if self.tiles[k] == nil, let im = shown { self.place(k, im) }
-          case .final: self.pending[k] = nil; if let im = shown { self.place(k, im) }
-          case .cancelled: self.pending[k] = nil; if self.rect(k).intersects(self.visiblePage) { self.refresh() }    // it came back into view
+          case .final: self.pending[k] = nil; self.ranks[k] = nil; if let im = shown { self.place(k, im) }
+          case .cancelled: self.pending[k] = nil; self.ranks[k] = nil; if self.rect(k).intersects(self.visiblePage) { self.refresh() }    // it came back into view
           }
         }
       }
     }
-    let wantedNow = Set(pending.filter { need.contains($0.key) }.values)
+    let wantedNow = Set(pending.filter { hold.contains($0.key) }.values)
     liveLock.lock(); live = wantedNow; liveLock.unlock()
     // Other zoom levels stay underneath until the sharp tiles have arrived.
-    if tiles.count > budget || need.allSatisfy({ tiles[$0] != nil && !stale.contains($0) }) {
-      for (k, l) in tiles where !need.contains(k) && (k.level != level || tiles.count > budget) { l.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) }
-    }
+    func drop(_ k: Key) { tiles[k]?.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) }
+    if need.allSatisfy({ tiles[$0] != nil && !stale.contains($0) }) { for k in Array(tiles.keys) where !hold.contains(k) && k.level != level && k.level != rough { drop(k) } }
+    if tiles.count > budget { for k in tiles.keys.filter({ !hold.contains($0) }).map({ ($0, away($0)) }).sorted(by: { $0.1 > $1.1 }).prefix(tiles.count - budget).map(\.0) { drop(k) } }
+  }
+  /// Share of the view that shows the design at all, and share that is sharp. For tests.
+  var coverage: (any: Double, sharp: Double) {
+    let v = visiblePage; guard v.width > 0, !needed.isEmpty else { return (1, 1) }
+    let have = tiles.keys.map { ($0.level, rect($0)) }, top = needed.first!.level; var any = 0, best = 0, n = 0
+    for y in 0..<24 { for x in 0..<40 { n += 1; let p = CGPoint(x: v.minX + v.width * (CGFloat(x) + 0.5) / 40, y: v.minY + v.height * (CGFloat(y) + 0.5) / 24)
+      let l = have.filter { $0.1.contains(p) }.map(\.0); if !l.isEmpty { any += 1 }; if l.contains(where: { $0 >= top }) { best += 1 } } }
+    return (Double(any) / Double(n), Double(best) / Double(n))
   }
   private func place(_ k: Key, _ im: Any, tidy: Bool = true) {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
@@ -114,7 +133,7 @@ final class Canvas: NSView {
     if tiles[k] == nil { l.anchorPoint = .zero; let q = rect(k), o = q.width / tile; l.frame = q.insetBy(dx: -o, dy: -o); l.edgeAntialiasingMask = [];   // one shared pixel hides seams
       l.zPosition = CGFloat(k.level); l.magnificationFilter = .linear; l.minificationFilter = .linear; world.addSublayer(l); tiles[k] = l }
     l.contents = im
-    if tidy, pending.isEmpty { preview.isHidden = true; refresh(); names.changed(); onSharp() }
+    if tidy, needed.contains(k), pending[k] == nil, idle { preview.isHidden = true; refresh(); names.changed(); onSharp() }
   }
   func keep() -> Kept? {
     var out: [Key: Any] = [:]; for (k, l) in tiles where rect(k).intersects(visiblePage) && !stale.contains(k) { if let c = l.contents { out[k] = c } }
