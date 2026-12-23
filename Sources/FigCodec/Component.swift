@@ -102,7 +102,7 @@ extension Scene {
 
   // MARK: Changing
   private func hostStep(_ n: Node, _ f: (Step, Node) throws -> Void) throws -> Step {
-    let (host, _) = try home(n); return try step { s in note(n, s); note(host, s); s.hosts[ObjectIdentifier(host)] = host; try f(s, host); try renew(host) } }
+    let (host, _) = try home(n); return try step { s in note(n, s); note(host, s); hold(host, s); try f(s, host); try renew(host) } }
   /// Sets one property. Text is arranged again; sizes around it stay as they are.
   public func setProperty(_ n: Node, _ id: GUID, _ v: Value) throws -> Step {
     try hostStep(n) { s, host in

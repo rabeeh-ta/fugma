@@ -121,6 +121,7 @@ extension Scene {
   /// Writes changed text: the characters and their styles, and everything that is worked out from them. Other fields are copied as they were.
   public func write(_ n: Node, _ m: TextModel) throws {
     guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }
+    if let r = recorder { note(n, r) }
     guard let l = TextLayout(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
     let f = try merged(n), was = try textModel(f), changed = was.chars != m.chars
     var ch = m.layer

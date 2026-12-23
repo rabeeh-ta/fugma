@@ -42,7 +42,7 @@ extension Scene {
     var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
     for r in roots { for h in copies(of: mains, on: r) where s.hosts[ObjectIdentifier(h)] == nil {
-      s.hosts[ObjectIdentifier(h)] = h; let words = try !texts.isEmpty && wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
+      hold(h, s); let words = try !texts.isEmpty && wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
       try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
   /// Whether a copy has its own arrangement of one of these texts, and not its own words.
@@ -59,7 +59,13 @@ extension Scene {
     if hit { try renew(h) }
   }
   /// Direct edits, outside a step, report here. `i` is a record that changed or got or lost a layer.
-  func followed(_ i: Int, _ near: Node) { let s = Step(); s.records[i] = .init(bytes: Data(), parent: 0, order: ""); s.props[ObjectIdentifier(near)] = (near, near.p); try? follow(s) }
+  func followed(_ i: Int, _ near: Node) { guard recorder == nil else { return }; let s = Step(); s.records[i] = .init(bytes: Data(), parent: 0, order: ""); s.props[ObjectIdentifier(near)] = (near, near.p); try? follow(s) }
+
+  /// After undo on a page that was built anew: copies elsewhere on it show components the step changed. Their records are right already.
+  func refollow(_ s: Step, on page: Node) throws {
+    var l = Set<Int>(); for (i, r) in s.records { l.formUnion(mains(i, r)) }
+    if !l.isEmpty { for h in copies(of: l, on: page) { try renew(h, fold: held?(h) == false) } }
+  }
 
   // MARK: What a copy worked out from the component as it was
   private static let wording: Set<String> = ["textData", "size", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize"]

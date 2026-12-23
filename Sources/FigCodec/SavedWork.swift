@@ -140,7 +140,7 @@ extension Scene {
     for i in s.edits.keys where i < n { let h = heads[i]; guard let p = places[i] else { gone.append(i); continue }; if p.parent != h.parent || p.order != h.order { gone.append(i); here.append(i) } }
     unlist(gone); for i in here where i < n { setHeadParent(i, places[i]!.parent); setHeadOrder(i, places[i]!.order) }
     doc.edits = s.edits; for b in s.blobs { _ = doc.addBlob(record: b) }; for (k, d) in s.images where a.entries[k] == nil { a.added[k] = d }
-    listRecords(here); trim(); varCache = [:]
+    listRecords(here); findPages(); trim(); varCache = [:]
     let most = max(doc.columns.guid.lazy.map { $0 >> 32 }.max() ?? 0, session); if session > 0 { nextSession = most; nextLocal = session == most ? local : 0; if nextLocal == 0 { nextSession += 1; nextLocal = 1 } }
   }
 }

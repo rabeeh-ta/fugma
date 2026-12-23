@@ -22,7 +22,7 @@ extension Scene {
   private func delist(_ i: Int) { kids[heads[i].parent]?.removeAll { $0 == i } }
 
   /// Adds a record and returns its index.
-  func append(_ bytes: Data, _ h: Head) -> Int { let i = doc.addSlot(); doc.edits[i] = bytes; appendHead(h); enlist(i); return i }
+  func append(_ bytes: Data, _ h: Head) -> Int { let i = doc.addSlot(); doc.edits[i] = Data(); appendHead(h); if let r = recorder { note(i, r) }; doc.edits[i] = bytes; enlist(i); return i }
   func typeID(_ n: String) throws -> Int { guard let v = doc.schema.defs[doc.schema.index["NodeType"]!].fields.first(where: { $0.name == n }) else { throw FigError.badSchema(n) }; return v.id }
 
   /// Draws a new frame, rectangle or ellipse on top of `parent`.
@@ -35,6 +35,7 @@ extension Scene {
     let paint = try rewrite("Paint", Data([0]), ["type": Data([0]), "color": color.d, "opacity": one.d, "visible": Data([1]), "blendMode": Data([1])])
     let bytes = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(pg, order), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d,
       "size": sz.d, "transform": tr.d, "strokeWeight": one.d, "strokeAlign": Data([1]), "strokeJoin": Data([0]), "fillPaints": Data([1]) + paint, "frameMaskDisabled": type == "FRAME" ? Data([0]) : nil as Data?])
+    if let r = recorder { note(list: parent, r) }
     let i = append(bytes, Head(guid: id, parent: pg, order: order, type: try typeID(type), name: name))
     let n = try layer(i); parent.children.append(n); followed(parent.index, parent); return n
   }
@@ -46,7 +47,7 @@ extension Scene {
     guard canCopy(n), let parent = n.parent else { throw FigError.badSchema("copy") }
     let all = family(n.index), map = Dictionary(uniqueKeysWithValues: all.map { (heads[$0].guid, fresh()) }), root = heads[n.index]
     let sib = kids[root.parent] ?? [], at = sib.firstIndex(of: n.index)!, order = Self.between(root.order, at + 1 < sib.count ? heads[sib[at + 1]].order : nil)
-    var first = -1
+    var first = -1; if let r = recorder { note(list: parent, r) }
     for i in all {
       var h = heads[i]; let top = i == n.index; h.guid = map[h.guid]!; h.parent = top ? h.parent : map[h.parent]!; if top { h.order = order }
       var g = Writer(); g.uint(Int(h.guid >> 32)); g.uint(Int(h.guid & 0xffffffff))
@@ -60,6 +61,7 @@ extension Scene {
   public struct Removed { let bytes: [Int: Data?]; let parent: Node; let at: Int }
   public func remove(_ n: Node) throws -> Removed {
     guard !n.insideInstance, let parent = n.parent, let at = parent.children.firstIndex(where: { $0 === n }) else { throw FigError.badSchema("remove") }
+    if let r = recorder { note(list: parent, r); for i in family(n.index) { note(i, r) } }
     var old: [Int: Data?] = [:]; for i in family(n.index) { old[i] = .some(doc.edits[i]) }
     for i in old.keys { doc.edits[i] = Data() }
     delist(n.index); parent.children.remove(at: at); followed(parent.index, parent); return Removed(bytes: old, parent: parent, at: at)
@@ -73,6 +75,7 @@ extension Scene {
     guard to != at, sib.indices.contains(to) else { return nil }
     var rest = sib; rest.remove(at: at)
     let order = Self.between(to > 0 ? heads[rest[to - 1]].order : "", to < rest.count ? heads[rest[to]].order : nil), old = (heads[n.index].order, doc.edits[n.index])
+    if let r = recorder { note(n, r); note(list: parent, r) }
     try patch(n.index, ["parentIndex": parentField(heads[n.index].parent, order)]); place(n, parent, order); return old
   }
   public func setOrder(_ n: Node, _ s: (order: String, bytes: Data?)) -> (order: String, bytes: Data?) {

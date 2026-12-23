@@ -6,16 +6,15 @@ final class ShareOut: NSObject {
   unowned let editor: Editor
   let panel = NSStackView()
   private(set) var specs: [ExportSpec] = [ExportSpec(.png, .times(2))], stored = false, busy = false, report = ""
-  private var turn = 0, stop = false
+  private var stop = false, shown = ""
   init(_ e: Editor) { editor = e; super.init(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 0; panel.isHidden = true }
 
   /// Shows the settings of the selected layers a moment after they are selected, so selecting never waits for it.
   func fill() {
-    turn += 1; let t = turn
-    DispatchQueue.main.async { [weak self] in guard let self, self.turn == t else { return }
+    Later.run("export") { [weak self] in guard let self else { return }
       let e = self.editor; guard e.ready, let g = e.engine, let n = e.canvas.selected else { self.panel.isHidden = true; return }
       let l = g.sync { g.scene.exports(n) }; self.stored = !l.isEmpty
-      if !l.isEmpty { self.specs = l } else { self.specs = self.last }; self.show() }
+      if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } }
   }
   /// What was used last, for layers without settings of their own.
   private var last: [ExportSpec] {
@@ -26,7 +25,10 @@ final class ShareOut: NSObject {
   private func name(_ s: ExportSpec.Size) -> String { switch s { case .times(let v): return Specs.num(v) + "x"; case .width(let v): return Specs.num(v) + " wide"; case .height(let v): return Specs.num(v) + " high" } }
   private func change(_ f: (inout [ExportSpec]) -> Void) { f(&specs); if !stored { last = specs }; show() }
   func set(_ l: [ExportSpec]) { change { $0 = l } }
+  /// What the controls depend on. Moving through layers with the same settings leaves them as they are.
+  private var state: String { "\(specs) \(busy) \(editor.picked.count)" }
   private func show() {
+    let at = editor.focused(in: panel); defer { editor.focus(at, in: panel) }; shown = state
     panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; panel.isHidden = false
     let rows: [NSView] = specs.enumerated().map { i, s in
       let size = Dropdown(help: "Size"), kind = Dropdown(help: "File format"), away = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change { $0.remove(at: i) } }
@@ -64,7 +66,9 @@ final class ShareOut: NSObject {
           used.insert((stem + s.format.ending).lowercased()); try e.data.write(to: at(stem, s), options: .atomic); made.append(at(stem, s))
           pictures.merge(e.pictures) { $0 + $1 }; different.merge(e.different) { $0 + $1 }
         } catch { failed.append("\(raw), \(name(s.size)) \(s.format.rawValue): " + ((error as? ExportProblem)?.message ?? error.localizedDescription)) } } } }
-      DispatchQueue.main.async { [self] in busy = false; if !panel.isHidden { show() }; done(made, pictures, different, failed, host) } }
+      DispatchQueue.main.async { [self] in busy = false; if !panel.isHidden { show() }
+        // Not from inside the main queue: the canvas needs it while the message is up.
+        RunLoop.main.perform { self.done(made, pictures, different, failed, host) } } }
   }
   private func done(_ made: [URL], _ pictures: [String: Int], _ different: [String: Int], _ failed: [String], _ host: NSView) {
     func list(_ d: [String: Int]) -> String { d.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" + ($0.value == 1 ? "" : "s") }.joined(separator: ", ") }

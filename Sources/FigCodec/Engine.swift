@@ -6,7 +6,7 @@ public final class Engine: @unchecked Sendable {
   public let archive: Archive, scene: Scene, painter: Painter
   /// Protects the scene and the painter. The drawing thread must never wait for the main thread while holding it.
   public let access = NSRecursiveLock()
-  private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [() -> Void] = [], stopped = false, spent = 0.0
+  private let lock = NSCondition(); private var urgent: [(rank: Int, job: () -> Void)] = [], later: [(job: () -> Void, keep: Bool)] = [], spare: [() -> Void] = [], stopped = false, spent = 0.0
   private let gate = NSCondition(); private var waiting = 0
   private let loader = OperationQueue(), loadLock = NSLock(); private var loads: [Painter.ImageRequest: [(CGImage?) -> Void]] = [:]
   /// Building goes first for this long, so a tile is drawn once with many layers instead of once per layer.
@@ -23,15 +23,24 @@ public final class Engine: @unchecked Sendable {
   private func turn(_ job: () -> Void) { letOthersIn(); access.lock(); job(); access.unlock() }
   private func next() -> (() -> Void)? {
     lock.lock(); defer { lock.unlock() }
-    while urgent.isEmpty && later.isEmpty && !stopped { lock.wait() }
+    while urgent.isEmpty && later.isEmpty && spare.isEmpty && !stopped { lock.wait() }
     if stopped { return nil }
-    if !urgent.isEmpty, later.isEmpty || spent >= Self.buildTurn { spent = 0; return urgent.removeFirst() }
-    let job = later.removeFirst()
+    if !urgent.isEmpty, later.isEmpty || spent >= Self.buildTurn { spent = 0; return urgent.removeFirst().job }
+    if later.isEmpty { return spare.removeFirst() }
+    let job = later.removeFirst().job
     return { [self] in let t = Date(); job(); spent += Date().timeIntervalSince(t) }     // only the drawing thread uses `spent`
   }
-  public func run(urgent u: Bool, _ job: @escaping () -> Void) { lock.lock(); if u { urgent.append(job) } else { later.append(job) }; lock.signal(); lock.unlock() }
-  public func dropBackground() { lock.lock(); later = []; lock.unlock() }
-  public func stop() { lock.lock(); stopped = true; urgent = []; later = []; lock.signal(); lock.unlock(); loader.cancelAllOperations() }
+  /// `keep`: work for the whole file, which has to be done even when the page changes first.
+  public func run(urgent u: Bool, keep: Bool = false, _ job: @escaping () -> Void) { if u { run(rank: 0, job) } else { lock.lock(); later.append((job, keep)); lock.signal(); lock.unlock() } }
+  /// Urgent work in order of rank, lowest first. From `ahead` on it is only a preparation and waits until there is nothing else to do.
+  public static let ahead = 8
+  private func run(rank: Int, _ job: @escaping () -> Void) {
+    lock.lock(); defer { lock.signal(); lock.unlock() }
+    if rank >= Self.ahead { return spare.append(job) }
+    urgent.insert((rank, job), at: (urgent.lastIndex { $0.rank <= rank } ?? -1) + 1)
+  }
+  public func dropBackground() { lock.lock(); later.removeAll { !$0.keep }; spare = []; lock.unlock() }
+  public func stop() { lock.lock(); stopped = true; urgent = []; later = []; spare = []; lock.signal(); lock.unlock(); loader.cancelAllOperations() }
 
   /// Runs `f` with the document to itself. A tile being drawn stops at its next layer to make room.
   public func sync<T>(_ f: () throws -> T) rethrows -> T {
@@ -53,15 +62,15 @@ public final class Engine: @unchecked Sendable {
   public enum Tile { case draft(CGImage), final(CGImage), cancelled }
   /// Draws one tile. Images still to be decoded are left out of a draft, and the final tile follows when they are ready.
   /// `live` and `done` run on the drawing thread and must not wait for the main thread.
-  public func tile(_ page: Node, _ region: CGRect, scale: CGFloat, live: @escaping () -> Bool, done: @escaping (Tile) -> Void) { tile(page, region, scale, [:], live, done) }
-  private func tile(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ held: Painter.Decoded, _ live: @escaping () -> Bool, _ done: @escaping (Tile) -> Void) {
-    run(urgent: true) { [weak self] in
+  public func tile(_ page: Node, _ region: CGRect, scale: CGFloat, rank: Int = 0, live: @escaping () -> Bool, done: @escaping (Tile) -> Void) { tile(page, region, scale, rank, [:], live, done) }
+  private func tile(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ rank: Int, _ held: Painter.Decoded, _ live: @escaping () -> Bool, _ done: @escaping (Tile) -> Void) {
+    run(rank: rank) { [weak self] in
       guard let self, live() else { return done(.cancelled) }
       guard let d = painter.draft(page, region, scale: scale, with: held, pause: { self.pause(); return live() }, apart: { work in self.access.unlock(); work(); self.letOthersIn(); self.access.lock() }) else { return done(.cancelled) }
       if d.missing.isEmpty { return done(.final(d.image)) }
       if held.isEmpty { done(.draft(d.image)) }
       // `held` keeps every image of the earlier passes, so each pass needs fewer and this ends.
-      load(d.missing) { [weak self] got in self?.tile(page, region, scale, d.held.merging(got) { $1 }, live, done) }
+      load(d.missing) { [weak self] got in self?.tile(page, region, scale, rank, d.held.merging(got) { $1 }, live, done) }
     }
   }
   /// Decodes away from the drawing thread. Tiles that share an image share the work.

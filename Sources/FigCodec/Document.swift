@@ -2,25 +2,27 @@ import Foundation
 import Compression
 import CZstd
 
-func inflateRaw(_ d: Data) throws -> Data {
-  var cap = max(d.count * 8, 1 << 16)
-  while cap <= 1 << 28 {
+/// `most` is the largest result that makes sense here. A few bytes can claim to hold gigabytes.
+func inflateRaw(_ d: Data, most: Int = 1 << 28) throws -> Data {
+  var cap = min(max(d.count * 8, 1 << 16), most)
+  while cap <= most {
     var out = Data(count: cap)
     let n = out.withUnsafeMutableBytes { o in d.withUnsafeBytes { i in
       compression_decode_buffer(o.bindMemory(to: UInt8.self).baseAddress!, cap, i.bindMemory(to: UInt8.self).baseAddress!, d.count, nil, COMPRESSION_ZLIB) } }
     if n == 0 { throw FigError.decompress("deflate") }
     if n < cap { out.count = n; return out }
-    cap *= 2
+    if cap == most { break }; cap = min(cap * 2, most)
   }
   throw FigError.decompress("deflate output too large")
 }
-func zstdSize(_ d: Data) throws -> Int {
+func zstdSize(_ d: Data, most: Int = 4 << 30) throws -> Int {
   let size = d.withUnsafeBytes { ZSTD_getFrameContentSize($0.baseAddress, d.count) }
-  guard size < 4 << 30 else { throw FigError.decompress("zstd size \(size)") }
+  // Real files unpack to 4 to 12 times their size. Large claims far beyond that would only fill the memory.
+  guard size < most, size <= max(256 << 20, UInt64(d.count) * 200) else { throw FigError.decompress("zstd size \(size)") }
   return Int(size)
 }
-func unzstd(_ d: Data) throws -> Data {
-  let size = try zstdSize(d)
+func unzstd(_ d: Data, most: Int = 4 << 30) throws -> Data {
+  let size = try zstdSize(d, most: most)
   return try d.withUnsafeBytes { i in
     var out = Data(count: size)
     let n = out.withUnsafeMutableBytes { ZSTD_decompress($0.baseAddress, size, i.baseAddress, d.count) }
@@ -69,7 +71,7 @@ public final class FigDocument {
     guard chunks.count == 2 else { throw FigError.badHeader }
     func isZstd(_ c: Data) -> Bool { c.prefix(4) == Data([0x28, 0xb5, 0x2f, 0xfd]) }
     schemaChunk = Data(chunks[0])
-    schema = try Schema(isZstd(schemaChunk) ? unzstd(schemaChunk) : inflateRaw(schemaChunk))
+    schema = try Schema(isZstd(schemaChunk) ? unzstd(schemaChunk, most: 16 << 20) : inflateRaw(schemaChunk, most: 16 << 20))
     Trace.mark("schema")
     let size = isZstd(chunks[1]) ? try zstdSize(chunks[1]) : 0
     guard size > 1 << 16 else {

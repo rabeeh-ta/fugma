@@ -9,11 +9,15 @@ func label(_ s: String, _ size: CGFloat = 12, _ c: NSColor = Look.dim, _ w: NSFo
 
 /// The last view of each file, shown immediately on reopening.
 struct LastView: Codable { var page: Int, x, y, zoom: Double
+  private static let lock = NSLock()
+  private static var known: [String: (Date?, Any?, URL)] = [:]
   static func base(_ u: URL) -> URL? {
     guard let a = try? FileManager.default.attributesOfItem(atPath: u.path), let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("Tern") else { return nil }
+    lock.lock(); defer { lock.unlock() }; if let k = known[u.path], k.0 == a[.modificationDate] as? Date, k.1 as? Int == a[.size] as? Int { return k.2 }
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let key = "\(u.path)|\(a[.size] ?? 0)|\((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
-    return dir.appendingPathComponent(SHA256.hash(data: Data(key.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined())
+    let out = dir.appendingPathComponent(SHA256.hash(data: Data(key.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined())
+    known[u.path] = (a[.modificationDate] as? Date, a[.size] as? Int, out); return out
   }
 }
 
@@ -47,7 +51,7 @@ final class FileCard: Control {
     if let im = picture, im.size.width > 0, im.size.height > 0 { NSBezierPath(rect: top).addClip(); let k = max(top.width / im.size.width, top.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
       im.draw(in: NSRect(x: top.midX - s.width / 2, y: top.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue]) }
     NSGraphicsContext.restoreGraphicsState()
-    (hovering || window?.firstResponder === self ? UI.accent : UI.line).setStroke(); whole.lineWidth = hovering ? 1.5 : 1; whole.stroke()
+    (hovering || window?.firstResponder === self ? UI.accent : UI.line).setStroke(); whole.lineWidth = focused ? 2 : hovering ? 1.5 : 1; whole.stroke()
     let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
     NSAttributedString(string: url.deletingPathExtension().lastPathComponent, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UI.ink, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 163, width: bounds.width - 28, height: 18))
     NSAttributedString(string: detail, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: UI.dim, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 184, width: bounds.width - 28, height: 16))
@@ -95,6 +99,7 @@ final class ValueRow: Control {
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) {
     if hovering { UI.raised.setFill(); NSBezierPath(roundedRect: bounds.insetBy(dx: -4, dy: 0), xRadius: 6, yRadius: 6).fill() }
+    if focused { UI.accent.setStroke(); let l = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 5, yRadius: 5); l.lineWidth = 1.5; l.stroke() }
     var x: CGFloat = 0
     if let t = tint { let p = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 6, width: 16, height: 16), xRadius: 4, yRadius: 4); t.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke(); x = 24 }
     let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
@@ -102,6 +107,8 @@ final class ValueRow: Control {
     NSAttributedString(string: name, attributes: [.font: UI.font(), .foregroundColor: tint == nil ? UI.dim : UI.ink, .paragraphStyle: st]).draw(in: NSRect(x: x, y: 6, width: 96, height: 17))
     NSAttributedString(string: copied ? "Copied" : value, attributes: [.font: UI.font(12, .medium), .foregroundColor: copied ? UI.accent : UI.ink, .paragraphStyle: right]).draw(in: NSRect(x: 84, y: 6, width: bounds.width - 84, height: 17))
   }
+  override var acceptsFirstResponder: Bool { takesFocus }
+  override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { press() } else { super.keyDown(with: e) } }
   override func mouseDown(with e: NSEvent) { press() }
   private func press() { Share.copy(copy); copied = true; needsDisplay = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.copied = false; self?.needsDisplay = true } }
@@ -121,6 +128,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var shareOut = ShareOut(self)
   var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
+  let work = Paintwork()
   var texting: TextEditing?, textPanel: TextPanel?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
     "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
@@ -131,18 +139,18 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var moveTool: Button!, handTool: Button!, shapeTools: [(type: String, button: Button)] = [], aligns: NSStackView!, spaces: NSStackView!, found: [Node]?
 
   override init() {
-    window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init()
     window.title = "Tern"; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.minSize = NSSize(width: 980, height: 600); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
-    canvas.onSelect = { [weak self] n in self?.reveal(n); self?.fill(n) }
+    canvas.onSelect = { [weak self] n in self?.follow(n) }
     wireSelection()
     canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self, self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if e.modifierFlags.contains(.command) { return self.key(e) ? nil : e }
-      if r === self.layers, [123, 124, 125, 126].contains(e.keyCode) { return e }
-      if r is Control, [36, 48, 49, 76, 125].contains(e.keyCode) { return e }
+      if self.keeps(e.keyCode, r) || (r is FileCard) { return e }
+      if e.keyCode == 53, !(r is LayerList) { self.window.makeFirstResponder(self.canvas); return nil }     // back to the design, with what was selected
       self.window.makeFirstResponder(self.canvas); self.canvas.keyDown(with: e); return nil
     }
     Field.returnFocus = canvas; ColorPicker.documentColors = { [weak self] in self?.colours ?? [] }
@@ -159,7 +167,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     moveTool = Button("", icon: "cursorarrow", .ghost, help: "Move (V)") { [weak self] in self?.tool(hand: false) }
     handTool = Button("", icon: "hand.raised", .ghost, help: "Hand (H, or hold Space)") { [weak self] in self?.tool(hand: true) }
     let titles = NSStackView(views: [panelsButton, searchButton, edited]); titles.spacing = 4; titles.setCustomSpacing(10, after: searchButton)
-    shapeTools = [("FRAME", "square.dashed", "Frame (F)"), ("ROUNDED_RECTANGLE", "rectangle", "Rectangle (R)"), ("ELLIPSE", "circle", "Ellipse (O)"), ("TEXT", "character.cursor.ibeam", "Text (T)")].map { i in (i.0, Button("", icon: i.1, .ghost, help: i.2) { [weak self] in self?.tool(shape: i.0) }) }
+    shapeTools = [("FRAME", "square.dashed", "Frame (F)"), ("ROUNDED_RECTANGLE", "rectangle", "Rectangle (R)"), ("ELLIPSE", "circle", "Ellipse (O)"), ("LINE", "line.diagonal", "Line (L)"), ("ARROW", "arrow.up.right", "Arrow (⇧L)"), ("TEXT", "character.cursor.ibeam", "Text (T)")].map { i in (i.0, Button("", icon: i.1, .ghost, help: i.2) { [weak self] in self?.tool(shape: i.0) }) }
     let tools = NSStackView(views: [moveTool, handTool, rule()] + shapeTools.map(\.button) + [rule(), Button("", icon: "arrow.uturn.backward", .ghost, help: "Undo (⌘Z)") { [weak self] in self?.undoEdit() }, Button("", icon: "arrow.uturn.forward", .ghost, help: "Redo (⇧⌘Z)") { [weak self] in self?.redoEdit() }]); tools.spacing = 4
     let actions = NSStackView(views: [Button("", icon: "minus.magnifyingglass", .ghost, help: "Zoom out (⌘−)") { [weak self] in self?.zoomOut() }, status, Button("", icon: "plus.magnifyingglass", .ghost, help: "Zoom in (⌘+)") { [weak self] in self?.zoomIn() },
       Button("Fit", .secondary, help: "Show the whole page (⇧1)") { [weak self] in guard let self, let p = self.canvas.page else { return }; self.canvas.fit(Painter.bounds(p)) }, Button("Show", icon: "play.rectangle", .secondary, help: "Show screens full screen (⌥⌘↩)") { [weak self] in self?.browser.present() }, Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file (⇧⌘E)") { [weak self] in self?.export() }])
@@ -171,7 +179,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 28; layers.indentationPerLevel = 14; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
     let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
-    pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a screen"; search.typed = { [weak self] in self?.find($0) }
+    wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a screen"; search.typed = { [weak self] in self?.find($0) }
     let head = NSStackView(views: [label("Layers", 11, UI.ink, .semibold), NSView(), count])
     let left = NSStackView(views: [pages] + browser.leftPanel([search, head, scroll])); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.setCustomSpacing(12, after: pages); left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
     for v in [browser.mode, search, head] as [NSView] { v.widthAnchor.constraint(equalToConstant: 236).isActive = true }; for v in [pages, scroll, browser.library] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true }
@@ -200,6 +208,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       doc.widthAnchor.constraint(equalTo: right.contentView.widthAnchor), doc.topAnchor.constraint(equalTo: right.contentView.topAnchor), doc.leadingAnchor.constraint(equalTo: right.contentView.leadingAnchor)])
     canvas.menuFor = { [weak self] in self?.menu($0) }
     canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
+    canvas.onLine = { [weak self] in self?.drawLine($0, $1, $2, $3) }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.onTool = { [weak self] in self?.tool(hand: $0) }
     browser.install([bar, left, right, e1, e2]); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
@@ -209,38 +218,24 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { handover.toggle() }; canvas.hand = hand; canvas.shape = shape; moveTool.chosen = !hand && shape == nil; handTool.chosen = hand; for t in shapeTools { t.button.chosen = t.type == shape } }
 
   // Adding, copying, removing and ordering layers
-  func changed(_ r: CGRect, select n: Node?, list: (() -> Void)? = nil) {
-    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
-    let searching = found != nil; found = nil; search.value = ""
-    quiet = true; if let list, !searching { list() } else { layers.reloadData() }; quiet = false
-   ; canvas.selected = n; reveal(n); fill(n); canvas.invalidate([r] + fresher()); showStatus(); showCount()
-  }
-  func attempt(_ f: () throws -> Void) { do { try f() } catch { NSSound.beep() } }
   func draw(_ type: String, _ f: CGRect, _ parent: Node) {
     endTrial()
-    guard let g = engine else { return }
+    guard engine != nil else { return }
     if type == "TEXT" { newText(f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
-    attempt { let n = try g.sync { try g.scene.create(type, name: name, in: parent, frame: r) }; added(n) }; tool()
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: name, in: parent, frame: r) }; return (s, [n]) }; tool()
   }
-  func added(_ n: Node) { undo.registerUndo(withTarget: self) { $0.removeLayer(n) }
-    changed(area(n), select: n) { [self] in
-      guard let p = n.parent, let i = kids(p).firstIndex(where: { $0 === n }) else { return }
-      if let row = shelf(p) { layers.insertItems(at: [kids(p).count - 1 - i], inParent: row.item, withAnimation: []) } else { layers.reloadItem(p) } } }
   /// Where a layer's contents show in the list: nil if they are folded away. The page itself is the top level.
   func shelf(_ p: Node) -> (item: Any?, Void)? { p === canvas.page ? (nil, ()) : layers.isItemExpanded(p) ? (p, ()) : nil }
-  func removeLayer(_ n: Node) {
-    endTrial()
-    guard let g = engine else { return }; let r = area(n), p = n.parent, row = p.flatMap { q in kids(q).firstIndex { $0 === n }.map { kids(q).count - 1 - $0 } }
-    attempt { let old = try g.sync { try g.scene.remove(n) }; undo.registerUndo(withTarget: self) { me in g.sync { g.scene.putBack(n, old) }; me.added(n) }
-      changed(r, select: nil) { [self] in
-        guard let p, let row else { return }
-        if let s = shelf(p) { layers.removeItems(at: [row], inParent: s.item, withAnimation: []); if s.item != nil { layers.reloadItem(p) } } else { layers.reloadItem(p) } } }
-  }
+  func drawLine(_ arrow: Bool, _ a: CGPoint, _ b: CGPoint, _ parent: Node) {
+    let down = parent.toPage.inverted(); tool()
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none) }; return (s, [n]) } }
   func key(_ e: NSEvent) -> Bool {
+    if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
     if browser.key(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
-    if !cmd, !alt, !shift, let t = ["f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE", "t": "TEXT"][c] { tool(shape: t); return true }
+    if !cmd, !alt, shift, c == "l" { tool(shape: "ARROW"); return true }
+    if !cmd, !alt, !shift, let t = ["l": "LINE", "f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE", "t": "TEXT"][c] { tool(shape: t); return true }
     if alt, !cmd, !shift {
       let ctrl = e.modifierFlags.contains(.control)
       if ctrl { switch e.keyCode { case 4: distribute(across: true); return true; case 9: distribute(across: false); return true; default: return false } }
@@ -291,15 +286,16 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func load(_ i: Int, _ view: LastView? = nil) {
     guard let e = engine, let s = browser.session, i < e.scene.pages.count else { return }
     e.dropBackground(); s.library?.thumbs?.forget(); complete = false; s.complete = false; pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
-    guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(i) }) else { return }
+    guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); e.scene.loosenSteps(); return try e.scene.emptyPage(i) }) else { return }
     window.makeFirstResponder(canvas)
     canvas.page = page; s.page = page; s.pageIndex = i; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
     var left = ids.count, placed = view != nil
-    if ids.isEmpty { complete = true; s.complete = true; showStatus() }          // an empty page has nothing to wait for
+    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY); canvas.arrange() } }          // an empty page has nothing to wait for
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
-      let boxes = ids.map { (try? e.scene.frame($0)) ?? .null }, all = boxes.reduce(CGRect.null) { $0.union($1) }
+      // A damaged layer can lie absurdly far away. It should not decide what is shown first.
+      let boxes = ids.map { (try? e.scene.frame($0)) ?? .null }, near = boxes.filter { max(abs($0.minX), abs($0.minY), abs($0.maxX), abs($0.maxY)) < 1e8 }, all = near.reduce(CGRect.null) { $0.union($1) }
       DispatchQueue.main.async {
         guard s.page === page else { return }     // the tab may be in the background by now: go on, but leave the canvas alone
         if !placed { placed = true; if self.canvas.page === page { self.canvas.fit(all) } else { s.whole = all } }
@@ -338,7 +334,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func sharp() {
     TextEditing.settle(canvas)
     if let t = nextTry { nextTry = nil; DispatchQueue.main.async { if self.canvas.selected === t.node { self.tryOut(t.node, t.edits) } } }
-    collectColours()
+    collectColours(); Warm.input()
     guard let shot else { return }
     mark("view drawn"); sharpAt = Date(); guard complete, !finishing else { return }; finishing = true
     if ProcessInfo.processInfo.environment["TERN_SELECT"] != nil, let n = canvas.page?.children.first.flatMap({ kids($0).first }) {
@@ -363,7 +359,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     }
   }
   func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.stringValue = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%" }
-  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); undo.removeAllActions(); load(i, view) }
+  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); load(i, view) }
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
   // Editing
@@ -386,29 +382,30 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func apply(_ n: Node, _ e: Edit) {
     endTrial()
     // The rows for fills and strokes speak for everything selected.
-    var all = false; if case .paint = e { all = picked.count > 1 && picked.contains { $0 === n } }
+    var all = false; switch e { case .paint, .effect, .line: all = true; default: break }; if all { all = picked.count > 1 && picked.contains { $0 === n } }
     act { g in (try g.scene.change((all ? picked : [n]).map { ($0, [e]) }), nil) }
   }
-  func register(_ n: Node, _ s: Snapshot) {
-    undo.registerUndo(withTarget: self) { me in guard let g = me.engine else { return }
-      let before = me.area(n), now = g.sync { () -> Snapshot in let now = g.scene.state(n); g.scene.restore(n, s); return now }
-      me.register(n, now); me.done(n, before) }
-  }
-  func done(_ n: Node, _ before: CGRect) { unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved; canvas.invalidate([before.union(area(n))] + fresher()); layers.reloadItem(n); if canvas.selected === n { fill(n) }; canvas.drawSelection(); showStatus() }
   func fill(_ n: Node?) {
     endTrial()
-    shareOut.fill(); guard ready, !handover.fill(n) else { return }
+    Later.cancel("panel"); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
-    guard let n else { empty.stringValue = "Select a layer to see and edit its properties.\n\nDouble-click to select inside a frame.\n⌘ scroll to zoom, Space to pan.\n⇧1 fits the page, ⇧2 fits the selection."; return }
+    guard let n else { work.keep([]); showKnobs(); empty.stringValue = "Select a layer to see and edit its properties.\n\nDouble-click to select inside a frame.\n⌘ scroll to zoom, Space to pan.\n⇧1 fits the page, ⇧2 fits the selection."; return }
+    work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); return }
-    details(n); copyPanel(n); aligns.isHidden = !canAlign(n)
+    panel { [self] in details(n); copyPanel(n); showKnobs() }; aligns.isHidden = !canAlign(n)
     kind.stringValue = n.isGroup ? "Group" : ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "BOOLEAN_OPERATION": "Combined shape"][n.p.type ?? ""] ?? "Layer"
     let ok = !n.insideInstance, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
     let isBox = Painter.boxes.contains(n.p.type ?? "") && !["SECTION", "ELLIPSE"].contains(n.p.type ?? "")
-    for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k)) && (!["Width", "Height"].contains(k) || canvas.canResize(n)) && (k != "Radius" || isBox) }
+    for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) || (k == "Width" && n.p.type == "LINE")) && (k != "Radius" || isBox) }
     eye.isEnabled = true; eye.isOn = n.p.visible != false
     note.stringValue = "Part of a component copy. Its place, size and name come from the component."; note.isHidden = ok; limit(n)
+  }
+  /// Builds the lower half of the panel once the selection itself is on screen.
+  func panel(_ f: @escaping () -> Void) {
+    let l = picked, p = canvas.page
+    Later.run("panel") { [weak self] in guard let self, self.ready, self.canvas.page === p, self.picked.count == l.count, zip(self.picked, l).allSatisfy({ $0 === $1 }) else { return }
+      let at = self.focused(in: self.extra); f(); self.focus(at, in: self.extra); if l.count == 1, l[0].p.type == "TEXT" { self.canvas.drawSelection() } }
   }
   func details(_ n: Node) {
     extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -428,10 +425,11 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       if !canEdit { add(title, ps.reversed().map(paint) + (ps.isEmpty ? [] : more)); return }
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
       let g = Group(title, ps.enumerated().reversed().map { paintRow(n, list, $0, $1, paint($1)) } + (ps.isEmpty ? [] : more), accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
-    paints("Fill", .fills, n.p.fills ?? [], [])
+    if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], []) }
     let width: NSView
-    if canEdit, Painter.boxes.contains(n.p.type ?? "") { let f = Field("W", range: 0...1000, help: "Stroke width"); f.value = num(n.p.strokeWeight ?? 1); f.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .strokeWeight(CGFloat(v))) } }; f.scrubbed = { [weak self] v in self?.apply(n, .strokeWeight(CGFloat(v))) }; width = f } else { width = ValueRow("Width", num(n.p.strokeWeight ?? 1)) }
-    paints("Stroke", .strokes, n.p.strokes ?? [], [width])
+    if canEdit, Painter.boxes.contains(n.p.type ?? "") || n.p.type == "LINE" { let f = Field("W", range: 0...1000, help: "Stroke width"); f.value = num(n.p.strokeWeight ?? 1); f.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .strokeWeight(CGFloat(v))) } }; f.scrubbed = { [weak self] v in self?.apply(n, .strokeWeight(CGFloat(v))) }; width = f } else { width = ValueRow("Width", num(n.p.strokeWeight ?? 1)) }
+    paints("Stroke", .strokes, n.p.strokes ?? [], [width] + (canEdit && n.p.type == "LINE" ? lineRows(n) : []))
+    if canEdit { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
   }
@@ -464,14 +462,16 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func paintRow(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint, _ readOnly: NSView) -> NSView {
     let see = Button("", icon: p.visible ? "eye" : "eye.slash", .ghost, help: "Show or hide") { [weak self] in self?.apply(n, .paint(list, .visible(i, !p.visible))) }
-    let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.apply(n, .paint(list, .remove(i))) }
+    let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.work.open = nil; self?.apply(n, .paint(list, .remove(i))) }
+    if p.isGradient, p.stops.count > 1 { return gradientRow(n, list, i, p, [see, gone]) }
     var main: NSView = readOnly
     if p.type == 0 { let c = ColorField(); c.set(NSColor(srgbRed: p.color[0], green: p.color[1], blue: p.color[2], alpha: 1), enabled: true); c.alpha.value = Field.text(Double(p.opacity) * 100); c.alpha.toolTip = "Opacity"
       c.pick = { [weak self] x in if let q = x.usingColorSpace(.sRGB) { self?.apply(n, .paint(list, .color(i, [q.redComponent, q.greenComponent, q.blueComponent]))) } }
       c.preview = { [weak self] x in if let q = x.usingColorSpace(.sRGB) { self?.tryOut(n, [.paint(list, .color(i, [q.redComponent, q.greenComponent, q.blueComponent])), .paint(list, .opacity(i, q.alphaComponent))]) } }
       c.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .paint(list, .opacity(i, CGFloat(v) / 100))) } }; main = c }
     main.setContentHuggingPriority(.init(1), for: .horizontal)
-    let row = NSStackView(views: [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(6, after: main); return row
+    var kind: Button!; kind = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Colour or gradient") { [weak self] in MenuList.show(self?.kindMenu(n, list, i, p.type) ?? [], from: kind.bounds, in: kind) }
+    kind.widthAnchor.constraint(equalToConstant: 16).isActive = true; if p.type == 0 { for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 23).isActive = true } }; let row = NSStackView(views: p.type == 0 ? [main, kind, see, gone] : [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(p.type == 0 ? 2 : 6, after: main); return row
   }
   @objc func undoEdit() { if let t = texting { t.back(); return }; endTrial(); undo.undo() }
   @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }
@@ -509,25 +509,31 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 14), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 6), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -34)]); return v }()
     let icon = ["TEXT": "character", "INSTANCE": "shippingbox", "SYMBOL": "shippingbox.fill", "SECTION": "rectangle.dashed", "FRAME": "rectangle.split.2x1", "ELLIPSE": "circle", "VECTOR": "scribble", "LINE": "line.diagonal"][n.p.type ?? ""] ?? "square"
     v.textField!.stringValue = (n.p.name ?? "").split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? Look.dim.withAlphaComponent(0.5) : Look.ink
-    v.imageView!.image = NSImage(systemSymbolName: icon, accessibilityDescription: n.p.type); v.imageView!.contentTintColor = Look.dim; return v
+    v.imageView!.image = Self.icon(icon, ["TEXT": "Text", "INSTANCE": "Component copy", "SYMBOL": "Component", "SECTION": "Section", "FRAME": "Frame", "ELLIPSE": "Ellipse", "LINE": "Line"][n.p.type ?? ""] ?? "Shape"); v.imageView!.contentTintColor = Look.dim; return v
   }
+  private static var icons: [String: NSImage] = [:]
+  private static func icon(_ name: String, _ type: String?) -> NSImage? { let k = name + (type ?? ""); if let i = icons[k] { return i }; let i = NSImage(systemSymbolName: name, accessibilityDescription: type); icons[k] = i; return i }
   func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
-    let n = item as! Node, r = LayerRow()
-    let b = Button("", icon: n.p.visible == false ? "eye.slash" : "eye", .ghost, help: "Show or hide layer") { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }
-    b.translatesAutoresizingMaskIntoConstraints = false; r.addSubview(b); r.eye = b; r.forced = n.p.visible == false
-    NSLayoutConstraint.activate([b.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -8), b.centerYAnchor.constraint(equalTo: r.centerYAnchor), b.heightAnchor.constraint(equalToConstant: 24), b.widthAnchor.constraint(equalToConstant: 24)])
-    return r
+    let n = item as! Node, id = NSUserInterfaceItemIdentifier("row"), r = o.makeView(withIdentifier: id, owner: nil) as? LayerRow ?? { let r = LayerRow(); r.identifier = id; return r }()
+    r.hover = false; r.toggle = { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }; r.forced = n.p.visible == false; return r
   }
   func outlineViewSelectionDidChange(_ o: Notification) { guard !quiet else { return }; let n = layers.item(atRow: layers.selectedRow) as? Node; canvas.select(layers.selectedRowIndexes.compactMap { layers.item(atRow: $0) as? Node }.filter { $0 !== n } + (n.map { [$0] } ?? [])); fill(n)
     // Picking a layer you can't see, or a search result, takes you to it.
     if let n, found != nil || !canvas.visiblePage.intersects(n.pageFrame) { canvas.fit(n.pageFrame) }
   }
+  /// Brings the panels in line with a new selection. The list may have to open many rows, so it comes after the canvas.
+  func follow(_ n: Node?) {
+    Later.run("reveal") { [weak self] in guard let self, self.canvas.selected === n else { return }; self.steady { self.reveal(n) } }; fill(n)
+  }
   func reveal(_ n: Node?) {
+    Later.cancel("reveal")
     quiet = true; defer { quiet = false }
     guard let n else { layers.deselectAll(nil); return }
     var opened = Set<ObjectIdentifier>(); let l = n === canvas.selected ? picked : [n]
     for m in l { var chain: [Node] = [], k = m.parent; while let q = k, !opened.contains(ObjectIdentifier(q)) { chain.append(q); opened.insert(ObjectIdentifier(q)); k = q.parent }
-      for q in chain.reversed() where q !== canvas.page { layers.expandItem(q) } }
+      let shut = chain.reversed().filter { $0 !== canvas.page && !layers.isItemExpanded($0) }
+      // In one go, so the rows in view are made one time.
+      if !shut.isEmpty { NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; layers.beginUpdates(); for q in shut { layers.expandItem(q) }; layers.endUpdates(); NSAnimationContext.endGrouping() } }
     let rows = IndexSet(l.map { layers.row(forItem: $0) }.filter { $0 >= 0 }); if rows != layers.selectedRowIndexes { layers.selectRowIndexes(rows, byExtendingSelection: false) }
     let r = layers.row(forItem: n); if r >= 0 { layers.scrollRowToVisible(r) }
   }
@@ -547,6 +553,8 @@ extension Editor: NSMenuItemValidation {
 final class LayerList: NSOutlineView {
   var drags: LayerDrag?
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); enclosingScrollView?.outline(ok); return ok }
+  override func resignFirstResponder() -> Bool { enclosingScrollView?.outline(false); return super.resignFirstResponder() }
   /// AppKit ignores a click on a row while the window is not in front. Here it selects, like everywhere else in Tern.
   override func mouseDown(with e: NSEvent) {
     let p = convert(e.locationInWindow, from: nil), r = row(at: p)
@@ -574,6 +582,7 @@ final class App: NSObject, NSApplicationDelegate {
       ("Align Left", #selector(Editor.alignLeft), "", .command, editor), ("Align Centre", #selector(Editor.alignMiddleAcross), "", .command, editor), ("Align Right", #selector(Editor.alignRight), "", .command, editor), ("Align Top", #selector(Editor.alignTop), "", .command, editor), ("Align Middle", #selector(Editor.alignMiddleDown), "", .command, editor), ("Align Bottom", #selector(Editor.alignBottom), "", .command, editor),
       ("Space Evenly Across", #selector(Editor.spaceAcross), "", .command, editor), ("Space Evenly Down", #selector(Editor.spaceDown), "", .command, editor), ("Show or Hide", #selector(Editor.toggleShown), "h", [.command, .shift], editor)])
     menu("Component", [("Go to Main Component", #selector(Editor.goToMain), "", .command, editor), ("Reset All Changes", #selector(Editor.resetCopies), "", .command, editor), ("Detach", #selector(Editor.detachCopies), "b", [.command, .option], editor)])
+    menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
     NSApp.mainMenu = bar; editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)

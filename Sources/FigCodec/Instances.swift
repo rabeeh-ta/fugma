@@ -137,7 +137,7 @@ extension Scene {
     if let v = ch["visible"], let v, let d = linked(n, "VISIBLE") { return try assign(s.near, d, .bool(v != Data([0]))) }
     var over = ch.filter { !["fillGeometry", "strokeGeometry"].contains($0.key) }; let f = try merged(n), k = s.host.p.factor ?? 1
     // A layer that follows a style has to be told not to.
-    for (p, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill")] where ch[p] != nil { over[st] = .some(f[st] == nil ? nil : try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)])) }
+    for (p, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill"), ("effects", "styleIdForEffect")] where ch[p] != nil { over[st] = .some(f[st] == nil ? nil : try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)])) }
     // In a scaled copy the numbers are kept as they are in the component.
     if k != 1 { for (name, v) in over where name.hasSuffix("Radius") || name.hasSuffix("Weight") { if let x = number(v ?? nil) { over[name] = .some(encoded(x / k)) } } }
     try relist(s.host.index) { a, b in try set(&a, s.path, over); if ch["fillGeometry"] != nil { try set(&b, s.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } }

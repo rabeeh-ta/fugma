@@ -14,6 +14,10 @@ final class Popup: NSPanel {
   private var monitor: Any?, away: NSObjectProtocol?, resized: NSObjectProtocol?, onClose: () -> Void = {}
   private(set) weak var host: NSWindow?
   override var canBecomeKey: Bool { true }
+  override func selectNextKeyView(_ s: Any?) { walk(1) }
+  override func selectPreviousKeyView(_ s: Any?) { walk(-1) }
+  override func selectKeyView(following v: NSView) { walk(1, from: v) }
+  override func selectKeyView(preceding v: NSView) { walk(-1, from: v) }
 
   @discardableResult static func show(_ content: NSView, from rect: NSRect, in view: NSView, side: Side = .below, focus: NSView? = nil, onClose: @escaping () -> Void = {}) -> Popup? {
     guard let w = view.window else { return nil }
@@ -21,7 +25,7 @@ final class Popup: NSPanel {
     let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.onClose = onClose
     let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s
-    p.local = view.convert(rect, to: nil); p.place(size, side); p.autorecalculatesKeyViewLoop = true
+    p.local = view.convert(rect, to: nil); p.place(size, side)
     if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
     p.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak p] e in
       guard let p, !p.holding else { return e }
@@ -112,7 +116,7 @@ final class MenuList: NSView, NSTextFieldDelegate {
     rows.frame = NSRect(x: 0, y: 0, width: w - 2, height: rows.total); rows.autoresizingMask = [.width]; scroll.documentView = rows; addSubview(scroll)
     if let f = input {
       f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none; f.font = .systemFont(ofSize: 12); f.textColor = UI.ink; f.delegate = self; f.cell?.isScrollable = true; f.cell?.wraps = false
-      f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search")
+      f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search"); f.cell?.setAccessibilityLabel("Search")
       f.frame = NSRect(x: 30, y: 12, width: w - 42, height: 17); f.autoresizingMask = [.width]; addSubview(f)
     }
     showHot()
@@ -192,7 +196,7 @@ final class MenuRows: NSView {
   func step(_ d: Int) {
     let ok = entries.indices.filter { entries[$0].usable }; guard !ok.isEmpty else { return }
     let at = hot.flatMap { h in ok.firstIndex(of: h) }
-    hot = at.map { ok[($0 + d + ok.count) % ok.count] } ?? (d > 0 ? ok.first : ok.last); if let h = hot { scrollToVisible(rect(h).insetBy(dx: 0, dy: -6)) }
+    hot = at.map { ok[($0 + d + ok.count) % ok.count] } ?? (d > 0 ? ok.first : ok.last); if let h = hot { scrollToVisible(rect(h).insetBy(dx: 0, dy: -6)); Spoken.say(entries[h].title, self) }
   }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode {
@@ -221,6 +225,9 @@ enum ContextMenu {
 
 /// Accessibility element for one part of a control that draws several.
 final class Part: NSAccessibilityElement {
+  // Made anew each time they are asked for, so two for the same thing have to count as one.
+  override func isEqual(_ o: Any?) -> Bool { guard let p = o as? Part, let v = view, v === p.view else { return false }; return accessibilityLabel() == p.accessibilityLabel() && accessibilityRole() == p.accessibilityRole() && rect() == p.rect() }
+  override var hash: Int { (accessibilityLabel() ?? "").hashValue }
   private weak var view: NSView?; private let rect: () -> NSRect, press: () -> Void, on: Bool
   init(_ v: NSView, _ role: NSAccessibility.Role, _ label: String, value: Any? = nil, on: Bool = true, _ rect: @escaping () -> NSRect, press: @escaping () -> Void) {
     view = v; self.rect = rect; self.press = press; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }

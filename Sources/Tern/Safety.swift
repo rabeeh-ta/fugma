@@ -66,7 +66,7 @@ final class Safety {
     let e = editor
     do {
       try g.sync { try g.scene.restore(f, g.archive) }; works[s.id] = try? SavedWork(f)
-      if old { s.unsaved = true; e.browser.adopt(s) } else { let c = e.canvas; e.load(e.pageIndex, LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom)) }
+      if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g) }
       e.unsaved = true; e.window.isDocumentEdited = true; e.showStatus()
       if let v = e.root { Toast.show(old ? "This is the earlier version, with your changes" : "Your changes are back", .done, in: v) }
     } catch { later.insert(f.file); let a = NSAlert(); a.messageText = "Your changes couldn’t be brought back"; a.informativeText = "The design is as it was, and the changes are still kept."; a.runModal() }
