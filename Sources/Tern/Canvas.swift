@@ -45,6 +45,8 @@ final class Canvas: NSView {
   /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
   var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
   var texting = false { didSet { hover(nil); drawSelection() } }
+  /// Guides in view, for lining layers up with.
+  var guideEdges: () -> (x: [CGFloat], y: [CGFloat])? = { nil }
   /// Distances show without holding Option while the panel is for reading.
   var inspecting = false
   let tile = CanvasLevel.tile; var budget = 120

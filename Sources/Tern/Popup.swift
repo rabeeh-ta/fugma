@@ -5,7 +5,7 @@ final class Popup: NSPanel {
   enum Side { case below, left }
   static private(set) var current: Popup?
   /// Keeps popups off the screen while the gallery runs its checks.
-  static var silent = false
+  static var silent = Driver.hidden     // windows of their own, which would show although the app's is hidden
   /// The control it opened from, on screen. A click there only closes the popup.
   var anchor: NSRect { let o = host?.frame.origin ?? .zero; return local.offsetBy(dx: o.x, dy: o.y) }
   private var local = NSRect.zero   // relative to the app window, so it stays right when that window moves
