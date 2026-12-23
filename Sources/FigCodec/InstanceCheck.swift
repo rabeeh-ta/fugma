@@ -87,8 +87,7 @@ public enum InstanceCheck {
     let mains = Set(scene.doc.edits.keys.filter { $0 < scene.doc.nodes.count && scene.kind($0) != "INSTANCE" }); try scene.export(from: zip, to: out)
     let z2 = try Archive(out), s2 = try Scene(FigDocument(canvas: z2.view("canvas.fig")!)); 
     // Words that several variants share reach all of them, so a look from before such a change is out of date. Only that excuses a difference.
-    // A copy that holds such words may have grown with them.
-    func says(_ k: Node) -> Bool { k.p.text == "Changed" || k.children.contains(where: says) }
+    func says(_ k: Node) -> Bool { k.p.text == "Changed" }
     func held(_ k: Node) -> String { "\(k.p.type ?? "")" + (k.p.text.map { " \($0.count) letters\($0 == "Changed" ? " (the new words)" : "")" } ?? "") + (k.children.isEmpty ? "" : " [" + k.children.map(held).joined(separator: ", ") + "]") }
     func now(_ id: String, _ then: String) throws -> String { guard let n = try scene.lookUp(id)?.node, look(n) != then, says(n) else { return then }; return look(n) }
     for w in want { guard let f = try s2.lookUp(w.id) else { say(false, "\(w.what): lost"); continue }; let due = try now(w.id, w.look); say(look(f.node) == due, "\(w.what): the same after reopening"); if look(f.node) != due { print("   ", w.look, "\n   ", look(f.node)) } }
