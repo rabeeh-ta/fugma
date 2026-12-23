@@ -2,9 +2,9 @@ import Foundation
 import CoreGraphics
 
 public typealias GUID = UInt64
-public struct Paint { public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
+public struct Paint { public init() {}; public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
   public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]? }
-public struct Effect { public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
+public struct Effect { public init() {}; public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
   public var spread: CGFloat = 0, behind = false, extra: EffectExtra? }
 public struct PathRef { public var blob = -1, evenOdd = false }
 public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0, emoji: [Int] = [] }
@@ -118,7 +118,7 @@ public final class Node {
   /// Everything this layer can paint, in its own coordinates.
   public var extent: CGRect {
     if let e = cachedExtent { return e }
-    let edge = max(32, (p.strokeWeight ?? 0) * 2)
+    let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
     var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
     if let list = p.copies { let s = r; for t in list.flatMap({ $0.places(p.size ?? .zero) }) { r = r.union(s.applying(t)) } }
     // Shadows and blurs also spread whatever the contents paint outside the box.
@@ -191,12 +191,19 @@ public final class Scene {
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
-  public var pages: [Int] = []
+  public internal(set) var pages: [Int] = []
+  /// The pages are not those of the file that was opened, so a place in it can't be told by number.
+  public var pagesMoved: Bool { pages != opened }
+  private var opened: [Int] = []
+  /// Every step that is still held somewhere, so all of them can let go of layers at once.
+  let steps = NSHashTable<Step>.weakObjects()
+  /// Takes note of everything that changes while `recorded` runs.
+  var recorder: Step?
   /// Which ids here stand for ones in other files that layers were pasted from.
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
   /// Letter outlines added since opening: font and glyph -> number.
-  var outlineNumbers: [String: Int] = [:]
+  var outlineNumbers: [String: Int] = [:], lineBlobs: [Data: Int] = [:]
   func appendHead(_ h: Head) { newHeads.append(h) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
 
@@ -213,7 +220,7 @@ public final class Scene {
     kids = Children(d, byGUID); Trace.mark("children")
     let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) })
     let found = try d.columns.type.indices.filter { try canvas.contains(d.columns.type[$0]) && load($0).visible != false }
-    pages = kids.ordered(found)
+    pages = kids.ordered(found); opened = pages
     Trace.mark("pages")
   }
 
