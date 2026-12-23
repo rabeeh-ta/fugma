@@ -70,14 +70,34 @@ func makingTest(_ dir: URL, _ design: URL?) throws {
 
   // Ids like the ones in files made elsewhere
   check("ids from names", s.idsFit(set.index) && s.idsFit(pair.index))
+  // Size
+  let small = one.p.size, whole = two[0].p.size; if small == whole, let main = set.children.first(where: { $0.index == s.component(of: two[0]) }) { let old = main.p.size!; try did("a larger component", s.change([(main, [.resize(CGSize(width: old.width + 40, height: old.height))])])); check("copies of its size grow too", two[0].p.size?.width == old.width + 40 && one.p.size == small) } else { check("sizes to begin with", false) }
   // Out and in again
   let last = try now(g); try s.export(from: g.archive, to: v); do { let e = try Engine(v); let back = try now(e); check("exported and opened the same", back == last); if back != last { for (x, y) in Swift.zip(last.split(separator: "\n"), back.split(separator: "\n")) where x != y { print(" was", x, "\n now", y) } }; check("the list of components", { let f = FileSearch(e.scene); f.prepare(); return Set(e.scene.components(f).map { "\($0.name) \($0.variants)" }) }() == Set(["Card 2", "Icon 0 2", "Panel 0"])); e.stop() }
   check("the list before exporting", { let f = FileSearch(s); f.prepare(); return Set(s.components(f).map { "\($0.name) \($0.variants)" }) }() == Set(["Card 2", "Icon 0 2", "Panel 0"]))
   // All the way back and forth
   var undone: [Step] = []; for x in steps.reversed() { undone.append(s.revert(x, g.archive)) }; check("undone to the start", try now(g, p) == start && now(g) == start && !s.doc.hasChanges)
   for x in undone.reversed() { _ = s.revert(x, g.archive) }; check("done again", try now(g) == last); try same("after doing all again"); g.stop()
+  try many(dir, check)
   if let design { try makingIn(design, v, check) }
   print(ok, "passed,", bad, "failed")
+}
+/// One component with 19,000 copies on the page.
+private func many(_ dir: URL, _ check: (String, Bool) -> Void) throws {
+  let u = dir.appendingPathComponent("many.fig"); defer { try? FileManager.default.removeItem(at: u) }; try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); s.shown = p; s.held = { _ in false }; defer { g.stop() }
+  let f = try s.create("FRAME", name: "Many", in: p, frame: CGRect(x: 0, y: 0, width: 80, height: 40)); for k in 0..<4 { _ = try s.create("ROUNDED_RECTANGLE", name: "Part \(k)", in: f, frame: CGRect(x: 4 + 18 * k, y: 4, width: 14, height: 30)) }
+  _ = try s.makeComponent([f]); let holder = try s.create("FRAME", name: "Rows", in: p, frame: CGRect(x: 0, y: 100, width: 19000, height: 9000)); _ = try s.placeCopy(of: f.index, in: holder, at: CGPoint(x: 40, y: 120)); var all = holder.children
+  while all.count < 19_000 { let (_, n) = try s.duplicate(Array(all.prefix(19_000 - all.count)), by: CGPoint(x: Double(all.count % 7) * 90 + 90, y: Double(all.count / 500) * 10)); all += n }
+  func read() { for n in all { _ = n.children } }; func time(_ w: String, _ f: () throws -> Step) rethrows -> Step { let t = Date(), x = try f(); print(String(format: "  %@: %.1f ms", w, Date().timeIntervalSince(t) * 1000)); return x }
+  read(); print(all.count, "copies"); let part = f.children[1]
+  for turn in 0..<2 { let x = try time("a part changes") { try s.change([(part, [.fill([0, CGFloat(turn), 1, 1])])]) }; check("the last copy shows it", all.last?.children[1].p.fills?.first?.color[2] == 1); read(); let back = time("undone") { s.revert(x, g.archive) }; check("and not after undo", all.last?.children[1].p.fills?.first?.color[2] != 1); read(); _ = back
+    let y = try time("the component itself changes") { try s.change([(f, [.opacity(0.5)])]) }; check("the last copy is faint", all.last?.p.opacity == 0.5); read(); _ = time("undone") { s.revert(y, g.archive) }; check("and not after undo", all.last?.p.opacity == 1); read() }
+  // As in the window: what is in view first
+  s.near = { CGRect(x: 0, y: 0, width: 1500, height: 1000) }; let base = all.last?.children[1].p.fills?.first?.color[2]
+  let y = try time("a part changes, copies in view first") { try s.change([(part, [.fill([0, 0, 1, 1])])]) }; print("  waiting:", s.waiting.count); check("some wait", s.waiting.count > 1000); check("the first has it", all[0].children[1].p.fills?.first?.color[2] == 1)
+  let b = time("undone") { s.revert(y, g.archive) }; let c = time("done again") { s.revert(b, g.archive) }; var turns = 0; while s.catchUp(for: 0.005) { turns += 1 }; print("  the rest in \(turns) turns"); check("all have it", all.allSatisfy { $0.children[1].p.fills?.first?.color[2] == 1 })
+  _ = s.revert(c, g.archive); let e = try time("the component itself, copies in view first") { try s.change([(f, [.opacity(0.5)])]) }; s.catchUp(); check("all are faint, and the part is as before", all.allSatisfy { $0.p.opacity == 0.5 && $0.children[1].p.fills?.first?.color[2] == base }); _ = s.revert(e, g.archive); s.catchUp(); s.near = nil; read()
+  let z = try time("its size changes") { try s.change([(f, [.resize(CGSize(width: 100, height: 40))])]) }; check("the last copy grew", all.last?.p.size?.width == 100); _ = time("undone") { s.revert(z, g.archive) }; check("and shrank again", all.last?.p.size?.width == 80)
 }
 private func words2(_ s: Scene, _ set: Node) -> UInt64 { s.mainProperties(set).first { $0.kind == .text }!.id }
 

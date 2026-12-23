@@ -6,7 +6,7 @@ extension Editor {
   /// Copies that were built again since the last drawing, as areas to redraw.
   func fresher() -> [CGRect] {
     guard let g = engine else { return [] }; let page = canvas.page
-    return g.sync { g.scene.shown = page; if g.scene.held == nil { g.scene.held = { [weak self] h in guard let self else { return false }; return self.layers.isItemExpanded(h) || self.picked.contains { $0.outer === h } } }; let l = g.scene.renewed.filter { $0.root === page && !$0.rect.isNull }.map { g.painter.affected($0.rect) }; g.scene.renewed = []; return l }
+    return g.sync { g.scene.shown = page; if g.scene.held == nil { g.scene.held = { [weak self] h in guard let self else { return false }; return self.layers.isItemExpanded(h) || self.picked.contains { $0.outer === h } }; g.scene.near = { [weak self] in self.map { $0.canvas.visiblePage.insetBy(dx: -200, dy: -200) } ?? .infinite } }; if !g.scene.waiting.isEmpty { keepUp() }; let l = g.scene.renewed.filter { $0.root === page && !$0.rect.isNull }.map { g.painter.affected($0.rect) }; g.scene.renewed = []; return l }
   }
   private var copies: [Node] { picked.filter { $0.p.type == "INSTANCE" } }
 

@@ -64,3 +64,30 @@ extension FileSearch {
   /// Whether a layer that was added or changed since opening is a set of variants. nil for the others.
   func isSet(_ i: Int) -> Bool? { guard let d = edits[i], !d.isEmpty else { return nil }; return (try? scene.fields("NodeChange", d))?["isStateGroup"] == Data([1]) }
 }
+
+extension Scene {
+  /// Records of copies of a component anywhere in the file. A copy names its component in its record, so the bytes are searched for the id, on several cores.
+  func users(of main: Int) -> [Int] {
+    let id = encoded(guid: guid(of: main)), type = Int32(truncatingIfNeeded: (try? typeID("INSTANCE")) ?? -1), n = doc.nodes.count, step = 8192, parts = (n + step - 1) / step, lock = NSLock(); var found: [Int] = []
+    if main < n { let nodes = doc.nodes, types = doc.columns.type; doc.message.withUnsafeBytes { raw in id.withUnsafeBytes { want in guard let b = raw.baseAddress, let w = want.baseAddress else { return }
+      DispatchQueue.concurrentPerform(iterations: parts) { c in var out: [Int] = []; for i in (c * step)..<min(n, (c + 1) * step) where types[i] == type { let r = nodes[i]; if memmem(b + r.lowerBound, r.count, w, want.count) != nil { out.append(i) } }; if !out.isEmpty { lock.lock(); found += out; lock.unlock() } } } } }
+    let old = found.filter { doc.edits[$0] == nil }.sorted(), new = doc.edits.filter { !$0.value.isEmpty && $0.value.range(of: id) != nil }.map(\.key).sorted()
+    return (old + new).filter { kind($0) == "INSTANCE" && (try? load($0))?.symbol == guid(of: main) } }
+  /// A component got another size: copies that had its size get it too. Ones that were made wider or narrower stay as they are on that side.
+  func grown(_ s: Step) throws {
+    guard s.records.count <= 5000 else { return }
+    for v in s.props.values where v.node.p.type == "SYMBOL" && !v.node.insideInstance && v.p.type == "SYMBOL" {
+      guard let a = v.p.size, let b = v.node.p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01, !isGone(v.node.index) else { continue }
+      let list = users(of: v.node.index).filter { s.records[$0] == nil }; guard !list.isEmpty else { continue }; var seen: [Int: Node] = [:], todo = [v.node.top] + (shown.map { $0 === v.node.top ? [] : [$0] } ?? [])
+      while let n = todo.popLast() { if n.p.type == "INSTANCE" { seen[n.index] = n } else if n.loaded { todo += n.children } }
+      func size(_ i: Int) throws -> CGSize? { let p = try load(i), k = p.factor ?? 1; guard let z = p.size else { return nil }; let w = abs(z.width - a.width * k) < 0.05 ? b.width * k : z.width, h = abs(z.height - a.height * k) < 0.05 ? b.height * k : z.height; return w == z.width && h == z.height ? nil : CGSize(width: w, height: h) }
+      let new = try list.compactMap { i in try size(i).map { (i, $0) } }, were = recorder; recorder = s; defer { recorder = were }; var around: [Node] = [], met = Set<ObjectIdentifier>()
+      for (i, _) in new { if let p = seen[i]?.parent, met.insert(ObjectIdentifier(p)).inserted { around.append(p) } }
+      try fitted(around, s) { for (i, z) in new {
+        // What was worked out for the old size goes; the component's own layers have it right.
+        if var d = try own(i)["derivedSymbolData"].map(changes) { note(i, s); let mine = Set(try overrides(own(i)).filter { try fields("NodeChange", $0.data)["textData"] != nil }.map(\.path))
+          for k in d.indices where !mine.contains(d[k].path) { d[k].data = try rewrite("NodeChange", d[k].data, ["size": nil as Data?, "transform": nil as Data?, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) }; try patch(i, ["derivedSymbolData": encoded(list: d.map(\.data))]) }
+        if let n = seen[i] { try setSize(n, z, s); hold(n, s) } else { note(i, s); try patch(i, ["size": encoded(z.width, z.height), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } } }
+    }
+  }
+}

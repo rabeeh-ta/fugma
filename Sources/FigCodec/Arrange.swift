@@ -110,7 +110,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try agree(s); try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try agree(s); try grown(s); try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
@@ -132,12 +132,15 @@ extension Scene {
     for v in s.lists.values { v.node.children = v.children }
     // With many copies, those nobody has open or remembers a layer of are built again only when they are drawn, as after the change itself.
     let many = s.hosts.count > 40, tied = many ? remembered() : []
-    for (k, h) in s.hosts { back.hosts[k] = h; try? renew(h, fold: many && s.records[h.index] == nil && doc.edits[h.index] == nil && !tied.contains(k) && held?(h) == false) }
+    var old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
+    back.hosts = s.hosts; var all = Array(s.hosts.values)
+    if all.count > 300, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
+    for h in all { let free = many && !tied.contains(ObjectIdentifier(h)) && held?(h) == false; try? refresh(h, free: free, own: s.records[h.index] != nil || component(of: h).map { s.records[$0] != nil } ?? true, &old) }
     if s.records.keys.contains(where: isPage) { findPages() }
     return back
   }
   /// Copies that some step still knows a layer inside of.
-  private func remembered() -> Set<ObjectIdentifier> {
+  func remembered() -> Set<ObjectIdentifier> {
     var out = Set<ObjectIdentifier>()
     func add(_ n: Node) { if n.insideInstance, let h = n.outer { out.insert(ObjectIdentifier(h)) } }
     for s in steps.allObjects { s.props.values.forEach { add($0.node) }; s.lists.values.forEach { add($0.node) }; s.picks.before?.forEach(add); s.picks.after?.forEach(add); s.kept.forEach(add) }
@@ -311,7 +314,8 @@ extension Scene {
   func newOrders(in p: Node, above n: Node?, _ count: Int) -> [String] { let rest = kids[heads[p.index].guid] ?? []; return orders(rest, n.flatMap { n in rest.firstIndex(of: n.index).map { $0 + 1 } } ?? rest.count, count) }
   func newOrders(inRecord g: GUID, _ count: Int) -> [String] { let rest = kids[g] ?? []; return orders(rest, rest.count, count) }
   func listRecords(_ i: [Int]) { enlist(i) }
-  func fitted(_ p: Node, _ s: Step, _ f: () throws -> Void) throws { watch([p], s); try f(); try refit([p], s) }
+  func fitted(_ p: Node, _ s: Step, _ f: () throws -> Void) throws { try fitted([p], s, f) }
+  func fitted(_ l: [Node], _ s: Step, _ f: () throws -> Void) throws { watch(l, s); try f(); try refit(l, s); s.flow = nil }
   /// Whether a group's stored size is the one Tern would give it.
   public func fits(_ g: Node) -> Bool {
     let r = box(g.children), z = g.p.size ?? .zero; return g.children.isEmpty || (abs(r.minX) < 0.05 && abs(r.minY) < 0.05 && abs(r.width - z.width) < 0.05 && abs(r.height - z.height) < 0.05) }

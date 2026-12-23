@@ -3,6 +3,8 @@ import FigCodec
 
 /// Making components in the window: properties and variants of a main component, what a layer follows, and what a copy is set to.
 extension Editor {
+  /// Copies out of view follow their component a few at a time, between other things.
+  func keepUp() { DispatchQueue.main.async { [weak self] in guard let self, let g = self.engine else { return }; if g.sync({ !g.scene.waiting.isEmpty }) { g.sync { _ = g.scene.catchUp(for: 0.005) }; self.canvas.invalidate(self.fresher()) } } }
   @objc func makeComponent() { let l = picked; act { g in let (s, n) = try g.scene.makeComponent(l); return (s, [n]) } }
   @objc func combineVariants() { let l = picked; act { g in let (s, n) = try g.scene.combine(l); return (s, [n]) } }
   @objc func addVariant() { guard let n = canvas.selected else { say(Refusal("Select a component first")); return }; act { g in let (s, v) = try g.scene.addVariant(n); return (s, [v]) } }
@@ -22,6 +24,7 @@ extension Editor {
     if n.p.type == "INSTANCE" { let r = settings(n, g); if !r.isEmpty { put(Group("Properties", r), at: 1) } }
     if n.insideInstance { return }
     let set = n.p.type == "FRAME" && g.sync { g.scene.isVariantSet(n) }
+    if set { kind.stringValue = "Set of variants" }
     if set || n.p.type == "SYMBOL" { put(mainGroup(n, set, g)); return }
     let l = g.sync { g.scene.linkFields(n).isEmpty ? [] : g.scene.linkFields(n) }; if !l.isEmpty { put(follows(n, l, g)) }
   }
@@ -76,7 +79,7 @@ extension Editor {
       case .text(let s): v = line(s, help: "What copies say unless they say otherwise") { store(.text($0)) }
       case .component(let i): v = chooser(i, "What copies show unless they say otherwise", g) { store(.component($0)) }
       case nil: v = label(p.kind == .slot ? "Slot" : "Missing", 12) }
-      let r = row([wide(name, 92), v, gone(p.name) { [weak self] in self?.act { g in (try g.scene.deleteProperty(n, p.id), nil) } }]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
+      let filler = NSView(); filler.setContentHuggingPriority(.init(1), for: .horizontal); let r = row([wide(name, 92), v] + (v is Toggle || v is NSTextField ? [filler] : []) + [gone(p.name) { [weak self] in self?.act { g in (try g.scene.deleteProperty(n, p.id), nil) } }]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
     if out.isEmpty { let t = label("Properties let each copy show other words, hide a part or swap one.", 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.setContentCompressionResistancePriority(.init(1), for: .horizontal); out.append(t) }
     out.append(Button("Add Variant", icon: "plus", .secondary, help: "Another version of this component") { [weak self] in self?.addVariant() })
     var plus: Button!; plus = Button("", icon: "plus", .ghost, help: "Add a property") { [weak self] in guard let self else { return }
