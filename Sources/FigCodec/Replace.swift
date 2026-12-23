@@ -350,30 +350,63 @@ extension Scene {
       out.refused = places.filter { $0.reason != nil && !$0.linked }
       for (p, l) in tops { let page = try emptyPage(p).0; let want = Set(l.compactMap(\.trail.first)); page.children = try want.sorted().map { try layer($0) }; pages[p] = page }
       func host(_ p: Place) -> Node? { var n = pages[p.page]; let way = climb(p.host)?.chain.reversed().dropFirst() ?? []; for i in way { n = n?.children.first { $0.index == i } }; return n }
-      for p in real.filter({ !$0.inCopy }) + real.filter(\.inCopy) {
-        if case .font(_, _, let all) = what, p.linked, !all { continue }
-        try tick(); guard !isGone(p.host), let h = host(p) else { lost(p, "It isn't in the design any more"); continue }
-        let l = p.inCopy ? spots(in: h, p.path, p.prop, &known) : [h]; guard let t = l.first else { lost(p, "No layer in this copy shows this text"); continue }
+      let all: Bool; if case .font(_, _, let l) = what { all = l } else { all = true }
+      let work = Swapping(self, what, recorder!), plan = (real.filter { !$0.inCopy } + real.filter(\.inCopy)).filter { all || !$0.linked }
+      func failed(_ p: Place, _ e: Error) throws {
+        if let e = e as? Refusal { lost(p, e.message) } else if let e = e as? FigError { if case .badSchema(let w) = e, w.hasPrefix("font") { lost(p, "A font isn't on this Mac") } else { lost(p, "This text can't be arranged here") } } else { throw e } }
+      func done(_ p: Place, _ t: Int, _ k: Int) { changed.insert(t); out.layers += 1; out.hits += k; out.done.append(p.id) }
+      /// One place by itself, for the ones that have to do with others.
+      func alone(_ p: Place) throws {
+        guard !isGone(p.host), let h = host(p) else { lost(p, "It isn't in the design any more"); return }
+        let l = p.inCopy ? spots(in: h, p.path, p.prop, &known) : [h]; guard let t = l.first else { lost(p, "No layer in this copy shows this text"); return }
         do {
-          var m = try textModel(t); let was = m, k = try swapped(&m, what); guard k > 0, !m.same(as: was) else { lost(p, "It has changed since it was found"); continue }
+          var m = try textModel(t); let was = m, k = try swapped(&m, what); guard k > 0, !m.same(as: was) else { lost(p, "It has changed since it was found"); return }
           if let why = stuck(t, m, m.missingFonts) { throw Refusal(message: why) }
           _ = try changeText(t) { s in try s.write(t, m); for o in l.dropFirst() { if try !s.relay(o) { throw Refusal(message: "Another text with the same words can't be changed") } }; if l.count > 1, let h = t.outer { try s.renew(h) } }
-          changed.insert(t.index); out.layers += 1; out.hits += k; out.done.append(p.id)
-        } catch let e as Refusal { var q = p; q.reason = e.message; out.refused.append(q) } catch let e as FigError { var q = p; if case .badSchema(let w) = e, w.hasPrefix("font") { q.reason = "A font isn't on this Mac" } else { q.reason = "This text can't be arranged here" }; out.refused.append(q) }
+          done(p, t.index, k)
+        } catch { try failed(p, error) }
       }
+      var from = 0
+      while from < plan.count { let part = Array(plan[from..<min(plan.count, from + Swapping.step)]); from += part.count
+        // Looking at the layers needs the document, working out the new lines doesn't: that is shared among the cores.
+        Memo.of(self)?.fill(part.filter(\.inCopy).map(\.host))
+        let jobs = try part.enumerated().map { i, p -> Swapping.Job? in if i % 16 == 0 { try Memo.of(self)?.pulse?() }
+          guard !isGone(p.host), let h = host(p) else { return nil }; let l = p.inCopy ? spots(in: h, p.path, p.prop, &known) : [h]; return l.count == 1 ? (try? work.job(l[0])) : nil }
+        let ready = work.prepare(jobs)
+        /// Writes what is waiting for the copy at hand, and builds it again.
+        func flush() throws { for (p, k) in try work.flush() { out.layers -= 1; out.hits -= k; out.done.removeAll { $0 == p.id }; try alone(p) } }
+        for (i, p) in part.enumerated() { if p.host != work.host { try flush() }
+          try tick(); guard let j = jobs[i], let r = ready[i], work.holds(j) else { try flush(); try alone(p); work.touched(p.host); continue }
+          do { switch r {
+            case .failure(let e): throw e
+            case .success(let r):
+              guard let r else { lost(p, "It has changed since it was found"); continue }
+              if let why = r.why { throw Refusal(message: why) }
+              if p.inCopy { if work.alone(j, r) { try flush(); try alone(p); work.touched(p.host); continue }; try work.add(p, j, r) } else { let t = j.node; _ = try changeText(t) { s in try s.write(t, r.m, [:], r.work!) } }
+              done(p, j.node.index, r.hits) }
+          } catch { try failed(p, error) } }
+        try flush() }
       // Texts that only follow: all of one copy are worked out first and written once.
-      for (_, l) in Dictionary(grouping: places.filter(\.follows), by: \.host).sorted(by: { $0.key < $1.key }) {
-        var write: [Int: [([GUID], [String: Data?])]] = [:]
-        for p in l { guard !isGone(p.host), let h = host(p) else { continue }
-          for t in spots(in: h, p.path, p.prop, &known) where changed.contains(t.index) { try tick()
+      let groups = Dictionary(grouping: places.filter(\.follows), by: \.host).sorted { $0.key < $1.key }; from = 0
+      while from < groups.count { var part: [(host: Int, jobs: Range<Int>)] = [], jobs: [Swapping.Job?] = [], nodes: [Node] = [], ahead = 0
+        var end = from; while end < groups.count, ahead < Swapping.step { ahead += groups[end].value.count; end += 1 }; Memo.of(self)?.fill(groups[from..<end].map(\.key))
+        while from < groups.count, jobs.count < Swapping.step { let g = groups[from], first = jobs.count; from += 1
+          for p in g.value { guard !isGone(p.host), let h = host(p) else { continue }
+            for t in spots(in: h, p.path, p.prop, &known) where changed.contains(t.index) { try Memo.of(self)?.pulse?(); jobs.append(try? work.job(t)); nodes.append(t) } }
+          part.append((g.key, first..<jobs.count)) }
+        let ready = work.arrange(jobs)
+        for g in part { var write: [Int: [([GUID], [String: Data?])]] = [:]
+          for i in g.jobs { let t = nodes[i]; try tick()
+            if let j = jobs[i], work.holds(j), let r = ready[i] { if let d = r.draft { write[j.spot!.host.index, default: []].append((j.spot!.path, moved(t, r.old, r.size, r.m, finished(d)))); continue } }
+            else if (try? relay(t, into: { write[$0, default: []].append(($1, $2)) })) == true { continue }
             // Where that can't be done here, the old lines go, so that they are arranged again wherever the file is opened.
-            if (try? relay(t, into: { write[$0, default: []].append(($1, $2)) })) != true, let at = try? spot(t) { write[at.host.index, default: []].append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])); out.loose += 1 } } }
-        for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } } } }
+            if let at = try? spot(t) { write[at.host.index, default: []].append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])); out.loose += 1 } }
+          for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } }; work.touched(i); Memo.of(self)?.arranged(i, all.map { $0.0 }) } } }
     } } } catch is Stopped { throw CancellationError() }
     out.kept = step.kept.count; loosen(step); return (step, out)
   }
   /// Makes the change in a text. Returns how many matches there were.
-  private func swapped(_ m: inout TextModel, _ what: Swap) throws -> Int {
+  func swapped(_ m: inout TextModel, _ what: Swap) throws -> Int {
     switch what {
     case .text(let s, let to, let c, let w):
       let l = Matcher(s, matchCase: c, wholeWord: w).scalars(m.text); for r in l.reversed() { m.replace(r, with: to, style: m.ids[r.lowerBound]) }; return l.count

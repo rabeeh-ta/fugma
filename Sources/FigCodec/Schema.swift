@@ -29,7 +29,13 @@ public struct Reader {
 
 public struct Field { public let name: String; public let type: Int; public let isArray: Bool; public let id: Int }
 public enum Kind: UInt8 { case enumeration, structure, message }
-public struct Definition { public let name: String; public let kind: Kind; public let fields: [Field]; let byID: [Field?] }
+public struct Definition { public let name: String; public let kind: Kind; public let fields: [Field]; let byID: [Field?]
+  /// Numbers by name, only for long lists. Short ones are quicker to go through.
+  private let ids: [String: Int]
+  init(name: String, kind: Kind, fields: [Field], byID: [Field?]) { self.name = name; self.kind = kind; self.fields = fields; self.byID = byID
+    ids = fields.count > 40 ? Dictionary(fields.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a }) : [:] }
+  func id(_ name: String) -> Int? { ids.isEmpty ? fields.first { $0.name == name }?.id : ids[name] }
+}
 
 /// The schema travels inside every .fig, so new format versions need no code change.
 public struct Schema {

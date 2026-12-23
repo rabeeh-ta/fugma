@@ -77,10 +77,12 @@ extension Scene {
   }
   /// After a component changed: its copies on the page change with it.
   func follow(_ s: Step) throws {
-    var mains = Set<Int>(); for (i, r) in s.records { mains.formUnion(self.mains(i, r)) }
+    // Many of the records may be copies side by side, whose way up is the same.
+    var mains = Set<Int>(), ups = Set<GUID>(); let one = (try? typeID("SYMBOL")) ?? -1
+    for (i, r) in s.records { if kindNumber(i) != one, r.type != one, parentID(i) == r.parent, !ups.insert(r.parent).inserted { continue }; mains.formUnion(self.mains(i, r)) }
     guard !mains.isEmpty else { return }
     var roots: [Node] = []; for n in [shown].compactMap({ $0 }) + s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
-    let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
+    let text = (try? typeID("TEXT")) ?? -1, texts = Set(s.records.keys.filter { kindNumber($0) == text && changed($0).words })
     // With many texts, each copy's list is read once instead of being searched for every one of them.
     let keys = texts.count < 24 ? nil : Dictionary(try texts.map { (try key($0), [$0]) }, uniquingKeysWith: +), ids = keys == nil ? try texts.map { encoded(guid: try key($0)) } : []
     // Replacing works on layers of its own beside the ones in the window: each copy is done once, on the page in the window if it is built there.
@@ -89,11 +91,23 @@ extension Scene {
       var all = copies(of: mains, on: r); if !seen.isEmpty { all.removeAll { seen.contains($0.index) } }; let many = all.count > 40, tied = many ? remembered() : [], pulse = Memo.of(self)?.pulse
       s.hosts.reserveCapacity(s.hosts.count + all.count); for h in all { hold(h, s); if roots.count > 1, h.loaded { seen.insert(h.index) } }
       if all.count > 300, r === shown, texts.isEmpty, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
-      for h in all {
+      for (k, h) in all.enumerated() {
+        if keys != nil, k % 256 == 0 { Memo.of(self)?.fill(all[k..<min(all.count, k + 256)].map(\.index)) }
         try pulse?(); if texts.isEmpty || keys == nil && !says(h.index, ids) { let free = held?(h) == false && (doc.edits[h.index] == nil || many && !tied.contains(ObjectIdentifier(h))); try refresh(h, free: free, own: component(of: h).map { s.records[$0] != nil } ?? true, &old); continue }
+        // Replacing has arranged most of these already. On a page nobody looks at, there is nothing left to do for them.
+        let ready = Memo.of(self)?.knowsTexts == true && h.loaded && arranged(h, texts); if ready, r !== shown { continue }
         let words = try wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
-        try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
+        try renew(h, fold: !keep); if words, !ready { try reword(h, texts, s) } } }
   }
+  /// Whether all of these texts in a copy have their lines from the change that is being made.
+  private func arranged(_ h: Node, _ texts: Set<Int>) -> Bool {
+    guard let m = Memo.of(self) else { return false }; var todo = h.children, own: Set<[GUID]>?
+    while let n = todo.popLast() { if n.loaded { todo += n.children }; guard texts.contains(n.index) else { continue }
+      guard let at = try? spot(n) else { return false }; if m.isArranged(n, at) { continue }
+      // A text without lines of its own shows the component's.
+      if own == nil { own = try? Set(derived(self.own(h.index)).filter { try parts("NodeChange", $0.data).contains { $0.name == "derivedTextData" } }.map(\.path)) }
+      if own?.contains(at.path) != false { return false } }
+    return true }
   /// Whether a record mentions any of these ids at all.
   private func says(_ i: Int, _ keys: [Data]) -> Bool {
     func look(_ b: UnsafeRawPointer?, _ n: Int) -> Bool { guard let b else { return false }; return keys.contains { k in k.withUnsafeBytes { memmem(b, n, $0.baseAddress!, $0.count) != nil } } }

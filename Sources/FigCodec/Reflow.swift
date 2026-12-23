@@ -72,7 +72,8 @@ final class Reflow {
   private func model(_ n: Node) -> TextModel? {
     let id = ObjectIdentifier(n); if let m = texts[id] { return m }
     var out: TextModel?
-    if !n.insideInstance, let m = try? scene.textModel(n.index), !m.hasLists, !m.trims, m.missingFonts.isEmpty, let l = TextLayout(m), abs(l.size.width - m.box.width) < 0.5, abs(l.size.height - m.box.height) < 0.5 { out = m }
+    func read() -> TextModel? { if let m = try? scene.textModel(n.index), let l = scene.relaid(m), abs(l.size.width - m.box.width) < 0.5, abs(l.size.height - m.box.height) < 0.5 { return m }; return nil }
+    if !n.insideInstance, let m = scene.shelf.map({ $0.model(n.index, scene, read) }) ?? read() { out = m }
     else if !n.insideInstance { step.kept.append(n) }
     texts[id] = .some(out); return out }
   /// A text that now sizes itself another way. It is measured again.
@@ -80,7 +81,7 @@ final class Reflow {
     renewed.insert(ObjectIdentifier(n)); guard var m = model(n) else { return }
     try scene.restyle(&m, nil, .autoSize(to)); texts[ObjectIdentifier(n)] = m }
   private var renewed = Set<ObjectIdentifier>()
-  private func measure(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; if let w { m.box.width = w }; return TextLayout(m)?.size }
+  private func measure(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; if let w { m.box.width = w }; return scene.laid(m)?.size }
 }
 
 extension Scene {
@@ -120,11 +121,12 @@ extension Scene {
   func outline(_ i: Int, _ kx: CGFloat, _ ky: CGFloat) -> Data? {
     guard let d = doc.blobRecord(i) else { return nil }
     return try? d.withUnsafeBytes { raw in
-      var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), out = Data(d); _ = try r.varuint()
-      while r.pos < r.count { let c = try r.byte(); guard c <= 4 else { throw FigError.truncated }
-        for _ in 0..<[0, 1, 1, 2, 3][Int(c)] { for k in [kx, ky] { guard r.pos + 4 <= r.count else { throw FigError.truncated }
-          let v = raw.loadUnaligned(fromByteOffset: r.pos, as: Float.self) * Float(k); withUnsafeBytes(of: v) { out.replaceSubrange(out.startIndex + r.pos..<out.startIndex + r.pos + 4, with: $0) }; r.pos += 4 } } }
-      return out }
+      var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), out = [UInt8](raw); _ = try r.varuint(); let x = Float(kx), y = Float(ky)
+      try out.withUnsafeMutableBytes { o in
+        while r.pos < r.count { let c = try r.byte(); guard c <= 4 else { throw FigError.truncated }
+          for _ in 0..<(c == 0 ? 0 : c == 1 ? 1 : Int(c) - 1) { let p = r.pos; try r.advance(8)
+            o.storeBytes(of: raw.loadUnaligned(fromByteOffset: p, as: Float.self) * x, toByteOffset: p, as: Float.self); o.storeBytes(of: raw.loadUnaligned(fromByteOffset: p + 4, as: Float.self) * y, toByteOffset: p + 4, as: Float.self) } } }
+      return Data(out) }
   }
 
   // MARK: Component copies

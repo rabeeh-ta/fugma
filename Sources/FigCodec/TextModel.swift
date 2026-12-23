@@ -3,7 +3,7 @@ import CoreGraphics
 
 /// How one stretch of text looks.
 public struct TextStyle: Equatable {
-  public struct Axis: Equatable { public var tag: Int, value: CGFloat }
+  public struct Axis: Hashable { public var tag: Int, value: CGFloat }
   /// 0: times the font size. 1: pixels. 2: per cent, of the font's own line height or of the font size.
   public struct Measure: Equatable { public var value: CGFloat, units: Int; public init(_ v: CGFloat, _ u: Int) { value = v; units = u } }
   public var family = "Inter", style = "Regular", postscript = "", size: CGFloat = 12
@@ -52,8 +52,8 @@ extension Scene {
   /// The text fields in force for a layer or an override: those of its shared style when it has one, else its own.
   func settled(_ f: [String: Data]) throws -> [String: Data] {
     var own = f.filter { Self.textFields.contains($0.key) }
-    if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), let i = byGUID[g], !doc.bytes(i).isEmpty {
-      for (k, v) in try fields("NodeChange", doc.bytes(i)) where Self.textFields.contains(k) { own[k] = v } }
+    if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), let i = byGUID[g], !isGone(i) {
+      for (k, v) in try shelf?.look(i, self) ?? fields("NodeChange", doc.bytes(i)) where Self.textFields.contains(k) { own[k] = v } }
     return own
   }
   func apply(_ f: [String: Data], to s: inout TextStyle) throws {
@@ -86,13 +86,14 @@ extension Scene {
   }
   /// Everything needed to lay out and edit a text layer.
   public func textModel(_ i: Int) throws -> TextModel { try textModel(fields("NodeChange", doc.bytes(i))) }
-  func textModel(_ f: [String: Data]) throws -> TextModel {
+  /// Without `colours` it can run on any thread while nothing changes, because looking up shared colours remembers them.
+  func textModel(_ f: [String: Data], colours: Bool = true) throws -> TextModel {
     var m = TextModel(); let own = try settled(f)
     func code(_ k: String, _ d: [String: Data]) throws -> Int? { try d[k].map { try read($0) { try $0.varuint() } } }
     func float(_ k: String) throws -> CGFloat { try own[k].map { try read($0) { try $0.float() } } ?? 0 }
     try apply(own.merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &m.base)
     if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), byGUID[g] != nil { m.sharesStyle = true; m.shared = own }
-    m.paints = f["fillPaints"]; m.base.color = try color(f) ?? [0, 0, 0, 1]
+    m.paints = f["fillPaints"]; m.base.color = colours ? try color(f) ?? [0, 0, 0, 1] : [0, 0, 0, 1]
     m.alignH = try code("textAlignHorizontal", f) ?? 0; m.alignV = try code("textAlignVertical", f) ?? 0; m.autoSize = try code("textAutoResize", f) ?? 0
     m.paragraphGap = try float("paragraphSpacing"); m.indent = try float("paragraphIndent"); m.trims = (try code("leadingTrim", own) ?? 0) != 0
     m.truncates = (try code("textTruncation", f) ?? 0) == 1; m.maxLines = m.truncates ? try f["maxLines"].map { try read($0) { try $0.varint() } } ?? 0 : 0
@@ -104,7 +105,7 @@ extension Scene {
     m.ids = ids + Array(repeating: 0, count: m.chars.count - ids.count)
     for d in try items("NodeChange", t["styleOverrideTable"]) {
       let o = try fields("NodeChange", d); guard let id = try code("styleID", o), id != 0 else { continue }
-      var s = m.base; try apply(try settled(o).merging(o.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &s); s.color = try color(o); m.styles[id] = s; m.raw[id] = d }
+      var s = m.base; try apply(try settled(o).merging(o.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &s); s.color = colours ? try color(o) : nil; m.styles[id] = s; m.raw[id] = d }
     m.hasLists = try items("TextLineData", t["lines"]).contains { let l = try fields("TextLineData", $0); let kind = try code("lineType", l) ?? 0, deep = try code("indentationLevel", l) ?? 0; return kind != 0 || deep != 0 }
     return m
   }

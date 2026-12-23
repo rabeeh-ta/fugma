@@ -52,9 +52,13 @@ extension Scene {
 
   // MARK: The two lists
   func changes(_ list: Data?) throws -> [Change] {
-    try items("NodeChange", list).map { d in
-      let p = try parts("NodeChange", d).first { $0.name == "guidPath" }.flatMap { try fields("GUIDPath", $0.value)["guids"] }
-      return Change(path: try p.map { try read($0) { try $0.list { try $0.guid() } } } ?? [], data: d) }
+    guard let list, let def = doc.schema.index["NodeChange"] else { return [] }; let plan = doc.schema.plan, at = doc.schema.defs[def].id("guidPath") ?? -1, inner = doc.schema.index["GUIDPath"], ids = inner.flatMap { doc.schema.defs[$0].id("guids") } ?? -1
+    return try read(list) { r in let n = try r.varuint(); var out: [Change] = []; out.reserveCapacity(min(n, 4096))
+      for _ in 0..<n { let s = r.pos; var path: [GUID]?
+        while true { let id = try r.varuint(); if id == 0 { break }; guard id == at, path == nil, let inner else { try r.skip(plan, plan.op(def, id)); continue }
+          path = []; while true { let k = try r.varuint(); if k == 0 { break }; if k == ids { path = try r.list { try $0.guid() } } else { try r.skip(plan, plan.op(inner, k)) } } }
+        out.append(Change(path: path ?? [], data: Data(bytes: r.base + s, count: r.pos - s))) }
+      return out }
   }
   func overrides(_ f: [String: Data]) throws -> [Change] { try memo(\.over, f["symbolData"]) ?? changes(f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolOverrides"] }) }
   func derived(_ f: [String: Data]) throws -> [Change] { try memo(\.drawn, f["derivedSymbolData"]) ?? changes(f["derivedSymbolData"]) }
@@ -67,6 +71,7 @@ extension Scene {
     if over.map(\.data) != a { ch["symbolData"] = try with(was["symbolData"], over) }
     if drawn.map(\.data) != b { ch["derivedSymbolData"] = .some(drawn.isEmpty ? nil : encoded(list: drawn.map(\.data))) }
     if !ch.isEmpty { try patch(i, ch) }
+    Memo.of(self)?.wrote(ch["symbolData"] == nil ? nil : try fields("SymbolData", ch["symbolData"]!!)["symbolOverrides"].map { _ in (ch["symbolData"]!!, over) }, ch["derivedSymbolData"].flatMap { $0 }.map { ($0, drawn) })
   }
   /// Sets or removes fields for one path. A path can have a second entry that belongs to a nested copy; the same field there would win, so it goes.
   func set(_ list: inout [Change], _ path: [GUID], _ ch: [String: Data?]) throws {
@@ -144,11 +149,11 @@ extension Scene {
     try relist(s.host.index) { a, b in try set(&a, s.path, over); if ch["fillGeometry"] != nil { try set(&b, s.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } }
   }
   /// Changes to a copy itself are kept twice: on its record, and in an entry addressed to its component. Both have to say the same.
-  func alsoOwn(_ i: Int, _ d: Data, _ ch: [String: Data?]) throws -> Data {
+  func alsoOwn(_ i: Int, _ d: Data, _ ch: [String: Data?], _ known: [String: Data]? = nil, main: [String: Data]? = nil) throws -> Data {
     guard kind(i) == "INSTANCE", ch["symbolData"] == nil, ch.keys.contains(where: { $0 != "derivedSymbolData" }) else { return d }
-    let f = try fields("NodeChange", d); guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return d }
+    let f = try known ?? fields("NodeChange", d); guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return d }
     var list = try overrides(f); let names = try selves(s), mine = list.indices.filter { names.contains(list[$0].path) }, has = Set(try mine.flatMap { try parts("NodeChange", list[$0].data).map(\.name) })
-    let main = try own(s), look = ch.filter { Self.looks.contains($0.key) && ($0.value != nil || has.contains($0.key) || main[$0.key] != nil) }
+    let main = try main ?? own(s), look = ch.filter { Self.looks.contains($0.key) && ($0.value != nil || has.contains($0.key) || main[$0.key] != nil) }
     var same = ch.filter { has.contains($0.key) && !Self.looks.contains($0.key) }
     for (k, v) in look { same[k] = try v ?? (k.hasPrefix("styleId") && main[k] != nil ? try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) : nil) }
     guard !same.isEmpty else { return d }
@@ -172,7 +177,7 @@ extension Scene {
     if let v = try f["varValue"].flatMap({ try fields("VariableData", $0)["value"] }), let t = try fields("VariableAnyValue", v)["textDataValue"] { return t }
     return try f["value"].flatMap { try fields("ComponentPropValue", $0)["textValue"] }
   }
-  private func code(_ type: String, _ name: String) -> Data { encoded(doc.schema.index[type].flatMap { doc.schema.defs[$0].fields.first { $0.name == name }?.id } ?? 0) }
+  private func code(_ type: String, _ name: String) -> Data { encoded(doc.schema.index[type].flatMap { doc.schema.defs[$0].id(name) } ?? 0) }
   /// One value, written both ways the format knows. `rich` is text that already has its styles.
   func assignment(_ def: GUID, _ v: Value, rich: Data? = nil) throws -> Data {
     let old: [String: Data?], new: [String: Data?], type: String

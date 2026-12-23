@@ -18,12 +18,12 @@ extension Scene {
   public func index(_ g: GUID) -> Int? { byGUID[g] }
   func fields(_ type: String, _ src: Data) throws -> [String: Data] {
     guard let def = doc.schema.index[type] else { throw FigError.badSchema(type) }
-    var out: [String: Data] = [:]
+    var out: [String: Data] = [:]; let plan = doc.schema.plan, list = doc.schema.defs[def].byID
     try src.withUnsafeBytes { raw in
       guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
-      var r = Reader(base, count: raw.count)
+      var r = Reader(base, count: raw.count); if raw.count > 200 { out.reserveCapacity(48) }
       while true { let id = try r.varuint(); if id == 0 { break }
-        let f = try doc.schema.field(def, id), s = r.pos; try doc.schema.skip(f, &r); out[f.name] = Data(bytes: base + s, count: r.pos - s) }
+        let o = try plan.op(def, id), s = r.pos; try r.skip(plan, o); guard id < list.count, let name = list[id]?.name else { throw FigError.unknownField(type, id) }; out[name] = Data(bytes: base + s, count: r.pos - s) }
     }
     return out
   }
