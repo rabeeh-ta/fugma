@@ -24,7 +24,7 @@ extension Driver {
     case "arrow": if let p = panel { _ = p.control(p.input, textView: NSTextView(), doCommandBy: w[1] == "up" ? #selector(NSResponder.moveUp(_:)) : #selector(NSResponder.moveDown(_:))); log += "   on \(p.box.list.hot.map { p.box.list.make($0).title } ?? "nothing")\n" }
     case "menukey":    // menukey k cmd alt : sends the keys to the menus, like the window does with a shortcut
       var f: NSEvent.ModifierFlags = []; for m in w.dropFirst(2) { f.insert(m == "cmd" ? .command : m == "alt" ? .option : m == "shift" ? .shift : .control) }
-      let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, characters: w[1], charactersIgnoringModifiers: w[1], isARepeat: false, keyCode: 0)!
+      guard let e = Self.press(w[1], f) else { log += "FAILED: no key \(w[1])\n"; return true }
       let hit = NSApp.mainMenu?.performKeyEquivalent(with: e) == true; log += "   keys \(line.dropFirst(8)): \(hit ? "taken" : "FAILED, nobody took them"), command panel \(Popup.current?.contentView?.subviews.first is CommandPanel ? "open" : "closed"), replace \(editor.replacing == nil ? "closed" : "open")\n"
     case "recents": Editor.recentActions = []
     case "state": log += "   page \(editor.pageIndex), zoom \(String(format: "%.2f", editor.canvas.zoom)), selected \(editor.picked.count), panels \(editor.browser.panelsHidden ? "hidden" : "shown"), tool \(editor.canvas.shape ?? "move"), undo “\(editor.undo.undoActionName)” \(editor.undo.canUndo), unsaved \(editor.unsaved)\n"
