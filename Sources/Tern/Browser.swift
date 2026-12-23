@@ -71,7 +71,7 @@ final class Browser: NSObject {
   }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
-    guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
+    player?.close(); guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
@@ -94,7 +94,7 @@ final class Browser: NSObject {
       let c = e.canvas; e.engine = g; c.engine = g; e.pageIndex = s.pageIndex; e.complete = s.complete; e.colours = s.colours; e.coloursOf = s.coloursOf
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
       if let k = s.tiles { c.restore(k) } else { c.show(preview: s.picture) }; s.tiles = nil; s.picture = nil
-      c.select(s.selected); e.fill(c.selected); c.arrange(); e.window.makeFirstResponder(c)
+      c.select(s.selected); e.fill(c.selected); c.arrange(); e.window.makeFirstResponder(c); if !s.unsaved { e.safety.offer(s, g) }
       // The design first, then the list beside it.
       Later.run("list") { [weak self] in guard let self else { return }; defer { self.listed = nil }; guard self.session === s, c.page === p else { return }
         e.layers.reloadData(); _ = e.layers.numberOfRows; if s.complete { self.reopen(s, p); self.listTop(s) }; if let n = c.selected { e.reveal(n); self.listTop(s) }; e.showCount(); self.showLibrary() }
@@ -117,7 +117,8 @@ final class Browser: NSObject {
   }
   private func listTop(_ s: Session) { if let v = editor.layers.enclosingScrollView { v.contentView.scroll(to: NSPoint(x: 0, y: s.listTop)); v.reflectScrolledClipView(v.contentView) } }
   private func read(_ s: Session) {
-    s.reading = true; s.problem = nil; let now = Session.stamp(s.url), changed = s.stamp != nil && s.stamp != now; s.stamp = now
+    s.reading = true; s.problem = nil; s.savedAs = nil; s.exported = false; if s === session { editor.exported = false }
+    let now = Session.stamp(s.url), changed = s.stamp != nil && s.stamp != now; s.stamp = now
     DispatchQueue.global(qos: .userInteractive).async {
       let r = Result { try Engine(s.url) }, trouble: Problem? = { if case .failure(let e) = r { return Problem.about(s.url, e) }; return nil }()
       DispatchQueue.main.async { [self] in
@@ -146,7 +147,9 @@ final class Browser: NSObject {
 
   @objc func closeTab() { if let s = session, let i = sessions.firstIndex(where: { $0 === s }) { close(i) } else { editor.window.performClose(nil) } }
   func close(_ i: Int) {
-    guard sessions.indices.contains(i) else { return }; let s = sessions[i]; var kept = false
+    guard sessions.indices.contains(i) else { return }; let s = sessions[i]
+    // A save that is under way decides what is left to lose.
+    if s.own, s.exporting > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) }; return }
     if s === session { editor.endTrial() }     // text still being typed counts too
     if losing(s) {
       if s !== session { activate(i) }     // show what this is about
@@ -154,29 +157,31 @@ final class Browser: NSObject {
       case .stay: return
       case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.export() }; return
       case .delete: break
-      case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return }; kept = true }
+      case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return } }
     }
     let active = s === session; if active { stash() }; editor.safety.forget(s)
-    s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url); if s.draft, !kept { Drafts.drop(s.url) }
+    s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url); editor.safety.dropDraft(s.url)
     if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs()
   }
   /// Closing it now would lose something: changes that are neither exported nor undone.
-  private func losing(_ s: Session) -> Bool { s === session ? editor.unsaved && editor.engine?.scene.doc.hasChanges == true : s.unsaved && s.engine?.scene.doc.hasChanges == true }
+  /// Undoing back past a save counts: the file has what was undone.
+  private func losing(_ s: Session) -> Bool { let here = s === session; return (here ? editor.unsaved : s.unsaved) && (s.savedAs != nil || (here ? editor.engine : s.engine)?.scene.doc.hasChanges == true) }
   @objc func reopenTab() { while let u = closed.popLast() { if FileManager.default.fileExists(atPath: u.path) { open(u); return } }; NSSound.beep() }
   private func turn(_ d: Int) { guard !sessions.isEmpty else { return }; let i = session.flatMap { s in sessions.firstIndex { $0 === s } }; activate(i.map { ($0 + d + sessions.count) % sessions.count } ?? (d > 0 ? 0 : sessions.count - 1)) }
   @objc func nextTab() { turn(1) }
   @objc func previousTab() { turn(-1) }
   func goHome() { stash(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = UndoManager(); editor.window.isDocumentEdited = false; editor.window.title = appName; editor.home(); showTabs(); tidy() }
   func mayQuit() -> Bool {
-    editor.endTrial(); remember(); let list = sessions.filter(losing); var kept: [Session] = []
+    editor.endTrial(); let until = Date().addingTimeInterval(20); while sessions.contains(where: { $0.own && $0.exporting > 0 }), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    remember(); let list = sessions.filter(losing)
     if !list.isEmpty {
       func show(_ s: Session) { if s !== session, let i = sessions.firstIndex(where: { $0 === s }) { activate(i) } }
       switch Safety.ask(list.map(\.title), quit: true, own: list.allSatisfy(\.own)) {
       case .delete: break
-      case .keep: for s in list { if !editor.safety.keep(s) { show(s); Safety.sayNotKept(s.title); return false } }; kept = list
+      case .keep: for s in list { if !editor.safety.keep(s) { show(s); Safety.sayNotKept(s.title); return false } }
+      case .export: show(list[0]); editor.save { NSApp.terminate(nil) }; return false
       default: if !list.contains(where: { $0 === session }) { show(list[0]) }; return false } }
-    sessions.forEach(editor.safety.forget); editor.safety.finish(); Self.saver.sync {}
-    for s in sessions where s.draft && !kept.contains(where: { $0 === s }) { Drafts.drop(s.url) }; return true
+    sessions.forEach(editor.safety.forget); sessions.map(\.url).forEach(editor.safety.dropDraft); editor.safety.finish(); Self.saver.sync {}; return true
   }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {
@@ -294,6 +299,7 @@ final class Browser: NSObject {
     return false
   }
   @objc func pickTab(_ i: NSMenuItem) { activate(i.tag == 9 ? sessions.count - 1 : i.tag - 1) }
+  @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { player == nil || i.action.map { Self.whilePlaying.contains($0) || $0 == #selector(pickTab(_:)) } ?? true }
   func menus(_ bar: NSMenu) {
     func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, at: Int? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; if let at { m.insertItem(i, at: at) } else { m.addItem(i) } }
     func key(_ v: Int) -> String { String(UnicodeScalar(UInt16(v))!) }

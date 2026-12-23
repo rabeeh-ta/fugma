@@ -23,8 +23,8 @@ struct LastView: Codable { var page: Int, x, y, zoom: Double
 
 /// Recent designs, newest first.
 enum Recent {
-  static var all: [URL] { (UserDefaults.standard.stringArray(forKey: "recent") ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }
-  static func add(_ u: URL) { UserDefaults.standard.set(Array(([u.path] + all.map(\.path).filter { $0 != u.path }).prefix(8)), forKey: "recent") }
+  static var all: [URL] { (Share.store.stringArray(forKey: "recent") ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }
+  static func add(_ u: URL) { guard !Drafts.has(u) else { return }; Share.store.set(Array(([u.path] + all.map(\.path).filter { $0 != u.path }).prefix(8)), forKey: "recent") }
 }
 final class FileCard: Control {
   let url: URL, run: () -> Void; private var picture: NSImage?
@@ -75,19 +75,20 @@ final class StartView: NSView {
     let b = Button("Open .fig file…", icon: "folder", .primary, help: "Open a design (⌘O)") { [weak self] in self?.browse() }
     let new = Button("New design", icon: "plus", .secondary, help: "Start with an empty page (⌘N)") { [weak self] in self?.create() }
     let head = NSStackView(views: [mark, NSView(), new, b])
-    let files = Array(Recent.all.prefix(6)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
-    if files.isEmpty {
+    let drafts = Drafts.waiting, files = Array(Recent.all.prefix(drafts.isEmpty ? 6 : 3)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
+    func cards(_ l: [URL]) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u in FileCard(u) { [weak self] in self?.open(u) } }); row.spacing = 20; body.addArrangedSubview(row) } }
+    if !drafts.isEmpty { body.addArrangedSubview(label("Not saved yet" + (drafts.count > 3 ? ", and \(drafts.count - 3) more" : ""), 13, UI.ink, .semibold)); cards(Array(drafts.prefix(3))) }
+    if files.isEmpty, drafts.isEmpty {
       let t = label("Drop a .fig file here, or start a new design", 20, UI.ink, .semibold), d = label("Your original is never changed. Edits are exported as a new file.", 13)
       let s = NSStackView(views: [t, d]); s.orientation = .vertical; s.spacing = 8; body.addArrangedSubview(s); body.alignment = .centerX
     } else {
-      body.addArrangedSubview(label("Recent designs", 13, UI.ink, .semibold))
-      for i in stride(from: 0, to: files.count, by: 3) { let row = NSStackView(views: files[i..<min(i + 3, files.count)].map { u in FileCard(u) { [weak self] in self?.open(u) } }); row.spacing = 20; body.addArrangedSubview(row) }
+      if !files.isEmpty { body.addArrangedSubview(label("Recent designs", 13, UI.ink, .semibold)); cards(files) }
       body.addArrangedSubview(label("You can also drop a .fig file anywhere in this window."))
     }
     for v in [head, body] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     NSLayoutConstraint.activate([head.topAnchor.constraint(equalTo: topAnchor, constant: 60), head.centerXAnchor.constraint(equalTo: centerXAnchor), head.widthAnchor.constraint(equalToConstant: 844),
-      files.isEmpty ? body.centerYAnchor.constraint(equalTo: centerYAnchor) : body.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 40),
-      files.isEmpty ? body.centerXAnchor.constraint(equalTo: centerXAnchor) : body.leadingAnchor.constraint(equalTo: head.leadingAnchor)])
+      files.isEmpty && drafts.isEmpty ? body.centerYAnchor.constraint(equalTo: centerYAnchor) : body.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 40),
+      files.isEmpty && drafts.isEmpty ? body.centerXAnchor.constraint(equalTo: centerXAnchor) : body.leadingAnchor.constraint(equalTo: head.leadingAnchor)])
   }
   required init?(coder: NSCoder) { nil }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = true; return .copy }
@@ -132,7 +133,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var handover = Handover(self)
   lazy var safety = Safety(self)
   lazy var shareOut = ShareOut(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed() } }
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
   let work = Paintwork()
   var texting: TextEditing?, textPanel: TextPanel?
@@ -154,7 +155,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-      guard let self, self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
+      guard let self else { return e }; if let p = self.browser.player, e.window === self.window { return p.takes(e) ? nil : e }
+      guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if e.modifierFlags.contains(.command) { return self.key(e) ? nil : e }
       if self.keeps(e.keyCode, r) || (r is FileCard) { return e }
       if e.keyCode == 53, !(r is LayerList) { self.window.makeFirstResponder(self.canvas); return nil }     // back to the design, with what was selected
@@ -575,6 +577,7 @@ extension Editor: NSMenuItemValidation {
   @objc func dark() { Theme.current = .dark }
   @objc func system() { Theme.current = .system }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
+    if browser.player != nil, let a = i.action, !Browser.whilePlaying.contains(a) { return false }
     let t: [Selector: Theme] = [#selector(light): .light, #selector(dark): .dark, #selector(system): .system]
     if let a = i.action, let v = t[a] { i.state = Theme.current == v ? .on : .off }
     return undoItem(i) ?? true
@@ -616,6 +619,7 @@ final class App: NSObject, NSApplicationDelegate {
     menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
+    CompareMenu.add(to: bar, editor)
     NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     driver = Driver(editor)
     if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) }

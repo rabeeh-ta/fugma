@@ -14,8 +14,12 @@ final class Safety {
   /// Called after every change, undo and export.
   func changed() {
     guard let s = editor.browser.session, let g = editor.engine else { return }
-    if editor.unsaved, g.scene.doc.hasChanges { save(s, g) } else { forget(s) }
+    if editor.unsaved, g.scene.doc.hasChanges || s.savedAs != nil { save(s, g) } else { forget(s) }
   }
+  /// The design was just saved. What came after that is kept from here on.
+  func renew(_ s: Session) { forget(s); if s === editor.browser.session { changed() } else if s.unsaved, let g = s.engine { save(s, g) } }
+  /// The place of a new design goes once nothing is waiting for it.
+  func dropDraft(_ u: URL) { guard Drafts.has(u) else { return }; queue.async { if !SavedWork.waiting(for: u) { Drafts.drop(u) } } }
   private func save(_ s: Session, _ g: Engine, _ draft: FigDocument.Changes? = nil) {
     // Changes that arrive during a save are written together right after it.
     if busy.contains(s.id) { again.insert(s.id); return }; busy.insert(s.id)
@@ -28,7 +32,7 @@ final class Safety {
         case .success(let n): self.note = String(format: "%d bytes in %.1f ms", n, ms); self.told = false
         case .failure(let e): self.note = "failed: \(e.localizedDescription)"
           if !self.told, let v = self.editor.root { self.told = true; Toast.show("Your changes can’t be kept safe right now. Export them soon.", .problem, in: v) } }
-        if self.again.remove(s.id) != nil, self.works[s.id] === w { if self.editor.browser.session === s { self.changed() } else if s.unsaved { self.save(s, g) } } } }
+        if self.again.remove(s.id) != nil { if self.editor.browser.session === s { self.changed() } else if s.unsaved { self.save(s, g) } } } }
   }
   /// While someone types, the text is kept every moment, although the design itself changes only when they are done.
   func typing() {
@@ -50,11 +54,12 @@ final class Safety {
   enum Choice { case keep, stay, export, delete }
   /// What to do with changes that are not exported, before closing one design or quitting with several.
   static func ask(_ l: [String], quit: Bool, own: Bool = false) -> Choice {
+    if Driver.hidden { Driver.asked += 1; return .stay }     // nobody is there to answer
     let a = NSAlert(), one = l.count == 1; a.messageText = one ? "“\(l[0])” has changes you haven’t \(own ? "saved" : "exported")" : "\(l.count) designs have changes you haven’t \(own ? "saved" : "exported")"
-    a.informativeText = (one ? "" : l.joined(separator: "\n") + "\n\n") + "\(appName) can save them and offer them when you open the design again." + (own ? "" : " The original file is never changed.")
-    if own, one, !quit { a.informativeText = "Save them now, or \(appName) can offer them when you open the design again."; for (t, _) in [("Save", 0), ("Cancel", 1), ("Keep for Next Time", 2)] { a.addButton(withTitle: t) }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
+    a.informativeText = (one ? "" : l.joined(separator: "\n") + "\n\n") + "\(appName) can save them and offer them when you open \(one ? "the design" : "them") again." + (own ? "" : " The original file is never changed.")
+    if own, one { a.informativeText = "Save them now, or \(appName) can offer them when you open the design again."; for (t, _) in [("Save", 0), ("Cancel", 1), ("Keep for Next Time", 2)] { a.addButton(withTitle: t) }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
       switch a.runModal().rawValue { case 1000: return .export; case 1002: return .keep; case 1003: return .delete; default: return .stay } }
-    a.addButton(withTitle: "Save for Next Time"); a.addButton(withTitle: "Cancel"); if !quit { a.addButton(withTitle: "Export…") }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
+    a.addButton(withTitle: own ? "Keep for Next Time" : "Save for Next Time"); a.addButton(withTitle: "Cancel"); if !quit { a.addButton(withTitle: "Export…") }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
     switch a.runModal() { case .alertFirstButtonReturn: return .keep; case .alertSecondButtonReturn: return .stay; case .alertThirdButtonReturn: return quit ? .delete : .export; case .init(rawValue: 1003): return .delete; default: return .stay }
   }
   static func sayNotKept(_ name: String) { let a = NSAlert(); a.messageText = "The changes to “\(name)” couldn’t be saved"; a.informativeText = "It is still open and nothing is lost. Export it to keep your changes."; a.runModal() }
@@ -85,7 +90,7 @@ final class Safety {
     let e = editor
     do {
       try g.sync { try g.scene.restore(f, g.archive) }; works[s.id] = try? SavedWork(f)
-      if f.follows { s.savedAs = f.info.saved }; if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g) }
+      if f.follows { s.savedAs = f.info.saved; s.exported = true; e.exported = true }; if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g) }
       e.unsaved = true; e.window.isDocumentEdited = true; e.showStatus()
       if let v = e.root { Toast.show(old && !f.follows ? "This is the earlier version, with your changes" : "Your changes are back", .done, in: v) }
     } catch { later.insert(f.file); let a = NSAlert(); a.messageText = "Your changes couldn’t be brought back"; a.informativeText = "The design is as it was, and the changes are still kept."; a.runModal() }

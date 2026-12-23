@@ -32,6 +32,14 @@ func newTest(_ dir: URL) throws {
   do { let z = try Archive(u), l = SavedWork.find(u, z); check("later work follows the saved version", l.count == 1 && !l[0].fits && l[0].follows && l[0].original != nil)
     if let f = l.first, let o = f.original { let e = try Engine(o); try e.scene.restore(f, e.archive); check("later work is back", try names(e) == after)
       try e.scene.export(from: e.archive, to: u, changes: e.scene.doc.changes); let q = try Engine(u); check("saved after that", try names(q) == after); q.stop(); e.stop() } }
+  // Everything undone after a save: the file still has what was undone, so that is work too.
+  do { let q = u.deletingLastPathComponent().appendingPathComponent("Third.fig"); try Blank.write(to: q); let e = try Engine(q), pg = try e.scene.page(0); let s = try e.scene.recorded { _ = try e.scene.create("FRAME", name: "Gone", in: pg, frame: CGRect(x: 0, y: 0, width: 9, height: 9)) }
+    try e.scene.export(from: e.archive, to: q); let version = try Archive(q).version; _ = e.scene.revert(s, e.archive); check("undone", !e.scene.doc.hasChanges)
+    let w = SavedWork(q, e.archive, saved: version); check("kept though nothing differs from the start", try w.save(e.scene.doc.changes, images: [:]) > 0); try w.keep(); check("listed as waiting", SavedWork.waiting(for: q))
+    let f = SavedWork.find(q, try Archive(q)).first; check("found", f?.follows == true)
+    if let f, let o = f.original { let b = try Engine(o); try b.scene.restore(f, b.archive); check("the undo is back", try b.scene.page(0).children.isEmpty); b.stop() }
+    // The folder was renamed: the design is known by its contents.
+    let r = q.deletingLastPathComponent().appendingPathComponent("Renamed.fig"); try fm.moveItem(at: q, to: r); check("found under a new name", SavedWork.find(r, try Archive(r)).first?.follows == true); if let f { SavedWork.delete(f.file) }; check("no longer waiting", !SavedWork.waiting(for: q)); try? fm.removeItem(at: r); e.stop() }
   // Someone else replaced the file: that is not ours to build on.
   try Blank.write(to: u); check("a foreign version is noticed", SavedWork.find(u, try Archive(u)).allSatisfy { !$0.follows && !$0.fits }); clear()
   let s2 = try g.scene.recorded { _ = try g.scene.remove(frame) }; check("removed", try !names(g).contains("Phone")); _ = g.scene.revert(s2, g.archive); check("removal undone", try names(g) == after); _ = s1
