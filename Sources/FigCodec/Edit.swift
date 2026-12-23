@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 public enum Edit { case move(CGPoint), resize(CGSize), opacity(CGFloat), visible(Bool), rename(String), fill([CGFloat])
-  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange), effect(EffectChange), line(LineChange), flow(FlowChange) }
+  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange), effect(EffectChange), line(LineChange), flow(FlowChange), shape(ShapeChange) }
 public enum PaintList: String { case fills = "fillPaints", strokes = "strokePaints" }
 public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(Int, CGFloat), visible(Int, Bool)
   /// Another kind of paint, the colours along a gradient, and where the gradient runs.
@@ -71,6 +71,7 @@ extension Scene {
     if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in a component copy can't be changed yet"); default: break } }
     if let r = recorder { note(n, r) }
     let old = state(n)
+    if try shaped(n, e) { return old }
     var w = Writer()
     switch e {
     case .move(let o):
@@ -121,7 +122,9 @@ extension Scene {
       try put(n, ch)
       if list == .fills { n.p.fills = shownPaints(n, .fills) ?? []; n.p.fillStyle = nil }
       else { n.p.strokes = shownPaints(n, .strokes) ?? []; n.p.strokeStyle = nil; if isBox { n.p.fillGeo = nil; n.p.strokeGeo = nil } }
+      if n.isShape, !n.insideInstance, (list == .fills ? n.p.fillGeo : n.p.strokeGeo)?.isEmpty ?? true { try redraw(shape: n) }
     case .flow(let c): try setFlow(n, c)
+    case .shape: break
     case .fill(let c):
       // Replace the first solid paint, or add one, keeping any other paints as they were.
       var paints = try rawPaints(n, .fills)
@@ -136,12 +139,12 @@ extension Scene {
       if let at, at < paints.count { paints[at] = p.d } else { paints.append(p.d) }
       w.uint(paints.count); for q in paints { w.d.append(q) }
       try put(n, ["fillPaints": w.d, "styleIdForFill": nil as Data?])
-      n.p.fills = shownPaints(n, .fills); n.p.fillStyle = nil
+      n.p.fills = shownPaints(n, .fills); n.p.fillStyle = nil; if n.isShape, !n.insideInstance, n.p.fillGeo?.isEmpty ?? true { try redraw(shape: n) }
     }
     if let h = old.host { try renew(h) }; n.dirty(); return old
   }
   public func state(_ n: Node) -> Snapshot { let h = n.insideInstance ? n.outer : nil, i = h?.index ?? n.index; return Snapshot(bytes: doc.edits[i], cached: cache[i], shown: n.p, home: i, host: h) }
-  public func restore(_ n: Node, _ s: Snapshot) { doc.edits[s.home] = s.bytes; cache[s.home] = s.cached; tables[s.home] = nil; reshaped[s.home] = nil; n.p = s.shown; n.dirty(); if let h = s.host { try? renew(h) } }
+  public func restore(_ n: Node, _ s: Snapshot) { dropTrials(); doc.edits[s.home] = s.bytes; cache[s.home] = s.cached; tables[s.home] = nil; reshaped[s.home] = nil; n.p = s.shown; n.dirty(); if let h = s.host { try? renew(h) } }
 
   /// Writes a complete new .fig. Images are copied from the source archive unchanged.
   public func export(from src: Archive, to place: URL, changes: FigDocument.Changes? = nil) throws {
