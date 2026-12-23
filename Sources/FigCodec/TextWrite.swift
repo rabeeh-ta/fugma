@@ -120,13 +120,13 @@ extension Scene {
   }
   /// Writes changed text: the characters and their styles, and everything that is worked out from them. Other fields are copied as they were.
   public func write(_ n: Node, _ m: TextModel) throws {
-    guard !n.insideInstance, n.p.type == "TEXT" else { throw FigError.badSchema("text") }
+    guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }
     if let r = recorder { note(n, r) }
     guard let l = TextLayout(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
-    let f = try fields("NodeChange", doc.bytes(n.index)), was = try textModel(f), changed = was.chars != m.chars
+    let f = try merged(n), was = try textModel(f), changed = was.chars != m.chars
     var ch = m.layer
     if changed || was.ids != m.ids || was.raw != m.raw { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
-    for (k, v) in try unlink(f, changed ? m.unlinked.union(["TEXT_DATA"]) : m.unlinked) { ch[k] = v }
+    for (k, v) in try unlink(f, changed && !n.insideInstance ? m.unlinked.union(["TEXT_DATA"]) : m.unlinked) { ch[k] = v }
     ch["derivedTextData"] = try derived(m, l, f["derivedTextData"])
     if changed, let a = f["autoRename"], a != Data([0]) { ch["name"] = string(Self.name(m.text)) }
     let old = n.p.size ?? .zero, by = shift(m, from: old, to: l.size, in: n.parent)
@@ -134,9 +134,35 @@ extension Scene {
     if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) }
     if l.isRTL, has("NodeChange", "hasHadRTLText") { ch["hasHadRTLText"] = Data([1]) }
     if f["strokeGeometry"] != nil { ch["strokeGeometry"] = .some(nil) }; if f["fillGeometry"] != nil { ch["fillGeometry"] = .some(nil) }
-    try patch(n.index, ch.filter { $0.value == nil || has("NodeChange", $0.key) })
+    let all = ch.filter { $0.value == nil || has("NodeChange", $0.key) }
+    if n.insideInstance { return try writeInside(n, m, all, changed) }
+    try patch(n.index, all)
     try refresh(n)
   }
+  /// The same for a layer in a component copy: words and styles go in the copy's changes, or in the property that decides them. What is worked out goes beside.
+  private func writeInside(_ n: Node, _ m: TextModel, _ ch: [String: Data?], _ changed: Bool) throws {
+    let s = try spot(n); try plainSize(n); let worked: Set<String> = ["derivedTextData", "size", "transform", "fillGeometry", "strokeGeometry"]
+    var over = ch.filter { !worked.contains($0.key) && $0.key != "name" }
+    if let f = over["fillPaints"], f != nil, over["styleIdForFill"] != nil { over["styleIdForFill"] = .some(try merged(n)["styleIdForFill"] == nil ? nil : maker("StyleId")([("guid", encoded(guid: Self.noStyle))])) }
+    // A text style on the component would win over the copy's own size and font.
+    if let st = over["styleIdForText"], st == nil, try merged(n)["styleIdForText"] != nil { over["styleIdForText"] = maker("StyleId")([("guid", encoded(guid: Self.noStyle))]) }
+    if let t = ch["textData"], let t, changed, let d = linked(n, "TEXT_DATA") { try assign(s.near, d, .text(m.text), rich: t); over["textData"] = .some(nil) }
+    try relist(s.host.index) { a, b in try set(&a, s.path, over); try set(&b, s.path, ch.filter { worked.contains($0.key) }) }
+    try renew(s.host)
+  }
+  /// In a scaled copy, sizes are written one way and drawn another. Text there is left alone for now.
+  func plainSize(_ n: Node) throws { var k: Node? = n.nearest; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Text in a scaled copy can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
+  /// Arranges the letters of a layer in a copy again, for the words and styles it has now. False if a font isn't there.
+  @discardableResult func relay(_ n: Node) throws -> Bool {
+    let f = try merged(n), m = try textModel(f); guard m.missingFonts.isEmpty, !m.hasLists, !m.trims, let l = TextLayout(m) else { return false }
+    let s = try spot(n), old = m.box; try plainSize(n); var ch: [String: Data?] = ["derivedTextData": try derived(m, l, f["derivedTextData"])]
+    if l.size != old { ch["size"] = floats(l.size.width, l.size.height)
+      let by = shift(m, from: old, to: l.size, in: n.parent); if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) } }
+    try relist(s.host.index) { _, b in try set(&b, s.path, ch) }; return true
+  }
+  /// Text without styles, one line entry per paragraph.
+  func plainWords(_ s: String) throws -> Data { var m = TextModel(); m.replace(0..<0, with: s, style: 0); return try textData(m, Data([0]), TextModel()) }
+  public func textModel(_ n: Node) throws -> TextModel { try textModel(merged(n)) }
   /// A layer named after its text: one line, single spaces.
   static func name(_ s: String) -> String { let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return t.isEmpty ? "Text" : t }
   private func refresh(_ n: Node) throws { var p = try load(n.index); if let f = styled(p.fillStyle) { p.fills = f }; if let f = styled(p.strokeStyle) { p.strokes = f }; n.p = p; n.dirty() }
@@ -155,7 +181,7 @@ extension Scene {
   }
   /// Gives a text layer a new size. Its lines are arranged again to fit.
   public func resizeText(_ n: Node, _ s: CGSize) throws {
-    var m = try textModel(n.index); let old = n.p.size ?? .zero, tall = abs(s.height - old.height) > 0.005
+    var m = try textModel(n); let old = n.p.size ?? .zero, tall = abs(s.height - old.height) > 0.005
     m.box = CGSize(width: max(s.width, 1), height: max(s.height, 1))
     if tall { try restyle(&m, nil, .autoSize(0)) } else if m.autoSize == 1 { try restyle(&m, nil, .autoSize(2)) }
     try write(n, m)

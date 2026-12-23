@@ -7,7 +7,7 @@ public enum PaintList: String { case fills = "fillPaints", strokes = "strokePain
 public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(Int, CGFloat), visible(Int, Bool)
   /// Another kind of paint, the colours along a gradient, and where the gradient runs.
   case kind(Int, Int), stops(Int, [([CGFloat], CGFloat)]), transform(Int, CGAffineTransform) }
-public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props }
+public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props; let home: Int; let host: Node? }
 
 struct Writer {
   var d = Data()
@@ -65,42 +65,43 @@ extension Scene {
       w.uint(0); w.d = try alsoOwn(i, w.d, changes)
       return try w.d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q, w.d) }
     }
-    doc.edits[i] = w.d; cache[i] = fresh; tables[i] = nil
+    doc.edits[i] = w.d; cache[i] = fresh; tables[i] = nil; reshaped[i] = nil
   }
   @discardableResult public func edit(_ n: Node, _ e: Edit) throws -> Snapshot {
+    if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in a component copy can't be changed yet"); default: break } }
     if let r = recorder { note(n, r) }
-    let old = Snapshot(bytes: doc.edits[n.index], cached: cache[n.index], shown: n.p)
+    let old = state(n)
     var w = Writer()
     switch e {
     case .move(let o):
       var t = n.p.transform ?? .identity; t.tx = o.x; t.ty = o.y
       for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }
-      try patch(n.index, ["transform": w.d]); n.p.transform = t
+      try put(n, ["transform": w.d]); n.p.transform = t
     case .resize(let s):
       if n.p.type == "LINE" { w.float(max(s.width, 0.01)); w.float(0); try patch(n.index, ["size": w.d]); n.p.size = CGSize(width: max(s.width, 0.01), height: 0); try redraw(line: n); break }
       let z = CGSize(width: max(s.width, 0.01), height: max(s.height, 0.01)); w.float(z.width); w.float(z.height)
-      try patch(n.index, ["size": w.d, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
+      try put(n, ["size": w.d, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
       n.p.size = z; n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .effect(let c): try change(n, c)
     case .line(let c): try change(n, c)
-    case .opacity(let v): w.float(min(max(v, 0), 1)); try patch(n.index, ["opacity": w.d]); n.p.opacity = min(max(v, 0), 1)
-    case .visible(let v): w.d.append(v ? 1 : 0); try patch(n.index, ["visible": w.d]); n.p.visible = v
-    case .rename(let s): w.string(s); try patch(n.index, ["name": w.d]); n.p.name = s
+    case .opacity(let v): w.float(min(max(v, 0), 1)); try put(n, ["opacity": w.d]); n.p.opacity = min(max(v, 0), 1)
+    case .visible(let v): w.d.append(v ? 1 : 0); try put(n, ["visible": w.d]); n.p.visible = v
+    case .rename(let s): w.string(s); try put(n, ["name": w.d]); n.p.name = s
     case .transform(let t):
       for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }
-      try patch(n.index, ["transform": w.d]); n.p.transform = t
+      try put(n, ["transform": w.d]); n.p.transform = t
     case .radius(let v):
       let r = max(v, 0); w.float(r); var ch: [String: Data?] = ["cornerRadius": w.d, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]
       for k in ["TopLeft", "TopRight", "BottomLeft", "BottomRight"] { ch["rectangle\(k)CornerRadius"] = .some(w.d) }
       ch["rectangleCornerRadiiIndependent"] = .some(Data([0]))
-      try patch(n.index, ch); n.p.radii = [r, r, r, r]; n.p.fillGeo = nil; n.p.strokeGeo = nil
+      try put(n, ch); n.p.radii = [r, r, r, r]; n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .strokeWeight(let v):
       let r = max(v, 0); w.float(r)
-      try patch(n.index, ["strokeWeight": w.d, "borderStrokeWeightsIndependent": Data([0]), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
+      try put(n, ["strokeWeight": w.d, "borderStrokeWeightsIndependent": Data([0]), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
       n.p.strokeWeight = r; n.p.sided = false; n.p.fillGeo = nil; n.p.strokeGeo = nil
       if n.p.type == "LINE" { try redraw(line: n) }
     case .paint(let list, let change):
-      var raw = try rawPaints(n.index, list)
+      var raw = try rawPaints(n, list)
       func edit(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw FigError.truncated }; raw[i] = try rewrite("Paint", raw[i], ch) }
       switch change {
       case .add:
@@ -117,19 +118,12 @@ extension Scene {
       var ch: [String: Data?] = [list.rawValue: w.d, list == .fills ? "styleIdForFill" : "styleIdForStrokeFill": nil as Data?]
       let isBox = Painter.boxes.contains(n.p.type ?? "")
       if list == .strokes, isBox { ch["fillGeometry"] = .some(nil as Data?); ch["strokeGeometry"] = .some(nil as Data?) }
-      try patch(n.index, ch)
-      if list == .fills { n.p.fills = cache[n.index]?.fills ?? []; n.p.fillStyle = nil }
-      else { n.p.strokes = cache[n.index]?.strokes ?? []; n.p.strokeStyle = nil; if isBox { n.p.fillGeo = nil; n.p.strokeGeo = nil } }
+      try put(n, ch)
+      if list == .fills { n.p.fills = shownPaints(n, .fills) ?? []; n.p.fillStyle = nil }
+      else { n.p.strokes = shownPaints(n, .strokes) ?? []; n.p.strokeStyle = nil; if isBox { n.p.fillGeo = nil; n.p.strokeGeo = nil } }
     case .fill(let c):
       // Replace the first solid paint, or add one, keeping any other paints as they were.
-      let src = doc.edits[n.index] ?? doc.message.subdata(in: doc.nodes[n.index]), pd = doc.schema.index["Paint"]!
-      var paints: [Data] = []
-      try src.withUnsafeBytes { raw in
-        let base = raw.bindMemory(to: UInt8.self).baseAddress!; var r = Reader(base, count: raw.count)
-        while true { let id = try r.varuint(); if id == 0 { break }
-          let f = try doc.schema.field(doc.schema.index["NodeChange"]!, id)
-          if f.name == "fillPaints" { for _ in 0..<(try r.varuint()) { let s = r.pos; try doc.schema.skipOne(pd, &r); paints.append(Data(bytes: base + s, count: r.pos - s)) } } else { try doc.schema.skip(f, &r) } }
-      }
+      var paints = try rawPaints(n, .fills)
       let at = (n.p.fills ?? []).firstIndex { $0.type == 0 }
       let old = at.map { n.p.fills![$0] } ?? Paint()
       var p = Writer()
@@ -140,13 +134,13 @@ extension Scene {
       p.uint(try fieldID("Paint", "blendMode")); p.uint(old.blend); p.uint(0)
       if let at, at < paints.count { paints[at] = p.d } else { paints.append(p.d) }
       w.uint(paints.count); for q in paints { w.d.append(q) }
-      try patch(n.index, ["fillPaints": w.d, "styleIdForFill": nil as Data?])
-      n.p.fills = cache[n.index]?.fills; n.p.fillStyle = nil
+      try put(n, ["fillPaints": w.d, "styleIdForFill": nil as Data?])
+      n.p.fills = shownPaints(n, .fills); n.p.fillStyle = nil
     }
-    n.dirty(); return old
+    if let h = old.host { try renew(h) }; n.dirty(); return old
   }
-  public func state(_ n: Node) -> Snapshot { Snapshot(bytes: doc.edits[n.index], cached: cache[n.index], shown: n.p) }
-  public func restore(_ n: Node, _ s: Snapshot) { doc.edits[n.index] = s.bytes; cache[n.index] = s.cached; tables[n.index] = nil; n.p = s.shown; n.dirty() }
+  public func state(_ n: Node) -> Snapshot { let h = n.insideInstance ? n.outer : nil, i = h?.index ?? n.index; return Snapshot(bytes: doc.edits[i], cached: cache[i], shown: n.p, home: i, host: h) }
+  public func restore(_ n: Node, _ s: Snapshot) { doc.edits[s.home] = s.bytes; cache[s.home] = s.cached; tables[s.home] = nil; reshaped[s.home] = nil; n.p = s.shown; n.dirty(); if let h = s.host { try? renew(h) } }
 
   /// Writes a complete new .fig. Images are copied from the source archive unchanged.
   public func export(from src: Archive, to url: URL, changes: FigDocument.Changes? = nil) throws {
@@ -166,7 +160,7 @@ extension Scene {
         func head() -> Data { var h = Data(); put(&h, 0x04034b50, 4); common(&h); h.append(path); return h }
         if name == "canvas.fig" {
           // Its size and checksum are known only once it is written, so the header is filled in afterwards.
-          try send(head()); let start = written, s = try doc.stream(changes ?? doc.changes) { try send($0) }; size = s.size
+          try send(head()); let start = written, s = try doc.stream(tidied(changes ?? doc.changes)) { try send($0) }; size = s.size
           var n = Data(); put(&n, s.length, 4); try file.synchronize(); try file.seek(toOffset: UInt64(start + s.lengthAt)); try file.write(contentsOf: n)
           let back = try FileHandle(forReadingFrom: temp); defer { try? back.close() }; try back.seek(toOffset: UInt64(start))
           while let d = try autoreleasepool(invoking: { () -> Data? in guard let d = try back.read(upToCount: 1 << 20), !d.isEmpty else { return nil }; sum.add(d); return d }) { _ = d }

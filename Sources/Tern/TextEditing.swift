@@ -229,8 +229,8 @@ extension Editor {
   /// Opens a text layer for typing. True if the click was for the text, even if a font has to be chosen first.
   func editText(_ n: Node, at p: CGPoint? = nil) -> Bool {
     Later.now("panel"); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
-    if n.insideInstance { if p == nil { Toast.show("Text inside a component can't be edited here", .info, in: root) }; return false }
-    guard let m = try? g.sync({ try g.scene.textModel(n.index) }) else { NSSound.beep(); return false }
+    if let why = g.sync({ g.scene.closed(n) }) { Toast.show(why, .info, in: root); return true }
+    guard let m = try? g.sync({ try g.scene.textModel(n) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }
     func start(_ m2: TextModel) { endTrial(); let t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }; guard let t = TextEditing(self, n, in: parent, m2, first: m, at: n.toPage) else { NSSound.beep(); return }
       if !m.missingFonts.isEmpty { textPanel?.removeFromSuperview(); put(TextPanel(self, n, m2)) }; t.begin(at: p) }
@@ -257,9 +257,9 @@ extension Editor {
   }
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {
-    guard let root, !n.insideInstance else { NSSound.beep(); return }
+    guard let root else { return }
     let wasCut = cut(n) != nil, t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }
-    act { g in do { let s = try g.scene.changeText(n, f); Self.wrote = (CACurrentMediaTime() - t0) * 1000; return (s, nil) } catch { throw Refusal("This text couldn't be changed") } }
+    act { g in do { let s = try g.scene.changeText(n, f); Self.wrote = (CACurrentMediaTime() - t0) * 1000; return (s, nil) } catch let r as Refusal { throw r } catch { throw Refusal("This text couldn't be changed") } }
     // Frames don't grow with their text yet, so say when part of it disappears.
     if !wasCut, let p = cut(n) { Toast.show("Part of this text is hidden: \(p.p.name ?? "its frame") is too small", .info, in: root) }
   }
@@ -274,7 +274,7 @@ extension Editor {
   /// Shows the text settings of a layer. False if it is not a text layer, or one that can only be viewed.
   func showText(_ n: Node) -> Bool {
     canvas.textBox = nil; textPanel = nil
-    guard n.p.type == "TEXT", !n.insideInstance, let g = engine, let m = try? g.sync({ try g.scene.textModel(n.index) }) else { return false }
+    guard n.p.type == "TEXT", let g = engine, g.sync({ g.scene.closed(n) }) == nil, let m = try? g.sync({ try g.scene.textModel(n) }) else { return false }
     if m.untouchable == nil, m.missingFonts.isEmpty { canvas.textBox = n }
     put(TextPanel(self, n, m)); return true
   }
@@ -288,7 +288,7 @@ extension TextModel {
 extension Editor {
   func textReport() -> String {
     if let t = texting { return "text: \(String(format: "%.1f", Self.cost)) ms typing \(t.model.text.debugDescription) selected \(t.selection) looks \(t.model.looks(t.selection).map { "\($0.fontName) \($0.size)" })" }
-    guard let n = canvas.selected, let g = engine, let m = try? g.sync({ try g.scene.textModel(n.index) }) else { return "text: none" }
+    guard let n = canvas.selected, let g = engine, let m = try? g.sync({ try g.scene.textModel(n) }) else { return "text: none" }
     return "text: \(String(format: "%.1f", Self.cost)) ms (writing \(String(format: "%.1f", Self.wrote))) #\(n.index) \(m.text.debugDescription) name \((n.p.name ?? "").debugDescription) glyphs \(n.p.glyphs?.count ?? -1) size \(n.p.size ?? .zero) at \(n.p.transform?.tx ?? 0),\(n.p.transform?.ty ?? 0) looks \(m.looks(nil).map { "\($0.fontName) \($0.size)" }) undo \(undo.canUndo) typing over"
   }
   /// Selects a layer by its number in the file and shows it. True once its page is open.

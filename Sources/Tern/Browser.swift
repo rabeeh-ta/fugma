@@ -215,6 +215,11 @@ final class Browser: NSObject {
     let top = root.isFlipped ? 60 : b.height - 60
     Popup.show(v, from: NSRect(x: b.midX - 280, y: top, width: 560, height: 0), in: root, focus: v.input) { [weak v] in v?.stop() }; v.input.currentEditor()?.selectAll(nil)
   }
+  /// Goes to a layer anywhere in the file, once the list of layers has been read.
+  func visit(_ i: Int) {
+    guard let s = session, let g = editor.engine else { return }; let (_, prep) = fileSearch(s, g)
+    s.queue.async { prep(); DispatchQueue.main.async { [weak self] in guard let self, self.editor.engine === g else { return }; self.go(to: i) } }
+  }
   private final class Once { var f: (() -> Void)?; init(_ f: @escaping () -> Void) { self.f = f }; func run() { f?(); f = nil } }
   @objc func searchFile() { find(screens: false) }
   @objc func goTo() { find(screens: true) }

@@ -82,7 +82,7 @@ final class TextPanel: NSStackView {
     guard let e = editor else { return }
     if let t = e.texting { t.change(c); return }
     guard let n = node, e.canvas.selected === n else { return }
-    e.changeText(n) { s in var m = try s.textModel(n.index); try s.restyle(&m, nil, c); try s.write(n, m) }
+    e.changeText(n) { s in var m = try s.textModel(n); try s.restyle(&m, nil, c); try s.write(n, m) }
   }
   private func replace() { FontChoice.list(from: family.bounds, in: family) { [weak self] f in self?.change(.replaceMissing(f)) } }
   private func addFont() { guard let e = editor, let n = node else { return }; FontChoice.add(e) { e.fill(n); e.canvas.drawSelection() } }

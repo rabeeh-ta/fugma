@@ -23,7 +23,8 @@ extension Scene {
     let c = e.color
     return try rewrite("Effect", Data([0]), some("Effect", ["type": u(e.type), "offset": f(e.offset.x, e.offset.y), "radius": f(e.radius), "visible": Data([e.visible ? 1 : 0]), "blendMode": u(1), "spread": f(e.spread), "showShadowBehindNode": Data([e.behind ? 1 : 0]), "color": f(c[0], c[1], c[2], c.count > 3 ? c[3] : 1)])) }
   func change(_ n: Node, _ e: EffectChange) throws {
-    var raw = try list(parts("NodeChange", doc.bytes(n.index)).first { $0.name == "effects" }?.value, "Effect"); let shown = n.p.effects ?? []
+    if n.insideInstance || n.p.type == "INSTANCE" { var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled copy can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
+    var raw = try list(merged(n)["effects"], "Effect"); let shown = n.p.effects ?? []
     // A component copy may show the effects of its main component without having any of its own.
     if raw.count != shown.count { raw = try shown.map(plain) }
     func set(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; raw[i] = try rewrite("Effect", raw[i], some("Effect", ch)) }
@@ -41,8 +42,8 @@ extension Scene {
       var ch: [String: Data?] = ["offset": f(x ?? o.x, y ?? o.y)]; if x != nil { ch["xVar"] = .some(nil) }; if y != nil { ch["yVar"] = .some(nil) }; try set(i, ch)
     case .radius(let i, let r): try set(i, ["radius": f(max(r, 0)), "radiusVar": nil])
     case .spread(let i, let s): try set(i, ["spread": f(s), "spreadVar": nil]) }
-    try patch(n.index, some("NodeChange", ["effects": joined(raw), "styleIdForEffect": nil]))
-    n.p.effects = cache[n.index]?.effects ?? []
+    try put(n, some("NodeChange", ["effects": joined(raw), "styleIdForEffect": nil]))
+    if !n.insideInstance { n.p.effects = cache[n.index]?.effects ?? [] }
   }
 
   // MARK: Gradients
