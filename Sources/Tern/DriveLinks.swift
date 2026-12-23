@@ -39,7 +39,10 @@ extension Driver {
     case "linkcancel": log += "   called off: \(r.stop())\n"
     case "linkdelete": log += "   removed: \(m.removeChosen())\n"; return 0.6
     case "playhold": e.browser.player?.motion.held = w[1] == "off" ? nil : Double(w[1])   // keeps every movement at that share of its time
-    case "playmotion": if let q = e.browser.player?.motion { log += "   motion: running \(q.running.map { "\($0.show.count) parts \(Int($0.show.pace.time * 1000)) ms" }), ready \(q.spent.map { String(format: "%.1f", $0) }), noted \(q.noted.map { String(format: "%.2f", $0) }), nothing to move \(q.skipped)\n" }
+    case "playglide": // a scroll of 300 ms: how many steps it had, and where it ended
+      guard let q = e.browser.player else { break }; var a = Link.Action(kind: .scroll), n = 0, at: CGFloat = 0; a.move = "SCROLL_ANIMATE"; a.time = 0.3; q.motion.glide(q.now, a) { n += 1; at = $0; return true }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.log += String(format: "   glided in %d steps to %.3f\n", n, at) }; return 0.7
+    case "playmotion": if let q = e.browser.player?.motion { log += "   motion: running \(q.running.map { "\($0.show.count) parts \(Int($0.show.pace.time * 1000)) ms" }), ready \(q.spent.map { String(format: "%.1f", $0) }), noted \(q.noted.map { String(format: "%.2f", $0) }), nothing to move \(q.skipped), longest to put up \(String(format: "%.1f", q.laid)) ms\n" }
     case "playnow":  // playnow name: a picture of the player with everything where it is at this moment
       e.browser.player?.now.canvas.inOrder(); CATransaction.flush(); guard let l = e.browser.player?.layer, let q = l.presentation(), let c = CGContext(data: nil, width: Int(l.bounds.width), height: Int(l.bounds.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { log += "   not playing\n"; break }
       c.translateBy(x: 0, y: CGFloat(c.height)); c.scaleBy(x: 1, y: -1); if !l.isGeometryFlipped { c.translateBy(x: 0, y: CGFloat(c.height)); c.scaleBy(x: 1, y: -1) }; q.render(in: c)

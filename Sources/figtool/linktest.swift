@@ -49,6 +49,8 @@ func linkTest(_ dir: URL, _ design: URL?, _ seconds: Double) throws {
   // Played, and the parts of the smart change between the two screens.
   let from = try h.sync { try Stage(h.scene, screen: one2.index, ground: h.scene.pages[0]) }, to = try h.sync { try Stage(h.scene, screen: two2.index, ground: h.scene.pages[0]) }
   let card = h.sync { () -> Node? in var f: Node?; from.each { if $0.p.name == "Card" { f = $0 }; return true }; return f }; check("plays the link", card.map { from.links($0).first?.actions.first?.target } == two2.index)
+  do { let st = try h.sync { try Stage(h.scene, screen: one2.index, ground: h.scene.pages[0]) }; _ = try h.sync { try st.open(two2.index, view: CGRect(x: 0, y: 0, width: 1000, height: 800), from: nil, offset: nil) }
+    let im = h.sync { h.painter.render(st.page, CGRect(x: 0, y: 700, width: 20, height: 20), scale: 1) }, b = im?.dataProvider?.data.map { [UInt8]($0 as Data) } ?? []; check("the colour behind is as strong as asked, \(b.first ?? 0)", b.first.map { abs(Int($0) - 191) <= 2 } ?? false) }
   let m = h.sync { Mover(h.painter, from.asIs, scale: 1, view: CGRect(x: 0, y: 0, width: 400, height: 800), pictures: 200, within: 2).turn(to: to) }
   func all(_ l: [Piece]) -> [Piece] { l.flatMap { [$0] + all($0.kids) } }; let moving = all(m?.pieces ?? []).first { $0.from != nil && $0.to != nil && $0.from!.size == CGSize(width: 100, height: 60) }
   check("the card moves and grows", moving?.to?.size == CGSize(width: 160, height: 90)); id = second.id

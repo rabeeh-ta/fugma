@@ -196,7 +196,7 @@ final class Player: NSView {
       let turn = moving; for k in mine { if let q = layer(m) { did = run(k, q) || did }; if turn != moving { return } }; if did { break } }
     if did { last = p; move(p) } else { flash(0.5) } }
   func wheel(_ p: CGPoint, _ d: CGPoint) {
-    motion.settle(); let s = now!, z = s.canvas.zoom, by = CGPoint(x: -d.x / z, y: -d.y / z)
+    motion.settle(); motion.moved(); let s = now!, z = s.canvas.zoom, by = CGPoint(x: -d.x / z, y: -d.y / z)
     let r: (CGRect, Bool)? = engine.sync { for w in s.stage.ways(point(p), most: 3) { for n in w { if s.stage.room(n) != nil { let o = s.stage.offset(n); if let r = s.stage.scroll(n, to: CGPoint(x: o.x + by.x, y: o.y + by.y)) { return (r, true) } } } }; return nil }
     if let r { s.touched = true; s.canvas.invalidate(r.0) } else if by.y != 0 { scroll(s, to: s.canvas.origin.y + by.y) }; if hints.opacity > 0 { hints.opacity = 0 } }
   /// Lights up everything that can be clicked.

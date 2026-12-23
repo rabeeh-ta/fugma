@@ -86,7 +86,7 @@ final class Moving {
   /// How many layers move by themselves. For tests.
   var count: Int { parts.count }
   /// Holds everything at one moment, so it can be looked at. For tests.
-  func freeze(_ t: Double) { layer.speed = 0; layer.timeOffset = layer.convertTime(CACurrentMediaTime(), from: nil) + t }
+  func freeze(_ t: Double) { layer.speed = 0; layer.timeOffset = 0; CATransaction.flush(); layer.timeOffset = t }
 }
 extension Piece {
   /// The one part that has a face, and from its own units to the page, for looks that fade as a whole.
@@ -104,7 +104,7 @@ final class PlayMotion {
   private var next: (a: Player.Screen, b: Player.Screen, from: CGPoint, to: CGPoint, at: Int, turn: Turn)?; private var changes = 0
   private let engine: Engine; private(set) var running: [(show: Moving, screen: Player.Screen)] = []; private var asked: [Plan] = [], opened: [ObjectIdentifier: Link.Action] = [:], gliding: Glide?
   /// Milliseconds spent on preparing, and how often there was nothing to move, for tests. `held` keeps every movement at one moment.
-  private(set) var spent: [Double] = [], skipped = 0, noted: [Double] = []; var held: Double?
+  private(set) var spent: [Double] = [], skipped = 0, noted: [Double] = [], laid = 0.0; var held: Double?
   init(_ g: Engine) { engine = g }
   static let smart: Set<String> = ["SMART_ANIMATE", "MAGIC_MOVE"]
   private func moves(_ a: Link.Action?) -> Bool { a.map { $0.move != "INSTANT_TRANSITION" && $0.time > 0.02 } == true && !UI.calm }
@@ -126,9 +126,9 @@ final class PlayMotion {
       DispatchQueue.main.async { guard let self, self.asked.contains(where: { $0 === p }) else { return }; self.asked.removeAll { $0 === p }; self.spent.append(took)
         if let out, c.superview != nil { self.lay(out, pace, s, ground: nil) } else { self.skipped += 1 }; c.invalidate(p.area) } } }
   private func lay(_ m: Motion, _ pace: Pace, _ s: Player.Screen, ground: CGColor?) {
-    let root = m.pieces.first?.key, cut = running.filter { $0.screen === s && ($0.show.root == root || m.area.insetBy(dx: -1, dy: -1).contains($0.show.area)) }
+    let t = CACurrentMediaTime(); defer { laid = max(laid, (CACurrentMediaTime() - t) * 1000) }; let root = m.pieces.first?.key, cut = running.filter { $0.screen === s && ($0.show.root == root || m.area.insetBy(dx: -1, dy: -1).contains($0.show.area)) }
     let l = Moving(m, pace, ground: ground, before: cut.last { $0.show.root == root }?.show)
-    CATransaction.begin(); CATransaction.setDisableActions(true); s.canvas.lay(l.layer); for k in cut { s.canvas.lift(k.show.layer) }; CATransaction.commit()
+    CATransaction.begin(); CATransaction.setDisableActions(true); if held != nil { l.layer.speed = 0 }; s.canvas.lay(l.layer); for k in cut { s.canvas.lift(k.show.layer) }; CATransaction.commit()
     running.removeAll { r in cut.contains { $0.show === r.show } }; follow(l, s) }
   private func follow(_ l: Moving, _ s: Player.Screen, _ then: (() -> Void)? = nil) {
     running.append((l, s)); if let h = held { l.freeze(l.pace.time * h); return }
@@ -139,7 +139,10 @@ final class PlayMotion {
     if !s.canvas.idle, Date().timeIntervalSince(since) < 2 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.end(l, s, since) }; return }
     running.removeAll { $0.show === l }; CATransaction.begin(); CATransaction.setDisableActions(true); s.canvas.lift(l.layer); CATransaction.commit() }
   /// Cuts everything short, because the layers are about to move in another way.
-  func settle() { changes += 1; gliding?.stop(); gliding = nil; let l = running; for r in l where !r.show.ended { if let t = pendingOver.removeValue(forKey: ObjectIdentifier(r.show)) { t() }; end(r.show, r.screen, Date()) } }
+  func settle() { if gliding != nil || !running.isEmpty { changes += 1 }; gliding?.stop(); gliding = nil; let l = running; for r in l where !r.show.ended { if let t = pendingOver.removeValue(forKey: ObjectIdentifier(r.show)) { t() }; end(r.show, r.screen, Date()) } }
+
+  /// Something on the screen was scrolled.
+  func moved() { changes += 1 }
 
   // MARK: Screens
   /// Gets a smart change of screens ready. nil when it isn't one.
@@ -174,14 +177,14 @@ final class PlayMotion {
     let c = s.canvas; changes += 1; guard moves(a) else { c.invalidate(area); return }; opened[ObjectIdentifier(o.node)] = a; let k = scale(c), v = view(s), start = Date()
     engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, s.stage.holds(o.node), c.superview != nil else { c.invalidate(area); return }; self.spent.append(Date().timeIntervalSince(start) * 1000)
-        CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if let q = p.veil { m.move(q, "opacity", 0, 1) }; self.slide(m, p.over, a, v, out: false); c.lay(m.layer); CATransaction.commit()
+        CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if let q = p.veil { m.move(q, "opacity", 0, 1) }; self.slide(m, p.over, a, v, out: false); if self.held != nil { m.layer.speed = 0 }; c.lay(m.layer); CATransaction.commit()
         // The canvas keeps showing the screen without it until it has arrived.
         self.pendingOver[ObjectIdentifier(m)] = { c.invalidate(area) }; self.follow(m, s) { [weak self] in self?.pendingOver.removeValue(forKey: ObjectIdentifier(m))?() } } } }
   func shut(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect) {
     let c = s.canvas; guard let a = opened.removeValue(forKey: ObjectIdentifier(o.node)), moves(a) else { settle(); c.invalidate(area); return }; let k = scale(c), v = view(s)
     engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, c.superview != nil else { c.invalidate(area); return }
-        self.settle(); CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); c.lay(m.layer); CATransaction.commit(); self.running.append((m, s)); c.invalidate(area)
+        self.settle(); CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if self.held != nil { m.layer.speed = 0 }; c.lay(m.layer); CATransaction.commit(); self.running.append((m, s)); c.invalidate(area)
         func go(_ t: Date) { guard self.running.contains(where: { $0.show === m }) else { return }; if !c.idle, Date().timeIntervalSince(t) < 0.4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { go(t) }; return }
           CATransaction.begin(); CATransaction.setDisableActions(true); if let q = p.veil { m.move(q, "opacity", 1, 0) }; self.slide(m, p.over, a, v, out: true); CATransaction.commit(); self.running.removeAll { $0.show === m }; self.follow(m, s) }
         go(Date()) } } }

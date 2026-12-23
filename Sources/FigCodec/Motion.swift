@@ -99,7 +99,7 @@ public final class Mover {
   private func shown(_ l: [Node], _ old: Bool) -> [Node] { l.filter { (old ? was.p($0) : $0.p).visible != false && ((old ? was.p($0) : $0.p).opacity ?? 1) > 0 } }
   /// Everything looks the same, wherever it is.
   private func same(_ a: Node, _ b: Node, _ deep: Int = 0) -> Bool {
-    let p = was.p(a), q = b.p; guard deep < 60, sameFace(p, q), (p.mask ?? false) == (q.mask ?? false), (p.noClip ?? false) == (q.noClip ?? false) else { return false }
+    let p = was.p(a), q = b.p; _ = pause?(); guard deep < 60, sameFace(p, q), (p.mask ?? false) == (q.mask ?? false), (p.noClip ?? false) == (q.noClip ?? false) else { return false }
     if !a.hasChildren && !b.hasChildren { return true }
     let x = shown(was.kids(a), true), y = shown(b.children, false); return x.count == y.count && zip(x, y).allSatisfy { c, d in near(was.p(c).transform, d.p.transform) && near(was.p(c).opacity ?? 1, d.p.opacity ?? 1) && same(c, d, deep + 1) } }
 
@@ -207,7 +207,7 @@ public final class Mover {
       let box = l.reduce(CGRect.null) { $0.union(tight($1, mine($1), $1.hasChildren ? (isOld ? was.kids($1) : $1.children) : [], isOld).applying(mine($1).transform ?? .identity)) }
       guard let s = picture(l, box, sort == 1 ? [up, down] : isOld ? [up] : [down]) else { return }
       let q = Piece(k), at = Piece.Seat(middle: CGPoint(x: s.1.midX, y: s.1.midY), size: s.1.size); q.from = sort == 2 ? nil : at; q.to = sort == 3 ? nil : at; q.face = .picture(s.0, CGRect(origin: .zero, size: s.1.size)); out.append(q) }
-    for r in rows { if late { return [] }
+    for r in rows { if late || pause?() == false { late = true; return [] }
       let name = (r.new?.p.name ?? r.old.map { was.p($0).name ?? "" } ?? "") + "|" + kind(r.new?.p ?? was.p(r.old!)); let n = seen[name, default: 0]; seen[name] = n + 1; var s = 0
       if let a = r.old, let b = r.new { if near(was.p(a).transform, b.p.transform), near(was.p(a).opacity ?? 1, b.p.opacity ?? 1), same(a, b), b.p.mask != true { s = 1 } } else if let b = r.new { s = b === r.new && b.p.mask != true ? 2 : 0 } else { s = was.p(r.old!).shares(r.old!.p) ? 3 : 0 }
       if s == 0 || s != sort { close() }; sort = s

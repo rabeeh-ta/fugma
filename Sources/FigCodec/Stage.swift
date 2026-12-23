@@ -187,7 +187,7 @@ public final class Stage {
     n.p.transform = CGAffineTransform(translationX: at.x.rounded(), y: at.y.rounded()); n.p.visible = true
     var veil: Node?
     if let d = f["overlayBackgroundAppearance"], let v = try? scene.fields("OverlayBackgroundAppearance", d), let t = v["backgroundType"], try scene.read(t, { try $0.varuint() }) == 1 {
-      var p = PropsData(); p.type = "FRAME"; p.size = view.size; p.transform = CGAffineTransform(translationX: view.minX, y: view.minY); var q = Paint(); q.color = try v["backgroundColor"].map { try scene.read($0) { try $0.color() } } ?? [0, 0, 0, 0.25]; q.opacity = q.color[3]; p.fills = [q]; veil = Node(Props(p), page.index) }
+      var p = PropsData(); p.type = "FRAME"; p.size = view.size; p.transform = CGAffineTransform(translationX: view.minX, y: view.minY); var q = Paint(); q.color = try v["backgroundColor"].map { try scene.read($0) { try $0.color() } } ?? [0, 0, 0, 0.25]; q.opacity = q.color[3]; q.color[3] = 1; p.fills = [q]; veil = Node(Props(p), page.index) }
     let o = Over(node: n, veil: veil, closes: number("overlayBackgroundInteraction") == 1, index: i); over.append(o); page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return o
   }
   public func close(_ n: Int = 1) { over.removeLast(min(n, over.count)); page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } } }
