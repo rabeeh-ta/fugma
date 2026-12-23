@@ -96,7 +96,7 @@ extension Scene {
       var k: Int? = i, steps = 0; while let q = k, doc.columns.type[q] != symbol, steps < 200 { k = ids![doc.columns.parent[q]]; steps += 1 }
       guard let main = k, doc.columns.type[main] == symbol else { continue }
       let r = differs(i, d); guard r.words || r.shape else { continue }
-      let f = try fields("NodeChange", d), key = try f["overrideKey"].map { try read($0) { try $0.guid() } } ?? doc.columns.guid[i], p = try read(d) { try props(&$0, d) }
+      let f = try fields("NodeChange", d), p = try read(d) { try props(&$0, d) }, key = p.overrideKey ?? doc.columns.guid[i]
       todo[key, default: []].append((doc.columns.guid[main], r.words, r.shape, p.refs?.first { $0.field == "TEXT_DATA" }?.def)) }
     guard !todo.isEmpty else { return c }
     var edits = c.edits

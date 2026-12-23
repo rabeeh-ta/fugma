@@ -25,6 +25,13 @@ func looks(_ doc: FigDocument, _ scene: Scene, _ zip: Archive, _ a: [String]) th
       let own = (d["borderStrokeWeightsIndependent"] as? Bool) == true
       n["\(kind) \(d["strokeAlign"] as? String ?? "none")\(own ? " sides" : "") out \(String(format: "%.1f", -lo / CGFloat(w))) in \(String(format: "%.1f", min(inner / CGFloat(w), 9)))", default: 0] += 1 } }
     for (k, v) in n.sorted(by: { $0.value > $1.value }).prefix(60) { print(v, k) }
+  case "sums":   // figtool file sums page... : a checksum of every screen's picture, to find what a change of the drawing alters
+    for p in a[1...].compactMap(Int.init) { for i in try scene.emptyPage(p).1 { try autoreleasepool {
+      scene.trim(); let q = Painter(scene, zip), pg = try scene.emptyPage(p).0; pg.children = [try scene.layer(i)]
+      func go(_ k: Node, _ path: String) { if k.p.visible == false { return }; if k.p.type == "SECTION" { for (j, c) in k.children.enumerated() { go(c, path + " \(j)") }; return }
+        let f = k.pageFrame; guard f.width > 8, f.height > 8, let im = q.render(pg, f, scale: min(1, 1000 / max(f.width, f.height))) else { return }
+        var h: UInt64 = 0xcbf29ce484222325; for b in bytes(im) { h = (h ^ UInt64(b)) &* 0x100000001b3 }; print(p, path, String(h, radix: 16), "#\(k.index)") }
+      let at = try scene.emptyPage(p).1.firstIndex(of: i)!; go(pg.children[0], "\(at)") } } }
   case "closeup": try closeup(scene, zip, Array(a[1...]))
   default: return false }
   return true

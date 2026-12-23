@@ -431,8 +431,8 @@ public final class Scene {
       case .frameMaskDisabled: p.noClip = try r.bool()
       case .resizeToFit: p.resizeToFit = try r.bool()
       case .mask: p.mask = try r.bool()
-      case .overrideKey: p.overrideKey = try r.guid()
-      case .overriddenSymbolID: p.swapped = try r.guid()
+      case .overrideKey: let g = try r.guid(); if g != .max { p.overrideKey = g }     // the largest id stands for none
+      case .overriddenSymbolID: let g = try r.guid(); if g != .max { p.swapped = g }
       case .styleID: p.styleID = try r.varuint()
       case .styleIdForFill: p.fillStyle = try self.style(&r)
       case .styleIdForStrokeFill: p.strokeStyle = try self.style(&r)
