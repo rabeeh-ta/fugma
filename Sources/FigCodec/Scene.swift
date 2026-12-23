@@ -226,7 +226,8 @@ public final class Node {
   }
   var cachedExtent: CGRect?
   var tally: Tally?
-  deinit { tally?.add(-1) }
+  /// A page can hold hundreds of thousands of layers. Letting go of them takes a moment, which nobody should have to wait for.
+  deinit { tally?.add(-1); if p.type == "CANVAS", !built.isEmpty { Leftovers.drop(built) } }
   init(_ p: Props, _ i: Int) { self.p = p; index = i; isCopy = false; serial = Serial.next() }
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   private var base: CGRect {
@@ -588,7 +589,7 @@ public final class Scene {
     var names: [GUID: GUID]? }
 
   /// Layers built for the page on show. Components inside components can multiply without end.
-  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth, stage) }
+  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { if tally.value >= Self.most { Leftovers.settle() }; guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth, stage) }
   /// With a `stage`, component copies show the state they are in while a prototype plays.
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage? = nil) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
@@ -659,12 +660,20 @@ public final class Scene {
   /// The page with no layers yet, plus its layer indices, so a window can fill in progressively.
   public func emptyPage(_ n: Int) throws -> (Node, [Int]) { (Node(try load(pages[n]), pages[n]), kids[heads[pages[n]].guid] ?? []) }
   /// Forget decoded layers from the previous page. Edits live in the document, not here.
-  public func trim() { cache = [:]; tables = [:]; reshaped = [:] }
+  public func trim() { if cache.count > 1000 { Leftovers.drop((cache, tables)) }; cache = [:]; tables = [:]; reshaped = [:] }
   public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }
 }
 
 
+/// Large things nobody needs any more, freed on a thread of their own.
+enum Leftovers {
+  private static let queue = DispatchQueue(label: "leftovers", qos: .userInitiated)
+  private final class Hold: @unchecked Sendable { var v: Any?; init(_ v: Any) { self.v = v } }
+  static func drop(_ v: Any) { let h = Hold(v); queue.async { autoreleasepool { h.v = nil } } }
+  /// Waits until everything dropped so far is gone.
+  static func settle() { queue.sync {} }
+}
 /// Counts from any thread.
 final class Tally: @unchecked Sendable {
   private let lock = os_unfair_lock_t.allocate(capacity: 1); private var n = 0

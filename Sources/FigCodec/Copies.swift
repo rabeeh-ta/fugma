@@ -7,7 +7,7 @@ extension Scene {
   /// With `fold`, layers inside are forgotten until something draws them, which keeps a component with hundreds of copies quick to change.
   func renew(_ h: Node, fold: Bool = false) throws {
     func box() -> CGRect { h.extent.applying(h.toPage) }
-    let was = box(), f = try layer(h.index); tables[h.index] = nil; if fold { h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
+    let was = box(), f = try layer(h.index); tables[h.index] = nil; if fold { if h.loaded { Leftovers.drop(h.children) }; h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
     if renewed.count > 4000 { renewed.removeFirst(2000) }
   }
   private func adopt(_ o: Node, _ f: Node) {
@@ -30,7 +30,11 @@ extension Scene {
   }
   /// Copies on a page that show any of these components, at any depth. Only looks at what has been built; the rest is read fresh when needed.
   private func copies(of mains: Set<Int>, on page: Node) -> [Node] {
-    func uses(_ n: Node) -> Bool { if let s = component(of: n), mains.contains(s) { return true }; return n.loaded && n.children.contains(where: uses) }
+    // Compared by id, so that nothing has to be looked up for every layer on the page.
+    let ids = Set(mains.map { guid(of: $0) }.filter { byGUID[$0].map(mains.contains) == true }), one = ids.count == 1 ? ids.first : nil; guard !ids.isEmpty else { return [] }
+    func uses(_ n: Node) -> Bool {
+      if n.p.type == "INSTANCE", let s = n.p.swapped ?? n.p.symbol, one.map({ $0 == s }) ?? ids.contains(s) { return true }
+      return n.hasChildren && n.loaded && n.children.contains(where: uses) }
     var out: [Node] = [], todo = [page]
     while let n = todo.popLast() { if n.p.type == "INSTANCE" { if uses(n) { out.append(n) } } else if n.loaded { todo += n.children } }
     return out
