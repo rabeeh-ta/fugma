@@ -335,6 +335,7 @@ public final class Scene {
   /// The part of the page in view. With it, a change with very many copies does those first and leaves the others to `catchUp`.
   public var near: (() -> CGRect)?
   public internal(set) var waiting: [Node] = []
+  var copiesInFile: [GUID: [Int]]?
   var reshaped: [Int: (words: Bool, shape: Bool)] = [:]
   public internal(set) var pages: [Int] = []
   /// The pages are not those of the file that was opened, so a place in it can't be told by number.
