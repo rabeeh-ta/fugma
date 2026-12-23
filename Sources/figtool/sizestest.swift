@@ -106,6 +106,7 @@ func sizesTest(_ dir: URL) throws {
   let undone = s.revert(st, g.archive); check("scaling taken back", p.children.contains { $0 === card } && at(card) == hundred(0, 1000, 300, 200) && near(card.children[0].p.gap, 14)); _ = s.revert(undone, g.archive)
   let half = try s.scale(p.children.filter { $0.p.name == "Card" }, by: 0.5, about: CGPoint(x: 600, y: 1400)); check("about another point", at(half.1[0]) == hundred(300, 1200, 300, 200), "\(at(half.1[0]))"); _ = s.revert(half.0, g.archive)
   refuses("a section stays") { _ = try s.scale([make("SECTION", "Part", p, r(3000, 0, 100, 100))], by: 2, about: .zero) }
+  do { let u = dir.appendingPathComponent("links.fig"); try Blank.write(to: u); defer { try? FileManager.default.removeItem(at: u) }; let e = try Engine(u); defer { e.stop() }; for (w, good) in try e.sync({ try e.scene.scaleLinks(on: e.scene.page(0)) }) { check("scaling: " + w, good) } }
 
   // Out, and in again.
   try s.export(from: g.archive, to: v); let e = try Engine(v), q = try e.scene.page(0); var by: [String: Node] = [:]; func go(_ n: Node) { if let t = n.p.name { by[t] = n }; n.children.forEach(go) }; e.sync { go(q) }
