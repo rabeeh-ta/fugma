@@ -100,7 +100,7 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 ### Components and variables
 - [x] Swap an instance, change its variant and properties
 - [x] Edit overrides, reset them, detach, go to the main component
-- [ ] Switch variable modes (for example light and dark) on a frame or page
+- [x] Switch variable modes (for example light and dark) to look at a page, or for good on a frame or page; list and change variables
 - [ ] Apply and edit colour, text and effect styles
 
 ### Building

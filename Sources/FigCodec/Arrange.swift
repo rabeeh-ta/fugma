@@ -113,7 +113,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try agree(s); try grown(s); try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
@@ -131,7 +131,7 @@ extension Scene {
     for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; if let t = r.type, t != heads[i].type { setHeadType(i, t) } }
     for i in moved { setHeadParent(i, s.records[i]!.parent); setHeadOrder(i, s.records[i]!.order) }
     enlist(moved.filter { doc.edits[$0]?.isEmpty != true })
-    for v in s.props.values { v.node.p = v.p; v.node.dirty() }
+    modes.changed(s); for v in s.props.values { v.node.p = v.p; v.node.dirty() }
     for v in s.lists.values { v.node.children = v.children }
     // With many copies, those nobody has open or remembers a layer of are built again only when they are drawn, as after the change itself.
     let many = s.hosts.count > 40, tied = many ? remembered() : []
@@ -140,7 +140,7 @@ extension Scene {
     if all.count > 300, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
     for h in all { let free = many && !tied.contains(ObjectIdentifier(h)) && held?(h) == false; try? refresh(h, free: free, own: s.records[h.index] != nil || component(of: h).map { s.records[$0] != nil } ?? true, &old) }
     if s.records.keys.contains(where: isPage) { findPages() }
-    return back
+    modes.redress(s); return back
   }
   /// Copies that some step still knows a layer inside of.
   func remembered() -> Set<ObjectIdentifier> {
