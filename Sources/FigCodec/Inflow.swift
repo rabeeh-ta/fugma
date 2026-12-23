@@ -21,10 +21,20 @@ final class Inflow: @unchecked Sendable {
   func finish(cancel: Bool) throws {
     cond.lock(); defer { cond.unlock() }
     if cancel { cancelled = true }
-    while !finished { cond.wait() }
+    while !finished || !claimed { cond.wait() }
     if let f = failure, !cancel { throw f }
   }
+  /// The Mac hands out memory a page at a time, when it is first used, and clears it. Doing that ahead of the unpacking, on another core, saves it the wait.
+  private var claimed = false, seen: UInt8 = 0
+  private func claim() {
+    let page = Int(getpagesize()), step = 64 * page; var at = 0, sum: UInt8 = 0
+    while at < total {
+      cond.lock(); let now = ready, quit = cancelled || finished; cond.unlock(); if quit { break }
+      at = max(at, now); let end = min(total, at + step); while at < end { sum &+= base[at]; at += page } }
+    cond.lock(); seen = sum; claimed = true; cond.broadcast(); cond.unlock()
+  }
   func fill(_ src: Data) {
+    DispatchQueue.global(qos: .userInteractive).async { [self] in claim() }
     Thread.detachNewThread { [self] in
       Thread.current.qualityOfService = .userInteractive
       var err: Error?
