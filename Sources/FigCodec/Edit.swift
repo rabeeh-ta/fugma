@@ -154,7 +154,10 @@ extension Scene {
     func send(_ d: Data) throws { try file.write(contentsOf: d); written += d.count }
     func put(_ d: inout Data, _ v: Int, _ n: Int) { for s in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (8 * s))) } }
     let names = Array(src.entries.keys) + Array(src.added.keys)
-    for name in names.sorted(by: { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }) {
+    let order = names.sorted { ($0 == "canvas.fig" ? 0 : 1, $0) < ($1 == "canvas.fig" ? 0 : 1, $1) }
+    // Pictures are read and summed on other cores while the layers are being packed.
+    let ahead = Sums(src, order.filter { src.entries[$0]?.method == 0 && $0 != "canvas.fig" }); defer { ahead.stop() }
+    for name in order {
       try autoreleasepool {
         let at = written, path = Data(name.utf8); var sum = Checksum(), size = 0
         func common(_ d: inout Data) { put(&d, 20, 2); put(&d, 0x800, 2); put(&d, 0, 2); put(&d, 0, 2); put(&d, 0x5C21, 2); put(&d, sum.value, 4); put(&d, size, 4); put(&d, size, 4); put(&d, path.count, 2); put(&d, 0, 2) }
@@ -167,7 +170,7 @@ extension Scene {
           // The first piece is as it was before the length went in; everything after it has been summed on the way.
           var top = first ?? Data(); top.replaceSubrange(top.startIndex + s.lengthAt..<top.startIndex + s.lengthAt + 4, with: n); sum.add(top); sum.add(rest)
           try file.seek(toOffset: UInt64(at)); try file.write(contentsOf: head()); try file.seek(toOffset: UInt64(written))
-        } else { let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try src.view(name) ?? Data(); size = body.count; sum.add(body); try send(head()); try send(body) }
+        } else { let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try src.view(name) ?? Data(); size = body.count; if let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }

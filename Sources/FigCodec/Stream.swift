@@ -51,6 +51,22 @@ extension FigDocument {
   }
 }
 
+/// Checksums of stored files, worked out ahead of when they are needed.
+private final class Slots: @unchecked Sendable { var v: [Checksum?]; let lock = NSLock(), group = DispatchGroup(); var stopped = false; init(_ n: Int) { v = Array(repeating: nil, count: n) } }
+final class Sums {
+  private let slots: Slots, at: [String: Int]; private var waited = false
+  init(_ a: Archive, _ names: [String]) {
+    let s = Slots(names.count); slots = s; at = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { x, _ in x })
+    DispatchQueue.global(qos: .userInitiated).async(group: s.group) { DispatchQueue.concurrentPerform(iterations: names.count) { i in
+      s.lock.lock(); let quit = s.stopped; s.lock.unlock(); guard !quit, let d = try? a.view(names[i]) else { return }
+      var c = Checksum(); c.add(d); s.lock.lock(); s.v[i] = c; s.lock.unlock() } }
+  }
+  /// nil when there is none, so it has to be worked out now.
+  func take(_ n: String) -> Checksum? { guard let i = at[n] else { return nil }; if !waited { slots.group.wait(); waited = true }; return slots.v[i] }
+  /// Returns once the archive is no longer being read.
+  func stop() { slots.lock.lock(); slots.stopped = true; slots.lock.unlock(); slots.group.wait() }
+}
+
 /// The checksum used in archives, taken a piece at a time.
 struct Checksum {
   private var v: uLong = 0; private(set) var count = 0
