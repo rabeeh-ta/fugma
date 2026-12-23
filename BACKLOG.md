@@ -12,12 +12,13 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 ## 2. Looks exactly as designed
 - [x] Layer blur, background blur, noise
 - [x] Angular and diamond gradients (no real file here uses them, so only tested on made-up layers)
-- [ ] Pattern fills
+- [x] Pattern fills (no real file here uses them, so only tested on made-up layers)
 - [x] Masks made from groups, alpha masks
 - [x] Underline and strikethrough
-- [ ] Check emoji on a real file
+- [x] Check emoji on a real file (one emoji found; small ones were drawn too large)
 - [x] Page background colour from the file
-- [ ] Close-up check of 20 screens across both files
+- [x] Close-up check of 27 screens across both files (inside and outside borders were twice as thick as they should be)
+- [ ] Pasting a pattern into another file brings the layer it repeats
 
 ## 3. Browsing
 - [x] Reopen where you left off
