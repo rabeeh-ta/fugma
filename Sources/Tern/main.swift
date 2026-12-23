@@ -212,7 +212,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let right = PanelScroll(); right.documentView = doc; right.hasVerticalScroller = true; right.verticalScroller = SlimScroller(); right.scrollerStyle = .overlay; right.drawsBackground = true; right.backgroundColor = UI.panel; right.automaticallyAdjustsContentInsets = false
     for v in [left, right] as [NSView] { v.fill(UI.panel) }
     let root = NSView(), e1 = edge(), e2 = edge(); self.root = root
-    leftWide = left.widthAnchor.constraint(equalToConstant: min(520, max(200, Prefs.size("leftWidth") ?? Self.usual))); rightWide = right.widthAnchor.constraint(equalToConstant: min(520, max(Self.usual, Prefs.size("rightWidth") ?? 0)))
+    leftWide = left.widthAnchor.constraint(equalToConstant: min(520, max(230, Prefs.size("leftWidth") ?? Self.usual))); rightWide = right.widthAnchor.constraint(equalToConstant: min(520, max(Self.usual, Prefs.size("rightWidth") ?? 0)))
     for v in [bar, left, canvas, right, e1, e2] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
     for v in [left, canvas, right, e1, e2] as [NSView] { NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: bar.bottomAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor)]) }
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: root.topAnchor), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor), bar.trailingAnchor.constraint(equalTo: root.trailingAnchor), bar.heightAnchor.constraint(equalToConstant: 48),

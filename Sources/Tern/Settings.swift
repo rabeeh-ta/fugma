@@ -91,10 +91,10 @@ extension Editor {
       let g = Grip(across: true, "Panel width", moved: { [weak self] d in self?.widen(c, key, max(least, at + d * way)) }, reset: { [weak self] in self?.widen(c, key, nil) }); g.began = { at = c.constant }
       g.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(g)
       NSLayoutConstraint.activate([g.widthAnchor.constraint(equalToConstant: 7), g.topAnchor.constraint(equalTo: v.topAnchor), g.bottomAnchor.constraint(equalTo: v.bottomAnchor), g.centerXAnchor.constraint(equalTo: way > 0 ? v.trailingAnchor : v.leadingAnchor)]); return g }
-    return [side(left, leftWide, "leftWidth", 200, 1), side(right, rightWide, "rightWidth", 260, -1)] }
+    return [side(left, leftWide, "leftWidth", 230, 1), side(right, rightWide, "rightWidth", 260, -1)] }
   /// The design stays where it is on screen while a panel gets wider or narrower.
   func widen(_ c: NSLayoutConstraint, _ key: String, _ to: CGFloat?) {
-    let other: NSLayoutConstraint = c === leftWide ? rightWide : leftWide, most = min(520, max(Self.usual, (root?.bounds.width ?? 1200) - other.constant - 300)), w = min(max(to ?? Self.usual, c === leftWide ? 200 : Self.usual), most).rounded(); Prefs.keep(key, to == nil ? nil : w); guard w != c.constant else { return }
+    let other: NSLayoutConstraint = c === leftWide ? rightWide : leftWide, most = min(520, max(Self.usual, (root?.bounds.width ?? 1200) - other.constant - 300)), w = min(max(to ?? Self.usual, c === leftWide ? 230 : Self.usual), most).rounded(); Prefs.keep(key, to == nil ? nil : w); guard w != c.constant else { return }
     let was = canvas.convert(NSPoint.zero, to: nil); c.constant = w; root?.layoutSubtreeIfNeeded(); let now = canvas.convert(NSPoint.zero, to: nil)
     canvas.origin.x += (now.x - was.x) / canvas.zoom; canvas.origin.y -= (now.y - was.y) / canvas.zoom; canvas.arrange() }
 }
