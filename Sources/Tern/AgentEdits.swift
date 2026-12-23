@@ -16,7 +16,7 @@ final class AgentEdits {
   /// The file changed under the layers kept here, so they are read again when needed.
   func forget() { others = [:] }
 
-  private static let verbs = ["move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder"]
+  private static let verbs = ["reset_instance": "Reset", "detach_instance": "Detach", "set_property": "Property", "move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder"]
   /// Adds or renames a page. The person stays where they are.
   private func pages(_ a: Agent, _ g: Engine, _ tool: String, _ args: JSON) -> Result<JSON, AgentRefusal> {
     editor.endTrial(); let s = g.scene, name = args["name"] as? String ?? ""; var made = -1
@@ -77,7 +77,7 @@ final class AgentEdits {
           if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
           results.append(r)
         } catch {
-          let why = (error as? AgentRefusal)?.text ?? "Tern couldn't make this change (\(error))."
+          let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "Tern couldn't make this change (\(error))."
           throw AgentRefusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
       } } } catch { return error as? AgentRefusal ?? AgentRefusal("Tern couldn't make this change. Nothing was changed.") }
       return nil }
@@ -106,7 +106,7 @@ final class AgentEdits {
     let e = editor; e.unsaved = e.exported || (e.engine?.scene.doc.hasChanges ?? false); e.window.isDocumentEdited = e.unsaved
     let mine = steps.filter { $0.page == e.pageIndex }
     if let g = e.engine, e.canvas.selection.contains(where: { g.scene.isGone($0.index) }) { e.canvas.select(e.canvas.selection.filter { !g.scene.isGone($0.index) }); e.fill(e.canvas.selected) }
-    if !dirty.isNull { e.canvas.invalidate(dirty) }
+    let more = e.fresher(); if !dirty.isNull || !more.isEmpty { e.canvas.invalidate((dirty.isNull ? [] : [dirty]) + more) }
     e.canvas.drawSelection(); e.showStatus()
     rows += mine.map(\.node) + mine.flatMap(\.along); if mine.contains(where: \.list) { structure = true }
     if mine.contains(where: { s in e.canvas.selection.contains { k in k === s.node || s.along.contains { $0 === k } } }) { stale = true }
@@ -139,10 +139,10 @@ final class AgentEdits {
   }
 
   // Finding layers. Main thread, holding the document.
-  private func live(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool = false) throws -> (Node, Int) {
+  private func live(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool = false, inside: Bool = false) throws -> (Node, Int) {
     if id.hasPrefix("$") { guard let k = Int(id.dropFirst()), let n = made[k] else { throw AgentRefusal("\(id.prefix(20)) does not point to a layer made earlier in this batch.") }; return n }
     let steps = id.hasPrefix("I") ? id.dropFirst().split(separator: ";", omittingEmptySubsequences: false).map(String.init) : [id]
-    if steps.count > 1, !view { throw AgentRefusal("Layer \(id.prefix(80)) is inside a component instance, so it can't be changed. Change the main component, or the instance itself.") }
+    if steps.count > 1, !view, !inside { throw AgentRefusal("Layer \(id.prefix(80)) is inside a component instance, so it can't be moved, resized, renamed, copied, reordered or deleted there. Change the main component, or the instance itself.") }
     guard let i = Scene.guid(steps[0]).flatMap(g.scene.position), let (chain, page) = g.scene.climb(i) else { throw AgentRefusal("There is no layer \(id.prefix(80)). It may have been deleted.") }
     if page != editor.pageIndex, others[page] == nil { others[page] = try g.scene.page(page) }
     guard var n = page == editor.pageIndex ? editor.canvas.page : others[page] else { throw AgentRefusal("That page isn't ready yet.") }
@@ -153,6 +153,8 @@ final class AgentEdits {
       guard let hit else { throw AgentRefusal("There is no layer \(id.prefix(80)).") }; n = hit }
     return (n, page)
   }
+  /// Tools that also work on layers inside an instance.
+  private static let insides: Set<String> = ["set_text", "set_fill", "set_stroke", "set_opacity", "set_visible", "set_corner_radius", "set_property", "reset_instance"]
   private func hex(_ s: String) throws -> [CGFloat] {
     guard let c = ColorField.parse(s)?.usingColorSpace(.sRGB) else { throw AgentRefusal("\"\(s.prefix(30))\" is not a hex colour such as #1A73E8.") }; return [c.redComponent, c.greenComponent, c.blueComponent] }
 
@@ -168,13 +170,13 @@ final class AgentEdits {
       steps.append(Touch(node: n, page: page, list: true)); if let color { try s.edit(n, .paint(.fills, .color(0, color))) }
       mark(n, page, &dirty); return Outcome(node: n, page: page, steps: steps)
     }
-    let (n, page) = try live(g, a["id"] as? String ?? "", made), t = n.p.transform ?? .identity, size = n.p.size ?? .zero, type = n.p.type ?? ""
+    let (n, page) = try live(g, a["id"] as? String ?? "", made, inside: Self.insides.contains(tool)), t = n.p.transform ?? .identity, size = n.p.size ?? .zero, type = n.p.type ?? ""
     guard type != "CANVAS" else { throw AgentRefusal("That is a page, not a layer. A page can only be renamed, with rename_page.") }
     guard !s.isGone(n.index) else { throw AgentRefusal("That layer has been deleted.") }
     var out = Outcome(node: n, page: page, steps: [])
     let isBox = Painter.boxes.contains(type), stacked = (n.parent?.p.stack ?? 0) > 0
     mark(n, page, &dirty); defer { mark(n, page, &dirty) }
-    func make(_ e: Edit) throws { try s.edit(n, e); steps.append(Touch(node: n, page: page)) }
+    func make(_ e: Edit) throws { if let why = s.closed(n, text: false) { throw AgentRefusal(why + ".") }; try s.edit(n, e); steps.append(Touch(node: n, page: page)) }
     /// For changes that others may have to make room for.
     func reflow(_ f: () throws -> Step) throws {
       do { let r = try f(), q = r.changed + r.parents.map(\.node); steps.append(Touch(node: n, page: page, list: !r.parents.isEmpty, along: q)); for k in q { mark(k, page, &dirty) }; if q.count > 1 { mark(n.parent ?? n, page, &dirty) } } catch let r as Refusal { throw AgentRefusal(r.message + ".") } }
@@ -191,7 +193,8 @@ final class AgentEdits {
     case "flip_layer": let h = a["direction"] as? String == "horizontal"; try make(.transform(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? size.width : 0, ty: h ? 0 : size.height).concatenating(t)))
     case "set_text":
       guard type == "TEXT" else { throw AgentRefusal("\(AgentReads.type(type)) layers have no text to change.") }
-      var m = try s.textModel(n.index); if let why = m.untouchable { throw AgentRefusal(why + ".") }
+      if let why = s.closed(n) { throw AgentRefusal(why + ".") }
+      var m = try s.textModel(n); if let why = m.untouchable { throw AgentRefusal(why + ".") }
       if !m.missingFonts.isEmpty { throw AgentRefusal("This text uses \(m.missingFonts.joined(separator: ", ")), which isn't installed on this Mac. Ask the person to install it, or to choose another font in Tern.") }
       // Letters that stay keep their own styles; new ones take the style they are next to.
       let new = Array((a["text"] as? String ?? "").replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars), old = m.chars, head = zip(old, new).prefix { $0 == $1 }.count
@@ -201,7 +204,7 @@ final class AgentEdits {
       var part = String.UnicodeScalarView(); part.append(contentsOf: new[head..<(new.count - tail)])
       m.replace(r, with: String(part), style: m.ids.isEmpty ? 0 : m.ids[min(!r.isEmpty ? r.lowerBound : max(0, r.lowerBound - 1), m.ids.count - 1)])
       try reflow { try s.changeText(n) { try $0.write(n, m) } }
-      if !stacked { out.notes.append("Only frames with auto layout grow with their text, so check a screenshot if the text got longer.") }
+      if !stacked || n.insideInstance { out.notes.append("Only frames with auto layout grow with their text, so check a screenshot if the text got longer.") }
     case "set_opacity": try make(.opacity(num("opacity") ?? 1))
     case "set_visible": try reflow { try s.change([(n, [.visible(a["visible"] as? Bool ?? true)])]) }
     case "rename_layer": try make(.rename((a["name"] as? String ?? "").replacingOccurrences(of: "\0", with: "")))
@@ -210,12 +213,28 @@ final class AgentEdits {
       try make(.radius(num("radius") ?? 0))
     case "set_fill", "set_stroke": try paint(n, type, tool == "set_fill" ? .fills : .strokes, a, isBox, make, &out)
     case "duplicate_layer":
-      guard s.canCopy(n) else { throw AgentRefusal("Main components and sections, or layers holding them, can't be copied yet.") }
+      if s.holdsMain(n.index) {
+        let (st, new) = try s.duplicate([n], by: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); _ = st; steps.append(Touch(node: n, page: page, list: true)); guard let c = new.first else { break }
+        mark(c, page, &dirty); out.node = c; out.notes.append("Copying a main component gives an instance of it."); break }
+      guard s.canCopy(n) else { throw AgentRefusal("Sections, or layers holding them, can't be copied yet.") }
       if stacked { var c: [Node] = []; try reflow { let r = try s.duplicate([n], by: .zero); c = r.1; return r.0 }; out.node = c.first; break }
       let c = try s.duplicate(n, offset: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); steps.append(Touch(node: c, page: page, list: true)); mark(c, page, &dirty); out.node = c
     case "delete_layer":
-      if stacked, type != "SYMBOL" { try reflow { try s.delete([n]) } } else { _ = try s.remove(n); steps.append(Touch(node: n, page: page, list: true)) }; out.gone = true
-      if type == "SYMBOL" { out.notes.append("That was a main component. Instances of it can no longer show their contents.") }
+      if s.holdsMain(n.index) { _ = try s.delete([n]); steps.append(Touch(node: n, page: page, list: true)); out.gone = true; out.notes.append("Its instances keep working. The component is kept out of sight in the file."); break }
+      if stacked { try reflow { try s.delete([n]) } } else { _ = try s.remove(n); steps.append(Touch(node: n, page: page, list: true)) }; out.gone = true
+    case "set_property":
+      let name = a["name"] as? String ?? "", all = s.properties(n); guard type == "INSTANCE" else { throw AgentRefusal("Only component instances have properties.") }
+      guard let p = all.first(where: { $0.name == name }) else { throw AgentRefusal("This instance has no property called \(name.prefix(60)). It has: \(all.filter { $0.kind == .text || $0.kind == .bool }.map(\.name).joined(separator: ", ")).") }
+      let v: Scene.Value; switch p.kind { case .text: guard let t = a["text"] as? String, !t.isEmpty else { throw AgentRefusal("\(name) is a text property. Give text.") }; v = .text(t.replacingOccurrences(of: "\r\n", with: "\n"))
+        case .bool: guard let b = a["on"] as? Bool else { throw AgentRefusal("\(name) is an on/off property. Give on.") }; v = .bool(b)
+        default: throw AgentRefusal("\(name) chooses a component. That can't be changed yet.") }
+      if p.value == v { out.notes.append("It is already set to that."); break }
+      _ = try s.setProperty(n, p.id, v); steps.append(Touch(node: n, page: page, list: type == "INSTANCE")); out.notes.append("Sizes around it stay as they are, so check a screenshot.")
+    case "reset_instance":
+      let what = a["what"] as? String, d = s.differences(n).filter { what == nil || $0.what == what! }; guard !d.isEmpty else { out.notes.append("Nothing here differs from the component."); break }
+      _ = try s.reset(n, d); steps.append(Touch(node: n, page: page, list: type == "INSTANCE")); out.notes.append("\(d.count) change\(d.count == 1 ? "" : "s") taken back.")
+    case "detach_instance":
+      let (st, new) = try s.detach([n]); _ = st; steps.append(Touch(node: n, page: page, list: true)); if let c = new.first { out.node = c; mark(c, page, &dirty) }
     case "reorder_layer":
       let to = a["to"] as? String ?? ""
       if stacked { let was = n.parent?.children.firstIndex { $0 === n }; try reflow { try s.reorder([n], up: to == "front" || to == "forward", all: to == "front" || to == "back") }

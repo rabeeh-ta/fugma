@@ -53,13 +53,13 @@ final class Reflow {
     let n = s.node, a = solver.solve(n, s.w, s.h), z = n.p.size ?? .zero, t = n.p.transform ?? .identity
     if abs(z.width - s.size.width) > Self.slack || abs(z.height - s.size.height) > Self.slack { try resize(n, s.size) }
     if abs(t.tx - s.at.tx) > Self.slack || abs(t.ty - s.at.ty) > Self.slack {
-      if n.insideInstance { scene.note(inside: n, step); n.p.transform = s.at; n.dirty(); gather(n) } else { try scene.setTransform(n, s.at, step) } }
+      if n.insideInstance { scene.note(n, step); n.p.transform = s.at; n.dirty(); gather(n) } else { try scene.setTransform(n, s.at, step) } }
     for q in a.seats ?? [] { try place(q) }
   }
   private func resize(_ n: Node, _ z: CGSize) throws {
     let old = n.p.size ?? .zero, box = Painter.boxes.contains(n.p.type ?? "")
     if n.insideInstance {
-      scene.note(inside: n, step); n.p.size = z; if box { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type != "TEXT" { try scene.stretch(n, from: old, to: z, step) }; n.dirty(); gather(n); return }
+      scene.note(n, step); n.p.size = z; if box { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type != "TEXT" { try scene.stretch(n, from: old, to: z, step) }; n.dirty(); gather(n); return }
     if n.p.type == "TEXT", var m = model(n) { scene.note(n, step); m.box = z; try scene.write(n, m); return }
     if n.p.type == "LINE" { try scene.setSize(n, z, step, keeping: true); try scene.redraw(line: n); return }
     if box { try scene.setSize(n, z, step) } else { try scene.setSize(n, z, step, keeping: true); if n.p.type != "TEXT" { try scene.stretch(n, from: old, to: z, step) } }

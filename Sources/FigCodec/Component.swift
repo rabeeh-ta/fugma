@@ -1,0 +1,232 @@
+import Foundation
+import CoreGraphics
+
+/// What the person can set on a component copy: its properties, its variant, which component it shows, and what to take back.
+public struct ComponentProperty { public enum Kind { case text, bool, component, slot }
+  public let id: GUID, name: String, kind: Kind, value: Scene.Value?, changed: Bool }
+public struct VariantAxis { public let name: String, values: [String], now: String }
+/// One thing that differs from the component.
+public struct Difference { public let layer: String, what: String; let path: [GUID], fields: Set<String>, def: GUID? }
+public enum MainPlace: Equatable { case page(Int), library, deleted }
+
+extension Scene {
+  // MARK: Reading
+  /// The name people know a component by: the set's name for a variant.
+  public func componentName(_ i: Int) -> String { if let p = parent(i), kind(p) == "FRAME", (try? isSet(p)) == true { return title(p) }; return title(i) }
+  func setOf(_ i: Int) -> Int? { parent(i).flatMap { kind($0) == "FRAME" && (try? isSet($0)) == true ? $0 : nil } }
+  /// "Size=Small, State=Hover" as pairs.
+  static func variant(_ name: String) -> [(String, String)] { name.split(separator: ",").compactMap { let p = $0.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }; return p.count == 2 ? (p[0], p[1]) : nil } }
+  public func variantAxes(_ n: Node) -> [VariantAxis] {
+    guard let i = component(of: n), let set = setOf(i) else { return [] }
+    let now = Self.variant(title(i)), all = inside(set).filter { kind($0) == "SYMBOL" }.map { Self.variant(title($0)) }; var told: [String: [String]] = [:]
+    for d in (try? fields(set, ["stateGroupPropertyValueOrders"]))?["stateGroupPropertyValueOrders"] as? [[String: Any]] ?? [] { if let p = d["property"] as? String { told[p] = d["values"] as? [String] } }
+    return now.map { k, v in var used: [String] = []; for a in all { if let x = a.first(where: { $0.0 == k })?.1, !used.contains(x) { used.append(x) } }
+      let first = (told[k] ?? []).filter { used.contains($0) }; return VariantAxis(name: k, values: first + used.filter { !first.contains($0) }, now: v) }
+  }
+  /// The variant that has this value and is otherwise closest to the one shown.
+  public func variant(_ n: Node, _ axis: String, _ value: String) -> Int? {
+    guard let i = component(of: n), let set = setOf(i) else { return nil }; let now = Self.variant(title(i))
+    let fit = inside(set).filter { kind($0) == "SYMBOL" }.compactMap { k -> (Int, Int)? in let v = Self.variant(title(k)); guard v.contains(where: { $0 == (axis, value) }) else { return nil }
+      return (k, now.filter { a in a.0 != axis && v.contains { $0 == a } }.count) }
+    let best = fit.map(\.1).max(); return fit.first { $0.1 == best }?.0
+  }
+  private struct Def { var id: GUID, up: GUID?, name: String, type: String, order: String, initial: Value?, gone: Bool }
+  private func defs(_ i: Int) -> [Def] {
+    ((try? fields(i, ["componentPropDefs"]))?["componentPropDefs"] as? [[String: Any]] ?? []).compactMap { d in
+      guard let id = (d["id"] as? String).flatMap(Self.guid) else { return nil }
+      let a = d["initialValue"] as? [String: Any] ?? [:], b = (d["varValue"] as? [String: Any])?["value"] as? [String: Any] ?? [:]
+      let text = (b["textDataValue"] as? [String: Any])?["characters"] as? String ?? (a["textValue"] as? [String: Any])?["characters"] as? String
+      let g = (((b["symbolIdValue"] as? [String: Any])?["guid"] ?? a["guidValue"]) as? String).flatMap(Self.guid).flatMap { byGUID[$0] }
+      let v: Value? = text.map(Value.text) ?? ((b["boolValue"] ?? a["boolValue"]) as? Bool).map(Value.bool) ?? g.map(Value.component)
+      return Def(id: id, up: (d["parentPropDefId"] as? String).flatMap(Self.guid), name: d["name"] as? String ?? "", type: d["type"] as? String ?? "", order: d["sortPosition"] as? String ?? "", initial: v, gone: d["isDeleted"] as? Bool ?? false) }
+  }
+  /// Properties of component `i`, with what a variant takes from its set.
+  private func allDefs(_ i: Int) -> [Def] {
+    let above = setOf(i).map(defs) ?? []
+    return defs(i).map { d in guard let u = above.first(where: { $0.id == d.up }) else { return d }; var o = d; o.name = u.name; o.type = u.type; o.order = u.order; o.initial = d.initial ?? u.initial; o.gone = d.gone || u.gone; return o }.filter { !$0.gone }.sorted { $0.order.utf8.lexicographicallyPrecedes($1.order.utf8) }
+  }
+  public func properties(_ n: Node) -> [ComponentProperty] {
+    guard let i = component(of: n) else { return [] }
+    return allDefs(i).compactMap { d in
+      guard let k: ComponentProperty.Kind = ["TEXT": .text, "BOOL": .bool, "INSTANCE_SWAP": .component, "SLOT": .slot][d.type] else { return nil }
+      let a = n.p.assigns?[d.id], v: Value? = k == .text ? a?.text.map(Value.text) : k == .bool ? a?.bool.map(Value.bool) : a?.guid.flatMap { byGUID[$0] }.map(Value.component)
+      return ComponentProperty(id: d.id, name: d.name, kind: k, value: v ?? d.initial, changed: v != nil && v != d.initial) }
+  }
+  public func mainPlace(_ i: Int) -> MainPlace {
+    if climb(i) != nil { return .page(i) }
+    var k: Int? = i; while let c = k { if let f = try? fields(c, ["ancestorPathBeforeDeletion"]), f["ancestorPathBeforeDeletion"] != nil { return .deleted }; k = parent(c) }; return .library
+  }
+  private static let kinds: [(String, Set<String>)] = [("Text", ["textData"]),
+    ("Text style", ["fontName", "fontSize", "lineHeight", "letterSpacing", "textTracking", "textCase", "textDecoration", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize", "paragraphSpacing", "paragraphIndent", "fontVersion", "fontVariations", "textTruncation", "maxLines"]),
+    ("Fill", ["fillPaints", "styleIdForFill"]), ("Stroke", ["strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "dashPattern", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight"]),
+    ("Corners", ["cornerRadius", "rectangleCornerRadiiIndependent", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "cornerSmoothing"]),
+    ("Effects", ["effects", "styleIdForEffect"]), ("Opacity", ["opacity"]), ("Visibility", ["visible"]), ("Blend", ["blendMode"]), ("Component", ["overriddenSymbolID"]),
+    ("Spacing", ["stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackMode", "stackPrimaryAlignItems", "stackCounterAlignItems"])]
+  /// Everything on this layer that differs from the component, or for a copy, everything on it and inside it.
+  public func differences(_ n: Node) -> [Difference] { (try? found(n)) ?? [] }
+  private func home(_ n: Node) throws -> (host: Node, path: [GUID]) { if n.insideInstance { let s = try spot(n); return (s.host, s.path) }; return (n, []) }
+  private func found(_ n: Node) throws -> [Difference] {
+    guard n.insideInstance || n.p.type == "INSTANCE" else { return [] }
+    let (host, base) = try home(n), f = try own(host.index), over = try overrides(f), copy = n.p.type == "INSTANCE"; guard let main = component(of: n) ?? component(of: host) else { return [] }
+    let selfPaths = n.insideInstance ? [] : try selves(main); var out: [Difference] = [], keys: [Int: [GUID: Int]] = [:]
+    func named(_ rel: ArraySlice<GUID>, _ whole: [GUID]) throws -> String? {
+      var s = main, name: String?, at = base
+      for (k, step) in rel.enumerated() {
+        if keys[s] == nil { keys[s] = Dictionary(try family(s).dropFirst().map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a }) }
+        guard let i = keys[s]![step] else { return nil }; at.append(step); name = title(i); guard k < rel.count - 1 else { break }
+        let p = try load(i); var g = p.swapped ?? p.symbol; for e in over where e.path == at { g = try fields("NodeChange", e.data)["overriddenSymbolID"].map { try read($0) { try $0.guid() } } ?? g }
+        guard let next = g.flatMap({ byGUID[$0] }) else { return nil }; s = next }
+      return name
+    }
+    func props(_ d: Data?, _ path: [GUID], _ layer: String, _ n: Node?) throws { for a in try items("ComponentPropAssignment", d) { guard let g = try fields("ComponentPropAssignment", a)["defID"].map({ try read($0) { try $0.guid() } }) else { continue }
+      if let n { guard let q = properties(n).first(where: { $0.id == g }), q.changed else { continue }; out.append(Difference(layer: layer, what: q.name, path: path, fields: [], def: g)) } else { out.append(Difference(layer: layer, what: "Property", path: path, fields: [], def: g)) } } }
+    if copy, !n.insideInstance { try props(f["componentPropAssignments"], [], n.p.name ?? "", n) }
+    for e in over {
+      let mine = selfPaths.contains(e.path), here = e.path == base && n.insideInstance
+      guard mine || here || (copy && e.path.count > base.count && Array(e.path.prefix(base.count)) == base) else { continue }
+      guard let name = mine || here ? n.p.name ?? "" : try named(e.path.dropFirst(base.count), e.path) else { continue }
+      let has = try fields("NodeChange", e.data)
+      for (what, set) in Self.kinds { let s = set.intersection(has.keys); if !s.isEmpty { if let i = out.firstIndex(where: { $0.path == e.path && $0.what == what }) { out[i] = Difference(layer: name, what: what, path: e.path, fields: out[i].fields.union(s), def: nil) } else { out.append(Difference(layer: name, what: what, path: e.path, fields: s, def: nil)) } } }
+      try props(has["componentPropAssignments"], e.path, name, here && copy ? n : nil)
+    }
+    // Words and visibility can be decided by a property of the copy around the layer.
+    if n.insideInstance, let near = n.nearest, let r = try? home(near) { for (field, what) in [("TEXT_DATA", "Text"), ("VISIBLE", "Visibility")] { if let d = linked(n, field), try given(d, to: r.path, by: f, over), near.insideInstance || properties(near).contains(where: { $0.id == d && $0.changed }) { out.removeAll { $0.what == what && $0.def == nil && field == "TEXT_DATA" }; out.append(Difference(layer: n.p.name ?? "", what: what, path: r.path, fields: [], def: d)) } } }
+    return out
+  }
+
+  /// Whether a copy's record itself sets a property, on itself or on a copy inside it.
+  private func given(_ def: GUID, to path: [GUID], by f: [String: Data], _ over: [Change]) throws -> Bool {
+    let lists = try path.isEmpty ? [f["componentPropAssignments"]] : over.filter { $0.path == path }.map { try fields("NodeChange", $0.data)["componentPropAssignments"] }
+    return try lists.contains { l in try items("ComponentPropAssignment", l).contains { try fields("ComponentPropAssignment", $0)["defID"].map { try read($0) { try $0.guid() } } == def } }
+  }
+
+  // MARK: Changing
+  private func hostStep(_ n: Node, _ f: (Step, Node) throws -> Void) throws -> Step {
+    let (host, _) = try home(n); return try step { s in note(n, s); note(host, s); hold(host, s); try f(s, host); try renew(host) } }
+  /// Sets one property. Text is arranged again; sizes around it stay as they are.
+  public func setProperty(_ n: Node, _ id: GUID, _ v: Value) throws -> Step {
+    try hostStep(n) { s, host in
+      let layers = below(n)
+      if case .component(let to) = v { let l = layers.filter { $0.nearest === n && linked($0, "OVERRIDDEN_SYMBOL_ID") == id }; if !l.isEmpty { for k in l { try exchange(k, to) }; return } }
+      try assign(n, id, v); guard case .text = v else { return }
+      try renew(host); try plain(layers.filter { $0.nearest === n && $0.p.type == "TEXT" && linked($0, "TEXT_DATA") == id })
+    }
+  }
+  private func plain(_ l: [Node]) throws { for k in l where try !relay(k) { let m = try textModel(k); throw Refusal(message: m.missingFonts.isEmpty ? "Text with bullets, numbers or trimmed line spacing can't be changed yet" : "\(m.missingFonts[0]) isn't on this Mac, so this text can't be changed") } }
+  /// All layers inside, down through nested copies.
+  private func below(_ n: Node) -> [Node] { var out: [Node] = [], todo = [n]; while let k = todo.popLast(), out.count < 20_000 { let c = k.children; out += c; todo += c }; return out }
+  /// Shows another component in place of this one. Text and other changes carry over to layers of the same name.
+  public func swap(_ n: Node, to: Int) throws -> Step { try hostStep(n) { s, _ in try exchange(n, to) } }
+
+  /// Pairs the layers of two components: by the key that variants share, or else by names on the way down.
+  private func pairs(_ a: Int, _ b: Int) throws -> [GUID: GUID] {
+    func list(_ i: Int) throws -> [(key: GUID, way: String)] { var out: [(GUID, String)] = []; func go(_ i: Int, _ way: String) throws { for k in inside(i) { let w = way + "/" + title(k) + "|" + kind(k); out.append((try key(k), w)); try go(k, w) } }; try go(i, ""); return out }
+    let x = try list(a), y = try list(b), have = Set(y.map(\.key)); var free = y.filter { q in !x.contains { $0.key == q.key } }, out: [GUID: GUID] = [:]
+    for e in x { if have.contains(e.key) { out[e.key] = e.key } else if let k = free.firstIndex(where: { $0.way == e.way }) { out[e.key] = free.remove(at: k).key } }
+    // Different components seldom name their one label alike.
+    let ta = try family(a).filter { kind($0) == "TEXT" }, tb = try family(b).filter { kind($0) == "TEXT" }; _ = try ta.first.map(key)
+    if ta.count == 1, tb.count == 1 { let k = try key(ta[0]); if out[k] == nil { out[k] = try key(tb[0]) } }
+    return out
+  }
+  private func exchange(_ n: Node, _ to: Int) throws {
+    guard let old = component(of: n), old != to else { return }; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
+    let (host, base) = try home(n); if let owner = host.p.type == "SYMBOL" ? host : host.ancestor("SYMBOL") { if owner.index == to { throw Refusal.nested }; try notNested([copyRecord(of: to)], in: owner) }
+    let map = try pairs(old, to), k = n.p.factor ?? 1, was = try load(old).size ?? .zero, new = try load(to).size ?? .zero, now = n.p.size ?? .zero, scale = k * (n.insideInstance ? host.p.factor ?? 1 : 1)
+    let follows = abs(now.width - was.width * scale) + abs(now.height - was.height * scale) < 0.5, size = follows ? CGSize(width: new.width * scale, height: new.height * scale) : now
+    // Values of properties that both have.
+    let from = allDefs(old), into = allDefs(to); var kept: [Data] = []
+    for (d, _) in n.p.assigns ?? [:] { guard let a = from.first(where: { $0.id == d }), let b = into.first(where: { $0.up != nil && $0.up == a.up }) ?? into.first(where: { $0.id == d }) ?? into.first(where: { $0.name == a.name && $0.type == a.type }), let raw = try assigned(n, d) else { continue }
+      kept.append(try rewrite("ComponentPropAssignment", raw, ["defID": encoded(guid: b.id)])) }
+    let props: Data? = kept.isEmpty ? nil : encoded(list: kept), me = encoded(guid: guid(of: to)), selfOld = n.insideInstance ? [] : try selves(old); var letters: [[GUID]: Data] = [:]
+    if n.insideInstance, let d = linked(n, "OVERRIDDEN_SYMBOL_ID"), let near = n.nearest { try assign(near, d, .component(to)) }
+    try relist(host.index) { a, b in
+      for i in a.indices {
+        if selfOld.contains(a[i].path) { a[i] = Change(path: [try key(to)], data: try rewrite("NodeChange", a[i].data, ["guidPath": try pathField([key(to)]), "name": nil as Data?].merging(follows ? ["size": nil as Data?] : [:]) { $1 })) }
+        else if a[i].path.count > base.count, Array(a[i].path.prefix(base.count)) == base, let m = map[a[i].path[base.count]], m != a[i].path[base.count] { a[i].path[base.count] = m; a[i].data = try rewrite("NodeChange", a[i].data, ["guidPath": try pathField(a[i].path)]) } }
+      for e in b where e.path.count > base.count && Array(e.path.prefix(base.count)) == base { if let m = map[e.path[base.count]], let t = try fields("NodeChange", e.data)["derivedTextData"] { var p = e.path; p[base.count] = m; letters[p] = t } }
+      b.removeAll { $0.path.count > base.count && Array($0.path.prefix(base.count)) == base }
+      if n.insideInstance {
+        if linked(n, "OVERRIDDEN_SYMBOL_ID") == nil { try set(&a, base, ["overriddenSymbolID": try load(n.index).symbol == guid(of: to) ? nil : me]) }
+        try set(&a, base, ["componentPropAssignments": props]); try set(&b, base, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?, "size": encoded(size.width, size.height)]) }
+    }
+    if !n.insideInstance {
+      var f = try own(host.index); f["symbolData"] = try rewrite("SymbolData", f["symbolData"] ?? Data([0]), ["symbolID": me]); f["componentPropAssignments"] = props; f["size"] = encoded(size.width, size.height)
+      if title(host.index) == componentName(old) || title(host.index) == title(old) { var w = Writer(); w.string(componentName(to)); f["name"] = w.d }
+      try become(host.index, dressed(f, as: to, new: true)) }
+    try renew(host)
+    // Words and text styles that carried over need their letters arranged for the new place.
+    let over = try overrides(own(host.index)), mine = Set(try over.filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
+    for t in below(n) where t.p.type == "TEXT" { let set = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false
+      guard let at = try? spot(t), set || mine.contains(at.path) else { continue }
+      if try !relay(t), let d = letters[at.path] { try relist(host.index) { _, b in try set_(&b, at.path, d) } } }
+  }
+  private func set_(_ l: inout [Change], _ p: [GUID], _ d: Data) throws { try set(&l, p, ["derivedTextData": d]) }
+  /// Writes a record so that it has exactly these fields. Ones that stay the same keep their bytes and place.
+  func become(_ i: Int, _ f: [String: Data]) throws {
+    let was = try own(i); var ch: [String: Data?] = [:]; for (k, v) in f where was[k] != v { ch[k] = v }; for k in was.keys where f[k] == nil { ch[k] = .some(nil) }
+    if ch["symbolData"] == nil, let s = f["symbolData"] { ch["symbolData"] = s }; try patch(i, ch) }
+
+  // MARK: Taking changes back
+  public func reset(_ n: Node, _ list: [Difference]) throws -> Step {
+    guard !list.isEmpty else { throw Refusal(message: "Nothing here differs from the component") }
+    return try hostStep(n) { s, host in
+      let (_, base) = try home(n)
+      // Swapped parts first, from the outside in, so that what is under them belongs to the right component.
+      for d in list.filter({ $0.fields.contains("overriddenSymbolID") }).sorted(by: { $0.path.count < $1.path.count }) { if let k = d.path == base ? n : below(n).first(where: { ((try? spot($0))?.path ?? []) == d.path }), let g = try load(k.index).symbol, let i = byGUID[g] { try exchange(k, i); try renew(host) } }
+      var texts = Set<[GUID]>(), defs = Set<GUID>()
+      for d in list { if let g = d.def { defs.insert(g)
+          if d.path.isEmpty { try assign(host, g, nil) } else { try relist(host.index) { a, _ in for e in a where e.path == d.path { if let x = try fields("NodeChange", e.data)["componentPropAssignments"] { try set(&a, d.path, ["componentPropAssignments": try replacing(x, g, with: nil)]); break } } } }; continue }
+        let shape = d.what == "Corners" || d.what == "Stroke"; if d.what.hasPrefix("Text") { texts.insert(d.path) }
+        try relist(host.index) { a, b in try set(&a, d.path, Dictionary(uniqueKeysWithValues: d.fields.map { ($0, nil as Data?) })); if shape { try set(&b, d.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } } }
+      if let m = component(of: host) { try become(host.index, dressed(own(host.index), as: m)) }
+      try renew(host); if n.insideInstance, n.top !== host.top { return }
+      for t in (n.p.type == "TEXT" ? (defs.isEmpty ? [n] : below(n.nearest ?? n)) : below(n)) where t.p.type == "TEXT" { guard let at = try? spot(t), texts.contains(at.path) || linked(t, "TEXT_DATA").map(defs.contains) == true else { continue }
+        if try !relay(t) { try relist(host.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } } }
+    }
+  }
+
+  // MARK: Detaching
+  /// Turns copies into plain frames that look the same. Copies inside them stay copies.
+  public func detach(_ nodes: [Node]) throws -> (Step, [Node]) {
+    let l = tops(nodes).filter { $0.p.type == "INSTANCE" }; guard !l.isEmpty else { throw Refusal(message: "Select a component copy to detach") }
+    for n in l { if n.insideInstance { throw Refusal(message: "Detach the component around this one first") }; if component(of: n) == nil { throw Refusal(message: "This copy's component isn't in the file") }; if abs((n.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "A scaled copy can't be detached yet") } }
+    var out: [Node] = []
+    let s = try step { s in for n in l { out.append(try loosen(n, s)) } }; return (s, out)
+  }
+  private func loosen(_ n: Node, _ s: Step) throws -> Node {
+    guard let p = n.parent, let main = component(of: n) else { throw Refusal.instance }
+    let f = try own(n.index), over = try overrides(f), drawn = try derived(f), keep = n.ancestor("SYMBOL") != nil; var made: [Int] = []
+    func add(_ b: Data, _ ch: [String: Data?], _ up: GUID, _ order: String, _ type: String, _ name: String) throws -> GUID {
+      let g = fresh(), t = try typeID(type); made.append(insert(try rewrite("NodeChange", b, ch.merging(["guid": encoded(guid: g), "parentIndex": parentField(up, order), "type": encoded(t)]) { $1 }), Head(guid: g, parent: up, order: order, type: t, name: name), s)); return g }
+    func whole(_ i: Int, _ up: GUID) throws { let h = heads[i], g = try add(doc.bytes(i), ["overrideKey": nil as Data?], up, h.order, kind(i), h.name); for k in inside(i) { try whole(k, g) } }
+    func joined(_ f: [String: Data]) throws -> Data { try rewrite("NodeChange", Data([0]), f.mapValues { .some($0) }) }
+    func each(_ c: Node, _ up: GUID, from q: GUID) throws {
+      let h = heads[c.index]; guard h.parent == q else { return try whole(c.index, up) }
+      if c.p.type == "INSTANCE", let now = component(of: c) {
+        let at = [try key(c.index)]; var r = try own(c.index), mine = try overrides(r), my = try derived(r)
+        if r["symbolData"] == nil { return try whole(c.index, up) }
+        let first = try load(c.index).symbol.flatMap { byGUID[$0] }, me = [try key(now)]
+        if let first, first != now { let names = try selves(first); mine.removeAll { names.contains($0.path) } }
+        for e in over where e.path == at { for (k, v) in try fields("NodeChange", e.data) { switch k { case "guidPath", "overrideLevel", "overriddenSymbolID", "visible", "size", "transform", "name": break
+          case "componentPropAssignments": for a in try items("ComponentPropAssignment", v) { if let g = try fields("ComponentPropAssignment", a)["defID"].map({ try read($0) { try $0.guid() } }) { r[k] = try replacing(r[k], g, with: a) } }
+          default: if Self.placed.contains(k) { r[k] = v } else { try set(&mine, me, [k: v]) } } } }
+        for e in over where e.path.count > 1 && e.path[0] == at[0] { try set(&mine, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
+        for e in drawn where e.path.count > 1 && e.path[0] == at[0] { try set(&my, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
+        var sd = try with(r["symbolData"], mine); sd = try rewrite("SymbolData", sd, ["symbolID": encoded(guid: guid(of: now))]); r["symbolData"] = sd; r["derivedSymbolData"] = my.isEmpty ? nil : encoded(list: my.map(\.data))
+        r = try dressed(r, as: now, new: first != now); r["overrideKey"] = nil; r["componentPropRefs"] = nil; r["parameterConsumptionMap"] = nil
+        if let z = c.p.size { r["size"] = encoded(z.width, z.height) }; if let t = c.p.transform { r["transform"] = matrix(t) }; r["visible"] = Data([c.p.visible == false ? 0 : 1]); if c.p.fillGeo == nil { r["fillGeometry"] = nil }; if c.p.strokeGeo == nil { r["strokeGeometry"] = nil }
+        for e in drawn where e.path == at { for (k, v) in try fields("NodeChange", e.data) where k.hasSuffix("Geometry") { r[k] = v } }
+        _ = try add(joined(r), [:], up, h.order, "INSTANCE", h.name); return
+      }
+      var r = try merged(c); r["overrideKey"] = nil; r["componentPropRefs"] = nil
+      if let m = r["parameterConsumptionMap"] { let all = try items("VariableDataMapEntry", fields("VariableDataMap", m)["entries"]), stay = try all.filter { e in try fields("VariableDataMapEntry", e)["variableData"].flatMap { try fields("VariableData", $0)["value"] }.map { try fields("VariableAnyValue", $0)["propRefValue"] == nil } ?? true }
+        r["parameterConsumptionMap"] = stay.isEmpty ? nil : try rewrite("VariableDataMap", m, ["entries": encoded(list: stay)]) }
+      let g = try add(joined(r), [:], up, h.order, kind(c.index), h.name); for k in c.children { try each(k, g, from: h.guid) }
+    }
+    let h = heads[n.index]; var r = try dressed(f, as: main); for k in ["symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "propsAreBubbled"] + (keep ? [] : ["componentPropRefs", "parameterConsumptionMap", "overrideKey"]) { r[k] = nil }
+    if (try? fieldID("NodeChange", "detachedSymbolId")) != nil { r["detachedSymbolId"] = try rewrite("SymbolId", Data([0]), ["guid": encoded(guid: guid(of: main))]) }
+    let g = try add(joined(r), [:], h.parent, h.order, "FRAME", h.name); for c in n.children { try each(c, g, from: guid(of: main)) }
+    note(list: p, s); note(n.index, s); unlist([n.index]); doc.edits[n.index] = Data(); cache[n.index] = nil; tables[n.index] = nil
+    enlist(made); let new = try layer(made[0]); arrange(p, adding: [new]); return new
+  }
+}

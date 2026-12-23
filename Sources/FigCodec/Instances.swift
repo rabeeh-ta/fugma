@@ -1,0 +1,208 @@
+import Foundation
+import CoreGraphics
+
+/// Changing layers inside a component copy. Nothing in the component is touched: the outermost copy keeps a list of what differs,
+/// each entry with the path to its layer, and a second list of what was worked out from it, such as letter outlines.
+struct Change { var path: [GUID], data: Data }
+struct Spot { let host: Node, path: [GUID], near: Node; var nearPath: [GUID] { Array(path.dropLast()) } }
+
+func encoded(_ v: Int) -> Data { var w = Writer(); w.uint(v); return w.d }
+func encoded(_ v: CGFloat...) -> Data { var w = Writer(); for x in v { w.float(x) }; return w.d }
+func encoded(guid g: GUID) -> Data { var w = Writer(); w.uint(Int(g >> 32)); w.uint(Int(g & 0xffffffff)); return w.d }
+func encoded(list v: [Data]) -> Data { var d = encoded(v.count); for x in v { d.append(x) }; return d }
+
+extension Node {
+  /// The copy on the page that this layer is part of, however deep.
+  public var outer: Node? { var n = self; guard n.insideInstance else { return nil }; while n.insideInstance, let p = n.parent { n = p }; return n.insideInstance ? nil : n }
+  /// The nearest component copy around this layer.
+  public var nearest: Node? { var n = parent; while let k = n { if k.p.type == "INSTANCE" { return k }; n = k.parent }; return nil }
+  var top: Node { var n = self; while let p = n.parent { n = p }; return n }
+}
+
+extension Scene {
+  static let noStyle: GUID = 0xffffffff_ffffffff
+  /// What a copy's record says about the copy itself. Everything else on it repeats the component.
+  static let placed: Set<String> = ["guid", "phase", "parentIndex", "type", "name", "visible", "transform", "size", "symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "componentPropRefs", "overrideKey",
+    "parameterConsumptionMap", "propsAreBubbled", "stackChildPrimaryGrow", "stackChildAlignSelf", "stackPositioning", "horizontalConstraint", "verticalConstraint", "mask", "locked", "editInfo", "pluginData", "pluginRelaunchData", "annotations",
+    "minSize", "maxSize", "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename"]
+  /// What only a main component has.
+  static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
+    "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
+  static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "cornerRadius", "rectangleCornerRadiiIndependent",
+    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing"]
+
+  func key(_ i: Int) throws -> GUID { try load(i).overrideKey ?? guid(of: i) }
+  /// The component a copy shows now.
+  public func component(of n: Node) -> Int? { n.p.type == "INSTANCE" ? (n.p.swapped ?? n.p.symbol).flatMap { byGUID[$0] } : nil }
+
+  /// Where changes to a layer inside a copy are kept.
+  func spot(_ n: Node) throws -> Spot {
+    var path = [try key(n.index)], k = n, near: Node?
+    while let p = k.parent {
+      if p.p.type == "INSTANCE" {
+        guard let s = component(of: p), heads[k.index].parent == guid(of: s) else { throw Refusal(message: "Layers put into a slot can't be changed here yet") }
+        near = near ?? p
+        if !p.insideInstance { return Spot(host: p, path: path, near: near!) }
+        path.insert(try key(p.index), at: 0)
+      } else if heads[k.index].parent != guid(of: p.index) { throw Refusal(message: "Layers put into a slot can't be changed here yet") }
+      k = p
+    }
+    throw Refusal.instance
+  }
+
+  // MARK: The two lists
+  func changes(_ list: Data?) throws -> [Change] {
+    try items("NodeChange", list).map { d in
+      let p = try parts("NodeChange", d).first { $0.name == "guidPath" }.flatMap { try fields("GUIDPath", $0.value)["guids"] }
+      return Change(path: try p.map { try read($0) { try $0.list { try $0.guid() } } } ?? [], data: d) }
+  }
+  func overrides(_ f: [String: Data]) throws -> [Change] { try changes(f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolOverrides"] }) }
+  func derived(_ f: [String: Data]) throws -> [Change] { try changes(f["derivedSymbolData"]) }
+  func own(_ i: Int) throws -> [String: Data] { try fields("NodeChange", doc.bytes(i)) }
+  func with(_ data: Data?, _ list: [Change]) throws -> Data { try rewrite("SymbolData", data ?? Data([0]), ["symbolOverrides": encoded(list: list.map(\.data))]) }
+  /// Rewrites the lists of one copy. Entries that `f` leaves alone keep their bytes.
+  func relist(_ i: Int, _ f: (inout [Change], inout [Change]) throws -> Void) throws {
+    let was = try own(i); var over = try overrides(was), drawn = try derived(was); let a = over.map(\.data), b = drawn.map(\.data)
+    try f(&over, &drawn); var ch: [String: Data?] = [:]
+    if over.map(\.data) != a { ch["symbolData"] = try with(was["symbolData"], over) }
+    if drawn.map(\.data) != b { ch["derivedSymbolData"] = .some(drawn.isEmpty ? nil : encoded(list: drawn.map(\.data))) }
+    if !ch.isEmpty { try patch(i, ch) }
+  }
+  /// Sets or removes fields for one path. A path can have a second entry that belongs to a nested copy; the same field there would win, so it goes.
+  func set(_ list: inout [Change], _ path: [GUID], _ ch: [String: Data?]) throws {
+    let at = list.indices.filter { list[$0].path == path }, main = try at.first { try fields("NodeChange", list[$0].data)["overrideLevel"] == nil }, some = ch.filter { $0.value != nil }
+    for k in at { let has = Set(try parts("NodeChange", list[k].data).map(\.name)); if k == main || !has.isDisjoint(with: ch.keys) { list[k].data = try rewrite("NodeChange", list[k].data, k == main ? ch : ch.mapValues { _ in nil as Data? }) } }
+    if main == nil, !some.isEmpty { list.append(Change(path: path, data: try rewrite("NodeChange", Data([0]), some.merging(["guidPath": try pathField(path)]) { $1 }))) }
+    // An entry that says nothing any more goes too.
+    for k in at.reversed() where try parts("NodeChange", list[k].data).allSatisfy({ ["guidPath", "overrideLevel"].contains($0.name) }) { list.remove(at: k) }
+  }
+  func pathField(_ p: [GUID]) throws -> Data { try rewrite("GUIDPath", Data([0]), ["guids": encoded(list: p.map { encoded(guid: $0) })]) }
+  func number(_ d: Data?) -> CGFloat? { d.flatMap { try? read($0) { try $0.float() } } }
+
+  // MARK: What a layer has now, still encoded
+  func merged(_ n: Node) throws -> [String: Data] {
+    var f = try own(n.index); guard n.insideInstance || n.p.type == "INSTANCE" else { return f }
+    if let s = component(of: n) { f = try dressed(f, as: s) }
+    guard n.insideInstance else { return f }
+    // From the nearest copy out: the outermost has the last word.
+    var path = [try key(n.index)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
+    while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c.index), at: 0); k = c.insideInstance ? c.nearest : nil }
+    for a in around { for e in try overrides(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) {
+      if k == "fillPaints" { f["styleIdForFill"] = nil }; if k == "strokePaints" { f["styleIdForStrokeFill"] = nil }; f[k] = v } } }
+    if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
+    for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" { f[k] = v } } }
+    if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }
+    return f
+  }
+  /// A copy's record with the look of component `s`, and then the copy's own changes to itself.
+  func dressed(_ f: [String: Data], as s: Int, new: Bool = false) throws -> [String: Data] {
+    var out = f.filter { Self.placed.contains($0.key) }
+    for (k, v) in try own(s) where !Self.placed.contains(k) && !Self.mainOnly.contains(k) { out[k] = v }
+    if let a = number(f["size"]), let b = number(out["size"]), a != b { out["fillGeometry"] = nil; out["strokeGeometry"] = nil }
+    let names = try selves(s)
+    for e in try overrides(f) where names.contains(e.path) { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "size", "name", "visible"].contains(k) { out[k] = v } }
+    guard !new else { return out }
+    // The same exceptions as when drawing: values that follow a variable, and ones only the record has.
+    func vars(_ d: Data?) -> [GUID]? { let l = try? items("Paint", d).map { d in try read(d) { try self.paint(&$0) }.colorVar }; guard let l, !l.isEmpty, !l.contains(nil) else { return nil }; return l.compactMap { $0 } }
+    for k in ["fillPaints", "strokePaints"] { if let v = f[k], let a = vars(v), a == vars(out[k]) { out[k] = v } }
+    let round = f.keys.filter { $0 == "cornerRadius" || $0.hasPrefix("rectangle") }
+    if let r = f["rectangleCornerRadiiIndependent"], out["rectangleCornerRadiiIndependent"] == r || !out.keys.contains(where: { $0 == "cornerRadius" || $0.hasPrefix("rectangle") }) { for k in round { out[k] = f[k] } }
+    for k in ["fillPaints", "strokePaints", "frameMaskDisabled"] where out[k] == nil { out[k] = f[k] }
+    if doc.edits[s] == nil { for k in ["fillGeometry", "strokeGeometry"] { if let g = f[k] { out[k] = g } } }
+    return out
+  }
+  /// A copy whose own changes hold the values it shows, for when the variables behind them are left behind.
+  func steady(_ d: Data, _ h: Head) throws -> Data {
+    guard typeNames[h.type] == "INSTANCE" else { return d }
+    let f = try fields("NodeChange", d); guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return d }
+    let names = try selves(s), look = try dressed(f, as: s); var list = try overrides(f), hit = false
+    for i in list.indices where names.contains(list[i].path) { let e = try fields("NodeChange", list[i].data); var ch: [String: Data?] = [:]
+      for k in ["fillPaints", "strokePaints"] where e[k] != nil && e[k] != look[k] && look[k] == f[k] { ch[k] = f[k] }
+      if e["rectangleCornerRadiiIndependent"] != nil { for (k, v) in f where (k == "cornerRadius" || k.hasPrefix("rectangle")) && e[k] == nil { ch[k] = v } }
+      if !ch.isEmpty { list[i].data = try rewrite("NodeChange", list[i].data, ch); hit = true } }
+    return hit ? try rewrite("NodeChange", d, ["symbolData": with(raw, list)]) : d
+  }
+  /// The paths by which a copy speaks of itself.
+  func selves(_ s: Int) throws -> [[GUID]] { [[guid(of: s)], [try key(s)], []] }
+  func rawPaints(_ n: Node, _ list: PaintList) throws -> [Data] { try items("Paint", merged(n)[list.rawValue]) }
+  func shownPaints(_ n: Node, _ list: PaintList) -> [Paint]? { (try? rawPaints(n, list))?.compactMap { try? read($0) { try self.paint(&$0) } } }
+
+  // MARK: Writing
+  /// The property that decides a field of this layer, if there is one.
+  func linked(_ n: Node, _ field: String) -> GUID? { (try? load(n.index))?.refs?.first { $0.field == field }?.def }
+  /// Writes fields of a layer wherever they belong.
+  func put(_ n: Node, _ ch: [String: Data?]) throws {
+    guard n.insideInstance else { return try patch(n.index, ch) }
+    let s = try spot(n)
+    if let v = ch["visible"], let v, let d = linked(n, "VISIBLE") { return try assign(s.near, d, .bool(v != Data([0]))) }
+    var over = ch.filter { !["fillGeometry", "strokeGeometry"].contains($0.key) }; let f = try merged(n), k = s.host.p.factor ?? 1
+    // A layer that follows a style has to be told not to.
+    for (p, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill"), ("effects", "styleIdForEffect")] where ch[p] != nil { over[st] = .some(f[st] == nil ? nil : try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)])) }
+    // In a scaled copy the numbers are kept as they are in the component.
+    if k != 1 { for (name, v) in over where name.hasSuffix("Radius") || name.hasSuffix("Weight") { if let x = number(v ?? nil) { over[name] = .some(encoded(x / k)) } } }
+    try relist(s.host.index) { a, b in try set(&a, s.path, over); if ch["fillGeometry"] != nil { try set(&b, s.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } }
+  }
+  /// Changes to a copy itself are kept twice: on its record, and in an entry addressed to its component. Both have to say the same.
+  func alsoOwn(_ i: Int, _ d: Data, _ ch: [String: Data?]) throws -> Data {
+    guard kind(i) == "INSTANCE", ch["symbolData"] == nil, ch.keys.contains(where: { $0 != "derivedSymbolData" }) else { return d }
+    let f = try fields("NodeChange", d); guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return d }
+    var list = try overrides(f); let names = try selves(s), mine = list.indices.filter { names.contains(list[$0].path) }, has = Set(try mine.flatMap { try parts("NodeChange", list[$0].data).map(\.name) })
+    let main = try own(s), look = ch.filter { Self.looks.contains($0.key) && ($0.value != nil || has.contains($0.key) || main[$0.key] != nil) }
+    var same = ch.filter { has.contains($0.key) && !Self.looks.contains($0.key) }
+    for (k, v) in look { same[k] = try v ?? (k.hasPrefix("styleId") && main[k] != nil ? try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) : nil) }
+    guard !same.isEmpty else { return d }
+    let path = try mine.first { try fields("NodeChange", list[$0].data)["overrideLevel"] == nil }.map { list[$0].path } ?? [key(s)]
+    try set(&list, path, same)
+    return try rewrite("NodeChange", d, ["symbolData": try with(raw, list)])
+  }
+
+  // MARK: Property values
+  public enum Value: Equatable { case text(String), bool(Bool), component(Int) }
+  /// The value a copy, or a copy around it, gives a property. Still encoded.
+  func assigned(_ n: Node, _ def: GUID) throws -> Data? {
+    func find(_ d: Data?) throws -> Data? { try items("ComponentPropAssignment", d).last { try fields("ComponentPropAssignment", $0)["defID"].map { try read($0) { try $0.guid() } } == def } }
+    var out = try find(own(n.index)["componentPropAssignments"]), path: [GUID] = [], k: Node? = n
+    while let c = k, c.insideInstance { path.insert(try key(c.index), at: 0); guard let up = c.nearest else { break }
+      for e in try overrides(own(up.index)) where e.path == path { out = try find(fields("NodeChange", e.data)["componentPropAssignments"]) ?? out }; k = up }
+    return out
+  }
+  func words(_ a: Data) throws -> Data? {
+    let f = try fields("ComponentPropAssignment", a)
+    if let v = try f["varValue"].flatMap({ try fields("VariableData", $0)["value"] }), let t = try fields("VariableAnyValue", v)["textDataValue"] { return t }
+    return try f["value"].flatMap { try fields("ComponentPropValue", $0)["textValue"] }
+  }
+  private func code(_ type: String, _ name: String) -> Data { encoded(doc.schema.index[type].flatMap { doc.schema.defs[$0].fields.first { $0.name == name }?.id } ?? 0) }
+  /// One value, written both ways the format knows. `rich` is text that already has its styles.
+  func assignment(_ def: GUID, _ v: Value, rich: Data? = nil) throws -> Data {
+    let old: [String: Data?], new: [String: Data?], type: String
+    switch v {
+    case .bool(let b): let d = Data([b ? 1 : 0]); old = ["boolValue": d]; new = ["boolValue": d]; type = "BOOLEAN"
+    case .text(let s): let d = try rich ?? plainWords(s); old = ["textValue": d]; new = ["textDataValue": d]; type = "TEXT_DATA"
+    case .component(let i): let g = encoded(guid: guid(of: i)); old = ["guidValue": g]; new = ["symbolIdValue": try rewrite("SymbolId", Data([0]), ["guid": g])]; type = "SYMBOL_ID" }
+    var ch: [String: Data?] = ["defID": encoded(guid: def), "value": try rewrite("ComponentPropValue", Data([0]), old)]
+    if (try? fieldID("ComponentPropAssignment", "varValue")) != nil { ch["varValue"] = try rewrite("VariableData", Data([0]), ["value": try rewrite("VariableAnyValue", Data([0]), new), "dataType": code("VariableDataType", type), "resolvedDataType": code("VariableResolvedDataType", type)]) }
+    return try rewrite("ComponentPropAssignment", Data([0]), ch)
+  }
+  func replacing(_ list: Data?, _ def: GUID, with a: Data?) throws -> Data? {
+    var l = try items("ComponentPropAssignment", list); let at = try l.firstIndex { try fields("ComponentPropAssignment", $0)["defID"].map { try read($0) { try $0.guid() } } == def }
+    if let at { if let a { l[at] = a } else { l.remove(at: at) } } else if let a { l.append(a) }
+    return l.isEmpty ? nil : encoded(list: l)
+  }
+  /// Gives property `def` of copy `n` a value. nil takes the value away.
+  func assign(_ n: Node, _ def: GUID, _ v: Value?, rich: Data? = nil) throws {
+    let a = try v.map { try assignment(def, $0, rich: rich) }
+    guard n.insideInstance else { return try patch(n.index, ["componentPropAssignments": try replacing(own(n.index)["componentPropAssignments"], def, with: a)]) }
+    let s = try spot(n)
+    try relist(s.host.index) { l, _ in
+      var old: Data?; for e in l where e.path == s.path { if let x = try fields("NodeChange", e.data)["componentPropAssignments"] { old = encoded(list: try items("ComponentPropAssignment", old) + items("ComponentPropAssignment", x)) } }
+      try set(&l, s.path, ["componentPropAssignments": try replacing(old, def, with: a)]) }
+  }
+
+  /// Why a layer inside a copy can't be changed, or nil.
+  public func closed(_ n: Node, text: Bool = true) -> String? {
+    guard n.insideInstance else { return nil }
+    do { _ = try spot(n); if text { try plainSize(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
+  }
+  /// One edit without asking whether the frame around the layer allows it. Copies of a component still follow.
+  public func direct(_ n: Node, _ e: Edit) throws -> Step { n.insideInstance ? try change([(n, [e])]) : try step { s in note(n, s); _ = try edit(n, e) } }
+}

@@ -30,6 +30,8 @@ public final class Flow {
     f.across = across ?? o.across; f.down = down ?? o.down; f.autoSize = autoSize ?? o.autoSize; f.ratio = ratio ?? o.ratio; f.locked = locked ?? o.locked; f.version = version ?? o.version; return f }
   /// What a copy of a component takes over from it. How the component itself was placed is not part of that.
   func inherited() -> Flow { let f = copy(); f.grow = nil; f.alignSelf = nil; f.across = nil; f.down = nil; return f }
+  /// How a copy sits in the frame around it. That is its own, the rest of its record only repeats the component.
+  func placed() -> Flow { let f = Flow(); f.grow = grow; f.alignSelf = alignSelf; f.across = across; f.down = down; f.least = least; f.most = most; f.ratio = ratio; f.locked = locked; return f }
   func enlarged(_ k: CGFloat) -> Flow {
     let f = copy(); f.pads = pads.map { $0.map { $0 * k } }; f.crossGap = crossGap.map { $0 * k }
     f.least = least.map { CGSize(width: $0.width * k, height: $0.height * k) }; f.most = most.map { CGSize(width: $0.width * k, height: $0.height * k) }; return f }

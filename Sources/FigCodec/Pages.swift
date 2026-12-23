@@ -54,7 +54,7 @@ extension Scene {
     page.p = try load(page.index)
     let have = Dictionary(page.children.map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }), list = kids[heads[page.index].guid] ?? []
     let new = try list.map { i in tops.contains(i) ? try layer(i) : try have[i] ?? layer(i) }, stay = Set(new.map(ObjectIdentifier.init)), old = page.children.filter { !stay.contains(ObjectIdentifier($0)) }, was = Set(page.children.map(ObjectIdentifier.init))
-    page.children = new; return (old, new.filter { !was.contains(ObjectIdentifier($0)) })
+    page.children = new; try refollow(s, on: page); return (old, new.filter { !was.contains(ObjectIdentifier($0)) })
   }
 
   // MARK: Changing pages

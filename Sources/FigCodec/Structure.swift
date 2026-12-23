@@ -37,7 +37,7 @@ extension Scene {
       "size": sz.d, "transform": tr.d, "strokeWeight": one.d, "strokeAlign": Data([1]), "strokeJoin": Data([0]), "fillPaints": Data([1]) + paint, "frameMaskDisabled": type == "FRAME" ? Data([0]) : nil as Data?])
     if let r = recorder { note(list: parent, r) }
     let i = append(bytes, Head(guid: id, parent: pg, order: order, type: try typeID(type), name: name))
-    let n = try layer(i); parent.children.append(n); return n
+    let n = try layer(i); parent.children.append(n); followed(parent.index, parent); return n
   }
   func family(_ i: Int) -> [Int] { [i] + (kids[heads[i].guid] ?? []).flatMap(family) }
   public func canCopy(_ n: Node) -> Bool { !n.insideInstance && n.p.type != "CANVAS" && !family(n.index).contains { ["SYMBOL", "SECTION"].contains(typeNames[heads[$0].type] ?? "") } }
@@ -64,9 +64,9 @@ extension Scene {
     if let r = recorder { note(list: parent, r); for i in family(n.index) { note(i, r) } }
     var old: [Int: Data?] = [:]; for i in family(n.index) { old[i] = .some(doc.edits[i]) }
     for i in old.keys { doc.edits[i] = Data() }
-    delist(n.index); parent.children.remove(at: at); return Removed(bytes: old, parent: parent, at: at)
+    delist(n.index); parent.children.remove(at: at); followed(parent.index, parent); return Removed(bytes: old, parent: parent, at: at)
   }
-  public func putBack(_ n: Node, _ r: Removed) { for (i, b) in r.bytes { doc.edits[i] = b }; enlist(n.index); r.parent.children.insert(n, at: min(r.at, r.parent.children.count)) }
+  public func putBack(_ n: Node, _ r: Removed) { for (i, b) in r.bytes { doc.edits[i] = b }; enlist(n.index); r.parent.children.insert(n, at: min(r.at, r.parent.children.count)); followed(r.parent.index, r.parent) }
 
   /// Moves a layer one step or all the way. Returns a snapshot for undo, or nil when already there.
   public func reorder(_ n: Node, up: Bool, all: Bool) throws -> (order: String, bytes: Data?)? {

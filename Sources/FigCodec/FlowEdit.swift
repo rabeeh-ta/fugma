@@ -51,10 +51,8 @@ extension Scene {
   }
   /// Writes the fields of one change and reads the layer's values back.
   func write(flow ch: [String: Data?], _ n: Node) throws {
-    let keep = n.p; try patch(n.index, known(ch)); let p = try load(n.index); n.p = keep
+    let keep = n.p; try put(n, known(ch)); let p = try n.p.type == "INSTANCE" ? layer(n.index).p : load(n.index); n.p = keep
     n.p.stack = p.stack; n.p.gap = p.gap; n.p.absolute = p.absolute; n.p.resizeToFit = p.resizeToFit; n.p.flow = p.flow
-    // A copy of a component takes what it does not say from the component.
-    if p.type == "INSTANCE" { n.p.stack = p.stack ?? keep.stack; n.p.gap = p.gap ?? keep.gap; if let g = p.swapped ?? p.symbol, let i = byGUID[g], let f = try load(i).flow?.inherited() { n.p.flow = p.flow?.over(f) ?? f } }
     n.dirty() }
   func setFlow(_ n: Node, _ c: FlowChange) throws {
     var ch: [String: Data?] = [:]
