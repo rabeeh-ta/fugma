@@ -18,7 +18,7 @@ enum Prefs {
 
 /// The settings, opened from the button at the end of the tab strip or with ⌘,
 final class SettingsSheet: NSView {
-  private static let wide: CGFloat = 440
+  private static let wide: CGFloat = 472
   private var y: CGFloat = 14, lines: [CGFloat] = []
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
