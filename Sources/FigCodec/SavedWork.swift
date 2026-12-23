@@ -5,13 +5,15 @@ import CryptoKit
 /// Each file is a list of small batches that is only ever added to, so an interrupted write can spoil the newest batch at most.
 /// While Tern is running it holds a lock on its files. A crash releases the lock, and that is how leftover work is recognised.
 public final class SavedWork {
-  public struct Info: Codable { public var path: String, version: String, opened: Date }
+  public struct Info: Codable { public var path: String, version: String, opened: Date, saved: String? }
   /// Work left behind by an earlier run.
   public struct Found { public let file: URL, info: Info, date: Date, layers: Int
     /// The design is still the version the work was made on.
     public let fits: Bool
     /// Put away on purpose when the design was closed, rather than left by a crash.
     public let kept: Bool
+    /// The design was saved in between, and is still as it was then. The work goes on from the version before that, which is in `original`.
+    public let follows: Bool
     /// A copy of that version, if the disk could make one without using space.
     public var original: URL? { let u = SavedWork.copy(of: file); return FileManager.default.fileExists(atPath: u.path) ? u : nil } }
   /// The state of everything that changed.
@@ -22,10 +24,11 @@ public final class SavedWork {
   public static var folder: URL = ProcessInfo.processInfo.environment["TERN_WORK"].map { URL(fileURLWithPath: $0) }
     ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Tern/Unexported Work")
 
-  public private(set) var file: URL; private let info: Info; private var handle: FileHandle?, last = State(), size = 0, needsCopy: URL?
+  public private(set) var file: URL; private let info: Info; private var handle: FileHandle?, last = State(), size = 0, needsCopy: URL?, source: Archive?
 
   /// New work on a design. Nothing is written until something changes.
-  public init(_ design: URL, _ a: Archive) { info = Info(path: design.path, version: a.version, opened: Date()); file = Self.folder.appendingPathComponent(UUID().uuidString + ".work"); needsCopy = design }
+  /// `saved` is the version now on disk, if the design was saved since it was opened.
+  public init(_ design: URL, _ a: Archive, saved: String? = nil) { info = Info(path: design.path, version: a.version, opened: Date(), saved: saved); source = a; file = Self.folder.appendingPathComponent(UUID().uuidString + ".work"); needsCopy = design }
   /// Carries on with work that was found.
   public init(_ f: Found) throws {
     info = f.info; file = f.file; guard let h = Self.lock(f.file) else { throw CocoaError(.fileLocking) }
@@ -69,7 +72,9 @@ public final class SavedWork {
     o += Self.part("D", 0, withUnsafeBytes(of: s.date.timeIntervalSince1970) { Data($0) }); try send(true)
     try h.synchronize(); guard rename(temp.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }; handle = h
     // A copy of the design as it is now shares its space on disk with the original until one of them changes.
-    if let u = needsCopy { needsCopy = nil; let to = Self.copy(of: file); if clonefile(u.path, to.path, 0) == 0 { chmod(to.path, 0o600); if (try? Archive(to))?.version != info.version { try? fm.removeItem(at: to) } } }
+    if let u = needsCopy { needsCopy = nil; let to = Self.copy(of: file); if clonefile(u.path, to.path, 0) == 0 { chmod(to.path, 0o600); if (try? Archive(to))?.version != info.version { try? fm.removeItem(at: to) } }
+      // The file on disk has moved on, so the copy comes from the one that is still open.
+      if info.saved != nil, !fm.fileExists(atPath: to.path), let a = source { try? a.d.write(to: to, options: .atomic); chmod(to.path, 0o600) } }
   }
   /// Puts the work away for the next time the design is opened. It is safely on disk when this returns. Nothing can be added to it afterwards.
   public func keep() throws {
@@ -114,7 +119,8 @@ public final class SavedWork {
     return l.filter { $0.pathExtension == "work" }.compactMap { f -> Found? in
       guard let (i, _, _) = try? read(f, infoOnly: true), i.path == design.path || i.version == a.version, let h = lock(f) else { return nil }
       try? h.close(); guard let (_, s, _) = try? read(f), !s.edits.isEmpty else { return nil }
-      return Found(file: f, info: i, date: s.date, layers: s.edits.count, fits: i.version == a.version, kept: s.kept) }.sorted { $0.date > $1.date }
+      let follows = i.version != a.version && i.path == design.path && i.saved == a.version && FileManager.default.fileExists(atPath: copy(of: f).path)
+      return Found(file: f, info: i, date: s.date, layers: s.edits.count, fits: i.version == a.version, kept: s.kept, follows: follows) }.sorted { $0.date > $1.date }
   }
 }
 

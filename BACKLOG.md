@@ -79,7 +79,7 @@ On hold: the user decided on 22 December 2026 to finish the main app (sections 1
 Built in Fugma's own design. Ordered by how useful they are to someone who mostly browses.
 
 ### Looking and handing over
-- [ ] Create a new design from nothing: start screen and ⌘N
+- [x] Create a new design from nothing: start screen and ⌘N
 - [x] Inspect view: size, spacing, colours, text style and CSS / Swift / Android values of a layer, click to copy
 - [x] Export several layers at once; SVG, PDF, JPG, PNG; the designer's own export settings from the file
 - [ ] Compare two versions of a file and highlight what changed

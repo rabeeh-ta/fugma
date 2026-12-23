@@ -8,7 +8,7 @@ final class Session {
   private static var made = 0
   /// Stays the same while the tab is open, asleep or not. Agents use it to say which file they mean.
   let id: Int
-  let url: URL; var title: String { url.deletingPathExtension().lastPathComponent }
+  var url: URL; var title: String { url.deletingPathExtension().lastPathComponent }
   var engine: Engine?, page: Node?, pageIndex = 0, pages: [String] = [], complete = false, reading = false, seen = false
   var origin = CGPoint.zero, zoom: CGFloat = 1
   var selected: [Node] = [], undo = UndoManager(), unsaved = false, exported = false, revision = 0, exporting = 0
@@ -19,7 +19,9 @@ final class Session {
   var tiles: Canvas.Kept?, picture: Any?      // a surface, or an image where that failed
   /// Where to go once the page is there.
   var goal: [Int]?, goalFits = true, whole: CGRect?
-  var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?, lastSeen = Date()
+  var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?,
+    /// Started in this app, so saving replaces the file. And the version on disk, once it is newer than the one that was opened.
+    own = false, savedAs: String?, lastSeen = Date()
   /// Layers copied from this file can still be pasted once it is closed or asleep.
   func packClip() { if let c = Clip.ready, c.engine === engine { c.pack() } }
   let queue = DispatchQueue(label: "tern.search", qos: .userInitiated)

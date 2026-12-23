@@ -27,6 +27,11 @@ extension Driver {
   func browse(_ w: [String], _ line: String) -> Double? {
     let b = editor.browser, c = editor.canvas
     switch w[0] {
+    case "new": b.newDesign(); return 0.02
+    case "save": editor.save(); return 0.3
+    case "saveas": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7))), saving: true); return 0.3
+    case "screen": if let z = Editor.sizes.first(where: { $0.0 == w[1] }) { editor.addScreen(z.0, z.2) }
+    case "file": log += "   file: \(b.session.map { "\($0.title) own \($0.own) draft \($0.draft)" } ?? "none") button \(editor.keepButton?.title ?? "") drafts \((try? FileManager.default.contentsOfDirectory(atPath: Drafts.folder.path).count) ?? 0) recent \(Recent.all.first?.lastPathComponent ?? "")\n"
     case "open": editor.open(URL(fileURLWithPath: String(line.dropFirst(5)))); return 0.02
     case "tab": b.activate(Int(w[1])!); return 0.02
     case "closetab": let i = Int(w[1])!; RunLoop.main.perform { b.close(i) }     // outside the main queue, so the script goes on while an alert is up

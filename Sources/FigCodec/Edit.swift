@@ -150,7 +150,7 @@ extension Scene {
     defer { try? fm.removeItem(at: dirURL) }
     guard fm.createFile(atPath: temp.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
     let file = try FileHandle(forWritingTo: temp); defer { try? file.close() }
-    var written = 0, dir = Data(), count = 0
+    var written = 0, dir = Data(), count = 0; let own = src.own
     func send(_ d: Data) throws { try file.write(contentsOf: d); written += d.count }
     func put(_ d: inout Data, _ v: Int, _ n: Int) { for s in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (8 * s))) } }
     let names = Array(src.entries.keys) + Array(src.added.keys)
@@ -166,7 +166,7 @@ extension Scene {
           let back = try FileHandle(forReadingFrom: temp); defer { try? back.close() }; try back.seek(toOffset: UInt64(start))
           while let d = try autoreleasepool(invoking: { () -> Data? in guard let d = try back.read(upToCount: 1 << 20), !d.isEmpty else { return nil }; sum.add(d); return d }) { _ = d }
           try file.seek(toOffset: UInt64(at)); try file.write(contentsOf: head()); try file.seek(toOffset: UInt64(written))
-        } else { let body = try src.view(name) ?? Data(); size = body.count; sum.add(body); try send(head()); try send(body) }
+        } else { let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try src.view(name) ?? Data(); size = body.count; sum.add(body); try send(head()); try send(body) }
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }

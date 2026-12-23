@@ -36,7 +36,7 @@ final class Browser: NSObject {
 
   init(_ e: Editor) {
     editor = e; super.init()
-    shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.editor.browse() }
+    shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.addMenu() }
     let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.tidy(keep: 0, after: 0) }; p.resume(); pressure = p
     let c = NotificationCenter.default
     c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(true); self?.stopPresenting() }
@@ -55,7 +55,7 @@ final class Browser: NSObject {
   // Tabs
   func showTabs() {
     shell.tabs.tabs = sessions.map { .init($0.title, edited: $0 === session ? editor.unsaved : $0.unsaved) }
-    shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs()
+    shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs(); editor.showOwn()
   }
   func editedChanged() { guard let s = session, let i = sessions.firstIndex(where: { $0 === s }), shell.tabs.tabs.indices.contains(i), shell.tabs.tabs[i].edited != editor.unsaved else { return }; shell.tabs.tabs[i].edited = editor.unsaved }
 
@@ -132,6 +132,7 @@ final class Browser: NSObject {
   func adopt(_ s: Session) {
     guard let g = s.engine else { return }; let e = editor; e.mark("file read"); e.engine = g; e.canvas.engine = g; Recent.add(s.url)
     if g.scene.pages.isEmpty { g.stop(); e.engine = nil; e.canvas.engine = nil; s.engine = nil; let p = Problem(icon: "doc", title: "There is nothing to show", detail: "“\(s.url.lastPathComponent)” opened, but it has no pages.", again: false); s.problem = p; problem(p); return }
+    s.own = g.archive.own; e.showOwn()
     s.pages = g.scene.pages.map(g.scene.title); e.pages.items = s.pages; library.pages = s.pages
     var view: LastView?
     if s.seen { view = LastView(page: s.pageIndex, x: s.origin.x, y: s.origin.y, zoom: s.zoom); if !s.chosen.isEmpty, s.goal == nil { s.goal = s.chosen; s.goalFits = false } }
@@ -145,18 +146,18 @@ final class Browser: NSObject {
 
   @objc func closeTab() { if let s = session, let i = sessions.firstIndex(where: { $0 === s }) { close(i) } else { editor.window.performClose(nil) } }
   func close(_ i: Int) {
-    guard sessions.indices.contains(i) else { return }; let s = sessions[i]
+    guard sessions.indices.contains(i) else { return }; let s = sessions[i]; var kept = false
     if s === session { editor.endTrial() }     // text still being typed counts too
     if losing(s) {
       if s !== session { activate(i) }     // show what this is about
-      switch Safety.ask([s.title], quit: false) {
+      switch Safety.ask([s.title], quit: false, own: s.own) {
       case .stay: return
-      case .export: editor.export(); return
+      case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.export() }; return
       case .delete: break
-      case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return } }
+      case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return }; kept = true }
     }
     let active = s === session; if active { stash() }; editor.safety.forget(s)
-    s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url)
+    s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url); if s.draft, !kept { Drafts.drop(s.url) }
     if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs()
   }
   /// Closing it now would lose something: changes that are neither exported nor undone.
@@ -167,14 +168,15 @@ final class Browser: NSObject {
   @objc func previousTab() { turn(-1) }
   func goHome() { stash(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = UndoManager(); editor.window.isDocumentEdited = false; editor.window.title = appName; editor.home(); showTabs(); tidy() }
   func mayQuit() -> Bool {
-    editor.endTrial(); remember(); let list = sessions.filter(losing)
+    editor.endTrial(); remember(); let list = sessions.filter(losing); var kept: [Session] = []
     if !list.isEmpty {
       func show(_ s: Session) { if s !== session, let i = sessions.firstIndex(where: { $0 === s }) { activate(i) } }
-      switch Safety.ask(list.map(\.title), quit: true) {
+      switch Safety.ask(list.map(\.title), quit: true, own: list.allSatisfy(\.own)) {
       case .delete: break
-      case .keep: for s in list { if !editor.safety.keep(s) { show(s); Safety.sayNotKept(s.title); return false } }
+      case .keep: for s in list { if !editor.safety.keep(s) { show(s); Safety.sayNotKept(s.title); return false } }; kept = list
       default: if !list.contains(where: { $0 === session }) { show(list[0]) }; return false } }
-    sessions.forEach(editor.safety.forget); editor.safety.finish(); Self.saver.sync {}; return true
+    sessions.forEach(editor.safety.forget); editor.safety.finish(); Self.saver.sync {}
+    for s in sessions where s.draft && !kept.contains(where: { $0 === s }) { Drafts.drop(s.url) }; return true
   }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {

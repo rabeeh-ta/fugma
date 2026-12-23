@@ -20,7 +20,7 @@ final class TabStrip: Control {
   private var most: CGFloat { max(0, each * CGFloat(tabs.count) - room) }
   private func rect(_ i: Int) -> NSRect { NSRect(x: CGFloat(i) * each - shift, y: 0, width: each - 2, height: bounds.height) }
   private func cross(_ i: Int) -> NSRect { let q = rect(i); return NSRect(x: q.maxX - 24, y: (bounds.height - 18) / 2, width: 18, height: 18) }
-  private var plus: NSRect { NSRect(x: min(CGFloat(tabs.count) * each, room) + 4, y: (bounds.height - 26) / 2, width: 26, height: 26) }
+  var plus: NSRect { NSRect(x: min(CGFloat(tabs.count) * each, room) + 4, y: (bounds.height - 26) / 2, width: 26, height: 26) }
   private func reveal() { guard tabs.indices.contains(index), room > 0 else { return }; shift = min(max(shift, CGFloat(index + 1) * each - room), CGFloat(index) * each); shift = min(max(shift, 0), most) }
   override func layout() { super.layout(); reveal() }
   override func draw(_ r: NSRect) {
@@ -46,7 +46,7 @@ final class TabStrip: Control {
   override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
   override func mouseMoved(with e: NSEvent) {
     guard isEnabled else { return }; let s = spot(e); guard s != spot else { return }; spot = s
-    switch s { case .tab(let i)?: Tooltip.schedule(tabs[i].title + (tabs[i].edited ? ", not exported yet" : ""), for: rect(i), in: self); case .close(let i)?: Tooltip.schedule("Close (⌘W)", for: cross(i), in: self); case .add?: Tooltip.schedule("Open a file (⌘O)", for: plus, in: self); case nil: Tooltip.hide() } }
+    switch s { case .tab(let i)?: Tooltip.schedule(tabs[i].title + (tabs[i].edited ? ", not saved yet" : ""), for: rect(i), in: self); case .close(let i)?: Tooltip.schedule("Close (⌘W)", for: cross(i), in: self); case .add?: Tooltip.schedule("Open a file (⌘O)", for: plus, in: self); case nil: Tooltip.hide() } }
   override func mouseExited(with e: NSEvent) { spot = nil; Tooltip.hide() }
   override func mouseDown(with e: NSEvent) {
     guard isEnabled, let s = spot(e) else { return }; settle(); if case .tab = s { act(s); return }   // switching happens on press, closing on release

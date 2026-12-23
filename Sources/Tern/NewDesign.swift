@@ -1,0 +1,93 @@
+import AppKit
+import FigCodec
+
+/// New designs that have no place of their own yet. They live in a private folder until the first save.
+enum Drafts {
+  static var folder: URL { SavedWork.folder.appendingPathComponent("New Designs").standardizedFileURL }
+  static func has(_ u: URL) -> Bool { u.standardizedFileURL.path.hasPrefix(folder.path + "/") }
+  static func make(_ name: String) throws -> URL {
+    let dir = folder.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let u = dir.appendingPathComponent(name + ".fig"); try Blank.write(to: u); return u }
+  /// Every new design has a folder to itself, which goes with it.
+  static func drop(_ u: URL) { guard has(u) else { return }; let dir = u.standardizedFileURL.deletingLastPathComponent(); guard dir.path != folder.path else { return }; try? FileManager.default.removeItem(at: dir) }
+}
+
+extension Session {
+  var draft: Bool { Drafts.has(url) }
+}
+
+extension Browser {
+  @objc func newDesign() {
+    let used = Set(sessions.map(\.title) + Recent.all.filter(Drafts.has).map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
+    while used.contains(name) { name = "Untitled \(n)"; n += 1 }
+    do { open(try Drafts.make(name)) } catch { NSAlert(error: error).runModal() }
+  }
+  /// What the plus beside the tabs offers.
+  func addMenu() {
+    let t = shell.tabs
+    MenuList.show([MenuEntry("New Design", icon: "plus.square", shortcut: "⌘N") { [weak self] in self?.newDesign() }, MenuEntry("Open…", icon: "folder", shortcut: "⌘O") { [weak self] in self?.editor.browse() }], from: t.plus, in: t)
+  }
+}
+
+extension Editor {
+  @objc func newDesign() { browser.newDesign() }
+  var own: Bool { browser.session?.own == true }
+  /// The main button saves designs started here, and exports everything else.
+  func showOwn() { keepButton?.title = own ? "Save" : "Export .fig"; keepButton?.icon = own ? "square.and.arrow.down" : "square.and.arrow.up"; keepButton?.toolTip = own ? "Save (⌘S)" : "Export a new .fig file (⇧⌘E)"; keepButton?.setAccessibilityLabel(own ? "Save" : "Export .fig") }
+
+  @objc func save() { save(then: nil) }
+  func save(then: (() -> Void)?) {
+    guard engine != nil, let s = browser.session else { return }
+    guard s.own else { export(); return }; endTrial()
+    guard s.exporting == 0 else { NSSound.beep(); return }
+    if s.draft { saveAs(s, then); return }
+    guard unsaved else { if let r = root { Toast.show("Everything is saved", .done, in: r) }; then?(); return }
+    // Something else wrote to the file since it was opened: never replace that without asking.
+    if let now = Session.stamp(s.url), let was = s.stamp, now != was {
+      let a = NSAlert(); a.messageText = "“\(s.title)” was changed outside \(appName)"; a.informativeText = "Saving here replaces that version with yours."
+      a.addButton(withTitle: "Save a Copy…"); a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Replace").hasDestructiveAction = true
+      switch a.runModal() { case .alertFirstButtonReturn: saveAs(s, then); return; case .alertThirdButtonReturn: break; default: return } }
+    write(to: s.url, saving: true, then: then)
+  }
+  private func saveAs(_ s: Session, _ then: (() -> Void)?) {
+    let p = NSSavePanel(); p.allowedContentTypes = [figType]; p.nameFieldStringValue = s.title + ".fig"
+    guard p.runModal() == .OK, let out = p.url else { return }
+    guard free(out, for: s) else { return }
+    write(to: out, saving: true, then: then)
+  }
+  /// Another open design must not lose its file.
+  func free(_ out: URL, for s: Session) -> Bool {
+    func path(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
+    guard browser.sessions.contains(where: { $0 !== s && path($0.url) == path(out) }) else { return true }
+    let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” is open in another tab"; a.informativeText = "Close it first, or choose a different name."; a.runModal(); return false }
+
+  /// The design has a file now, or a newer one.
+  func saved(_ s: Session, _ out: URL, _ version: String?) {
+    let old = s.url; s.url = out.standardizedFileURL; s.stamp = Session.stamp(out); s.savedAs = version
+    if old.path != s.url.path { Drafts.drop(old) }; Recent.add(s.url)
+    if browser.session === s { url = s.url; window.title = s.title }
+    // Work since the save started belongs to the new version.
+    safety.forget(s); if browser.session === s { safety.changed() }; browser.showTabs()
+  }
+
+  // Ready sizes for a first screen
+  static let sizes: [(String, String, CGSize)] = [("Phone", "iphone", CGSize(width: 402, height: 874)), ("Tablet", "ipad", CGSize(width: 834, height: 1194)), ("Laptop", "laptopcomputer", CGSize(width: 1440, height: 900)), ("Desktop", "desktopcomputer", CGSize(width: 1920, height: 1080))]
+  func makeSizes() -> NSStackView {
+    let l = Self.sizes.map { n, i, z in Button("\(n)  \(Int(z.width)) × \(Int(z.height))", icon: i, .secondary, help: "Add a frame of this size") { [weak self] in self?.addScreen(n, z) } }
+    let v = NSStackView(views: [label("Start with a screen", 11, UI.ink, .semibold)] + l); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.edgeInsets.top = 14; v.isHidden = true
+    for b in l { b.widthAnchor.constraint(equalToConstant: 228).isActive = true }; return v
+  }
+  /// Beside what is already there, or in the middle of an empty page.
+  func addScreen(_ name: String, _ z: CGSize) {
+    guard let p = canvas.page, let g = engine else { return }; let all = g.sync { Painter.bounds(p) }, none = p.children.isEmpty || all.isNull || all.isEmpty
+    let at = none ? CGPoint.zero : CGPoint(x: (all.maxX + 80).rounded(), y: all.minY.rounded()), f = CGRect(origin: at, size: z)
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create("FRAME", name: name, in: p, frame: f) }; return (s, [n]) }; tool(); canvas.fit(f)
+  }
+  /// On an empty page, and while the frame tool is chosen.
+  func showSizes() {
+    let bare = canvas.page?.children.isEmpty == true
+    empty.stringValue = bare ? "This page is empty.\n\nPress F to draw a frame, R for a rectangle and T for text, or paste layers from another design." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space and drag to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
+    sizes?.isHidden = !(canvas.page != nil && canvas.selected == nil && (canvas.page?.children.isEmpty == true || canvas.shape == "FRAME"))
+  }
+}
