@@ -75,8 +75,8 @@ enum Theme: String, CaseIterable {
   fileprivate static var key: UInt8 = 0
   /// Light until the user picks something else.
   static var current: Theme {
-    get { UserDefaults.standard.string(forKey: "theme").flatMap(Theme.init) ?? .light }
-    set { UserDefaults.standard.set(newValue.rawValue, forKey: "theme"); apply() }
+    get { Share.store.string(forKey: "theme").flatMap(Theme.init) ?? .light }
+    set { Share.store.set(newValue.rawValue, forKey: "theme"); apply() }
   }
   static func apply() { NSApp.appearance = current == .system ? nil : NSAppearance(named: current == .dark ? .darkAqua : .aqua) }
   /// WCAG contrast of two colours in one appearance, with the first laid over the second.

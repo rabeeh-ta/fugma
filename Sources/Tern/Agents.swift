@@ -191,7 +191,7 @@ final class Agents: NSObject, NSMenuDelegate {
   @objc private func nothing() {}
   @objc private func choose(_ i: NSMenuItem) {
     if let a = (i.representedObject as? String).flatMap(Access.init) { set(a) } }
-  private func set(_ a: Access) { Access.current = a; if a == .off { here.forEach(remove) }; chips.update() }
+  func set(_ a: Access) { Access.current = a; if a == .off { here.forEach(remove) }; chips.update() }
   private func agent(_ i: NSMenuItem) -> Agent? { here.first { $0.session == i.representedObject as? String } }
   @objc private func follow(_ i: NSMenuItem) { if let a = agent(i) { go(a) } }
   private func go(_ a: Agent) { if let b = a.spot { editor.canvas.fit(b.insetBy(dx: -60, dy: -60)) } }

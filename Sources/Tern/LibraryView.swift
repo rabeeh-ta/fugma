@@ -30,7 +30,7 @@ final class Thumbs {
 }
 
 /// Everything the library panel shows for one file. Kept with the file's tab.
-final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, ready = false, revision = -1 }
+final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, named = false, ready = false, revision = -1 }
 
 /// Components, and the file's colours, text styles and variables. Click a component to go to it, a value to copy it.
 final class LibraryView: NSView {
@@ -81,7 +81,7 @@ final class LibraryView: NSView {
   }
   func show() {
     lines = []; let w = FileSearch.split(query); func ok(_ s: String) -> Bool { w.allSatisfy { s.localizedCaseInsensitiveContains($0) } }
-    guard let d = data, d.ready else { box.list.empty = "Reading the file…"; box.list.set([]); return }
+    guard let d = data, mode == .components ? d.named : d.ready else { box.list.empty = "Reading the file…"; box.list.set([]); return }
     var tall: [CGFloat] = []
     if mode == .components {
       let list = d.components.filter { ok($0.name) }; var i = 0

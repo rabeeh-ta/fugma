@@ -164,6 +164,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; s.create = { [weak self] in self?.newDesign() }; browser.show(s) }
   @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.runModal() == .OK, let u = p.url { open(u) } }
 
+  var leftWide: NSLayoutConstraint!, rightWide: NSLayoutConstraint!
   func layout() {
     if let r = root { browser.show(r); ready = true; return }
     // Top bar
@@ -186,8 +187,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
     wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a screen"; search.typed = { [weak self] in self?.find($0) }
     let head = NSStackView(views: [label("Layers", 11, UI.ink, .semibold), NSView(), count])
-    let left = NSStackView(views: [pages] + browser.leftPanel([search, head, scroll])); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.setCustomSpacing(12, after: pages); left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
-    for v in [browser.mode, search, head] as [NSView] { v.widthAnchor.constraint(equalToConstant: 236).isActive = true }; for v in [pages, scroll, browser.library] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true }
+    var tall: CGFloat = 0; let split = Grip(across: false, "Height of the page list", moved: { [weak self] in self?.pages.size(tall + $0) }, reset: { [weak self] in self?.pages.size(nil) }); split.began = { [weak self] in tall = self?.pages.rowsTall ?? 0 }
+    split.translatesAutoresizingMaskIntoConstraints = false; split.heightAnchor.constraint(equalToConstant: 9).isActive = true
+    let left = NSStackView(views: [pages, split] + browser.leftPanel([search, head, scroll])); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.setCustomSpacing(1, after: pages); left.setCustomSpacing(4, after: split); split.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true; left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
+    for v in [browser.mode, search, head] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor, constant: -24).isActive = true }; for v in [pages, scroll, browser.library] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true }
     // Properties
     for (k, f) in fields { f.commit = { [weak self] in self?.commit(k, $0) }; f.scrubbed = { [weak self] in self?.commit(k, Field.text($0)) } }
     eye = Button("", icon: "eye", .ghost, help: "Show or hide layer (⇧⌘H)") { [weak self] in self?.toggleShown() }
@@ -204,11 +207,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let right = PanelScroll(); right.documentView = doc; right.hasVerticalScroller = true; right.verticalScroller = SlimScroller(); right.scrollerStyle = .overlay; right.drawsBackground = true; right.backgroundColor = UI.panel; right.automaticallyAdjustsContentInsets = false
     for v in [left, right] as [NSView] { v.fill(UI.panel) }
     let root = NSView(), e1 = edge(), e2 = edge(); self.root = root
+    leftWide = left.widthAnchor.constraint(equalToConstant: Prefs.size("leftWidth") ?? Self.usual); rightWide = right.widthAnchor.constraint(equalToConstant: Prefs.size("rightWidth") ?? Self.usual)
     for v in [bar, left, canvas, right, e1, e2] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
     for v in [left, canvas, right, e1, e2] as [NSView] { NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: bar.bottomAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor)]) }
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: root.topAnchor), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor), bar.trailingAnchor.constraint(equalTo: root.trailingAnchor), bar.heightAnchor.constraint(equalToConstant: 48),
-      left.leadingAnchor.constraint(equalTo: root.leadingAnchor), left.widthAnchor.constraint(equalToConstant: 260), e1.leadingAnchor.constraint(equalTo: left.trailingAnchor), canvas.leadingAnchor.constraint(equalTo: e1.trailingAnchor), canvas.trailingAnchor.constraint(equalTo: e2.leadingAnchor),
-      e2.trailingAnchor.constraint(equalTo: right.leadingAnchor), right.widthAnchor.constraint(equalToConstant: 260), right.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      left.leadingAnchor.constraint(equalTo: root.leadingAnchor), leftWide, e1.leadingAnchor.constraint(equalTo: left.trailingAnchor), canvas.leadingAnchor.constraint(equalTo: e1.trailingAnchor), canvas.trailingAnchor.constraint(equalTo: e2.leadingAnchor),
+      e2.trailingAnchor.constraint(equalTo: right.leadingAnchor), rightWide, right.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       stack.topAnchor.constraint(equalTo: doc.topAnchor), stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor), stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor), stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
       doc.widthAnchor.constraint(equalTo: right.contentView.widthAnchor), doc.topAnchor.constraint(equalTo: right.contentView.topAnchor), doc.leadingAnchor.constraint(equalTo: right.contentView.leadingAnchor)])
     canvas.menuFor = { [weak self] in self?.menu($0) }; canvas.emptyMenu = { [weak self] in self?.pageMenu() }
@@ -216,7 +220,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onLine = { [weak self] in self?.drawLine($0, $1, $2, $3) }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    browser.install([bar, left, right, e1, e2]); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
+    browser.install([bar, left, right, e1, e2] + grips(root, left, right)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
   func edge() -> NSView { let v = NSView(); v.fill(UI.line); v.widthAnchor.constraint(equalToConstant: 1).isActive = true; return v }
@@ -601,9 +605,9 @@ final class App: NSObject, NSApplicationDelegate {
   var editor: Editor!, waiting: URL?, driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
     Theme.apply(); if Gallery.start() { return }
-    editor = Editor(); let bar = NSMenu()
+    let last = Prefs.tabs; editor = Editor(); let bar = NSMenu()
     func menu(_ t: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags, AnyObject?)]) { let m = NSMenu(title: t); for i in items { let x = m.addItem(withTitle: i.0, action: i.1, keyEquivalent: i.2); x.keyEquivalentModifierMask = i.3; x.target = i.4 }; let h = NSMenuItem(); h.submenu = m; bar.addItem(h) }
-    menu(appName, [("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", .command, NSApp), ("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", .command, NSApp), ("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
+    menu(appName, [("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", .command, NSApp), ("Settings…", #selector(Browser.openSettings), ",", .command, editor.browser), ("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", .command, NSApp), ("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
     menu("File", [("New Design", #selector(Editor.newDesign), "n", .command, editor), ("Open…", #selector(Editor.browse), "o", .command, editor), ("Save", #selector(Editor.save as (Editor) -> () -> Void), "s", .command, editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Export Selected Layers…", #selector(Editor.exportLayers), "s", [.command, .shift], editor)])
     menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Select All", #selector(NSText.selectAll(_:)), "a", .command, nil), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil), ("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], editor)])
     menu("Arrange", [("Group", #selector(Editor.groupLayers), "g", .command, editor), ("Ungroup", #selector(Editor.ungroupLayers), "g", [.command, .shift], editor), ("Frame Selection", #selector(Editor.frameLayers), "g", [.command, .option], editor), ("Auto Layout", #selector(Editor.autoLayout), "a", [.command, .option], editor),
@@ -617,7 +621,7 @@ final class App: NSObject, NSApplicationDelegate {
     CompareMenu.add(to: bar, editor)
     NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     driver = Driver(editor)
-    if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) }
+    if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) } else if Prefs.reopens { editor.browser.restore(last.files, last.at) }
   }
   func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting = urls.first } else { urls.forEach(editor.open) } }
   func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }

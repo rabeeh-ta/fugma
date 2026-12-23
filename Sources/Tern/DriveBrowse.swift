@@ -29,6 +29,7 @@ extension Driver {
     let b = editor.browser, c = editor.canvas
     switch w[0] {
     case "new": b.newDesign(); return 0.02
+    case "home": b.goHome(); return 0.02
     case "save": editor.save(); return 0.3
     case "saveas": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7))), saving: true); return 0.3
     case "screen": if let z = Editor.sizes.first(where: { $0.0 == w[1] }) { editor.addScreen(z.0, z.2) }

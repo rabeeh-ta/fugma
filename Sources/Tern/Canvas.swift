@@ -302,7 +302,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
   }
   override func magnify(with e: NSEvent) { setZoom(zoom * (1 + e.magnification), at: convert(e.locationInWindow, from: nil)) }
   override func keyDown(with e: NSEvent) {
-    let step: CGFloat = e.modifierFlags.contains(.shift) ? 10 : 1
+    let step: CGFloat = e.modifierFlags.contains(.shift) ? Prefs.step : 1
     if onKey(e) { return }
     switch e.keyCode {
     case 49: if !space { space = true; NSCursor.openHand.set() }
