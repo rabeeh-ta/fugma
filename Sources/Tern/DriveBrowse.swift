@@ -42,6 +42,7 @@ extension Driver {
     case "answer": if let v = NSApp.modalWindow?.contentView { func all(_ v: NSView) -> [NSButton] { v.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? all($0) } }; log += "   alert: \(all(v).map(\.title))\n"; all(v).first { $0.title == w.dropFirst().joined(separator: " ") }?.performClick(nil) } else { log += "   no alert\n" }
     case "find": // what the open search panel lists
       if let v = Popup.current?.contentView?.subviews.first as? SearchPanel { log += "   search: \(v.note.stringValue) | rows \(v.box.list.kinds.count) | " + v.box.list.kinds.indices.prefix(7).map { let r = v.box.list.make($0); return r.title.prefix(30) + (r.detail.isEmpty ? "" : " <\(r.detail.prefix(20))>") }.joined(separator: "; ") + "\n" } else { log += "   no search panel\n" }
+    case "look": let z = CGFloat(Double(w[3])!); c.zoom = z; c.origin = CGPoint(x: Double(w[1])! - c.bounds.width / 2 / z, y: Double(w[2])! - c.bounds.height / 2 / z); c.arrange(); return 0.02   // look x y zoom
     case "fills":  // after a move: how long until the design shows everywhere, and until it is sharp
       held = true; let t = Date(); var whole: Double?
       func look() { let k = c.coverage, ms = Date().timeIntervalSince(t) * 1000; if whole == nil, k.any > 0.999 { whole = ms }

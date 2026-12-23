@@ -1,14 +1,16 @@
 # Tern progress
 
-**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 08:50.
+**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 09:40.
 
 ## Now: coding, no windows
 | Part | State | In your app |
 |---|---|---|
-| Frames that grow with their contents | Mostly written, finishing | No |
-| Editing inside component copies | Mostly written; last version didn't build, and one test on the 255 MB file has a problem | No |
-| Pages, shadows, gradients, lines and arrows | Written, last tests left | No |
-| Fewer pauses, keyboard use, damaged files | Partly done | No |
+| **Blank squares while scrolling** (your recording) | Fixed: 16 s down to about 1 s for the slowest screen, with a rough picture first | Yes, 23 Dec 09:40 |
+| Very fast flicks into new areas | Can still show gaps for a moment; working on it | No |
+| Pages, shadows, gradients, lines and arrows | Finished, waiting to be combined | No |
+| Damaged files, keyboard use, fewer pauses | Finished, waiting to be combined; one tab switch got slower and needs another look | No |
+| Frames that grow with their contents | Finishing | No |
+| Editing inside component copies | Finishing | No |
 | Faster SVG and PDF export | Written, needs a check | No |
 
 ## Next
@@ -22,10 +24,14 @@ Tests that open Tern windows interrupt the person using this Mac, so they are sa
 
 | Part | What to check |
 |---|---|
-| App icon and right-click menu | Look right by eye |
+| App icon and right-click menu | Look right by eye (the menu didn't show in session 1's picture) |
+| Very fast flicks | No gaps |
+| Pages, effects, lines | 8 scripts ready |
+| Pauses, keyboard, 255 MB session | 8 scripts ready |
+| Paste test | 4 pasted screens look slightly different; an older problem, not from today |
 | Agent connection | Still joins, reads, edits and undoes with everything combined |
 
 ## Screen sessions
 | Date | Length | Checked | Passed | Problems found |
 |---|---|---|---|---|
-| None yet | | | | |
+| 23 Dec, 09:24 to 09:36 | 3 min 21 s in 3 parts, 2 of them wasted by script mistakes | Scrolling and zooming at the spot in the recording | Movement on time; 4 of 5 scrolls showed the design 99 to 100% of the time | The fastest flick had gaps in 18 of 80 frames |
