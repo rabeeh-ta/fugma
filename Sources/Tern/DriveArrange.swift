@@ -41,6 +41,13 @@ extension Driver {
       editor.engine?.sync { c.page.map(look) }; if let n = hit { c.selected = n; editor.reveal(n); editor.fill(n); c.fit(n.pageFrame.insetBy(dx: -160, dy: -160)); log += "found #\(n.index)\n" } else { log += "no such text\n" }
     case "words":       // words … : sets the text of the selected layer, as typing would
       if let n = c.selected, var m = try? editor.engine?.sync({ try editor.engine!.scene.textModel(n.index) }) { m.replace(0..<m.chars.count, with: String(line.dropFirst(6)), style: m.ids.first ?? 0); editor.changeText(n) { try $0.write(n, m) }; log += String(format: "words: %.1f ms, of which layout and records %.1f\n", Editor.cost, Editor.wrote) }
+    case "segment":     // segment One below the other : clicks that part of a row of choices
+      let t = w.dropFirst().joined(separator: " "); func look(_ v: NSView) -> (Segmented, Int)? { if let q = v as? Segmented, let i = q.items.firstIndex(where: { $0.help == t }) { return (q, i) }; for k in v.subviews { if let r = look(k) { return r } }; return nil }
+      if let (v, i) = look(editor.extra) { v.scrollToVisible(v.bounds); let p = v.convert(NSPoint(x: v.bounds.width * (CGFloat(i) + 0.5) / CGFloat(v.items.count), y: v.bounds.midY), to: nil); mouse(.mouseMoved, p, []); mouse(.leftMouseDown, p, []); mouse(.leftMouseUp, p, []); log += "segment \(t): \(i + 1) of \(v.items.count)\n" } else { log += "NOT FOUND \(t)\n" }
+    case "side":        // side right 40 | side bottom -20 : drags that edge of the selected layer by so many points on screen
+      guard let n = c.selected else { log += "NOT FOUND selection\n"; break }; let r = c.screen(n.pageFrame), v = CGFloat(Double(w[2])!), right = w[1] == "right"
+      let a = c.convert(right ? NSPoint(x: r.maxX, y: r.midY) : NSPoint(x: r.midX, y: r.maxY), to: nil), b = c.convert(right ? NSPoint(x: r.maxX + v, y: r.midY) : NSPoint(x: r.midX, y: r.maxY + v), to: nil)
+      mouse(.leftMouseDown, a, []); for i in 1...10 { let t = CGFloat(i) / 10; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), []) }; mouse(.leftMouseUp, b, [])
     case "slot": log += "slot: \(c.arranger.dropText)\n"
     case "flow": if let n = c.selected { log += "flow: \(Solver.show(n))\n" }
     case "stack": editor.autoLayout()
