@@ -14,6 +14,8 @@ final class Stores: @unchecked Sendable {
   func strokes(_ i: Int) -> Painter.Strokes? { locked { letters[i] } }
   func keep(_ s: Painter.Strokes, _ i: Int) { locked { letters[i] = s } }
   func keep(_ p: CGPath, _ i: Int) { locked { paths[i] = p } }
+  func side(_ image: String) -> Int? { locked { sides[image] } }
+  func keep(_ side: Int, _ image: String) { locked { sides[image] = side } }; private var sides: [String: Int] = [:]
   /// What is held now, so that a long job can put it back and leave nothing behind.
   var allPaths: [Int: CGPath] { get { locked { paths } } set { locked { paths = newValue } } }
   func note(_ g: Painter.Glass, _ id: UInt64) { locked { glasses[id] = g } }
@@ -26,7 +28,9 @@ final class Stores: @unchecked Sendable {
   func note(_ w: Painter.Woven, _ id: UInt64) { locked { woven[id] = w } }
   /// Layers filled with copies of another one.
   func wovens() -> [Painter.Woven] { let all = locked { woven }; for (k, w) in all where w.node == nil { locked { if woven[k]?.node == nil { woven[k] = nil } } }; return all.values.filter { $0.node != nil } }
-  func trim() { locked { paths = [:]; letters = [:]; glasses = [:]; woven = [:] }; leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
+  /// Goes up when everything is let go of, so that painters let go of theirs too.
+  var era: Int { locked { trims } }; private var trims = 0
+  func trim() { locked { trims += 1; sides = [:]; paths = [:]; letters = [:]; glasses = [:]; woven = [:] }; leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
 
   /// Several squares often need the same blurred picture at once. The first to ask makes it; the others wait for it.
   /// Returns false when somebody else has just finished it, so it is worth looking again.

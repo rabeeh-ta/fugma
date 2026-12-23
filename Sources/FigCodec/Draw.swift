@@ -60,7 +60,7 @@ public final class Painter {
   public typealias Decoded = [ImageRequest: CGImage?]
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
   /// `root` is what is being drawn. While the background of a see-through layer is drawn, `stop` is that layer: everything from there on is left out.
-  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, cancelled = false
+  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), wanted: ((ImageRequest) -> Void)?, hurry = false, pause: (() -> Bool)?, cancelled = false
     var root: Node?, stop: Node?, reached = false, ground: CGColor?
     /// For copies: gets the contents of one, or says that its layer has changed. Layers being drawn, from the page down, and those around `stop`.
     var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0
@@ -79,10 +79,12 @@ public final class Painter {
   }
 
   func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
-    let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, adjust: adjust)
+    var side = pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048
+    if side > 128, let own = stores.side(name), own > 0, own < side { side = Self.sides.first { $0 >= own } ?? side }     // see `decoded`
+    let r = ImageRequest(name: name, side: side, adjust: adjust)
     if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
     if let i = images.object(forKey: r.key) { job.held[r] = i; return i }
-    job.missing.insert(r); return nil
+    if job.missing.insert(r).inserted { job.wanted?(r) }; return nil
   }
   /// How many images are decoded at once. More was no faster on an M1.
   static let decoders = 6
@@ -101,7 +103,26 @@ public final class Painter {
     }
     return out
   }
-  func decoded(_ r: ImageRequest) -> CGImage? { images.object(forKey: r.key) ?? autoreleasepool { decode(r) } }
+  func decoded(_ r: ImageRequest) -> CGImage? {
+    if let i = images.object(forKey: r.key) { return i }
+    // Asked for larger than it is, an image comes at its own size. So all sizes from there up are one and the same picture, which is decoded and held once.
+    let own = side(of: r.name); guard own > 0, own < r.side, let least = Self.sides.first(where: { $0 >= own }), least < r.side else { return once(r) }
+    return once(ImageRequest(name: r.name, side: least, adjust: r.adjust))
+  }
+  static let sides = [128, 256, 512, 1024, 2048]
+  /// When several threads want the same picture, one of them decodes it.
+  private func once(_ r: ImageRequest) -> CGImage? {
+    let k = "image \(r.key)" as NSString
+    while !stores.claim(k) { if let i = images.object(forKey: r.key) { return i } }
+    defer { stores.release(k) }; return images.object(forKey: r.key) ?? autoreleasepool { decode(r) }
+  }
+  /// The longer side of an image, from its head. 0 when it can't be read.
+  private func side(of name: String) -> Int {
+    if let n = stores.side(name) { return n }
+    let n: Int = autoreleasepool { guard let d = try? archive.view("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return 0 }
+      return max(p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0) }
+    stores.keep(n, name); return n
+  }
   private func decode(_ r: ImageRequest) -> CGImage? {
     guard let d = try? archive.view("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
       var i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
@@ -292,9 +313,9 @@ public final class Painter {
     }
   }
   /// Renders with the images at hand and reports the ones that are not decoded yet.
-  /// `fetch` gets the contents of a copied layer.
-  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
-    pass(page, region, scale, Job(held: held, pause: pause, fetch: fetch, source: source))
+  /// `fetch` gets the contents of a copied layer. `wanted` hears of each missing image at once, so its decoding need not wait for the rest of the picture.
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil, wanted: ((ImageRequest) -> Void)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(held: held, wanted: wanted, pause: pause, fetch: fetch, source: source))
   }
   private func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))
