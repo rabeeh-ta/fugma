@@ -207,7 +207,9 @@ final class AgentEdits {
       if !stacked || n.insideInstance { out.notes.append("Only frames with auto layout grow with their text, so check a screenshot if the text got longer.") }
     case "set_opacity": try make(.opacity(num("opacity") ?? 1))
     case "set_visible": try reflow { try s.change([(n, [.visible(a["visible"] as? Bool ?? true)])]) }
-    case "rename_layer": try make(.rename((a["name"] as? String ?? "").replacingOccurrences(of: "\0", with: "")))
+    case "rename_layer":
+      if let p = n.parent, n.p.type == "SYMBOL", s.isVariantSet(p) { _ = try s.renameVariant(n, a["name"] as? String ?? ""); steps.append(Touch(node: n, page: page, list: true)); break }
+      try make(.rename((a["name"] as? String ?? "").replacingOccurrences(of: "\0", with: "")))
     case "set_corner_radius":
       guard isBox, !["SECTION", "ELLIPSE"].contains(type) else { throw AgentRefusal("\(AgentReads.type(type)) layers don't have corners to round.") }
       try make(.radius(num("radius") ?? 0))

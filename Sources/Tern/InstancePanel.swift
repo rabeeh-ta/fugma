@@ -32,6 +32,7 @@ extension Editor {
   func takeBack(_ n: Node, _ d: [Difference]) { act { g in (try g.scene.reset(n, d), nil) } }
 
   func componentMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
+    makingMenu(n, item)
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let differs = g.sync { !g.scene.differences(n).isEmpty }
     item("Go to Main Component", #selector(goToMain), "", .command, true); item("Reset All Changes", #selector(resetCopies), "", .command, differs)

@@ -14,7 +14,7 @@ public struct Refusal: Error, Equatable { public let message: String
 
 /// Everything one action touched, as it was before. Reverting gives back the opposite step.
 public final class Step {
-  struct Record { var bytes: Data?, parent: GUID, order: String }
+  struct Record { var bytes: Data?, parent: GUID, order: String, type: Int? = nil }
   /// Bytes of records that keep their place, as when a whole page goes. Much lighter than `records` for tens of thousands of them.
   var plain: [Int: Data?] = [:]
   /// What was selected before and after, for undo. Paths take over when the layers themselves are let go of.
@@ -100,7 +100,7 @@ extension Scene {
 
   // MARK: Steps
 
-  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order) }; if let r = recorder, r !== s { note(i, r) } }
+  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order, type: h.type) }; if let r = recorder, r !== s { note(i, r) } }
   func note(_ n: Node, _ s: Step) { if n.insideInstance, let h = n.outer { note(h.index, s); hold(h, s) } else { note(n.index, s) }; let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(n, r) } }
   func note(list n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.lists[id] == nil { s.lists[id] = (n, n.children) }; if let r = recorder, r !== s { note(list: n, r) } }
   /// A copy whose contents have to be built again when this step is undone.
@@ -110,7 +110,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(); steps.add(s); do { try f(s); s.flow = nil; if recorder == nil || recorder === s { try agree(s); try follow(s) } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
@@ -125,7 +125,7 @@ extension Scene {
     var moved: [Int] = []
     for (i, r) in s.records { let h = heads[i]; if h.parent != r.parent || h.order != r.order || (doc.edits[i]?.isEmpty ?? false) != (r.bytes?.isEmpty ?? false) { moved.append(i) } }
     unlist(moved)
-    for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
+    for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; if let t = r.type, t != heads[i].type { setHeadType(i, t) } }
     for i in moved { setHeadParent(i, s.records[i]!.parent); setHeadOrder(i, s.records[i]!.order) }
     enlist(moved.filter { doc.edits[$0]?.isEmpty != true })
     for v in s.props.values { v.node.p = v.p; v.node.dirty() }
@@ -250,6 +250,7 @@ extension Scene {
     unlist(l.map(\.index).filter { !kept.contains($0) }); for i in mains { try shelve(i, s) }
     for i in all { doc.edits[i] = Data(); cache[i] = nil; tables[i] = nil }
     for p in unique(l.compactMap(\.parent)) { let gone = Set(l.map(\.index)); p.children = p.children.filter { !gone.contains($0.index) } }
+    if !mains.isEmpty { for p in unique(l.compactMap(\.parent)) where !isGone(p.index) && p.p.type == "FRAME" { if try isSet(p.index) { try thinned(p, s) } } }
   }
   private func unique(_ l: [Node]) -> [Node] { var seen = Set<ObjectIdentifier>(); return l.filter { seen.insert(ObjectIdentifier($0)).inserted } }
 
@@ -283,7 +284,7 @@ extension Scene {
     if l.contains(where: \.insideInstance) { throw Refusal.instance }
   }
   /// Adds copies of whole families of records. Layers that belong to a component stop belonging to it when they leave it.
-  private func clone(_ roots: [Int], into p: Node, _ keys: [String], leaving: Bool = false, from given: [Int: (Data, Head)]? = nil, _ s: Step, _ t: (CGAffineTransform) -> CGAffineTransform) throws -> [Node] {
+  func clone(_ roots: [Int], into p: Node, _ keys: [String], leaving: Bool = false, from given: [Int: (Data, Head)]? = nil, _ s: Step, _ t: (CGAffineTransform) -> CGAffineTransform) throws -> [Node] {
     note(list: p, s); let home = heads[p.index].guid; var tops: [Int] = []
     var below: [GUID: [Int]] = [:]; if let given { for i in given.keys.sorted() { below[given[i]!.1.parent, default: []].append(i) } }
     func whole(_ i: Int) -> [Int] { given == nil ? family(i) : [i] + (below[given![i]!.1.guid] ?? []).flatMap(whole) }

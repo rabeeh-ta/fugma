@@ -301,18 +301,20 @@ public final class Scene {
   public struct Head { public var guid: GUID = 0, parent: GUID = 0, order = "", type = 0, name = "" }
   /// One entry per node. Names are read from the message when asked for, not stored.
   public struct Heads: RandomAccessCollection {
-    let doc: FigDocument, more: [Head], moved: [Int: String], parents: [Int: GUID]
+    let doc: FigDocument, more: [Head], moved: [Int: String], parents: [Int: GUID], types: [Int: Int]
     public var startIndex: Int { 0 }
     public var endIndex: Int { doc.columns.guid.count + more.count }
     public subscript(i: Int) -> Head {
       let c = doc.columns, n = c.guid.count
       if i >= n { return more[i - n] }
-      return Head(guid: c.guid[i], parent: parents[i] ?? c.parent[i], order: moved[i] ?? doc.text(at: c.order[i]), type: Int(c.type[i]), name: doc.text(at: c.name[i]))
+      return Head(guid: c.guid[i], parent: parents[i] ?? c.parent[i], order: moved[i] ?? doc.text(at: c.order[i]), type: types[i] ?? Int(c.type[i]), name: doc.text(at: c.name[i]))
     }
   }
-  public var heads: Heads { Heads(doc: doc, more: newHeads, moved: newOrder, parents: newParent) }
+  public var heads: Heads { Heads(doc: doc, more: newHeads, moved: newOrder, parents: newParent, types: newType) }
   /// Layers added, and positions changed, since opening. The lists read from the file stay as they are.
   private(set) var newParent: [Int: GUID] = [:]
+  /// Frames that became components, by place in the file.
+  private(set) var newType: [Int: Int] = [:]
   private var newHeads: [Head] = [], newOrder: [Int: String] = [:]
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
@@ -345,6 +347,7 @@ public final class Scene {
   func appendHead(_ h: Head) { newHeads.append(h) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
 
+  func setHeadType(_ i: Int, _ t: Int) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].type = t } else { newType[i] = t == Int(doc.columns.type[i]) ? nil : t } }
   func setHeadParent(_ i: Int, _ g: GUID) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].parent = g } else { newParent[i] = g } }
 
   public init(_ d: FigDocument) throws {

@@ -22,7 +22,7 @@ extension Scene {
   private func mains(_ i: Int, _ was: Step.Record?) -> [Int] {
     func up(_ i: Int?) -> Int? { var k = i, n = 0; while let c = k, n < 200 { if kind(c) == "SYMBOL" { return c }; k = parent(c); n += 1 }; return nil }
     if kind(i) == "SYMBOL" {
-      let place: [String: Data?] = ["transform": nil as Data?, "parentIndex": nil as Data?, "name": nil as Data?, "ancestorPathBeforeDeletion": nil as Data?], now = doc.bytes(i)
+      let place: [String: Data?] = ["transform": nil as Data?, "parentIndex": nil as Data?, "name": nil as Data?, "ancestorPathBeforeDeletion": nil as Data?, "componentPropDefs": nil as Data?, "variantPropSpecs": nil as Data?], now = doc.bytes(i)
       let old = was.flatMap { $0.bytes ?? (i < doc.nodes.count ? doc.message.subdata(in: doc.nodes[i]) : nil) }
       if now.isEmpty { return [] }; if let old, !old.isEmpty, let a = try? rewrite("NodeChange", old, place), let b = try? rewrite("NodeChange", now, place), a == b { return [] }
       return [i] }

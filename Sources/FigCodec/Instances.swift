@@ -27,7 +27,7 @@ extension Scene {
     "minSize", "maxSize", "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename"]
   /// What only a main component has.
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
-    "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
+    "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "libraryMoveHistory", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "cornerRadius", "rectangleCornerRadiiIndependent",
     "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing"]
 
