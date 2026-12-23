@@ -28,6 +28,8 @@ public final class FileSearch: @unchecked Sendable {
   /// Takes in the edits made since. Call with the document to yourself, and not while a search runs.
   public func refresh() { map = scene.byGUID; heads = scene.heads; edits = scene.doc.edits; if ready { readEdits() } }
 
+  private let reading = DispatchGroup()
+  /// Afterwards places and pages can be asked for. The words are still being read; `find` waits for them.
   public func prepare() {
     guard !ready else { return }
     let n = columns.guid.count
@@ -43,6 +45,10 @@ public final class FileSearch: @unchecked Sendable {
       let p = k >= 0 && pageOf[k] != -2 ? pageOf[k] : -1; for w in way { pageOf[w] = p }
     }
     // Where each piece of text starts. Read on several cores.
+    let homes = pageOf; DispatchQueue.global(qos: .userInitiated).async(group: reading) { [self] in readWords(n, homes) }
+    ready = true; readEdits()
+  }
+  private func readWords(_ n: Int, _ pageOf: [Int16]) {
     let step = 8192, parts = (n + step - 1) / step, lock = NSLock(); var found = [[(node: Int32, at: UInt32)]](repeating: [], count: parts)
     DispatchQueue.concurrentPerform(iterations: parts) { c in
       var out: [(node: Int32, at: UInt32)] = []
@@ -50,7 +56,7 @@ public final class FileSearch: @unchecked Sendable {
         try? scene.node(i) { f, r in try self.texts(f, &r) { out.append((Int32(i), UInt32($0))) } } }
       lock.lock(); found[c] = out; lock.unlock()
     }
-    words = Array(found.joined()); ready = true; readEdits()
+    words = Array(found.joined())
   }
   /// Calls `note` with the place of every text in one field of a layer.
   private func texts(_ f: F, _ r: inout Reader, _ note: (Int) -> Void) throws {
@@ -104,7 +110,7 @@ public final class FileSearch: @unchecked Sendable {
 
   /// Every word of `query` has to appear. With `only`, other kinds are left out, and an empty query then lists all of that kind. Groups come in page order with `first` ahead. nil when `live` turned false.
   public func find(_ query: String, only: Kind? = nil, first: Int, live: @escaping () -> Bool) -> [Group]? {
-    guard ready else { return nil }
+    guard ready else { return nil }; reading.wait()
     let ns = Self.split(query).map { w in Needle(low: w.lowercased().utf8.map { Self.fold[Int($0)] }, up: w.uppercased().utf8.map { Self.fold[Int($0)] }) }
     guard !ns.isEmpty || only != nil else { return [] }
     let n = columns.guid.count, step = 16384, parts = (n + step - 1) / step, lock = NSLock()
