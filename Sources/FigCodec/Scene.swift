@@ -49,31 +49,27 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
   }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
 }
-/// Every field is optional so the same type describes nodes, overrides and derived data.
-public struct PropsData {
-  public var guid: GUID?, type: String?, name: String?, visible: Bool?, opacity: CGFloat?, blend: Int?, size: CGSize?, transform: CGAffineTransform?
-  public var fills: [Paint]?, strokes: [Paint]?, fillGeo: [PathRef]?, strokeGeo: [PathRef]?, effects: [Effect]?, noClip: Bool?, resizeToFit: Bool?, mask: Bool?
-  public var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?
-  public var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, fillStyle: GUID?, strokeStyle: GUID?, styleID: Int?
-  public var radii: [CGFloat]?, strokeWeight: CGFloat?, ownCorners: Bool?
-  public var font: [String]?, fontSize: CGFloat?, stack: Int?, gap: CGFloat?
-  /// Placed by hand inside a frame that arranges its other layers.
-  public var absolute: Bool?
-  /// How the layer arranges what is in it and how it is arranged itself. nil when the file says nothing about it.
-  public var flow: Flow?
-  public var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?
-  /// Stroke weights in the order top, right, bottom, left. NaN where not set.
-  public var sides: [CGFloat]?, dash: [CGFloat]?, decorations: [Decoration]?, background: [CGFloat]?, arc: [CGFloat]?, copies: [Copies]?
-  /// How much larger an instance shows its component. `geoScale` is set on outlines stored at another size.
-  public var factor: CGFloat?, geoScale: CGFloat?
-  public var assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?
-  mutating func merge(_ o: PropsData) {
+/// Values that few layers have are kept in parts of their own, so that a layer stays small and copying one costs little. Parts are shared until one differs.
+protocol Part { init() }
+final class Shared<T: Part> { var v: T; init(_ v: T) { self.v = v } }
+extension Optional {
+  @inline(__always) mutating func own<T: Part>() -> Shared<T> where Wrapped == Shared<T> {
+    if self == nil { self = Shared(T()) } else if !isKnownUniquelyReferenced(&self) { self = Shared(self!.v) }
+    return self! }
+}
+/// Words and how they are set.
+struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, decorations: [Decoration]?, font: [String]?, fontSize: CGFloat?
+  mutating func merge(_ o: WordPart) {
     if let v = o.font { font = v }
     if let v = o.fontSize { fontSize = v }
-    if let v = o.stack { stack = v }
-    if let v = o.gap { gap = v }
-    if let v = o.absolute { absolute = v }
-    if let v = o.flow { flow = flow.map { v.over($0) } ?? v }
+    if let v = o.decorations { decorations = v }
+    if let v = o.text { text = v }
+    if let v = o.charStyles { charStyles = v }
+    if let v = o.styleTable { styleTable = v }
+    if let v = o.glyphs { glyphs = v } } }
+/// Everything about lines, masks and rounded shapes that is not the usual.
+struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?, sides: [CGFloat]?, dash: [CGFloat]?, arc: [CGFloat]?
+  mutating func merge(_ o: LinePart) {
     if let v = o.strokeAlign { strokeAlign = v }
     if let v = o.strokeCap { strokeCap = v }
     if let v = o.strokeJoin { strokeJoin = v }
@@ -83,8 +79,92 @@ public struct PropsData {
     if let v = o.maskType { maskType = v }
     if let v = o.maskOutline { maskOutline = v }
     if let v = o.smoothing { smoothing = v }
-    if let v = o.decorations { decorations = v }
-    if let v = o.arc { arc = v }
+    if let v = o.arc { arc = v } } }
+/// How contents are arranged.
+struct SeatPart: Part { var stack: Int?, gap: CGFloat?, flow: Flow?
+  mutating func merge(_ o: SeatPart) {
+    if let v = o.stack { stack = v }
+    if let v = o.gap { gap = v }
+    if let v = o.flow { flow = flow.map { v.over($0) } ?? v } } }
+/// Outlines from the file.
+struct ShapePart: Part { var fillGeo: [PathRef]?, strokeGeo: [PathRef]?, geoScale: CGFloat? }
+/// What only component copies, main components and pages have. Merging takes just three of these along.
+struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]? }
+
+/// Every field is optional so the same type describes nodes, overrides and derived data.
+public struct PropsData {
+  public var type: String?, name: String?, fills: [Paint]?, strokes: [Paint]?, effects: [Effect]?, radii: [CGFloat]?
+  private var wordPart: Shared<WordPart>?, linePart: Shared<LinePart>?, seatPart: Shared<SeatPart>?, shapePart: Shared<ShapePart>?, copyPart: Shared<CopyPart>?
+  // Numbers stand next to one byte of marks that says which are there: an optional number would take twice the room.
+  private var guidValue: GUID = 0, opacityValue: CGFloat = 0, sizeValue = CGSize.zero, transformValue = CGAffineTransform.identity, weightValue: CGFloat = 0, fillStyleValue: GUID = 0, strokeStyleValue: GUID = 0
+  private var marks: UInt8 = 0, blendValue: UInt8 = 0
+  public var visible: Bool?, noClip: Bool?, resizeToFit: Bool?, mask: Bool?, ownCorners: Bool?
+  /// Placed by hand inside a frame that arranges its other layers.
+  public var absolute: Bool?
+  public init() {}
+  @inline(__always) private func has(_ b: UInt8) -> Bool { marks & b != 0 }
+  @inline(__always) private mutating func mark(_ b: UInt8, _ on: Bool) { if on { marks |= b } else { marks &= ~b } }
+  public var guid: GUID? { @inline(__always) get { has(1) ? guidValue : nil } set { mark(1, newValue != nil); guidValue = newValue ?? 0 } }
+  public var opacity: CGFloat? { @inline(__always) get { has(2) ? opacityValue : nil } set { mark(2, newValue != nil); opacityValue = newValue ?? 0 } }
+  public var size: CGSize? { @inline(__always) get { has(4) ? sizeValue : nil } set { mark(4, newValue != nil); sizeValue = newValue ?? .zero } }
+  public var transform: CGAffineTransform? { @inline(__always) get { has(8) ? transformValue : nil } set { mark(8, newValue != nil); transformValue = newValue ?? .identity } }
+  public var strokeWeight: CGFloat? { @inline(__always) get { has(16) ? weightValue : nil } set { mark(16, newValue != nil); weightValue = newValue ?? 0 } }
+  public var fillStyle: GUID? { @inline(__always) get { has(32) ? fillStyleValue : nil } set { mark(32, newValue != nil); fillStyleValue = newValue ?? 0 } }
+  public var strokeStyle: GUID? { @inline(__always) get { has(64) ? strokeStyleValue : nil } set { mark(64, newValue != nil); strokeStyleValue = newValue ?? 0 } }
+  /// Kinds of blending number about twenty. Anything a damaged file makes up is as unknown as 255.
+  public var blend: Int? { @inline(__always) get { has(128) ? Int(blendValue) : nil } set { mark(128, newValue != nil); blendValue = UInt8(clamping: newValue ?? 0) } }
+  public var text: String? { @inline(__always) get { wordPart?.v.text } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.text = newValue } }
+  public var charStyles: [Int]? { @inline(__always) get { wordPart?.v.charStyles } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.charStyles = newValue } }
+  public var styleTable: [Int: [Paint]]? { @inline(__always) get { wordPart?.v.styleTable } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.styleTable = newValue } }
+  public var glyphs: [Glyph]? { @inline(__always) get { wordPart?.v.glyphs } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.glyphs = newValue } }
+  public var decorations: [Decoration]? { @inline(__always) get { wordPart?.v.decorations } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.decorations = newValue } }
+  public var font: [String]? { @inline(__always) get { wordPart?.v.font } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.font = newValue } }
+  public var fontSize: CGFloat? { @inline(__always) get { wordPart?.v.fontSize } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.fontSize = newValue } }
+  public var strokeAlign: UInt8? { @inline(__always) get { linePart?.v.strokeAlign } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeAlign = newValue } }
+  public var strokeCap: UInt8? { @inline(__always) get { linePart?.v.strokeCap } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeCap = newValue } }
+  public var strokeJoin: UInt8? { @inline(__always) get { linePart?.v.strokeJoin } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeJoin = newValue } }
+  public var sided: Bool? { @inline(__always) get { linePart?.v.sided } set { if newValue == nil, linePart == nil { return }; linePart.own().v.sided = newValue } }
+  public var maskType: UInt8? { @inline(__always) get { linePart?.v.maskType } set { if newValue == nil, linePart == nil { return }; linePart.own().v.maskType = newValue } }
+  public var maskOutline: Bool? { @inline(__always) get { linePart?.v.maskOutline } set { if newValue == nil, linePart == nil { return }; linePart.own().v.maskOutline = newValue } }
+  public var smoothing: Float? { @inline(__always) get { linePart?.v.smoothing } set { if newValue == nil, linePart == nil { return }; linePart.own().v.smoothing = newValue } }
+  /// Stroke weights in the order top, right, bottom, left. NaN where not set.
+  public var sides: [CGFloat]? { @inline(__always) get { linePart?.v.sides } set { if newValue == nil, linePart == nil { return }; linePart.own().v.sides = newValue } }
+  public var dash: [CGFloat]? { @inline(__always) get { linePart?.v.dash } set { if newValue == nil, linePart == nil { return }; linePart.own().v.dash = newValue } }
+  public var arc: [CGFloat]? { @inline(__always) get { linePart?.v.arc } set { if newValue == nil, linePart == nil { return }; linePart.own().v.arc = newValue } }
+  public var stack: Int? { @inline(__always) get { seatPart?.v.stack } set { if newValue == nil, seatPart == nil { return }; seatPart.own().v.stack = newValue } }
+  public var gap: CGFloat? { @inline(__always) get { seatPart?.v.gap } set { if newValue == nil, seatPart == nil { return }; seatPart.own().v.gap = newValue } }
+  /// How the layer arranges what is in it and how it is arranged itself. nil when the file says nothing about it.
+  public var flow: Flow? { @inline(__always) get { seatPart?.v.flow } set { if newValue == nil, seatPart == nil { return }; seatPart.own().v.flow = newValue } }
+  public var fillGeo: [PathRef]? { @inline(__always) get { shapePart?.v.fillGeo } set { if newValue == nil, shapePart == nil { return }; shapePart.own().v.fillGeo = newValue } }
+  public var strokeGeo: [PathRef]? { @inline(__always) get { shapePart?.v.strokeGeo } set { if newValue == nil, shapePart == nil { return }; shapePart.own().v.strokeGeo = newValue } }
+  /// Set on outlines stored at another size.
+  public var geoScale: CGFloat? { @inline(__always) get { shapePart?.v.geoScale } set { if newValue == nil, shapePart == nil { return }; shapePart.own().v.geoScale = newValue } }
+  public var symbol: GUID? { @inline(__always) get { copyPart?.v.symbol } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.symbol = newValue } }
+  public var swapped: GUID? { @inline(__always) get { copyPart?.v.swapped } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.swapped = newValue } }
+  public var overrides: RawList? { @inline(__always) get { copyPart?.v.overrides } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.overrides = newValue } }
+  public var derived: RawList? { @inline(__always) get { copyPart?.v.derived } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.derived = newValue } }
+  public var path: [GUID]? { @inline(__always) get { copyPart?.v.path } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.path = newValue } }
+  public var overrideKey: GUID? { @inline(__always) get { copyPart?.v.overrideKey } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.overrideKey = newValue } }
+  public var styleID: Int? { @inline(__always) get { copyPart?.v.styleID } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.styleID = newValue } }
+  public var background: [CGFloat]? { @inline(__always) get { copyPart?.v.background } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.background = newValue } }
+  public var copies: [Copies]? { @inline(__always) get { copyPart?.v.copies } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.copies = newValue } }
+  /// How much larger an instance shows its component.
+  public var factor: CGFloat? { @inline(__always) get { copyPart?.v.factor } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.factor = newValue } }
+  public var assigns: [GUID: PropValue]? { @inline(__always) get { copyPart?.v.assigns } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.assigns = newValue } }
+  public var refs: [PropRef]? { @inline(__always) get { copyPart?.v.refs } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.refs = newValue } }
+  public var defs: [GUID: PropValue]? { @inline(__always) get { copyPart?.v.defs } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.defs = newValue } }
+  mutating func merge(_ o: PropsData) {
+    if let p = o.wordPart { if wordPart == nil { wordPart = p } else if wordPart !== p { wordPart.own().v.merge(p.v) } }
+    if let p = o.linePart { if linePart == nil { linePart = p } else if linePart !== p { linePart.own().v.merge(p.v) } }
+    if let p = o.seatPart { if seatPart == nil { seatPart = p } else if seatPart !== p { seatPart.own().v.merge(p.v) } }
+    if let p = o.shapePart {
+      if let v = p.v.fillGeo { let s = shapePart.own(); s.v.fillGeo = v; s.v.geoScale = p.v.geoScale }
+      if let v = p.v.strokeGeo { shapePart.own().v.strokeGeo = v } }
+    if let p = o.copyPart {
+      if let v = p.v.factor { factor = v }
+      if let v = p.v.swapped { swapped = v }
+      if let a = p.v.assigns { assigns = (assigns ?? [:]).merging(a) { $1 } } }
+    if let v = o.absolute { absolute = v }
     if let v = o.radii { radii = v }
     if let v = o.strokeWeight { strokeWeight = v }
     if let v = o.name { name = v }
@@ -95,20 +175,11 @@ public struct PropsData {
     if let v = o.transform { transform = v }
     if let v = o.fills { fills = v }
     if let v = o.strokes { strokes = v }
-    if let v = o.fillGeo { fillGeo = v; geoScale = o.geoScale }
-    if let v = o.factor { factor = v }
-    if let v = o.strokeGeo { strokeGeo = v }
     if let v = o.effects { effects = v }
     if let v = o.noClip { noClip = v }
     if let v = o.mask { mask = v }
-    if let v = o.swapped { swapped = v }
-    if let v = o.text { text = v }
-    if let v = o.charStyles { charStyles = v }
-    if let v = o.styleTable { styleTable = v }
-    if let v = o.glyphs { glyphs = v }
     if o.fills != nil && o.fillStyle == nil { fillStyle = nil } else if let v = o.fillStyle { fillStyle = v }
     if o.strokes != nil && o.strokeStyle == nil { strokeStyle = nil } else if let v = o.strokeStyle { strokeStyle = v }
-    if let a = o.assigns { assigns = (assigns ?? [:]).merging(a) { $1 } }
   }
 }
 public final class Node {
@@ -522,7 +593,7 @@ public final class Scene {
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage? = nil) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
     if grown != 1 { p.enlarge(grown) }
-    let given0 = p.overrideKey ?? heads[i].guid, key = scopes.last?.names?[given0] ?? given0; var slot: GUID?
+    let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
     for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
@@ -575,7 +646,7 @@ public final class Scene {
       var scopes = scopes
       if let s = slot, open.contains(s) { return node }
       if let s = slot { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown, open: open + [s])) }
-      let ids = kids[slot ?? heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
+      let ids = kids[slot ?? guid(of: i)] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self, weak stage] in try self.build(counted: ids[$0], scopes, depth + 1, stage) }) }
     }
     return node

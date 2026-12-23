@@ -96,7 +96,7 @@ extension Scene {
     return parent.isGroup ? obstacle(parent) : nil
   }
   public func holds(_ n: Node) -> Bool { !n.insideInstance && ["CANVAS", "FRAME", "SECTION", "SYMBOL"].contains(n.p.type ?? "") }
-  private func typed(_ i: Int) -> String { typeNames[heads[i].type] ?? "" }
+  private func typed(_ i: Int) -> String { kind(i) }
 
   // MARK: Steps
 
