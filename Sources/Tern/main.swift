@@ -206,7 +206,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       e2.trailingAnchor.constraint(equalTo: right.leadingAnchor), right.widthAnchor.constraint(equalToConstant: 260), right.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       stack.topAnchor.constraint(equalTo: doc.topAnchor), stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor), stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor), stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
       doc.widthAnchor.constraint(equalTo: right.contentView.widthAnchor), doc.topAnchor.constraint(equalTo: right.contentView.topAnchor), doc.leadingAnchor.constraint(equalTo: right.contentView.leadingAnchor)])
-    canvas.menuFor = { [weak self] in self?.menu($0) }
+    canvas.menuFor = { [weak self] in self?.menu($0) }; canvas.emptyMenu = { [weak self] in self?.pageMenu() }
     canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
     canvas.onLine = { [weak self] in self?.drawLine($0, $1, $2, $3) }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
@@ -252,6 +252,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     case 33 where cmd: orderPicked(up: false, all: alt); return true
     default: return false }
   }
+  /// What a right-click on an empty place offers.
+  func pageMenu() -> NSMenu {
+    let m = NSMenu(); m.autoenablesItems = false
+    func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = a == #selector(Browser.togglePanels) ? browser : self; i.isEnabled = on }
+    item("Paste", #selector(paste(_:)), "v", on: Clip.ready != nil); item("Select All", #selector(selectAll(_:)), "a"); m.addItem(.separator())
+    item("Show Whole Page", #selector(fitPage)); item("Actual Size", #selector(actual), "0"); m.addItem(.separator()); item("Hide or Show Panels", #selector(Browser.togglePanels), "\\")
+    return m
+  }
+  @objc func fitPage() { if let p = canvas.page { canvas.fit(Painter.bounds(p)) } }
   // Getting things out
   func menu(_ n: Node) -> NSMenu {
     let m = NSMenu(); m.autoenablesItems = false; let own = !n.insideInstance

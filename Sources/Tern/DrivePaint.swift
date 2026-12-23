@@ -10,6 +10,7 @@ extension Driver {
     func tap(_ v: NSView) { let p = v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil), n = v.window!.windowNumber
       for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: n, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) } } }
     switch w[0] {
+    case "look" where w.count > 1, "tap" where w.count > 2 && Double(w[1]) != nil && Double(w[2]) != nil: return false   // a place, not a name: other files know those
     case "tap", "tapn": let k = w[0] == "tap" ? 1 : Int(w[1])!, s = w.dropFirst(w[0] == "tap" ? 1 : 2).joined(separator: " "), l = called(s); if l.count >= k { let v = l[k - 1]; v.scrollToVisible(v.bounds); tap(v); log += "tap \(s): \(l.count) found\n" } else { log += "NOT FOUND \(s)\n" }
     case "place": let s = w.dropFirst().joined(separator: " "); for v in called(s) { let r = v.convert(v.bounds, to: nil), h = v.window!.contentView!.bounds.height; log += "place \(s): x \(Int(r.minX)) to \(Int(r.maxX)), y \(Int(h - r.maxY)) to \(Int(h - r.minY)), \(type(of: v))\n" }
     case "context": mouse(.rightMouseDown, at(w[1], w[2]), []); mouse(.rightMouseUp, at(w[1], w[2]), [])

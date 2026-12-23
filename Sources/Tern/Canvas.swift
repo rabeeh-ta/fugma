@@ -29,7 +29,7 @@ final class Canvas: NSView {
   private(set) var hovered: Node?
   private let gaps = CAShapeLayer(), gapText = [CATextLayer(), CATextLayer()]
   private(set) var distances: [Int] = []
-  var menuFor: (Node) -> NSMenu? = { _ in nil }, onOverlay: () -> Void = {}
+  var menuFor: (Node) -> NSMenu? = { _ in nil }, emptyMenu: () -> NSMenu? = { nil }, onOverlay: () -> Void = {}
   var hand = false { didSet { window?.invalidateCursorRects(for: self) } }
   /// "FRAME", "ROUNDED_RECTANGLE" or "ELLIPSE" while a drawing tool is active.
   var shape: String? { didSet { window?.invalidateCursorRects(for: self) } }
@@ -213,7 +213,7 @@ final class Canvas: NSView {
   override func menu(for e: NSEvent) -> NSMenu? {
     guard shape == nil, !hand, only == nil else { return nil }
     let p = pagePoint(e); if let n = names.hit(convert(e.locationInWindow, from: nil)) { if !selection.contains(where: { $0 === n }) { selected = n; onSelect(n) } } else if !selection.contains(where: { $0.pageFrame.contains(p) }) { selected = hit(p, deep: e.modifierFlags.contains(.command)); onSelect(selected) }
-    if let m = selected.flatMap(menuFor) { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
+    if let m = selected.map(menuFor) ?? emptyMenu() { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
   func drawSelection() {
     defer { onOverlay(); knobs?.needsDisplay = true }
