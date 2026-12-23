@@ -635,6 +635,6 @@ final class App: NSObject, NSApplicationDelegate {
   func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting = urls.first } else { urls.forEach(editor.open) } }
   func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }
 }
-let app = NSApplication.shared, delegate = App()
+let app = Driver.hidden ? QuietApp.shared : NSApplication.shared, delegate = App()
 Kept.folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("Tern/Designs")
 app.setActivationPolicy(Driver.hidden ? .accessory : .regular); app.delegate = delegate; app.run()
