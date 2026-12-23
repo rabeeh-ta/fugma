@@ -67,8 +67,8 @@ extension Painter {
   func drawBorder(_ n: Node, _ c: CGContext) {
     guard !(n.p.strokes ?? []).isEmpty, let b = border(n) else { return }
     c.saveGState(); defer { c.restoreGState() }
-    if b.inside { c.addPath(box(n)); c.clip() }
-    if b.outside { c.addRect(b.path.boundingBox.insetBy(dx: -8, dy: -8)); c.addPath(box(n)); c.clip(using: .evenOdd) }
+    let open = plain; defer { plain = open }; if b.inside { clip(c, box(n), .winding) }
+    if b.outside { let m = CGMutablePath(); m.addRect(b.path.boundingBox.insetBy(dx: -8, dy: -8)); m.addPath(box(n)); clip(c, m, .evenOdd) }
     fill(c, b.path, n.p.sided == true && n.p.type != "ELLIPSE", n.p.strokes ?? [], n.p.size ?? .zero)
   }
 }

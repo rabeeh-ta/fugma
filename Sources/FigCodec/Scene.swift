@@ -126,7 +126,9 @@ public final class Node {
   /// The latest copy of this layer. Only used while holding the document.
   var copy: Node?
   var opened: Bool { Latch.with(serial) { filled } }
-  func fill(_ v: [Node], _ e: CGRect) { Latch.with(serial) { if !filled { built = v; cachedExtent = e; filled = true } } }
+  /// For copies: where each layer in here can paint, in the order they are painted. nil when there are masks.
+  private(set) var spots: [Whereabouts]?
+  func fill(_ v: [Node], _ e: CGRect) { let s = Whereabouts.all(v, stacked(v)); Latch.with(serial) { if !filled { built = v; spots = s; cachedExtent = e; filled = true } } }
   init(copyOf n: Node) { p = n.p; index = n.index; insideInstance = n.insideInstance; hasChildren = n.hasChildren; stamp = n.stamp; serial = n.serial; isCopy = true; live = n; cachedExtent = n.extent }
   public var children: [Node] {
     get { if isCopy { return Latch.with(serial) { built } }; if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }

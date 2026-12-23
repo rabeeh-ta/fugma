@@ -46,3 +46,15 @@ func drawSum(_ u: URL, _ a: Int, _ b: Int, _ each: Int, _ out: String) throws {
       g.wait(); for (i, k) in list.enumerated() { rows.append("\(n) \(level) \(k.minX) \(k.minY) \(got[i].map { String($0, radix: 16) } ?? "none")") } } }
   try rows.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8); print(rows.count, "squares")
 }
+
+/// figtool file plaincheck from to [per level] : squares with the insides of plain areas painted directly, against the same squares painted by Core Graphics alone.
+func plainCheck(_ u: URL, _ a: Int, _ b: Int, _ each: Int) throws {
+  let e = try Engine(u); var n = 0, bad = 0, quick = 0.0, slow = 0.0
+  for p in a...min(b, e.scene.pages.count - 1) { let page = try open(e, p)
+    for level in [-8, -5, -4, -2, -1, 0, 1, 2, 4, 6] { for r in autoreleasepool(invoking: { spreadOut(squares(page, CGFloat(level) / CanvasLevel.steps), each) }) { autoreleasepool {
+      func shot(_ x: Bool) -> CGImage { Painter.exactPlains = x; defer { Painter.exactPlains = false }; let t = Date(); defer { if x { slow += Date().timeIntervalSince(t) } else { quick += Date().timeIntervalSince(t) } }
+        return e.sync { e.painter.render(page, r.insetBy(dx: -r.width / 512, dy: -r.width / 512), scale: 512 / r.width)! } }
+      let w = quick; _ = shot(false); quick = w; let x = shot(true), q = shot(false), d = differing(q, x, by: 0); n += 1
+      if d.count > 0 { bad += 1; if bad < 30 { print("  page \(p) level \(level) at \(Int(r.minX)),\(Int(r.minY)): \(d.count) pixels, worst \(d.worst), first at \(d.at)") } } } } } }
+  print(String(format: "%@ %d squares, %d differ, %.2f s against %.2f s", bad == 0 ? "PASS" : "FAIL", n, bad, quick, slow))
+}
