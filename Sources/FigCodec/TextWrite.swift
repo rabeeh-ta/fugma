@@ -26,11 +26,11 @@ private func measure(_ m: TextStyle.Measure) -> Data { float(m.value) + uint(m.u
 
 extension Scene {
   private func has(_ type: String, _ field: String) -> Bool { (try? fieldID(type, field)) != nil }
-  private func code(_ type: String, _ name: String) -> Int { doc.schema.index[type].flatMap { doc.schema.defs[$0].fields.first { $0.name == name }?.id } ?? 0 }
+  private func code(_ type: String, _ name: String) -> Int { doc.schema.index[type].flatMap { doc.schema.defs[$0].id(name) } ?? 0 }
   /// Writes messages of one type. Fields this file's schema does not have are left out.
   private func maker(_ type: String) -> ([(String, Data)]) -> Data {
-    let ids = Dictionary((doc.schema.index[type].map { doc.schema.defs[$0].fields } ?? []).map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
-    return { v in var w = Writer(); for (k, d) in v { if let i = ids[k] { w.uint(i); w.d.append(d) } }; w.uint(0); return w.d }
+    let def = doc.schema.index[type].map { doc.schema.defs[$0] }
+    return { v in var w = Writer(); for (k, d) in v { if let i = def?.id(k) { w.uint(i); w.d.append(d) } }; w.uint(0); return w.d }
   }
 
   // MARK: Changing how text looks
@@ -131,47 +131,66 @@ extension Scene {
   public func write(_ n: Node, _ m: TextModel) throws {
     guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }
     if let r = recorder { note(n, r) }
-    guard let l = TextLayout(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
-    let f = try merged(n), was = try textModel(f), changed = was.chars != m.chars
-    var ch = m.layer
+    guard let l = laid(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
+    let f = try merged(n); try write(n, m, f, work(m, l, f, try textModel(f)))
+  }
+  /// What a changed text comes to, without changing anything. `f` is the layer as it is. Can run on any thread while nothing changes.
+  func work(_ m: TextModel, _ l: TextLayout, _ f: [String: Data], _ was: TextModel) throws -> TextWork {
+    let changed = was.chars != m.chars; var ch = m.layer
     if changed || was.ids != m.ids || was.raw != m.raw || was.paras != m.paras { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
     for (k, v) in try unlink(f, m.unlinked) { ch[k] = v }
-    if changed, !n.insideInstance, let d = linked(n, "TEXT_DATA"), let t = ch["textData"], let t { try setDefault(d, of: n.index, from: was.text, to: t) }
-    ch["derivedTextData"] = try derived(m, l, f["derivedTextData"])
-    if changed, let a = f["autoRename"], a != Data([0]) { ch["name"] = string(Self.name(m.text)) }
-    let old = n.p.size ?? .zero, by = shift(m, from: old, to: l.size, in: n.parent)
-    if l.size != old { ch["size"] = floats(l.size.width, l.size.height) }
-    if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) }
     if l.isRTL, has("NodeChange", "hasHadRTLText") { ch["hasHadRTLText"] = Data([1]) }
     if f["strokeGeometry"] != nil { ch["strokeGeometry"] = .some(nil) }; if f["fillGeometry"] != nil { ch["fillGeometry"] = .some(nil) }
-    let all = ch.filter { $0.value == nil || has("NodeChange", $0.key) }
-    if n.insideInstance { return try writeInside(n, m, all, changed) }
+    return TextWork(ch: ch, draft: try draft(m, l, fontFacts(m, f["derivedTextData"])), size: l.size, changed: changed, was: changed ? was.text : "", name: changed && (f["autoRename"].map { $0 != Data([0]) } ?? false) ? Self.name(m.text) : nil, autoSize: m.autoSize, alignH: m.alignH)
+  }
+  /// Everything there is to write for a layer after `work`.
+  func write(_ n: Node, _ m: @autoclosure () -> TextModel, _ f: @autoclosure () throws -> [String: Data], _ w: TextWork) throws {
+    if w.changed, !n.insideInstance, let d = linked(n, "TEXT_DATA"), let t = w.ch["textData"], let t { try setDefault(d, of: n.index, from: w.was, to: t) }
+    let all = placed(n, w)
+    if n.insideInstance { return try writeInside(n, m(), f(), all, w.changed) }
     try patch(n.index, all)
     try refresh(n)
   }
+  /// The fields of a changed text, with its letters and where they put the layer.
+  func placed(_ n: Node, _ w: TextWork) -> [String: Data?] {
+    var ch = w.ch; ch["derivedTextData"] = finished(w.draft); if let s = w.name { ch["name"] = string(s) }
+    let old = n.p.size ?? .zero, by = w.shift(from: old, in: n.parent)
+    if w.size != old { ch["size"] = floats(w.size.width, w.size.height) }
+    if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) }
+    return ch.filter { $0.value == nil || has("NodeChange", $0.key) }
+  }
   /// The same for a layer in a component copy: words and styles go in the copy's changes, or in the property that decides them. What is worked out goes beside.
-  private func writeInside(_ n: Node, _ m: TextModel, _ ch: [String: Data?], _ changed: Bool) throws {
-    let s = try spot(n); try plainSize(n); let worked: Set<String> = ["derivedTextData", "size", "transform", "fillGeometry", "strokeGeometry"]
-    var over = ch.filter { !worked.contains($0.key) && $0.key != "name" }
-    if let f = over["fillPaints"], f != nil, over["styleIdForFill"] != nil { over["styleIdForFill"] = .some(try merged(n)["styleIdForFill"] == nil ? nil : maker("StyleId")([("guid", encoded(guid: Self.noStyle))])) }
-    // A text style on the component would win over the copy's own size and font.
-    if let st = over["styleIdForText"], st == nil, try merged(n)["styleIdForText"] != nil { over["styleIdForText"] = maker("StyleId")([("guid", encoded(guid: Self.noStyle))]) }
+  private func writeInside(_ n: Node, _ m: TextModel, _ f: [String: Data], _ ch: [String: Data?], _ changed: Bool) throws {
+    let s = try spot(n); try plainSize(n); var (over, drawn) = try parted(ch, f)
     if let t = ch["textData"], let t, changed, let d = linked(n, "TEXT_DATA") { try assign(s.near, d, .text(m.text), rich: t); over["textData"] = .some(nil) }
-    try relist(s.host.index) { a, b in try set(&a, s.path, over); try set(&b, s.path, ch.filter { worked.contains($0.key) }) }
+    try relist(s.host.index) { a, b in try set(&a, s.path, over); try set(&b, s.path, drawn) }
     try renew(s.host)
+  }
+  /// What goes in a copy's changes, and what goes beside them.
+  func parted(_ ch: [String: Data?], _ f: [String: Data]) throws -> (over: [String: Data?], drawn: [String: Data?]) {
+    let worked: Set<String> = ["derivedTextData", "size", "transform", "fillGeometry", "strokeGeometry"]
+    var over = ch.filter { !worked.contains($0.key) && $0.key != "name" }
+    if let v = over["fillPaints"], v != nil, over["styleIdForFill"] != nil { over["styleIdForFill"] = .some(f["styleIdForFill"] == nil ? nil : maker("StyleId")([("guid", encoded(guid: Self.noStyle))])) }
+    // A text style on the component would win over the copy's own size and font.
+    if let st = over["styleIdForText"], st == nil, f["styleIdForText"] != nil { over["styleIdForText"] = maker("StyleId")([("guid", encoded(guid: Self.noStyle))]) }
+    return (over, ch.filter { worked.contains($0.key) })
   }
   /// In a scaled copy, sizes are written one way and drawn another. Text there is left alone for now.
   func plainSize(_ n: Node) throws { var k: Node? = n.nearest; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Text in a scaled copy can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
   /// Arranges the letters of a layer in a copy again, for the words and styles it has now. False if a font isn't there.
   /// `into` takes what would be written, so that many texts of one copy can be written together.
   @discardableResult func relay(_ n: Node, into: ((Int, [GUID], [String: Data?]) -> Void)? = nil) throws -> Bool {
-    let f = try merged(n), m = try textModel(f); guard m.missingFonts.isEmpty, !m.hasLists, !m.trims, let l = TextLayout(m) else { return false }
-    let s = try spot(n), old = m.box; try plainSize(n); var ch: [String: Data?] = ["derivedTextData": try derived(m, l, f["derivedTextData"])]
-    if l.size != old { ch["size"] = floats(l.size.width, l.size.height)
-      let by = shift(m, from: old, to: l.size, in: n.parent); if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) } }
+    let f = try merged(n), m = try textModel(f); guard let l = relaid(m) else { return false }
+    let s = try spot(n); try plainSize(n); let ch = moved(n, m.box, l.size, m, finished(try draft(m, l, fontFacts(m, f["derivedTextData"]))))
     if let into { into(s.host.index, s.path, ch); return true }
     try relist(s.host.index) { _, b in try set(&b, s.path, ch) }; return true
   }
+  /// The lines of a text that is arranged again as it is, or nil if that can't be done here.
+  func relaid(_ m: TextModel) -> TextLayout? { guard m.missingFonts.isEmpty, !m.hasLists, !m.trims else { return nil }; return laid(m) }
+  func moved(_ n: Node, _ old: CGSize, _ new: CGSize, _ m: TextModel, _ letters: Data) -> [String: Data?] {
+    var ch: [String: Data?] = ["derivedTextData": letters]; guard new != old else { return ch }; ch["size"] = floats(new.width, new.height)
+    let by = shift(m, from: old, to: new, in: n.parent); if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) }
+    return ch }
   /// Text without styles, one line entry per paragraph.
   func plainWords(_ s: String) throws -> Data { var m = TextModel(); m.replace(0..<0, with: s, style: 0); return try textData(m, Data([0]), TextModel()) }
   public func textModel(_ n: Node) throws -> TextModel { try textModel(merged(n)) }
@@ -180,7 +199,7 @@ extension Scene {
   func refresh(_ n: Node) throws { var p = try load(n.index); if let f = styled(p.fillStyle) { p.fills = f }; if let f = styled(p.strokeStyle) { p.strokes = f }; n.p = p; n.dirty() }
   /// Adds a text layer on top of `parent`.
   public func createText(_ m: TextModel, in parent: Node, at o: CGPoint) throws -> Node {
-    guard let l = TextLayout(m) else { throw FigError.badSchema("font") }
+    guard let l = laid(m) else { throw FigError.badSchema("font") }
     let n = try create("TEXT", name: Self.name(m.text), in: parent, frame: CGRect(origin: o, size: l.size))
     do {
       let s = m.base, on = Data([1])
@@ -208,48 +227,28 @@ extension Scene {
     for k in ["layoutSize", "baselines", "glyphs", "decorations", "blockquotes", "fontMetaData", "hyperlinkBoxes", "truncationStartIndex", "truncatedHeight", "logicalIndexToCharacterOffsetMap", "mentionBoxes", "derivedLines", "minContentHeight", "fallbackFonts"] { ch[k] = .some(nil) }
     return try rewrite("TextData", old, ch)
   }
-  func derived(_ m: TextModel, _ l: TextLayout, _ old: Data?) throws -> Data {
-    func point(_ p: CGPoint) -> Data { floats(p.x, p.y) }
-    func rect(_ r: CGRect) -> Data { floats(r.minX, r.minY, r.width, r.height) }
-    var out: [(String, Data)] = [("layoutSize", floats(l.content.width, l.content.height))]
-    if !m.chars.isEmpty {
-      let base = maker("Baseline"), glyph = maker("Glyph"), way = maker("DerivedTextLineData"), ltr = way([("directionality", uint(code("Directionality", "LTR")))]), rtl = way([("directionality", uint(code("Directionality", "RTL")))])
-      out.append(("baselines", many(l.listed.map { q in base([("position", point(CGPoint(x: q.x, y: q.baseline))), ("width", float(q.width)), ("lineY", float(q.top)), ("lineHeight", float(q.tall)), ("lineAscent", float(q.ascent)), ("firstCharacter", uint(q.range.lowerBound)), ("endCharacter", uint(q.next))]) })))
-      var names: [String: Int] = [:], fonts: [ObjectIdentifier: (key: String, big: CTFont, unit: CGFloat)] = [:]
-      out.append(("glyphs", many(l.marks.map { g in
-        var v: [(String, Data)] = []
-        if g.emoji.isEmpty, let s = g.shape { v.append(("commandsBlob", uint(outline(s, &names, &fonts)))) }
-        v.append(("position", point(g.at))); if g.char == nil || g.lead { v.append(("styleID", uint(g.style))) }
-        v.append(("fontSize", float(g.size))); if let c = g.char, !g.lead { v.append(("firstCharacter", uint(c))) }
-        v.append(("advance", float(g.advance)))
-        if !g.emoji.isEmpty { v.append(("emojiCodePoints", many(g.emoji.map(uint)))); v.append(("emojiImageSet", uint(code("EmojiImageSet", "APPLE")))) }
-        v.append(("rotation", float(0))); return glyph(v) })))
-      if !l.decorations.isEmpty { let deco = maker("Decoration"); out.append(("decorations", many(l.decorations.map { deco([("rects", many($0.rects.map(rect))), ("styleID", uint($0.style))]) }))) }
-      if !l.links.isEmpty { let box = maker("HyperlinkBox"); var seen: [Data] = []
-        out.append(("hyperlinkBoxes", many(try l.links.map { k in
-          let id = seen.firstIndex(of: k.link) ?? seen.count; if id == seen.count { seen.append(k.link) }
-          let h = try fields("Hyperlink", k.link); return box([("bounds", rect(k.rect))] + ["url", "guid", "cmsTarget", "openInNewTab"].compactMap { f in h[f].map { (f, $0) } } + [("hyperlinkID", int(id + 1))]) }))) }
-      out.append(("logicalIndexToCharacterOffsetMap", many(l.offsets.map(float)))); out.append(("derivedLines", many(l.paragraphs.map { $0 ? rtl : ltr })))
-    }
-    // Facts about each font. Ones already in the file are kept.
+  /// Everything worked out from a text, with the outlines of new letters added to the file.
+  func derived(_ m: TextModel, _ l: TextLayout, _ old: Data?) throws -> Data { finished(try draft(m, l, fontFacts(m, old))) }
+  func linkBoxes(_ l: TextLayout) throws -> Data {
+    let box = maker("HyperlinkBox"); var seen: [Data] = []
+    return many(try l.links.map { k in
+      let id = seen.firstIndex(of: k.link) ?? seen.count; if id == seen.count { seen.append(k.link) }
+      let h = try fields("Hyperlink", k.link); return box([("bounds", floats(k.rect.minX, k.rect.minY, k.rect.width, k.rect.height))] + ["url", "guid", "cmsTarget", "openInNewTab"].compactMap { f in h[f].map { (f, $0) } } + [("hyperlinkID", int(id + 1))]) })
+  }
+  /// Facts about each font of a text. Ones already in the file are kept.
+  func fontFacts(_ m: TextModel, _ old: Data?) throws -> Data {
+    let had = try old.flatMap { try fields("DerivedTextData", $0)["fontMetaData"] }, used = m.used
+    return try shelf?.facts(had, used) { try fontFacts(used, had) } ?? fontFacts(used, had) }
+  private func fontFacts(_ used: [TextStyle], _ old: Data?) throws -> Data {
     var known: [String: Data] = [:]
-    for d in try items("FontMetaData", try old.flatMap { try fields("DerivedTextData", $0)["fontMetaData"] }) { if let k = try fields("FontMetaData", d)["key"] { known[try read(k) { try $0.string() + "\n" + $0.string() }] = d } }
+    for d in try items("FontMetaData", old) { if let k = try fields("FontMetaData", d)["key"] { known[try read(k) { try $0.string() + "\n" + $0.string() }] = d } }
     let meta = maker("FontMetaData"); var done = Set<String>(), all: [Data] = []
-    for s in m.used { let k = s.family + "\n" + s.style; guard done.insert(k).inserted, let f = Fonts.font(s) else { continue }
+    for s in used { let k = s.family + "\n" + s.style; guard done.insert(k).inserted, let f = Fonts.font(s) else { continue }
       let same = try known[k].flatMap { d in try fields("FontMetaData", d)["fontDigest"].map { $0.dropFirst() } }.map { $0 == Fonts.digest(f) } ?? false
       if same, let d = known[k] { all.append(d); continue }
       all.append(meta([("key", string(s.family) + string(s.style) + string("")), ("fontLineHeight", float((CTFontGetAscent(f) + CTFontGetDescent(f) + CTFontGetLeading(f)) / max(s.size, 0.01)))] + (Fonts.digest(f).map { [("fontDigest", uint($0.count) + $0)] } ?? [])
         + [("fontStyle", uint(CTFontGetSymbolicTraits(f).contains(.traitItalic) ? code("FontStyle", "ITALIC") : 0)), ("fontWeight", int(Fonts.weight(f)))])) }
-    out.append(("fontMetaData", many(all))); out.append(("truncationStartIndex", int(l.shown))); out.append(("truncatedHeight", float(l.shownHeight)))
-    return maker("DerivedTextData")(out)
-  }
-  /// The number of a letter's outline. Each outline is added to the file once.
-  private func outline(_ s: TextLayout.Shape, _ names: inout [String: Int], _ fonts: inout [ObjectIdentifier: (key: String, big: CTFont, unit: CGFloat)]) -> Int {
-    let id = ObjectIdentifier(s.font)
-    if fonts[id] == nil { let u = CGFloat(CTFontGetUnitsPerEm(s.font)), v = (CTFontCopyVariation(s.font) as? [Int: CGFloat] ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
-      fonts[id] = ("\(CTFontCopyPostScriptName(s.font))|\(Fonts.url(s.font)?.path ?? "")|\(v)|", CTFontCreateCopyWithAttributes(s.font, u, nil, nil), u) }
-    let f = fonts[id]!, key = f.key + String(s.glyph); if let n = outlineNumbers[key] { return n }
-    let n = doc.addBlob(record: Self.record(CTFontCreatePathForGlyph(f.big, s.glyph, nil), f.unit)); outlineNumbers[key] = n; return n
+    return many(all)
   }
   /// An outline as the format stores it: one em high, y up.
   static func record(_ p: CGPath?, _ unit: CGFloat) -> Data {

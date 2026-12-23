@@ -21,21 +21,31 @@ struct Writer {
 
 extension Scene {
   func fieldID(_ def: String, _ name: String) throws -> Int {
-    guard let i = doc.schema.index[def], let f = doc.schema.defs[i].fields.first(where: { $0.name == name }) else { throw FigError.badSchema(name) }
-    return f.id
+    guard let i = doc.schema.index[def], let f = doc.schema.defs[i].id(name) else { throw FigError.badSchema(name) }
+    return f
   }
   /// Copies one message, replacing or removing only the named fields.
   func rewrite(_ type: String, _ src: Data, _ changes: [String: Data?]) throws -> Data {
     guard let def = doc.schema.index[type] else { throw FigError.badSchema(type) }
-    var w = Writer()
-    try src.withUnsafeBytes { raw in
-      let base = raw.bindMemory(to: UInt8.self).baseAddress!; var r = Reader(base, count: raw.count)
-      while true { let s = r.pos, id = try r.varuint(); if id == 0 { break }
-        let f = try doc.schema.field(def, id); try doc.schema.skip(f, &r)
-        if !changes.keys.contains(f.name) { w.d.append(base + s, count: r.pos - s) } }
-    }
-    for (name, v) in changes.sorted(by: { $0.key < $1.key }) { if let v { w.uint(try fieldID(type, name)); w.d.append(v) } }
-    w.uint(0); return w.d
+    return try src.withUnsafeBytes { try spliced(def, $0, changes) }
+  }
+  /// The message in `src` without the fields in `changes`, and then their new values in order of their names.
+  func spliced(_ def: Int, _ src: UnsafeRawBufferPointer, _ changes: [String: Data?]) throws -> Data {
+    guard let base = src.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
+    let d = doc.schema.defs[def], plan = doc.schema.plan; guard d.kind == .message else { throw FigError.unknownField(d.name, 0) }
+    var gone: [Int] = [], new: [(name: String, id: Int, v: Data)] = [], size = 1
+    for (name, v) in changes { let i = d.id(name); if let i { gone.append(i) }; if let v { guard let i else { throw FigError.badSchema(name) }; new.append((name, i, v)); size += v.count + 5 } }
+    if new.count > 1 { new.sort { $0.name < $1.name } }
+    // Neighbours that stay are copied in one go.
+    var keep: [(at: Int, count: Int)] = [], from = 0, r = Reader(base, count: src.count)
+    while true { let s = r.pos, id = try r.varuint(); if id == 0 { if s > from { keep.append((from, s - from)); size += s - from }; break }
+      try r.skip(plan, plan.op(def, id)); if gone.contains(id) { if s > from { keep.append((from, s - from)); size += s - from }; from = r.pos } }
+    return withUnsafeTemporaryAllocation(byteCount: size, alignment: 1) { out in
+      let p = out.baseAddress!; var n = 0
+      for k in keep { memcpy(p + n, base + k.at, k.count); n += k.count }
+      for f in new { var i = f.id; repeat { let b = UInt8(i & 127); i >>= 7; p.storeBytes(of: i > 0 ? b | 128 : b, toByteOffset: n, as: UInt8.self); n += 1 } while i > 0
+        f.v.withUnsafeBytes { if let q = $0.baseAddress { memcpy(p + n, q, $0.count) } }; n += f.v.count }
+      p.storeBytes(of: 0, toByteOffset: n, as: UInt8.self); return Data(bytes: p, count: n + 1) }
   }
   func rawPaints(_ i: Int, _ list: PaintList) throws -> [Data] {
     let src = doc.edits[i] ?? doc.message.subdata(in: doc.nodes[i]), pd = doc.schema.index["Paint"]!, nd = doc.schema.index["NodeChange"]!
@@ -51,21 +61,12 @@ extension Scene {
   /// Rewrites only the named fields of one node. Everything else is copied byte for byte. nil removes a field.
   func patch(_ i: Int, _ changes: [String: Data?]) throws {
     if let r = recorder { note(i, r) }
-    let src = doc.edits[i] ?? doc.message.subdata(in: doc.nodes[i]), def = doc.schema.index["NodeChange"]!
-    var w = Writer()
-    let fresh: Props = try src.withUnsafeBytes { raw in
-      let base = raw.bindMemory(to: UInt8.self).baseAddress!
-      var r = Reader(base, count: raw.count)
-      while true {
-        let s = r.pos, id = try r.varuint(); if id == 0 { break }
-        let f = try doc.schema.field(def, id); try doc.schema.skip(f, &r)
-        if !changes.keys.contains(f.name) { w.d.append(base + s, count: r.pos - s) }
-      }
-      for (name, v) in changes.sorted(by: { $0.key < $1.key }) { if let v { w.uint(try fieldID("NodeChange", name)); w.d.append(v) } }
-      w.uint(0); w.d = try alsoOwn(i, w.d, changes)
-      return try w.d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q, w.d) }
-    }
-    doc.edits[i] = w.d; cache[i] = fresh; tables[i] = nil; reshaped[i] = nil
+    let def = doc.schema.index["NodeChange"]!; var d: Data
+    if let e = doc.edits[i] { d = try e.withUnsafeBytes { try spliced(def, $0, changes) } }
+    else { let n = doc.nodes[i]; d = try doc.message.withUnsafeBytes { try spliced(def, UnsafeRawBufferPointer(rebasing: $0[n]), changes) } }
+    d = try alsoOwn(i, d, changes)
+    let fresh: Props = try d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q, d) }
+    doc.edits[i] = d; cache[i] = fresh; tables[i] = nil; reshaped[i] = nil
   }
   @discardableResult public func edit(_ n: Node, _ e: Edit) throws -> Snapshot {
     if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in a component copy can't be changed yet"); default: break } }

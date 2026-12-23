@@ -23,6 +23,12 @@ func stylesTest(_ out: URL, _ zip: Archive, _ s: Scene, _ at: Int) throws {
   func did(_ x: Step) { steps.append(x); states.append(s.doc.edits) }
   let red: [CGFloat] = [0.8, 0.1, 0.2]
 
+  // Equal words are arranged once during one piece of work, but a list, a list with gaps and a trimmed text aren't equal to a plain one.
+  try s.shelved { var m = TextModel(); m.replace(0..<0, with: "one\ntwo", style: 0); m.base = try s.textModel(texts[0]).base; m.autoSize = 1
+    var list = m; for i in list.paras.indices { list.paras[i].kind = 2 }; var wide = list; wide.listGap = 30; var trim = m; trim.snug = true
+    let all = [m, list, wide, trim], l = all.map { s.laid($0)?.size ?? .zero }, alone = all.map { TextLayout($0)?.size ?? .zero }
+    check("lists aren't taken for plain text", l == alone && l[1].width > l[0].width && l[2].height > l[1].height && l[3].height < l[0].height) }
+
   // Lists, links, letter case, lines and cutting off, on texts with and without a shared style.
   var said: [Int: (paras: [TextParagraph], looks: [TextStyle], most: Int)] = [:]
   for shared in [true, false] { guard let n = texts.dropFirst(6).first(where: { n in said[n.index] == nil && (try? s.textModel(n))?.sharesStyle == shared }) else { print("no text with shared \(shared)"); continue }

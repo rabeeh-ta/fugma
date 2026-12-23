@@ -19,7 +19,7 @@ public enum Fonts {
     try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
     if !fm.fileExists(atPath: to.path) { guard (try? fm.copyItem(at: u, to: to)) != nil else { return nil } }
     _ = loaded; CTFontManagerRegisterFontsForURL(to as CFURL, .process, nil)
-    lock.lock(); members = [:]; names = nil; lock.unlock()
+    lock.lock(); members = [:]; names = nil; found = [:]; made = [:]; near = [:]; lock.unlock()
     return Array(Set(d.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String })).sorted()
   }
   /// Every family, in alphabetical order. The first call takes a moment, so ask for it away from the main thread.
@@ -46,6 +46,10 @@ public enum Fonts {
   public static func has(_ family: String, _ style: String) -> Bool { face(family, style) != nil }
   /// The style closest to another family's, for when the user has chosen a new family.
   public static func nearest(_ family: String, to style: String, of old: String) -> String? {
+    let key = [family, style, old]; lock.lock(); let known = near[key]; lock.unlock(); if let known { return known }
+    let n = closest(family, to: style, of: old); lock.lock(); if near.count > 2000 { near = [:] }; near[key] = .some(n); lock.unlock(); return n }
+  private static var near: [[String]: String?] = [:]
+  private static func closest(_ family: String, to style: String, of old: String) -> String? {
     let all = faces(family).map(\.style); if let s = all.first(where: { plain($0.name) == plain(style) }) { return s.name }
     let p = plain(style), italic = p.contains("italic") || p.contains("oblique")
     let known: [(String, CGFloat)] = [("thin", -0.6), ("extralight", -0.5), ("ultralight", -0.5), ("semibold", 0.3), ("demibold", 0.3), ("extrabold", 0.56), ("heavy", 0.56), ("light", -0.4), ("medium", 0.23), ("bold", 0.4), ("black", 0.62)]
@@ -57,10 +61,24 @@ public enum Fonts {
     let t = String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     return t != "regular" && t.hasPrefix("regular") ? String(t.dropFirst(7)) : t
   }
-  private static func face(_ family: String, _ style: String) -> CTFontDescriptor? { let p = plain(style); return faces(family).first { plain($0.style.name) == p }?.face }
+  private struct Named: Hashable { let family, style: String }
+  private static var found: [Named: CTFontDescriptor?] = [:]
+  private static func face(_ family: String, _ style: String) -> CTFontDescriptor? {
+    let key = Named(family: family, style: style); lock.lock(); let known = found[key]; lock.unlock(); if let known { return known }
+    let p = plain(style), d = faces(family).first { plain($0.style.name) == p }?.face; lock.lock(); if found.count > 2000 { found = [:] }; found[key] = .some(d); lock.unlock(); return d }
+
+  /// Everything a font is made from. Fonts are kept, because making one takes longer than arranging a short text with it.
+  private struct Look: Hashable { let name: Named, size, optical: CGFloat, features: [String: Int], axes: [TextStyle.Axis] }
+  private static var made: [Look: CTFont] = [:]
 
   /// The font for a style, or nil if it is not on this Mac.
   static func font(_ s: TextStyle, size: CGFloat? = nil) -> CTFont? {
+    let key = Look(name: Named(family: s.family, style: s.style), size: size ?? s.size, optical: s.size, features: s.features, axes: s.variations)
+    lock.lock(); let known = made[key]; lock.unlock(); if let known { return known }
+    guard let f = make(s, size) else { return nil }
+    lock.lock(); defer { lock.unlock() }; if let f = made[key] { return f }; if made.count > 400 { made = [:] }; made[key] = f; return f
+  }
+  private static func make(_ s: TextStyle, _ size: CGFloat?) -> CTFont? {
     guard let d = face(s.family, s.style) else { return nil }
     let f = CTFontCreateWithFontDescriptor(d, size ?? s.size, nil)
     var more: [CFString: Any] = [:]
