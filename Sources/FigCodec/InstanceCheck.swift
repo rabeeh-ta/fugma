@@ -78,7 +78,10 @@ public enum InstanceCheck {
     // Copying and deleting a component on the page.
     func find(_ k: Node) -> Node? { k.p.type == "SYMBOL" ? k : k.insideInstance ? nil : k.children.lazy.compactMap(find).first }
     if let m = page.children.lazy.compactMap(find).first { let l = uses[m.index] ?? []
-      let (d, made) = try scene.duplicate([m], by: CGPoint(x: 10, y: 0)); say(made.first?.p.type == "INSTANCE" && scene.component(of: made[0]) == m.index && look(made[0]).prefix(60) == look(m).prefix(60), "duplicating a component gives a copy of it"); _ = scene.revert(d, zip)
+      let (d, made) = try scene.duplicate([m], by: CGPoint(x: 10, y: 0)); 
+      // Auto layout may give the copy another size, and then has to be in order itself.
+      let kept = scene.seated(made[0]), at = { (k: Node) in String((kept ? look(k).replacingOccurrences(of: "\(k.p.size ?? .zero)", with: "size") : look(k)).prefix(60)) }
+      say(made.first?.p.type == "INSTANCE" && scene.component(of: made[0]) == m.index && at(made[0]) == at(m) && (!kept || scene.arranges(made[0].parent!)), "duplicating a component gives a copy of it"); _ = scene.revert(d, zip)
       if let o = scene.obstacle(m) { do { _ = try scene.delete([m]); say(false, "deleted against the rules") } catch let e as Refusal { say(e.message == o.message, "a component placed by the frame around it is not deleted, with a message: \(o.message)") } } else { let before = l.first.flatMap(shot), s = try scene.delete([m]); say(l.first.flatMap(shot) == before && scene.mainPlace(m.index) == .deleted, "deleting a component leaves its \(l.count) copies as they were"); _ = scene.revert(s, zip); say(scene.mainPlace(m.index) == .page(m.index), "undo puts the component back") } } else { print("  no main component on this page") }
     // Out and in again.
     let mains = Set(scene.doc.edits.keys.filter { $0 < scene.doc.nodes.count && scene.kind($0) != "INSTANCE" }); try scene.export(from: zip, to: out)
@@ -88,4 +91,11 @@ public enum InstanceCheck {
     say(other == 0 && s2.heads.count == scene.doc.nodes.count, "\(touched.count) copies and \(mains.count) component layers changed; \(extra) other copies lost outdated letters or outlines, nothing else differs")
     print(bad == 0 ? "all passed" : "\(bad) failed"); return bad == 0
   }
+}
+
+extension Scene {
+  /// Whether a record nobody touched differs only as it should: a copy that let go of what it had worked out from a component that changed.
+  public func onlyTidied(_ i: Int, _ now: Data) -> Bool {
+    guard kind(i) == "INSTANCE", doc.edits[i] == nil, var a = try? fields("NodeChange", doc.bytes(i)), var b = try? fields("NodeChange", now), let x = a.removeValue(forKey: "derivedSymbolData") else { return false }
+    let y = b.removeValue(forKey: "derivedSymbolData"); return a == b && (y?.count ?? 0) < x.count }
 }

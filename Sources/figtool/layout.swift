@@ -83,11 +83,11 @@ struct LayoutCheck {
       default: guard let o = loose.randomElement(using: &rng) else { continue }; to = o; at = mid(o, 0.5, 0.5) }
       do {
         let d = to.arranges ? scene.spot(in: to, at: at, moving: [n]) : (to.children.count, (at, at)); guard let d else { continue }
-        let place = n.pageFrame.origin, t0 = Date(), (s, l) = try scene.drop([n], into: to, at: d.0, by: CGPoint(x: 7, y: 5), copy: copy); slow = max(slow, Date().timeIntervalSince(t0) * 1000); let m = l[0], name = ["past a neighbour", "into a frame", "out by hand"][k % 3] + (copy ? ", copied" : ""); done[name, default: 0] += 1
+        let place = n.pageFrame.origin, t0 = Date(), (s, l) = try scene.drop([n], into: to, at: d.0, by: CGPoint(x: 7, y: 5), copy: copy); let took = Date().timeIntervalSince(t0) * 1000; if took > 16 { print("  \(String(format: "%.1f", took)) ms: #\(n.index) into #\(to.index)\(copy ? ", copied" : ""), \(s.count) records") }; slow = max(slow, took); let m = l[0], name = ["past a neighbour", "into a frame", "out by hand"][k % 3] + (copy ? ", copied" : ""); done[name, default: 0] += 1
         t.check("\(name) #\(n.index): in the right frame", m.parent === to && (copy == (m !== n)))
         if to.arranges { t.check("\(name) #\(n.index) into #\(to.index): in order (\(Solver.off(to) ?? ""))", scene.arranges(to)) } else { let f = m.pageFrame.origin; t.check("\(name) #\(n.index): lands where it was let go", abs(f.x - place.x - 7) < 0.05 && abs(f.y - place.y - 5) < 0.05) }
-        // Lines with layers on them also have layers above and below, so only single rows and columns are compared.
-        if let want, to.p.flow?.wrap != true, to.p.flow?.pads != nil || true { let i = to.children.firstIndex { $0 === m } ?? -1, j = to.children.firstIndex { $0 === want } ?? -1; t.check("\(name) #\(n.index): on the side it was dropped", after ? i > j : i < j) }
+        // Lines with layers on them also have layers above and below, so only single rows and columns are compared. A thin line has no sides to tell apart.
+        if let want, let z = want.p.size, (to.p.stack == 1 ? z.width : z.height) > 1, to.p.flow?.wrap != true { let i = to.children.firstIndex { $0 === m } ?? -1, j = to.children.firstIndex { $0 === want } ?? -1; t.check("\(name) #\(n.index): on the side it was dropped", after ? i > j : i < j) }
         if !copy, home !== to, home.arranges, !home.children.isEmpty, !scene.arranges(home) { print(Solver.show(home)) }; if !copy, home !== to, home.arranges { t.check("\(name) #\(n.index): the frame it left closed up", home.children.isEmpty || scene.arranges(home)) }
         _ = scene.revert(s); t.check("undo \(name) #\(n.index)", doc.edits.filter { !$0.value.isEmpty } == was && n.parent === home)
       } catch let r as Refusal { refused[r.message, default: 0] += 1 } }
@@ -113,7 +113,7 @@ struct LayoutCheck {
     let end = h.signature(scene, page), aimed = Set(doc.edits.keys); try scene.export(from: zip, to: URL(fileURLWithPath: out))
     let d2 = try FigDocument(canvas: Archive(URL(fileURLWithPath: out)).read("canvas.fig")!), s2 = try Scene(d2), p2 = try s2.page(pg), again = h.signature(s2, p2); t.check("reopened page is the same", h.agree(end, again))
     if !h.agree(end, again) { for (x, y) in Swift.zip(end, again) where !h.alike(x, y) { print("  in Tern ", x, "\n  reopened", y); break } }
-    t.check("only intended layers changed", doc.nodes.indices.allSatisfy { d2.message[d2.nodes[$0]] == doc.message[doc.nodes[$0]] || aimed.contains($0) })
+    t.check("only intended layers changed", doc.nodes.indices.allSatisfy { d2.message[d2.nodes[$0]] == doc.message[doc.nodes[$0]] || aimed.contains($0) || scene.onlyTidied($0, d2.message.subdata(in: d2.nodes[$0])) })
     // Reopened frames are still in order, so another app that arranges them gets the same picture.
     var odd = 0; for n in h.all(p2) where n.arranges && aimed.contains(n.index) && n.p.visible != false && !s2.arranges(n) && scene.arranges((all.first { $0.index == n.index }) ?? n) { odd += 1 }; t.check("\(odd) reopened frames out of order", odd == 0)
     for s in steps.reversed() { _ = scene.revert(s) }; t.check("undoing everything gives the original", !doc.hasChanges && h.signature(scene, page) == start && doc.encodeMessage() == doc.message)
@@ -179,8 +179,8 @@ struct LayoutCheck {
       m.replace(0..<0, with: "Longer words here ", style: m.ids.first ?? 0); if let l = TextLayout(m) { m.box = l.size }; keep.append(try scene.changeText(n) { try $0.write(n, m) }) }
     let end = h.signature(scene, page), aimed = Set(doc.edits.keys); try scene.export(from: zip, to: URL(fileURLWithPath: out))
     let d2 = try FigDocument(canvas: Archive(URL(fileURLWithPath: out)).read("canvas.fig")!), s2 = try Scene(d2), p2 = try s2.page(pg); t.check("reopened page is the same", h.agree(end, h.signature(s2, p2)))
-    var moved = 0, odd = 0; for i in doc.nodes.indices where d2.message[d2.nodes[i]] != doc.message[doc.nodes[i]] { moved += 1; if !aimed.contains(i) { odd += 1 } }
-    t.check("only intended layers changed", odd == 0); print("records:", doc.nodes.count, "->", d2.nodes.count, "| changed:", moved, "of", aimed.count, "touched")
+    var moved = 0, odd = 0, tidied = 0; for i in doc.nodes.indices where d2.message[d2.nodes[i]] != doc.message[doc.nodes[i]] { moved += 1; if !aimed.contains(i) { if scene.onlyTidied(i, d2.message.subdata(in: d2.nodes[i])) { tidied += 1 } else { odd += 1 } } }
+    t.check("only intended layers changed", odd == 0); print("records:", doc.nodes.count, "->", d2.nodes.count, "| changed:", moved, "of", aimed.count, "touched,", tidied, "copies let go of outdated letters")
     for s in keep.reversed() { _ = scene.revert(s) }; t.check("undoing everything gives the original bytes", !doc.hasChanges && doc.encodeMessage() == doc.message)
     for (k, v) in times.sorted(by: { $0.key < $1.key }) { let l = v.sorted { $0.0 < $1.0 }, w = l.last!; print(k, "x\(l.count)", String(format: "median %.2f ms, 95%% %.2f ms, slowest %.2f ms", l[l.count / 2].0, l[Int(Double(l.count) * 0.95)].0, w.0), "(depth \(w.1), #\(w.2))") }
     print("done:", done, "\nleft out:", refused, "\nsteps with text left as it was:", kept, "| layers rewritten though they look the same:", still)
