@@ -80,7 +80,8 @@ extension Scene {
   func number(_ d: Data?) -> CGFloat? { d.flatMap { try? read($0) { try $0.float() } } }
 
   // MARK: What a layer has now, still encoded
-  func merged(_ n: Node) throws -> [String: Data] {
+  /// Without `drawn`, what was worked out for the layer is left out, which is quicker.
+  func merged(_ n: Node, drawn: Bool = true) throws -> [String: Data] {
     var f = try own(n.index); guard n.insideInstance || n.p.type == "INSTANCE" else { return f }
     if let s = component(of: n) { f = try dressed(f, as: s) }
     guard n.insideInstance else { return f }
@@ -90,7 +91,7 @@ extension Scene {
     for a in around { for e in try overrides(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) {
       if k == "fillPaints" { f["styleIdForFill"] = nil }; if k == "strokePaints" { f["styleIdForStrokeFill"] = nil }; f[k] = v } } }
     if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
-    for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" { f[k] = v } } }
+    if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" { f[k] = v } } } }
     if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }
     return f
   }
