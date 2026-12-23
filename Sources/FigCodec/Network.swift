@@ -112,8 +112,8 @@ extension Network {
     for i in 0..<n where closed || i < n - 1 { let j = (i + 1) % n, style = points[c[j]].style, r = look.radii[style] ?? look.radius; guard r > 0, i != j else { continue }
       let u = all[i].arrives, v = all[j].leaves, a = abs(atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y)); guard a > 0.01, a < .pi - 0.001 else { continue }
       bend[j] = a; plain[j] = r * tan(a / 2); cut[j] = plain[j] * (straight[i] && straight[j] ? 1 + min(max(look.smooths[style] ?? look.smooth, 0), 1) : 1) }
-    // Two roundings on one line share it.
-    let want = cut; for i in 0..<n { let j = (i + 1) % n; if !closed, i == n - 1 { continue }; if cut[j] > 0 { func room(_ s: Int, _ other: Int) -> CGFloat { let o = want[other], m = want[j]; return o + m <= len[s] ? m : len[s] * (o > 0 ? 0.5 : 1) }; cut[j] = min(room(i, i), room(j, (j + 1) % n)) } }
+    // Two roundings on one line share it, the larger one getting more.
+    let want = cut; for i in 0..<n { let j = (i + 1) % n; if !closed, i == n - 1 { continue }; if cut[j] > 0 { func room(_ s: Int, _ other: Int) -> CGFloat { let o = want[other], m = want[j]; return o + m <= len[s] ? m : len[s] * m / (o + m) }; cut[j] = min(room(i, i), room(j, (j + 1) % n)) } }
     if !closed { cut[0] = 0 }
     for i in 0..<n { let e = (i + 1) % n, end = closed || i < n - 1 ? cut[e] : 0
       if end > 0 { all[i] = all[i].split(all[i].straight ? 1 - end / max(len[i], 1e-9) : 1 - all[i].back.t(after: end)).0 }

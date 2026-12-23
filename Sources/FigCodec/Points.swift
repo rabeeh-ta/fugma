@@ -9,21 +9,26 @@ extension Network {
   static func on(_ a: SIMD2<Float>, _ c: SIMD2<Float>, _ d: SIMD2<Float>, _ b: SIMD2<Float>, _ t: Float) -> SIMD2<Float> { let w = weights(t); var p: SIMD2<Float> = a * w.x; p += c * w.y; p += d * w.z; p += b * w.w; return p }
   /// Pieces that meet at a point, and whether the point is their start.
   public func ways(_ p: Int) -> [(piece: Int, starts: Bool)] { pieces.indices.flatMap { i in let s = pieces[i]; return (s.a == p ? [(i, true)] : []) + (s.b == p ? [(i, false)] : []) } }
+  /// The same for many points at once, in one pass.
+  public func ways(all l: [Int]) -> [Int: [(piece: Int, starts: Bool)]] { var o: [Int: [(piece: Int, starts: Bool)]] = [:]; for p in l { o[p] = [] }; for (i, s) in pieces.enumerated() { o[s.a]?.append((i, true)); o[s.b]?.append((i, false)) }; return o }
   /// Points that only one line reaches.
   public func isEnd(_ p: Int) -> Bool { var n = 0; for s in pieces { if s.a == p { n += 1 }; if s.b == p { n += 1 } }; return n < 2 }
+  public var ends: [Int] { var n = [Int](repeating: 0, count: points.count); for s in pieces { n[s.a] += 1; n[s.b] += 1 }; return points.indices.filter { n[$0] < 2 } }
+  /// Those of the points that no handle leaves.
+  public func sharp(_ l: [Int]) -> Set<Int> { var o = Set(l); for s in pieces { if s.out != .zero { o.remove(s.a) }; if s.into != .zero { o.remove(s.b) } }; return o }
   public func handle(_ i: Int, _ starts: Bool) -> SIMD2<Float> { starts ? pieces[i].out : pieces[i].into }
   mutating func set(_ i: Int, _ starts: Bool, _ v: SIMD2<Float>) { if starts { pieces[i].out = v } else { pieces[i].into = v } }
 
   /// Moves one end of a handle. With `mirror` 1 the handle on the other side keeps the same line, with 2 also the same length.
-  public mutating func turn(_ i: Int, _ starts: Bool, to v: SIMD2<Float>, mirror: Int) {
+  public mutating func turn(_ i: Int, _ starts: Bool, to v: SIMD2<Float>, mirror: Int, meets: [(piece: Int, starts: Bool)]? = nil) {
     set(i, starts, v); let p = starts ? pieces[i].a : pieces[i].b; guard mirror > 0 else { return }
-    let l = ways(p).filter { !($0.piece == i && $0.starts == starts) }; guard l.count == 1, let o = l.first else { return }
+    let l = (meets ?? ways(p)).filter { !($0.piece == i && $0.starts == starts) }; guard l.count == 1, let o = l.first else { return }
     let long = simd_length(v), was = simd_length(handle(o.piece, o.starts)); guard long > 0 else { if mirror == 2 { set(o.piece, o.starts, .zero) }; return }
     set(o.piece, o.starts, -v * (mirror == 2 ? 1 : was / long))
   }
   /// Gives corners handles, or takes them away.
   public mutating func bend(_ list: [Int], _ round: Bool) {
-    for p in list { let l = ways(p); guard round else { for w in l { set(w.piece, w.starts, .zero) }; continue }
+    let all = ways(all: list); for p in list { let l = all[p]!; guard round else { for w in l { set(w.piece, w.starts, .zero) }; continue }
       let near = l.map { points[pieces[$0.piece].other(p)].at - points[p].at }
       if l.count == 2 { let d = near[0] - near[1], long = simd_length(d); guard long > 0 else { continue }; for (k, w) in l.enumerated() { set(w.piece, w.starts, d / long * simd_length(near[k]) / 3 * (k == 0 ? 1 : -1)) } }
       else { for (k, w) in l.enumerated() { set(w.piece, w.starts, near[k] / 3) } } }
@@ -54,15 +59,16 @@ extension Network {
 
   /// Takes points away. Mended, the lines on both sides become one; otherwise they go too and leave a gap.
   public mutating func remove(_ list: Set<Int>, mend: Bool) {
-    var gone = Set<Int>()
-    for p in list { let l = ways(p).filter { !gone.contains($0.piece) }
+    var gone = Set<Int>(), mended = gone, by = ways(all: Array(points.indices))
+    for p in list.sorted() { let l = by[p]!.filter { !gone.contains($0.piece) }
       guard mend, l.count == 2, l[0].piece != l[1].piece else { gone.formUnion(l.map(\.piece)); continue }
       let i = l[0].piece, j = l[1].piece, a = pieces[i].other(p), b = pieces[j].other(p), h = handle(i, l[0].starts), k = handle(j, l[1].starts); var o = handle(i, !l[0].starts), e = handle(j, !l[1].starts)
       // Where the line ran smoothly through the point, the handles further out get back the length they had before it was put there.
       let x = simd_length(h), y = simd_length(k); if x > 0, y > 0, simd_dot(h, k) < -0.98 * x * y { let t = x / (x + y); o /= max(t, 0.05); e /= max(1 - t, 0.05) }
       var s = pieces[i]; if l[0].starts { s = Piece(style: s.style, a: b, out: e, b: a, into: o) } else { s = Piece(style: s.style, a: a, out: o, b: b, into: e) }
-      pieces[i] = s; gone.insert(j); for n in areas.indices { for m in areas[n].loops.indices { areas[n].loops[m].removeAll { $0 == j } } }
+      pieces[i] = s; gone.insert(j); mended.insert(j); for q in Set([a, b]) { by[q]!.removeAll { $0.piece == i || $0.piece == j }; if s.a == q { by[q]!.append((i, true)) }; if s.b == q { by[q]!.append((i, false)) } }
       if a == b, s.isStraight { gone.insert(i) } }
+    if !mended.isEmpty { for n in areas.indices { for m in areas[n].loops.indices { areas[n].loops[m].removeAll(where: mended.contains) } } }
     drop(gone, points: list)
   }
   /// Takes one piece away, so its run is open there.

@@ -27,6 +27,8 @@ extension Driver {
     case "pickall": let l = editor.kids(editor.canvas.page).filter { w.count < 2 || w.dropFirst().contains($0.p.name ?? "") }; editor.canvas.select(l); editor.fill(editor.canvas.selected)
     case "shape": let t = CACurrentMediaTime(); switch w[1] { case "union": editor.combineUnion(); case "subtract": editor.combineSubtract(); case "intersect": editor.combineIntersect(); case "exclude": editor.combineExclude(); case "flatten": editor.flattenShapes(); case "outline": editor.outlineBorders(); case "mask": editor.useAsMask(); default: log += "?? shape\n" }; log += String(format: "   took %.1f ms\n", (CACurrentMediaTime() - t) * 1000)
     case "arc": if let n = editor.canvas.selected { editor.apply(n, .shape(.arc(v.map { CGFloat($0) }))) }
+    case "knobdrag":     // knobdrag i x y: takes hold of a handle on the canvas and lets go of it there
+      if let k = editor.work.knobs, k.dots().indices.contains(Int(v[0])) { let a = k.dots()[Int(v[0])].at, b = at(1); for i in 1...12 { let t = CGFloat(i) / 12; k.drag(Int(v[0]), CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), f, i == 12) } }
     case "stretch": if let f = editor.canvas.selectionFrame { editor.fitPicked(from: f, to: CGRect(x: f.minX, y: f.minY, width: v[0], height: v[1])) }
     case "pview": editor.canvas.setZoom(CGFloat(v[2]), at: .zero); editor.canvas.origin = at(0); editor.canvas.arrange()
     case "back": editor.undoEdit()

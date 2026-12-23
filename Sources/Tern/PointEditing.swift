@@ -261,14 +261,14 @@ final class PointEditor: NSView {
   // MARK: Commands
 
   func straight() { run { $0.bend(self.list, false) } }
-  func curved(_ m: Int) { let l = list.filter { i in shape.net.ways(i).allSatisfy { shape.net.handle($0.piece, $0.starts) == .zero } }; if !l.isEmpty { change { $0.bend(l, true) } }
-    for i in list where m > 0 { if let w = shape.net.ways(i).first { change { $0.turn(w.piece, w.starts, to: $0.handle(w.piece, w.starts), mirror: m) } } }; mirror(list, m); commit() }
+  func curved(_ m: Int) { let l = shape.net.sharp(list); if !l.isEmpty { change { $0.bend(l.sorted(), true) } }
+    if m > 0 { let all = shape.net.ways(all: list); change { net in for i in list { if let l = all[i], let w = l.first { net.turn(w.piece, w.starts, to: net.handle(w.piece, w.starts), mirror: m, meets: l) } } } }; mirror(list, m); commit() }
   private var list: [Int] { chosen.sorted() }
   private func run(_ f: @escaping (inout Network) -> Void) { finish(); guard !chosen.isEmpty else { return }; change(f); commit() }
   func remove(mend: Bool) { guard !chosen.isEmpty else { return }; let l = chosen; from = nil; chosen = []; change { $0.remove(l, mend: mend) }; commit() }
   /// Two ends become one point when they lie together, or else get a line between them. With nothing chosen the only two ends there are.
   func join() {
-    finish(); let e = shape.net.points.indices.filter { shape.net.isEnd($0) }, l = chosen.isEmpty ? e : chosen.filter(e.contains); guard l.count == 2, let a = l.min(), let b = l.max() else { editor.say(Refusal("Choose two ends to join")); return }
+    finish(); let e = shape.net.ends, l = chosen.isEmpty ? e : chosen.filter(e.contains); guard l.count == 2, let a = l.min(), let b = l.max() else { editor.say(Refusal("Choose two ends to join")); return }
     if simd_length(shape.net.points[a].at - shape.net.points[b].at) < 1 { change { $0.join(b, to: a) }; chosen = [a] } else { change { $0.connect(a, b) } }; commit() }
   /// Parts the line at a point.
   func open() { guard chosen.count == 1, let i = chosen.first else { editor.say(Refusal("Choose one point to open the line at")); return }; var n: Int?; change { n = $0.cut(i) }; if let n { chosen = [n]; commit() } else { editor.say(Refusal("The line already ends here")) } }
@@ -277,7 +277,7 @@ final class PointEditor: NSView {
   func choose(_ l: Set<Int>) { chosen = l; still.path = nil; show(); tell() }
   /// The place of the chosen points in the layer, when they share one.
   var spotText: (x: Double?, y: Double?) { let l = list.map { shape.net.points[$0].at }; func one(_ v: [Float]) -> Double? { Set(v).count == 1 ? Double(v[0]) : nil }; return (one(l.map(\.x)), one(l.map(\.y))) }
-  var kindOfChosen: Int? { let k = Set(list.map { i in shape.net.ways(i).allSatisfy { shape.net.handle($0.piece, $0.starts) == .zero } ? 0 : [1, 2, 3][min(shape.mirror(of: i), 2)] }); return k.count == 1 ? k.first : nil }
+  var kindOfChosen: Int? { let flat = shape.net.sharp(list), k = Set(list.map { i in flat.contains(i) ? 0 : [1, 2, 3][min(shape.mirror(of: i), 2)] }); return k.count == 1 ? k.first : nil }
   private func entries() -> [MenuEntry] {
     let some = !chosen.isEmpty; return [MenuEntry("Straight", enabled: some) { [weak self] in self?.straight() }, MenuEntry("Curved", enabled: some) { [weak self] in self?.curved(2) }, .separator, MenuEntry("Join", shortcut: "⌘J") { [weak self] in self?.join() }, MenuEntry("Open Here", enabled: chosen.count == 1) { [weak self] in self?.open() }, .separator,
       MenuEntry("Delete", shortcut: "⌫", enabled: some) { [weak self] in self?.remove(mend: false) }, MenuEntry("Delete and Close Gap", shortcut: "⇧⌫", enabled: some) { [weak self] in self?.remove(mend: true) }, .separator, MenuEntry("Done", shortcut: "Esc") { [weak self] in self?.editor.leavePoints() }] }
