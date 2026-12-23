@@ -93,7 +93,7 @@ extension Editor {
     guard let r else { load(at); return }
     found = nil; search.value = ""; quiet = true; layers.reloadData(); quiet = false
     let l = g.sync { paths.compactMap { p in Session.find(p, in: page).flatMap { $0.path == p ? $0 : nil } } }
-    canvas.select(l); reveal(canvas.selected); fill(canvas.selected); canvas.invalidate(r.old + r.new); showStatus(); showCount()
+    canvas.select(l); reveal(canvas.selected); fill(canvas.selected); canvas.invalidate(r.old + r.new + fresher()); showStatus(); showCount()
   }
 }
 extension Browser {

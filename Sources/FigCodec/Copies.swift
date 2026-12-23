@@ -1,0 +1,146 @@
+import Foundation
+import CoreGraphics
+
+/// Keeping copies on the page up to date with their component, and with their own changes.
+extension Scene {
+  /// Builds a copy again. Layers that are still there stay the same objects, so a selection survives. Contents that were never looked at stay unbuilt.
+  /// With `fold`, layers inside are forgotten until something draws them, which keeps a component with hundreds of copies quick to change.
+  func renew(_ h: Node, fold: Bool = false) throws {
+    func box() -> CGRect { h.extent.applying(h.toPage) }
+    let was = box(), f = try layer(h.index); tables[h.index] = nil; if fold { h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
+    if renewed.count > 4000 { renewed.removeFirst(2000) }
+  }
+  private func adopt(_ o: Node, _ f: Node) {
+    o.p = f.p; o.hasChildren = f.hasChildren; o.cachedExtent = nil
+    guard o.loaded else { o.loader = f.loader; o.dirty(); return }
+    let old = o.children, new = f.children
+    if old.count == new.count, zip(old, new).allSatisfy({ $0.index == $1.index }) { for (a, b) in zip(old, new) { adopt(a, b) } }
+    else { var spare = Dictionary(grouping: old, by: \.index); o.children = new.map { n in guard let k = spare[n.index]?.popLast() else { return n }; adopt(k, n); return k } }
+  }
+
+  /// The main components a record is part of. A record that is one itself counts unless only its place or name changed.
+  private func mains(_ i: Int, _ was: Step.Record?) -> [Int] {
+    func up(_ i: Int?) -> Int? { var k = i, n = 0; while let c = k, n < 200 { if kind(c) == "SYMBOL" { return c }; k = parent(c); n += 1 }; return nil }
+    if kind(i) == "SYMBOL" {
+      let place: [String: Data?] = ["transform": nil as Data?, "parentIndex": nil as Data?, "name": nil as Data?, "ancestorPathBeforeDeletion": nil as Data?], now = doc.bytes(i)
+      let old = was.flatMap { $0.bytes ?? (i < doc.nodes.count ? doc.message.subdata(in: doc.nodes[i]) : nil) }
+      if now.isEmpty { return [] }; if let old, !old.isEmpty, let a = try? rewrite("NodeChange", old, place), let b = try? rewrite("NodeChange", now, place), a == b { return [] }
+      return [i] }
+    return Array(Set([up(i), up(was.flatMap { byGUID[$0.parent] })].compactMap { $0 }))
+  }
+  /// Copies on a page that show any of these components, at any depth. Only looks at what has been built; the rest is read fresh when needed.
+  private func copies(of mains: Set<Int>, on page: Node) -> [Node] {
+    func uses(_ n: Node) -> Bool { if let s = component(of: n), mains.contains(s) { return true }; return n.loaded && n.children.contains(where: uses) }
+    var out: [Node] = [], todo = [page]
+    while let n = todo.popLast() { if n.p.type == "INSTANCE" { if uses(n) { out.append(n) } } else if n.loaded { todo += n.children } }
+    return out
+  }
+  /// After a component changed: its copies on the page change with it.
+  func follow(_ s: Step) throws {
+    var mains = Set<Int>(); for (i, r) in s.records { mains.formUnion(self.mains(i, r)) }
+    guard !mains.isEmpty else { return }
+    var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
+    let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
+    for r in roots { for h in copies(of: mains, on: r) where s.hosts[ObjectIdentifier(h)] == nil {
+      hold(h, s); let words = try !texts.isEmpty && wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
+      try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
+  }
+  /// Whether a copy has its own arrangement of one of these texts, and not its own words.
+  private func wordy(_ h: Node, _ texts: Set<Int>) throws -> Bool {
+    let f = try own(h.index); guard let d = f["derivedSymbolData"] else { return false }; let set = f["componentPropAssignments"]
+    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
+  }
+  /// Copies that arranged this text for themselves, because they are narrower or styled differently, arrange it again.
+  private func reword(_ h: Node, _ texts: Set<Int>, _ s: Step) throws {
+    var mine = Set<[GUID]>(); for e in try derived(own(h.index)) where try parts("NodeChange", e.data).contains(where: { $0.name == "derivedTextData" }) { mine.insert(e.path) }
+    guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false
+    while let n = todo.popLast() { if n.loaded { todo += n.children }
+      if texts.contains(n.index), let at = try? spot(n), mine.contains(at.path) { note(h.index, s); if try !relay(n) { try relist(h.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } }; hit = true } }
+    if hit { try renew(h) }
+  }
+  /// Direct edits, outside a step, report here. `i` is a record that changed or got or lost a layer.
+  func followed(_ i: Int, _ near: Node) { guard recorder == nil else { return }; let s = Step(); s.records[i] = .init(bytes: Data(), parent: 0, order: ""); s.props[ObjectIdentifier(near)] = (near, near.p); try? follow(s) }
+
+  /// After undo on a page that was built anew: copies elsewhere on it show components the step changed. Their records are right already.
+  func refollow(_ s: Step, on page: Node) throws {
+    var l = Set<Int>(); for (i, r) in s.records { l.formUnion(mains(i, r)) }
+    if !l.isEmpty { for h in copies(of: l, on: page) { try renew(h, fold: held?(h) == false) } }
+  }
+
+  // MARK: What a copy worked out from the component as it was
+  private static let wording: Set<String> = ["textData", "size", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize"]
+  private static let shaping: Set<String> = ["size", "strokeWeight", "strokeAlign", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius"]
+  private func differs(_ i: Int, _ now: Data) -> (words: Bool, shape: Bool) {
+    guard i < doc.nodes.count, !now.isEmpty, let a = try? fields("NodeChange", doc.message.subdata(in: doc.nodes[i])), let b = try? fields("NodeChange", now) else { return (false, false) }
+    func any(_ k: Set<String>) -> Bool { k.contains { a[$0] != b[$0] } }
+    return (any(Self.wording.union(Self.textFields)), any(Self.shaping))
+  }
+  /// Whether a record's text or outline differs from the file it was opened from.
+  func changed(_ i: Int) -> (words: Bool, shape: Bool) {
+    if let c = reshaped[i] { return c }; guard let e = doc.edits[i] else { return (false, false) }
+    let c = differs(i, e); reshaped[i] = c; return c
+  }
+  func outdated(_ i: Int, _ s: Scope, _ d: inout Props, _ refs: [PropRef]?, _ assigns: [GUID: PropValue]?) {
+    guard s.host < 0 || doc.edits[s.host] == nil else { return }     // a copy changed since then has been worked out again
+    let c = changed(i); if c.shape { d.fillGeo = nil; d.strokeGeo = nil }
+    if c.words, d.glyphs != nil, s.over[s.path]?.text == nil, !(refs ?? []).contains(where: { $0.field == "TEXT_DATA" && assigns?[$0.def]?.text != nil }) { d.glyphs = nil; d.decorations = nil; d.size = nil }
+  }
+  /// For writing the file: copies that nobody touched still hold letters and outlines worked out from the old component. They are left out,
+  /// so whoever opens the file uses the component's. Only reads what never changes, so it can run beside editing.
+  func tidied(_ c: FigDocument.Changes) throws -> FigDocument.Changes {
+    let n = doc.nodes.count, types = Dictionary(typeNames.map { ($0.value, Int32(truncatingIfNeeded: $0.key)) }, uniquingKeysWith: { a, _ in a })
+    guard let symbol = types["SYMBOL"], let copy = types["INSTANCE"] else { return c }
+    var ids: GUIDMap?, todo: [GUID: [(main: GUID, words: Bool, shape: Bool, prop: GUID?)]] = [:]
+    for (i, d) in c.edits where i < n && !d.isEmpty && doc.columns.type[i] != copy {
+      if ids == nil { ids = GUIDMap(doc.columns.guid) }
+      var k: Int? = i, steps = 0; while let q = k, doc.columns.type[q] != symbol, steps < 200 { k = ids![doc.columns.parent[q]]; steps += 1 }
+      guard let main = k, doc.columns.type[main] == symbol else { continue }
+      let r = differs(i, d); guard r.words || r.shape else { continue }
+      let f = try fields("NodeChange", d), key = try f["overrideKey"].map { try read($0) { try $0.guid() } } ?? doc.columns.guid[i], p = try read(d) { try props(&$0, d) }
+      todo[key, default: []].append((doc.columns.guid[main], r.words, r.shape, p.refs?.first { $0.field == "TEXT_DATA" }?.def)) }
+    guard !todo.isEmpty else { return c }
+    var edits = c.edits
+    for i in 0..<n where doc.columns.type[i] == copy && edits[i] == nil { try autoreleasepool {
+      let d = doc.message.subdata(in: doc.nodes[i]), f = try fields("NodeChange", d); guard f["derivedSymbolData"] != nil else { return }
+      var list = try derived(f), hit = false; let main = try f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolID"] }.map { try read($0) { try $0.guid() } }; var over: [Change]?
+      for k in list.indices { guard let last = list[k].path.last, let t = todo[last]?.first(where: { list[k].path.count > 1 || $0.main == main }) else { continue }
+        var ch: [String: Data?] = [:], has = Set(try parts("NodeChange", list[k].data).map(\.name)); has.formIntersection(["fillGeometry", "strokeGeometry", "derivedTextData", "size"])
+        if t.shape { for x in ["fillGeometry", "strokeGeometry"] where has.contains(x) { ch[x] = .some(nil) } }
+        if t.words, has.contains("derivedTextData") {
+          if over == nil { over = try overrides(f) }
+          let says = try over!.contains { e in try e.path == list[k].path && parts("NodeChange", e.data).contains { $0.name == "textData" } }, set = t.prop.map { d.range(of: encoded(guid: $0)) != nil } ?? false
+          if !says, !set { ch["derivedTextData"] = .some(nil); if has.contains("size") { ch["size"] = .some(nil) } } }
+        if !ch.isEmpty { list[k].data = try rewrite("NodeChange", list[k].data, ch); hit = true } }
+      if hit { edits[i] = try rewrite("NodeChange", d, ["derivedSymbolData": encoded(list: list.map(\.data))]) } } }
+    return FigDocument.Changes(edits: edits, added: c.added, blobs: c.blobs)
+  }
+
+  // MARK: Copying and deleting main components
+  /// A new copy of a component, as a record. It has no place in the file yet.
+  func copyRecord(of s: Int, named name: String? = nil) throws -> Data {
+    let f = try own(s).filter { !Self.mainOnly.contains($0.key) && !["componentPropRefs", "parameterConsumptionMap", "overrideKey", "prototypeInteractions"].contains($0.key) }
+    var ch: [String: Data?] = f.mapValues { .some($0) }; ch["type"] = encoded(try typeID("INSTANCE"))
+    ch["symbolData"] = try rewrite("SymbolData", Data([0]), ["symbolID": encoded(guid: guid(of: s)), "symbolOverrides": encoded(0), "uniformScaleFactor": encoded(1.0 as CGFloat)])
+    if let name { var w = Writer(); w.string(name); ch["name"] = w.d }
+    return try rewrite("NodeChange", Data([0]), ch)
+  }
+  public func holdsMain(_ i: Int) -> Bool { family(i).contains { kind($0) == "SYMBOL" } }
+  /// The records that make a copy of layer `i`. Main components become copies of themselves, and a set becomes a copy of its first variant.
+  func taken(_ i: Int) throws -> [(index: Int, bytes: Data, head: Head)] {
+    var h = heads[i], main: Int?, name: String?
+    if kind(i) == "SYMBOL" { main = i; if let p = parent(i), kind(p) == "FRAME", try isSet(p) { name = title(p) } }
+    else if kind(i) == "FRAME", try isSet(i) { main = inside(i).first { kind($0) == "SYMBOL" }; name = title(i) }
+    guard let main else { return try [(i, doc.bytes(i), h)] + inside(i).flatMap(taken) }
+    h.type = try typeID("INSTANCE"); var b = try copyRecord(of: main, named: name)
+    if main != i, let t = try own(i)["transform"] { b = try rewrite("NodeChange", b, ["transform": t]) }
+    return [(i, b, h)]
+  }
+  /// Main components inside a layer, from the outside in: whole sets, and ones that stand alone.
+  func mainsIn(_ i: Int) throws -> [Int] { if kind(i) == "SYMBOL" { return [i] }; if kind(i) == "FRAME", holdsMain(i), try isSet(i) { return [i] }; return try inside(i).flatMap(mainsIn) }
+  /// Deleting a component must not empty its copies. It moves to the page that files keep out of sight, with a note of where it was.
+  func shelve(_ i: Int, _ s: Step) throws {
+    let away = try attic(s), key = newOrders(inRecord: away, 1)[0]; var way: [GUID] = [], k = parent(i); while let p = k, kind(p) != "DOCUMENT" { way.insert(guid(of: p), at: 0); k = parent(p) }
+    note(i, s); unlist([i]); try patch(i, ["parentIndex": parentField(away, key), "ancestorPathBeforeDeletion": encoded(list: way.map { encoded(guid: $0) })].filter { k, _ in (try? fieldID("NodeChange", k)) != nil })
+    setHeadParent(i, away); setHeadOrder(i, key); enlist([i])
+  }
+}

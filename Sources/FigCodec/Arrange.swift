@@ -4,10 +4,9 @@ import CoreGraphics
 /// Why something was not done, in words for the person using the app.
 public struct Refusal: Error, Equatable { public let message: String
   public init(message: String) { self.message = message }
-  static let instance = Refusal(message: "Layers in a component copy can't be changed yet")
+  static let instance = Refusal(message: "Layers in a component copy can't be moved, added or deleted")
   static let stack = Refusal(message: "This frame decides where its layers go")
   public static let combined = Refusal(message: "Parts of a combined shape can't be changed yet")
-  static let component = Refusal(message: "Main components can't be copied or deleted yet")
   static let variants = Refusal(message: "A component can't move in or out of its set yet")
   static let nested = Refusal(message: "A component can't be placed inside itself")
   static let resize = Refusal(message: "This layer can't be resized by hand yet") }
@@ -21,12 +20,14 @@ public final class Step {
   public var picks: (before: [Node]?, after: [Node]?) = (nil, nil), paths: (before: [[Int]], after: [[Int]]) = ([], [])
   /// Made on a page that has been left since. It still holds every record, but not the layers that were on screen.
   public internal(set) var isLoose = false
-  fileprivate(set) var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
+  var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
   func loosen() {
-    guard !isLoose else { return }; isLoose = true; props = [:]; lists = [:]; snug = []
+    guard !isLoose else { return }; isLoose = true; props = [:]; lists = [:]; hosts = [:]; snug = []
     paths = ((picks.before ?? []).map(\.path), (picks.after ?? []).map(\.path)); picks = (nil, nil)
   }
   fileprivate var blobs: [Int: Data] = [:], images: [String: Data?] = [:]
+  /// Copies whose contents have to be built again.
+  public internal(set) var hosts: [ObjectIdentifier: Node] = [:]
   /// Groups that fitted their contents before the change. Others were sized some other way and are left alone.
   fileprivate var snug = Set<ObjectIdentifier>()
   /// Layers whose own values changed.
@@ -90,14 +91,16 @@ extension Scene {
   // MARK: Steps
 
   func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order) }; if let r = recorder, r !== s { note(i, r) } }
-  func note(_ n: Node, _ s: Step) { note(n.index, s); let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(n, r) } }
+  func note(_ n: Node, _ s: Step) { if n.insideInstance, let h = n.outer { note(h.index, s); hold(h, s) } else { note(n.index, s) }; let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(n, r) } }
   func note(list n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.lists[id] == nil { s.lists[id] = (n, n.children) }; if let r = recorder, r !== s { note(list: n, r) } }
+  /// A copy whose contents have to be built again when this step is undone.
+  func hold(_ h: Node, _ s: Step) { s.hosts[ObjectIdentifier(h)] = h; if let r = recorder, r !== s { hold(h, r) } }
   func addImage(_ name: String, _ d: Data, _ s: Step, _ a: Archive) { guard a.entries[name] == nil, a.added[name] == nil else { return }; s.images.updateValue(nil, forKey: name); a.added[name] = d }
   func addBlob(_ d: Data, _ s: Step) -> Int { let i = doc.addBlob(record: d); s.blobs[i] = Data(); return i }
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(); steps.add(s); do { try f(s) } catch { _ = revert(s, a); throw error }; return s
+    let s = Step(); steps.add(s); do { try f(s); if recorder == nil || recorder === s { try follow(s) } } catch { _ = revert(s, a); throw error }; return s
   }
   /// Puts everything back and returns the step that does it again.
   public func revert(_ s: Step, _ a: Archive? = nil) -> Step {
@@ -111,11 +114,12 @@ extension Scene {
     var moved: [Int] = []
     for (i, r) in s.records { let h = heads[i]; if h.parent != r.parent || h.order != r.order || (doc.edits[i]?.isEmpty ?? false) != (r.bytes?.isEmpty ?? false) { moved.append(i) } }
     unlist(moved)
-    for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil }
+    for (i, r) in s.records { doc.edits[i] = r.bytes; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
     for i in moved { setHeadParent(i, s.records[i]!.parent); setHeadOrder(i, s.records[i]!.order) }
     enlist(moved.filter { doc.edits[$0]?.isEmpty != true })
     for v in s.props.values { v.node.p = v.p; v.node.dirty() }
     for v in s.lists.values { v.node.children = v.children }
+    for (k, h) in s.hosts { back.hosts[k] = h; try? renew(h) }
     if s.records.keys.contains(where: isPage) { findPages() }
     return back
   }
@@ -124,7 +128,7 @@ extension Scene {
     let gone = Set(l); for g in Set(l.map { heads[$0].parent }) { if let k = kids[g] { kids[g] = k.filter { !gone.contains($0) } } }
   }
   /// Puts layers into their parents' lists, in the order the file would give them when opened again.
-  private func enlist(_ l: [Int]) {
+  func enlist(_ l: [Int]) {
     var by: [GUID: [Int]] = [:]; for i in l { let h = heads[i]; if byGUID[h.guid] == nil { byGUID[h.guid] = i }; by[h.parent, default: []].append(i) }
     for (g, new) in by {
       let all = heads, keyed = ((kids[g] ?? []) + new).map { ($0, Array(all[$0].order.utf8)) }
@@ -132,7 +136,7 @@ extension Scene {
     }
   }
   /// Matches the layers shown to the list.
-  private func arrange(_ parent: Node, adding new: [Node] = []) {
+  func arrange(_ parent: Node, adding new: [Node] = []) {
     let by = Dictionary((parent.children + new).map { ($0.index, $0) }, uniquingKeysWith: { $1 }); parent.children = (kids[heads[parent.index].guid] ?? []).compactMap { by[$0] }
   }
   /// `n` positions strictly between two others, as short as they can be.
@@ -153,7 +157,7 @@ extension Scene {
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
-      if n.insideInstance { throw Refusal.instance }
+      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in a component copy can't be changed yet"); case .rename: throw Refusal(message: "Layers in a component copy keep the component's names"); default: break } }; continue }
       for e in edits { if moves(e), let o = obstacle(n) { throw o }; if case .visible = e, let o = obstacle(n), o == .stack || o == .combined, !n.isGroupPart { throw o } }
     }
     return try step { s in
@@ -207,19 +211,21 @@ extension Scene {
     let l = tops(nodes); try removable(l); return try step { s in watch(l.compactMap(\.parent), s); try drop(l, s); try refit(l.compactMap(\.parent), s) }
   }
   private func removable(_ l: [Node]) throws {
-    for n in l { if let o = obstacle(n) { throw o }; if n.parent == nil { throw Refusal.instance }; if family(n.index).contains(where: { typed($0) == "SYMBOL" }) { throw Refusal.component } }
+    for n in l { if let o = obstacle(n) { throw o }; if n.parent == nil { throw Refusal.instance } }
   }
-  private func drop(_ l: [Node], _ s: Step) throws {
+  func drop(_ l: [Node], _ s: Step) throws {
     for p in unique(l.compactMap(\.parent)) { note(list: p, s) }
-    let all = l.flatMap { family($0.index) }; for i in all { note(i, s) }
-    unlist(l.map(\.index)); for i in all { doc.edits[i] = Data(); cache[i] = nil; tables[i] = nil }
+    let mains = try l.flatMap { try mainsIn($0.index) }, kept = Set(mains.flatMap(family)), all = l.flatMap { family($0.index) }.filter { !kept.contains($0) }; for i in all { note(i, s) }
+    unlist(l.map(\.index).filter { !kept.contains($0) }); for i in mains { try shelve(i, s) }
+    for i in all { doc.edits[i] = Data(); cache[i] = nil; tables[i] = nil }
     for p in unique(l.compactMap(\.parent)) { let gone = Set(l.map(\.index)); p.children = p.children.filter { !gone.contains($0.index) } }
   }
   private func unique(_ l: [Node]) -> [Node] { var seen = Set<ObjectIdentifier>(); return l.filter { seen.insert(ObjectIdentifier($0)).inserted } }
 
   /// Copies layers in front of the ones they came from. Returns the copies, back to front.
   public func duplicate(_ nodes: [Node], by d: CGPoint) throws -> (Step, [Node]) {
-    let l = tops(nodes); try copyable(l); for n in l { if let o = obstacle(n) { throw o } }
+    let l = tops(nodes); try copyable(l); if l.contains(where: { holdsMain($0.index) }) { return try duplicateMains(l, by: d) }
+    for n in l { if let o = obstacle(n) { throw o } }
     var made: [Node] = []
     let s = try step { s in
       watch(l.compactMap(\.parent), s)
@@ -232,13 +238,18 @@ extension Scene {
     }
     return (s, made)
   }
+  /// Copying a main component gives a copy of it. A copy can't go inside a set, so it lands on the page or frame around that.
+  private func duplicateMains(_ l: [Node], by d: CGPoint) throws -> (Step, [Node]) {
+    let c = try copied(l); var into = l[0].parent!, above: Node? = l.last
+    while try into.p.type == "SYMBOL" || (into.p.type == "FRAME" && isSet(into.index)) || obstacle(into: into) != nil, let p = into.parent { above = into; into = p }
+    return try paste(c, into: into, above: above) { $0.concatenating(.init(translationX: d.x, y: d.y)) }
+  }
   /// Records for a paste into the same file, taken when copying, so later edits don't change what is pasted.
   public struct Copied { let records: [(index: Int, bytes: Data, head: Head)], roots: [(index: Int, home: Node, toPage: CGAffineTransform)]
     public func isFrom(_ n: Node) -> Bool { roots.contains { $0.index == n.index } }
     public func isBeside(_ parent: Node) -> Bool { roots.allSatisfy { $0.home.index == parent.index } } }
   public func copyable(_ l: [Node]) throws {
     if l.contains(where: \.insideInstance) { throw Refusal.instance }
-    if l.contains(where: { family($0.index).contains { typed($0) == "SYMBOL" } }) { throw Refusal.component }
   }
   /// Adds copies of whole families of records. Layers that belong to a component stop belonging to it when they leave it.
   private func clone(_ roots: [Int], into p: Node, _ keys: [String], leaving: Bool = false, from given: [Int: (Data, Head)]? = nil, _ s: Step, _ t: (CGAffineTransform) -> CGAffineTransform) throws -> [Node] {
@@ -274,7 +285,7 @@ extension Scene {
 
   public func copied(_ nodes: [Node]) throws -> Copied {
     let l = tops(nodes); try copyable(l)
-    return Copied(records: l.flatMap { family($0.index) }.map { ($0, doc.bytes($0), heads[$0]) }, roots: l.map { ($0.index, $0.parent!, $0.toPage) })
+    return Copied(records: try l.flatMap { try taken($0.index) }, roots: l.map { ($0.index, $0.parent!, $0.toPage) })
   }
   /// Pastes into the same file. `place` is where each layer goes on the page.
   public func paste(_ c: Copied, into p: Node, above: Node?, place: (CGAffineTransform) -> CGAffineTransform) throws -> (Step, [Node]) {
@@ -310,7 +321,7 @@ extension Scene {
     try notNested(all.map { doc.bytes($0) }, in: owner)
   }
   /// Throws if any of these records is a copy of `owner`, directly or through other components.
-  private func notNested(_ records: [Data], in owner: Node) throws {
+  func notNested(_ records: [Data], in owner: Node) throws {
     var todo = Set<Int>(), seen = Set<Int>()
     func look(_ d: Data) throws { try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); let p = try props(&r, d)
       for g in [p.symbol, p.swapped].compactMap({ $0 }) { if let i = byGUID[g] { todo.insert(i) } } } }
@@ -412,25 +423,5 @@ extension Scene {
     return try d.withUnsafeBytes { raw in
       var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), out: [(String, Data)] = []
       while true { let id = try r.varuint(); if id == 0 { return out }; let f = try doc.schema.field(def, id), s = r.pos; try doc.schema.skip(f, &r); out.append((f.name, Data(bytes: r.base + s, count: r.pos - s))) } }
-  }
-  /// Component copies keep some of their own values twice: on the layer, and in a change addressed to their main component.
-  /// Both have to say the same, or the old value comes back when the file is opened again.
-  func alsoOwn(_ i: Int, _ d: Data, _ changes: [String: Data?]) throws -> Data {
-    guard typeNames[heads[i].type] == "INSTANCE", let data = try parts("NodeChange", d).first(where: { $0.name == "symbolData" })?.value,
-      let list = try parts("SymbolData", data).first(where: { $0.name == "symbolOverrides" })?.value, let nc = doc.schema.index["NodeChange"] else { return d }
-    let own = try load(i); guard let main = own.symbol else { return d }
-    let keys: Set<GUID> = [main, (try? byGUID[main].map(load))??.overrideKey ?? main]; var out: [Data] = [], hit = false
-    try list.withUnsafeBytes { raw in
-      var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count)
-      for _ in 0..<(try r.varuint()) {
-        let s = r.pos; try doc.schema.skipOne(nc, &r); var one = Data(bytes: r.base + s, count: r.pos - s)
-        let has = try parts("NodeChange", one), path = try has.first { $0.name == "guidPath" }.flatMap { try parts("GUIDPath", $0.value).first { $0.name == "guids" }?.value }
-        let g: GUID? = try path?.withUnsafeBytes { p in var q = Reader(p.bindMemory(to: UInt8.self).baseAddress!, count: p.count); return try q.varuint() == 1 ? q.guid() : nil }
-        if let g, keys.contains(g) { let same = changes.filter { c in has.contains { $0.name == c.key } }; if !same.isEmpty { one = try rewrite("NodeChange", one, same); hit = true } }
-        out.append(one) }
-    }
-    guard hit else { return d }
-    var w = Writer(); w.uint(out.count); for o in out { w.d.append(o) }
-    return try rewrite("NodeChange", d, ["symbolData": try rewrite("SymbolData", data, ["symbolOverrides": w.d])])
   }
 }

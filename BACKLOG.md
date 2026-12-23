@@ -1,6 +1,6 @@
-# Tern backlog
+# Fugma backlog
 
-Worked top to bottom. An item is ticked only after it has been used by hand (TERN_DRIVE) and, if it changes files, exported and reopened. Tern keeps its own design, name and icons.
+Worked top to bottom. An item is ticked only after it has been used by hand (TERN_DRIVE) and, if it changes files, exported and reopened. Fugma keeps its own design, name and icons.
 
 ## 1. Speed
 - [x] 255 MB file fully drawn in under 1.5 s (0.87 s in the app, 22 Dec 2026; 42 MB file 0.46 s)
@@ -69,13 +69,13 @@ AI features, prototyping, comments, sharing, live collaboration, plugins, pen to
 ## 8. Claude and Codex as a second user
 - [x] Built-in local connection: an agent joins the open file with its own name, cursor and selection
 - [x] Read: pages, layer tree, properties, text, variables, selection, PNG of any layer
-- [x] Write: everything a person can do in Tern, shown live and undoable in one step
+- [x] Write: everything a person can do in Fugma, shown live and undoable in one step
 - [x] Join and leave are visible; off switch and read-only switch
-- [ ] Use it over SSH: Claude or Codex on a server, Tern on this Mac (work out with the user after the main app is built)
+- [ ] Use it over SSH: Claude or Codex on a server, Fugma on this Mac (work out with the user after the main app is built)
 
 ## 9. Second round: functions people expect from a design tool
 On hold: the user decided on 22 December 2026 to finish the main app (sections 1 to 8) first and do these later.
-Built in Tern's own design. Ordered by how useful they are to someone who mostly browses.
+Built in Fugma's own design. Ordered by how useful they are to someone who mostly browses.
 
 ### Looking and handing over
 - [x] Inspect view: size, spacing, colours, text style and CSS / Swift / Android values of a layer, click to copy

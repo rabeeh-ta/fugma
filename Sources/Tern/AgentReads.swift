@@ -199,7 +199,8 @@ struct AgentReads {
     for e in (raw["variableConsumptionMap"] as? JSON)?["entries"] as? [JSON] ?? [] { if let k = e["variableField"] as? String, let v = link(((e["variableData"] as? JSON)?["value"] as? JSON)?["alias"]) { bound[k.lowercased()] = v } }
     if !bound.isEmpty { o["variables"] = bound }
     let count = n.children.count; if count > 0 { o["children"] = count }
-    if n.insideInstance { o["editable"] = false }; return o
+    if n.insideInstance { o["part_of_instance"] = n.outer.map { scene.id($0) } ?? "" }
+    let d = scene.differences(n).prefix(60).map { ["layer": $0.layer, "what": $0.what] }; if !d.isEmpty { o["changed_from_component"] = d }; return o
   }
   private func properties(_ v: Any?, of m: Int) -> JSON {
     guard let list = v as? [JSON] else { return [:] }
