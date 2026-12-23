@@ -39,12 +39,14 @@ extension Scene {
   func follow(_ s: Step) throws {
     var mains = Set<Int>(); for (i, r) in s.records { mains.formUnion(self.mains(i, r)) }
     guard !mains.isEmpty else { return }
-    var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
+    var roots: [Node] = []; for n in [shown].compactMap({ $0 }) + s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
     // With many texts, each copy's list is read once instead of being searched for every one of them.
     let keys = texts.count < 24 ? nil : Dictionary(try texts.map { (try key($0), [$0]) }, uniquingKeysWith: +)
-    for r in roots { for h in copies(of: mains, on: r) {
-      try Memo.of(self)?.pulse?(); hold(h, s); let words = try !texts.isEmpty && wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
+    // Replacing works on layers of its own beside the ones in the window: each copy is done once, on the page in the window if it is built there.
+    var seen = Set<Int>()
+    for r in roots { for h in copies(of: mains, on: r) where !seen.contains(h.index) {
+      try Memo.of(self)?.pulse?(); hold(h, s); if h.loaded { seen.insert(h.index) }; let words = try !texts.isEmpty && wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
       try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
   /// Whether a copy has its own arrangement of one of these texts, and not its own words.
