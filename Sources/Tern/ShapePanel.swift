@@ -84,7 +84,10 @@ extension Editor {
     k.cancel = { [unowned self] in endTrial(); showKnobs() }
     k.drag = { [unowned self] d, at, keys, done in if keys.contains(.function) { last = first; return }; let (t, r) = turn(at), step = CGFloat.pi / 12, u = keys.contains(.shift) ? (t / step).rounded() * step : t; var a = first; let names = first.isPart ? ["Sweep", "Start", "Hole"] : ["Sweep", "Hole"]
       switch names[min(d, names.count - 1)] {
-      case "Sweep": var s = u - first.start; let was = last.sweep; while s - was > .pi { s -= full }; while s - was < -.pi { s += full }; a.sweep = min(max(s, -full), full); if abs(abs(a.sweep) - full) < 0.05 { a.sweep = full }
+      case "Sweep": var s = u - first.start, was = last.sweep
+        // A whole ellipse opens either way: the first move says whether the part grows from nothing or shrinks from all of it.
+        if !first.isPart, was == first.sweep { let d = atan2(sin(s), cos(s)); if d > 0 { was = 0 } }
+        while s - was > .pi { s -= full }; while s - was < -.pi { s += full }; a.sweep = min(max(s, -full), full); if abs(abs(a.sweep) - full) < 0.05 { a.sweep = full }
       case "Start": var s = u; while s - last.start > .pi { s -= full }; while s - last.start < -.pi { s += full }; a.start = s; a.sweep = min(max(first.start + first.sweep - s, -full), full)
       default: a.inner = min(max(r, 0), 0.999); if a.inner < 0.03 { a.inner = 0 } }
       last = a; let e = Edit.shape(.arc(a.values)); if done { apply(n, e) } else { tryOut(n, [e]) } } }

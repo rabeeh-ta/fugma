@@ -29,6 +29,7 @@ extension Driver {
     case "arc": if let n = editor.canvas.selected { editor.apply(n, .shape(.arc(v.map { CGFloat($0) }))) }
     case "knobdrag":     // knobdrag i x y: takes hold of a handle on the canvas and lets go of it there
       if let k = editor.work.knobs, k.dots().indices.contains(Int(v[0])) { let a = k.dots()[Int(v[0])].at, b = at(1); for i in 1...12 { let t = CGFloat(i) / 12; k.drag(Int(v[0]), CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), f, i == 12) } }
+    case "panelend": if let s = editor.extra.enclosingScrollView, let d = s.documentView { d.layoutSubtreeIfNeeded(); d.scroll(NSPoint(x: 0, y: d.isFlipped ? d.bounds.maxY : 0)) }
     case "stretch": if let f = editor.canvas.selectionFrame { editor.fitPicked(from: f, to: CGRect(x: f.minX, y: f.minY, width: v[0], height: v[1])) }
     case "pview": editor.canvas.setZoom(CGFloat(v[2]), at: .zero); editor.canvas.origin = at(0); editor.canvas.arrange()
     case "back": editor.undoEdit()
