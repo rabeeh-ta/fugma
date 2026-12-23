@@ -12,9 +12,10 @@ enum Share {
 /// Looking at layers and handing them over: the Edit and Inspect switch of the right panel, and what Inspect shows.
 final class Handover: NSObject {
   unowned let editor: Editor
-  let mode = Segmented([.init("Edit", help: "Change layers"), .init("Inspect", help: "Read sizes, colours and code (⌥⌘I)")], index: 0, help: "What this panel is for")
+  let mode = Segmented([.init("Edit", help: "Change layers"), .init("Inspect", help: "Read sizes, colours and code (⌥⌘I)"), .init("Prototype", help: "Link screens and say how they move")], index: 0, help: "What this panel is for")
   let head = NSStackView(), panel = NSStackView()
   var inspecting: Bool { mode.index == 1 }
+  var linking: Bool { mode.index == 2 }
   private var language: Specs.Code { get { Specs.Code(rawValue: Share.store.string(forKey: "code") ?? "") ?? .css } set { Share.store.set(newValue.rawValue, forKey: "code") } }
   /// Milliseconds the last fill took, for the test driver.
   private(set) var filled = 0.0, read = 0.0
@@ -25,17 +26,18 @@ final class Handover: NSObject {
     panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 0
     mode.pick = { [weak self] in self?.choose($0) }
   }
-  private func choose(_ i: Int) {
+  func choose(_ i: Int) {
     Share.store.set(i == 1, forKey: "inspecting"); let e = editor
-    e.texting?.finish(); if i == 0 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); (head.enclosingScrollView?.documentView)?.scroll(.zero)
+    e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); (head.enclosingScrollView?.documentView)?.scroll(.zero)
   }
   @objc func toggle() { guard editor.ready else { return }; mode.index = inspecting ? 0 : 1; choose(mode.index!) }
   func clear() { panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; specs = nil; code = nil }
 
   /// Shows the selected layers when inspecting. False when the panel is for editing.
   func fill(_ n: Node?) -> Bool {
-    editor.canvas.inspecting = inspecting; panel.isHidden = !inspecting; guard inspecting else { return false }
+    editor.linker.set(linking); editor.canvas.inspecting = inspecting; panel.isHidden = !inspecting && !linking; guard inspecting || linking else { return false }
     editor.groups.forEach { $0.isHidden = true }
+    if linking { editor.work.knobs?.clear(); editor.linker.fill(); return true }
     // Shown a moment later, after the selection itself, so moving through layers never waits for this panel.
     turn += 1; Later.cancel("code"); Later.run("inspect") { [weak self] in self?.editor.steady("inspect") { if let self, self.inspecting, self.editor.ready { let at = self.editor.focused(in: self.panel); self.show(self.editor.canvas.selected); self.editor.focus(at, in: self.panel) } } }
     return true

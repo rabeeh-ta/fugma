@@ -61,7 +61,7 @@ public final class Painter {
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
   /// `root` is what is being drawn. While the background of a see-through layer is drawn, `stop` is that layer: everything from there on is left out.
   struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, cancelled = false
-    var root: Node?, stop: Node?, reached = false, ground: CGColor?
+    var root: Node?, stop: Node?, skip: Node?, reached = false, ground: CGColor?
     /// For copies: gets the contents of one, or says that its layer has changed. Layers being drawn, from the page down, and those around `stop`.
     var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0
     /// For patterns: the layers being repeated just now, and for copies how to get a layer that is repeated, with what it is a copy of.
@@ -155,7 +155,7 @@ public final class Painter {
   public func draw(_ n: Node, _ c: CGContext) {
     if let h = hiding, h.serial == n.serial { return }
     if job.cancelled || job.reached { return }
-    if n === job.stop { job.reached = true; return }
+    if n === job.stop { job.reached = true; return }; if n === job.skip { return }
     if let pause = job.pause, !pause() { job.cancelled = true; return }
     let p = n.p
     guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
@@ -281,13 +281,11 @@ public final class Painter {
   }
   /// Renders a region of a page. Coordinates are page coordinates, y down. Images it needs are decoded first, on several cores.
   /// `pause` is called between layers, so another thread can be let in. Returning false gives the picture up.
-  /// `below` leaves out that layer and everything over it.
-  public func render(_ page: Node, _ region: CGRect, scale: CGFloat, pause: (() -> Bool)? = nil, below: Node? = nil) -> CGImage? {
+  public func render(_ page: Node, _ region: CGRect, scale: CGFloat, pause: (() -> Bool)? = nil) -> CGImage? {
     var held: Decoded = [:]; let counts = (skipped, drawn)
     while true {
       (skipped, drawn) = counts
-      var j = Job(held: held, hurry: true, pause: pause); if let n = below { j.stop = n; j.around = around(n) }
-      guard let r = pass(page, region, scale, j) else { return nil }
+      guard let r = pass(page, region, scale, Job(held: held, hurry: true, pause: pause)) else { return nil }
       if r.missing.isEmpty { return r.image }
       // Every pass adds images to `held` and there are finitely many, so this ends.
       held.merge(r.held) { $1 }; held.merge(decode(r.missing)) { $1 }
@@ -298,7 +296,7 @@ public final class Painter {
   public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     pass(page, region, scale, Job(held: held, pause: pause, fetch: fetch, source: source))
   }
-  private func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+  func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))
     guard w > 0, h > 0, w * h < 100_000_000, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
     // A pause can let another picture be drawn in the middle of this one.

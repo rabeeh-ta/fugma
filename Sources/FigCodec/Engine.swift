@@ -95,6 +95,11 @@ public final class Engine: @unchecked Sendable {
     if asked { access.unlock(); letOthersIn(); access.lock() }
   }
 
+  /// For jobs given to `run` that take a while: lets whoever waits have the document first.
+  public func breathe() { pause() }
+  /// The same for a part that needs only files and pictures: others have the document until it is done.
+  public func apart(_ f: () -> Void) { access.unlock(); f(); letOthersIn(); access.lock() }
+
   /// Runs long work with the document on the calling thread, which must not be the main one. Calling `pause` now and then lets others in.
   public func shared<T>(_ f: (@escaping () -> Bool) throws -> T) rethrows -> T { letOthersIn(); access.lock(); defer { access.unlock() }; return try f { self.pause(); return true } }
 

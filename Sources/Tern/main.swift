@@ -131,6 +131,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var agents = Agents(self)
   lazy var browser = Browser(self)
   lazy var handover = Handover(self)
+  lazy var linker = LinkMode(self)
   lazy var safety = Safety(self)
   lazy var shareOut = ShareOut(self)
   var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited() } }
@@ -258,7 +259,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let n else { return false }
     if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "h" || c == "v" { flip(c == "h"); return true }
     switch e.keyCode {
-    case 51, 117: deletePicked(); return true
+    case 51, 117: if !linker.removeChosen() { deletePicked() }; return true
     case 36 where !shift && n.p.type == "TEXT": _ = editText(n); return true
     case 36: let to = shift ? n.parent : kids(n).last; if let to, to.p.type != "CANVAS" { canvas.selected = to; reveal(to); fill(to) }; return true
     case 48: if let s = n.parent.map({ kids($0) }), let i = s.firstIndex(where: { $0 === n }) { let to = s[(i + (shift ? 1 : s.count - 1)) % s.count]; canvas.selected = to; reveal(to); fill(to) }; return true

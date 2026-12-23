@@ -12,7 +12,8 @@ final class Player: NSView {
   struct Spot { weak var node: Node?; let links: [Link] }
   /// A layer the pointer is on or a timer belongs to. Copies are known by their key, since another state means other layers.
   private struct Mark { let key: Stage.Key?; weak var node: Node?; func same(_ o: Mark) -> Bool { key != nil ? key == o.key : node != nil && node === o.node } }
-  private struct Held { let mark: Mark, back: Int, to: Int }
+  private struct Held { let mark: Mark, back: Int, to: Int, how: Link.Action }
+  private(set) lazy var motion = PlayMotion(engine)
 
   let engine: Engine, ground: Int; private(set) var now: Screen!
   private let bar = NSView(), area = TopView(), touch = PlayTouch(), title: Button, back: Button, hints = CAShapeLayer(), name = NSTextField(labelWithString: "")
@@ -99,29 +100,26 @@ final class Player: NSView {
     guard let to = screen(i, asLeft: asLeft) else { return }; let from = now!, t = Date(); guard to !== from else { return }
     if remember { past.append(from.stage.index); if past.count > 200 { past.removeFirst() } }
     if !asLeft { settle(to); if a?.keepsPlace == true { scroll(to, to: from.canvas.origin.y) } }
-    now = to; moving += 1; let turn = moving; hints.opacity = 0
+    now = to; moving += 1; let turn = moving; hints.opacity = 0; motion.settle(); let smart = motion.turn(from, to, a)
     func show() {
       guard turn == moving else { return }
       // Whatever is there already is shown at once. Otherwise the old screen stays for a moment, never a blank one.
-      if to.canvas.coverage.any < 0.99, Date().timeIntervalSince(t) < 0.4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { show() }; return }
+      if to.canvas.coverage.any < 0.99 || smart?.waiting == true, Date().timeIntervalSince(t) < 0.4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { show() }; return }
       switchTimes.append(Date().timeIntervalSince(t) * 1000); to.canvas.isHidden = false; for s in ready where s !== to && s !== from { s.canvas.isHidden = true; s.canvas.layer?.removeAllAnimations() }
+      if let m = smart?.motion { from.canvas.isHidden = true; area.addSubview(to.canvas, positioned: .below, relativeTo: touch); motion.play(m, on: to, a!); arrived(to); return }
       area.addSubview(to.canvas, positioned: .below, relativeTo: touch); animate(from.canvas, to.canvas, a) { [weak self] in guard let self, self.now === to else { return }; from.canvas.isHidden = true }; arrived(to) }
     show(); story += "screen #\(i)\n" }
   private func animate(_ old: Canvas, _ new: Canvas, _ a: Link.Action?, _ done: @escaping () -> Void) {
     let kind = a?.move ?? "INSTANT_TRANSITION", time = min(a?.time ?? 0, 3); guard kind != "INSTANT_TRANSITION", time > 0.01, !UI.calm, let x = old.layer, let y = new.layer else { return done() }
-    CATransaction.begin(); CATransaction.setCompletionBlock(done); CATransaction.setAnimationDuration(time); CATransaction.setAnimationTimingFunction(Self.curve(a!))
-    func run(_ l: CALayer, _ k: String, _ from: CGFloat, _ to: CGFloat) { let m = CABasicAnimation(keyPath: k); m.fromValue = from; m.toValue = to; m.duration = time; m.fillMode = .both; m.isRemovedOnCompletion = true; l.add(m, forKey: k) }
+    CATransaction.begin(); CATransaction.setCompletionBlock(done); let pace = Pace(a!)
+    func run(_ l: CALayer, _ k: String, _ from: CGFloat, _ to: CGFloat) { l.add(pace.animation(k, from, to), forKey: k) }
     let w = area.bounds.width, h = area.bounds.height, out = kind.contains("OUT_TO"), end = String(kind.split(separator: "_").last ?? "")
     if let (k, d) = ["LEFT": ("transform.translation.x", -w), "RIGHT": ("transform.translation.x", w), "TOP": ("transform.translation.y", -h), "BOTTOM": ("transform.translation.y", h)][end] {
       if out { area.addSubview(old, positioned: .below, relativeTo: touch); run(x, k, 0, d) } else { run(y, k, d, 0); if kind.hasPrefix("PUSH") { run(x, k, 0, -d) } else if kind.hasPrefix("SLIDE") { run(x, k, 0, -d * 0.3) } }
     } else { run(y, "opacity", 0, 1) }
     CATransaction.commit() }
-  static func curve(_ a: Link.Action) -> CAMediaTimingFunction {
-    if a.curve == "CUSTOM_CUBIC", a.bezier.count == 4 { return CAMediaTimingFunction(controlPoints: Float(min(max(a.bezier[0], 0), 1)), Float(a.bezier[1]), Float(min(max(a.bezier[2], 0), 1)), Float(a.bezier[3])) }
-    switch a.curve { case "LINEAR": return CAMediaTimingFunction(name: .linear); case "IN_CUBIC", "EASE_IN": return CAMediaTimingFunction(name: .easeIn); case "INOUT_CUBIC": return CAMediaTimingFunction(name: .easeInEaseOut); case "OUT_CUBIC": return CAMediaTimingFunction(name: .easeOut); case "OUT_BACK_CUBIC": return CAMediaTimingFunction(controlPoints: 0.45, 1.45, 0.8, 1)
-    default: return CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1) } }      // springs, without the swing
   func goBack() { guard let i = past.popLast() else { NSSound.beep(); return }; go(i, remember: false, asLeft: true) }
-  func restart(at i: Int? = nil) { moving += 1; if let i { first = i }; past = []; if now.stage.index == first { now.touched = true; let old = now!; guard let s = try? make(first) else { return }; now = s; settle(s); s.canvas.isHidden = false; drop(old); arrived(s) } else { go(first, remember: false) } }
+  func restart(at i: Int? = nil) { moving += 1; motion.settle(); if let i { first = i }; past = []; if now.stage.index == first { now.touched = true; let old = now!; guard let s = try? make(first) else { return }; now = s; settle(s); s.canvas.isHidden = false; drop(old); arrived(s) } else { go(first, remember: false) } }
   private func chooseStart() { MenuList.show([.header("Start from")] + starts.map { s in MenuEntry(s.name, checked: s.screen == first) { [weak self] in self?.restart(at: s.screen) } }, from: title.bounds, in: title) }
   func toggleSize() { actual.toggle(); sizer.title = actual ? "Fit window" : "Actual size"; for s in ready { settle(s) }; hints.opacity = 0 }
   func close() { waits.forEach { $0.invalidate() }; waits = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
@@ -129,9 +127,9 @@ final class Player: NSView {
   // MARK: Doing what a link says
   private func mark(_ n: Node) -> Mark { Mark(key: now.stage.key(n), node: n) }
   private func layer(_ m: Mark) -> Node? { m.key.map { now.stage.copy($0) } ?? m.node }
-  @discardableResult private func show(_ m: Node, _ to: Int) -> Bool {
-    let s = now!, t = Date(); guard let r = engine.sync({ try? s.stage.show(m, to) }) ?? nil else { return false }
-    s.touched = true; s.canvas.only = CGRect(origin: .zero, size: s.stage.size); s.canvas.invalidate(r.area); stateTimes.append(Date().timeIntervalSince(t) * 1000)
+  @discardableResult private func show(_ m: Node, _ to: Int, _ a: Link.Action? = nil) -> Bool {
+    let s = now!, t = Date(); var plan: PlayMotion.Plan?; guard let r = engine.sync({ plan = motion.before(s, m, a); return try? s.stage.show(m, to) }) ?? nil else { return false }
+    s.touched = true; s.canvas.only = CGRect(origin: .zero, size: s.stage.size); motion.change(s, r.area, plan); stateTimes.append(Date().timeIntervalSince(t) * 1000)
     // What can be used in the new state, and its timers, such as a turning wheel. The layers it replaced are gone.
     s.spots.removeAll { $0.node.map { !s.stage.holds($0) } ?? true }
     engine.sync { var n = 0; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; let l = s.stage.links(k); if !l.isEmpty { s.spots.append(Spot(node: k, links: l)) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s) }; for c in k.children { go(c) } }; go(r.node) }
@@ -146,20 +144,23 @@ final class Player: NSView {
     for a in l.actions {
       switch a.kind {
       case .state: guard let to = a.target, let c = engine.sync({ now.stage.holder(n, to) }), now.stage.state(c) != to else { continue }
-        let m = mark(c), was = now.stage.state(c)!; guard show(c, to) else { continue }; did = true; story += "state \(l.event)\n"
-        if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to)) }
+        let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; did = true; story += "state \(l.event)\n"
+        if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) }
       case .go: guard let t = a.target else { continue }; go(engine.sync { engine.scene.screen(of: t) }, a); return true
       case .over, .swap: guard let t = a.target else { continue }; let s = now!; let r: CGRect? = engine.sync { var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: n, offset: a.offset) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
-        if let r { s.touched = true; s.canvas.invalidate(r); did = true; story += "over #\(t)\n" }
+        if let r { s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; did = true; story += "over #\(t)\n" }
       case .close: did = closeOver() || did
       case .back: goBack(); return true
-      case .scroll: guard let t = a.target else { continue }; did = reveal(t) || did
+      case .scroll: guard let t = a.target else { continue }; did = reveal(t, a) || did
       case .url(let u): if let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(x); did = true } } }
     return did }
-  private func closeOver() -> Bool { let s = now!; guard let o = s.stage.over.last else { return false }; let r = engine.sync { let r = s.stage.area(o.node).union(o.veil.map(s.stage.area) ?? .null); s.stage.close(); return r }; s.canvas.invalidate(r); story += "closed\n"; return true }
-  private func reveal(_ t: Int) -> Bool {
+  private func closeOver() -> Bool { let s = now!; guard let o = s.stage.over.last else { return false }; let r = engine.sync { let r = s.stage.area(o.node).union(o.veil.map(s.stage.area) ?? .null); s.stage.close(); return r }; motion.shut(s, o, r); story += "closed\n"; return true }
+  private func reveal(_ t: Int, _ a: Link.Action) -> Bool {
     let s = now!; guard let n = engine.sync({ () -> Node? in var f: Node?; s.stage.each { if $0.index == t { f = $0 }; return f == nil }; return f }) else { return false }
-    if let (box, at) = engine.sync({ () -> (Node, CGPoint)? in var k = n.parent; while let c = k { if s.stage.room(c) != nil { let f = n.pageFrame, g = c.pageFrame, o = s.stage.offset(c); return (c, CGPoint(x: o.x + f.minX - g.minX, y: o.y + f.minY - g.minY)) }; k = c.parent }; return nil }) { if let r = engine.sync({ s.stage.scroll(box, to: at) }) { s.touched = true; s.canvas.invalidate(r) } } else { scroll(s, to: n.pageFrame.minY) }
+    if let (box, at) = engine.sync({ () -> (Node, CGPoint)? in var k = n.parent; while let c = k { if s.stage.room(c) != nil { let f = n.pageFrame, g = c.pageFrame, o = s.stage.offset(c); return (c, CGPoint(x: o.x + f.minX - g.minX, y: o.y + f.minY - g.minY)) }; k = c.parent }; return nil }) {
+      let o = engine.sync { s.stage.offset(box) }; s.touched = true
+      motion.glide(s, a) { [weak self, weak box] v in guard let self, let box, s === self.now else { return false }; if let r = self.engine.sync({ s.stage.scroll(box, to: CGPoint(x: o.x + (at.x - o.x) * v, y: o.y + (at.y - o.y) * v)) }) { s.canvas.invalidate(r) }; return true }
+    } else { let o = s.canvas.origin.y, y = n.pageFrame.minY; motion.glide(s, a) { [weak self] v in guard let self, s === self.now else { return false }; self.scroll(s, to: o + (y - o) * v); return true } }
     return true }
 
   // MARK: The pointer
@@ -173,21 +174,21 @@ final class Player: NSView {
       // Never wait for a drawing just to follow the pointer: the next move comes soon enough.
       guard let w = engine.brief(round == 0 ? 0.01 : 0.03, { way(p) { $0 != .wait && $0 != .key } }) else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in if let self, self.last == p { self.move(p) } }; return }
       let marks = w.map { (mark($0.node), $0.links) }; let turn = moving
-      for h in hovering where !marks.contains(where: { $0.0.same(h.mark) }) { hovering.removeAll { $0.mark.same(h.mark) }; if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back) } }
+      for h in hovering where !marks.contains(where: { $0.0.same(h.mark) }) { hovering.removeAll { $0.mark.same(h.mark) }; if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }
       for i in inside where !marks.contains(where: { $0.0.same(i.mark) }) { inside.removeAll { $0.mark.same(i.mark) }; if let n = layer(i.mark) { for l in i.links where l.event == .leave || l.event == .mouseOut { run(l, n); if turn != moving { return } } } }
       var changed = false
       for (m, links) in marks.reversed() where !links.isEmpty && !inside.contains(where: { $0.mark.same(m) }) {
         inside.append((m, links)); for l in links { if [.hover, .enter, .mouseIn].contains(l.event), let n = layer(m) { changed = run(l, n) || changed; if turn != moving { return } }
-          if l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { prepare(t) } } } } }
+          if l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { prepare(t, a) } } } } }
       linked = w.contains { $0.links.contains { [.click, .press, .down, .up, .drag].contains($0.event) } }; (linked ? NSCursor.pointingHand : NSCursor.arrow).set()
       if !changed { return } } }
-  private func prepare(_ t: Int) { let i = engine.sync { engine.scene.screen(of: t) }; if !ready.contains(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { _ = screen(i) } }
-  func leave() { last = nil; for h in hovering { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back) } }; hovering = []; inside = []; NSCursor.arrow.set() }
+  private func prepare(_ t: Int, _ a: Link.Action) { let i = engine.sync { engine.scene.screen(of: t) }; if !ready.contains(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { _ = screen(i) }; if let s = ready.last(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { motion.foresee(now, s, a) } }
+  func leave() { last = nil; for h in hovering { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }; hovering = []; inside = []; NSCursor.arrow.set() }
   func down(_ p: CGPoint) { hints.opacity = 0
     let w = engine.sync { way(p) { [.press, .down, .click, .up].contains($0) } }; pressed = w.map { mark($0.node) }
     for (n, l) in w { for k in l where k.event == .press || k.event == .down { let m = mark(n), turn = moving; if let q = layer(m), run(k, q) { if turn != moving { return }; return } } } }
   func up(_ p: CGPoint) {
-    let held = pressing; pressing = []; for h in held { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back) } }
+    let held = pressing; pressing = []; for h in held { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }
     let was = pressed; pressed = []; let st = now.stage
     if let o = st.over.last, o.closes, !engine.sync({ st.ways(point(p)).contains { $0.last === o.node } }) { _ = closeOver(); return }
     let w = engine.sync { way(p) { $0 == .click || $0 == .up } }; var did = !held.isEmpty
@@ -195,7 +196,7 @@ final class Player: NSView {
       let turn = moving; for k in mine { if let q = layer(m) { did = run(k, q) || did }; if turn != moving { return } }; if did { break } }
     if did { last = p; move(p) } else { flash(0.5) } }
   func wheel(_ p: CGPoint, _ d: CGPoint) {
-    let s = now!, z = s.canvas.zoom, by = CGPoint(x: -d.x / z, y: -d.y / z)
+    motion.settle(); let s = now!, z = s.canvas.zoom, by = CGPoint(x: -d.x / z, y: -d.y / z)
     let r: (CGRect, Bool)? = engine.sync { for w in s.stage.ways(point(p), most: 3) { for n in w { if s.stage.room(n) != nil { let o = s.stage.offset(n); if let r = s.stage.scroll(n, to: CGPoint(x: o.x + by.x, y: o.y + by.y)) { return (r, true) } } } }; return nil }
     if let r { s.touched = true; s.canvas.invalidate(r.0) } else if by.y != 0 { scroll(s, to: s.canvas.origin.y + by.y) }; if hints.opacity > 0 { hints.opacity = 0 } }
   /// Lights up everything that can be clicked.
@@ -206,8 +207,10 @@ final class Player: NSView {
 
   // MARK: Keys
   private static let codes: [UInt16: Int] = [36: 13, 76: 13, 53: 27, 49: 32, 48: 9, 51: 8, 117: 46, 123: 37, 126: 38, 124: 39, 125: 40]
+  /// The number that the format has for a key.
+  static func code(_ e: NSEvent) -> Int? { codes[e.keyCode] ?? e.charactersIgnoringModifiers?.uppercased().unicodeScalars.first.map { Int($0.value) } }
   func key(_ e: NSEvent) -> Bool {
-    let code = Self.codes[e.keyCode] ?? e.charactersIgnoringModifiers?.uppercased().unicodeScalars.first.map { Int($0.value) } ?? -1
+    let code = Self.code(e) ?? -1
     for q in now.spots { if let n = q.node, let l = q.links.first(where: { $0.event == .key && $0.keys.contains(code) }), engine.sync({ now.stage.holds(n) }) { if run(l, n) { return true } } }
     switch e.keyCode {
     case 53: if !closeOver() { close() }

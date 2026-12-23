@@ -36,7 +36,7 @@ final class Canvas: NSView {
   var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onShape: (String?) -> Void = { _ in }
   private var drawing: (start: CGPoint, parent: Node)?
   /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
-  weak var knobs: NSView?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
+  weak var knobs: NSView?, arrows: LinkArrows?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
   private var ruling: Bool { shape == "LINE" || shape == "ARROW" }
   private var panning = false, space = false; var ghost: CGRect?
   /// Everything in view is sharp. Work on what lies around it does not count.
@@ -82,6 +82,11 @@ final class Canvas: NSView {
     for k in Set(tiles.keys).union(pending.keys) where list.contains(where: rect(k).intersects) { stale.insert(k); pending[k] = nil }
     names.changed(); refresh()
   }
+  /// Layers in the units of the page that lie over the design while something moves.
+  private(set) var covers: [CALayer] = []
+  private func follow(_ l: CALayer) { l.position = world.position; l.setAffineTransform(world.affineTransform()) }
+  func lay(_ l: CALayer) { l.anchorPoint = .zero; follow(l); covers.append(l); layer!.insertSublayer(l, below: names.root) }
+  func lift(_ l: CALayer) { covers.removeAll { $0 === l }; l.removeFromSuperlayer() }
   private func size(_ level: Int) -> CGFloat { CanvasLevel.size(level) }
   private func rect(_ k: Key) -> CGRect { let s = size(k.level); return CGRect(x: CGFloat(k.x) * s, y: CGFloat(k.y) * s, width: s, height: s) }
 
@@ -89,7 +94,7 @@ final class Canvas: NSView {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
     let back = window?.backingScaleFactor ?? 2, level = CanvasLevel.level(zoom * back), s = size(level), v = visiblePage
     world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
-    world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update()
+    world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update(); covers.forEach(follow)
     if let o = only { let p = CGMutablePath(); p.addRect(bounds); p.addRect(screen(o)); curtain.path = p }
     guard page != nil, bounds.width > 1, let engine else { return }
     func keys(_ l: Int, _ v: CGRect) -> [Key] {
@@ -221,7 +226,7 @@ final class Canvas: NSView {
     if let m = selected.map(menuFor) ?? emptyMenu() { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
   func drawSelection() {
-    defer { onOverlay(); knobs?.needsDisplay = true }
+    defer { onOverlay(); knobs?.needsDisplay = true; arrows?.place() }
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }
@@ -309,7 +314,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     case 49: if !space { space = true; NSCursor.openHand.set() }
     case 9 where !e.modifierFlags.contains(.command): onTool(false)
     case 4 where !e.modifierFlags.contains(.command): onTool(true)
-    case 53: if (knobs as? Knobs)?.stop() == true || arranger.cancel() { return }; if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
+    case 53: if (knobs as? Knobs)?.stop() == true || arrows?.stop() == true || arranger.cancel() { return }; if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
     case 123, 124, 125, 126:
       onNudge(e.keyCode == 123 ? -step : e.keyCode == 124 ? step : 0, e.keyCode == 126 ? -step : e.keyCode == 125 ? step : 0)
     case 18 where e.modifierFlags.contains(.shift): if let p = page { fit(Painter.bounds(p)) }

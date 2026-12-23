@@ -63,6 +63,10 @@ public final class Mover {
   private let shift: CGPoint
   /// Set when there wasn't enough time; then nothing is shown rather than half of it.
   public private(set) var late = false
+  /// Called between pictures, so others can have the document. Returning false gives up.
+  public var pause: (() -> Bool)?
+  /// Runs what doesn't need the document.
+  public var apart: ((() -> Void) -> Void)?
   /// `scale` is pixels for each unit of the page, `view` the part of the page in sight.
   public init(_ p: Painter, _ b: Before, scale s: CGFloat, view v: CGRect, shift d: CGPoint = .zero, pictures: Int = 160, within: Double = 0.12) { painter = p; was = b; scale = s; view = v; shift = d; left = pictures; until = Date().addingTimeInterval(within) }
 
@@ -111,14 +115,14 @@ public final class Mover {
     if !old, !alone { tights[id] = r }; return r }
   /// Draws some layers of one parent, in the parent's coordinates. `place` goes from there to the page.
   private func picture(_ l: [Node], _ box: CGRect, _ place: [CGAffineTransform]) -> (CGImage, CGRect)? {
-    if Date() > until || late { late = true; return nil }; left -= 1
+    if Date() > until || late || pause?() == false { late = true; return nil }; left -= 1
     // Only what comes into sight, a little more for what swings past its place.
     var seen = CGRect.null; let more = view.insetBy(dx: -view.width * 0.1, dy: -view.height * 0.1)
     for t in place { let d = t.a * t.d - t.b * t.c; guard abs(d) > 1e-9 else { continue }; seen = seen.union(more.applying(t.inverted())) }
     var r = box.intersection(seen); guard !r.isNull, r.width > 0, r.height > 0 else { return nil }
     var k = scale; let area = r.width * r.height * k * k; if area > 9_000_000 { k *= sqrt(9_000_000 / area) }
     r = CGRect(x: floor(r.minX * k) / k, y: floor(r.minY * k) / k, width: 0, height: 0).union(CGRect(x: ceil(r.maxX * k) / k, y: ceil(r.maxY * k) / k, width: 0, height: 0))
-    guard let im = painter.sketch(l, r, scale: k) else { return nil }; return (im, CGRect(x: r.minX, y: r.minY, width: CGFloat(im.width) / k, height: CGFloat(im.height) / k)) }
+    guard let im = painter.sketch(l, r, scale: k, pause: pause, apart: apart) else { return nil }; return (im, CGRect(x: r.minX, y: r.minY, width: CGFloat(im.width) / k, height: CGFloat(im.height) / k)) }
   /// A layer by itself: straight, not faded, with the values it had then, and with or without what is in it.
   private func bare(_ n: Node, _ p: Props, _ kids: [Node]?) -> (draw: Node, hold: Node) {
     var q = p; q.transform = .identity; q.opacity = 1; q.visible = true; q.blend = nil; q.mask = nil
@@ -227,8 +231,8 @@ public final class Mover {
     area = CGRect(x: floor(area.minX * scale) / scale, y: floor(area.minY * scale) / scale, width: 0, height: 0).union(CGRect(x: ceil(area.maxX * scale) / scale, y: ceil(area.maxY * scale) / scale, width: 0, height: 0))
     guard area.width * area.height * scale * scale < 24_000_000 else { return nil }
     // Everything behind it, and whatever lies over it.
-    let above = self.above(b, area); guard let ground = painter.behind(b, was.page, area, scale: scale, over: !above.isEmpty) else { return nil }; if Date() > until { late = true; return nil }
-    let front = above.isEmpty ? nil : painter.sketch(above, area, scale: scale, onPage: true)
+    let above = self.above(b, area); if pause?() == false { late = true; return nil }; guard let ground = painter.behind(b, was.page, area, scale: scale, over: !above.isEmpty, pause: pause, apart: apart) else { return nil }; if Date() > until { late = true; return nil }
+    let front = above.isEmpty ? nil : painter.sketch(above, area, scale: scale, onPage: true, pause: pause, apart: apart)
     var pieces: [Piece] = []; let key = name(b) + "/" + (b.p.name ?? "")
     if smart { guard let o = pair(a, b, key, t, t) else { return nil }; pieces = [o] }
     else { let o = Piece(key), s = shot(a, old: true, [x]), d = shot(b, old: false, [y]); o.from = seat(p); o.to = seat(q); o.face = .fade(s?.0, s?.1 ?? .zero, d?.0, d?.1 ?? .zero, covers: true, stretch: false); pieces = [o] }
@@ -254,22 +258,26 @@ public final class Mover {
 
 extension Painter {
   /// Draws layers on a transparent ground, in the coordinates of the layer around them, or of the page.
-  func sketch(_ l: [Node], _ r: CGRect, scale: CGFloat, onPage: Bool = false) -> CGImage? {
+  func sketch(_ l: [Node], _ r: CGRect, scale: CGFloat, onPage: Bool = false, pause: (() -> Bool)? = nil, apart: ((() -> Void) -> Void)? = nil) -> CGImage? {
     let w = Int((r.width * scale).rounded()), h = Int((r.height * scale).rounded()); guard w > 0, h > 0, w * h < 40_000_000 else { return nil }
     let outer = job; defer { job = outer }; var held = Decoded()
     while true {
-      job = Job(held: held, hurry: true, root: l.first)
+      job = Job(held: held, hurry: true, pause: pause, root: l.first)
       guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
       c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -r.minX, y: -r.minY)
       for n in l { c.saveGState()
         if onPage { var up: Node? = n.parent; while let k = up { if k.clips { c.clip(to: k.pageFrame) }; up = k.parent }; if let u = n.parent?.toPage { c.concatenate(u) } }
         draw(n, c); c.restoreGState() }
-      if job.missing.isEmpty { return c.makeImage() }
-      held.merge(job.held) { $1 }; held.merge(decode(job.missing)) { $1 }
+      if job.cancelled { return nil }; if job.missing.isEmpty { return c.makeImage() }
+      held.merge(job.held) { $1 }; fetch(job.missing, &held, apart)
     }
   }
+  private func fetch(_ m: Set<ImageRequest>, _ held: inout Decoded, _ apart: ((() -> Void) -> Void)?) { var new = Decoded(); if let apart { apart { new = self.decode(m) } } else { new = decode(m) }; held.merge(new) { $1 } }
   /// The page without one layer. `over`: also without everything that lies over it.
-  func behind(_ n: Node, _ page: Node, _ r: CGRect, scale: CGFloat, over: Bool) -> CGImage? {
-    let was = hiding; defer { hiding = was }; if !over { hiding = n; return render(page, r, scale: scale) }
-    return render(page, r, scale: scale, below: n) }
+  func behind(_ n: Node, _ page: Node, _ r: CGRect, scale: CGFloat, over: Bool, pause: (() -> Bool)?, apart: ((() -> Void) -> Void)?) -> CGImage? {
+    var held = Decoded()
+    while true {
+      var j = Job(held: held, hurry: true, pause: pause); if over { j.stop = n; j.around = around(n) } else { j.skip = n }
+      guard let o = pass(page, r, scale, j) else { return nil }; if o.missing.isEmpty { return o.image }
+      held.merge(o.held) { $1 }; fetch(o.missing, &held, apart) } }
 }

@@ -12,7 +12,7 @@ final class ShareOut: NSObject {
   /// Shows the settings of the selected layers a moment after they are selected, so selecting never waits for it.
   func fill() {
     Later.run("export") { [weak self] in self?.editor.steady("export") { guard let self else { return }
-      let e = self.editor; guard e.ready, let g = e.engine, let n = e.canvas.selected else { self.panel.isHidden = true; return }
+      let e = self.editor; guard e.ready, !e.handover.linking, let g = e.engine, let n = e.canvas.selected else { self.panel.isHidden = true; return }
       let l = g.sync { g.scene.exports(n) }; self.stored = !l.isEmpty
       if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } } }
   }
