@@ -50,8 +50,10 @@ public final class FigDocument {
   public var edits: [Int: Data] = [:]
   var nodeSection = 0..<0, blobSection = 0..<0
   /// Outlines added since opening, as whole records. They are numbered after the ones in the file; an empty one is not written unless a later one needs its place.
-  private var newBlobs: [Data] = []
-  func blobRecord(_ i: Int) -> Data? { i < 0 ? nil : i < blobs.count ? message.subdata(in: blobs[i]) : i - blobs.count < newBlobs.count ? newBlobs[i - blobs.count] : nil }
+  /// Drawing reads them from several threads.
+  private var newBlobs: [Data] { get { blobLock.lock(); defer { blobLock.unlock() }; return blobList } _modify { blobLock.lock(); defer { blobLock.unlock() }; yield &blobList } }
+  private var blobList: [Data] = []; private let blobLock = NSLock()
+  func blobRecord(_ i: Int) -> Data? { if i < blobs.count { return i < 0 ? nil : message.subdata(in: blobs[i]) }; let l = newBlobs; return i - blobs.count < l.count ? l[i - blobs.count] : nil }
   func addBlob(record d: Data) -> Int { newBlobs.append(d); return blobs.count + newBlobs.count - 1 }
   func setBlob(_ i: Int, _ d: Data) { newBlobs[i - blobs.count] = d }
 

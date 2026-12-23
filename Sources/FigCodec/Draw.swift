@@ -4,23 +4,22 @@ import ImageIO
 
 public final class Painter {
   let scene: Scene, archive: Archive
-  var paths: [Int: CGPath] = [:]
-  let images = NSCache<NSString, CGImage>()      // safe to use from any thread
+  let stores: Stores; var images: NSCache<NSString, CGImage> { stores.images }      // safe to use from any thread
   var job = Job()
-  let softs = { let c = NSCache<NSString, Soft>(); c.totalCostLimit = 48 << 20; return c }()   // blurred pictures, see Effects
-  var glass: [ObjectIdentifier: Glass] = [:]
   public var skipped: [String: Int] = [:], drawn = 0
-  public init(_ s: Scene, _ a: Archive) { scene = s; archive = a; images.totalCostLimit = 128 << 20 }
+  public init(_ s: Scene, _ a: Archive) { scene = s; archive = a; stores = Stores() }
+  /// Another painter for the same file, for use on another thread. It must be given copies of layers, see Stores.
+  init(sharing p: Painter) { scene = p.scene; archive = p.archive; stores = p.stores }
   /// ImageIO takes tens of milliseconds to set itself up on first use, so start that while the file is being read.
   static let warmUp: Void = DispatchQueue.global(qos: .userInitiated).async {
     if let s = CGImageSourceCreateWithData(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")! as CFData, nil) { _ = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary) }
   }
-  public func trim() { paths = [:]; softs.removeAllObjects(); glass = [:]; images.removeAllObjects() }
+  public func trim() { stores.trim() }
 
   /// A text layer being typed in. The window draws it instead.
   public weak var hiding: Node?
   func path(_ blob: Int) -> CGPath? {
-    if let p = paths[blob] { return p }
+    if let p = stores.path(blob) { return p }
     guard blob >= 0 else { return nil }
     let old = blob < scene.doc.blobs.count, out = CGMutablePath()
     guard let own = old ? scene.doc.message : scene.doc.blobRecord(blob) else { return nil }
@@ -46,7 +45,8 @@ public final class Painter {
       return true
     }
     if !ok { skipped["bad path", default: 0] += 1 }
-    paths[blob] = out; return out
+    // An outline that was added and undone is empty until it is done again.
+    if ok || old { stores.keep(out, blob) }; return out
   }
   /// An image to decode, at the nearest size that is sharp enough rather than full resolution.
   public struct ImageRequest: Hashable, Sendable { let name: String, side: Int; var adjust: [Float]?; var key: NSString { "\(name)@\(side)\(adjust.map { "\($0)" } ?? "")" as NSString } }
@@ -54,8 +54,21 @@ public final class Painter {
   public typealias Decoded = [ImageRequest: CGImage?]
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
   /// `root` is what is being drawn. While the background of a see-through layer is drawn, `stop` is that layer: everything from there on is left out.
-  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, apart: ((() -> Void) -> Void)?, cancelled = false
-    var root: Node?, stop: Node?, reached = false, ground: CGColor? }
+  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, cancelled = false
+    var root: Node?, stop: Node?, reached = false, ground: CGColor?
+    /// For copies: gets the contents of one, or says that its layer has changed. Layers being drawn, from the page down, and those around `stop`.
+    var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0 }
+  /// Has the contents of a layer at hand. False means the picture is given up.
+  func ready(_ n: Node) -> Bool {
+    if n.isCopy { if !n.opened, job.fetch?(n) != true { job.cancelled = true } } else if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true }
+    return !job.cancelled
+  }
+  func kids(_ n: Node) -> [Node] { ready(n) ? n.children : [] }
+  /// The layers around the one being drawn, from the nearest out. A copy does not know them itself.
+  func around(_ n: Node) -> [Node] {
+    if n.isCopy { return (job.trail.lastIndex { $0 === n }.map { Array(job.trail[..<$0]) } ?? job.trail).reversed() }
+    var l: [Node] = [], up = n.parent; while let k = up { l.append(k); up = k.parent }; return l
+  }
 
   func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
     let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, adjust: adjust)
@@ -92,15 +105,12 @@ public final class Painter {
   let space = CGColorSpace(name: CGColorSpace.sRGB)!
   func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor { CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])! }
 
-  func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize, heavy: Bool = false) {
+  func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize) {
     if job.hurry, !job.missing.isEmpty, !paints.contains(where: { $0.type == 5 }) { return }   // this picture will be drawn again
     for p in paints where p.visible && p.opacity > 0 {
       c.saveGState(); defer { c.restoreGState() }
       if let b = Self.blends[p.blend] { c.setBlendMode(b) }
-      if p.type == 0 { c.addPath(shape); c.setFillColor(color(p.color, p.opacity))
-        // One huge outline can take longer than a frame. Filling it needs nothing from the document.
-        if heavy, let apart = job.apart { apart { c.fillPath(using: evenOdd ? .evenOdd : .winding) } } else { c.fillPath(using: evenOdd ? .evenOdd : .winding) }
-        continue }
+      if p.type == 0 { c.addPath(shape); c.setFillColor(color(p.color, p.opacity)); c.fillPath(using: evenOdd ? .evenOdd : .winding); continue }
       c.addPath(shape); c.clip(using: evenOdd ? .evenOdd : .winding)
       let w = max(size.width, 0.001), h = max(size.height, 0.001)
       switch p.type {
@@ -126,11 +136,12 @@ public final class Painter {
       default: skipped["paint type \(p.type)", default: 0] += 1 }
     }
   }
+  /// The contents of anything smaller than this many pixels are left out. It must not depend on what has been read so far, or neighbouring squares would differ.
+  static let smallest: CGFloat = 4
   public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION", "ELLIPSE"]
   func tileScale(_ p: Paint, _ w: CGFloat) -> CGFloat { p.imageWidth > 0 && w > 0 ? p.imageWidth / w : 1 }
-  private func heavy(_ g: PathRef) -> Bool { let b = scene.doc.blobs; return b.indices.contains(g.blob) && b[g.blob].count > 32 << 10 }
   public func draw(_ n: Node, _ c: CGContext) {
-    if n === hiding { return }
+    if let h = hiding, h.serial == n.serial { return }
     if job.cancelled || job.reached { return }
     if n === job.stop { job.reached = true; return }
     if let pause = job.pause, !pause() { job.cancelled = true; return }
@@ -142,7 +153,7 @@ public final class Painter {
     if !page, !c.boundingBoxOfClipPath.intersects(n.extent) { return }
     let ctm = c.ctm, px = sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
     if !page, max(size.width, size.height) * px < 0.75 { return }
-    drawn += 1
+    drawn += 1; job.trail.append(n); defer { job.trail.removeLast() }
     if let b = Self.blends[p.blend ?? 0] { c.setBlendMode(b) }
     let group = (p.opacity ?? 1) < 1 || Self.blends[p.blend ?? 0] != nil
     if group { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.normal) }
@@ -161,7 +172,7 @@ public final class Painter {
   /// The outlines a layer fills. A box without one is filled as a box.
   func fills(_ n: Node, _ c: CGContext) {
     let size = n.p.size ?? .zero
-    if let list = fillGeometry(n) { for g in list { if let s = path(n, g) { fill(c, s, g.evenOdd, n.p.fills ?? [], size, heavy: heavy(g)) } } }
+    if let list = fillGeometry(n) { for g in list { if let s = path(n, g) { fill(c, s, g.evenOdd, n.p.fills ?? [], size) } } }
     else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, n.p.fills ?? [], size) }
   }
   /// Everything inside a layer, from the back: shadows, what shows through it, fills, contents, border.
@@ -179,12 +190,11 @@ public final class Painter {
       innerShadows(n, c, fx, px)
       for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, px) } else if e.type == 4 || e.type == 5 || e.type == 6 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
     }
-    if p.type != "BOOLEAN_OPERATION", n.hasChildren, page || n.loaded || max(size.width, size.height) * px >= 8 {
+    if p.type != "BOOLEAN_OPERATION", n.hasChildren, page || max(size.width, size.height) * px >= Self.smallest {
       c.saveGState()
       if n.clips { if let s = shape(n) { c.addPath(s); c.clip(using: rule(n)) } else { c.clip(to: CGRect(origin: .zero, size: size)) } }
       var masked: Masked?
-      if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true }
-      for k in job.cancelled ? [] : n.children {
+      for k in kids(n) {
         if k.p.mask == true, k.p.visible != false {
           if let m = masked { end(m, c) }
           masked = begin(k, c)
@@ -195,7 +205,7 @@ public final class Painter {
     }
     if page { return }
     if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
-    for g in p.strokeGeo ?? [] { if let s = path(n, g) { fill(c, s, g.evenOdd, p.strokes ?? [], size, heavy: heavy(g)) } }
+    for g in p.strokeGeo ?? [] { if let s = path(n, g) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } }
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
     if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }
@@ -250,9 +260,9 @@ public final class Painter {
     }
   }
   /// Renders with the images at hand and reports the ones that are not decoded yet.
-  /// `apart` runs slow work that touches neither the scene nor this painter, so a lock can be let go meanwhile.
-  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, apart: ((() -> Void) -> Void)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
-    pass(page, region, scale, Job(held: held, pause: pause, apart: apart))
+  /// `fetch` gets the contents of a copied layer.
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(held: held, pause: pause, fetch: fetch))
   }
   private func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))

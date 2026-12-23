@@ -109,9 +109,16 @@ public final class Node {
   var loader: (count: Int, make: (Int) throws -> Node)?
   private var built: [Node] = []
   public internal(set) var hasChildren = false
-  public var loaded: Bool { loader == nil }
+  public var loaded: Bool { isCopy ? opened : loader == nil }
+  /// For copies made to draw from, see Stores: the layer this is a copy of, and whether the contents are filled in.
+  weak var live: Node?; let isCopy: Bool, serial: UInt64; private var filled = false
+  /// The latest copy of this layer. Only used while holding the document.
+  var copy: Node?
+  var opened: Bool { Latch.with(serial) { filled } }
+  func fill(_ v: [Node], _ e: CGRect) { Latch.with(serial) { if !filled { built = v; cachedExtent = e; filled = true } } }
+  init(copyOf n: Node) { p = n.p; index = n.index; insideInstance = n.insideInstance; hasChildren = n.hasChildren; stamp = n.stamp; serial = n.serial; isCopy = true; live = n; cachedExtent = n.extent }
   public var children: [Node] {
-    get { if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
+    get { if isCopy { return Latch.with(serial) { built } }; if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
     set { adopt(newValue); dirty() }
   }
   private func adopt(_ v: [Node]) { loader = nil; built = v; hasChildren = !v.isEmpty; for c in v { c.parent = self }; forgetExtents() }
@@ -132,10 +139,11 @@ public final class Node {
   var cachedExtent: CGRect?
   var tally: Tally?
   deinit { tally?.add(-1) }
-  init(_ p: Props, _ i: Int) { self.p = p; index = i }
+  init(_ p: Props, _ i: Int) { self.p = p; index = i; isCopy = false; serial = Serial.next() }
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   /// Everything this layer can paint, in its own coordinates.
   public var extent: CGRect {
+    if isCopy { return Latch.with(serial) { cachedExtent ?? .zero } }
     if let e = cachedExtent { return e }
     let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
     var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)

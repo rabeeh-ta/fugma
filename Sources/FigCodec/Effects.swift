@@ -6,8 +6,8 @@ import Accelerate
 /// Anything softened by more than a few pixels is drawn small and enlarged. The small picture covers the whole layer and is kept until
 /// something it shows changes, so neighbouring tiles use the same pixels and zooming costs nothing.
 extension Painter {
-  /// A blurred picture and what it was made from. `node` is weak because layers come and go.
-  final class Soft { weak var node: Node?; let stamp: Int, image: CGImage; init(_ n: Node, _ s: Int, _ i: CGImage) { node = n; stamp = s; image = i } }
+  /// A blurred picture, the state of the layer it was made from, and the part it shows.
+  final class Soft { let stamp: Int, image: CGImage, area: CGRect; init(_ s: Int, _ i: CGImage, _ r: CGRect) { stamp = s; image = i; area = r } }
   /// A layer that blurs what is behind it.
   struct Glass { weak var node: Node?; let reach: CGFloat }
   static let sharpest: CGFloat = 5, largest: CGFloat = 1_500_000
@@ -72,12 +72,19 @@ extension Painter {
   }
   /// A power of two at which a blur of `sigma` spans a few pixels.
   private func level(_ sigma: CGFloat) -> CGFloat { pow(2, floor(log2(Self.sharpest / sigma))) }
-  private func kept(_ n: Node, _ kind: String, _ level: CGFloat, _ stamp: Int) -> CGImage? {
-    guard let s = softs.object(forKey: "\(ObjectIdentifier(n).hashValue)\(kind)\(level)" as NSString), s.node === n, s.stamp == stamp else { return nil }; return s.image
-  }
-  private func keep(_ n: Node, _ kind: String, _ level: CGFloat, _ stamp: Int, _ i: CGImage) {
-    guard job.missing.isEmpty, !job.cancelled else { return }
-    softs.setObject(Soft(n, stamp, i), forKey: "\(ObjectIdentifier(n).hashValue)\(kind)\(level)" as NSString, cost: i.bytesPerRow * i.height)
+  private func name(_ n: Node, _ kind: String, _ level: CGFloat) -> NSString { "\(n.serial)\(kind)\(level)" as NSString }
+  /// The kept picture, or the one `make` makes, which is then kept. When several threads want the same one, one of them makes it.
+  private func shared(_ n: Node, _ kind: String, _ level: CGFloat, _ stamp: Int, _ r: CGRect, _ make: () -> CGImage?) -> (image: CGImage, area: CGRect)? {
+    let k = name(n, kind, level); func have() -> Soft? { stores.softs.object(forKey: k).flatMap { $0.stamp == stamp ? $0 : nil } }
+    if let s = have() { return (s.image, s.area) }
+    // Whoever is making one does not wait for another, so nobody ever waits in a circle. Only threads that draw copies wait at all: those never hold the document.
+    let mine = job.fetch != nil && job.claims == 0
+    if mine { while !stores.claim(k) { if let s = have() { return (s.image, s.area) }; if job.pause?() == false { job.cancelled = true; return nil } } }
+    job.claims += 1; defer { job.claims -= 1; if mine { stores.release(k) } }
+    if mine, let s = have() { return (s.image, s.area) }
+    guard let i = make() else { return nil }
+    if job.missing.isEmpty, !job.cancelled { stores.softs.setObject(Soft(stamp, i, r), forKey: k, cost: i.bytesPerRow * i.height) }
+    return (i, r)
   }
 
   /// Layer blur. Returns false when it is too small to see, and the layer is then drawn as usual.
@@ -85,20 +92,19 @@ extension Painter {
     let sigma = max(e.radius, e.extra?.startRadius ?? 0) / 2, progressive = e.extra?.progressive == true
     guard sigma * px >= 0.3 else { return false }
     // While drawing what lies behind a layer inside this one, only part of this one exists.
-    var up = job.stop?.parent; while let k = up { if k === n { return false }; up = k.parent }
-    if let pause = job.pause, !n.load(pause: pause) { job.cancelled = true; return true }
+    if job.stop != nil, job.around.contains(where: { $0 === n }) { return false }
+    guard ready(n) else { return true }
     let near = progressive || sigma * px <= Self.sharpest, l = level(sigma), grid = near ? c.ctm : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l
     let whole = n.extent.applying(grid).integral, part = c.boundingBoxOfClipPath.applying(grid).insetBy(dx: -sigma * k * 3 - 3, dy: -sigma * k * 3 - 3).integral.intersection(whole)
     let all = !near && whole.width * whole.height <= Self.largest, r = all ? whole : part
     guard !r.isEmpty else { return true }
-    var im = all ? kept(n, "layer", l, n.stamp) : nil
-    if im == nil {
-      guard let s = surface(r) else { return false }
-      s.concatenate(grid); body(s); if job.cancelled { return true }
-      soften(s, e, n, grid, r, k); im = s.makeImage()
-      if all, let im { keep(n, "layer", l, n.stamp, im) }
+    func make() -> CGImage? {
+      guard let s = surface(r) else { return nil }
+      s.concatenate(grid); body(s); if job.cancelled { return nil }
+      soften(s, e, n, grid, r, k); return s.makeImage()
     }
-    guard let im else { return false }
+    let got = all ? shared(n, "layer", l, n.stamp, r, make) : make().map { ($0, r) }; if job.cancelled { return true }
+    guard let (im, r) = got else { return false }
     c.saveGState(); c.concatenate(grid.inverted()); c.interpolationQuality = near ? .none : .high; c.draw(im, in: r); c.restoreGState(); return true
   }
 
@@ -108,11 +114,11 @@ extension Painter {
     let sigma = max(e.radius, e.extra?.startRadius ?? 0) / 2, progressive = e.extra?.progressive == true
     // Nothing shows through a solid fill.
     guard sigma > 0, !(n.p.fills ?? []).contains(where: \.solid) else { return }
-    var outer = CGAffineTransform.identity, up: Node? = n
-    while let k = up { outer = outer.concatenating(k.p.transform ?? .identity); if k === root { break }; up = k.parent }
-    guard up != nil, abs(outer.a * outer.d - outer.b * outer.c) > 1e-9 else { return }
+    var outer = CGAffineTransform.identity, found = false; let above = around(n)
+    for k in [n] + above { outer = outer.concatenating(k.p.transform ?? .identity); if k === root { found = true; break } }
+    guard found, abs(outer.a * outer.d - outer.b * outer.c) > 1e-9 else { return }
     let grow = sqrt(abs(outer.a * outer.d - outer.b * outer.c))
-    glass[ObjectIdentifier(n)] = Glass(node: n, reach: sigma * grow * 3 + 2)
+    stores.note(Glass(node: n.isCopy ? n.live : n, reach: sigma * grow * 3 + 2), n.serial)
     guard sigma * px >= 0.5 else { return }
     let base = outer.inverted().concatenating(c.ctm), near = progressive || sigma * px <= Self.sharpest, l = level(sigma * grow), grid = near ? base : CGAffineTransform(scaleX: l, y: -l), k = near ? px : l * grow
     let local = near ? c.boundingBoxOfClipPath.intersection(s.boundingBox) : s.boundingBox; guard !local.isNull else { return }
@@ -120,27 +126,30 @@ extension Painter {
     var r = area(local); let all = !near && r.width * r.height <= Self.largest
     if !near, !all { r = area(c.boundingBoxOfClipPath.intersection(s.boundingBox)) }
     guard !r.isNull, !r.isEmpty else { return }
-    var im = all ? kept(n, "behind", l, root.stamp) : nil
-    if im == nil {
-      guard let t = surface(r) else { return }
+    func make() -> CGImage? {
+      guard let t = surface(r) else { return nil }
       if let g = job.ground { t.setFillColor(g); t.fill(r) }
       t.concatenate(grid)
-      let before = (job.stop, job.reached); job.stop = n; job.reached = false
-      draw(root, t); let reached = job.reached; (job.stop, job.reached) = before
-      guard reached, !job.cancelled else { return }
-      soften(t, e, n, outer.concatenating(grid), r, k); im = t.makeImage()
-      if all, let im { keep(n, "behind", l, root.stamp, im) }
+      let before = (job.stop, job.reached, job.trail, job.around); job.stop = n; job.reached = false; job.trail = []; job.around = above
+      draw(root, t); let reached = job.reached; (job.stop, job.reached, job.trail, job.around) = before
+      guard reached, !job.cancelled else { return nil }
+      soften(t, e, n, outer.concatenating(grid), r, k); return t.makeImage()
     }
-    guard let im else { return }
+    guard let (im, r) = all ? shared(n, "behind", l, root.stamp, r, make) : make().map({ ($0, r) }) else { return }
     c.saveGState(); defer { c.restoreGState() }
     c.addPath(s); c.clip(using: rule(n)); c.concatenate(grid.inverted().concatenating(base).concatenating(c.ctm.inverted()))
     c.interpolationQuality = near ? .none : .high; c.draw(im, in: r)
+  }
+  /// Remembers a layer that blurs what is behind it, before it is drawn for the first time. Only while holding the document.
+  func note(_ n: Node) {
+    guard let e = (n.p.effects ?? []).first(where: { $0.visible && ($0.type == 3 || $0.type == 8) }) else { return }
+    let t = n.toPage; stores.note(Glass(node: n, reach: max(e.radius, e.extra?.startRadius ?? 0) / 2 * sqrt(abs(t.a * t.d - t.b * t.c)) * 3 + 2), n.serial)
   }
   /// Everything to redraw when `r` of a page has changed: layers that blur what is behind them show it a little further out.
   public func affected(_ r: CGRect) -> CGRect { affected([r])[0] }
   /// The same for many areas, looking up those layers once.
   public func affected(_ l: [CGRect]) -> [CGRect] {
-    let all = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }; if all.count != glass.count { glass = glass.filter { $0.value.node != nil } }
+    let all = stores.glass().map { ($0.node.pageFrame, $0.reach) }
     return l.map { affected($0, all) }
   }
   private func affected(_ r: CGRect, _ all: [(CGRect, CGFloat)]) -> CGRect {
@@ -170,16 +179,16 @@ extension Painter {
     let whole = area.applying(grid).insetBy(dx: -far, dy: -far).integral, all = whole.width * whole.height <= Self.largest
     let seen = c.boundingBoxOfClipPath.offsetBy(dx: -e.offset.x, dy: -e.offset.y).applying(grid).insetBy(dx: -far, dy: -far).integral
     let r = all ? whole : whole.intersection(seen); guard !r.isNull, !r.isEmpty, whole.intersects(seen) else { return true }
-    let name = "\(kind)\(e.radius),\(e.spread)"; var im = all ? kept(n, name, l, n.stamp) : nil
-    if im == nil {
-      guard let s = surface(r) else { return false }
-      s.saveGState(); s.concatenate(grid); paint(s); s.restoreGState(); if job.cancelled { return true }
+    let name = "\(kind)\(e.radius),\(e.spread)"
+    func make() -> CGImage? {
+      guard let s = surface(r) else { return nil }
+      s.saveGState(); s.concatenate(grid); paint(s); s.restoreGState(); if job.cancelled { return nil }
       // Full strength here and faded when drawn, so a faint shadow keeps its fine steps.
       s.setBlendMode(.sourceIn); s.setFillColor(color([e.color[0], e.color[1], e.color[2], 1])); s.fill(r)
-      Self.blur(s, sigma * l); im = s.makeImage()
-      if all, let im { keep(n, name, l, n.stamp, im) }
+      Self.blur(s, sigma * l); return s.makeImage()
     }
-    guard let im else { return false }
+    let got = all ? shared(n, name, l, n.stamp, r, make) : make().map { ($0, r) }; if job.cancelled { return true }
+    guard let (im, r) = got else { return false }
     c.saveGState(); c.translateBy(x: e.offset.x, y: e.offset.y); c.setAlpha(e.color[3] * strength); c.concatenate(grid.inverted()); c.interpolationQuality = .low; c.draw(im, in: r); c.restoreGState()
     return true
   }
@@ -196,23 +205,22 @@ extension Painter {
     let name = "stack" + wide.map { "\($0.radius),\($0.spread)" }.joined(separator: ";")
     // The strongest it can get. The picture uses all its steps up to there, so faint shadows stay smooth.
     let most = max(1 - wide.reduce(1) { $0 * (1 - $1.color[3] * strength) }, 0.001)
-    var im = kept(n, name, l, n.stamp)
-    if im == nil {
+    func make() -> CGImage? {
       let w = Int(r.width), h = Int(r.height); var sum = [Float](repeating: 0, count: w * h * 4)      // blue, green, red, how much is covered
       for (e, p) in zip(wide, paths) {
-        guard let s = surface(r) else { return fx }
+        guard let s = surface(r) else { return nil }
         s.saveGState(); s.concatenate(grid); s.translateBy(x: e.offset.x, y: e.offset.y); paint(s, p); s.restoreGState(); Self.blur(s, e.radius / 2 * l)
-        guard let d = s.data?.assumingMemoryBound(to: UInt32.self) else { return fx }
+        guard let d = s.data?.assumingMemoryBound(to: UInt32.self) else { return nil }
         let row = s.bytesPerRow / 4, a = Float(e.color[3] * strength) / 255, tint = [Float(e.color[2]), Float(e.color[1]), Float(e.color[0]), 1]
         sum.withUnsafeMutableBufferPointer { o in for y in 0..<h { for x in 0..<w {
           let k = Float(d[y * row + x] >> 24) * a; if k == 0 { continue }; let i = (y * w + x) * 4; for j in 0..<4 { o[i + j] = o[i + j] * (1 - k) + tint[j] * k } } } }
       }
-      guard let s = surface(r), let d = s.data?.assumingMemoryBound(to: UInt32.self) else { return fx }
+      guard let s = surface(r), let d = s.data?.assumingMemoryBound(to: UInt32.self) else { return nil }
       let row = s.bytesPerRow / 4, up = Float(255 / most)
       for y in 0..<h { for x in 0..<w { let i = (y * w + x) * 4; if sum[i + 3] == 0 { continue }; let q = (0..<4).map { UInt32(min(max(sum[i + $0] * up, 0), 255) + 0.5) }; let a = q[3]; d[y * row + x] = min(q[0], a) | min(q[1], a) << 8 | min(q[2], a) << 16 | a << 24 } }
-      im = s.makeImage(); if let im { keep(n, name, l, n.stamp, im) }
+      return s.makeImage()
     }
-    guard let im else { return fx }
+    guard let (im, r) = shared(n, name, l, n.stamp, r, make) else { return fx }
     c.saveGState(); c.setAlpha(most); c.concatenate(grid.inverted()); c.interpolationQuality = .low; c.draw(im, in: r); c.restoreGState(); return rest
   }
   func dropShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
@@ -266,8 +274,8 @@ extension Painter {
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) }
     guard !list.isEmpty, n.hasChildren, !(n.p.fills ?? []).contains(where: { $0.visible && $0.opacity > 0 }) else { return false }
     // Behind a see-through layer inside this one, only part of this one exists: such a shadow is not kept.
-    var up = job.stop?.parent, partial = false; while let k = up { if k === n { partial = true }; up = k.parent }
-    if !partial, let pause = job.pause, !n.load(pause: pause) { job.cancelled = true; return true }
+    let partial = job.stop != nil && job.around.contains { $0 === n }
+    if !partial, !ready(n) { return true }
     let fine = partial ? list : list.filter { !wideShadow(n, "contents", c, $0, px, 1, n.extent) { body($0) } }
     if job.cancelled { return true }; if fine.isEmpty { body(c); return true }
     let far = fine.map(\.reach).max()! * px, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(n.extent.applying(c.ctm).integral)

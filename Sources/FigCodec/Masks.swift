@@ -38,7 +38,7 @@ extension Painter {
   /// Everything a group of shapes covers, as one outline.
   private func outline(_ n: Node, _ t: CGAffineTransform, _ depth: Int) -> CGPath {
     var out: CGPath = CGMutablePath(); guard depth < 32 else { return out }
-    for k in n.children where k.p.visible != false {
+    for k in kids(n) where k.p.visible != false {
       var u = (k.p.transform ?? .identity).concatenating(t)
       let own = !k.hasChildren || (k.p.fills ?? []).contains { $0.visible } || k.p.type == "BOOLEAN_OPERATION"
       let q = own ? (k.p.type == "TEXT" ? letters(k) : shape(k))?.copy(using: &u) : outline(k, u, depth + 1)
