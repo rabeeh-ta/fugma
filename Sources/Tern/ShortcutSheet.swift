@@ -3,17 +3,19 @@ import AppKit
 /// Every shortcut on one sheet.
 final class ShortcutSheet: NSView {
   static let groups: [(String, [(String, String)])] = [
-    ("Look around", [("Move the view", "Space drag"), ("Zoom", "⌘ scroll"), ("Zoom in, out", "⌘+  ⌘−"), ("Actual size", "⌘0"), ("Whole page", "⇧1"), ("Selected layer", "⇧2"), ("Next, previous screen", "N  ⇧N"), ("Next, previous page", "Pg↓  Pg↑")]),
-    ("Find and show", [("Search the whole file", "⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Show full screen", "⌥⌘↩"), ("Inspect or edit", "⌥⌘I"), ("Next control in the window", "⌥⇥"), ("This sheet", "?")]),
-    ("Files", [("Open", "⌘O"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 9", "⌘1 – ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E")]),
-    ("Select", [("Layer inside a frame", "Double-click"), ("Any layer", "⌘ click"), ("Into, out of", "↩  ⇧↩"), ("Next, previous layer", "⇥  ⇧⇥"), ("Distances", "Hold ⌥"), ("Nothing", "Esc")]),
-    ("Edit", [("Undo, redo", "⌘Z  ⇧⌘Z"), ("Duplicate", "⌘D"), ("Copy while dragging", "⌥ drag"), ("Move by 1, by 10", "Arrows  ⇧"), ("Forward, back", "⌘]  ⌘["), ("To front, to back", "⌥⌘]  ⌥⌘["), ("Copy as PNG", "⇧⌘C"), ("Delete", "⌫")]),
-    ("Tools", [("Move", "V"), ("Hand", "H"), ("Frame", "F"), ("Rectangle", "R"), ("Ellipse", "O"), ("Line, arrow", "L  ⇧L"), ("Text", "T")])]
-  private static let cols = [[0, 1], [2, 3], [4, 5]], wide: CGFloat = 250
+    ("Look around", [("Move the view", "Space drag"), ("Zoom", "Pinch  ⌘ scroll"), ("Zoom in, out", "⌘+  ⌘−"), ("Actual size", "⌘0"), ("Whole page", "⇧1"), ("Selected layer", "⇧2"), ("Next, previous screen", "N  ⇧N"), ("Next, previous page", "Pg↓  Pg↑")]),
+    ("Find and show", [("Search the whole file", "⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Show full screen", "⌥⌘↩"), ("Inspect or edit", "⌥⌘I"), ("Next control", "⌥⇥"), ("This sheet", "?")]),
+    ("Files", [("Open", "⌘O"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 8, last tab", "⌘1 – ⌘8  ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E"), ("Export layers", "⇧⌘S")]),
+    ("Select", [("Layer inside a frame", "Double-click"), ("Any layer", "⌘ click"), ("Add or remove", "⇧ click"), ("Everything beside it", "⌘A"), ("Into, out of", "↩  ⇧↩"), ("Next, previous layer", "⇥  ⇧⇥"), ("Distances", "Hold ⌥"), ("Nothing", "Esc")]),
+    ("Edit", [("Undo, redo", "⌘Z  ⇧⌘Z"), ("Cut, copy, paste", "⌘X  ⌘C  ⌘V"), ("Duplicate", "⌘D"), ("Copy while dragging", "⌥ drag"), ("Copy as PNG", "⇧⌘C"), ("Edit text", "↩"), ("Hide or show", "⇧⌘H"), ("Detach copy", "⌥⌘B"), ("Delete", "⌫")]),
+    ("Tools", [("Move, hand", "V  H"), ("Frame", "F"), ("Rectangle, ellipse", "R  O"), ("Line, arrow", "L  ⇧L"), ("Text", "T")]),
+    ("Arrange", [("Move by 1, by 10", "Arrows  ⇧ arrows"), ("Forward, back", "⌘]  ⌘["), ("To front, to back", "⌥⌘]  ⌥⌘["), ("Group, ungroup", "⌘G  ⇧⌘G"), ("Frame selection", "⌥⌘G"), ("Flip across, down", "⇧H  ⇧V")]),
+    ("Align", [("Left, centre, right", "⌥A  ⌥H  ⌥D"), ("Top, middle, bottom", "⌥W  ⌥V  ⌥S"), ("Space across, down", "⌃⌥H  ⌃⌥V")])]
+  private static let cols = [[0, 1], [2, 3], [4, 5], [6, 7]], wide: CGFloat = 232
   private static func tall(_ c: [Int]) -> CGFloat { c.reduce(0) { $0 + 30 + CGFloat(groups[$1].1.count) * 24 + 14 } }
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
-  init() { super.init(frame: NSRect(x: 0, y: 0, width: Self.wide * 3 + 20, height: (Self.cols.map(Self.tall).max() ?? 0) + 10)); setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel("Shortcuts"); setAccessibilityValue(Self.groups.flatMap { g in g.1.map { "\($0.0): \($0.1)" } }.joined(separator: ". ")) }
+  init() { super.init(frame: NSRect(x: 0, y: 0, width: Self.wide * CGFloat(Self.cols.count) + 20, height: (Self.cols.map(Self.tall).max() ?? 0) + 10)); setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel("Shortcuts"); setAccessibilityValue(Self.groups.flatMap { g in g.1.map { "\($0.0): \($0.1)" } }.joined(separator: ". ")) }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) {
     for (k, c) in Self.cols.enumerated() {

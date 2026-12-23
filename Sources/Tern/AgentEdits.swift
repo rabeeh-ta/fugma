@@ -4,7 +4,7 @@ import FigCodec
 
 /// Applies an agent's changes on the main thread, with the same document edits and the same undo history as a person's.
 final class AgentEdits {
-  static let readOnly = "Tern is set to Read only, so nothing was changed. Only the person can allow changes: in Tern's menu bar, choose Agent Access, then Read and write."
+  static let readOnly = "\(appName) is set to Read only, so nothing was changed. Only the person can allow changes: in \(appName)'s menu bar, choose Agent Access, then Read and write."
   unowned let agents: Agents
   private var editor: Editor { agents.editor }
   /// Layers on pages the person isn't looking at. Dropped when they change page.
@@ -28,7 +28,7 @@ final class AgentEdits {
       if !step.isEmpty { g.sync { s.loosen(step) }; alone { editor.remember(step, "\(tool == "add_page" ? "Add" : "Rename") Page by \(a.name)") }; editor.pagesChanged() }
       let title = g.sync { s.title(made) }; agents.show(a, (tool == "add_page" ? "Added" : "Renamed") + " a page: “\(title)”")
       return .success(["id": Scene.name(s.guid(of: made)), "name": title])
-    } catch { return .failure((error as? AgentRefusal) ?? AgentRefusal(((error as? Refusal)?.message ?? "Tern couldn't make this change") + ". Nothing was changed.")) }
+    } catch { return .failure((error as? AgentRefusal) ?? AgentRefusal(((error as? Refusal)?.message ?? "\(appName) couldn't make this change") + ". Nothing was changed.")) }
   }
 
   /// Waits for a moment when the person isn't dragging and the drawing thread has let go, then runs `f` on the main thread.
@@ -38,7 +38,7 @@ final class AgentEdits {
       let (same, ready) = DispatchQueue.main.sync { (editor.engine === g, editor.complete && editor.texting == nil && !(NSApp.isActive && NSEvent.pressedMouseButtons != 0)) }
       guard same else { throw AgentRefusal("The person closed that file or switched to another. Nothing was changed.") }
       if ready { break }
-      if Date() > end { throw AgentRefusal("Tern is still loading this page, or the person is dragging or typing. Nothing was changed. Try again in a moment.") }
+      if Date() > end { throw AgentRefusal("\(appName) is still loading this page, or the person is dragging or typing. Nothing was changed. Try again in a moment.") }
       usleep(30_000)
     }
     // Without this the main thread could wait for a tile to finish drawing, which people feel as a stutter.
@@ -77,9 +77,9 @@ final class AgentEdits {
           if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
           results.append(r)
         } catch {
-          let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "Tern couldn't make this change (\(error))."
+          let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "\(appName) couldn't make this change (\(error))."
           throw AgentRefusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
-      } } } catch { return error as? AgentRefusal ?? AgentRefusal("Tern couldn't make this change. Nothing was changed.") }
+      } } } catch { return error as? AgentRefusal ?? AgentRefusal("\(appName) couldn't make this change. Nothing was changed.") }
       return nil }
     if let failed { settle(steps, dirty); return .failure(failed) }
     if let taken, !taken.isEmpty {
@@ -191,7 +191,7 @@ final class AgentEdits {
       guard type == "TEXT" else { throw AgentRefusal("\(AgentReads.type(type)) layers have no text to change.") }
       if let why = s.closed(n) { throw AgentRefusal(why + ".") }
       var m = try s.textModel(n); if let why = m.untouchable { throw AgentRefusal(why + ".") }
-      if !m.missingFonts.isEmpty { throw AgentRefusal("This text uses \(m.missingFonts.joined(separator: ", ")), which isn't installed on this Mac. Ask the person to install it, or to choose another font in Tern.") }
+      if !m.missingFonts.isEmpty { throw AgentRefusal("This text uses \(m.missingFonts.joined(separator: ", ")), which isn't installed on this Mac. Ask the person to install it, or to choose another font in \(appName).") }
       // Letters that stay keep their own styles; new ones take the style they are next to.
       let new = Array((a["text"] as? String ?? "").replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars), old = m.chars, head = zip(old, new).prefix { $0 == $1 }.count
       let tail = zip(old.dropFirst(head).reversed(), new.dropFirst(head).reversed()).prefix { $0 == $1 }.count, r = head..<(old.count - tail)
