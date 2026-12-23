@@ -223,7 +223,7 @@ final class Browser: NSObject {
   /// Brings a layer into view: a screen fills the view, a small layer keeps some of its surroundings.
   private func frame(_ n: Node) {
     let f = n.pageFrame, screen = n.parent.map { ["CANVAS", "SECTION"].contains($0.p.type) } ?? true
-    editor.canvas.fit(screen ? f : f.insetBy(dx: -max(f.width * 0.6, 160), dy: -max(f.height * 0.6, 120)))
+    editor.fitBeside(screen ? f : f.insetBy(dx: -max(f.width * 0.6, 160), dy: -max(f.height * 0.6, 120)))
   }
 
   // Search

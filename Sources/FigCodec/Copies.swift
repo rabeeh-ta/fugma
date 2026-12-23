@@ -53,8 +53,8 @@ extension Scene {
       return n.hasChildren && n.loaded && n.children.contains(where: uses) }
     // Large pages have hundreds of thousands of layers, so several cores look, each at some of the branches.
     var out: [Node] = [], tops = [page], deep = 0
-    while deep < 6, tops.count < 200 { deep += 1; var next: [Node] = []; for n in tops { if n.p.type == "INSTANCE" { next.append(n) } else if n.loaded { next += n.children } }; tops = next }
-    let lock = NSLock(), parts = min(tops.count, 64); guard parts > 0 else { return [] }
+    while deep < 8, tops.count < 2000 { deep += 1; var next: [Node] = []; for n in tops { if n.p.type == "INSTANCE" { next.append(n) } else if n.loaded { next += n.children } }; tops = next }
+    let lock = NSLock(), parts = min(tops.count, 256); guard parts > 0 else { return [] }
     DispatchQueue.concurrentPerform(iterations: parts) { c in
       var mine: [Node] = []
       for k in stride(from: c, to: tops.count, by: parts) { var todo = [tops[k]]; while let n = todo.popLast() { if n.p.type == "INSTANCE" { if uses(n) { mine.append(n) } } else if n.loaded { todo += n.children } } }
@@ -79,33 +79,39 @@ extension Scene {
   func follow(_ s: Step) throws {
     var mains = Set<Int>(); for (i, r) in s.records { mains.formUnion(self.mains(i, r)) }
     guard !mains.isEmpty else { return }
-    var roots: [Node] = []; for n in s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + [shown].compactMap({ $0 }) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
+    var roots: [Node] = []; for n in [shown].compactMap({ $0 }) + s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     let texts = Set(s.records.keys.filter { kind($0) == "TEXT" && changed($0).words })
-    var old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
+    // With many texts, each copy's list is read once instead of being searched for every one of them.
+    let keys = texts.count < 24 ? nil : Dictionary(try texts.map { (try key($0), [$0]) }, uniquingKeysWith: +), ids = keys == nil ? try texts.map { encoded(guid: try key($0)) } : []
+    // Replacing works on layers of its own beside the ones in the window: each copy is done once, on the page in the window if it is built there.
+    var seen = Set<Int>(), old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
     for r in roots {
-      var all = copies(of: mains, on: r); let many = all.count > 40, tied = many ? remembered() : [], keys = try texts.map { encoded(guid: try key($0)) }
-      s.hosts.reserveCapacity(s.hosts.count + all.count); for h in all { hold(h, s) }
+      var all = copies(of: mains, on: r); if !seen.isEmpty { all.removeAll { seen.contains($0.index) } }; let many = all.count > 40, tied = many ? remembered() : [], pulse = Memo.of(self)?.pulse
+      s.hosts.reserveCapacity(s.hosts.count + all.count); for h in all { hold(h, s); if roots.count > 1, h.loaded { seen.insert(h.index) } }
       if all.count > 300, r === shown, texts.isEmpty, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
       for h in all {
-      if texts.isEmpty || !says(h.index, keys) { let free = held?(h) == false && (doc.edits[h.index] == nil || many && !tied.contains(ObjectIdentifier(h))); try refresh(h, free: free, own: component(of: h).map { s.records[$0] != nil } ?? true, &old); continue }
-      let words = try wordy(h, texts), keep = words || doc.edits[h.index] != nil || held?(h) != false
-      try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
+        try pulse?(); if texts.isEmpty || keys == nil && !says(h.index, ids) { let free = held?(h) == false && (doc.edits[h.index] == nil || many && !tied.contains(ObjectIdentifier(h))); try refresh(h, free: free, own: component(of: h).map { s.records[$0] != nil } ?? true, &old); continue }
+        let words = try wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
+        try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
   /// Whether a record mentions any of these ids at all.
   private func says(_ i: Int, _ keys: [Data]) -> Bool {
     func look(_ b: UnsafeRawPointer?, _ n: Int) -> Bool { guard let b else { return false }; return keys.contains { k in k.withUnsafeBytes { memmem(b, n, $0.baseAddress!, $0.count) != nil } } }
     if let e = doc.edits[i] { return e.withUnsafeBytes { look($0.baseAddress, $0.count) } }; let r = doc.nodes[i]; return doc.message.withUnsafeBytes { look($0.baseAddress.map { $0 + r.lowerBound }, r.count) } }
   /// Whether a copy has its own arrangement of one of these texts, and not its own words.
-  private func wordy(_ h: Node, _ texts: Set<Int>) throws -> Bool {
+  private func wordy(_ h: Node, _ texts: Set<Int>, _ keys: [GUID: [Int]]?) throws -> Bool {
     let f = try own(h.index); guard let d = f["derivedSymbolData"] else { return false }; let set = f["componentPropAssignments"]
-    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
+    func free(_ i: Int) throws -> Bool { try !(load(i).refs ?? []).contains { r in r.field == "TEXT_DATA" && set?.range(of: encoded(guid: r.def)) != nil } }
+    if let keys { return try derived(f).contains { e in try e.path.last.flatMap { keys[$0] }?.contains(where: free) == true } }
+    return try texts.contains { i in try d.range(of: encoded(guid: key(i))) != nil && free(i) }
   }
   /// Copies that arranged this text for themselves, because they are narrower or styled differently, arrange it again.
   private func reword(_ h: Node, _ texts: Set<Int>, _ s: Step) throws {
     var mine = Set<[GUID]>(); for e in try derived(own(h.index)) where try parts("NodeChange", e.data).contains(where: { $0.name == "derivedTextData" }) { mine.insert(e.path) }
-    guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false
+    guard !mine.isEmpty else { return }; var todo = h.loaded ? h.children : [], hit = false, write: [([GUID], [String: Data?])] = []
     while let n = todo.popLast() { if n.loaded { todo += n.children }
-      if texts.contains(n.index), let at = try? spot(n), mine.contains(at.path) { note(h.index, s); if try !relay(n) { try relist(h.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } }; hit = true } }
+      if texts.contains(n.index), let at = try? spot(n), mine.contains(at.path) { hit = true; if (try? relay(n, into: { write.append(($1, $2)) })) != true { write.append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])) } } }
+    if hit { note(h.index, s); try relist(h.index) { _, b in for (path, ch) in write { try set(&b, path, ch) } } }
     if hit { try renew(h) }
   }
   /// Direct edits, outside a step, report here. `i` is a record that changed or got or lost a layer.

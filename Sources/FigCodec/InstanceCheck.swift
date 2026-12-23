@@ -87,6 +87,8 @@ public enum InstanceCheck {
     let mains = Set(scene.doc.edits.keys.filter { $0 < scene.doc.nodes.count && scene.kind($0) != "INSTANCE" }); try scene.export(from: zip, to: out)
     let z2 = try Archive(out), s2 = try Scene(FigDocument(canvas: z2.view("canvas.fig")!)); for w in want { guard let f = try s2.lookUp(w.id) else { say(false, "\(w.what): lost"); continue }; say(look(f.node) == w.look, "\(w.what): the same after reopening"); if look(f.node) != w.look { print("   ", w.look, "\n   ", look(f.node)) } }
     for m in mainLooks { let f = try s2.lookUp(m.0); say(f.map { look($0.node) } == m.1, "copy \(m.0) of a changed component is the same after reopening"); if let f, look(f.node) != m.1 { print("   ", m.1, "\n   ", look(f.node)) } }
+    // Later steps can change the same layers again, such as words that several variants share: what counts then is what the window shows in the end.
+    for id in Set(want.map(\.id) + mainLooks.map(\.0)).sorted() { let live = try scene.lookUp(id)?.node, new = try s2.lookUp(id)?.node; say(live.map(look) == new.map(look), "\(id): reopened as it was in the end") }
     var other = 0, extra = 0; for i in 0..<scene.doc.nodes.count where scene.doc.message[scene.doc.nodes[i]] != s2.doc.message[s2.doc.nodes[i]] { if scene.doc.edits[i] == nil { extra += 1; if scene.kind(i) != "INSTANCE" { other += 1 } } }
     say(other == 0 && s2.heads.count == scene.doc.nodes.count, "\(touched.count) copies and \(mains.count) component layers changed; \(extra) other copies lost outdated letters or outlines, nothing else differs")
     print(bad == 0 ? "all passed" : "\(bad) failed"); return bad == 0

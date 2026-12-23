@@ -141,10 +141,10 @@ extension Scene {
           case .text: let t = p.text ?? ""; changed = try old["textData"] != new["textData"] && old["textData"].flatMap { try fields("TextData", $0)["characters"] } != encoded(text: t); v = .text(t)
           case .component: let g = p.symbol; changed = try old["symbolData"].flatMap { try fields("SymbolData", $0)["symbolID"] } != g.map { encoded(guid: $0) }; v = g.flatMap { byGUID[$0] }.map(Value.component)
           default: changed = false; v = nil }
-        guard changed, let v, let n = s.props.values.first(where: { $0.node.index == i && !$0.node.insideInstance })?.node, let m = n.ancestor("SYMBOL"), let h = mainHome(n), let d = allDefs(m.index).first(where: { $0.id == r.def }), d.initial != v else { continue }
+        guard changed, let v, let n = s.props.values.first(where: { $0.node.index == i && !$0.node.insideInstance })?.node, let m = n.ancestor("SYMBOL"), let h = mainHome(n), let d = allDefs(m.index).first(where: { $0.id == r.def }), d.initial != v || r.field == LinkField.text.rawValue else { continue }
         todo.append((h, h === m ? d.id : d.up ?? d.id, v, i)) } }
     guard !todo.isEmpty else { return }
     let was = recorder; recorder = s; defer { recorder = was }
-    for t in todo { try initial(t.home.index, t.id, t.value, s); try? spread(t.value, names(of: t.id, t.home.index), t.home, except: t.layer) }
+    for t in todo { if allDefs(t.home.index).first(where: { $0.id == t.id })?.initial != t.value { try initial(t.home.index, t.id, t.value, s) }; try? spread(t.value, names(of: t.id, t.home.index), t.home, except: t.layer) }
   }
 }
