@@ -260,7 +260,7 @@ static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 
     window?.makeFirstResponder(self); if only != nil { onAdvance(); return }
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
     let p = pagePoint(e)
-    if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT", !n.insideInstance { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
+    if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = container(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount > 1 { selected = title; onSelect(title); fit(title.pageFrame); return }     // twice on a name goes there
     if title == nil, e.clickCount == 2, let n = hit(p, deep: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }

@@ -150,27 +150,27 @@ extension Scene {
     let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self)
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records {
-      let own = try rewrite("NodeChange", r.bytes, ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?])
+      let own = try rewrite("NodeChange", steady(r.bytes, r.head), ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?])
       out.layers.append(.init(bytes: try p.pack(own), head: r.head)) }
     var sets = Set<Int>(), k = 0
     while k < p.symbols.count {
       let i = p.symbols[k]; k += 1
       // A variant needs the set that names it, though not the other variants in it.
       if let q = byGUID[heads[i].parent], typeNames[heads[q].type] == "FRAME", try load(q).size != nil, sets.insert(q).inserted, try isSet(q) { out.components.append(.init(bytes: try p.pack(doc.bytes(q)), head: heads[q])) }
-      for j in family(i) { out.components.append(.init(bytes: try p.pack(doc.bytes(j)), head: heads[j])) }
+      for j in family(i) { out.components.append(.init(bytes: try p.pack(steady(doc.bytes(j), heads[j])), head: heads[j])) }
       guard out.components.count + out.layers.count < 40_000 else { throw Refusal(message: "That's too much to copy to another file at once") }
     }
     for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }
     for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
     return out
   }
-  private func isSet(_ i: Int) throws -> Bool {
+  func isSet(_ i: Int) throws -> Bool {
     guard let f = doc.schema.defs[doc.schema.index["NodeChange"]!].fields.first(where: { $0.name == "isStateGroup" }) else { return false }
     let d = doc.bytes(i), def = doc.schema.index["NodeChange"]!
     return try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); while true { let id = try r.varuint(); if id == 0 { return false }; if id == f.id { return try r.bool() }; try doc.schema.skip(doc.schema.field(def, id), &r) } }
   }
   /// The hidden page where files keep components that came from elsewhere. Made if there is none.
-  private func attic(_ s: Step) throws -> GUID {
+  func attic(_ s: Step) throws -> GUID {
     if let i = heads.indices.first(where: { heads[$0].name == "Internal Only Canvas" && typeNames[heads[$0].type] == "CANVAS" && doc.edits[$0]?.isEmpty != true }) { return heads[i].guid }
     let id = fresh(), root: GUID = 0, key = newOrders(inRecord: root, 1)[0], type = try typeID("CANVAS")
     var g = Writer(), ty = Writer(), nm = Writer(), one = Writer(); g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(type); nm.string("Internal Only Canvas"); one.float(1)
