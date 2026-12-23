@@ -25,9 +25,9 @@ func stylesTest(_ out: URL, _ zip: Archive, _ s: Scene, _ at: Int) throws {
 
   // Equal words are arranged once during one piece of work, but a list, a list with gaps and a trimmed text aren't equal to a plain one.
   try s.shelved { var m = TextModel(); m.replace(0..<0, with: "one\ntwo", style: 0); m.base = try s.textModel(texts[0]).base; m.autoSize = 1
-    var list = m; for i in list.paras.indices { list.paras[i].kind = 2 }; var wide = list; wide.listGap = 30; var trim = m; trim.snug = true
+    var list = m; for i in list.paras.indices { list.paras[i].kind = 2; list.paras[i].level = 1 }; var wide = list; wide.listGap = 30; var trim = m; trim.snug = true
     let all = [m, list, wide, trim], l = all.map { s.laid($0)?.size ?? .zero }, alone = all.map { TextLayout($0)?.size ?? .zero }
-    check("lists aren't taken for plain text", l == alone && l[1].width > l[0].width && l[2].height > l[1].height && l[3].height < l[0].height) }
+    check("equal texts share a layout, others don't", l == alone); check("a list is laid out as a list", l[1].width > l[0].width && l[2].height > l[1].height && l[3].height < l[0].height); if bad > 0 { print("   sizes", l, alone) } }
 
   // Lists, links, letter case, lines and cutting off, on texts with and without a shared style.
   var said: [Int: (paras: [TextParagraph], looks: [TextStyle], most: Int)] = [:]

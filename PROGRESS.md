@@ -1,21 +1,21 @@
 # Fugma progress
 
-**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 22:15.
+**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 24 December, 00:55.
 
-## Being built now
-| Part | For | State |
+## Went in on the night of 23 to 24 December
+All tested without a visible window, together with everything else. None of it was tried with a real mouse yet.
+
+| Part | For | Good to know |
 |---|---|---|
-| Command panel, find and replace | Browsing | Built, in testing |
-| Notes left on designs, layout grids, rulers and guides | Browsing | Built, in testing |
-| Rules for resizing, images, scaling | The designer | Built, in testing |
-| Making components, variants and their properties | The designer | Built; copies with their own words get stretched, being fixed before anything goes in |
-| Shared styles, lists and links in text | The designer | Built, goes in with the version after that |
-| Light and dark versions, variables | Browsing and making | Being built |
-| Prototype links, and motion while playing | The designer | Being built |
-| Pen tool, points, combining shapes | The designer | Being built |
-| Speed of the new tools: replacing fonts, resizing components, scaling | Everyone | Being built |
-
-Each part goes in only after it was tried in the real app, together with everything else.
+| Command panel (⌘K), find and replace (⌥⌘F) | Browsing | |
+| Notes, layout grids, rulers and guides | Browsing | |
+| Rules for resizing, images, scaling | The designer | |
+| Components, variants and their properties | The designer | Changing the words of a copy inside another copy does not resize the outer one yet |
+| Shared styles, lists and links in text | The designer | |
+| Light and dark versions (M), variables (⇧M) | Browsing and making | Changing a variable can hold the app for up to 60 ms |
+| Pen tool, points, combining shapes | The designer | Lines with a hand-drawn look can be resized, but not changed point by point |
+| Prototype links, and motion while playing | The designer | Some clicks while playing still pause for 30 to 90 ms |
+| Speed of the new tools | Everyone | 1.6 to 3 times faster. A font on the fullest page still takes 7 to 9 s |
 
 ## Done on 23 December
 | Part | State | In your app |
@@ -39,7 +39,7 @@ Each part goes in only after it was tried in the real app, together with everyth
 | Faster SVG and PDF export | Done; tested without the window, only partly in the real app | Yes |
 
 ## Next
-1. The parts above, tested one by one.
+1. The parts above, tried with a real mouse and compared with how Figma behaves.
 2. A saved file tried in Figma. If that fails, it comes before any new tool.
 3. SSH setup, together.
 4. Last: the download on GitHub and the website.
