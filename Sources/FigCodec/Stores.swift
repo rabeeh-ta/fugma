@@ -6,7 +6,7 @@ final class Stores: @unchecked Sendable {
   let images = NSCache<NSString, CGImage>(), softs = NSCache<NSString, Painter.Soft>(), leans = NSCache<NSString, Painter.Lean>()
   private let lock = os_unfair_lock_t.allocate(capacity: 1), state = NSCondition()
   private var paths: [Int: CGPath] = [:], letters: [Int: Painter.Strokes] = [:], glasses: [UInt64: Painter.Glass] = [:], making = Set<NSString>()
-  init() { lock.initialize(to: os_unfair_lock()); images.totalCostLimit = 96 << 20; softs.totalCostLimit = 48 << 20; leans.totalCostLimit = 24 << 20 }
+  init() { lock.initialize(to: os_unfair_lock()); images.totalCostLimit = Backed.on ? 320 << 20 : 96 << 20; softs.totalCostLimit = 48 << 20; leans.totalCostLimit = 24 << 20 }
   deinit { lock.deallocate() }
   @inline(__always) private func locked<T>(_ f: () -> T) -> T { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; return f() }
 
@@ -73,5 +73,25 @@ extension Node {
     if clips { return true }
     for k in children where k.p.visible != false && k.hasChildren && !k.clips { if !k.settle(pause) { return false } }
     return true
+  }
+}
+
+/// Pixels of decoded pictures, held in files that have no name and go away by themselves. The Mac writes them out and forgets them when memory is short,
+/// and reads them back when they are drawn again, which is many times faster than decoding.
+enum Backed {
+  /// Not when the disk is nearly full.
+  static let on: Bool = { ((try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity ?? 0) > 3 << 30 }()
+  static let least = 256 << 10
+  static func copy(_ i: CGImage, _ space: CGColorSpace) -> CGImage? {
+    let row = (i.width * 4 + 63) / 64 * 64, n = row * i.height; guard on, n >= least else { return nil }
+    var name = Array((NSTemporaryDirectory() + "tern-XXXXXXXX").utf8CString); let f = mkstemp(&name); guard f >= 0 else { return nil }; unlink(name); defer { close(f) }
+    // Space is claimed now: a full disk must be noticed here, not while drawing.
+    var claim = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: off_t(n), fst_bytesalloc: 0)
+    guard fcntl(f, F_PREALLOCATE, &claim) != -1, ftruncate(f, off_t(n)) == 0, let p = mmap(nil, n, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0), p != MAP_FAILED else { return nil }
+    let solid = [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(i.alphaInfo), info = CGBitmapInfo.byteOrder32Little.rawValue | (solid ? CGImageAlphaInfo.noneSkipFirst : .premultipliedFirst).rawValue
+    guard let c = CGContext(data: p, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: row, space: space, bitmapInfo: info) else { munmap(p, n); return nil }
+    c.setBlendMode(.copy); c.interpolationQuality = .none; c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)); c.flush()
+    guard let d = CGDataProvider(dataInfo: nil, data: p, size: n, releaseData: { _, p, n in munmap(UnsafeMutableRawPointer(mutating: p), n) }) else { munmap(p, n); return nil }
+    return CGImage(width: i.width, height: i.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: space, bitmapInfo: CGBitmapInfo(rawValue: info), provider: d, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
   }
 }

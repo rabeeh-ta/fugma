@@ -75,7 +75,7 @@ public final class Painter {
   }
 
   func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
-    let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, adjust: adjust)
+    let r = ImageRequest(name: name, side: pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048, adjust: adjust)
     if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
     if let i = images.object(forKey: r.key) { job.held[r] = i; return i }
     job.missing.insert(r); return nil
@@ -102,6 +102,7 @@ public final class Painter {
     guard let d = try? archive.view("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
       var i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
     if let v = r.adjust { i = adjusted(i, v) }
+    i = Backed.copy(i, space) ?? i
     images.setObject(i, forKey: r.key, cost: i.bytesPerRow * i.height); return i
   }
   static let blends: [Int: CGBlendMode] = [2: .darken, 3: .multiply, 4: .plusDarker, 5: .colorBurn, 6: .lighten, 7: .screen, 8: .plusLighter, 9: .colorDodge, 10: .overlay,
@@ -110,7 +111,8 @@ public final class Painter {
   func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor { CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])! }
 
   func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize) {
-    if measuring { timed("fill \(paints.first?.type ?? -1)") { measuring = false; fill(c, shape, evenOdd, paints, size); measuring = true }; return }
+    if measuring { let t = DispatchTime.now().uptimeNanoseconds; defer { if DispatchTime.now().uptimeNanoseconds - t > 1_000_000 { var n = 0; shape.applyWithBlock { _ in n += 1 }; costs["outline of \(n) parts, \(shape.boundingBox.applying(c.ctm).integral.size)", default: 0] += Double(DispatchTime.now().uptimeNanoseconds - t) / 1e9 } }
+      timed("fill \(paints.first?.type ?? -1)") { measuring = false; fill(c, shape, evenOdd, paints, size); measuring = true }; return }
     if job.hurry, !job.missing.isEmpty, !paints.contains(where: { $0.type == 5 }) { return }   // this picture will be drawn again
     for p in paints where p.visible && p.opacity > 0 {
       c.saveGState(); defer { c.restoreGState() }
@@ -152,12 +154,11 @@ public final class Painter {
     if let pause = job.pause, !pause() { job.cancelled = true; return }
     let p = n.p
     guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
+    // Most layers of a page are too small or lie elsewhere: find out before touching the canvas.
+    let size = p.size ?? .zero, page = p.type == "CANVAS", t = p.transform ?? .identity, m = c.ctm, px = sqrt(abs((m.a * m.d - m.b * m.c) * (t.a * t.d - t.b * t.c)))
+    if !page, max(size.width, size.height) * px < 0.75 || !c.boundingBoxOfClipPath.intersects(n.extent.applying(t)) { return }
     c.saveGState(); defer { c.restoreGState() }
-    if let t = p.transform { c.concatenate(t) }
-    let size = p.size ?? .zero, page = p.type == "CANVAS"
-    if !page, !c.boundingBoxOfClipPath.intersects(n.extent) { return }
-    let ctm = c.ctm, px = sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
-    if !page, max(size.width, size.height) * px < 0.75 { return }
+    c.concatenate(t)
     drawn += 1; job.trail.append(n); defer { job.trail.removeLast() }
     if let b = Self.blends[p.blend ?? 0] { c.setBlendMode(b) }
     let group = (p.opacity ?? 1) < 1 || Self.blends[p.blend ?? 0] != nil

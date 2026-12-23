@@ -24,8 +24,8 @@ public final class Engine: @unchecked Sendable {
     loader.maxConcurrentOperationCount = Painter.decoders; loader.qualityOfService = .userInitiated
     let t = Thread { [weak self] in while let job = self?.nextJob() { autoreleasepool { self?.turn(job) } } }
     t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()
-    for _ in 0..<max(Self.painters, 1) {
-      let mine = Painter(sharing: painter), t = Thread { [weak self] in while let q = self?.nextSquare() { autoreleasepool { self?.draw(q, mine) } } }
+    for k in 0..<max(Self.painters, 1) {
+      let mine = Painter(sharing: painter), t = Thread { [weak self] in while let q = self?.nextSquare(k < 2) { autoreleasepool { self?.draw(q, mine) } } }
       t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()
     }
   }
@@ -39,10 +39,11 @@ public final class Engine: @unchecked Sendable {
     let job = later.removeFirst().job; builder = true
     return { [self] in let t = Date(); job(); let d = Date().timeIntervalSince(t); lock.lock(); let before = spent; spent += d; if before < Self.buildTurn, spent >= Self.buildTurn { lock.broadcast() }; lock.unlock() }
   }
-  private func nextSquare() -> Square? {
+  /// Preparations are left to two threads, so that what comes into view meanwhile finds free ones.
+  private func nextSquare(_ prepares: Bool) -> Square? {
     lock.lock(); defer { lock.unlock() }
     while !stopped {
-      if let q = squares.first {
+      if let q = squares.first, prepares || q.rank < Self.ahead {
         if later.isEmpty && !builder { return squares.removeFirst() }
         if q.rank < Self.ahead, spent >= Self.buildTurn { turns += 1; if turns >= Self.painters { turns = 0; spent = 0 }; return squares.removeFirst() }
       }
