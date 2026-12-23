@@ -123,15 +123,26 @@ func scaleTest(_ scene: Scene, _ zip: Archive, _ page: Int, _ most: Int) throws 
   let painter = Painter(scene, zip), p = try scene.page(page); var l: [Node] = [], seen: [String: Int] = [:]
   func go(_ n: Node, _ deep: Int) { for k in n.children where k.p.visible != false && deep < 7 { let t = k.p.type ?? "", z = k.p.size ?? .zero
     if z.width > 8, z.height > 8, z.width < 900, z.height < 900, seen[t, default: 0] < most, scene.unscalable(k) == nil, !scene.holdsMain(k.index) { seen[t, default: 0] += 1; l.append(k) } else if !k.insideInstance, k.p.type != "INSTANCE" { go(k, deep + 1) } } }
-  go(p, 0); var ok = 0, bad = 0, refused = 0, worst = 0.0, slow = 0.0, layers = 0; print("layers", seen)
+  go(p, 0); var empty = 0, ok = 0, bad = 0, refused = 0, worst = 0.0, slow = 0.0, layers = 0; print("layers", seen)
   for n in l { try autoreleasepool {
     let i = n.index, before = painter.picture(n, scale: 1.5), parent = n.parent!, others = parent.children.filter { $0 !== n }.map { $0.p.transform }, old = scene.doc.edits, count = scene.family(size: i)
     do { let t = Date(), (s, new) = try scene.scale([n], by: 1.5, about: n.pageFrame.origin), took = Date().timeIntervalSince(t) * 1000; if took > slow { slow = took; layers = count }
       // Drawn alone, so what is beside it in a frame that arranges doesn't matter.
       let far = farApart(before, painter.picture(new[0], scale: 1)), good = (far?.0 ?? 1) < 0.004 && (far?.1 ?? 1) < 0.004; worst = max(worst, far?.0 ?? 0)
+      if let b = before, let c = CGContext(data: nil, width: b.width, height: b.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), farApart(b, c.makeImage())?.0 == 0 { empty += 1 }
       _ = scene.revert(s, zip); let same = scene.doc.edits == old && parent.children.contains { $0 === n } && zip2(others, parent.children.filter { $0 !== n }.map { $0.p.transform })
       if good, same { ok += 1 } else { bad += 1; print("FAIL #\(i) \(n.p.type ?? "") undone \(same) apart \(far.map { "\($0)" } ?? "another size: \(before.map { "\($0.width)x\($0.height)" } ?? "-") \(painter.picture(n, scale: 1.5).map { "\($0.width)x\($0.height)" } ?? "-")")") }
     } catch let r as Refusal { refused += 1; print("refused #\(i): \(r.message)"); if scene.doc.edits != old { bad += 1; print("FAIL left something behind") } } } }
-  print(ok, "passed,", bad, "failed,", refused, "refused, worst difference", worst, String(format: "slowest %.1f ms for %d layers", slow, layers))
+  // Copies and frames resized and put back.
+  var sized = 0, moved = 0, slowest = 0.0
+  for n in l where ["INSTANCE", "FRAME"].contains(n.p.type ?? "") && !n.isGroup && n.p.stack != 3 && !scene.seated(n) { let old = scene.doc.edits, z = n.p.size!, was = n.children.map { ($0.p.transform, $0.p.size) }, t = Date()
+    func now() -> [(CGAffineTransform?, CGSize?)] { n.children.map { ($0.p.transform, $0.p.size) } }; func same(_ a: [(CGAffineTransform?, CGSize?)], _ b: [(CGAffineTransform?, CGSize?)]) -> Bool { a.count == b.count && Swift.zip(a, b).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 } }
+    guard let s = try? scene.change([(n, [.resize(CGSize(width: z.width * 1.25, height: z.height * 1.25))])]) else { continue }
+    slowest = max(slowest, Date().timeIntervalSince(t) * 1000); sized += 1; if !same(was, now()) { moved += 1 }; if n.p.size == z { bad += 1; print("FAIL #\(n.index) kept its size") }; _ = scene.revert(s, zip)
+    if scene.doc.edits != old || n.p.size != z || !same(was, now()) { bad += 1; print("FAIL #\(n.index) \(n.p.type ?? "") isn't as it was") } }
+  print(String(format: "%d copies and frames resized, layers followed in %d, slowest %.1f ms", sized, moved, slowest))
+  // Whole screens, for the time it takes.
+  var most = (0.0, 0); for n in p.children.prefix(40) where scene.unscalable(n) == nil { let c = scene.family(size: n.index), old = scene.doc.edits, t = Date(); if let (s, _) = try? scene.scale([n], by: 1.5, about: .zero) { let took = Date().timeIntervalSince(t) * 1000; if took > most.0 { most = (took, c) }; _ = scene.revert(s, zip); if scene.doc.edits != old { bad += 1; print("FAIL a screen left something behind") } } }
+  print(String(format: "slowest screen %.1f ms for %d layers", most.0, most.1)); print(ok, "passed,", bad, "failed,", refused, "refused,", empty, "drew nothing or only white, worst difference", worst, String(format: "slowest %.1f ms for %d layers", slow, layers))
 }
 private func zip2(_ a: [CGAffineTransform?], _ b: [CGAffineTransform?]) -> Bool { a.count == b.count && Swift.zip(a, b).allSatisfy { x, y in guard let x, let y else { return x == nil && y == nil }; return abs(x.tx - y.tx) < 0.001 && abs(x.ty - y.ty) < 0.001 } }

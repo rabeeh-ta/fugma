@@ -58,6 +58,9 @@ extension Driver {
       guard let n = c.selected else { break }
       let f = n.p.fills?.last, t = f?.transform ?? .identity; log += "shape: hold \(n.hold(0)),\(n.hold(1)) proportions \(n.proportions.map { "\($0.width):\($0.height)" } ?? "free") smoothing \(n.p.smoothing ?? 0) dash \(n.p.dash ?? []) side \(n.p.strokeAlign ?? 1) stroke \(n.p.strokeWeight ?? 0) radii \(n.p.radii ?? []) text \(n.p.fontSize ?? 0)"
       log += " fill \(f?.type ?? -1) mode \(f?.scaleMode ?? -1) \(f?.image?.prefix(6) ?? "") crop \([t.a, t.b, t.c, t.d, t.tx, t.ty].map { Field.text(Double($0)) }) adjust \(f?.adjust?.map { Field.text(Double($0)) } ?? []) pictures added \(e.engine?.archive.added.count ?? 0)\n"
+    case "copyhere":     // copyhere n : the n-th component copy of the page with layers inside that isn't arranged by its frame
+      var l: [Node] = []; func go(_ n: Node) { for k in n.children where k.p.visible != false { if k.p.type == "INSTANCE" { if k.children.count > 1, c.canResize(k), e.engine?.scene.seated(k) == false { l.append(k) } } else { go(k) } } }
+      e.engine?.sync { c.page.map(go) }; if let i = Int(w[1]), l.indices.contains(i) { c.selected = l[i]; e.reveal(l[i]); e.fill(l[i]); c.fit(l[i].pageFrame.insetBy(dx: -80, dy: -80)) }; log += "\(l.count) such copies\n"
     case "redo": e.redoEdit()
     case "undo": e.undoEdit()
     case "pastehere": e.paste(nil)
