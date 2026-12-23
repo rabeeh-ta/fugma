@@ -18,7 +18,7 @@ extension Painter {
     guard let g = n.p.strokeGeo, !g.isEmpty, let l = n.p.strokes, l.contains(where: { $0.visible && $0.opacity > 0 }) else { return }
     c.saveGState(); defer { c.restoreGState() }
     if let s = borderSide(n) { c.addPath(s.path); c.clip(using: s.rule) }
-    for q in g { if let s = path(n, q) { fill(c, s, q.evenOdd, l, n.p.size ?? .zero, heavy: heavy(q)) } }
+    for q in g { if let s = lean(q, n, c) { fill(c, s, q.evenOdd, l, n.p.size ?? .zero) } }
   }
   /// The same as an outline, for the shadow it casts.
   func borderShape(_ n: Node, _ s: CGPath) -> CGPath { borderSide(n).map { s.intersection($0.path, using: $0.rule) } ?? s }

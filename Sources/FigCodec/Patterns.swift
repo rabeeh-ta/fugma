@@ -31,13 +31,23 @@ struct Weave {
 }
 
 extension Painter {
+  /// The layer to repeat. A square drawn from copies must not touch the document, so it asks for a copy of this one too.
+  private func source(_ g: GUID) -> Node? {
+    if let get = job.source {
+      if job.sources[g] == nil { job.sources[g] = get(g) }     // the job holds on to the layer itself: its copy asks it for its contents
+      return job.sources[g]?.copy
+    }
+    return patternSource(g)
+  }
+  /// Only while holding the document.
+  func patternSource(_ g: GUID) -> Node? { guard let i = scene.byGUID[g], let n = try? scene.layer(i) else { return nil }; n.p.visible = true; return n }
   /// Fills the clipped area with copies of another layer. The clip is already set to the layer's outline.
   func pattern(_ p: Paint, _ size: CGSize, _ c: CGContext) {
-    guard let w = p.pattern, let i = scene.byGUID[w.source], !job.weaving.contains(w.source), job.weaving.count < 4, let n = try? scene.layer(i) else { skipped["pattern without its layer", default: 0] += 1; return }
+    guard let w = p.pattern, !job.weaving.contains(w.source), job.weaving.count < 4, let n = source(w.source) else { skipped["pattern without its layer", default: 0] += 1; return }
     let box = CGRect(origin: .zero, size: n.p.size ?? .zero).applying(n.p.transform ?? .identity)
     let area = c.boundingBoxOfClipPath, m = c.ctm, px = sqrt(abs(m.a * m.d - m.b * m.c))
     guard let g = Weave(w, box.size, p.scale, over: size), !area.isNull, !area.isEmpty, px > 0 else { return }
-    n.p.visible = true; job.weaving.append(w.source); defer { job.weaving.removeLast() }
+    let trail = job.trail; job.trail = []; job.weaving.append(w.source); defer { job.weaving.removeLast(); job.trail = trail }
     let spills = n.hasChildren && !n.clips || !(n.p.effects ?? []).isEmpty
     func lay(_ c: CGContext, _ r: CGRect) {
       for y in g.rows(r) { for x in g.columns(r) where !job.cancelled {
@@ -58,14 +68,14 @@ extension Painter {
   }
   /// Remembers which layers show copies of others, so they are redrawn when those change.
   func weaves(_ n: Node) {
-    for p in (n.p.fills ?? []) + (n.p.strokes ?? []) where p.type == 8 { if let g = p.pattern?.source { woven[ObjectIdentifier(n)] = Woven(node: n, source: g) } }
+    for p in (n.p.fills ?? []) + (n.p.strokes ?? []) where p.type == 8 { if let g = p.pattern?.source { stores.note(Woven(node: n, source: g), n.serial) } }
   }
   struct Woven { weak var node: Node?; let source: GUID }
   /// `r` and every layer that shows a copy of something in it.
   func woven(_ r: CGRect) -> CGRect {
-    if woven.isEmpty { return r }
+    let all = stores.wovens(); if all.isEmpty { return r }
     var out = r
-    for w in woven.values { guard let n = w.node, var i = scene.byGUID[w.source], let s = (try? scene.load(i))?.size else { continue }
+    for w in all { guard let n = w.node, var i = scene.byGUID[w.source], let s = (try? scene.load(i))?.size else { continue }
       var f = CGRect(origin: .zero, size: s), depth = 0
       while depth < 64, let p = try? scene.load(i) { if let t = p.transform { f = f.applying(t) }; guard let up = scene.byGUID[scene.heads[i].parent] else { break }; i = up; depth += 1 }
       if f.intersects(r) { out = out.union(n.pageFrame) } }
@@ -118,5 +128,22 @@ extension Scene {
     for (n, d) in [("type", u(type)), ("scale", f(1.5)), ("sourceNodeId", u(Int(g >> 32), Int(g & 0xffffffff))), ("patternSpacing", f(0.25, 0.5)), ("patternTileType", u(2)), ("horizontalAlignment", u(1)), ("verticalAlignment", u(2))] {
       guard let q = s.defs[i].fields.first(where: { $0.name == n }) else { return nil }; w.uint(q.id); w.d.append(d) }
     w.uint(0); return w.d
+  }
+}
+extension Engine {
+  /// A layer filled with copies of a frame that holds others, drawn by the square threads and by one thread: the pixels have to be the same.
+  public func patternsMatch() throws -> Bool {
+    let page: Node = try sync {
+      let real = try scene.page(0), src = try scene.create("FRAME", name: "Copy me", in: real, frame: CGRect(x: 9000, y: 9000, width: 60, height: 40)); try scene.edit(src, .fill([1, 0, 0, 1]))
+      let dot = try scene.create("ELLIPSE", name: "Inside", in: src, frame: CGRect(x: 10, y: 5, width: 30, height: 20)); try scene.edit(dot, .fill([0, 0, 1, 1]))
+      func over(_ gap: CGFloat, _ x: CGFloat) -> Node { let w = Pattern(); w.source = scene.heads[src.index].guid; w.gap = CGPoint(x: gap, y: gap); w.kind = 1; var p = Paint(); p.type = 8; p.pattern = w; p.opacity = 0.7
+        var d = PropsData(); d.type = "RECTANGLE"; d.size = CGSize(width: 240, height: 400); d.transform = CGAffineTransform(translationX: x, y: 3.3); d.fills = [p]; return Node(Props(d), 0) }
+      var q = PropsData(); q.type = "CANVAS"; q.background = [1, 1, 1, 1]; let pg = Node(Props(q), 0); pg.children = [over(0.5, 4.4), over(0, 260.2)]; return pg }
+    let r = CGRect(x: 0, y: 0, width: 512, height: 512), want = sync { painter.render(page, r, scale: 1)?.dataProvider?.data as Data? }
+    let all = DispatchGroup(), l = NSLock(); var same = 0
+    for _ in 0..<40 { all.enter(); tile(page, r, scale: 1, live: { true }) { if case .final(let im) = $0 { let ok = (im.dataProvider?.data as Data?) == want; l.lock(); if ok { same += 1 }; l.unlock(); all.leave() } else if case .cancelled = $0 { all.leave() } } }
+    guard all.wait(timeout: .now() + 20) == .success, let want else { return false }
+    let blue = stride(from: 0, to: want.count - 4, by: 4).contains { want[$0] > 200 && want[$0 + 2] < 100 }     // the frame's contents are there at all
+    return same == 40 && blue
   }
 }

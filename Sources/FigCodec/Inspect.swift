@@ -127,7 +127,7 @@ public final class StripPicture {
   /// Draws the next strip. False when the picture is finished.
   public func step(_ rows: Int = 96) -> Bool {
     let n = min(rows, height - y); guard n > 0 else { return false }
-    let kept = painter.paths; defer { painter.paths = kept }
+    let kept = painter.stores.allPaths; defer { painter.stores.allPaths = kept }
     c.saveGState(); c.clip(to: CGRect(x: 0, y: height - y - n, width: width, height: n))
     c.translateBy(x: 0, y: CGFloat(height)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -box.minX, y: -box.minY)
     if let up = node.parent?.toPage { c.concatenate(up) }

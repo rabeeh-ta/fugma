@@ -56,7 +56,7 @@ extension Painter {
     let inside = bordered { _ in }, centre = bordered { $0.strokeAlign = 0 }, outside = bordered { $0.strokeAlign = 2 }
     out.append(("stroke inside, centred and outside", inside(33, 50)[0] == 0 && inside(28, 50)[0] == 255 && centre(29, 50)[0] == 0 && centre(33, 50)[0] == 255 && outside(27, 50)[0] == 0 && outside(31, 50)[0] == 255))
     // A stored outline reaches a full border width to both sides, whatever side the border is on.
-    painter.paths[-7] = CGPath(rect: CGRect(origin: .zero, size: mid.size), transform: nil).copy(strokingWithWidth: 8, lineCap: .butt, lineJoin: .miter, miterLimit: 4); defer { painter.paths[-7] = nil }
+    painter.stores.allPaths[-7] = CGPath(rect: CGRect(origin: .zero, size: mid.size), transform: nil).copy(strokingWithWidth: 8, lineCap: .butt, lineJoin: .miter, miterLimit: 4); defer { painter.stores.allPaths[-7] = nil }
     let stored: (inout PropsData) -> Void = { var g = PathRef(); g.blob = -7; $0.strokeGeo = [g] }
     let within = bordered { stored(&$0); $0.strokeAlign = 1 }, beyond = bordered { stored(&$0); $0.strokeAlign = 2 }, bare = bordered { stored(&$0); $0.strokeAlign = 1; $0.fills = []; $0.effects = [effect(1, 0) { $0.offset = CGPoint(x: 0, y: 20) }] }
     out.append(("stored outline of a border inside and outside", within(33, 50)[0] == 0 && within(28, 50)[0] == 255 && beyond(27, 50)[0] == 0 && beyond(31, 50)[0] == 255))

@@ -38,14 +38,14 @@ final class Harness {
   }
   func finish() {
     let w = waits.sorted()
-    print(String(format: "fully drawn: %.0f ms, tiles: %d, asked for: %d, drafts: %d, footprint: %d MB", now, tiles.count, asked, drafts, footprint() >> 20))
+    print(String(format: "everything showing: %.0f ms", shown ?? 0)); print(String(format: "fully drawn: %.0f ms, tiles: %d, asked for: %d, drafts: %d, footprint: %d MB", now, tiles.count, asked, drafts, footprint() >> 20))
     if !w.isEmpty { print(String(format: "main thread waits: %d, total %.0f ms, median %.2f ms, 99%% %.1f ms, longest %.1f ms", w.count, w.reduce(0, +), w[w.count / 2], w[w.count * 99 / 100], w.last!)) }
     if ProcessInfo.processInfo.environment["FIG_SUM"] != nil {   // one checksum over the pixels of every tile
       var h: UInt64 = 14695981039346656037
       for k in tiles.keys.sorted(by: { ($0.y, $0.x) < ($1.y, $1.x) }) { for b in tiles[k]!.dataProvider!.data! as Data { h = (h ^ UInt64(b)) &* 1099511628211 } }
       print("pixels:", String(h, radix: 16))
     }
-    exit(0)
+    Kept.settle(); exit(0)
   }
   func open(_ n: Int, probe: Bool) throws -> Never {
     print(String(format: "file read: %.0f ms", now))
@@ -55,7 +55,7 @@ final class Harness {
       DispatchQueue.main.async { [self] in
         let zoom = min(max(min((view.width - 80) / all.width, (view.height - 80) / all.height), 0.003), 4)
         visible = CGRect(x: all.midX - view.width / 2 / zoom, y: all.midY - view.height / 2 / zoom, width: view.width / zoom, height: view.height / zoom)
-        s = 512 / pow(2, ceil(log2(zoom * 2) - 0.25)); fitted = true; refresh()
+        s = CanvasLevel.size(CanvasLevel.level(zoom * 2)); fitted = true; refresh()
         var built: [Int: Node] = [:]
         for k in ids.indices { e.run(urgent: false) { [self] in let n = try? e.scene.layer(ids[k])
           DispatchQueue.main.async { [self] in
