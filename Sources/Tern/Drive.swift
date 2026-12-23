@@ -20,8 +20,13 @@ final class Driver {
     if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { send(e) }
   }
   static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "l": (37, "l"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
-    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "n": (45, "n"), "p": (35, "p"), "b": (11, "b"), "w": (13, "w"), "t": (17, "t"), "\\": (42, "\\"), "?": (44, "?"), "pageup": (116, "\u{F72C}"), "pagedown": (121, "\u{F72D}")]
+    "1": (18, "1"), "2": (19, "2"), "0": (29, "0"), "=": (24, "="), "-": (27, "-"), "]": (30, "]"), "[": (33, "["), "v": (9, "v"), "h": (4, "h"), "a": (0, "a"), "d": (2, "d"), "z": (6, "z"), "f": (3, "f"), "r": (15, "r"), "o": (31, "o"), "g": (5, "g"), "c": (8, "c"), "x": (7, "x"), "s": (1, "s"), "n": (45, "n"), "p": (35, "p"), "b": (11, "b"), "w": (13, "w"), "t": (17, "t"), "\\": (42, "\\"), "k": (40, "k"), "e": (14, "e"), "/": (44, "/"), ",": (43, ","), "?": (44, "?"), "pageup": (116, "\u{F72C}"), "pagedown": (121, "\u{F72D}")]
+  /// A key press as the keyboard makes it. Made up by hand, ⌘K would also find the menu item for ⇧⌘K.
+  static func press(_ k: String, _ f: NSEvent.ModifierFlags) -> NSEvent? {
+    guard let c = codes[k], let g = CGEvent(keyboardEventSource: nil, virtualKey: c.0, keyDown: true) else { return nil }
+    g.flags = CGEventFlags(rawValue: UInt64(f.rawValue)); return NSEvent(cgEvent: g) }
   func key(_ k: String, _ f: NSEvent.ModifierFlags) {
+    if Self.hidden, f.contains(.command), let e = Self.press(k, f) { send(e); return }
     let c = Self.codes[k] ?? (0xFFFF, k)
     // Shifted shortcuts come from the system itself, which works out the characters just as it does for a keyboard.
     if !Self.hidden, f.contains(.shift), f.contains(.command), c.0 != 0xFFFF {

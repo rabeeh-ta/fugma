@@ -97,3 +97,8 @@ extension Driver {
     return 0.3
   }
 }
+
+/// For hidden tests: alerts and file choosers are never shown, and count as cancelled.
+final class QuietApp: NSApplication {
+  override func runModal(for w: NSWindow) -> NSApplication.ModalResponse { Driver.asked += 1; w.orderOut(nil); return .cancel }
+}
