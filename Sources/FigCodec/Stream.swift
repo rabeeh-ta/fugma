@@ -1,5 +1,6 @@
 import Foundation
 import CZstd
+import zlib
 
 /// Writing a design out in small pieces, so exporting needs almost no memory of its own.
 extension FigDocument {
@@ -52,21 +53,10 @@ extension FigDocument {
 
 /// The checksum used in archives, taken a piece at a time.
 struct Checksum {
-  private var v = ~UInt32(0)
-  // Eight tables, so eight bytes are taken at once.
-  private static let t: [UInt32] = {
-    var t: [UInt32] = []
-    for i in 0..<256 { var c = UInt32(i); for _ in 0..<8 { c = c & 1 == 1 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }; t.append(c) }
-    for k in 1..<8 { for i in 0..<256 { let p: UInt32 = t[(k - 1) * 256 + i]; t.append(t[Int(p & 255)] ^ (p >> 8)) } }
-    return t }()
-  var value: Int { Int(~v) }
+  private var v: uLong = 0; private(set) var count = 0
+  var value: Int { Int(v) }
   mutating func add(_ d: Data) { d.withUnsafeBytes { add($0) } }
-  mutating func add(_ b: UnsafeRawBufferPointer) {
-    var c = v, i = 0; let n = b.count
-    Self.t.withUnsafeBufferPointer { t in
-      while i + 8 <= n { let a = b.loadUnaligned(fromByteOffset: i, as: UInt32.self) ^ c, d = b.loadUnaligned(fromByteOffset: i + 4, as: UInt32.self)
-        c = 0; for k in 0..<4 { let s = UInt32(k * 8); c ^= t[(7 - k) * 256 + Int((a >> s) & 255)] ^ t[(3 - k) * 256 + Int((d >> s) & 255)] }
-        i += 8 }
-      while i < n { c = t[Int((c ^ UInt32(b[i])) & 255)] ^ (c >> 8); i += 1 } }
-    v = c }
+  mutating func add(_ b: UnsafeRawBufferPointer) { guard let p = b.baseAddress, b.count > 0 else { return }; v = crc32_z(v, p.assumingMemoryBound(to: UInt8.self), b.count); count += b.count }
+  /// Takes in what comes after this, whose checksum was made on its own.
+  mutating func add(_ o: Checksum) { v = crc32_combine(v, o.v, o.count); count += o.count }
 }
