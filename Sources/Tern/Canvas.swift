@@ -82,7 +82,7 @@ final class Canvas: NSView {
     guard page != nil, bounds.width > 1, let engine else { return }
     func keys(_ l: Int, _ v: CGRect) -> [Key] {
       let s = size(l); return (Int(floor(v.minY / s))...Int(floor(v.maxY / s))).flatMap { y in (Int(floor(v.minX / s))...Int(floor(v.maxX / s))).map { Key(level: l, x: $0, y: y) } } }
-    let mid = CGPoint(x: v.midX, y: v.midY), rough = level - 2, near = CGSize(width: v.width * 0.75, height: v.height * 0.75)
+    let mid = CGPoint(x: v.midX, y: v.midY), rough = level - 2, wide = level - 4, near = CGSize(width: v.width * 0.75, height: v.height * 0.75)
     func away(_ k: Key) -> CGFloat { let r = rect(k); return hypot(r.midX - mid.x, r.midY - mid.y) }
     let sharp = keys(level, v), need = Set(sharp), gen = generation; needed = need
     // First a rough picture wherever there is nothing sharp, then the sharp one, then, with nothing else to do, what lies around it.
@@ -90,7 +90,10 @@ final class Canvas: NSView {
     var wanted: [(key: Key, rank: Int)] = keys(rough, v).map { k in (k, bare.contains(where: rect(k).intersects) && tiles[k] == nil ? 0 : Engine.ahead) } + sharp.map { ($0, 1) }
     let have = Set(wanted.map(\.key))
     wanted += (keys(rough, v.insetBy(dx: -near.width, dy: -near.height)) + keys(level, v.insetBy(dx: -s * 0.75, dy: -s * 0.75))).filter { !have.contains($0) }.map { ($0, Engine.ahead) }
-    let far = wanted.map { away($0.key) }
+    // A very light picture of a wide area comes before the rest of the preparations, for flicks faster than anything can be drawn.
+    let base = keys(wide, v.insetBy(dx: -v.width * 2.5, dy: -v.height * 4)), empty = keys(rough, v).filter { tiles[$0] == nil }.map(rect)
+    wanted = base.map { k in (k, tiles[k] == nil && rect(k).intersects(v) && empty.contains(where: rect(k).intersects) ? -1 : Engine.ahead) } + wanted
+    let far = wanted.map { $0.key.level == wide ? 0 : away($0.key) }
     wanted = wanted.indices.sorted { (wanted[$0].rank, far[$0]) < (wanted[$1].rank, far[$1]) }.map { wanted[$0] }
     let hold = Set(wanted.map(\.key))
     for (k, rank) in wanted where tiles[k] == nil || stale.contains(k) {
@@ -116,7 +119,7 @@ final class Canvas: NSView {
     liveLock.lock(); live = wantedNow; liveLock.unlock()
     // Other zoom levels stay underneath until the sharp tiles have arrived.
     func drop(_ k: Key) { tiles[k]?.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) }
-    if need.allSatisfy({ tiles[$0] != nil && !stale.contains($0) }) { for k in Array(tiles.keys) where !hold.contains(k) && k.level != level && k.level != rough { drop(k) } }
+    if need.allSatisfy({ tiles[$0] != nil && !stale.contains($0) }) { for k in Array(tiles.keys) where !hold.contains(k) && k.level != level && k.level != rough && k.level != wide { drop(k) } }
     if tiles.count > budget { for k in tiles.keys.filter({ !hold.contains($0) }).map({ ($0, away($0)) }).sorted(by: { $0.1 > $1.1 }).prefix(tiles.count - budget).map(\.0) { drop(k) } }
   }
   /// Share of the view that shows the design at all, and share that is sharp. For tests.
