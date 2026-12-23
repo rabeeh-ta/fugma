@@ -10,7 +10,7 @@ func parallelCheck(_ u: URL, _ a: Int, _ b: Int, _ each: Int) throws {
   for p in a...min(b, e.scene.pages.count - 1) {
     func open(_ e: Engine) throws -> Node { let (page, ids) = try e.sync { e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(p) }; page.children = ids.compactMap { try? e.scene.layer($0) }; return page }
     let one = try open(e), two = try open(other), lock = NSLock()
-    for level in [-4, -2, 0, 1] { let list = spreadOut(squares(one, CGFloat(level)), each), g = DispatchGroup(); var got = [Int: CGImage]()
+    for level in [-4, -2, -1, 0, 1] { let list = spreadOut(squares(one, CGFloat(level)), each), g = DispatchGroup(); var got = [Int: CGImage]()
       var t = Date(); for (i, r) in list.enumerated() { g.enter(); e.tile(one, r, scale: 512 / r.width, live: { true }) { if case .draft = $0 { return }; if case .final(let im) = $0 { lock.lock(); got[i] = im; lock.unlock() }; g.leave() } }
       g.wait(); fast += Date().timeIntervalSince(t); t = Date()
       let want = list.map { r in autoreleasepool { other.sync { other.painter.render(two, r, scale: 512 / r.width)! } } }; slow += Date().timeIntervalSince(t)

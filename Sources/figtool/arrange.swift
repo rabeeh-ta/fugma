@@ -116,6 +116,7 @@ struct Arranging {
         let (s, new) = try s2.paste(parcel, into: p2, above: nil, z2) { $0.concatenating(CGAffineTransform(translationX: 5000, y: 0)) }; steps.append(s)
         let now = shot(to, new[0], k), d = difference(was, now)
         t.check("looks the same: \(n.p.name ?? "") \(d.map { "\($0)" } ?? "sizes differ")", d.map { $0.0 < 0.004 } ?? false); made.append((new[0], now))
+        if let d, d.0 >= 0.004, let dir = ProcessInfo.processInfo.environment["FIG_DIFF"], let was, let now { save(was, "\(dir)/paste-\(made.count)-was.png"); save(now, "\(dir)/paste-\(made.count)-now.png") }   // both, to compare by eye
         if saved < 2, let now, let q = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out + "_\(saved).png") as CFURL, "public.png" as CFString, 1, nil) { saved += 1; CGImageDestinationAddImage(q, now, nil); CGImageDestinationFinalize(q) }
         print(String(format: "%.0f ms packing, %.0f ms pasting", t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000), "| records", s.count, "components", parcel.componentCount, "images", parcel.images.count, "| difference", d.map { String(format: "%.5f, %.4f of pixels", $0.0, $0.1) } ?? "-", "|", n.p.type ?? "", n.p.size!)
       } catch let r as Refusal { print("refused:", r.message) }
@@ -124,7 +125,13 @@ struct Arranging {
     let z3 = try Archive(URL(fileURLWithPath: out)), d3 = try FigDocument(canvas: z3.read("canvas.fig")!), s3 = try Scene(d3), p3 = try s3.page(0), again = Painter(s3, z3)
     let end = signature(s2, p2), reopened = signature(s3, p3); t.check("reopened page is the same", agree(end, reopened))
     for (n, im) in made { let k = min(1, 700 / max(n.p.size!.width, n.p.size!.height)), g = s2.heads[n.index].guid, m = p3.children.first { s3.heads[$0.index].guid == g }
-      let d = m.flatMap { difference(im, shot(again, $0, k)) }; t.check("looks the same after reopening \(n.p.name ?? "") \(d.map { "\($0)" } ?? "")", (d?.0 ?? 1) < 0.0002) }
+      let back = m.flatMap { shot(again, $0, k) }, d = difference(im, back)
+      if let d, d.0 >= 0.0002, let dir = ProcessInfo.processInfo.environment["FIG_DIFF"], let im, let back { save(im, "\(dir)/reopen-was.png"); save(back, "\(dir)/reopen-now.png")
+        if let src = picks.first(where: { $0.p.name == n.p.name }), let o = shot(from, src, k) { print("  original/pasted", difference(o, im) as Any, "original/reopened", difference(o, back) as Any); save(o, "\(dir)/reopen-orig.png") }
+        if let f = shot(Painter(s2, z2), n, k) { print("  pasted, drawn afresh/pasted", difference(f, im) as Any, "afresh/reopened", difference(f, back) as Any) }
+        if let q = try? s2.page(0).children.first(where: { $0.index == n.index }), let f = shot(Painter(s2, z2), q, k) { print("  pasted, read afresh/pasted", difference(f, im) as Any, "/reopened", difference(f, back) as Any) }
+      }
+      t.check("looks the same after reopening \(n.p.name ?? "") \(d.map { "\($0)" } ?? "")", (d?.0 ?? 1) < 0.0002) }
     t.check("layers already in the file are unchanged", d2.nodes.indices.allSatisfy { d3.message[d3.nodes[$0]] == d2.message[d2.nodes[$0]] })
     t.check("outlines already in the file are unchanged", d2.blobs.indices.allSatisfy { d3.message[d3.blobs[$0]] == d2.message[d2.blobs[$0]] })
     t.check("pages are the same", s3.pages.count == s2.pages.count)

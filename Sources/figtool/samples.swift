@@ -25,6 +25,11 @@ func samples(_ doc: FigDocument, _ scene: Scene) throws {
 func blobs(_ doc: FigDocument, _ list: [Int]) {
   for n in list {
     guard let d = doc.outlineBytes(n) else { continue }; let r = [UInt8](d)
+    // An outline, one part per line.
+    if r.count > 9 { func f(_ i: Int) -> String { String(format: "%g", Float(bitPattern: UInt32(r[i]) | UInt32(r[i + 1]) << 8 | UInt32(r[i + 2]) << 16 | UInt32(r[i + 3]) << 24)) }
+      let need = [0, 8, 8, 16, 24], names = ["close", "move", "line", "quad", "curve"]; var i = 0, out: [String] = []
+      while i < r.count, Int(r[i]) < 5, i + need[Int(r[i])] < r.count { let c = Int(r[i]); i += 1; out.append(names[c] + stride(from: 0, to: need[c], by: 4).map { " " + f(i + $0) }.joined()); i += need[c] }
+      if i == r.count { print("blob", n, "outline\n  " + out.joined(separator: "\n  ")); continue } }
     func u(_ i: Int) -> UInt32 { var v: UInt32 = 0; for k in 0..<4 { v |= UInt32(r[i + k]) << UInt32(8 * k) }; return v }
     var words: [String] = [], shifted: [String] = []; var i = 0
     while i + 4 <= min(r.count, 240) { let v = u(i); words.append(v < 100000 ? String(v) : String(Float(bitPattern: v))); i += 4 }

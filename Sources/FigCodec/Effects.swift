@@ -144,6 +144,7 @@ extension Painter {
   }
   /// Remembers a layer that blurs what is behind it, before it is drawn for the first time. Only while holding the document.
   func note(_ n: Node) {
+    weaves(n)
     guard let e = (n.p.effects ?? []).first(where: { $0.visible && ($0.type == 3 || $0.type == 8) }) else { return }
     let t = n.toPage; stores.note(Glass(node: n, reach: max(e.radius, e.extra?.startRadius ?? 0) / 2 * sqrt(abs(t.a * t.d - t.b * t.c)) * 3 + 2), n.serial)
   }
@@ -152,7 +153,7 @@ extension Painter {
   /// The same for many areas, looking up those layers once.
   public func affected(_ l: [CGRect]) -> [CGRect] {
     let all = stores.glass().map { ($0.node.pageFrame, $0.reach) }
-    return l.map { affected($0, all) }
+    return l.map { woven(affected($0, all)) }
   }
   private func affected(_ r: CGRect, _ all: [(CGRect, CGFloat)]) -> CGRect {
     var r = r, left = all, more = true
@@ -246,7 +247,7 @@ extension Painter {
     func add(_ s: CGPath) { if strength < 0.996, p.strokeAlign != 2, !whole.isEmpty { whole = whole.union(s) } else { let m = CGMutablePath(); m.addPath(whole); m.addPath(s); whole = m } }
     if !fills.isEmpty, let s = shape(n) { whole = s; strength = 1 - fills.reduce(1) { $0 * (1 - $1.cover) } }
     if !strokes.isEmpty, fills.isEmpty || p.strokeAlign != 1 {
-      for g in p.strokeGeo ?? [] { if let s = path(n, g) { add(s) } }
+      for g in p.strokeGeo ?? [] { if let s = path(n, g) { add(fills.isEmpty ? borderShape(n, s) : s) } }
       strength = max(strength, 1 - strokes.reduce(1) { $0 * (1 - $1.cover) })
     }
     guard !whole.isEmpty, strength > 0.004 else { return }

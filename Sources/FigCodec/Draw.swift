@@ -63,7 +63,9 @@ public final class Painter {
   struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), hurry = false, pause: (() -> Bool)?, cancelled = false
     var root: Node?, stop: Node?, reached = false, ground: CGColor?
     /// For copies: gets the contents of one, or says that its layer has changed. Layers being drawn, from the page down, and those around `stop`.
-    var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0 }
+    var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0
+    /// For patterns: the layers being repeated just now, and for copies how to get a layer that is repeated, with what it is a copy of.
+    var weaving: [GUID] = [], source: ((GUID) -> (live: Node, copy: Node)?)?, sources: [GUID: (live: Node, copy: Node)] = [:] }
   /// Has the contents of a layer at hand. False means the picture is given up.
   func ready(_ n: Node) -> Bool {
     if n.isCopy { if !n.opened, job.fetch?(n) != true { job.cancelled = true } } else if !n.prepare(job.pause ?? { true }) { job.cancelled = true }
@@ -142,6 +144,7 @@ public final class Painter {
         } else if p.scaleMode == 3 { r.size = CGSize(width: iw * p.scale * tileScale(p, iw), height: ih * p.scale * tileScale(p, iw)) }
         else { let s = p.scaleMode == 1 ? min(w / iw, h / ih) : max(w / iw, h / ih); r = CGRect(x: (w - iw * s) / 2, y: (h - ih * s) / 2, width: iw * s, height: ih * s) }
         c.translateBy(x: 0, y: r.minY + r.maxY); c.scaleBy(x: 1, y: -1); c.draw(im, in: r, byTiling: p.scaleMode == 3)
+      case 8: pattern(p, size, c)
       default: skipped["paint type \(p.type)", default: 0] += 1 }
     }
   }
@@ -215,8 +218,9 @@ public final class Painter {
     }
     contents(n, c, px)
     if page { return }
+    if !n.isCopy { weaves(n) }
     if p.strokeGeo == nil, Self.boxes.contains(p.type ?? "") { drawBorder(n, c) }
-    for g in p.strokeGeo ?? [] { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, p.strokes ?? [], size) } }
+    storedBorder(n, c)
   }
   private func contents(_ n: Node, _ c: CGContext, _ px: CGFloat) {
     let p = n.p, size = p.size ?? .zero
@@ -289,8 +293,8 @@ public final class Painter {
   }
   /// Renders with the images at hand and reports the ones that are not decoded yet.
   /// `fetch` gets the contents of a copied layer.
-  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
-    pass(page, region, scale, Job(held: held, pause: pause, fetch: fetch))
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(held: held, pause: pause, fetch: fetch, source: source))
   }
   private func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))

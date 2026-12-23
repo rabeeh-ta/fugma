@@ -37,7 +37,7 @@ extension Painter {
   func painted(_ n: Node) -> CGRect {
     let p = n.p; var r = CGRect(origin: .zero, size: p.size ?? .zero)
     if (p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
-      if let g = p.strokeGeo { for q in g { if let b = path(n, q)?.boundingBoxOfPath, !b.isNull { r = r.union(b) } } }
+      if let g = p.strokeGeo { for q in g where p.strokeAlign != 1 { if let b = path(n, q)?.boundingBoxOfPath, !b.isNull { r = r.union(b) } } }
       else if Self.boxes.contains(p.type ?? ""), p.strokeAlign != 1, let b = border(n) { r = r.union(b.path.boundingBoxOfPath) } }
     if !n.clips, p.type != "BOOLEAN_OPERATION" { for k in n.children where k.p.visible != false && k.p.mask != true { r = r.union(painted(k).applying(k.p.transform ?? .identity)) } }
     let whole = r
@@ -155,7 +155,9 @@ final class VectorWalk {
       let line = { self.paint(b.path, p.sided == true && p.type != "ELLIPSE" ? .evenOdd : .winding, p.strokes ?? [], size) }
       if b.inside { pen.clipped(painter.box(n), .winding, line) }
       else if b.outside { let m = CGMutablePath(); m.addRect(b.path.boundingBox.insetBy(dx: -8, dy: -8)); m.addPath(painter.box(n)); pen.clipped(m, .evenOdd, line) } else { line() } }
-    for g in p.strokeGeo ?? [] { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, p.strokes ?? [], size) } }
+    if let g = p.strokeGeo, !g.isEmpty, (p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
+      let line = { for q in g { if let s = self.painter.path(n, q) { self.paint(s, q.evenOdd ? .evenOdd : .winding, p.strokes ?? [], size) } } }
+      if let s = painter.borderSide(n) { pen.clipped(s.path, s.rule, line) } else { line() } }
   }
   private func contents(_ n: Node) {
     let l = n.children; var i = 0
@@ -188,7 +190,8 @@ final class VectorWalk {
           if p.scaleMode == 0, sound { pen.moved(p.transform.inverted().concatenating(CGAffineTransform(scaleX: w, y: h))) { pen.picture(im, CGRect(x: 0, y: 0, width: 1, height: 1), p.opacity) }; return }
           let iw = CGFloat(im.width), ih = CGFloat(im.height), z = p.scaleMode == 1 ? min(w / iw, h / ih) : max(w / iw, h / ih)
           pen.picture(im, CGRect(x: (w - iw * z) / 2, y: (h - ih * z) / 2, width: iw * z, height: ih * z), p.opacity) }
-      default: different["pattern fill", default: 0] += 1 } } }
+      case 8: whole("pattern fill")
+      default: different["unknown fill", default: 0] += 1 } } }
   }
 }
 

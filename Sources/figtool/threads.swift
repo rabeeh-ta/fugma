@@ -19,6 +19,8 @@ func threadsCheck() {
   func shadow(_ c: CGContext, _ k: CGColor) { c.setShadow(offset: CGSize(width: 0, height: 3), blur: 6, color: k) }
   let ways: [(name: String, used: Bool, draw: (CGContext, CGRect, [CGFloat]) -> Void)] = [
     ("opaque colour", true, { c, q, v in fill(c, q, full(v)) }),
+    ("opaque colour, clipped", true, { c, q, v in clipped(c, q); fill(c, q.offsetBy(dx: 5, dy: 3), full(v)) }),
+    ("picture, tiled", true, { c, q, v in clipped(c, q); c.interpolationQuality = .high; c.draw(pic, in: CGRect(x: q.minX, y: q.minY, width: 90, height: 70), byTiling: true) }),
     ("one pixel, clipped", true, { c, q, v in clipped(c, q); c.setAlpha(v[3]); c.interpolationQuality = .none; c.draw(dot(v), in: q.insetBy(dx: -12, dy: -12)) }),
     ("one pixel, clipped, blended", true, { c, q, v in clipped(c, q); c.setBlendMode(.multiply); c.setAlpha(v[3]); c.interpolationQuality = .none; c.draw(dot(v), in: q.insetBy(dx: -12, dy: -12)) }),
     ("one pixel, clipped to boxes", true, { c, q, v in c.clip(to: [q, q.offsetBy(dx: 7.3, dy: q.height + 9.1)]); c.setAlpha(v[3]); c.interpolationQuality = .none; c.draw(dot(v), in: q.insetBy(dx: -12, dy: -2000)) }),

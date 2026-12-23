@@ -1,6 +1,6 @@
 # Fugma progress
 
-**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 13:12.
+**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 14:13.
 
 ## Now: coding, no windows
 | Part | State | In your app |
@@ -10,7 +10,8 @@
 | Pages, shadows, gradients, lines and arrows | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Shortcuts, wording, saving when closing, the name Fugma, new icon | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Damaged files, keyboard use, fewer pauses | Combined and passing every test that needs no window; waiting for the screen session | No |
-| Frames that grow with their contents | Finishing | No |
+| Border thickness, sizes inside copies, emoji, pattern fills, pasting into other files | Combined and passing every test that needs no window; borders compared by eye | No |
+| Frames that grow with their contents | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Editing inside component copies | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Landing page | Live at rabeeh-ta.github.io/fugma | Yes |
 | Faster SVG and PDF export | Combined and passing every test that needs no window; waiting for the screen session | No |
@@ -42,7 +43,6 @@ Tests that open Fugma windows interrupt the person using this Mac, so they are s
 | Very fast flicks | No gaps |
 | Pages, effects, lines | 8 scripts ready |
 | Pauses, keyboard, 255 MB session | 8 scripts ready |
-| Paste test | 4 pasted screens look slightly different; an older problem, not from today |
 | Agent connection | Still joins, reads, edits and undoes with everything combined |
 
 ## Screen sessions

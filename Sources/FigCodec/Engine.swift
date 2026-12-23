@@ -109,7 +109,7 @@ public final class Engine: @unchecked Sendable {
     while q.live(), !isStopped {
       letOthersIn(); access.lock(); let page = q.page.copyForDrawing(note); painter.hiding = self.painter.hiding; access.unlock()
       // nil also when a layer changed after the copy was made: then again, with a new copy.
-      guard let d = painter.draft(page, q.region, scale: q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }) else { continue }
+      guard let d = painter.draft(page, q.region, scale: q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }, source: { [unowned self] in source($0) }) else { continue }
       if d.missing.isEmpty { return q.done(.final(d.image)) }
       if q.held.isEmpty { q.done(.draft(d.image)) }
       // `held` keeps every image of the earlier passes, so each pass needs fewer and this ends.
@@ -123,6 +123,11 @@ public final class Engine: @unchecked Sendable {
     guard let n = c.live, n.stamp == c.stamp else { return false }
     guard n.prepare({ self.pause(); return going() }), n.stamp == c.stamp else { return false }
     n.open(c, note); return true
+  }
+  /// A layer that a pattern repeats, with a copy to draw from.
+  private func source(_ g: GUID) -> (live: Node, copy: Node)? {
+    letOthersIn(); access.lock(); defer { access.unlock() }
+    return painter.patternSource(g).map { ($0, $0.copyForDrawing(note)) }
   }
   /// What has to be known about a layer before anything drawn from a copy of it can be on screen.
   private func note(_ n: Node) { painter.note(n) }

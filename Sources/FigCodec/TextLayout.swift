@@ -160,6 +160,8 @@ public struct TextLayout {
         var gs = [CGGlyph](repeating: 0, count: n), ps = [CGPoint](repeating: .zero, count: n), ks = [CFIndex](repeating: 0, count: n), ad = [CGSize](repeating: .zero, count: n), plain = ad; let all = CFRange()
         CTRunGetGlyphs(run, all, &gs); CTRunGetPositions(run, all, &ps); CTRunGetStringIndices(run, all, &ks); CTRunGetAdvances(run, all, &ad); CTFontGetAdvancesForGlyphs(font, .horizontal, &gs, &plain, n)
         let color = CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs), limits = CTRunGetStringRange(run)
+        let shaped = plain
+        if color { let f = CTFontCreateCopyWithAttributes(font, 64, nil, nil), k = CTFontGetSize(font) / 64; CTFontGetAdvancesForGlyphs(f, .horizontal, &gs, &plain, n); for i in 0..<n { plain[i].width *= k } }   // macOS widens small emoji, the format does not
         var k = 0
         while k < n {
           // Glyphs that share a place in the text form one unit; so do characters joined into one glyph.
@@ -167,7 +169,7 @@ public struct TextLayout {
           let after = back ? (k == 0 ? limits.location + limits.length : ks[k - 1]) : (e < n ? ks[e] : limits.location + limits.length)
           let c0 = source[ks[k]], cs = c0..<max(c0 + 1, after < source.count ? source[after] : r.upperBound), id = m.ids[c0], size = m.style(id).size
           // The format's letter widths are whole 1024ths of the font size, one letter at a time, so long lines only match if ours are too.
-          let exact = (k..<e).reduce(CGFloat(0)) { $0 + ad[$1].width }, w = (k..<e).reduce(CGFloat(0)) { $0 + Self.grid(plain[$1].width, size) + Self.grid(ad[$1].width - plain[$1].width, size) }
+          let exact = (k..<e).reduce(CGFloat(0)) { $0 + ad[$1].width }, w = (k..<e).reduce(CGFloat(0)) { $0 + Self.grid(plain[$1].width, size) + Self.grid(ad[$1].width - shaped[$1].width, size) }
           let x0 = (k..<e).map { ps[$0].x }.min()! + push
           for g in k..<e where gs[g] != 0xFFFF { let em = color ? cs.map { Int(m.chars[$0].value) } : []
             out.append(Mark(shape: Shape(font: font, glyph: gs[g]), at: CGPoint(x: ps[g].x + push, y: -ps[g].y), size: size, char: c0, advance: plain[g].width / size, style: id, emoji: em)) }

@@ -5,7 +5,7 @@ import CoreGraphics
 final class Stores: @unchecked Sendable {
   let images = NSCache<NSString, CGImage>(), softs = NSCache<NSString, Painter.Soft>(), leans = NSCache<NSString, Painter.Lean>()
   private let lock = os_unfair_lock_t.allocate(capacity: 1), state = NSCondition()
-  private var paths: [Int: CGPath] = [:], letters: [Int: Painter.Strokes] = [:], glasses: [UInt64: Painter.Glass] = [:], making = Set<NSString>()
+  private var paths: [Int: CGPath] = [:], letters: [Int: Painter.Strokes] = [:], glasses: [UInt64: Painter.Glass] = [:], woven: [UInt64: Painter.Woven] = [:], making = Set<NSString>()
   init() { lock.initialize(to: os_unfair_lock()); images.totalCostLimit = Backed.on ? 320 << 20 : 96 << 20; softs.totalCostLimit = 48 << 20; leans.totalCostLimit = 24 << 20 }
   deinit { lock.deallocate() }
   @inline(__always) private func locked<T>(_ f: () -> T) -> T { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; return f() }
@@ -23,7 +23,10 @@ final class Stores: @unchecked Sendable {
     if live.count != all.count { let dead = all.filter { $0.value.node == nil }.map(\.key); locked { for k in dead { if glasses[k]?.node == nil { glasses[k] = nil } } } }
     return live
   }
-  func trim() { locked { paths = [:]; letters = [:]; glasses = [:] }; leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
+  func note(_ w: Painter.Woven, _ id: UInt64) { locked { woven[id] = w } }
+  /// Layers filled with copies of another one.
+  func wovens() -> [Painter.Woven] { let all = locked { woven }; for (k, w) in all where w.node == nil { locked { if woven[k]?.node == nil { woven[k] = nil } } }; return all.values.filter { $0.node != nil } }
+  func trim() { locked { paths = [:]; letters = [:]; glasses = [:]; woven = [:] }; leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
 
   /// Several squares often need the same blurred picture at once. The first to ask makes it; the others wait for it.
   /// Returns false when somebody else has just finished it, so it is worth looking again.
