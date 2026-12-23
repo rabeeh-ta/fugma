@@ -15,7 +15,7 @@ final class SampleRow: Control {
   let name: String, detail: String, sample: (NSRect) -> Void, run: () -> Void; var isOpen: Bool
   init(_ name: String, _ detail: String, open: Bool, dim: Bool = false, sample: @escaping (NSRect) -> Void, run: @escaping () -> Void) {
     self.name = name; self.detail = detail; self.sample = sample; self.run = run; isOpen = open; super.init(frame: .zero); alphaValue = dim ? 0.55 : 1
-    toolTip = open ? "Close" : "Edit"; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("\(name) \(detail)"); setAccessibilityValue(open ? "Open" : "Closed") }
+    toolTip = open ? "Close" : "Edit"; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(detail.isEmpty ? name : "\(name) \(detail)"); setAccessibilityValue(open ? "Open" : "Closed") }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: 90, height: UI.height) }
   override var acceptsFirstResponder: Bool { takesFocus }
