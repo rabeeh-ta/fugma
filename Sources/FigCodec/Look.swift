@@ -37,6 +37,7 @@ extension PropsData {
     if let v = dash { dash = v.map { $0 * k } }
     if let v = fontSize { fontSize = v * k }
     if let v = gap { gap = v * k }
+    if let v = flow { flow = v.enlarged(k) }
     if let v = effects { effects = v.map { var e = $0; e.radius *= k; e.spread *= k; e.offset = CGPoint(x: e.offset.x * k, y: e.offset.y * k); return e } }
     if let v = glyphs { glyphs = v.map { var g = $0; g.size *= k; g.position = CGPoint(x: g.position.x * k, y: g.position.y * k); return g } }
     if let v = decorations, !v.isEmpty { decorations = v.map { var d = $0; d.rects = d.rects.map { $0.applying(CGAffineTransform(scaleX: k, y: k)) }; return d } }

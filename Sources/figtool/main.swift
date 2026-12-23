@@ -27,6 +27,7 @@ if a.count > 2, a[2] == "outline" {   // figtool file outline : one checksum ove
   print("nodes", doc.nodes.count, "blobs", doc.blobs.count, "checksum", String(h, radix: 16), "pages", scene.pages); exit(0) }
 if a.count > 2, ["find", "findcheck", "library"].contains(a[2]) { browse(a, scene); exit(0) }
 if a.count > 2, try Arranging(zip, doc, scene).run(a) { exit(0) }   // figtool file arrangetest page out.fig [rounds] | pastetest page out.fig other.fig
+if a.count > 2, try LayoutCheck(zip: zip, doc: doc, scene: scene).run(a) { exit(0) }   // figtool file layoutsurvey | layouttest ...
 if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, exports: see handover.swift
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }

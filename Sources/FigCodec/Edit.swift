@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 public enum Edit { case move(CGPoint), resize(CGSize), opacity(CGFloat), visible(Bool), rename(String), fill([CGFloat])
-  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange), effect(EffectChange), line(LineChange) }
+  case transform(CGAffineTransform), radius(CGFloat), strokeWeight(CGFloat), paint(PaintList, PaintChange), effect(EffectChange), line(LineChange), flow(FlowChange) }
 public enum PaintList: String { case fills = "fillPaints", strokes = "strokePaints" }
 public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(Int, CGFloat), visible(Int, Bool)
   /// Another kind of paint, the colours along a gradient, and where the gradient runs.
@@ -121,6 +121,7 @@ extension Scene {
       try put(n, ch)
       if list == .fills { n.p.fills = shownPaints(n, .fills) ?? []; n.p.fillStyle = nil }
       else { n.p.strokes = shownPaints(n, .strokes) ?? []; n.p.strokeStyle = nil; if isBox { n.p.fillGeo = nil; n.p.strokeGeo = nil } }
+    case .flow(let c): try setFlow(n, c)
     case .fill(let c):
       // Replace the first solid paint, or add one, keeping any other paints as they were.
       var paints = try rawPaints(n, .fills)

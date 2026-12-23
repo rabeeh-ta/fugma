@@ -44,7 +44,7 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [x] Copy, cut and paste, also between files
 - [x] Group, ungroup, frame selection
 - [ ] Effects editing, gradients editing, line tool
-- [ ] Auto layout editing with reflow
+- [x] Auto layout editing with reflow
 - [ ] Edit layers inside component instances
 - [x] Drag to reorder and change parent in the layer list
 - [ ] Add, rename and delete pages
@@ -102,7 +102,7 @@ Built in Fugma's own design. Ordered by how useful they are to someone who mostl
 - [ ] Apply and edit colour, text and effect styles
 
 ### Building
-- [ ] Auto layout: direction, gap, padding, alignment, wrap, fill / hug / fixed, with live reflow
+- [x] Auto layout: direction, gap, padding, alignment, wrap, fill / hug / fixed, with live reflow
 - [ ] Constraints when a frame is resized
 - [ ] Gradient, image fill, shadow and blur editing
 - [ ] Line, arrow, polygon, star; combine shapes; masks

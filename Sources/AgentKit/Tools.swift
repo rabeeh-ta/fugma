@@ -61,7 +61,7 @@ public struct Tool {
     ("index", whole("Which one to change or remove, from 0 at the back. Default: the first solid colour.", 0, 100))]
   private static let writes: [Tool] = [
     tool("move_layer", "Move a layer", "Sets a layer's position in its parent.", [editID, ("x", number("Left edge, relative to the parent", -1e6, 1e6)), ("y", number("Top edge, relative to the parent", -1e6, 1e6))], need: ["id"], writes: true),
-    tool("resize_layer", "Resize a layer", "Sets width, height or both. Layers inside keep their size and place. Works on frames, rectangles and ellipses that are not rotated and do not use auto layout.", [editID, ("width", number("New width", 0.01, 1e6)), ("height", number("New height", 0.01, 1e6))], need: ["id"], writes: true),
+    tool("resize_layer", "Resize a layer", "Sets width, height or both. Layers inside follow the way the frame is set up. Works on frames, rectangles and ellipses that are not rotated.", [editID, ("width", number("New width", 0.01, 1e6)), ("height", number("New height", 0.01, 1e6))], need: ["id"], writes: true),
     tool("rotate_layer", "Rotate a layer", "Sets a layer's rotation, turning it about its centre.", [editID, ("degrees", number("Anticlockwise, 0 for upright", -360, 360))], need: ["id", "degrees"], writes: true),
     tool("flip_layer", "Flip a layer", "Mirrors a layer in place.", [editID, ("direction", choice("Which way", ["horizontal", "vertical"]))], need: ["id", "direction"], writes: true),
     tool("set_opacity", "Set opacity", "Sets the opacity of a whole layer.", [editID, ("opacity", number("0 to 1", 0, 1))], need: ["id", "opacity"], writes: true),
