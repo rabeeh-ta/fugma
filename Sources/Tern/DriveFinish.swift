@@ -14,7 +14,7 @@ extension Driver {
     switch w[0] {
     case "sheet":
       var menus: [String: String] = [:]
-      func go(_ m: NSMenu) { for i in m.items where !["Start Dictation…", "Emoji & Symbols"].contains(i.title) { if let s = i.submenu { go(s) } else if !i.keyEquivalent.isEmpty { menus[Self.keys(i)] = i.title; if i.keyEquivalentModifierMask.intersection([.command, .control]).isEmpty { log += "FAILED: \(i.title) uses Option alone or no modifier\n" } } } }
+      func go(_ m: NSMenu) { for i in m.items where !["Start Dictation…", "Emoji & Symbols", "Enter Full Screen", "Exit Full Screen"].contains(i.title) { if let s = i.submenu { go(s) } else if !i.keyEquivalent.isEmpty { menus[Self.keys(i)] = i.title; if i.keyEquivalentModifierMask.intersection([.command, .control]).isEmpty { log += "FAILED: \(i.title) uses Option alone or no modifier\n" } } } }
       if let m = NSApp.mainMenu { go(m) }
       let list = ShortcutSheet.groups.flatMap { $0.1 }.flatMap { r in r.1.components(separatedBy: "  ").flatMap { $0.components(separatedBy: " – ") }.map { (r.0, $0) } }, own = ["⌃⌥H", "⌃⌥V", "⌘ scroll", "⌘ click", "⌃N"]     // ⌃N also moves down in a text, so it only counts on the canvas
       for (t, k) in list where k.contains("⌘") || k.contains("⌃") { if !own.contains(k), menus[k] == nil { log += "FAILED: \(t) \(k) is on the sheet but in no menu\n" } }

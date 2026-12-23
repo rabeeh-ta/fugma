@@ -47,6 +47,13 @@ final class Reflow {
   func resize(_ n: Node, to z: CGSize) throws {
     let a = solver.solve(n, z.width, z.height); try resize(n, z); for s in a.seats ?? [] { try place(s) }; try finish(); solver.forget() }
 
+  /// Works out a copy of a component from what it holds itself. nil lets the contents decide a side. `touched` are layers in it that changed.
+  func arrange(_ n: Node, _ w: CGFloat?, _ h: CGFloat?, touched: [Node]) throws {
+    solver.careful = false; for t in touched { var k: Node? = t; while let q = k { solver.touched.insert(ObjectIdentifier(q)); if q === n { break }; k = q.parent } }
+    let a = solver.solve(n, w, h), z = n.p.size ?? .zero
+    if abs(a.size.width - z.width) > Self.slack || abs(a.size.height - z.height) > Self.slack { try resize(n, a.size) }
+    for s in a.seats ?? [] { try place(s) }; try finish() }
+
   /// Differences below this are rounding, not changes, so the layer keeps its record.
   static let slack: CGFloat = 0.01
   private func place(_ s: Solver.Seat) throws {
