@@ -53,3 +53,47 @@ extension Scene {
   /// The copy and its own list of changes, for comparing.
   public func changesOwn(_ i: Int) throws -> Int { try overrides(own(i)).count }
 }
+
+import CryptoKit
+extension Scene {
+  /// Two numbers for everything that would be written: changed records, where they hang, and new outlines. If only the first is equal,
+  /// the files say the same and number their outlines differently; if both are, they are equal.
+  public func fingerprint() -> String {
+    var h = SHA256(); func put(_ v: Int) { withUnsafeBytes(of: v.littleEndian) { h.update(bufferPointer: $0) } }
+    /// Outlines by what they are, not by their number, which depends on the order they were made in.
+    let plan = doc.schema.plan, defs = doc.schema.defs
+    func blob(_ n: Int) { let d = doc.blobRecord(n) ?? Data(); put(d.count); h.update(data: d) }
+    func walk(_ t: Int, _ r: inout Reader) throws {
+      if t < 0 || defs[t].kind == .enumeration { let s = r.pos; try r.skip(plan, plan.one(t)); h.update(bufferPointer: UnsafeRawBufferPointer(start: r.base + s, count: r.pos - s)); return }
+      func field(_ f: Field) throws {
+        if !f.isArray, f.type == -4, f.name.hasSuffix("Blob") { blob(try r.varuint()); return }
+        guard f.isArray, f.type != -2 else { if f.type == -2 { var o = plan.one(-2); o.array = f.isArray; let s = r.pos; try r.skip(plan, o); h.update(bufferPointer: UnsafeRawBufferPointer(start: r.base + s, count: r.pos - s)) } else { try walk(f.type, &r) }; return }
+        let n = try r.varuint(); put(n); for _ in 0..<n { try walk(f.type, &r) } }
+      if defs[t].kind == .structure { for f in defs[t].fields { try field(f) }; return }
+      while true { let id = try r.varuint(); put(id); if id == 0 { return }; try field(doc.schema.field(t, id)) } }
+    let c = doc.changes, node = doc.schema.index["NodeChange"]!; put(c.added)
+    for i in c.edits.keys.sorted() { let d = c.edits[i]!, q = heads[i]; put(i); if !d.isEmpty { try? read(d) { try walk(node, &$0) } }; put(Int(truncatingIfNeeded: q.parent)); h.update(data: Data(q.order.utf8)) }
+    let same = h.finalize().prefix(5).map { String(format: "%02x", $0) }.joined()
+    h = SHA256(); for i in c.edits.keys.sorted() { let d = c.edits[i]!; put(i); put(d.count); h.update(data: d) }; put(c.blobs.count); for b in c.blobs { put(b.count); h.update(data: b) }
+    return same + ":" + h.finalize().prefix(3).map { String(format: "%02x", $0) }.joined() }
+  /// A number for what the changed records say, whatever the order of their fields, leaving out links to shared styles and variables.
+  public func gist() -> String {
+    let plan = doc.schema.plan, defs = doc.schema.defs, links: Set<String> = ["styleIdForText", "styleIdForEffect", "styleIdForGrid", "variableConsumptionMap", "parameterConsumptionMap", "xVar", "yVar", "radiusVar", "spreadVar", "startRadiusVar", "offsetVar", "sectionSizeVar", "gutterSizeVar"]
+    func sum(_ d: Data) -> Data { Data(SHA256.hash(data: d).prefix(12)) }
+    func one(_ t: Int, _ r: inout Reader) throws -> Data {
+      if t < 0 || defs[t].kind == .enumeration { let s = r.pos; try r.skip(plan, plan.one(t)); return Data(bytes: r.base + s, count: r.pos - s) }
+      func field(_ f: Field) throws -> Data {
+        if !f.isArray, f.type == -4, f.name.hasSuffix("Blob") { return sum(doc.blobRecord(try r.varuint()) ?? Data()) }
+        if f.type == -2 { var o = plan.one(-2); o.array = f.isArray; let s = r.pos; try r.skip(plan, o); return Data(bytes: r.base + s, count: r.pos - s) }
+        guard f.isArray else { return try one(f.type, &r) }; let n = try r.varuint(); var all = encoded(n); for _ in 0..<n { all.append(try one(f.type, &r)) }; return sum(all) }
+      if defs[t].kind == .structure { var all = Data(); for f in defs[t].fields { all.append(try field(f)) }; return all }
+      var said: [Int: Data] = [:]; while true { let id = try r.varuint(); if id == 0 { break }; let f = try doc.schema.field(t, id), v = try field(f); if !links.contains(f.name) { said[id] = v } }
+      var all = Data(); for (id, v) in said.sorted(by: { $0.key < $1.key }) { all.append(encoded(id)); all.append(sum(v)) }; return sum(all) }
+    let node = doc.schema.index["NodeChange"]!; var all = Data()
+    for (i, d) in doc.changes.edits.sorted(by: { $0.key < $1.key }) { all.append(encoded(i)); if !d.isEmpty { all.append((try? read(d) { try one(node, &$0) }) ?? Data()) } }
+    return sum(all).prefix(5).map { String(format: "%02x", $0) }.joined() }
+  /// Sets of variants with how many variants they have, largest first.
+  public func largestSets(_ n: Int) -> [Int] {
+    var by: [Int: Int] = [:]; for i in heads.indices where kind(i) == "SYMBOL" && !isGone(i) { if let p = parent(i), kind(p) == "FRAME" { by[p, default: 0] += 1 } }
+    return by.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(n).map(\.key).filter { (try? isSet($0)) == true } }
+}
