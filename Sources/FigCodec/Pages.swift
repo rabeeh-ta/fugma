@@ -1,0 +1,174 @@
+import Foundation
+import CoreGraphics
+
+/// Adding, renaming, copying, removing and ordering pages, and undo that outlives a change of page.
+extension Node {
+  /// Layer indices from the page down to this layer.
+  public var path: [Int] { var o: [Int] = [], k: Node? = self; while let q = k, q.p.type != "CANVAS" { o.append(q.index); k = q.parent }; return o.reversed() }
+}
+
+extension Scene {
+  func isPage(_ i: Int) -> Bool { typeNames[heads[i].type] == "CANVAS" }
+  private var root: GUID { pages.first.map { heads[$0].parent } ?? 0 }
+  /// The pages people can see, in order. Read again after a step touches one.
+  func findPages() {
+    var homes: [GUID] = []; for p in pages { let g = heads[p].parent; if !homes.contains(g) { homes.append(g) } }
+    let found = (homes.isEmpty ? [0] : homes).flatMap { kids[$0] ?? [] }.filter { isPage($0) && !isGone($0) && (try? load($0))?.visible != false }
+    if !found.isEmpty { pages = found }
+  }
+  public func pageBackground(_ i: Int) -> [CGFloat]? { (try? load(i))?.background }
+
+  /// A page or layer and everything below it.
+  public func everything(in i: Int) -> [Int] { family(i) }
+
+  // MARK: Undo
+
+  /// Runs any mix of edits as one step.
+  public func recorded(_ a: Archive? = nil, _ f: () throws -> Void) throws -> Step {
+    try step(a) { s in let was = recorder; recorder = s; defer { recorder = was }; try f(); was?.absorb(s) } }
+  /// Steps keep the layers they changed, and with them everything inside. When a page is left they keep only records.
+  public func loosenSteps() { for s in steps.allObjects { s.loosen() } }
+  public func loosen(_ s: Step) { s.loosen() }
+  /// The page record above a layer, whether or not any of them are still there.
+  private func home(_ i: Int) -> Int { var k = i, n = 0; while n < 512, !isPage(k), let up = byGUID[heads[k].parent] { k = up; n += 1 }; return k }
+  private func top(_ i: Int) -> Int { var k = i, n = 0; while n < 512, let up = byGUID[heads[k].parent], !isPage(up) { k = up; n += 1 }; return k }
+  /// Pages whose layers a step changed, and pages that came back or were added by it.
+  public func reach(_ s: Step) -> (pages: Set<Int>, back: [Int], listed: Bool) {
+    var touched = Set<Int>(), back: [Int] = [], listed = false
+    for (i, r) in s.records { if isPage(i) { listed = true; if r.bytes?.isEmpty == true, !isGone(i) { back.append(i) } } else { touched.insert(home(i)) } }
+    return (touched, back.sorted { (pages.firstIndex(of: $0) ?? 0) < (pages.firstIndex(of: $1) ?? 0) }, listed)
+  }
+  /// The path to something a step changed on this page, or to what is left around it.
+  public func trail(_ s: Step, on page: Int) -> [Int]? {
+    for (i, _) in s.records.sorted(by: { $0.key < $1.key }) where !isPage(i) && home(i) == page {
+      var way: [Int] = [], k = i, n = 0; while n < 512, !isPage(k) { way.insert(k, at: 0); guard let up = byGUID[heads[k].parent] else { break }; k = up; n += 1 }
+      way = Array(way.prefix { !isGone($0) }); if !way.isEmpty { return way } }
+    return nil
+  }
+  /// Brings the layers on screen up to date after a step that no longer knows them. Only the top layers it touched are built again.
+  /// Returns the top layers that were replaced, before and after.
+  public func renew(_ page: Node, after s: Step) throws -> (old: [Node], new: [Node]) {
+    var tops = Set<Int>()
+    for (i, r) in s.records where !isPage(i) { if home(i) == page.index { tops.insert(top(i)) }
+      if let up = byGUID[r.parent], home(up) == page.index { tops.insert(isPage(up) ? i : top(up)) } }
+    page.p = try load(page.index)
+    let have = Dictionary(page.children.map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }), list = kids[heads[page.index].guid] ?? []
+    let new = try list.map { i in tops.contains(i) ? try layer(i) : try have[i] ?? layer(i) }, stay = Set(new.map(ObjectIdentifier.init)), old = page.children.filter { !stay.contains(ObjectIdentifier($0)) }, was = Set(page.children.map(ObjectIdentifier.init))
+    page.children = new; return (old, new.filter { !was.contains(ObjectIdentifier($0)) })
+  }
+
+  // MARK: Changing pages
+
+  private func present(_ i: Int) throws { guard pages.contains(i) else { throw Refusal(message: "That page isn't there any more") } }
+  private static func clean(_ s: String) -> String { s.replacingOccurrences(of: "\0", with: "").split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces) }
+  /// "Page 4", or the next number nobody uses.
+  public var freeName: String { let used = Set(pages.map(title)); var n = pages.count + 1; while used.contains("Page \(n)") { n += 1 }; return "Page \(n)" }
+  /// A position in the page list, in front of the `at`th page once `moving` is taken out.
+  private func spot(_ at: Int, moving: Int? = nil) -> String {
+    let rest = (kids[root] ?? []).filter { $0 != moving }, shown = pages.filter { $0 != moving }
+    let k = at < shown.count ? rest.firstIndex(of: shown[max(at, 0)]) ?? rest.count : shown.last.flatMap { rest.firstIndex(of: $0) }.map { $0 + 1 } ?? rest.count
+    return orders(rest, k, 1)[0] }
+
+  /// Adds an empty page. `at` is its place in the list.
+  public func addPage(_ name: String, at: Int) throws -> (Step, Int) {
+    let id = fresh(), up = root, key = spot(at), type = try typeID("CANVAS"); var made = -1, one = Writer(), color = Writer(), g = Writer(), ty = Writer(), nm = Writer()
+    one.float(1); for v in pages.indices.contains(at - 1) ? pageBackground(pages[at - 1]) ?? [0.93, 0.93, 0.93, 1] : [0.93, 0.93, 0.93, 1] { color.float(v) }
+    let n = Self.clean(name); g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(type); nm.string(n.isEmpty ? freeName : n)
+    // The fields every page has in files made elsewhere.
+    let b = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(up, key), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d, "transform": matrix(.identity), "backgroundOpacity": one.d, "backgroundColor": color.d, "backgroundEnabled": Data([1])])
+    let s = try step { s in made = insert(b, Head(guid: id, parent: up, order: key, type: type, name: n), s); listRecords([made]) }
+    findPages(); return (s, made)
+  }
+  public func renamePage(_ i: Int, _ name: String) throws -> Step {
+    try present(i); let n = Self.clean(name); guard !n.isEmpty else { throw Refusal(message: "A page needs a name") }
+    return try step { s in guard n != title(i) else { return }; var w = Writer(); w.string(n); note(i, s); try patch(i, ["name": w.d]) }
+  }
+  /// Moves a page so that it becomes number `to` in the list.
+  public func movePage(_ i: Int, to: Int) throws -> Step {
+    try present(i); let to = min(max(to, 0), pages.count - 1); guard pages.firstIndex(of: i) != to else { return Step() }
+    let key = spot(to, moving: i), s = try step { s in note(i, s); try patch(i, ["parentIndex": parentField(heads[i].parent, key)]); unlist([i]); setHeadOrder(i, key); listRecords([i]) }
+    findPages(); return s
+  }
+  /// Removes a page with everything on it. See `PageUse` for what to check first.
+  public func deletePage(_ i: Int) throws -> Step {
+    try present(i); guard pages.count > 1 else { throw Refusal(message: "A file needs at least one page") }
+    let s = try step { s in
+      note(i, s); let all = family(i).dropFirst(); s.plain.reserveCapacity(all.count)
+      for k in all { s.plain[k] = .some(doc.edits[k]) }
+      unlist([i]); for k in all { doc.edits[k] = Data(); cache[k] = nil; tables[k] = nil }; doc.edits[i] = Data(); cache[i] = nil }
+    findPages(); return s
+  }
+  public func hasComponents(_ i: Int) -> Bool { let t = typeNames.first { $0.value == "SYMBOL" }?.key; return family(i).contains { heads[$0].type == t && !isGone($0) } }
+
+  /// Adds a copy made by `PageCopy`, right after the original.
+  public func add(_ c: PageCopy) throws -> (Step, Int) {
+    guard let at = pages.firstIndex(of: c.page), let done = c.done else { throw Refusal(message: "That page isn't there any more") }
+    let key = spot(at + 1); var made = -1, nm = Writer(); let used = Set(pages.map(title)); var name = title(c.page) + " copy", n = 2; while used.contains(name) { name = title(c.page) + " copy \(n)"; n += 1 }; nm.string(name)
+    let s = try step { s in
+      var list: [Int] = []; list.reserveCapacity(done.count)
+      for (k, r) in done.enumerated() {
+        if k == 0 { var h = r.head; h.order = key; h.name = name; h.parent = root
+          made = insert(try rewrite("NodeChange", r.bytes, ["parentIndex": parentField(root, key), "name": nm.d]), h, s); list.append(made); continue }
+        // Nothing but this step can remove these, so their place in the lists never has to be undone.
+        let i = doc.addSlot(); appendHead(r.head); s.plain[i] = Data(); doc.edits[i] = r.bytes; list.append(i) }
+      listRecords(list) }
+    findPages(); return (s, made)
+  }
+}
+
+/// A copy of a whole page. Taken with the document to yourself, then made anywhere, as a page can hold thousands of layers.
+public final class PageCopy: @unchecked Sendable {
+  let page: Int; private let scene: Scene, all: [Int], edits: [Data?], heads: Scene.Heads, names: [GUID: GUID]
+  fileprivate(set) var done: [(bytes: Data, head: Scene.Head)]?
+  public init(_ s: Scene, _ p: Int) throws {
+    if s.hasComponents(p) { throw Refusal(message: "This page has main components, so it can't be copied yet") }
+    scene = s; page = p; all = s.family(p); heads = s.heads; edits = all.map { s.doc.edits[$0] }; let h = heads
+    names = Dictionary(all.map { (h[$0].guid, s.fresh()) }, uniquingKeysWith: { a, _ in a })
+  }
+  private final class Renamer: Carrier { var names: [GUID: GUID] = [:]; override func guid(_ g: GUID, _ field: String) throws -> GUID { names[g] ?? g } }
+  /// Links between layers of the page point inside the copy; all others stay as they are.
+  public func make() throws {
+    let r = Renamer(scene.doc.schema, scene.doc.schema); r.names = names; let node = scene.doc.schema.index["NodeChange"]!
+    done = try all.enumerated().map { k, i in
+      let src = edits[k] ?? scene.doc.message.subdata(in: scene.doc.nodes[i]); var h = heads[i]; h.guid = names[h.guid]!; h.parent = names[h.parent] ?? h.parent
+      let b = try src.withUnsafeBytes { raw in var q = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try r.value(node, "", &q, &w, 0); return w.d }
+      return (try scene.rewrite("NodeChange", b, ["overrideKey": nil as Data?]), h) }
+  }
+}
+
+/// Finds out whether other pages show components that live on a page. Taken with the document to yourself, then run anywhere.
+public final class PageUse: @unchecked Sendable {
+  private let scene: Scene, family: Set<Int>, wanted: Set<GUID>, heads: Scene.Heads, edits: [Int: Data], map: GUIDMap, pages: Set<Int>, count: Int
+  public init(_ s: Scene, _ p: Int) {
+    scene = s; let all = s.family(p), t = s.typeNames.first { $0.value == "SYMBOL" }?.key, h = s.heads
+    wanted = Set(all.filter { h[$0].type == t && !s.isGone($0) }.map { h[$0].guid }); family = wanted.isEmpty ? [] : Set(all); heads = h; edits = s.doc.edits; map = s.byGUID; pages = Set(s.pages); count = h.count }
+  /// Names of pages that would lose something.
+  public func run() -> [String] {
+    guard !wanted.isEmpty, let node = scene.doc.schema.index["NodeChange"], let guid = scene.doc.schema.index["GUID"] else { return [] }
+    let schema = scene.doc.schema, type = scene.typeNames.first { $0.value == "INSTANCE" }?.key ?? -1
+    // Types that can hold an id somewhere inside; everything else is stepped over.
+    var holds = Set([guid]), grew = true
+    while grew { grew = false; for (i, d) in schema.defs.enumerated() where d.kind != .enumeration && !holds.contains(i) && d.fields.contains(where: { holds.contains($0.type) }) { holds.insert(i); grew = true } }
+    let has = holds
+    func look(_ t: Int, _ r: inout Reader) throws -> Bool {
+      if t == guid { return wanted.contains(try r.guid()) }
+      let d = schema.defs[t]; var hit = false
+      func one(_ f: Field) throws { guard has.contains(f.type), f.name != "derivedSymbolData" else { try schema.skip(f, &r); return }
+        for _ in 0..<(f.isArray ? try r.varuint() : 1) { if try look(f.type, &r) { hit = true } } }
+      if d.kind == .structure { for f in d.fields { try one(f) } } else { while true { let id = try r.varuint(); if id == 0 { break }; try one(schema.field(t, id)) } }
+      return hit }
+    let step = 4096, parts = (count + step - 1) / step, lock = NSLock(); var found = Set<Int>()
+    DispatchQueue.concurrentPerform(iterations: parts) { c in
+      var out = Set<Int>()
+      for i in c * step..<min(count, (c + 1) * step) {
+        guard (i < scene.doc.nodes.count ? Int(scene.doc.columns.type[i]) : heads[i].type) == type, !family.contains(i) else { continue }
+        let hit: Bool? = edits[i].map { d in d.isEmpty ? false : (try? d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); return try look(node, &r) }) ?? false }
+          ?? (try? scene.doc.message.withUnsafeBytes { raw in let at = scene.doc.nodes[i]; var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: at.upperBound, pos: at.lowerBound); return try look(node, &r) })
+        guard hit == true else { continue }
+        var k = i, n = 0; while n < 512, !pages.contains(k), let up = map[heads[k].parent] { k = up; n += 1 }
+        if pages.contains(k) { out.insert(k) } }
+      lock.lock(); found.formUnion(out); lock.unlock()
+    }
+    return found.sorted().map(scene.title)
+  }
+}

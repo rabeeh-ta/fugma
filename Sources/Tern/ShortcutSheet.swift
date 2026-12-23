@@ -4,11 +4,11 @@ import AppKit
 final class ShortcutSheet: NSView {
   static let groups: [(String, [(String, String)])] = [
     ("Look around", [("Move the view", "Space drag"), ("Zoom", "⌘ scroll"), ("Zoom in, out", "⌘+  ⌘−"), ("Actual size", "⌘0"), ("Whole page", "⇧1"), ("Selected layer", "⇧2"), ("Next, previous screen", "N  ⇧N"), ("Next, previous page", "Pg↓  Pg↑")]),
-    ("Find and show", [("Search the whole file", "⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Show full screen", "⌥⌘↩"), ("Inspect or edit", "⌥⌘I"), ("This sheet", "?")]),
+    ("Find and show", [("Search the whole file", "⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Show full screen", "⌥⌘↩"), ("Inspect or edit", "⌥⌘I"), ("Next control in the window", "⌥⇥"), ("This sheet", "?")]),
     ("Files", [("Open", "⌘O"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 9", "⌘1 – ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E")]),
     ("Select", [("Layer inside a frame", "Double-click"), ("Any layer", "⌘ click"), ("Into, out of", "↩  ⇧↩"), ("Next, previous layer", "⇥  ⇧⇥"), ("Distances", "Hold ⌥"), ("Nothing", "Esc")]),
     ("Edit", [("Undo, redo", "⌘Z  ⇧⌘Z"), ("Duplicate", "⌘D"), ("Copy while dragging", "⌥ drag"), ("Move by 1, by 10", "Arrows  ⇧"), ("Forward, back", "⌘]  ⌘["), ("To front, to back", "⌥⌘]  ⌥⌘["), ("Copy as PNG", "⇧⌘C"), ("Delete", "⌫")]),
-    ("Tools", [("Move", "V"), ("Hand", "H"), ("Frame", "F"), ("Rectangle", "R"), ("Ellipse", "O")])]
+    ("Tools", [("Move", "V"), ("Hand", "H"), ("Frame", "F"), ("Rectangle", "R"), ("Ellipse", "O"), ("Line, arrow", "L  ⇧L"), ("Text", "T")])]
   private static let cols = [[0, 1], [2, 3], [4, 5]], wide: CGFloat = 250
   private static func tall(_ c: [Int]) -> CGFloat { c.reduce(0) { $0 + 30 + CGFloat(groups[$1].1.count) * 24 + 14 } }
   override var isFlipped: Bool { true }

@@ -132,7 +132,7 @@ extension Scene {
     if let m = p.stack, m > 0 {
       var s = Specs.Stack(); s.axis = min(m, 3); s.gap = p.gap ?? 0; let l = long(raw["stackHorizontalPadding"]) ?? 0, u = long(raw["stackVerticalPadding"]) ?? 0
       s.padding = [u, long(raw["stackPaddingRight"]) ?? 0, long(raw["stackPaddingBottom"]) ?? 0, l]
-      s.main = raw["stackPrimaryAlignItems"] as? String ?? "MIN"; s.cross = raw["stackCounterAlignItems"] as? String ?? "MIN"; s.wraps = raw["stackWrap"] as? String == "WRAP"; s.crossGap = long(raw["stackCounterSpacing"]) ?? s.gap
+      s.main = raw["stackPrimaryAlignItems"] as? String ?? "MIN"; s.cross = raw["stackCounterAlignItems"] as? String ?? "MIN"; s.wraps = raw["stackWrap"] as? String == "WRAP"; s.crossGap = n.p.flow?.crossGap == nil ? s.gap : n.rowGap
       if m == 3 { s.gap = long(raw["gridColumnGap"]) ?? 0; s.crossGap = long(raw["gridRowGap"]) ?? 0 }
       s.hugsMain = m < 3 && n.hugs(m - 1); s.hugsCross = m < 3 && n.hugs(2 - m); o.stack = s }
     o.grow = (number(raw["stackChildPrimaryGrow"]) ?? 0) > 0; o.stretch = raw["stackChildAlignSelf"] as? String == "STRETCH"

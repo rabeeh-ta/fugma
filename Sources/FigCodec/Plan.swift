@@ -38,13 +38,16 @@ final class Plan {
   struct Op { var kind = Kind.unknown, array = false, tag = F.none, n: Int32 = 0 }
   private struct Span { var first: Int32, count: Int32 }
   typealias Ptr = UnsafePointer<UInt8>
-  static let maxDepth = 512      // nesting is untrusted: stop before the stack runs out
+  static let maxDepth = 64       // nesting is untrusted: stop before the stack runs out. The large test files open well within this.
   private let ops: UnsafeMutablePointer<Op>, spans: UnsafeMutablePointer<Span>, single: UnsafeMutablePointer<Op>, defCount: Int
   private let names: [String]
   private var known = [Int](repeating: -1, count: D.allCases.count)
 
   init(_ defs: [Definition], _ index: [String: Int]) {
     names = defs.map(\.name); defCount = defs.count
+    // Structures that hold nothing, however they are nested, take no bytes, so reading them could go on without end.
+    var hollow = defs.map { $0.kind == .structure }, again = true
+    while again { again = false; for i in defs.indices where hollow[i] { if defs[i].fields.contains(where: { $0.isArray || $0.type < 0 || !hollow[$0.type] }) { hollow[i] = false; again = true } } }
     func leaf(_ t: Int) -> Op {
       switch t {
       case -1, -2: return Op(kind: .byte)
@@ -56,7 +59,7 @@ final class Plan {
         let d = defs[t]
         if d.kind == .enumeration { return Op(kind: .varuint) }
         if d.kind == .message { return Op(kind: .message, n: Int32(t)) }
-        if d.fields.isEmpty { return Op(kind: .empty) }
+        if hollow[t] { return Op(kind: .empty) }
         func plain(_ f: Field) -> Kind { f.isArray ? .unknown : f.type == -5 ? .float : f.type == -3 || f.type == -4 || (f.type >= 0 && defs[f.type].kind == .enumeration) ? .varuint : .unknown }
         if d.fields.allSatisfy({ plain($0) == .float }) { return Op(kind: .floats, n: Int32(d.fields.count)) }
         if d.fields.allSatisfy({ plain($0) == .varuint }) { return Op(kind: .varuints, n: Int32(d.fields.count)) }

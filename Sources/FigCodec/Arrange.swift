@@ -16,7 +16,17 @@ public struct Refusal: Error, Equatable { public let message: String
 /// Everything one action touched, as it was before. Reverting gives back the opposite step.
 public final class Step {
   struct Record { var bytes: Data?, parent: GUID, order: String }
-  fileprivate var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
+  /// Bytes of records that keep their place, as when a whole page goes. Much lighter than `records` for tens of thousands of them.
+  var plain: [Int: Data?] = [:]
+  /// What was selected before and after, for undo. Paths take over when the layers themselves are let go of.
+  public var picks: (before: [Node]?, after: [Node]?) = (nil, nil), paths: (before: [[Int]], after: [[Int]]) = ([], [])
+  /// Made on a page that has been left since. It still holds every record, but not the layers that were on screen.
+  public internal(set) var isLoose = false
+  fileprivate(set) var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
+  func loosen() {
+    guard !isLoose else { return }; isLoose = true; props = [:]; lists = [:]; snug = []; kept = []
+    paths = ((picks.before ?? []).map(\.path), (picks.after ?? []).map(\.path)); picks = (nil, nil)
+  }
   fileprivate var blobs: [Int: Data] = [:], images: [String: Data?] = [:]
   /// Keeps frames that arrange their layers in order.
   fileprivate var flow: Reflow?
@@ -29,12 +39,14 @@ public final class Step {
   /// Layers whose contents changed, with what they held before.
   public var parents: [(node: Node, before: [Node])] { lists.values.map { ($0.node, $0.children) } }
   /// Nothing happened, so there is nothing to undo.
-  public var isEmpty: Bool { records.isEmpty }
-  /// Takes in a step that came right after this one, so both are undone together.
+  public var isEmpty: Bool { records.isEmpty && plain.isEmpty }
+  public func touches(_ i: Int) -> Bool { records[i] != nil || plain[i] != nil }
+  /// Takes in what another step noted while this one was being made.
   func absorb(_ s: Step) {
-    records.merge(s.records) { a, _ in a }; props.merge(s.props) { a, _ in a }; lists.merge(s.lists) { a, _ in a }; blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; kept += s.kept }
+    records.merge(s.records) { a, _ in a }; plain.merge(s.plain) { a, _ in a }; props.merge(s.props) { a, _ in a }; lists.merge(s.lists) { a, _ in a }
+    blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; kept += s.kept }
   /// How many layers it touched.
-  public var count: Int { records.count }
+  public var count: Int { records.count + plain.count }
 }
 
 extension Node {
@@ -87,19 +99,24 @@ extension Scene {
 
   // MARK: Steps
 
-  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order) } }
-  func note(_ n: Node, _ s: Step) { note(n.index, s); let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) } }
-  func note(list n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.lists[id] == nil { s.lists[id] = (n, n.children) } }
-  func addImage(_ name: String, _ d: Data, _ s: Step, _ a: Archive) { guard a.entries[name] == nil, a.added[name] == nil else { return }; s.images.updateValue(nil, forKey: name); a.added[name] = d }
-  func addBlob(_ d: Data, _ s: Step) -> Int { let i = doc.addBlob(record: d); s.blobs[i] = Data(); return i }
+  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order) }; if let r = recorder, r !== s { note(i, r) } }
+  func note(_ n: Node, _ s: Step) { note(n.index, s); let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(n, r) } }
+  /// For layers inside a component copy: their record is the component's, which stays as it is.
+  func note(inside n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(inside: n, r) } }
+  func note(list n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.lists[id] == nil { s.lists[id] = (n, n.children) }; if let r = recorder, r !== s { note(list: n, r) } }
+  func addImage(_ name: String, _ d: Data, _ s: Step, _ a: Archive) { guard a.entries[name] == nil, a.added[name] == nil else { return }; s.images.updateValue(nil, forKey: name); if let r = recorder, r !== s { r.images.updateValue(nil, forKey: name) }; a.added[name] = d }
+  func addBlob(_ d: Data, _ s: Step) -> Int { let i = doc.addBlob(record: d); s.blobs[i] = Data(); if let r = recorder, r !== s { r.blobs[i] = Data() }; return i }
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(); do { try f(s) } catch { _ = revert(s, a); throw error }; return s
+    let s = Step(); steps.add(s); do { try f(s) } catch { s.flow = nil; _ = revert(s, a); throw error }
+    s.flow = nil; if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
   public func revert(_ s: Step, _ a: Archive? = nil) -> Step {
-    let back = Step(); for i in s.records.keys { note(i, back) }
+    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }
+    back.isLoose = s.isLoose; back.picks = (s.picks.after, s.picks.before); back.paths = (s.paths.after, s.paths.before)
+    for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil }
     for v in s.props.values { back.props[ObjectIdentifier(v.node)] = (v.node, v.node.p) }
     for v in s.lists.values { back.lists[ObjectIdentifier(v.node)] = (v.node, v.node.children) }
     for (i, d) in s.blobs { back.blobs[i] = doc.blobRecord(i) ?? Data(); doc.setBlob(i, d) }
@@ -112,6 +129,7 @@ extension Scene {
     enlist(moved.filter { doc.edits[$0]?.isEmpty != true })
     for v in s.props.values { v.node.p = v.p; v.node.dirty() }
     for v in s.lists.values { v.node.children = v.children }
+    if s.records.keys.contains(where: isPage) { findPages() }
     return back
   }
   /// Takes layers out of their parents' lists.
@@ -136,7 +154,7 @@ extension Scene {
     let m = between(a, b); return spread(a, m, n / 2) + [m] + spread(m, b, n - 1 - n / 2)
   }
   /// Positions for a run of layers that goes in front of the first `at` layers of `rest`.
-  private func orders(_ rest: [Int], _ at: Int, _ n: Int) -> [String] {
+  func orders(_ rest: [Int], _ at: Int, _ n: Int) -> [String] {
     let lo = at > 0 ? heads[rest[at - 1]].order : ""; var up = at; while up < rest.count, heads[rest[up]].order == lo { up += 1 }   // equal positions leave no room between them
     return Self.spread(lo, up < rest.count ? heads[rest[up]].order : nil, n)
   }
@@ -145,8 +163,8 @@ extension Scene {
 
   func matrix(_ t: CGAffineTransform) -> Data { var w = Writer(); for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }; return w.d }
   /// Whether the layers around this one, or in it, may have to move.
-  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill: return false; case .paint(let l, _): return l == .strokes; default: return true } }
-  private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform: return true; default: return false } }
+  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .line(.ends): return true; case .line: return false; default: return true } }
+  private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {

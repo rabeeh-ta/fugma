@@ -22,8 +22,8 @@ extension Painter {
   /// Runs `f` with device pixels as coordinates.
   func onDevice(_ c: CGContext, _ f: () -> Void) { c.saveGState(); c.concatenate(c.ctm.inverted()); c.interpolationQuality = .none; f(); c.restoreGState() }
 
-  static func blur(_ c: CGContext, _ sigma: CGFloat) {
-    guard let data = c.data, sigma > 0.01 else { return }
+  static func blur(_ c: CGContext, _ strength: CGFloat) {
+    guard let data = c.data, strength > 0.01 else { return }; let sigma = min(strength, 4096)
     var a = vImage_Buffer(data: data, height: vImagePixelCount(c.height), width: vImagePixelCount(c.width), rowBytes: c.bytesPerRow)
     guard let other = malloc(c.height * c.bytesPerRow) else { return }; defer { free(other) }
     var b = vImage_Buffer(data: other, height: a.height, width: a.width, rowBytes: a.rowBytes)
@@ -137,9 +137,14 @@ extension Painter {
     c.interpolationQuality = near ? .none : .high; c.draw(im, in: r)
   }
   /// Everything to redraw when `r` of a page has changed: layers that blur what is behind them show it a little further out.
-  public func affected(_ r: CGRect) -> CGRect {
-    var r = r, left = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }, more = true
-    if left.count != glass.count { glass = glass.filter { $0.value.node != nil } }
+  public func affected(_ r: CGRect) -> CGRect { affected([r])[0] }
+  /// The same for many areas, looking up those layers once.
+  public func affected(_ l: [CGRect]) -> [CGRect] {
+    let all = glass.values.compactMap { g in g.node.map { ($0.pageFrame, g.reach) } }; if all.count != glass.count { glass = glass.filter { $0.value.node != nil } }
+    return l.map { affected($0, all) }
+  }
+  private func affected(_ r: CGRect, _ all: [(CGRect, CGFloat)]) -> CGRect {
+    var r = r, left = all, more = true
     while more { more = false; left.removeAll { f, reach in if f.insetBy(dx: -reach, dy: -reach).intersects(r) { if !r.contains(f) { r = r.union(f.intersection(r.insetBy(dx: -reach, dy: -reach))); more = true }; return true }; return false } }
     return r
   }
@@ -155,15 +160,40 @@ extension Painter {
     body()
   }
   private func visibleSize(_ e: Effect, _ px: CGFloat) -> Bool { (e.radius + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread)) * px >= 1 }
+  /// Tests compare the quick way with this one.
+  nonisolated(unsafe) public static var exactShadows = false
+  /// A wide shadow, blurred once on a small picture that every tile and zoom level shares. `paint` draws what casts it, in the layer's own coordinates,
+  /// and `area` holds all of that. Only the shape counts: the shadow brings its own colour. Returns false when the shadow is fine enough to draw as it is.
+  private func wideShadow(_ n: Node, _ kind: String, _ c: CGContext, _ e: Effect, _ px: CGFloat, _ strength: CGFloat, _ area: CGRect, _ paint: (CGContext) -> Void) -> Bool {
+    let sigma = e.radius / 2; guard !Self.exactShadows, sigma * px > Self.sharpest, !area.isNull, !area.isInfinite else { return false }
+    let l = level(sigma), grid = CGAffineTransform(scaleX: l, y: -l), far = sigma * l * 3 + 3
+    let whole = area.applying(grid).insetBy(dx: -far, dy: -far).integral, all = whole.width * whole.height <= Self.largest
+    let seen = c.boundingBoxOfClipPath.offsetBy(dx: -e.offset.x, dy: -e.offset.y).applying(grid).insetBy(dx: -far, dy: -far).integral
+    let r = all ? whole : whole.intersection(seen); guard !r.isNull, !r.isEmpty, whole.intersects(seen) else { return true }
+    let name = "\(kind)\(e.radius),\(e.spread)"; var im = all ? kept(n, name, l, n.stamp) : nil
+    if im == nil {
+      guard let s = surface(r) else { return false }
+      s.saveGState(); s.concatenate(grid); paint(s); s.restoreGState(); if job.cancelled { return true }
+      // Full strength here and faded when drawn, so a faint shadow keeps its fine steps.
+      s.setBlendMode(.sourceIn); s.setFillColor(color([e.color[0], e.color[1], e.color[2], 1])); s.fill(r)
+      Self.blur(s, sigma * l); im = s.makeImage()
+      if all, let im { keep(n, name, l, n.stamp, im) }
+    }
+    guard let im else { return false }
+    c.saveGState(); c.translateBy(x: e.offset.x, y: e.offset.y); c.setAlpha(e.color[3] * strength); c.concatenate(grid.inverted()); c.interpolationQuality = .low; c.draw(im, in: r); c.restoreGState()
+    return true
+  }
   func dropShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) }; guard !list.isEmpty else { return }
     let p = n.p, size = p.size ?? .zero, fills = (p.fills ?? []).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
     // A picture with see-through parts, or text, casts the shadow of what it shows.
     let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.type == 5 && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
     if cutOut || p.type == "TEXT" || p.type == "TEXT_PATH" {
+      let words = p.type == "TEXT" || p.type == "TEXT_PATH"
+      let list = list.filter { !wideShadow(n, "cast", c, $0, px, 1, n.extent) { s in if words { self.text(n, s, size) } else { self.fills(n, s) } } }; guard !list.isEmpty else { return }
       let far = list.map(\.reach).max()! * px, all = n.extent.applying(c.ctm).integral, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(all)
       guard let s = surface(r) else { return }
-      s.concatenate(c.ctm); if p.type == "TEXT" || p.type == "TEXT_PATH" { text(n, s, size) } else { self.fills(n, s) }
+      s.concatenate(c.ctm); if words { text(n, s, size) } else { self.fills(n, s) }
       guard let im = s.makeImage() else { return }
       for e in list { castImage(im, r, c, e, px) }
       return
@@ -176,11 +206,17 @@ extension Painter {
       strength = max(strength, 1 - strokes.reduce(1) { $0 * (1 - $1.cover) })
     }
     guard !whole.isEmpty, strength > 0.004 else { return }
+    // Under a solid box there is nothing to see. Most tiles of a screen with a wide shadow lie wholly inside it.
+    if fills.contains(where: \.solid), Self.boxes.contains(p.type ?? ""), p.type != "ELLIPSE", (p.fillGeo?.count ?? 0) <= 1 {
+      let round = (p.radii ?? []).max() ?? 0, inside = CGRect(origin: .zero, size: size).insetBy(dx: round, dy: 0), other = CGRect(origin: .zero, size: size).insetBy(dx: 0, dy: round), seen = c.boundingBoxOfClipPath
+      if inside.contains(seen) || other.contains(seen) { return }
+    }
     for e in list {
       c.saveGState()
       if !e.behind, strength < 0.996 { c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
       let cast = e.spread != 0 && Self.boxes.contains(p.type ?? "") ? grown(n, e.spread) : whole
-      shadowOnly(c, e, px, strength) { c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(cast); c.fillPath(using: cast === whole ? rule(n) : .winding) }
+      let paint = { (c: CGContext) in c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(cast); c.fillPath(using: cast === whole ? self.rule(n) : .winding) }
+      if !wideShadow(n, "drop", c, e, px, strength, cast.boundingBoxOfPath, paint) { shadowOnly(c, e, px, strength) { paint(c) } }
       c.restoreGState()
     }
   }
@@ -192,10 +228,15 @@ extension Painter {
   func contentsWithShadow(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat, _ body: (CGContext) -> Void) -> Bool {
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) }
     guard !list.isEmpty, n.hasChildren, !(n.p.fills ?? []).contains(where: { $0.visible && $0.opacity > 0 }) else { return false }
-    let far = list.map(\.reach).max()! * px, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(n.extent.applying(c.ctm).integral)
+    // Behind a see-through layer inside this one, only part of this one exists: such a shadow is not kept.
+    var up = job.stop?.parent, partial = false; while let k = up { if k === n { partial = true }; up = k.parent }
+    if !partial, let pause = job.pause, !n.load(pause: pause) { job.cancelled = true; return true }
+    let fine = partial ? list : list.filter { !wideShadow(n, "contents", c, $0, px, 1, n.extent) { body($0) } }
+    if job.cancelled { return true }; if fine.isEmpty { body(c); return true }
+    let far = fine.map(\.reach).max()! * px, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(n.extent.applying(c.ctm).integral)
     guard !r.isEmpty, let s = surface(r) else { return false }
     s.concatenate(c.ctm); body(s); guard !job.cancelled, let im = s.makeImage() else { return true }
-    for e in list { castImage(im, r, c, e, px) }
+    for e in fine { castImage(im, r, c, e, px) }
     onDevice(c) { c.draw(im, in: r) }; return true
   }
   private func grown(_ n: Node, _ d: CGFloat) -> CGPath {
@@ -209,7 +250,8 @@ extension Painter {
       guard let s = shape(n) else { continue }
       let hole = e.spread != 0 && Self.boxes.contains(n.p.type ?? "") ? grown(n, -e.spread) : s, pad = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread) + 10
       c.saveGState(); c.addPath(s); c.clip(using: rule(n))
-      shadowOnly(c, e, px) { c.addRect(s.boundingBox.insetBy(dx: -pad, dy: -pad)); c.addPath(hole); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath(using: .evenOdd) }
+      let paint = { (c: CGContext) in c.addRect(s.boundingBox.insetBy(dx: -pad, dy: -pad)); c.addPath(hole); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath(using: .evenOdd) }
+      if !wideShadow(n, "inner", c, e, px, 1, s.boundingBox.insetBy(dx: -abs(e.offset.x), dy: -abs(e.offset.y)), paint) { shadowOnly(c, e, px) { paint(c) } }
       c.restoreGState()
     }
   }

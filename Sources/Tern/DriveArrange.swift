@@ -59,7 +59,7 @@ extension Driver {
     case "text": c.window?.makeFirstResponder(editor.search); (editor.search.window?.firstResponder as? NSTextView)?.insertText(String(line.dropFirst(5)), replacementRange: NSRange(location: 0, length: 0))
     case "show": if let f = c.selectionFrame { c.fit(f) }
     case "open": editor.unsaved = false; editor.open(URL(fileURLWithPath: String(line.dropFirst(5))))
-    case "page": editor.pages.index = Int(w[1])!; editor.changePage(Int(w[1])!)
+    case "page" where w.count > 1: editor.pages.index = Int(w[1])!; editor.changePage(Int(w[1])!)
     case "many":        // many n : n small boxes on the page, to try long lists of neighbours
       guard let g = editor.engine, let p = c.page else { break }; let n = Int(w[1])!, o = c.visiblePage
       var made: [Node] = []

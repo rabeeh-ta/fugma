@@ -38,7 +38,7 @@ final class FlowPanel: NSStackView {
     if node.spreads { gap.value = ""; gap.placeholder = "Even"; gap.isEnabled = false }
     let even = Toggle("Spread out", isOn: node.spreads, help: "Share the free space between the layers"); even.changed = { [weak self] in self?.set(.between($0)) }
     var out: [NSView] = [way, Group.pair(gap, even)]
-    if wrap { out.append(Group.pair(number("arrow.up.and.down", "Gap between lines", f?.crossGap ?? 0) { .crossGap($0) }, NSView())) }
+    if wrap { out.append(Group.pair(number("arrow.up.and.down", "Gap between lines", node.rowGap) { .crossGap($0) }, NSView())) }
     // Where the layers sit, in screen directions whichever way they run.
     let main = min(f?.alignMain ?? 0, 2), cross = f?.alignCross ?? 0
     let x = Segmented([.init(icon: "align.horizontal.left", help: "Left"), .init(icon: "align.horizontal.center", help: "Centre"), .init(icon: "align.horizontal.right", help: "Right")], index: across ? (node.spreads ? nil : main) : cross < 3 ? cross : nil, help: "Position across")

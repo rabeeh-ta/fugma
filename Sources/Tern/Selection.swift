@@ -46,18 +46,21 @@ extension Editor {
     let old = picked, was = areas(old)
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
-      remember(s, old, new ?? old); show(s, was, select: new ?? old); warn(s)
+      s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s)
     } catch let r as Refusal { say(r) } catch { NSAlert(error: error).runModal() }
   }
-  private func remember(_ s: Step, _ before: [Node], _ after: [Node]) {
+  /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
+  func remember(_ s: Step, _ name: String? = nil) {
     undo.registerUndo(withTarget: self) { me in
       guard let g = me.engine else { return }
-      let was = me.areas(me.touched(s)); let back = g.sync { g.scene.revert(s, g.archive) }
-      me.remember(back, after, before); me.show(back, was, select: before)
+      if s.isLoose { if let back = me.replay(s) { me.remember(back, name) }; return }
+      let was = me.areas(me.touched(s)), back = g.sync { g.scene.revert(s, g.archive) }
+      me.remember(back, name); me.show(back, was, select: back.picks.after ?? me.picked)
     }
+    if let name { undo.setActionName(name) }
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
-  private func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { l.filter(attached).map { e.painter.affected($0.extent.applying($0.toPage)) } } } ?? [] }
+  private func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { e.painter.affected(l.filter(attached).map { $0.extent.applying($0.toPage) }) } } ?? [] }
   /// The layers that look different now: ones with new values, and ones that came or went.
   private func touched(_ s: Step) -> [Node] {
     engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
@@ -87,7 +90,16 @@ extension Editor {
     }
     layers.endUpdates()
     for p in lists where p.node !== canvas.page { layers.reloadItem(p.node) }
-    if s.changed.count < 200 { for n in s.changed where layers.row(forItem: n) >= 0 { layers.reloadItem(n) } } else { layers.reloadData() }
+    // Rows out of sight are filled in when they scroll into view.
+    let seen = layers.rows(in: layers.visibleRect), near = seen.location == NSNotFound ? 0..<0 : max(seen.location - 40, 0)..<(seen.location + seen.length + 40)
+    if s.changed.count < 200 { for n in s.changed { let r = layers.row(forItem: n); if r >= 0, near.contains(r) || n.p.type == "INSTANCE" { refresh(n, r) } } } else { layers.reloadData() }
+  }
+
+  /// Shows a layer's new name and state in its row. Only an instance can also have got other layers inside.
+  func refresh(_ n: Node, _ r: Int) {
+    if n.p.type == "INSTANCE" { layers.reloadItem(n); return }
+    if layers.view(atColumn: 0, row: r, makeIfNecessary: false) != nil { layers.reloadData(forRowIndexes: [r], columnIndexes: [0]) }
+    (layers.rowView(atRow: r, makeIfNecessary: false) as? LayerRow)?.forced = n.p.visible == false
   }
 
   // MARK: Moving and sizing
@@ -194,9 +206,11 @@ extension Editor {
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
     set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", own) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", own && boxes) { Double($0.p.radii?.max() ?? 0) }
-    extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    guard own, l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
-    manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+    panel { [self] in
+      extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      guard own, l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
+      manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+      effects(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
@@ -206,7 +220,7 @@ extension Editor {
     var rows: [NSView] = []
     if same { rows = ps.enumerated().reversed().map { paintRow(first, list, $0, $1, $1.type == 0 ? NSView() : ValueRow($1.type == 5 ? "Image" : $1.type < 5 ? "Gradient" : "Other", Field.text(Double($1.opacity) * 100) + "%")) } }
     else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
-    if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") }) {
+    if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" }) {
       let f = Field("W", range: 0...1000, help: "Stroke width"), w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
       let set = { [weak self] (v: Double) in self?.change { _ in [.strokeWeight(CGFloat(v))] }; return () }
       f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f)

@@ -6,7 +6,7 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [x] 255 MB file fully drawn in under 1.5 s (0.87 s in the app, 22 Dec 2026; 42 MB file 0.46 s)
 - [ ] No main-thread stall over 16 ms while scrolling, zooming, searching or drawing
 - [x] Memory under 500 MB with the 255 MB file open (455 MB)
-- [x] Export of the 255 MB file still peaks near 1 GB: compress in a stream
+- [x] Export of the 255 MB file compresses in a stream (6 MB on top of the open design, was 396 MB)
 - [ ] Hands-on session with the 255 MB file, including trackpad scroll and pinch
 
 ## 2. Looks exactly as designed
@@ -29,7 +29,7 @@ Worked top to bottom. An item is ticked only after it has been used by hand (TER
 - [x] Full-screen view with panels hidden
 
 ## 4. Getting things out
-- [x] Save or copy any layer as PNG (1x, 2x, 3x)
+- [x] Save or copy any layer as PNG (0.5x to 4x)
 - [x] Save as SVG and PDF
 - [x] Copy text, copy colour
 - [x] Distances between layers while holding Option
@@ -78,8 +78,8 @@ On hold: the user decided on 22 December 2026 to finish the main app (sections 1
 Built in Tern's own design. Ordered by how useful they are to someone who mostly browses.
 
 ### Looking and handing over
-- [ ] Inspect view: size, spacing, colours, text style and CSS / Swift / Android values of a layer, click to copy
-- [ ] Export several layers at once; SVG, PDF, JPG, PNG; the designer's own export settings from the file
+- [x] Inspect view: size, spacing, colours, text style and CSS / Swift / Android values of a layer, click to copy
+- [x] Export several layers at once; SVG, PDF, JPG, PNG; the designer's own export settings from the file
 - [ ] Compare two versions of a file and highlight what changed
 - [ ] Rulers, guides, layout grids and pixel grid, including the ones saved in the file
 - [ ] Outline view, and pixel preview

@@ -40,7 +40,7 @@ enum UI {
     let im = name.hasPrefix("tern.") ? drawn(name, size, flat)
       : NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .medium).applying(.init(paletteColors: [flat])))
     if images.count > 400 { images.removeAll() }
-    images[key] = im; return im
+    let out = im.map(pixels); images[key] = out; return out
   }
   private static func drawn(_ name: String, _ size: CGFloat, _ color: NSColor) -> NSImage {
     NSImage(size: NSSize(width: size, height: size), flipped: true) { r in

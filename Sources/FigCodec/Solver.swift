@@ -226,7 +226,7 @@ public final class Solver {
       let grow = r.filter { kids[$0].fillMain }
       if !grow.isEmpty, room.isFinite { let each = max(0, room - least * CGFloat(r.count - 1) - r.reduce(0) { $0 + (kids[$1].fillMain ? 0 : kids[$1].box.width) }) / CGFloat(grow.count); for i in grow { size(&kids[i], main: 0, Self.clamp(each, Self.limits(kids[i].node, 0)), nil) } }
       tall.append(r.map { kids[$0].box.height }.max() ?? 0) }
-    let wide = w ?? Self.clamp((rows.map { r in r.reduce(0) { $0 + kids[$1].box.width } + least * CGFloat(r.count - 1) }.max() ?? 0) + pad[0] + pad[2], Self.limits(n, 0)), between = f?.crossGap ?? 0
+    let wide = w ?? Self.clamp((rows.map { r in r.reduce(0) { $0 + kids[$1].box.width } + least * CGFloat(r.count - 1) }.max() ?? 0) + pad[0] + pad[2], Self.limits(n, 0)), between = n.rowGap
     let sum = tall.reduce(0, +), high = h ?? Self.clamp(sum + between * CGFloat(rows.count - 1) + pad[1] + pad[3], Self.limits(n, 1))
     let free = high - pad[1] - pad[3] - sum, apart = f?.spread == 1 && rows.count > 1 ? max(0, free / CGFloat(rows.count - 1)) : between, spare = free - apart * CGFloat(rows.count - 1)
     var y = pad[1] + (f?.spread == 1 ? 0 : f?.alignCross == 1 ? spare / 2 : f?.alignCross == 2 ? spare : 0), seats: [Seat] = []
@@ -251,15 +251,17 @@ public final class Solver {
   public static func agrees(_ n: Node) -> Bool { off(n) == nil }
   /// What Tern would place differently in one frame, taking the sizes of its contents from the file.
   public static func off(_ n: Node, _ c: CGFloat = close) -> String? {
+    if let m = n.p.stack, m > 2 { return "grid" }     // not a kind Tern can arrange
     let s = Solver(); s.careful = false; s.touched = [ObjectIdentifier(n)]; let z = n.p.size ?? .zero
     let a = s.solve(n, n.fills(0) || !n.hugs(0) ? z.width : nil, n.fills(1) || !n.hugs(1) ? z.height : nil)
     return s.differs(n, a, c) }
   func differs(_ n: Node, _ a: Answer, _ c: CGFloat) -> String? {
     let z = n.p.size ?? .zero
-    if abs(a.size.width - z.width) > c { return "width" }; if abs(a.size.height - z.height) > c { return "height" }
+    func far(_ x: CGFloat, _ y: CGFloat) -> Bool { !(abs(x - y) <= c) }      // also when one is not a number
+    if far(a.size.width, z.width) { return "width" }; if far(a.size.height, z.height) { return "height" }
     for s in a.seats ?? [] { let q = s.node.p.size ?? .zero, t = s.node.p.transform ?? .identity
-      if abs(q.width - s.size.width) > c { return "layer width" }; if abs(q.height - s.size.height) > c { return "layer height" }
-      if abs(t.tx - s.at.tx) > c { return "x" }; if abs(t.ty - s.at.ty) > c { return "y" } }
+      if far(q.width, s.size.width) { return "layer width" }; if far(q.height, s.size.height) { return "layer height" }
+      if far(t.tx, s.at.tx) { return "x" }; if far(t.ty, s.at.ty) { return "y" } }
     return nil }
   /// One frame in words, with where the file has things and where Tern would put them. For tests.
   public static func show(_ n: Node) -> String {

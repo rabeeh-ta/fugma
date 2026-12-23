@@ -228,7 +228,7 @@ final class TextEditing: NSView, NSTextInputClient {
 extension Editor {
   /// Opens a text layer for typing. True if the click was for the text, even if a font has to be chosen first.
   func editText(_ n: Node, at p: CGPoint? = nil) -> Bool {
-    guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
+    Later.now("panel"); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
     if n.insideInstance { if p == nil { Toast.show("Text inside a component can't be edited here", .info, in: root) }; return false }
     guard let m = try? g.sync({ try g.scene.textModel(n.index) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }
@@ -252,8 +252,8 @@ extension Editor {
     extra.arrangedSubviews.forEach { $0.removeFromSuperview() }; put(TextPanel(self, nil, m)); t.begin(at: nil)
   }
   func addText(_ m: TextModel, in parent: Node, at o: CGPoint) {
-    guard let g = engine else { return }; TextPanel.lastStyle = m.base
-    attempt { let n = try g.sync { try g.scene.createText(m, in: parent, at: o) }; added(n) }
+    TextPanel.lastStyle = m.base
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
   }
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {

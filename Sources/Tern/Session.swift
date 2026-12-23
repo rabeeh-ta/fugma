@@ -16,7 +16,7 @@ final class Session {
   /// Paths of layer indices, which survive a sleep: the selected layer and the open rows of the list.
   var chosen: [Int] = [], open: [[Int]] = [], listTop: CGFloat = 0
   /// What the canvas showed, for an instant return. Tiles are handed over first and turned into one picture in the background.
-  var tiles: Canvas.Kept?, picture: CGImage?
+  var tiles: Canvas.Kept?, picture: Any?      // a surface, or an image where that failed
   /// Where to go once the page is there.
   var goal: [Int]?, goalFits = true, whole: CGRect?
   var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?, lastSeen = Date()

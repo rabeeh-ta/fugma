@@ -34,6 +34,10 @@ public final class Flow {
     let f = copy(); f.pads = pads.map { $0.map { $0 * k } }; f.crossGap = crossGap.map { $0 * k }
     f.least = least.map { CGSize(width: $0.width * k, height: $0.height * k) }; f.most = most.map { CGSize(width: $0.width * k, height: $0.height * k) }; return f }
 }
+extension Node {
+  /// The space between lines of layers. Automatic is the same as between the layers.
+  public var rowGap: CGFloat { guard let v = p.flow?.crossGap else { return 0 }; return v.isNaN ? p.gap ?? 0 : v }
+}
 extension Scene {
   /// Reads one field if it is about arranging. Called for every field that has no other meaning.
   @inline(__always) func flow(_ n: F, _ r: inout Reader, _ p: inout PropsData) throws {
@@ -52,7 +56,7 @@ extension Scene {
     case .stackChildPrimaryGrow: f.grow = try r.float()
     case .stackChildAlignSelf: f.alignSelf = try r.varuint()
     case .stackWrap: f.wrap = try r.varuint() == 1
-    case .stackCounterSpacing: f.crossGap = try r.float()
+    case .stackCounterSpacing: let s = r.pos, v = try r.float(); f.crossGap = v == 0 && r.pos - s > 1 ? .nan : v      // not a number: automatic
     case .stackCounterAlignContent: f.spread = try r.varuint()
     case .minSize: f.least = try pair(&r)
     case .maxSize: f.most = try pair(&r)

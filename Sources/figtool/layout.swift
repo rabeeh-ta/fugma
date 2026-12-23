@@ -9,11 +9,12 @@ struct LayoutCheck {
     switch a[2] {
     case "layoutsurvey": try survey()
     case "layoutcheck": try check(false); try check(true)
-    case "layoutshow": for i in a[3...] { print(Solver.show(try scene.layer(Int(i)!))) }
+    case "layoutshow": for i in a[3...] { print(Solver.show(try scene.layer(Int(i)!))); print("   file:", try scene.fields(Int(i)!, ["stackWrap", "stackCounterSpacing", "stackSpacing", "stackLayoutVersion", "stackCounterAlignContent", "parameterConsumptionMap", "variableConsumptionMap"])) }
     case "layoutslow": let page = try scene.page(Int(a[4])!); defer { withExtendedLifetime(page) {} }; guard let n = Arranging(zip, doc, scene).all(page).first(where: { $0.index == Int(a[3])! }) else { print("not on that page"); return true }; for _ in 0..<(a.count > 5 ? Int(a[5])! : 8) { let t = Date(), s = try scene.change([(n, [.visible(false)])]); print("hide", ms(t), "layers", s.count, s.changed.count); let u = Date(); _ = scene.revert(s); print("back", ms(u)) }
       let u = n.parent!; print(Solver.show(u).prefix(3000)); let t = Date(); _ = scene.arranges(u); print("judge", ms(t))
     case "holdcheck": try holds()
     case "flowtest": try settings(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 60)
+    case "flowkeep": try outlast(a[1], Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 40)
     case "droptest": try drops(Int(a[3])!, a.count > 4 ? Int(a[4])! : 80)
     case "layouttest": try edits(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 200)
     default: return false }
@@ -32,6 +33,40 @@ struct LayoutCheck {
           let w = "\(a.p.type ?? "") across \(a.p.flow?.across ?? 0) down \(a.p.flow?.down ?? 0)\(abs(t.b) > 1e-6 ? " turned" : "")"; why[w, default: (0, [])].0 += 1; if why[w]!.1.count < 2 { why[w]!.1.append("#\(n.index)/#\(a.index) \(m)->\(z): \(s) at \(t.tx),\(t.ty) file \(was) at \(u.tx),\(u.ty)") } } }
       if good { ok += 1 } }
     print("resized copies: \(all), all contents where the file has them: \(ok) | layers: \(layers), right: \(right)"); for (k, v) in why.sorted(by: { $0.value.0 > $1.value.0 }).prefix(12) { print(v.0, k, v.1) }
+  }
+  /// Undo of rearranged frames after their page was left, and the same changes brought back from saved work.
+  func outlast(_ path: String, _ pg: Int, _ out: String, _ rounds: Int) throws {
+    let h = Arranging(zip, doc, scene), t = Arranging.Tally(); var rng = SystemRandomNumberGenerator(), page = try scene.page(pg), done: [String: Int] = [:], refused = 0, steps: [Step] = [], inside = 0
+    let dir = URL(fileURLWithPath: out), design = URL(fileURLWithPath: path).resolvingSymlinksInPath(), first = h.signature(scene, page), here = page.index
+    SavedWork.folder = dir.appendingPathComponent("work"); try? FileManager.default.removeItem(at: SavedWork.folder); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var work: SavedWork? = SavedWork(design, zip)
+    let live = h.all(page).filter { scene.seated($0) && scene.obstacle($0) == nil && $0.p.visible != false && $0.p.type != "SYMBOL" && $0.parent.map { scene.arranges($0) } == true }.shuffled(using: &rng)
+    let homes = live.compactMap(\.parent).filter { !$0.isGroup && $0.p.type != "INSTANCE" && scene.obstacle(into: $0) == nil }, words = live.filter { n in n.p.type == "TEXT" && (try? scene.textModel(n.index)).map { !$0.hasLists && !$0.trims && $0.missingFonts.isEmpty } == true }
+    for k in 0..<rounds {
+      let n = k % 4 == 0 ? words.randomElement(using: &rng) : live.randomElement(using: &rng); guard let n, !scene.isGone(n.index), let q = n.parent else { continue }
+      do {
+        let what = ["longer text", "hidden", "gap", "dropped elsewhere"][k % 4], f: () throws -> Step = { [self] in
+          switch k % 4 {
+          case 0: var m = try scene.textModel(n.index); m.replace(m.chars.count..<m.chars.count, with: " and some more words that need room", style: m.ids.last ?? 0); if let l = TextLayout(m) { m.box = l.size }; return try scene.changeText(n) { try $0.write(n, m) }
+          case 1: return try scene.change([(n, [.visible(false)])])
+          case 2: return try scene.change([(q, [.flow(.gap(CGFloat(k)))])])
+          default: let to = homes.randomElement(using: &rng)!; return try scene.drop([n], into: to, at: 0, by: .zero, copy: k % 8 == 7).0 } }
+        // Half of them as an agent makes them, inside one recorded step.
+        let s = k % 3 == 0 ? try scene.recorded { _ = try f() } : try f(); steps.append(s); done[what, default: 0] += 1; if s.changed.contains(where: \.insideInstance) { inside += 1 }
+        let r = scene.reach(s); t.check("\(what) #\(n.index) stays on its page", r.pages == [here] || r.pages.isEmpty); _ = try work!.save(doc.changes, images: zip.added)
+      } catch is Refusal { refused += 1 } }
+    let changed = h.signature(scene, page), bytes = doc.edits.filter { !$0.value.isEmpty }
+    scene.loosenSteps(); t.check("steps let go of their layers", steps.allSatisfy(\.isLoose)); page = try scene.page(pg); t.check("the page is the same when opened again", h.agree(h.signature(scene, page), changed))
+    var back: [Step] = []; for s in steps.reversed() { back.append(scene.revert(s)) }
+    for (i, d) in doc.edits.sorted(by: { $0.key < $1.key }).filter({ i, d in i < doc.nodes.count ? doc.message[doc.nodes[i]] != d : !d.isEmpty }).prefix(4) { print("  still changed: #\(i) \(scene.guid(of: i)) of \(doc.nodes.count), \(d.count) bytes, by", steps.indices.filter { scene.reach(steps[$0]).pages.isEmpty == false && steps[$0].touches(i) }) }
+    t.check("all undone after leaving the page", !doc.hasChanges && doc.encodeMessage() == doc.message); page = try scene.page(pg); t.check("undone page is the first one", h.signature(scene, page) == first)
+    for s in back.reversed() { _ = scene.revert(s) }; t.check("all done again", doc.edits.filter { !$0.value.isEmpty } == bytes); page = try scene.page(pg); t.check("and looks the same", h.agree(h.signature(scene, page), changed))
+    _ = try work!.save(doc.changes, images: zip.added); work = nil      // as after a crash
+    let a = dir.appendingPathComponent("a.fig"), b = dir.appendingPathComponent("b.fig"); try scene.export(from: zip, to: a)
+    let z = try Archive(design), s2 = try Scene(FigDocument(canvas: z.view("canvas.fig")!))
+    if let f = SavedWork.find(design, z).first { try s2.restore(f, z); try s2.export(from: z, to: b); t.check("saved work exports the same file", FileManager.default.contentsEqual(atPath: a.path, andPath: b.path)); t.check("restored page is the same", h.agree(h.signature(s2, try s2.page(pg)), changed)); try SavedWork(f).discard() } else { t.check("saved work found", false) }
+    try? FileManager.default.removeItem(at: dir)
+    print("done:", done, "refused:", refused, "| moved layers inside component copies:", inside, "| records changed:", bytes.count); print(t.bad == 0 ? "PASS" : "FAIL", "checks passed:", t.ok, "failed:", t.bad)
   }
   /// Drags layers past their neighbours, into other frames and out of them, as the canvas does it.
   func drops(_ pg: Int, _ rounds: Int) throws {

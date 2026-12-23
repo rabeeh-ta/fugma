@@ -108,9 +108,9 @@ final class VectorWalk {
   init(_ p: Painter, _ o: Pen, _ r: Node, _ k: CGFloat) { painter = p; pen = o; root = r; detail = min(max(2, k), 4) }
 
   /// Paints part of a layer as a picture, at twice its size.
-  private func shot(_ name: String?, _ area: CGRect, _ f: (CGContext, CGFloat) -> Void) {
+  private func shot(_ name: String?, _ area: CGRect, soft: CGFloat = 0, _ f: (CGContext, CGFloat) -> Void) {
     guard !area.isNull, area.width > 0, area.height > 0 else { return }
-    let k = min(detail * scales.last!, (16_000_000 / (area.width * area.height)).squareRoot()), grid = CGAffineTransform(scaleX: k, y: -k), r = area.applying(grid).integral
+    let k = min(detail * scales.last!, soft > 0 ? max(16 / soft, 0.5) : .infinity, (16_000_000 / (area.width * area.height)).squareRoot()), grid = CGAffineTransform(scaleX: k, y: -k), r = area.applying(grid).integral
     guard k > 0, let s = painter.surface(r) else { return }
     s.concatenate(grid); f(s, k); guard let d = s.data?.assumingMemoryBound(to: UInt32.self) else { return }
     let all = s.bytesPerRow / 4 * s.height; var i = 0; while i < all, d[i] == 0 { i += 1 }; guard i < all, let im = s.makeImage() else { return }
@@ -136,7 +136,9 @@ final class VectorWalk {
     if let e = fx.first(where: { $0.type == 2 && max($0.radius, $0.extra?.startRadius ?? 0) > 0 }) {
       shot("blurred layer", area(n).insetBy(dx: -e.radius, dy: -e.radius)) { s, k in if !painter.blurred(n, s, e, k, { painter.layers(n, $0, k, fx) }) { painter.layers(n, s, k, fx) } }; return }
     let p = n.p, size = p.size ?? .zero, here = painter.shape(n)?.boundingBoxOfPath ?? CGRect(origin: .zero, size: size), drops = fx.filter { $0.type == 1 }
-    if !drops.isEmpty { shot("shadow", area(n)) { s, k in
+    // A soft shadow under a solid shape has no fine detail, and large ones would make the file big.
+    let least = (p.fills ?? []).contains(where: \.solid) ? drops.map(\.radius).min() ?? 0 : 0
+    if !drops.isEmpty { shot("shadow", area(n), soft: least) { s, k in
       if n.hasChildren, !(p.fills ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
         let r = area(n).applying(s.ctm).integral; guard let b = painter.surface(r) else { return }; b.concatenate(s.ctm); painter.layers(n, b, k, fx.filter { $0.type > 3 })
         if let im = b.makeImage() { for e in drops { painter.castImage(im, r, s, e, k) } }

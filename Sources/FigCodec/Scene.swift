@@ -1,10 +1,11 @@
 import Foundation
+import os
 import CoreGraphics
 
 public typealias GUID = UInt64
-public struct Paint { public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
+public struct Paint { public init() {}; public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
   public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]? }
-public struct Effect { public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
+public struct Effect { public init() {}; public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
   public var spread: CGFloat = 0, behind = false, extra: EffectExtra? }
 public struct PathRef { public var blob = -1, evenOdd = false }
 public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0, emoji: [Int] = [] }
@@ -21,6 +22,22 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
     @inline(__always) get { box.d[keyPath: k] }
     @inline(__always) _modify { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; yield &box.d[keyPath: k] }
   }
+  // The values read most. Written out, because a lookup by key path from another module is many times slower.
+  public var guid: GUID? { get { box.d.guid } _modify { own(); yield &box.d.guid } }
+  public var type: String? { get { box.d.type } _modify { own(); yield &box.d.type } }
+  public var name: String? { get { box.d.name } _modify { own(); yield &box.d.name } }
+  public var visible: Bool? { get { box.d.visible } _modify { own(); yield &box.d.visible } }
+  public var opacity: CGFloat? { get { box.d.opacity } _modify { own(); yield &box.d.opacity } }
+  public var blend: Int? { get { box.d.blend } _modify { own(); yield &box.d.blend } }
+  public var size: CGSize? { get { box.d.size } _modify { own(); yield &box.d.size } }
+  public var transform: CGAffineTransform? { get { box.d.transform } _modify { own(); yield &box.d.transform } }
+  public var fills: [Paint]? { get { box.d.fills } _modify { own(); yield &box.d.fills } }
+  public var strokes: [Paint]? { get { box.d.strokes } _modify { own(); yield &box.d.strokes } }
+  public var effects: [Effect]? { get { box.d.effects } _modify { own(); yield &box.d.effects } }
+  public var mask: Bool? { get { box.d.mask } _modify { own(); yield &box.d.mask } }
+  public var strokeWeight: CGFloat? { get { box.d.strokeWeight } _modify { own(); yield &box.d.strokeWeight } }
+  public var noClip: Bool? { get { box.d.noClip } _modify { own(); yield &box.d.noClip } }
+  private mutating func own() { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) } }
   mutating func enlarge(_ k: CGFloat) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.enlarge(k) }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
 }
@@ -116,12 +133,14 @@ public final class Node {
     return true
   }
   var cachedExtent: CGRect?
+  var tally: Tally?
+  deinit { tally?.add(-1) }
   init(_ p: Props, _ i: Int) { self.p = p; index = i }
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   /// Everything this layer can paint, in its own coordinates.
   public var extent: CGRect {
     if let e = cachedExtent { return e }
-    let edge = max(32, (p.strokeWeight ?? 0) * 2)
+    let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
     var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
     if let list = p.copies { let s = r; for t in list.flatMap({ $0.places(p.size ?? .zero) }) { r = r.union(s.applying(t)) } }
     // Shadows and blurs also spread whatever the contents paint outside the box.
@@ -147,7 +166,7 @@ extension Reader {
   mutating func float() throws -> CGFloat {
     let b0 = try byte(); if b0 == 0 { return 0 }
     let v = UInt32(b0) | UInt32(try byte()) << 8 | UInt32(try byte()) << 16 | UInt32(try byte()) << 24
-    return CGFloat(Float(bitPattern: v << 23 | v >> 9))
+    let f = Float(bitPattern: v << 23 | v >> 9); return abs(f) < 1e12 ? CGFloat(f) : 0      // damage: endless, not a number, or far outside any design
   }
   mutating func bool() throws -> Bool { try byte() != 0 }
   mutating func guid() throws -> GUID { let s = try varuint(); return UInt64(s & 0xffffffff) << 32 | UInt64(try varuint() & 0xffffffff) }
@@ -194,12 +213,21 @@ public final class Scene {
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
-  public var pages: [Int] = []
+  public internal(set) var pages: [Int] = []
+  /// The pages are not those of the file that was opened, so a place in it can't be told by number.
+  public var pagesMoved: Bool { pages != opened }
+  private var opened: [Int] = []
+  /// Every step that is still held somewhere, so all of them can let go of layers at once.
+  let steps = NSHashTable<Step>.weakObjects()
+  /// Takes note of everything that changes while `recorded` runs.
+  var recorder: Step?
+  /// Layers that exist now. The largest page we know has about 100,000; a damaged file can ask for endless ones.
+  public var made: Int { tally.value }; let tally = Tally(); static let most = 400_000
   /// Which ids here stand for ones in other files that layers were pasted from.
   let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
   /// Letter outlines added since opening: font and glyph -> number.
-  var outlineNumbers: [String: Int] = [:]
+  var outlineNumbers: [String: Int] = [:], lineBlobs: [Data: Int] = [:]
   func appendHead(_ h: Head) { newHeads.append(h) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
 
@@ -216,7 +244,7 @@ public final class Scene {
     kids = Children(d, byGUID); Trace.mark("children")
     let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) })
     let found = try d.columns.type.indices.filter { try canvas.contains(d.columns.type[$0]) && load($0).visible != false }
-    pages = kids.ordered(found)
+    pages = kids.ordered(found); opened = pages
     Trace.mark("pages")
   }
 
@@ -431,8 +459,12 @@ public final class Scene {
   /// One enclosing instance: its overrides by path, and where we are below it.
   struct Scope { var over: Table, derived: Table, path: PathKey, assigns: [GUID: PropValue]
     /// Size of what is inside, and of where the instance sits, compared with how they were drawn.
-    var inside: CGFloat = 1, outside: CGFloat = 1 }
+    var inside: CGFloat = 1, outside: CGFloat = 1
+    /// Components and slots being shown. One that holds itself is damage and would never end.
+    var open: [GUID] = [] }
 
+  /// Layers built for the page on show. Components inside components can multiply without end.
+  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node { guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth) }
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1
     if grown != 1 { p.enlarge(grown) }
@@ -450,11 +482,11 @@ public final class Scene {
     for s in inner.reversed() { if var d = s.derived[s.path] { if s.outside != 1 { d.enlarge(s.outside) }; p.merge(d) } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
-    let node = Node(p, i)
+    let node = Node(p, i); node.tally = tally; tally.add(1)
     node.insideInstance = !scopes.isEmpty
-    guard depth < 64 else { return node }
+    guard depth < 64, depth == 0 || p.type != "CANVAS" else { return node }; let open = scopes.last?.open ?? []
     if p.type == "INSTANCE" {
-      guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid] else { return node }
+      guard let sid = p.swapped ?? p.symbol, let si = byGUID[sid], !open.contains(sid) else { return node }
       let sym = try load(si)
       var q = sym; q.guid = p.guid; q.type = "INSTANCE"; q.absolute = nil; q.flow = q.flow?.inherited()
       let keep = (p.name, p.visible, p.opacity, p.size, p.transform), inside = grown * (p.factor ?? 1)
@@ -469,16 +501,17 @@ public final class Scene {
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
       node.p = q
-      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], inside: inside, outside: grown)
+      let scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], inside: inside, outside: grown, open: open + [sid])
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], below, depth + 1) }) }
+      if !ids.isEmpty { let below = inner + [scope]; node.loader = (ids.count, { [unowned self] in try self.build(counted: ids[$0], below, depth + 1) }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
       var scopes = scopes
-      if slot != nil { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown)) }
+      if let s = slot, open.contains(s) { return node }
+      if let s = slot { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown, open: open + [s])) }
       let ids = kids[slot ?? heads[i].guid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self] in try self.build(ids[$0], scopes, depth + 1) }) }
+      if !ids.isEmpty { let scopes = scopes; node.loader = (ids.count, { [unowned self] in try self.build(counted: ids[$0], scopes, depth + 1) }) }
     }
     return node
   }
@@ -495,3 +528,12 @@ public final class Scene {
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }
 }
 
+
+/// Counts from any thread.
+final class Tally: @unchecked Sendable {
+  private let lock = os_unfair_lock_t.allocate(capacity: 1); private var n = 0
+  init() { lock.initialize(to: os_unfair_lock()) }
+  deinit { lock.deallocate() }
+  func add(_ d: Int) { os_unfair_lock_lock(lock); n += d; os_unfair_lock_unlock(lock) }
+  var value: Int { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; return n }
+}
