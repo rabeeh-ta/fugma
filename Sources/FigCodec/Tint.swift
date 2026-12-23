@@ -10,23 +10,32 @@ extension Painter {
   nonisolated(unsafe) public static var exactTints = false
 
   /// Paints everything not clipped away, inside `area`. `alpha` says how strong.
-  func tint(_ c: CGContext, _ q: [CGFloat], _ alpha: CGFloat, _ area: CGRect) {
+  /// With `exactly`, the area itself is painted. That is quicker for small ones; the edges of large ones would be moved a little.
+  func tint(_ c: CGContext, _ q: [CGFloat], _ alpha: CGFloat, _ area: CGRect, exactly: Bool = false) {
     let a = min(max(q[3] * alpha, 0), 1); guard a > 0, !area.isNull, !area.isEmpty else { return }
     func part(_ v: CGFloat) -> UInt32 { UInt32((min(max(v, 0), 1) * 255).rounded()) }
     // Full strength in the pixel and faded when drawn, so that a faint colour keeps its fine steps.
     let ink = part(q[2]) | part(q[1]) << 8 | part(q[0]) << 16 | 255 << 24
-    if ink != dot?.ink {
+    var one = dots[ink]
+    if one == nil {
       var v = ink; let d = Data(bytes: &v, count: 4)
       guard let from = CGDataProvider(data: d as CFData), let i = CGImage(width: 1, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: from, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return }
-      dot = (ink, i)
+      if dots.count > 1000 { dots = [:] }; dots[ink] = i; one = i
     }
+    c.setAlpha(a * veil); c.interpolationQuality = .none; if exactly { c.draw(one!, in: area); return }
     // Reaches past the area on all sides, so that only the clip decides where the edges are.
     let m = c.ctm, k = max(sqrt(abs(m.a * m.d - m.b * m.c)), 1e-6), far = 3 / k
-    c.setAlpha(a * veil); c.interpolationQuality = .none; c.draw(dot!.image, in: area.insetBy(dx: -far, dy: -far))
+    c.draw(one!, in: area.insetBy(dx: -far, dy: -far))
   }
+  static let smallTint: CGFloat = 32
   /// Fills a shape with one colour. Changes the canvas's clip, so the caller saves and restores its state.
   func paint(_ c: CGContext, _ s: CGPath, _ rule: CGPathFillRule, _ q: [CGFloat], _ alpha: CGFloat, blended: Bool) {
     if Self.exactTints || !blended && veil == 1 && q[3] * alpha >= 1 { c.addPath(s); c.setFillColor(color(q, alpha)); c.fillPath(using: rule); return }
+    var r = CGRect.zero; let m = c.ctm
+    if s.isRect(&r), m.b == 0 && m.c == 0 || m.a == 0 && m.d == 0 {
+      if max(r.width, r.height) * max(abs(m.a), abs(m.b)) < Self.smallTint { return tint(c, q, alpha, r, exactly: true) }
+      c.clip(to: r); return tint(c, q, alpha, c.boundingBoxOfClipPath)
+    }
     c.addPath(s); if c.isPathEmpty { return }; c.clip(using: rule)
     tint(c, q, alpha, c.boundingBoxOfClipPath)
   }

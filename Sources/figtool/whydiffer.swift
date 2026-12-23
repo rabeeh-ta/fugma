@@ -15,6 +15,7 @@ func whyDiffer(_ u: URL, _ p: Int, _ level: Int, _ x: CGFloat, _ y: CGFloat, _ d
 
 /// figtool file spin page seconds level x y [level x y ...] : draws the same squares again and again, to look at with a profiler, and says how long each takes and what is in it.
 func spin(_ u: URL, _ p: Int, _ seconds: Double, _ v: [Double]) throws {
+  Painter.exactTints = ProcessInfo.processInfo.environment["EXACT_TINTS"] != nil
   let e = try Engine(u), (page, ids) = try e.sync { try e.scene.emptyPage(p) }; page.children = ids.compactMap { try? e.scene.layer($0) }
   for i in stride(from: 0, to: v.count - 2, by: 3) { let s = 512 / pow(2, v[i]), r = CGRect(x: v[i + 1], y: v[i + 2], width: s, height: s); var n = 0, best = Double.infinity
     _ = e.sync { e.painter.render(page, r, scale: 512 / s) }; e.painter.drawn = 0; e.painter.costs = [:]; let t0 = Date()

@@ -5,7 +5,7 @@ import CoreGraphics
 /// Each can be switched off, so that tests can compare it with the exact way.
 extension Painter {
   nonisolated(unsafe) public static var exactText = false, exactOutlines = false, exactBlurs = false
-  public static func exact(_ on: Bool) { exactShadows = on; exactText = on; exactOutlines = on; exactBlurs = on }
+  public static func exact(_ on: Bool) { exactShadows = on; exactText = on; exactOutlines = on; exactBlurs = on; exactTints = on }
 
   /// A letter as straight lines, in parts of its size. `box` holds all of it.
   final class Strokes { let box: (Float, Float, Float, Float), lines: [SIMD4<Float>]

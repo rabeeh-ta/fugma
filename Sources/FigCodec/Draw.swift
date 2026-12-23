@@ -6,8 +6,8 @@ public final class Painter {
   let scene: Scene, archive: Archive
   let stores: Stores; var images: NSCache<NSString, CGImage> { stores.images }      // safe to use from any thread
   var job = Job()
-  /// How strong the canvas paints by itself just now, and the last colour used, see Tint.
-  var veil: CGFloat = 1, dot: (ink: UInt32, image: CGImage)?
+  /// How strong the canvas paints by itself just now, and the colours used, see Tint.
+  var veil: CGFloat = 1, dots: [UInt32: CGImage] = [:]
   public var skipped: [String: Int] = [:], drawn = 0
   /// For tests: seconds spent on each kind of work, while `measuring`.
   public var measuring = false, costs: [String: Double] = [:]
@@ -248,7 +248,7 @@ public final class Painter {
       }
       if !y.isNaN { bars.append(CGRect(x: x0, y: y - big * 0.5, width: x1 - x0, height: big * 0.5)) }
       if Self.exactTints { c.setFillColor(color(f.color, f.opacity * 0.4)); c.fill(bars); return }
-      c.saveGState(); c.clip(to: bars); tint(c, f.color, f.opacity * 0.4, bars.reduce(.null) { $0.union($1) }); c.restoreGState(); return
+      c.saveGState(); for b in bars { tint(c, f.color, f.opacity * 0.4, b, exactly: true) }; c.restoreGState(); return
     }
     guard n.p.glyphs != nil else { skipped["text without outlines", default: 0] += 1; return }
     let table = n.p.styleTable ?? [:], base = n.p.fills ?? []
