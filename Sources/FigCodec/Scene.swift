@@ -355,8 +355,8 @@ public final class Scene {
     defs = D.allCases.map { (try? d.schema.plan.def($0)) ?? -1 }
     for k in d.columns.keys { varKeys[d.text(at: k.at)] = d.columns.guid[Int(k.node)] }
     let t = d.takeTree(); byGUID = t.map; kids = Children(d, t.map, t.tree); Trace.mark("children")
-    let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) })
-    let found = try d.columns.type.indices.filter { try canvas.contains(d.columns.type[$0]) && load($0).visible != false }
+    let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) }), one = canvas.count == 1 ? canvas.first : nil
+    let found = try d.columns.type.indices.filter { let t = d.columns.type[$0]; return try (one.map { $0 == t } ?? canvas.contains(t)) && load($0).visible != false }
     pages = kids.ordered(found); opened = pages
     Trace.mark("pages")
   }
@@ -669,8 +669,10 @@ public final class Scene {
 /// Large things nobody needs any more, freed on a thread of their own.
 enum Leftovers {
   private static let queue = DispatchQueue(label: "leftovers", qos: .userInitiated)
-  private final class Hold: @unchecked Sendable { var v: Any?; init(_ v: Any) { self.v = v } }
-  static func drop(_ v: Any) { let h = Hold(v); queue.async { autoreleasepool { h.v = nil } } }
+  private static let lock = NSLock(); nonisolated(unsafe) private static var pile: [Any] = []
+  static func drop(_ v: Any) {
+    lock.lock(); pile.append(v); let first = pile.count == 1; lock.unlock(); guard first else { return }
+    queue.async { autoreleasepool { lock.lock(); var l = pile; pile = []; lock.unlock(); l.removeAll() } } }
   /// Waits until everything dropped so far is gone.
   static func settle() { queue.sync {} }
 }
