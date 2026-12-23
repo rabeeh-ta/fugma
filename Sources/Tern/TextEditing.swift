@@ -228,7 +228,7 @@ final class TextEditing: NSView, NSTextInputClient {
 extension Editor {
   /// Opens a text layer for typing. True if the click was for the text, even if a font has to be chosen first.
   func editText(_ n: Node, at p: CGPoint? = nil) -> Bool {
-    guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
+    Later.now("panel"); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
     if n.insideInstance { if p == nil { Toast.show("Text inside a component can't be edited here", .info, in: root) }; return false }
     guard let m = try? g.sync({ try g.scene.textModel(n.index) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }

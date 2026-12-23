@@ -17,6 +17,8 @@ class Control: NSControl {
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: UI.height) }
   /// Clicks do not take keyboard focus away from the canvas; Tab does reach every control.
   var takesFocus: Bool { isEnabled && NSApp.currentEvent?.type != .leftMouseDown }
+  /// Off unless a control says it can be used from the keyboard. AppKit's own answer is yes for every control.
+  override var acceptsFirstResponder: Bool { false }
   override var canBecomeKeyView: Bool { isEnabled && acceptsFirstResponder && window != nil && !isHiddenOrHasHiddenAncestor }
   override func updateTrackingAreas() {
     trackingAreas.forEach(removeTrackingArea)
@@ -180,7 +182,7 @@ final class Segmented: Control {
     for (i, x) in items.enumerated() {
       let q = rect(i).insetBy(dx: 0.5, dy: 0.5), p = NSBezierPath(roundedRect: q, xRadius: 4.5, yRadius: 4.5)
       if i == index {
-        NSGraphicsContext.saveGraphicsState(); let s = NSShadow(); s.shadowBlurRadius = 2; s.shadowOffset = NSSize(width: 0, height: -1); s.shadowColor = NSColor.black.withAlphaComponent(0.16); s.set(); UI.thumb.setFill(); p.fill(); NSGraphicsContext.restoreGraphicsState()
+        NSGraphicsContext.saveGraphicsState(); let t = NSAffineTransform(); t.translateX(by: 0, yBy: isFlipped ? 0.75 : -0.75); t.concat(); NSColor.black.withAlphaComponent(0.1).setFill(); p.fill(); NSGraphicsContext.restoreGraphicsState(); UI.thumb.setFill(); p.fill()
         UI.popoverEdge.setStroke(); p.lineWidth = 0.5; p.stroke()
       } else if i == hot { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
       else if i > 0, i != hot, i - 1 != index, i - 1 != hot { UI.line.setFill(); NSRect(x: q.minX - 0.5, y: 8, width: 1, height: bounds.height - 16).fill() }
@@ -244,6 +246,9 @@ final class Field: Control, NSTextFieldDelegate {
   var options: (() -> [MenuEntry])? { didSet { tail.constant = options == nil ? -8 : -22; needsDisplay = true } }
   /// Gets the keyboard after Return or Escape. Set it to the canvas so shortcuts keep working.
   static weak var returnFocus: NSView?
+  /// The keyboard goes to the text inside, never to the box around it.
+  override var acceptsFirstResponder: Bool { false }
+  override var focused: Bool { showsFocus || editing }
   func controlTextDidChange(_ n: Notification) { typed?(input.stringValue) }
   private let input = Input(), tag2: NSTextField, unit: NSTextField; private var tail: NSLayoutConstraint!
   private var editing = false { didSet { needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
@@ -254,7 +259,7 @@ final class Field: Control, NSTextFieldDelegate {
     tag2 = NSTextField(labelWithString: icon == nil ? caption : ""); unit = NSTextField(labelWithString: suffix); super.init(frame: .zero)
     toolTip = help; tag2.textColor = UI.dim; unit.textColor = UI.dim; tag2.font = UI.font(11, .medium); unit.font = UI.font(11)
     input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(); input.textColor = UI.ink; input.delegate = self
-    input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
+    input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.cell?.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
     for v in [tag2, input, unit] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v); v.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true }
     tail = unit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
     NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? 16 : 0),
@@ -317,6 +322,7 @@ final class Field: Control, NSTextFieldDelegate {
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
     if s == #selector(cancelOperation(_:)) { begin(); cancelled = true; leave(); return true }
     if s == #selector(insertNewline(_:)) { begin(); leave(); return true }
+    if s == #selector(insertTabIgnoringFieldEditor(_:)) { window?.walk(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }
     if options != nil, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 125, e.modifierFlags.contains(.option) { show(); return true }
     guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), let v = Self.evaluate(t.string) else { return false }
     begin(); let up = s == #selector(moveUp(_:)) || s == #selector(moveUpAndModifySelection(_:)), big = s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:))
@@ -457,9 +463,17 @@ final class Group: NSStackView {
 
 /// Rounded selection and hover for layer rows.
 final class LayerRow: NSTableRowView {
-  var hover = false { didSet { needsDisplay = true; eye?.isHidden = !(hover || forced) } }
-  weak var eye: NSView? { didSet { eye?.isHidden = !(hover || forced) } }
-  var forced = false { didSet { eye?.isHidden = !(hover || forced) } }
+  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye() } } }
+  /// Shows or hides the layer. Nil where that can't be changed.
+  var toggle: (() -> Void)? { didSet { showEye() } }
+  /// The layer is hidden, so its eye always shows.
+  var forced = false { didSet { showEye() } }
+  private(set) var eye: Button?
+  /// Most rows are never pointed at, so the button is made when it is first needed.
+  private func showEye() {
+    let on = toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, help: "Show or hide layer") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
+    eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye" }
+  override func layout() { super.layout(); eye?.frame = NSRect(x: bounds.width - 32, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24) }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseEntered(with e: NSEvent) { hover = true }
   override func mouseExited(with e: NSEvent) { hover = false }

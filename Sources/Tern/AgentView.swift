@@ -76,9 +76,12 @@ final class AgentChips: Control {
         if c.busy { c.color.withAlphaComponent(0.5).setStroke(); let o = NSBezierPath(ovalIn: d.insetBy(dx: -2.5, dy: -2.5)); o.lineWidth = 1.5; o.stroke() }
         write(c.name, UI.ink, x + 23) }
       x += c.width + 4 }
+    if focused { let l = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: bounds.height / 2, yRadius: bounds.height / 2); UI.accent.setStroke(); l.lineWidth = 1.5; l.stroke() }
     if more > 0 { write("+\(more)", UI.dim, x + 12, center: true) }
   }
   private func open() { guard let a = agents else { return }; pressed = true; MenuList.show(a.entries(), from: bounds, in: self) { [weak self] in self?.pressed = false; self?.hovering = false } }
+  override var acceptsFirstResponder: Bool { takesFocus }
+  override func keyDown(with e: NSEvent) { if [36, 49, 76, 125].contains(e.keyCode) { open() } else { super.keyDown(with: e) } }
   override func mouseDown(with e: NSEvent) { open() }
   override func accessibilityPerformPress() -> Bool { open(); return true }
 }

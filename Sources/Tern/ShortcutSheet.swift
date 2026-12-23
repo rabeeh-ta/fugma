@@ -4,7 +4,7 @@ import AppKit
 final class ShortcutSheet: NSView {
   static let groups: [(String, [(String, String)])] = [
     ("Look around", [("Move the view", "Space drag"), ("Zoom", "⌘ scroll"), ("Zoom in, out", "⌘+  ⌘−"), ("Actual size", "⌘0"), ("Whole page", "⇧1"), ("Selected layer", "⇧2"), ("Next, previous screen", "N  ⇧N"), ("Next, previous page", "Pg↓  Pg↑")]),
-    ("Find and show", [("Search the whole file", "⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Show full screen", "⌥⌘↩"), ("Inspect or edit", "⌥⌘I"), ("This sheet", "?")]),
+    ("Find and show", [("Search the whole file", "⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Show full screen", "⌥⌘↩"), ("Inspect or edit", "⌥⌘I"), ("Next control in the window", "⌥⇥"), ("This sheet", "?")]),
     ("Files", [("Open", "⌘O"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 9", "⌘1 – ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E")]),
     ("Select", [("Layer inside a frame", "Double-click"), ("Any layer", "⌘ click"), ("Into, out of", "↩  ⇧↩"), ("Next, previous layer", "⇥  ⇧⇥"), ("Distances", "Hold ⌥"), ("Nothing", "Esc")]),
     ("Edit", [("Undo, redo", "⌘Z  ⇧⌘Z"), ("Duplicate", "⌘D"), ("Copy while dragging", "⌥ drag"), ("Move by 1, by 10", "Arrows  ⇧"), ("Forward, back", "⌘]  ⌘["), ("To front, to back", "⌥⌘]  ⌥⌘["), ("Copy as PNG", "⇧⌘C"), ("Delete", "⌫")]),

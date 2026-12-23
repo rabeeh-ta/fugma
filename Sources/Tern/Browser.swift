@@ -70,15 +70,17 @@ final class Browser: NSObject {
   }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
-    guard let s = session else { return }; stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
+    guard let s = session else { return }; Later.now("list"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
-    if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
+    listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
     if s.complete { let l = editor.layers; s.open = (0..<l.numberOfRows).compactMap { l.item(atRow: $0) as? Node }.filter { l.isItemExpanded($0) }.map(Session.path); s.listTop = l.enclosingScrollView?.contentView.bounds.minY ?? 0 }
     if c.idle, s.complete, let k = c.keep() { s.tiles = k; s.picture = nil
-      Self.saver.async { let im = k.picture(); DispatchQueue.main.async { if s.tiles === k { s.tiles = nil; s.picture = im } } } }
+      Self.saver.async { let im: Any? = k.picture().map { TileSurface.make($0) ?? $0 }; DispatchQueue.main.async { if s.tiles === k { s.tiles = nil; s.picture = im } } } }
     editor.nextTry = nil; session = nil
   }
+  /// The page the list still shows while it waits for its turn. The list itself does not keep layers alive.
+  private var listed: Node?
   private func clearEditor() {
     let e = editor; e.engine = nil; e.canvas.engine = nil; e.canvas.reset(); e.canvas.page = nil; e.canvas.show(preview: nil); e.found = nil; e.search.value = ""; e.colours = []; e.coloursOf = nil; e.trial = nil; e.nextTry = nil; e.complete = false
   }
@@ -91,11 +93,17 @@ final class Browser: NSObject {
       let c = e.canvas; e.engine = g; c.engine = g; e.pageIndex = s.pageIndex; e.complete = s.complete; e.colours = s.colours; e.coloursOf = s.coloursOf
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
       if let k = s.tiles { c.restore(k) } else { c.show(preview: s.picture) }; s.tiles = nil; s.picture = nil
-      e.layers.reloadData(); e.showCount(); if s.complete { reopen(s, p); listTop(s) }
-      c.select(s.selected); if let n = c.selected { e.reveal(n); listTop(s) }; e.fill(c.selected); c.arrange(); e.window.makeFirstResponder(c); showLibrary()
+      c.select(s.selected); e.fill(c.selected); c.arrange(); e.window.makeFirstResponder(c)
+      // The design first, then the list beside it.
+      Later.run("list") { [weak self] in guard let self else { return }; defer { self.listed = nil }; guard self.session === s, c.page === p else { return }
+        e.steady { e.layers.reloadData(); _ = e.layers.numberOfRows; if s.complete { self.reopen(s, p); self.listTop(s) }; if let n = c.selected { e.reveal(n); self.listTop(s) } }; e.showCount(); self.showLibrary() }
     } else {
       e.fill(nil); e.layers.reloadData(); e.showCount()
-      if let im = s.picture { e.canvas.show(preview: im) } else if !s.seen, let b = LastView.base(s.url), let src = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil) { e.canvas.show(preview: CGImageSourceCreateImageAtIndex(src, 0, nil)); e.mark("last view shown") }
+      if let im = s.picture { e.canvas.show(preview: im) } else if !s.seen, let b = LastView.base(s.url) {
+        // Unpacked away from the main thread, which would otherwise do it while putting the window on screen.
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+          guard let src = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil), let im = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }; let out: Any = TileSurface.make(im) ?? im
+          DispatchQueue.main.async { guard let self, self.session === s, !s.complete, e.canvas.blank else { return }; e.canvas.show(preview: out); e.mark("last view shown") } } }
       e.status.stringValue = "Reading…"; library.data = nil
       if s.engine != nil { adopt(s) } else if !s.reading { read(s) }
     }
@@ -171,7 +179,7 @@ final class Browser: NSObject {
   /// Saves the place in the file, and a picture of it made from what is already on screen.
   func remember() {
     let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, !e.unsaved, e.engine?.scene.pagesMoved != true, let b = LastView.base(u) else { return }     // changes may still be thrown away, so they never end up in the picture
-    try? JSONEncoder().encode(LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom)).write(to: b.appendingPathExtension("json"))
+    let v = LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom); Self.saver.async { try? JSONEncoder().encode(v).write(to: b.appendingPathExtension("json")) }
     guard c.idle, let k = c.keep() else { return }
     Self.saver.async { guard let im = k.picture(), let d = CGImageDestinationCreateWithURL(b.appendingPathExtension("png") as CFURL, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
   }
@@ -181,12 +189,12 @@ final class Browser: NSObject {
   func built(_ s: Session, _ index: Int) { if s === session, let g = s.goal, g.first == index { reach(s) } }
   func ready(_ s: Session) {
     guard s === session, let p = s.page else { return }
-    s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { reopen(s, p); listTop(s); s.open = [] }; editor.canvas.names.changed()
+    s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady { reopen(s, p); listTop(s) }; s.open = [] }; editor.canvas.names.changed()
   }
   private func reach(_ s: Session) {
     guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.sync({ Session.find(g, in: p) }) else { return }
     s.goal = nil; let fits = s.goalFits; s.goalFits = true; pickLayer(n); if fits { frame(n) } }
-  func pickLayer(_ n: Node) { editor.canvas.selected = n; editor.reveal(n); editor.fill(n) }
+  func pickLayer(_ n: Node) { editor.canvas.selected = n; editor.follow(n) }
   /// Brings a layer into view: a screen fills the view, a small layer keeps some of its surroundings.
   private func frame(_ n: Node) {
     let f = n.pageFrame, screen = n.parent.map { ["CANVAS", "SECTION"].contains($0.p.type) } ?? true
@@ -234,18 +242,19 @@ final class Browser: NSObject {
     guard d.revision != editor.revision else { return }; d.revision = editor.revision
     let (f, prep) = fileSearch(s, g)
     s.queue.async { prep(); let c = g.sync { g.scene.heads }.isEmpty ? [] : g.scene.components(f)
-      g.run(urgent: false) { let l = g.scene.library(); DispatchQueue.main.async { [weak self] in d.components = c; d.library = l; d.ready = true; if self?.library.data === d { self?.library.show() } } } }
+      g.run(urgent: false, keep: true) { let l = g.scene.library(); DispatchQueue.main.async { [weak self] in d.components = c; d.library = l; d.ready = true; if self?.library.data === d { self?.library.show() } } } }
   }
 
   // Panels
   /// Shows or hides what surrounds the canvas, keeping the design where it is on screen.
   func frame(panels: Bool, strip: Bool) {
     let c = editor.canvas, was = c.convert(NSPoint.zero, to: nil); shell.strip(strip)
-    for v in sides { v.isHidden = !panels; for k in v.constraints where k.secondItem == nil && k.firstItem === v && [.width, .height].contains(k.firstAttribute) {
-      if panels { if let t = sizes[ObjectIdentifier(k)] { k.constant = t } } else if k.constant > 0 { sizes[ObjectIdentifier(k)] = k.constant; k.constant = 0 } } }
+    // They slide past the edge at their full size, so nothing inside them has to be laid out or drawn again.
+    for v in sides { v.isHidden = !panels }
+    if sides.count > 2, let r = editor.root { for (v, a, d) in [(sides[0], NSLayoutConstraint.Attribute.top, -48.0), (sides[1], .leading, -261), (sides[2], .trailing, 261)] {
+      r.constraints.first { $0.firstItem === v && $0.firstAttribute == a && $0.secondItem === r }?.constant = panels ? 0 : d } }
     shell.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
   }
-  private var sizes: [ObjectIdentifier: CGFloat] = [:]
   @objc func togglePanels() { guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
     if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press ⌘\\ to bring them back.", .info, in: r) } else { Toast.clear() } }
   @objc func shortcuts() { guard let r = editor.window.contentView, showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { Popup.current?.close(); return }

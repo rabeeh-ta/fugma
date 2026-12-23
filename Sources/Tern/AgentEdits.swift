@@ -253,7 +253,7 @@ final class AgentEdits {
       if home !== editor.canvas.page { others = [:]; home = editor.canvas.page }
       let (n, _) = try g.sync { try live(g, id, [:], view: true) }
       if n.p.type == "CANVAS" { editor.canvas.fit(Painter.bounds(n)); return nil }
-      editor.canvas.selected = n; editor.reveal(n); editor.fill(n); editor.canvas.fit(n.pageFrame); return n.pageFrame } }.get()
+      editor.canvas.selected = n; editor.follow(n); editor.canvas.fit(n.pageFrame); return n.pageFrame } }.get()
     agents.show(a, "Showing you “\(target.1)”", page: target.0, r.map { [$0] } ?? [])
     return Wire.text(String(decoding: Wire.encode(["showing": id, "name": target.1]), as: UTF8.self))
   }

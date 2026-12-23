@@ -61,12 +61,21 @@ final class Canvas: NSView {
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
+  override func becomeFirstResponder() -> Bool { outline(true); return super.becomeFirstResponder() }
+  override func resignFirstResponder() -> Bool { outline(false); return super.resignFirstResponder() }
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .layoutArea }
+  override func accessibilityLabel() -> String? { "Design" }
+  override func accessibilityValue() -> Any? {
+    guard let n = selected else { return "Nothing selected" }; if selection.count > 1 { return "\(selection.count) layers selected" }
+    let f = n.pageFrame; return "\(n.p.name ?? "Layer") selected, \(Field.text(Double(f.width))) by \(Field.text(Double(f.height)))" }
   // The click that brings Tern forward also does its job.
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); refresh() }
   var visiblePage: CGRect { CGRect(x: origin.x, y: origin.y, width: bounds.width / zoom, height: bounds.height / zoom) }
 
-  func show(preview im: CGImage?) { preview.contents = im; preview.frame = bounds; preview.isHidden = im == nil }
+  var blank: Bool { tiles.isEmpty }
+  func show(preview im: Any?) { preview.contents = im; preview.frame = bounds; preview.isHidden = im == nil }
   func reset() { generation += 1; hovered = nil; hoverLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
   func invalidate(_ r: CGRect) { invalidate([r]) }
   func invalidate(_ list: [CGRect]) {
@@ -151,7 +160,7 @@ final class Canvas: NSView {
     zoom = min(max(z, 0.003), 64); origin = CGPoint(x: q.x - p.x / zoom, y: q.y - p.y / zoom); moved()
   }
   func fit(_ r: CGRect) {
-    guard !r.isNull, r.width > 0, r.height > 0, bounds.width > 100 else { return }
+    guard !r.isNull, r.width > 0, r.height > 0, max(abs(r.minX), abs(r.minY), abs(r.maxX), abs(r.maxY)) < 1e11, bounds.width > 100 else { return }
     zoom = min(max(min((bounds.width - 80) / r.width, (bounds.height - 80) / r.height), 0.003), 4)
     origin = CGPoint(x: r.midX - bounds.width / 2 / zoom, y: r.midY - bounds.height / 2 / zoom); moved()
   }

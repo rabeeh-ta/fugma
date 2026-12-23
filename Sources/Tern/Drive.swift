@@ -4,12 +4,13 @@ import FigCodec
 /// Test driver. TERN_DRIVE=/path/script sends ordinary mouse and key events through the app's own event queue,
 /// so hit-testing, focus, menus and field editing all run as they do for a person. Results go to <script>.log.
 final class Driver {
-  let editor: Editor, base: String; var lines: [String], log = "", last = Date(), worst = 0.0, beat: Timer?, held = false
+  let editor: Editor, base: String; var lines: [String], log = "", last = Date(), worst = 0.0, beat: Timer?, held = false, stalls = Stalls(), used = 0.0, work = 0.0
   init?(_ e: Editor) {
     guard let p = ProcessInfo.processInfo.environment["TERN_DRIVE"], let s = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
-    editor = e; base = p; lines = s.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
+    editor = e; base = p; lines = Self.unroll(s.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") })
     // Longest gap between main-thread ticks: what a person feels as a stutter.
-    beat = Timer.scheduledTimer(withTimeInterval: 0.004, repeats: true) { [weak self] _ in guard let self else { return }; let n = Date(); self.worst = max(self.worst, n.timeIntervalSince(self.last)); self.last = n }
+    beat = Timer(timeInterval: 0.004, repeats: true) { [weak self] _ in guard let self else { return }; let n = Date(), u = Stalls.used, gap = n.timeIntervalSince(self.last); if gap > self.worst { self.worst = gap; self.work = u - self.used }; self.last = n; self.used = u }
+    RunLoop.main.add(beat!, forMode: .common)     // also while a button follows the pointer
     waitReady()
   }
   func waitReady(_ n: Int = 0) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if n == 75 { self.log += "NOT READY after 15 s: files \(self.editor.browser.sessions.count), layers \(self.editor.complete), drawn \(self.editor.canvas.idle), \(self.editor.canvas.waitingFor)\n" }; if n >= 75 || (self.editor.complete && self.editor.canvas.idle) || self.editor.browser.session?.problem != nil || (self.editor.browser.sessions.isEmpty && ProcessInfo.processInfo.environment["TERN_HOME"] != nil) { self.next() } else { self.waitReady(n + 1) } } }
@@ -31,7 +32,7 @@ final class Driver {
   func next() {
     guard !lines.isEmpty else { try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); editor.unsaved = false; editor.browser.sessions.forEach { $0.unsaved = false }; NSApp.terminate(nil); return }
     let line = lines.removeFirst(), w = line.split(separator: " ").map(String.init); var pause = 0.3
-    worst = 0; last = Date()
+    worst = 0; work = 0; last = Date(); used = Stalls.used
     switch w[0] {
     case "click": let p = at(w[1], w[2]), f = flags(Array(w.dropFirst(3))); mouse(.mouseMoved, p, f); mouse(.leftMouseDown, p, f); mouse(.leftMouseUp, p, f)
     case "double": let p = at(w[1], w[2]); for n in 1...2 { mouse(.leftMouseDown, p, [], n); mouse(.leftMouseUp, p, [], n) }
@@ -68,13 +69,14 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
-    default: if arrange(w, line) || paintwork(w, line) || handover(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) { pause = p } else { log += "?? \(line)\n" } }
+    default: if arrange(w, line) || paintwork(w, line) || handover(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = browse(w, line) ?? smooth(w) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
     if held || (!editor.canvas.idle && n < 40) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.settle(line, n + 1) }; return }
     let s = editor.canvas.selected, f = s?.pageFrame ?? .zero
     log += String(format: "%@  ->  sel=%@ [%.0f,%.0f %.0fx%.0f] zoom=%.0f%% edited=%@ focus=%@ stall=%.0fms active=%@ tool=%@\n", line, s.map { "\($0.p.type ?? "?") '\($0.p.name ?? "")'\($0.insideInstance ? " (in component)" : "")" } ?? "none", f.minX, f.minY, f.width, f.height, editor.canvas.zoom * 100, editor.unsaved ? "yes" : "no", String(describing: type(of: editor.window.firstResponder ?? editor.window)), worst * 1000, NSApp.isActive && editor.window.isKeyWindow ? "yes" : "NO", editor.canvas.shape ?? "move")
+    stalls.add(line, worst, work)
     try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8)   // kept up to date, in case a step never ends
     if !editor.canvas.distances.isEmpty { log += "   distances: \(editor.canvas.distances)\n" }
     next()

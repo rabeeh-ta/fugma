@@ -110,7 +110,7 @@ final class GalleryPage: NSView {
     for g in groups { g.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }
     // Layer rows
     for (i, x) in [("rectangle.split.2x1", "Header", 0), ("character", "Welcome back", 1), ("shippingbox", "Primary button", 2), ("square", "Background", 0)].enumerated() {
-      let r = LayerRow(frame: NSRect(x: 1, y: 562 + CGFloat(i) * 28, width: 238, height: 28)); let b = Button("", icon: "eye", .ghost, size: .compact, help: "Hide") {}; b.frame = NSRect(x: 206, y: 3, width: 22, height: 22); r.addSubview(b); r.eye = b
+      let r = LayerRow(frame: NSRect(x: 1, y: 562 + CGFloat(i) * 28, width: 238, height: 28)); r.toggle = {}
       if x.2 == 1 { r.hover = true }; if x.2 == 2 { r.isSelected = true; r.isEmphasized = true }
       let icon = NSImageView(frame: NSRect(x: 14, y: 6, width: 16, height: 16)); icon.image = NSImage(systemSymbolName: x.0, accessibilityDescription: nil); icon.contentTintColor = UI.dim; r.addSubview(icon)
       let t = NSTextField(labelWithString: x.1); t.font = .systemFont(ofSize: 12); t.textColor = UI.ink; t.frame = NSRect(x: 36, y: 6, width: 160, height: 16); r.addSubview(t); card.addSubview(r) }

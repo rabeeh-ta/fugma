@@ -37,7 +37,7 @@ final class Handover: NSObject {
     editor.canvas.inspecting = inspecting; panel.isHidden = !inspecting; guard inspecting else { return false }
     editor.groups.forEach { $0.isHidden = true }
     // Shown a moment later, after the selection itself, so moving through layers never waits for this panel.
-    turn += 1; let t = turn; DispatchQueue.main.async { [weak self] in if let self, self.turn == t, self.inspecting, self.editor.ready { self.show(self.editor.canvas.selected) } }
+    turn += 1; Later.cancel("code"); Later.run("inspect") { [weak self] in if let self, self.inspecting, self.editor.ready { let at = self.editor.focused(in: self.panel); self.show(self.editor.canvas.selected); self.editor.focus(at, in: self.panel) } }
     return true
   }
   private var turn = 0
@@ -106,7 +106,7 @@ final class Handover: NSObject {
     add("Shadows and blur", style(s.effectStyle) + s.shades.reversed().flatMap { e -> [NSView] in
       guard e.type < 2 else { return [ValueRow(names[e.type] ?? "Effect", num(e.radius))] }; let h = Specs.hex(e.color)
       return [ValueRow(names[e.type]!, h + "  \(num(e.color[3] * 100))%", tint: colour(e.color, e.color[3]), copy: h)] + (e.token.map { [ValueRow("Variable", $0.name)] } ?? []) + [ValueRow("X, Y", "\(num(e.offset.x)), \(num(e.offset.y))"), ValueRow("Blur, spread", "\(num(e.radius)), \(num(e.spread))")] })
-    let t = turn; DispatchQueue.main.async { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }
+    let t = turn; Later.run("code") { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }
   }
   private func codes(_ s: Specs) {
     let all = Specs.Code.allCases, pick = Segmented(all.map { .init($0.rawValue, help: $0 == .compose ? "Android, Jetpack Compose" : $0.rawValue) }, index: all.firstIndex(of: language) ?? 0, help: "Kind of code"), box = CodeBox(s.code(language)); code = box
@@ -127,7 +127,7 @@ final class SpacingMap: Control {
   private func zone(_ i: Int) -> NSRect { let o = outer, n = inner; return [NSRect(x: n.minX, y: o.minY + 3, width: n.width, height: n.minY - o.minY - 6), NSRect(x: n.maxX + 3, y: n.midY - 12, width: o.maxX - n.maxX - 6, height: 24), NSRect(x: n.minX, y: n.maxY + 3, width: n.width, height: o.maxY - n.maxY - 6), NSRect(x: o.minX + 3, y: n.midY - 12, width: n.minX - o.minX - 6, height: 24)][i] }
   override func draw(_ r: NSRect) {
     write("Inside \(parent)", UI.font(11), UI.dim, in: NSRect(x: 0, y: 0, width: bounds.width, height: 16))
-    let o = NSBezierPath(roundedRect: outer, xRadius: 6, yRadius: 6); UI.field.setFill(); o.fill(); UI.line.setStroke(); o.stroke()
+    let o = NSBezierPath(roundedRect: outer, xRadius: 6, yRadius: 6); UI.field.setFill(); o.fill(); (focused ? UI.accent : UI.line).setStroke(); o.lineWidth = focused ? 2 : 1; o.stroke()
     let n = NSBezierPath(roundedRect: inner, xRadius: 4, yRadius: 4); UI.tint.setFill(); n.fill(); UI.accent.withAlphaComponent(0.5).setStroke(); n.stroke()
     write("\(Specs.num(size2.width)) × \(Specs.num(size2.height))", UI.font(11, .medium), UI.accent, in: inner.insetBy(dx: 4, dy: 0), .center)
     for i in 0..<4 { let q = zone(i); if hot == i { UI.raisedHover.setFill(); let w = min(q.width, 48); NSBezierPath(roundedRect: NSRect(x: q.midX - w / 2, y: q.midY - 10, width: w, height: 20), xRadius: 5, yRadius: 5).fill() }
@@ -139,6 +139,12 @@ final class SpacingMap: Control {
   override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }
   private func press(_ i: Int) { Share.copy(Specs.num(v[i])); copied = i; needsDisplay = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.copied = nil; self?.needsDisplay = true } }
   override func mouseDown(with e: NSEvent) { if let i = at(e) { press(i) } }
+  // The arrows go to the side they point at. Return or Space copies.
+  override var acceptsFirstResponder: Bool { takesFocus }
+  override func becomeFirstResponder() -> Bool { if hot == nil { hot = 0 }; return super.becomeFirstResponder() }
+  override func resignFirstResponder() -> Bool { hot = nil; return super.resignFirstResponder() }
+  override func keyDown(with e: NSEvent) {
+    switch e.keyCode { case 126: hot = 0; case 124: hot = 1; case 125: hot = 2; case 123: hot = 3; case 36, 49, 76: if let i = hot { press(i) }; default: super.keyDown(with: e) } }
   override func accessibilityChildren() -> [Any]? { (0..<4).map { i in Part(self, .button, "\(Self.names[i]) \(Specs.num(v[i])), copy", { [weak self] in self?.zone(i) ?? .zero }) { [weak self] in self?.press(i) } } }
 }
 

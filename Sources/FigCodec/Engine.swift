@@ -6,7 +6,7 @@ public final class Engine: @unchecked Sendable {
   public let archive: Archive, scene: Scene, painter: Painter
   /// Protects the scene and the painter. The drawing thread must never wait for the main thread while holding it.
   public let access = NSRecursiveLock()
-  private let lock = NSCondition(); private var urgent: [(rank: Int, job: () -> Void)] = [], later: [() -> Void] = [], spare: [() -> Void] = [], stopped = false, spent = 0.0
+  private let lock = NSCondition(); private var urgent: [(rank: Int, job: () -> Void)] = [], later: [(job: () -> Void, keep: Bool)] = [], spare: [() -> Void] = [], stopped = false, spent = 0.0
   private let gate = NSCondition(); private var waiting = 0
   private let loader = OperationQueue(), loadLock = NSLock(); private var loads: [Painter.ImageRequest: [(CGImage?) -> Void]] = [:]
   /// Building goes first for this long, so a tile is drawn once with many layers instead of once per layer.
@@ -27,10 +27,11 @@ public final class Engine: @unchecked Sendable {
     if stopped { return nil }
     if !urgent.isEmpty, later.isEmpty || spent >= Self.buildTurn { spent = 0; return urgent.removeFirst().job }
     if later.isEmpty { return spare.removeFirst() }
-    let job = later.removeFirst()
+    let job = later.removeFirst().job
     return { [self] in let t = Date(); job(); spent += Date().timeIntervalSince(t) }     // only the drawing thread uses `spent`
   }
-  public func run(urgent u: Bool, _ job: @escaping () -> Void) { if u { run(rank: 0, job) } else { lock.lock(); later.append(job); lock.signal(); lock.unlock() } }
+  /// `keep`: work for the whole file, which has to be done even when the page changes first.
+  public func run(urgent u: Bool, keep: Bool = false, _ job: @escaping () -> Void) { if u { run(rank: 0, job) } else { lock.lock(); later.append((job, keep)); lock.signal(); lock.unlock() } }
   /// Urgent work in order of rank, lowest first. From `ahead` on it is only a preparation and waits until there is nothing else to do.
   public static let ahead = 8
   private func run(rank: Int, _ job: @escaping () -> Void) {
@@ -38,7 +39,7 @@ public final class Engine: @unchecked Sendable {
     if rank >= Self.ahead { return spare.append(job) }
     urgent.insert((rank, job), at: (urgent.lastIndex { $0.rank <= rank } ?? -1) + 1)
   }
-  public func dropBackground() { lock.lock(); later = []; spare = []; lock.unlock() }
+  public func dropBackground() { lock.lock(); later.removeAll { !$0.keep }; spare = []; lock.unlock() }
   public func stop() { lock.lock(); stopped = true; urgent = []; later = []; spare = []; lock.signal(); lock.unlock(); loader.cancelAllOperations() }
 
   /// Runs `f` with the document to itself. A tile being drawn stops at its next layer to make room.
