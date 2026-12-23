@@ -26,7 +26,7 @@ extension Driver {
   static var memory: Int { var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }; return Int(i.phys_footprint >> 20) }
   /// Runs one command. nil when it is not a browsing command.
   func browse(_ w: [String], _ line: String) -> Double? {
-    let b = editor.browser, c = editor.canvas
+    let b = editor.browser, c = editor.canvas; if let p = modesLine(w) { return p }
     switch w[0] {
     case "new": b.newDesign(); return 0.02
     case "save": editor.save(); return 0.3

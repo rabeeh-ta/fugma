@@ -89,7 +89,7 @@ final class Browser: NSObject {
     let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.window.isDocumentEdited = s.unsaved; e.window.title = s.title
     e.pages.items = s.pages; e.pages.index = s.pageIndex; library.pages = s.pages
     if let p = s.problem { problem(p); return }
-    e.layout()
+    e.layout(); defer { e.modes.switched() }
     if let p = s.page, let g = s.engine {
       let c = e.canvas; e.engine = g; c.engine = g; e.pageIndex = s.pageIndex; e.complete = s.complete; e.colours = s.colours; e.coloursOf = s.coloursOf
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
@@ -194,7 +194,7 @@ final class Browser: NSObject {
   }
   /// Saves the place in the file, and a picture of it made from what is already on screen.
   func remember() {
-    let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, !e.unsaved, e.engine?.scene.pagesMoved != true, let b = LastView.base(u) else { return }     // changes may still be thrown away, so they never end up in the picture
+    let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, !e.unsaved, e.engine?.scene.modes.look.isEmpty == true, e.engine?.scene.pagesMoved != true, let b = LastView.base(u) else { return }     // changes may still be thrown away, so they never end up in the picture
     let v = LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom); Self.saver.async { try? JSONEncoder().encode(v).write(to: b.appendingPathExtension("json")) }
     guard c.idle, let k = c.keep() else { return }
     Self.saver.async { guard let im = k.picture(), let d = CGImageDestinationCreateWithURL(b.appendingPathExtension("png") as CFURL, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
@@ -205,7 +205,7 @@ final class Browser: NSObject {
   func built(_ s: Session, _ index: Int) { if s === session, let g = s.goal, g.first == index { reach(s) } }
   func ready(_ s: Session) {
     guard s === session, let p = s.page else { return }
-    s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady("reopen") { [weak self] in guard let self, self.session === s, self.editor.canvas.page === p else { return }; self.reopen(s, p); self.listTop(s); s.open = [] } }; editor.canvas.names.changed()
+    editor.modes.ready(); s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady("reopen") { [weak self] in guard let self, self.session === s, self.editor.canvas.page === p else { return }; self.reopen(s, p); self.listTop(s); s.open = [] } }; editor.canvas.names.changed()
   }
   private func reach(_ s: Session) {
     guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.peek({ Session.find(g, in: p, $0) }) else { return }
@@ -286,7 +286,7 @@ final class Browser: NSObject {
 
   /// Keys that browse. Runs before the editor's own.
   func key(_ e: NSEvent) -> Bool {
-    if showing != nil { return presentKey(e) }
+    if showing != nil { return presentKey(e) }; if editor.modes.key(e) { return true }
     if e.keyCode == 49, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift { play(); return true }
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers ?? ""
     switch e.keyCode {
@@ -306,7 +306,7 @@ final class Browser: NSObject {
     let file = bar.items.first { $0.submenu?.title == "File" }?.submenu, edit = bar.items.first { $0.submenu?.title == "Edit" }?.submenu, view = bar.items.first { $0.submenu?.title == "View" }?.submenu
     if let m = file { m.addItem(.separator()); item(m, "Close Tab", #selector(closeTab), "w"); item(m, "Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]) }
     if let m = edit { m.addItem(.separator()); item(m, "Search the Whole File…", #selector(searchFile), "f") }
-    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Play Prototype", #selector(play), at: 0); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 1); item(m, "Hide or Show Panels", #selector(togglePanels), "\\", at: 0) }
+    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Play Prototype", #selector(play), at: 0); editor.modes.menus(m); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 1); item(m, "Hide or Show Panels", #selector(togglePanels), "\\", at: 0) }
     let go = NSMenu(title: "Go"); item(go, "Go to Page or Screen…", #selector(goTo), "p"); go.addItem(.separator())
     // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.
     item(go, "Next Screen", #selector(nextScreen)); item(go, "Previous Screen", #selector(previousScreen)); item(go, "Next Page", #selector(nextPage)); item(go, "Previous Page", #selector(previousPage)); go.addItem(.separator())

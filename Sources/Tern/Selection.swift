@@ -42,7 +42,7 @@ extension Editor {
 
   /// Runs a change, records it, and shows it. `f` returns the layers to select afterwards, or nil to keep the selection.
   func act(_ f: (Engine) throws -> (Step, [Node]?)) {
-    endTrial(); guard let g = engine else { return }
+    endTrial(); guard let g = engine, !modes.holds() else { return }
     let old = picked, was = areas(old)
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
@@ -68,7 +68,7 @@ extension Editor {
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
-    fill(canvas.selected); canvas.invalidate(was + areas(touched(s)) + fresher()); showStatus(); showCount()
+    fill(canvas.selected); canvas.invalidate(was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s)
   }
   /// Changes only the rows that differ, so long lists stay quick and open rows stay open.
   private func updateRows(_ s: Step) {
@@ -212,7 +212,7 @@ extension Editor {
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
       manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); showKnobs() }
+      effects(l); modes.fill(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
