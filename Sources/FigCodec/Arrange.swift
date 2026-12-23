@@ -209,8 +209,8 @@ extension Scene {
 
   /// Copies layers in front of the ones they came from. Returns the copies, back to front.
   public func duplicate(_ nodes: [Node], by d: CGPoint) throws -> (Step, [Node]) {
-    let l = tops(nodes); try copyable(l); for n in l { if let o = obstacle(n) { throw o } }
-    if l.contains(where: { holdsMain($0.index) }) { return try duplicateMains(l, by: d) }
+    let l = tops(nodes); try copyable(l); if l.contains(where: { holdsMain($0.index) }) { return try duplicateMains(l, by: d) }
+    for n in l { if let o = obstacle(n) { throw o } }
     var made: [Node] = []
     let s = try step { s in
       watch(l.compactMap(\.parent), s)
@@ -226,7 +226,7 @@ extension Scene {
   /// Copying a main component gives a copy of it. A copy can't go inside a set, so it lands on the page or frame around that.
   private func duplicateMains(_ l: [Node], by d: CGPoint) throws -> (Step, [Node]) {
     let c = try copied(l); var into = l[0].parent!, above: Node? = l.last
-    while try into.p.type == "SYMBOL" || (into.p.type == "FRAME" && isSet(into.index)), let p = into.parent { above = into; into = p }
+    while try into.p.type == "SYMBOL" || (into.p.type == "FRAME" && isSet(into.index)) || obstacle(into: into) != nil, let p = into.parent { above = into; into = p }
     return try paste(c, into: into, above: above) { $0.concatenating(.init(translationX: d.x, y: d.y)) }
   }
   /// Records for a paste into the same file, taken when copying, so later edits don't change what is pasted.

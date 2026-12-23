@@ -90,8 +90,14 @@ extension Scene {
       try props(has["componentPropAssignments"], e.path, name, here && copy ? n : nil)
     }
     // Words and visibility can be decided by a property of the copy around the layer.
-    if n.insideInstance, let near = n.nearest, let r = try? home(near) { for (field, what) in [("TEXT_DATA", "Text"), ("VISIBLE", "Visibility")] { if let d = linked(n, field), properties(near).contains(where: { $0.id == d && $0.changed }) { out.removeAll { $0.what == what && $0.def == nil && field == "TEXT_DATA" }; out.append(Difference(layer: n.p.name ?? "", what: what, path: r.path, fields: [], def: d)) } } }
+    if n.insideInstance, let near = n.nearest, let r = try? home(near) { for (field, what) in [("TEXT_DATA", "Text"), ("VISIBLE", "Visibility")] { if let d = linked(n, field), try given(d, to: r.path, by: f, over), near.insideInstance || properties(near).contains(where: { $0.id == d && $0.changed }) { out.removeAll { $0.what == what && $0.def == nil && field == "TEXT_DATA" }; out.append(Difference(layer: n.p.name ?? "", what: what, path: r.path, fields: [], def: d)) } } }
     return out
+  }
+
+  /// Whether a copy's record itself sets a property, on itself or on a copy inside it.
+  private func given(_ def: GUID, to path: [GUID], by f: [String: Data], _ over: [Change]) throws -> Bool {
+    let lists = try path.isEmpty ? [f["componentPropAssignments"]] : over.filter { $0.path == path }.map { try fields("NodeChange", $0.data)["componentPropAssignments"] }
+    return try lists.contains { l in try items("ComponentPropAssignment", l).contains { try fields("ComponentPropAssignment", $0)["defID"].map { try read($0) { try $0.guid() } } == def } }
   }
 
   // MARK: Changing
@@ -207,7 +213,7 @@ extension Scene {
         for e in over where e.path.count > 1 && e.path[0] == at[0] { try set(&mine, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
         for e in drawn where e.path.count > 1 && e.path[0] == at[0] { try set(&my, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
         var sd = try with(r["symbolData"], mine); sd = try rewrite("SymbolData", sd, ["symbolID": encoded(guid: guid(of: now))]); r["symbolData"] = sd; r["derivedSymbolData"] = my.isEmpty ? nil : encoded(list: my.map(\.data))
-        r = try dressed(r, as: now); r["overrideKey"] = nil; r["componentPropRefs"] = nil; r["parameterConsumptionMap"] = nil
+        r = try dressed(r, as: now, new: first != now); r["overrideKey"] = nil; r["componentPropRefs"] = nil; r["parameterConsumptionMap"] = nil
         if let z = c.p.size { r["size"] = encoded(z.width, z.height) }; if let t = c.p.transform { r["transform"] = matrix(t) }; r["visible"] = Data([c.p.visible == false ? 0 : 1]); if c.p.fillGeo == nil { r["fillGeometry"] = nil }; if c.p.strokeGeo == nil { r["strokeGeometry"] = nil }
         for e in drawn where e.path == at { for (k, v) in try fields("NodeChange", e.data) where k.hasSuffix("Geometry") { r[k] = v } }
         _ = try add(joined(r), [:], up, h.order, "INSTANCE", h.name); return
