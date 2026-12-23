@@ -116,7 +116,7 @@ final class MenuList: NSView, NSTextFieldDelegate {
     rows.frame = NSRect(x: 0, y: 0, width: w - 2, height: rows.total); rows.autoresizingMask = [.width]; scroll.documentView = rows; addSubview(scroll)
     if let f = input {
       f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none; f.font = .systemFont(ofSize: 12); f.textColor = UI.ink; f.delegate = self; f.cell?.isScrollable = true; f.cell?.wraps = false
-      f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search")
+      f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search"); f.cell?.setAccessibilityLabel("Search")
       f.frame = NSRect(x: 30, y: 12, width: w - 42, height: 17); f.autoresizingMask = [.width]; addSubview(f)
     }
     showHot()

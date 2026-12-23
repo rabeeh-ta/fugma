@@ -24,7 +24,7 @@ extension NSWindow {
       if v is Canvas { return }; for k in (v as? NSStackView)?.arrangedSubviews ?? v.subviews { go(k) } }
     if let c = contentView { go(c) }; return out }
   func walk(_ d: Int, from v: NSView? = nil) {
-    Later.now("panel"); var at = v ?? firstResponder as? NSView; if let t = at as? NSTextView, t.isFieldEditor { at = t.delegate as? NSView }
+    for n in ["panel", "inspect", "code", "export"] { Later.now(n) }; var at = v ?? firstResponder as? NSView; if let t = at as? NSTextView, t.isFieldEditor { at = t.delegate as? NSView }
     let l = stops(); guard !l.isEmpty else { return }
     let i = l.firstIndex { s in at.map { $0 === s || $0.isDescendant(of: s) } ?? false }
     let to = i.map { l[($0 + d + l.count) % l.count] } ?? (d > 0 ? l[0] : l[l.count - 1])
@@ -43,10 +43,11 @@ extension Editor {
   func keeps(_ k: UInt16, _ r: NSResponder) -> Bool {
     switch r {
     case is LayerList: return [48, 123, 124, 125, 126].contains(k)
+    case is SpacingMap: return [36, 48, 49, 76, 123, 124, 125, 126].contains(k)
     case is QuickList: return [36, 48, 49, 76, 125, 126].contains(k)
     case is Segmented: return [48, 123, 124].contains(k)
     case is TabStrip: return [48, 51, 117, 123, 124].contains(k)
-    case is Dropdown, is SplitButton, is Swatch: return [36, 48, 49, 76, 125, 126].contains(k)
+    case is Dropdown, is SplitButton, is Swatch, is AgentChips: return [36, 48, 49, 76, 125, 126].contains(k)
     case is Control: return [36, 48, 49, 76].contains(k)
     default: return false }
   }

@@ -128,7 +128,7 @@ final class Browser: NSObject {
       } }
   }
   /// The active file has been read: show its page.
-  private func adopt(_ s: Session) {
+  func adopt(_ s: Session) {
     guard let g = s.engine else { return }; let e = editor; e.mark("file read"); e.engine = g; e.canvas.engine = g; Recent.add(s.url)
     if g.scene.pages.isEmpty { g.stop(); e.engine = nil; e.canvas.engine = nil; s.engine = nil; let p = Problem(icon: "doc", title: "There is nothing to show", detail: "“\(s.url.lastPathComponent)” opened, but it has no pages.", again: false); s.problem = p; problem(p); return }
     s.pages = g.scene.pages.map { g.scene.heads[$0].name }; e.pages.items = s.pages; library.pages = s.pages
@@ -136,7 +136,7 @@ final class Browser: NSObject {
     if s.seen { view = LastView(page: s.pageIndex, x: s.origin.x, y: s.origin.y, zoom: s.zoom); if !s.chosen.isEmpty, s.goal == nil { s.goal = s.chosen; s.goalFits = false } }
     else if let b = LastView.base(s.url), let d = try? Data(contentsOf: b.appendingPathExtension("json")) { view = try? JSONDecoder().decode(LastView.self, from: d) }
     let first = g.scene.pages.indices.first { !PageList.isDivider(s.pages[$0]) } ?? 0
-    s.seen = true; e.load(min(max(view?.page ?? first, 0), g.scene.pages.count - 1), view); showLibrary()
+    s.seen = true; e.load(min(max(view?.page ?? first, 0), g.scene.pages.count - 1), view); showLibrary(); if !s.unsaved { editor.safety.offer(s, g) }
   }
   private func problem(_ p: Problem) {
     editor.ready = false; show(ProblemView(p, again: { [weak self] in self?.retry() }, other: { [weak self] in self?.editor.browse() }, close: { [weak self] in self?.closeTab() })) }
@@ -150,7 +150,7 @@ final class Browser: NSObject {
       let a = NSAlert(); a.messageText = "“\(s.title)” has changes that aren’t exported"; a.informativeText = "They will be lost if you close it."; a.addButton(withTitle: "Keep Editing"); a.addButton(withTitle: "Export…"); a.addButton(withTitle: "Discard Changes").hasDestructiveAction = true
       switch a.runModal() { case .alertSecondButtonReturn: editor.export(); return; case .alertThirdButtonReturn: break; default: return }
     }
-    let active = s === session; if active { stash() }
+    let active = s === session; if active { stash() }; editor.safety.forget(s)
     s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url)
     if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs()
   }
@@ -165,7 +165,7 @@ final class Browser: NSObject {
       let a = NSAlert(); a.messageText = list.count == 1 ? "“\(list[0].title)” has changes that aren’t exported" : "\(list.count) files have changes that aren’t exported"
       a.informativeText = (list.count > 1 ? list.map(\.title).joined(separator: "\n") + "\n\n" : "") + "They will be lost if you quit."; a.addButton(withTitle: "Keep Editing"); a.addButton(withTitle: "Discard and Quit").hasDestructiveAction = true
       if a.runModal() != .alertSecondButtonReturn { if session == nil || !list.contains(where: { $0 === session }), let i = sessions.firstIndex(where: { $0 === list[0] }) { activate(i) }; return false } }
-    Self.saver.sync {}; return true
+    sessions.forEach(editor.safety.forget); editor.safety.finish(); Self.saver.sync {}; return true
   }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {
@@ -282,7 +282,7 @@ final class Browser: NSObject {
     let file = bar.items.first { $0.submenu?.title == "File" }?.submenu, edit = bar.items.first { $0.submenu?.title == "Edit" }?.submenu, view = bar.items.first { $0.submenu?.title == "View" }?.submenu
     if let m = file { m.addItem(.separator()); item(m, "Close Tab", #selector(closeTab), "w"); item(m, "Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]) }
     if let m = edit { m.addItem(.separator()); item(m, "Search the Whole File…", #selector(searchFile), "f") }
-    if let m = view { m.insertItem(.separator(), at: 0); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 0); item(m, "Hide or Show Panels", #selector(togglePanels), "\\", at: 0) }
+    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 0); item(m, "Hide or Show Panels", #selector(togglePanels), "\\", at: 0) }
     let go = NSMenu(title: "Go"); item(go, "Go to Page or Screen…", #selector(goTo), "p"); go.addItem(.separator())
     // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.
     item(go, "Next Screen", #selector(nextScreen)); item(go, "Previous Screen", #selector(previousScreen)); item(go, "Next Page", #selector(nextPage)); item(go, "Previous Page", #selector(previousPage)); go.addItem(.separator())

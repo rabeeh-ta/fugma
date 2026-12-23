@@ -37,7 +37,7 @@ extension Driver {
     case "page": log += "   page \(editor.pageIndex) of \(editor.pages.items.count), layers \(c.page?.children.count ?? 0), rows \(editor.layers.numberOfRows), preview \(c.previewShown), showing \(b.showing.map { "\($0.at + 1)/\($0.screens.count)" } ?? "no")\n"
     case "names": log += "   names: \(c.names.shown.count) " + c.names.shown.prefix(6).map { "\($0.0.prefix(18))@\(Int($0.1.minX)),\(Int($0.1.minY)) w\(Int($0.1.width))" }.joined(separator: " | ") + "\n"
     case "nonames": c.names.hidden = w[1] == "on"
-    case "clip": log += "   clipboard: \(NSPasteboard.general.string(forType: .string) ?? "nothing")\n"
+    case "clip": log += "   clipboard: \(Share.board.string(forType: .string) ?? "nothing")\n"
     case "windowed": Browser.windowed = true
     case "answer": if let v = NSApp.modalWindow?.contentView { func all(_ v: NSView) -> [NSButton] { v.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? all($0) } }; log += "   alert: \(all(v).map(\.title))\n"; all(v).first { $0.title == w.dropFirst().joined(separator: " ") }?.performClick(nil) } else { log += "   no alert\n" }
     case "find": // what the open search panel lists

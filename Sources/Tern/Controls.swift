@@ -17,6 +17,8 @@ class Control: NSControl {
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: UI.height) }
   /// Clicks do not take keyboard focus away from the canvas; Tab does reach every control.
   var takesFocus: Bool { isEnabled && NSApp.currentEvent?.type != .leftMouseDown }
+  /// Off unless a control says it can be used from the keyboard. AppKit's own answer is yes for every control.
+  override var acceptsFirstResponder: Bool { false }
   override var canBecomeKeyView: Bool { isEnabled && acceptsFirstResponder && window != nil && !isHiddenOrHasHiddenAncestor }
   override func updateTrackingAreas() {
     trackingAreas.forEach(removeTrackingArea)
@@ -320,6 +322,7 @@ final class Field: Control, NSTextFieldDelegate {
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
     if s == #selector(cancelOperation(_:)) { begin(); cancelled = true; leave(); return true }
     if s == #selector(insertNewline(_:)) { begin(); leave(); return true }
+    if s == #selector(insertTabIgnoringFieldEditor(_:)) { window?.walk(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }
     if options != nil, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 125, e.modifierFlags.contains(.option) { show(); return true }
     guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), let v = Self.evaluate(t.string) else { return false }
     begin(); let up = s == #selector(moveUp(_:)) || s == #selector(moveUpAndModifySelection(_:)), big = s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:))
