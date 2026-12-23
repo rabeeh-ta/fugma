@@ -4,6 +4,8 @@ import FigCodec
 
 /// figtool file parallel from to [per level] : squares drawn on several threads from copies, against the same squares drawn by one thread from the layers themselves.
 func parallelCheck(_ u: URL, _ a: Int, _ b: Int, _ each: Int) throws {
+  let set = ProcessInfo.processInfo.environment; if let v = set["TERN_PAINTERS"].flatMap({ Int($0) }) { Engine.painters = v }
+  Painter.exactText = set["EXACT_TEXT"] != nil; Painter.exactOutlines = set["EXACT_OUTLINES"] != nil; Painter.exactBlurs = set["EXACT_BLURS"] != nil; Painter.exactShadows = set["EXACT_SHADOWS"] != nil
   let e = try Engine(u), other = try Engine(u); var n = 0, bad = 0, fast = 0.0, slow = 0.0
   for p in a...min(b, e.scene.pages.count - 1) {
     func open(_ e: Engine) throws -> Node { let (page, ids) = try e.sync { e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(p) }; page.children = ids.compactMap { try? e.scene.layer($0) }; return page }
@@ -13,7 +15,14 @@ func parallelCheck(_ u: URL, _ a: Int, _ b: Int, _ each: Int) throws {
       g.wait(); fast += Date().timeIntervalSince(t); t = Date()
       let want = list.map { r in autoreleasepool { other.sync { other.painter.render(two, r, scale: 512 / r.width)! } } }; slow += Date().timeIntervalSince(t)
       for (i, r) in list.enumerated() { n += 1; guard let x = got[i] else { bad += 1; print("missing", r); continue }; let d = differing(x, want[i], by: 0)
-        if d.count > 0 { bad += 1; if bad < 20 { print("  page \(p) level \(level) at \(Int(r.minX)),\(Int(r.minY)): \(d.count) pixels, worst \(d.worst)") } } } }
+        if d.count > 0 { bad += 1; if bad < 20 {
+          func again(_ e: Engine, _ page: Node, _ forget: Bool) -> String { let im = e.sync { if forget { e.painter.trim() }; return e.painter.render(page, r, scale: 512 / r.width)! }; return "\(differing(im, x, by: 0).count)/\(differing(im, want[i], by: 0).count)" }
+          func queued(_ forget: Bool) -> String { if forget { e.sync { e.painter.trim() } }; let g = DispatchSemaphore(value: 0); var im: CGImage!; e.tile(one, r, scale: 512 / r.width, live: { true }) { if case .final(let i) = $0 { im = i; g.signal() } }; g.wait(); return "\(differing(im, x, by: 0).count)/\(differing(im, want[i], by: 0).count)" }
+          for v in spots(x, want[i]).prefix(6) { print("    \(v[0]) in x \(v[1])...\(v[3]) y \(v[2])...\(v[4])") }
+          if let dir = set["TERN_DIFFS"] { save(x, "\(dir)/\(p)_\(level)_\(Int(r.minX))_\(Int(r.minY))_queue.png"); save(want[i], "\(dir)/\(p)_\(level)_\(Int(r.minX))_\(Int(r.minY))_single.png") }
+          print("  queue now: \(queued(false)), emptied \(queued(true)); first at \(r.minX + d.at.x * r.width / 512),\(r.minY + d.at.y * r.width / 512)")
+          print("  now, against the queue's / the single thread's: queue's stores \(again(e, one, false)), emptied \(again(e, one, true)), single thread's stores \(again(other, two, false)), emptied \(again(other, two, true))")
+          print("  page \(p) level \(level) at \(Int(r.minX)),\(Int(r.minY)): \(d.count) pixels, worst \(d.worst)") } } } }
   }
   print(String(format: "%@ %d squares, %d differ. %d threads %.1f s, one thread %.1f s", bad == 0 ? "PASS" : "FAIL", n, bad, Engine.painters, fast, slow))
 }
@@ -21,11 +30,12 @@ func parallelCheck(_ u: URL, _ a: Int, _ b: Int, _ each: Int) throws {
 /// figtool file stress seconds : squares are drawn without a break while layers are edited, undone, hidden and loaded, pages change and engines close.
 /// At the end of each round everything still on screen must look exactly as if it were drawn anew.
 func stress(_ u: URL, _ seconds: Double) throws {
+  let full = try { let e = try Engine(u); defer { e.stop() }; return try e.scene.pages.indices.filter { try !e.scene.emptyPage($0).1.isEmpty } }()
   let end = Date().addingTimeInterval(seconds); var rounds = 0, edits = 0, drawn = 0, wrong = 0, compared = 0, longest = 0.0, rng = SystemRandomNumberGenerator()
   while Date() < end { try autoreleasepool {
     let e = try Engine(u); defer { e.stop() }
     for _ in 0..<6 where Date() < end {
-      let p = Int.random(in: 0..<e.scene.pages.count, using: &rng); e.dropBackground()
+      let p = full.randomElement(using: &rng)!; e.dropBackground()
       let (page, ids) = try e.sync { e.scene.trim(); e.painter.trim(); return try e.scene.emptyPage(p) }
       for i in ids.prefix(300) { e.run(urgent: false) { if let n = try? e.scene.layer(i) { page.children.append(n) } } }
       let lock = NSLock(); var tiles: [Int: CGImage] = [:], ticket: [Int: Int] = [:], next = 0
@@ -73,4 +83,14 @@ func quickCheck(_ u: URL, _ a: Int, _ b: Int, _ each: Int, _ dir: String?) throw
   let all = Double(max(h.reduce(0, +), 1)); func over(_ k: Int) -> String { String(format: "%.4f%%", 100 * Double(h[(k + 1)...].reduce(0, +)) / all) }
   print("\(n) squares: over 2 levels off \(over(2)), over 8 \(over(8)), over 16 \(over(16)), over 32 \(over(32)), over 64 \(over(64)), worst \(h.lastIndex { $0 > 0 } ?? 0)")
   for w in worst.sorted(by: { $0.0 > $1.0 }).prefix(10) { print(String(format: "  %.3f%% over 16, worst %d ", w.0, w.1), w.2) }; print("  largest single differences:"); for w in worst.sorted(by: { $0.1 > $1.1 }).prefix(8) { print(String(format: "  %.3f%% over 16, worst %d ", w.0, w.1), w.2) }
+}
+
+/// Where two pictures differ: for each part of 64 by 64 pixels how many, and the edges of the area.
+private func spots(_ a: CGImage, _ b: CGImage) -> [[Int]] {
+  let p = bytes(a), q = bytes(b), row = a.bytesPerRow; var l: [Int: [Int]] = [:]
+  for y in 0..<a.height { for x in 0..<a.width {
+    let o: Int = y * row + x * 4; var same = true; for k in o..<o + 3 { if p[k] != q[k] { same = false } }; if same { continue }
+    let id: Int = y / 64 * 1000 + x / 64, v: [Int] = l[id] ?? [0, 999, 999, 0, 0]
+    l[id] = [v[0] + 1, min(v[1], x), min(v[2], y), max(v[3], x), max(v[4], y)] } }
+  return l.values.sorted { $0[0] > $1[0] }
 }

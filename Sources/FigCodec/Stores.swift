@@ -62,11 +62,14 @@ extension Node {
     while let (n, c) = todo.popLast() {
       if c.opened { continue }
       let l = n.children.map { $0.copyForDrawing(made) }; left -= l.count; c.fill(l, n.extent)
-      if left > 0 { for (a, b) in zip(n.children, l) where a.loaded && a.hasChildren { todo.append((a, b)) } }
+      if left > 0 { for (a, b) in zip(n.children, l) where a.loaded && a.hasChildren && (!a.needsSettling || a.settled) { todo.append((a, b)) } }
     }
   }
   /// Loads the contents, and for a layer whose shadow or blur is made from them also what is further inside.
-  func prepare(_ pause: () -> Bool) -> Bool { (p.effects ?? []).contains { $0.visible && ($0.type == 1 || $0.type == 2) } ? settle(pause) : load(pause: pause) }
+  func prepare(_ pause: () -> Bool) -> Bool { needsSettling ? settle(pause) : load(pause: pause) }
+  var needsSettling: Bool { (p.effects ?? []).contains { $0.visible && ($0.type == 1 || $0.type == 2) } }
+  /// Whether `settle` has nothing left to load.
+  var settled: Bool { loaded && (clips || children.allSatisfy { $0.p.visible == false || !$0.hasChildren || $0.clips || $0.settled }) }
   /// Loads whatever can stick out of this layer, so that its extent is exact.
   func settle(_ pause: () -> Bool) -> Bool {
     guard load(pause: pause) else { return false }

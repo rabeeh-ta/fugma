@@ -181,7 +181,7 @@ extension Painter {
     let whole = area.applying(grid).insetBy(dx: -far, dy: -far).integral, all = whole.width * whole.height <= Self.largest
     let seen = c.boundingBoxOfClipPath.offsetBy(dx: -e.offset.x, dy: -e.offset.y).applying(grid).insetBy(dx: -far, dy: -far).integral
     let r = all ? whole : whole.intersection(seen); guard !r.isNull, !r.isEmpty, whole.intersects(seen) else { return true }
-    let name = "\(kind)\(e.radius),\(e.spread)"
+    let name = "\(kind)\(e.radius),\(e.spread),\(e.color)"
     func make() -> CGImage? {
       guard let s = surface(r) else { return nil }
       s.saveGState(); s.concatenate(grid); paint(s); s.restoreGState(); if job.cancelled { return nil }
@@ -204,7 +204,7 @@ extension Painter {
     let l = level(wide.map(\.radius).min()! / 2), grid = CGAffineTransform(scaleX: l, y: -l), paths = wide.map(cast)
     let r = zip(wide, paths).reduce(CGRect.null) { $0.union($1.1.boundingBoxOfPath.offsetBy(dx: $1.0.offset.x, dy: $1.0.offset.y).insetBy(dx: -$1.0.radius * 1.5, dy: -$1.0.radius * 1.5)) }.applying(grid).insetBy(dx: -3, dy: -3).integral
     guard !r.isNull, r.width * r.height <= Self.largest else { return fx }
-    let name = "stack" + wide.map { "\($0.radius),\($0.spread)" }.joined(separator: ";")
+    let name = "stack\(strength)" + wide.map { "\($0.radius),\($0.spread),\($0.offset),\($0.color)" }.joined(separator: ";")
     // The strongest it can get. The picture uses all its steps up to there, so faint shadows stay smooth.
     let most = max(1 - wide.reduce(1) { $0 * (1 - $1.color[3] * strength) }, 0.001)
     func make() -> CGImage? {
