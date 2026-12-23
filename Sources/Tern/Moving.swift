@@ -102,6 +102,8 @@ final class PlayMotion {
   final class Turn { var waiting = true, motion: Motion?, going = true }
   /// A change of screens that was made ready while the pointer was on its link. Good for as long as nothing moves.
   private var next: (a: Player.Screen, b: Player.Screen, from: CGPoint, to: CGPoint, at: Int, turn: Turn)?; private var changes = 0
+  /// Something changed: what was made ready no longer fits, and stops at once to leave the document to the drawing.
+  private func stir() { changes += 1; next?.turn.going = false; next = nil }
   private let engine: Engine; private(set) var running: [(show: Moving, screen: Player.Screen)] = []; private var asked: [Plan] = [], opened: [ObjectIdentifier: Link.Action] = [:], gliding: Glide?
   /// Milliseconds spent on preparing, and how often there was nothing to move, for tests. `held` keeps every movement at one moment.
   private(set) var spent: [Double] = [], skipped = 0, noted: [Double] = [], laid = 0.0; var held: Double?
@@ -114,7 +116,7 @@ final class PlayMotion {
   // MARK: States
   /// Called with the document in hand, just before a copy changes.
   func before(_ s: Player.Screen, _ n: Node, _ a: Link.Action?) -> Plan? {
-    changes += 1; guard moves(a), let a else { return nil }; let t = CACurrentMediaTime(); defer { noted.append((CACurrentMediaTime() - t) * 1000) }; guard let b = s.stage.before(n) else { return nil }
+    stir(); guard moves(a), let a else { return nil }; let t = CACurrentMediaTime(); defer { noted.append((CACurrentMediaTime() - t) * 1000) }; guard let b = s.stage.before(n) else { return nil }
     // The last change here isn't on the screen yet: then this one starts from what is.
     if let i = asked.firstIndex(where: { $0.before.root === b.root }) { let p = asked.remove(at: i), q = Plan(p.before, a); q.area = p.area; return q }
     return Plan(b, a) }
@@ -139,17 +141,18 @@ final class PlayMotion {
     if !s.canvas.idle, Date().timeIntervalSince(since) < 2 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.end(l, s, since) }; return }
     running.removeAll { $0.show === l }; CATransaction.begin(); CATransaction.setDisableActions(true); s.canvas.lift(l.layer); CATransaction.commit() }
   /// Cuts everything short, because the layers are about to move in another way.
-  func settle() { if gliding != nil || !running.isEmpty { changes += 1 }; gliding?.stop(); gliding = nil; let l = running; for r in l where !r.show.ended { if let t = pendingOver.removeValue(forKey: ObjectIdentifier(r.show)) { t() }; end(r.show, r.screen, Date()) } }
+  func settle() { if gliding != nil || !running.isEmpty { stir() }; gliding?.stop(); gliding = nil; let l = running; for r in l where !r.show.ended { if let t = pendingOver.removeValue(forKey: ObjectIdentifier(r.show)) { t() }; end(r.show, r.screen, Date()) } }
 
   /// Something on the screen was scrolled.
-  func moved() { changes += 1 }
+  func moved() { stir() }
 
   // MARK: Screens
   /// Gets a smart change of screens ready. nil when it isn't one.
   func turn(_ a: Player.Screen, _ b: Player.Screen, _ how: Link.Action?) -> Turn? {
-    guard moves(how), let how, Self.smart.contains(how.move), abs(a.canvas.zoom - b.canvas.zoom) < 0.001, a.stage.over.isEmpty, b.stage.over.isEmpty else { return nil }
-    if let n = next, n.a === a, n.b === b, n.from == a.canvas.origin, n.to == b.canvas.origin, n.at == changes { next = nil; return n.turn }
-    next?.turn.going = false; next = nil; return ready(a, b, 0.16) }
+    let n = next; next = nil
+    guard moves(how), let how, Self.smart.contains(how.move), abs(a.canvas.zoom - b.canvas.zoom) < 0.001, a.stage.over.isEmpty, b.stage.over.isEmpty else { n?.turn.going = false; return nil }
+    if let n, n.a === a, n.b === b, n.from == a.canvas.origin, n.to == b.canvas.origin, n.at == changes { return n.turn }
+    n?.turn.going = false; return ready(a, b, 0.16) }
   /// The pointer is on a link that will do this.
   func foresee(_ a: Player.Screen, _ b: Player.Screen, _ how: Link.Action) {
     guard moves(how), Self.smart.contains(how.move), held == nil else { return }; let c = changes
@@ -174,7 +177,7 @@ final class PlayMotion {
     switch end { case "LEFT": far.x -= l.frame.maxX - v.minX; case "RIGHT": far.x += v.maxX - l.frame.minX; case "TOP": far.y -= l.frame.maxY - v.minY; case "BOTTOM": far.y += v.maxY - l.frame.minY; default: m.move(l, "opacity", out ? 1 : 0, out ? 0 : 1); return }
     m.move(l, "position", out ? at : far, out ? far : at) }
   func open(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect, _ a: Link.Action) {
-    let c = s.canvas; changes += 1; guard moves(a) else { c.invalidate(area); return }; opened[ObjectIdentifier(o.node)] = a; let k = scale(c), v = view(s), start = Date()
+    let c = s.canvas; stir(); guard moves(a) else { c.invalidate(area); return }; opened[ObjectIdentifier(o.node)] = a; let k = scale(c), v = view(s), start = Date()
     engine.run(urgent: true) { [weak self, engine] in let pic = Mover(engine.painter, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, s.stage.holds(o.node), c.superview != nil else { c.invalidate(area); return }; self.spent.append(Date().timeIntervalSince(start) * 1000)
         CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if let q = p.veil { m.move(q, "opacity", 0, 1) }; self.slide(m, p.over, a, v, out: false); if self.held != nil { m.layer.speed = 0 }; c.lay(m.layer); CATransaction.commit()
@@ -191,7 +194,7 @@ final class PlayMotion {
 
   // MARK: Scrolling
   /// Calls `step` for every frame with how far it is. It stops when that says no.
-  func glide(_ s: Player.Screen, _ a: Link.Action, _ step: @escaping (CGFloat) -> Bool) { changes += 1; gliding?.stop(); guard moves(a), held == nil else { _ = step(1); return }; gliding = Glide(s.canvas, Pace(a), step) }
+  func glide(_ s: Player.Screen, _ a: Link.Action, _ step: @escaping (CGFloat) -> Bool) { stir(); gliding?.stop(); guard moves(a), held == nil else { _ = step(1); return }; gliding = Glide(s.canvas, Pace(a), step) }
   final class Glide: NSObject { private var link: CADisplayLink?, clock: Timer?; let pace: Pace, step: (CGFloat) -> Bool, start = CACurrentMediaTime()
     init(_ v: NSView, _ p: Pace, _ f: @escaping (CGFloat) -> Bool) { pace = p; step = f; super.init()
       // The screen gives no beat to a hidden window.
