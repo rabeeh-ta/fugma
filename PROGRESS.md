@@ -1,6 +1,6 @@
 # Fugma progress
 
-**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 09:43.
+**Main app: 38 of 52 items in the app** (full list in `BACKLOG.md`). Updated 23 December, 12:08.
 
 ## Now: coding, no windows
 | Part | State | In your app |
@@ -10,7 +10,8 @@
 | Pages, shadows, gradients, lines and arrows | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Damaged files, keyboard use, fewer pauses | Combined and passing every test that needs no window; waiting for the screen session | No |
 | Frames that grow with their contents | Finishing | No |
-| Editing inside component copies | Finishing | No |
+| Editing inside component copies | Combined and passing every test that needs no window; waiting for the screen session | No |
+| Landing page | Live at rabeeh-ta.github.io/fugma | Yes |
 | Faster SVG and PDF export | Combined and passing every test that needs no window; waiting for the screen session | No |
 
 ## Next
