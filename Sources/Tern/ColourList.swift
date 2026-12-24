@@ -10,19 +10,21 @@ final class ColourList {
   init(_ h: Helpers) { home = h }
 
   func fill(_ l: [Node]) {
-    let ids = l.map(ObjectIdentifier.init); if ids != shownFor { all = false }; shownFor = ids; survey = nil; box = nil
+    let ids = l.map(ObjectIdentifier.init), old = ids == shownFor ? box : nil; if ids != shownFor { all = false }; shownFor = ids; survey = nil; box = nil
     guard l.count > 1 || l.first?.hasChildren == true, l.allSatisfy({ $0.p.type != "CANVAS" }) else { _ = home.turn("colours"); return }
+    if let old { add(old) }     // the last list stays until the new one is there, or the panel would jump
     // A moment later, so that going through layers with the arrow keys doesn't start it each time.
     home.beside("colours", after: 0.12, { g, pause in g.scene.colours(in: l, most: Self.layers, pause) }) { [weak self] s in
       guard let self, self.editor.picked.elementsEqual(l, by: ===), !self.editor.handover.inspecting else { return }; self.survey = s; self.show() }
   }
   private func show() {
-    let extra = editor.extra; box?.removeFromSuperview(); box = nil; guard let s = survey, s.colours.count > 1 || s.seen > editor.picked.count && !s.colours.isEmpty else { return }     // the only colour of plain layers is above already
+    box?.removeFromSuperview(); box = nil; guard let s = survey, s.colours.count > 1 || s.seen > editor.picked.count && !s.colours.isEmpty else { return }     // the only colour of plain layers is above already
     let l = s.colours.prefix(all ? Self.most : Self.few), n = s.colours.count; var rows: [NSView] = l.enumerated().map { row($0, $1) }
     if n > Self.few { rows.append(Button(all ? "Show fewer" : n > Self.most ? "Show the \(Self.most) most used of \(n)" : "Show all \(n)", .ghost, size: .compact, help: "Colours used in the selection") { [weak self] in guard let self else { return }; self.all.toggle(); self.show() }) }
     if s.cut { let t = label("Only the first \(Self.layers.formatted()) layers are looked at and changed.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows.append(t) }
-    let g = Group("Colours in selection", rows); box = g; extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
+    add(Group("Colours in selection", rows))
   }
+  private func add(_ g: Group) { let extra = editor.extra; box = g; extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   private func row(_ i: Int, _ c: ColourSurvey.Colour) -> NSView {
     let f = ColorField(); f.alpha.isHidden = true; f.set(NSColor(srgbRed: c.rgb[0], green: c.rgb[1], blue: c.rgb[2], alpha: 1), enabled: true)
     let links = c.linked == 0 ? "" : c.linked == c.uses ? ". Follows a style or variable" : ". \(c.linked) follow a style or variable"
