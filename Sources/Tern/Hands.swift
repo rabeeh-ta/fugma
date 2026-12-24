@@ -18,6 +18,7 @@ final class Hands {
   // MARK: Trying something out
 
   private var held: (step: Step, around: [Node], all: Bool)?, waiting: (() -> Void)?
+  var isTrying: Bool { held != nil || waiting != nil }
   /// Shows a change while something is dragged. It is taken back before the next one, and before anything is recorded.
   func attempt(_ around: [Node], all: Bool = false, _ f: @escaping (Engine) throws -> Step) {
     guard let g = editor.engine else { return }; let c = editor.canvas
