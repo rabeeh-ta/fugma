@@ -74,9 +74,17 @@ enum Latch {
 extension Node {
   /// Only while holding the document.
   func copyForDrawing(_ made: (Node) -> Void) -> Node {
-    if let c = copy, c.stamp == stamp { return c }
+    // A layer that was only moved, as scrolling does, keeps its stamp and with it its finished shadows; the copy still has to be a new one.
+    if let c = copy, c.stamp == stamp, c.p.transform == p.transform { return c }
     let c = Node(copyOf: self); copy = c; made(self); return c
   }
+  /// A check: moving a layer the way scrolling does shows in the next copy, and the old copy stays as it was.
+  public static func copiesFollowMoves() -> Bool {
+    let top = Node(Props(PropsData()), 0), kid = Node(Props(PropsData()), 1); kid.p.transform = .identity; top.children = [kid]
+    let a = top.copyForDrawing { _ in }; top.open(a) { _ in }
+    kid.p.transform = CGAffineTransform(translationX: 0, y: -50); top.dirty()
+    let b = top.copyForDrawing { _ in }; top.open(b) { _ in }
+    return a !== b && a.children[0].p.transform?.ty == 0 && b.children[0].p.transform?.ty == -50 }
   /// Fills in the contents of the copy `c` of this layer. Only while holding the document, with this layer loaded and unchanged since the copy was made.
   func open(_ c: Node, _ made: (Node) -> Void) {
     var todo = [(self, c)], left = 300     // what lies further inside is taken along if it exists, so the document is asked for less often
