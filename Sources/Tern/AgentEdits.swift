@@ -20,7 +20,8 @@ final class AgentEdits {
 
   private static let verbs = ["reset_instance": "Reset", "detach_instance": "Detach", "set_property": "Property", "move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder",
     "set_text_style": "Text", "set_gradient": "Gradient", "set_shadow": "Shadow", "set_image": "Image", "set_auto_layout": "Auto Layout", "set_layout_child": "Auto Layout", "make_component": "Create Component", "combine_variants": "Combine Variants", "create_instance": "Add Instance", "add_link": "Add Link", "remove_links": "Remove Links",
-    "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour", "create_variables": "Create Variables", "use_variable": "Use Variable"]
+    "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour", "create_variables": "Create Variables", "use_variable": "Use Variable",
+    "set_locked": "Lock", "swap_fill_and_stroke": "Swap Fill and Stroke", "space_layers": "Spacing", "create_from_svg": "Add Drawing"]
   /// Tools whose layer later edits of a batch can point at.
   private static let makers: Set<String> = ["create_layer", "duplicate_layer", "create_section", "create_instance", "make_component", "combine_variants", "detach_instance"]
   /// Adds or renames a page. The person stays where they are.
@@ -179,6 +180,7 @@ final class AgentEdits {
   func one(_ g: Engine, _ tool: String, _ a: JSON, _ made: [Int: (Node, Int)], _ steps: inout [Touch], _ dirty: inout CGRect) throws -> Outcome {
     let s = g.scene
     func num(_ k: String) -> CGFloat? { (a[k] as? NSNumber).map { CGFloat($0.doubleValue) } }
+    if let o = try handling(g, tool, a, made, &steps, &dirty) { return o }
     if let o = try making(g, tool, a, made, &steps, &dirty) { return o }
     let (n, page) = try live(g, a["id"] as? String ?? "", made, inside: Self.insides.contains(tool)), t = n.p.transform ?? .identity, size = n.p.size ?? .zero, type = n.p.type ?? ""
     guard type != "CANVAS" else { throw AgentRefusal("That is a page, not a layer. A page can only be renamed, with rename_page.") }

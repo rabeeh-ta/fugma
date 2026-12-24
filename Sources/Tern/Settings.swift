@@ -44,7 +44,7 @@ final class SettingsSheet: NSView {
       var b: Button!; b = Button("Open in \(appName)", .secondary, help: "Open .fig files with \(appName) when they are double-clicked") { [weak e] in guard let type else { return }
         NSWorkspace.shared.setDefaultApplication(at: mine, toOpen: type) { err in DispatchQueue.main.async { if err == nil { b.title = "Done"; b.isEnabled = false } else if let v = e?.window.contentView { Popup.current?.close(); Toast.show("macOS didn’t allow that. In Finder, choose Get Info on a .fig file and set Open with.", .problem, in: v) } } } }
       row("Double-clicked .fig files", b) }
-    row("Shortcuts", Button("Show all", .secondary, help: "Every shortcut (?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
+    row("Shortcuts", Button("Show all", .secondary, help: "Every shortcut (⌃⇧?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
     rule()
     let auto = Segmented([.init("Every day"), .init("Only when I ask")], index: Updates.automatic ? 0 : 1, help: "How often \(appName) looks for a newer version"); auto.pick = { Updates.automatic = $0 == 0 }
     row("Look for updates", auto)

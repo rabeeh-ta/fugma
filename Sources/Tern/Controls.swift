@@ -433,11 +433,9 @@ final class Group: NSStackView {
   static func pair(_ a: NSView, _ b: NSView) -> NSStackView { let s = NSStackView(views: [a, b]); s.distribution = .fillEqually; s.spacing = 8; return s }
 }
 
-/// Rounded selection and hover for layer rows.
+/// Rounded selection and hover for layer rows. The list says which row the pointer is on.
 final class LayerRow: NSTableRowView {
-  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye(); over?(hover) } } }
-  /// Told when the pointer comes and goes, so the canvas can show which layer this is.
-  var over: ((Bool) -> Void)?
+  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye() } } }
   var lockable = false { didSet { showEye() } }
   /// The layer is locked, so its lock always shows.
   var locked = false { didSet { showEye() } }
@@ -455,9 +453,6 @@ final class LayerRow: NSTableRowView {
     eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye"
     let shut = lockable && (hover || locked); if shut, lock == nil { let b = Button("", icon: "lock.open", .ghost, size: .compact, help: "Lock or unlock layer (⇧⌘L)") {}; addSubview(b); lock = b; needsLayout = true }; lock?.isHidden = !shut; lock?.icon = locked ? "lock" : "lock.open" }
   override func layout() { super.layout(); lock?.frame = NSRect(x: bounds.width - 53, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22); eye?.frame = NSRect(x: bounds.width - 31, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22) }
-  override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
-  override func mouseEntered(with e: NSEvent) { hover = true }
-  override func mouseExited(with e: NSEvent) { hover = false }
   override func drawBackground(in r: NSRect) {
     guard hover || isSelected else { return }
     (isSelected ? (isEmphasized ? UI.tintDown : UI.tint) : UI.raised).setFill()

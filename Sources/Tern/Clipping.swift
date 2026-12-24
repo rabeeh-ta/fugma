@@ -72,6 +72,7 @@ extension Editor {
   func handMenus(_ bar: NSMenu) {
     func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }
     func item(_ m: NSMenu?, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; m?.addItem(i) }
-    let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste in Front", #selector(pasteOnTop)); item(e, "Paste to Replace", #selector(pasteInstead)); item(e, "Copy as SVG", #selector(copySVG)); item(e, "Copy as CSS", #selector(copyCSS)); item(e, "Select Everything Else", #selector(selectOthers))
-    item(r, "Tidy Up", #selector(tidyPicked)); item(r, "Lock or Unlock", #selector(toggleLocked)); item(menu("View"), "Snap to Whole Points", #selector(flipWhole)); item(menu("View"), "Fold All Layers", #selector(foldAll)) }
+    let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste in Front", #selector(pasteOnTop)); item(e, "Paste to Replace", #selector(pasteInstead)); item(e, "Copy as SVG", #selector(copySVG)); item(e, "Copy as CSS", #selector(copyCSS)); item(e, "Copy Link", #selector(copyLink), "l"); item(e, "Swap Fill and Stroke", #selector(swapPaints)); item(e, "Select Everything Else", #selector(selectOthers))
+    item(r, "Tidy Up", #selector(tidyPicked)); item(r, "Lock or Unlock", #selector(toggleLocked)); item(menu("View"), "Snap to Whole Points", #selector(flipWhole)); item(menu("View"), "Fold All Layers", #selector(foldAll))
+    let go = menu("Go"); go?.addItem(.separator()); item(go, "Back to the Last View", #selector(viewBack), "\u{F702}", [.command, .control]); item(go, "Forward Again", #selector(viewForward), "\u{F703}", [.command, .control]) }
 }

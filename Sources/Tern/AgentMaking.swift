@@ -118,7 +118,8 @@ extension AgentEdits {
       return out
 
     case "set_page_color":
-      let (p, page) = try live(g, a["page"] as? String ?? here, made); try said { try s.setPageColor(p, Array(try tint(a["color"] as? String ?? "").prefix(3))) }
+      let (p, page) = try live(g, a["page"] as? String ?? here, made); let was = s.pageColor(p); guard a["color"] != nil || a["opacity"] != nil || a["visible"] != nil else { throw AgentRefusal("Give color, opacity or visible.") }
+      try said { try s.setPageColor(p, try (a["color"] as? String).map { Array(try tint($0).prefix(3)) } ?? was.rgb, opacity: num("opacity") ?? was.opacity, shown: a["visible"] as? Bool ?? (a["color"] != nil || was.shown)) }
       steps.append(Touch(node: p, page: page)); var o = Outcome(node: nil, page: page, steps: []); o.more = ["id": s.id(p)]; return o
 
     case "create_variables": var o = Outcome(node: nil, page: editor.pageIndex, steps: []); o.more = try said { try createVariables(g, a) }; return o
