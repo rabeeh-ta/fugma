@@ -21,7 +21,7 @@ extension VariableList {
     if c.none { return "Nothing uses it." }; var l: [String] = []
     if c.layers > 0 { l.append(many(c.layers, "layer", "layers") + " on the pages") }; if c.changes > 0 { l.append(many(c.changes, "change", "changes") + " in copies of components") }; if c.away > 0 { l.append(many(c.away, "layer", "layers") + " in library components") }
     if c.styles > 0 { l.append(many(c.styles, "style", "styles")) }; if c.variables > 0 { l.append(many(c.variables, "other variable", "other variables")) }; return "Used by " + l.joined(separator: ", ") + "." }
-  func told(_ g: Modes.Group) -> String { "\(g.name)\(g.library ? ", from a library" : ""). \(g.modes.map(\.name).joined(separator: ", ")). " + (tally.map { Self.uses($0.ofSet(g.id)) } ?? "Counting…") }
+  func told(_ g: Modes.Group) -> String { "\(g.home). \(g.modes.map(\.name).joined(separator: ", ")). " + (tally.map { Self.uses($0.ofSet(g.id)) } ?? "Counting…") }
   func told(variable g: GUID) -> (text: String, quiet: Bool)? { guard let c = tally?[g] else { return nil }; return (c.onPages > 0 ? c.onPages.formatted(.number.notation(.compactName).locale(Locale(identifier: "en_US"))) : "", c.none) }
 
   /// Finds the layers that follow any of these, asks which page when there are several, and goes there.
@@ -44,7 +44,7 @@ extension VariableList {
   private func toast(_ s: String) { if let v = board.editor.root { Toast.show(s, .info, in: v) } }
 
   // MARK: One set for another
-  func swap(_ i: Int) { guard let e = engine, groups.indices.contains(i) else { return }; finish(); let p = SwapPanel(self, e, groups[i], groups); Popup.show(TitledPanel("Use Another Set", p), from: rect(set: i), in: setList, side: .left, focus: p) }
+  func swap(_ i: Int, to: GUID? = nil) { guard let e = engine, groups.indices.contains(i) else { return }; finish(); let p = SwapPanel(self, e, groups[i], groups, to); Popup.show(TitledPanel("Use Another Set", p), from: rect(set: i), in: setList, side: .left, focus: p) }
 
   // MARK: Files
   func fileMenu() -> [MenuEntry] {
@@ -139,33 +139,34 @@ final class DetailsPanel: NSView {
 final class SwapPanel: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
-  private let list: VariableList, e: Engine, from: Modes.Group, groups: [Modes.Group]; private var found: [(set: GUID, match: VariableSwap.Match)] = [], busy = false
-  private let pick = Dropdown(help: "Set to follow instead"), scope = Segmented([.init("Whole File"), .init("This Page")], index: 0, help: "Which layers"), note = label("Looking for sets with the same names…", 12, UI.dim); private var run: Button!
-  init(_ l: VariableList, _ e: Engine, _ g: Modes.Group, _ all: [Modes.Group]) {
-    list = l; self.e = e; from = g; groups = all; super.init(frame: NSRect(x: 0, y: 0, width: 320, height: 226)); let w: CGFloat = 296
+  private let list: VariableList, e: Engine, from: Modes.Group, groups: [Modes.Group], first: GUID?; private var found: [(set: GUID, match: VariableSwap.Match)] = [], busy = false
+  private let pick = Dropdown(help: "Set to follow instead"), scope = Segmented([.init("Whole File"), .init("This Page")], index: 0, help: "Which layers"), note = label("Looking for sets with the same names…", 12, UI.dim); private var run: Button!, look: Button!
+  init(_ l: VariableList, _ e: Engine, _ g: Modes.Group, _ all: [Modes.Group], _ to: GUID? = nil) {
+    list = l; self.e = e; from = g; groups = all; first = to; super.init(frame: NSRect(x: 0, y: 0, width: 320, height: 226)); let w: CGFloat = 296
     let t = label("Layers that follow “\(g.name)”\(g.library ? " from a library" : "") will follow", 12, UI.dim); t.frame = NSRect(x: 12, y: 2, width: w, height: 16); t.lineBreakMode = .byTruncatingMiddle; pick.frame = NSRect(x: 12, y: 24, width: w, height: 28); scope.frame = NSRect(x: 12, y: 60, width: w, height: 28)
     note.frame = NSRect(x: 12, y: 98, width: w, height: 80); note.maximumNumberOfLines = 5; note.lineBreakMode = .byWordWrapping; note.preferredMaxLayoutWidth = w
-    run = Button("Use It Instead", .primary, help: "Change the layers, as one step") { [weak self] in self?.start() }; run.frame = NSRect(x: 12, y: 186, width: w, height: 28); run.isEnabled = false; pick.isEnabled = false; for v in [t, pick, scope, note, run] as [NSView] { addSubview(v) }; pick.pick = { [weak self] _ in self?.tell() }
+    run = Button("Use It Instead", .primary, help: "Change the layers, as one step") { [weak self] in self?.start() }; run.frame = NSRect(x: 12 + 96 + 8, y: 186, width: w - 104, height: 28); run.isEnabled = false
+    look = Button("Compare", .secondary, help: "See both values of every variable") { [weak self] in guard let self, self.found.indices.contains(self.pick.index) else { return }; let l = self.list, a = self.from.id, b = self.found[self.pick.index].set; Popup.current?.close(); l.compare(a, b) }; look.frame = NSRect(x: 12, y: 186, width: 96, height: 28); look.isEnabled = false; addSubview(look); pick.isEnabled = false; for v in [t, pick, scope, note, run] as [NSView] { addSubview(v) }; pick.pick = { [weak self] _ in self?.tell() }
     DispatchQueue.global(qos: .userInitiated).async { let p = e.shared { _ in e.scene.modes.partners(of: g.id) }; DispatchQueue.main.async { [weak self] in self?.show(p) } } }
   required init?(coder: NSCoder) { nil }
   /// The file's own sets first, each told apart by how much of it fits.
   private func show(_ p: [(set: GUID, match: VariableSwap.Match)]) {
     let own = Set(groups.filter { !$0.library }.map(\.id)); found = p.filter { own.contains($0.set) } + p.filter { !own.contains($0.set) }; guard !found.isEmpty else { note.stringValue = "No other set has variables with the same names. Rename them, or duplicate this set, and try again."; return }
-    pick.items = found.map { f in let g = groups.first { $0.id == f.set }; return "\(g?.name ?? "")\(own.contains(f.set) ? "" : ", library") (\(f.match.count) of \(from.items.count))" }; pick.index = 0; pick.isEnabled = true; run.isEnabled = true; tell() }
+    pick.items = found.map { f in let g = groups.first { $0.id == f.set }; return "\(g?.home ?? "") (\(f.match.count) of \(from.items.count))" }; pick.index = found.firstIndex { $0.set == first } ?? 0; pick.isEnabled = true; run.isEnabled = true; look.isEnabled = true; tell() }
   private func tell() {
     guard found.indices.contains(pick.index) else { return }; let m = found[pick.index].match; var s = "\(m.count) of \(from.items.count) variables have the same name there."
     if m.differ > 0 { s += " \(m.differ) of them \(m.differ == 1 ? "has another value" : "have other values"), so some layers will look different." }; if !m.missing.isEmpty { s += " Not there: " + m.missing.prefix(3).map(Modes.brief).joined(separator: ", ") + (m.missing.count > 3 ? " and \(m.missing.count - 3) more" : "") + ". Layers with those stay as they are." }; note.stringValue = s; note.toolTip = m.missing.joined(separator: "\n") }
   private func start() {
-    guard !busy, found.indices.contains(pick.index) else { return }; busy = true; run.isEnabled = false; pick.isEnabled = false; scope.isEnabled = false; note.stringValue = "Changing layers…"
-    let m = found[pick.index].match, editor = list.board.editor, page = scope.index == 1 ? editor.canvas.page?.index : nil, name = groups.first { $0.id == found[pick.index].set }?.name ?? "", list = list, e = e
-    let t = Thread { let r = Result { () -> VariableSwap in let w = try e.shared { pause in try VariableSwap(e.scene, m, page: page) { _ = pause() } }; let n = e.shared { pause in VariableSearch(e.scene) { _ = pause() } }.count(); try w.run(); try e.shared { pause in try w.finish { _ = pause() } }; w.tell(before: n); return w }
+    guard !busy, found.indices.contains(pick.index) else { return }; busy = true; run.isEnabled = false; look.isEnabled = false; pick.isEnabled = false; scope.isEnabled = false; note.stringValue = "Changing layers…"
+    let m = found[pick.index].match, editor = list.board.editor, page = scope.index == 1 ? editor.canvas.page?.index : nil, name = (groups.first { $0.id == found[pick.index].set }?.home ?? ""), list = list, e = e
+    let t = Thread { let r = Result { try VariableSwap.work(e, m.from, m.to, page: page) }
       DispatchQueue.main.async { [weak self] in guard editor.engine === e else { return }
         switch r { case .failure(let x as Refusal): editor.say(x); self?.reset(); case .failure(let x): NSAlert(error: x).ask(); self?.reset()
         case .success(let w): var done = false; editor.act(sizes: false) { g in let s = try g.scene.apply(w); done = true; return (s, nil) }; guard done else { self?.reset(); return }; Popup.current?.close()
-          let n = w.uses.onPages, left = w.left.onPages + w.left.away; var s = page != nil ? "The layers on this page now follow “\(name)”" : n > 0 ? "\(n.formatted()) layer\(n == 1 ? "" : "s") now follow\(n == 1 ? "s" : "") “\(name)”" : "Everything that followed it now follows “\(name)”"; if page == nil, left > 0 { s += ". \(left.formatted()) had no match and stay\(left == 1 ? "s" : "")" }
+          let n = w.uses.onPages, left = w.left.onPages, away = w.uses.away; var s = n > 0 ? "\(n.formatted()) layer\(n == 1 ? "" : "s")\(page != nil ? " on this page" : "") now follow\(n == 1 ? "s" : "") “\(name)”" : "Everything that followed it now follows “\(name)”"; if n > 0, away > 0 { s += ", and \(away.formatted()) in library components" }; if left > 0 { s += ". \(left.formatted()) had no match and stay\(left == 1 ? "s" : "")" }
           if let v = editor.root { Toast.show(s, .done, in: v, action: ("Undo", { [weak editor] in editor?.undoEdit() })) }; list.count() } } }
     t.stackSize = 16 << 20; t.qualityOfService = .userInitiated; t.start() }
-  private func reset() { busy = false; run.isEnabled = true; pick.isEnabled = true; scope.isEnabled = true; tell() }
+  private func reset() { busy = false; run.isEnabled = true; look.isEnabled = true; pick.isEnabled = true; scope.isEnabled = true; tell() }
 }
 
 /// Words, fonts and visibility that follow a variable: rows in the panel at the right, only in files that have such variables.
@@ -173,7 +174,7 @@ final class VariableTies {
   struct Tie: Sendable { let id: GUID, name: String, set: String, library: Bool, kind: Modes.Kind, text: String, uses: Set<String> }
   private unowned let board: ModeBoard; var list: [Tie] = []
   init(_ b: ModeBoard) { board = b }
-  private static let rows: [(title: String, use: String?, codes: [Int], text: Bool)] = [("Visible", nil, Bound.visible, false), ("Words", "TEXT_CONTENT", Bound.words, true), ("Font", "FONT_FAMILY", Bound.family, true), ("Weight", "FONT_STYLE", Bound.style, true), ("Paragraph gap", "PARAGRAPH_SPACING", Bound.paragraphGap, true), ("Indent", "PARAGRAPH_INDENT", Bound.indent, true)]
+  private static let rows: [(title: String, use: String?, codes: [Int], text: Bool)] = [("Visible", nil, Bound.visible, false), ("Words", "TEXT_CONTENT", Bound.words, true), ("Font", "FONT_FAMILY", Bound.family, true), ("Weight", "FONT_STYLE", Bound.style, true)]
   /// Everything but colours, with the uses of this panel it is offered for. Needs the document.
   static func read(_ s: Scene, _ pause: () -> Void) -> [Tie] {
     let m = s.modes; return m.groups(items: true, pause).flatMap { g in g.items.filter { $0.kind != .color }.map { v in Tie(id: v.id, name: v.name, set: g.name, library: g.library, kind: v.kind, text: m.plain(v.id).map(m.say) ?? "", uses: Set(rows.compactMap(\.use).filter { m.offered(v.id, for: $0) })) } } }

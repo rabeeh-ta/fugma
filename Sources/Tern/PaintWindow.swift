@@ -114,8 +114,12 @@ final class PaintPicker: NSView {
     // A colour from a set is followed, not copied.
     picker.follow = { [weak self] id in if let self, let x = entries.first(where: { $0.id == id }) { use(x) } }
     enter(); build(); setAccessibilityElement(false)
-    if let e, hasLibrary { LibraryEntry.read(e, spot.node, styles: spot.wear != nil) { [weak self] l in guard let self else { return }; entries = l; self.library?.show(l); var by: [(String, [Chip])] = []
-      for x in l where !x.isStyle { if let c = x.color { if by.last?.0 != x.set { by.append((x.set, [])) }; by[by.count - 1].1.append(Chip(color: c, name: x.name, id: x.id)) } }; picker.more = by.map { Palette(name: $0.0, chips: $0.1) } } } }
+    if let e, hasLibrary { LibraryEntry.read(e, spot.node, styles: spot.wear != nil) { [weak self] l in guard let self else { return }; entries = l; arrived = true; offer(true) } } }
+  /// What goes in the place that is open now. Only looked through again when that is another place.
+  private func offer(_ fresh: Bool = false) {
+    let use = spot.use, now = follows; guard fresh || offered.map({ $0.use != use || $0.now != now }) ?? true else { return }; offered = (use, now); let l = entries.filter { $0.fits(use, now) }; library?.show(l, others: l.count < entries.count, read: arrived)
+    var by: [(String, [Chip])] = []; for x in l where !x.isStyle { if let c = x.color { if by.last?.0 != x.set { by.append((x.set, [])) }; by[by.count - 1].1.append(Chip(color: c, name: x.name, id: x.id)) } }; picker.more = by.map { Palette(name: $0.0, chips: $0.1) } }
+  private var offered: (use: String?, now: GUID?)?, arrived = false
   required init?(coder: NSCoder) { nil }
   override func layout() { super.layout(); place() }
   private func place() { let f = NSRect(x: 1, y: Self.head, width: bounds.width - 2, height: max(bounds.height - Self.head - 1, 0)); if scroll.frame != f { scroll.frame = f }; scroll.hasVerticalScroller = body.frame.height > f.height + 1 }
@@ -137,7 +141,7 @@ final class PaintPicker: NSView {
     if let p = paint, p.isGradient { e.work.stop = min(max(e.work.stop, 0), p.stops.count - 1) }; picker.sync(colour); e.showKnobs() }
   func take(_ v: any Pickable) {
     let was = spot.node; from = v; spot = v.spot; enter(); asked = false; if was !== spot.node { ground = nil }
-    if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; picker.sync(colour); weigh(); sized() }
+    if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; if !entries.isEmpty { offer() }; picker.sync(colour); weigh(); sized() }
   func follow() { if !isGradient { picker.sync(from.chosen) } }
   func closed() { guard let e = editor, spot.paint != nil else { return }; e.work.open = nil; e.work.stop = 0; e.showKnobs() }
 
@@ -157,7 +161,7 @@ final class PaintPicker: NSView {
     if picker.superview != nil, mode != .custom { picker.removeFromSuperview() }; body.subviews.filter { $0 !== picker }.forEach { $0.removeFromSuperview() }; rows = nil; strip = nil; places = []; line = nil; library = nil; name = nil
     var y: CGFloat = 0
     switch mode {
-    case .library: let l = LibraryTab(editor!, now: follows, spot) { [weak self] in self?.use($0) }; l.show(entries); l.frame = NSRect(x: 0, y: 0, width: Self.wide - 2, height: 430); library = l; body.addSubview(l); y = 430
+    case .library: let l = LibraryTab(editor!, now: follows, spot) { [weak self] in self?.use($0) }; library = l; offer(true); l.frame = NSRect(x: 0, y: 0, width: Self.wide - 2, height: 430); body.addSubview(l); y = 430
       DispatchQueue.main.async { [weak self, weak l] in if let i = l?.input, self?.window?.isKeyWindow == true { self?.window?.makeFirstResponder(i) } }
     case .make: y = maker()
     case .custom:

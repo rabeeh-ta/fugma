@@ -2,7 +2,7 @@ import AppKit
 import FigCodec
 
 /// The variable behind a number in the panel: its name, and how to choose another or let go.
-struct FieldVariable { var name: String?, choose: (NSView) -> Void, drop: () -> Void
+struct FieldVariable { var name: String?, about: Modes.About? = nil, choose: (NSView) -> Void, drop: () -> Void
   func entries(_ from: @escaping () -> NSView?) -> [MenuEntry] {
     [MenuEntry(name == nil ? "Use a Variable…" : "Use Another Variable…", icon: "hexagon") { if let v = from() { DispatchQueue.main.async { choose(v) } } }] + (name.map { n in [MenuEntry("Let Go of “\(Self.short(n))”", icon: "xmark", run: drop)] } ?? []) }
   /// The last part of a name like "space/large".
@@ -11,21 +11,18 @@ struct FieldVariable { var name: String?, choose: (NSView) -> Void, drop: () -> 
 
 /// The list of variables that can go in one place, read away from the main thread when it is opened.
 enum VariablePicker {
-  static func show(_ e: Editor, colors: Bool, at n: Node, now: GUID?, from v: NSView, color: [CGFloat]? = nil, _ pick: @escaping (GUID) -> Void) {
+  /// `use`: the place it is for, as `Modes.offered` knows it. Variables kept for other places are left out, except the one that is there `now`.
+  static func show(_ e: Editor, colors: Bool, at n: Node, now: GUID?, from v: NSView, color: [CGFloat]? = nil, use: String? = nil, _ pick: @escaping (GUID) -> Void) {
     guard let g = e.engine, v.window != nil else { return }
     let t = Thread {
-      let l = g.shared { pause -> [(set: String, id: GUID, name: String, value: Modes.Value?)] in
-        let m = g.scene.modes; var out: [(set: String, id: GUID, name: String, value: Modes.Value?)] = [], k = 0
-        for s in m.groups(items: true, { _ = pause() }) { for i in s.items where i.kind == (colors ? .color : .number) { k += 1; if k % 64 == 0 { _ = pause() }; out.append((s.name, i.id, i.name, m.worth(i.id, at: n))) } }
-        return out }
+      let all = g.shared { pause in g.scene.modes.choices([colors ? .color : .number], at: n) { _ = pause() } }, l = Modes.fitting(all, for: use, keep: now)
       DispatchQueue.main.async { [weak v, weak e] in
         guard let v, let e, v.window != nil, e.engine === g else { return }
-        guard !l.isEmpty || color != nil else { e.say(Refusal(colors ? "This file has no colour variables" : "This file has no number variables")); return }
-        var list: [MenuEntry] = color.map { c in [MenuEntry("New Variable from This Colour", icon: "plus") { [weak e] in e?.makeVariable(nil, c, { _ in [] }, then: pick) }] + (l.isEmpty ? [] : [.separator]) } ?? [], set: String?
-        for i in l { if i.set != set { set = i.set; list.append(.header(i.set)) }
-          var m = MenuEntry(i.name, checked: i.id == now) { pick(i.id) }
-          switch i.value { case .number(let d)?: m.shortcut = Field.text(d); case .color(let c)?: m.swatch = NSColor(c); m.shortcut = "#" + ColorField.hex(NSColor(c)); default: break }
-          list.append(m) }
+        guard !l.isEmpty || color != nil else { let place = Modes.places.first { $0.code == use }?.title ?? ""; e.say(Refusal(all.isEmpty ? (colors ? "This file has no colour variables" : "This file has no number variables") : "No variable is offered for “\(place)”. A variable’s details say where it is")); return }
+        var list: [MenuEntry] = color.map { c in [MenuEntry("New Variable from This Colour", icon: "plus") { [weak e] in e?.makeVariable(nil, c, { _ in [] }, then: pick) }] + (l.isEmpty ? [] : [.separator]) } ?? [], home: GUID??
+        for i in l { let a = i.about; if home != .some(a.set) { home = .some(a.set); list.append(.header(a.home)) }
+          var m = MenuEntry(a.name, shortcut: a.brief, checked: i.id == now) { pick(i.id) }; m.help = a.told; if case .color(let c)? = a.value { m.swatch = NSColor(c) }; list.append(m) }
+        if all.count > l.count { list += [.separator, MenuEntry("\(all.count - l.count) more \(all.count - l.count == 1 ? "is" : "are") for other places", enabled: false)] }
         MenuList.show(list, from: v.bounds, in: v, search: l.count > 8) } }
     t.stackSize = 4 << 20; t.qualityOfService = .userInitiated; t.start() }
 }
@@ -41,7 +38,8 @@ extension Editor {
     guard let g = engine, let n = l.first, texting == nil, g.sync({ g.scene.modes.any }) else { for f in all { f.variable = nil }; return }
     let links: [Int: GUID] = l.count > 40 ? [:] : g.sync { var o = g.scene.bindings(n); for k in l.dropFirst() where !o.isEmpty { let q = g.scene.bindings(k); o = o.filter { q[$0.key] == $0.value } }; return o }
     for f in all { guard !f.codes.isEmpty, f.isEnabled else { f.variable = nil; continue }; let codes = f.codes, now = links[codes[0]]
-      f.variable = FieldVariable(name: now.map { id in g.sync { g.scene.modes.name(id) } ?? "Variable" }, choose: { [weak self] v in guard let self else { return }; VariablePicker.show(self, colors: false, at: n, now: now, from: v) { id in self.act { g in (try g.scene.bind(self.picked, codes, to: id), nil) } } },
+      let about = now.flatMap { id in g.sync { g.scene.modes.about(id, at: n) } }
+      f.variable = FieldVariable(name: now.map { _ in about?.name ?? "Missing variable" }, about: about, choose: { [weak self] v in guard let self else { return }; VariablePicker.show(self, colors: false, at: n, now: now, from: v, use: Bound.use(codes)) { id in self.act { g in (try g.scene.bind(self.picked, codes, to: id), nil) } } },
         drop: { [weak self] in self?.act { g in (try g.scene.bind(self?.picked ?? [], codes, to: nil), nil) } }) } }
 
   func stacked(_ v: [NSView]) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = 6; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }

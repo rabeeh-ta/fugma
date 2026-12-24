@@ -3,24 +3,30 @@ import FigCodec
 
 /// A colour variable or a colour style of the file, for the list in the picker.
 struct LibraryEntry {
-  let id: GUID, set: String, name: String, color: NSColor?, paint: Paint?, note: String, away: Bool, style: SharedStyle?
+  let id: GUID, set: String, name: String, color: NSColor?, paint: Paint?, note: String, away: Bool, style: SharedStyle?, about: Modes.About?; var uses: Set<String> = []
   var isStyle: Bool { style != nil }
   var folder: String { name.split(separator: "/").dropLast().map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " / ") }
   var title: String { FieldVariable.short(name) }
-  var words: String { color.map { ColourCode.text($0.parts, $0.alphaComponent, .hex) } ?? (paint?.isGradient == true ? "Gradient" : style != nil ? "Picture" : "Formula") }
+  /// Styles go anywhere, variables where they are offered. The one that is there `now` stays in the list.
+  func fits(_ use: String?, _ now: GUID?) -> Bool { isStyle || id == now || use.map(uses.contains) ?? true }
+  func has(_ w: String) -> Bool { name.localizedCaseInsensitiveContains(w) || words.localizedCaseInsensitiveContains(w) || about?.source?.localizedCaseInsensitiveContains(w) == true }
+  var words: String { if let a = about { return a.brief }; return color.map { ColourCode.text($0.parts, $0.alphaComponent, .hex) } ?? (paint?.isGradient == true ? "Gradient" : style != nil ? "Picture" : "No colour") }
   private static var last: [LibraryEntry] = []; private static weak var of: Engine?
   /// Reads them beside the window. What was read last is given at once, so the list never opens empty twice.
   static func read(_ e: Editor, _ at: Node?, styles: Bool, _ then: @escaping ([LibraryEntry]) -> Void) {
     guard let g = e.engine else { return }; if of === g { let l = last; DispatchQueue.main.async { then(styles ? l : l.filter { !$0.isStyle }) } } else { last = [] }
     let t = Thread {
       let l = g.shared { pause -> [LibraryEntry] in
-        let m = g.scene.modes; var out: [LibraryEntry] = [], k = 0
-        for s in m.groups(items: true, { _ = pause() }) { for i in s.items where i.kind == .color { k += 1; if k % 64 == 0 { _ = pause() }
-          let v = at.map { m.worth(i.id, at: $0) } ?? m.plain(i.id); var c: NSColor?; if case .color(let q)? = v { c = NSColor(q) }; out.append(LibraryEntry(id: i.id, set: s.name, name: i.name, color: c, paint: nil, note: i.note, away: s.library, style: nil)) } }
-        g.scene.readyStyles(); for s in g.scene.sharedStyles(.fill) { let p = s.paints.last(where: \.visible) ?? s.paints.last; out.append(LibraryEntry(id: s.id, set: s.isOwn ? "Styles" : "Styles of other files", name: s.name, color: p?.type == 0 ? NSColor(p!.color).withAlphaComponent(p!.opacity) : nil, paint: p, note: s.note, away: !s.isOwn, style: s)) }
+        var out = g.scene.modes.choices([.color], at: at) { _ = pause() }.map { c -> LibraryEntry in let a = c.about; var k: NSColor?; if case .color(let q)? = a.value { k = NSColor(q) }; return LibraryEntry(id: a.id, set: a.home, name: a.name, color: k, paint: nil, note: a.note, away: a.library, style: nil, about: a, uses: c.uses) }
+        g.scene.readyStyles(); for s in g.scene.sharedStyles(.fill) { let p = s.paints.last(where: \.visible) ?? s.paints.last; out.append(LibraryEntry(id: s.id, set: s.isOwn ? "Styles" : "Styles of other files", name: s.name, color: p?.type == 0 ? NSColor(p!.color).withAlphaComponent(p!.opacity) : nil, paint: p, note: s.note, away: !s.isOwn, style: s, about: nil)) }
         return out }
       DispatchQueue.main.async { [weak e] in guard e?.engine === g else { return }; last = l; of = g; then(styles ? l : l.filter { !$0.isStyle }) } }
     t.stackSize = 4 << 20; t.qualityOfService = .userInitiated; t.start() }
+}
+
+extension PickSpot {
+  /// Where the colour goes, as variables name the places they are offered for. Nil when that is not one place.
+  var use: String? { if let p = paint { return p.list == .strokes ? "STROKE" : node.map(Modes.fill(of:)) }; return role.contains("effect") ? "EFFECT_COLOR" : nil }
 }
 
 /// Every style and variable that can give a colour: searched, by set, as a list or as swatches.
@@ -28,7 +34,7 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
   let input = NSTextField()
   var now: GUID? { didSet { if now != oldValue { fill() } } }
   private let list = QuickScroll(), grid = SwatchGrid(), slide = PanelScroll(), sets = Dropdown(help: "Which set to show"), look: Segmented, use: (LibraryEntry) -> Void; private weak var editor: Editor?; private let spot: PickSpot
-  private var all: [LibraryEntry] = [], read = false, lines: [LibraryEntry?] = [], heads: [Int: String] = [:]; private static var only: String?
+  private var all: [LibraryEntry] = [], read = false, others = false, lines: [LibraryEntry?] = [], heads: [Int: String] = [:]; private static var only: String?
   private static var tiles: Bool { get { Share.store.bool(forKey: "libraryTiles") } set { Share.store.set(newValue, forKey: "libraryTiles") } }
   override var isFlipped: Bool { true }
   init(_ e: Editor, now: GUID?, _ s: PickSpot, use: @escaping (LibraryEntry) -> Void) {
@@ -43,19 +49,20 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
     grid.use = { [weak self] in self?.use($0) }; grid.help = Self.help; fill() }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) { if let m = UI.symbol("magnifyingglass", 11, UI.dim) { m.paint(in: NSRect(x: 10, y: 12, width: 16, height: 17)) }; UI.line.setFill(); NSRect(x: 0, y: 40, width: bounds.width, height: 1).fill() }
-  private static func help(_ x: LibraryEntry) -> String { [x.name, x.words, x.note].filter { !$0.isEmpty }.joined(separator: "\n") }
+  private static func help(_ x: LibraryEntry) -> String { if let a = x.about { return a.told }; return [x.name, x.words, x.note].filter { !$0.isEmpty }.joined(separator: "\n") }
   /// What the pencil does. Things from other files are changed there.
   private func edits(_ x: LibraryEntry) -> (() -> Void)? {
     guard let e = editor, !x.away else { return nil }
     if x.style == nil { return { [weak e] in PaintWindow.current?.close(); e?.modes.show(variable: x.id) } }
     guard x.id == now, let p = spot.paint else { return nil }; return { [weak e] in guard let e else { return }; PaintWindow.current?.close(); StyleDesk.of(e)?.open = (x.id, p.list == .fills ? .fill : .stroke); e.rebuild() } }
-  func show(_ l: [LibraryEntry]) { all = l; read = read || !l.isEmpty; fill() }
+  /// `others`: the file has more, which are not for this place.
+  func show(_ l: [LibraryEntry], others: Bool, read r: Bool) { all = l; self.others = others; read = r; fill() }
   private func fill() {
     var names: [String] = []; for x in all where !names.contains(x.set) { names.append(x.set) }; sets.items = ["Everything"] + names; if let o = Self.only, let i = names.firstIndex(of: o) { sets.index = i + 1 } else { sets.index = 0 }
-    let only = sets.index == 0 ? nil : names[sets.index - 1], w = FileSearch.split(input.stringValue), l = all.filter { x in (only == nil || x.set == only) && w.allSatisfy { x.name.localizedCaseInsensitiveContains($0) || x.words.localizedCaseInsensitiveContains($0) } }
+    let only = sets.index == 0 ? nil : names[sets.index - 1], w = FileSearch.split(input.stringValue), l = all.filter { x in (only == nil || x.set == only) && w.allSatisfy(x.has) }
     lines = []; heads = [:]; var last: String?, parts: [(String, [LibraryEntry])] = []
     for x in l { let t = only == nil ? x.set + (x.folder.isEmpty ? "" : " · " + x.folder) : x.folder; if t != last { if !t.isEmpty { heads[lines.count] = t; lines.append(nil) }; parts.append((t, [])); last = t }; lines.append(x); parts[parts.count - 1].1.append(x) }
-    let tiles = Self.tiles; list.isHidden = tiles; slide.isHidden = !tiles; let none = !read && all.isEmpty ? "Reading the file…" : all.isEmpty ? "No colour styles or variables yet. Make one with +." : "Nothing with that name."
+    let tiles = Self.tiles; list.isHidden = tiles; slide.isHidden = !tiles; let none = !read && all.isEmpty ? "Reading the file…" : all.isEmpty ? others ? "Nothing is offered for this place. A variable’s details say where it is." : "No colour styles or variables yet. Make one with +." : "Nothing with that name."
     if tiles { grid.empty = none; grid.now = now; grid.parts = parts; grid.frame = NSRect(x: 0, y: 0, width: 254, height: max(grid.tall, 348)) }
     else { list.list.empty = none; list.list.set(lines.map { $0 == nil ? .header : .item }); if let i = lines.firstIndex(where: { $0 != nil && (w.isEmpty ? $0!.id == now : true) }) { list.list.hot = i; list.list.show(i) } } }
   private func row(_ i: Int) -> QuickRow {
@@ -91,5 +98,5 @@ final class SwatchGrid: NSView {
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .group }
   override func accessibilityLabel() -> String? { "Styles and variables" }
-  override func accessibilityChildren() -> [Any]? { var out: [Any] = []; for i in parts.indices { for (k, x) in parts[i].1.enumerated() where rect(i, k).intersects(visibleRect) { out.append(Part(self, .button, x.name, value: x.id == now ? "Selected" : nil, { [weak self] in self.map { $0.parts.indices.contains(i) && $0.parts[i].1.indices.contains(k) ? $0.rect(i, k) : .zero } ?? .zero }) { [weak self] in self?.use(x) }) } }; return out }
+  override func accessibilityChildren() -> [Any]? { var out: [Part] = []; for i in parts.indices { for (k, x) in parts[i].1.enumerated() where rect(i, k).intersects(visibleRect) { out.append(Part(self, .button, x.name, value: x.id == now ? "Selected" : nil, { [weak self] in self.map { $0.parts.indices.contains(i) && $0.parts[i].1.indices.contains(k) ? $0.rect(i, k) : .zero } ?? .zero }) { [weak self] in self?.use(x) }) } }; return kept(out) }
 }
