@@ -76,7 +76,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
   // MARK: Renaming
   @objc func renamePicked() {
     guard open, let g = editor.engine, !editor.picked.isEmpty else { NSSound.beep(); return }; Popup.current?.close(); editor.endTrial()
-    let l = g.sync { g.scene.listed(editor.picked.filter { !$0.insideInstance }) }; guard !l.isEmpty else { editor.say(Refusal("Layers in a component copy keep the component's names")); return }
+    let l = g.sync { g.scene.listed(editor.picked.filter { $0.isLoose }) }; guard !l.isEmpty else { editor.say(Refusal("Layers in a component copy keep the component's names")); return }
     if editor.picked.count == 1, let f = editor.fields["Name"], !editor.handover.inspecting, let t = f.subviews.compactMap({ $0 as? NSTextField }).first(where: \.isEditable) { editor.window.makeFirstResponder(t); t.currentEditor()?.selectAll(nil); return }
     editor.renaming?.close(); guard let root = editor.root else { return }
     let c = editor.canvas.convert(editor.canvas.bounds, to: root), h = min(520, c.height - 24), v = RenamePanel(editor, l, height: h); editor.renaming = v
@@ -124,7 +124,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
   func add(to m: NSMenu) {
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
     item("Copy Look", #selector(copyLook), "c", [.command, .option]); item("Paste Look", #selector(pasteLook), "v", [.command, .option], on: Self.copied != nil); item("Select Same…", #selector(chooseSame))
-    if editor.picked.count > 1 { item("Rename…", #selector(renamePicked), "r", on: editor.picked.contains { !$0.insideInstance }) }; m.addItem(.separator()) }
+    if editor.picked.count > 1 { item("Rename…", #selector(renamePicked), "r", on: editor.picked.contains { $0.isLoose }) }; m.addItem(.separator()) }
 }
 
 extension Editor {

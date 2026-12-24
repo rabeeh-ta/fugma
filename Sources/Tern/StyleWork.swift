@@ -31,3 +31,9 @@ extension Editor {
     guard let d = StyleDesk.of(self), d.alone, let o = d.open, let g = engine, let t = g.sync({ g.scene.sharedStyles(o.slot.kind).first { $0.id == o.id } }) else { return }
     extra.arrangedSubviews.forEach { $0.removeFromSuperview() }; let p = StylePanel(self, only: t, o.slot, d); extra.isHidden = false; extra.superview?.isHidden = false; extra.addArrangedSubview(p); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
 }
+
+/// Shared layout grids from the library list.
+extension Editor {
+  var canTakeGrid: Bool { guard let g = engine, picked.count == 1 else { return false }; return g.sync { g.scene.gridRefusal(picked[0]) } == nil }
+  func follow(grid name: String) { guard let g = engine, let n = picked.first, let s = g.sync({ g.scene.sharedGrids().first { $0.name == name } }) else { return }; extras.change(n, .follow(s.id)) }
+}

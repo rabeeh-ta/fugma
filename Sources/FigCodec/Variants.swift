@@ -57,7 +57,7 @@ extension Scene {
     let s = try recorded { _ = try step { s in try fitted(p, s) {
       let (name, axes, rows) = named(l.map { title($0.index) }), down = p.toPage.inverted(), r = l.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.toPage.concatenating(down))) }.insetBy(dx: -pad, dy: -pad)
       guard r.width.isFinite, r.height.isFinite, r.minX.isFinite, r.minY.isFinite else { throw Refusal(message: "These components have no size, so they can't be combined") }
-      let id = fresh(), home = heads[p.index].guid, all = kids[home] ?? [], key = orders(all, (all.firstIndex(of: front.index) ?? all.count - 1) + 1, 1)[0], type = try typeID("FRAME"), one = encoded(1.0 as CGFloat), five = encoded(5.0 as CGFloat), version = encoded(text: Self.name(fresh()))
+      let id = fresh(), home = holder(p), all = kids[home] ?? [], key = orders(all, (all.firstIndex(of: front.index) ?? all.count - 1) + 1, 1)[0], type = try typeID("FRAME"), one = encoded(1.0 as CGFloat), five = encoded(5.0 as CGFloat), version = encoded(text: Self.name(fresh()))
       let line = try rewrite("Paint", Data([0]), ["type": Data([0]), "color": encoded(0.541176, 0.219608, 0.960784, 1), "opacity": one, "visible": Data([1]), "blendMode": Data([1])])
       // The same fields a set has in files made elsewhere.
       let b = try rewrite("NodeChange", Data([0]), (["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(home, key), "type": encoded(type), "name": encoded(text: name), "isPublishable": Data([1]), "version": version, "userFacingVersion": version, "isStateGroup": Data([1]), "visible": Data([1]), "opacity": one,

@@ -36,6 +36,8 @@ func waysTest(_ u: URL, _ v: URL, _ check: (String, Bool) -> Void) throws {
   if let s = Sight.of(r(2000, 0, 50, 50), from: o, zoom: 1, room: room) { check("out of view: same zoom, in the middle", s.zoom == 1 && s.origin == CGPoint(x: 1625, y: -275)) } else { check("out of view", false) }
   check("half in view comes in whole", Sight.of(r(80, 150, 50, 50), from: o, zoom: 2, room: room)?.zoom == 2)
   if let s = Sight.of(r(0, 0, 1440, 900), from: o, zoom: 1, room: room) { check("too large: out until it fits", s.zoom == 0.5 && Sight.of(r(0, 0, 1440, 900), from: s.origin, zoom: s.zoom, room: room) == nil) } else { check("too large", false) }
+  if let s = Sight.of(r(3000, 3000, 394, 360), from: o, zoom: 0.02, room: room) { check("too small to see: closer, in the middle", s.zoom == 1 && s.origin == CGPoint(x: 2797, y: 2880) && Sight.of(r(3000, 3000, 394, 360), from: s.origin, zoom: s.zoom, room: room) == nil) } else { check("too small to see", false) }
+  check("a small icon near its real size stays", Sight.of(r(150, 150, 16, 16), from: o, zoom: 0.8, room: room) == nil)
   check("a line without height", Sight.of(r(5000, 5, 40, 0), from: o, zoom: 1, room: room)?.zoom == 1)
   check("a narrow screen keeps a name that fits", Sight.named(width: 59, height: 40, name: 45) && Sight.named(width: 30, height: 20, name: 28)); check("cut names need more", Sight.named(width: 59, height: 40, name: 200) && !Sight.named(width: 30, height: 40, name: 200)); check("none on tiny ones", !Sight.named(width: 400, height: 9, name: 20) && !Sight.named(width: 12, height: 40, name: 10))
 
@@ -68,7 +70,7 @@ func waysTest(_ u: URL, _ v: URL, _ check: (String, Bool) -> Void) throws {
   let was = tell(p), (st, n) = try s.place(d, at: CGPoint(x: 700, y: 50), in: p); try agree("placed"); let k = n.children; check("in the file as gradients", k.count == 4 && k[0].p.fills?.first?.type == 1 && k[1].p.fills?.first?.type == 2 && k[1].p.strokes?.first?.type == 1)
   if let q = k.first?.p.fills?.first { let l = GradientLine(q); check("top to bottom", abs(l.from.y) < 0.01 && abs(l.to.y - 1) < 0.01 && abs(l.to.x - l.from.x) < 0.01); check("half as strong", abs((q.opacity ?? 1) - 0.5) < 0.01) }
   if k.count == 4 { let w = k[2], base = w.pageFrame.minY + (w.p.glyphs?.first?.position.y ?? 0); check("words sit on their line", w.p.type == "TEXT" && abs(base - 80) < 0.6 && abs(w.pageFrame.midX - 700) < 1); check("the next line lies below", abs(k[3].pageFrame.minY - w.pageFrame.minY - 20) < 0.6); check("they can be edited", try s.textModel(w).chars.count == 11) }
-  let end = tell(p); try s.export(from: g.archive, to: v); check("saved and opened again", try tell(Engine(v).scene.page(0)) == end); _ = s.revert(st); check("taken back", tell(p) == was)
+  let end = tell(p); try s.export(from: g.archive, to: v); check("saved and opened again", try { let w = try Engine(v); return try withExtendedLifetime(w) { try tell(w.scene.page(0)) } }() == end); _ = s.revert(st); check("taken back", tell(p) == was)
 }
 
 /// `siftspeed`: how long narrowing the list takes on every page.

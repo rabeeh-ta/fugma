@@ -188,6 +188,8 @@ extension Scene {
     guard !list.isEmpty else { throw Refusal(message: "Nothing here differs from the component") }
     return try hostStep(n) { s, host in
       let (_, base) = try home(n)
+      // Frames in the copy that get the component's spacing back have to be put in order again. They are looked at while they still are.
+      for d in list where d.what == "Spacing" { if let k = d.path == base ? n : below(n).first(where: { ((try? spot($0))?.path ?? []) == d.path }), k.insideInstance, k.arranges { note(k, s); reflow(s).stir(k.children.first(where: \.flows) ?? k) } }
       // Swapped parts first, from the outside in, so that what is under them belongs to the right component.
       for d in list.filter({ $0.fields.contains("overriddenSymbolID") }).sorted(by: { $0.path.count < $1.path.count }) { if let k = d.path == base ? n : below(n).first(where: { ((try? spot($0))?.path ?? []) == d.path }), let g = try load(k.index).symbol, let i = byGUID[g] { try exchange(k, i); try renew(host) } }
       var texts = Set<[GUID]>(), defs = Set<GUID>()
@@ -219,40 +221,64 @@ extension Scene {
     var out: [Node] = []
     let s = try step { s in for n in l { out.append(try loosen(n, s)) } }; return (s, out)
   }
-  private func loosen(_ n: Node, _ s: Step) throws -> Node {
-    guard let p = n.parent, let main = component(of: n) else { throw Refusal.instance }
-    let f = try own(n.index), over = try overrides(f), drawn = try derived(f), keep = n.ancestor("SYMBOL") != nil; var made: [Int] = []
+  /// Turns layers of a copy into records of their own that look the same. `q` is the record they are in now, `over` and `drawn` are what the copy around them changes and worked out.
+  private func bake(_ l: [Node], _ up: GUID, from q: GUID, _ over: [Change], _ drawn: [Change], _ made: inout [Int], _ s: Step) throws -> [Int: Int] {
+    var at: [Int: Int] = [:]
     func add(_ b: Data, _ ch: [String: Data?], _ up: GUID, _ order: String, _ type: String, _ name: String) throws -> GUID {
-      let g = fresh(), t = try typeID(type); made.append(insert(try rewrite("NodeChange", b, ch.merging(["guid": encoded(guid: g), "parentIndex": parentField(up, order), "type": encoded(t)]) { $1 }), Head(guid: g, parent: up, order: order, type: t, name: name), s)); return g }
-    func whole(_ i: Int, _ up: GUID) throws { let h = heads[i], g = try add(doc.bytes(i), ["overrideKey": nil as Data?], up, h.order, kind(i), h.name); for k in inside(i) { try whole(k, g) } }
+      let g = fresh(), t = try typeID(type); made.append(insert(try ownSlots(rewrite("NodeChange", b, ch.merging(["guid": encoded(guid: g), "parentIndex": parentField(up, order), "type": encoded(t)]) { $1 }), s), Head(guid: g, parent: up, order: order, type: t, name: name), s)); return g }
+    func whole(_ i: Int, _ up: GUID) throws { let h = heads[i], g = try add(doc.bytes(i), ["overrideKey": nil as Data?], up, h.order, kind(i), h.name); at[i] = made.last!; for k in inside(i) { try whole(k, g) } }
     func joined(_ f: [String: Data]) throws -> Data { try rewrite("NodeChange", Data([0]), f.mapValues { .some($0) }) }
     func each(_ c: Node, _ up: GUID, from q: GUID) throws {
       let h = heads[c.index]; guard h.parent == q else { return try whole(c.index, up) }
       if c.p.type == "INSTANCE", let now = component(of: c) {
-        let at = [try key(c.index)]; var r = try own(c.index), mine = try overrides(r), my = try derived(r)
+        let way = [try key(c.index)]; var r = try own(c.index), mine = try overrides(r), my = try derived(r)
         if r["symbolData"] == nil { return try whole(c.index, up) }
         let first = try load(c.index).symbol.flatMap { byGUID[$0] }, me = [try key(now)]
         if let first, first != now { let names = try selves(first); mine.removeAll { names.contains($0.path) } }
-        for e in over where e.path == at { for (k, v) in try fields("NodeChange", e.data) { switch k { case "guidPath", "overrideLevel", "overriddenSymbolID", "visible", "size", "transform", "name": break
+        for e in over where e.path == way { for (k, v) in try fields("NodeChange", e.data) { switch k { case "guidPath", "overrideLevel", "overriddenSymbolID", "visible", "size", "transform", "name": break
           case "componentPropAssignments": for a in try items("ComponentPropAssignment", v) { if let g = try fields("ComponentPropAssignment", a)["defID"].map({ try read($0) { try $0.guid() } }) { r[k] = try replacing(r[k], g, with: a) } }
           default: if Self.placed.contains(k) { r[k] = v } else { try set(&mine, me, [k: v]) } } } }
-        for e in over where e.path.count > 1 && e.path[0] == at[0] { try set(&mine, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
-        for e in drawn where e.path.count > 1 && e.path[0] == at[0] { try set(&my, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
+        for e in over where e.path.count > 1 && e.path[0] == way[0] { try set(&mine, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
+        for e in drawn where e.path.count > 1 && e.path[0] == way[0] { try set(&my, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
         var sd = try with(r["symbolData"], mine); sd = try rewrite("SymbolData", sd, ["symbolID": encoded(guid: guid(of: now))]); r["symbolData"] = sd; r["derivedSymbolData"] = my.isEmpty ? nil : encoded(list: my.map(\.data))
         r = try dressed(r, as: now, new: first != now); r["overrideKey"] = nil; r["componentPropRefs"] = nil; r["parameterConsumptionMap"] = nil
         if let z = c.p.size { r["size"] = encoded(z.width, z.height) }; if let t = c.p.transform { r["transform"] = matrix(t) }; r["visible"] = Data([c.p.visible == false ? 0 : 1]); if c.p.fillGeo == nil { r["fillGeometry"] = nil }; if c.p.strokeGeo == nil { r["strokeGeometry"] = nil }
-        for e in drawn where e.path == at { for (k, v) in try fields("NodeChange", e.data) where k.hasSuffix("Geometry") { r[k] = v } }
-        _ = try add(joined(r), [:], up, h.order, "INSTANCE", h.name); return
+        for e in drawn where e.path == way { for (k, v) in try fields("NodeChange", e.data) where k.hasSuffix("Geometry") { r[k] = v } }
+        _ = try add(joined(r), [:], up, h.order, "INSTANCE", h.name); at[c.index] = made.last!; return
       }
       var r = try merged(c); r["overrideKey"] = nil; r["componentPropRefs"] = nil
       if let m = r["parameterConsumptionMap"] { let all = try items("VariableDataMapEntry", fields("VariableDataMap", m)["entries"]), stay = try all.filter { e in try fields("VariableDataMapEntry", e)["variableData"].flatMap { try fields("VariableData", $0)["value"] }.map { try fields("VariableAnyValue", $0)["propRefValue"] == nil } ?? true }
         r["parameterConsumptionMap"] = stay.isEmpty ? nil : try rewrite("VariableDataMap", m, ["entries": encoded(list: stay)]) }
-      let g = try add(joined(r), [:], up, h.order, kind(c.index), h.name); for k in c.children { try each(k, g, from: h.guid) }
+      let g = try add(joined(r), [:], up, h.order, kind(c.index), h.name); at[c.index] = made.last!; for k in c.children { try each(k, g, from: h.guid) }
     }
+    for c in l { try each(c, up, from: q) }; return at }
+  /// The contents of a slot as records on another page, first the frame that holds them, and which record each layer in the window gets.
+  func baked(_ p: Node, into away: GUID, _ order: String, _ s: Step) throws -> (made: [Int], new: [(Node, Int)]) {
+    guard let near = p.nearest else { throw Refusal.instance }
+    // What the copy around the slot changes in it, and what copies further out do.
+    var over = try overrides(own(near.index)), drawn = try derived(own(near.index)), path: [GUID] = [], k: Node? = near
+    while let c = k, c.insideInstance, let up = c.nearest { path.insert(try key(c.index), at: 0); let f = try own(up.index)
+      for e in try overrides(f) where e.path.count > path.count && Array(e.path.prefix(path.count)) == path { try set(&over, Array(e.path.dropFirst(path.count)), try fields("NodeChange", e.data).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
+      for e in try derived(f) where e.path.count > path.count && Array(e.path.prefix(path.count)) == path { try set(&drawn, Array(e.path.dropFirst(path.count)), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
+      k = up }
+    let g = fresh(), type = try typeID("FRAME"), name = heads[p.index].name; var r = try merged(p); for k in ["overrideKey", "prototypeInteractions", "exportSettings", "pluginData"] { r[k] = nil }
+    if let m = r["parameterConsumptionMap"] { r["parameterConsumptionMap"] = try settledParameters(m) }
+    r["guid"] = encoded(guid: g); r["parentIndex"] = parentField(away, order); r["type"] = encoded(type); r["componentPropRefs"] = encoded(0); r["isSlotContent"] = Data([1]); r["visible"] = Data([1])
+    if let z = p.p.size { r["size"] = encoded(z.width, z.height) }; if let t = p.p.transform { r["transform"] = matrix(t) }
+    var made = [insert(try rewrite("NodeChange", Data([0]), r.mapValues { .some($0) }), Head(guid: g, parent: away, order: order, type: type, name: name), s)]
+    let at = try bake(p.children, g, from: p.children.first.map { heads[$0.index].parent } ?? guid(of: p.index), over, drawn, &made, s); var new: [(Node, Int)] = []
+    func go(_ n: Node) { for c in n.children { if let i = at[c.index] { new.append((c, i)) }; if c.p.type != "INSTANCE" { go(c) } } }; go(p); return (made, new) }
+  private func settledParameters(_ m: Data) throws -> Data? {
+    let all = try items("VariableDataMapEntry", fields("VariableDataMap", m)["entries"]), stay = try all.filter { e in try fields("VariableDataMapEntry", e)["variableData"].flatMap { try fields("VariableData", $0)["value"] }.map { try fields("VariableAnyValue", $0)["propRefValue"] == nil } ?? true }
+    return stay.isEmpty ? nil : try rewrite("VariableDataMap", m, ["entries": encoded(list: stay)]) }
+  private func loosen(_ n: Node, _ s: Step) throws -> Node {
+    guard let p = n.parent, let main = component(of: n) else { throw Refusal.instance }
+    let f = try own(n.index), over = try overrides(f), drawn = try derived(f), keep = n.ancestor("SYMBOL") != nil; var made: [Int] = []
     let h = heads[n.index]; var r = try dressed(f, as: main); for k in ["symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "propsAreBubbled"] + (keep ? [] : ["componentPropRefs", "parameterConsumptionMap", "overrideKey"]) { r[k] = nil }
     if !keep, let l = try standing(n, as: main) { r["parameterConsumptionMap"] = l }
     if (try? fieldID("NodeChange", "detachedSymbolId")) != nil { r["detachedSymbolId"] = try rewrite("SymbolId", Data([0]), ["guid": encoded(guid: guid(of: main))]) }
-    let g = try add(joined(r), [:], h.parent, h.order, "FRAME", h.name); for c in n.children { try each(c, g, from: guid(of: main)) }
+    let g = fresh(), t = try typeID("FRAME"); r["guid"] = encoded(guid: g); r["parentIndex"] = parentField(h.parent, h.order); r["type"] = encoded(t)
+    made.append(insert(try rewrite("NodeChange", Data([0]), r.mapValues { .some($0) }), Head(guid: g, parent: h.parent, order: h.order, type: t, name: h.name), s)); _ = try bake(n.children, g, from: guid(of: main), over, drawn, &made, s)
     note(list: p, s); note(n.index, s); unlist([n.index]); doc.edits[n.index] = Data(); cache[n.index] = nil; tables[n.index] = nil
     enlist(made); let new = try layer(made[0]); arrange(p, adding: [new]); return new
   }

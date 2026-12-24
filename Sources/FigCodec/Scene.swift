@@ -208,7 +208,9 @@ public struct PropsData {
   }
 }
 public final class Node {
-  public var p: Props; public let index: Int
+  public var p: Props; public internal(set) var index: Int
+  /// In a slot that a copy filled itself: the record that holds the layers. -1 for all others.
+  var slotted = -1
   public internal(set) weak var parent: Node?
   /// Layers inside a component instance are shared, so they are view-only for now.
   public internal(set) var insideInstance = false
@@ -227,7 +229,7 @@ public final class Node {
   /// The contents of a copy and where they paint, taken in one go: another thread may be filling this copy right now.
   var placed: (kids: [Node], spots: [Whereabouts])? { Latch.with(serial) { filled ? spots.map { (built, $0) } : nil } }
   func fill(_ v: [Node], _ e: CGRect) { let s = Whereabouts.all(v, stacked(v)); Latch.with(serial) { if !filled { built = v; spots = s; cachedExtent = e; filled = true } } }
-  init(copyOf n: Node) { p = n.p; index = n.index; insideInstance = n.insideInstance; hasChildren = n.hasChildren; stamp = n.stamp; serial = n.serial; isCopy = true; live = n; cachedExtent = n.extent }
+  init(copyOf n: Node) { p = n.p; index = n.index; slotted = n.slotted; insideInstance = n.insideInstance; hasChildren = n.hasChildren; stamp = n.stamp; serial = n.serial; isCopy = true; live = n; cachedExtent = n.extent }
   public var children: [Node] {
     get { if isCopy { return Latch.with(serial) { built } }; if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
     set { adopt(newValue); dirty() }
@@ -359,6 +361,8 @@ public final class Scene {
   public private(set) lazy var modes = Modes(self)
   /// The page on screen, whose copies must follow a component that changes on another page.
   public weak var shown: Node?
+  /// Which copy each filled slot seen so far belongs to.
+  var holders: [GUID: Int] = [:]
   /// Whether the window is using layers inside a copy, so that they have to stay the same objects. Without an answer they stay.
   public var held: ((Node) -> Bool)?
   /// Copies drawn anew since somebody last asked, with where they were and are.
@@ -649,7 +653,11 @@ public final class Scene {
     /// A prototype shows another state of another size here, so places and sizes worked out for the first one don't hold.
     var loose = false
     /// In another state, layers go by the ids they had in the first one, so that what a copy changes still reaches them.
-    var names: [GUID: GUID]? }
+    var names: [GUID: GUID]?
+    /// What the outermost copy itself says about the properties of this one. Contents of a slot named there are that copy's own.
+    var own: [GUID: PropValue]?
+    /// The layers below were put in a slot by the copy, so they are ordinary layers.
+    var free = false }
 
   /// Layers built for the page on show. Components inside components can multiply without end.
   private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { if tally.value >= Self.most { Leftovers.settle(); let n = tally.value; if n >= Self.most, n >= Memo.of(self)?.roof ?? 0 { throw FigError.badSchema("too many layers") } }; return try build(i, scopes, depth, stage) }
@@ -658,7 +666,7 @@ public final class Scene {
     var p = try load(i); let grown = scopes.last?.inside ?? 1; if modes.on, modes.check() { p = try load(i) }
     let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty)
     if grown != 1 { p.enlarge(grown) }
-    let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?
+    let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
     for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
@@ -666,7 +674,7 @@ public final class Scene {
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
       case "TEXT_DATA": if let t = v.text { if t != p.text { p.charStyles = v.styles; p.styleTable = v.table }; p.text = t; if let g = v.glyphs { p.glyphs = g; p.decorations = [] } }
       case "OVERRIDDEN_SYMBOL_ID": if let g = v.guid, byGUID[g] != nil { p.swapped = g }
-      case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g }
+      case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g; slotDef = r.def }
       default: break }
     }
     var drawnAt: CGSize?
@@ -677,7 +685,7 @@ public final class Scene {
     if let stage, p.type == "INSTANCE" { (loose, names) = try stage.turn(i, &p, &given, scopes, inner, grown, self) }
     var way = modes.inside(p, out); if let way, p.type != "INSTANCE" { modes.dress(&p, way, grown, record: i) }
     let node = Node(p, i); node.tally = tally; tally.add(1)
-    node.insideInstance = !scopes.isEmpty
+    node.insideInstance = scopes.count > base
     guard depth < 64, depth == 0 || p.type != "CANVAS" else { return node }; let open = scopes.last?.open ?? []
     if p.type == "INSTANCE" {
       defer { if let way, node.p.same(p) { modes.dress(&node.p, way, grown, record: i) } }
@@ -707,6 +715,7 @@ public final class Scene {
       if modes.on { way = modes.inside(q, out); if let way { modes.dress(&q, way, inside, record: i) } }
       node.p = q
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
+      scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
     } else {
@@ -714,7 +723,10 @@ public final class Scene {
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
       var scopes = scopes
       if let s = slot, open.contains(s) { return node }
-      if let s = slot { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown, open: open + [s])) }
+      let mine = slot != nil && scopes.last?.own?[slotDef]?.guid == slot
+      if mine, let s = slot { node.slotted = byGUID[s] ?? -1; holders[s] = scopes[base].host }
+      // What was put in a slot may well be a copy of the same component. Only contents that hold themselves would never end.
+      if let s = slot { let open = open.filter { g in byGUID[g].map { kind($0) } != "SYMBOL" }, was = scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: was.assigns, inside: grown, outside: grown, open: open + [s], free: mine)) }
       let ids = kids[slot ?? guid(of: i)] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { let scopes = scopes, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], scopes, depth + 1, stage) } }) }
     }

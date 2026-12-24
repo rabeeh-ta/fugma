@@ -55,6 +55,11 @@ if a.count > 2, a[2] == "offertest" { try offerTest(URL(fileURLWithPath: a[1]));
 if a.count > 2, a[2] == "offerreal" { try offerReal(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "agenttest" { try agentTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "overridetest" { exit(try overrideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 3, a[2] == "slotbig" { try slotBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "nestbig" { try nestBig(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "slottest" { exit(try slotTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidetest" { exit(try insideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 3, a[2] == "insidebig" { try insideBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "replacetest" { try replaceTest(URL(fileURLWithPath: a[1])); exit(0) }; if a.count > 2, a[2] == "replacememory" { try replaceMemory(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
@@ -121,6 +126,7 @@ if a.count > 3, a[2] == "pickertest" { try pickerTest(a[1], a[3]); exit(0) }
 if a.count > 3, a[2] == "painttest" { try paintTest(zip, doc, scene, a[3]); exit(0) }
 if a.count > 3, a[2] == "blobs" { blobs(doc, a[3...].compactMap(Int.init)); exit(0) }
 if a.count > 2, a[2] == "samples" { try samples(doc, scene); exit(0) }
+if a.count > 2, a[2] == "slotwhy" { try slotWhy(scene); exit(0) }
 if a.count > 2, a[2] == "gaps" { try gaps(doc, scene); exit(0) }
 if a.count > 3, a[2] == "findlayers" { try find(doc, a[3]); exit(0) }
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }

@@ -100,7 +100,7 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
     check("in place and twice the size", d.pieces[0].path.boundingBoxOfPath == r(8, 4, 16, 16) && d.pieces[0].weight == 4 && d.pieces[0].cap == 1 && d.pieces[0].fill == nil && d.pieces[0].stroke == [1, 0, 0, 1])
     check("colours", d.pieces[1].fill == [0, 0, 1, 0.5] && d.pieces[1].stroke == nil && d.pieces[2].fill == [0, 1, 0, 1] && d.pieces[3].stroke == [0, 0, 0, 1])
     let (x, n) = try s.place(d, at: CGPoint(x: 100, y: 100), in: p); check("placed", n.pageFrame == r(76, 76, 48, 48) && n.children.count == 4 && n.children[0].pageFrame.insetBy(dx: -0.1, dy: -0.1).contains(r(84, 80, 16, 16))); let all = tell(p); check("as the records say", try tell(s.page(0)) == all)
-    try s.export(from: g.archive, to: v); check("saved", try tell(Engine(v).scene.page(0)) == all); _ = s.revert(x); check("taken back", tell(p) == before)
+    try s.export(from: g.archive, to: v); check("saved", try { let w = try Engine(v); return try withExtendedLifetime(w) { try tell(w.scene.page(0)) } }() == all); _ = s.revert(x); check("taken back", tell(p) == before)
     for bad in ["<svg></svg>", "<svg><path d=\"M0 0", "hello", "<svg><rect width=\"0\"/></svg>", String(repeating: "<svg>", count: 5000) + "</svg>"] { do { _ = try SVGDrawing(bad); check("nonsense is refused", false) } catch is Refusal { ok += 1 } catch { check("nonsense is refused in words", false) } }
     check("turning in SVG", { let q = CGPoint(x: 1, y: 0).applying(SVGDrawing.transform("translate(10 0) rotate(90)")); return abs(q.x - 10) < 1e-6 && abs(q.y - 1) < 1e-6 }()) }
 
