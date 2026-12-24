@@ -30,7 +30,7 @@ final class LinkArrows: NSView {
       for i in r.items { guard out.count < 700 else { break }
         let (to, aim): (CGRect?, Node?) = { guard case .does(let a)? = i.steps.first, let t = a.target, let k = r.aims[t] ?? { if case .state = a.kind { return nil }; return tops[t] }() else { return (nil, nil) }; return (frame(k), k) }()
         let strong = n === one && (m.chosen == nil || m.chosen == i.id) || whole && (m.top(n) === screen || aim === screen)
-        if to == nil { if case .does(let a)? = i.steps.first { switch a.kind { case .back, .close, .url: break; default: if n !== one { continue } } } else if n !== one { continue } }
+        if to == nil { if case .does(let a)? = i.steps.first { switch a.kind { case .back, .close, .url: break; default: if n !== one { continue } } } else if n !== one, !(i.link.lost == .gone && whole && m.top(n) === screen) { continue } }
         guard f.intersects(v) || to.map(v.intersects) == true else { continue }; out.append(Self.arrow(n, i.id, f, to, LinkMode.icon(i), strong)) } }
     shown = out
     let paths = (0..<5).map { _ in CGMutablePath() }; var icons: [(CGPoint, String, Bool)] = []
