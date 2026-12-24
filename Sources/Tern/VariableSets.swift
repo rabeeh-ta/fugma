@@ -44,19 +44,19 @@ extension VariableList {
   private func toast(_ s: String) { if let v = board.editor.root { Toast.show(s, .info, in: v) } }
 
   // MARK: One set for another
-  func swap(_ i: Int, to: GUID? = nil) { guard let e = engine, groups.indices.contains(i) else { return }; finish(); let p = SwapPanel(self, e, groups[i], groups, to); Popup.show(TitledPanel("Use Another Set", p), from: rect(set: i), in: setList, side: .left, focus: p) }
+  func swap(_ i: Int, to: GUID? = nil) { guard let e = engine, groups.indices.contains(i) else { return }; finish(); let p = SwapPanel(self, e, groups[i], groups, to); Popup.show(TitledPanel("Use another collection", p), from: rect(set: i), in: setList, side: .left, focus: p) }
 
   // MARK: Files
   func fileMenu() -> [MenuEntry] {
     let own = groups.filter { !$0.library && !$0.items.isEmpty }.map(\.id), all = groups.filter { !$0.items.isEmpty }.map(\.id), into = set.flatMap { $0.library ? nil : $0 }
-    return [.header("JSON design tokens"), MenuEntry("Open as New Sets…", icon: "square.and.arrow.down") { [weak self] in self?.bring(nil) }, MenuEntry(into.map { "Open Into “\($0.name)”…" } ?? "Open Into a Set…", icon: "square.and.arrow.down.on.square", enabled: into != nil) { [weak self] in self?.bring(into?.id) }, .separator,
-      MenuEntry("Save This File's Sets…", icon: "square.and.arrow.up", enabled: !own.isEmpty) { [weak self] in self?.save(own, "Variables") }, MenuEntry("Save All Sets…", icon: "square.and.arrow.up", enabled: all.count > own.count) { [weak self] in self?.save(all, "All variables") }] }
+    return [.header("JSON design tokens"), MenuEntry("Open as new collections…", icon: "square.and.arrow.down") { [weak self] in self?.bring(nil) }, MenuEntry(into.map { "Open Into “\($0.name)”…" } ?? "Open into a collection…", icon: "square.and.arrow.down.on.square", enabled: into != nil) { [weak self] in self?.bring(into?.id) }, .separator,
+      MenuEntry("Save this file's collections…", icon: "square.and.arrow.up", enabled: !own.isEmpty) { [weak self] in self?.save(own, "Variables") }, MenuEntry("Save all collections…", icon: "square.and.arrow.up", enabled: all.count > own.count) { [weak self] in self?.save(all, "All variables") }] }
   func save(_ l: [GUID], _ name: String) {
     guard let e = engine else { return }; let p = NSSavePanel(); p.allowedContentTypes = [.json]; p.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-") + ".tokens.json"; guard p.ask() == .OK, let u = p.url else { return }
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { let t = try e.shared { pause in try e.scene.modes.tokens(of: l) { _ = pause() } }; try t.data.write(to: u, options: .atomic) }
       DispatchQueue.main.async { [weak self] in switch r { case .success: self?.toast("Saved “\(u.lastPathComponent)”"); case .failure(let x as Refusal): self?.board.editor.say(x); case .failure(let x): NSAlert(error: x).ask() } } } }
   func bring(_ into: GUID?) {
-    let p = NSOpenPanel(); p.allowedContentTypes = [.json]; p.allowsMultipleSelection = true; p.prompt = "Open"; p.message = "Choose a file of design tokens, or one file for each mode of a set"; guard p.ask() == .OK, !p.urls.isEmpty else { return }; bring(p.urls, into) }
+    let p = NSOpenPanel(); p.allowedContentTypes = [.json]; p.allowsMultipleSelection = true; p.prompt = "Open"; p.message = "Choose a file of design tokens, or one file for each mode of a collection"; guard p.ask() == .OK, !p.urls.isEmpty else { return }; bring(p.urls, into) }
   /// Read aside, made in one step here.
   func bring(_ l: [URL], _ into: GUID?) {
     guard let e = engine else { return }; let editor = board.editor
@@ -140,7 +140,7 @@ final class SwapPanel: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
   private let list: VariableList, e: Engine, from: Modes.Group, groups: [Modes.Group], first: GUID?; private var found: [(set: GUID, match: VariableSwap.Match)] = [], busy = false
-  private let pick = Dropdown(help: "Set to follow instead"), scope = Segmented([.init("Whole File"), .init("This Page")], index: 0, help: "Which layers"), note = label("Looking for sets with the same names…", 12, UI.dim); private var run: Button!, look: Button!
+  private let pick = Dropdown(help: "Collection to follow instead"), scope = Segmented([.init("Whole File"), .init("This Page")], index: 0, help: "Which layers"), note = label("Looking for collections with the same names…", 12, UI.dim); private var run: Button!, look: Button!
   init(_ l: VariableList, _ e: Engine, _ g: Modes.Group, _ all: [Modes.Group], _ to: GUID? = nil) {
     list = l; self.e = e; from = g; groups = all; first = to; super.init(frame: NSRect(x: 0, y: 0, width: 320, height: 226)); let w: CGFloat = 296
     let t = label("Layers that follow “\(g.name)”\(g.library ? " from a library" : "") will follow", 12, UI.dim); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 3; t.preferredMaxLayoutWidth = w; t.toolTip = g.home; let tall = min(48, ceil(t.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 200)).height)), d = max(0, tall - 16); t.frame = NSRect(x: 12, y: 2, width: w, height: tall); frame.size.height += d; pick.frame = NSRect(x: 12, y: 24 + d, width: w, height: 28); scope.frame = NSRect(x: 12, y: 60 + d, width: w, height: 28)
@@ -151,7 +151,7 @@ final class SwapPanel: NSView {
   required init?(coder: NSCoder) { nil }
   /// The file's own sets first, each told apart by how much of it fits.
   private func show(_ p: [(set: GUID, match: VariableSwap.Match)]) {
-    let own = Set(groups.filter { !$0.library }.map(\.id)); found = p.filter { own.contains($0.set) } + p.filter { !own.contains($0.set) }; guard !found.isEmpty else { note.stringValue = "No other set has variables with the same names. Rename them, or duplicate this set, and try again."; return }
+    let own = Set(groups.filter { !$0.library }.map(\.id)); found = p.filter { own.contains($0.set) } + p.filter { !own.contains($0.set) }; guard !found.isEmpty else { note.stringValue = "No other collection has variables with the same names. Rename them, or duplicate this collection, and try again."; return }
     pick.items = found.map { f in let g = groups.first { $0.id == f.set }; return "\(g?.home ?? "") (\(f.match.count) of \(from.items.count))" }; pick.index = found.firstIndex { $0.set == first } ?? 0; pick.isEnabled = true; run.isEnabled = true; look.isEnabled = true; tell() }
   private func tell() {
     guard found.indices.contains(pick.index) else { return }; let m = found[pick.index].match; var s = "\(m.count) of \(from.items.count) variables have the same name there."

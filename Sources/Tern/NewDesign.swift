@@ -39,7 +39,7 @@ extension Editor {
   @objc func newDesign() { browser.newDesign() }
   var own: Bool { browser.session?.own == true }
   /// The main button saves designs started here, and exports everything else.
-  func showOwn() { keepButton?.title = own ? "Save" : "Export .fig"; keepButton?.icon = own ? "square.and.arrow.down" : "square.and.arrow.up"; keepButton?.toolTip = own ? "Save (⌘S)" : "Export a new .fig file (⇧⌘E)"; keepButton?.setAccessibilityLabel(own ? "Save" : "Export .fig") }
+  func showOwn() { keepButton?.title = own ? "Save" : "Export .fig"; keepButton?.icon = own ? "square.and.arrow.down" : "square.and.arrow.up"; keepButton?.toolTip = own ? "Save (⌘S)" : "Export a new .fig file"; keepButton?.setAccessibilityLabel(own ? "Save" : "Export .fig") }
 
   @objc func save() { save(then: nil) }
   func save(then: (() -> Void)?) {

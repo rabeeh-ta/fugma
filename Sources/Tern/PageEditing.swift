@@ -108,10 +108,8 @@ extension Browser {
 extension PageList {
   func menu(_ e: NSEvent, _ p: Int?) {
     if let p, Self.isDivider(items[p]) { ContextMenu.show([MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) }, .separator, MenuEntry("Remove Divider", icon: "trash", destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self); return }
-    guard let p else { ContextMenu.show([MenuEntry("Add new page", icon: "plus") { [weak self] in self?.add() }], at: e, in: self); return }
-    ContextMenu.show([MenuEntry("Add new page", icon: "plus") { [weak self] in self?.add() }, MenuEntry("Add Divider Below", icon: "minus") { [weak self] in self?.divide(p + 1) }, .separator, MenuEntry("Rename", icon: "pencil") { [weak self] in self?.edit(p) }, MenuEntry("Duplicate", icon: "plus.square.on.square") { [weak self] in self?.copy(p) },
-      MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) },
-      .separator, MenuEntry("Delete", icon: "trash", enabled: items.count > 1, destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self)
+    guard let p else { ContextMenu.show([MenuEntry("Add new page") { [weak self] in self?.add() }], at: e, in: self); return }
+    ContextMenu.show([MenuEntry("Duplicate page") { [weak self] in self?.copy(p) }, MenuEntry("Rename page") { [weak self] in self?.edit(p) }, MenuEntry("Delete page", enabled: items.count > 1) { [weak self] in self?.remove(p) }], at: e, in: self)
   }
   /// Follows the pointer from a press on a row until it is let go.
   func press(_ e: NSEvent, _ row: Int, _ list: QuickList, _ shown: [Int], filtered: Bool) {

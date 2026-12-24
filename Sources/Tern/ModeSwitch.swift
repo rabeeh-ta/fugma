@@ -120,14 +120,14 @@ final class ModeBoard: NSObject {
     let state = "\(sets.map(\.id)) \(scene?.modes.own(page) ?? [:])"; pageRows.isHidden = false; guard state != pageState else { return }; pageState = state
     pageRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
     pageRows.edgeInsets.top = sets.isEmpty ? 4 : 14
-    let all = Button("Variables", icon: "list.bullet", .secondary, help: "See and change the file's variables (⇧M)") { [weak self] in self?.variables() }
+    let all = Button("Variables", icon: "list.bullet", .secondary, help: "See and change the file's variables") { [weak self] in self?.variables() }
     for v in (sets.isEmpty ? [] : [label("Modes", 11, UI.ink, .semibold)] + rows([page])) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: pageRows.widthAnchor).isActive = true } }
   private func rows(_ l: [Node]) -> [NSView] {
     guard let n = l.first else { return [] }
     return sets.map { s in let isPage = n.p.type == "CANVAS", kept = isPage ? [] : l, own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0
       let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.home, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.home
       // The button must not hold on to itself: it would keep the page it is for.
-      weak var place: Button?; let b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the set" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self, let b = place else { return }; let l = isPage ? self.page.map { [$0] } ?? [] : kept
+      weak var place: Button?; let b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the collection" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self, let b = place else { return }; let l = isPage ? self.page.map { [$0] } ?? [] : kept
         MenuList.show([MenuEntry(isPage ? "Default" : "Inherit", checked: same && !own) { self.choose(nil, s, l) }, .separator] + s.modes.indices.map { i in MenuEntry(self.title(s, i), checked: same && own && i == at) { self.choose(s.modes[i].id, s, l) } }, from: b.bounds, in: b) }
       place = b; let r = NSStackView(views: [name, NSView(), b]); r.spacing = 8; return r } }
   func choose(_ mode: GUID?, _ s: Modes.Group, _ l: [Node]) { editor.act { g in (try g.scene.modes.choose(mode, for: s.id, on: l), nil) }; updatePage() }
@@ -139,7 +139,7 @@ final class ModeBoard: NSObject {
   // MARK: Keys and menus
   func key(_ e: NSEvent) -> Bool {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if e.keyCode == 53, list != nil { closeList(); return true }
-    guard f.isEmpty || f == .shift, e.charactersIgnoringModifiers?.lowercased() == "m" else { return false }; if f == .shift { variables() } else if !sets.isEmpty { flip() }; return true }
+    guard f.isEmpty, e.charactersIgnoringModifiers?.lowercased() == "m" else { return false }; if !sets.isEmpty { flip() }; return true }
   func menus(_ m: NSMenu) { for (t, a) in [("Variables…", #selector(variables)), ("Change variable mode", #selector(flip))] { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; m.insertItem(i, at: 1) } }
   @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { editor.ready && editor.browser.player == nil && (i.action != #selector(flip) || !sets.isEmpty) }
   @objc func variables() {

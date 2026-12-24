@@ -40,7 +40,7 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
   init(_ e: Editor, now: GUID?, _ s: PickSpot, use: @escaping (LibraryEntry) -> Void) {
     editor = e; self.now = now; spot = s; self.use = use; look = Segmented([.init(icon: "list.bullet", help: "List"), .init(icon: "square.grid.2x2", help: "Swatches")], index: Self.tiles ? 1 : 0, help: "List or swatches"); super.init(frame: NSRect(x: 0, y: 0, width: 254, height: 430))
     input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = .systemFont(ofSize: 12); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
-    input.placeholderAttributedString = NSAttributedString(string: "Find a style or variable", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Find a style or variable"); input.frame = NSRect(x: 30, y: 12, width: 212, height: 17); addSubview(input)
+    input.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Find a style or variable"); input.frame = NSRect(x: 30, y: 12, width: 212, height: 17); addSubview(input)
     sets.frame = NSRect(x: 11, y: 49, width: 156, height: 28); addSubview(sets); look.frame = NSRect(x: 175, y: 49, width: 68, height: 28); addSubview(look)
     sets.pick = { [weak self] i in guard let self else { return }; Self.only = i == 0 ? nil : sets.items[i]; fill() }; look.pick = { [weak self] i in Self.tiles = i == 1; self?.fill() }
     let r = NSRect(x: 0, y: 82, width: 254, height: 348); list.frame = r; addSubview(list); slide.frame = r; slide.drawsBackground = false; slide.hasVerticalScroller = true; slide.verticalScroller = SlimScroller(); slide.scrollerStyle = .overlay; slide.documentView = grid; addSubview(slide)
@@ -58,7 +58,7 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
   /// `others`: the file has more, which are not for this place.
   func show(_ l: [LibraryEntry], others: Bool, read r: Bool) { all = l; self.others = others; read = r; fill() }
   private func fill() {
-    var names: [String] = []; for x in all where !names.contains(x.set) { names.append(x.set) }; sets.items = ["Everything"] + names; if let o = Self.only, let i = names.firstIndex(of: o) { sets.index = i + 1 } else { sets.index = 0 }
+    var names: [String] = []; for x in all where !names.contains(x.set) { names.append(x.set) }; sets.items = ["All libraries"] + names; if let o = Self.only, let i = names.firstIndex(of: o) { sets.index = i + 1 } else { sets.index = 0 }
     let only = sets.index == 0 ? nil : names[sets.index - 1], w = FileSearch.split(input.stringValue), l = all.filter { x in (only == nil || x.set == only) && w.allSatisfy(x.has) }
     lines = []; heads = [:]; var last: String?, parts: [(String, [LibraryEntry])] = []
     for x in l { let t = only == nil ? x.set + (x.folder.isEmpty ? "" : " · " + x.folder) : x.folder; if t != last { if !t.isEmpty { heads[lines.count] = t; lines.append(nil) }; parts.append((t, [])); last = t }; lines.append(x); parts[parts.count - 1].1.append(x) }

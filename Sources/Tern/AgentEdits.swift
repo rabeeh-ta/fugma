@@ -4,7 +4,7 @@ import FigCodec
 
 /// Applies an agent's changes on the main thread, with the same document edits and the same undo history as a person's.
 final class AgentEdits {
-  static let readOnly = "\(appName) is set to Read only, so nothing was changed. Only the person can allow changes: in \(appName)'s menu bar, choose Agent Access, then Read and write."
+  static let readOnly = "\(appName) is set to Read only, so nothing was changed. Only the person can allow changes: in \(appName)'s menu bar, choose \(appName), Agent Access, then Read and write."
   unowned let agents: Agents
   var editor: Editor { agents.editor }
   /// Layers on pages the person isn't looking at. Dropped when they change page.

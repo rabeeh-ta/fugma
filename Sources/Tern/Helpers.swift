@@ -102,8 +102,8 @@ final class Helpers: NSObject, NSMenuItemValidation {
     func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }
     if let m = menu("Edit") {
       let at = m.items.firstIndex { $0.action == #selector(Editor.copyPicture) }.map { $0 + 1 } ?? m.items.count
-      let same = NSMenu(title: "Select Same"), h = NSMenuItem(title: "Select Same", action: nil, keyEquivalent: ""); h.submenu = same
-      for a in Alike.allCases { let i = item("Same " + a.title, #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
+      let same = NSMenu(title: "Select all with"), h = NSMenuItem(title: "Select all with", action: nil, keyEquivalent: ""); h.submenu = same
+      for a in Alike.allCases { let i = item("Same " + a.title.lowercased(), #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
       for (k, i) in [item("Copy properties", #selector(copyLook), "c", [.command, .option]), item("Paste properties", #selector(pasteLook), "v", [.command, .option]), item("Rename…", #selector(renamePicked), "r"), h].enumerated() { m.insertItem(i, at: at + k) } }
     if let m = menu("File") { m.insertItem(item("Export…", #selector(exportPage)), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
     menu("View")?.addItem(item("Show outlines", #selector(outlines)))
@@ -119,7 +119,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
   func add(to m: NSMenu) {
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
     item("Copy properties", #selector(copyLook), "c", [.command, .option]); item("Paste properties", #selector(pasteLook), "v", [.command, .option], on: Self.copied != nil); item("Select matching…", #selector(chooseSame))
-    item("Rename…", #selector(renamePicked), "r", on: editor.picked.contains { $0.isLoose }); m.addItem(.separator()) }
+    item("Rename", #selector(renamePicked), "r", on: editor.picked.contains { $0.isLoose }); m.addItem(.separator()) }
 }
 
 extension Editor {

@@ -33,7 +33,7 @@ final class ToolDock: NSView {
       DockTool(id: "REGULAR_POLYGON", name: "Polygon", icon: "triangle", key: ""), DockTool(id: "STAR", name: "Star", icon: "star", key: ""), DockTool(id: "IMAGE", name: "Image…", icon: "photo", key: "⇧⌘K")]),
     ("Creation tools", [DockTool(id: "PEN", name: "Pen", icon: "pencil.tip", key: "P"), DockTool(id: "PENCIL", name: "Pencil", icon: "pencil", key: "⇧P")]),
     ("Text", [DockTool(id: "TEXT", name: "Text", icon: "character.cursor.ibeam", key: "T")]),
-    ("Annotations", [DockTool(id: "NOTE", name: "Annotation", icon: "text.bubble", key: "")]),
+    ("Annotations", [DockTool(id: "NOTE", name: "Annotation", icon: "text.bubble", key: "⇧T")]),
     ("Actions", [DockTool(id: "ACTIONS", name: "Actions", icon: "command", key: "⌘K")])]
   private static let gap: CGFloat = 12, tall: CGFloat = 48
   unowned let editor: Editor; private(set) var groups: [DockGroup] = []; private let row = NSStackView(); private var full: CGFloat = 0, tight = false, watch: NSObjectProtocol?

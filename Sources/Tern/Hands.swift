@@ -53,7 +53,6 @@ final class Hands {
     case (.option, 37): editor.foldAll(); return true
     case ([.command, .shift], 0): editor.selectOthers(); return true
     case (.command, 37): editor.copyLink(); return true
-    case (.shift, 42): editor.browser.toggleSlim(); return true
     default: break }
     guard any else { return false }
     if f.isEmpty, c.count == 1, let d = Int(c) { opacity(d, e.timestamp); return true }

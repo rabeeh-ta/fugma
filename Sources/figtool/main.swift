@@ -52,6 +52,7 @@ if a.count > 2, a[2] == "canvastest" { try canvasTest(URL(fileURLWithPath: a[1])
 if a.count > 2, a[2] == "siftspeed" { try siftSpeed(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "modeusetest" { try modeUseTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "modeusereal" { try modeUseReal(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[1] == "menustest" { try menusTest(URL(fileURLWithPath: a[2])); exit(0) }
 if a.count > 2, a[2] == "offertest" { try offerTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "offerreal" { try offerReal(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "agenttest" { try agentTest(URL(fileURLWithPath: a[1])); exit(0) }

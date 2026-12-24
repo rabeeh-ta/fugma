@@ -6,22 +6,22 @@ extension VariableList {
   /// `with`: the set to start with. Without it, the one with the same name, or else the one that shares most names.
   func compare(_ g: GUID, _ with: GUID? = nil) {
     guard let e = engine, let i = groups.firstIndex(where: { $0.id == g }) else { return }; finish(); let w = min(max(bounds.width - 60, 480), 660), p = SetComparePanel(self, e, groups[i], groups, with, NSSize(width: w, height: min(max(bounds.height - 120, 300), 460)))
-    Popup.show(TitledPanel("Compare Sets", p), from: NSRect(x: bounds.midX - w / 2, y: 20, width: 1, height: 1), in: self, focus: p) }
+    Popup.show(TitledPanel("Compare collections", p), from: NSRect(x: bounds.midX - w / 2, y: 20, width: 1, height: 1), in: self, focus: p) }
 }
 
 final class SetComparePanel: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
   private weak var list: VariableList?; private let e: Engine, from: Modes.Group, groups: [Modes.Group]; private var found: [GUID] = [], shown: SetComparison?, turn = 0
-  private let pick = Dropdown(help: "Set to compare with"), part = Segmented([.init("Different"), .init("Only in One"), .init("All")], index: 0, help: "What to show"), note = label("Looking for sets with the same names…", 12, UI.dim), scroll = PanelScroll(), table = CompareTable(); private var use: Button!
+  private let pick = Dropdown(help: "Collection to compare with"), part = Segmented([.init("Different"), .init("Only in One"), .init("All")], index: 0, help: "What to show"), note = label("Looking for collections with the same names…", 12, UI.dim), scroll = PanelScroll(), table = CompareTable(); private var use: Button!
   init(_ l: VariableList, _ e: Engine, _ g: Modes.Group, _ all: [Modes.Group], _ with: GUID?, _ size: NSSize) {
     list = l; self.e = e; from = g; groups = all; super.init(frame: NSRect(origin: .zero, size: size)); let w = size.width, h = size.height; table.frame.size.width = w - 2; let (a, b) = table.sides
     let t = label(Self.title(g), 12, UI.ink, .semibold); t.lineBreakMode = .byTruncatingMiddle; t.toolTip = Self.title(g); t.frame = NSRect(x: a, y: 50, width: b - a - 12, height: 16); pick.frame = NSRect(x: b - 8, y: 44, width: w - b - 4, height: 28)
     part.frame = NSRect(x: 12, y: 8, width: 260, height: 28); part.pick = { [weak self] _ in self?.fill() }; pick.isEnabled = false; pick.pick = { [weak self] _ in self?.read() }
     scroll.frame = NSRect(x: 1, y: 78, width: w - 2, height: h - 78 - 48); scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
-    note.frame = NSRect(x: 12, y: h - 32, width: w - 24 - 150, height: 16); use = Button("Use It Instead…", .secondary, help: "Let layers follow the other set") { [weak self] in guard let self, let l = self.list, self.found.indices.contains(self.pick.index), let i = l.groups.firstIndex(where: { $0.id == g.id }) else { return }; let to = self.found[self.pick.index]; Popup.current?.close(); l.swap(i, to: to) }
+    note.frame = NSRect(x: 12, y: h - 32, width: w - 24 - 150, height: 16); use = Button("Use It Instead…", .secondary, help: "Let layers follow the other collection") { [weak self] in guard let self, let l = self.list, self.found.indices.contains(self.pick.index), let i = l.groups.firstIndex(where: { $0.id == g.id }) else { return }; let to = self.found[self.pick.index]; Popup.current?.close(); l.swap(i, to: to) }
     use.frame = NSRect(x: w - 12 - 134, y: h - 38, width: 134, height: 28); use.isEnabled = false; for v in [t, pick, part, scroll, note, use] as [NSView] { addSubview(v) }; table.empty = "Reading…"; table.fit()
-    aside({ m, _ in m.rivals(of: g.id).map(\.set) }) { [weak self] l in guard let self else { return }; let shared = Set(l); self.found = l + self.groups.map(\.id).filter { $0 != g.id && !shared.contains($0) }; guard !self.found.isEmpty else { self.note.stringValue = "There is no other set."; self.table.empty = ""; return }
+    aside({ m, _ in m.rivals(of: g.id).map(\.set) }) { [weak self] l in guard let self else { return }; let shared = Set(l); self.found = l + self.groups.map(\.id).filter { $0 != g.id && !shared.contains($0) }; guard !self.found.isEmpty else { self.note.stringValue = "There is no other collection."; self.table.empty = ""; return }
       self.pick.items = self.found.map { f in self.groups.first { $0.id == f }.map(Self.title) ?? "" }; self.pick.index = with.flatMap { self.found.firstIndex(of: $0) } ?? 0; self.pick.isEnabled = true; self.read() } }
   required init?(coder: NSCoder) { nil }
   private static func title(_ g: Modes.Group) -> String { g.home }
@@ -34,7 +34,7 @@ final class SetComparePanel: NSView {
     guard found.indices.contains(pick.index) else { return }; let to = found[pick.index], a = from.id; turn += 1; let mine = turn; aside({ $0.compare(a, to, $1) }) { [weak self] c in guard let self, self.turn == mine else { return }; self.shown = c; self.use.isEnabled = c.rows.contains(where: \.both); self.fill() } }
   private func fill() {
     guard let c = shown else { return }; let k = part.index ?? 0, l = k == 0 ? c.different : k == 1 ? c.alone : c.rows, both = c.shared, d = c.changed, x = c.onlyLeft, y = c.onlyRight
-    table.empty = k == 0 ? (both == 0 ? "No variable has the same name in both sets" : "Every variable with the same name has the same value") : k == 1 ? "Both sets have the same names" : "Both sets are empty"; table.show(c, l, all: k == 2)
+    table.empty = k == 0 ? (both == 0 ? "No variable has the same name in both collections" : "Every variable with the same name has the same value") : k == 1 ? "Both collections have the same names" : "Both collections are empty"; table.show(c, l, all: k == 2)
     note.stringValue = "\(both) name\(both == 1 ? "" : "s") in both" + (both > 0 ? ", \(d == 0 ? "all the same" : "\(d) differ\(d == 1 ? "s" : "")")" : "") + (x > 0 ? " · \(x) only at the left" : "") + (y > 0 ? " · \(y) only at the right" : "") + (c.twice.left > 0 ? " · \(c.twice.left) twice at the left" : "") + (c.twice.right > 0 ? " · \(c.twice.right) twice at the right" : ""); note.toolTip = note.stringValue }
 }
 
@@ -67,6 +67,6 @@ final class CompareTable: NSView {
   override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .list }
-  override func accessibilityLabel() -> String? { "Variables of both sets" }
+  override func accessibilityLabel() -> String? { "Variables of both collections" }
   override func accessibilityChildren() -> [Any]? { kept(lines.indices.filter { rect($0).intersects(visibleRect) }.map { i in Part(self, .staticText, told(i).replacingOccurrences(of: "\n", with: ", "), { [weak self] in self?.rect(i) ?? .zero }) {} }) }
 }

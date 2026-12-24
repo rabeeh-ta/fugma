@@ -21,17 +21,17 @@ final class VariableList: NSView {
     let t = label("Variables", 12, UI.ink, .semibold); t.frame = NSRect(x: 12, y: 11, width: 90, height: 16); let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { [weak b] in b?.closeList() }; x.frame = NSRect(x: w - 32, y: 8, width: 22, height: 22)
     find.frame = NSRect(x: Self.side + 10, y: 5, width: min(280, w - Self.side - 60), height: 28); find.placeholder = "Find a variable"; find.typed = { [weak self] in self?.query = $0; self?.show() }
     left.frame = NSRect(x: 0, y: Self.top + 4, width: Self.side, height: h - Self.top - 8 - Self.bottom); head.frame = NSRect(x: x0, y: Self.top, width: w - x0 - 1, height: 28)
-    let more = Button("New Set", icon: "plus", .ghost, help: "Make a set of variables, with modes of its own") { [weak self] in self?.newSet() }; more.frame = NSRect(x: 8, y: h - Self.bottom + 9, width: 88, height: 28)
+    let more = Button("Create collection", icon: "plus", .ghost, help: "Create a collection of variables, with modes of its own") { [weak self] in self?.newSet() }; more.frame = NSRect(x: 8, y: h - Self.bottom + 9, width: 88, height: 28)
     var place: Button!; place = Button("", icon: "ellipsis", .ghost, help: "Open or save variables as a JSON file") { [weak self] in guard let self else { return }; MenuList.show(self.fileMenu(), from: place.bounds, in: place) }; let files = place!; files.frame = NSRect(x: Self.side - 36, y: h - Self.bottom + 9, width: 28, height: 28)
     scroll.frame = NSRect(x: x0, y: Self.top + 28, width: w - x0 - 1, height: h - Self.top - 28 - Self.bottom); scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.verticalScroller = SlimScroller(); scroll.hasHorizontalScroller = true; scroll.scrollerStyle = .overlay; scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
     foot.frame = NSRect(x: x0, y: h - Self.bottom, width: w - x0 - 1, height: Self.bottom - 1)
     for v in [t, x, find, left, more, files, head, scroll, foot] as [NSView] { addSubview(v) }
-    let l = left.list; l.name = "Sets"; l.empty = ""; l.rowHeight = 42; l.below = { [weak self] in self?.group(at: $0) != nil }
+    let l = left.list; l.name = "Collections"; l.empty = ""; l.rowHeight = 42; l.below = { [weak self] in self?.group(at: $0) != nil }
     l.make = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return QuickRow() }; guard let k = self.lines[i], self.groups.indices.contains(k) else { return QuickRow(title: i == 0 && self.groups.contains { !$0.library } ? "In this file" : "From libraries") }
       return QuickRow(title: self.groups[k].name, detail: self.brief(self.groups[k]), checked: k == self.at && self.query.isEmpty, dim: self.tally?.ofSet(self.groups[k].id).none ?? false) }
     l.act = { [weak self] i in if let k = self?.group(at: i) { self?.open(k) } }; l.help = { [weak self] i in guard let self, let k = self.group(at: i) else { return nil }; return self.told(self.groups[k]) }
     l.press = { [weak self] e, i in guard let self, let k = self.group(at: i) else { return }; if e.clickCount == 2 { self.renameSet(k) } else { self.open(k); self.dragSet(e, k) } }
-    l.menuFor = { [weak self] i in self?.group(at: i).map { self?.setMenu($0) ?? [] } ?? [] }; l.menuAt = { [weak self] e, i in guard let self else { return }; ContextMenu.show(i.flatMap(self.group(at:)).map(self.setMenu) ?? [MenuEntry("New Set", icon: "plus") { [weak self] in self?.newSet() }] + self.fileMenu(), at: e, in: self.left.list) }
+    l.menuFor = { [weak self] i in self?.group(at: i).map { self?.setMenu($0) ?? [] } ?? [] }; l.menuAt = { [weak self] e, i in guard let self else { return }; ContextMenu.show(i.flatMap(self.group(at:)).map(self.setMenu) ?? [MenuEntry("Create collection", icon: "plus") { [weak self] in self?.newSet() }] + self.fileMenu(), at: e, in: self.left.list) }
     table.press = { [weak self] e, r, c in self?.pressed(e, r, c) }; table.menuAt = { [weak self] e, r, c in guard let self else { return }; let l = self.menu(r, c); if !l.isEmpty { ContextMenu.show(l, at: e, in: self.table) } }
     head.menuFor = { [weak self] i in self?.modeMenu(i) ?? [] }; head.rename = { [weak self] in self?.renameMode($0) }; head.add = { [weak self] in self?.newMode() }; head.drag = { [weak self] in self?.dragMode($0, $1) }; head.widened = { [weak self] in guard let self else { return }; self.finish(); self.table.resize(); self.slid() }; table.open = { [weak self] i, k in self?.edit(i, k, swatch: true) }; table.menuFor = { [weak self] i, k in self?.menu(i, k) ?? [] }; table.uses = { [weak self] in self?.told(variable: $0) }
     scroll.contentView.postsBoundsChangedNotifications = true; NotificationCenter.default.addObserver(self, selector: #selector(slid), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
@@ -91,8 +91,8 @@ final class VariableList: NSView {
   /// What a set without variables, or a design without sets, offers.
   private func begin() {
     start0.arrangedSubviews.forEach { $0.removeFromSuperview() }; let lib = set?.library ?? false
-    let t = label(groups.isEmpty ? "No variables yet" : "Nothing in this set yet", 13, UI.ink, .semibold), d = label(lib ? "It comes from a library." : "A variable is a color, number, text or switch with a name. Use it in many places and change it once.", 12, UI.dim); d.maximumNumberOfLines = 3; d.lineBreakMode = .byWordWrapping; d.alignment = .center; d.preferredMaxLayoutWidth = 300
-    for v in [t, d] { start0.addArrangedSubview(v) }; if !lib { start0.addArrangedSubview(adder("New Variable", .primary)) } }
+    let t = label(groups.isEmpty ? "No variables yet" : "Nothing in this collection yet", 13, UI.ink, .semibold), d = label(lib ? "It comes from a library." : "A variable is a color, number, text or switch with a name. Use it in many places and change it once.", 12, UI.dim); d.maximumNumberOfLines = 3; d.lineBreakMode = .byWordWrapping; d.alignment = .center; d.preferredMaxLayoutWidth = 300
+    for v in [t, d] { start0.addArrangedSubview(v) }; if !lib { start0.addArrangedSubview(adder("Create variable", .primary)) } }
   /// Everything with the same group under one heading, groups in the order the file has them.
   private static func together(_ l: [Modes.Item]) -> [Modes.Item] {
     var at: [Substring: Int] = [:], out: [[Modes.Item]] = []
@@ -108,7 +108,7 @@ final class VariableList: NSView {
   private static func value(_ c: NSColor) -> Modes.Value { let q = c.usingColorSpace(.sRGB) ?? c; return .color([q.redComponent, q.greenComponent, q.blueComponent, q.alphaComponent]) }
 
   // MARK: The line at the bottom
-  private func adder(_ t: String, _ style: Button.Style = .secondary) -> Button { var b: Button!; b = Button(t, icon: "plus", style, help: "Make a variable in this set") { [weak self] in guard let self else { return }; MenuList.show(self.kinds(self.chosen?.path), from: b.bounds, in: b) }; return b }
+  private func adder(_ t: String, _ style: Button.Style = .secondary) -> Button { var b: Button!; b = Button(t, icon: "plus", style, help: "Make a variable in this collection") { [weak self] in guard let self else { return }; MenuList.show(self.kinds(self.chosen?.path), from: b.bounds, in: b) }; return b }
   static let kinds: [(name: String, base: String, icon: String, kind: Modes.Kind)] = [("Color", "Color", "paintpalette", .color), ("Number", "Number", "number", .number), ("Text", "Text", "textformat", .text), ("Yes or No", "Switch", "switch.2", .bool)]
   private func kinds(_ path: String?) -> [MenuEntry] { Self.kinds.map { k in MenuEntry(k.name, icon: k.icon) { [weak self] in self?.newVariable(k.kind, (path.map { $0.isEmpty ? "" : $0 + "/" } ?? "") + k.base) } } }
   private func hint(_ s: String) { foot.subviews.forEach { $0.removeFromSuperview() }; let l = label(s, 12, UI.dim); l.frame = NSRect(x: 14, y: 16, width: foot.bounds.width - 28, height: 16); foot.addSubview(l); shownFoot = "" }
@@ -116,7 +116,7 @@ final class VariableList: NSView {
   /// The button that makes variables, and what is known about the chosen one.
   private func footer() {
     guard read else { return }; let r = chosen, lib = r.map { groups[$0.set].library } ?? set?.library ?? false, now = "\(r?.item?.id ?? 0) \(r?.item?.note ?? "") \(lib) \(groups.isEmpty) \(r?.item?.name ?? "")"; guard now != shownFoot else { return }; hint(""); shownFoot = now; foot.subviews.forEach { $0.removeFromSuperview() }
-    var l: [NSView] = lib ? [label("From a library. Values changed here stay in this file.", 12, UI.dim)] : [adder("New Variable")]
+    var l: [NSView] = lib ? [label("From a library. Values changed here stay in this file.", 12, UI.dim)] : [adder("Create variable")]
     if let i = r?.item { var d: Button!; d = Button("Details", icon: "slider.horizontal.3", .secondary, help: "Where it is offered, its name in code, and who uses it") { [weak self] in self?.details(i, from: d.bounds, in: d) }; l.append(d) }
     if let i = r?.item, !lib { let f = Field("", numeric: false, help: "What “\(i.name)” is for"); f.placeholder = "What it is for"; f.value = i.note; f.commit = { [weak self] t in self?.act { m in try m.describe(i.id, t) } }; l.append(f); f.widthAnchor.constraint(equalToConstant: 220).isActive = true }; l.append(NSView())
     let row = NSStackView(views: l); row.distribution = .fill; row.spacing = 12; row.frame = NSRect(x: 10, y: 9, width: foot.bounds.width - 20, height: 28); row.autoresizingMask = [.width]; foot.addSubview(row) }
@@ -126,7 +126,7 @@ final class VariableList: NSView {
   /// The same for something new: `next` runs once it is in the list.
   func make(_ f: (Modes) throws -> (Step, GUID), _ next: @escaping (GUID) -> Void) { var id: GUID?; act { m in let r = try f(m); id = r.1; return r.0 }; if let id { then = { next(id) } } }
   func put(_ v: Modes.Value, _ id: GUID, _ mode: GUID) { act { try $0.assign(v, to: id, mode: mode) } }
-  func newSet() { finish(); let n = groups.isEmpty ? "Variables" : "Set \(groups.count + 1)"; make({ try $0.addSet(n) }) { [weak self] id in guard let self, let i = groups.firstIndex(where: { $0.id == id }) else { return }; self.open(i); renameSet(i) } }
+  func newSet() { finish(); let n = groups.isEmpty ? "Variables" : "Collection \(groups.count + 1)"; make({ try $0.addSet(n) }) { [weak self] id in guard let self, let i = groups.firstIndex(where: { $0.id == id }) else { return }; self.open(i); renameSet(i) } }
   /// A new variable, named at once. In a design without any set it gets one.
   func newVariable(_ k: Modes.Kind, _ base: String) {
     finish(); if !query.isEmpty { query = ""; find.value = "" }; let home = set, after = chosen?.item?.id; guard home?.library != true else { return }
@@ -142,7 +142,7 @@ final class VariableList: NSView {
     inline?.end(); let f = VariableEntry(s, help); f.frame = r; f.done = { [weak self, weak f] t in guard let self else { return }; if self.inline === f { self.inline = nil }; f?.removeFromSuperview(); if let t, always || t != s { done(t) }; if self.window?.firstResponder is NSText == false { self.window?.makeFirstResponder(self.table) } }
     v.addSubview(f); inline = f; f.begin() }
   func finish() { inline?.end() }
-  func renameSet(_ i: Int) { guard groups.indices.contains(i), !groups[i].library else { return }; let g = groups[i]; type(g.name, "Name of the set", at: { var q = rect(set: i).insetBy(dx: 6, dy: 0); q.origin.y += 2; q.size.height = 24; return q }(), in: left.list) { [weak self] t in self?.act { try $0.rename(set: g.id, to: t) } } }
+  func renameSet(_ i: Int) { guard groups.indices.contains(i), !groups[i].library else { return }; let g = groups[i]; type(g.name, "Name of the collection", at: { var q = rect(set: i).insetBy(dx: 6, dy: 0); q.origin.y += 2; q.size.height = 24; return q }(), in: left.list) { [weak self] t in self?.act { try $0.rename(set: g.id, to: t) } } }
   func renameMode(_ k: Int) { guard let g = set, !g.library, query.isEmpty, g.modes.indices.contains(k) else { return }; let r = head.rect(k); type(g.modes[k].name, "Name of the mode", at: NSRect(x: r.minX, y: 2, width: min(r.width, 200), height: 24), in: head) { [weak self] t in self?.act { try $0.rename(mode: g.modes[k].id, of: g.id, to: t) } } }
   func renameItem(_ id: GUID) {
     guard let i = table.rows.firstIndex(where: { $0.item?.id == id }), let v = table.rows[i].item, !groups[table.rows[i].set].library else { return }
@@ -206,7 +206,7 @@ final class VariableList: NSView {
   func point(at id: GUID) { if read, !loading { go(id); renameItem(id) } else { then = { [weak self] in self?.go(id); self?.renameItem(id) } } }
   func go(_ id: GUID) { guard let i = groups.firstIndex(where: { $0.items.contains { $0.id == id } }) else { return }; open(i); table.chosen = (id, -1); footer(); reveal(id) }
   func menu(_ i: Int?, _ column: Int) -> [MenuEntry] {
-    guard let i, table.rows.indices.contains(i) else { return set?.library == false || groups.isEmpty ? [.header("New Variable")] + kinds("") : [] }; let r = table.rows[i], g = groups[r.set]
+    guard let i, table.rows.indices.contains(i) else { return set?.library == false || groups.isEmpty ? [.header("Create variable")] + kinds("") : [] }; let r = table.rows[i], g = groups[r.set]
     if r.head { guard !g.library, !r.path.isEmpty else { return [] }; let n = inside(r).count
       return [.header("New in This Group")] + kinds(r.path) + [.separator, MenuEntry("Rename Group", icon: "pencil") { [weak self] in self?.renameGroup(r, i) }, MenuEntry("Delete Group", icon: "trash", destructive: true) { [weak self] in guard let self else { return }; let l = self.inside(r).map(\.id); self.act { try $0.delete(l) }; self.said("Deleted \(n) variable\(n == 1 ? "" : "s")") }] }
     guard let v = r.item else { return [] }; table.chosen = (v.id, column); footer(); let own = column >= 0 && g.modes.indices.contains(column) ? following(v, g, column) : []
@@ -215,8 +215,8 @@ final class VariableList: NSView {
     return own + (own.isEmpty ? [] : [.separator]) + others + [.separator, MenuEntry("Rename", icon: "pencil", shortcut: "⏎") { [weak self] in self?.renameItem(v.id) }, MenuEntry("Duplicate", icon: "plus.square.on.square", shortcut: "⌘D") { [weak self] in self?.copy(v.id) },
       MenuEntry("Move Up", icon: "arrow.up", shortcut: "⌥↑", enabled: neighbour(v.id, -1) != nil) { [weak self] in self?.shift(v.id, -1) }, MenuEntry("Move Down", icon: "arrow.down", shortcut: "⌥↓", enabled: neighbour(v.id, 1) != nil) { [weak self] in self?.shift(v.id, 1) }, .separator, MenuEntry("Delete", icon: "trash", shortcut: "⌫", destructive: true) { [weak self] in self?.remove(v.id) }] }
   func setMenu(_ i: Int) -> [MenuEntry] {
-    guard groups.indices.contains(i) else { return [] }; let g = groups[i], new = MenuEntry("New Set", icon: "plus") { [weak self] in self?.newSet() }
-    let uses = [MenuEntry("Show Layers That Use It", icon: "viewfinder", enabled: tally.map { $0.ofSet(g.id).onPages > 0 } ?? true) { [weak self] in self?.showUses(Swift.Set(g.items.map(\.id)), g.name) }, MenuEntry(g.library ? "Use This File's Variables Instead…" : "Use Another Set Instead…", icon: "arrow.triangle.swap", enabled: groups.count > 1 && !g.items.isEmpty) { [weak self] in self?.swap(i) }, MenuEntry("Compare With Another Set…", icon: "rectangle.split.2x1", enabled: groups.count > 1 && !g.items.isEmpty) { [weak self] in self?.compare(g.id) }, MenuEntry("Save as JSON…", icon: "square.and.arrow.up", enabled: !g.items.isEmpty) { [weak self] in self?.save([g.id], g.name) }]
+    guard groups.indices.contains(i) else { return [] }; let g = groups[i], new = MenuEntry("Create collection", icon: "plus") { [weak self] in self?.newSet() }
+    let uses = [MenuEntry("Show Layers That Use It", icon: "viewfinder", enabled: tally.map { $0.ofSet(g.id).onPages > 0 } ?? true) { [weak self] in self?.showUses(Swift.Set(g.items.map(\.id)), g.name) }, MenuEntry(g.library ? "Use This File's Variables Instead…" : "Use another collection instead…", icon: "arrow.triangle.swap", enabled: groups.count > 1 && !g.items.isEmpty) { [weak self] in self?.swap(i) }, MenuEntry("Compare with another collection…", icon: "rectangle.split.2x1", enabled: groups.count > 1 && !g.items.isEmpty) { [weak self] in self?.compare(g.id) }, MenuEntry("Save as JSON…", icon: "square.and.arrow.up", enabled: !g.items.isEmpty) { [weak self] in self?.save([g.id], g.name) }]
     guard !g.library else { return uses + [.separator, new] }; let own = groups.indices.filter { !groups[$0].library }, k = own.firstIndex(of: i) ?? 0
     func move(_ t: String, _ icon: String, _ to: Int, _ before: Int) -> MenuEntry { MenuEntry(t, icon: icon, enabled: own.indices.contains(to)) { [weak self] in guard let self else { return }; let b = own.indices.contains(before) ? self.groups[own[before]].id : nil; self.act { try $0.move(set: g.id, before: b) } } }
     return uses + [.separator, new, MenuEntry("Rename", icon: "pencil") { [weak self] in self?.renameSet(i) }, MenuEntry("Duplicate", icon: "plus.square.on.square") { [weak self] in self?.copySet(g.id) }, move("Move Up", "arrow.up", k - 1, k - 1), move("Move Down", "arrow.down", k + 1, k + 2), .separator,
@@ -253,7 +253,7 @@ final class VariableList: NSView {
     table.chosen = (v.id, table.chosen?.mode ?? -1); footer(); reveal(v.id); Spoken.say(v.name, table) }
 
   // MARK: For tests
-  var state: String { "\(groups.count) sets, \(groups.reduce(0) { $0 + $1.items.count }) variables, showing \(table.rows.count) rows, \(head.columns) columns, picked \(table.chosen != nil)" }
+  var state: String { "\(groups.count) collections, \(groups.reduce(0) { $0 + $1.items.count }) variables, showing \(table.rows.count) rows, \(head.columns) columns, picked \(table.chosen != nil)" }
   func pickFirst(_ mode: Int) -> GUID? { guard let r = table.rows.first(where: { !$0.head && cell($0, mode).color != nil && !cell($0, mode).link })?.item else { return nil }; table.chosen = (r.id, mode); footer(); return r.id }
   func search(_ s: String) { query = s; find.value = s; show() }
   func set(at i: Int) { open(i) }

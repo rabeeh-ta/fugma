@@ -17,7 +17,7 @@ extension Driver {
       let d = g.sync { g.scene.differences(n) }
       log += "copy: \(g.sync { g.scene.id(n) }) \(n.p.type ?? "") text=\(n.p.text?.debugDescription ?? "-") fill=\(n.p.fills?.first?.color ?? []) opacity=\(n.p.opacity ?? 1) visible=\(n.p.visible != false) radius=\(n.p.radii?.first ?? 0) differs: \(d.map { "\($0.layer)/\($0.what)" }.joined(separator: ", "))\n"
     case "do":            // do <menu title> : the item in the Component menu
-      if let m = NSApp.mainMenu?.items.compactMap(\.submenu).first(where: { $0.title == "Component" }), let i = m.items.firstIndex(where: { $0.title == String(line.dropFirst(3)) }) { m.performActionForItem(at: i) } else { log += "no such item\n" }
+      if let m = NSApp.mainMenu?.items.compactMap(\.submenu).first(where: { $0.title == "Object" }), let i = m.items.firstIndex(where: { $0.title == String(line.dropFirst(3)) }) { m.performActionForItem(at: i) } else { log += "no such item\n" }
     default: return false }
     return true
   }

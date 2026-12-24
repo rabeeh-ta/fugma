@@ -9,7 +9,7 @@ enum Access: String, CaseIterable {
   /// TERN_SETTINGS=<name> keeps test runs out of the person's own settings.
   private static let store = ProcessInfo.processInfo.environment["TERN_SETTINGS"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
   static var current: Access { get { store.string(forKey: "agentAccess").flatMap(Access.init) ?? .off } set { store.set(newValue.rawValue, forKey: "agentAccess") } }
-  static let refusal = "Agent access is off in \(appName), so nothing can be read or changed. Only the person can turn it on: in \(appName)'s menu bar, choose Agent Access, then Read only or Read and write. Ask them to do that, then try again."
+  static let refusal = "Agent access is off in \(appName), so nothing can be read or changed. Only the person can turn it on: in \(appName)'s menu bar, choose \(appName), Agent Access, then Read only or Read and write. Ask them to do that, then try again."
 }
 
 /// One agent in the file. Main thread only.

@@ -8,7 +8,7 @@ final class TextPanel: NSStackView {
   static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 16; s.color = [0.1, 0.1, 0.1, 1]; return s }()
   private static var families: [String] = [], loading = false
 
-  private(set) weak var editor: Editor?; private let node: Node?; private var model: TextModel, range: Range<Int>?
+  private(set) weak var editor: Editor?; private let node: Node?; private(set) var model: TextModel, range: Range<Int>?
   private let family = Dropdown(help: "Font"), style = Dropdown(help: "Font weight"), size = Field(icon: "textformat.size", range: 1...2000, help: "Font size")
   private let line = Field(icon: "arrow.up.and.down.text.horizontal", numeric: false, help: "Line height"), tracking = Field(icon: "arrow.left.and.right.text.vertical", numeric: false, help: "Letter spacing")
   private let across = Segmented([.init(icon: "text.alignleft", help: "Text align left"), .init(icon: "text.aligncenter", help: "Text align center"), .init(icon: "text.alignright", help: "Text align right")], help: "Horizontal alignment")

@@ -49,8 +49,8 @@ final class FileHead: NSStackView {
   func show(_ s: Session?) { name.name = s?.title ?? ""; folder.stringValue = s.map { $0.draft ? "Not saved yet" : $0.url.deletingLastPathComponent().lastPathComponent } ?? "" }
   private func menu() -> [MenuEntry] {
     let e = editor, b = e.browser, s = b.session, here = s.map { !$0.draft && FileManager.default.fileExists(atPath: $0.url.path) } ?? false
-    return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up", shortcut: "⇧⌘E") { e.export() }, MenuEntry("Export…") { e.helpers.exportPage() }, .separator,
-      MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet", shortcut: "⇧M") { e.modes.variables() }, .separator,
+    return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up") { e.export() }, MenuEntry("Export…") { e.helpers.exportPage() }, .separator,
+      MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet") { e.modes.variables() }, .separator,
       MenuEntry("New design file", shortcut: "⌘N") { e.newDesign() }, MenuEntry("Open…", shortcut: "⌘O") { e.browse() }, MenuEntry("Close Tab", shortcut: "⌘W") { b.closeTab() }] }
 }
 
@@ -58,7 +58,7 @@ extension Editor {
   /// The top of the panel on the right, which stays while the rest scrolls: who is here, Play, the main button, then the tabs and the zoom.
   func panelTop() -> NSStackView {
     let play = SplitButton("", icon: "play.fill", help: "Play the prototype (⇧Space)", entries: { [weak self] in [MenuEntry("Play Prototype", icon: "play.fill", shortcut: "⇧Space") { self?.browser.play() }, MenuEntry("Show Full Screen", icon: "rectangle.inset.filled", shortcut: "⌥⌘↩") { self?.browser.present() }] }) { [weak self] in self?.browser.play() }
-    let keep = Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file (⇧⌘E)") { [weak self] in guard let self else { return }; if own { save() } else { export() } }; keepButton = keep; showOwn()
+    let keep = Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file") { [weak self] in guard let self else { return }; if own { save() } else { export() } }; keepButton = keep; showOwn()
     let top = NSStackView(views: [agents.chips, NSView(), play, keep]); top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 0, right: 12); top.heightAnchor.constraint(equalToConstant: 40).isActive = true
     let line = NSView(); line.fill(UI.line); line.heightAnchor.constraint(equalToConstant: 1).isActive = true
     let all = NSStackView(views: [top, handover.head, line]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 0; for v in all.arrangedSubviews { v.widthAnchor.constraint(equalTo: all.widthAnchor).isActive = true }; return all }

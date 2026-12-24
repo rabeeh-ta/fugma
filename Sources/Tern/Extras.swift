@@ -103,7 +103,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   /// Under the items of the View menu.
   static func add(to bar: NSMenu, _ e: Editor) {
     guard let m = bar.items.first(where: { $0.submenu?.title == "View" })?.submenu else { return }; let x = e.extras; m.addItem(.separator())
-    for (t, a, k) in [("Annotations", #selector(Extras.flipNotes), ""), ("All annotations", #selector(Extras.flipList), ""), ("Layout guides", #selector(Extras.flipGrids), "g"), ("Rulers and Guides", #selector(Extras.flipRulers), "")] {
+    for (t, a, k) in [("Annotations", #selector(Extras.flipNotes), ""), ("All annotations", #selector(Extras.flipList), ""), ("Layout guides", #selector(Extras.flipGrids), "g"), ("Rulers", #selector(Extras.flipRulers), "")] {
       let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = .control; i.target = x; m.addItem(i) } }
   @objc func flipNotes() { flip(.notes) }
   @objc func flipGrids() { flip(.grids) }

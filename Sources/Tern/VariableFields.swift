@@ -4,7 +4,7 @@ import FigCodec
 /// The variable behind a number in the panel: its name, and how to choose another or let go.
 struct FieldVariable { var name: String?, about: Modes.About? = nil, choose: (NSView) -> Void, drop: () -> Void
   func entries(_ from: @escaping () -> NSView?) -> [MenuEntry] {
-    [MenuEntry(name == nil ? "Use a Variable…" : "Use Another Variable…", icon: "hexagon") { if let v = from() { DispatchQueue.main.async { choose(v) } } }] + (name.map { n in [MenuEntry("Let Go of “\(Self.short(n))”", icon: "xmark", run: drop)] } ?? []) }
+    [MenuEntry("Apply variable…", icon: "hexagon") { if let v = from() { DispatchQueue.main.async { choose(v) } } }] + (name.map { _ in [MenuEntry("Detach variable", icon: "xmark", run: drop)] } ?? []) }
   /// The last part of a name like "space/large".
   static func short(_ s: String) -> String { s.split(separator: "/").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? s }
 }
