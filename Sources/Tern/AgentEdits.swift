@@ -6,17 +6,23 @@ import FigCodec
 final class AgentEdits {
   static let readOnly = "\(appName) is set to Read only, so nothing was changed. Only the person can allow changes: in \(appName)'s menu bar, choose Agent Access, then Read and write."
   unowned let agents: Agents
-  private var editor: Editor { agents.editor }
+  var editor: Editor { agents.editor }
   /// Layers on pages the person isn't looking at. Dropped when they change page.
   private var others: [Int: Node] = [:], home: Node?
   init(_ a: Agents) { agents = a }
 
   /// A layer that changed, for bringing the window up to date. `along` are layers that moved with it, such as the frames around a text that got longer.
-  private struct Touch { let node: Node, page: Int; var list = false, along: [Node] = [] }
+  struct Touch { let node: Node, page: Int; var list = false, along: [Node] = [] }
+  /// Within one call: which edit is being made, the pictures by edit, and styles made in it or looked up.
+  var at = 0, photos: [Int: Photo] = [:], styles: [Int: SharedStyle] = [:], known: [String: SharedStyle]?
   /// The file changed under the layers kept here, so they are read again when needed.
   func forget() { others = [:] }
 
-  private static let verbs = ["reset_instance": "Reset", "detach_instance": "Detach", "set_property": "Property", "move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder"]
+  private static let verbs = ["reset_instance": "Reset", "detach_instance": "Detach", "set_property": "Property", "move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder",
+    "set_text_style": "Text", "set_gradient": "Gradient", "set_shadow": "Shadow", "set_image": "Image", "set_auto_layout": "Auto Layout", "set_layout_child": "Auto Layout", "make_component": "Create Component", "combine_variants": "Combine Variants", "create_instance": "Add Instance", "add_link": "Add Link", "remove_links": "Remove Links",
+    "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour"]
+  /// Tools whose layer later edits of a batch can point at.
+  private static let makers: Set<String> = ["create_layer", "duplicate_layer", "create_section", "create_instance", "make_component", "combine_variants", "detach_instance"]
   /// Adds or renames a page. The person stays where they are.
   private func pages(_ a: Agent, _ g: Engine, _ tool: String, _ args: JSON) -> Result<JSON, AgentRefusal> {
     editor.endTrial(); let s = g.scene, name = args["name"] as? String ?? ""; var made = -1
@@ -53,14 +59,16 @@ final class AgentEdits {
     if many { for (i, e) in list.enumerated() { guard let t = Tool.named[e.0], Tool.batchable.contains(e.0) else { throw AgentRefusal("Edit \(i) uses \(e.0.prefix(60)), which can't go in a batch. Nothing was changed.") }
       if e.1["file"] != nil { throw AgentRefusal("Edit \(i): pass file once, next to edits. Nothing was changed.") }
       if let p = problem(e.1, t.schema) { throw AgentRefusal("Edit \(i) (\(e.0)): \(p). Nothing was changed.") } } }
+    let pics = try pictures(list, many: many)
     let r: Result<JSON, AgentRefusal> = try change(g) { [self] in
       guard editor.engine === g else { return .failure(AgentRefusal("The person closed that file or switched to another. Nothing was changed.")) }
       guard Access.current == .write else { return .failure(AgentRefusal(Access.current == .off ? Access.refusal : Self.readOnly)) }     // it may have changed while waiting
+      photos = pics; styles = [:]; known = nil; defer { photos = [:]; styles = [:]; known = nil }
       return tool == "add_page" || tool == "rename_page" ? pages(a, g, tool, args) : apply(a, g, list, many: many) }
     return Wire.text(String(decoding: Wire.encode(try r.get()), as: UTF8.self))
   }
 
-  private struct Outcome { var node: Node?, page: Int, steps: [Touch], notes: [String] = [], gone = false }
+  struct Outcome { var node: Node?, page: Int, steps: [Touch], notes: [String] = [], gone = false, more: JSON = [:] }
 
   private func apply(_ a: Agent, _ g: Engine, _ list: [(String, JSON)], many: Bool) -> Result<JSON, AgentRefusal> {
     editor.endTrial()
@@ -68,19 +76,20 @@ final class AgentEdits {
     var steps: [Touch] = [], results: [JSON] = [], made: [Int: (Node, Int)] = [:], dirty = CGRect.null, touched: [(Node, Int)] = [], taken: Step?
     let failed = g.sync { () -> AgentRefusal? in
       // Everything together is one step. If a part of it fails, all of it goes back.
-      do { taken = try g.scene.recorded { for (i, e) in list.enumerated() {
+      do { taken = try g.scene.recorded(g.archive) { for (i, e) in list.enumerated() {
+          at = i
         do {
           let o = try one(g, e.0, e.1, made, &steps, &dirty)
-          if let n = o.node { if e.0 == "create_layer" || e.0 == "duplicate_layer" { made[i] = (n, o.page) }; if !o.gone { touched.append((n, o.page)) } }
+          if let n = o.node { if Self.makers.contains(e.0) { made[i] = (n, o.page) }; if !o.gone { touched.append((n, o.page)) } }
           var r: JSON = [:]
           if let n = o.node { r["id"] = g.scene.id(n); if o.gone { r["deleted"] = true } else { let t = n.p.transform ?? .identity, s = n.p.size ?? .zero; r["name"] = n.p.name ?? ""; r["x"] = tidy(t.tx); r["y"] = tidy(t.ty); r["width"] = tidy(s.width); r["height"] = tidy(s.height) } }
-          if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
+          r.merge(o.more) { $1 }; if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
           results.append(r)
         } catch {
           let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "\(appName) couldn't make this change (\(error))."
           throw AgentRefusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
       } } } catch { return error as? AgentRefusal ?? AgentRefusal("\(appName) couldn't make this change. Nothing was changed.") }
-      return nil }
+      if !dirty.isNull { dirty = g.painter.affected(dirty) }; return nil }
     if let failed { settle(steps, dirty); return .failure(failed) }
     if let taken, !taken.isEmpty {
       if steps.contains(where: { $0.page != editor.pageIndex }) { g.scene.loosen(taken) }
@@ -98,7 +107,8 @@ final class AgentEdits {
     while u.groupingLevel > 0 { u.endUndoGrouping() }
     u.groupsByEvent = false; u.beginUndoGrouping(); f(); u.endUndoGrouping(); u.groupsByEvent = true
   }
-  private func mark(_ n: Node, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex, n.p.type != "CANVAS" { let a = n.extent.applying(n.toPage); r = r.union(editor.engine?.painter.affected(a) ?? a) } }
+  /// The place a layer takes up has to be painted again. `apply` adds what glass over it blurs, once for all changes.
+  func mark(_ n: Node?, _ page: Int, _ r: inout CGRect) { if let n, page == editor.pageIndex, n.p.type != "CANVAS" { r = r.union(n.extent.applying(n.toPage)) } }
 
   // Bringing the window up to date without moving anything the person is using
   private var rows: [Node] = [], structure = false, waiting = false, stale = false
@@ -139,7 +149,7 @@ final class AgentEdits {
   }
 
   // Finding layers. Main thread, holding the document.
-  private func live(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool = false, inside: Bool = false) throws -> (Node, Int) {
+  func live(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool = false, inside: Bool = false) throws -> (Node, Int) {
     if id.hasPrefix("$") { guard let k = Int(id.dropFirst()), let n = made[k] else { throw AgentRefusal("\(id.prefix(20)) does not point to a layer made earlier in this batch.") }; return n }
     let steps = id.hasPrefix("I") ? id.dropFirst().split(separator: ";", omittingEmptySubsequences: false).map(String.init) : [id]
     if steps.count > 1, !view, !inside { throw AgentRefusal("Layer \(id.prefix(80)) is inside a component instance, so it can't be moved, resized, renamed, copied, reordered or deleted there. Change the main component, or the instance itself.") }
@@ -154,22 +164,15 @@ final class AgentEdits {
     return (n, page)
   }
   /// Tools that also work on layers inside an instance.
-  private static let insides: Set<String> = ["set_text", "set_fill", "set_stroke", "set_opacity", "set_visible", "set_corner_radius", "set_property", "reset_instance"]
-  private func hex(_ s: String) throws -> [CGFloat] {
+  static let insides: Set<String> = ["set_text_style", "set_gradient", "set_shadow", "set_image", "add_link", "remove_links", "apply_style", "set_text", "set_fill", "set_stroke", "set_opacity", "set_visible", "set_corner_radius", "set_property", "reset_instance"]
+  func hex(_ s: String) throws -> [CGFloat] {
     guard let c = ColorField.parse(s)?.usingColorSpace(.sRGB) else { throw AgentRefusal("\"\(s.prefix(30))\" is not a hex colour such as #1A73E8.") }; return [c.redComponent, c.greenComponent, c.blueComponent] }
 
   /// Makes one change. Steps are added as they happen, so a failure part way can be taken back.
   private func one(_ g: Engine, _ tool: String, _ a: JSON, _ made: [Int: (Node, Int)], _ steps: inout [Touch], _ dirty: inout CGRect) throws -> Outcome {
     let s = g.scene
     func num(_ k: String) -> CGFloat? { (a[k] as? NSNumber).map { CGFloat($0.doubleValue) } }
-    if tool == "create_layer" {
-      let here = Scene.name(s.guid(of: s.pages[editor.pageIndex])), (parent, page) = try live(g, a["parent"] as? String ?? here, made), kind = parent.p.type ?? ""
-      guard kind == "CANVAS" || ["FRAME", "SECTION"].contains(kind) && (parent.p.stack ?? 0) == 0 && parent.p.resizeToFit != true else { throw AgentRefusal("New layers can go on a page, or in a frame or section that isn't a group and doesn't use auto layout.") }
-      let type = a["type"] as? String ?? "", color = try (a["color"] as? String).map(hex), name = a["name"] as? String ?? ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
-      let n = try s.create(type == "RECTANGLE" ? "ROUNDED_RECTANGLE" : type, name: name, in: parent, frame: CGRect(x: num("x") ?? 0, y: num("y") ?? 0, width: num("width") ?? 100, height: num("height") ?? 100))
-      steps.append(Touch(node: n, page: page, list: true)); if let color { try s.edit(n, .paint(.fills, .color(0, color))) }
-      mark(n, page, &dirty); return Outcome(node: n, page: page, steps: steps)
-    }
+    if let o = try making(g, tool, a, made, &steps, &dirty) { return o }
     let (n, page) = try live(g, a["id"] as? String ?? "", made, inside: Self.insides.contains(tool)), t = n.p.transform ?? .identity, size = n.p.size ?? .zero, type = n.p.type ?? ""
     guard type != "CANVAS" else { throw AgentRefusal("That is a page, not a layer. A page can only be renamed, with rename_page.") }
     guard !s.isGone(n.index) else { throw AgentRefusal("That layer has been deleted.") }
