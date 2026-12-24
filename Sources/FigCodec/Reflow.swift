@@ -55,13 +55,17 @@ final class Reflow {
       let a = solver.solve(n, n.isGroup || n.hugs(0) ? nil : z.width, n.isGroup || n.hugs(1) ? nil : z.height)
       let same = abs(a.size.width - z.width) <= Self.slack && abs(a.size.height - z.height) <= Self.slack && a.shift == .zero
       // Its own size is as before, or nobody around it minds: this is as far as the change reaches.
-      if !same, let q = n.parent, orderly(q), q.isGroup || n.flows { add(q); continue }
+      if !same || pushes(n), let q = n.parent, orderly(q), q.isGroup || n.flows { add(q); continue }
       if a.shift != .zero { try scene.setTransform(n, CGAffineTransform(translationX: a.shift.x, y: a.shift.y).concatenating(n.p.transform ?? .identity), step) }
       if !same { try resize(n, a.size) }
       for s in a.seats ?? [] { try place(s) }
     }
     try finish()
   }
+  /// Whether a layer that fills needs another size for what is in it now, in a frame that is as large as its contents.
+  private func pushes(_ n: Node) -> Bool {
+    guard let q = n.parent, let z = n.p.size, (q.p.stack ?? 0) < 3 else { return false }
+    return [(z.width, z.height), (z.height, z.width)].enumerated().contains { d, s in q.hugs(d) && n.fills(d) && solver.grows(n, d, s.1).map { v in abs(v - s.0) > Self.slack && (v > s.0 || d == (q.p.stack ?? 0) - 1 || q.children.allSatisfy { !$0.flows || $0.fills(d) }) } == true } }
   /// Gives a layer another size. What is in it follows.
   func resize(_ n: Node, to z: CGSize) throws {
     let a = solver.solve(n, z.width, z.height); try resize(n, z); for s in a.seats ?? [] { try place(s) }; try finish(); solver.forget() }

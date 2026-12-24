@@ -268,13 +268,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if type == "SECTION" { drawSection(f, parent); return }
     if type == "STAR" || type == "REGULAR_POLYGON" { drawPoints(type == "STAR", f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
-    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: g.scene.numbered(name, near: parent), in: parent, frame: r); if type == "FRAME" { try g.scene.adopt(n) } }; return (s, [n]) }; tool()
+    land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: g.scene.numbered(name, near: parent), in: parent, frame: r); if type == "FRAME" { try g.scene.adopt(n) } }; return (s, [n]) }; tool()
   }
   /// Where a layer's contents show in the list: nil if they are folded away. The page itself is the top level.
   func shelf(_ p: Node) -> (item: Any?, Void)? { p === canvas.page ? (nil, ()) : layers.isItemExpanded(p) ? (p, ()) : nil }
+  /// Makes something new where the pointer was pressed. `at`: where, if that isn't the last place the canvas was asked about.
+  func land(in home: Node, at p: CGPoint? = nil, _ f: (Engine) throws -> (Step, [Node]?)) { let q = p ?? canvas.landed; act { g in try g.scene.landed(in: home, at: q) { try f(g) } } }
   func drawLine(_ arrow: Bool, _ a: CGPoint, _ b: CGPoint, _ parent: Node) {
     let down = parent.toPage.inverted(); tool()
-    act { g in var n: Node!; let name = g.scene.numbered(arrow ? "Arrow" : "Line", near: parent), s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none); try g.scene.edit(n, .rename(name)) }; return (s, [n]) } }
+    land(in: parent) { g in var n: Node!; let name = g.scene.numbered(arrow ? "Arrow" : "Line", near: parent), s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none); try g.scene.edit(n, .rename(name)) }; return (s, [n]) } }
   func key(_ e: NSEvent) -> Bool {
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
     if points?.key(e) == true || browser.key(e) || extras.key(e) || helpers.key(e) || hands.key(e) { return true }

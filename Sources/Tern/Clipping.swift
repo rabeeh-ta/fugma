@@ -16,13 +16,13 @@ extension Editor {
   func pasteWords(svg only: Bool = false, at spot: CGPoint? = nil) -> Bool {
     guard let page = canvas.page, let g = engine, let t = Share.board.string(forType: .string), t.contains(where: { !$0.isWhitespace }) else { return false }; let svg = SVGDrawing.isLikely(t); if only, !svg { return false }
     var into = page, c = spot ?? { let v = canvas.visiblePage; return CGPoint(x: v.midX, y: v.midY) }()
-    if spot == nil, picked.count == 1, let n = picked.first, g.scene.holds(n), !n.isGroup, g.scene.obstacle(into: n) == nil { into = n; let f = n.pageFrame; c = CGPoint(x: f.midX, y: f.midY) } else { into = canvas.container(c) ?? page }
-    if svg { act { g in let r = try g.scene.place(SVGDrawing(t), at: c, in: into); return (r.0, [r.1]) }; return true }
+    if spot == nil, picked.count == 1, let n = picked.first, g.scene.holds(n), !n.isGroup, g.scene.obstacle(into: n) == nil { into = n; let f = n.pageFrame; c = CGPoint(x: f.midX, y: f.midY) } else if let n = canvas.taker(c) { into = n } else { return true }
+    if svg { land(in: into, at: c) { g in let r = try g.scene.place(SVGDrawing(t), at: c, in: into); return (r.0, [r.1]) }; return true }
     guard t.utf8.count < 200_000 else { say(Refusal("That text is too long for one layer")); return true }
     var m = TextModel(); m.base = TextPanel.lastStyle; m.replace(0..<0, with: t.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines), style: 0)
     // Long lines wrap at a width that can be read.
     let long = t.split(whereSeparator: \.isNewline).map(\.count).max() ?? 0; if long > 80 { m.autoSize = 2; m.box = CGSize(width: 480, height: m.base.size * 1.2) } else { m.autoSize = 1 }
-    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: into, at: c.applying(into.toPage.inverted())); let z = n.p.size ?? .zero, o = n.p.transform ?? .identity
+    land(in: into, at: c) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: into, at: c.applying(into.toPage.inverted())); let z = n.p.size ?? .zero, o = n.p.transform ?? .identity
         if !g.scene.seated(n) { try g.scene.edit(n, .move(CGPoint(x: (o.tx - z.width / 2).rounded(), y: (o.ty - z.height / 2).rounded()))) } }; return (s, [n]) }
     return true }
 

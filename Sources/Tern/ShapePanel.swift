@@ -30,7 +30,7 @@ extension Editor {
     switch e.keyCode { case 32: joined(.union); case 1: joined(.subtract); case 34: joined(.intersect); case 14: joined(.exclude); case 3: flattenShapes(); default: return false }; return true }
 
   func drawPoints(_ star: Bool, _ f: CGRect, _ parent: Node) {
-    let r = f.applying(parent.toPage.inverted()); act { g in var n: Node!; let s = try g.scene.recorded { let name = g.scene.numbered(star ? "Star" : "Polygon", near: parent); n = try g.scene.create(star, in: parent, frame: r); try g.scene.edit(n, .rename(name)) }; return (s, [n]) }; tool() }
+    let r = f.applying(parent.toPage.inverted()); land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { let name = g.scene.numbered(star ? "Star" : "Polygon", near: parent); n = try g.scene.create(star, in: parent, frame: r); try g.scene.edit(n, .rename(name)) }; return (s, [n]) }; tool() }
 
   // MARK: Panel
   private func add(_ g: NSView) { extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }

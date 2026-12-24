@@ -34,6 +34,8 @@ public final class Solver {
   var touched = Set<ObjectIdentifier>()
   /// Stretched layers whose contents already stick out in the file. They don't push the frame around them open.
   private var spilling = Set<ObjectIdentifier>()
+  /// Layers that fill a frame as large as its contents, with a size in the file that doesn't come from what is in them. They keep it.
+  private var steady = Set<ObjectIdentifier>()
   /// Work everything out again. Only for tests.
   public var everything = false
   /// Leave frames alone whose places in the file Tern would not have arrived at.
@@ -138,6 +140,7 @@ public final class Solver {
     var g: [CGFloat?] = [nil, nil]; g[k.side ? 1 - d : d] = m; g[k.side ? d : 1 - d] = c; (k.w, k.h) = (g[0], g[1])
     k.size = solve(k.node, k.w, k.h).size; k.box = Self.box(k.node, k.size) }
   /// The size a filling layer would have if its contents decided along `e`. nil when its own size is the best answer.
+  func grows(_ n: Node, _ e: Int, _ other: CGFloat) -> CGFloat? { steady.contains(ObjectIdentifier(n)) ? nil : natural(n, e, other) }
   func natural(_ n: Node, _ e: Int, _ other: CGFloat) -> CGFloat? {
     let m = n.p.stack ?? 0; if spilling.contains(ObjectIdentifier(n)) { return nil }
     if n.p.type == "TEXT" { return e == 1 ? measure(n, other)?.height : nil }
@@ -164,7 +167,8 @@ public final class Solver {
       for i in kids.indices where !kids[i].fillMain || main == nil { size(&kids[i], main: d, nil, across(kids[i])) }
       if main == nil {
         // Filling layers count with what they need too.
-        if open == d { for i in kids.indices where kids[i].fillMain { let k = kids[i]; if let v = natural(k.node, k.side ? 1 - d : d, k.side ? k.size[d] : k.size[1 - d]) { size(&kids[i], main: d, v, across(k)) } } }
+        // So does one whose contents have changed: the frame around it grows and shrinks with them. Others keep the size they have.
+        if kids.contains(where: { $0.fillMain && (open == d || follows($0.node)) }) { for i in kids.indices where kids[i].fillMain && (open == d || follows(kids[i].node)) { let k = kids[i]; if let v = natural(k.node, k.side ? 1 - d : d, k.side ? k.size[d] : k.size[1 - d]) { size(&kids[i], main: d, v, across(k)) } } }
         let sum = kids.reduce(both[d] + (even ? 0 : gap) * CGFloat(kids.count - 1)) { $0 + $1.box.size[d] }, z = Self.clamp(sum, Self.limits(n, d))
         if near(z, sum) || !kids.contains(where: \.fillMain) { return }
         share(z - both[d], across) } else { share(room!, across) }
@@ -183,9 +187,9 @@ public final class Solver {
     arrange(cross)
     if cross == nil { let top = f?.alignCross == 3 && d == 0 ? kids.map { base($0) }.max()! : nil
       // A stretched layer counts with what its contents need, not with the size it was stretched to, so the frame can shrink again.
-      // If all of them are stretched, the frame keeps the size it has.
+      // If all of them are stretched, the frame keeps the size it has, unless what is in one of them changed.
       let own = kids.filter { !$0.fillCross }.map { k in k.box.size[1 - d] + (top == nil ? 0 : top! - base(k)) }.max()
-      func needs(_ k: Kid) -> CGFloat { let v = k.box.size[1 - d]; guard let own else { return v }; guard k.fillCross else { return own }
+      func needs(_ k: Kid) -> CGFloat { let v = k.box.size[1 - d]; guard let own else { return follows(k.node) ? natural(k.node, k.side ? d : 1 - d, k.side ? k.size[1 - d] : k.size[d]) ?? v : v }; guard k.fillCross else { return own }
         return v > own + 0.005 || touched.contains(ObjectIdentifier(k.node)) ? natural(k.node, k.side ? d : 1 - d, k.side ? k.size[1 - d] : k.size[d]) ?? v : v }
       cross = Self.clamp((kids.map(needs).max() ?? 0) + both[1 - d], Self.limits(n, 1 - d)); if kids.contains(where: \.fillCross) { arrange(cross) } }
     let sum = kids.reduce(0) { $0 + $1.box.size[d] }
@@ -245,7 +249,12 @@ public final class Solver {
     let id = ObjectIdentifier(n); if let t = trust[id] { return t }
     let ok = Solver.agrees(n); trust[id] = ok; if ok, let m = n.p.stack, m < 3, n.hugs(2 - m) { let d = m - 1
       for k in n.children where k.flows && k.fills(1 - d) && k.p.stack != nil && !Self.quarter(k) { let s = Solver(); s.careful = false; if let z = k.p.size, let v = s.natural(k, 1 - d, z[d]), v > z[1 - d] + Self.close { spilling.insert(ObjectIdentifier(k)) } } }
+    if ok, let m = n.p.stack, m < 3, let z = n.p.size { for d in 0...1 where n.hugs(d) && !(d == 0 && n.p.flow?.wrap == true) { let r = Self.limits(n, d)
+      for k in n.children where k.flows && k.fills(d) && k.p.stack != nil && !Self.quarter(k) { let s = Solver(); s.careful = false; s.enter = enter
+        if let q = k.p.size, let v = s.natural(k, d, q[1 - d]), !(abs(v - q[d]) <= Self.close || v > q[d] && z[d] >= r.upperBound - Self.close || v < q[d] && (z[d] <= r.lowerBound + Self.close || d != m - 1 && n.children.contains { $0 !== k && $0.flows && !$0.fills(d) })) { steady.insert(ObjectIdentifier(k)) } } } }
     if !ok { strangers.append(n) }; return ok }
+  /// Whether a layer that fills counts with what its contents need now.
+  private func follows(_ n: Node) -> Bool { touched.contains(ObjectIdentifier(n)) && !steady.contains(ObjectIdentifier(n)) }
   /// Remembers frames that were in order before a change, so they can be judged after it.
   func vouch(_ n: Node) { _ = trusts(n) }
   public static func agrees(_ n: Node) -> Bool { off(n) == nil }

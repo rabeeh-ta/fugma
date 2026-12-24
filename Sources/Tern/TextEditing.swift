@@ -14,9 +14,11 @@ final class TextEditing: NSView, NSTextInputClient {
   var selection: Range<Int> { min(from, to)..<max(from, to) }
 
   /// `first` is the text as it is in the file; `model` may already differ, for example by a font the user just chose.
+  /// Where the pointer was pressed for a new text.
+  private let pressed: CGPoint?
   init?(_ e: Editor, _ n: Node?, in p: Node, _ m: TextModel, first: TextModel, at base: CGAffineTransform) {
     guard let l = TextLayout(m) else { return nil }
-    editor = e; node = n; parent = p; model = m; self.first = first; self.base = base; size0 = n?.p.size ?? l.size; layout = l
+    pressed = e.canvas.landed; editor = e; node = n; parent = p; model = m; self.first = first; self.base = base; size0 = n?.p.size ?? l.size; layout = l
     super.init(frame: e.canvas.bounds); autoresizingMask = [.width, .height]; wantsLayer = true
     setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Text")
   }
@@ -38,7 +40,7 @@ final class TextEditing: NSView, NSTextInputClient {
     let e = editor, c = e.canvas; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
     e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
     if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
-    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted())) } else { e.fill(c.selected) }
+    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed) } else { e.fill(c.selected) }
     e.safety.changed()
     // The drawn letters stay until the canvas has caught up, so nothing flickers.
     if c.idle { removeFromSuperview() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.removeFromSuperview() } }
@@ -277,9 +279,9 @@ extension Editor {
     for g in groups { g.isHidden = g !== extra }
     inspector.clear(); clearPanel(); put(TextPanel(self, nil, m)); t.begin(at: nil)
   }
-  func addText(_ m: TextModel, in parent: Node, at o: CGPoint) {
+  func addText(_ m: TextModel, in parent: Node, at o: CGPoint, from p: CGPoint? = nil) {
     TextPanel.lastStyle = m.base
-    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
+    land(in: parent, at: p) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
   }
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {
