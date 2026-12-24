@@ -38,10 +38,6 @@ extension Scene {
     try put(n, ch); n.p.radii = r; n.p.fillGeo = nil; n.p.strokeGeo = nil; n.dirty() }
   /// A name given to a text by hand stays when the words change.
   public func nameText(_ n: Node, _ name: String) throws { if let r = recorder { note(n, r) }; try patch(n.index, ["name": encoded(text: name), "autoRename": Data([0])]); n.p.name = name; n.dirty() }
-  /// The colour around the screens of a page.
-  public func setPageColor(_ page: Node, _ c: [CGFloat]) throws {
-    guard page.p.type == "CANVAS" else { throw Refusal(message: "That isn't a page") }; if let r = recorder { note(page, r) }
-    let v = [c[0], c[1], c[2], 1]; try patch(page.index, ["backgroundColor": encoded(v[0], v[1], v[2], 1), "backgroundOpacity": encoded(1.0 as CGFloat), "backgroundEnabled": Data([1])]); page.p.background = v; page.dirty() }
 
   /// Fills a layer with a gradient, in place of fill `i`, or adds one. Points are parts of the layer's box. Without `to`, a radial one reaches the sides.
   public func setGradient(_ n: Node, _ i: Int, radial: Bool, from: CGPoint, to: CGPoint?, stops: [([CGFloat], CGFloat)]) throws {

@@ -36,7 +36,7 @@ final class Canvas: NSView {
   var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onShape: (String?) -> Void = { _ in }
   private var drawing: (start: CGPoint, parent: Node)?
   /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
-  weak var knobs: NSView?, arrows: LinkArrows?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
+  weak var handles: NSView?, knobs: NSView?, arrows: LinkArrows?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
   private var ruling: Bool { shape == "LINE" || shape == "ARROW" }
   private var panning = false; private(set) var space = false; var ghost: CGRect?
   /// Everything in view is sharp. Work on what lies around it does not count.
@@ -66,7 +66,7 @@ final class Canvas: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
   override func becomeFirstResponder() -> Bool { outline(true); return super.becomeFirstResponder() }
-  override func resignFirstResponder() -> Bool { outline(false); return super.resignFirstResponder() }
+  override func resignFirstResponder() -> Bool { arranger.zooming = false; outline(false); return super.resignFirstResponder() }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .layoutArea }
   override func accessibilityLabel() -> String? { "Design" }
@@ -206,8 +206,8 @@ final class Canvas: NSView {
     // Never wait for a drawing in progress just to show a hover outline.
     guard !hand, !space, shape == nil, only == nil, let g = engine else { return }
     let p = pagePoint(e), deep = e.modifierFlags.contains(.command); var n = names.hit(convert(e.locationInWindow, from: nil))
-    if n == nil { guard let found = g.glance({ find(p, deep: deep, $0) }) else { return }; n = found }
-    if n !== hovered { hover(n) }
+    if n == nil { guard let found = g.glance({ aimed(p, deep: deep, $0) }) else { return }; n = found }
+    if n !== hovered { hover(n) }; arranger.cursor(p, convert(e.locationInWindow, from: nil))
     measure(e.modifierFlags.contains(.option))
   }
   override func mouseExited(with e: NSEvent) { hover(nil); measure(false) }
@@ -242,7 +242,7 @@ final class Canvas: NSView {
     if let m = selected.map(menuFor) ?? emptyMenu() { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
   func drawSelection() {
-    defer { onOverlay(); knobs?.needsDisplay = true; arrows?.place() }
+    defer { onOverlay(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }
@@ -290,10 +290,14 @@ final class Canvas: NSView {
       guard let t = k.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); if CGRect(origin: .zero, size: k.p.size ?? .zero).contains(q) { best = k; go(k, q); return } } }
       if let r = page { go(r, p) }; return best } ?? page
   }
+  /// What a press picks: a neighbour of what is selected inside a group, or else the layer that `hit` finds. `deeper` goes one level into it.
+  private func aimed(_ p: CGPoint, deep: Bool, deeper: Bool = false, _ kids: (Node) -> [Node]) -> Node? {
+    if deep || !deeper && !selection.contains(where: \.isNested) { return find(p, deep: deep, kids) }; return find(p, deep: true, kids)?.reach(selection, deeper: deeper) }
+  func press(_ p: CGPoint, deep: Bool, deeper: Bool) -> Node? { engine?.peek { aimed(p, deep: deep, deeper: deeper, $0) } }
   func hit(_ p: CGPoint, deep: Bool) -> Node? { engine?.peek { find(p, deep: deep, $0) } }
   private func find(_ p: CGPoint, deep: Bool, _ kids: (Node) -> [Node]) -> Node? {
     func go(_ n: Node, _ p: CGPoint) -> Node? {
-      guard n.p.visible != false, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
+      guard n.p.visible != false, n.p.pinned != true, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
       // A line has no height, so a press close to it counts.
       let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = (n.p.type == "LINE" ? box.insetBy(dx: -near, dy: -near) : box).contains(q)
       if n.clips && !inside { return nil }
@@ -312,7 +316,7 @@ final class Canvas: NSView {
     if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = container(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount > 1 { selected = title; onSelect(title); fit(title.pageFrame); return }     // twice on a name goes there
-    if title == nil, e.clickCount == 2, let n = hit(p, deep: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
+    if title == nil, e.clickCount == 2, let n = press(p, deep: e.modifierFlags.contains(.command), deeper: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
     if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
     arranger.down(e, p, on: title)
   }
@@ -324,6 +328,7 @@ final class Canvas: NSView {
   override func otherMouseUp(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseUp(with: e); return }; wheeling = false; NSCursor.pop(); window?.invalidateCursorRects(for: self) }
   override func mouseDragged(with e: NSEvent) {
     if panning { pan(e); return }
+    if space, let w = drawing { drawing = (CGPoint(x: w.start.x + (e.deltaX / zoom).rounded(), y: w.start.y + (e.deltaY / zoom).rounded()), w.parent) }     // Space moves what is being drawn
     if let w = drawing {
       let p = arranger.corner(pagePoint(e), free: e.modifierFlags.contains(.control) || e.modifierFlags.contains(.shift))
       if ruling { rule = (w.start, e.modifierFlags.contains(.shift) ? Editor.straight(w.start, p) : p); drawSelection(); return }
@@ -366,7 +371,7 @@ final class Canvas: NSView {
     case 19 where e.modifierFlags.contains(.shift): if let f = selectionFrame { fit(f) }
     default: super.keyDown(with: e) }
   }
-  override func keyUp(with e: NSEvent) { if e.keyCode == 49 { space = false; NSCursor.arrow.set() } else { super.keyUp(with: e) } }
+  override func keyUp(with e: NSEvent) { if e.keyCode == 6 { arranger.zooming = false };  if e.keyCode == 49 { space = false; NSCursor.arrow.set() } else { super.keyUp(with: e) } }
 }
 
 extension Canvas {
