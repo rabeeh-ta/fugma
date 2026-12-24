@@ -13,6 +13,19 @@
 | 🔨 | Half done |
 | ⬜ | Not started |
 
+## Build on your own Mac, then push
+
+Always in this order. Don't count on GitHub to find a mistake first: it often has no free Mac.
+
+1. `tools/check.sh` finds compile errors.
+2. `./build-app.sh` builds the app. Open `build/Fugma.app` and try the change by hand.
+3. `TERN_FONTS=<folder> tools/test.sh` must end with `ALL 21 PASSED`. The fonts are named in `CLAUDE.md`.
+4. Update this file, commit, push `main`.
+
+After a push GitHub builds it once more. A red X that says "The job was not acquired by Runner" means no Mac was free, not that the code is wrong: open Actions and press Re-run jobs. On 24 December this happened to the handover version twice, so it has **not been built on GitHub yet**. It was built on a Mac and passed all 21 tests.
+
+New versions for users are still built and signed by GitHub, because only GitHub has the signing key. Wait for a green build before releasing one.
+
 ## Start here: the next jobs, in this order
 
 1. ⬜ **Look at the new layout beside Figma**, part by part, in light and dark, in a small window. The questions to settle in Figma are numbered at the top of `handover/PLACES.md`.

@@ -49,7 +49,8 @@ Apple silicon, macOS 15, Command Line Tools with Swift 6.1 (no Xcode needed), `b
 
 ## Git and publishing
 - The repository is public. Never put names, texts, pictures or paths from private designs into source, tests, notes or commit messages, and no private email address.
-- **Every push to `main`** is built by GitHub (`.github/workflows/build.yml`) to see that it still compiles. It publishes nothing. If that check says "cancelled" with no steps, GitHub had no Mac free: run it again.
+- **Before every push, build and test on your own Mac:** `tools/check.sh`, `./build-app.sh`, try it by hand, `tools/test.sh` with all tests passed. GitHub often has no free Mac, so its check may come late or not at all.
+- **Every push to `main`** is built by GitHub (`.github/workflows/build.yml`) to see that it still compiles. It publishes nothing. If that check says "cancelled", or "The job was not acquired by Runner", GitHub had no Mac free: run it again.
 - **A new version** goes to everyone, because installed apps update themselves from the latest release. So only when the owner says so, with all tests passed and a round by hand:
   1. Set the same version in `build-app.sh` (`CFBundleShortVersionString`) and in the first line of `release/notes.md` (`# Fugma 0.4`), and write what is new under it.
   2. Commit, push `main`, then push the tag: `git tag v0.4 && git push origin v0.4`.
