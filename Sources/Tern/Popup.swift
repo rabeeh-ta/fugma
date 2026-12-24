@@ -27,7 +27,7 @@ final class Popup: NSPanel {
     guard let w = view.window else { return nil }
     let base = current.flatMap { $0 === w ? $0 : nil }; if base == nil { closeAll() }; Tooltip.hide()
     let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.under = base; p.onClose = onClose; p.isBeside = side == .right
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = content.appearance ?? view.effectiveAppearance; p.host = w; p.under = base; p.onClose = onClose; p.isBeside = side == .right
     let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s; p.setAccessibilityRole(.window); p.setAccessibilitySubrole(.floatingWindow)
     p.local = view.convert(rect, to: nil); p.place(size, side)
     if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
@@ -81,15 +81,15 @@ final class TitledPanel: NSView {
   override func accessibilityRole() -> NSAccessibility.Role? { .group }
   override var isFlipped: Bool { true }
   init(_ title: String, _ body: NSView) {
-    let top: CGFloat = 38; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top - 2)); setAccessibilityLabel(title)
-    let t = NSTextField(labelWithString: title); t.font = .systemFont(ofSize: 12, weight: .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 10, y: 11, width: frame.width - 60, height: 16); addSubview(t)
-    let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { Popup.current?.close() }; x.frame = NSRect(x: frame.width - 32, y: 8, width: 22, height: 22); addSubview(x)
-    body.frame.origin = NSPoint(x: 0, y: top - 2); addSubview(body)
+    let top: CGFloat = 40; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top)); setAccessibilityLabel(title)
+    let t = NSTextField(labelWithString: title); t.font = UI.font(11, .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 14, y: 12, width: frame.width - 60, height: 16); addSubview(t)
+    let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { Popup.current?.close() }; x.frame = NSRect(x: frame.width - 32, y: 8, width: 24, height: 24); addSubview(x)
+    body.frame.origin = NSPoint(x: 0, y: top); addSubview(body)
   }
   required init?(coder: NSCoder) { nil }
-  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 1, y: 37, width: bounds.width - 2, height: 1).fill() }
+  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 1, y: 39, width: bounds.width - 2, height: 1).fill() }
   override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v is NSTextField && (v?.superview === self) ? self : v }
-  override func mouseDown(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); from = p.y < 38 ? e.locationInWindow : nil }
+  override func mouseDown(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); from = p.y < 40 ? e.locationInWindow : nil }
   override func mouseDragged(with e: NSEvent) {
     guard let f = from, let w = window as? Popup else { return }
     w.setFrameOrigin(w.inside(NSPoint(x: w.frame.minX + e.locationInWindow.x - f.x, y: w.frame.minY + e.locationInWindow.y - f.y)))
@@ -97,12 +97,12 @@ final class TitledPanel: NSView {
   override func mouseUp(with e: NSEvent) { from = nil }
 }
 
-/// Rounded popover background with a hairline edge.
+/// The ground of everything that floats: dark under a menu, the color of the panels under anything else.
 final class Surface: NSView {
   override var isFlipped: Bool { true }
   override func draw(_ r: NSRect) {
-    let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
-    UI.popover.setFill(); p.fill(); UI.popoverEdge.setStroke(); p.stroke()
+    let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.big, yRadius: UI.big), menu = subviews.contains { ($0 as? MenuList)?.isDark == true }
+    (menu ? UI.menu : UI.popover).setFill(); p.fill(); (menu ? UI.menuEdge : UI.popoverEdge).setStroke(); p.stroke()
   }
 }
 
@@ -116,25 +116,28 @@ struct MenuEntry {
   static let separator = MenuEntry(kind: .separator, "")
   static func header(_ t: String) -> MenuEntry { MenuEntry(kind: .header, t) }
   var usable: Bool { kind == .item && enabled }
-  var height: CGFloat { kind == .separator ? 9 : kind == .header ? 24 : 26 }
+  var height: CGFloat { kind == .separator ? 17 : 24 }
 }
 
 /// The list inside every menu. Arrows, Home, End, Return, Escape and type to select, or a search box for long lists.
 final class MenuList: NSView, NSTextFieldDelegate {
   let rows = MenuRows(), all: [MenuEntry], input: NSTextField?
+  /// Menus are dark. A list to search in is a small window of its own and looks like the panels.
+  var isDark: Bool { input == nil }
   private let scroll = PanelScroll()
   override var isFlipped: Bool { true }
-  init(_ entries: [MenuEntry], search: Bool = false, minWidth: CGFloat = 160, maxHeight: CGFloat = 420) {
-    all = entries; input = search ? NSTextField() : nil; super.init(frame: .zero)
+  init(_ entries: [MenuEntry], search: Bool = false, minWidth: CGFloat = 160, maxHeight: CGFloat? = nil) {
+    all = entries; input = search ? NSTextField() : nil; super.init(frame: .zero); let maxHeight = maxHeight ?? (search ? 440 : 720)
+    if !search { appearance = NSAppearance(named: .darkAqua) }; rows.dark = !search
     rows.entries = entries; rows.hot = entries.firstIndex { $0.checked && $0.usable }
     let w = min(max(minWidth, rows.wanted), 340), h = cut(maxHeight)
     frame = NSRect(x: 0, y: 0, width: w, height: h)
     scroll.frame = NSRect(x: 1, y: top, width: w - 2, height: h - top - 1); scroll.autoresizingMask = [.width, .height]; scroll.drawsBackground = false; scroll.hasVerticalScroller = h < top + rows.total; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
     rows.frame = NSRect(x: 0, y: 0, width: w - 2, height: rows.total); rows.autoresizingMask = [.width]; scroll.documentView = rows; addSubview(scroll)
     if let f = input {
-      f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none; f.font = .systemFont(ofSize: 12); f.textColor = UI.ink; f.delegate = self; f.cell?.isScrollable = true; f.cell?.wraps = false
-      f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search"); f.cell?.setAccessibilityLabel("Search")
-      f.frame = NSRect(x: 30, y: 12, width: w - 42, height: 17); f.autoresizingMask = [.width]; addSubview(f)
+      f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none; f.font = UI.font(11); f.textColor = UI.ink; f.delegate = self; f.cell?.isScrollable = true; f.cell?.wraps = false
+      f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: UI.font(11), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search"); f.cell?.setAccessibilityLabel("Search")
+      f.frame = NSRect(x: 34, y: 12, width: w - 46, height: 16); f.autoresizingMask = [.width]; addSubview(f)
     }
     showHot()
   }
@@ -146,7 +149,7 @@ final class MenuList: NSView, NSTextFieldDelegate {
   func showHot() { if let h = rows.hot { rows.scrollToVisible(rows.rect(h).insetBy(dx: 0, dy: -6)) } }
   override func draw(_ r: NSRect) {
     guard input != nil else { return }
-    if let m = UI.symbol("magnifyingglass", 11, UI.dim) { m.paint(in: NSRect(x: 10, y: 12, width: 16, height: 17)) }
+    if let m = UI.symbol("magnifyingglass", 11, UI.dim) { m.paint(in: NSRect(x: 12, y: 8, width: 24, height: 24)) }
     UI.line.setFill(); NSRect(x: 1, y: 40, width: bounds.width - 2, height: 1).fill()
   }
   func filter(_ q: String) {
@@ -178,6 +181,7 @@ final class MenuList: NSView, NSTextFieldDelegate {
 final class MenuRows: NSView {
   var entries: [MenuEntry] = [] { didSet { measure(); needsDisplay = true } }
   var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
+  var dark = true
   /// The row whose own menu is open beside it.
   private weak var beside: Popup?; private var opened: Int?
   private var tops: [CGFloat] = [], typed = "", typedAt = Date.distantPast, iconed = false, marked = false
@@ -185,34 +189,35 @@ final class MenuRows: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
   private func measure() {
-    var y: CGFloat = 5; tops = entries.map { let t = y; y += $0.height; return t }; total = (entries.isEmpty ? 31 : y) + 5
+    var y: CGFloat = 8; tops = entries.map { let t = y; y += $0.height; return t }; total = (entries.isEmpty ? 32 : y) + 8
     iconed = entries.contains { $0.icon != nil || $0.swatch != nil }; marked = entries.contains { $0.checked }
     // Width from character counts first, so a very long list only measures its longest titles.
     let long = entries.sorted { $0.title.count + $0.shortcut.count > $1.title.count + $1.shortcut.count }.prefix(12)
-    wanted = ceil(long.map { NSAttributedString(string: $0.title, attributes: [.font: NSFont.systemFont(ofSize: 12)]).size().width + ($0.more.isEmpty ? 0 : 24) + ($0.shortcut.isEmpty ? 0 : 24 + NSAttributedString(string: $0.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11)]).size().width) }.max() ?? 0) + lead + 24
+    wanted = ceil(long.map { NSAttributedString(string: $0.title, attributes: [.font: UI.font(11)]).size().width + ($0.more.isEmpty ? 0 : 24) + ($0.shortcut.isEmpty ? 0 : 24 + NSAttributedString(string: $0.shortcut, attributes: [.font: UI.font(11)]).size().width) }.max() ?? 0) + lead + 18
   }
-  private var lead: CGFloat { 14 + (marked ? 18 : 0) + (iconed ? 22 : 0) }
-  func rect(_ i: Int) -> NSRect { NSRect(x: 5, y: tops[i], width: bounds.width - 10, height: entries[i].height) }
-  func half(_ h: CGFloat) -> CGFloat { entries.indices.last { entries[$0].kind == .item && tops[$0] + 13 <= h }.map { tops[$0] + 13 } ?? h }
+  private var lead: CGFloat { 16 + (marked ? 16 : 0) + (iconed ? 24 : 0) }
+  func rect(_ i: Int) -> NSRect { NSRect(x: 7, y: tops[i], width: bounds.width - 14, height: entries[i].height) }
+  func half(_ h: CGFloat) -> CGFloat { entries.indices.last { entries[$0].kind == .item && tops[$0] + 12 <= h }.map { tops[$0] + 12 } ?? h }
   func row(at p: NSPoint) -> Int? { guard p.x >= 0, p.x <= bounds.width else { return nil }; return entries.indices.first { p.y >= tops[$0] && p.y < tops[$0] + entries[$0].height && entries[$0].usable } }
   override func draw(_ r: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail
-    if entries.isEmpty { NSAttributedString(string: "No matches", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]).draw(at: NSPoint(x: 14, y: 11)); return }
+    if entries.isEmpty { NSAttributedString(string: "No matches", attributes: [.font: UI.font(11), .foregroundColor: UI.dim]).draw(at: NSPoint(x: 15, y: 13)); return }
     for (i, e) in entries.enumerated() {
       let q = rect(i); guard q.intersects(r) else { continue }
-      if e.kind == .separator { UI.line.setFill(); NSRect(x: 0, y: q.midY.rounded(.down), width: bounds.width, height: 1).fill(); continue }
-      if e.kind == .header { NSAttributedString(string: e.title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: q.minY + 6, width: bounds.width - 28, height: 15)); continue }
-      if i == hot { UI.tint.setFill(); NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill() }
-      let ink = !e.enabled ? UI.faint : e.destructive ? UI.danger : UI.ink; var x: CGFloat = 14
-      if marked { if e.checked { UI.symbol("checkmark", 10, UI.accent)?.paint(in: NSRect(x: 11, y: q.minY, width: 14, height: q.height)) }; x += 18 }
-      if iconed { if let n = e.icon { UI.symbol(n, 12, !e.enabled || e.destructive ? ink : UI.dim)?.paint(in: NSRect(x: x - 2, y: q.minY, width: 18, height: q.height)) } else if let c = e.swatch { let b = NSRect(x: x, y: q.midY - 7, width: 14, height: 14), o = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5); Checker.draw(under: c, o, b); c.setFill(); o.fill(); UI.lineHover.setStroke(); o.stroke() }; x += 22 }
-      var right = bounds.width - 14
+      if e.kind == .separator { (dark ? UI.menuLine : UI.line).setFill(); NSRect(x: dark ? 7 : 0, y: q.midY.rounded(.down), width: bounds.width - (dark ? 14 : 0), height: 1).fill(); continue }
+      if e.kind == .header { NSAttributedString(string: e.title, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 15, y: q.minY + 5, width: bounds.width - 30, height: 15)); continue }
+      if i == hot { (dark ? UI.menuHot : UI.raised).setFill(); NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill() }
+      // On the blue row everything is white.
+      let lit = dark && i == hot, ink = !e.enabled ? UI.faint : lit ? UI.onAccent : UI.ink, quiet = !e.enabled ? UI.faint : lit ? UI.onAccent : UI.dim; var x: CGFloat = 15
+      if marked { if e.checked { UI.symbol("checkmark", 10, ink)?.paint(in: NSRect(x: 7, y: q.minY, width: 24, height: q.height)) }; x += 16 }
+      if iconed { if let n = e.icon { UI.symbol(n, 12, ink)?.paint(in: NSRect(x: x - 4, y: q.minY, width: 24, height: q.height)) } else if let c = e.swatch { let b = NSRect(x: x, y: q.midY - 7, width: 14, height: 14), o = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5); Checker.draw(under: c, o, b); c.setFill(); o.fill(); UI.lineHover.setStroke(); o.stroke() }; x += 24 }
+      var right = bounds.width - 15
       if e.starred != nil { if e.star || i == hot { UI.symbol(e.star ? "star.fill" : "star", 10, e.star ? UI.accent : UI.dim)?.paint(in: starred(i)) }; right -= 20 }
-      if !e.more.isEmpty { UI.symbol("chevron.right", 9, e.enabled ? UI.dim : UI.faint)?.paint(in: NSRect(x: bounds.width - 24, y: q.minY, width: 12, height: q.height)); right -= 20 }
-      if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: e.enabled ? UI.dim : UI.faint]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
-      let font = e.face.map { FontList.face($0, e.checked) } ?? NSFont.systemFont(ofSize: 12, weight: e.checked ? .medium : .regular)
+      if !e.more.isEmpty { UI.symbol("chevron.right", 9, ink)?.paint(in: NSRect(x: bounds.width - 31, y: q.minY, width: 24, height: q.height)); right -= 20 }
+      if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: UI.font(11), .foregroundColor: quiet]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
+      let font = e.face.map { FontList.face($0, e.checked) } ?? UI.font(11)
       if e.face != nil { let s = NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink]), l = CTLineCreateWithAttributedString(s), c = NSGraphicsContext.current!.cgContext; c.saveGState(); c.clip(to: CGRect(x: x, y: q.minY, width: max(0, right - x), height: q.height)); c.textMatrix = CGAffineTransform(scaleX: 1, y: -1); c.textPosition = CGPoint(x: x, y: q.midY + 4.5); CTLineDraw(l, c); c.restoreGState(); continue }
-      NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5.5, width: max(0, right - x), height: 16))
+      NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5, width: max(0, right - x), height: 15))
     }
   }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }

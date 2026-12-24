@@ -86,8 +86,8 @@ final class CommandPanel: NSView, NSTextFieldDelegate {
   override var isFlipped: Bool { true }
   init(_ l: [Command], recent: [String], height: CGFloat) {
     all = l; self.recent = recent; super.init(frame: NSRect(x: 0, y: 0, width: Self.wide, height: height)); let ask = "Type what you want to do, or a page"
-    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = .systemFont(ofSize: 15); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
-    input.placeholderAttributedString = NSAttributedString(string: ask, attributes: [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: UI.dim]); input.setAccessibilityLabel(ask); input.cell?.setAccessibilityLabel(ask)
+    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(13); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
+    input.placeholderAttributedString = NSAttributedString(string: ask, attributes: [.font: UI.font(13), .foregroundColor: UI.dim]); input.setAccessibilityLabel(ask); input.cell?.setAccessibilityLabel(ask)
     input.frame = NSRect(x: 42, y: 13, width: Self.wide - 56, height: 22); addSubview(input); box.frame = NSRect(x: 1, y: 49, width: Self.wide - 2, height: height - 51); addSubview(box)
     let b = box.list; b.sticky = true; b.rowHeight = 30; b.name = "Actions"; b.make = { [weak self] in self?.row($0) ?? QuickRow() }; b.act = { [weak self] in self?.act($0) }
     filter() }

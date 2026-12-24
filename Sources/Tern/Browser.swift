@@ -6,17 +6,17 @@ final class Shell: NSView {
   var drop: ([URL]) -> Void = { _ in }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { s.designs.isEmpty ? [] : .copy }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool { let l = s.designs; drop(l); return !l.isEmpty }
-  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!, gear: Button!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
-  init(home run: @escaping () -> Void, settings: @escaping () -> Void, renew: @escaping () -> Void) {
-    super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs", run: run); gear = Button("", icon: "gearshape", .ghost, help: "Settings (⌘,)", run: settings)
-    update = Button("Update", .primary, size: .compact, help: "Get the new version", run: renew); update.isHidden = true; ends = NSStackView(views: [update, gear]); ends.spacing = 10
+  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
+  init(home run: @escaping () -> Void, renew: @escaping () -> Void) {
+    super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = Button("", icon: "house", .ghost, help: "Back to files", run: run)
+    update = Button("Update", .primary, size: .compact, help: "Get the new version", run: renew); update.isHidden = true; ends = NSStackView(views: [update]); ends.spacing = 10
     for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     for v in [home, tabs, ends] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
     tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .init(400);     // weaker than the window's own size, so many tabs shrink instead of making the window wider
      lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), tall,
       content.topAnchor.constraint(equalTo: bar.bottomAnchor), content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
-      lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.centerYAnchor.constraint(equalTo: bar.centerYAnchor), wide, ends.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), ends.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: ends.leadingAnchor, constant: -12)])
+      lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.topAnchor.constraint(equalTo: bar.topAnchor), tabs.bottomAnchor.constraint(equalTo: bar.bottomAnchor), wide, ends.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), ends.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: ends.leadingAnchor, constant: -12)])
   }
   required init?(coder: NSCoder) { nil }
   func show(_ v: NSView) { guard v.superview !== content else { return }; content.subviews.forEach { $0.removeFromSuperview() }; v.frame = content.bounds; v.autoresizingMask = [.width, .height]; v.translatesAutoresizingMaskIntoConstraints = true; content.addSubview(v) }
@@ -30,7 +30,7 @@ final class Shell: NSView {
 final class Browser: NSObject {
   unowned let editor: Editor
   private(set) var sessions: [Session] = [], session: Session?
-  private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, settings: { [weak self] in self?.openSettings() }, renew: { [weak self] in self?.editor.updates.press() })
+  private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, renew: { [weak self] in self?.editor.updates.press() })
   private var closed: [URL] = [], sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
   let library = LibraryView(), mode = Segmented([.init("Layers"), .init("Components"), .init("Styles")], index: 0, help: "What the panel lists"); private var layerViews: [NSView] = []
   weak var player: Player?; private(set) lazy var resting = Resting(self)
@@ -55,8 +55,13 @@ final class Browser: NSObject {
   func show(_ v: NSView) { if editor.window.contentView !== shell { shell.frame = editor.window.contentView?.bounds ?? .zero; editor.window.contentView = shell }; shell.show(v); shell.layoutSubtreeIfNeeded() }
   /// Called once, when the editor has built its panels. `panels` disappear when panels are hidden.
   func install(_ panels: [NSView]) { sides = panels }
-  /// The left panel under the page list: a switch, then either the layer list or the library.
-  func leftPanel(_ layers: [NSView]) -> [NSView] { layerViews = layers; library.isHidden = true; return [mode] + layers + [library] }
+  /// The left panel below the name of the file: the pages and layers, or the components. `mode` says which; the bar at the far left switches it.
+  func leftPanel(_ file: [NSView]) -> [NSView] { layerViews = file; library.isHidden = true; return file + [library] }
+  /// 0 for pages and layers, 1 for components, 2 for styles and variables.
+  func look(_ i: Int) { guard editor.ready, showing == nil else { return }; if editor.modes.list != nil { editor.modes.variables() }; wide(); mode.index = i; pickMode(i) }
+  @objc func lookFile() { look(0) }
+  @objc func lookAssets() { look(1) }
+  @objc func lookStyles() { look(2) }
 
   // Tabs
   func showTabs() {
@@ -80,7 +85,8 @@ final class Browser: NSObject {
   @objc func openSettings() { settingsSheet() }
   func settingsSheet(updating: Bool = false) {
     guard showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { if updating { return }; Popup.current?.close(); return }
-    let s = SettingsSheet(editor), g = shell.gear!; g.pressed = true; Popup.show(TitledPanel("Settings", s), from: NSRect(x: g.bounds.maxX - s.frame.width, y: 0, width: s.frame.width, height: g.bounds.height), in: g, focus: s) { [weak g] in g?.pressed = false } }
+    guard let r = editor.window.contentView else { return }; let s = SettingsSheet(editor), v = TitledPanel("Settings", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
+    Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s) }
 
   func open(_ u: URL) {
     let u = u.standardizedFileURL
@@ -281,7 +287,7 @@ final class Browser: NSObject {
   }
 
   // Library
-  private func pickMode(_ i: Int) { layerViews.forEach { $0.isHidden = i != 0 }; library.isHidden = i == 0; if i > 0 { library.mode = i == 1 ? .components : .styles }; showLibrary() }
+  private func pickMode(_ i: Int) { layerViews.forEach { $0.isHidden = i != 0 }; library.isHidden = i == 0; if i > 0 { library.mode = i == 1 ? .components : .styles }; showLibrary(); editor.rail.update() }
   func refreshLibrary() { showLibrary() }
   private func showLibrary() {
     guard (mode.index ?? 0) > 0, let s = session, let g = editor.engine else { return }
@@ -301,8 +307,8 @@ final class Browser: NSObject {
     // They slide past the edge at their full size, so nothing inside them has to be laid out or drawn again.
     // Small: only the tools, and the properties while something is selected.
     let on = sides.indices.map { panels && (!slim || $0 == 0 || $0 != 1 && $0 != 3 && $0 < 5 && editor.canvas.selected != nil) }
-    for (i, v) in sides.enumerated() { v.isHidden = !on[i] }
-    if sides.count > 2, let r = editor.root { for (i, a, d) in [(1, NSLayoutConstraint.Attribute.leading, -editor.leftWide.constant - 1), (2, .trailing, editor.rightWide.constant + 1)] {
+    for (i, v) in sides.enumerated() { v.isHidden = !on[i] }; editor.slimHead.update()
+    if sides.count > 2, let r = editor.root { for (i, a, d) in [(1, NSLayoutConstraint.Attribute.leading, -editor.leftWide.constant - Rail.wide - 1), (2, .trailing, editor.rightWide.constant + 1)] {
       r.constraints.first { $0.firstItem === sides[i] && $0.firstAttribute == a && $0.secondItem === r }?.constant = on[i] ? 0 : d } }
     shell.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
   }
@@ -310,7 +316,7 @@ final class Browser: NSObject {
     if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press ⌘\\ to bring them back.", .info, in: r) } else { Toast.clear() } }
   /// The design with as little as possible around it: the lists go, and the properties come with a selection.
   @objc func toggleSlim() { guard editor.ready, showing == nil else { return }; slim.toggle(); panelsHidden = false; frame(panels: true, strip: true); editor.window.makeFirstResponder(editor.canvas)
-    if slim, let r = editor.root { Toast.show("Small panels. Press ⇧⌘\\ to bring them back.", .info, in: r) } else { Toast.clear() } }
+    Toast.clear() }
   /// Brings everything back, for what needs the panels.
   func wide() { guard slim || panelsHidden else { return }; slim = false; panelsHidden = false; frame(panels: true, strip: true) }
   /// After a new selection. The canvas doesn't change size under a finger that is still dragging.
@@ -333,6 +339,7 @@ final class Browser: NSObject {
     case 48 where f == .control: nextTab(); return true
     case 48 where f == [.control, .shift]: previousTab(); return true
     default: break }
+    if f == .option, let i = [18: 0, 19: 1][Int(e.keyCode)] { look(i); return true }
     if f.isEmpty || f == .shift { if c.lowercased() == "n" { screen(f == .shift ? -1 : 1); return true }; }
     if f == [.control, .shift], e.keyCode == 44 { shortcuts(); return true }
     return false
@@ -344,7 +351,7 @@ final class Browser: NSObject {
     case #selector(pickTab(_:)): return i.tag == 9 ? !sessions.isEmpty : sessions.indices.contains(i.tag - 1)
     case #selector(nextTab), #selector(previousTab): return sessions.count > 1 || session == nil && !sessions.isEmpty
     case #selector(reopenTab): return !closed.isEmpty
-    case #selector(searchFile), #selector(goTo), #selector(togglePanels), #selector(toggleSlim), #selector(play), #selector(present), #selector(nextScreen), #selector(previousScreen), #selector(nextPage), #selector(previousPage): return editor.ready || player != nil
+    case #selector(searchFile), #selector(goTo), #selector(lookFile), #selector(lookAssets), #selector(lookStyles), #selector(togglePanels), #selector(toggleSlim), #selector(play), #selector(present), #selector(nextScreen), #selector(previousScreen), #selector(nextPage), #selector(previousPage): return editor.ready || player != nil
     default: return true } }
   func menus(_ bar: NSMenu) {
     func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, at: Int? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; if let at { m.insertItem(i, at: at) } else { m.addItem(i) } }

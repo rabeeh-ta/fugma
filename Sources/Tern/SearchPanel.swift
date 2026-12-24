@@ -17,8 +17,8 @@ final class SearchPanel: NSView, NSTextFieldDelegate {
   init(_ s: FileSearch, pages: [String], current: Int, query: String, screens: Bool, height: CGFloat, queue: DispatchQueue, prepare: @escaping () -> Void) {
     source = s; self.pages = pages; self.current = current; self.queue = queue; self.prepare = prepare
     super.init(frame: NSRect(x: 0, y: 0, width: 560, height: height))
-    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = .systemFont(ofSize: 15); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
-    input.placeholderAttributedString = NSAttributedString(string: "Search every page", attributes: [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Search every page"); input.cell?.setAccessibilityLabel("Search every page"); input.stringValue = query
+    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(13); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
+    input.placeholderAttributedString = NSAttributedString(string: "Search every page", attributes: [.font: UI.font(13), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Search every page"); input.cell?.setAccessibilityLabel("Search every page"); input.stringValue = query
     input.frame = NSRect(x: 42, y: 13, width: 560 - 56, height: 22); addSubview(input)
     filter.frame = NSRect(x: 12, y: 50, width: 270, height: 28); filter.index = screens ? 1 : 0; filter.pick = { [weak self] _ in self?.run() }; addSubview(filter)
     note.alignment = .right; note.frame = NSRect(x: 292, y: 57, width: 560 - 306, height: 15); addSubview(note)
@@ -29,7 +29,7 @@ final class SearchPanel: NSView, NSTextFieldDelegate {
   }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) { UI.symbol("magnifyingglass", 15, UI.dim)?.paint(in: NSRect(x: 12, y: 12, width: 24, height: 24)); UI.line.setFill(); NSRect(x: 1, y: 85, width: bounds.width - 2, height: 1).fill() }
-  static func icon(_ t: String) -> String { ["TEXT": "character", "INSTANCE": "shippingbox", "SYMBOL": "shippingbox.fill", "SECTION": "rectangle.dashed", "FRAME": "rectangle.split.2x1", "ELLIPSE": "circle", "VECTOR": "scribble", "LINE": "line.diagonal"][t] ?? "square" }
+  static func icon(_ t: String) -> String { "tern.layer." + (["TEXT": "text", "INSTANCE": "instance", "SYMBOL": "component", "SECTION": "section", "FRAME": "frame", "ELLIPSE": "ellipse", "VECTOR": "vector", "LINE": "line"][t] ?? "rectangle") }
   private func row(_ i: Int) -> QuickRow {
     guard lines.indices.contains(i) else { return QuickRow() }
     if let h = heads[i] { return QuickRow(title: h.0, detail: h.1) }

@@ -44,7 +44,8 @@ extension Editor {
   // MARK: Zoom
 
   /// The choices behind the zoom in the bar, with a field for any other.
-  @objc func zoomMenu() { guard let v = status.superview else { return }; Popup.show(ZoomSheet(self), from: status.frame, in: v) }
+  @objc func zoomMenu() { zoomMenu(from: browser.slim && !slimHead.right.isHidden ? slimHead.zoom : status) }
+  func zoomMenu(from b: NSView) { guard let v = b.superview else { return }; Popup.show(ZoomSheet(self), from: b.frame, in: v) }
 }
 
 private final class ZoomSheet: NSView {

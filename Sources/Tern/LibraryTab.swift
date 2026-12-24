@@ -39,8 +39,8 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
   override var isFlipped: Bool { true }
   init(_ e: Editor, now: GUID?, _ s: PickSpot, use: @escaping (LibraryEntry) -> Void) {
     editor = e; self.now = now; spot = s; self.use = use; look = Segmented([.init(icon: "list.bullet", help: "List"), .init(icon: "square.grid.2x2", help: "Swatches")], index: Self.tiles ? 1 : 0, help: "List or swatches"); super.init(frame: NSRect(x: 0, y: 0, width: 254, height: 430))
-    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = .systemFont(ofSize: 12); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
-    input.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Find a style or variable"); input.frame = NSRect(x: 30, y: 12, width: 212, height: 17); addSubview(input)
+    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(11); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
+    input.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: UI.font(11), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Find a style or variable"); input.frame = NSRect(x: 30, y: 12, width: 212, height: 17); addSubview(input)
     sets.frame = NSRect(x: 11, y: 49, width: 156, height: 28); addSubview(sets); look.frame = NSRect(x: 175, y: 49, width: 68, height: 28); addSubview(look)
     sets.pick = { [weak self] i in guard let self else { return }; Self.only = i == 0 ? nil : sets.items[i]; fill() }; look.pick = { [weak self] i in Self.tiles = i == 1; self?.fill() }
     let r = NSRect(x: 0, y: 82, width: 254, height: 348); list.frame = r; addSubview(list); slide.frame = r; slide.drawsBackground = false; slide.hasVerticalScroller = true; slide.verticalScroller = SlimScroller(); slide.scrollerStyle = .overlay; slide.documentView = grid; addSubview(slide)
@@ -84,9 +84,9 @@ final class SwatchGrid: NSView {
   private func at(_ e: NSEvent) -> (Int, Int)? { let p = convert(e.locationInWindow, from: nil); guard let i = tops.lastIndex(where: { $0 <= p.y }) else { return nil }; return parts[i].1.indices.first { rect(i, $0).insetBy(dx: -3, dy: -3).contains(p) }.map { (i, $0) } }
   override func draw(_ r: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail
-    if parts.isEmpty { NSAttributedString(string: empty, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: 12, width: bounds.width - 28, height: 16)); return }
+    if parts.isEmpty { NSAttributedString(string: empty, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: 12, width: bounds.width - 28, height: 16)); return }
     for i in parts.indices { let end = i + 1 < tops.count ? tops[i + 1] : tall; guard end > r.minY, tops[i] < r.maxY else { continue }
-      NSAttributedString(string: parts[i].0, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: tops[i] + 6, width: bounds.width - 28, height: 15))
+      NSAttributedString(string: parts[i].0, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: tops[i] + 6, width: bounds.width - 28, height: 15))
       for (k, x) in parts[i].1.enumerated() { let q = rect(i, k); guard q.insetBy(dx: -3, dy: -3).intersects(r) else { continue }; let p = NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5)
         if let c = x.color { Checker.split(c, p, q) } else if let g = x.paint, g.isGradient { Editor.paintSample(g, q, radius: 5) } else { UI.raised.setFill(); p.fill(); UI.symbol(x.isStyle ? "photo" : "function", 11, UI.dim)?.paint(in: q) }
         let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5); UI.popoverEdge.setStroke(); e.stroke()

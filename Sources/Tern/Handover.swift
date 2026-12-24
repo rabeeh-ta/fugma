@@ -27,7 +27,7 @@ final class Handover: NSObject {
   private(set) var specs: Specs?, code: CodeBox?
   init(_ e: Editor) {
     editor = e; super.init(); let was = Share.store.bool(forKey: "inspecting"); defer { mode = was ? 1 : 0 }
-    head.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8); for v in [tabs, title, NSView(), e.status] { head.addArrangedSubview(v) }; head.heightAnchor.constraint(equalToConstant: UI.height + 16).isActive = true
+    head.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8); tabs.tabs = true; title.font = UI.font(11, .semibold); for v in [tabs, title, NSView(), e.status] { head.addArrangedSubview(v) }; head.heightAnchor.constraint(equalToConstant: UI.height + 16).isActive = true
     panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 0
     tabs.pick = { [weak self] in self?.choose($0 == 1 ? 2 : 0) }; ways.pick = { [weak self] in self?.choose($0) }
   }
@@ -138,7 +138,7 @@ final class SpacingMap: Control {
     let n = NSBezierPath(roundedRect: inner, xRadius: 4, yRadius: 4); UI.tint.setFill(); n.fill(); UI.accent.withAlphaComponent(0.5).setStroke(); n.stroke()
     write("\(Specs.num(size2.width)) × \(Specs.num(size2.height))", UI.font(11, .medium), UI.accent, in: inner.insetBy(dx: 4, dy: 0), .center)
     for i in 0..<4 { let q = zone(i); if hot == i { UI.raisedHover.setFill(); let w = min(q.width, 48); NSBezierPath(roundedRect: NSRect(x: q.midX - w / 2, y: q.midY - 10, width: w, height: 20), xRadius: 5, yRadius: 5).fill() }
-      write(copied == i ? "Copied" : Specs.num(v[i]), UI.font(12, .medium), copied == i ? UI.accent : UI.ink, in: q, .center) }
+      write(copied == i ? "Copied" : Specs.num(v[i]), UI.font(11, .medium), copied == i ? UI.accent : UI.ink, in: q, .center) }
   }
   private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return (0..<4).first { zone($0).contains(p) } }
   override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }

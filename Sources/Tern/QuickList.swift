@@ -26,6 +26,8 @@ final class QuickList: NSView {
   var empty = "Nothing here", rowHeight: CGFloat = 28
   /// Rows that show their detail under the title instead of at the right.
   var below: (Int) -> Bool = { _ in false }
+  /// Rows as in the panel at the left: no picture, and the lit part is 24 points high.
+  var plain = false
   /// Keeps the highlight when the pointer leaves. For lists driven from a search box.
   var sticky = false
   /// Takes over a press on a row, dividers included, and right clicks.
@@ -63,19 +65,20 @@ final class QuickList: NSView {
 
   override func draw(_ dirty: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail
-    if kinds.isEmpty { NSAttributedString(string: empty, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: 12, width: bounds.width - 28, height: 16)); return }
+    if kinds.isEmpty { NSAttributedString(string: empty, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: 12, width: bounds.width - 28, height: 16)); return }
     let range = rows(in: dirty); showing(rows(in: visibleRect.insetBy(dx: 0, dy: -200)))
     for i in range {
       let q = rect(i), r = make(i)
       if kinds[i] == .divider { UI.line.setFill(); NSRect(x: 12, y: q.midY.rounded(.down), width: q.width - 24, height: 1).fill(); continue }
       if kinds[i] == .header {
         let d = NSAttributedString(string: r.detail, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]), w = ceil(d.size().width)
-        NSAttributedString(string: r.title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: q.maxY - 20, width: q.width - 40 - w, height: 15))
+        NSAttributedString(string: r.title, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.ink, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: q.maxY - 20, width: q.width - 40 - w, height: 15))
         d.draw(at: NSPoint(x: q.width - 14 - w, y: q.maxY - 20)); continue }
       if isTile(i) { tile(i, r, q, cut); continue }
-      let body = q.insetBy(dx: 6, dy: 0.5)
-      if i == hot { let b = NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6); UI.tint.setFill(); b.fill(); if window?.firstResponder === self { UI.accent.setStroke(); let l = NSBezierPath(roundedRect: body.insetBy(dx: 0.75, dy: 0.75), xRadius: 5.5, yRadius: 5.5); l.lineWidth = 1.5; l.stroke() } } else if r.checked { UI.raised.setFill(); NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6).fill() }
-      var x: CGFloat = 14, right = q.width - 14
+      let body = plain ? NSRect(x: 8, y: q.midY - 12, width: q.width - 12, height: 24) : q.insetBy(dx: 8, dy: 0)
+      if plain { if i == hot || r.checked { (r.checked ? UI.raised : UI.raised.withAlphaComponent(0.6)).setFill(); NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius).fill() }; if i == hot, window?.firstResponder === self { UI.brand.setStroke(); NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() } }
+      else if i == hot { let b = NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius); UI.raised.setFill(); b.fill(); if window?.firstResponder === self { UI.brand.setStroke(); NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() } } else if r.checked { UI.raised.setFill(); NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius).fill() }
+      var x: CGFloat = 16, right = q.width - 16
       if r.card {
         let s = q.height - 10, c = NSRect(x: 12, y: q.minY + 5, width: s, height: s), p = NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6)
         UI.c(230, 230, 230).setFill(); p.fill()
@@ -87,8 +90,8 @@ final class QuickList: NSView {
       } else if let n = r.icon { UI.symbol(n, 11, r.checked ? UI.accent : UI.dim)?.paint(in: NSRect(x: 12, y: q.minY, width: 16, height: q.height)); x = 34 }
       let ink = r.dim ? UI.dim : UI.ink, mine = i == hot ? tool?(i) : nil, said = copied == i ? "Copied" : mine != nil && !below(i) ? "" : r.detail
       if let mine { UI.symbol(mine, 11, UI.dim)?.paint(in: NSRect(x: q.maxX - 34, y: q.minY, width: 22, height: q.height)); right -= 24 }
-      let t = NSMutableAttributedString(string: r.title.prefix(300).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: NSFont.systemFont(ofSize: 12, weight: r.checked ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut])
-      if !r.words.isEmpty { let s = t.string as NSString; for w in r.words { let f = s.range(of: w, options: [.caseInsensitive]); if f.location != NSNotFound { t.addAttributes([.foregroundColor: UI.accent, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)], range: f) } } }
+      let t = NSMutableAttributedString(string: r.title.prefix(300).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: UI.font(11, r.checked && !plain ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut])
+      if !r.words.isEmpty { let s = t.string as NSString; for w in r.words { let f = s.range(of: w, options: [.caseInsensitive]); if f.location != NSNotFound { t.addAttributes([.foregroundColor: UI.accent, .font: UI.font(11, .semibold)], range: f) } } }
       let d = NSAttributedString(string: said, attributes: [.font: UI.font(11), .foregroundColor: copied == i ? UI.accent : UI.dim, .paragraphStyle: cut])
       if !said.isEmpty, below(i) { t.draw(in: NSRect(x: x, y: q.midY - 16, width: right - x, height: 16)); d.draw(in: NSRect(x: x, y: q.midY + 1, width: right - x, height: 15)); continue }
       if !said.isEmpty { let w = min(ceil(d.size().width) + 1, (right - x) * 0.5); d.draw(in: NSRect(x: right - w, y: q.midY - 7, width: w, height: 15)); right -= w + 10 }
@@ -101,7 +104,7 @@ final class QuickList: NSView {
   private func tile(_ i: Int, _ r: QuickRow, _ q: NSRect, _ cut: NSParagraphStyle) {
     let c = NSRect(x: q.minX + 3, y: q.minY + 3, width: q.width - 6, height: q.width - 6), p = NSBezierPath(roundedRect: c.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6); UI.c(230, 230, 230).setFill(); p.fill(); paint(r.picture, in: c.insetBy(dx: 5, dy: 5))
     (i == hot ? UI.accent : UI.popoverEdge).setStroke(); p.lineWidth = i == hot ? 1.5 : 1; p.stroke(); let mid = cut.mutableCopy() as! NSMutableParagraphStyle; mid.alignment = .center
-    NSAttributedString(string: r.title, attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: i == hot ? UI.ink : UI.dim, .paragraphStyle: mid]).draw(in: NSRect(x: c.minX, y: c.maxY + 2, width: c.width, height: 14)) }
+    NSAttributedString(string: r.title, attributes: [.font: UI.font(10.5), .foregroundColor: i == hot ? UI.ink : UI.dim, .paragraphStyle: mid]).draw(in: NSRect(x: c.minX, y: c.maxY + 2, width: c.width, height: 14)) }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   private func usable(_ i: Int?) -> Int? { i.flatMap { kinds[$0] == .item ? $0 : nil } }
   override func mouseMoved(with e: NSEvent) { let i = usable(row(at: convert(e.locationInWindow, from: nil))); if i != hot { if let i { hot = i; Tooltip.schedule(help(i), for: rect(i), in: self) } else { Tooltip.hide(); if !sticky { hot = nil } } } }

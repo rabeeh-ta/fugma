@@ -11,5 +11,5 @@ extension Editor {
 extension Canvas {
   /// The colour of outlines and the size below them. With other layers among the selected ones it is the usual one.
   func marking(_ l: [Node], dark: Bool) -> NSColor {
-    !l.isEmpty && l.prefix(200).allSatisfy { Editor.isComponent($0, engine) } ? dark ? UI.c(166, 142, 250) : UI.c(112, 74, 206) : dark ? UI.c(44, 164, 130) : Look.mark }
+    !l.isEmpty && l.prefix(200).allSatisfy { Editor.isComponent($0, engine) } ? UI.c(151, 71, 255) : Look.mark }
 }

@@ -37,7 +37,7 @@ final class Player: NSView {
     let links = Button("Links", icon: "hand.point.up.left", .ghost, help: "Show what can be clicked (L)") { [weak self] in self?.flash(2) }
     let size = Button("Actual size", .ghost, help: "Fit the window or show at 100% (F)") { [weak self] in self?.toggleSize() }; sizer = size
     let left = NSStackView(views: [back, Button("", icon: "arrow.counterclockwise", .ghost, help: "Start again (R)") { [weak self] in self?.restart() }, title]), right = NSStackView(views: [links, size, Button("Close", .secondary, help: "Stop playing (Esc)") { [weak self] in self?.close() }])
-    name.font = UI.font(12, .medium); name.textColor = UI.ink; name.lineBreakMode = .byTruncatingMiddle; name.alignment = .center; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    name.font = UI.font(11, .medium); name.textColor = UI.ink; name.lineBreakMode = .byTruncatingMiddle; name.alignment = .center; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     for v in [left, name, right] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }; left.spacing = 4; right.spacing = 6
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), bar.heightAnchor.constraint(equalToConstant: 48),
       area.topAnchor.constraint(equalTo: bar.bottomAnchor), area.leadingAnchor.constraint(equalTo: leadingAnchor), area.trailingAnchor.constraint(equalTo: trailingAnchor), area.bottomAnchor.constraint(equalTo: bottomAnchor),

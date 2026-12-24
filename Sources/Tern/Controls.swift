@@ -67,6 +67,16 @@ final class Button: Control {
   var toggles = false { didSet { setAccessibilityRole(toggles ? .checkBox : .button); setAccessibilitySubrole(toggles ? .toggle : nil); setAccessibilityValue(toggles ? (chosen ? 1 : 0) : nil) } }
   /// Shows the active tool as a filled square instead of a tinted one.
   var fills = false
+  /// One of several gray cells next to each other, such as those that align. Which of its ends are round.
+  var tile: (first: Bool, last: Bool)? { didSet { needsDisplay = true } }
+  /// Several buttons as one row of gray cells.
+  static func cells(_ l: [Button]) -> NSStackView { for (i, b) in l.enumerated() { b.tile = (i == 0, i == l.count - 1); b.setContentHuggingPriority(.init(1), for: .horizontal) }; let s = NSStackView(views: l); s.distribution = .fillEqually; s.spacing = 1; return s }
+  private func cellShape(_ inset: CGFloat) -> NSBezierPath {
+    let q = bounds.insetBy(dx: inset, dy: inset), r = UI.radius - inset, a = tile?.first == true ? r : 0, z = tile?.last == true ? r : 0, p = NSBezierPath()
+    p.move(to: NSPoint(x: q.minX + a, y: q.minY)); p.line(to: NSPoint(x: q.maxX - z, y: q.minY)); if z > 0 { p.appendArc(from: NSPoint(x: q.maxX, y: q.minY), to: NSPoint(x: q.maxX, y: q.minY + z), radius: z) }
+    p.line(to: NSPoint(x: q.maxX, y: q.maxY - z)); if z > 0 { p.appendArc(from: NSPoint(x: q.maxX, y: q.maxY), to: NSPoint(x: q.maxX - z, y: q.maxY), radius: z) }
+    p.line(to: NSPoint(x: q.minX + a, y: q.maxY)); if a > 0 { p.appendArc(from: NSPoint(x: q.minX, y: q.maxY), to: NSPoint(x: q.minX, y: q.maxY - a), radius: a) }
+    p.line(to: NSPoint(x: q.minX, y: q.minY + a)); if a > 0 { p.appendArc(from: NSPoint(x: q.minX, y: q.minY), to: NSPoint(x: q.minX + a, y: q.minY), radius: a) }; p.close(); return p }
   var isOn = true { didSet { needsDisplay = true } }   // ghost icons dim when off
   init(_ title: String, icon: String? = nil, _ style: Style = .secondary, size: Size = .regular, help: String? = nil, run: @escaping () -> Void) {
     self.title = title; self.icon = icon; self.style = style; self.size = size; self.run = run; super.init(frame: .zero)
@@ -75,12 +85,15 @@ final class Button: Control {
   }
   required init?(coder: NSCoder) { nil }
   private var tall: CGFloat { size == .large ? 32 : size == .regular ? UI.height : UI.compact }
-  private var font2: NSFont { .systemFont(ofSize: 11, weight: .medium) }
+  private var font2: NSFont { UI.font(11, .medium) }
   private var pad: CGFloat { size == .compact ? 8 : 12 }
-  override var intrinsicContentSize: NSSize { title.isEmpty ? NSSize(width: tall, height: tall) : NSSize(width: width(title, font2) + pad * 2 + (icon == nil ? 0 : size == .compact ? 17 : 20), height: tall) }
+  override var intrinsicContentSize: NSSize { title.isEmpty ? NSSize(width: tall, height: tall) : NSSize(width: width(title, font2) + (icon == nil ? pad * 2 : pad + 28), height: tall) }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     let rad: CGFloat = UI.radius, on = chosen && style != .primary
+    if tile != nil {
+      (on ? (pressed || hovering ? UI.tintDown : UI.tint) : pressed ? UI.raisedDown : hovering ? UI.raisedHover : UI.field).setFill(); cellShape(0).fill(); if focused { let p = cellShape(0.5); UI.brand.setStroke(); p.stroke() }
+      icon.flatMap { symbol($0, 12, on ? UI.accent : UI.ink) }?.paint(in: bounds); return }
     switch style {
     case .primary:
       (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand).setFill(); shape(focused ? 2 : 0, rad).fill(); if focused { ring(rad) }
@@ -88,11 +101,12 @@ final class Button: Control {
       else { box(pressed ? UI.raisedDown : hovering ? UI.raised : .clear, UI.line, focus: focused, radius: rad) }
     case .ghost: if on, fills { (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand).setFill(); shape(focused ? 2 : 0, rad).fill(); if focused { ring(rad) } } else if on { box(pressed || hovering ? UI.tintDown : UI.tint, nil, focus: focused, radius: rad) } else if hovering || pressed || focused { box(pressed ? UI.raisedDown : hovering ? UI.raisedHover : .clear, nil, focus: focused, radius: rad) } }
     let c = style == .primary || on && fills ? UI.onAccent : on ? UI.accent : isOn || hovering ? UI.ink : UI.faint
-    let im = icon.flatMap { symbol($0, size == .large ? 15 : size == .regular ? 12 : 11, c) }
+    let im = icon.flatMap { symbol($0, fills ? 17.5 : size == .large ? 15 : 12, c) }
     if title.isEmpty { im?.paint(in: bounds); return }
-    let iw = im == nil ? 0 : size == .compact ? 12 : 14 as CGFloat, gap: CGFloat = im == nil ? 0 : size == .compact ? 5 : 6, tw = min(width(title, font2), bounds.width - iw - gap - 8)
-    let x = ((bounds.width - iw - gap - tw) / 2).rounded(); im?.paint(in: NSRect(x: x, y: 0, width: iw, height: bounds.height))
-    write(title, font2, style == .primary ? UI.onAccent : on ? UI.accent : UI.ink, in: NSRect(x: x + iw + gap, y: 0, width: tw + 1, height: bounds.height))
+    // An icon of 24 has its own air around it, so the word follows it at once.
+    let iw: CGFloat = im == nil ? 0 : 20, tw = min(width(title, font2), bounds.width - iw - 8)
+    let x = ((bounds.width - iw - tw) / 2).rounded(); im?.paint(in: NSRect(x: x - 4, y: 0, width: 24, height: bounds.height))
+    write(title, font2, style == .primary ? UI.onAccent : on ? UI.accent : UI.ink, in: NSRect(x: x + iw, y: 0, width: tw + 1, height: bounds.height))
   }
   private func fire() { if toggles { chosen.toggle() }; run() }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); if press(in: bounds, { pressed = $0 }) { fire() } }
@@ -107,7 +121,7 @@ final class SplitButton: Control {
   /// Built each time the menu opens.
   var entries: () -> [MenuEntry]
   private var zone: Zone? { didSet { needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
-  private let more: CGFloat = 16, font2 = NSFont.systemFont(ofSize: 11, weight: .medium), help: String?
+  private let more: CGFloat = 16, font2 = UI.font(11, .medium), help: String?
   init(_ title: String, icon: String? = nil, _ style: Button.Style = .secondary, help: String? = nil, entries: @escaping () -> [MenuEntry], run: @escaping () -> Void) {
     self.title = title; self.icon = icon; self.style = style; self.run = run; self.entries = entries; self.help = help; super.init(frame: .zero)
     toolTip = help; setAccessibilityElement(true); setAccessibilityRole(.menuButton); setAccessibilityLabel(title.isEmpty ? help : title); setContentHuggingPriority(.defaultHigh, for: .horizontal)
@@ -127,9 +141,9 @@ final class SplitButton: Control {
       if main || !title.isEmpty { shape(0).addClip() }; (main ? (down ? UI.brandDown : UI.brandHover) : down ? UI.raisedDown : UI.raisedHover).setFill(); if title.isEmpty { NSBezierPath(roundedRect: z == .main ? mainRect : moreRect, xRadius: UI.radius, yRadius: UI.radius).fill() } else { bounds.fill() }
       NSGraphicsContext.restoreGraphicsState() }
     if !title.isEmpty { (main ? UI.onAccent.withAlphaComponent(0.3) : UI.line).setFill(); NSRect(x: bounds.width - more, y: 7, width: 1, height: bounds.height - 14).fill() }
-    let im = icon.flatMap { symbol($0, title.isEmpty ? 14 : 12, ink) }
-    if title.isEmpty { im?.paint(in: mainRect) } else { var x: CGFloat = 11; if let im { im.paint(in: NSRect(x: x, y: 0, width: 14, height: bounds.height)); x += 20 }; write(title, font2, ink, in: NSRect(x: x, y: 0, width: mainRect.width - x - 4, height: bounds.height)) }
-    symbol("chevron.down", 7, title.isEmpty ? UI.dim : ink)?.paint(in: moreRect)
+    let im = icon.flatMap { symbol($0, title.isEmpty ? 17.5 : 12, ink) }
+    if title.isEmpty { im?.paint(in: mainRect) } else { var x: CGFloat = 11; if let im { im.paint(in: NSRect(x: x - 5, y: 0, width: 24, height: bounds.height)); x += 18 }; write(title, font2, ink, in: NSRect(x: x, y: 0, width: mainRect.width - x - 4, height: bounds.height)) }
+    symbol("chevron.down", 7, ink)?.paint(in: moreRect)
   }
   private func zone(_ e: NSEvent) -> Zone { moreRect.contains(convert(e.locationInWindow, from: nil)) ? .more : .main }
   override func mouseEntered(with e: NSEvent) { hovering = isEnabled; mouseMoved(with: e) }
@@ -153,31 +167,42 @@ final class Segmented: Control {
   var index: Int? { didSet { needsDisplay = true; setAccessibilityValue(index.map { items[$0].help } ?? "Mixed") } }
   var pick: (Int) -> Void = { _ in }
   var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
-  private let font2 = NSFont.systemFont(ofSize: 11, weight: .medium)
+  /// Words side by side without a ground: the chosen one lies on a gray tile.
+  var tabs = false { didSet { invalidateIntrinsicContentSize(); setContentHuggingPriority(.required, for: .horizontal); setContentCompressionResistancePriority(.required, for: .horizontal) } }
+  /// As at the end of the tools: 32 points high, with the chosen picture in blue.
+  var tall = false { didSet { invalidateIntrinsicContentSize() } }
+  private let font2 = UI.font(11, .medium)
   init(_ items: [Item], index: Int? = 0, help: String) {
     self.items = items; self.index = index; super.init(frame: .zero); toolTip = help
     setAccessibilityElement(true); setAccessibilityRole(.radioGroup); setAccessibilityLabel(help); setAccessibilityValue(index.map { items[$0].help } ?? "Mixed")
   }
   required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: CGFloat(items.count) * (items.map { $0.icon == nil ? width($0.title, font2) + 20 : 32 }.max() ?? 0) + 4, height: UI.height) }
+  private static let bold = UI.font(11, .semibold)
+  override var intrinsicContentSize: NSSize { if tabs { return NSSize(width: rect(items.count - 1).maxX, height: UI.height) }; return NSSize(width: CGFloat(items.count) * (items.map { $0.icon == nil ? width($0.title, font2) + 20 : 32 }.max() ?? 0) + (tall ? 0 : 4), height: tall ? 32 : UI.height) }
   override var acceptsFirstResponder: Bool { takesFocus }
   private lazy var needs = items.map { $0.icon == nil ? width($0.title, font2) : 14 }
   /// Equal parts, unless a word would touch its edges: then every part gets the same space around its word.
   func rect(_ i: Int) -> NSRect {
+    if tabs { let w = items.map { width($0.title, Self.bold) + 16 }; return NSRect(x: w[..<i].reduce(0) { $0 + $1 + 4 }, y: 0, width: w[i], height: UI.height) }
     let all = bounds.width, w = all / CGFloat(max(items.count, 1)), h = bounds.height
     guard let most = needs.max(), most + 14 > w else { return NSRect(x: CGFloat(i) * w, y: 0, width: w, height: h) }
     let spare = max(0, all - needs.reduce(0, +)) / CGFloat(items.count), x = needs[..<i].reduce(0) { $0 + $1 + spare }
     return NSRect(x: x, y: 0, width: needs[i] + spare, height: h) }
   private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return bounds.contains(p) ? items.indices.first { p.x < rect($0).maxX } ?? items.count - 1 : nil }
   override func draw(_ r: NSRect) {
+    if tabs {
+      for (i, x) in items.enumerated() { let q = rect(i), on = i == index
+        if on || i == hot { (on ? UI.raised : UI.raised.withAlphaComponent(pressed ? 1 : 0.6)).setFill(); NSBezierPath(roundedRect: q, xRadius: UI.radius, yRadius: UI.radius).fill() }; if on, focused { UI.brand.setStroke(); NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() }
+        write(x.title, on ? Self.bold : font2, on || i == hot ? UI.ink : UI.dim, in: q.insetBy(dx: 0, dy: 0), .center) }
+      return }
     box(UI.field, nil, focus: false); defer { if focused { ring() } }
     for (i, x) in items.enumerated() {
-      let q = rect(i).insetBy(dx: 0.5, dy: 0.5), p = NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4)
+      let q = rect(i).insetBy(dx: tall ? 2 : 0.5, dy: tall ? 2 : 0.5), p = NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4)
       if i == index {
         UI.thumb.setFill(); p.fill(); UI.line.setStroke(); p.lineWidth = 1; p.stroke()
       } else if i == hot { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
       let c = i == index || i == hot ? UI.ink : UI.dim
-      if let n = x.icon { symbol(n, 12, c)?.paint(in: rect(i)) } else { write(x.title, font2, c, in: rect(i), .center) }
+      if let n = x.icon { symbol(n, 12, tall && i == index ? UI.accent : c)?.paint(in: rect(i)) } else { write(x.title, font2, c, in: rect(i), .center) }
     }
   }
   override func mouseEntered(with e: NSEvent) { if isEnabled { mouseMoved(with: e) } else { Tooltip.schedule(toolTip, for: bounds, in: self) } }
@@ -196,14 +221,15 @@ final class Toggle: Control {
   var isOn: Bool? { didSet { needsDisplay = true; setAccessibilityValue(isOn == nil ? 2 : isOn! ? 1 : 0) } }
   init(_ title: String, isOn: Bool? = false, help: String? = nil) { self.title = title; self.isOn = isOn; super.init(frame: .zero); toolTip = help; setAccessibilityElement(true); setAccessibilityRole(.checkBox); setAccessibilitySubrole(.switch); setAccessibilityLabel(title.isEmpty ? help : title); setAccessibilityValue(isOn == nil ? 2 : isOn! ? 1 : 0) }
   required init?(coder: NSCoder) { nil }
-  private static let words = NSFont.systemFont(ofSize: 11, weight: .medium)
-  override var intrinsicContentSize: NSSize { NSSize(width: 18 + (title.isEmpty ? 0 : 8 + width(title, Self.words)), height: UI.height) }
+  private static let words = UI.font(11, .medium)
+  override var intrinsicContentSize: NSSize { NSSize(width: 16 + (title.isEmpty ? 0 : 9 + width(title, Self.words)), height: UI.height) }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
-    let q = NSRect(x: 1, y: (bounds.height - 16) / 2, width: 16, height: 16), p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4), on = isOn != false
-    if on { (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand).setFill(); p.fill() } else { (pressed ? UI.fieldDown : UI.field).setFill(); p.fill(); (hovering ? UI.track : UI.lineHover).setStroke(); p.stroke() }
-    if focused { let f = NSBezierPath(roundedRect: q.insetBy(dx: -1, dy: -1), xRadius: 5, yRadius: 5); UI.brand.setStroke(); f.stroke() }
-    if on { symbol(isOn == nil ? "minus" : "checkmark", 9, UI.onAccent)?.paint(in: q) }
+    // Gray with a dark tick in the panels, blue in windows of their own, as in Figma.
+    let q = NSRect(x: 0, y: (bounds.height - 16) / 2, width: 16, height: 16), p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4), on = isOn != false, loud = on && window is NSPanel
+    if loud { (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand).setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill() } else { (pressed ? UI.raisedDown : hovering ? UI.raisedHover : UI.field).setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill(); (hovering ? UI.lineHover : UI.line).setStroke(); p.stroke() }
+    if focused { let f = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); UI.brand.setStroke(); f.stroke() }
+    if on { symbol(isOn == nil ? "minus" : "checkmark", 10, loud ? UI.onAccent : UI.ink)?.paint(in: q) }
     if !title.isEmpty { write(title, Self.words, UI.ink, in: NSRect(x: q.maxX + 8, y: 0, width: bounds.width - q.maxX - 8, height: bounds.height)) }
   }
   private func flip() { let v = !(isOn ?? false); isOn = v; changed(v) }
@@ -264,31 +290,33 @@ final class Field: Control, NSTextFieldDelegate {
   private let input = Input(), tag2: NSTextField, unit: NSTextField; private var tail: NSLayoutConstraint!
   private var editing = false { didSet { cover(); needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
   private var original = "", cancelled = false, stepped = false
-  var value: String { get { input.stringValue } set { if !editing { isMixed = false; input.stringValue = newValue } } }
+  var value: String { get { input.stringValue } set { if !editing { isMixed = false; input.stringValue = newValue; if !suffix.isEmpty { needsDisplay = true } } } }
   init(_ caption: String = "", icon: String? = nil, numeric: Bool = true, suffix: String = "", range: ClosedRange<Double> = -1e6...1e6, help: String) {
     self.caption = caption; self.icon = icon; self.numeric = numeric; self.suffix = suffix; self.range = range
-    tag2 = NSTextField(labelWithString: icon == nil ? caption : ""); unit = NSTextField(labelWithString: suffix); super.init(frame: .zero)
+    tag2 = NSTextField(labelWithString: icon == nil ? caption : ""); unit = NSTextField(labelWithString: ""); super.init(frame: .zero)
     toolTip = help; tag2.textColor = UI.dim; unit.textColor = UI.dim; tag2.font = UI.font(11); unit.font = UI.font(11)
     input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(); input.textColor = UI.ink; input.delegate = self
     input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.cell?.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
     for v in [tag2, input, unit] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v); v.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true }
     tail = unit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
     NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0),
-      input.leadingAnchor.constraint(equalTo: tag2.trailingAnchor, constant: leads ? 2 : 0), input.trailingAnchor.constraint(equalTo: unit.leadingAnchor, constant: suffix.isEmpty ? 0 : -2), tail])
+      input.leadingAnchor.constraint(equalTo: tag2.trailingAnchor, constant: leads ? -2 : -2), input.trailingAnchor.constraint(equalTo: unit.leadingAnchor), tail])
     unit.setContentHuggingPriority(.required, for: .horizontal); unit.setContentCompressionResistancePriority(.required, for: .horizontal); input.setContentCompressionResistancePriority(.init(1), for: .horizontal)
   }
   required init?(coder: NSCoder) { nil }
   private var leads: Bool { !caption.isEmpty || icon != nil }
-  private func hint() { let s = isMixed ? "Mixed" : placeholder; input.placeholderAttributedString = NSAttributedString(string: s, attributes: [.font: UI.font(), .foregroundColor: UI.dim]); unit.stringValue = isMixed ? "" : suffix; input.setAccessibilityPlaceholderValue(s) }
+  private func hint() { let s = isMixed ? "Mixed" : placeholder; input.placeholderAttributedString = NSAttributedString(string: s, attributes: [.font: UI.font(), .foregroundColor: UI.dim]); input.setAccessibilityPlaceholderValue(s) }
   override var isEnabled: Bool { didSet { input.isEnabled = isEnabled; input.isEditable = isEnabled; window?.invalidateCursorRects(for: self) } }
   override func draw(_ r: NSRect) {
     let live = editing || showsFocus
     if !bare { box(pressed ? UI.fieldDown : UI.field, hovering || pressed ? UI.line : nil, focus: live) } else if live { ring() }
-    cover(); if let n = icon { symbol(n, 12, pressed ? UI.accent : UI.dim)?.paint(in: NSRect(x: 7, y: 0, width: 16, height: bounds.height)) }
+    cover(); if let n = icon { symbol(n, 12, pressed ? UI.accent : UI.dim)?.paint(in: NSRect(x: 0, y: 0, width: 24, height: bounds.height)) }
+    // The unit stands right behind the number, and goes while it is typed over.
+    if !suffix.isEmpty, !editing, !isMixed, !named, !input.stringValue.isEmpty { let x = input.frame.minX + 2 + width(input.stringValue, UI.font()); write(suffix, UI.font(), input.textColor ?? UI.ink, in: NSRect(x: x, y: 0, width: max(0, bounds.width - x - (tailed ? 22 : 4)), height: bounds.height)) }
     if options != nil { if open || (hovering && isEnabled) { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol("chevron.down", 7, UI.dim)?.paint(in: arrow) }
     else if tailed { if open || hovering { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol(variable?.name == nil ? "hexagon" : hovering ? "tern.detach" : "hexagon.fill", 10, variable?.name == nil || hovering ? UI.dim : UI.accent)?.paint(in: arrow) }
     if named, let n = variable?.name { let q = chip, p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); (open ? UI.fieldDown : UI.panel).setFill(); p.fill(); UI.line.setStroke(); p.stroke(); write(ColourTag.fit(n, q.width - 8) { self.width($0, UI.font()) }, UI.font(), UI.ink, in: q.insetBy(dx: 4, dy: 0)) }
-    else if !editing, let n = aside { let x = input.frame.minX + width(input.stringValue, UI.font()) + 6, end = bounds.width - (tailed ? 24 : 8); if end - x > 14 { write(n, UI.font(11), UI.dim, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
+    else if !editing, let n = aside { let x = input.frame.minX + width(input.stringValue + suffix, UI.font()) + 8, end = bounds.width - (tailed ? 24 : 8); if end - x > 14 { write(n, UI.font(11), UI.dim, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
   }
   /// The whole label can be dragged, however long its word is.
   private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0
@@ -382,7 +410,7 @@ final class Dropdown: Control {
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     box(pressed ? UI.fieldDown : .clear, hovering || pressed ? UI.lineHover : UI.line, focus: focused); var x: CGFloat = 8
-    if let n = icon { symbol(n, 12, UI.dim)?.paint(in: NSRect(x: 7, y: 0, width: 16, height: bounds.height)); x = 26 }
+    if let n = icon { symbol(n, 12, UI.ink)?.paint(in: NSRect(x: 0, y: 0, width: 24, height: bounds.height)); x = 24 }
     write(shown, UI.font(), isMixed ? UI.dim : UI.ink, in: NSRect(x: x, y: 0, width: bounds.width - x - 24, height: bounds.height))
     symbol("chevron.down", 7, UI.dim)?.paint(in: NSRect(x: bounds.width - 22, y: 0, width: 20, height: bounds.height))
   }
@@ -406,7 +434,7 @@ final class Group: NSStackView {
   var title: String { get { name.stringValue } set { if newValue != name.stringValue { name.stringValue = newValue; setAccessibilityLabel(newValue) } } }
   init(_ title: String, _ rows: [NSView], accessory: NSView? = nil) {
     super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 8; edgeInsets = NSEdgeInsets(top: 8, left: Self.left, bottom: rows.isEmpty ? 8 : 16, right: Self.right)
-    name.stringValue = title; name.font = .systemFont(ofSize: 11, weight: .semibold); name.textColor = rows.isEmpty ? UI.dim : UI.ink; name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    name.stringValue = title; name.font = UI.font(11, .semibold); name.textColor = rows.isEmpty ? UI.dim : UI.ink; name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     let head = NSStackView(views: [name, NSView()] + (accessory.map { [$0] } ?? [])); head.spacing = 4; head.heightAnchor.constraint(equalToConstant: 32).isActive = true
     for v in [head] + rows { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -Self.left - Self.right - (v === head || Self.ends(v) ? 0 : Self.icons)).isActive = true }
     if !rows.isEmpty { setCustomSpacing(5, after: head) }; for (a, b) in zip(rows, rows.dropFirst()) where b is Captioned { setCustomSpacing(5, after: a) }
@@ -462,14 +490,14 @@ final class LayerRow: NSTableRowView {
   private(set) var eye: Button?
   /// Most rows are never pointed at, so the button is made when it is first needed.
   private func showEye() {
-    let on = toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, size: .compact, help: "Show or hide layer") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
+    let on = toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, size: .compact, help: "Show/hide") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
     eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye"
     let shut = lockable && (hover || locked); if shut, lock == nil { let b = Button("", icon: "lock.open", .ghost, size: .compact, help: "Lock or unlock layer (⇧⌘L)") {}; addSubview(b); lock = b; needsLayout = true }; lock?.isHidden = !shut; lock?.icon = locked ? "lock" : "lock.open" }
-  override func layout() { super.layout(); lock?.frame = NSRect(x: bounds.width - 53, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22); eye?.frame = NSRect(x: bounds.width - 31, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22) }
+  override func layout() { super.layout(); lock?.frame = NSRect(x: bounds.width - 52, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24); eye?.frame = NSRect(x: bounds.width - 28, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24) }
   override func drawBackground(in r: NSRect) {
-    guard hover || isSelected else { return }
-    (isSelected ? UI.tint : UI.raised).setFill()
-    NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: (bounds.height - 24) / 2), xRadius: 5, yRadius: 5).fill()
+    let list = superview as? LayerList, r = list?.row(for: self) ?? -1, inside = !isSelected && r >= 0 && list?.holds(r) == true; guard hover || isSelected || inside else { return }
+    (isSelected ? UI.tint : hover ? UI.raised : UI.tint.withAlphaComponent(0.45)).setFill()
+    NSBezierPath(roundedRect: NSRect(x: 12, y: (bounds.height - 24) / 2, width: bounds.width - 16, height: 24), xRadius: 5, yRadius: 5).fill()
   }
   override func drawSelection(in r: NSRect) {}
   override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }

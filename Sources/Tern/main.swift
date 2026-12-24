@@ -5,7 +5,7 @@ import FigCodec
 
 let figType = UTType(filenameExtension: "fig") ?? .data
 func label(_ s: String, _ size: CGFloat = 12, _ c: NSColor = Look.dim, _ w: NSFont.Weight = .regular) -> NSTextField {
-  let l = NSTextField(labelWithString: s); l.font = .systemFont(ofSize: size, weight: w); l.textColor = c; l.lineBreakMode = .byTruncatingTail; return l }
+  let l = NSTextField(labelWithString: s); l.font = UI.font(size, w); l.textColor = c; l.lineBreakMode = .byTruncatingTail; return l }
 
 /// The last view of each file, shown immediately on reopening.
 struct LastView: Codable { var page: Int, x, y, zoom: Double
@@ -71,8 +71,8 @@ final class FileCard: Control {
     NSGraphicsContext.restoreGraphicsState()
     (hovering || window?.firstResponder === self ? UI.accent : UI.line).setStroke(); whole.lineWidth = focused ? 2 : hovering ? 1.5 : 1; whole.stroke()
     let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
-    NSAttributedString(string: url.deletingPathExtension().lastPathComponent, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UI.ink, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 163, width: bounds.width - 28, height: 18))
-    NSAttributedString(string: detail, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: UI.dim, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 184, width: bounds.width - 28, height: 16))
+    NSAttributedString(string: url.deletingPathExtension().lastPathComponent, attributes: [.font: UI.font(13, .semibold), .foregroundColor: UI.ink, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 163, width: bounds.width - 28, height: 18))
+    NSAttributedString(string: detail, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 184, width: bounds.width - 28, height: 16))
   }
   override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { run() } }
   override func mouseDown(with e: NSEvent) {}
@@ -96,7 +96,7 @@ final class StartView: NSView {
   private var over = false { didSet { layer?.borderWidth = over ? 3 : 0 } }
   override init(frame: NSRect) {
     super.init(frame: frame); fill(UI.ground); themed { $0.layer?.borderColor = UI.accent.cgColor }; registerForDraggedTypes([.fileURL])
-    let mark = NSTextField(labelWithString: appName); mark.font = NSFont(name: "NewYork-Semibold", size: 30) ?? .systemFont(ofSize: 30, weight: .bold); mark.textColor = UI.accent
+    let mark = NSTextField(labelWithString: appName); mark.font = NSFont(name: "NewYork-Semibold", size: 30) ?? UI.font(30, .bold); mark.textColor = UI.accent
     let b = Button("Open .fig file…", icon: "folder", .primary, help: "Open a design (⌘O)") { [weak self] in self?.browse() }
     let new = Button("New design", icon: "plus", .secondary, help: "Start with an empty page (⌘N)") { [weak self] in self?.create() }
     let head = NSStackView(views: [mark, NSView(), new, b])
@@ -150,7 +150,7 @@ final class ValueRow: Control {
   override func accessibilityPerformPress() -> Bool { press(); return true }
 }
 final class Bar: NSView { override var mouseDownCanMoveWindow: Bool { true }
-  override func draw(_ r: NSRect) { UI.panel.setFill(); bounds.fill(); UI.line.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill() } }
+  override func draw(_ r: NSRect) { UI.raised.setFill(); bounds.fill(); UI.line.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill() } }
 
 final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate {
   let window: NSWindow, canvas = Canvas(frame: .zero), layers = LayerList(), pages = PageList(), status = ZoomButton()
@@ -167,6 +167,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var shareOut = ShareOut(self)
   lazy var scaler = Scaler(self)
   lazy var hands = Hands(self)
+  private(set) lazy var rail = Rail(self)
+  private(set) lazy var slimHead = SlimHead(self)
   private(set) lazy var inspector = Inspector(self)
   private(set) lazy var dock = ToolDock(self)
   private(set) lazy var fileHead = FileHead(self)
@@ -178,7 +180,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var points: PointEditor?, texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
     "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
-    "Rotation": Field("R", suffix: "°", range: -360...360, help: "Rotation"), "Opacity": Field(icon: "tern.opacity", suffix: "%", range: 0...100, help: "Layer opacity"), "Radius": Field(icon: "tern.corner", range: 0...1e5, help: "Corner radius")]
+    "Rotation": Field(icon: "tern.angle", suffix: "°", range: -360...360, help: "Rotation"), "Opacity": Field(icon: "tern.opacity", suffix: "%", range: 0...100, help: "Layer opacity"), "Radius": Field(icon: "tern.corner", range: 0...1e5, help: "Corner radius")]
   let note = label("", 11), empty = label("Select a layer to see its properties.", 12)
   var eye: Button!, groups: [NSView] = [], ready = false
   /// Takes a layer out of the arrangement of the frame around it, so that it is placed by hand.
@@ -214,18 +216,28 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.ask() == .OK, let u = p.url { open(u) } }
 
   var leftWide: NSLayoutConstraint!, rightWide: NSLayoutConstraint!
+  /// The panel beside the bar at the far left, the line above the layers, and what narrows them down.
+  private(set) var leftSide: NSView!, layerHead: ListHead!, finder: NSStackView!
+  /// Shows the search and the filter above the layers, or puts them away again.
+  @objc func filterLayers() {
+    guard ready, browser.showing == nil else { NSSound.beep(); return }; if finder.isHidden { browser.look(0); if layerHead.folded { layerHead.arrow.accessibilityPerformPress() }; finder.isHidden = false; leftSide.layoutSubtreeIfNeeded(); window.makeFirstResponder(search.subviews.first { ($0 as? NSTextField)?.isEditable == true }); return }
+    finder.isHidden = true; hands.kind = nil; search.value = ""; find(""); window.makeFirstResponder(canvas) }
   func layout() {
     if let r = root { browser.show(r); ready = true; return }
     // Pages and layers
     let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 32; layers.indentationPerLevel = 24; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
     let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
-    wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find"; search.typed = { [weak self] in self?.find($0) }
-    let head = NSStackView(views: [label("Layers", 11, UI.ink, .semibold), NSView(), count, hands.sieve])
+    wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a layer"; search.typed = { [weak self] in self?.find($0) }
+    layerHead = ListHead("Layers", [Button("", icon: "tern.collapse", .ghost, size: .compact, help: "Collapse layers (⌥L)") { [weak self] in self?.foldAll() }]) { [weak self, weak scroll] in guard let self, let scroll else { return }; layerHead.folded.toggle(); scroll.isHidden = layerHead.folded }
+    finder = NSStackView(views: [search, count, hands.sieve, Button("", icon: "xmark", .ghost, size: .compact, help: "Close") { [weak self] in self?.filterLayers() }]); finder.spacing = 4; finder.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 8, right: 4); finder.isHidden = true
     var tall: CGFloat = 0; let split = Grip(across: false, "Height of the page list", moved: { [weak self] in self?.pages.size(tall + $0) }, reset: { [weak self] in self?.pages.size(nil) }); split.began = { [weak self] in tall = self?.pages.rowsTall ?? 0 }
     split.translatesAutoresizingMaskIntoConstraints = false; split.heightAnchor.constraint(equalToConstant: 9).isActive = true
-    let left = NSStackView(views: [fileHead, pages, split] + browser.leftPanel([search, head, scroll])); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.setCustomSpacing(10, after: fileHead); fileHead.widthAnchor.constraint(equalTo: left.widthAnchor, constant: -12).isActive = true; left.setCustomSpacing(1, after: pages); left.setCustomSpacing(4, after: split); split.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true; left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
-    for v in [browser.mode, search, head] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor, constant: -24).isActive = true }; for v in [pages, scroll, browser.library] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true }
+    let file = NSStackView(views: [fileHead, pages, split, layerHead, finder, scroll]); file.orientation = .vertical; file.spacing = 0; for v in file.arrangedSubviews { v.widthAnchor.constraint(equalTo: file.widthAnchor).isActive = true }; file.setHuggingPriority(.init(1), for: .vertical)
+    // The bar at the far left, and beside it the pages and layers or the components.
+    leftSide = NSView(); for v in browser.leftPanel([file]) { v.translatesAutoresizingMaskIntoConstraints = false; leftSide.addSubview(v); NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: leftSide.topAnchor), v.leadingAnchor.constraint(equalTo: leftSide.leadingAnchor), v.trailingAnchor.constraint(equalTo: leftSide.trailingAnchor), v.bottomAnchor.constraint(equalTo: leftSide.bottomAnchor)]) }
+    let left = NSView(); for v in [rail, leftSide] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; left.addSubview(v); NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: left.topAnchor), v.bottomAnchor.constraint(equalTo: left.bottomAnchor)]) }
+    NSLayoutConstraint.activate([rail.leadingAnchor.constraint(equalTo: left.leadingAnchor), rail.widthAnchor.constraint(equalToConstant: Rail.wide), leftSide.leadingAnchor.constraint(equalTo: rail.trailingAnchor), leftSide.trailingAnchor.constraint(equalTo: left.trailingAnchor)])
     // Properties
     wireSums(); for (k, f) in fields { f.commit = { [weak self] in self?.commit(k, $0) }; f.scrubbed = { [weak self] in self?.commit(k, Field.text($0)) }; if f.numeric { f.scrubbing = { [weak self] in self?.preview(k, CGFloat($0)) } } }
     empty.maximumNumberOfLines = 0; empty.lineBreakMode = .byWordWrapping; empty.preferredMaxLayoutWidth = 200
@@ -238,7 +250,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let side = NSView(), top = panelTop(); for v in [right, top] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; side.addSubview(v) }
     for v in [left, side] as [NSView] { v.fill(UI.panel) }
     let root = NSView(), e1 = edge(), e2 = edge(); self.root = root
-    leftWide = left.widthAnchor.constraint(equalToConstant: min(520, max(230, Prefs.size("leftWidth") ?? Self.usual))); rightWide = side.widthAnchor.constraint(equalToConstant: min(520, max(Self.usual, Prefs.size("rightWidth") ?? 0)))
+    leftWide = leftSide.widthAnchor.constraint(equalToConstant: min(520, max(230, Prefs.size("leftWidth") ?? Self.usual))); rightWide = side.widthAnchor.constraint(equalToConstant: min(520, max(Self.usual, Prefs.size("rightWidth") ?? 0)))
     for v in [left, canvas, side, e1, e2] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
     for v in [left, canvas, side, e1, e2] as [NSView] { NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: root.topAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor)]) }
     NSLayoutConstraint.activate([// The first group's own line lies under the one that closes the top.
@@ -253,7 +265,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onPoints = { [weak self] n in guard let self else { return false }; if let i = n.p.fills?.lastIndex(where: { $0.type == 5 && $0.visible && $0.scaleMode == 0 }), !n.insideInstance { self.fill(n); self.showPaint(n, .fills, i); return true }; guard self.hasPoints(n) else { return false }; self.editPoints(n); return true }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    dock.attach(root, over: canvas); canvas.covered = { [weak self] in self?.dock.covers($0) == true }
+    dock.attach(root, over: canvas); slimHead.attach(root, over: canvas); canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.slimHead.covers($0) == true }
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
@@ -440,7 +452,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       DispatchQueue.main.asyncAfter(deadline: .now() + 2) { NSApp.terminate(nil) }
     }
   }
-  func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.words = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%" }
+  func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.words = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%"; slimHead.zoom.words = status.words }
   func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); leaving(); browser.remember(); started = Date(); canvas.show(preview: nil); load(i, view) }
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
@@ -476,7 +488,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); showSizes(); loneStyle(); return }
     work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); return }
-    panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs() }; aligns.isHidden = !canAlign(n)
+    panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs() }; lineUp(canAlign(n))
     kind.stringValue = kindName(n)
     let ok = n.isLoose, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
@@ -591,13 +603,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func outlineView(_ o: NSOutlineView, viewFor c: NSTableColumn?, item: Any) -> NSView? {
     let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(); t.allowsExpansionToolTips = true; v.addSubview(t); v.addSubview(i); v.textField = t; v.imageView = i
       for q in [t, i] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
-      NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 14), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 6), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -56)]); return v }()
-    let (icon, word) = Self.look(n)
-    v.textField!.stringValue = (n.p.name ?? "").split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? Look.dim.withAlphaComponent(0.5) : Look.ink
-    v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = Self.isComponent(n, engine) ? UI.part : Look.dim; return v
+      NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -56)]); return v }()
+    let (icon, word) = Self.look(n), part = Self.isComponent(n, engine), ink = part ? UI.part : Look.ink
+    v.textField!.stringValue = (n.p.name ?? "").split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? ink.withAlphaComponent(0.4) : ink
+    v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = n.p.visible == false ? 0.4 : 1; return v
   }
   private static var icons: [String: NSImage] = [:]
-  private static func icon(_ name: String, _ type: String?) -> NSImage? { let k = name + (type ?? ""); if let i = icons[k] { return i }; let i = NSImage(systemSymbolName: name, accessibilityDescription: type); icons[k] = i; return i }
+  private static func icon(_ name: String, _ type: String?) -> NSImage? { let k = name + (type ?? ""); if let i = icons[k] { return i }; let i = LayerIcon.image(name).map { $0.copy() as! NSImage }; i?.accessibilityDescription = type; icons[k] = i; return i }
   func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
     let n = item as! Node, id = NSUserInterfaceItemIdentifier("row"), r = o.makeView(withIdentifier: id, owner: nil) as? LayerRow ?? { let r = LayerRow(); r.identifier = id; return r }()
     r.toggle = { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }; r.forced = n.p.visible == false; r.locked = n.p.pinned == true; r.lockable = n.isLoose; return r
@@ -648,6 +660,17 @@ final class LayerList: NSOutlineView {
   override func didAdd(_ v: NSTableRowView, forRow r: Int) { super.didAdd(v, forRow: r); (v as? LayerRow)?.hover = false; pointing.soon() }
   override func layout() { super.layout(); pointing.soon() }
   var drags: LayerDrag?
+  // The arrow stands before the lit part of the row, the picture 16 points after it.
+  private func start(_ r: Int) -> CGFloat { CGFloat(max(level(forRow: r), 0)) * indentationPerLevel }
+  override func frameOfOutlineCell(atRow r: Int) -> NSRect { guard r >= 0, let i = item(atRow: r), isExpandable(i) else { return .zero }; let q = rect(ofRow: r); return NSRect(x: start(r), y: q.minY, width: 16, height: q.height) }
+  override func frameOfCell(atColumn c: Int, row r: Int) -> NSRect { let q = rect(ofRow: r), x = start(r) + 16; return NSRect(x: x, y: q.minY, width: max(0, q.width - x), height: q.height) }
+  override func makeView(withIdentifier id: NSUserInterfaceItemIdentifier, owner: Any?) -> NSView? {
+    let v = super.makeView(withIdentifier: id, owner: owner); if id == NSOutlineView.disclosureButtonIdentifier, let b = v as? NSButton { b.image = LayerIcon.image("chevron.right"); b.alternateImage = LayerIcon.image("chevron.down"); b.imagePosition = .imageOnly; b.isBordered = false; b.contentTintColor = UI.faint }; return v }
+  /// Layers inside a selected one are lit too, more softly.
+  func holds(_ r: Int) -> Bool { guard selectedRow >= 0, var i = item(atRow: r) else { return false }; while let p = parent(forItem: i) { let k = row(forItem: p); if k >= 0, isRowSelected(k) { return true }; i = p }; return false }
+  private func relight() { enumerateAvailableRowViews { v, _ in v.needsDisplay = true } }
+  override func selectRowIndexes(_ l: IndexSet, byExtendingSelection e: Bool) { super.selectRowIndexes(l, byExtendingSelection: e); relight() }
+  override func deselectAll(_ s: Any?) { super.deselectAll(s); relight() }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func menu(for e: NSEvent) -> NSMenu? { drags?.menu(e); return nil }
   override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); enclosingScrollView?.outline(ok); return ok }

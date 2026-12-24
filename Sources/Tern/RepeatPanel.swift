@@ -11,7 +11,7 @@ extension Editor {
   func showRepeat(_ n: Node) {
     guard n.p.type == "TRANSFORM", !n.insideInstance, let l = n.p.copies, !l.isEmpty else { return }
     func add(_ v: [NSView]) { let g = Group("Repeat", v); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
-    guard l.count == 1, l[0].kind == 0, !l[0].relative, l[0].axis < 2 else { let t = NSTextField(wrappingLabelWithString: "This group repeats in a way that can be seen but not changed here."); t.font = .systemFont(ofSize: 11); t.textColor = UI.dim; add([t]); return }
+    guard l.count == 1, l[0].kind == 0, !l[0].relative, l[0].axis < 2 else { let t = NSTextField(wrappingLabelWithString: "This group repeats in a way that can be seen but not changed here."); t.font = UI.font(11); t.textColor = UI.dim; add([t]); return }
     let c = l[0], far = c.step.x
     func set(_ f: @escaping (inout Copies) -> Void) { var x = c; f(&x); act { g in (try g.scene.change(n, repeat: x), nil) } }
     func place(_ x: inout Copies, _ v: CGFloat) { x.step = CGPoint(x: v, y: 0) }

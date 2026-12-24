@@ -36,7 +36,7 @@ final class LibraryData { var components: [Library.Component] = [], library = Li
 /// Components, and the file's colours, text styles and variables. Click a component to go to it, a value to copy it.
 final class LibraryView: NSView {
   enum Mode { case components, styles }
-  var mode = Mode.components { didSet { if mode != oldValue { find.value = ""; query = "" }; find.placeholder = mode == .components ? "Find a component" : "Search styles and variables"; show(); box.top() } }
+  var mode = Mode.components { didSet { if mode != oldValue { find.value = ""; query = "" }; find.placeholder = mode == .components ? "Search components" : "Search styles and variables"; title.stringValue = mode == .components ? "Assets" : "Styles"; show(); box.top() } }
   var data: LibraryData? { didSet { data?.thumbs?.arrived = { [weak self] in self?.box.list.needsDisplay = true }; show() } }
   var pages: [String] = [], go: (Int) -> Void = { _ in }
   /// Dropped somewhere in the window, and put in the middle of the view.
@@ -54,15 +54,15 @@ final class LibraryView: NSView {
   private func unused(_ c: Library.Component) -> Bool { data?.unused.contains(c.node) == true }
   /// Keeps the last few components that were put on a page.
   func used(_ i: Int) { guard let d = data else { return }; d.recent.removeAll { $0 == i }; d.recent.insert(i, at: 0); d.recent = Array(d.recent.prefix(6)); show() }
-  private var short: NSLayoutConstraint!
+  private var short: NSLayoutConstraint!; private let title = label("Assets", 13, UI.ink, .semibold)
   override var isFlipped: Bool { true }
   init() {
     super.init(frame: .zero); look = Button("", icon: "square.grid.2x2", .ghost, help: "Pictures or a list") { [weak self] in self?.turnLook() }
     find.typed = { [weak self] in self?.query = $0; self?.show(); self?.box.top() }
-    for v in [find, look, box] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    for v in [title, find, look, box] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     short = find.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44)
-    NSLayoutConstraint.activate([find.topAnchor.constraint(equalTo: topAnchor), find.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), short, look.centerYAnchor.constraint(equalTo: find.centerYAnchor), look.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), look.widthAnchor.constraint(equalToConstant: UI.height),
-      box.topAnchor.constraint(equalTo: find.bottomAnchor, constant: 6), box.leadingAnchor.constraint(equalTo: leadingAnchor), box.trailingAnchor.constraint(equalTo: trailingAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor)])
+    NSLayoutConstraint.activate([title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), title.centerYAnchor.constraint(equalTo: topAnchor, constant: 23), find.topAnchor.constraint(equalTo: topAnchor, constant: 44), find.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), short, look.centerYAnchor.constraint(equalTo: find.centerYAnchor), look.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), look.widthAnchor.constraint(equalToConstant: UI.height),
+      box.topAnchor.constraint(equalTo: find.bottomAnchor, constant: 8), box.leadingAnchor.constraint(equalTo: leadingAnchor), box.trailingAnchor.constraint(equalTo: trailingAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor)])
     let l = box.list; l.make = { [weak self] in self?.row($0) ?? QuickRow() }; l.act = { [weak self] in self?.act($0) }
     l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c, _, _): return "Go to \(c.name). Drag it onto the page for an instance, or with Option onto an instance to swap it"; case .folder(_, _, _, _, let open): return open ? "Close this folder" : "Open this folder"; case .value(let s, _): return i >= self.styleEnd && i < self.gridEnd ? "Use these guides on the selected frame" : "Copy \(self.words(s.value))"; case .head: return nil } }
     l.press = { [weak self, weak l] e, i in guard let self, let l, self.lines.indices.contains(i) else { return }; if case .part(let c, _, _) = self.lines[i] { self.press(e, c, i, l) { self.act(i) } } else { self.act(i) } }
@@ -103,7 +103,7 @@ final class LibraryView: NSView {
     case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
   }
   func show() {
-    look.isHidden = mode != .components; look.chosen = asGrid; short.constant = look.isHidden ? -12 : -44; let grid = asGrid && mode == .components
+    look.isHidden = mode != .components; look.chosen = asGrid; short.constant = look.isHidden ? -16 : -44; let grid = asGrid && mode == .components
     lines = []; let w = FileSearch.split(query); func ok(_ s: String) -> Bool { w.allSatisfy { s.localizedCaseInsensitiveContains($0) } }
     guard let d = data, mode == .components ? d.named : d.ready else { box.list.empty = "Reading the file…"; box.list.set([]); return }
     var tall: [CGFloat] = []

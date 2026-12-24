@@ -51,7 +51,7 @@ final class CompareTable: NSView {
     columns = c.columns; lines = l.flatMap { r -> [Line] in var k = Array(r.cells.indices); if !all, r.both { k = k.filter { !r.cells[$0].same } }; return k.enumerated().map { Line(row: r, k: $1, first: $0 == 0) } }; Tooltip.hide(); hot = nil; fit(); scroll(.zero) }
   private func rect(_ i: Int) -> NSRect { NSRect(x: 0, y: 4 + CGFloat(i) * Self.tall, width: bounds.width, height: Self.tall) }
   override func draw(_ r: NSRect) {
-    func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ c: NSColor, _ size: CGFloat = 12, middle: Bool = false) { let p = NSMutableParagraphStyle(); p.lineBreakMode = middle ? .byTruncatingMiddle : .byTruncatingTail; NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: c, .paragraphStyle: p]).draw(in: NSRect(x: x, y: y, width: max(w, 0), height: 16)) }
+    func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ c: NSColor, _ size: CGFloat = 12, middle: Bool = false) { let p = NSMutableParagraphStyle(); p.lineBreakMode = middle ? .byTruncatingMiddle : .byTruncatingTail; NSAttributedString(string: s, attributes: [.font: UI.font(size), .foregroundColor: c, .paragraphStyle: p]).draw(in: NSRect(x: x, y: y, width: max(w, 0), height: 16)) }
     guard !lines.isEmpty else { text(empty, 14, 14, bounds.width - 28, UI.dim); return }; let (a, b) = sides, modes = columns.count > 1, name = a - 14 - 8 - (modes ? 84 : 0)
     for i in max(Int((r.minY - 4) / Self.tall), 0)..<min(Int((r.maxY - 4) / Self.tall) + 1, lines.count) { let l = lines[i], q = rect(i), y = q.minY + 6, c = l.row.cells[l.k]
       if i == hot { UI.raised.setFill(); NSBezierPath(roundedRect: q.insetBy(dx: 5, dy: 0), xRadius: 5, yRadius: 5).fill() }

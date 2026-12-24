@@ -21,7 +21,7 @@ enum FontList {
   // Letters of a font, ready to draw. A list draws only the rows in view.
   private static var faces: [String: NSFont] = [:]
   static func face(_ family: String, _ bold: Bool) -> NSFont {
-    if let f = faces[family] { return f }; let plain = NSFont.systemFont(ofSize: 13)
+    if let f = faces[family] { return f }; let plain = UI.font(13)
     guard let f = NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: family]), size: 13), f.familyName == family else { faces[family] = plain; return plain }
     // Fonts of signs only can't spell their own name.
     let set = CTFontCopyCharacterSet(f) as CharacterSet, ok = family.unicodeScalars.allSatisfy { $0 == " " || set.contains($0) }; if faces.count > 1500 { faces = [:] }

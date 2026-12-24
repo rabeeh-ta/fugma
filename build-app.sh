@@ -9,6 +9,8 @@ swift build -c release -j 3 --product tern-mcp
 A=build/Fugma.app/Contents; mkdir -p "$A/MacOS" "$A/Resources"
 # The icon is drawn in code, and only again when that code changes.
 [ "$A/Resources/Tern.icns" -nt assets/icon.swift ] || swift assets/icon.swift "$A/Resources/Tern.icns"
+# The typeface of the interface, with its license, and the mark at the top of the bar at the far left.
+cp assets/inter/InterVariable.ttf docs/img/face.svg "$A/Resources/"; cp assets/inter/LICENSE.txt "$A/Resources/Inter-LICENSE.txt"
 cp .build/release/Tern "$A/MacOS/Tern"; strip -x "$A/MacOS/Tern"
 cp .build/release/tern-mcp "$A/MacOS/tern-mcp"; strip -x "$A/MacOS/tern-mcp"; codesign --force -s "$KEY" -i local.tern.mcp "$A/MacOS/tern-mcp"
 cat > "$A/Info.plist" <<'P'

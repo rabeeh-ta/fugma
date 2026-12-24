@@ -208,8 +208,8 @@ final class StylePicker: NSView, NSTextFieldDelegate {
     let v = StylePicker(d, k, now, make, use); current = v; Popup.show(v, from: from.bounds, in: from, side: .left, focus: v.input); d.read { [weak v] in v?.fill() } }
   private init(_ d: StyleDesk, _ k: StyleKind, _ g: GUID?, _ make: (() -> Void)?, _ f: @escaping (SharedStyle) -> Void) {
     desk = d; kind = k; now = g; use = f; let h: CGFloat = 400, foot: CGFloat = make == nil ? 0 : 46; super.init(frame: NSRect(x: 0, y: 0, width: 280, height: h))
-    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = .systemFont(ofSize: 12); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
-    input.placeholderAttributedString = NSAttributedString(string: "Find a style", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Find a style"); input.frame = NSRect(x: 30, y: 12, width: 238, height: 17); addSubview(input)
+    input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(11); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
+    input.placeholderAttributedString = NSAttributedString(string: "Find a style", attributes: [.font: UI.font(11), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Find a style"); input.frame = NSRect(x: 30, y: 12, width: 238, height: 17); addSubview(input)
     box.frame = NSRect(x: 1, y: 41, width: 278, height: h - 42 - foot); addSubview(box)
     if let make { let b = Button("New Style from This Layer", icon: "plus", .secondary, help: "Keep how this layer looks as a style") { Popup.current?.close(); make() }; b.frame = NSRect(x: 10, y: h - 38, width: 260, height: UI.height); addSubview(b) }
     let l = box.list; l.sticky = true; l.name = "Styles"; l.make = { [weak self] in self?.row($0) ?? QuickRow() }; l.act = { [weak self] i in guard let self, let s = lines[i] else { return }; Popup.current?.close(); use(s) }
@@ -244,8 +244,8 @@ final class NameBox: NSView, NSTextFieldDelegate {
   private let input = NSTextField(); private var done: (String) -> Void = { _ in }
   static func ask(_ title: String, _ now: String, _ verb: String, _ from: NSView, _ f: @escaping (String) -> Void) {
     guard from.window != nil else { return }; let v = NameBox(frame: NSRect(x: 0, y: 0, width: 260, height: 84)); v.done = f; let i = v.input; i.stringValue = now
-    i.isBordered = false; i.drawsBackground = false; i.focusRingType = .none; i.font = .systemFont(ofSize: 12); i.textColor = UI.ink; i.delegate = v; i.cell?.isScrollable = true; i.cell?.wraps = false; i.setAccessibilityLabel("Name")
-    i.placeholderAttributedString = NSAttributedString(string: "Name, or Folder / Name", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]); i.frame = NSRect(x: 12, y: 10, width: 236, height: 17); v.addSubview(i)
+    i.isBordered = false; i.drawsBackground = false; i.focusRingType = .none; i.font = UI.font(11); i.textColor = UI.ink; i.delegate = v; i.cell?.isScrollable = true; i.cell?.wraps = false; i.setAccessibilityLabel("Name")
+    i.placeholderAttributedString = NSAttributedString(string: "Name, or Folder / Name", attributes: [.font: UI.font(11), .foregroundColor: UI.dim]); i.frame = NSRect(x: 12, y: 10, width: 236, height: 17); v.addSubview(i)
     let b = Button(verb, .primary, help: verb) { [weak v] in v?.finish() }; b.frame = NSRect(x: 260 - 92, y: 42, width: 80, height: UI.height); v.addSubview(b)
     Popup.show(TitledPanel(title, v), from: from.bounds, in: from, side: .left, focus: i); i.currentEditor()?.selectAll(nil) }
   override var isFlipped: Bool { true }

@@ -82,7 +82,7 @@ final class ContrastLine: Control {
   private var mark: NSRect { let w: CGFloat = level.count > 2 ? 58 : 50; return NSRect(x: bounds.width - w, y: 3, width: ratio == nil ? 0 : w, height: bounds.height - 6) }
   override var acceptsFirstResponder: Bool { takesFocus && ratio != nil && !passes }
   override func draw(_ r: NSRect) {
-    write(text, UI.font(12, .medium), ratio == nil ? UI.dim : UI.ink, in: NSRect(x: 2, y: 0, width: 80, height: bounds.height)); write(kind, UI.font(11), UI.dim, in: NSRect(x: 66, y: 0, width: max(mark.minX - 70, 0), height: bounds.height)); guard ratio != nil else { return }
+    write(text, UI.font(11, .medium), ratio == nil ? UI.dim : UI.ink, in: NSRect(x: 2, y: 0, width: 80, height: bounds.height)); write(kind, UI.font(11), UI.dim, in: NSRect(x: 66, y: 0, width: max(mark.minX - 70, 0), height: bounds.height)); guard ratio != nil else { return }
     let p = NSBezierPath(roundedRect: mark, xRadius: 5, yRadius: 5), c = passes ? UI.accent : UI.danger; c.withAlphaComponent(hovering && !passes ? 0.24 : 0.13).setFill(); p.fill(); if focused { UI.accent.setStroke(); p.lineWidth = 1.5; p.stroke() }
     symbol(passes ? "checkmark" : "xmark", 9, c)?.paint(in: NSRect(x: mark.minX + 5, y: 0, width: 12, height: bounds.height)); write(level, UI.font(11, .semibold), c, in: NSRect(x: mark.minX + 20, y: 0, width: 34, height: bounds.height)) }
   override func mouseMoved(with e: NSEvent) { let on = mark.contains(convert(e.locationInWindow, from: nil)) && !passes; (on ? NSCursor.pointingHand : .arrow).set() }
@@ -177,7 +177,7 @@ final class PaintPicker: NSView {
       let l = custom(); if !l.isEmpty { let s = Self.column(l); body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 11), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 10), s.widthAnchor.constraint(equalToConstant: 232)]); rows = s; y = 10 + s.fittingSize.height }
       if [nil, .colour, .gradient].contains(paint?.part) { if picker.superview == nil { body.addSubview(picker) }; picker.setFrameOrigin(NSPoint(x: -1, y: y - (l.isEmpty ? 0 : 2))); y = picker.frame.maxY } else { picker.removeFromSuperview(); y += 12 } }
     body.frame = NSRect(x: 0, y: 0, width: Self.wide - 2, height: y); wanted = NSSize(width: Self.wide, height: Self.head + y + 1); if window == nil { setFrameSize(wanted) }; place(); body.scroll(.zero); needsDisplay = true; weigh() }
-  private func title(_ s: String) -> NSTextField { let t = NSTextField(labelWithString: s); t.font = .systemFont(ofSize: 12, weight: .semibold); t.textColor = UI.ink; return t }
+  private func title(_ s: String) -> NSTextField { let t = NSTextField(labelWithString: s); t.font = UI.font(11, .semibold); t.textColor = UI.ink; return t }
   static func column(_ v: [NSView], _ gap: CGFloat = 8) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = gap; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }
   static func bar(_ v: [NSView], wide: NSView? = nil, _ gap: CGFloat = 2) -> NSStackView { wide?.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: v); s.distribution = .fill; s.spacing = gap; return s }
   override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 1, y: Self.head - 1, width: bounds.width - 2, height: 1).fill() }
@@ -202,11 +202,11 @@ final class PaintPicker: NSView {
       let gap = NSView(); var mix: Button!; mix = Button("", icon: "square.on.square.intersection.dashed", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
         MenuList.show(Array(Blend.groups.map { $0.map { b in MenuEntry(b.name, checked: b.id == p.blend) { self?.apply(.blend(at, b.id)) } } }.joined(separator: [.separator])), from: mix.bounds, in: mix) }; mix.chosen = p.blend > 1
       l += [gap, mix]; if spot.seen, p.type == 0 || isGradient { l.append(sight()) }; out.append(Self.bar(l, wide: gap)) }
-    else if spot.seen, spot.node != nil { let t = NSTextField(labelWithString: "Contrast"); t.font = .systemFont(ofSize: 11, weight: .semibold); t.textColor = UI.dim; out.append(Self.bar([t, sight()], wide: t)) }
+    else if spot.seen, spot.node != nil { let t = NSTextField(labelWithString: "Contrast"); t.font = UI.font(11, .semibold); t.textColor = UI.dim; out.append(Self.bar([t, sight()], wide: t)) }
     if isOnSight { let l = ContrastLine(); line = l; l.fix = { [weak self] in self?.correct() }; var set: Button!; set = Button("", icon: "slider.horizontal.3", .ghost, help: "What the contrast has to reach") { [weak self] in guard let self else { return }; MenuList.show(levels(), from: set.bounds, in: set) }; out.append(Self.bar([l, set], wide: l, 4)) }
     guard let p = paint, let n = spot.node, let list = spot.paint?.list, let at = spot.paint?.at, let e = editor else { return out }
     switch p.part { case .colour: break; case .gradient: out += gradient(p, n, list, at, e); case .picture: out += e.pictureSettings(n, list, at, p); case .pattern: out += pattern(p, at)
-    case .kept: let t = NSTextField(wrappingLabelWithString: p.type == 7 ? "Fugma shows the first picture of a video, but can't play or change it." : "Fugma keeps this kind of paint as it is, but can't change it."); t.font = .systemFont(ofSize: 12); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 232; out.append(t) }
+    case .kept: let t = NSTextField(wrappingLabelWithString: p.type == 7 ? "Fugma shows the first picture of a video, but can't play or change it." : "Fugma keeps this kind of paint as it is, but can't change it."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 232; out.append(t) }
     return out }
 
   // MARK: Gradients
@@ -217,7 +217,7 @@ final class PaintPicker: NSView {
     let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter") { [weak self] in if let t = self?.paint?.transform { self?.apply(.transform(i, Stops.turned(t))) } }
     let b = StopBar(p.stops, at: e.work.stop); strip = b; stops = p.stops; e.work.bar = b; e.work.showStop = { [weak self] in guard let self, let e = editor else { return }; choose(e.work.stop) }
     b.chosen = { [weak self] k in self?.choose(k) }; b.preview = { [weak self] s in self?.attempt(.stops(i, s)); self?.tell(s) }; b.commit = { [weak e] s in e?.setStops(n, list, i, s) }; b.remove = { [weak self] in self?.remove(self?.editor?.work.stop ?? 0) }; b.twice = { [weak self] in self?.picker.type() }
-    let words = NSTextField(labelWithString: "Colors"); words.font = .systemFont(ofSize: 11, weight: .semibold); words.textColor = UI.dim
+    let words = NSTextField(labelWithString: "Colors"); words.font = UI.font(11, .semibold); words.textColor = UI.dim
     let add = Button("", icon: "plus", .ghost, size: .compact, help: "Add a color in the widest gap") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let a = Stops.adding(s); e.work.stop = a.at; e.setStops(n, list, i, a.stops) }
     var l: [NSView] = []; for (k, s) in p.stops.enumerated() { l.append(row(k, s, p, n, list, i, e)) }
     let col = Self.column(l, 4); var all: NSView = col; let most = 5
@@ -290,7 +290,7 @@ final class PaintPicker: NSView {
     let c = colour, p = paint, whole = makes == 0, source = NameTag(); source.isEnabled = false; source.alphaValue = 1; source.source = ColourTag(id: 0, name: whole && isGradient ? "Gradient" : whole && p?.type == 5 ? "Image" : whole && p?.type == 8 ? "Pattern" : ColourCode.text(c.parts, c.alphaComponent, .hex))
     source.toolTip = "Its value"; source.sample = { r in if whole, let p, p.isGradient { Editor.paintSample(p, r) } else { let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.split(c, o, r); UI.lineHover.setStroke(); o.stroke() } }; l.append(source)
     let go = Button("Create", .primary, help: whole ? "Create style" : "Create color variable") { [weak self] in self?.create() }, gap = NSView(); l.append(Self.bar([gap, Button("Cancel", .secondary) { [weak self] in self?.mode = .custom }, go], wide: gap, 8))
-    if whole, let e = editor, let at = spot.paint, e.paints(spot.node!, at.list).count > 1 { let t = NSTextField(wrappingLabelWithString: "The style takes all \(e.paints(spot.node!, at.list).count) \(at.list == .fills ? "fills" : "strokes") of this layer."); t.font = .systemFont(ofSize: 11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 232; l.insert(t, at: l.count - 1) }
+    if whole, let e = editor, let at = spot.paint, e.paints(spot.node!, at.list).count > 1 { let t = NSTextField(wrappingLabelWithString: "The style takes all \(e.paints(spot.node!, at.list).count) \(at.list == .fills ? "fills" : "strokes") of this layer."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 232; l.insert(t, at: l.count - 1) }
     let s = Self.column(l, 10); body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 11), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: 232)])
     DispatchQueue.main.async { [weak self] in if let n = self?.name { self?.window?.makeFirstResponder(n) } }
     return s.fittingSize.height + 24 }

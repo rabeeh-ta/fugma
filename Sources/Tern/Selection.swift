@@ -213,7 +213,7 @@ extension Editor {
     kind.stringValue = "\(l.count) selected"; let own = l.allSatisfy { $0.isLoose }, loose = own && l.allSatisfy { g.scene.hindrance($0) == nil && !g.scene.seated($0) }
     showEye(l.contains { $0.p.visible != false })
     note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of an instance. Their position and size come from the main component."; note.isHidden = loose
-    hands.showGaps(loose); aligns.isHidden = !loose; spaces.isHidden = !loose
+    hands.showGaps(loose); lineUp(loose, spaces: loose)
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
     let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize); inspector.show(l, radius: boxes)
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
@@ -240,12 +240,12 @@ extension Editor {
   }
   /// Turns off what the frame around a single layer decides.
   func limit(_ n: Node) {
-    fields["Name"]!.isHidden = true; spaces.isHidden = true; hands.showGaps(false)
+    fields["Name"]!.isHidden = true; hands.showGaps(false)
     guard n.isLoose, let g = engine else { return }
     if g.scene.hindrance(n) == nil, g.scene.seated(n) {
-      for k in ["X", "Y"] { fields[k]!.isEnabled = false }; aligns.isHidden = true; note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }
+      for k in ["X", "Y"] { fields[k]!.isEnabled = false }; lineUp(false); note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }
     guard let o = g.scene.hindrance(n) else { return }
-    for k in ["X", "Y", "Width", "Height", "Rotation"] { fields[k]!.isEnabled = false }; aligns.isHidden = true
+    for k in ["X", "Y", "Width", "Height", "Rotation"] { fields[k]!.isEnabled = false }; lineUp(false)
     note.isHidden = false; note.stringValue = o == .combined ? "Part of a boolean group, so it can't be moved yet." : "Its position is set by the frame around it, so it can't be moved by hand."
   }
 }

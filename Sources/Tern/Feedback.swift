@@ -18,32 +18,39 @@ enum Tooltip {
   private static func drop() { guard let p = panel else { return }; p.parent?.removeChildWindow(p); p.orderOut(nil); panel = nil; last = Date() }
   private static func show(_ text: String, _ rect: NSRect, _ v: NSView) {
     guard !Driver.hidden, let w = v.window, w.isVisible else { return }
-    let t = TipView(text), s = t.frame.size, a = w.convertToScreen(v.convert(rect, to: nil)), screen = (w.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 6, dy: 6) ?? a
+    let t = TipView(text); t.setFrameSize(NSSize(width: t.frame.width, height: t.frame.height + TipView.point)); let s = t.frame.size, a = w.convertToScreen(v.convert(rect, to: nil)), screen = (w.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 6, dy: 6) ?? a
     let p = NSPanel(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.ignoresMouseEvents = true; p.level = .popUpMenu; p.appearance = v.effectiveAppearance; p.contentView = t
-    var o = NSPoint(x: a.midX - s.width / 2, y: a.minY - s.height - 6); if o.y < screen.minY { o.y = a.maxY + 6 }
-    o.x = max(screen.minX, min(o.x, screen.maxX - s.width)); p.setFrameOrigin(o); w.addChildWindow(p, ordered: .above); panel = p
+    var o = NSPoint(x: (a.midX - s.width / 2).rounded(), y: a.minY - s.height - 2), up = true; if o.y < screen.minY { o.y = a.maxY + 2; up = false }
+    o.x = max(screen.minX, min(o.x, screen.maxX - s.width)); t.pointer = (min(max(a.midX - o.x, 11), s.width - 11), up); p.setFrameOrigin(o); w.addChildWindow(p, ordered: .above); panel = p
   }
 }
 final class TipView: NSView {
   private let words: NSAttributedString, key: NSAttributedString?, size: NSSize
+  /// The small pointer to what this is about: how far from the left, and whether it is on top.
+  var pointer: (x: CGFloat, up: Bool)? { didSet { needsDisplay = true } }
+  static let point: CGFloat = 5
   override var isFlipped: Bool { true }
-  init(_ s: String) {
-    let (t, k) = Tooltip.split(s)
-    words = NSAttributedString(string: t, attributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium), .foregroundColor: UI.onBubble])
-    key = k.map { NSAttributedString(string: $0, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.onBubbleDim, .kern: 0.6]) }
-    let b = words.boundingRect(with: NSSize(width: UI.balanced(words, 260), height: 400), options: [.usesLineFragmentOrigin]); size = NSSize(width: ceil(b.width), height: ceil(b.height))
-    super.init(frame: NSRect(x: 0, y: 0, width: size.width + 20 + (key.map { ceil($0.size().width) + 13 } ?? 0), height: size.height + 12))
-  }
+  // Everything is worked out before the view is made: Swift 6.3 stops with an error of its own when that happens in its `init`.
+  convenience init(_ s: String) {
+    let (t, k) = Tooltip.split(s), words = NSAttributedString(string: t, attributes: [.font: UI.font(11), .foregroundColor: UI.onBubble]), key = k.map { NSAttributedString(string: $0, attributes: [.font: UI.font(11), .foregroundColor: UI.onBubbleDim]) }
+    let b = words.boundingRect(with: NSSize(width: UI.balanced(words, 232), height: 400), options: [.usesLineFragmentOrigin])
+    self.init(words: words, key: key, size: NSSize(width: ceil(b.width), height: ceil(b.height))) }
+  private init(words: NSAttributedString, key: NSAttributedString?, size: NSSize) {
+    self.words = words; self.key = key; self.size = size
+    super.init(frame: NSRect(x: 0, y: 0, width: size.width + 16 + (key.map { ceil($0.size().width) + 8 } ?? 0), height: size.height + 10)) }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) {
-    UI.bubble.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-    words.draw(with: NSRect(x: 10, y: 6, width: size.width + 1, height: size.height), options: [.usesLineFragmentOrigin])
-    if let k = key { let s = k.size(), q = NSRect(x: 10 + size.width + 8, y: (bounds.height - 17) / 2, width: ceil(s.width) + 10, height: 17); NSColor.white.withAlphaComponent(0.13).setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill(); k.draw(at: NSPoint(x: q.minX + 5.3, y: q.minY + (17 - s.height) / 2)) }
+    var q = bounds; UI.bubble.setFill()
+    if let p = pointer { q.size.height -= Self.point; if p.up { q.origin.y += Self.point }; let t = NSBezierPath(), base = p.up ? q.minY + 1 : q.maxY - 1, tip = p.up ? bounds.minY : bounds.maxY
+      t.move(to: NSPoint(x: p.x - 6, y: base)); t.line(to: NSPoint(x: p.x, y: tip)); t.line(to: NSPoint(x: p.x + 6, y: base)); t.close(); t.fill() }
+    NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill()
+    words.draw(with: NSRect(x: 8, y: q.minY + 5, width: size.width + 1, height: size.height), options: [.usesLineFragmentOrigin])
+    if let k = key { k.draw(at: NSPoint(x: 8 + size.width + 8, y: q.minY + (q.height - k.size().height) / 2)) }
   }
 }
 
-/// Small message at the bottom of a window. Never blocks, leaves by itself, waits while the pointer is over it.
+/// Small dark message at the bottom of a window. Never blocks, leaves by itself, waits while the pointer is over it.
 final class Toast: NSView {
   enum Kind { case done, info, problem }
   private static weak var current: Toast?
@@ -51,8 +58,8 @@ final class Toast: NSView {
   private let text: NSTextField, kind: Kind
   override var isFlipped: Bool { true }
   init(_ message: String, _ kind: Kind = .done, action: (title: String, run: () -> Void)? = nil) {
-    text = NSTextField(labelWithString: message.replacingOccurrences(of: "'", with: "’")); self.kind = kind; super.init(frame: .zero)
-    text.font = .systemFont(ofSize: 12, weight: .medium); text.textColor = UI.ink; addSubview(text)
+    text = NSTextField(labelWithString: message.replacingOccurrences(of: "'", with: "’")); self.kind = kind; super.init(frame: .zero); appearance = NSAppearance(named: .darkAqua)
+    text.font = UI.font(11); text.textColor = UI.onBubble; addSubview(text)
     close = Button("", icon: "xmark", .ghost, size: .compact, help: "Dismiss") { [weak self] in self?.dismiss() }; close.isOn = false; addSubview(close)
     if let a = action { let b = Button(a.title, .secondary, size: .compact, help: a.title) { [weak self] in a.run(); self?.dismiss() }; self.action = b; addSubview(b) }
     // Long messages take a second or third line instead of being cut off.
@@ -60,16 +67,17 @@ final class Toast: NSView {
     text.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail; text.maximumNumberOfLines = wraps ? 3 : 1; text.cell?.truncatesLastVisibleLine = true
     let tw = UI.balanced(s, most) + 6, th = wraps ? min(ceil(s.boundingRect(with: NSSize(width: tw - 4, height: 400), options: [.usesLineFragmentOrigin]).height), 48) : 16, h = th + 24
     let aw = self.action?.intrinsicContentSize.width ?? 0
-    text.frame = NSRect(x: 38, y: 12, width: tw, height: th); self.action?.frame = NSRect(x: 38 + tw + 14, y: (h - 22) / 2, width: aw, height: 22)
-    let end = 38 + tw + (aw > 0 ? 14 + aw + 4 : 8); close.frame = NSRect(x: end, y: (h - 22) / 2, width: 22, height: 22)
-    setFrameSize(NSSize(width: end + 31, height: h))
+    let lead: CGFloat = kind == .problem ? 36 : 14     // only a problem carries a mark
+    text.frame = NSRect(x: lead, y: 12, width: tw, height: th); self.action?.frame = NSRect(x: lead + tw + 8, y: (h - 24) / 2, width: aw, height: 24)
+    let end = lead + tw + (aw > 0 ? 8 + aw + 4 : 4); close.frame = NSRect(x: end, y: (h - 24) / 2, width: 24, height: 24)
+    setFrameSize(NSSize(width: end + 32, height: h))
     wantsLayer = true; let d = NSShadow(); d.shadowBlurRadius = 18; d.shadowOffset = NSSize(width: 0, height: -5); d.shadowColor = NSColor.black.withAlphaComponent(0.22); shadow = d
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel(message)
   }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) {
-    let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10); UI.popover.setFill(); p.fill(); UI.popoverEdge.setStroke(); p.stroke()
-    UI.symbol(kind == .done ? "checkmark.circle" : kind == .info ? "info.circle" : "exclamationmark.triangle", 14, kind == .problem ? UI.danger : UI.accent)?.paint(in: NSRect(x: 12, y: 0, width: 18, height: bounds.height))
+    let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.big, yRadius: UI.big); UI.menu.setFill(); p.fill(); UI.menuEdge.setStroke(); p.stroke()
+    if kind == .problem { UI.symbol("exclamationmark.triangle", 12, UI.danger)?.paint(in: NSRect(x: 10, y: 0, width: 24, height: bounds.height)) }
   }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseEntered(with e: NSEvent) { timer?.invalidate() }
@@ -93,28 +101,19 @@ final class Toast: NSView {
   }
 }
 
-/// Shown where there is nothing yet: a small picture, one line, one sentence and one action.
+/// Shown where there is nothing yet: one line, one sentence and one action, quiet and in the middle.
 final class EmptyState: NSView {
   private let icon: String
   override var isFlipped: Bool { true }
   init(icon: String, _ title: String, _ detail: String, action: Button? = nil) {
     self.icon = icon; super.init(frame: .zero)
-    let t = NSTextField(labelWithString: title), d = NSTextField(wrappingLabelWithString: detail); t.font = .systemFont(ofSize: 14, weight: .semibold); t.textColor = UI.ink
-    d.font = .systemFont(ofSize: 12); d.textColor = UI.dim; d.alignment = .center; d.isSelectable = false; d.preferredMaxLayoutWidth = UI.balanced(NSAttributedString(string: detail, attributes: [.font: d.font!]), 224) + 6
+    let t = NSTextField(labelWithString: title), d = NSTextField(wrappingLabelWithString: detail); t.font = UI.font(11, .semibold); t.textColor = UI.ink
+    d.font = UI.font(11); d.textColor = UI.dim; d.alignment = .center; d.isSelectable = false; d.preferredMaxLayoutWidth = UI.balanced(NSAttributedString(string: detail, attributes: [.font: d.font!]), 224) + 6
     let s = NSStackView(views: [t, d] + (action.map { [$0] } ?? [])); s.orientation = .vertical; s.spacing = 5; if action != nil { s.setCustomSpacing(16, after: d) }
     s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
-    NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: topAnchor, constant: 82), s.centerXAnchor.constraint(equalTo: centerXAnchor), s.bottomAnchor.constraint(equalTo: bottomAnchor), s.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor), widthAnchor.constraint(greaterThanOrEqualToConstant: 230)])
+    NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: topAnchor, constant: 48), s.centerXAnchor.constraint(equalTo: centerXAnchor), s.bottomAnchor.constraint(equalTo: bottomAnchor), s.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor), widthAnchor.constraint(greaterThanOrEqualToConstant: 230)])
     setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { nil }
-  override func draw(_ r: NSRect) {
-    // Two sheets fanned behind a front sheet that carries the icon.
-    let c = NSPoint(x: bounds.midX, y: 36)
-    for (turn, dx, fill) in [(-11.0, -15.0, UI.raisedHover), (11.0, 15.0, UI.raisedHover), (0.0, 0.0, UI.popover)] {
-      NSGraphicsContext.saveGraphicsState(); let t = NSAffineTransform(); t.translateX(by: c.x + dx, yBy: c.y + (turn == 0 ? 0 : 4)); t.rotate(byDegrees: turn); t.concat()
-      let p = NSBezierPath(roundedRect: NSRect(x: -22, y: -27, width: 44, height: 54), xRadius: 8, yRadius: 8)
-      if turn == 0 { let s = NSShadow(); s.shadowBlurRadius = 10; s.shadowOffset = NSSize(width: 0, height: -3); s.shadowColor = NSColor.black.withAlphaComponent(0.14); NSGraphicsContext.saveGraphicsState(); s.set(); fill.setFill(); p.fill(); NSGraphicsContext.restoreGraphicsState() } else { fill.setFill(); p.fill() }
-      (turn == 0 ? UI.lineHover : UI.line).setStroke(); p.stroke(); NSGraphicsContext.restoreGraphicsState() }
-    UI.symbol(icon, 18, UI.accent)?.paint(in: NSRect(x: c.x - 22, y: c.y - 27, width: 44, height: 54))
-  }
+  override func draw(_ r: NSRect) { UI.symbol(icon, 18, UI.faint)?.paint(in: NSRect(x: bounds.midX - 20, y: 6, width: 40, height: 36)) }
 }

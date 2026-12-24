@@ -9,7 +9,7 @@ final class Caption: NSView {
   private let text = NSTextField(labelWithString: ""); private var turn = 0
   init() {
     super.init(frame: .zero); wantsLayer = true; layer?.backgroundColor = NSColor(white: 0.16, alpha: 0.94).cgColor; layer?.cornerRadius = 14
-    text.font = UI.font(12, .medium); text.textColor = NSColor(white: 0.96, alpha: 1); text.lineBreakMode = .byTruncatingMiddle; text.translatesAutoresizingMaskIntoConstraints = false; addSubview(text)
+    text.font = UI.font(11, .medium); text.textColor = NSColor(white: 0.96, alpha: 1); text.lineBreakMode = .byTruncatingMiddle; text.translatesAutoresizingMaskIntoConstraints = false; addSubview(text)
     NSLayoutConstraint.activate([text.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), text.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14), text.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: 28), widthAnchor.constraint(lessThanOrEqualToConstant: 560)])
   }
   required init?(coder: NSCoder) { nil }

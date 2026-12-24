@@ -15,7 +15,7 @@ final class FlowPanel {
   }
   /// Freeform, down, across or a grid, and whether layers go onto new lines.
   private func flowRow(_ m: Int) -> NSView {
-    let way = Segmented([.init(icon: "square.on.square", help: "Freeform"), .init(icon: "arrow.down", help: "Vertical"), .init(icon: "arrow.right", help: "Horizontal"), .init(icon: "square.grid.2x2", help: "Grid")], index: [0, 2, 1, 3][m], help: "Flow"), wrap = m == 1 && node.p.flow?.wrap == true
+    let way = Segmented([.init(icon: "tern.flow.free", help: "Freeform"), .init(icon: "tern.flow.down", help: "Vertical"), .init(icon: "tern.flow.right", help: "Horizontal"), .init(icon: "square.grid.2x2", help: "Grid")], index: [0, 2, 1, 3][m], help: "Flow"), wrap = m == 1 && node.p.flow?.wrap == true
     way.pick = { [weak self] i in guard let self else { return }; let to = [0, 2, 1, 3][i]
       if m == 0 { let n = node; editor.act { g in (try g.scene.recorded { _ = try g.scene.autoLayout([n]); if to == 3 { _ = try g.scene.change([(n, [.flow(.grid)])]) } else if n.p.stack != to { _ = try g.scene.change([(n, [.flow(.direction(to))])]) } }, nil) } }
       else if to == 3 { set(.grid) } else if to == 0 { set(.direction(0)) } else { set(.direction(to), .wrap(false)) } }

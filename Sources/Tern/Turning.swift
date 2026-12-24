@@ -40,10 +40,11 @@ extension Editor {
 
   /// The picture and the word for a kind of layer in lists.
   static func look(_ n: Node) -> (String, String) {
-    if n.p.mask == true { return ("circle.lefthalf.filled", "Mask") }; if n.isGroup { return ("rectangle.on.rectangle.square", "Group") }
-    if n.p.type == "FRAME" { switch n.p.stack ?? 0 { case 1: return ("rectangle.split.3x1", "Frame, layers across"); case 2: return ("rectangle.split.1x2", "Frame, layers down"); case 3: return ("square.grid.2x2", "Frame"); default: return ("square.dashed", "Frame") } }
-    if n.p.fills?.contains(where: { $0.type == 5 && $0.visible }) == true, !n.hasChildren, n.p.type != "TEXT" { return ("photo", "Image") }
-    return ["TEXT": ("character", "Text"), "INSTANCE": ("shippingbox", "Instance"), "SYMBOL": ("shippingbox.fill", "Component"), "SECTION": ("rectangle.dashed", "Section"), "ELLIPSE": ("circle", "Ellipse"), "VECTOR": ("scribble", "Vector"), "LINE": ("line.diagonal", "Line"), "STAR": ("star", "Star"), "REGULAR_POLYGON": ("triangle", "Polygon"), "BOOLEAN_OPERATION": ("square.on.square", "Boolean group")][n.p.type ?? ""] ?? ("square", "Shape") }
+    if n.p.mask == true { return ("circle.lefthalf.filled", "Mask") }; if n.isGroup { return ("tern.layer.group", "Group") }
+    if n.p.type == "FRAME" { if n.ready?.first?.p.type == "SYMBOL" { return ("tern.layer.set", "Component set") }
+      switch n.p.stack ?? 0 { case 1: return ("tern.layer.across", "Frame, layers across"); case 2: return ("tern.layer.down", "Frame, layers down"); case 3: return ("tern.layer.grid", "Frame"); default: return ("tern.layer.frame", "Frame") } }
+    if n.p.fills?.contains(where: { $0.type == 5 && $0.visible }) == true, !n.hasChildren, n.p.type != "TEXT" { return ("tern.layer.image", "Image") }
+    return ["TEXT": ("tern.layer.text", "Text"), "INSTANCE": ("tern.layer.instance", "Instance"), "SYMBOL": ("tern.layer.component", "Component"), "SECTION": ("tern.layer.section", "Section"), "ELLIPSE": ("tern.layer.ellipse", "Ellipse"), "VECTOR": ("tern.layer.vector", "Vector"), "LINE": ("tern.layer.line", "Line"), "STAR": ("tern.layer.star", "Star"), "REGULAR_POLYGON": ("tern.layer.polygon", "Polygon"), "BOOLEAN_OPERATION": ("tern.layer.union", "Boolean group"), "SLICE": ("tern.layer.slice", "Slice")][n.p.type ?? ""] ?? ("tern.layer.rectangle", "Shape") }
   static func icon(_ n: Node) -> String { look(n).0 }
 
   /// Makes one layer around others and gives it the next free name of its kind. A frame that was there already keeps its own.

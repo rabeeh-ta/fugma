@@ -235,9 +235,9 @@ final class LinkRow: Control {
   override var acceptsFirstResponder: Bool { takesFocus }
   private var tone: NSColor { icon == "exclamationmark.triangle" ? UI.danger : UI.dim }
   override func draw(_ r: NSRect) {
-    box(on ? UI.tint : pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, on ? UI.accent : hovering ? UI.lineHover : UI.line, focus: focused); let f = NSFont.systemFont(ofSize: 12, weight: .medium), w = min(width(when, f), bounds.width * 0.45)
+    box(on ? UI.tint : pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, on ? UI.accent : hovering ? UI.lineHover : UI.line, focus: focused); let f = UI.font(11, .medium), w = min(width(when, f), bounds.width * 0.45)
     if to.isEmpty { symbol(icon, 11, tone)?.paint(in: NSRect(x: 8, y: 0, width: 14, height: bounds.height)); write(when, f, UI.ink, in: NSRect(x: 28, y: 0, width: bounds.width - 36, height: bounds.height)); return }
-    write(when, f, UI.ink, in: NSRect(x: 10, y: 0, width: w + 2, height: bounds.height)); symbol(icon, 10, tone)?.paint(in: NSRect(x: w + 16, y: 0, width: 14, height: bounds.height)); write(to, .systemFont(ofSize: 12), UI.dim, in: NSRect(x: w + 36, y: 0, width: max(bounds.width - w - 44, 0), height: bounds.height)) }
+    write(when, f, UI.ink, in: NSRect(x: 10, y: 0, width: w + 2, height: bounds.height)); symbol(icon, 10, tone)?.paint(in: NSRect(x: w + 16, y: 0, width: 14, height: bounds.height)); write(to, UI.font(11), UI.dim, in: NSRect(x: w + 36, y: 0, width: max(bounds.width - w - 44, 0), height: bounds.height)) }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); if press(in: bounds, { pressed = $0 }) { run() } }
   override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { run(); return true }

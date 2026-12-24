@@ -25,7 +25,7 @@ final class DockGroup: NSStackView {
 }
 
 /// The tools, floating over the lower edge of the canvas, and beside them the choice between designing and inspecting.
-final class ToolDock: NSView {
+final class ToolDock: FloatingCard {
   static let sets: [(String, [DockTool])] = [
     ("Move tools", [DockTool(id: "MOVE", name: "Move", icon: "cursorarrow", key: "V"), DockTool(id: "HAND", name: "Hand", icon: "hand.raised", key: "H"), DockTool(id: "SCALE", name: "Scale", icon: "arrow.up.left.and.arrow.down.right", key: "K")]),
     ("Region tools", [DockTool(id: "FRAME", name: "Frame", icon: "square.dashed", key: "F"), DockTool(id: "SECTION", name: "Section", icon: "rectangle.dashed", key: "⇧S")]),
@@ -34,14 +34,14 @@ final class ToolDock: NSView {
     ("Creation tools", [DockTool(id: "PEN", name: "Pen", icon: "pencil.tip", key: "P"), DockTool(id: "PENCIL", name: "Pencil", icon: "pencil", key: "⇧P")]),
     ("Text", [DockTool(id: "TEXT", name: "Text", icon: "character.cursor.ibeam", key: "T")]),
     ("Annotations", [DockTool(id: "NOTE", name: "Annotation", icon: "text.bubble", key: "⇧T")]),
-    ("Actions", [DockTool(id: "ACTIONS", name: "Actions", icon: "command", key: "⌘K")])]
+    ("Actions", [DockTool(id: "ACTIONS", name: "Actions", icon: "tern.actions", key: "⌘K")])]
   private static let gap: CGFloat = 12, tall: CGFloat = 48
   unowned let editor: Editor; private(set) var groups: [DockGroup] = []; private let row = NSStackView(); private var full: CGFloat = 0, tight = false, watch: NSObjectProtocol?
-  override var isFlipped: Bool { true }
   init(_ e: Editor) {
-    editor = e; super.init(frame: .zero); wantsLayer = true; let d = NSShadow(); d.shadowBlurRadius = 14; d.shadowOffset = NSSize(width: 0, height: -3); d.shadowColor = NSColor.black.withAlphaComponent(0.18); shadow = d
+    editor = e; super.init()
     groups = Self.sets.map { DockGroup($0.0, $0.1) { [weak self] in self?.use($0) } }
-    row.spacing = 9; for g in groups { row.addArrangedSubview(g) }; row.addArrangedSubview(e.rule()); row.addArrangedSubview(e.handover.ways)
+    let line = e.edge(); line.heightAnchor.constraint(equalToConstant: Self.tall).isActive = true; e.handover.ways.tall = true
+    row.spacing = 8; for g in groups { row.addArrangedSubview(g) }; row.addArrangedSubview(line); row.addArrangedSubview(e.handover.ways)
     row.translatesAutoresizingMaskIntoConstraints = false; addSubview(row)
     NSLayoutConstraint.activate([row.centerYAnchor.constraint(equalTo: centerYAnchor), row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8), heightAnchor.constraint(equalToConstant: Self.tall)])
     setAccessibilityElement(true); setAccessibilityRole(.toolbar); setAccessibilityLabel("Tools")
@@ -56,7 +56,7 @@ final class ToolDock: NSView {
   /// Between wide panels in a small window only the tools themselves are left. The rest is in the menus and on the keys.
   private func fit(_ w: CGFloat) {
     let small = w > 0 && w < full + 2 * Self.gap; guard small != tight else { return }; tight = small
-    for g in groups { g.more?.isHidden = small; if ["NOTE", "ACTIONS"].contains(g.tools[0].id) { g.isHidden = small } }; row.spacing = small ? 2 : 9 }
+    for g in groups { g.more?.isHidden = small; if ["NOTE", "ACTIONS"].contains(g.tools[0].id) { g.isHidden = small } }; row.spacing = small ? 2 : 8 }
   /// How far from the lower edge a message has to stay to be clear of the bar.
   static func room(in host: NSView) -> CGFloat { host.subviews.contains { $0 is ToolDock && !$0.isHidden } ? gap + tall + 12 : 20 }
 
@@ -67,11 +67,7 @@ final class ToolDock: NSView {
     case "NOTE": if let n = editor.canvas.selected, editor.picked.count == 1 { editor.extras.write(n, new: true) } else { editor.say(Refusal("Select one layer to annotate")) }
     default: editor.tool(shape: id) } }
 
-  override func draw(_ r: NSRect) { let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12); UI.popover.setFill(); p.fill(); UI.popoverEdge.setStroke(); p.stroke() }
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
-  // Presses between the tools stop here. Scrolling and pinching go on to the design.
-  override func mouseDown(with e: NSEvent) {}
-  override func rightMouseDown(with e: NSEvent) {}
+  // Scrolling and pinching go on to the design.
   override func scrollWheel(with e: NSEvent) { editor.canvas.scrollWheel(with: e) }
   override func magnify(with e: NSEvent) { editor.canvas.magnify(with: e) }
   func covers(_ p: NSPoint) -> Bool { !isHidden && superview != nil && bounds.contains(convert(p, from: nil)) }

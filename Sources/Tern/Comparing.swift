@@ -31,15 +31,15 @@ final class Comparison: NSObject {
   private func attach(_ root: NSView) {
     let c = editor.canvas; panel.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(panel)
     // It goes where the pages and layers are, and away with them when panels are hidden.
-    NSLayoutConstraint.activate([panel.topAnchor.constraint(equalTo: c.topAnchor), panel.bottomAnchor.constraint(equalTo: c.bottomAnchor), panel.widthAnchor.constraint(equalTo: editor.pages.superview!.widthAnchor), panel.trailingAnchor.constraint(equalTo: c.leadingAnchor, constant: -1)])
-    editor.pages.superview?.isHidden = true
+    NSLayoutConstraint.activate([panel.topAnchor.constraint(equalTo: c.topAnchor), panel.bottomAnchor.constraint(equalTo: c.bottomAnchor), panel.widthAnchor.constraint(equalTo: editor.leftSide.widthAnchor), panel.trailingAnchor.constraint(equalTo: c.leadingAnchor, constant: -1)])
+    editor.leftSide.isHidden = true
     panel.name = url.deletingPathExtension().lastPathComponent; panel.path = url.path
     panel.close = { [weak self] in self?.close() }; panel.look = { [weak self] in self?.look(old: $0) }; panel.act = { [weak self] in self?.go($0) }
     over.name = panel.name; was = c.onOverlay; c.onOverlay = { [weak self] in self?.was(); self?.follow() }; root.layoutSubtreeIfNeeded()
   }
   func close() {
     guard Comparison.current === self else { return }; Comparison.current = nil; next()
-    editor.canvas.onOverlay = was; over.finish(); panel.removeFromSuperview(); editor.pages.superview?.isHidden = editor.browser.panelsHidden; was()     // rulers and grids come back
+    editor.canvas.onOverlay = was; over.finish(); panel.removeFromSuperview(); editor.leftSide.isHidden = false; was()     // rulers and grids come back
     if editor.window.firstResponder === editor.window { editor.window.makeFirstResponder(editor.canvas) }
     let o = other; other = nil; versions = nil; list = []; o?.stop()
     queue.async { withExtendedLifetime(o) {}; DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { malloc_zone_pressure_relief(nil, 0) } }
@@ -328,7 +328,7 @@ final class OldVersion: NSView {
   /// Says that this is not the open design.
   private final class Pill: NSView {
     var text = "" { didSet { needsDisplay = true } }
-    private var words: NSAttributedString { NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.onBubble]) }
+    private var words: NSAttributedString { NSAttributedString(string: text, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.onBubble]) }
     var fitted: NSSize { NSSize(width: ceil(words.size().width) + 20, height: 24) }
     override var isFlipped: Bool { true }
     override func draw(_ r: NSRect) { UI.bubble.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill(); let s = words.size(); words.draw(at: NSPoint(x: 10, y: (bounds.height - s.height) / 2)) }
@@ -357,7 +357,7 @@ extension Driver {
     case "seeold": let t = Date(); c?.look(old: w[1] == "on"); log += String(format: "   switched in %.1f ms\n", Date().timeIntervalSince(t) * 1000)
     case "comparemenu": let m = NSApp.mainMenu?.items.first { $0.submenu?.title == "File" }?.submenu, k = m?.items.firstIndex { $0.target is CompareMenu }; m?.update(); log += k.map { "   \(m!.items[$0].title), \(m!.items[$0].isEnabled ? "on" : "off")\n" } ?? "   not in the menu\n"
       if c != nil, let k { m!.performActionForItem(at: k); log += "   comparing \(Comparison.current != nil)\n" }
-    case "endcompare": c?.close(); log += "   canvas \(editor.canvas.subviews.filter { $0 is OldVersion }.count) left over, layer list hidden \(editor.pages.superview?.isHidden ?? true)\n"
+    case "endcompare": c?.close(); log += "   canvas \(editor.canvas.subviews.filter { $0 is OldVersion }.count) left over, layer list hidden \(editor.leftSide?.isHidden ?? true)\n"
     default: return nil }
     return 0.4
   }

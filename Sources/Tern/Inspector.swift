@@ -11,9 +11,8 @@ final class Shelf: NSStackView {
 }
 /// Icons side by side on one ground, such as the ways to line layers up.
 final class IconBar: NSStackView {
-  init(_ l: [Button]) { super.init(frame: .zero); spacing = 0; distribution = .fillEqually; for b in l { b.setContentHuggingPriority(.init(1), for: .horizontal); addArrangedSubview(b) } }
+  init(_ l: [Button]) { super.init(frame: .zero); spacing = 1; distribution = .fillEqually; for (i, b) in l.enumerated() { b.tile = (i == 0, i == l.count - 1); b.setContentHuggingPriority(.init(1), for: .horizontal); addArrangedSubview(b) } }
   required init?(coder: NSCoder) { nil }
-  override func draw(_ r: NSRect) { UI.field.setFill(); NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius).fill() }
 }
 
 /// The panel on the right while layers are selected: what they are, then Position, Layout and Appearance. These stay as they are and only take new values; what differs from layer to layer follows below.
@@ -32,7 +31,7 @@ final class Inspector {
     for v in [above, head] { v.orientation = .vertical; v.alignment = .leading; v.spacing = 0 }
     let f = e.fields; func button(_ icon: String, _ help: String, _ run: @escaping () -> Void) -> Button { Button("", icon: icon, .ghost, help: help, run: run) }
     // Head
-    e.kind.font = .systemFont(ofSize: 13, weight: .semibold); e.kind.textColor = UI.ink; e.kind.lineBreakMode = .byTruncatingTail; e.kind.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    e.kind.font = UI.font(13, .semibold); e.kind.textColor = UI.ink; e.kind.lineBreakMode = .byTruncatingTail; e.kind.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     acts.spacing = 4; let top = NSStackView(views: [e.kind, NSView(), acts]); top.spacing = 4; top.heightAnchor.constraint(equalToConstant: 32).isActive = true
     head.edgeInsets = NSEdgeInsets(top: 9, left: Group.left, bottom: 8, right: Group.right); e.note.maximumNumberOfLines = 0; e.note.lineBreakMode = .byWordWrapping; e.note.preferredMaxLayoutWidth = 200
     let name = e.fields["Name"]!; name.isHidden = true
@@ -47,10 +46,10 @@ final class Inspector {
     hold = button("dot.squareshape.split.2x2", "Constraints") { [weak self] in guard let self else { return }; holding.toggle(); fillHolds() }
     let turn = IconBar([button("rotate.right", "Rotate 90° right") { [weak e] in e?.quarter() }, button("arrow.left.and.right.righttriangle.left.righttriangle.right", "Flip horizontal (⇧H)") { [weak e] in e?.flip(true) }, button("arrow.up.and.down.righttriangle.up.righttriangle.down", "Flip vertical (⇧V)") { [weak e] in e?.flip(false) }])
     let place = Captioned("Position", row: Group.row(Group.pair(f["X"]!, f["Y"]!), slot(hold)))
-    position = Group("Position", [lines, e.hands.gapRow, place, holds, Captioned("Rotation", row: Group.pair(f["Rotation"]!, turn))], accessory: e.placed)
+    position = Group("Position", [lines, e.hands.gapRow, place, holds, Captioned("Rotation", row: Group.row(Group.pair(f["Rotation"]!, turn), nil))], accessory: e.placed)
     // Layout
     flowMenu = button("plus.rectangle.on.rectangle", "Use auto layout (⇧A)") { [weak self] in guard let self else { return }; if let n = self.flow?.node, (n.p.stack ?? 0) > 0 { self.e.apply(flow: n, [.direction(0)]) } else { self.e.autoLayout() } }
-    lock = button("lock.open", "Lock aspect ratio") { [weak self] in guard let self else { return }; let on = !self.nodes.allSatisfy { $0.proportions != nil }; self.e.change { _ in [.look(.locked(on))] } }
+    lock = button("tern.ratio", "Lock aspect ratio") { [weak self] in guard let self else { return }; let on = !self.nodes.allSatisfy { $0.proportions != nil }; self.e.change { _ in [.look(.locked(on))] } }
     clip.changed = { [weak self] on in guard let self else { return }; let l = self.nodes; self.e.act { g in (try g.scene.recorded { for n in l { try g.scene.setClip(n, on) } }, nil) } }
     layout = Group("Layout", [lead, Captioned("Dimensions", row: Group.row(Group.pair(f["Width"]!, f["Height"]!), slot(lock))), limits, rest, clip], accessory: flowMenu)
     // Appearance
@@ -74,7 +73,7 @@ final class Inspector {
     let same = l.count == nodes.count && zip(l, nodes).allSatisfy { $0 === $1 }; nodes = l; let boxes = l.allSatisfy { ["FRAME", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup && !$0.insideInstance }
     let section = l.contains { $0.p.type == "SECTION" }
     clip.isHidden = !boxes; if boxes { let on = Set(l.map { $0.p.noClip != true }); clip.isOn = on.count == 1 ? on.first : nil }
-    lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT", "LINE", "SECTION"].contains($0.p.type ?? "") && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.icon = kept ? "lock" : "lock.open"; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
+    lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT", "LINE", "SECTION"].contains($0.p.type ?? "") && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
     flowMenu.isHidden = l.count != 1 || !boxes; if let n = l.first, boxes, l.count == 1 { let on = (n.p.stack ?? 0) > 0; flowMenu.icon = on ? "minus" : "plus.rectangle.on.rectangle"; flowMenu.toolTip = on ? "Remove auto layout" : "Use auto layout (⇧A)" }
     e.fields["Radius"]!.isHidden = !radius; round.words[1].isHidden = !radius; apart.isHidden = !radius || !l.allSatisfy(\.isSquare)
     let mix = Set(l.map { $0.p.blend ?? 0 }); blend.isHidden = section; blend.chosen = mix.contains { $0 > 1 }; blend.toolTip = "Blend mode" + (mix.count == 1 ? ": " + (mix.first! == 0 ? "Pass through" : Blend.name(mix.first!)) : "")
@@ -120,8 +119,8 @@ final class Inspector {
     func menu(_ icon: String, _ help: String, _ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: icon, .ghost, help: help) { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; acts.addArrangedSubview(v) }
     if l.count == 1, n.p.type == "INSTANCE" { put("scope", "Go to main component") { e.goToMain() } }
     else if loose, l.count == 1, n.p.type == "SYMBOL" { put("plus.square.on.square", "Add variant") { e.addVariant() } }
-    else if loose, l.count == 1 { put("diamond", "Create component (⌥⌘K)") { e.makeComponent() } }
-    else if loose { menu("diamond", "Create component") { [MenuEntry("Create component", shortcut: "⌥⌘K") { e.makeComponent() }, MenuEntry("Create multiple components") { e.makeComponents() }, MenuEntry("Create component set") { e.combineVariants() }] } }
+    else if loose, l.count == 1 { put("tern.layer.component", "Create component (⌥⌘K)") { e.makeComponent() } }
+    else if loose { menu("tern.layer.component", "Create component") { [MenuEntry("Create component", shortcut: "⌥⌘K") { e.makeComponent() }, MenuEntry("Create multiple components") { e.makeComponents() }, MenuEntry("Create component set") { e.combineVariants() }] } }
     if l.count == 1 { put("link", "Copy link to selection (⌘L)") { e.copyLink() } }
     if l.count == 1, n.isLoose, e.hasPoints(n) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }
     if loose, l.count > 1 { menu("square.on.square.intersection.dashed", "Boolean groups") { e.booleans } }
@@ -139,6 +138,8 @@ final class Inspector {
 }
 
 extension Editor {
+  /// The ways to line layers up are always there, and only answer where a layer can move.
+  func lineUp(_ on: Bool, spaces some: Bool = false) { func set(_ v: NSView) { if let b = v as? Button { b.isEnabled = b === spaces ? some : on } else { v.subviews.forEach(set) } }; set(aligns) }
   /// Figma's words for the kinds of layers.
   func kindName(_ n: Node) -> String {
     if n.isGroup { return "Group" }; if n.p.type == "BOOLEAN_OPERATION" { return engine.map { g in g.sync { g.scene.operation(n) }.title } ?? "Union" }

@@ -11,7 +11,7 @@ extension NoteCategory {
 /// Until someone writes, the words are only drawn: a text view takes far longer to make than the rest of the panel.
 final class NoteField: NSView, NSTextViewDelegate {
   private(set) var text: NSTextView?; private let old: String; private var over = false, tall: NSLayoutConstraint!
-  private static let font = NSFont.systemFont(ofSize: 12)
+  private static let font = UI.font(11)
   var commit: (String) -> Void = { _ in }
   override var isFlipped: Bool { true }
   init(_ s: String) {
@@ -165,7 +165,7 @@ private final class Named: NSView {
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
   override func draw(_ r: NSRect) { tint.setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 4, width: 8, height: 8), xRadius: 3, yRadius: 3).fill()
-    let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail; NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 1, width: bounds.width - 14, height: 15)) }
+    let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail; NSAttributedString(string: name, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.dim, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 1, width: bounds.width - 14, height: 15)) }
 }
 
 /// Every note in the file, page by page, where the pages and layers usually are.

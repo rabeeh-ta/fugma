@@ -145,8 +145,8 @@ final class ModeBoard: NSObject {
   @objc func variables() {
     if list != nil { closeList(); return }; guard editor.ready, let e = editor.engine, let root = editor.root, editor.browser.showing == nil else { return }
     let b = editor.canvas.convert(editor.canvas.bounds, to: root), size = NSSize(width: min(780, b.width - 40), height: min(560, b.height - 40)), v = VariableList(self, e, frame: NSRect(x: (b.midX - size.width / 2).rounded(), y: (b.midY - size.height / 2).rounded(), width: size.width, height: size.height))
-    v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]; root.addSubview(v); list = v; v.start() }
+    v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]; root.addSubview(v); list = v; v.start(); editor.rail.update() }
   /// Opens the list at one variable, ready to be renamed.
   func show(variable g: GUID) { if list == nil { variables() }; list?.point(at: g) }
-  func closeList() { guard let v = list else { return }; list = nil; Field.returnFocus = editor.canvas; Popup.current?.close(); v.removeFromSuperview(); if editor.canvas.window != nil { editor.window.makeFirstResponder(editor.canvas) } }
+  func closeList() { guard let v = list else { return }; list = nil; editor.rail.update(); Field.returnFocus = editor.canvas; Popup.current?.close(); v.removeFromSuperview(); if editor.canvas.window != nil { editor.window.makeFirstResponder(editor.canvas) } }
 }

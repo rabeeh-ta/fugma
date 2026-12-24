@@ -104,7 +104,7 @@ final class LayerDrag {
           var c = a; level = list.level(forRow: above); let least = next.map { _ in list.level(forRow: above + 1) } ?? 0, want = Int(((p.x - 16) / list.indentationPerLevel).rounded(.down))
           while level > max(least, want), let up = c.parent, up !== page { c = up; level -= 1 }
           parent = c.parent ?? page; at = editor.kids(parent).firstIndex { $0 === c } ?? 0 } }
-      spot = (parent, at); mark.into = false; let x = 14 + CGFloat(level) * list.indentationPerLevel; mark.frame = NSRect(x: x, y: y - 4, width: list.bounds.width - x - 4, height: 8)
+      spot = (parent, at); mark.into = false; let x = 12 + CGFloat(level) * list.indentationPerLevel; mark.frame = NSRect(x: x, y: y - 4, width: list.bounds.width - x - 4, height: 8)
     }
     if let s = spot {
       if bad(s.parent) { refusal = Refusal("A layer can't go inside itself") } else { refusal = g.sync { g.scene.obstacle(into: s.parent) ?? moving.lazy.filter { $0.parent !== s.parent }.compactMap { g.scene.hindrance($0) }.first } } }

@@ -2,9 +2,9 @@ import AppKit
 import ObjectiveC
 
 /// Design tokens. Every colour follows the appearance of the view it is drawn in.
-/// 24 pt controls, 5 pt corners, neutral greys, blue for what is chosen, one icon weight.
+/// Figma's sizes and colors: 24 pt controls, 5 pt corners, neutral grays, blue for what is chosen, one thickness for all icons.
 enum UI {
-  static let height: CGFloat = 24, compact: CGFloat = 22, radius: CGFloat = 5
+  static let height: CGFloat = 24, compact: CGFloat = 24, radius: CGFloat = 5, big: CGFloat = 13
   static func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a) }
   static func pair(_ light: NSColor, _ dark: NSColor) -> NSColor { NSColor(name: nil) { $0.isDark ? dark : light } }
 
@@ -12,9 +12,11 @@ enum UI {
   static let ground = pair(c(229, 229, 229), c(30, 30, 30))
   static let panel = pair(c(255, 255, 255), c(44, 44, 44))
   static let popover = pair(c(255, 255, 255), c(44, 44, 44))
-  static let popoverEdge = pair(c(0, 0, 0, 0.12), c(255, 255, 255, 0.12))
+  static let popoverEdge = pair(c(0, 0, 0, 0.1), c(255, 255, 255, 0.12))
+  // Menus are dark in both looks. What lies in them is drawn as in the dark look.
+  static let menu = c(30, 30, 30), menuLine = c(56, 56, 56), menuEdge = c(56, 56, 56), menuHot = c(13, 153, 255)
   // Inputs: no outline until the pointer is on them.
-  static let field = pair(c(245, 245, 245), c(56, 56, 56)), fieldHover = field, fieldDown = pair(c(235, 235, 235), c(64, 64, 64))
+  static let field = pair(c(245, 245, 245), c(56, 56, 56)), fieldHover = field, fieldDown = pair(c(240, 240, 240), c(64, 64, 64))
   static let line = pair(c(230, 230, 230), c(68, 68, 68)), lineHover = pair(c(196, 196, 196), c(100, 100, 100))
   // Buttons
   static let raised = pair(c(245, 245, 245), c(56, 56, 56)), raisedHover = pair(c(240, 240, 240), c(62, 62, 62)), raisedDown = pair(c(230, 230, 230), c(74, 74, 74))
@@ -22,19 +24,19 @@ enum UI {
   // Switches that are off
   static let track = pair(c(150, 150, 150), c(110, 110, 110)), trackHover = pair(c(135, 135, 135), c(125, 125, 125)), trackDown = pair(c(120, 120, 120), c(140, 140, 140)), knob = pair(.white, c(236, 236, 236))
   // Accent: for words, icons and lines on the panel. `brand` is the ground of the main button, the tool in use and what is switched on.
-  static let accent = pair(c(0, 109, 204), c(124, 196, 248)), accentHover = pair(c(0, 98, 184), c(150, 208, 250)), accentDown = pair(c(0, 87, 163), c(104, 180, 236))
+  static let accent = pair(c(0, 116, 217), c(124, 196, 248)), accentHover = pair(c(0, 104, 196), c(150, 208, 250)), accentDown = pair(c(0, 92, 173), c(104, 180, 236))
   static let brand = pair(c(13, 153, 255), c(12, 140, 233)), brandHover = pair(c(0, 138, 238), c(10, 128, 214)), brandDown = pair(c(0, 123, 229), c(10, 109, 194))
   static let onAccent = c(255, 255, 255)
   static let tint = pair(c(229, 244, 255), c(57, 66, 95)), tintDown = pair(c(214, 236, 255), c(66, 78, 112))
   /// Components, their copies and what is in them.
-  static let part = pair(c(112, 74, 206), c(180, 160, 252))
-  static let danger = pair(c(190, 40, 30), c(252, 160, 150))
+  static let part = pair(c(134, 56, 229), c(209, 168, 255))
+  static let danger = pair(c(208, 45, 14), c(252, 163, 151))
   // Text
-  static let ink = pair(c(30, 30, 30), c(245, 245, 245)), dim = pair(c(100, 100, 100), c(179, 179, 179)), faint = pair(c(140, 140, 140), c(130, 130, 130))
+  static let ink = pair(c(26, 26, 26), c(255, 255, 255)), dim = pair(c(108, 108, 108), c(179, 179, 179)), faint = pair(c(166, 166, 166), c(130, 130, 130))
   // Tooltips
   static let bubble = c(30, 30, 30), onBubble = c(255, 255, 255), onBubbleDim = c(190, 190, 190)
 
-  static func font(_ s: CGFloat = 11, _ w: NSFont.Weight = .regular) -> NSFont { .monospacedDigitSystemFont(ofSize: s, weight: w) }
+  static func font(_ s: CGFloat = 11, _ w: NSFont.Weight = .regular) -> NSFont { Typeface.font(s, w) }
   /// The narrowest width that needs no more lines than `most` does, so no word is left alone on the last line.
   static func balanced(_ s: NSAttributedString, _ most: CGFloat) -> CGFloat {
     let one = ceil(s.size().width); if one <= most { return one }
@@ -45,31 +47,14 @@ enum UI {
   static var calm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
   private static var images: [String: NSImage] = [:]
-  /// An SF Symbol, or one of Tern's own shapes ("tern.corner", "tern.opacity"), in the shared weight.
+  /// One of Fugma's own icons, see Icons.swift, or the system symbol of that name where there is none.
   static func symbol(_ name: String, _ size: CGFloat, _ color: NSColor) -> NSImage? {
     let flat = NSColor(cgColor: color.cgColor) ?? color, key = "\(name)|\(size)|\(flat.cgColor.components ?? [])"
     if let i = images[key] { return i }
-    let im = name.hasPrefix("tern.") ? drawn(name, size, flat)
-      : NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .medium).applying(.init(paletteColors: [flat])))
+    let im = Icons.image(name, size, flat)
+      ?? NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .regular).applying(.init(paletteColors: [flat])))
     if images.count > 400 { images.removeAll() }
     let out = im.map(pixels); images[key] = out; return out
-  }
-  private static func drawn(_ name: String, _ size: CGFloat, _ color: NSColor) -> NSImage {
-    NSImage(size: NSSize(width: size, height: size), flipped: true) { r in
-      let q = r.insetBy(dx: 1, dy: 1), p = NSBezierPath(); p.lineWidth = 1.4; p.lineCapStyle = .round; color.set()
-      if name == "tern.corner" {
-        p.move(to: NSPoint(x: q.minX, y: q.maxY)); p.line(to: NSPoint(x: q.minX, y: q.minY + q.height * 0.62))
-        p.curve(to: NSPoint(x: q.minX + q.width * 0.62, y: q.minY), controlPoint1: NSPoint(x: q.minX, y: q.minY + q.height * 0.24), controlPoint2: NSPoint(x: q.minX + q.width * 0.24, y: q.minY))
-        p.line(to: NSPoint(x: q.maxX, y: q.minY)); p.stroke()
-      } else if name == "tern.detach" {
-        // A hexagon pulled in two.
-        let c = NSPoint(x: q.midX, y: q.midY), k = q.width / 2, at = (0..<6).map { NSPoint(x: c.x + k * cos(CGFloat($0) * .pi / 3 + .pi / 6), y: c.y + k * sin(CGFloat($0) * .pi / 3 + .pi / 6)) }
-        for (l, d) in [([1, 0, 5], 1.0), ([4, 3, 2], -1.0)] as [([Int], CGFloat)] { for (i, a) in l.enumerated() { let o = NSPoint(x: at[a].x * 0.86 + c.x * 0.14 + d * 1.1, y: at[a].y * 0.86 + c.y * 0.14 - d * 1.1); if i == 0 { p.move(to: o) } else { p.line(to: o) } } }; p.lineWidth = 1.2; p.stroke()
-      } else {
-        let o = NSBezierPath(ovalIn: q); o.lineWidth = 1.4; o.stroke(); o.addClip()
-        NSRect(x: q.midX, y: q.minY, width: q.width / 2, height: q.height).fill()
-      }
-      return true }
   }
 }
 

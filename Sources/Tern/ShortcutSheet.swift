@@ -21,12 +21,12 @@ final class ShortcutSheet: NSView {
     for (k, c) in Self.cols.enumerated() {
       let x = 20 + CGFloat(k) * Self.wide; var y: CGFloat = 12
       for g in c {
-        NSAttributedString(string: Self.groups[g].0, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: UI.ink]).draw(at: NSPoint(x: x, y: y)); y += 24
+        NSAttributedString(string: Self.groups[g].0, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.ink]).draw(at: NSPoint(x: x, y: y)); y += 24
         for (t, s) in Self.groups[g].1 {
-          NSAttributedString(string: t, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]).draw(at: NSPoint(x: x, y: y + 3))
+          NSAttributedString(string: t, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]).draw(at: NSPoint(x: x, y: y + 3))
           var right = x + Self.wide - 24
           for part in s.components(separatedBy: "  ").reversed() {
-            let a = NSAttributedString(string: part, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.ink]), w = ceil(a.size().width), q = NSRect(x: right - w - 8, y: y + 2, width: w + 8, height: 18)
+            let a = NSAttributedString(string: part, attributes: [.font: UI.font(11, .medium), .foregroundColor: UI.ink]), w = ceil(a.size().width), q = NSRect(x: right - w - 8, y: y + 2, width: w + 8, height: 18)
             UI.raised.setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill(); a.draw(at: NSPoint(x: q.minX + 4, y: q.minY + 2)); right = q.minX - 4 }
           y += 24 }
         y += 20 }

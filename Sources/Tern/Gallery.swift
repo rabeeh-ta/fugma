@@ -34,7 +34,7 @@ private final class Card: NSView {
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) {
     UI.ground.setFill(); bounds.fill(); let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10); UI.panel.setFill(); p.fill(); UI.line.setStroke(); p.stroke()
-    NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: UI.ink]).draw(at: NSPoint(x: 16, y: 13))
+    NSAttributedString(string: title, attributes: [.font: UI.font(12, .semibold), .foregroundColor: UI.ink]).draw(at: NSPoint(x: 16, y: 13))
   }
 }
 /// Popover look without a window, so its shadow is drawn here.
@@ -49,7 +49,7 @@ final class GalleryPage: NSView {
   override var isFlipped: Bool { true }
   override func draw(_ r: NSRect) { UI.ground.setFill(); bounds.fill() }
   func redraw() { func go(_ v: NSView) { v.needsDisplay = true; v.subviews.forEach(go) }; go(self); displayIfNeeded() }
-  private func text(_ s: String, _ r: NSRect, in v: NSView, _ c: NSColor = UI.dim) { let t = NSTextField(labelWithString: s); t.font = .systemFont(ofSize: 11); t.textColor = c; t.frame = r; v.addSubview(t) }
+  private func text(_ s: String, _ r: NSRect, in v: NSView, _ c: NSColor = UI.dim) { let t = NSTextField(labelWithString: s); t.font = UI.font(11); t.textColor = c; t.frame = r; v.addSubview(t) }
   private static let presets = { [MenuEntry("Small, 4"), MenuEntry("Medium, 8", checked: true), MenuEntry("Large, 16")] }
 
   init() {
@@ -109,11 +109,11 @@ final class GalleryPage: NSView {
     let s = NSStackView(views: groups); s.orientation = .vertical; s.alignment = .leading; s.spacing = 0; s.frame = NSRect(x: 1, y: 38, width: 238, height: 526); s.distribution = .gravityAreas; s.translatesAutoresizingMaskIntoConstraints = true; card.addSubview(s)
     for g in groups { g.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }
     // Layer rows
-    for (i, x) in [("rectangle.split.2x1", "Header", 0), ("character", "Welcome back", 1), ("shippingbox", "Primary button", 2), ("square", "Background", 0)].enumerated() {
+    for (i, x) in [("tern.layer.frame", "Header", 0), ("tern.layer.text", "Welcome back", 1), ("tern.layer.component", "Primary button", 2), ("tern.layer.rectangle", "Background", 0)].enumerated() {
       let r = LayerRow(frame: NSRect(x: 1, y: 562 + CGFloat(i) * 28, width: 238, height: 28)); r.toggle = {}
       if x.2 == 1 { r.hover = true }; if x.2 == 2 { r.isSelected = true; r.isEmphasized = true }
-      let icon = NSImageView(frame: NSRect(x: 14, y: 6, width: 16, height: 16)); icon.image = NSImage(systemSymbolName: x.0, accessibilityDescription: nil); icon.contentTintColor = UI.dim; r.addSubview(icon)
-      let t = NSTextField(labelWithString: x.1); t.font = .systemFont(ofSize: 12); t.textColor = UI.ink; t.frame = NSRect(x: 36, y: 6, width: 160, height: 16); r.addSubview(t); card.addSubview(r) }
+      let icon = NSImageView(frame: NSRect(x: 14, y: 6, width: 16, height: 16)); icon.image = LayerIcon.image(x.0); icon.contentTintColor = UI.dim; r.addSubview(icon)
+      let t = NSTextField(labelWithString: x.1); t.font = UI.font(11); t.textColor = UI.ink; t.frame = NSRect(x: 36, y: 6, width: 160, height: 16); r.addSubview(t); card.addSubview(r) }
   }
 
   private func popups() {

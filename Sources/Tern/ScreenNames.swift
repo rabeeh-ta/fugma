@@ -90,7 +90,7 @@ final class ScreenNames {
     let space = canvas?.window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!     // the screen's own, so nothing is converted later
     Self.queue.async { [weak self] in
       let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
-      let s = NSAttributedString(string: k.name.split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: color, .paragraphStyle: st])
+      let s = NSAttributedString(string: k.name.split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: UI.font(11, .medium), .foregroundColor: color, .paragraphStyle: st])
       let full = max(1, ceil(s.size().width) + 1), w = k.width == 0 ? full : min(full, CGFloat(k.width)), pad = k.plate ? Self.pad : 0, z = CGFloat(k.scale)
       let g = CGContext(data: nil, width: Int((w + 2 * pad) * z), height: Int(Self.height * z), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
       if let g { g.scaleBy(x: z, y: z); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: false)

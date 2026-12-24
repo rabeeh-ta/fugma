@@ -18,7 +18,7 @@ final class ExtrasView: NSView {
     let still: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "hidden": NSNull(), "contents": NSNull(), "sublayers": NSNull(), "string": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]
     for l in [lines, strong, number, pins] as [CALayer] { l.actions = still; layer!.addSublayer(l) }
     lines.fillColor = nil; lines.strokeColor = Arranger.tint; lines.lineWidth = 1; strong.fillColor = nil; strong.lineWidth = 2; themed { [weak self] _ in self?.strong.strokeColor = UI.accent.cgColor }
-    number.font = NSFont.systemFont(ofSize: 11, weight: .semibold); number.fontSize = 11; number.alignmentMode = .center; number.contentsScale = 2; number.cornerRadius = 4; number.backgroundColor = Arranger.tint; number.foregroundColor = NSColor.white.cgColor; number.isHidden = true
+    number.font = UI.font(11, .semibold); number.fontSize = 11; number.alignmentMode = .center; number.contentsScale = 2; number.cornerRadius = 4; number.backgroundColor = Arranger.tint; number.foregroundColor = NSColor.white.cgColor; number.isHidden = true
     for r in [top, side] { addSubview(r) }; setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { nil }
@@ -60,7 +60,7 @@ final class ExtrasView: NSView {
     guard let g = CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
     g.scaleBy(x: 2, y: 2); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: false)
     edge.setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: 24, height: 24), xRadius: 8, yRadius: 8).fill(); flat.setFill(); let i: CGFloat = strong ? 0.5 : 1.5; NSBezierPath(roundedRect: NSRect(x: i, y: i, width: 24 - 2 * i, height: 24 - 2 * i), xRadius: 7, yRadius: 7).fill()
-    if n > 1 { let s = NSAttributedString(string: n > 9 ? "9+" : "\(n)", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: on]), z = s.size(); s.draw(at: NSPoint(x: 12 - z.width / 2, y: 12 - z.height / 2)) }
+    if n > 1 { let s = NSAttributedString(string: n > 9 ? "9+" : "\(n)", attributes: [.font: UI.font(11, .bold), .foregroundColor: on]), z = s.size(); s.draw(at: NSPoint(x: 12 - z.width / 2, y: 12 - z.height / 2)) }
     else if let m = UI.symbol("text.bubble", 12, on) { m.draw(in: NSRect(x: 12 - m.size.width / 2, y: 12 - m.size.height / 2, width: m.size.width, height: m.size.height)) }
     NSGraphicsContext.restoreGraphicsState(); let im = g.makeImage(); pictures[key] = im; return im }
   /// A marker stands beside its layer, and stays in view as long as some of the layer is.

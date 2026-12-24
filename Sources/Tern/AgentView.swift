@@ -11,7 +11,7 @@ final class AgentMark: CALayer {
     outline.actions = Self.quiet; outline.fillColor = nil; outline.strokeColor = color.cgColor; outline.lineWidth = 1.5; outline.lineDashPattern = [5, 3]
     let arrow = CAShapeLayer(), p = CGMutablePath(); p.addLines(between: [CGPoint(x: 0, y: 0), CGPoint(x: 5, y: 15.5), CGPoint(x: 8.2, y: 8.6), CGPoint(x: 15, y: 5.6)]); p.closeSubpath()
     arrow.path = p; arrow.fillColor = color.cgColor; arrow.strokeColor = NSColor.white.cgColor; arrow.lineWidth = 1.2; arrow.lineJoin = .round
-    let f = NSFont.systemFont(ofSize: 11, weight: .semibold), w = ceil((name as NSString).size(withAttributes: [.font: f]).width), tag = CALayer(), t = CATextLayer()
+    let f = UI.font(11, .semibold), w = ceil((name as NSString).size(withAttributes: [.font: f]).width), tag = CALayer(), t = CATextLayer()
     tag.backgroundColor = color.cgColor; tag.cornerRadius = 5; tag.frame = CGRect(x: 11, y: 14, width: w + 14, height: 20)
     t.string = name; t.font = f; t.fontSize = 11; t.foregroundColor = NSColor.white.cgColor; t.contentsScale = 2; t.frame = CGRect(x: 7, y: 3, width: w + 2, height: 15); tag.addSublayer(t)
     pointer.actions = Self.quiet; pointer.anchorPoint = .zero; pointer.addSublayer(tag); pointer.addSublayer(arrow)
@@ -45,7 +45,7 @@ final class AgentChips: Control {
   weak var agents: Agents?
   private struct Chip { let name: String, color: NSColor, busy: Bool, width: CGFloat }
   private var chips: [Chip] = [], more = 0, short = false, resized: NSObjectProtocol?
-  private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+  private static let font = UI.font(11, .medium)
   init() { super.init(frame: .zero); isHidden = true; setAccessibilityElement(true); setAccessibilityRole(.popUpButton) }
   required init?(coder: NSCoder) { nil }
   override func viewDidMoveToWindow() {
@@ -66,7 +66,7 @@ final class AgentChips: Control {
   override var intrinsicContentSize: NSSize { NSSize(width: chips.reduce(0) { $0 + $1.width + 4 } + (more > 0 ? 28 : 0), height: UI.height) }
   override func draw(_ r: NSRect) {
     var x: CGFloat = 0; let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    func write(_ s: String, _ c: NSColor, _ at: CGFloat, center: Bool = false) { let t = NSAttributedString(string: s, attributes: [.font: center ? NSFont.systemFont(ofSize: 11, weight: .semibold) : Self.font, .foregroundColor: c]), z = t.size(); t.draw(at: NSPoint(x: center ? at - z.width / 2 : at, y: (bounds.height - z.height) / 2)) }
+    func write(_ s: String, _ c: NSColor, _ at: CGFloat, center: Bool = false) { let t = NSAttributedString(string: s, attributes: [.font: center ? UI.font(11, .semibold) : Self.font, .foregroundColor: c]), z = t.size(); t.draw(at: NSPoint(x: center ? at - z.width / 2 : at, y: (bounds.height - z.height) / 2)) }
     for c in chips {
       let b = NSRect(x: x, y: 2, width: c.width, height: bounds.height - 4)
       if short { let q = NSRect(x: x + 3, y: 3, width: 22, height: 22), p = NSBezierPath(ovalIn: q); c.color.setFill(); p.fill(); write(String(c.name.prefix(2)), .white, q.midX, center: true)

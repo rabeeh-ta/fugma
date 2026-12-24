@@ -3,7 +3,7 @@ import FigCodec
 
 /// The zoom at the end of the row of tabs. A press opens the sizes and what the view shows.
 final class ZoomButton: Control {
-  var run: () -> Void = {}; private static let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+  var run: () -> Void = {}; private static let font = UI.font(11, .medium)
   private var wide: CGFloat = 58
   /// Set with every step of a pinch, so the row is only laid out again when the words need more room.
   var words = "" { didSet { guard words != oldValue else { return }; needsDisplay = true; setAccessibilityValue(words); let w = max(58, width(words, Self.font) + 26); if w != wide { wide = w; invalidateIntrinsicContentSize() } } }
@@ -21,7 +21,7 @@ final class ZoomButton: Control {
 
 /// The name of the design, large, with what can be done with the file behind it.
 final class FileName: Control {
-  var entries: () -> [MenuEntry] = { [] }; private static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+  var entries: () -> [MenuEntry] = { [] }; private static let font = UI.font(13, .semibold)
   var name = "" { didSet { guard name != oldValue else { return }; needsDisplay = true; invalidateIntrinsicContentSize(); setAccessibilityLabel(name); toolTip = name } }
   init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.popUpButton); setContentCompressionResistancePriority(.init(1), for: .horizontal); setContentHuggingPriority(.defaultHigh, for: .horizontal) }
   required init?(coder: NSCoder) { nil }
@@ -36,18 +36,19 @@ final class FileName: Control {
   override func accessibilityPerformPress() -> Bool { open(); return true }
 }
 
-/// The top of the panel on the left: the file, where it is, searching it, and the button that hides the panels.
-final class FileHead: NSStackView {
+/// The top of the panel on the left: the file, where it is, and the button that puts the panels away.
+final class FileHead: NSView {
   private unowned let editor: Editor; let name = FileName(); private let folder = label("", 11)
   init(_ e: Editor) {
-    editor = e; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0; folder.lineBreakMode = .byTruncatingMiddle; folder.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-    let find = Button("", icon: "magnifyingglass", .ghost, help: "Search the whole file (⌘F)") { [weak e] in e?.browser.searchFile() }, hide = Button("", icon: "sidebar.squares.leading", .ghost, help: "Hide panels (⌘\\)") { [weak e] in e?.browser.togglePanels() }
-    let top = NSStackView(views: [name, NSView(), find, hide]); top.spacing = 0
-    let under = NSStackView(views: [folder, NSView()]); under.spacing = 6; under.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 4); under.heightAnchor.constraint(equalToConstant: 22).isActive = true
-    for v in [top, under] { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }; name.entries = { [weak self] in self?.menu() ?? [] } }
+    editor = e; super.init(frame: .zero); folder.lineBreakMode = .byTruncatingMiddle; folder.setContentCompressionResistancePriority(.init(1), for: .horizontal); folder.textColor = UI.dim
+    let hide = Button("", icon: "sidebar.squares.leading", .ghost, help: "Minimize UI (⇧⌘\\)") { [weak e] in e?.browser.toggleSlim() }, line = NSView(); line.fill(UI.line)
+    for v in [name, folder, hide, line] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    NSLayoutConstraint.activate([heightAnchor.constraint(equalToConstant: 65), name.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), name.centerYAnchor.constraint(equalTo: topAnchor, constant: 23), name.trailingAnchor.constraint(lessThanOrEqualTo: hide.leadingAnchor, constant: -4),
+      hide.centerYAnchor.constraint(equalTo: name.centerYAnchor), hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), folder.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), folder.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16), folder.centerYAnchor.constraint(equalTo: topAnchor, constant: 44),
+      line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor), line.bottomAnchor.constraint(equalTo: bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)]); name.entries = { [weak self] in self?.menu() ?? [] } }
   required init?(coder: NSCoder) { nil }
-  func show(_ s: Session?) { name.name = s?.title ?? ""; folder.stringValue = s.map { $0.draft ? "Not saved yet" : $0.url.deletingLastPathComponent().lastPathComponent } ?? "" }
-  private func menu() -> [MenuEntry] {
+  func show(_ s: Session?) { name.name = s?.title ?? ""; editor.slimHead.name.name = name.name; folder.stringValue = s.map { $0.draft ? "Not saved yet" : $0.url.deletingLastPathComponent().lastPathComponent } ?? "" }
+  func menu() -> [MenuEntry] {
     let e = editor, b = e.browser, s = b.session, here = s.map { !$0.draft && FileManager.default.fileExists(atPath: $0.url.path) } ?? false
     return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up") { e.export() }, MenuEntry("Export…") { e.helpers.exportPage() }, .separator,
       MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet") { e.modes.variables() }, .separator,
@@ -57,9 +58,40 @@ final class FileHead: NSStackView {
 extension Editor {
   /// The top of the panel on the right, which stays while the rest scrolls: who is here, Play, the main button, then the tabs and the zoom.
   func panelTop() -> NSStackView {
-    let play = SplitButton("", icon: "play.fill", help: "Play the prototype (⇧Space)", entries: { [weak self] in [MenuEntry("Play Prototype", icon: "play.fill", shortcut: "⇧Space") { self?.browser.play() }, MenuEntry("Show Full Screen", icon: "rectangle.inset.filled", shortcut: "⌥⌘↩") { self?.browser.present() }] }) { [weak self] in self?.browser.play() }
-    let keep = Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file") { [weak self] in guard let self else { return }; if own { save() } else { export() } }; keepButton = keep; showOwn()
-    let top = NSStackView(views: [agents.chips, NSView(), play, keep]); top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 0, right: 12); top.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    let keep = Button("Export .fig", .primary, size: .large, help: "Export a new .fig file") { [weak self] in guard let self else { return }; if own { save() } else { export() } }; keepButton = keep; showOwn()
+    let top = NSStackView(views: [agents.chips, NSView(), playButton(), keep]); top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 0, right: 8); top.heightAnchor.constraint(equalToConstant: 40).isActive = true
     let line = NSView(); line.fill(UI.line); line.heightAnchor.constraint(equalToConstant: 1).isActive = true
     let all = NSStackView(views: [top, handover.head, line]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 0; for v in all.arrangedSubviews { v.widthAnchor.constraint(equalTo: all.widthAnchor).isActive = true }; return all }
+  func playButton() -> SplitButton {
+    SplitButton("", icon: "play", help: "Play the prototype (⇧Space)", entries: { [weak self] in [MenuEntry("Play Prototype", shortcut: "⇧Space") { self?.browser.play() }, MenuEntry("Show Full Screen", shortcut: "⌥⌘↩") { self?.browser.present() }] }) { [weak self] in self?.browser.play() } }
+}
+
+/// What is left of the panels while the interface is minimized: the main menu, the name of the file and the way back, and at the right the zoom, Play and the main button.
+final class SlimHead: NSObject {
+  private unowned let editor: Editor; let name = FileName(), zoom = ZoomButton(); private(set) var left: NSView!, right: NSView!, keep: Button!
+  init(_ e: Editor) { editor = e; super.init() }
+  private func card(_ l: [NSView], _ pad: CGFloat) -> NSView {
+    let v = FloatingCard(), s = NSStackView(views: l); s.spacing = 4; s.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(s); v.translatesAutoresizingMaskIntoConstraints = false; v.isHidden = true
+    NSLayoutConstraint.activate([v.heightAnchor.constraint(equalToConstant: 48), s.centerYAnchor.constraint(equalTo: v.centerYAnchor), s.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -pad)]); return v }
+  /// Puts both over the corners of the canvas, beside it in the window like the tools.
+  func attach(_ root: NSView, over c: NSView) {
+    guard left == nil else { return }; let e = editor, mark = MarkButton(); mark.open = { [weak e] v in e?.openMain(v) }; name.entries = { [weak e] in e?.fileHead.menu() ?? [] }
+    left = card([mark, name, Button("", icon: "sidebar.squares.leading", .ghost, help: "Expand UI (⇧⌘\\)") { [weak e] in e?.browser.toggleSlim() }], 12)
+    zoom.run = { [weak self, weak e] in if let self { e?.zoomMenu(from: zoom) } }; keep = Button("Export .fig", .primary, size: .large, help: "Export a new .fig file") { [weak e] in guard let e else { return }; if e.own { e.save() } else { e.export() } }
+    right = card([zoom, e.playButton(), keep], 8); for v in [left!, right!] { root.addSubview(v); v.topAnchor.constraint(equalTo: c.topAnchor, constant: 12).isActive = true }
+    name.widthAnchor.constraint(lessThanOrEqualToConstant: 280).isActive = true
+    NSLayoutConstraint.activate([left.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 12), right.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -12)]); update() }
+  func update() { guard left != nil else { return }; let b = editor.browser, on = b.slim && !b.panelsHidden && b.showing == nil && b.player == nil; left.isHidden = !on; right.isHidden = !on || editor.canvas.selected != nil; zoom.words = editor.status.words; keep.title = editor.own ? "Save" : "Export .fig"; keep.toolTip = editor.own ? "Save (⌘S)" : "Export a new .fig file" }
+  func covers(_ p: NSPoint) -> Bool { [left, right].contains { $0.map { !$0.isHidden && $0.superview != nil && $0.bounds.contains($0.convert(p, from: nil)) } == true } }
+}
+
+/// A white card over the canvas, as the tools and the minimized interface lie on. Presses between its buttons stop there.
+class FloatingCard: NSView {
+  override var isFlipped: Bool { true }
+  init() { super.init(frame: .zero); wantsLayer = true; let d = NSShadow(); d.shadowBlurRadius = 10; d.shadowOffset = NSSize(width: 0, height: -2); d.shadowColor = NSColor.black.withAlphaComponent(0.16); shadow = d }
+  required init?(coder: NSCoder) { nil }
+  override func draw(_ r: NSRect) { let p = NSBezierPath(roundedRect: bounds, xRadius: 13, yRadius: 13); UI.popover.setFill(); p.fill(); if effectiveAppearance.isDark { UI.popoverEdge.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12.5, yRadius: 12.5).stroke() } }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+  override func mouseDown(with e: NSEvent) {}
+  override func rightMouseDown(with e: NSEvent) {}
 }

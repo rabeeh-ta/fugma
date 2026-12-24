@@ -303,7 +303,7 @@ final class VariableHead: NSView {
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { guard let k = at(e) else { return }; let r = rect(k); if e.clickCount == 2 { rename(k) } else if convert(e.locationInWindow, from: nil).x > r.minX + mark(k) - 4 { MenuList.show(menuFor(k), from: r, in: self) } else { drag(e, k) } }
   override func rightMouseDown(with e: NSEvent) { if let k = at(e) { ContextMenu.show(menuFor(k), at: e, in: self) } }
-  private func title(_ s: String) -> NSAttributedString { let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; return NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.dim, .paragraphStyle: cut]) }
+  private func title(_ s: String) -> NSAttributedString { let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; return NSAttributedString(string: s, attributes: [.font: UI.font(11, .medium), .foregroundColor: UI.dim, .paragraphStyle: cut]) }
   /// Where the small arrow behind a name stands.
   private func mark(_ k: Int) -> CGFloat { min(8 + ceil(title(titles[k]).size().width) + 4, rect(k).width - 18) }
   override func draw(_ r: NSRect) {
@@ -334,7 +334,7 @@ final class VariableTable: NSView {
     if let d = dragged { return min(max(d, 120), max(w * 0.7, 190)) }; let free = w - end - CGFloat(max(n, 1)) * least; return max(n > 2 ? 190 : max(190, w * 0.36), min(want, free, w * 0.6)).rounded() }
   static var dragged: CGFloat? = Share.store.object(forKey: "variableNames") as? CGFloat { didSet { if let d = dragged { Share.store.set(d, forKey: "variableNames") } else { Share.store.removeObject(forKey: "variableNames") } } }
   /// The room the longest names need. Only the ones with most letters are measured.
-  static func wanted(_ l: [Row], words: Bool) -> CGFloat { let f: [NSAttributedString.Key: Any] = [.font: UI.font(12, words ? .medium : .regular)]; return 90 + ceil(l.lazy.filter { !$0.head }.map(\.title).sorted { $0.count > $1.count }.prefix(8).map { NSAttributedString(string: $0, attributes: f).size().width }.max() ?? 0) }
+  static func wanted(_ l: [Row], words: Bool) -> CGFloat { let f: [NSAttributedString.Key: Any] = [.font: UI.font(11, words ? .medium : .regular)]; return 90 + ceil(l.lazy.filter { !$0.head }.map(\.title).sorted { $0.count > $1.count }.prefix(8).map { NSAttributedString(string: $0, attributes: f).size().width }.max() ?? 0) }
   var want: CGFloat = 0
   /// `w` is how much is in view. With many modes the table is wider than that.
   static func column(_ k: Int, _ w: CGFloat, _ n: Int, _ want: CGFloat) -> NSRect { let a = first(w, n, want), s = max(least, (w - a - end) / CGFloat(max(n, 1))); return NSRect(x: a + CGFloat(k) * s, y: 0, width: s, height: tall) }
@@ -347,7 +347,7 @@ final class VariableTable: NSView {
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) { hot = spot(e); let r = hot.flatMap { rows[$0.row].item }; let help = r.map { [cramped(hot!.row) ? $0.name : "", $0.note].filter { !$0.isEmpty }.joined(separator: "\n") } ?? ""; if hot?.column == -1, !help.isEmpty { Tooltip.schedule(help, for: NSRect(x: 0, y: CGFloat(hot!.row) * Self.tall, width: first, height: Self.tall), in: self) } else { Tooltip.hide() } }
   /// A name that doesn't fit is told in full.
-  private func cramped(_ i: Int) -> Bool { 48 + (rows[i].item.flatMap { uses($0.id) }.map { $0.text.isEmpty ? 0 : 12 + CGFloat($0.text.count) * 7 } ?? 0) + NSAttributedString(string: rows[i].title, attributes: [.font: UI.font(12)]).size().width > first }
+  private func cramped(_ i: Int) -> Bool { 48 + (rows[i].item.flatMap { uses($0.id) }.map { $0.text.isEmpty ? 0 : 12 + CGFloat($0.text.count) * 7 } ?? 0) + NSAttributedString(string: rows[i].title, attributes: [.font: UI.font(11)]).size().width > first }
   override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { if let s = spot(e) { press(e, s.row, s.column) } else { chosen = nil; window?.makeFirstResponder(self) } }

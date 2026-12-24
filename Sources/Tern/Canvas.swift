@@ -60,7 +60,7 @@ final class Canvas: NSView {
     outline.fillColor = nil; outline.strokeColor = Look.mark.cgColor; outline.lineWidth = 1.5
     handle.fillColor = NSColor.white.cgColor; handle.strokeColor = Look.mark.cgColor
     hoverLine.fillColor = nil; hoverLine.strokeColor = Look.mark.withAlphaComponent(0.65).cgColor; hoverLine.lineWidth = 1
-    badge.font = NSFont.systemFont(ofSize: 11, weight: .semibold); badge.fontSize = 11; badge.alignmentMode = .center; badge.cornerRadius = 4; badge.backgroundColor = Look.mark.cgColor; badge.foregroundColor = NSColor.white.cgColor; badge.contentsScale = 2; badge.isHidden = true
+    badge.font = UI.font(11, .semibold); badge.fontSize = 11; badge.alignmentMode = .center; badge.cornerRadius = 4; badge.backgroundColor = Look.mark.cgColor; badge.foregroundColor = NSColor.white.cgColor; badge.contentsScale = 2; badge.isHidden = true
   }
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
@@ -244,7 +244,7 @@ final class Canvas: NSView {
       let d = Int((abs(x1 - x0) + abs(y1 - y0)).rounded()); guard d > 0, k < 2 else { return }
       let s = screen(CGRect(x: x0, y: y0, width: 0, height: 0)).origin, e = screen(CGRect(x: x1, y: y1, width: 0, height: 0)).origin; p.move(to: s); p.addLine(to: e); distances.append(d)
       let t = gapText[k], w = CGFloat("\(d)".count) * 7 + 10; k += 1
-      t.string = "\(d)"; t.font = NSFont.systemFont(ofSize: 11, weight: .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
+      t.string = "\(d)"; t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
       t.frame = CGRect(x: ((s.x + e.x) / 2 - w / 2).rounded(), y: ((s.y + e.y) / 2 - 8).rounded(), width: w, height: 16)
     }
     let inside = b.contains(a) || a.contains(b), midY = inside ? a.intersection(b).midY : max(a.minY, b.minY) < min(a.maxY, b.maxY) ? (max(a.minY, b.minY) + min(a.maxY, b.maxY)) / 2 : a.midY

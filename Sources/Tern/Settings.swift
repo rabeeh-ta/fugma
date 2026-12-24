@@ -59,8 +59,8 @@ final class SettingsSheet: NSView {
   required init?(coder: NSCoder) { nil }
   private func rule() { lines.append(y + 2); y += 14 }
   private func row(_ t: String, _ c: NSView, width: CGFloat? = nil, note: String? = nil) {
-    let l = NSTextField(labelWithString: t); l.font = .systemFont(ofSize: 12); l.textColor = UI.ink; l.sizeToFit(); l.frame.origin = NSPoint(x: 16, y: y + (28 - l.frame.height) / 2); addSubview(l)
-    if let s = c as? NSTextField { s.font = .systemFont(ofSize: 12); s.textColor = UI.dim; s.sizeToFit(); s.frame.origin = NSPoint(x: Self.wide - 16 - s.frame.width, y: y + (28 - s.frame.height) / 2) }
+    let l = NSTextField(labelWithString: t); l.font = UI.font(11); l.textColor = UI.ink; l.sizeToFit(); l.frame.origin = NSPoint(x: 16, y: y + (28 - l.frame.height) / 2); addSubview(l)
+    if let s = c as? NSTextField { s.font = UI.font(11); s.textColor = UI.dim; s.sizeToFit(); s.frame.origin = NSPoint(x: Self.wide - 16 - s.frame.width, y: y + (28 - s.frame.height) / 2) }
     else { let w = width ?? c.intrinsicContentSize.width; c.frame = NSRect(x: Self.wide - 16 - w, y: y, width: w, height: 28) }
     addSubview(c); y += 28
     if let note { let n = NSTextField(labelWithString: note); n.font = UI.font(11); n.textColor = UI.dim; n.sizeToFit(); n.frame.origin = NSPoint(x: 16, y: y + 1); addSubview(n); y += 18 }
@@ -89,7 +89,7 @@ final class Grip: NSView {
   override func draw(_ r: NSRect) {
     let on = over || from != nil
     if across { if on { UI.accent.setFill(); NSRect(x: bounds.midX - 1, y: 0, width: 2, height: bounds.height).fill() } }
-    else { (on ? UI.accent : UI.line).setFill(); NSRect(x: 0, y: bounds.midY - (on ? 1 : 0.5), width: bounds.width, height: on ? 2 : 1).fill() } }
+    else { (on ? UI.accent : UI.line).setFill(); NSRect(x: 0, y: (on ? bounds.midY - 1 : bounds.midY.rounded(.down)), width: bounds.width, height: on ? 2 : 1).fill() } }
 }
 
 extension Editor {
