@@ -91,12 +91,11 @@ final class StartView: NSView {
       files.isEmpty && drafts.isEmpty ? body.centerXAnchor.constraint(equalTo: centerXAnchor) : body.leadingAnchor.constraint(equalTo: head.leadingAnchor)])
   }
   required init?(coder: NSCoder) { nil }
-  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = true; return .copy }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = !s.designs.isEmpty; return over ? .copy : [] }
   override func draggingExited(_ s: NSDraggingInfo?) { over = false }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
     over = false
-    guard let u = (s.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL])?.first, u.pathExtension.lowercased() == "fig" else { return false }
-    open(u); return true }
+    let l = s.designs; l.forEach(open); return !l.isEmpty }
 }
 
 /// A value you can click to copy.

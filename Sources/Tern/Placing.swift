@@ -57,7 +57,7 @@ extension Canvas {
   override func draggingExited(_ s: NSDraggingInfo?) { hover(nil) }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
     hover(nil); guard let e = editor else { return false }; let b = s.draggingPasteboard
-    if let u = (b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first(where: { $0.pathExtension.lowercased() == "fig" }) { e.open(u); return true }
+    let l = s.designs; if !l.isEmpty { l.forEach(e.open); return true }
     return take(Outside.on(b), at: page(s), apart: NSEvent.modifierFlags.contains(.option)) }
   func take(_ l: [Outside], at p: CGPoint, apart: Bool) -> Bool {
     guard !l.isEmpty, let e = editor, let home = container(p) else { return false }; window?.makeFirstResponder(self)

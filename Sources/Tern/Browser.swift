@@ -1,14 +1,18 @@
 import AppKit
 import FigCodec
 
-/// The strip of open files above whatever is showing.
+/// The strip of open files above whatever is showing. A design dropped anywhere in the window opens.
 final class Shell: NSView {
+  var drop: ([URL]) -> Void = { _ in }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { s.designs.isEmpty ? [] : .copy }
+  override func performDragOperation(_ s: NSDraggingInfo) -> Bool { let l = s.designs; drop(l); return !l.isEmpty }
   let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!, gear: Button!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
   init(home run: @escaping () -> Void, settings: @escaping () -> Void) {
-    super.init(frame: .zero); home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs", run: run); gear = Button("", icon: "gearshape", .ghost, help: "Settings (⌘,)", run: settings)
+    super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs", run: run); gear = Button("", icon: "gearshape", .ghost, help: "Settings (⌘,)", run: settings)
     for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     for v in [home, tabs, gear] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
-    tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .defaultHigh; lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
+    tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .init(400);     // weaker than the window's own size, so many tabs shrink instead of making the window wider
+     lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), tall,
       content.topAnchor.constraint(equalTo: bar.bottomAnchor), content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
       lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.centerYAnchor.constraint(equalTo: bar.centerYAnchor), wide, gear.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), gear.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: gear.leadingAnchor, constant: -12)])
@@ -37,6 +41,7 @@ final class Browser: NSObject {
   init(_ e: Editor) {
     editor = e; super.init()
     shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.addMenu() }
+    shell.tabs.move = { [weak self] in self?.moveTab($0, $1) }; shell.tabs.menuAt = { [weak self] in self?.tabMenu($0, $1) }; shell.drop = { [weak self] in $0.forEach { self?.open($0) } }
     let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.tidy(keep: 0, after: 0) }; p.resume(); pressure = p
     let c = NotificationCenter.default
     c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(true); self?.stopPresenting() }
@@ -58,6 +63,13 @@ final class Browser: NSObject {
     shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs(); editor.showOwn()
     let kept = sessions.filter { !$0.draft && $0.problem == nil }; Prefs.tabs = (kept.map(\.url), kept.firstIndex { $0 === session } ?? -1)
   }
+  func moveTab(_ i: Int, _ to: Int) { guard i != to, sessions.indices.contains(i), sessions.indices.contains(to) else { return }; sessions.insert(sessions.remove(at: i), at: to); showTabs() }
+  /// What a right-click on a tab offers.
+  func tabMenu(_ e: NSEvent, _ i: Int) {
+    guard sessions.indices.contains(i) else { return }; let s = sessions[i], t = shell.tabs
+    func shut(_ l: [Session]) { for x in l { if let k = sessions.firstIndex(where: { $0 === x }) { close(k) } } }
+    ContextMenu.show([MenuEntry("Close Tab", icon: "xmark") { shut([s]) }, MenuEntry("Close Other Tabs", enabled: sessions.count > 1) { [weak self] in shut(self?.sessions.filter { $0 !== s } ?? []) },
+      .separator, MenuEntry("Show in Finder", icon: "folder", enabled: !s.draft && FileManager.default.fileExists(atPath: s.url.path)) { NSWorkspace.shared.activateFileViewerSelecting([s.url]) }], at: e, in: t) }
   func editedChanged() { guard let s = session, let i = sessions.firstIndex(where: { $0 === s }), shell.tabs.tabs.indices.contains(i), shell.tabs.tabs[i].edited != editor.unsaved else { return }; shell.tabs.tabs[i].edited = editor.unsaved }
 
   /// The designs of last time. Only the one in front is read now, the others when they are shown.
