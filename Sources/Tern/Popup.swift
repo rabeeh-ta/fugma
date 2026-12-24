@@ -26,7 +26,7 @@ final class Popup: NSPanel {
     let base = current.flatMap { $0 === w ? $0 : nil }; if base == nil { closeAll() }; Tooltip.hide()
     let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.under = base; p.onClose = onClose
-    let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s
+    let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s; p.setAccessibilityRole(.window); p.setAccessibilitySubrole(.floatingWindow)
     p.local = view.convert(rect, to: nil); p.place(size, side)
     if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
     p.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak p] e in
@@ -242,6 +242,8 @@ final class MenuRows: NSView {
   override func accessibilityRole() -> NSAccessibility.Role? { .menu }
   override func accessibilityChildren() -> [Any]? {
     kept(entries.indices.filter { entries[$0].kind == .item }.map { i in let e = entries[i]; return Part(self, .menuItem, e.title, value: e.checked ? "Selected" : nil, on: e.enabled, { [weak self] in self.map { $0.entries.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.choose(i) } }) }
+  override func accessibilityLabel() -> String? { "Menu" }
+  override func accessibilityHitTest(_ p: NSPoint) -> Any? { part(at: p) }
 }
 
 /// Right-click menus in the same style. Call from `rightMouseDown` or `menu(for:)`.
@@ -254,7 +256,9 @@ extension NSView {
   /// Holds the parts it tells about. Nobody else does, and one that is gone when a screen reader comes back to it is left out. The same thing stays the same part.
   func kept(_ l: [Part]) -> [Part] {
     var old: [Part: Part] = [:]; for p in objc_getAssociatedObject(self, &partsKey) as? [Part] ?? [] { old[p] = p }
-    let out = l.map { n -> Part in guard let p = old[n] else { return n }; p.take(n); return p }; objc_setAssociatedObject(self, &partsKey, out, .OBJC_ASSOCIATION_RETAIN); return out }
+    let out = l.map { n -> Part in guard let p = old.removeValue(forKey: n) else { return n }; p.take(n); return p }; objc_setAssociatedObject(self, &partsKey, out, .OBJC_ASSOCIATION_RETAIN); return out }
+  /// The part under a point of the screen, or the view itself. `accessibilityHitTest` of a view with parts.
+  func part(at p: NSPoint) -> Any? { accessibilityChildren()?.first { ($0 as? Part)?.accessibilityFrame().contains(p) == true } ?? self }
 }
 
 /// Accessibility element for one part of a control that draws several.
@@ -262,15 +266,17 @@ final class Part: NSAccessibilityElement {
   // Made anew each time they are asked for, so two for the same thing have to count as one.
   override func isEqual(_ o: Any?) -> Bool { guard let p = o as? Part, let v = view, v === p.view else { return false }; return accessibilityLabel() == p.accessibilityLabel() && accessibilityRole() == p.accessibilityRole() && rect() == p.rect() }
   override var hash: Int { (accessibilityLabel() ?? "").hashValue }
-  private weak var view: NSView?; private let rect: () -> NSRect; private var press: () -> Void, menu: (() -> Void)?, on: Bool
+  private weak var view: NSView?; private var rect: () -> NSRect, press: () -> Void, menu: (() -> Void)?, on: Bool
   init(_ v: NSView, _ role: NSAccessibility.Role, _ label: String, value: Any? = nil, on: Bool = true, _ rect: @escaping () -> NSRect, menu: (() -> Void)? = nil, press: @escaping () -> Void) {
-    view = v; self.rect = rect; self.press = press; self.menu = menu; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }
+    view = v; self.rect = rect; self.press = press; self.menu = menu; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityTitle(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }
   /// Another one for the same thing: what it says and does now.
-  fileprivate func take(_ p: Part) { press = p.press; menu = p.menu; on = p.on; setAccessibilityValue(p.accessibilityValue()); setAccessibilityEnabled(p.on) }
+  fileprivate func take(_ p: Part) { rect = p.rect; press = p.press; menu = p.menu; on = p.on; setAccessibilityValue(p.accessibilityValue()); setAccessibilityEnabled(p.on) }
   override func accessibilityFrame() -> NSRect { guard let v = view, let w = v.window else { return .zero }; return w.convertToScreen(v.convert(rect(), to: nil)) }
   override func accessibilityPerformPress() -> Bool { guard on, accessibilityRole() != .staticText else { return false }; press(); return true }
   override func accessibilityPerformShowMenu() -> Bool { guard let menu else { return false }; menu(); return true }
   override func isAccessibilitySelectorAllowed(_ s: Selector) -> Bool { s == #selector(accessibilityPerformShowMenu) ? menu != nil : s == #selector(accessibilityPerformPress) ? on && accessibilityRole() != .staticText : super.isAccessibilitySelectorAllowed(s) }
+  override func accessibilityWindow() -> Any? { view?.window }
+  override func accessibilityTopLevelUIElement() -> Any? { view?.window }
 }
 
 extension NSImage {

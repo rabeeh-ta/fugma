@@ -127,6 +127,7 @@ final class QuickList: NSView {
   override func accessibilityChildren() -> [Any]? {
     kept(rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i), at = { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }
       return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, at, menu: menuFor == nil ? nil : { [weak self] in guard let self, let l = self.menuFor?(i), !l.isEmpty else { return }; MenuList.show(l, from: at(), in: self) }) { [weak self] in self?.act(i) } }) }
+  override func accessibilityHitTest(_ p: NSPoint) -> Any? { part(at: p) }
 }
 
 /// Scroll view set up for a QuickList.

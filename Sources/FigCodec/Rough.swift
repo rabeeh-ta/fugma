@@ -10,6 +10,11 @@ public final class Rough: Equatable {
   public struct Scatter: Equatable { public var gap: CGFloat = 0.5, wiggle: CGFloat = 0, turn: CGFloat = 0, rotation: CGFloat = 0, sizes: CGFloat = 0; public init() {} }
   /// A brush: its shape, and whether it is stretched along the line or stamped again and again.
   public final class Brush { public let shape: CGPath, scatters: Bool; let rule: CGPathFillRule, box: CGRect; private(set) lazy var points = Way.flat(shape)
+    /// Where the brush is at least half as high as it gets, from the first such place to the last.
+    private(set) lazy var body: (CGFloat, CGFloat) = { let n = 64; var low = [CGFloat](repeating: .infinity, count: n), high = low.map { -$0 }
+      for r in points where r.count > 1 { for (p, q) in zip(r, r.dropFirst() + [r[0]]) { for i in 0..<n { let x = box.minX + box.width * (CGFloat(i) + 0.5) / CGFloat(n); guard min(p.x, q.x) <= x, max(p.x, q.x) >= x, p.x != q.x else { continue }; let y = p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x); low[i] = min(low[i], y); high[i] = max(high[i], y) } } }
+      let tall = zip(low, high).map { $1 - $0 }, most = tall.max() ?? 0; guard most > 0, let a = tall.firstIndex(where: { $0 >= most / 2 }), let b = tall.lastIndex(where: { $0 >= most / 2 }), b - a >= n / 4 else { return (box.minX, box.maxX) }
+      return (a == 0 ? box.minX : box.minX + box.width * (CGFloat(a) + 0.5) / CGFloat(n), b == n - 1 ? box.maxX : box.minX + box.width * (CGFloat(b) + 0.5) / CGFloat(n)) }()
     public init(_ p: CGPath, scatters s: Bool, evenOdd: Bool = false) { shape = p; scatters = s; rule = evenOdd ? .evenOdd : .winding; box = p.boundingBoxOfPath } }
   public var frequency: CGFloat?, wiggle: CGFloat?, smoothen: CGFloat?, stops: [Stop]?, trim: CGPoint?, seed: UInt64?, brush: GUID?, scatter: Scatter?, backward: Bool?
   var art: Brush?
@@ -48,18 +53,23 @@ public final class Rough: Equatable {
 
   // MARK: Brushes
   private static let mostParts = 60_000
-  /// The brush runs from start to end and is as high as the line is wide.
+  /// The brush runs from start to end and is as high as the line is wide. Around a closed line its two ends have to meet: the thin tips are left off,
+  /// and both ends stand on the same slant between the last side and the first.
   private func stretch(_ b: Brush, _ q: Way, _ w: CGFloat, _ out: CGMutablePath) {
-    guard b.box.width > 0, b.box.height > 0, q.length > 0 else { return }; let step = max(min(w / 8, q.length / 64), q.length / 3000)
-    func place(_ p: CGPoint) -> CGPoint { var x = (p.x - b.box.minX) / b.box.width; if backward == true { x = 1 - x }; let h = ((p.y - b.box.minY) / b.box.height - 0.5) * w, (at, n) = q.at(x * q.length); return CGPoint(x: at.x + n.x * h, y: at.y + n.y * h) }
-    for run in b.points { guard run.count > 1 else { continue }; var last = run[0]; out.move(to: place(last))
-      for p in run.dropFirst() { let l = abs(p.x - last.x) / b.box.width * q.length, k = max(Int(l / step), 1); for i in 1...k { out.addLine(to: place(Curve.mix(last, p, CGFloat(i) / CGFloat(k)))) }; last = p }
+    guard b.box.width > 0, b.box.height > 0, q.length > 0 else { return }; let step = max(min(w / 8, q.length / 64), q.length / 3000), body = q.closed ? b.body : (b.box.minX, b.box.maxX), wide = max(body.1 - body.0, 1e-9), seam = q.closed ? q.seam : nil
+    func place(_ p: CGPoint) -> CGPoint { var x = (p.x - body.0) / wide; if backward == true { x = 1 - x }; let h = ((p.y - b.box.minY) / b.box.height - 0.5) * w; var (at, n) = q.at(x * q.length); if let seam, x < 1e-6 || x > 1 - 1e-6 { (at, n) = seam }; return CGPoint(x: at.x + n.x * h, y: at.y + n.y * h) }
+    for whole in b.points { let run = q.closed ? Self.cut(whole, body.0, body.1) : whole; guard run.count > 1 else { continue }; var last = run[0]; out.move(to: place(last))
+      for p in run.dropFirst() + (q.closed ? [run[0]] : []) { let l = abs(p.x - last.x) / wide * q.length, k = max(Int(l / step), 1); for i in 1...k { out.addLine(to: place(Curve.mix(last, p, CGFloat(i) / CGFloat(k)))) }; last = p }
       out.closeSubpath() } }
+  /// The part of a shape between two upright lines.
+  static func cut(_ p: [CGPoint], _ a: CGFloat, _ b: CGFloat) -> [CGPoint] {
+    func half(_ p: [CGPoint], _ x: CGFloat, _ keep: (CGFloat) -> Bool) -> [CGPoint] { var o: [CGPoint] = []; for i in p.indices { let u = p[i], v = p[(i + 1) % p.count]; if keep(u.x) { o.append(u) }; if keep(u.x) != keep(v.x) { o.append(CGPoint(x: x, y: u.y + (v.y - u.y) * (x - u.x) / (v.x - u.x))) } }; return o }
+    return half(half(p, a) { $0 >= a }, b) { $0 <= b } }
   /// Copies of the brush, each as large as the line is wide, one after the other.
   private func stamp(_ b: Brush, _ q: Way, _ w: CGFloat, _ dice: inout Dice, _ out: CGMutablePath) {
     let s = scatter ?? Scatter(), size = max(b.box.width, b.box.height); guard size > 0, q.length > 0 else { return }
-    let parts = b.points.reduce(0) { $0 + $1.count }, most = max(Self.mostParts / max(parts, 1), 8), step = max(w * max(s.gap, 0.05), q.length / CGFloat(most)); var l: CGFloat = q.closed ? 0 : min(step / 2, q.length / 2)
-    while l < q.length { let (at, n) = q.at(l), side = dice.next() * s.wiggle * w, along = dice.next() * s.wiggle * w, turn = (s.rotation + dice.next() * s.turn) * .pi / 180, k = w / size * max(1 + dice.next() * s.sizes / 2, 0.1)
+    let parts = b.points.reduce(0) { $0 + $1.count }, most = max(Self.mostParts / max(parts, 1), 8), gap = max(w * max(s.gap, 0.05), q.length / CGFloat(most)), step = q.closed ? q.length / max((q.length / gap).rounded(), 1) : gap; var l: CGFloat = q.closed ? 0 : min(step / 2, q.length / 2)
+    while l < q.length - (q.closed ? step / 2 : 0) { let (at, n) = q.at(l), side = dice.next() * s.wiggle * w, along = dice.next() * s.wiggle * w, turn = (s.rotation + dice.next() * s.turn) * .pi / 180, k = w / size * max(1 + dice.next() * s.sizes / 2, 0.1)
       let t = CGAffineTransform(translationX: at.x + n.x * side + n.y * along, y: at.y + n.y * side - n.x * along).rotated(by: atan2(n.y, n.x) - .pi / 2 + turn).scaledBy(x: k, y: k).translatedBy(x: -b.box.midX, y: -b.box.midY)
       out.addPath(b.shape, transform: t); l += step } }
 
@@ -115,6 +125,8 @@ struct Way {
   private func normal(_ i: Int) -> CGPoint { let d = max(l[i + 1] - l[i], 1e-9); return CGPoint(x: -(p[i + 1].y - p[i].y) / d, y: (p[i + 1].x - p[i].x) / d) }
   /// The place `s` along, and what points to the right of the way there.
   func at(_ s: CGFloat) -> (CGPoint, CGPoint) { let s = min(max(s, 0), length), i = spot(s); return (Curve.mix(p[i], p[i + 1], (s - l[i]) / max(l[i + 1] - l[i], 1e-9)), normal(i)) }
+  /// Where a closed way starts and ends, and the direction halfway between its last side and its first.
+  var seam: (CGPoint, CGPoint)? { guard p.count > 2 else { return nil }; let a = normal(0), b = normal(p.count - 2), m = CGPoint(x: a.x + b.x, y: a.y + b.y), l = hypot(m.x, m.y); return (p[0], l < 0.1 ? a : CGPoint(x: m.x / l, y: m.y / l)) }
   func part(_ a: CGFloat, _ b: CGFloat) -> [Way] {
     let a = min(max(a, 0), 1), b = min(max(b, 0), 1); if b < a { let x = cut(a, 1), y = cut(0, b); if closed, let x, let y { return [Way(x.p + y.p, closed: false)] }; return [x, y].compactMap { $0 } }; return cut(a, b).map { [$0] } ?? [] }
   private func cut(_ a: CGFloat, _ b: CGFloat) -> Way? { guard (b - a) * length > 1e-4 else { return nil }; if a <= 0, b >= 1 { return self }; let x = a * length, y = b * length; var q = [at(x).0]; for i in p.indices where l[i] > x && l[i] < y { q.append(p[i]) }; q.append(at(y).0); return Way(q, closed: false) }

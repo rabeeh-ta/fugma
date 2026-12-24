@@ -127,7 +127,10 @@ Added 23 December 2026. Taken from what two real designs were built with, most u
 - [ ] Wrapping and grid auto layout, sections, dashed lines, corner smoothing
 - [x] Masks, polygons, stars
 - [x] Brushes, hand-drawn lines, changing widths, trims, repeated groups, noise, texture, glass and gradual blur
-- [ ] Compare glass, texture, brushes, and repeats in a row with Figma side by side; their formulas are guesses
+- [x] Compare noise, texture, glass, brushes and repeats with Figma side by side, and fit them to its pictures
+- [x] Brushes join up where a closed shape starts and ends
+- [ ] Compare brush lines on closed shapes with Figma: where its brush starts and how it meets itself
+- [ ] Brush and hand-drawn lines are always centred in Figma; ours also allow Inside and Outside
 - [ ] Animation tracks (one design has 137)
 - [ ] The way back: a file saved here opens in Figma with everything intact
 

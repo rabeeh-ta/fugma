@@ -149,7 +149,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var scaler = Scaler(self)
   lazy var hands = Hands(self)
   var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed() } }
-  var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
+  var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?, borrowed: Step?
   /// The outline on the canvas shows a size that is still being dragged in the panel.
   var sizing = false
   let work = Paintwork()
@@ -444,14 +444,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if !canvas.idle { nextTry = (n, edits); return }
     // With several layers selected, a colour is tried on all of them.
     let l = picked.count > 1 && picked.contains { $0 === n } ? picked : [n]
-    if trial?.node !== n { endTrial(); trial = (n, g.sync { g.scene.state(n) }); trials = g.sync { l.filter { $0 !== n }.map { ($0, g.scene.state($0)) } } }
+    // Layers a slot shows from its component are the copy's own for as long as something is tried on them.
+    if trial?.node !== n { endTrial(); borrowed = g.sync { g.scene.canTake(l) ? try? g.scene.filling(l) { (Step(), 0) }.0 : nil }; trial = (n, g.sync { g.scene.state(n) }); trials = g.sync { l.filter { $0 !== n }.map { ($0, g.scene.state($0)) } } }
     let before = l.map(area); g.sync { for m in l { for e in edits { _ = try? g.scene.edit(m, e) } } }; canvas.invalidate(before + l.map(area) + fresher())
   }
   func endTrial() {
     hands.stop()
     texting?.finish(); nextTry = nil; if sizing { sizing = false; canvas.ghost = nil; canvas.drawSelection() }
     guard let t = trial, let g = engine else { trial = nil; return }; trial = nil
-    let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) } }; canvas.invalidate(before + all.map { area($0.node) } + fresher())
+    let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) }; if let b = borrowed { _ = g.scene.revert(b, g.archive) } }; borrowed = nil; canvas.invalidate(before + all.map { area($0.node) } + fresher())
   }
   func apply(_ n: Node, _ e: Edit) {
     endTrial()

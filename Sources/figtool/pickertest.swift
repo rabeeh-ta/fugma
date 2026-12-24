@@ -28,6 +28,10 @@ func pickerTest(_ file: String, _ out: String) throws {
   let from = Date(); for i in 0..<100 { _ = ContrastField(hue: CGFloat(i) / 100, ground: [0.4, 0.4, 0.4], least: 3).curves() }; let ms = Date().timeIntervalSince(from) * 10; t.check(String(format: "curves take %.2f ms", ms), ms < 4)
   let aa = ContrastRule(), aaa = ContrastRule(strict: true); t.check("levels", aa.least(.small) == 4.5 && aaa.least(.small) == 7 && aa.least(.large) == 3 && aaa.least(.large) == 4.5 && aaa.least(.graphics) == 3 && aaa.level(.graphics) == "AA")
 
+  // Names in a narrow place, a point for every letter
+  func fit(_ s: String, _ n: Int) -> String { NameFit.short(s, CGFloat(n)) { CGFloat($0.count) } }
+  t.check("names keep their group", fit("Base/Dark Grey/2", 20) == "Base/Dark Grey/2" && fit("Base/Dark Grey/2", 13) == "…/Dark Grey/2" && fit("Base/Dark Grey/2", 11) == "Dark Grey/2" && fit("Base/Dark Grey/2", 8) == "Dark…/2" && fit("Base/Dark Grey/2", 3) == "2" && fit("Dark Grey/2", 9) == "Dark G…/2" && fit("Plain", 2) == "Plain")
+
   // Stops
   let l: [Stops.Stop] = [([1, 0, 0, 1], 0), ([0, 0, 1, 0], 1)], a = Stops.adding(l); t.check("a new stop goes in the widest gap and changes nothing", a.at == 1 && a.stops[1].1 == 0.5 && a.stops[1].0 == [0.5, 0, 0.5, 0.5])
   t.check("two have to stay", Stops.removing(l, 0) == nil && Stops.removing(a.stops, 1)?.stops.count == 2); let m = Stops.moving(a.stops, 0, to: 0.8); t.check("a moved stop stays chosen", m.at == 1 && m.stops.map(\.1) == [0.5, 0.8, 1]); let fl = Stops.flipped(a.stops, 0); t.check("the other way round", fl.at == 2 && fl.stops[2].0 == [1, 0, 0, 1] && fl.stops.map(\.1) == [0, 0.5, 1])
@@ -46,6 +50,8 @@ func pickerTest(_ file: String, _ out: String) throws {
   let p = two.p.fills![0]; t.check("a pattern", p.type == 8 && p.pattern?.source == id && p.pattern?.kind == 1 && p.scale == 2 && p.pattern?.gap == CGPoint(x: 0.5, y: 0) && p.pattern?.across == 1 && p.pattern?.down == 2)
   func green() -> Int { let im = Painter(s, g.archive).render(page, two.pageFrame, scale: 1)!, d = im.dataProvider!.data! as Data; var n = 0; for y in 0..<im.height { for x in 0..<im.width { let i = y * im.bytesPerRow + x * 4; if d[i + 1] > 200, d[i] < 60, d[i + 2] < 60 { n += 1 } } }; return n }
   let seen = green(); t.check("it is drawn: \(seen) green points", seen > 1000 && seen < 4800); try edit(two, .paint(.fills, .kind(0, 0))); t.check("back to a colour", two.p.fills?[0].type == 0 && two.p.fills?[0].pattern == nil && green() == 0); try edit(two, .paint(.fills, .kind(0, 1))); t.check("to a gradient", two.p.fills?[0].stops.count == 2)
+
+  try pickThrough(g, page, t)
 
   // Finding the set for a new variable reads every variable, which is why the app does it beside the window
   let look = Date(), found = s.modes.home(for: .color); print(String(format: "  set for a new colour: %.1f ms, %@", Date().timeIntervalSince(look) * 1000, found == nil ? "none yet" : "found"))
