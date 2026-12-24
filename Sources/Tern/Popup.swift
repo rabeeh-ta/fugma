@@ -213,8 +213,11 @@ final class MenuRows: NSView {
   override func mouseMoved(with e: NSEvent) { let was = hot; hot = row(at: convert(e.locationInWindow, from: nil)); if hot != was { if let i = hot, let h = entries[i].help { helped = true; Tooltip.schedule(h, for: rect(i), in: self) } else if helped { helped = false; Tooltip.hide() } } }
   override func mouseExited(with e: NSEvent) { hot = nil; if helped { helped = false; Tooltip.hide() } }
   private var helped = false
-  override func mouseDown(with e: NSEvent) {}
+  // Only a click that began in the menu picks a row, never the end of the click that opened it.
+  private var pressed = false
+  override func mouseDown(with e: NSEvent) { pressed = true }
   override func mouseUp(with e: NSEvent) {
+    guard pressed else { return }; pressed = false
     let p = convert(e.locationInWindow, from: nil), i = row(at: p); if let i, let f = entries[i].starred, starred(i).insetBy(dx: -3, dy: 0).contains(p) { entries[i].star.toggle(); f(entries[i].star); return }; choose(i) }
   /// Where the star of a row is.
   private func starred(_ i: Int) -> NSRect { let q = rect(i); return NSRect(x: q.maxX - 24, y: q.minY, width: 18, height: q.height) }
