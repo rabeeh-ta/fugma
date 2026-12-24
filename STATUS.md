@@ -43,7 +43,7 @@ After each: build, all tests, by hand, update this file.
 
 ## Branch `figma-ui`: the whole interface in Figma's look
 
-On this branch, **not merged**. Only the look and the places changed, no feature was added to or taken out of the engine. Pictured with the test driver, most parts in light and dark, and once in a window of 980 points. All 21 tests passed. Edits, undo, save and reopen checked with the driver. The words of all buttons, menus and tooltips were compared with `main`: every action still has a place. Hover, pressed and focus of the new parts pictured too. ⬜ A round by hand with a real design. ⬜ VoiceOver.
+On this branch, **not merged**. Only the look and the places changed, no feature was added to or taken out of the engine. Pictured with the test driver, most parts in light and dark, and once in a window of 980 points. All 21 tests passed. Edits, undo, save and reopen checked with the driver. The words of all buttons, menus and tooltips were compared with `main`: every action still has a place. Hover, pressed and focus of the new parts pictured too. The label of a flow has a hover, but no pressed state, and the keyboard can't reach it. ⬜ A round by hand with a real design. ⬜ Typing with a real keyboard in Actions, the settings windows and the dialogs: tried only with the driver. ⬜ VoiceOver.
 
 | Part | State |
 |---|---|
