@@ -7,7 +7,7 @@ final class TextTools: NSStackView {
   private let list = Segmented([.init(icon: "text.alignleft", help: "No list"), .init(icon: "list.bullet", help: "Bullets"), .init(icon: "list.number", help: "Numbers")], help: "List")
   private let lines = Segmented([.init(icon: "character", help: "No line"), .init(icon: "underline", help: "Underline"), .init(icon: "strikethrough", help: "Strikethrough")], help: "Line under or through")
   private let letters = Segmented([.init("As typed"), .init("AA", help: "Upper case"), .init("aa", help: "Lower case"), .init("Aa", help: "Title Case")], help: "Letter case")
-  private let link = Field(icon: "link", numeric: false, help: "Link to a web address"), cut = Toggle("Cut off with …", help: "End long text with dots"), most = Field("Lines", range: 0...999, help: "Most lines to show; 0 is until the box is full")
+  private let link = Field(icon: "link", numeric: false, help: "Link to a web address"), cut = Toggle("End with …", help: "End long text with dots"), most = Field("Lines", range: 0...999, help: "Most lines to show; 0 is until the box is full")
   private var out: Button!, deeper: Button!, open: Button!
   /// `styles` leaves out what a shared style can't hold.
   init(_ e: Editor, on: Bool, styles: Bool, _ f: @escaping (TextChange) -> Void) {
