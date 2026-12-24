@@ -304,7 +304,8 @@ extension Scene {
         var ch: [String: Data?] = ["guid": g.d, "parentIndex": parentField(h.parent, h.order), "overrideKey": nil as Data?]
         if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(nil as Data?) }
         let src = given?[i]?.0 ?? doc.bytes(i)
-        if top { ch["transform"] = .some(matrix(t(try transform(src)))) }
+        if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(try unowned(fields("NodeChange", src)["parameterConsumptionMap"])) }
+        if top { ch["transform"] = .some(matrix(t(try transform(src)))); if p.isGrid { for f in ["gridRowAnchor", "gridColumnAnchor"] { ch[f] = .some(nil as Data?) } } }
         added.append(insert(try rewrite("NodeChange", src, ch), h, s)); if top { tops.append(added.last!) }
       }
     }
@@ -378,6 +379,7 @@ extension Scene {
     unlist(l.map(\.index))
     for (k, n) in l.enumerated() {
       var ch: [String: Data?] = ["parentIndex": parentField(home, keys[k])]
+      if places[k] != nil, n.p.flow?.grid != nil { for f in Self.cellFields { ch[f] = .some(nil as Data?) }; n.p.flow = n.p.flow.map { let f = $0.copy(); f.grid = f.grid?.tracks; return f } }
       if let t = places[k] { ch["transform"] = .some(matrix(t)); if n.p.absolute == true, !parent.arranges { ch["stackPositioning"] = .some(nil as Data?) } }
       try patch(n.index, ch); if let t = places[k] { n.p.transform = t; if !parent.arranges { n.p.absolute = nil } }
       setHeadParent(n.index, home); setHeadOrder(n.index, keys[k])

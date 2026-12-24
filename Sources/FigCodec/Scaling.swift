@@ -54,7 +54,7 @@ extension Scene {
       if let f = ["WIDTH": "size", "HEIGHT": "size", "MIN_WIDTH": "minSize", "MIN_HEIGHT": "minSize", "MAX_WIDTH": "maxSize", "MAX_HEIGHT": "maxSize", "STACK_PADDING_LEFT": "stackHorizontalPadding", "STACK_PADDING_TOP": "stackVerticalPadding"][v] { return f }
       let w = v.split(separator: "_").map { $0.lowercased() }; return (w.first ?? "") + w.dropFirst().map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined() }
     static let plain: Set<String> = ["fontSize", "paragraphIndent", "paragraphSpacing", "listSpacing", "strokeWeight", "cornerRadius", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius",
-      "borderTopWeight", "borderBottomWeight", "borderLeftWeight", "borderRightWeight", "stackSpacing", "stackPadding", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackCounterSpacing",
+      "borderTopWeight", "borderBottomWeight", "borderLeftWeight", "borderRightWeight", "stackSpacing", "stackPadding", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackCounterSpacing", "gridRowGap", "gridColumnGap",
       "stackChildMarginTop", "stackChildMarginRight", "stackChildMarginBottom", "stackChildMarginLeft"]
     /// Values with a unit. Only pixels grow; the others are parts of the font size.
     static let measured: Set<String> = ["lineHeight", "letterSpacing", "strokeCapSize", "textUnderlineOffset", "textDecorationThickness"]
