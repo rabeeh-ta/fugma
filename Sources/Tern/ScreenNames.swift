@@ -7,9 +7,9 @@ import FigCodec
 /// Moving the canvas only shifts one layer; pictures of the names are drawn on another thread.
 final class ScreenNames {
   /// `gap` is the free height above the box, on the page. `deep` counts the sections around it.
-  private struct Item { let node: Node, box: CGRect, name: String, ground: CGFloat, deep: Int, section: Bool; var gap: CGFloat }
+  private struct Item { let node: Node, box: CGRect, name: String, ground: CGFloat, deep: Int, section, part: Bool; var gap: CGFloat }
   /// Width 0 is a name that is not cut.
-  private struct Key: Hashable { let name: String; var width: Int; let on, dark, firm, plate: Bool, scale: Int }
+  private struct Key: Hashable { let name: String; var width: Int; let on, dark, firm, plate, part: Bool, scale: Int }
   private final class Tag: CALayer { var key: Key?, node: Node?, reach: CGFloat = 0 }
   let root = CALayer()
   var hidden = false { didSet { root.isHidden = hidden } }
@@ -37,7 +37,7 @@ final class ScreenNames {
       var row: [Item] = []
       for n in kids where n.p.visible != false {
         guard let t = n.p.type, ["SECTION", "FRAME", "SYMBOL", "INSTANCE"].contains(t) else { continue }; let f = n.pageFrame
-        row.append(Item(node: n, box: f, name: n.p.name ?? "", ground: l, deep: deep, section: t == "SECTION", gap: top.map { max(0, f.minY - $0) } ?? .infinity)) }
+        row.append(Item(node: n, box: f, name: n.p.name ?? "", ground: l, deep: deep, section: t == "SECTION", part: t != "SECTION" && Editor.isComponent(n, c.engine), gap: top.map { max(0, f.minY - $0) } ?? .infinity)) }
       // The nearest neighbour above. Neighbours that lie over the box itself don't count: zooming in would never make room.
       let ends = row.map(\.box).sorted { $0.maxY < $1.maxY }
       for i in row.indices {
@@ -71,7 +71,7 @@ final class ScreenNames {
       let t = tags[id] ?? { let t = spare.popLast() ?? Tag(); t.actions = still; t.contentsGravity = .left; t.masksToBounds = true; t.anchorPoint = .zero; t.contents = nil; t.key = nil; t.node = i.node; tags[id] = t; root.addSublayer(t); return t }()
       keep.insert(id)
       let middling = i.ground > 0.3 && i.ground < 0.7, plate = within || gap < 10 || (on && (middling || (full ?? CGFloat(i.name.count) * 6.5) > room))
-      let key = Key(name: i.name, width: full.map { $0 <= limit } == true ? 0 : Int(limit / 12) * 12, on: on, dark: i.ground < 0.5, firm: middling, plate: plate, scale: Int(scale))
+      let key = Key(name: i.name, width: full.map { $0 <= limit } == true ? 0 : Int(limit / 12) * 12, on: on, dark: i.ground < 0.5, firm: middling, plate: plate, part: i.part, scale: Int(scale))
       if t.key != key { if let im = pictures[key] { t.contents = im; t.contentsScale = scale; t.key = key } else { ask(key) } }
       let bleed = t.key?.plate == true ? Self.pad : 0, wide = t.contents.map { CGFloat(($0 as! CGImage).width) / t.contentsScale } ?? 0
       let f = CGRect(x: place.minX - bleed, y: place.minY, width: on || bleed > 0 ? wide : min(wide, whole(room)), height: h); if t.frame != f { t.frame = f }
@@ -81,7 +81,7 @@ final class ScreenNames {
   }
   private func ask(_ k: Key) {
     guard asked.insert(k).inserted else { return }
-    let look = NSAppearance(named: k.dark ? .darkAqua : .aqua)!, color = look.resolve(k.on ? UI.accent : k.firm ? UI.ink : UI.dim), back = look.resolve(UI.panel)
+    let look = NSAppearance(named: k.dark ? .darkAqua : .aqua)!, color = look.resolve(k.part ? UI.part : k.on ? UI.accent : k.firm ? UI.ink : UI.dim), back = look.resolve(UI.panel)
     let space = canvas?.window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!     // the screen's own, so nothing is converted later
     Self.queue.async { [weak self] in
       let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail

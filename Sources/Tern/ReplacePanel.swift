@@ -108,8 +108,10 @@ final class ReplacePanel: NSView {
         if Date().timeIntervalSince(sent) > gap { gap = min(gap * 1.5, 1.5); let now = sorted(); sent = Date(); DispatchQueue.main.async { if self.isLive(t) { if self.times.first == 0 { self.times.first = Date().timeIntervalSince(self.started) * 1000 }; self.places = now; self.list() } } } }
       let end = sorted(), lost = finder.away; DispatchQueue.main.async { if self.isLive(t) { self.finish(end, lost) } } }
   }
+  /// Shows the fonts of the whole file, with this one chosen.
+  func fonts(_ family: String) { wanted = family; kind.index = 2; scope.index = 1; linked.isOn = true; arrange(); search() }
   private func took(_ l: [(name: String, count: Int)]) -> Swap? {
-    let was = wanted ?? (families.indices.contains(old.index) ? families[old.index].name : nil); wanted = nil; families = l; old.items = l.map { "\($0.name)  (\($0.count.formatted()))" }; old.index = was.flatMap { n in l.firstIndex { $0.name == n } } ?? 0; return swap() }
+    let was = wanted ?? (families.indices.contains(old.index) ? families[old.index].name : nil); wanted = nil; families = l; old.items = l.map { "\($0.name)  (\($0.count.formatted()))" + (Fonts.styles($0.name).isEmpty ? " · not on this Mac" : "") }; old.index = was.flatMap { n in l.firstIndex { $0.name == n } } ?? 0; return swap() }
   private func finish(_ l: [Place], _ lost: Int) { places = l; away = lost; busy = false; times.last = Date().timeIntervalSince(started) * 1000; if times.first == 0 { times.first = times.last }; list() }
 
   // MARK: The list

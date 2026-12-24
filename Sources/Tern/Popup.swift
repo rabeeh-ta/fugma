@@ -104,7 +104,7 @@ final class Surface: NSView {
 /// One line of a dropdown, split button or context menu.
 struct MenuEntry {
   enum Kind { case item, separator, header }
-  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, run: () -> Void = {}
+  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, face: String?, star = false, starred: ((Bool) -> Void)?, run: () -> Void = {}
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
     self.title = title; self.icon = icon; self.shortcut = shortcut; self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
   private init(kind: Kind, _ title: String) { self.kind = kind; self.title = title }
@@ -146,7 +146,7 @@ final class MenuList: NSView, NSTextFieldDelegate {
   }
   func filter(_ q: String) {
     let t = q.trimmingCharacters(in: .whitespaces)
-    rows.entries = t.isEmpty ? all : all.filter { $0.kind == .item && $0.title.localizedStandardContains(t) }
+    var once = Set<String>(); rows.entries = t.isEmpty ? all : all.filter { $0.kind == .item && $0.title.localizedStandardContains(t) && ($0.face == nil || once.insert($0.title).inserted) }
     rows.hot = t.isEmpty ? all.firstIndex { $0.checked && $0.usable } : rows.entries.firstIndex { $0.usable }
     rows.frame.size.height = max(rows.total, scroll.contentSize.height); rows.scroll(.zero); showHot()
   }
@@ -200,15 +200,21 @@ final class MenuRows: NSView {
       if marked { if e.checked { UI.symbol("checkmark", 10, UI.accent)?.paint(in: NSRect(x: 11, y: q.minY, width: 14, height: q.height)) }; x += 18 }
       if iconed { if let n = e.icon { UI.symbol(n, 12, !e.enabled || e.destructive ? ink : UI.dim)?.paint(in: NSRect(x: x - 2, y: q.minY, width: 18, height: q.height)) } else if let c = e.swatch { let b = NSRect(x: x, y: q.midY - 7, width: 14, height: 14), o = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5); Checker.draw(under: c, o, b); c.setFill(); o.fill(); UI.lineHover.setStroke(); o.stroke() }; x += 22 }
       var right = bounds.width - 14
+      if e.starred != nil { if e.star || i == hot { UI.symbol(e.star ? "star.fill" : "star", 10, e.star ? UI.accent : UI.dim)?.paint(in: starred(i)) }; right -= 20 }
       if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: e.enabled ? UI.dim : UI.faint]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
-      NSAttributedString(string: e.title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: e.checked ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5.5, width: max(0, right - x), height: 16))
+      let font = e.face.map { FontList.face($0, e.checked) } ?? NSFont.systemFont(ofSize: 12, weight: e.checked ? .medium : .regular)
+      if e.face != nil { let s = NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink]), l = CTLineCreateWithAttributedString(s), c = NSGraphicsContext.current!.cgContext; c.saveGState(); c.clip(to: CGRect(x: x, y: q.minY, width: max(0, right - x), height: q.height)); c.textMatrix = CGAffineTransform(scaleX: 1, y: -1); c.textPosition = CGPoint(x: x, y: q.midY + 4.5); CTLineDraw(l, c); c.restoreGState(); continue }
+      NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5.5, width: max(0, right - x), height: 16))
     }
   }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) { hot = row(at: convert(e.locationInWindow, from: nil)) }
   override func mouseExited(with e: NSEvent) { hot = nil }
   override func mouseDown(with e: NSEvent) {}
-  override func mouseUp(with e: NSEvent) { choose(row(at: convert(e.locationInWindow, from: nil))) }
+  override func mouseUp(with e: NSEvent) {
+    let p = convert(e.locationInWindow, from: nil), i = row(at: p); if let i, let f = entries[i].starred, starred(i).insetBy(dx: -3, dy: 0).contains(p) { entries[i].star.toggle(); f(entries[i].star); return }; choose(i) }
+  /// Where the star of a row is.
+  private func starred(_ i: Int) -> NSRect { let q = rect(i); return NSRect(x: q.maxX - 24, y: q.minY, width: 18, height: q.height) }
   func choose(_ i: Int?) { guard let i, entries.indices.contains(i), entries[i].usable else { return }; let run = entries[i].run; if let p = Popup.current, p === window { p.close() }; run() }
   func step(_ d: Int) {
     let ok = entries.indices.filter { entries[$0].usable }; guard !ok.isEmpty else { return }

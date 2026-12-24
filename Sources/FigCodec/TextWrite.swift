@@ -16,6 +16,8 @@ public enum TextChange {
   case alignH(Int), alignV(Int), autoSize(Int)
   /// Another shape of letters the font has, by its tag, on or off. Leaving out the room above capitals and below the last line.
   case feature(String, Bool), trim(Bool)
+  /// Room between paragraphs, before the first line of each, and between list items. One axis of a font that can be varied, by its tag.
+  case paragraphGap(CGFloat), firstLine(CGFloat), listGap(CGFloat), axis(Int, CGFloat)
 }
 
 private func uint(_ v: Int) -> Data { var w = Writer(); w.uint(v); return w.d }
@@ -58,7 +60,8 @@ extension Scene {
       func list(_ v: Int) -> Data { many(s.features.filter { $0.value == v && !["smcp", "c2sc"].contains($0.key) }.keys.sorted().compactMap { let c = code("OpenTypeFeature", $0.uppercased()); return c > 0 || $0 == "pcap" ? uint(c) : nil }) }
       var f: [String: Data?] = ["toggledOnOTFeatures": list(1), "toggledOffOTFeatures": list(0)]; if on, let k = ["liga": "fontVariantCommonLigatures", "calt": "fontVariantContextualLigatures"][tag] { f[k] = Data([1]) }
       return (f.filter { has("NodeChange", $0.key) }, [])
-    case .alignH, .alignV, .autoSize, .list, .indent, .link, .truncate, .maxLines, .trim: return ([:], []) }
+    case .alignH, .alignV, .autoSize, .list, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap: return ([:], [])
+    case .axis(let tag, let v): return (try turned(&s, tag, v), ["FONT_VARIATIONS"]) }
   }
   private func solid(_ c: [CGFloat]) throws -> Data { try rewrite("Paint", Data([0]), ["type": Data([0]), "color": floats(c[0], c[1], c[2], 1), "opacity": float(c.count > 3 ? c[3] : 1), "visible": Data([1]), "blendMode": Data([1])]) }
   /// Drops links to variables for fields that now have a value of their own.
@@ -80,7 +83,7 @@ extension Scene {
   public func restyle(_ m: inout TextModel, _ r: Range<Int>?, _ c: TextChange) throws {
     // A caret stands for its own paragraph in lists, and for the whole text in the rest.
     let lists: Bool; switch c { case .list, .indent: lists = true; default: lists = false }
-    if try adorn(&m, r?.isEmpty == true && !lists ? nil : r, c) { return }
+    if try adorn(&m, r?.isEmpty == true && !lists ? nil : r, c) { return }; if spaced(&m, c) { return }
     switch c {
     case .alignH(let v): m.alignH = v; m.layer["textAlignHorizontal"] = uint(v); return
     case .alignV(let v): m.alignV = v; m.layer["textAlignVertical"] = uint(v); return
@@ -171,7 +174,7 @@ extension Scene {
   }
   /// The same for a layer in a component copy: words and styles go in the copy's changes, or in the property that decides them. What is worked out goes beside.
   private func writeInside(_ n: Node, _ m: TextModel, _ f: [String: Data], _ ch: [String: Data?], _ changed: Bool) throws {
-    let s = try spot(n); try plainSize(n); var (over, drawn) = try parted(ch, f)
+    making?.flow?.stir(n); let s = try spot(n); try plainSize(n); var (over, drawn) = try parted(ch, f)
     if let t = ch["textData"], let t, changed, let d = linked(n, "TEXT_DATA") { try assign(s.near, d, .text(m.text), rich: t); over["textData"] = .some(nil) }
     try relist(s.host.index) { a, b in try set(&a, s.path, over); try set(&b, s.path, drawn) }
     try renew(s.host)
@@ -191,7 +194,7 @@ extension Scene {
   /// `into` takes what would be written, so that many texts of one copy can be written together.
   @discardableResult func relay(_ n: Node, into: ((Int, [GUID], [String: Data?]) -> Void)? = nil) throws -> Bool {
     let f = try merged(n), m = try textModel(f); guard let l = relaid(m) else { return false }
-    let s = try spot(n); try plainSize(n); let ch = moved(n, m.box, l.size, m, finished(try draft(m, l, fontFacts(m, f["derivedTextData"]))))
+    if n.insideInstance { making?.flow?.stir(n) }; let s = try spot(n); try plainSize(n); let ch = moved(n, m.box, l.size, m, finished(try draft(m, l, fontFacts(m, f["derivedTextData"]))))
     if let into { into(s.host.index, s.path, ch); return true }
     try relist(s.host.index) { _, b in try set(&b, s.path, ch) }; return true
   }

@@ -50,7 +50,7 @@ final class Browser: NSObject {
     c.addObserver(forName: NSView.frameDidChangeNotification, object: e.canvas, queue: .main) { [weak self] _ in if self?.showing != nil { self?.place() } }
     e.canvas.postsFrameChangedNotifications = true
     e.canvas.keepInside = { [weak self] in self?.keepInside() }; e.canvas.onAdvance = { [weak self] in self?.flip(1) }
-    library.go = { [weak self] in self?.go(to: $0) }; wireParts(); mode.pick = { [weak self] in self?.pickMode($0) }
+    library.go = { [weak self] in self?.go(to: $0) }; library.editor = { [weak self] in self?.editor }; wireParts(); mode.pick = { [weak self] in self?.pickMode($0) }
   }
   func show(_ v: NSView) { if editor.window.contentView !== shell { shell.frame = editor.window.contentView?.bounds ?? .zero; editor.window.contentView = shell }; shell.show(v); shell.layoutSubtreeIfNeeded() }
   /// Called once, when the editor has built its panels. `panels` disappear when panels are hidden.
@@ -288,6 +288,7 @@ final class Browser: NSObject {
     let (f, prep) = fileSearch(s, g)
     s.queue.async { prep(); let c = g.sync { g.scene.heads }.isEmpty ? [] : g.scene.components(f)
       DispatchQueue.main.async { [weak self] in d.components = c; d.named = true; if self?.library.data === d { self?.library.show() } }     // no need to wait for the styles
+      let u = g.scene.componentUses { f in g.shared { _ in f() } }; var n: [Int: Int] = [:], no = Set<Int>(); for k in stride(from: 0, to: c.count, by: 1000) { g.shared { _ in for x in c[k..<min(c.count, k + 1000)] { let v = g.scene.copies(of: x.node, u); if v > 0 { n[x.node] = v } else if g.scene.isUnused(x.node, u) { no.insert(x.node) } } } }; let (counts, spare) = (n, no); DispatchQueue.main.async { [weak self] in d.uses = u; d.counts = counts; d.unused = spare; if self?.library.data === d { self?.library.show() } }
       g.run(urgent: true, keep: true) { let l = g.scene.library(); DispatchQueue.main.async { [weak self] in d.library = l; d.ready = true; if self?.library.data === d { self?.library.show() } } } }
   }
 

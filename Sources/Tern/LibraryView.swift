@@ -30,7 +30,7 @@ final class Thumbs {
 }
 
 /// Everything the library panel shows for one file. Kept with the file's tab.
-final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, named = false, ready = false, revision = -1 }
+final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], recent: [Int] = [], open = Set<String>() }
 
 /// Components, and the file's colours, text styles and variables. Click a component to go to it, a value to copy it.
 final class LibraryView: NSView {
@@ -41,8 +41,13 @@ final class LibraryView: NSView {
   /// Dropped somewhere in the window, and put in the middle of the view.
   var drop: ((Int, NSPoint) -> Void)?, insert: (Int) -> Void = { _ in }
   private let find = Field(icon: "magnifyingglass", numeric: false, help: "Find in this list"), box = QuickScroll()
-  private enum Line { case head(String, String), part(Library.Component), value(Library.Style, String) }
-  private var lines: [Line] = [], query = ""
+  private enum Line { case head(String, String), folder(path: String, name: String, count: Int, deep: Int, open: Bool), part(Library.Component, String, Int), value(Library.Style, String) }
+  private var lines: [Line] = [], query = ""; var editor: (() -> Editor?)?, unusedOnly = false; private var styleEnd = 0
+  private var opened: Set<String> { get { data?.open ?? [] } set { data?.open = newValue } }
+  private func count(_ c: Library.Component) -> String { data?.uses == nil ? "" : data!.counts[c.node].map { $0 == 1 ? "1 copy" : "\($0.formatted()) copies" } ?? "No copies" }
+  private func unused(_ c: Library.Component) -> Bool { data?.unused.contains(c.node) == true }
+  /// Keeps the last few components that were put on a page.
+  func used(_ i: Int) { guard let d = data else { return }; d.recent.removeAll { $0 == i }; d.recent.insert(i, at: 0); d.recent = Array(d.recent.prefix(6)); show() }
   override var isFlipped: Bool { true }
   init() {
     super.init(frame: .zero); find.typed = { [weak self] in self?.query = $0; self?.show(); self?.box.top() }
@@ -50,10 +55,13 @@ final class LibraryView: NSView {
     NSLayoutConstraint.activate([find.topAnchor.constraint(equalTo: topAnchor), find.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), find.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
       box.topAnchor.constraint(equalTo: find.bottomAnchor, constant: 6), box.leadingAnchor.constraint(equalTo: leadingAnchor), box.trailingAnchor.constraint(equalTo: trailingAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor)])
     let l = box.list; l.make = { [weak self] in self?.row($0) ?? QuickRow() }; l.act = { [weak self] in self?.act($0) }
-    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c): return "Go to \(c.name). Drag it onto the page for a copy"; case .value(let s, _): return "Copy \(self.words(s.value))"; case .head: return nil } }
-    l.press = { [weak self, weak l] e, i in guard let self, let l, self.lines.indices.contains(i) else { return }; if case .part(let c) = self.lines[i] { self.press(e, c, i, l) { self.act(i) } } else { self.act(i) } }
-    l.menuAt = { [weak self, weak l] e, i in guard let self, let l, let i, self.lines.indices.contains(i), case .part(let c) = self.lines[i] else { return }; ContextMenu.show([MenuEntry("Insert a Copy") { [weak self] in self?.insert(c.node) }, MenuEntry("Go to Component") { [weak self] in self?.go(c.node) }], at: e, in: l) }
-    l.showing = { [weak self] r in guard let self, let t = self.data?.thumbs else { return }; t.want(r.compactMap { i in if self.lines.indices.contains(i), case .part(let c) = self.lines[i] { return c.picture }; return nil }) }
+    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c, _, _): return "Go to \(c.name). Drag it onto the page for a copy, or with Option onto a copy to swap it"; case .folder(_, _, _, _, let open): return open ? "Close this folder" : "Open this folder"; case .value(let s, _): return "Copy \(self.words(s.value))"; case .head: return nil } }
+    l.press = { [weak self, weak l] e, i in guard let self, let l, self.lines.indices.contains(i) else { return }; if case .part(let c, _, _) = self.lines[i] { self.press(e, c, i, l) { self.act(i) } } else { self.act(i) } }
+    l.menuAt = { [weak self, weak l] e, i in guard let self, let l, let i, self.lines.indices.contains(i) else { return }
+      if case .value(let s, _) = self.lines[i] { let k: StyleKind; switch s.value { case .text: k = .text; case .effect: k = .effect; case .color, .gradient, .image: k = .fill; default: return }; if i < self.styleEnd { self.editor?()?.styleMenu(s, k, e, l) {} }; return }
+      guard case .part(let c, _, _) = self.lines[i] else { return }; let e2 = self.editor?(), copy = e2?.picked.contains { $0.p.type == "INSTANCE" } == true
+      ContextMenu.show([MenuEntry("Insert a Copy") { [weak self] in self?.insert(c.node) }, MenuEntry("Swap Selected Copy", enabled: copy) { [weak self] in self?.used(c.node); e2?.swapPicked(c.node) }, MenuEntry("Go to Component") { [weak self] in self?.go(c.node) }, .separator, MenuEntry("Replace Every Use…") { e2?.replaceUses(of: c.node) }, .separator, MenuEntry("Show Unused Only", checked: self.unusedOnly) { [weak self] in self?.unusedOnly.toggle(); self?.show() }], at: e, in: l) }
+    l.showing = { [weak self] r in guard let self, let t = self.data?.thumbs else { return }; t.want(r.compactMap { i in if self.lines.indices.contains(i), case .part(let c, _, _) = self.lines[i] { return c.picture }; return nil }) }
   }
   required init?(coder: NSCoder) { nil }
   func words(_ v: Library.Value) -> String {
@@ -72,7 +80,8 @@ final class LibraryView: NSView {
     guard lines.indices.contains(i) else { return QuickRow() }; let w = FileSearch.split(query)
     switch lines[i] {
     case .head(let a, let b): return QuickRow(title: a, detail: b)
-    case .part(let c): return QuickRow(title: c.name, detail: c.variants > 0 ? "\(c.variants) variants" : c.place, words: w, picture: data?.thumbs?.picture(c.picture), card: true)
+    case .folder(_, let n, let k, let deep, let open): return QuickRow(title: String(repeating: "    ", count: deep) + n, detail: "\(k)", icon: open ? "chevron.down" : "chevron.right")
+    case .part(let c, let n, _): return QuickRow(title: n, detail: [c.variants > 0 ? "\(c.variants) variants" : c.place, count(c)].filter { !$0.isEmpty }.joined(separator: " · "), words: w, picture: data?.thumbs?.picture(c.picture), card: true)
     case .value(let s, let name):
       var q = QuickRow(title: name, detail: words(s.value), words: w)
       switch s.value { case .color(let c, let a): q.swatch = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a); case .gradient(let g): q.swatch = g.first.map { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1) }
@@ -81,27 +90,29 @@ final class LibraryView: NSView {
   }
   private func act(_ i: Int) {
     guard lines.indices.contains(i) else { return }
-    switch lines[i] { case .part(let c): go(c.node); case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
+    switch lines[i] { case .part(let c, _, _): go(c.node); case .folder(let p, _, _, _, let on): if on { opened.remove(p) } else { opened.insert(p) }; show(); case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
   }
   func show() {
     lines = []; let w = FileSearch.split(query); func ok(_ s: String) -> Bool { w.allSatisfy { s.localizedCaseInsensitiveContains($0) } }
     guard let d = data, mode == .components ? d.named : d.ready else { box.list.empty = "Reading the file…"; box.list.set([]); return }
     var tall: [CGFloat] = []
     if mode == .components {
-      let list = d.components.filter { ok($0.name) }; var i = 0
-      while i < list.count { var k = i; while k < list.count, list[k].page == list[i].page { k += 1 }; lines.append(.head(pages.indices.contains(list[i].page) ? pages[list[i].page] : "", "\(k - i)")); lines += list[i..<k].map { .part($0) }; i = k }
-      box.list.empty = d.components.isEmpty ? "This file has no components." : "No component with that name."
+      let list = d.components.filter { c in ok(c.name) && (!unusedOnly || unused(c)) }; var i = 0
+      if unusedOnly { lines.append(.head("Not used in this file", "\(list.count)")) }
+      if w.isEmpty, !unusedOnly { let l = d.recent.compactMap { i in d.components.first { $0.node == i } }; if !l.isEmpty { lines.append(.head("Used last", "\(l.count)")); lines += l.map { .part($0, $0.name, 0) } } }
+      while i < list.count { var k = i; while k < list.count, list[k].page == list[i].page { k += 1 }; lines.append(.head(pages.indices.contains(list[i].page) ? pages[list[i].page] : "", "\(k - i)")); lines += w.isEmpty && !unusedOnly ? PartShelf.lines(Array(list[i..<k]), page: list[i].page, open: opened).map { x in switch x { case .folder(let p, let n, let k, let d, let o): return .folder(path: p, name: n, count: k, deep: d, open: o); case .part(let c, let n, let d): return .part(c, n, d) } } : list[i..<k].map { .part($0, $0.name, 0) }; i = k }
+      box.list.empty = unusedOnly && d.uses == nil ? "Counting…" : unusedOnly ? "Every component is used." : d.components.isEmpty ? "This file has no components." : "No component with that name."
     } else {
       func section(_ t: String, _ l: [Library.Style]) {
         let m = l.filter { ok($0.name) || ok(words($0.value)) }; guard !m.isEmpty else { return }; lines.append(.head(t, "\(m.count)"))
         lines += m.map { .value($0, $0.name.split(separator: "/").suffix(2).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " / ")) } }
-      section("Colours", d.library.colors); section("Text styles", d.library.texts); section("Effects", d.library.effects)
+      section("Colours", d.library.colors); section("Text styles", d.library.texts); section("Effects", d.library.effects); styleEnd = lines.count
       for v in d.library.variables { section(v.modes > 1 ? "\(v.name) · \(v.mode)" : v.name, v.items) }
       box.list.empty = d.library.colors.isEmpty && d.library.texts.isEmpty && d.library.variables.isEmpty ? "This file has no styles or variables." : "Nothing with that name."
     }
-    tall = lines.map { l in switch l { case .head: return 28; case .part: return 52; case .value(let s, _): switch s.value { case .text, .effect, .gradient: return 40; default: return 28 } } }
+    tall = lines.map { l in switch l { case .head, .folder: return 28; case .part: return 52; case .value(let s, _): switch s.value { case .text, .effect, .gradient: return 40; default: return 28 } } }
     // Long values go under the name; short ones sit at the right.
-    box.list.below = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return false }; if case .value(let s, _) = self.lines[i] { switch s.value { case .text, .effect, .gradient: return true; default: return false } }; return true }
+    box.list.below = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return false }; if case .value(let s, _) = self.lines[i] { switch s.value { case .text, .effect, .gradient: return true; default: return false } }; if case .folder = self.lines[i] { return false }; return true }
     box.list.set(lines.map { if case .head = $0 { return .header }; return .item }) { tall[$0] }
   }
 }

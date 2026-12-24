@@ -131,11 +131,19 @@ extension Scene {
   }
 
   // MARK: Turning auto layout on
+  /// The free room between layers in one direction. Layers that share some of it stand side by side the other way, so they count as one.
+  static func spaces(_ l: [CGRect], _ d: Int) -> [CGFloat] {
+    var out: [CGFloat] = [], end: CGFloat?
+    for r in l.map({ d == 0 ? ($0.minX, $0.maxX) : ($0.minY, $0.maxY) }).sorted(by: { $0.0 < $1.0 }) { if let e = end, r.0 >= e - 1 { out.append(r.0 - e) }; end = max(end ?? r.1, r.1) }; return out }
+  /// Whether layers read as a column: the direction with more places between them, or else the one they are spread out more in.
+  static func runsDown(_ l: [CGRect]) -> Bool {
+    guard l.count > 1 else { return false }; let x = spaces(l, 0), y = spaces(l, 1)
+    if x.count != y.count { return y.count > x.count }; if let a = x.min(), let b = y.min(), abs(a - b) > 0.5 { return b > a }
+    func far(_ v: [CGFloat]) -> CGFloat { v.max()! - v.min()! }; return far(l.map(\.midY)) > far(l.map(\.midX)) + 0.5 }
   /// Direction, gap, padding and order come from where the layers are now, so little moves.
   func start(_ n: Node, _ want: Int?, _ s: Step, _ flow: Reflow) throws {
     note(n, s); let loose = n.isGroup, kids = n.children.filter { $0.p.visible != false && $0.p.size != nil }.map { ($0, CGRect(origin: .zero, size: $0.p.size!).applying($0.p.transform ?? .identity)) }, z = n.p.size ?? .zero
-    func lined(_ d: Int) -> [CGFloat] { let l = kids.map(\.1).sorted { d == 0 ? $0.minX < $1.minX : $0.minY < $1.minY }; return zip(l, l.dropFirst()).map { d == 0 ? $1.minX - $0.maxX : $1.minY - $0.maxY } }
-    let x = lined(0), y = lined(1), down = want.map { $0 == 2 } ?? (kids.count > 1 && (x.min()! < -1 || y.min()! > x.min()!)), d = down ? 1 : 0
+    let x = Self.spaces(kids.map(\.1), 0), y = Self.spaces(kids.map(\.1), 1), down = want.map { $0 == 2 } ?? Self.runsDown(kids.map(\.1)), d = down ? 1 : 0
     let order = kids.sorted { down ? ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) : ($0.1.minX, $0.1.minY) < ($1.1.minX, $1.1.minY) }
     if !zip(order, kids).allSatisfy({ $0.0 === $1.0 }) { try put(order.map(\.0), in: n, at: n.children.count, s) }
     let r = kids.reduce(CGRect.null) { $0.union($1.1) }, gaps = (down ? y : x).sorted(), gap = gaps.isEmpty ? 10 : max(0, gaps[gaps.count / 2].rounded())
@@ -154,7 +162,11 @@ extension Scene {
   /// Turns auto layout on for a frame just put around layers. Around a single layer it takes over how that layer fills the space.
   func wrap(_ made: Node, _ l: [Node], _ s: Step) throws {
     let up = made.parent?.p.stack ?? 0, one = l.count == 1 && (up == 1 || up == 2) ? l[0] : nil
-    try start(made, one == nil ? nil : up, s, reflow(s)); guard let one else { return }
+    try start(made, one == nil ? nil : up, s, reflow(s))
+    // Around one layer there is some room on every side, as for a button. The layer itself stays where it is.
+    if l.count == 1 { let room: CGFloat = 10, sides = ["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"]
+      try write(flow: Dictionary(uniqueKeysWithValues: sides.map { ($0, .some(number(room))) }), made); if !seated(made) { try setTransform(made, CGAffineTransform(translationX: -room, y: -room).concatenating(made.p.transform ?? .identity), s) } }
+    guard let one else { return }
     if (one.p.flow?.grow ?? 0) > 0, !one.hugs(up - 1) { try size(made, up - 1, .fill, s, reflow(s)) }; if one.p.flow?.alignSelf == 3, !one.hugs(2 - up) { try size(made, 2 - up, .fill, s, reflow(s)) } }
   /// Turns auto layout on for a frame, or puts the layers in a new frame that has it. Returns the frame.
   public func autoLayout(_ nodes: [Node]) throws -> (Step, Node) {

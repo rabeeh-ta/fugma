@@ -117,8 +117,8 @@ extension Scene {
 
   // MARK: Changing
 
-  private func rework(_ n: Node, _ f: (inout Grid) throws -> [String: String]) throws -> Step {
-    let set = try among(n); return try step { s in var g = try grid(set.index); let r = try f(&g); if g.doubled { throw Refusal(message: "Two variants would be the same") }; try write(g, set, s, renamed: r) } }
+  func rework(_ n: Node, _ f: (inout Grid) throws -> [String: String]) throws -> Step {
+    let set = try among(n); return try step { s in var g = try grid(set.index); let had = g.doubled, r = try f(&g); if g.doubled, !had { throw Refusal(message: "Two variants would be the same") }; try write(g, set, s, renamed: r) } }
   private func named(_ s: String, _ what: String) throws -> String { let n = Self.plainName(s); guard !n.isEmpty else { throw Refusal(message: "\(what) needs a name") }; return n }
   /// The properties of a set, or of the set around a variant, and the values this variant has.
   public func variantGrid(_ n: Node) -> [VariantAxis] { guard let set = try? among(n), let g = try? grid(set.index) else { return [] }; let row = g.variants.first { $0.index == n.index }?.values; return g.axes.indices.map { VariantAxis(name: g.axes[$0].name, values: g.axes[$0].values, now: row?[$0] ?? "") } }

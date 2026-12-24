@@ -39,6 +39,8 @@ if a.count > 2, a[2] == "gapstest" { try gapsTest(URL(fileURLWithPath: a[1]), ke
 if a.count > 2, a[2] == "canvastest" { try canvasTest(URL(fileURLWithPath: a[1]), big: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "agenttest" { try agentTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "insidetest" { exit(try insideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 3, a[2] == "insidebig" { try insideBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "replacetest" { try replaceTest(URL(fileURLWithPath: a[1])); exit(0) }; if a.count > 2, a[2] == "replacememory" { try replaceMemory(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
 if a.count > 4, a[2] == "toolspeed" { try toolSpeed(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
 if a.count > 3, a[2] == "playtiles" { try playTiles(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
@@ -77,6 +79,7 @@ if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, expor
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
 if a.count > 2, a[2] == "roughtest" { try NetworkCheck.rough(scene, zip); exit(0) }
 if a.count > 2, a[2] == "vectorsurvey" { if a.count > 3 { for i in a[3...] { try NetworkCheck.show(scene, zip, Int(i)!) } } else { try NetworkCheck.survey(scene, zip) }; exit(0) }   // figtool file vectorsurvey : every vector read, written again and drawn, compared with the file
+if a.count > 2, a[2] == "insidesurvey" { try insideSurvey(scene); exit(0) }
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
 if a.count > 2, a[2] == "varuse" { try variableUse(doc, scene); exit(0) }
 if a.count > 2, a[2] == "modes" { try modeSurvey(doc, scene); exit(0) }

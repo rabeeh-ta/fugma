@@ -33,7 +33,7 @@ public final class Step {
   }
   fileprivate var blobs: [Int: Data] = [:], images: [String: Data?] = [:]
   /// Keeps frames that arrange their layers in order.
-  fileprivate var flow: Reflow?
+  var flow: Reflow?
   /// Texts that kept their lines, because their font is missing or they can't be laid out here.
   public internal(set) var kept: [Node] = []
   /// How often a component got another size.
@@ -65,7 +65,7 @@ extension Node {
   public func isInside(_ o: Node) -> Bool { var n = parent; while let k = n { if k === o { return true }; n = k.parent }; return false }
   /// Its place among its siblings, from the page down. Later is in front.
   var place: [Int] { var out: [Int] = [], n = self; while let q = n.parent { out.append(q.children.firstIndex { $0 === n } ?? 0); n = q }; return out.reversed() }
-  func ancestor(_ type: String) -> Node? { var n = parent; while let k = n { if k.p.type == type { return k }; n = k.parent }; return nil }
+  public func ancestor(_ type: String) -> Node? { var n = parent; while let k = n { if k.p.type == type { return k }; n = k.parent }; return nil }
 }
 
 extension Scene {

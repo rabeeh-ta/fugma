@@ -4,9 +4,6 @@ import FigCodec
 /// How a frame arranges its layers, and how a layer gets its size.
 final class FlowPanel: NSStackView {
   unowned let editor: Editor; let node: Node
-  /// Limits stay in view once someone asked for them.
-  private static var limits = false
-
   /// Nothing to show for this layer gives an empty panel.
   init(_ e: Editor, _ n: Node) {
     editor = e; node = n; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
@@ -15,7 +12,7 @@ final class FlowPanel: NSStackView {
     else if m > 0 { put(Group("Auto layout", m == 3 ? gridRows() : rows(), accessory: Button("", icon: "minus", .ghost, help: "Turn off auto layout") { [weak self] in self?.set(.direction(0)) })) }
     else if frame, !n.isGroup { put(Group("Auto layout", [], accessory: Button("", icon: "plus", .ghost, help: "Line up the layers in this frame") { [weak e] in e?.autoLayout() })) }
     let placed = e.engine?.scene.seated(n) == true || n.parent?.arranges == true
-    if !n.insideInstance, !n.isGroup, m > 0 || placed, e.engine?.scene.obstacle(n) == nil { put(sizes(placed)); if placed, n.parent?.isGrid == true { put(cell()) } }
+    if !n.insideInstance, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.obstacle(n) == nil { put(cell()) }
   }
   required init?(coder: NSCoder) { nil }
   private func put(_ g: NSView) { addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
@@ -30,45 +27,18 @@ final class FlowPanel: NSStackView {
     let f = Field(icon: icon, range: low...100_000, help: help); f.value = num(v); f.codes = codes
     f.commit = { [weak self] in if let v = Double($0) { self?.set(change(CGFloat(v))) } }; f.scrubbed = { [weak self] in self?.set(change(CGFloat($0))) }; return f }
   private func rows() -> [NSView] {
-    let f = node.p.flow, across = node.p.stack == 1, wrap = across && f?.wrap == true, pad = node.pads
+    let f = node.p.flow, across = node.p.stack == 1, wrap = across && f?.wrap == true
     let way = Self.ways(wrap ? 2 : across ? 0 : 1)
     way.pick = { [weak self] i in guard let self else { return }
       if i == 3 { self.set(.grid) } else if i == 2 { self.set(.direction(1), .wrap(true)) } else { self.set(.direction(i + 1), .wrap(false)) } }
-    let gap = number(across ? "arrow.left.and.right" : "arrow.up.and.down", "Gap between layers", node.p.gap ?? 0, low: -10_000, node.spreads ? [] : Bound.gap) { .gap($0) }
-    if node.spreads { gap.value = ""; gap.placeholder = "Even"; gap.isEnabled = false }
-    let even = Toggle("Spread out", isOn: node.spreads, help: "Share the free space between the layers"); even.changed = { [weak self] in self?.set(.between($0)) }
-    var out: [NSView] = [way, Group.pair(gap, even)]
-    if wrap { out.append(Group.pair(number("arrow.up.and.down", "Gap between lines", node.rowGap, Bound.crossGap) { .crossGap($0) }, NSView())) }
     // Where the layers sit, in screen directions whichever way they run.
-    let main = min(f?.alignMain ?? 0, 2), cross = f?.alignCross ?? 0
-    let x = Segmented([.init(icon: "align.horizontal.left", help: "Left"), .init(icon: "align.horizontal.center", help: "Centre"), .init(icon: "align.horizontal.right", help: "Right")], index: across ? (node.spreads ? nil : main) : cross < 3 ? cross : nil, help: "Position across")
-    let y = Segmented([.init(icon: "align.vertical.top", help: "Top"), .init(icon: "align.vertical.center", help: "Middle"), .init(icon: "align.vertical.bottom", help: "Bottom")], index: across ? (cross < 3 ? cross : nil) : node.spreads ? nil : main, help: "Position down")
-    x.pick = { [weak self] in self?.set(across ? .align(main: $0, cross: nil) : .align(main: nil, cross: $0)) }; y.pick = { [weak self] in self?.set(across ? .align(main: nil, cross: $0) : .align(main: $0, cross: nil)) }
-    (across ? x : y).isEnabled = !node.spreads
-    out.append(Group.pair(x, y))
-    out += pads() + [Group.pair(stacking(), borders())]
-    return out
-  }
-  func pads() -> [NSView] { let pad = node.pads
-    func side(_ i: Int, _ icon: String, _ help: String) -> Field { number(icon, help, pad[i], Bound.pads[i]) { v in .pads((0..<4).map { $0 == i ? v : nil }) } }
-    return [Group.pair(side(0, "arrow.left.to.line", "Padding left"), side(2, "arrow.right.to.line", "Padding right")), Group.pair(side(1, "arrow.up.to.line", "Padding top"), side(3, "arrow.down.to.line", "Padding bottom"))]
-  }
-
-  private func sizes(_ placed: Bool) -> Group {
-    let names: [Sizing: String] = [.fixed: "Fixed", .hug: "Fit", .fill: "Fill"]
-    func menu(_ d: Int) -> Dropdown {
-      let l = node.sizings(d), m = Dropdown(help: d == 0 ? "Width: fixed, fit its contents, or fill the space" : "Height: fixed, fit its contents, or fill the space"); m.icon = d == 0 ? "arrow.left.and.right" : "arrow.up.and.down"; m.items = l.map { names[$0]! }; m.index = l.firstIndex(of: node.sizing(d)) ?? 0
-      m.pick = { [weak self] in self?.set(.size(d, l[$0])) }; return m }
-    var out: [NSView] = [Group.pair(menu(0), menu(1))]
-    let lo = node.p.flow?.least ?? .zero, hi = node.p.flow?.most ?? .zero, any = [lo.width, lo.height].contains { $0 > 0 } || [hi.width, hi.height].contains { $0 > 0 && $0.isFinite }
-    if Self.limits || any {
-      func limit(_ d: Int, _ top: Bool, _ v: CGFloat) -> Field {
-        let f = Field(top ? "Max" : "Min", numeric: false, help: (top ? "Largest " : "Smallest ") + (d == 0 ? "width" : "height")); f.value = v > 0 && v.isFinite ? num(v) : ""; f.placeholder = "None"
-        f.commit = { [weak self] t in guard let v = t.isEmpty ? 0 : Field.evaluate(t), v >= 0 else { if let s = self { s.editor.fill(s.node) }; return }; self?.set(.limits(d, least: top ? nil : CGFloat(v), most: top ? CGFloat(v) : nil)) }; return f }
-      out += [Group.pair(limit(0, false, lo.width), limit(1, false, lo.height)), Group.pair(limit(0, true, hi.width), limit(1, true, hi.height))] }
-    if placed { let free = Toggle("Place by hand", isOn: node.p.absolute == true, help: "Takes no room among the other layers"); free.changed = { [weak self] in self?.set(.absolute($0)) }; out.append(free) }
-    let more = any ? nil : Button("", icon: Self.limits ? "minus" : "plus", .ghost, help: Self.limits ? "Hide smallest and largest size" : "Set a smallest or largest size") { [weak self] in guard let self else { return }; Self.limits.toggle(); self.editor.fill(self.node) }
-    return Group("Size", out, accessory: more)
+    let main = min(f?.alignMain ?? 0, 2), side = f?.alignCross ?? 0, cross = side < 3 ? side : nil
+    let pad = AlignPad(lane: across ? 1 : 2, spread: node.spreads, x: across ? main : cross, y: across ? cross : main), even = node.spreads
+    pad.pick = { [weak self] x, y in self?.set(.align(main: even ? nil : across ? x : y, cross: across ? y : x)) }; pad.flip = { [weak self] in self?.set(.between(!even)) }
+    let column = NSStackView(views: [gapField(across)] + (wrap ? [number("arrow.up.and.down", "Gap between lines", node.rowGap, Bound.crossGap) { .crossGap($0) }] : []) + [extras()]); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
+    for v in column.arrangedSubviews { v.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true }
+    let top = Group.pair(pad, column); top.alignment = .top; pad.heightAnchor.constraint(equalTo: column.heightAnchor).isActive = true
+    return [way, top] + pads()
   }
 }
 

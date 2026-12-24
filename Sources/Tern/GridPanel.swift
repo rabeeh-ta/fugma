@@ -6,9 +6,6 @@ extension FlowPanel {
   static func ways(_ at: Int) -> Segmented { Segmented([.init(icon: "arrow.right", help: "Side by side"), .init(icon: "arrow.down", help: "One below the other"), .init(icon: "arrow.turn.down.left", help: "Side by side, onto new lines"), .init(icon: "square.grid.2x2", help: "Grid")], index: at, help: "Direction") }
   /// The row or column whose size is in view.
   private static var track = (row: false, at: 0)
-  func stacking() -> Toggle { let t = Toggle("First on top", isOn: node.p.flow?.reversed == true, help: "Where layers overlap, the first covers the next"); t.changed = { [weak self] in self?.set(.reversed($0)) }; return t }
-  func borders() -> Toggle { let t = Toggle("Count border", isOn: node.p.flow?.borders == true, help: "Borders take room, so layers start inside them"); t.changed = { [weak self] in self?.set(.borders($0)) }; return t }
-
   func gridRows() -> [NSView] {
     let way = Self.ways(3), rows = node.gridRows, columns = node.gridColumns, gap = node.gridGaps
     way.pick = { [weak self] i in guard let self, i != 3 else { return }; if i == 2 { set(.direction(1), .wrap(true)) } else { set(.direction(i + 1)) } }
@@ -23,7 +20,7 @@ extension FlowPanel {
     // Going over to a set size keeps the size it has now.
     how.pick = { [weak self] i in guard let self else { return }; let l = Solver.lines(node), r = now.row ? l.rows : l.columns, size = r.indices.contains(now.at) ? (r[now.at].upperBound - r[now.at].lowerBound).rounded() : 100; set(.track(row: now.row, now.at, kinds[i], kinds[i] == .fixed ? size : 1)) }
     let much = number(t.kind == .fixed ? "ruler" : "chart.pie", t.kind == .fixed ? "Size of it" : "Shares of the free space", t.value) { .track(row: now.row, now.at, t.kind, $0) }; if t.kind == .hug { much.value = ""; much.placeholder = "Auto"; much.isEnabled = false }
-    out += [which, Group.pair(how, much)] + pads() + [Group.pair(stacking(), borders())]; return out }
+    out += [which, Group.pair(how, much)] + pads() + [extras()]; return out }
 
   /// How many rows and columns a layer takes and where in them it sits.
   func cell() -> Group {

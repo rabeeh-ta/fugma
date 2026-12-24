@@ -133,6 +133,8 @@ final class TextEditing: NSView, NSTextInputClient {
   // MARK: Keys
   override func keyDown(with e: NSEvent) { if e.keyCode == 36, e.modifierFlags.contains(.command) { finish() } else { NSCursor.setHiddenUntilMouseMoves(true); interpretKeyEvents([e]) } }
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
+    // Without letters selected, Option with a comma or full stop types a sign.
+    if window?.firstResponder === self, !selection.isEmpty || e.modifierFlags.contains(.command), editor.textPanel?.nudge(e) == true { return true }
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if window?.firstResponder === self, f.contains(.option), !f.contains(.command), !f.contains(.control) { keyDown(with: e); return true }     // accents
     if window?.firstResponder === self, f == [.command, .shift], shortcut(e) { return true }
     guard window?.firstResponder === self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return super.performKeyEquivalent(with: e) }

@@ -9,7 +9,8 @@ final class StyleDesk {
   /// The lists as last read, so a list is there at once when it opens.
   var lists: [StyleKind: [SharedStyle]] = [:], ready = false
   /// The style whose settings are open in the panel, and the colour chosen along its gradient.
-  var open: (id: GUID, slot: StyleSlot)?, stop = 0, seen = CGRect.null; private weak var session: Session?
+  /// `alone` when the open style was opened from the list of styles, and not from a layer that uses it.
+  var open: (id: GUID, slot: StyleSlot)?, alone = false, stop = 0, seen = CGRect.null; private weak var session: Session?
   /// The longest turn and how long the last change took to reach everything, for the test driver.
   var worst = 0.0, took = 0.0, turns = 0
   private init(_ g: Engine, _ e: Editor) { engine = g; editor = e; g.sync { g.scene.onStyleWork { [weak self] in self?.wake() } } }
@@ -57,9 +58,14 @@ final class StylePanel: NSStackView {
 
   init?(_ e: Editor, _ l: [Node]) {
     guard !l.isEmpty, let d = StyleDesk.of(e) else { return nil }
-    editor = e; nodes = l; desk = d; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+    d.alone = false; editor = e; nodes = l; desk = d; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
     if d.ready { look(); build() } else { build(); d.read { [weak self] in guard let self, superview != nil else { return }; look(); build() } }
   }
+  /// The settings of one style by itself.
+  init(_ e: Editor, only t: SharedStyle, _ s: StyleSlot, _ d: StyleDesk) {
+    editor = e; nodes = []; desk = d; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+    let done = Button("", icon: "xmark", .ghost, help: "Close these settings") { [weak e] in d.open = nil; e?.fill(nil) }, all = settings(s, t), rows = all.filter { !($0 is TextPanel) }
+    let g = Group(Self.names[s]! + " style", rows, accessory: done); for v in [g as NSView] + all.filter({ $0 is TextPanel }) { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true } }
   required init?(coder: NSCoder) { nil }
   private var slots: [StyleSlot] { guard let g = editor?.engine else { return [] }; let all = nodes.map { g.scene.slots($0) }; return StyleSlot.allCases.filter { s in all.allSatisfy { $0.contains(s) } } }
   private func look() {
@@ -127,7 +133,8 @@ final class StylePanel: NSStackView {
   // MARK: Settings of a style, under its row
   private func settings(_ s: StyleSlot, _ t: SharedStyle) -> [NSView] {
     guard let e = editor else { return [] }; let name = Field(icon: "pencil", numeric: false, help: "Style name"); name.value = t.name; name.commit = { [weak self] in self?.change(t, .name($0)) }
-    var out: [NSView] = [name]
+    let note = NoteField(t.note); note.setAccessibilityLabel("What this style is for"); note.commit = { [weak self] in self?.change(t, .note($0)) }
+    var out: [NSView] = [name, note]
     func number(_ c: String, _ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ suffix: String = "", _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(c, suffix: suffix, range: range, help: help); f.value = Field.text(Double(v)); f.commit = { if let v = Double($0) { set(CGFloat(v)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
     func trying(_ l: [Edit]) { if e.texting == nil, let n = nodes.last { e.tryOut(n, l) } }
     switch t.kind {
