@@ -3,7 +3,7 @@ import CoreGraphics
 
 /// A group that shows its contents several times, mirrored or slanted.
 public struct Copies: Equatable {
-  /// 0 repeated, 1 mirrored, 2 slanted. `axis`: 0 across, 1 down, 2 both.
+  /// 0 repeated, 1 mirrored, 2 slanted. `axis`: 0 across, 1 down, 2 both. In one direction the step is always in x; `axis` says which way it goes.
   public var kind = 0, count = 1, radial = false, axis = 0, relative = false, backwards = false, step = CGPoint.zero, slant = CGPoint.zero, visible = true
   public init() {}
   /// Where the contents go, the lowest first. They are at least once where they are.
@@ -18,7 +18,7 @@ public struct Copies: Equatable {
       guard count > 1, count < 1000 else { return [.identity] }
       if radial { out = (0..<count).map { around(CGAffineTransform(rotationAngle: 2 * .pi * CGFloat($0) / CGFloat(count))) } } else {
         // A step in parts is about the size of one copy, while the group is as large as all of them.
-        func far(_ d: CGFloat, _ all: CGFloat) -> CGFloat { relative ? d * all / (1 + CGFloat(count - 1) * abs(d)) : d }; let d = CGPoint(x: axis == 1 ? 0 : far(step.x, s.width), y: axis == 0 ? 0 : far(axis == 1 && step.y == 0 ? step.x : step.y, s.height))
+        func far(_ d: CGFloat, _ all: CGFloat) -> CGFloat { relative ? d * all / (1 + CGFloat(count - 1) * abs(d)) : d }; let d = CGPoint(x: axis == 1 ? 0 : far(step.x, s.width), y: axis == 0 ? 0 : far(axis == 1 ? step.x : step.y, s.height))
         out = (0..<count).map { CGAffineTransform(translationX: d.x * CGFloat($0), y: d.y * CGFloat($0)) } } }
     return backwards ? out.reversed() : out }
   /// Several of them work one after the other, each on what the ones before it show.
@@ -31,7 +31,9 @@ extension Scene {
     let all: [Copies] = try r.list { r in var c = Copies()
       try self.each(.TransformModifier, &r) { f, r in switch f {
         case .type: c.kind = try r.varuint(); case .offset: c.step = try r.point(); case .visible: c.visible = try r.bool(); case .count: c.count = try r.varuint(); case .repeatType: c.radial = try r.varuint() == 1
-        case .axis: c.axis = try r.varuint(); case .unitType: c.relative = try r.varuint() == 1; case .order: c.backwards = try r.varuint() == 1; case .skewX: c.slant.x = try r.float(); case .skewY: c.slant.y = try r.float(); default: break } }; return c }
+        case .axis: c.axis = try r.varuint(); case .unitType: c.relative = try r.varuint() == 1; case .order: c.backwards = try r.varuint() == 1; case .skewX: c.slant.x = try r.float(); case .skewY: c.slant.y = try r.float(); default: break } }
+      // Files this app wrote before had the step down in y.
+      if c.axis == 1, !c.radial, c.step.x == 0 { c.step = CGPoint(x: c.step.y, y: 0) }; return c }
     return all.isEmpty ? nil : all }
   private func encode(_ c: Copies) throws -> Data { try rewrite("TransformModifier", Data([0]), ["type": encoded(c.kind), "offset": encoded(c.step.x, c.step.y), "visible": Data([c.visible ? 1 : 0]), "count": encoded(c.count), "repeatType": encoded(c.radial ? 1 : 0), "axis": encoded(c.axis), "unitType": encoded(c.relative ? 1 : 0), "order": encoded(c.backwards ? 1 : 0)]) }
 
@@ -40,7 +42,7 @@ extension Scene {
   public func repeated(_ nodes: [Node], _ c: Copies, far: CGFloat? = nil) throws -> (Step, Node) {
     guard (try? typeID("TRANSFORM")) != nil, knows("NodeChange", "transformModifiers") else { throw Refusal(message: "This file is too old for repeated layers") }; var made: Node!
     let s = try recorded { let (_, g) = try group(nodes, frame: false); made = g; let z = g.p.size ?? .zero; var c = c; let d = far ?? (c.radial ? max(z.width, z.height) * 1.6 : (c.axis == 1 ? z.height : z.width) * 1.2)
-      c.step = c.radial || c.axis == 0 ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d)
+      c.step = CGPoint(x: d, y: 0)
       _ = try step { s in note(g, s); let t = try typeID("TRANSFORM"); setHeadType(g.index, t); try patch(g.index, ["type": encoded(t), "layoutGrids": nil, "frameMaskDisabled": nil, "strokeWeight": nil, "strokeAlign": nil, "strokeJoin": nil]); g.p = try load(g.index); try edit(g, .rename("Repeat group")); try arrange(g, c, s) } }
     return (s, made) }
   /// Changes how a repeated group repeats. The first copy stays where it is.
@@ -56,7 +58,7 @@ extension Scene {
     let r = box(g.children); guard !r.isNull, r.width.isFinite, r.height.isFinite else { return }; var c = c; c.count = min(max(c.count, 1), 200)
     var z = r.size, at = CGPoint.zero; let n = CGFloat(c.count - 1)
     if c.radial { let up = c.step.x / 2, half = hypot(r.width / 2, abs(up) + r.height / 2); z = CGSize(width: half * 2, height: half * 2); at = CGPoint(x: half - r.width / 2, y: half - up - r.height / 2) } else {
-      let d = CGPoint(x: c.axis == 1 ? 0 : (c.relative ? c.step.x * r.width : c.step.x) * n, y: c.axis == 0 ? 0 : (c.relative ? c.step.y * r.height : c.step.y) * n); z = CGSize(width: r.width + abs(d.x), height: r.height + abs(d.y)); at = CGPoint(x: max(-d.x, 0), y: max(-d.y, 0)) }
+      let d = CGPoint(x: c.axis == 1 ? 0 : (c.relative ? c.step.x * r.width : c.step.x) * n, y: c.axis == 0 ? 0 : { $0 * (c.relative ? r.height : 1) * n }(c.axis == 1 ? c.step.x : c.step.y)); z = CGSize(width: r.width + abs(d.x), height: r.height + abs(d.y)); at = CGPoint(x: max(-d.x, 0), y: max(-d.y, 0)) }
     let shift = CGPoint(x: at.x - r.minX, y: at.y - r.minY)
     if abs(shift.x) > 1e-4 || abs(shift.y) > 1e-4 { for k in g.children { try setTransform(k, (k.p.transform ?? .identity).concatenating(.init(translationX: shift.x, y: shift.y)), s) }; try setTransform(g, CGAffineTransform(translationX: -shift.x, y: -shift.y).concatenating(g.p.transform ?? .identity), s) }
     note(g, s); try patch(g.index, ["transformModifiers": encoded(list: [try encode(c)]), "size": encoded(z.width, z.height), "resizeToFit": Data([1])]); let t = g.p.transform; g.p = try load(g.index); g.p.transform = t; g.p.size = z; g.dirty() }
