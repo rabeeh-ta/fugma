@@ -102,7 +102,9 @@ final class ColorPicker: NSView {
   func type() { if let f = entries.first?.subviews.compactMap({ $0 as? NSTextField }).first(where: \.isEditable) { window?.makeFirstResponder(f); f.currentEditor()?.selectAll(nil) } }
   func change(_ f: (inout HSBA) -> Void) { let was = value; f(&value); guard value != was else { return }; refresh(); if value.color != was.color { preview(value.color) } }
   /// Ends one change. Dragging back to the start commits nothing.
-  func finish() { guard value.color != committed.color else { committed = value; return }; let old = committed; committed = value; RecentColours.add(value.color); commit(value.color, old.color) }
+  func finish() { guard value.color != committed.color else { committed = value; return }; let old = committed, now = value, k = Editor.refusals; committed = now; commit(now.color, old.color)
+    // Only what was really applied counts as used.
+    if k == Editor.refusals { RecentColours.add(now.color) } else if value == now { value = old; committed = old; refresh() } }
   private func wire(_ f: Field, _ set: @escaping (inout HSBA, CGFloat) -> Void) {
     f.scrubbing = { [weak self] v in self?.change { set(&$0, CGFloat(v)) } }; f.scrubbed = { [weak self] _ in self?.finish() }
     f.commit = { [weak self] t in guard let v = Double(t) else { return }; self?.change { set(&$0, CGFloat(v)) }; self?.finish(); self?.refresh() } }

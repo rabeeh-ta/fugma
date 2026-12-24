@@ -334,7 +334,7 @@ final class Field: Control, NSTextFieldDelegate {
       if n.type == .keyDown { if n.keyCode == 53 { input.stringValue = Self.text(start); if moved { scrubbing?(start) }; return }; continue }     // Escape puts it back
       NSCursor.resizeLeftRight.set(); let step: Double = n.modifierFlags.contains(.shift) ? Prefs.step : 1
       let was = v; v = clamp(start + Double(((n.locationInWindow.x - x0) / 2).rounded()) * step); input.stringValue = Self.text(v); if v != was { moved = true; scrubbing?(v) }
-      if n.type == .leftMouseUp { if v != start { scrubbed(v) } else if !moved { window?.makeFirstResponder(input) }; return } }
+      if n.type == .leftMouseUp { if v != start { let k = Editor.refusals; scrubbed(v); if k != Editor.refusals { input.stringValue = Self.text(start) } } else if !moved { window?.makeFirstResponder(input) }; return } }
   }
   override func mouseUp(with e: NSEvent) { if open { super.mouseUp(with: e) } }
   /// What people type or paste around a number: 1,440 or 24 px or 3 × 8.
@@ -369,7 +369,7 @@ final class Field: Control, NSTextFieldDelegate {
     if numeric, suffix != "%", input.stringValue.trimmingCharacters(in: .whitespaces).hasSuffix("%"), let o = sent, let v = Self.evaluate(input.stringValue) { input.stringValue = Self.text(clamp(o * v / 100)) }
     if numeric { guard let v = Self.evaluate(input.stringValue) else { input.stringValue = original; if !isMixed { NSSound.beep() }; return }
       input.stringValue = Self.text(clamp(v)) }
-    if input.stringValue != original { isMixed = false; kept = true; commit(input.stringValue) }
+    if input.stringValue != original { let mixed = isMixed, k = Editor.refusals; isMixed = false; kept = true; commit(input.stringValue); if k != Editor.refusals, !editing { input.stringValue = original; isMixed = mixed } }
   }
   private func leave() { let w = window; w?.makeFirstResponder(nil); if let c = Self.returnFocus, c.window === w { w?.makeFirstResponder(c) } }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {

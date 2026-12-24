@@ -99,4 +99,5 @@ final class SwatchGrid: NSView {
   override func accessibilityRole() -> NSAccessibility.Role? { .group }
   override func accessibilityLabel() -> String? { "Styles and variables" }
   override func accessibilityChildren() -> [Any]? { var out: [Part] = []; for i in parts.indices { for (k, x) in parts[i].1.enumerated() where rect(i, k).intersects(visibleRect) { out.append(Part(self, .button, x.name, value: x.id == now ? "Selected" : nil, { [weak self] in self.map { $0.parts.indices.contains(i) && $0.parts[i].1.indices.contains(k) ? $0.rect(i, k) : .zero } ?? .zero }) { [weak self] in self?.use(x) }) } }; return kept(out) }
+  override func accessibilityHitTest(_ p: NSPoint) -> Any? { part(at: p) }
 }

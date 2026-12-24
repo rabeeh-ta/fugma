@@ -43,12 +43,12 @@ extension Editor {
   /// Runs a change, records it, and shows it. `f` returns the layers to select afterwards, or nil to keep the selection.
   /// `sizes`: whether it can write down sizes of layers. A look with other sizes only stands in the way of those.
   func act(sizes: Bool = true, _ f: (Engine) throws -> (Step, [Node]?)) {
-    endTrial(); guard let g = engine, !sizes || !modes.holds() else { return }
+    endTrial(); guard let g = engine, !sizes || !modes.holds() else { Self.refusals += 1; return }
     let old = picked, was = areas(old)
     do {
-      let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
+      let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { Self.refusals += 1; return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s)
-    } catch let r as Refusal { say(r) } catch { if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
+    } catch let r as Refusal { Self.refusals += 1; say(r) } catch { Self.refusals += 1; if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
   }
   /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
   func remember(_ s: Step, _ name: String? = nil) {
