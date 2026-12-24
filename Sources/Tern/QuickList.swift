@@ -14,6 +14,9 @@ struct QuickRow {
 final class QuickList: NSView {
   /// Kind and height of every row. Setting it clears the highlight.
   private(set) var kinds: [QuickRow.Kind] = []; private var tops: [CGFloat] = [0]
+  /// Rows that stand side by side as pictures: which column each is in, -1 for ordinary rows, and how many columns there are.
+  private var columns: [Int] = [], across = 1, high: ((Int) -> CGFloat)?, tiled: ((Int) -> Bool)?
+  private static let least: CGFloat = 78, label: CGFloat = 20
   var make: (Int) -> QuickRow = { _ in QuickRow() }, act: (Int) -> Void = { _ in }, help: (Int) -> String? = { _ in nil }
   /// Rows on their way into view, for pictures that are made when needed.
   var showing: (Range<Int>) -> Void = { _ in }
@@ -33,19 +36,26 @@ final class QuickList: NSView {
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func becomeFirstResponder() -> Bool { if hot == nil { if let i = kinds.indices.first(where: { kinds[$0] == .item && kinds.count < 2000 && make($0).checked }) { hot = i; show(i) } else { step(1) } }; needsDisplay = true; return super.becomeFirstResponder() }
   override func resignFirstResponder() -> Bool { if !sticky { hot = nil }; needsDisplay = true; return super.resignFirstResponder() }
-  func set(_ k: [QuickRow.Kind], heights: ((Int) -> CGFloat)? = nil) {
-    kinds = k; hot = nil; var y: CGFloat = 0; tops = [0]; tops.reserveCapacity(k.count + 1)
-    for (i, x) in k.enumerated() { y += heights?(i) ?? (x == .header ? 28 : x == .divider ? 11 : rowHeight); tops.append(y) }
-    fit(); needsDisplay = true
-  }
+  func set(_ k: [QuickRow.Kind], heights: ((Int) -> CGFloat)? = nil, tiles: ((Int) -> Bool)? = nil) { kinds = k; hot = nil; high = heights; tiled = tiles; place(); fit(); needsDisplay = true }
+  private var room: CGFloat { enclosingScrollView?.contentView.bounds.width ?? bounds.width }
+  private var side: CGFloat { ((room - 12) / CGFloat(across)).rounded(.down) }
+  private func place() {
+    var y: CGFloat = 0, c = 0; tops = []; tops.reserveCapacity(kinds.count + 1); columns = []; if tiled != nil { across = max(1, Int((room - 12) / Self.least)); columns.reserveCapacity(kinds.count) }; let tall = side + Self.label
+    for (i, x) in kinds.enumerated() {
+      if tiled?(i) == true { tops.append(y); columns.append(c); c += 1; if c == across { c = 0; y += tall }; continue }
+      if c > 0 { c = 0; y += tall }; tops.append(y); if tiled != nil { columns.append(-1) }; y += high?(i) ?? (x == .header ? 28 : x == .divider ? 11 : rowHeight) }
+    if c > 0 { y += tall }; tops.append(y) }
+  private func isTile(_ i: Int) -> Bool { columns.indices.contains(i) && columns[i] >= 0 }
   var total: CGFloat { kinds.isEmpty ? 40 : tops.last! }
   /// Matches the scroll view's width and at least its height.
-  func fit() { guard let c = enclosingScrollView?.contentView else { return }; let s = NSSize(width: c.bounds.width, height: max(total + 6, c.bounds.height)); if s != frame.size { setFrameSize(s) } }
-  func rect(_ i: Int) -> NSRect { NSRect(x: 0, y: tops[i], width: bounds.width, height: tops[i + 1] - tops[i]) }
+  func fit() { guard let c = enclosingScrollView?.contentView else { return }; if tiled != nil, max(1, Int((room - 12) / Self.least)) != across || abs(c.bounds.width - frame.width) > 0.5 { place(); needsDisplay = true }; let s = NSSize(width: c.bounds.width, height: max(total + 6, c.bounds.height)); if s != frame.size { setFrameSize(s) } }
+  func rect(_ i: Int) -> NSRect { if isTile(i) { return NSRect(x: 6 + CGFloat(columns[i]) * side, y: tops[i], width: side, height: side + Self.label) }; return NSRect(x: 0, y: tops[i], width: bounds.width, height: tops[i + 1] - tops[i]) }
   private func repaint(_ i: Int?) { if let i, kinds.indices.contains(i) { setNeedsDisplay(rect(i)) } }
   func redraw(_ i: Int) { repaint(i) }
   func row(at y: CGFloat) -> Int? { guard !kinds.isEmpty, y >= 0, y < tops.last! else { return nil }; var lo = 0, hi = kinds.count - 1; while lo < hi { let m = (lo + hi + 1) / 2; if tops[m] <= y { lo = m } else { hi = m - 1 } }; return lo }
-  func rows(in r: NSRect) -> Range<Int> { guard let a = row(at: max(0, r.minY)) else { return 0..<0 }; return a..<((row(at: r.maxY) ?? kinds.count - 1) + 1) }
+  /// The row, or the picture among those side by side, under a point.
+  func row(at p: NSPoint) -> Int? { guard let i = row(at: p.y), isTile(i) else { return row(at: p.y) }; let c = Int(((p.x - 6) / side).rounded(.down)), k = i - columns[i] + c; return c >= 0 && c < across && k <= i ? k : nil }
+  func rows(in r: NSRect) -> Range<Int> { guard var a = row(at: max(0, r.minY)) else { return 0..<0 }; if isTile(a) { a -= columns[a] }; return a..<((row(at: r.maxY) ?? kinds.count - 1) + 1) }
   /// Says "Copied" on a row for a moment.
   func flash(_ i: Int) { copied = i; copiedAt = Date(); repaint(i); DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in guard let self, self.copied == i, Date().timeIntervalSince(self.copiedAt) > 0.8 else { return }; self.copied = nil; self.repaint(i) } }
 
@@ -60,14 +70,14 @@ final class QuickList: NSView {
         let d = NSAttributedString(string: r.detail, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]), w = ceil(d.size().width)
         NSAttributedString(string: r.title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: q.maxY - 20, width: q.width - 40 - w, height: 15))
         d.draw(at: NSPoint(x: q.width - 14 - w, y: q.maxY - 20)); continue }
+      if isTile(i) { tile(i, r, q, cut); continue }
       let body = q.insetBy(dx: 6, dy: 0.5)
       if i == hot { let b = NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6); UI.tint.setFill(); b.fill(); if window?.firstResponder === self { UI.accent.setStroke(); let l = NSBezierPath(roundedRect: body.insetBy(dx: 0.75, dy: 0.75), xRadius: 5.5, yRadius: 5.5); l.lineWidth = 1.5; l.stroke() } } else if r.checked { UI.raised.setFill(); NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6).fill() }
       var x: CGFloat = 14, right = q.width - 14
       if r.card {
         let s = q.height - 10, c = NSRect(x: 12, y: q.minY + 5, width: s, height: s), p = NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6)
         UI.c(230, 230, 230).setFill(); p.fill()
-        if let im = r.picture, let g = NSGraphicsContext.current?.cgContext { let m = c.insetBy(dx: 3, dy: 3), k = min(m.width / CGFloat(im.width), m.height / CGFloat(im.height), 0.5), z = CGSize(width: CGFloat(im.width) * k, height: CGFloat(im.height) * k)
-          g.saveGState(); g.interpolationQuality = .high; g.translateBy(x: m.midX - z.width / 2, y: m.midY + z.height / 2); g.scaleBy(x: 1, y: -1); g.draw(im, in: CGRect(origin: .zero, size: z)); g.restoreGState() }
+        paint(r.picture, in: c.insetBy(dx: 3, dy: 3))
         UI.popoverEdge.setStroke(); p.lineWidth = 1; p.stroke(); x = c.maxX + 10
       } else if let s = r.swatch {
         let p = NSBezierPath(roundedRect: NSRect(x: 12.5, y: q.midY - 8, width: 16, height: 16), xRadius: 4, yRadius: 4)
@@ -82,22 +92,31 @@ final class QuickList: NSView {
       t.draw(in: NSRect(x: x, y: q.midY - 8, width: max(0, right - x), height: 16))
     }
   }
+  private func paint(_ im: CGImage?, in m: NSRect) {
+    guard let im, let g = NSGraphicsContext.current?.cgContext else { return }; let k = min(m.width / CGFloat(im.width), m.height / CGFloat(im.height), 0.5), z = CGSize(width: CGFloat(im.width) * k, height: CGFloat(im.height) * k)
+    g.saveGState(); g.interpolationQuality = .high; g.translateBy(x: m.midX - z.width / 2, y: m.midY + z.height / 2); g.scaleBy(x: 1, y: -1); g.draw(im, in: CGRect(origin: .zero, size: z)); g.restoreGState() }
+  private func tile(_ i: Int, _ r: QuickRow, _ q: NSRect, _ cut: NSParagraphStyle) {
+    let c = NSRect(x: q.minX + 3, y: q.minY + 3, width: q.width - 6, height: q.width - 6), p = NSBezierPath(roundedRect: c.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6); UI.c(230, 230, 230).setFill(); p.fill(); paint(r.picture, in: c.insetBy(dx: 5, dy: 5))
+    (i == hot ? UI.accent : UI.popoverEdge).setStroke(); p.lineWidth = i == hot ? 1.5 : 1; p.stroke(); let mid = cut.mutableCopy() as! NSMutableParagraphStyle; mid.alignment = .center
+    NSAttributedString(string: r.title, attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: i == hot ? UI.ink : UI.dim, .paragraphStyle: mid]).draw(in: NSRect(x: c.minX, y: c.maxY + 2, width: c.width, height: 14)) }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   private func usable(_ i: Int?) -> Int? { i.flatMap { kinds[$0] == .item ? $0 : nil } }
-  override func mouseMoved(with e: NSEvent) { let i = usable(row(at: convert(e.locationInWindow, from: nil).y)); if i != hot { if let i { hot = i; Tooltip.schedule(help(i), for: rect(i), in: self) } else { Tooltip.hide(); if !sticky { hot = nil } } } }
+  override func mouseMoved(with e: NSEvent) { let i = usable(row(at: convert(e.locationInWindow, from: nil))); if i != hot { if let i { hot = i; Tooltip.schedule(help(i), for: rect(i), in: self) } else { Tooltip.hide(); if !sticky { hot = nil } } } }
   override func mouseExited(with e: NSEvent) { Tooltip.hide(); if !sticky, window?.firstResponder !== self { hot = nil } }
-  override func rightMouseDown(with e: NSEvent) { if let menuAt { Tooltip.hide(); menuAt(e, row(at: convert(e.locationInWindow, from: nil).y)) } else { super.rightMouseDown(with: e) } }
-  override func mouseDown(with e: NSEvent) { if let press, let i = row(at: convert(e.locationInWindow, from: nil).y) { hot = usable(i); press(e, i); return }; hot = usable(row(at: convert(e.locationInWindow, from: nil).y)) ?? hot }
-  override func mouseUp(with e: NSEvent) { if press != nil { return }; let p = convert(e.locationInWindow, from: nil); if bounds.contains(p), let i = usable(row(at: p.y)) { act(i) } }
+  override func rightMouseDown(with e: NSEvent) { if let menuAt { Tooltip.hide(); menuAt(e, row(at: convert(e.locationInWindow, from: nil))) } else { super.rightMouseDown(with: e) } }
+  override func mouseDown(with e: NSEvent) { if let press, let i = row(at: convert(e.locationInWindow, from: nil)) { hot = usable(i); press(e, i); return }; hot = usable(row(at: convert(e.locationInWindow, from: nil))) ?? hot }
+  override func mouseUp(with e: NSEvent) { if press != nil { return }; let p = convert(e.locationInWindow, from: nil); if bounds.contains(p), let i = usable(row(at: p)) { act(i) } }
   func show(_ i: Int) { scrollToVisible(rect(i).insetBy(dx: 0, dy: -30)) }
   func step(_ d: Int) {
     guard kinds.contains(.item) else { return }; var i = hot ?? (d > 0 ? -1 : kinds.count)
     repeat { i = (i + d + kinds.count) % kinds.count } while kinds[i] != .item
     hot = i; show(i); let r = make(i); Spoken.say(r.title + (r.detail.isEmpty ? "" : ", " + r.detail), self)
   }
+  /// Up and down among pictures go to the one above or below.
+  private func jump(_ d: Int) -> Int { guard let h = hot, isTile(h) else { return d }; let k = h + d * across; return kinds.indices.contains(k) && isTile(k) && columns[k] == columns[h] && (min(h, k)...max(h, k)).allSatisfy(isTile) ? d * across : d }
   func choose() { if let i = hot { act(i) } }
   override func keyDown(with e: NSEvent) {
-    switch e.keyCode { case 125: step(1); case 126: step(-1); case 36, 49, 76: choose(); default: super.keyDown(with: e) } }
+    switch e.keyCode { case 125: step(jump(1)); case 126: step(jump(-1)); case 124 where hot.map(isTile) == true: step(1); case 123 where hot.map(isTile) == true: step(-1); case 36, 49, 76: choose(); default: super.keyDown(with: e) } }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .list }
   override func isAccessibilityEnabled() -> Bool { true }

@@ -9,7 +9,7 @@ extension Arranger {
     return [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: 1, y: 1)].first { let d = hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y); return d >= 7 && d < 20 } }
   func canTurn() -> Bool {
     guard !scaling, !canvas.inspecting, let s = canvas.engine?.scene, !canvas.selection.isEmpty else { return false }
-    return canvas.selection.allSatisfy { !$0.insideInstance && $0.p.type != "SECTION" && $0.p.type != "LINE" && s.obstacle($0) == nil && !s.seated($0) } }
+    return canvas.selection.allSatisfy { $0.isLoose && $0.p.type != "SECTION" && $0.p.type != "LINE" && s.hindrance($0) == nil && !s.seated($0) } }
   func turn(_ p: CGPoint, _ steps: Bool) {
     let c = CGPoint(x: around.midX, y: around.midY); var a = atan2(p.y - c.y, p.x - c.x) - atan2(from.y - c.y, from.x - c.x); if a > .pi { a -= 2 * .pi } else if a < -.pi { a += 2 * .pi }
     let one: CGFloat = steps ? 15 : 1; a = (a * 180 / .pi / one).rounded() * one * .pi / 180; guard a != turnedBy else { return }; turnedBy = a; onTurn(a, around, false) }

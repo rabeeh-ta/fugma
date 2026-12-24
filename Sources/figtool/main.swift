@@ -39,6 +39,9 @@ if a.count > 2, a[2] == "gapstest" { try gapsTest(URL(fileURLWithPath: a[1]), ke
 if a.count > 2, a[2] == "canvastest" { try canvasTest(URL(fileURLWithPath: a[1]), big: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "agenttest" { try agentTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "overridetest" { exit(try overrideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 3, a[2] == "slotbig" { try slotBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "slottest" { exit(try slotTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidetest" { exit(try insideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 3, a[2] == "insidebig" { try insideBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "replacetest" { try replaceTest(URL(fileURLWithPath: a[1])); exit(0) }; if a.count > 2, a[2] == "replacememory" { try replaceMemory(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }

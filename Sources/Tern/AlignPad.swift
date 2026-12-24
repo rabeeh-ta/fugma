@@ -79,9 +79,9 @@ extension FlowPanel {
     return f }
   /// What is seldom changed, behind one button.
   func extras() -> Button {
-    var b: Button!; let top = node.p.flow?.reversed == true, line = node.p.flow?.borders == true
-    b = Button("Options", icon: "slider.horizontal.3", .secondary, help: "Which layer lies on top, and whether borders take room") { [weak self] in
-      MenuList.show([.header("Where layers overlap"), MenuEntry("Last on top", checked: !top) { self?.set(.reversed(false)) }, MenuEntry("First on top", checked: top) { self?.set(.reversed(true)) }, .header("Borders"), MenuEntry("Take no room", checked: !line) { self?.set(.borders(false)) }, MenuEntry("Take room", checked: line) { self?.set(.borders(true)) }], from: b.bounds, in: b) }
+    var b: Button!; let top = node.p.flow?.reversed == true, line = node.p.flow?.borders == true, across = node.p.stack == 1, base = node.p.flow?.alignCross == 3, apart = node.p.flow?.spread == 1
+    b = Button("Options", icon: "slider.horizontal.3", .secondary, help: "Lining up text, which layer lies on top, and room for borders") { [weak self] in
+      MenuList.show((across ? [.header("Line up"), MenuEntry("By their edges", checked: !base) { if base { self?.set(.align(main: nil, cross: 0)) } }, MenuEntry("By the first line of text", checked: base) { self?.set(.align(main: nil, cross: 3)) }] : []) + (across && self?.node.p.flow?.wrap == true ? [.header("Wrapped lines"), MenuEntry("Keep the gap", checked: !apart) { self?.set(.lines(spread: false)) }, MenuEntry("Spread out", checked: apart) { self?.set(.lines(spread: true)) }] : []) + [.header("Where layers overlap"), MenuEntry("Last on top", checked: !top) { self?.set(.reversed(false)) }, MenuEntry("First on top", checked: top) { self?.set(.reversed(true)) }, .header("Borders"), MenuEntry("Take no room", checked: !line) { self?.set(.borders(false)) }, MenuEntry("Take room", checked: line) { self?.set(.borders(true)) }], from: b.bounds, in: b) }
     b.setContentHuggingPriority(.init(1), for: .horizontal); return b }
 }
 
@@ -92,9 +92,9 @@ extension Editor {
   private static var asked: (layer: Int, codes: Set<Int>) = (-1, [])
   private func limits(_ n: Node) -> [CGFloat] { let a = n.p.flow?.least ?? .zero, b = n.p.flow?.most ?? .zero; return [a.width, b.width, a.height, b.height].map { $0.isFinite && $0 > 0 ? $0 : 0 } }
   func wireSizes(_ l: [Node]) {
-    let own = !l.isEmpty && l.count <= 200 && l.allSatisfy { !$0.insideInstance }, g = engine
+    let own = !l.isEmpty && l.count <= 200 && l.allSatisfy { $0.isLoose }, g = engine
     for (d, k) in ["Width", "Height"].enumerated() { guard let f = fields[k] else { continue }
-      let ways = own ? [Sizing.fixed, .hug, .fill].filter { w in l.allSatisfy { $0.sizings(d).contains(w) } } : [], loose = own && l.allSatisfy { g?.scene.obstacle($0) == nil }
+      let ways = own ? [Sizing.fixed, .hug, .fill].filter { w in l.allSatisfy { $0.sizings(d).contains(w) } } : [], loose = own && l.allSatisfy { g?.scene.hindrance($0) == nil }
       guard loose, f.isEnabled, ways.count > 1 || l.allSatisfy({ $0.arranges }) else { f.options = nil; f.aside = nil; continue }
       let now = Set(l.map { $0.sizing(d) }), one = now.count == 1 ? now.first : nil; f.aside = one.flatMap { $0 == .fixed ? nil : Self.sizing[$0] }
       let say: [Sizing: (String, String)] = [.fixed: (d == 0 ? "Fixed Width" : "Fixed Height", "ruler"), .hug: ("Hug Contents", "arrow.down.right.and.arrow.up.left"), .fill: ("Fill Container", "arrow.up.left.and.arrow.down.right")]
@@ -104,7 +104,7 @@ extension Editor {
         out.append(.separator)
         for (t, name) in ["Smallest", "Largest"].enumerated() { let c = 24 + 2 * d + t; out.append(has[2 * d + t] > 0 ? MenuEntry("Remove \(name) \(word)") { [weak self] in Self.asked.codes.remove(c); self?.limit(c, 0) } : MenuEntry("Add \(name) \(word)") { [weak self] in self?.ask(l[0], c) }) }
         return out } }
-    let n = l.count == 1 && own ? l[0] : nil, seat = n != nil && n?.parent?.arranges == true && g?.scene.obstacle(n!) == nil
+    let n = l.count == 1 && own ? l[0] : nil, seat = n != nil && n?.parent?.arranges == true && g?.scene.hindrance(n!) == nil
     placed.isHidden = !seat; placed.chosen = n?.p.absolute == true; guard let n else { return }
     let has = limits(n), show = (0..<4).filter { has[$0] > 0 || Self.asked.layer == n.index && Self.asked.codes.contains(24 + $0) }; guard !show.isEmpty, n.arranges || seat else { return }
     let f = show.map { k -> Field in let c = 24 + k, f = Field(["Min W", "Max W", "Min H", "Max H"][k], range: 0...1e6, help: ["Smallest width", "Largest width", "Smallest height", "Largest height"][k] + ". Empty is no limit"); f.value = has[k] > 0 ? Field.text(Double(has[k])) : ""; f.placeholder = "None"; f.codes = [c]

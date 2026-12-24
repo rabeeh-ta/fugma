@@ -15,6 +15,7 @@ public struct Refusal: Error, Equatable { public let message: String
 
 /// Everything one action touched, as it was before. Reverting gives back the opposite step.
 public final class Step {
+  public init() {}
   struct Record { var bytes: Data?, parent: GUID, order: String, type: Int? = nil }
   /// Bytes of records that keep their place, as when a whole page goes. Much lighter than `records` for tens of thousands of them.
   var plain: [Int: Data?] = [:]
@@ -27,8 +28,10 @@ public final class Step {
   nonisolated(unsafe) private static var last = 0; private static let door = NSLock(); private static func next() -> Int { door.lock(); defer { door.unlock() }; last += 1; return last }
   func absorbBlobs(_ s: Step) { blobs.merge(s.blobs) { a, _ in a } }
   var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
+  /// Layers that stood for another record before a slot was filled.
+  var seats: [ObjectIdentifier: (node: Node, index: Int, slotted: Int, inside: Bool)] = [:]
   func loosen() {
-    guard !isLoose else { return }; isLoose = true; props = [:]; lists = [:]; hosts = [:]; snug = []; kept = []
+    guard !isLoose else { return }; isLoose = true; props = [:]; seats = [:]; lists = [:]; hosts = [:]; snug = []; kept = []
     paths = ((picks.before ?? []).map(\.path), (picks.after ?? []).map(\.path)); picks = (nil, nil)
   }
   fileprivate var blobs: [Int: Data] = [:], images: [String: Data?] = [:]
@@ -51,7 +54,7 @@ public final class Step {
   public func touches(_ i: Int) -> Bool { records[i] != nil || plain[i] != nil }
   /// Takes in what another step noted while this one was being made.
   func absorb(_ s: Step) {
-    records.merge(s.records) { a, _ in a }; plain.merge(s.plain) { a, _ in a }; props.merge(s.props) { a, _ in a }; lists.merge(s.lists) { a, _ in a }
+    records.merge(s.records) { a, _ in a }; plain.merge(s.plain) { a, _ in a }; props.merge(s.props) { a, _ in a }; seats.merge(s.seats) { a, _ in a }; lists.merge(s.lists) { a, _ in a }
     blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; hosts.merge(s.hosts) { a, _ in a }; for r in s.spreads where !spreads.contains(where: { $0 === r }) { spreads.append(r) } }
   /// How many layers it touched.
   public var count: Int { records.count + plain.count }
@@ -96,11 +99,12 @@ extension Scene {
   }
   /// Whether `parent` can take more layers.
   public func obstacle(into parent: Node) -> Refusal? {
+    if parent.insideInstance, canFill(parent) { return parent.arranges && !Solver.agrees(parent) ? .grid : nil }
     if parent.insideInstance || parent.p.type == "INSTANCE" { return .instance }
     if parent.arranges { return arranges(parent) ? nil : .grid }
     return parent.isGroup || parent.isCombined ? obstacle(parent) : nil
   }
-  public func holds(_ n: Node) -> Bool { !n.insideInstance && ["CANVAS", "FRAME", "SECTION", "SYMBOL"].contains(n.p.type ?? "") }
+  public func holds(_ n: Node) -> Bool { (!n.insideInstance || canFill(n)) && ["CANVAS", "FRAME", "SECTION", "SYMBOL"].contains(n.p.type ?? "") }
   private func typed(_ i: Int) -> String { kind(i) }
 
   // MARK: Steps
@@ -124,6 +128,7 @@ extension Scene {
     back.isLoose = s.isLoose; back.picks = (s.picks.after, s.picks.before); back.paths = (s.paths.after, s.paths.before)
     for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
     for v in s.props.values { back.props[ObjectIdentifier(v.node)] = (v.node, v.node.p) }
+    for (k, v) in s.seats { let n = v.node; back.seats[k] = (n, n.index, n.slotted, n.insideInstance); n.index = v.index; n.slotted = v.slotted; n.insideInstance = v.inside }
     for v in s.lists.values { back.lists[ObjectIdentifier(v.node)] = (v.node, v.node.children) }
     for (i, d) in s.blobs { back.blobs[i] = doc.blobRecord(i) ?? Data(); doc.setBlob(i, d) }
     if let a { for (k, d) in s.images { back.images.updateValue(a.added[k], forKey: k); a.added[k] = d } }
@@ -165,7 +170,7 @@ extension Scene {
   }
   /// Matches the layers shown to the list.
   func arrange(_ parent: Node, adding new: [Node] = []) {
-    let by = Dictionary((parent.children + new).map { ($0.index, $0) }, uniquingKeysWith: { $1 }); parent.children = (kids[heads[parent.index].guid] ?? []).compactMap { by[$0] }
+    let by = Dictionary((parent.children + new).map { ($0.index, $0) }, uniquingKeysWith: { $1 }); parent.children = (kids[holder(parent)] ?? []).compactMap { by[$0] }
   }
   /// `n` positions strictly between two others, as short as they can be.
   static func spread(_ a: String, _ b: String?, _ n: Int) -> [String] {
@@ -277,7 +282,7 @@ extension Scene {
     let s = try step { s in
       watch(l.compactMap(\.parent), s)
       for p in unique(l.compactMap(\.parent)) {
-        let mine = l.filter { $0.parent === p }, rest = kids[heads[p.index].guid] ?? [], at = rest.lastIndex { i in mine.contains { $0.index == i } }! + 1
+        let mine = l.filter { $0.parent === p }, rest = kids[holder(p)] ?? [], at = rest.lastIndex { i in mine.contains { $0.index == i } }! + 1
         var up = p.toPage; up.tx = 0; up.ty = 0; let v = d.applying(up.inverted())
         made += try clone(mine.map(\.index), into: p, orders(rest, at, mine.count), s) { $0.concatenating(.init(translationX: v.x, y: v.y)) }
       }
@@ -300,7 +305,7 @@ extension Scene {
   }
   /// Adds copies of whole families of records. Layers that belong to a component stop belonging to it when they leave it.
   func clone(_ roots: [Int], into p: Node, _ keys: [String], leaving: Bool = false, from given: [Int: (Data, Head)]? = nil, _ s: Step, _ t: (CGAffineTransform) -> CGAffineTransform) throws -> [Node] {
-    note(list: p, s); let home = heads[p.index].guid; var tops: [Int] = []
+    note(list: p, s); let home = holder(p); var tops: [Int] = []
     var below: [GUID: [Int]] = [:]; if let given { for i in given.keys.sorted() { below[given[i]!.1.parent, default: []].append(i) } }
     func whole(_ i: Int) -> [Int] { given == nil ? family(i) : [i] + (below[given![i]!.1.guid] ?? []).flatMap(whole) }
     var added: [Int] = []
@@ -314,7 +319,7 @@ extension Scene {
         let src = given?[i]?.0 ?? doc.bytes(i)
         if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(try unowned(fields("NodeChange", src)["parameterConsumptionMap"])) }
         if top { ch["transform"] = .some(matrix(t(try transform(src)))); if p.isGrid { for f in ["gridRowAnchor", "gridColumnAnchor"] { ch[f] = .some(nil as Data?) } } }
-        added.append(insert(try rewrite("NodeChange", src, ch), h, s)); if top { tops.append(added.last!) }
+        added.append(insert(try ownSlots(rewrite("NodeChange", src, ch), s), h, s)); if top { tops.append(added.last!) }
       }
     }
     enlist(added); let new = try tops.map { try layer($0) }; arrange(p, adding: new); return new
@@ -322,8 +327,8 @@ extension Scene {
   private func transform(_ d: Data) throws -> CGAffineTransform { try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); return try props(&r, d).transform ?? .identity } }
   /// A new record that nobody lists yet.
   func insert(_ b: Data, _ h: Head, _ s: Step) -> Int { let i = doc.addSlot(); doc.edits[i] = Data(); appendHead(h); note(i, s); doc.edits[i] = b; return i }
-  func include(_ i: [Int], in p: Node, _ s: Step) throws -> [Node] { note(list: p, s); enlist(i); let new = try i.filter { heads[$0].parent == heads[p.index].guid }.map { try layer($0) }; arrange(p, adding: new); return new }
-  func newOrders(in p: Node, above n: Node?, _ count: Int) -> [String] { let rest = kids[heads[p.index].guid] ?? []; return orders(rest, n.flatMap { n in rest.firstIndex(of: n.index).map { $0 + 1 } } ?? rest.count, count) }
+  func include(_ i: [Int], in p: Node, _ s: Step) throws -> [Node] { note(list: p, s); enlist(i); let new = try i.filter { heads[$0].parent == holder(p) }.map { try layer($0) }; arrange(p, adding: new); return new }
+  func newOrders(in p: Node, above n: Node?, _ count: Int) -> [String] { let rest = kids[holder(p)] ?? []; return orders(rest, n.flatMap { n in rest.firstIndex(of: n.index).map { $0 + 1 } } ?? rest.count, count) }
   func newOrders(inRecord g: GUID, _ count: Int) -> [String] { let rest = kids[g] ?? []; return orders(rest, rest.count, count) }
   func listRecords(_ i: [Int]) { enlist(i) }
   func fitted(_ p: Node, _ s: Step, _ f: () throws -> Void) throws { try fitted([p], s, f) }
@@ -333,6 +338,8 @@ extension Scene {
     let r = box(g.children), z = g.p.size ?? .zero; return g.children.isEmpty || (abs(r.minX) < 0.05 && abs(r.minY) < 0.05 && abs(r.width - z.width) < 0.05 && abs(r.height - z.height) < 0.05) }
 
   public func copied(_ nodes: [Node]) throws -> Copied {
+    // What a slot shows from its component has records of its own only while they are read here.
+    if canTake(nodes) { var out: Copied!; let s = try recorded { for n in nodes { try fill(n) }; out = try copied(nodes) }; _ = revert(s); return out }
     let l = tops(nodes); try copyable(l)
     return Copied(records: try l.flatMap { try taken($0.index) }, roots: l.map { ($0.index, $0.parent!, $0.toPage) })
   }
@@ -343,7 +350,7 @@ extension Scene {
     var made: [Node] = []; let given = Dictionary(uniqueKeysWithValues: c.records.map { ($0.index, ($0.bytes, $0.head)) }), down = p.toPage.inverted()
     let owner = { (n: Node) -> Int in (n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"))?.index ?? -1 }
     let s = try step { s in
-      watch([p], s); let keys = newOrders(in: p, above: above, c.roots.count)
+      try fill(p, itself: true); watch([p], s); let keys = newOrders(in: p, above: above, c.roots.count)
       for (r, key) in zip(c.roots, keys) { made += try clone([r.index], into: p, [key], leaving: owner(r.home) != owner(p), from: given, s) { _ in place(r.toPage).concatenating(down) } }
       try refit([p], s)
     }
@@ -359,7 +366,7 @@ extension Scene {
       if n.parent !== parent { try canLeave(n, for: parent) }
     }
     return try step { s in
-      let old = l.compactMap(\.parent); watch(old + [parent], s); try put(l, in: parent, at: at, s); try refit(old + [parent], s) }
+      try fill(parent, itself: true); let old = l.compactMap(\.parent); watch(old + [parent], s); try put(l, in: parent, at: at, s); try refit(old + [parent], s) }
   }
   private func canLeave(_ n: Node, for parent: Node) throws {
     let set = { (q: Node?) in q?.p.type == "FRAME" && q!.children.contains { $0.p.type == "SYMBOL" } }
@@ -378,7 +385,7 @@ extension Scene {
     while let i = todo.popFirst() { if i == owner.index { throw Refusal.nested }; guard seen.insert(i).inserted else { continue }; for k in family(i) where typed(k) == "INSTANCE" { try look(doc.bytes(k)) } }
   }
   func put(_ l: [Node], in parent: Node, at: Int, _ s: Step) throws {
-    let home = heads[parent.index].guid, mine = Set(l.map(\.index)), all = kids[home] ?? [], rest = all.filter { !mine.contains($0) }, spot = all.prefix(at).filter { !mine.contains($0) }.count
+    let home = holder(parent), mine = Set(l.map(\.index)), all = kids[home] ?? [], rest = all.filter { !mine.contains($0) }, spot = all.prefix(at).filter { !mine.contains($0) }.count
     let down = parent.toPage.inverted(), keys = orders(rest, spot, l.count), places = l.map { $0.parent === parent ? nil : $0.toPage.concatenating(down) }
     let owner = { (n: Node?) -> Int in (n?.p.type == "SYMBOL" ? n : n?.ancestor("SYMBOL"))?.index ?? -1 }, to = owner(parent)
     for q in unique(l.compactMap(\.parent) + [parent]) { note(list: q, s) }
@@ -405,7 +412,7 @@ extension Scene {
     return try step { s in
       watch(l.compactMap(\.parent).filter(\.arranges), s)
       for p in unique(l.compactMap(\.parent)) {
-        let old = kids[heads[p.index].guid] ?? [], mine = Set(l.filter { $0.parent === p }.map(\.index)); var new = old
+        let old = kids[holder(p)] ?? [], mine = Set(l.filter { $0.parent === p }.map(\.index)); var new = old
         if all { let a = old.filter { mine.contains($0) }, b = old.filter { !mine.contains($0) }; new = up ? b + a : a + b }
         else if up { for i in stride(from: new.count - 2, through: 0, by: -1) where mine.contains(new[i]) && !mine.contains(new[i + 1]) { new.swapAt(i, i + 1) } }
         else { for i in new.indices.dropFirst() where mine.contains(new[i]) && !mine.contains(new[i - 1]) { new.swapAt(i, i - 1) } }
@@ -437,7 +444,7 @@ extension Scene {
     let s = try step { s in
       watch(l.compactMap(\.parent), s); let down = p.toPage.inverted(), r = l.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.toPage.concatenating(down))) }
       guard r.width.isFinite, r.height.isFinite, r.minX.isFinite, r.minY.isFinite else { throw Refusal(message: "These layers have no size, so they can't be grouped") }
-      let home = heads[p.index].guid, all = kids[home] ?? [], key = orders(all, (all.firstIndex(of: front.index) ?? all.count - 1) + 1, 1)[0], id = fresh(), type = try typeID("FRAME"), name = frame ? "Frame" : "Group"
+      let home = holder(p), all = kids[home] ?? [], key = orders(all, (all.firstIndex(of: front.index) ?? all.count - 1) + 1, 1)[0], id = fresh(), type = try typeID("FRAME"), name = frame ? "Frame" : "Group"
       var g = Writer(), ty = Writer(), nm = Writer(), sz = Writer(), one = Writer()
       g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(type); nm.string(name); sz.float(r.width); sz.float(r.height); one.float(1)
       // The same fields a group has in files made elsewhere.
@@ -457,7 +464,7 @@ extension Scene {
     let s = try step { s in
       watch(l.compactMap(\.parent), s)
       for g in l {
-        guard let p = g.parent, let at = kids[heads[p.index].guid]?.firstIndex(of: g.index) else { continue }
+        guard let p = g.parent, let at = kids[holder(p)]?.firstIndex(of: g.index) else { continue }
         let mine = g.children.filter { $0.p.size != nil }; note(list: g, s)
         try put(mine, in: p, at: at + 1, s); try drop([g], s); out += mine
       }

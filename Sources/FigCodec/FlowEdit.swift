@@ -12,6 +12,8 @@ public enum FlowChange {
   case gap(CGFloat), crossGap(CGFloat), wrap(Bool), between(Bool)
   /// Whether borders take room, so that the layers start inside them. Whether the first layer lies on top of the next ones.
   case borders(Bool), reversed(Bool)
+  /// Whether wrapped lines share out the free room, instead of standing the gap apart.
+  case lines(spread: Bool)
   /// Turns a frame into rows and columns, and changes how many there are. One row or column by its place: how it gets its size, and how much.
   case grid, columns(Int), rows(Int), track(row: Bool, Int, Lattice.Kind, CGFloat), gridGap(row: CGFloat?, column: CGFloat?)
   /// How many rows and columns a layer in a grid takes, and where in its cell it sits: 0 start, 1 middle, 2 end.
@@ -79,6 +81,7 @@ extension Scene {
     case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : nil as Data?
     case .borders(let on): ch["bordersTakeSpace"] = Data([on ? 1 : 0])
     case .reversed(let on): ch["stackReverseZIndex"] = .some(on ? Data([1]) : nil)
+    case .lines(let on): ch["stackCounterAlignContent"] = on ? try code("StackCounterAlignContent", "SPACE_BETWEEN") : nil as Data?
     case .pads(let v): for (k, x) in zip(["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"], v) { if let x { ch[k] = number(max(0, x)) } }
     case .align(let a, let b): let names = ["MIN", "CENTER", "MAX", "BASELINE"]
       if let a { ch["stackPrimaryAlignItems"] = a == 0 ? nil as Data? : try code("StackJustify", names[a]) }; if let b { ch["stackCounterAlignItems"] = b == 0 ? nil as Data? : try code("StackAlign", names[b]) }

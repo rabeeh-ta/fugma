@@ -285,7 +285,7 @@ extension Editor {
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {
     guard let root else { return }
     let wasCut = cut(n) != nil, t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }
-    act { g in do { let s = try g.scene.changeText(n, f); Self.wrote = (CACurrentMediaTime() - t0) * 1000; return (s, nil) } catch let r as Refusal { throw r } catch { throw Refusal("This text couldn't be changed") } }
+    act(on: [n]) { g in do { let s = try g.scene.changeText(n, f); Self.wrote = (CACurrentMediaTime() - t0) * 1000; return (s, nil) } catch let r as Refusal { throw r } catch { throw Refusal("This text couldn't be changed") } }
     // Frames of a set size don't grow, so say when part of the text disappears.
     if !wasCut, let p = cut(n) { Toast.show("Part of this text is hidden: \(p.p.name ?? "its frame") is too small", .info, in: root) }
   }

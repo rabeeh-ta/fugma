@@ -39,7 +39,7 @@ extension Editor {
 
   @objc func toggleLocked() { let on = picked.contains { $0.p.pinned != true }; if !picked.isEmpty { change { n in [.look(.pinned(on))] } } }
   /// Shows, hides, locks or unlocks several rows of the list as one step.
-  func sweep(_ l: [Node], locks: Bool, to on: Bool) { act { g in (try g.scene.change(l.map { ($0, [locks ? .look(.pinned(on)) : .visible(on)]) }), nil) } }
+  func sweep(_ l: [Node], locks: Bool, to on: Bool) { act(on: l) { g in (try g.scene.change(l.map { ($0, [locks ? .look(.pinned(on)) : .visible(on)]) }), nil) } }
 
   // MARK: Zoom
 

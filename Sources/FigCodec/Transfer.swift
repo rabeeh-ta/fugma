@@ -190,12 +190,12 @@ extension Scene {
     var made: [Node] = []
     let types = Dictionary(typeNames.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
     let s = try step(a) { s in
-      let u = Unpacker(c, self, s), down = p.toPage.inverted(), home = heads[p.index].guid, keys = newOrders(in: p, above: above, c.roots.count), places = c.roots.map { place($0.toPage).concatenating(down) }
+      try fill(p, itself: true); let u = Unpacker(c, self, s), down = p.toPage.inverted(), home = holder(p), keys = newOrders(in: p, above: above, c.roots.count), places = c.roots.map { place($0.toPage).concatenating(down) }
       for l in c.layers { u.names[l.head.guid] = fresh() }
-      func add(_ l: Parcel.Item, parent: GUID?, order: String, change: ((Data) throws -> Data)? = nil) throws -> Int {
+      func add(_ l: Parcel.Item, parent: GUID?, order: String, own: Bool = false, change: ((Data) throws -> Data)? = nil) throws -> Int {
         guard let t = c.types[l.head.type].flatMap({ types[$0] }) else { throw Refusal(message: "That file is too different to paste these layers into") }
         let id = try u.guid(l.head.guid, ""), up = try parent ?? u.guid(l.head.parent, ""); var b = try u.unpack(l.bytes)
-        b = try rewrite("NodeChange", b, ["parentIndex": parentField(up, order)]); if let change { b = try change(b) }
+        b = try rewrite("NodeChange", b, ["parentIndex": parentField(up, order)]); if let change { b = try change(b) }; if own { b = try ownSlots(b, s) }     // pasting twice must not make two copies share a slot
         return insert(b, Head(guid: id, parent: up, order: order, type: t, name: l.head.name), s)
       }
       // Components first. Ones added by an earlier paste are used again if they are still there.
@@ -207,8 +207,8 @@ extension Scene {
       }
       let roots = Dictionary(uniqueKeysWithValues: c.roots.enumerated().map { ($1.guid, $0) })
       let at = try c.layers.map { l in
-        guard let k = roots[l.head.guid] else { return try add(l, parent: nil, order: l.head.order) }
-        return try add(l, parent: home, order: keys[k]) { try self.rewrite("NodeChange", $0, ["transform": self.matrix(places[k])]) }
+        guard let k = roots[l.head.guid] else { return try add(l, parent: nil, order: l.head.order, own: true) }
+        return try add(l, parent: home, order: keys[k], own: true) { try self.rewrite("NodeChange", $0, ["transform": self.matrix(places[k])]) }
       }
       for (n, d) in c.images { addImage(n, d, s, a) }
       try fitted(p, s) { made = try include(at, in: p, s) }

@@ -51,7 +51,7 @@ final class LayerDrag {
   private var naming: Field?, named: NSObjectProtocol?
   /// Types a new name in the row itself, after a double-click on the name. On the picture before it, or where the name can't change, false.
   private func edit(_ n: Node, _ r: Int, at p: NSPoint) -> Bool {
-    endNaming(); guard !n.insideInstance, let c = list.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = c.textField else { return false }
+    endNaming(); guard n.isLoose, let c = list.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = c.textField else { return false }
     let from = c.convert(t.frame, to: list).minX; guard p.x >= from - 2 else { return false }
     let f = Field(numeric: false, help: "Layer name"), row = list.rect(ofRow: r); f.value = n.p.name ?? ""; f.translatesAutoresizingMaskIntoConstraints = true
     f.frame = NSRect(x: from - 6, y: row.midY - 13, width: list.bounds.width - from, height: 26); f.autoresizingMask = [.width]; list.addSubview(f); naming = f
@@ -65,13 +65,13 @@ final class LayerDrag {
   }
   /// The next row that can have another name, after Tab.
   private func name(_ n: Node, _ way: Int) {
-    var r = list.row(forItem: n) + way; while let k = node(r), k.insideInstance { r += way }; guard let k = node(r) else { return }
+    var r = list.row(forItem: n) + way; while let k = node(r), !k.isLoose { r += way }; guard let k = node(r) else { return }
     list.selectRowIndexes([r], byExtendingSelection: false); list.scrollRowToVisible(r); _ = edit(k, r, at: NSPoint(x: list.bounds.width, y: list.rect(ofRow: r).midY)) }
   /// A press on an eye or a lock, drawn over the rows below or above, does the same to all of them.
   private func sweep(_ e: NSEvent, _ r: Int) -> Bool {
     let p = list.convert(e.locationInWindow, from: nil), x = list.bounds.width - p.x; guard x < 53, x >= 9, let n = node(r), let row = list.rowView(atRow: r, makeIfNecessary: false) as? LayerRow else { return false }; let locks = x >= 31
     guard locks ? row.lockable : row.toggle != nil else { return false }; let on = locks ? n.p.pinned != true : n.p.visible == false; var l: [Node] = []
-    func add(_ i: Int) { guard let k = node(i), !l.contains(where: { $0 === k }), !locks || !k.insideInstance else { return }; l.append(k); if let w = list.rowView(atRow: i, makeIfNecessary: false) as? LayerRow { if locks { w.locked = on } else { w.forced = !on } } }
+    func add(_ i: Int) { guard let k = node(i), !l.contains(where: { $0 === k }), !locks || k.isLoose else { return }; l.append(k); if let w = list.rowView(atRow: i, makeIfNecessary: false) as? LayerRow { if locks { w.locked = on } else { w.forced = !on } } }
     add(r); while let q = list.window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let i = list.row(at: NSPoint(x: 10, y: list.convert(q.locationInWindow, from: nil).y)); if i >= 0 { add(i) }; if q.type == .leftMouseUp { break } }
     editor.sweep(l, locks: locks, to: on); return true }
   func menu(_ e: NSEvent) {
@@ -103,7 +103,7 @@ final class LayerDrag {
       spot = (parent, at); mark.into = false; let x = 14 + CGFloat(level) * list.indentationPerLevel; mark.frame = NSRect(x: x, y: y - 4, width: list.bounds.width - x - 4, height: 8)
     }
     if let s = spot {
-      if bad(s.parent) { refusal = Refusal("A layer can't go inside itself") } else { refusal = g.sync { g.scene.obstacle(into: s.parent) ?? moving.lazy.filter { $0.parent !== s.parent }.compactMap { g.scene.obstacle($0) }.first } } }
+      if bad(s.parent) { refusal = Refusal("A layer can't go inside itself") } else { refusal = g.sync { g.scene.obstacle(into: s.parent) ?? moving.lazy.filter { $0.parent !== s.parent }.compactMap { g.scene.hindrance($0) }.first } } }
     mark.isHidden = refusal != nil; (refusal != nil ? NSCursor.operationNotAllowed : NSCursor.arrow).set()
   }
   private func drop() {

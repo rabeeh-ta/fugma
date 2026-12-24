@@ -12,7 +12,7 @@ final class FlowPanel: NSStackView {
     else if m > 0 { put(Group("Auto layout", m == 3 ? gridRows() : rows(), accessory: Button("", icon: "minus", .ghost, help: "Turn off auto layout") { [weak self] in self?.set(.direction(0)) })) }
     else if frame, !n.isGroup { put(Group("Auto layout", [], accessory: Button("", icon: "plus", .ghost, help: "Line up the layers in this frame") { [weak e] in e?.autoLayout() })) }
     let placed = e.engine?.scene.seated(n) == true || n.parent?.arranges == true
-    if !n.insideInstance, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.obstacle(n) == nil { put(cell()) }
+    if n.isLoose, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.hindrance(n) == nil { put(cell()) }
   }
   required init?(coder: NSCoder) { nil }
   private func put(_ g: NSView) { addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
@@ -71,13 +71,15 @@ extension Arranger {
       let seated = moving.contains { g.scene.seated($0) }; if free, !seated { return nil }
       let z = moving.reduce(CGSize.zero) { CGSize(width: max($0.width, $1.p.size?.width ?? 0), height: max($0.height, $1.p.size?.height ?? 0)) }, mine = Set(moving.map(ObjectIdentifier.init))
       var best = page
-      func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(n.children).reversed() where k.p.visible != false && ["FRAME", "SECTION", "SYMBOL"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
+      func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(n.children).reversed() where k.p.visible != false && ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
         guard let t = k.p.transform, let s = k.p.size, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); guard CGRect(origin: .zero, size: s).contains(q) else { continue }
         // A neighbour of the same size is something to move past, not to go into.
-        if k === home || !k.isGroup && s.width >= z.width && s.height >= z.height && s.width * s.height > z.width * z.height * 1.2 { best = k }
+        // Of a copy only its slots take anything, whatever their size.
+        if k.insideInstance || k.p.type == "INSTANCE" { if g.scene.canFill(k) { best = k } } else if k === home || !k.isGroup && s.width >= z.width && s.height >= z.height && s.width * s.height > z.width * z.height * 1.2 { best = k }
         go(k, q); return } }
       go(page, p)
       if best.arranges { guard g.scene.obstacle(into: best) == nil, let s = g.scene.spot(in: best, at: p, moving: moving) else { return nil }; return Drop(into: best, at: s.index, by: d, line: s.line) }
+      if g.scene.canFill(best) { return best === home && !seated ? nil : Drop(into: best, at: best.children.count, by: d, line: nil) }
       // Sections and the page pass layers to each other as they are dragged over the edge. A frame only takes what a frame let go.
       if !seated { let to = g.scene.ground(best); guard ["CANVAS", "SECTION"].contains(home.p.type ?? ""), to !== home, moving.allSatisfy({ $0.parent === home }) else { return nil }; return Drop(into: to, at: to.children.count, by: d, line: nil) }
       return g.scene.obstacle(into: best) == nil ? Drop(into: best, at: best.children.count, by: d, line: nil) : nil

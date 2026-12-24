@@ -42,11 +42,11 @@ extension Editor {
 
   /// Runs a change, records it, and shows it. `f` returns the layers to select afterwards, or nil to keep the selection.
   /// `sizes`: whether it can write down sizes of layers. A look with other sizes only stands in the way of those.
-  func act(sizes: Bool = true, _ f: (Engine) throws -> (Step, [Node]?)) {
+  func act(sizes: Bool = true, filling: Bool = true, on more: [Node] = [], _ f: (Engine) throws -> (Step, [Node]?)) {
     endTrial(); guard let g = engine, !sizes || !modes.holds() else { return }
     let old = picked, was = areas(old)
     do {
-      let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
+      let (s, new) = try g.sync { try fill(filling ? old + more : [], g, f) }; guard !s.isEmpty else { return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s)
     } catch let r as Refusal { say(r) } catch { if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
   }
@@ -174,7 +174,7 @@ extension Editor {
   @objc func cut(_ sender: Any?) {
     guard !picked.isEmpty, let g = engine else { return }
     // Check first, so a refused cut leaves the clipboard alone.
-    do { let l = g.sync { g.scene.tops(picked) }; for n in l { if let o = g.scene.obstacle(n) { throw o } } } catch { if let r = error as? Refusal { say(r) }; return }
+    do { let l = g.sync { g.scene.tops(picked) }; for n in l { if let o = g.scene.hindrance(n) { throw o } } } catch { if let r = error as? Refusal { say(r) }; return }
     if copyPicked() { deletePicked() }
   }
   private func copyPicked() -> Bool {
@@ -208,7 +208,7 @@ extension Editor {
 
   func fillMany() {
     let l = picked; guard let g = engine else { return }
-    kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { !$0.insideInstance }, loose = own && l.allSatisfy { g.scene.obstacle($0) == nil && !g.scene.seated($0) }
+    kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { $0.isLoose }, loose = own && l.allSatisfy { g.scene.hindrance($0) == nil && !g.scene.seated($0) }
     fields["Name"]!.isHidden = true; eye.isEnabled = true; eye.isOn = l.contains { $0.p.visible != false }
     note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component copy. Their place and size come from the component."; note.isHidden = loose
     hands.showGaps(loose); aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
@@ -239,10 +239,10 @@ extension Editor {
   /// Turns off what the frame around a single layer decides.
   func limit(_ n: Node) {
     fields["Name"]!.isHidden = false; spaces.isHidden = true; hands.showGaps(false)
-    guard !n.insideInstance, let g = engine else { return }
-    if g.scene.obstacle(n) == nil, g.scene.seated(n) {
+    guard n.isLoose, let g = engine else { return }
+    if g.scene.hindrance(n) == nil, g.scene.seated(n) {
       for k in ["X", "Y"] { fields[k]!.isEnabled = false }; aligns.isHidden = true; note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }
-    guard let o = g.scene.obstacle(n) else { return }
+    guard let o = g.scene.hindrance(n) else { return }
     for k in ["X", "Y", "Width", "Height", "Rotation"] { fields[k]!.isEnabled = false }; aligns.isHidden = true
     note.isHidden = false; note.stringValue = o == .combined ? "Part of a combined shape, so it can't be moved yet." : "Its position is set by the frame around it, so it can't be moved by hand."
   }

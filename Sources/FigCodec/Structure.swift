@@ -27,7 +27,7 @@ extension Scene {
 
   /// Draws a new frame, rectangle or ellipse on top of `parent`.
   public func create(_ type: String, name: String, in parent: Node, frame f: CGRect) throws -> Node {
-    let pg = heads[parent.index].guid, id = fresh(), order = Self.between((kids[pg] ?? []).last.map { heads[$0].order } ?? "", nil)
+    if parent.insideInstance { try fill(parent, itself: true) }; let pg = holder(parent), id = fresh(), order = Self.between((kids[pg] ?? []).last.map { heads[$0].order } ?? "", nil)
     var g = Writer(), ty = Writer(), nm = Writer(), sz = Writer(), tr = Writer(), one = Writer()
     g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(try typeID(type)); nm.string(name); sz.float(f.width); sz.float(f.height); one.float(1)
     for v in [1, 0, f.minX, 0, 1, f.minY] as [CGFloat] { tr.float(v) }

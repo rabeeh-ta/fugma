@@ -205,7 +205,7 @@ final class Arranger {
     guard !canvas.inspecting, let g = canvas.engine, let f = canvas.selectionFrame else { return false }; base = f
     if canvas.selection.contains(where: \.isLocked) { onRefuse(Refusal("This layer is locked. Unlock it with ⇧⌘L")); return false }
     let l = g.scene.tops(canvas.selection)     // everything above a selected layer is built
-    if let o = l.lazy.compactMap({ g.scene.obstacle($0) }).first { onRefuse(o); return false }
+    if let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { onRefuse(o); return false }
     moved = l; if case .resize = j {} else if l.contains(where: { g.scene.seated($0) }) { snapper = nil; return true }
     snapper = l.first?.parent.map { snaps($0, without: l) }; return true
   }

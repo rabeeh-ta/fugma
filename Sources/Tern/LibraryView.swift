@@ -3,9 +3,9 @@ import FigCodec
 
 /// Small pictures of components, made only for rows in view and dropped when they scroll away.
 final class Thumbs {
-  private let engine: Engine, lock = NSLock(), cache = NSCache<NSNumber, CGImage>(); private var wanted = Set<Int>(), asked = Set<Int>(), made = 0
+  private let engine: Engine, lock = NSLock(), cache = NSCache<NSNumber, CGImage>(), side: CGFloat; private var wanted = Set<Int>(), asked = Set<Int>(), made = 0
   var arrived: () -> Void = {}
-  init(_ e: Engine) { engine = e; cache.countLimit = 160 }
+  init(_ e: Engine, side: CGFloat = 88) { engine = e; self.side = side; cache.countLimit = 160 }
   private func isWanted(_ i: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return wanted.contains(i) }
   func want(_ list: [Int]) {
     lock.lock(); wanted = Set(list); lock.unlock()
@@ -14,7 +14,7 @@ final class Thumbs {
       engine.run(urgent: false) { [weak self, engine] in
         guard let self, self.isWanted(i), let n = try? engine.scene.layer(i), let s = n.p.size, s.width > 0, s.height > 0 else { return self?.done(i, nil) ?? () }
         let r = CGRect(origin: .zero, size: s).applying(n.p.transform ?? .identity)
-        engine.tile(n, r, scale: min(88 / max(r.width, r.height), 2), live: { [weak self] in self?.isWanted(i) ?? false }) { [weak self] out in
+        engine.tile(n, r, scale: min(side / max(r.width, r.height), 2), live: { [weak self] in self?.isWanted(i) ?? false }) { [weak self] out in
           switch out { case .draft: break; case .final(let im): self?.done(i, im); case .cancelled: self?.done(i, nil) }
           _ = n }
       }
@@ -26,11 +26,12 @@ final class Thumbs {
   }
   /// Work queued on the engine was dropped, so it may be asked for again.
   func forget() { asked = [] }
+  func larger() -> Thumbs { Thumbs(engine, side: 176) }
   func picture(_ i: Int) -> CGImage? { cache.object(forKey: i as NSNumber) }
 }
 
 /// Everything the library panel shows for one file. Kept with the file's tab.
-final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], recent: [Int] = [], open = Set<String>() }
+final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, large: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], recent: [Int] = [], open = Set<String>() }
 
 /// Components, and the file's colours, text styles and variables. Click a component to go to it, a value to copy it.
 final class LibraryView: NSView {
@@ -40,28 +41,36 @@ final class LibraryView: NSView {
   var pages: [String] = [], go: (Int) -> Void = { _ in }
   /// Dropped somewhere in the window, and put in the middle of the view.
   var drop: ((Int, NSPoint) -> Void)?, insert: (Int) -> Void = { _ in }
+  /// Pictures side by side instead of a list.
+  private var asGrid: Bool { get { Share.store.bool(forKey: "libraryPictures") } set { Share.store.set(newValue, forKey: "libraryPictures") } }
+  private var look: Button!
+  private var thumbs: Thumbs? { guard asGrid, mode == .components, let d = data else { return data?.thumbs }; if d.large == nil { d.large = d.thumbs?.larger(); d.large?.arrived = { [weak self] in self?.box.list.needsDisplay = true } }; return d.large }
+  private func turnLook() { asGrid.toggle(); if !asGrid { data?.large = nil }; show(); box.top() }
   private let find = Field(icon: "magnifyingglass", numeric: false, help: "Find in this list"), box = QuickScroll()
   private enum Line { case head(String, String), folder(path: String, name: String, count: Int, deep: Int, open: Bool), part(Library.Component, String, Int), value(Library.Style, String) }
-  private var lines: [Line] = [], query = ""; var editor: (() -> Editor?)?, unusedOnly = false; private var styleEnd = 0
+  private var lines: [Line] = [], query = ""; var editor: (() -> Editor?)?, unusedOnly = false; private var styleEnd = 0, gridEnd = 0
   private var opened: Set<String> { get { data?.open ?? [] } set { data?.open = newValue } }
   private func count(_ c: Library.Component) -> String { data?.uses == nil ? "" : data!.counts[c.node].map { $0 == 1 ? "1 copy" : "\($0.formatted()) copies" } ?? "No copies" }
   private func unused(_ c: Library.Component) -> Bool { data?.unused.contains(c.node) == true }
   /// Keeps the last few components that were put on a page.
   func used(_ i: Int) { guard let d = data else { return }; d.recent.removeAll { $0 == i }; d.recent.insert(i, at: 0); d.recent = Array(d.recent.prefix(6)); show() }
+  private var short: NSLayoutConstraint!
   override var isFlipped: Bool { true }
   init() {
-    super.init(frame: .zero); find.typed = { [weak self] in self?.query = $0; self?.show(); self?.box.top() }
-    for v in [find, box] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-    NSLayoutConstraint.activate([find.topAnchor.constraint(equalTo: topAnchor), find.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), find.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+    super.init(frame: .zero); look = Button("", icon: "square.grid.2x2", .ghost, help: "Pictures or a list") { [weak self] in self?.turnLook() }
+    find.typed = { [weak self] in self?.query = $0; self?.show(); self?.box.top() }
+    for v in [find, look, box] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    short = find.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44)
+    NSLayoutConstraint.activate([find.topAnchor.constraint(equalTo: topAnchor), find.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), short, look.centerYAnchor.constraint(equalTo: find.centerYAnchor), look.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), look.widthAnchor.constraint(equalToConstant: UI.height),
       box.topAnchor.constraint(equalTo: find.bottomAnchor, constant: 6), box.leadingAnchor.constraint(equalTo: leadingAnchor), box.trailingAnchor.constraint(equalTo: trailingAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor)])
     let l = box.list; l.make = { [weak self] in self?.row($0) ?? QuickRow() }; l.act = { [weak self] in self?.act($0) }
-    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c, _, _): return "Go to \(c.name). Drag it onto the page for a copy, or with Option onto a copy to swap it"; case .folder(_, _, _, _, let open): return open ? "Close this folder" : "Open this folder"; case .value(let s, _): return "Copy \(self.words(s.value))"; case .head: return nil } }
+    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c, _, _): return "Go to \(c.name). Drag it onto the page for a copy, or with Option onto a copy to swap it"; case .folder(_, _, _, _, let open): return open ? "Close this folder" : "Open this folder"; case .value(let s, _): return i >= self.styleEnd && i < self.gridEnd ? "Use this grid on the selected frame" : "Copy \(self.words(s.value))"; case .head: return nil } }
     l.press = { [weak self, weak l] e, i in guard let self, let l, self.lines.indices.contains(i) else { return }; if case .part(let c, _, _) = self.lines[i] { self.press(e, c, i, l) { self.act(i) } } else { self.act(i) } }
     l.menuAt = { [weak self, weak l] e, i in guard let self, let l, let i, self.lines.indices.contains(i) else { return }
       if case .value(let s, _) = self.lines[i] { let k: StyleKind; switch s.value { case .text: k = .text; case .effect: k = .effect; case .color, .gradient, .image: k = .fill; default: return }; if i < self.styleEnd { self.editor?()?.styleMenu(s, k, e, l) {} }; return }
       guard case .part(let c, _, _) = self.lines[i] else { return }; let e2 = self.editor?(), copy = e2?.picked.contains { $0.p.type == "INSTANCE" } == true
       ContextMenu.show([MenuEntry("Insert a Copy") { [weak self] in self?.insert(c.node) }, MenuEntry("Swap Selected Copy", enabled: copy) { [weak self] in self?.used(c.node); e2?.swapPicked(c.node) }, MenuEntry("Go to Component") { [weak self] in self?.go(c.node) }, .separator, MenuEntry("Replace Every Use…") { e2?.replaceUses(of: c.node) }, .separator, MenuEntry("Show Unused Only", checked: self.unusedOnly) { [weak self] in self?.unusedOnly.toggle(); self?.show() }], at: e, in: l) }
-    l.showing = { [weak self] r in guard let self, let t = self.data?.thumbs else { return }; t.want(r.compactMap { i in if self.lines.indices.contains(i), case .part(let c, _, _) = self.lines[i] { return c.picture }; return nil }) }
+    l.showing = { [weak self] r in guard let self, let t = self.thumbs else { return }; t.want(r.compactMap { i in if self.lines.indices.contains(i), case .part(let c, _, _) = self.lines[i] { return c.picture }; return nil }) }
   }
   required init?(coder: NSCoder) { nil }
   func words(_ v: Library.Value) -> String {
@@ -81,7 +90,7 @@ final class LibraryView: NSView {
     switch lines[i] {
     case .head(let a, let b): return QuickRow(title: a, detail: b)
     case .folder(_, let n, let k, let deep, let open): return QuickRow(title: String(repeating: "    ", count: deep) + n, detail: "\(k)", icon: open ? "chevron.down" : "chevron.right")
-    case .part(let c, let n, _): return QuickRow(title: n, detail: [c.variants > 0 ? "\(c.variants) variants" : c.place, count(c)].filter { !$0.isEmpty }.joined(separator: " · "), words: w, picture: data?.thumbs?.picture(c.picture), card: true)
+    case .part(let c, let n, _): return QuickRow(title: n, detail: [c.variants > 0 ? "\(c.variants) variants" : c.place, count(c)].filter { !$0.isEmpty }.joined(separator: " · "), words: w, picture: thumbs?.picture(c.picture), card: true)
     case .value(let s, let name):
       var q = QuickRow(title: name, detail: words(s.value), words: w)
       switch s.value { case .color(let c, let a): q.swatch = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a); case .gradient(let g): q.swatch = g.first.map { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1) }
@@ -90,9 +99,11 @@ final class LibraryView: NSView {
   }
   private func act(_ i: Int) {
     guard lines.indices.contains(i) else { return }
-    switch lines[i] { case .part(let c, _, _): go(c.node); case .folder(let p, _, _, _, let on): if on { opened.remove(p) } else { opened.insert(p) }; show(); case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
+    switch lines[i] { case .part(let c, _, _): go(c.node); case .folder(let p, _, _, _, let on): if on { opened.remove(p) } else { opened.insert(p) }; show(); case .value(let s, _) where i >= styleEnd && i < gridEnd && editor?()?.canTakeGrid == true: editor?()?.follow(grid: s.name)
+    case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
   }
   func show() {
+    look.isHidden = mode != .components; look.chosen = asGrid; short.constant = look.isHidden ? -12 : -44; let grid = asGrid && mode == .components
     lines = []; let w = FileSearch.split(query); func ok(_ s: String) -> Bool { w.allSatisfy { s.localizedCaseInsensitiveContains($0) } }
     guard let d = data, mode == .components ? d.named : d.ready else { box.list.empty = "Reading the file…"; box.list.set([]); return }
     var tall: [CGFloat] = []
@@ -106,13 +117,14 @@ final class LibraryView: NSView {
       func section(_ t: String, _ l: [Library.Style]) {
         let m = l.filter { ok($0.name) || ok(words($0.value)) }; guard !m.isEmpty else { return }; lines.append(.head(t, "\(m.count)"))
         lines += m.map { .value($0, $0.name.split(separator: "/").suffix(2).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " / ")) } }
-      section("Colours", d.library.colors); section("Text styles", d.library.texts); section("Effects", d.library.effects); styleEnd = lines.count
+      section("Colours", d.library.colors); section("Text styles", d.library.texts); section("Effects", d.library.effects); styleEnd = lines.count; section("Layout grids", d.library.grids); gridEnd = lines.count
       for v in d.library.variables { section(v.modes > 1 ? "\(v.name) · \(v.mode)" : v.name, v.items) }
       box.list.empty = d.library.colors.isEmpty && d.library.texts.isEmpty && d.library.variables.isEmpty ? "This file has no styles or variables." : "Nothing with that name."
     }
     tall = lines.map { l in switch l { case .head, .folder: return 28; case .part: return 52; case .value(let s, _): switch s.value { case .text, .effect, .gradient: return 40; default: return 28 } } }
     // Long values go under the name; short ones sit at the right.
     box.list.below = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return false }; if case .value(let s, _) = self.lines[i] { switch s.value { case .text, .effect, .gradient: return true; default: return false } }; if case .folder = self.lines[i] { return false }; return true }
-    box.list.set(lines.map { if case .head = $0 { return .header }; return .item }) { tall[$0] }
+    let tiles = lines.map { l in if grid, case .part = l { return true }; return false }
+    box.list.set(lines.map { if case .head = $0 { return .header }; return .item }, heights: { tall[$0] }, tiles: grid ? { tiles[$0] } : nil)
   }
 }

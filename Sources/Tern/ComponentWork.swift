@@ -34,10 +34,10 @@ extension Editor {
   /// Menu items that belong here, for the right-click menu.
   func workMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     guard let g = engine else { return }; let all = picked, mains = all.allSatisfy { $0.p.type == "SYMBOL" }, set = g.sync { g.scene.isVariantSet(n) }
-    if !n.insideInstance, all.count > 1, !mains, all.allSatisfy({ !$0.insideInstance && $0.p.type != "SECTION" }) { item("Make a Component of Each", #selector(makeComponents), "", .command, true); item("Combine as Variants", #selector(combineVariants), "", .command, true) }
+    if n.isLoose, all.count > 1, !mains, all.allSatisfy({ $0.isLoose && $0.p.type != "SECTION" }) { item("Make a Component of Each", #selector(makeComponents), "", .command, true); item("Combine as Variants", #selector(combineVariants), "", .command, true) }
     if let v = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), !n.insideInstance, let p = v.parent, g.sync({ g.scene.isVariantSet(p) }) { item("Select in All Variants", #selector(selectMatching), "", .command, true) }
-    if n.p.type == "SYMBOL" || set || n.p.type == "INSTANCE" && !n.insideInstance { item("Replace Every Use…", #selector(replaceEveryUse), "", .command, true) }
-    if n.p.type == "INSTANCE", !n.insideInstance { item("Push Changes to Main", #selector(pushToMain), "", .command, true) }
+    if n.p.type == "SYMBOL" || set || n.p.type == "INSTANCE" && n.isLoose { item("Replace Every Use…", #selector(replaceEveryUse), "", .command, true) }
+    if n.p.type == "INSTANCE", n.isLoose { item("Push Changes to Main", #selector(pushToMain), "", .command, true) }
     if n.p.type == "SYMBOL" || set, cameFrom != nil { item("Back to Copy", #selector(backToCopy), "", .command, true) } }
 
   // MARK: Panel

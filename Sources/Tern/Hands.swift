@@ -117,7 +117,7 @@ extension Editor {
     if live { hands.attempt(l, go) } else { act { g in (try go(g), nil) } } }
   @objc func tidyPicked() {
     act { g in let l = g.scene.tops(picked); guard l.count > 1 else { throw Refusal("Select two or more layers to tidy up") }
-      if let o = l.lazy.compactMap({ g.scene.obstacle($0) }).first { throw o }; guard !l.contains(where: { g.scene.seated($0) }) else { throw Refusal("The frame around these layers sets their places") }
+      if let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; guard !l.contains(where: { g.scene.seated($0) }) else { throw Refusal("The frame around these layers sets their places") }
       let b = l.map(\.pageFrame); return (try g.scene.settle(l, from: b, to: Spacing.tidied(b)), nil) } }
   /// Everything beside the selected layers that isn't selected.
   @objc func selectOthers() {
@@ -128,7 +128,7 @@ extension Editor {
   func pasteOver(instead: Bool) {
     guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
     act { g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
-      if instead, let o = l.lazy.compactMap({ g.scene.obstacle($0) }).first { throw o }; if let o = g.scene.obstacle(into: p) { throw o }
+      if instead, let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; if let o = g.scene.obstacle(into: p) { throw o }
       let b = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, t = CGAffineTransform(translationX: b.minX - c.box.minX, y: b.minY - c.box.minY); var made: [Node] = []
       let s = try g.scene.recorded { made = here ? try g.scene.paste(c.copied, into: p, above: n) { $0.concatenating(t) }.1 : try g.scene.paste(c.contents(), into: p, above: n, g.archive) { $0.concatenating(t) }.1; if instead { _ = try g.scene.delete(l) } }
       return (s, made) } }

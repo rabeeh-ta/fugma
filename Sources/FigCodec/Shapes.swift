@@ -192,7 +192,7 @@ extension Scene {
   private static let seats = ["horizontalConstraint", "verticalConstraint", "stackPositioning", "stackChildAlignSelf", "stackChildPrimaryGrow", "locked", "exportSettings", "mask", "maskIsOutline", "maskType"]
   /// A new record that looks like another layer but is of some other kind.
   private func record(_ type: String, _ name: String, like n: Node, _ keys: [String], in p: Node, above: Node?, _ more: [String: Data?], _ s: Step) throws -> Node {
-    let home = heads[p.index].guid, key = newOrders(in: p, above: above, 1)[0], id = fresh(), t = try typeID(type); var nm = Writer(); nm.string(name)
+    let home = holder(p), key = newOrders(in: p, above: above, 1)[0], id = fresh(), t = try typeID(type); var nm = Writer(); nm.string(name)
     var ch: [String: Data?] = ["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(home, key), "type": encoded(t), "name": nm.d, "visible": Data([1]), "opacity": encoded(1 as CGFloat), "strokeWeight": encoded(1 as CGFloat), "strokeAlign": encoded(1), "strokeJoin": encoded(0)]
     let f = try fields("NodeChange", doc.bytes(n.index)); for k in keys { if let v = f[k] { ch[k] = v } }
     return try include([insert(try rewrite("NodeChange", Data([0]), ch.merging(more) { $1 }), Head(guid: id, parent: home, order: key, type: t, name: name), s)], in: p, s)[0] }
