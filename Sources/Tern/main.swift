@@ -603,7 +603,7 @@ extension Editor: NSMenuItemValidation {
     return canvas.selected != nil || !Self.onLayers.contains(a)
   }
   private static let always: Set<Selector> = [#selector(newDesign), #selector(browse), #selector(commandPanel), #selector(light), #selector(dark), #selector(system)]
-  private static let onLayers: Set<Selector> = [#selector(exportLayers), #selector(duplicateLayer), #selector(copyPicture), #selector(groupLayers), #selector(ungroupLayers), #selector(frameLayers), #selector(toFront), #selector(toBack), #selector(bringForward), #selector(sendBackward), #selector(toggleShown), #selector(deleteLayer),
+  private static let onLayers: Set<Selector> = [#selector(copy(_:)), #selector(cut(_:)), #selector(exportLayers), #selector(duplicateLayer), #selector(copyPicture), #selector(groupLayers), #selector(ungroupLayers), #selector(frameLayers), #selector(toFront), #selector(toBack), #selector(bringForward), #selector(sendBackward), #selector(toggleShown), #selector(deleteLayer),
     #selector(alignLeft), #selector(alignMiddleAcross), #selector(alignRight), #selector(alignTop), #selector(alignMiddleDown), #selector(alignBottom), #selector(spaceAcross), #selector(spaceDown), #selector(makeComponent), #selector(combineVariants), #selector(addVariant), #selector(goToMain), #selector(resetCopies), #selector(detachCopies)]
 }
 

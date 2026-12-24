@@ -26,8 +26,8 @@ final class ShortcutSheet: NSView {
           NSAttributedString(string: t, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]).draw(at: NSPoint(x: x, y: y + 3))
           var right = x + Self.wide - 24
           for part in s.components(separatedBy: "  ").reversed() {
-            let a = NSAttributedString(string: part, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.ink]), w = ceil(a.size().width), q = NSRect(x: right - w - 10, y: y + 2, width: w + 10, height: 18)
-            UI.raised.setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill(); a.draw(at: NSPoint(x: q.minX + 5, y: q.minY + 2)); right = q.minX - 5 }
+            let a = NSAttributedString(string: part, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.ink]), w = ceil(a.size().width), q = NSRect(x: right - w - 8, y: y + 2, width: w + 8, height: 18)
+            UI.raised.setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill(); a.draw(at: NSPoint(x: q.minX + 4, y: q.minY + 2)); right = q.minX - 4 }
           y += 24 }
         y += 20 }
     }
