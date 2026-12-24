@@ -149,7 +149,7 @@ extension Editor {
     own("Interactions on This Screen…", "Prototype", "", "links list prototype", on: linker.on && some) { [weak self] in self?.linker.listInside() }
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
     // Menus stay together, whoever adds to them.
-    var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; if let i = order.firstIndex(of: appName) { order.append(order.remove(at: i)) };     // About and Quit are not what people come for
+    var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; for t in ["Agent Access", appName] { if let i = order.firstIndex(of: t) { order.append(order.remove(at: i)) } };     // About and Quit are not what people come for
      let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }
     if open { for (i, p) in pages.items.enumerated() where !PageList.isDivider(p) { out.append(Command(.page(i), p, place: i == pageIndex ? "This page" : "Pages")) } }
     return out

@@ -166,7 +166,7 @@ final class VariableList: NSView {
     inline?.end(); let f = VariableEntry(s, help); f.frame = r; f.done = { [weak self, weak f] t in guard let self else { return }; if self.inline === f { self.inline = nil }; f?.removeFromSuperview(); if let t, always || t != s { done(t) }; if self.window?.firstResponder is NSText == false { self.window?.makeFirstResponder(self.table) } }
     v.addSubview(f); inline = f; f.begin() }
   func finish() { inline?.end() }
-  func renameSet(_ i: Int) { guard groups.indices.contains(i), !groups[i].library else { return }; let g = groups[i]; type(g.name, "Name of the collection", at: rect(set: i).insetBy(dx: 8, dy: 4), in: left.list) { [weak self] t in self?.act { try $0.rename(set: g.id, to: t) } } }
+  func renameSet(_ i: Int) { left.layoutSubtreeIfNeeded(); let r = rect(set: i); guard groups.indices.contains(i), !groups[i].library, !r.isEmpty else { return }; let g = groups[i]; type(g.name, "Name of the collection", at: r.insetBy(dx: 8, dy: 4), in: left.list) { [weak self] t in self?.act { try $0.rename(set: g.id, to: t) } } }
   func renameMode(_ k: Int) { guard let g = set, !g.library, query.isEmpty, g.modes.indices.contains(k) else { return }; let r = head.rect(k); type(g.modes[k].name, "Name of the mode", at: NSRect(x: r.minX + 8, y: 8, width: min(r.width - 16, 200), height: 24), in: head) { [weak self] t in self?.act { try $0.rename(mode: g.modes[k].id, of: g.id, to: t) } } }
   func renameItem(_ id: GUID) {
     guard let i = table.rows.firstIndex(where: { $0.item?.id == id }), let v = table.rows[i].item, !groups[table.rows[i].set].library else { return }

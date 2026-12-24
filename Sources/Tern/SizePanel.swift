@@ -51,11 +51,11 @@ extension Editor {
     out.append(Setting("Stroke style", style, wide: 128)); if let d, d.allSatisfy({ $0 == 0 }) { return out }
     if let d, d.count > 2 {
       let f = Field("", numeric: false, help: "Lengths of dashes and gaps"); f.value = d.map { Field.text(Double($0)) }.joined(separator: ", ")
-      f.commit = { [weak self] t in let v = t.split(whereSeparator: { ", ".contains($0) }).compactMap { Double($0).map { CGFloat($0) } }; self?.change { _ in [.look(.dash(v))] } }; out.append(Setting("Dashes", f))
+      f.commit = { [weak self] t in let v = t.split(whereSeparator: { ", ".contains($0) }).compactMap { Double($0).map { CGFloat($0) } }; self?.change { _ in [.look(.dash(v))] } }; out.append(Setting("Dashes", f, wide: 128))
     } else {
       let on = d?.first ?? 0, off = (d?.count ?? 0) > 1 ? d![1] : on
       let a = amount(icon: nil, d == nil ? nil : on, 0...1000, "Length of a dash. 0 is a solid line") { .look(.dash($0 > 0 ? [$0, off > 0 ? off : $0] : [])) }
-      let b = amount(icon: nil, d == nil ? nil : off, 0...1000, "Gap between dashes") { .look(.dash($0 > 0 ? [on > 0 ? on : $0, $0] : [])) }; out += [Setting("Dash", a), Setting("Gap", b)] }
+      let b = amount(icon: nil, d == nil ? nil : off, 0...1000, "Gap between dashes") { .look(.dash($0 > 0 ? [on > 0 ? on : $0, $0] : [])) }; out += [Setting("Dash", a, wide: 128), Setting("Gap", b, wide: 128)] }
     return out
   }
 }
