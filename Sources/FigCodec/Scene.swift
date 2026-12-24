@@ -233,6 +233,8 @@ public final class Node {
     set { adopt(newValue); dirty() }
   }
   private func adopt(_ v: [Node]) { for c in v { c.parent = self }; Self.door.lock(); let old = built; loader = nil; built = v; hasChildren = !v.isEmpty; Self.door.unlock(); withExtendedLifetime(old) {}; forgetExtents() }
+  /// Lets go of contents that can be built again. How the layer looks stays the same, and so does the room it takes. Only while holding the document.
+  func fold(_ l: (count: Int, make: (Int) throws -> Node)) -> [Node] { Self.door.lock(); let old = built; built = []; loader = l; copy = nil; Self.door.unlock(); return old }
   /// Held only while the contents of a layer are put in place or looked up, so nobody waits for it.
   private static let door = NSLock()
   /// The contents if they are there already, nil if they still have to be built. For the main thread, which makes every change to layers itself:

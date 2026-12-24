@@ -188,7 +188,9 @@ extension Scene {
           var top = first ?? Data(); top.replaceSubrange(top.startIndex + s.lengthAt..<top.startIndex + s.lengthAt + 4, with: n); sum.add(top); sum.add(rest)
           try file.seek(toOffset: UInt64(at)); try file.write(contentsOf: head()); try file.seek(toOffset: UInt64(written))
         } else { let drawn = own && name == "thumbnail.png" ? cover : nil
-          let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try drawn ?? (bare && name == "thumbnail.png" ? Blank.picture : src.view(name) ?? Data()); size = body.count; if drawn == nil, let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
+          // A sum worked out ahead belongs to what the file had before. What is written anew gets its own, or other programs find the file damaged.
+          let fresh = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : drawn ?? (bare && name == "thumbnail.png" ? Blank.picture : nil)
+          let body = try fresh ?? src.view(name) ?? Data(); size = body.count; if fresh == nil, let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }

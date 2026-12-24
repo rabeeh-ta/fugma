@@ -228,10 +228,10 @@ final class AgentEdits {
       try make(.radius(num("radius") ?? 0))
     case "set_fill", "set_stroke": try paint(n, type, tool == "set_fill" ? .fills : .strokes, a, isBox, make, &out)
     case "duplicate_layer":
-      if s.holdsMain(n.index) {
+      if s.holdsMain(n.index) || !n.insideInstance && type != "CANVAS" && !s.canCopy(n) {
         let (st, new) = try s.duplicate([n], by: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); _ = st; steps.append(Touch(node: n, page: page, list: true)); guard let c = new.first else { break }
-        mark(c, page, &dirty); out.node = c; out.notes.append("Copying a main component gives an instance of it."); break }
-      guard s.canCopy(n) else { throw AgentRefusal("Sections, or layers holding them, can't be copied yet.") }
+        mark(c, page, &dirty); out.node = c; if s.holdsMain(n.index) { out.notes.append("Copying a main component gives an instance of it.") }; break }
+      guard s.canCopy(n) else { throw AgentRefusal("This layer can't be copied here.") }
       if stacked { var c: [Node] = []; try reflow { let r = try s.duplicate([n], by: .zero); c = r.1; return r.0 }; out.node = c.first; break }
       let c = try s.duplicate(n, offset: CGPoint(x: num("dx") ?? 0, y: num("dy") ?? 0)); steps.append(Touch(node: c, page: page, list: true)); mark(c, page, &dirty); out.node = c
     case "delete_layer":

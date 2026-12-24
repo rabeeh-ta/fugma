@@ -105,6 +105,8 @@ final class ScreenNames {
   private var due = false
   private func soon() { guard !due else { return }; due = true; DispatchQueue.main.async { [weak self] in self?.due = false; self?.update() } }
   /// The screen whose name is under a point of the canvas view.
+  /// The layers whose names are shown, or would be at another zoom.
+  var layers: [Node] { items.map(\.node) }
   func hit(_ p: CGPoint) -> Node? {
     guard !hidden else { return nil }; let q = CGPoint(x: p.x - root.position.x, y: p.y - root.position.y)
     return tags.values.filter { let f = $0.frame.insetBy(dx: -2, dy: -3); return $0.contents != nil && f.contains(q) && q.x <= $0.reach }.max { $0.zPosition < $1.zPosition }?.node

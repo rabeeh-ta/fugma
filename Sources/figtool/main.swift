@@ -16,6 +16,7 @@ if a.count > 5, a[2] == "viewtest" { try viewTest(URL(fileURLWithPath: a[1]), In
 if a.count > 4, a[2] == "tilecost" { try tileCost(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Double(a[5])! : 40); exit(0) }
 if a.count > 4, a[2] == "parallel" { try parallelCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12); exit(0) }
 if a.count > 2, a[2] == "guard" { try guardSpeed(URL(fileURLWithPath: a[1]), a.count > 3 ? a[3] : nil, a.count > 4 ? a[4] : nil); exit(0) }     // see guard.swift
+if a.count > 2, a[2] == "handsteps" { try handSteps(URL(fileURLWithPath: a[1]), page: a.count > 3 ? Int(a[3])! : 0); exit(0) }     // see handsteps.swift
 if a.count > 2, a[2] == "holdtest" { try holdTest(URL(fileURLWithPath: a[1]), wait: a.count > 3 && a[3] == "wait"); exit(0) }     // see holdtest.swift
 if a.count > 3, a[2] == "soak" { try soak(URL(fileURLWithPath: a[1]), Double(a[3])!, stay: a.count > 4 ? Int(a[4])! : 1, pages: a.count > 5 && a[5] != "heavy" ? a[5].split(separator: ",").compactMap { Int($0) } : nil); exit(0) }     // see soak.swift
 if a.count > 3, a[2] == "stress" { try stress(URL(fileURLWithPath: a[1]), Double(a[3])!); exit(0) }

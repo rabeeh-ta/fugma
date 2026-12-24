@@ -33,7 +33,7 @@ final class Browser: NSObject {
   private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, settings: { [weak self] in self?.openSettings() }, renew: { [weak self] in self?.editor.updates.press() })
   private var closed: [URL] = [], sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
   let library = LibraryView(), mode = Segmented([.init("Layers"), .init("Components"), .init("Styles")], index: 0, help: "What the panel lists"); private var layerViews: [NSView] = []
-  weak var player: Player?
+  weak var player: Player?; private(set) lazy var resting = Resting(self)
   var panelsHidden = false, slim = false, showing: Showing?; let caption = Caption()
   /// Tests keep the window as it is instead of taking over the screen.
   static var windowed = false
@@ -209,11 +209,12 @@ final class Browser: NSObject {
   }
   /// The Mac is short of memory. Everything that can be made again goes, also of the design in view; what is on screen stays there.
   private func short() {
-    tidy(keep: 0, after: 0); editor.canvas.ease(); let l = sessions.compactMap(\.engine) + (editor.engine.map { [$0] } ?? [])
+    tidy(keep: 0, after: 0); editor.canvas.ease(); resting.short(); for s in sessions where s !== session && s.engine != nil { resting.away(s) }; let l = sessions.compactMap(\.engine) + (editor.engine.map { [$0] } ?? [])
     DispatchQueue.global(qos: .utility).async { l.forEach { $0.ease() }; malloc_zone_pressure_relief(nil, 0) } }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {
     for s in sessions where s !== session || keep == 0 { s.places.lighten() }
+    if after == nil { for s in sessions where s !== session && !s.canSleep && s.engine != nil { DispatchQueue.main.asyncAfter(deadline: .now() + Resting.after) { [weak self, weak s] in if let self, let s, s !== self.session { self.resting.away(s) } } } }
     let idle = sessions.filter { $0 !== session && $0.canSleep }.sorted { $0.lastSeen > $1.lastSeen }; var next: TimeInterval?, slept = false
     for (k, s) in idle.enumerated() {
       let limit = after ?? (k >= keep ? 0 : (s.engine?.scene.doc.message.count ?? 0) > 200 << 20 ? 20 : 60), left = limit - Date().timeIntervalSince(s.lastSeen)

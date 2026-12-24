@@ -82,7 +82,8 @@ public final class VariableSwap: @unchecked Sendable {
     let f = try scene.fields("Effect", d); guard let t = try pair(f["colorVar"], w, back, l) else { return nil }; var one: CGFloat = 1; let c = Modes.mix(try tone(f["color"]), t.was, t.now, &one); return try scene.rewrite("Effect", d, ["color": encoded(c[0], c[1], c[2], c[3])]) }
 
   /// What is said about it afterwards, counted the way the list of sets counts: every layer once. Reads the file as it was once more, without the document.
-  public func tell() { var by = Dictionary(uniqueKeysWithValues: rest.map { ($0, match.to) }); for g in match.pairs.keys { by[g] = match.from }; let n = search.count(by: by, on: only); uses = n[match.from] ?? .init(); left = n[match.to] ?? .init() }
+  /// The records also go where they take no memory.
+  public func tell() { made = Packing.packed(made); var by = Dictionary(uniqueKeysWithValues: rest.map { ($0, match.to) }); for g in match.pairs.keys { by[g] = match.from }; let n = search.count(by: by, on: only); uses = n[match.from] ?? .init(); left = n[match.to] ?? .init() }
   /// The file is still the one this was worked out for.
   func fits(_ s: Scene) -> Bool { s === scene && s.doc.edits.count == stamp && made.keys.allSatisfy { s.doc.edits[$0] == search.edits[$0] } }
   /// Why it can't be put in place now, asked without changing anything.

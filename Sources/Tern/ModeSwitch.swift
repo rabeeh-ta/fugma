@@ -23,6 +23,8 @@ final class ModeBoard: NSObject {
   private(set) lazy var bar: NSStackView = { let v = NSStackView(views: [flipButton, moreButton]); v.spacing = 0; v.isHidden = true; moreButton.widthAnchor.constraint(equalToConstant: 18).isActive = true; return v }()
   private var scene: Scene? { editor.engine?.scene }
   private var page: Node? { editor.canvas.page }
+  /// Whether layers are still being brought up to date.
+  var working: Bool { busy }
   private var look: [GUID: GUID] { scene?.modes.look ?? [:] }
   /// Sets that switch together: the ones whose modes have the same names. Most often a library's colours and the file's own.
   private var family: [Modes.Group] {
