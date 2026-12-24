@@ -30,6 +30,15 @@ func waysTest(_ u: URL, _ v: URL, _ check: (String, Bool) -> Void) throws {
   t = ViewTrail(); t.leave(at(0), at: 1); t.leave(at(2), at: 9); check("the same place once", t.back.count == 1); t.leave(at(2, page: 1), at: 20); check("another page is another place", t.back.count == 2)
   for i in 0..<80 { t.leave(at(CGFloat(i) * 50 + 500), at: 100 + Double(i)) }; check("fifty at most", t.back.count == 50)
 
+  // Layers picked from a list
+  let room = CGSize(width: 800, height: 600), o = CGPoint(x: 100, y: 100)
+  check("in view: nothing moves", Sight.of(r(150, 150, 50, 50), from: o, zoom: 1, room: room) == nil && Sight.of(r(100, 100, 800, 600), from: o, zoom: 1, room: room) == nil)
+  if let s = Sight.of(r(2000, 0, 50, 50), from: o, zoom: 1, room: room) { check("out of view: same zoom, in the middle", s.zoom == 1 && s.origin == CGPoint(x: 1625, y: -275)) } else { check("out of view", false) }
+  check("half in view comes in whole", Sight.of(r(80, 150, 50, 50), from: o, zoom: 2, room: room)?.zoom == 2)
+  if let s = Sight.of(r(0, 0, 1440, 900), from: o, zoom: 1, room: room) { check("too large: out until it fits", s.zoom == 0.5 && Sight.of(r(0, 0, 1440, 900), from: s.origin, zoom: s.zoom, room: room) == nil) } else { check("too large", false) }
+  check("a line without height", Sight.of(r(5000, 5, 40, 0), from: o, zoom: 1, room: room)?.zoom == 1)
+  check("a narrow screen keeps a name that fits", Sight.named(width: 59, height: 40, name: 45) && Sight.named(width: 30, height: 20, name: 28)); check("cut names need more", Sight.named(width: 59, height: 40, name: 200) && !Sight.named(width: 30, height: 40, name: 200)); check("none on tiny ones", !Sight.named(width: 400, height: 9, name: 20) && !Sight.named(width: 12, height: 40, name: 10))
+
   // Links
   let id = s.guid(of: a.index), link = LayerLink(file: "/Users/me/My designs/A & B #1?.fig", layer: id); check("a link says the same when read", link.url.flatMap(LayerLink.init) == link); check("without a layer", LayerLink(URL(string: "fugma://open?file=/a.fig")!) == LayerLink(file: "/a.fig", layer: nil))
   for bad in ["https://open?file=/a.fig", "fugma://open", "fugma://open?file=a.fig", "fugma://open?file=/etc/passwd", "fugma://run?file=/a.fig", "fugma://open?file=~/a.fig"] { check("not a link: " + bad, LayerLink(URL(string: bad)!) == nil) }

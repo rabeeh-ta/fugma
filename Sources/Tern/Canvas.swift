@@ -188,6 +188,9 @@ final class Canvas: NSView {
     zoom = min(max(min((bounds.width - 80) / r.width, (bounds.height - 80) / r.height), 0.003), 4)
     origin = CGPoint(x: r.midX - bounds.width / 2 / zoom, y: r.midY - bounds.height / 2 / zoom); moved()
   }
+  /// Shows a picked layer. Nothing moves when it is in view, and the zoom only changes for one that doesn't fit. `taken` is covered on the right.
+  func bring(_ r: CGRect, taken: CGFloat = 0) {
+    guard let to = Sight.of(r, from: origin, zoom: zoom, room: CGSize(width: bounds.width - taken, height: bounds.height)) else { return }; onJump(); look(from: to.origin, to.zoom) }
   /// Called before the view jumps, and by the side buttons of a mouse.
   var onJump: () -> Void = {}, onSide: (Int) -> Void = { _ in }
   func look(from o: CGPoint, _ z: CGFloat) { preview.isHidden = true; zoom = min(max(z, 0.003), 64); origin = o; moved() }

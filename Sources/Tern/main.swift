@@ -591,7 +591,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func outlineViewSelectionDidChange(_ o: Notification) { guard !quiet else { return }; let n = layers.item(atRow: layers.selectedRow) as? Node; canvas.select(layers.selectedRowIndexes.compactMap { layers.item(atRow: $0) as? Node }.filter { $0 !== n } + (n.map { [$0] } ?? [])); fill(n)
     // Picking a layer you can't see, or a search result, takes you to it.
-    if let n, found != nil || !canvas.visiblePage.intersects(n.pageFrame) { canvas.fit(n.pageFrame) }
+    if let n, found != nil || !canvas.visiblePage.intersects(n.pageFrame) { bring(n) }
   }
   /// Brings the panels in line with a new selection. The list may have to open many rows, so it comes after the canvas.
   func follow(_ n: Node?) {
