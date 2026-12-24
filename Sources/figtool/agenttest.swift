@@ -43,6 +43,6 @@ func agentTest(_ dir: URL) throws {
   try s.export(from: g.archive, to: v, changes: s.doc.changes); let e = try Engine(v), q = try e.scene.page(0), back = q.children.first
   check("saved", e.sync { back?.p.type == "SECTION" && back?.children.first?.p.noClip == true && back?.children.first?.p.radii == [1, 2, 3, 4] && back?.children.first?.children.count == 3 && q.p.background?.first == 0 }); 
   check("the picture reads back whole", e.sync { whole(back?.children.last) }); e.stop()
-  _ = s.revert(pics, g.archive); _ = s.revert(step, g.archive); check("one step takes all of it back", p.children.isEmpty && !s.doc.hasChanges); g.stop(); print("agenttest: \(ok) right, \(bad) wrong"); if bad > 0 { exit(1) }
+  _ = s.revert(pics, g.archive); _ = s.revert(step, g.archive); check("one step takes all of it back", p.children.isEmpty && !s.doc.hasChanges); g.stop(); try agentSetTest(dir, check); print("agenttest: \(ok) right, \(bad) wrong"); if bad > 0 { exit(1) }
 }
 private extension Node { var frameInParent: CGRect { CGRect(origin: CGPoint(x: p.transform?.tx ?? 0, y: p.transform?.ty ?? 0), size: p.size ?? .zero) } }

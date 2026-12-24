@@ -356,7 +356,10 @@ public final class Modes {
 
   // MARK: What there is
   public struct Item: Sendable { public let id: GUID, name: String, kind: Kind; public var values: [Value?], note = "" }
-  public struct Group: Sendable { public let id: GUID, name: String, modes: [(id: GUID, name: String)], library: Bool; public var items: [Item] }
+  public struct Group: Sendable { public let id: GUID, name: String, modes: [(id: GUID, name: String)], library: Bool; public var items: [Item]
+    /// Its name, and that it is from a library where it is. Two sets often have the same name.
+    public var home: String { Modes.home(name, library) } }
+  static func home(_ n: String, _ library: Bool) -> String { n + (library ? ", from a library" : "") }
   /// The sets of the file with what is in them, as the file orders them. Without `items`, only the sets with more than one mode that something uses. `empty`: sets with nothing in them too.
   public func groups(items: Bool, empty: Bool = false, _ pause: () -> Void = {}) -> [Group] {
     func gone(_ f: [String: Data]) -> Bool { f["isSoftDeleted"].map { $0 != Data([0]) } ?? false }
