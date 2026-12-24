@@ -35,6 +35,11 @@ func agentTest(_ dir: URL) throws {
   let pics = try s.recorded(g.archive) { bare = try s.create("ROUNDED_RECTANGLE", name: "Bare", in: sec, frame: CGRect(x: 700, y: 50, width: 40, height: 40)); try s.edit(bare, .paint(.fills, .remove(0))); _ = try s.fill([bare], with: photo, .fills, at: 0, g.archive) }
   func whole(_ n: Node?) -> Bool { let f = n?.p.fills ?? []; return f.count == 1 && f[0].type == 5 && f[0].opacity == 1 && f[0].visible && f[0].scaleMode == 2 }
   check("picture on a bare layer", whole(bare)); var shown = pixel(p, 670, 20); for _ in 0..<40 where shown != [255, 0, 0, 255] && shown != [0, 0, 255, 255] { usleep(50_000); shown = pixel(p, 670, 20) }; check("and it is drawn \(shown)", shown == [255, 0, 0, 255] || shown == [0, 0, 255, 255])
+  // The picture an agent asks for, from an engine that has never drawn the image: the images are fetched on the way.
+  do { try s.export(from: g.archive, to: v, changes: s.doc.changes); let e = try Engine(v), q = try e.scene.page(0), k = e.sync { q.children.last?.children.last }, f = try e.sync { try k.flatMap { try e.scene.lookUp(e.scene.id($0)) } }
+    if let f, let pic = StripPicture(e.painter, f, scale: 1) { var n = 0; while e.sync({ pic.step() }), n < 50 { pic.fetch(); n += 1 }
+      let im = pic.png().flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }, c = CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 160, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      if let im { c.draw(im, in: CGRect(x: 0, y: 0, width: 40, height: 40)) }; let b = c.data!.assumingMemoryBound(to: UInt8.self); check("an agent sees the picture", b[20 * 160 + 80] > 200 && b[20 * 160 + 81] < 60 && b[20 * 160 + 83] == 255) } else { check("an agent can ask for it", false) }; e.stop() }
   try s.export(from: g.archive, to: v, changes: s.doc.changes); let e = try Engine(v), q = try e.scene.page(0), back = q.children.first
   check("saved", e.sync { back?.p.type == "SECTION" && back?.children.first?.p.noClip == true && back?.children.first?.p.radii == [1, 2, 3, 4] && back?.children.first?.children.count == 3 && q.p.background?.first == 0 }); 
   check("the picture reads back whole", e.sync { whole(back?.children.last) }); e.stop()
