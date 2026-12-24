@@ -364,13 +364,14 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// The page's most used solid colours, for the colour picker. Only looks at layers already read.
   func collectColours() {
     guard let e = engine, let p = canvas.page, coloursOf !== p else { return }; coloursOf = p
-    e.run(urgent: false) {
-      var uses: [String: Int] = [:], todo = [p], seen = 0, fonts = Set<[String]>()
-      while let n = todo.popLast(), seen < 20000 { seen += 1
+    // Beside everything else, and giving way often: it comes right after a page is there, which is when the first click does too.
+    DispatchQueue.global(qos: .userInitiated).async {
+      var uses: [String: Int] = [:], fonts = Set<[String]>()
+      e.shared { pause in var todo = [p], seen = 0; while let n = todo.popLast(), seen < 20000 { seen += 1; if seen % 64 == 0 { _ = pause() }
         for x in (n.p.fills ?? []) + (n.p.strokes ?? []) where x.type == 0 && x.visible && x.color.count > 2 { uses[ColorField.hex(NSColor(srgbRed: x.color[0], green: x.color[1], blue: x.color[2], alpha: 1)), default: 0] += 1 }
         if let f = n.p.font { fonts.insert(f) }
-        if n.loaded { todo += n.children } }
-      // So the first change that makes text wrap again doesn't wait for its font file.
+        if n.loaded { todo += n.children } } }
+      // So the first change that makes text wrap again doesn't wait for its font file. Finding the fonts takes longest and needs nothing of the document.
       Fonts.prepare(fonts.filter { $0.count > 1 }.map { var t = TextStyle(); t.family = $0[0]; t.style = $0[1]; return t })
       let top = uses.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(24).map(\.key)
       DispatchQueue.main.async { if self.canvas.page === p { self.colours = top.compactMap(ColorField.parse) } } }
@@ -378,7 +379,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func sharp() {
     TextEditing.settle(canvas)
     if let t = nextTry { nextTry = nil; DispatchQueue.main.async { if self.canvas.selected === t.node { self.tryOut(t.node, t.edits) } } }
-    collectColours(); Warm.input()
+    if complete { collectColours() }; Warm.input()     // a page still being read has only some of its colours
     guard let shot else { return }
     mark("view drawn"); sharpAt = Date(); guard complete, !finishing else { return }; finishing = true
     if ProcessInfo.processInfo.environment["TERN_SELECT"] != nil, let n = canvas.page?.children.first.flatMap({ kids($0).first }) {
