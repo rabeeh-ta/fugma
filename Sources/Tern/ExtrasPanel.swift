@@ -7,7 +7,7 @@ extension NoteCategory {
   var shade: NSColor { color.map { NSColor($0) } ?? tint.flatMap { Self.shades.indices.contains($0) ? Self.shades[$0] : nil } ?? UI.accent }
 }
 
-/// Several lines of text to write in. What was typed counts once the keyboard goes elsewhere, or with ⌘ Return. Escape takes it back.
+/// Several lines of text to write in. What was typed counts once the keyboard goes elsewhere, or with ⌘ Return or Escape. Undo takes it back.
 /// Until someone writes, the words are only drawn: a text view takes far longer to make than the rest of the panel.
 final class NoteField: NSView, NSTextViewDelegate {
   private(set) var text: NSTextView?; private let old: String; private var over = false, tall: NSLayoutConstraint!
@@ -44,7 +44,7 @@ final class NoteField: NSView, NSTextViewDelegate {
   func textDidEndEditing(_ n: Notification) { edge(false); let s = words; guard !over, s != old else { return }; over = true; DispatchQueue.main.async { self.commit(s) } }
   private func edge(_ on: Bool) { layer?.borderWidth = on ? 1.5 : 1; layer?.borderColor = effectiveAppearance.resolve(on ? UI.accent : UI.line).cgColor }
   func textView(_ t: NSTextView, doCommandBy s: Selector) -> Bool {
-    if s == #selector(NSResponder.cancelOperation(_:)) { t.string = old; fit(); leave(); return true }
+    if s == #selector(NSResponder.cancelOperation(_:)) { leave(); return true }
     if s == #selector(NSResponder.insertTab(_:)) { window?.selectNextKeyView(nil); return true }
     if s == #selector(NSResponder.insertNewline(_:)), NSApp.currentEvent?.modifierFlags.contains(.command) == true { leave(); return true }
     return false }

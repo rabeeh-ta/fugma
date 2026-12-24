@@ -41,10 +41,13 @@ final class ScreenNames {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     root.position = CGPoint(x: -c.origin.x * c.zoom, y: -c.origin.y * c.zoom)
     let v = c.visiblePage.insetBy(dx: 0, dy: -30 / c.zoom)
-    var keep = Set<ObjectIdentifier>()
+    var keep = Set<ObjectIdentifier>(), taken: [CGRect] = []
     for i in items where i.box.width * c.zoom >= 60 && i.box.height * c.zoom >= 30 && v.intersects(i.box) {
       if keep.count >= 150 { break }
       let id = ObjectIdentifier(i.node), on = i.node === c.selected, over = i.node === c.hovered, room = i.box.width * c.zoom
+      // Far out, a screen's name would lie on the name of the section it is in. The section comes first in the list and wins.
+      let place = CGRect(x: i.box.minX * c.zoom, y: i.box.minY * c.zoom - Self.height - 4, width: min(room, 320, CGFloat(i.name.count) * 6.5), height: Self.height)
+      if i.node.p.type == "SECTION" { taken.append(place.insetBy(dx: 0, dy: 1)) } else if !on, !over, taken.contains(where: { $0.intersects(place) }) { continue }
       let t = tags[id] ?? { let t = spare.popLast() ?? Tag(); t.actions = still; t.contentsGravity = .left; t.contentsScale = 2; t.masksToBounds = true; t.anchorPoint = .zero; t.contents = nil; t.key = nil; t.node = i.node; tags[id] = t; root.addSublayer(t); return t }()
       keep.insert(id)
       let key = Key(name: i.name, width: room > 320 ? 320 : Int(room / 12) * 12, tint: on || over ? 1 : 0, dark: i.dark)

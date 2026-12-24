@@ -7,8 +7,12 @@ public enum Blank {
   static func note(_ name: String) throws -> Data {
     let n = String(decoding: try JSONEncoder().encode(name), as: UTF8.self)
     // The number keeps two new designs apart: unsaved work is matched to the file it was made on.
-    return Data("{\"client_meta\":{\"background_color\":{\"r\":0.93,\"g\":0.93,\"b\":0.93,\"a\":1}},\"file_name\":\(n),\(mark),\"id\":\"\(UUID().uuidString)\"}".utf8)
+    // Figma refuses the whole file when the picture, its size or the export date is missing.
+    let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return Data("{\"client_meta\":{\"background_color\":{\"r\":0.93,\"g\":0.93,\"b\":0.93,\"a\":1},\"thumbnail_size\":{\"width\":400,\"height\":300},\"render_coordinates\":{\"x\":0,\"y\":0,\"width\":1600,\"height\":1200}},\"file_name\":\(n),\"developer_related_links\":[],\"exported_at\":\"\(f.string(from: Date()))\",\(mark),\"id\":\"\(UUID().uuidString)\"}".utf8)
   }
+  /// The picture that goes with a design: an empty page, 400 by 300.
+  static let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAZAAAAEsCAAAAADI3LoeAAABrUlEQVR42u3RAQ0AAAzCMPx7xQM2/qSTsKY6VSwAIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAgIEAuACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAfnbAEk/Dy9zzF0OAAAAAElFTkSuQmCC")!
   static func made(_ a: Archive) -> Bool { a.entries["meta.json"] != nil && ((try? a.read("meta.json")).flatMap { $0 }).map { $0.count < 1 << 20 && $0.range(of: Data(mark.utf8)) != nil } == true }
 
   static func canvas(page: String) throws -> Data {
@@ -32,7 +36,7 @@ public enum Blank {
   }
   /// Writes a new design to disk.
   public static func write(to url: URL, page: String = "Page 1") throws {
-    let files = [("canvas.fig", try canvas(page: page)), ("meta.json", try note(url.deletingPathExtension().lastPathComponent))]
+    let files = [("canvas.fig", try canvas(page: page)), ("thumbnail.png", picture), ("meta.json", try note(url.deletingPathExtension().lastPathComponent))]
     var out = Data(), list = Data(); func put(_ d: inout Data, _ v: Int, _ n: Int) { for s in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (8 * s))) } }
     for (name, body) in files {
       var sum = Checksum(); sum.add(body); let at = out.count, path = Data(name.utf8)

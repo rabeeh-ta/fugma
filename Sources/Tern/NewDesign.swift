@@ -86,7 +86,7 @@ extension Editor {
   func makeSizes() -> NSStackView {
     let l = Self.sizes.map { n, i, z in Button("\(n)  \(Int(z.width)) × \(Int(z.height))", icon: i, .secondary, help: "Add a frame of this size") { [weak self] in self?.addScreen(n, z) } }
     let v = NSStackView(views: [label("Start with a screen", 11, UI.ink, .semibold)] + l); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.edgeInsets.top = 14; v.isHidden = true
-    for b in l { b.widthAnchor.constraint(equalToConstant: 228).isActive = true }; return v
+    for b in l { b.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; return v
   }
   /// Beside what is already there, or in the middle of an empty page.
   func addScreen(_ name: String, _ z: CGSize) {

@@ -59,7 +59,7 @@ final class ModeBoard: NSObject {
     let t = Thread { let l = e.shared { pause in e.scene.modes.groups(items: false) { _ = pause() } }; DispatchQueue.main.async { [weak self] in guard let self else { return }; if self.reading === e { self.reading = nil }; guard self.editor.engine === e else { return }; self.known = e; self.sets = l; self.update(); if self.editor.canvas.selected != nil { self.editor.fill(self.editor.canvas.selected) } } }
     t.stackSize = 4 << 20; t.qualityOfService = .utility; t.start() }
   /// Another tab, or none.
-  func switched() { let e = editor.engine; if e == nil || known !== e { sets = []; known = nil; bar.isHidden = true }; closeList(); if e != nil, editor.complete { if busy { editor.canvas.invalidate(CGRect.infinite) }; ready() } }
+  func switched() { let e = editor.engine; if e == nil || known !== e { sets = []; known = nil; bar.isHidden = true; updatePage() }; closeList(); if e != nil, editor.complete { if busy { editor.canvas.invalidate(CGRect.infinite) }; ready() } }
 
   // MARK: Bringing layers up to date
   /// What is in view first. Another call takes over from one that is still busy.
@@ -88,7 +88,7 @@ final class ModeBoard: NSObject {
     let state = "\(sets.map(\.id)) \(scene?.modes.own(page) ?? [:])"; pageRows.isHidden = false; guard state != pageState else { return }; pageState = state
     pageRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
     let all = Button("Variables", icon: "list.bullet", .secondary, help: "See and change the file's variables (⇧M)") { [weak self] in self?.variables() }
-    for v in [label("Modes", 11, UI.ink, .semibold)] + rows([page]) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalToConstant: 228).isActive = true } }
+    for v in [label("Modes", 11, UI.ink, .semibold)] + rows([page]) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: pageRows.widthAnchor).isActive = true } }
   private func rows(_ l: [Node]) -> [NSView] {
     guard let n = l.first else { return [] }
     return sets.map { s in let isPage = n.p.type == "CANVAS", kept = isPage ? [] : l, own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0

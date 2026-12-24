@@ -133,7 +133,7 @@ final class PointEditor: NSView {
   private func aim(_ p: CGPoint, _ f: NSEvent.ModifierFlags) -> CGPoint { if f.contains(.shift), let k = from { guides = []; return Editor.straight(page(shape.net.points[k].at), p) }; return snap(p, f) }
 
   func down(_ p: CGPoint, _ f: NSEvent.ModifierFlags, _ clicks: Int = 1) {
-    finish(); start = p; base = shape; before = chosen; moved = false; onClick = nil; guides = []; Self.slowest = 0; Self.steps = 0
+    finish(); settle(at: p); start = p; base = shape; before = chosen; moved = false; onClick = nil; guides = []; Self.slowest = 0; Self.steps = 0
     switch tool {
     case .pencil: grab = .draw; path = [p]; return
     case .pen: press(p, f); return
@@ -193,6 +193,12 @@ final class PointEditor: NSView {
 
   // MARK: Pen and pencil
 
+  /// A new shape goes where it begins: into the frame under the pointer, or on the page beside it.
+  private func settle(at p: CGPoint) {
+    guard tool == .pencil || (tool == .pen && node == nil && shape.net.points.isEmpty) else { return }
+    func holds(_ n: Node) -> Bool { let t = n.toPage; return n.p.type != "CANVAS" && abs(t.a * t.d - t.b * t.c) > 1e-12 && CGRect(origin: .zero, size: n.p.size ?? .zero).contains(p.applying(t.inverted())) }
+    guard !holds(home), let n = canvas.container(p), n !== home else { return }
+    home = n; if node == nil { load() } }
   private func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
     let hit = point(at: p); if xs.isEmpty { collect(without: []) }; closes = false
     if let q = hit, let k = from {

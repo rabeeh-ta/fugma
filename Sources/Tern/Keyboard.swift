@@ -32,9 +32,9 @@ extension NSWindow {
 }
 
 extension NSView {
-  /// A line around something large that has the keyboard, only when it got there by key.
+  /// A line around something large that has the keyboard, only when Tab brought it there.
   func outline(_ on: Bool) {
-    let show = on && NSApp.currentEvent?.type == .keyDown; guard show || (layer?.borderWidth ?? 0) > 0 else { return }
+    let e = NSApp.currentEvent, show = on && e?.type == .keyDown && e?.keyCode == 48; guard show || (layer?.borderWidth ?? 0) > 0 else { return }
     wantsLayer = true; effectiveAppearance.performAsCurrentDrawingAppearance { layer?.borderColor = UI.accent.cgColor }; layer?.borderWidth = show ? 2 : 0 }
 }
 
