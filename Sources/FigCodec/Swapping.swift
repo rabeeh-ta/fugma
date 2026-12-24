@@ -4,8 +4,6 @@ import CoreGraphics
 /// Replacing in many texts at once. Layers are looked at one after the other, their new lines are worked out on all cores,
 /// and what comes of it is written one after the other again, so the file is the same as if each had been done by itself.
 final class Swapping {
-  /// How many texts are worked out together. Few enough that stopping is quick and little memory is held.
-  static let step = 384
   /// A text to work out: its fields as they are, and the records they came from.
   struct Job { let node: Node, f: [String: Data], stamp: [(i: Int, edit: Data?)], spot: Spot? }
   struct Ready { let hits: Int, m: TextModel, why: String?, work: TextWork? }

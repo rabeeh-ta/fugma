@@ -113,7 +113,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    try mayChange(); let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try agree(s); try grown(s); if !unseen { try follow(s); modes.redress(s) } } } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
@@ -136,11 +136,11 @@ extension Scene {
     // With many copies, those nobody has open or remembers a layer of are built again only when they are drawn, as after the change itself.
     let many = s.hosts.count > 40, tied = many ? remembered() : []
     var old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
-    back.hosts = s.hosts; var all = Array(s.hosts.values)
+    back.hosts = s.hosts; var all = unseen ? [] : Array(s.hosts.values)
     if all.count > 300, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
     for h in all { let free = many && !tied.contains(ObjectIdentifier(h)) && held?(h) == false; try? refresh(h, free: free, own: s.records[h.index] != nil || component(of: h).map { s.records[$0] != nil } ?? true, &old) }
     if s.records.keys.contains(where: isPage) { findPages() }
-    modes.redress(s); return back
+    if !unseen { modes.redress(s) }; return back
   }
   /// Copies that some step still knows a layer inside of.
   func remembered() -> Set<ObjectIdentifier> {

@@ -367,6 +367,10 @@ public final class Scene {
   let steps = NSHashTable<Step>.weakObjects()
   /// Takes note of everything that changes while `recorded` runs.
   var recorder: Step?
+  /// The layers a step works on are its own and nobody looks at them, so nothing has to be drawn anew for it.
+  var unseen = false
+  /// A long replacement on a thread of its own, and the page that is in the window meanwhile.
+  public internal(set) var working: SwapWork?; weak var front: Node?
   let styles = StyleShelf()
   /// Layers that exist now. The largest page we know has about 100,000; a damaged file can ask for endless ones.
   public var made: Int { tally.value }; let tally = Tally(); static let most = 400_000

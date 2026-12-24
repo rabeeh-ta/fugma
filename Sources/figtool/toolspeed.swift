@@ -24,6 +24,12 @@ func toolSpeed(_ u: URL, _ a: [String]) throws {
     var go: [Double] = [], back: [Double] = [], m = Set<String>(), z = Set<String>()
     for _ in 0..<Int(a[2])! { try autoreleasepool { let ((step, r), x) = try timed { try e.sync { try s.swap(places, what) } }; go.append(x); m.insert(s.fingerprint() + "/\(r.layers)/\(r.refused.count)/\(r.loose)"); let (_, y) = timed { e.sync { _ = s.revert(step, e.archive); s.catchUp() } }; back.append(y); z.insert(s.fingerprint()) } }
     tell("replace", go, m); tell("  undo", back, z)
+    // The same beside the window, which asks for the document all the time. Then stopped halfway.
+    for halt in [false, true] { try autoreleasepool { let w = SwapWork(e, places, what), t0 = DispatchTime.now().uptimeNanoseconds; var waits: [Double] = [], refused = true; w.start {}
+      while w.end == nil { let (_, x) = timed { e.sync {} }; waits.append(x); if s.working != nil, (try? s.change([])) != nil { refused = false }; if halt, w.progress > places.count / 3 { w.stop() }; usleep(2000) }
+      let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6; waits.sort(); let line = String(format: "%.0f ms, the window waited %.1f ms at most, 99 of 100 times under %.1f ms", ms, waits.last ?? 0, waits.isEmpty ? 0 : waits[waits.count * 99 / 100])
+      switch w.end! { case .done(let step, let r): print("beside:", line, s.fingerprint() + "/\(r.layers)/\(r.refused.count)/\(r.loose)", refused ? "" : "FAILED: something else could change the design"); e.sync { _ = s.revert(step, e.archive); s.catchUp() }; print("  undo:", s.fingerprint())
+      case .stopped: print("stopped:", line, s.fingerprint()); case .failed(let x): print("FAILED:", x) } } }
   case "set":
     var best: (links: Int, page: Int, set: Node, id: UInt64)?
     for i in s.largestSets(12) { guard let c = s.climb(i) else { continue }; let p = try s.page(c.page); var n: Node? = p; for k in c.chain.reversed() where k != p.index { n = n?.children.first { $0.index == k } }
