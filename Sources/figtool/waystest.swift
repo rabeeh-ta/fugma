@@ -68,7 +68,7 @@ func waysTest(_ u: URL, _ v: URL, _ check: (String, Bool) -> Void) throws {
   let was = tell(p), (st, n) = try s.place(d, at: CGPoint(x: 700, y: 50), in: p); try agree("placed"); let k = n.children; check("in the file as gradients", k.count == 4 && k[0].p.fills?.first?.type == 1 && k[1].p.fills?.first?.type == 2 && k[1].p.strokes?.first?.type == 1)
   if let q = k.first?.p.fills?.first { let l = GradientLine(q); check("top to bottom", abs(l.from.y) < 0.01 && abs(l.to.y - 1) < 0.01 && abs(l.to.x - l.from.x) < 0.01); check("half as strong", abs((q.opacity ?? 1) - 0.5) < 0.01) }
   if k.count == 4 { let w = k[2], base = w.pageFrame.minY + (w.p.glyphs?.first?.position.y ?? 0); check("words sit on their line", w.p.type == "TEXT" && abs(base - 80) < 0.6 && abs(w.pageFrame.midX - 700) < 1); check("the next line lies below", abs(k[3].pageFrame.minY - w.pageFrame.minY - 20) < 0.6); check("they can be edited", try s.textModel(w).chars.count == 11) }
-  let end = tell(p); try s.export(from: g.archive, to: v); check("saved and opened again", try tell(Engine(v).scene.page(0)) == end); _ = s.revert(st); check("taken back", tell(p) == was)
+  let end = tell(p); try s.export(from: g.archive, to: v); check("saved and opened again", try { let w = try Engine(v); return try withExtendedLifetime(w) { try tell(w.scene.page(0)) } }() == end); _ = s.revert(st); check("taken back", tell(p) == was)
 }
 
 /// `siftspeed`: how long narrowing the list takes on every page.
