@@ -91,7 +91,7 @@ public final class Mover {
   private func sameLetters(_ a: Props, _ b: Props) -> Bool { let x = a.glyphs ?? [], y = b.glyphs ?? []; return x.count == y.count && zip(x, y).allSatisfy { $0.blob == $1.blob && near($0.position.x, $1.position.x) && near($0.position.y, $1.position.y) && near($0.size, $1.size) && $0.emoji == $1.emoji } && (a.decorations ?? []).count == (b.decorations ?? []).count && (a.styleTable?.count ?? 0) == 0 && (b.styleTable?.count ?? 0) == 0 }
   /// The outline alone, whatever its colour.
   private func sameShape(_ a: Props, _ b: Props) -> Bool {
-    guard a.type == b.type, near(a.size, b.size), same(a.radii, b.radii), near(a.strokeWeight ?? 0, b.strokeWeight ?? 0), a.strokeAlign == b.strokeAlign, a.strokeCap == b.strokeCap, a.strokeJoin == b.strokeJoin, a.sided == b.sided, same(a.sides, b.sides), same(a.dash, b.dash), same(a.arc, b.arc), a.smoothing == b.smoothing, near(a.geoScale ?? 1, b.geoScale ?? 1) else { return false }
+    guard a.type == b.type, near(a.size, b.size), same(a.radii, b.radii), near(a.strokeWeight ?? 0, b.strokeWeight ?? 0), a.strokeSide == b.strokeSide, a.strokeCap == b.strokeCap, a.strokeJoin == b.strokeJoin, a.sided == b.sided, same(a.sides, b.sides), same(a.dash, b.dash), same(a.arc, b.arc), a.smoothing == b.smoothing, near(a.geoScale ?? 1, b.geoScale ?? 1) else { return false }
     if a.type == "TEXT" { return sameLetters(a, b) }
     return Painter.boxes.contains(a.type ?? "") && a.type != "ELLIPSE" || same(a.fillGeo, b.fillGeo) && same(a.strokeGeo, b.strokeGeo) }
   /// The layer itself, apart from its place, its fading and what is in it.
@@ -109,7 +109,7 @@ public final class Mover {
     _ = pause?()
     let id = ObjectIdentifier(n); if !old, !alone, let r = tights[id] { return r }
     let box = CGRect(origin: .zero, size: p.size ?? .zero), has = !(p.strokes ?? []).filter({ $0.visible }).isEmpty, w = p.strokeWeight ?? 0; var out: CGFloat = 1
-    if has { out += p.type == "LINE" || p.type == "VECTOR" ? w * 5 : p.strokeAlign == 1 ? 0 : w }
+    if has { out += p.type == "LINE" || p.type == "VECTOR" ? w * 5 : p.strokeSide == 1 ? 0 : w }
     if p.type == "TEXT" { out += (p.glyphs?.map(\.size).max() ?? p.fontSize ?? 12) * 0.35 }
     if p.type == "VECTOR" || p.type == "BOOLEAN_OPERATION" { out += 2 }
     var r = box.insetBy(dx: -out, dy: -out)
@@ -153,7 +153,7 @@ public final class Mover {
     for f in p.fills ?? [] where f.visible && f.opacity > 0 { guard f.type == 0, Painter.blends[f.blend] == nil, f.color.count == 4 else { return nil }
       let a = f.color[3] * f.opacity, b = o.fill[3], s = a + b * (1 - a); if s > 0 { for i in 0..<3 { o.fill[i] = (f.color[i] * a + o.fill[i] * b * (1 - a)) / s } }; o.fill[3] = s }
     let l = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }; if !l.isEmpty, (p.strokeWeight ?? 0) > 0 {
-      guard l.count == 1, l[0].type == 0, Painter.blends[l[0].blend] == nil, p.strokeAlign == 1, p.sided != true, (p.dash ?? []).isEmpty, l[0].color.count == 4 else { return nil }
+      guard l.count == 1, l[0].type == 0, Painter.blends[l[0].blend] == nil, p.strokeSide == 1, p.sided != true, (p.dash ?? []).isEmpty, l[0].color.count == 4 else { return nil }
       o.edge = Array(l[0].color[0..<3]) + [l[0].color[3] * l[0].opacity]; o.thick = p.strokeWeight ?? 0 }
     // Nothing to see has the colour of what it turns into.
     return o }

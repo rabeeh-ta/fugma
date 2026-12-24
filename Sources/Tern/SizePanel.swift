@@ -59,7 +59,7 @@ extension Editor {
   /// Where the stroke goes and its dashes, under its width.
   func strokeRows(_ l: [Node]) -> [NSView] {
     guard l.allSatisfy({ $0.isBox || ($0.p.type == "LINE" || $0.isShape) && !$0.insideInstance }) else { return [] }; var out: [NSView] = []
-    if l.allSatisfy({ $0.p.type != "LINE" }) { let s = Segmented([.init("Inside"), .init("Centre"), .init("Outside")], index: same(l) { Int($0.p.strokeAlign ?? 1) }.flatMap { [1, 0, 2].firstIndex(of: $0) }, help: "Where the stroke goes"); s.pick = { [weak self] i in self?.change { _ in [.look(.side([1, 0, 2][i]))] } }; out.append(s) }
+    if l.allSatisfy({ $0.p.type != "LINE" }) { let s = Segmented([.init("Inside"), .init("Centre"), .init("Outside")], index: same(l) { Int($0.p.strokeSide ?? 1) }.flatMap { [1, 0, 2].firstIndex(of: $0) }, help: "Where the stroke goes"); if l.contains(where: \.p.centred) { s.isEnabled = false; s.toolTip = Refusal.centred.message }; s.pick = { [weak self] i in self?.change { _ in [.look(.side([1, 0, 2][i]))] } }; out.append(s) }
     let d = same(l) { $0.p.dash ?? [] }
     if let d, d.count > 2 {
       let f = Field(icon: "line.horizontal.3", numeric: false, help: "Lengths of dashes and gaps"); f.value = d.map { Field.text(Double($0)) }.joined(separator: ", ")

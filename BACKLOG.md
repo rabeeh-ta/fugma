@@ -130,7 +130,7 @@ Added 23 December 2026. Taken from what two real designs were built with, most u
 - [x] Compare noise, texture, glass, brushes and repeats with Figma side by side, and fit them to its pictures
 - [x] Brushes join up where a closed shape starts and ends
 - [ ] Compare brush lines on closed shapes with Figma: where its brush starts and how it meets itself
-- [ ] Brush and hand-drawn lines are always centred in Figma; ours also allow Inside and Outside
+- [x] Brush and hand-drawn lines are always centred, like in Figma
 - [ ] Animation tracks (one design has 137)
 - [ ] The way back: a file saved here opens in Figma with everything intact
 

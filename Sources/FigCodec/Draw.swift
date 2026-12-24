@@ -29,7 +29,7 @@ public final class Painter {
   func path(_ blob: Int) -> CGPath? {
     if let p = desk.paths[blob] { return p }
     if let p = stores.path(blob) { if job.fetch != nil { desk.paths[blob] = p }; return p }
-    guard blob >= 0 else { return nil }
+    guard blob >= 0 else { return scene.centres.path(blob) }
     let old = blob < scene.doc.blobs.count, out = CGMutablePath()
     guard let own = old ? scene.doc.message : scene.doc.blobRecord(blob) else { return nil }
     let range = old ? scene.doc.blobs[blob] : 0..<own.count

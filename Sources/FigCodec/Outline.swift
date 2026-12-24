@@ -49,7 +49,7 @@ extension Painter {
 
   /// Border of a box without a stored outline.
   func border(_ n: Node) -> (path: CGPath, inside: Bool, outside: Bool)? {
-    let p = n.p, b = box(n), align = p.strokeAlign ?? 1, f = CGRect(origin: .zero, size: p.size ?? .zero)
+    let p = n.p, b = box(n), align = p.strokeSide ?? 1, f = CGRect(origin: .zero, size: p.size ?? .zero)
     if p.sided == true, let s = p.sides, p.type != "ELLIPSE" {
       let w = s.map { $0.isNaN ? 0 : max($0, 0) }; guard w.contains(where: { $0 > 0 }) else { return nil }
       func grown(_ k: CGFloat) -> CGPath {   // positive grows, negative shrinks

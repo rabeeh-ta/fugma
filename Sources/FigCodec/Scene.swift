@@ -349,6 +349,7 @@ public final class Scene {
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
   var brushes: [GUID: Rough.Brush] = [:]
+  let centres = CentredLines()
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
