@@ -38,6 +38,6 @@ extension Driver {
     case "expect": let t = w.dropFirst().joined(separator: " "); log += log.split(separator: "\n").suffix(3).contains { $0.contains(t) } ? "ok: \(t)\n" : "FAILED: \(t)\n"; return 0.02
     case "hear": log += hear(w.count > 1); return 0.02
     case "holder": log += holder(); return 0.02
-    default: return nil }
+    default: return overlays(w) }
   }
 }
