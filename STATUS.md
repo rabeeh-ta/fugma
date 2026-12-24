@@ -20,7 +20,7 @@
 3. ⬜ **Nothing selected:** page color, styles with a plus, export. Nothing else.
 4. 🔨 **Left side:** rail with File, Assets, Variables; pages; layers with "collapse all".
 5. ⬜ **Color picker:** order of tabs and buttons.
-6. 🔨 **Menus and shortcuts:** `handover/MENUS.md`.
+6. 🔨 **Menus, shortcuts and the Variables window:** `handover/MENUS.md`. The menus and shortcuts follow Figma now, the Variables window mostly not.
 7. ⬜ **One small settings window beside the right panel.** Figma opens type settings, effects and stroke settings there; ours unfold in the panel. Four of the five parts below need it.
 8. ⬜ **The finished parts, compared with Figma:** text, effects and images, export and inspect, prototype and Play, pen tools. Line by line in `handover/PARTS.md`.
 9. ⬜ **Start screen** like Figma's.
@@ -49,6 +49,7 @@ After each: build, all tests, by hand, update this file.
 | Lock aspect ratio beside W and H, Clip content, blend mode of a layer | 🧪 |
 | Styles through a button in each section, no group of their own | 🧪 |
 | Figma's words everywhere | 🧪 unsure ones are marked in `handover/WORDS.md` |
+| Menu bar, right-click menus and shortcuts in Figma's order and words | 🧪 the exact order was not seen in Figma yet |
 | Neutral grays, Figma's blue | ✅ dark; ⬜ light |
 
 ### Working in a design
@@ -82,6 +83,8 @@ After each: build, all tests, by hand, update this file.
 ## Known faults and gaps
 
 - Changing a font on the fullest page takes several seconds; replacing words in the whole 255 MB design about 25.
+- Undo inside a filled slot after another page was open is not tested.
+- The app keeps no unpacked copy of a design when less than 4 GB of disk is free; opening it again is slower then.
 - Slots and spacing in scaled copies are refused.
 - Hug, Fill and Fixed can't be changed on layers inside a copy.
 - Double-click on a frame's name zooms to it; Figma renames it there.

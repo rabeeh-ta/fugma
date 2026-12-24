@@ -8,16 +8,11 @@ This list comes from reading the code, not from a screen. "check" marks lines wh
 
 | What | Where in the code | Why it is still there, what to do |
 |---|---|---|
-| Button that flips the variable mode of the page (Light, Dark), with an arrow | second line of the file head, `ModeSwitch.bar`, `FileHead` | not begun; Actions already reaches the variable modes |
 | Button to search the whole file | file head, `FileHead` | not begun; Figma has a Find entry in the left rail, check |
-| Word "Edited" | file head, `Editor.edited` | not begun; tab already shows a dot |
-| Previous and next page, fold | head of the page list, `PageList` | not begun; the keys Page Up and Page Down stay |
+| Fold button of the page list | head of the page list, `PageList` | out of view now, together with the page arrows; Page Up and Page Down stay. Folding has no other way in yet: add it to Actions |
 | Field "Find" above the layers | `main.swift` layout, `search` | not begun; Figma searches from one place |
 | Number and filter button beside "Layers" | `main.swift` layout, `count` and `hands.sieve` | not begun; put collapse all there instead |
 | Tabs Layers, Components, Styles | `Browser.mode` | not begun; Figma has a rail with File, Assets, Variables |
-| Help text with nothing selected | `NewDesign.swift`, `showSizes`, `empty` | not begun |
-| Button "Add a screen" on an empty page | `NewDesign.swift`, `makeSizes` | Figma shows a list of sizes only while the Frame tool is chosen |
-| Sentence under the kind of layer | `Editor.note`: `fill`, `fillMany`, `limit` | not begun; the greyed fields say it, a tooltip can explain |
 | Go to the file's folder name | second line of the file head | stands where Figma shows the project; harmless, check |
 | Annotations, Dev status, Variables as groups of the design panel | `ExtrasPanel`, `HandoffPanel`, `VariableSets` | Figma shows annotations and status in Dev Mode, check |
 | Scale group while the Scale tool is off | `scaler.show()` | should only show with the Scale tool, check |
