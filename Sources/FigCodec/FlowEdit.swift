@@ -55,7 +55,7 @@ extension Scene {
     case .direction, .start, .grid: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack ?? 0 > 3 { throw Refusal(message: "Auto layout works on frames") }
     case .span, .cellSide: if let o = obstacle(n) { throw o }; guard seated(n), n.parent?.isGrid == true else { throw Refusal(message: "This layer doesn't stand in a grid") }
     case .columns, .rows, .track, .gridGap: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.isGrid else { throw Refusal(message: "This frame has no rows and columns") }
-    case .pads where n.isGrid, .borders where n.isGrid: if n.p.type == "INSTANCE" { throw Refusal.instance }
+    case .pads where n.isGrid, .borders where n.isGrid, .reversed where n.isGrid: if n.p.type == "INSTANCE" { throw Refusal.instance }
     default: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal(message: "This frame has no auto layout") } }
   }
   /// Writes the fields of one change and reads the layer's values back.
