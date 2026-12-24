@@ -24,7 +24,7 @@ extension Scene {
   /// What a copy's record says about the copy itself. Everything else on it repeats the component.
   static let placed: Set<String> = ["guid", "phase", "parentIndex", "type", "name", "visible", "transform", "size", "symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "componentPropRefs", "overrideKey",
     "parameterConsumptionMap", "propsAreBubbled", "stackChildPrimaryGrow", "stackChildAlignSelf", "stackPositioning", "horizontalConstraint", "verticalConstraint", "mask", "locked", "editInfo", "pluginData", "pluginRelaunchData", "annotations",
-    "minSize", "maxSize", "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename"]
+    "minSize", "maxSize", "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename", "scrollBehavior"]
   /// What only a main component has.
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
     "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "libraryMoveHistory", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
