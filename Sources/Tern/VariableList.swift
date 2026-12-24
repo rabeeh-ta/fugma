@@ -40,7 +40,8 @@ final class VariableList: NSView {
   override func draw(_ r: NSRect) {}
   @objc private func slid() { head.offset = scroll.contentView.bounds.minX }
 
-  func start() { window?.makeFirstResponder(find); load() }
+  /// Fields hand the keyboard to the table while the list is open, so that Delete never means a layer.
+  func start() { Field.returnFocus = table; window?.makeFirstResponder(find); load() }
   func reload() { if loading { stale = true } else { load() } }
   /// Read away from the main thread, a few at a time.
   private func load() {

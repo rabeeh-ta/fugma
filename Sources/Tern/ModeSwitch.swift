@@ -117,5 +117,5 @@ final class ModeBoard: NSObject {
     v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]; root.addSubview(v); list = v; v.start() }
   /// Opens the list at one variable, ready to be renamed.
   func show(variable g: GUID) { if list == nil { variables() }; list?.point(at: g) }
-  func closeList() { guard let v = list else { return }; list = nil; Popup.current?.close(); v.removeFromSuperview(); if editor.canvas.window != nil { editor.window.makeFirstResponder(editor.canvas) } }
+  func closeList() { guard let v = list else { return }; list = nil; Field.returnFocus = editor.canvas; Popup.current?.close(); v.removeFromSuperview(); if editor.canvas.window != nil { editor.window.makeFirstResponder(editor.canvas) } }
 }
