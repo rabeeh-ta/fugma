@@ -180,6 +180,10 @@ extension Scene {
     let b = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(root, key), "type": ty.d, "name": nm.d, "visible": Data([0]), "opacity": one.d, "transform": matrix(.identity), "internalOnly": Data([1])])
     listRecords([insert(b, Head(guid: id, parent: root, order: key, type: type, name: "Internal Only Canvas"), s)]); return id
   }
+  /// One packed record as this file would write it, with the pictures it needs. Only while a step is recorded.
+  func unpacked(_ c: Parcel, _ a: Archive) throws -> Data {
+    guard let s = recorder, let l = c.layers.first else { throw Refusal(message: "That couldn't be read") }
+    let d = try Unpacker(c, self, s).unpack(l.bytes); for (n, d) in c.images { addImage(n, d, s, a) }; return d }
   /// Pastes layers from another file. `place` is where each layer goes on the page.
   public func paste(_ c: Parcel, into p: Node, above: Node?, _ a: Archive, place: (CGAffineTransform) -> CGAffineTransform) throws -> (Step, [Node]) {
     if let o = obstacle(into: p) { throw o }

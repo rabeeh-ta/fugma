@@ -116,15 +116,20 @@ extension Scene {
         m.raw[to] = try rewrite("NodeChange", old, ch); m.styles[to] = look; if !mine { m.fresh.insert(to); for i in r where m.ids[i] == k { m.ids[i] = to } } }
       return
     }
-    let line = m.base.decoration, color = m.base.color, was = m.base.link
-    for k in Self.textFields { m.layer[k] = .some(v[k]) }; m.layer["textTracking"] = .some(track); m.layer["styleIdForText"] = id
-    m.shared = v; m.sharedID = id; m.sharesStyle = true; m.unlinked.formUnion(Self.textVariables)
+    let line = m.base.decoration
+    try clothe(&m, v, id, track: track)
+    // A line under the whole text was the layer's own, not the old style's.
+    if line != 0, v["textDecoration"] == nil { _ = try adorn(&m, nil, .decoration(line)) }
+  }
+  /// Sets a whole text with these values, and with a link to the shared style they are from, if any.
+  func clothe(_ m: inout TextModel, _ v: [String: Data], _ id: Data?, track: Data?) throws {
+    let color = m.base.color, was = m.base.link
+    for k in Self.textFields { m.layer[k] = .some(v[k]) }; m.layer["textTracking"] = .some(track); m.layer["styleIdForText"] = .some(id)
+    m.shared = id == nil ? [:] : v; m.sharedID = id; m.sharesStyle = id != nil; m.unlinked.formUnion(Self.textVariables)
     m.base = TextStyle(); m.base.color = color; m.base.link = was; try apply(v, to: &m.base)
     func float(_ k: String) throws -> CGFloat? { try v[k].map { try read($0) { try $0.float() } } }
     m.paragraphGap = try float("paragraphSpacing") ?? 0; m.indent = try float("paragraphIndent") ?? 0; m.listGap = try float("listSpacing"); let trim = try v["leadingTrim"].map { try read($0) { try $0.varuint() } } ?? 0; m.snug = trim == 1; m.trims = trim > 1
     for (k, raw) in m.raw { let new = try bare(raw, over: id), f = try fields("NodeChange", new); var look = m.base; look.color = m.styles[k]?.color; look.link = nil; try apply(try settled(f).merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &look); m.raw[k] = new; m.styles[k] = look }
-    // A line under the whole text was the layer's own, not the old style's.
-    if line != 0, v["textDecoration"] == nil { _ = try adorn(&m, nil, .decoration(line)) }
   }
   /// Leaves the shared text style. The text keeps looking as it does.
   public func leave(_ m: inout TextModel) throws {
@@ -133,7 +138,7 @@ extension Scene {
     for (k, raw) in m.raw { let f = try fields("NodeChange", raw); if f["styleIdForText"] == id, flag(f["isOverrideOverTextStyle"]) { m.raw[k] = try rewrite("NodeChange", raw, ["styleIdForText": nil as Data?, "isOverrideOverTextStyle": nil as Data?]) } }
   }
   /// Writes fields of a layer that nothing has to be worked out from, wherever they belong, and reads the layer back.
-  private func place(_ n: Node, _ ch: [String: Data?], _ s: Step) throws {
+  func place(_ n: Node, _ ch: [String: Data?], _ s: Step) throws {
     note(n, s); let shape = ch.keys.contains("strokePaints") && Painter.boxes.contains(n.p.type ?? "") ? ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?] : [:]
     if n.insideInstance {
       let at = try spot(n); try relist(at.host.index) { a, b in try set(&a, at.path, ch); if !shape.isEmpty { try set(&b, at.path, shape) } }; try renew(at.host)
@@ -149,7 +154,7 @@ extension Scene {
     var m = try textModel(n); try wear(&m, nil, st); try fit(n, m, s)
   }
   /// Writes text whose look changed, and arranges the frame around it again.
-  private func fit(_ n: Node, _ m: TextModel, _ s: Step) throws {
+  func fit(_ n: Node, _ m: TextModel, _ s: Step) throws {
     if let f = m.missingFonts.first { throw Refusal(message: "\(f) isn't on this Mac") }; if m.hasLists || m.trims { throw Refusal(message: "This text can't be laid out here yet") }
     func go() throws { note(n, s); do { try write(n, m) } catch let r as Refusal { throw r } catch { throw Refusal(message: "This text couldn't be changed") } }
     if let p = n.parent, !n.insideInstance { try fitted(p, s, go) } else { try go() }
@@ -164,7 +169,7 @@ extension Scene {
       if slot == .text { var m = try textModel(n); if m.sharesStyle { try leave(&m); try fit(n, m, s) } else { try place(n, [slot.link: none], s) }; continue }
       let field = slot.kind == .effect ? "effects" : "fillPaints", kept: Data? = try st.flatMap { try own($0)[field] }
       try place(n, [slot.link: none, slot.values: kept ?? f[slot.values] ?? Data([0])], s) } } }
-  private func nobody() throws -> Data { try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) }
+  func nobody() throws -> Data { try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) }
 
   // MARK: Making, changing and deleting styles
   /// Makes a style from what a layer has, and gives it to that layer.
