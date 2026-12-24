@@ -320,13 +320,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func open(_ u: URL) { browser.open(u) }
   func load(_ i: Int, _ view: LastView? = nil) {
     guard let e = engine, let s = browser.session, i < e.scene.pages.count else { return }
+    s.places.leave(self, s, to: e.scene.pages[i])
     e.dropBackground(); s.library?.thumbs?.forget(); complete = false; s.complete = false; pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
     guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); e.scene.loosenSteps(); return try e.scene.emptyPage(i) }) else { return }
     window.makeFirstResponder(canvas)
     canvas.page = page; s.page = page; s.pageIndex = i; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
-    var left = ids.count, placed = view != nil
-    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY); canvas.arrange() } }          // an empty page has nothing to wait for
+    let known = view == nil && s.places.come(self, s, page.index)     // back on a page: where it was left
+    var left = ids.count, placed = view != nil || known
+    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil && !known { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY); canvas.arrange() } }          // an empty page has nothing to wait for
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
       // A damaged layer can lie absurdly far away. It should not decide what is shown first.
@@ -404,7 +406,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     }
   }
   func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.stringValue = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%" }
-  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); load(i, view) }
+  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); canvas.show(preview: nil); load(i, view) }
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
   // Editing
