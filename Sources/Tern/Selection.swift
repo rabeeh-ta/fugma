@@ -47,7 +47,7 @@ extension Editor {
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s)
-    } catch let r as Refusal { say(r) } catch { if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).runModal() } }
+    } catch let r as Refusal { say(r) } catch { if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
   }
   /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
   func remember(_ s: Step, _ name: String? = nil) {

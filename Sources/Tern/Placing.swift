@@ -26,7 +26,7 @@ extension Editor {
   func place(_ l: [Outside], at p: CGPoint, in parent: Node) { read(l) { [weak self] ready in self?.act { g in let r = try g.scene.place(ready, at: p, in: parent, g.archive); return (r.0, r.1) } } }
   func fill(_ l: [Node], _ list: PaintList, _ i: Int?, from o: Outside) { read([o]) { [weak self] ready in self?.act { g in (try g.scene.fill(l, with: ready[0], list, at: i, g.archive), l) } } }
 
-  private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds; p.allowsMultipleSelection = many; return p.runModal() == .OK ? p.urls : [] }
+  private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds; p.allowsMultipleSelection = many; return p.ask() == .OK ? p.urls : [] }
   /// Another picture for one of the paints.
   func choosePicture(_ n: Node, _ list: PaintList, _ i: Int) { if let u = ask(many: false).first { let l = picked.contains { $0 === n } ? picked : [n]; work.open = (list, i); fill(l, list, i, from: .file(u)) } }
   @objc func placeImages() { let l = ask(many: true); if !l.isEmpty { placeInView(l.map { .file($0) }) } }

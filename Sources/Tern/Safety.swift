@@ -58,11 +58,11 @@ final class Safety {
     let a = NSAlert(), one = l.count == 1; a.messageText = one ? "“\(l[0])” has changes you haven’t \(own ? "saved" : "exported")" : "\(l.count) designs have changes you haven’t \(own ? "saved" : "exported")"
     a.informativeText = (one ? "" : l.joined(separator: "\n") + "\n\n") + "\(appName) can save them and offer them when you open \(one ? "the design" : "them") again." + (own ? "" : " The original file is never changed.")
     if own, one { a.informativeText = "Save them now, or \(appName) can offer them when you open the design again."; for (t, _) in [("Save", 0), ("Cancel", 1), ("Keep for Next Time", 2)] { a.addButton(withTitle: t) }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
-      switch a.runModal().rawValue { case 1000: return .export; case 1002: return .keep; case 1003: return .delete; default: return .stay } }
+      switch a.ask().rawValue { case 1000: return .export; case 1002: return .keep; case 1003: return .delete; default: return .stay } }
     a.addButton(withTitle: own ? "Keep for Next Time" : "Save for Next Time"); a.addButton(withTitle: "Cancel"); if !quit { a.addButton(withTitle: "Export…") }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
-    switch a.runModal() { case .alertFirstButtonReturn: return .keep; case .alertSecondButtonReturn: return .stay; case .alertThirdButtonReturn: return quit ? .delete : .export; case .init(rawValue: 1003): return .delete; default: return .stay }
+    switch a.ask() { case .alertFirstButtonReturn: return .keep; case .alertSecondButtonReturn: return .stay; case .alertThirdButtonReturn: return quit ? .delete : .export; case .init(rawValue: 1003): return .delete; default: return .stay }
   }
-  static func sayNotKept(_ name: String) { let a = NSAlert(); a.messageText = "The changes to “\(name)” couldn’t be saved"; a.informativeText = "It is still open and nothing is lost. Export it to keep your changes."; a.runModal() }
+  static func sayNotKept(_ name: String) { let a = NSAlert(); a.messageText = "The changes to “\(name)” couldn’t be saved"; a.informativeText = "It is still open and nothing is lost. Export it to keep your changes."; a.ask() }
 
   /// Looks for work left by a crash. Called once a design is on screen.
   func offer(_ s: Session, _ g: Engine) {
@@ -78,11 +78,11 @@ final class Safety {
     if f.fits || f.follows {
       a.messageText = "Bring back your changes to “\(s.title)”?"; a.informativeText = (f.kept ? "You saved them for next time." : "\(appName) closed before they were \(s.own ? "saved" : "exported").") + " The last change was \(when)" + (f.follows ? "." : ", and \(many) changed.")
       a.addButton(withTitle: "Bring Back"); a.addButton(withTitle: "Not Now"); a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
-      switch a.runModal() { case .alertFirstButtonReturn: if f.follows, let u = f.original { earlier(u, f, s, g) } else { restore(f, s, g) }; case .alertThirdButtonReturn: drop(f); default: later.insert(f.file) }; return }
+      switch a.ask() { case .alertFirstButtonReturn: if f.follows, let u = f.original { earlier(u, f, s, g) } else { restore(f, s, g) }; case .alertThirdButtonReturn: drop(f); default: later.insert(f.file) }; return }
     a.messageText = "“\(s.title)” is a different version now"; let old = f.original
     a.informativeText = "You changed \(many) \(when), but the file has been replaced since. Your changes don’t fit the new version, so \(appName) has left it as it is." + (old == nil ? "\n\nThey are kept in case the earlier version comes back." : "\n\nThe version you worked on is still here, and you can open it with your changes.")
     if old != nil { a.addButton(withTitle: "Open Earlier Version") }; a.addButton(withTitle: "Use New Version"); a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
-    let r = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (old == nil ? 1 : 0)
+    let r = a.ask().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (old == nil ? 1 : 0)
     if r == 2 { drop(f) } else if r == 0, let old { earlier(old, f, s, g) } else { later.insert(f.file) }
   }
   private func drop(_ f: SavedWork.Found) { queue.async { SavedWork.delete(f.file) } }
@@ -93,7 +93,7 @@ final class Safety {
       if f.follows { s.savedAs = f.info.saved; s.exported = true; e.exported = true }; if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g) }
       e.unsaved = true; e.window.isDocumentEdited = true; e.showStatus()
       if let v = e.root { Toast.show(old && !f.follows ? "This is the earlier version, with your changes" : "Your changes are back", .done, in: v) }
-    } catch { later.insert(f.file); let a = NSAlert(); a.messageText = "Your changes couldn’t be brought back"; a.informativeText = "The design is as it was, and the changes are still kept."; a.runModal() }
+    } catch { later.insert(f.file); let a = NSAlert(); a.messageText = "Your changes couldn’t be brought back"; a.informativeText = "The design is as it was, and the changes are still kept."; a.ask() }
   }
   /// Opens Tern's own copy of the version the work was made on.
   private func earlier(_ u: URL, _ f: SavedWork.Found, _ s: Session, _ g: Engine) {
