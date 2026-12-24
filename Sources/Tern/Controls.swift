@@ -22,9 +22,11 @@ class Control: NSControl {
   override var canBecomeKeyView: Bool { isEnabled && acceptsFirstResponder && window != nil && !isHiddenOrHasHiddenAncestor }
   override func updateTrackingAreas() {
     trackingAreas.forEach(removeTrackingArea)
-    addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas()
+    addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self)); super.updateTrackingAreas()
   }
-  override func mouseEntered(with e: NSEvent) { hovering = isEnabled; Tooltip.schedule(tip, for: bounds, in: self) }
+  override func mouseEntered(with e: NSEvent) { guard !isCovered else { return }; hovering = isEnabled; Tooltip.schedule(tip, for: bounds, in: self) }
+  /// Another window of the app, such as a menu or a settings window, lies over this place.
+  var isCovered: Bool { guard let w = window, w.isVisible, let l = w.childWindows, !l.isEmpty else { return false }; let p = NSEvent.mouseLocation; return l.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(p) } }
   override func mouseExited(with e: NSEvent) { hovering = false; Tooltip.hide() }
   override func mouseDragged(with e: NSEvent) { openMenu?.track(NSEvent.mouseLocation, release: false) }
   override func mouseUp(with e: NSEvent) { openMenu?.track(NSEvent.mouseLocation, release: true) }
@@ -65,6 +67,8 @@ final class Button: Control {
   var chosen = false { didSet { needsDisplay = true; if toggles { setAccessibilityValue(chosen ? 1 : 0) } } }
   /// Flips `chosen` on each press, before `run`.
   var toggles = false { didSet { setAccessibilityRole(toggles ? .checkBox : .button); setAccessibilitySubrole(toggles ? .toggle : nil); setAccessibilityValue(toggles ? (chosen ? 1 : 0) : nil) } }
+  /// The one that is chosen among its neighbors, on a gray tile.
+  var lies = false { didSet { needsDisplay = true } }
   /// Shows the active tool as a filled square instead of a tinted one.
   var fills = false
   /// One of several gray cells next to each other, such as those that align. Which of its ends are round.
@@ -99,7 +103,7 @@ final class Button: Control {
       (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand).setFill(); shape(focused ? 2 : 0, rad).fill(); if focused { ring(rad) }
     case .secondary: if on { box(pressed || hovering ? UI.tintDown : UI.tint, UI.accent.withAlphaComponent(0.5), focus: focused, radius: rad) }
       else { box(pressed ? UI.raisedDown : hovering ? UI.raised : .clear, UI.line, focus: focused, radius: rad) }
-    case .ghost: if on, fills { (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand).setFill(); shape(focused ? 2 : 0, rad).fill(); if focused { ring(rad) } } else if on { box(pressed || hovering ? UI.tintDown : UI.tint, nil, focus: focused, radius: rad) } else if hovering || pressed || focused { box(pressed ? UI.raisedDown : hovering ? UI.raisedHover : .clear, nil, focus: focused, radius: rad) } }
+    case .ghost: if on, fills { (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand).setFill(); shape(focused ? 2 : 0, rad).fill(); if focused { ring(rad) } } else if on { box(pressed || hovering ? UI.tintDown : UI.tint, nil, focus: focused, radius: rad) } else if hovering || pressed || focused || lies { box(pressed ? UI.raisedDown : hovering ? UI.raisedHover : lies ? UI.raised : .clear, nil, focus: focused, radius: rad) } }
     let c = style == .primary || on && fills ? UI.onAccent : on ? UI.accent : isOn || hovering ? UI.ink : UI.faint
     let im = icon.flatMap { symbol($0, fills ? 17.5 : size == .large ? 15 : 12, c) }
     if title.isEmpty { im?.paint(in: bounds); return }
@@ -312,11 +316,12 @@ final class Field: Control, NSTextFieldDelegate {
     if !bare { box(pressed ? UI.fieldDown : UI.field, hovering || pressed ? UI.line : nil, focus: live) } else if live { ring() }
     cover(); if let n = icon { symbol(n, 12, pressed ? UI.accent : UI.dim)?.paint(in: NSRect(x: 0, y: 0, width: 24, height: bounds.height)) }
     // The unit stands right behind the number, and goes while it is typed over.
-    if !suffix.isEmpty, !editing, !isMixed, !named, !input.stringValue.isEmpty { let x = input.frame.minX + 2 + width(input.stringValue, UI.font()); write(suffix, UI.font(), input.textColor ?? UI.ink, in: NSRect(x: x, y: 0, width: max(0, bounds.width - x - (tailed ? 22 : 4)), height: bounds.height)) }
+    if bare, suffix == "%", !named { write(suffix, UI.font(), UI.dim, in: NSRect(x: bounds.width - 20, y: 0, width: 12, height: bounds.height), .right) }
+    else if !suffix.isEmpty, !editing, !isMixed, !named, !input.stringValue.isEmpty { let x = input.frame.minX + 2 + width(input.stringValue, UI.font()); write(suffix, UI.font(), input.textColor ?? UI.ink, in: NSRect(x: x, y: 0, width: max(0, bounds.width - x - (tailed ? 22 : 4)), height: bounds.height)) }
     if options != nil { if open || (hovering && isEnabled) { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol("chevron.down", 7, UI.dim)?.paint(in: arrow) }
     else if tailed { if open || hovering { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol(variable?.name == nil ? "hexagon" : hovering ? "tern.detach" : "hexagon.fill", 10, variable?.name == nil || hovering ? UI.dim : UI.accent)?.paint(in: arrow) }
     if named, let n = variable?.name { let q = chip, p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); (open ? UI.fieldDown : UI.panel).setFill(); p.fill(); UI.line.setStroke(); p.stroke(); write(ColourTag.fit(n, q.width - 8) { self.width($0, UI.font()) }, UI.font(), UI.ink, in: q.insetBy(dx: 4, dy: 0)) }
-    else if !editing, let n = aside { let x = input.frame.minX + width(input.stringValue + suffix, UI.font()) + 8, end = bounds.width - (tailed ? 24 : 8); if end - x > 14 { write(n, UI.font(11), UI.dim, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
+    else if !editing, let n = aside { let x = input.frame.minX + width(input.stringValue + suffix, UI.font()) + 8, end = bounds.width - (tailed ? 24 : 8); if end - x >= width(n, UI.font(11)) { write(n, UI.font(11), UI.dim, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
   }
   /// The whole label can be dragged, however long its word is.
   private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0

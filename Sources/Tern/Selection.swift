@@ -234,7 +234,7 @@ extension Editor {
     if same { rows = styleRow(l, list) ?? ps.enumerated().reversed().map { paintRow(first, list, $0, $1) } }
     else { let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows = [t] }
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
-      rows += strokeGroup(l, strokeRows(l))
+      rows += strokeGroup(l)
     }
     let g = Group(title, rows, accessory: styling(list == .fills ? .fill : .stroke, plus)); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
   }

@@ -103,7 +103,7 @@ final class Hands {
     f.pick = { [weak self] c in self?.paintPage(c, nil) }; f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.paintPage(nil, CGFloat(v) / 100) } }
     f.commit = { [weak self] c in self?.paintPage(c, c.alphaComponent) }; f.preview = { [weak self] c in self?.paintPage(c, c.alphaComponent, live: true) }; return f }()
   private lazy var groundEye = Button("", icon: "eye", .ghost, help: "Show or hide the page color") { [weak self] in guard let self, let p = editor.canvas.page, let g = editor.engine else { return }; let c = g.sync { g.scene.pageColor(p) }; paintPage(nil, nil, shown: !c.shown) }
-  private(set) lazy var pageRow: NSStackView = { let t = label("Page color", 11), row = NSStackView(views: [ground, groundEye]); row.spacing = 6; row.distribution = .fill; let v = NSStackView(views: [t, row]); v.orientation = .vertical; v.alignment = .leading; v.spacing = 6; row.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true; return v }()
+  private(set) lazy var pageRow: NSStackView = { let row = NSStackView(views: [ground, groundEye]); row.spacing = 4; row.distribution = .fill; ground.setContentHuggingPriority(.init(1), for: .horizontal); groundEye.widthAnchor.constraint(equalToConstant: 24).isActive = true; return row }()
   func showPage() {
     guard editor.canvas.selected == nil, let p = editor.canvas.page, let g = editor.engine else { pageRow.isHidden = true; return }
     // While something is drawn the document may be busy; the colour that shows is right already then.

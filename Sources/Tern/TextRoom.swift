@@ -1,35 +1,36 @@
 import AppKit
 import FigCodec
 
-/// Room between paragraphs, first lines and list items, and what can be varied in the font.
-final class TextRoom: NSStackView {
-  private let send: (TextChange) -> Void, on: Bool, styles: Bool
-  private let gap = Field(icon: "text.append", range: 0...1000, help: "Paragraph spacing"), first = Field(icon: "increase.indent", range: 0...1000, help: "Paragraph indent"), items = Field(icon: "list.dash", range: 0...1000, help: "List spacing")
-  private var bars: [AxisBar] = [], shape = "", group: Group?
+/// Room between paragraphs, first lines and list items, and what can be varied in the font. Its rows stand beside those of `TextTools`.
+final class TextRoom {
+  private let send: (TextChange) -> Void, on: Bool
+  private let gap = Field("", range: 0...1000, help: "Paragraph spacing"), first = Field("", range: 0...1000, help: "Paragraph indent"), items = Field("", range: 0...1000, help: "List spacing")
+  private(set) lazy var gaps = Setting("Paragraph spacing", gap, wide: 72)
+  private(set) lazy var indents = Setting("Paragraph indent", first, wide: 72)
+  private(set) lazy var lists = Setting("List spacing", items, wide: 72)
+  private var bars: [AxisBar] = [], shape = ""
   init(on: Bool, styles: Bool, _ f: @escaping (TextChange) -> Void) {
-    send = f; self.on = on; self.styles = styles; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+    send = f; self.on = on
     func wire(_ v: Field, _ c: @escaping (CGFloat) -> TextChange) { v.commit = { if let n = Double($0) { f(c(CGFloat(n))) } }; v.scrubbed = { f(c(CGFloat($0))) }; v.isEnabled = on }
     wire(gap) { .paragraphGap($0) }; wire(first) { .firstLine($0) }; wire(items) { .listGap($0) }
     if !styles { gap.codes = Bound.paragraphGap; first.codes = Bound.indent } }
-  required init?(coder: NSCoder) { nil }
+  var axes: [NSView] { bars }
+  /// Under one another in the panel, for a shared style.
+  var inline: [NSView] { [gaps, indents] + bars }
   func show(_ m: TextModel, _ r: Range<Int>?) {
     gap.value = Field.text(Double(m.paragraphGap)); first.value = Field.text(Double(m.indent)); items.value = Field.text(Double(m.listRoom))
-    let looks = m.looks(r), one = looks.allSatisfy { $0.fontName == looks[0].fontName }, axes = one && on ? Fonts.axes(looks[0]) : []
-    let now = axes.map { "\($0.tag)" }.joined(separator: " ") + (m.hasList ? "l" : "")
-    if now != shape || group == nil {
-      shape = now; group?.removeFromSuperview(); bars = axes.map { a in AxisBar(a) { [weak self] in self?.send(.axis(a.tag, $0)) } }
-      let g = Group("Paragraph", [Captioned("Paragraph spacing", "Indentation", row: Group.pair(gap, first))] + (m.hasList ? [Captioned("List spacing", row: Group.pair(items, NSView()))] : []) + (bars.isEmpty ? [] : [label("Variable font", 11)] + bars)); group = g; addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
+    let looks = m.looks(r), one = looks.allSatisfy { $0.fontName == looks[0].fontName }, axes = one && on ? Fonts.axes(looks[0]) : [], now = axes.map { "\($0.tag)" }.joined(separator: " ")
+    if now != shape { shape = now; bars = axes.map { a in AxisBar(a) { [weak self] in self?.send(.axis(a.tag, $0)) } } }
     for (b, a) in zip(bars, axes) { b.show(a, mixed: !looks.allSatisfy { x in x.variations.first { $0.tag == a.tag }?.value == looks[0].variations.first { $0.tag == a.tag }?.value }) } }
 }
 
-/// One axis of a font: its name, a bar to drag and the number.
+/// One axis of a font: its name and the number, and under them a bar to drag.
 final class AxisBar: NSStackView {
   private let bar: Track, number: Field
   init(_ a: FontAxis, _ f: @escaping (CGFloat) -> Void) {
     let name = a.name.isEmpty ? "Variation" : a.name; bar = Track(name); number = Field("", range: Double(a.low)...Double(a.high), help: name)
-    super.init(frame: .zero); spacing = 8; distribution = .fill; let t = label(name, 11); t.lineBreakMode = .byTruncatingTail; t.toolTip = name
-    for v in [t, bar, number] as [NSView] { addArrangedSubview(v) }
-    t.widthAnchor.constraint(equalToConstant: 68).isActive = true; number.widthAnchor.constraint(equalToConstant: 56).isActive = true; bar.setContentHuggingPriority(.init(1), for: .horizontal); bar.heightAnchor.constraint(equalToConstant: UI.height).isActive = true
+    super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 4; let head = Setting(name, number, wide: 96); head.words.toolTip = name
+    for v in [head, bar] as [NSView] { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }; bar.heightAnchor.constraint(equalToConstant: UI.height).isActive = true
     // Whole steps where the axis is long, fine ones where it is short.
     let fine: CGFloat = a.high - a.low > 20 ? 1 : 0.01, whole = { (v: CGFloat) in (v / fine).rounded() * fine }
     bar.moved = { [weak self] k in self?.number.value = Field.text(Double(whole(a.low + (a.high - a.low) * k))) }; bar.done = { f(whole(a.low + (a.high - a.low) * $0)) }
@@ -44,11 +45,12 @@ final class AxisBar: NSStackView {
     init(_ name: String) { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(name) }
     required init?(coder: NSCoder) { nil }
     override var acceptsFirstResponder: Bool { takesFocus }
-    private var line: NSRect { NSRect(x: 7, y: bounds.midY - 1.5, width: max(1, bounds.width - 14), height: 3) }
+    /// The middle of the knob goes from one end of this to the other.
+    private var line: NSRect { NSRect(x: 7, y: bounds.midY - 7, width: max(1, bounds.width - 14), height: 14) }
     override func draw(_ r: NSRect) {
-      let l = line, x = l.minX + l.width * min(max(at, 0), 1); UI.line.setFill(); NSBezierPath(roundedRect: l, xRadius: 1.5, yRadius: 1.5).fill()
-      (isEnabled ? UI.accent : UI.faint).setFill(); NSBezierPath(roundedRect: NSRect(x: l.minX, y: l.minY, width: x - l.minX, height: 3), xRadius: 1.5, yRadius: 1.5).fill()
-      let k = NSBezierPath(ovalIn: NSRect(x: x - 6, y: bounds.midY - 6, width: 12, height: 12)); UI.popover.setFill(); k.fill(); (focused || hovering ? UI.accent : UI.lineHover).setStroke(); k.lineWidth = focused ? 2 : 1.5; k.stroke() }
+      let l = line, x = l.minX + l.width * min(max(at, 0), 1), all = NSRect(x: 0, y: l.minY, width: bounds.width, height: 14); UI.raised.setFill(); NSBezierPath(roundedRect: all, xRadius: 7, yRadius: 7).fill()
+      (isEnabled ? UI.brand : UI.faint).setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: l.minY, width: x + 7, height: 14), xRadius: 7, yRadius: 7).fill()
+      let k = NSBezierPath(ovalIn: NSRect(x: x - 6, y: bounds.midY - 6, width: 12, height: 12)); UI.onAccent.setFill(); k.fill(); if focused { UI.brand.setStroke(); let q = NSBezierPath(roundedRect: all.insetBy(dx: -1.5, dy: -1.5), xRadius: 8.5, yRadius: 8.5); q.lineWidth = 1; q.stroke() } }
     private func set(_ e: NSEvent) { at = min(max((convert(e.locationInWindow, from: nil).x - line.minX) / line.width, 0), 1); moved(at) }
     override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; let was = at; set(e); while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), n.type != .leftMouseUp { set(n); displayIfNeeded() }; if at != was { done(at) } }
     override func keyDown(with e: NSEvent) { switch e.keyCode { case 123, 125: step(-1); case 124, 126: step(1); default: super.keyDown(with: e) } }

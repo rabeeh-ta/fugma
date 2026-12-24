@@ -3,11 +3,13 @@ import FigCodec
 
 /// What is open in the right panel for the selected layers, so it stays open when the panel is made again.
 final class Paintwork {
-  var open: (list: PaintList, at: Int)?, effect: Int?, stop = 0, knobs: Knobs?
+  var open: (list: PaintList, at: Int)?, stop = 0, knobs: Knobs?
+  /// The effect whose settings are in the window beside the panel.
+  var effect: Int? { SideWindow.current.flatMap { $0.aside.key.hasPrefix("effect ") ? Int($0.aside.key.dropFirst(7)) : nil } }
   weak var bar: StopBar?; var showStop: (() -> Void)?
   private var of: [Int] = []
   /// Closes everything when other layers are selected.
-  func keep(_ l: [Node]) { let k = l.map(\.index); if k != of { of = k; open = nil; effect = nil; stop = 0 }; showStop = nil; PaintWindow.current?.check() }
+  func keep(_ l: [Node]) { let k = l.map(\.index); if k != of { of = k; open = nil; stop = 0 }; showStop = nil; PaintWindow.current?.check() }
 }
 
 /// A row that opens to show its settings: a sample of what it is, its name and a short summary.
@@ -55,33 +57,31 @@ extension Editor {
     guard let n = l.last else { return }; let all = l.map { $0.p.effects ?? [] }
     func look(_ e: [Effect]) -> String { e.map { "\($0.type)|\($0.offset)|\($0.radius)|\($0.spread)|\($0.visible)|\($0.color)" + EffectKnobs.mark($0) }.joined(separator: ";") }
     let same = Set(all.map(look)).count == 1, list = all.last!, types = EffectChange.order
-    let add = { [weak self] (t: Int) in guard let self else { return }; work.effect = same ? list.count : 0
+    let plus = Button("", icon: "plus", .ghost, help: same ? "Add an effect" : "Replace with one effect") { [weak self] in guard let self else { return }; let t = types.first ?? 1
       if same { apply(n, .effect(.add(t))) } else { change { _ in [.effect(.clear), .effect(.add(t))] } } }
-    var plus: Button!; plus = Button("", icon: "plus", .ghost, help: same ? "Add an effect" : "Replace with one effect") { MenuList.show(types.map { t in MenuEntry(EffectChange.names[t]!) { add(t) } }, from: plus.bounds, in: plus) }
     guard same else {
       let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows(Group("Effects", [t], accessory: styling(.effect, plus))); return }
     if let l = stylePanel?.rows(.effect) { rows(Group("Effects", l, accessory: styling(.effect, plus))); return }
     rows(Group("Effects", list.enumerated().reversed().map { effect(n, $0, $1) }, accessory: styling(.effect, plus)))
   }
   private func effect(_ n: Node, _ i: Int, _ e: Effect) -> NSView {
-    let known = EffectChange.names[e.type] != nil, open = work.effect == i && known, c = NSColor(e.color), t = { (v: CGFloat) in Field.text(Double(v)) }
-    let head = SampleRow(EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass"][e.type] ?? "Effect", e.type < 2 ? "\(t(e.offset.x)), \(t(e.offset.y)), \(t(e.radius))" : known ? EffectKnobs.brief(e) : "", open: open, dim: !e.visible, sample: { r in
-      if e.type < 2 { let p = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.draw(under: c, p, r); c.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke() } else { UI.symbol(EffectKnobs.icon(e.type), 12, UI.dim)?.paint(in: r) } }) { [weak self] in
-        guard let self else { return }; if !known { say(Refusal("This effect can be hidden or removed, but not edited yet")); return }; work.effect = open ? nil : i; rebuild() }
-    let bar = tools(head, [Button("", icon: e.visible ? "eye" : "eye.slash", .ghost, help: "Show or hide") { [weak self] in self?.apply(n, .effect(.visible(i, !e.visible))) },
-      Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.work.effect = nil; self?.apply(n, .effect(.remove(i))) }])
-    guard open else { return bar }
-    let kind = Dropdown(help: "Effect type"), order = EffectChange.order; kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }
-    var out: [NSView] = [bar, kind]; let blur = number(n, "B", e.radius, 0...1000, "Blur") { .effect(.radius(i, $0)) }
-    if e.type < 2 {
-      let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = t(e.color[3] * 100); f.alpha.toolTip = "Opacity"
-      f.pick = { [weak self] x in self?.apply(n, .effect(.color(i, Array(x.parts.prefix(3))))) }; f.preview = { [weak self] x in self?.tryOut(n, [.effect(.color(i, x.parts))]) }
-      f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .effect(.alpha(i, CGFloat(v) / 100))) } }; f.commit = { [weak self] x in self?.apply(n, .effect(.color(i, x.parts))) }
-      f.spot = PickSpot(role: "effect \(i)", node: n, follow: { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }); f.source = tag(e.colorLink, e.color) { [weak self] in self?.apply(n, .effect(.follow(i, nil))) }
-      out += [f, Group.pair(number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }, number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number(n, "S", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .effect(.spread(i, $0)) })]
-    } else { out += EffectKnobs.rows(i, e, number: { [unowned self] c, v, r, h, s, f in self.number(n, c, v, r, h, s) { .effect(f($0)) } }, send: { [weak self] in self?.apply(n, .effect($0)) }, preview: { [weak self] in self?.tryOut(n, [.effect($0)]) }) }
-    return column(out)
-  }
+    let known = EffectChange.names[e.type] != nil, title = EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass"][e.type] ?? "Effect", order = EffectChange.order, kind = Dropdown(help: "Effect type")
+    if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) } } else { kind.items = [title]; kind.isEnabled = false }
+    let open = opener(EffectKnobs.icon(e.type), "Effect settings", "effect \(i)", title) { [weak self] in self?.effectRows(n, i, e) ?? [] }; open.isEnabled = known; kind.alphaValue = e.visible && known ? 1 : 0.5
+    let see = Button("", icon: e.visible ? "eye" : "eye.slash", .ghost, help: e.visible ? "Hide" : "Show") { [weak self] in self?.apply(n, .effect(.visible(i, !e.visible))) }
+    let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.apply(n, .effect(.remove(i))) }
+    for b in [open, see, gone] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; kind.setContentHuggingPriority(.init(1), for: .horizontal)
+    let s = NSStackView(views: [open, kind, see, gone]); s.distribution = .fill; s.spacing = 4; return s }
+  /// The settings of one effect, for the window beside the panel.
+  private func effectRows(_ n: Node, _ i: Int, _ e: Effect) -> [NSView] {
+    guard e.type < 2 else { return EffectKnobs.rows(i, e, number: { [unowned self] c, v, r, h, s, f in self.number(n, c, v, r, h, s) { .effect(f($0)) } }, send: { [weak self] in self?.apply(n, .effect($0)) }, preview: { [weak self] in self?.tryOut(n, [.effect($0)]) }) }
+    let c = NSColor(e.color), f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(e.color[3] * 100)); f.alpha.toolTip = "Opacity"
+    f.pick = { [weak self] x in self?.apply(n, .effect(.color(i, Array(x.parts.prefix(3))))) }; f.preview = { [weak self] x in self?.tryOut(n, [.effect(.color(i, x.parts))]) }
+    f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .effect(.alpha(i, CGFloat(v) / 100))) } }; f.commit = { [weak self] x in self?.apply(n, .effect(.color(i, x.parts))) }
+    f.spot = PickSpot(role: "effect \(i)", node: n, follow: { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }); f.source = tag(e.colorLink, e.color) { [weak self] in self?.apply(n, .effect(.follow(i, nil))) }
+    func row(_ t: String, _ v: NSView) -> Setting { Setting(t, v, wide: v is ColorField ? 144 : 128) }
+    return [row("Position", number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }), row("", number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), row("Blur", number(n, "", e.radius, 0...1000, "Blur") { .effect(.radius(i, $0)) }),
+      row("Spread", number(n, "", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .effect(.spread(i, $0)) }), row("Color", f)] }
 
   // MARK: Gradients
 
@@ -97,7 +97,7 @@ extension Editor {
     func end(_ v: Int, _ help: String, _ e: @escaping (Int) -> LineChange) -> Dropdown {
       let d = Dropdown(help: help), k = all.firstIndex { $0.rawValue == v }; d.items = all.map(\.title) + (k == nil ? ["Other"] : []); d.index = k ?? all.count; d.pick = { [weak self] i in if all.indices.contains(i) { self?.apply(n, .line(e(all[i].rawValue))) } }; return d }
     let swap = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the ends") { [weak self] in self?.apply(n, .line(.caps(start: c.end, end: c.start))) }
-    let two = Group.pair(end(c.start, "Start of the line") { .caps(start: $0, end: nil) }, end(c.end, "End of the line") { .caps(start: nil, end: $0) }); return [tools(two, [swap])]
+    let two = Group.pair(end(c.start, "Start of the line") { .caps(start: $0, end: nil) }, end(c.end, "End of the line") { .caps(start: nil, end: $0) }); return [Captioned("Start point", "End point", row: Group.row(two, swap))]
   }
 }
 
@@ -109,12 +109,12 @@ final class StopBar: DragControl {
   init(_ s: [([CGFloat], CGFloat)], at: Int) { stops = s; self.at = at; super.init(frame: .zero); toolTip = "Click to add a color, drag to move one"; setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel("Colors of the gradient")
     ended = { [weak self] in guard let self else { return }; if self.off { self.off = false; self.stops = self.began; self.remove() } else if self.moved || self.added { self.commit(self.stops) }; self.moved = false; self.added = false } }
   required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 40) }
-  private var track: NSRect { NSRect(x: 9, y: 2, width: bounds.width - 18, height: 16) }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 48) }
+  private var track: NSRect { NSRect(x: 12, y: 16, width: bounds.width - 24, height: 32) }
   private func x(_ v: CGFloat) -> CGFloat { track.minX + track.width * v }
   override func mouseDown(with e: NSEvent) {
     let p = convert(e.locationInWindow, from: nil); from = p; began = stops; moved = false; added = false; off = false
-    if let k = stops.indices.map({ ($0, abs(x(stops[$0].1) - p.x)) }).filter({ $0.1 < 9 }).min(by: { $0.1 < $1.1 })?.0 { at = k; from.x = p.x - x(stops[k].1) }
+    if let k = stops.indices.map({ ($0, abs(x(stops[$0].1) - p.x)) }).filter({ $0.1 < 11 }).min(by: { $0.1 < $1.1 })?.0 { at = k; from.x = p.x - x(stops[k].1) }
     else { let v = min(max((p.x - track.minX) / track.width, 0), 1); var q = Paint(); q.stops = stops; stops.append((q.color(at: v), v)); at = stops.count - 1; added = true; from.x = 0 }
     chosen(at); if e.clickCount == 2, !added { twice(); return }; super.mouseDown(with: e) }
   override func move(to p: NSPoint) {
@@ -124,10 +124,10 @@ final class StopBar: DragControl {
   override func nudge(_ dx: CGFloat, _ dy: CGFloat) { guard stops.indices.contains(at) else { return }; began = stops; moved = true; stops[at].1 = min(max(stops[at].1 + dx, 0), 1); preview(stops) }
   override func keyDown(with e: NSEvent) { if [51, 117].contains(e.keyCode) { remove() } else { super.keyDown(with: e) } }
   override func draw(_ r: NSRect) {
-    var p = Paint(); p.stops = stops.sorted { $0.1 < $1.1 }; Editor.paintSample(p, track, radius: 5)
-    for (i, s) in stops.enumerated() where !(off && i == at) {
-      let c = NSRect(x: x(s.1) - 7, y: 21, width: 14, height: 14), o = NSBezierPath(roundedRect: c, xRadius: 4, yRadius: 4), k = NSColor(s.0)
-      let t = NSBezierPath(); t.move(to: NSPoint(x: c.midX - 4, y: c.minY + 1)); t.line(to: NSPoint(x: c.midX, y: c.minY - 4)); t.line(to: NSPoint(x: c.midX + 4, y: c.minY + 1)); (i == at ? UI.accent : UI.lineHover).setFill(); t.fill()
-      NSColor.white.setFill(); o.fill(); let q = NSBezierPath(roundedRect: c.insetBy(dx: 2.5, dy: 2.5), xRadius: 2, yRadius: 2); Checker.draw(under: k, q, c); k.setFill(); q.fill(); (i == at ? UI.accent : UI.lineHover).setStroke(); o.lineWidth = i == at ? 2 : 1; o.stroke() }
+    var p = Paint(); p.stops = stops.sorted { $0.1 < $1.1 }; Editor.paintSample(p, track, radius: UI.radius); if focused { let o = NSBezierPath(roundedRect: track.insetBy(dx: -1, dy: -1), xRadius: UI.radius + 1, yRadius: UI.radius + 1); UI.brand.setStroke(); o.lineWidth = 1.5; o.stroke() }
+    for i in stops.indices.filter({ $0 != at }) + (stops.indices.contains(at) ? [at] : []) where !(off && i == at) {
+      let s = stops[i], c = NSRect(x: x(s.1) - 11, y: 1, width: 22, height: 22), o = NSBezierPath(roundedRect: c, xRadius: 5, yRadius: 5), k = NSColor(s.0), t = NSBezierPath(); t.move(to: NSPoint(x: c.midX - 6, y: c.maxY - 1)); t.line(to: NSPoint(x: c.midX, y: c.maxY + 5)); t.line(to: NSPoint(x: c.midX + 6, y: c.maxY - 1)); t.close()
+      NSGraphicsContext.saveGraphicsState(); let d = NSShadow(); d.shadowBlurRadius = 2; d.shadowOffset = NSSize(width: 0, height: -0.5); d.shadowColor = NSColor.black.withAlphaComponent(0.3); d.set(); (i == at ? UI.brand : UI.thumb).setFill(); let all = NSBezierPath(); all.append(o); all.append(t); all.windingRule = .nonZero; all.fill(); NSGraphicsContext.restoreGraphicsState()
+      let w = c.insetBy(dx: 4, dy: 4), q = NSBezierPath(roundedRect: w, xRadius: 2, yRadius: 2); Checker.draw(under: k, q, w); k.setFill(); q.fill(); (i == at ? NSColor.white : UI.line).setStroke(); q.lineWidth = 1; q.stroke() }
   }
 }

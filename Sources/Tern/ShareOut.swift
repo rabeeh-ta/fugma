@@ -12,7 +12,7 @@ final class ShareOut: NSObject {
   /// Shows the settings of the selected layers a moment after they are selected, so selecting never waits for it.
   func fill() {
     Later.run("export") { [weak self] in self?.editor.steady("export") { guard let self else { return }
-      let e = self.editor; guard e.ready, !e.handover.linking, let g = e.engine, let n = e.canvas.selected else { self.panel.isHidden = true; return }
+      let e = self.editor; guard e.ready, !e.handover.linking, let g = e.engine, let n = e.canvas.selected else { self.panel.isHidden = true; e.asides = e.asides.filter { !$0.key.hasPrefix("export") }; if SideWindow.current?.aside.key.hasPrefix("export") == true { e.settle() }; return }
       let l = g.sync { g.scene.exports(n) }; self.stored = !l.isEmpty
       if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } } }
   }
@@ -29,22 +29,26 @@ final class ShareOut: NSObject {
   func keep(_ on: Bool) { write(on ? specs : []) }
   func set(_ l: [ExportSpec]) { change { $0 = l } }
   /// What the controls depend on. Moving through layers with the same settings leaves them as they are.
-  private var state: String { "\(specs) \(busy) \(stored) \(editor.picked.count)" }
+  private var state: String { "\(specs) \(busy) \(stored) \(editor.picked.count) \(editor.canvas.selected?.p.name ?? "")" }
   private func show() {
     let at = editor.focused(in: panel); defer { editor.focus(at, in: panel) }; shown = state
     panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; panel.isHidden = false
-    let rows: [NSView] = specs.enumerated().map { i, s in
+    editor.asides = editor.asides.filter { !$0.key.hasPrefix("export") }; let many = editor.picked.count
+    let more = Button("", icon: "plus", .ghost, help: "Add export settings") { [weak self] in guard let self else { return }; if !stored { write(specs); return }; change { l in
+      let next: CGFloat = { if case .times(let v)? = l.last?.size { return Self.sizes.first { $0 > v } ?? 1 }; return 1 }(); l.append(ExportSpec(l.last?.format ?? .png, .times(next))) } }
+    // Without settings of its own a layer only has the plus. File › Export selection makes files without keeping any.
+    let rows: [NSView] = !stored ? [] : specs.enumerated().map { i, s in
       let size = Dropdown(help: "Size"), kind = Dropdown(help: "File format"), away = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change { $0.remove(at: i) } }
       var all = Self.sizes.map(ExportSpec.Size.times); if !all.contains(s.size) { all.append(s.size) }
       size.items = all.map(name); size.index = all.firstIndex(of: s.size) ?? 0; size.pick = { [weak self] k in self?.change { $0[i].size = all[k] } }
       kind.items = ExportSpec.Format.allCases.map(\.rawValue); kind.index = ExportSpec.Format.allCases.firstIndex(of: s.format) ?? 0; kind.pick = { [weak self] k in self?.change { $0[i].format = ExportSpec.Format.allCases[k] } }
-      let tail = Field("", numeric: false, help: "Added to the file name"); tail.placeholder = "Suffix"; tail.value = s.suffix; tail.commit = { [weak self] t in if t != s.suffix { self?.change { if $0.indices.contains(i) { $0[i].suffix = t } } } }
-      let r = NSStackView(views: [size, kind, tail, away]); r.spacing = 6; for v in [kind, tail] as [NSView] { size.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; away.isEnabled = specs.count > 1 || stored; return r }
-    let own = Toggle("Keep with the \(editor.picked.count > 1 ? "layers" : "layer")", isOn: stored, help: "Saves these settings in the file"); own.changed = { [weak self] on in self?.keep(on) }
-    let many = editor.picked.count, go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers…" : "Export…", icon: "square.and.arrow.up", .secondary, help: "Save as files (⇧⌘E)") { [weak self] in self?.start() }; go.isEnabled = !busy
-    let more = Button("", icon: "plus", .ghost, help: "Add a size or format") { [weak self] in self?.change { l in
-      let next: CGFloat = { if case .times(let v)? = l.last?.size { return Self.sizes.first { $0 > v } ?? 1 }; return 1 }(); l.append(ExportSpec(l.last?.format ?? .png, .times(next))) } }
-    let g = Group("Export", rows + [own, go], accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
+      let set = editor.opener("ellipsis", "Export settings", "export \(i)", "Export") { [weak self] in
+        let tail = Field("", numeric: false, help: "Added to the file name"); tail.placeholder = "None"; tail.value = s.suffix; tail.commit = { t in if t != s.suffix { self?.change { if $0.indices.contains(i) { $0[i].suffix = t } } } }; return [Setting("Suffix", tail, wide: 128)] }
+      for b in [set, away] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; let two = Group.pair(size, kind); two.setContentHuggingPriority(.init(1), for: .horizontal)
+      let r = NSStackView(views: [two, set, away]); r.distribution = .fill; r.spacing = 4; return r }
+    let own = editor.canvas.selected?.p.name ?? "layer", go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers" : "Export " + (own.count > 22 ? own.prefix(21) + "…" : own), .secondary, help: "Save as files (⇧⌘E)") { [weak self] in self?.start() }; go.isEnabled = !busy
+    let g = Group("Export", rows + (stored || busy ? [go] : []), accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
+    if SideWindow.current?.aside.key.hasPrefix("export") == true { editor.settle() }
   }
 
   @objc func start() { start(nil) }

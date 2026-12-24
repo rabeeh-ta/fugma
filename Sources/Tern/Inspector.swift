@@ -60,7 +60,7 @@ final class Inspector {
     let radius = NSView(), r = f["Radius"]!; r.translatesAutoresizingMaskIntoConstraints = false; radius.addSubview(r)
     NSLayoutConstraint.activate([r.topAnchor.constraint(equalTo: radius.topAnchor), r.bottomAnchor.constraint(equalTo: radius.bottomAnchor), r.leadingAnchor.constraint(equalTo: radius.leadingAnchor), r.trailingAnchor.constraint(equalTo: radius.trailingAnchor)])
     round = Captioned("Opacity", "Corner radius", row: Group.row(Group.pair(f["Opacity"]!, radius), slot(apart)))
-    let two = NSStackView(views: [bind, e.eye, blend]); two.spacing = 4; appearance = Group("Appearance", [round, corners], accessory: two)
+    let two = NSStackView(views: [bind, e.modes.layerButton, e.eye, blend]); two.spacing = 4; appearance = Group("Appearance", [round, corners], accessory: two)
   }
   /// A button that can be away without the fields beside it growing.
   private func slot(_ b: Button) -> IconSlot { let v = IconSlot(); b.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(b); NSLayoutConstraint.activate([b.centerXAnchor.constraint(equalTo: v.centerXAnchor), b.centerYAnchor.constraint(equalTo: v.centerYAnchor), b.widthAnchor.constraint(equalToConstant: 24)]); return v }
@@ -147,7 +147,7 @@ extension Editor {
   func quarter() { change { [self] n in let t = n.p.transform ?? .identity; return [.transform(turned(t, n.p.size ?? .zero, -90))] } }
   func cornersDiffer(_ l: [Node]) -> Bool { l.contains { Set($0.p.radii ?? []).count > 1 } }
   /// Takes everything that belongs to the last selection out of the panel.
-  func clearPanel() { extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  func clearPanel() { asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Dev status", "Annotations", "Variables"]
   /// Brings the sections into the order they always have, however they came in.
   func sortPanel() {

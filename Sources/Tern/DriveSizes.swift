@@ -1,24 +1,32 @@
 import AppKit
 import FigCodec
 
-private weak var pressed: NSView?
+private weak var pressed: NSView?, floating: NSWindow?
 extension Driver {
   /// The system gives no events to a window that is never shown, so a hidden one gets them straight from here, in the same order.
   func send(_ e: NSEvent) {
     guard Self.hidden else { NSApp.postEvent(e, atStart: false); return }
     DispatchQueue.main.async { [self] in
+      // A small window that lies over the place gets the press.
+      if [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .mouseMoved].contains(e.type) {
+        let at = editor.window.convertPoint(toScreen: e.locationInWindow), over = e.type == .leftMouseDown || e.type == .mouseMoved ? Self.floats.first { $0.frame.contains(at) } : floating
+        if e.type == .leftMouseDown { floating = over }
+        if let w = over, let k = NSEvent.mouseEvent(with: e.type, location: w.convertPoint(fromScreen: at), modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: e.type == .mouseMoved ? 0 : e.clickCount, pressure: 1) { hand(k, w); return } }
+      hand(e, editor.window) } }
+  static var floats: [NSWindow] { ([Popup.current, PaintWindow.current?.side, PaintWindow.current, SideWindow.current] as [NSWindow?]).compactMap { $0 } }
+  private func hand(_ e: NSEvent, _ w: NSWindow) {
       switch e.type {
-      case .leftMouseDown: let v = editor.window.contentView?.hitTest(e.locationInWindow); pressed = v
+      case .leftMouseDown: let v = w.contentView?.hitTest(e.locationInWindow); pressed = v
         // Buttons wait for the next event of their window, and none would come.
         if let c = v as? Control, !(c is DragControl), !(c is Field) { pressed = nil; if let s = c as? Segmented { s.press(at: s.convert(e.locationInWindow, from: nil)) } else { _ = c.accessibilityPerformPress() } } else { v?.mouseDown(with: e) }
       case .leftMouseDragged: pressed?.mouseDragged(with: e)
       case .leftMouseUp: pressed?.mouseUp(with: e); pressed = nil
-      case .mouseMoved: editor.window.contentView?.hitTest(e.locationInWindow)?.mouseMoved(with: e)
+      case .mouseMoved: w.contentView?.hitTest(e.locationInWindow)?.mouseMoved(with: e)
       case .keyDown: if !e.modifierFlags.contains(.command) || NSApp.mainMenu?.performKeyEquivalent(with: e) != true { editor.window.firstResponder?.keyDown(with: e) }
       case .keyUp: editor.window.firstResponder?.keyUp(with: e)
       default: break }
       // Each event ends its own undo step, as it does in a window that is shown.
-      if let x = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(x, atStart: false) } } }
+      if let x = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(x, atStart: false) } }
 }
 extension Segmented { func press(at p: NSPoint) { let i = min(max(Int(p.x / bounds.width * CGFloat(items.count)), 0), items.count - 1); if i != index { index = i; pick(i) } } }
 
@@ -37,14 +45,16 @@ extension Driver {
     case "crop":         // crop i dx dy : drags one of the dots of an open picture
       guard let k = e.work.knobs, k.dots().indices.contains(Int(w[1])!) else { log += "NOT FOUND dot\n"; break }; let p = k.dots()[Int(w[1])!].at; pull(c.convert(c.screen(CGRect(origin: p, size: .zero)).origin, to: nil), Double(w[2])!, Double(w[3])!, flags(w))
     case "control":      // control Help text : presses the control with that help
+      if let v = Self.floats.lazy.compactMap({ $0.contentView.flatMap { self.look($0) { (c: Control) in c.toolTip == rest } } }).first { _ = v.accessibilityPerformPress(); break }
       guard let v: Control = look(e.root!, { $0.toolTip == rest && !$0.isHiddenOrHasHiddenAncestor }) else { log += "NOT FOUND control\n"; break }
       v.scrollToVisible(v.bounds); let p = v.convert(NSPoint(x: v is Toggle ? 14 : v.bounds.midX, y: v.bounds.midY), to: nil); mouse(.mouseMoved, p, []); mouse(.leftMouseDown, p, []); mouse(.leftMouseUp, p, [])
     case "put":          // put Help text = value
-      guard let v: Field = look(e.root!, { $0.toolTip == parts[0] }) else { log += "NOT FOUND field\n"; break }; v.value = parts[1]; v.commit(parts[1])
+      guard let v: Field = SideWindow.current?.contentView.flatMap({ look($0, { $0.toolTip == parts[0] }) }) ?? look(e.root!, { $0.toolTip == parts[0] }) else { log += "NOT FOUND field\n"; break }; v.value = parts[1]; v.commit(parts[1])
     case "scrub":        // scrub Help text = value : as if the label had been dragged there
-      guard let v: Field = look(e.root!, { $0.toolTip == parts[0] }) else { log += "NOT FOUND field\n"; break }; let x = Double(parts[1])!; for i in 1...10 { v.scrubbing?(x * Double(i) / 10) }; v.scrubbed(x)
-    case "choose":       // choose Help text = title
-      guard let v: Dropdown = look(e.extra, { $0.toolTip == parts[0] }), let i = v.items.firstIndex(of: parts[1]) else { log += "NOT FOUND choice\n"; break }; v.pick(i)
+      guard let v: Field = SideWindow.current?.contentView.flatMap({ look($0, { $0.toolTip == parts[0] }) }) ?? look(e.root!, { $0.toolTip == parts[0] }) else { log += "NOT FOUND field\n"; break }; let x = Double(parts[1])!; for i in 1...10 { v.scrubbing?(x * Double(i) / 10) }; v.scrubbed(x)
+    case "pickin":       // pickin Help text = title
+      if let s = SideWindow.current?.contentView, let v: Segmented = look(s, { $0.toolTip == parts[0] }), let i = v.items.firstIndex(where: { $0.title == parts[1] || $0.help == parts[1] }) { v.index = i; v.pick(i); break }
+      guard let v: Dropdown = SideWindow.current?.contentView.flatMap({ look($0, { $0.toolTip == parts[0] }) }) ?? look(e.root!, { $0.toolTip == parts[0] }), let i = v.items.firstIndex(of: parts[1]) else { log += "NOT FOUND choice\n"; break }; v.pick(i)
     case "openpaint":    // openpaint : opens or closes the first fill
       if let n = c.selected, !(n.p.fills ?? []).isEmpty { e.work.open = e.work.open == nil ? (.fills, n.p.fills!.count - 1) : nil; e.rebuild() }
     case "adjust":       // adjust Exposure 0.5 : drags that line

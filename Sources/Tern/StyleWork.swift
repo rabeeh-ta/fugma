@@ -7,7 +7,7 @@ extension Editor {
   func styleMenu(_ s: Library.Style, _ k: StyleKind, _ e: NSEvent, _ v: NSView, _ then: @escaping () -> Void) {
     guard let d = StyleDesk.of(self) else { return }; if !d.ready { let p = v.convert(e.locationInWindow, from: nil); d.read { [weak self, weak v] in guard let self, let v, let t = shared(s, k) else { return }; MenuList.show(entries(t, v, NSRect(x: p.x, y: p.y, width: 1, height: 1)), from: NSRect(x: p.x, y: p.y, width: 1, height: 1), in: v) }; return }
     guard let t = shared(s, k) else { return }; let p = v.convert(e.locationInWindow, from: nil); ContextMenu.show(entries(t, v, NSRect(x: p.x, y: p.y, width: 1, height: 1)), at: e, in: v) }
-  private func entries(_ t: SharedStyle, _ v: NSView, _ at: NSRect) -> [MenuEntry] {
+  func entries(_ t: SharedStyle, _ v: NSView, _ at: NSRect) -> [MenuEntry] {
     let own = t.isOwn, slot: StyleSlot = t.kind == .text ? .text : t.kind == .effect ? .effect : .fill, fit = !picked.isEmpty && engine.map { g in picked.allSatisfy { g.scene.slots($0).contains(slot) } } == true
     func read() { StyleDesk.of(self)?.read {}; browser.refreshLibrary() }
     return [MenuEntry("Use on Selected Layers", enabled: fit) { [weak self] in guard let self else { return }; let l = picked; styled { g in (try g.scene.wear(l, slot, t), nil) } }, .separator,
@@ -25,11 +25,11 @@ extension Editor {
     guard let g = engine, let root else { return }; endTrial(); StyleDesk.of(self)?.ready(self)
     do { let r = try g.sync { try g.scene.replaceStyle(t, with: n) }; remember(r.step, "Replace Style"); agents.edits.forget(); land(r.step); Toast.show("“\(n.title)” is used in \(r.count.formatted()) \(r.count == 1 ? "layer" : "layers") now", .done, in: root, stay: 12, action: ("Undo", { [weak self] in self?.undoEdit() })) } catch { say(error as? Refusal ?? Refusal("This style couldn't be replaced")) } }
   /// Shows the settings of a style in the panel on the right, with nothing selected.
-  func edit(style t: SharedStyle, _ slot: StyleSlot) { guard let d = StyleDesk.of(self) else { return }; handover.mode == 0 ? () : handover.choose(0); canvas.select([]); d.open = (t.id, slot); d.stop = 0; d.alone = true; fill(nil) }
+  func edit(style t: SharedStyle, _ slot: StyleSlot) { guard let d = StyleDesk.of(self) else { return }; handover.mode == 0 ? () : handover.choose(0); canvas.select([]); d.open = (t.id, slot); d.stop = 0; d.alone = true; wantsAside = "style"; fill(nil) }
   /// Called when nothing is selected: the style that is open, if one is.
   func loneStyle() {
     guard let d = StyleDesk.of(self), d.alone, let o = d.open, let g = engine, let t = g.sync({ g.scene.sharedStyles(o.slot.kind).first { $0.id == o.id } }) else { return }
-    clearPanel(); let p = StylePanel(self, only: t, o.slot, d); extra.isHidden = false; extra.superview?.isHidden = false; extra.addArrangedSubview(p); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
+    guard let (v, r) = pagePanel?.place(t.id) else { return }; offer(StylePanel(self, only: t, o.slot, d).sheet(o.slot, t, from: v, at: r)) }
 }
 
 /// Shared layout grids from the library list.

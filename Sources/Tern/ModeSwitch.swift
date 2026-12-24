@@ -112,29 +112,30 @@ final class ModeBoard: NSObject {
   func holds() -> Bool { guard let m = scene?.modes, m.numbers, !m.look.isEmpty else { return false }; if let v = editor.root { Toast.show("This look has other sizes, so layers can’t be changed in it", .info, in: v, action: ("As Designed", { [weak self] in self?.show([:]) })) }; return true }
 
   // MARK: The panel at the right
-  private(set) lazy var pageRows: NSStackView = { let v = NSStackView(); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.isHidden = true; return v }()
-  private var pageState = ""
+  /// In the head of Page, and of Appearance for layers that can have a mode of their own.
+  private(set) lazy var pageButton = button { [weak self] in self?.page.map { [$0] } ?? [] }
+  private(set) lazy var layerButton = button { [weak self] in self?.editor.picked ?? [] }
+  private func button(_ who: @escaping () -> [Node]) -> Button {
+    weak var place: Button?; let b = Button("", icon: "tern.modes", .ghost, help: "Apply variable mode") { [weak self] in guard let self, let b = place else { return }; MenuList.show(rows(who()), from: b.bounds, in: b) }; place = b; b.isHidden = true; return b }
   private func updatePage() {
-    guard let page, editor.engine != nil else { pageRows.isHidden = true; pageState = ""; return }
-    // The rows stay from page to page as long as they say the same.
-    let state = "\(sets.map(\.id)) \(scene?.modes.own(page) ?? [:])"; pageRows.isHidden = false; guard state != pageState else { return }; pageState = state
-    pageRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    pageRows.edgeInsets.top = sets.isEmpty ? 4 : 14
-    let all = Button("Variables", icon: "list.bullet", .secondary, help: "See and change the file's variables") { [weak self] in self?.variables() }
-    for v in (sets.isEmpty ? [] : [label("Modes", 11, UI.ink, .semibold)] + rows([page])) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: pageRows.widthAnchor).isActive = true } }
-  private func rows(_ l: [Node]) -> [NSView] {
-    guard let n = l.first else { return [] }
-    return sets.map { s in let isPage = n.p.type == "CANVAS", kept = isPage ? [] : l, own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0
-      let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.home, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.home
-      // The button must not hold on to itself: it would keep the page it is for.
-      weak var place: Button?; let b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the collection" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self, let b = place else { return }; let l = isPage ? self.page.map { [$0] } ?? [] : kept
-        MenuList.show([MenuEntry(isPage ? "Default" : "Inherit", checked: same && !own) { self.choose(nil, s, l) }, .separator] + s.modes.indices.map { i in MenuEntry(self.title(s, i), checked: same && own && i == at) { self.choose(s.modes[i].id, s, l) } }, from: b.bounds, in: b) }
-      place = b; let r = NSStackView(views: [name, NSView(), b]); r.spacing = 8; return r } }
+    guard let page, editor.engine != nil else { pageButton.isHidden = true; return }
+    pageButton.isHidden = sets.isEmpty; let own = scene?.modes.own(page) ?? [:]; pageButton.chosen = sets.contains { own[$0.id] != nil }; tell(pageButton, [page]) }
+  /// The modes somebody chose, in words.
+  private func tell(_ b: Button, _ l: [Node]) { let t = l.count == 1 ? sets.compactMap { s -> String? in guard let m = now(s, l), m.own, let i = s.modes.firstIndex(where: { $0.id == m.id }) else { return nil }; return "\(s.home): \(title(s, i))" } : []; b.toolTip = t.isEmpty ? "Apply variable mode" : "Variable modes\n" + t.joined(separator: ", ") }
+  /// The mode `l` has, and whether it is their own. nil when they differ.
+  private func now(_ s: Modes.Group, _ l: [Node]) -> (id: GUID?, own: Bool)? {
+    guard let n = l.first else { return nil }; if n.p.type == "CANVAS" { let o = scene?.modes.own(n)[s.id]; return (o ?? s.modes.first?.id, o != nil) }
+    let m = mode(s, n); return l.allSatisfy { mode(s, $0) == m } ? (m.id, m.own) : nil }
+  /// A line for each collection, with its modes beside it.
+  private func rows(_ l: [Node]) -> [MenuEntry] {
+    guard let n = l.first else { return [] }; let isPage = n.p.type == "CANVAS"
+    return sets.map { s in let m = now(s, l), at = s.modes.firstIndex { $0.id == m?.id } ?? 0; var e = MenuEntry(s.home, shortcut: m == nil ? "Mixed" : m!.own ? title(s, at) : isPage ? "Default" : "Auto")
+      e.more = [MenuEntry(isPage ? "Default (\(title(s, 0)))" : "Auto" + (m.map { !$0.own ? " (\(title(s, at)))" : "" } ?? ""), checked: m?.own == false) { [weak self] in self?.choose(nil, s, l) }, .separator] + s.modes.indices.map { i in MenuEntry(title(s, i), checked: m?.own == true && i == at) { [weak self] in self?.choose(s.modes[i].id, s, l) } }; return e } }
   func choose(_ mode: GUID?, _ s: Modes.Group, _ l: [Node]) { editor.act { g in (try g.scene.modes.choose(mode, for: s.id, on: l), nil) }; updatePage() }
-  /// Rows for what is selected, under everything else.
+  /// The button for what is selected.
   func fill(_ l: [Node]) {
-    ties.fill(l); guard !sets.isEmpty, !l.isEmpty, l.allSatisfy({ ["FRAME", "INSTANCE", "SYMBOL", "SECTION"].contains($0.p.type ?? "") }) else { return }
-    let g = Group("Variable modes", rows(l)); editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: editor.extra.widthAnchor).isActive = true }
+    ties.fill(l); let can = !sets.isEmpty && !l.isEmpty && l.allSatisfy({ ["FRAME", "INSTANCE", "SYMBOL", "SECTION"].contains($0.p.type ?? "") }); layerButton.isHidden = !can; guard can else { return }
+    layerButton.chosen = l.contains { n in sets.contains { mode($0, n).own } }; tell(layerButton, l) }
 
   // MARK: Keys and menus
   func key(_ e: NSEvent) -> Bool {

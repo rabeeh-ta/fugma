@@ -7,8 +7,8 @@ public struct Lettering: Equatable, Sendable { public let tag: String, name: Str
   public var isUsual: Bool { ["liga", "calt", "clig", "kern"].contains(tag) } }
 extension Fonts {
   nonisolated(unsafe) private static var known: [String: [Lettering]] = [:]
-  private static let names = ["liga": "Ligatures", "calt": "Letters that fit their neighbours", "dlig": "Rare ligatures", "hlig": "Old ligatures", "case": "Signs at capital height", "cpsp": "Room between capitals", "zero": "Zero with a slash", "tnum": "Figures of one width", "pnum": "Figures of their own width", "lnum": "Tall figures", "onum": "Old style figures",
-    "frac": "Fractions", "afrc": "Stacked fractions", "ordn": "Raised letters after numbers", "sups": "Raised", "subs": "Lowered", "sinf": "Lowered for formulas", "numr": "Above the line of a fraction", "dnom": "Below the line of a fraction", "salt": "Other letters", "swsh": "Swashes", "cswh": "Swashes by neighbours", "titl": "Titles", "hist": "Old letters", "unic": "Mixed capitals", "pcap": "Petite capitals", "c2pc": "Petite capitals from capitals"]
+  private static let names = ["liga": "Ligatures", "calt": "Contextual alternates", "dlig": "Rare ligatures", "hlig": "Historical ligatures", "case": "Case-sensitive forms", "cpsp": "Capital spacing", "zero": "Slashed zero", "tnum": "Monospaced numbers", "pnum": "Proportional numbers", "lnum": "Lining numbers", "onum": "Old-style numbers",
+    "frac": "Fractions", "afrc": "Stacked fractions", "ordn": "Ordinals", "sups": "Superscript", "subs": "Subscript", "sinf": "Scientific inferiors", "numr": "Numerators", "dnom": "Denominators", "salt": "Stylistic alternates", "swsh": "Swashes", "cswh": "Contextual swashes", "titl": "Titling forms", "hist": "Historical forms", "unic": "Unicase", "pcap": "Petite caps", "c2pc": "Petite caps from capitals"]
   /// What a font offers, in a steady order. Read from the font once.
   public static func letterings(_ s: TextStyle) -> [Lettering] {
     let key = s.family + "\u{0}" + s.style; if let l = known[key] { return l }; var plain = s; plain.features = [:]; plain.size = 12
@@ -17,7 +17,7 @@ extension Fonts {
       if let list = at(6), let count = at(list) { var seen = Set<String>(); let titles = CTFontCopyTable(f, CTFontTableTag(kCTFontTableName), []) as Data?
         for i in 0..<min(count, 2000) { let r = list + 2 + i * 6; guard r + 5 < b.count, let tag = String(bytes: b[r..<(r + 4)], encoding: .ascii), seen.insert(tag).inserted, let o = at(r + 4) else { continue }
           let set = tag.hasPrefix("ss") && Int(tag.dropFirst(2)) != nil, variant = tag.hasPrefix("cv") && Int(tag.dropFirst(2)) != nil
-          if set || variant { let n = Int(tag.dropFirst(2))!, own = at(list + o).flatMap { $0 > 0 ? at(list + o + $0 + 2) : nil }.flatMap { title($0, titles) }; out.append(Lettering(tag: tag, name: own ?? (set ? "Set \(n)" : "Variant \(n)"))) }
+          if set || variant { let n = Int(tag.dropFirst(2))!, own = at(list + o).flatMap { $0 > 0 ? at(list + o + $0 + 2) : nil }.flatMap { title($0, titles) }; out.append(Lettering(tag: tag, name: own ?? (set ? "Stylistic set \(n)" : "Character variant \(n)"))) }
           else if let t = names[tag] { out.append(Lettering(tag: tag, name: t)) } } } }
     let order = ["liga", "calt", "dlig", "case", "zero", "tnum", "pnum", "lnum", "onum", "frac"]; func rank(_ t: String) -> (Int, String) { (t.hasPrefix("ss") ? 1 : t.hasPrefix("cv") ? 2 : 0, order.firstIndex(of: t).map { String(format: "%02d", $0) } ?? t) }
     out.sort { rank($0.tag) < rank($1.tag) }; known[key] = out; return out }

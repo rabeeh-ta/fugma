@@ -10,12 +10,12 @@ extension NoteCategory {
 /// Several lines of text to write in. What was typed counts once the keyboard goes elsewhere, or with ⌘ Return or Escape. Undo takes it back.
 /// Until someone writes, the words are only drawn: a text view takes far longer to make than the rest of the panel.
 final class NoteField: NSView, NSTextViewDelegate {
-  private(set) var text: NSTextView?; private let old: String; private var over = false, tall: NSLayoutConstraint!
+  private(set) var text: NSTextView?; private let old: String, blank: String; private var over = false, tall: NSLayoutConstraint!
   private static let font = UI.font(11)
   var commit: (String) -> Void = { _ in }
   override var isFlipped: Bool { true }
-  init(_ s: String) {
-    old = s; super.init(frame: NSRect(x: 0, y: 0, width: 236, height: 40)); wantsLayer = true; layer?.cornerRadius = UI.radius; layer?.borderWidth = 1; fill(UI.field); themed { v in v.layer?.borderColor = UI.line.cgColor; v.needsDisplay = true }
+  init(_ s: String, blank b: String = "Add annotation") {
+    old = s; blank = b; super.init(frame: NSRect(x: 0, y: 0, width: 236, height: 40)); wantsLayer = true; layer?.cornerRadius = UI.radius; layer?.borderWidth = 1; fill(UI.field); themed { v in v.layer?.borderColor = UI.line.cgColor; v.needsDisplay = true }
     tall = heightAnchor.constraint(equalToConstant: 40); tall.isActive = true; fit(); toolTip = "Click to write"; setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Annotation"); setAccessibilityValue(s) }
   required init?(coder: NSCoder) { nil }
   private var words: String { text?.string ?? old }
@@ -25,7 +25,7 @@ final class NoteField: NSView, NSTextViewDelegate {
     if let t = text, let l = t.layoutManager, let c = t.textContainer { l.ensureLayout(for: c); h = l.usedRect(for: c).height } else if !old.isEmpty { h = look(old, UI.ink).boundingRect(with: NSSize(width: bounds.width - 18, height: 100_000), options: .usesLineFragmentOrigin).height }
     h = max(40, ceil(h) + 13); if tall.constant != h { tall.constant = h } }
   override func draw(_ r: NSRect) {
-    if text != nil, !words.isEmpty { return }; let s = words.isEmpty ? look("Add annotation", UI.dim) : look(old, UI.ink)
+    if text != nil, !words.isEmpty { return }; let s = words.isEmpty ? look(blank, UI.dim) : look(old, UI.ink)
     s.draw(with: NSRect(x: 9, y: 6, width: bounds.width - 18, height: bounds.height - 6), options: .usesLineFragmentOrigin) }
   override func setFrameSize(_ s: NSSize) { let w = frame.width; super.setFrameSize(s); if s.width != w { fit() } }
   override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil { over = true } }     // the panel is being made anew
@@ -121,14 +121,14 @@ extension Extras {
     let line = NSStackView(views: [more, NSView()]); rows.append(line); return column(rows) }
 
   // MARK: Layout grids
-  static let names = ["Squares", "Columns", "Rows"]
+  static let names = ["Grid", "Columns", "Rows"]
   static func words(_ g: LayoutGrid) -> String {
     let n = { (v: CGFloat) in Field.text(Double(v)) }; if g.shape == .squares { return n(g.size) }
     let many = g.isAuto ? "Auto" : "\(g.count)", side = g.shape == .columns ? ["left", "center", "", "right"] : ["top", "center", "", "bottom"]
     return g.fit == .stretch ? "\(many), gap \(n(g.gutter))" + (g.offset == 0 ? "" : ", margin \(n(g.offset))") : "\(many) × \(n(g.size)), \(side[g.fit.rawValue])" }
   private func gridGroup(_ n: Node, _ g: Engine) -> NSView {
-    let (l, style) = g.sync { let r = g.scene.grids(n); return (r.list, r.style.map(g.scene.title)) }; if open.map({ !l.indices.contains($0) }) == true { open = nil }
-    let plus = Button("", icon: "plus", .ghost, help: "Add layout guide") { [weak self] in guard let self else { return }; self.open = l.count; self.change(n, .add(LayoutGrid(.squares))) }
+    let (l, style) = g.sync { let r = g.scene.grids(n); return (r.list, r.style.map(g.scene.title)) }
+    let plus = Button("", icon: "plus", .ghost, help: "Add layout guide") { [weak self] in self?.change(n, .add(LayoutGrid(.squares))) }
     weak var held: Button?; let look = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles") { [weak self] in
       guard let self, let look = held, self.editor.engine === g else { return }; let shared = g.sync { g.scene.sharedGrids() }
       MenuList.show(shared.isEmpty ? [.header("This file has no guide styles")] : shared.map { s in MenuEntry(s.name, checked: s.name == style) { self.change(n, .follow(s.id)) } }, from: look.bounds, in: look) }; held = look
@@ -137,25 +137,30 @@ extension Extras {
       rows = [Group.row(t, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in guard let self else { return }; self.editor.act { g in (try g.scene.recorded { _ = try g.scene.change(grids: n, .detach); for i in l.indices.reversed() { _ = try g.scene.change(grids: n, .remove(i)) } }, nil) } })] }
     return Group("Layout guide", rows, accessory: two) }
   private func gridRow(_ n: Node, _ i: Int, _ g: LayoutGrid) -> NSView {
-    let isOpen = open == i, c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); change(n, .set(i, w)) }
-    let head = SampleRow(Self.names[g.shape.rawValue], g.shape == .squares ? Self.words(g) : g.isAuto ? "Auto" : "\(g.count)", open: isOpen, dim: !g.shown, sample: { r in
-      UI.field.setFill(); let q = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); q.fill(); c.withAlphaComponent(max(c.alphaComponent, 0.45)).setFill()
+    let c = NSColor(g.color), key = "guide \(i)"
+    let head = SampleRow(Self.names[g.shape.rawValue], g.shape == .squares ? Self.words(g) + " px" : g.isAuto ? "Auto" : "\(g.count)", open: false, dim: !g.shown, folds: false, sample: { r in
+      UI.panel.setFill(); let q = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3); q.fill(); c.withAlphaComponent(max(c.alphaComponent, 0.45)).setFill()
       switch g.shape { case .columns: for k in 0..<3 { NSRect(x: r.minX + 3 + CGFloat(k) * 4, y: r.minY + 2, width: 2, height: 12).fill() }; case .rows: for k in 0..<3 { NSRect(x: r.minX + 2, y: r.minY + 3 + CGFloat(k) * 4, width: 12, height: 2).fill() }
       case .squares: for k in 0..<3 { let v = 3.5 + CGFloat(k) * 4; NSRect(x: r.minX + v, y: r.minY + 1, width: 1, height: 14).fill(); NSRect(x: r.minX + 1, y: r.minY + v, width: 14, height: 1).fill() } }
-      UI.lineHover.setStroke(); q.stroke() }) { [weak self] in self?.open = isOpen ? nil : i; self?.editor.rebuild() }
-    let bar = tools(head, [Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: "Show or hide") { set { $0.shown.toggle() } }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.open = nil; self?.change(n, .remove(i)) }]); guard isOpen else { return bar }
-    func number(_ t: String, _ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ f: @escaping (inout LayoutGrid, CGFloat) -> Void) -> Field {
-      let x = Field(t, range: range, help: help); x.value = Field.text(Double(v)); x.commit = { s in if let v = Double(s) { set { f(&$0, CGFloat(v)) } } }; x.scrubbed = { v in set { f(&$0, CGFloat(v)) } }; return x }
-    let shape = Segmented(Self.names.map { .init($0) }, index: g.shape.rawValue, help: "Guide type"); shape.pick = { k in set { let was = $0.shape; $0.shape = LayoutGrid.Shape(rawValue: k)!; if k == 0 { $0.fit = .start } else if was == .squares { $0.fit = .stretch }; if k > 0, $0.isAuto { $0.count = 5 } } }
+      UI.lineHover.setStroke(); q.stroke() }) {}
+    head.toolTip = "Layout guide settings"; head.glows = SideWindow.current?.aside.key == key; head.run = { [weak self] in guard let e = self?.editor, let a = e.asides[key] else { return }; SideWindow.toggle(a, e) }
+    editor.offer(Aside(key, "Layout guide", from: head) { [weak self] in self?.gridSettings(n, i, g) ?? [] })
+    return tools(head, [Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: g.shown ? "Hide" : "Show") { [weak self] in var w = g; w.shown.toggle(); self?.change(n, .set(i, w)) }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change(n, .remove(i)) }]) }
+  /// The settings of one guide, for the window beside the panel.
+  private func gridSettings(_ n: Node, _ i: Int, _ g: LayoutGrid) -> [NSView] {
+    let c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); change(n, .set(i, w)) }
+    func row(_ t: String, _ v: NSView) -> Setting { Setting(t, v, wide: v is ColorField ? 144 : 128) }
+    func number(_ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ f: @escaping (inout LayoutGrid, CGFloat) -> Void) -> Field {
+      let x = Field("", range: range, help: help); x.value = Field.text(Double(v)); x.commit = { s in if let v = Double(s) { set { f(&$0, CGFloat(v)) } } }; x.scrubbed = { v in set { f(&$0, CGFloat(v)) } }; return x }
+    let shape = Dropdown(help: "Guide type"); shape.items = Self.names; shape.index = g.shape.rawValue; shape.pick = { k in set { let was = $0.shape; $0.shape = LayoutGrid.Shape(rawValue: k)!; if k == 0 { $0.fit = .start } else if was == .squares { $0.fit = .stretch }; if k > 0, $0.isAuto { $0.count = 5 } } }
     let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(g.color[3] * 100)); f.alpha.toolTip = "Opacity"
     f.pick = { x in set { $0.color = Array(x.parts.prefix(3)) + [g.color[3]] } }; f.commit = { x in set { $0.color = x.parts } }; f.preview = { _ in }; f.alpha.commit = { s in if let v = Double(s) { set { $0.color[3] = CGFloat(v) / 100 } } }
-    if g.shape == .squares { return column([bar, shape, number("Size", g.size, 1...10_000, "Size of a square") { $0.size = $1 }, f]) }
-    let across = g.shape == .columns, count = number("Count", CGFloat(g.count), 1...1000, "How many") { $0.count = Int($1) }; if g.isAuto { count.value = ""; count.placeholder = "Auto" }
+    if g.shape == .squares { return [row("Type", shape), row("Size", number(g.size, 1...10_000, "Size of a square") { $0.size = $1 }), row("Color", f)] }
+    let across = g.shape == .columns, count = number(CGFloat(g.count), 1...1000, "How many") { $0.count = Int($1) }; if g.isAuto { count.value = ""; count.placeholder = "Auto" }
     let fit = Dropdown(help: across ? "Where the columns are" : "Where the rows are"), order: [LayoutGrid.Fit] = [.stretch, .start, .center, .end]; fit.items = across ? ["Stretch", "Left", "Center", "Right"] : ["Stretch", "Top", "Center", "Bottom"]; fit.index = order.firstIndex(of: g.fit) ?? 0; fit.pick = { k in set { $0.fit = order[k] } }
-    let gap = number("Gap", g.gutter, 0...10_000, across ? "Space between columns" : "Space between rows") { $0.gutter = $1 }, size = number(across ? "Width" : "Height", g.size, 1...10_000, across ? "Width of a column" : "Height of a row") { $0.size = $1 }
-    let edge = number(g.fit == .stretch ? "Margin" : "Offset", g.offset, -10_000...10_000, g.fit == .stretch ? "Space at both ends" : "Distance from the side") { $0.offset = $1 }
-    let rest: [NSView] = g.fit == .stretch ? [Group.pair(edge, gap)] : g.fit == .center ? [Group.pair(size, gap)] : [Group.pair(size, gap), Group.pair(edge, NSView())]
-    return column([bar, shape, Group.pair(count, fit)] + rest + [f]) }
+    let gap = row("Gutter", number(g.gutter, 0...10_000, across ? "Space between columns" : "Space between rows") { $0.gutter = $1 }), size = row(across ? "Width" : "Height", number(g.size, 1...10_000, across ? "Width of a column" : "Height of a row") { $0.size = $1 })
+    let edge = row(g.fit == .stretch ? "Margin" : "Offset", number(g.offset, -10_000...10_000, g.fit == .stretch ? "Space at both ends" : "Distance from the side") { $0.offset = $1 })
+    return [row("Type", shape), row("Count", count), row("Color", f), row("Position", fit)] + (g.fit == .stretch ? [edge, gap] : g.fit == .center ? [size, gap] : [size, edge, gap]) }
 }
 
 /// A name with its colour.

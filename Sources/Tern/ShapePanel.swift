@@ -52,10 +52,14 @@ extension Editor {
       add(Group("Mask", [d, Button("Remove mask", .secondary, help: "Show the layers above it in full (⌃⌘M)") { [weak self] in self?.useAsMask() }])) }
   }
   /// How the border of a shape runs, for the stroke group.
-  func borderRows(_ n: Node) -> [NSView] {
+  func joinRows(_ n: Node) -> [NSView] {
     guard n.isLoose, n.isShape || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
-    let join = choice("Join", [("Miter", 0), ("Bevel", 1), ("Round", 2)], look.join) { [weak self] v in self?.apply(n, .shape(.join(v))) }; guard n.p.type == "VECTOR" else { return [Captioned("Join", row: Group.pair(join, NSView()))] }
-    return [Captioned("Join", "End points", row: Group.pair(join, choice("End points", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) }))] }
+    let join = Segmented([.init(icon: "tern.join.miter", help: "Miter"), .init(icon: "tern.join.bevel", help: "Bevel"), .init(icon: "tern.join.round", help: "Round")], index: (0...2).contains(look.join) ? look.join : nil, help: "Join"); join.pick = { [weak self] v in self?.apply(n, .shape(.join(v))) }
+    return [Setting("Join", join, wide: 88)] }
+  /// How the ends of an open line look, under its position and weight.
+  func endRows(_ n: Node) -> [NSView] {
+    if n.p.type == "LINE" { return lineRows(n) }; guard n.p.type == "VECTOR", n.isLoose, let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
+    return [Captioned("End points", row: Group.pair(choice("End points", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) }, NSView()))] }
   /// Making one shape of several, for the button in the head of the panel.
   var booleans: [MenuEntry] { Self.ways.map { w in MenuEntry(w.0.title, shortcut: "⌥⇧" + w.2) { [weak self] in self?.joined(w.0) } } + [.separator, MenuEntry("Flatten", shortcut: "⌘E") { [weak self] in self?.flattenShapes() }] }
   func showPointPanel() {

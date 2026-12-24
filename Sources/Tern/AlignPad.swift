@@ -58,7 +58,7 @@ extension FlowPanel {
     func apart(_ a: Int, _ b: Int) -> Bool { links[Bound.pads[a][0]] != links[Bound.pads[b][0]] }
     let force = apart(0, 2) || apart(1, 3), open = Self.four || force
     func all(_ v: [CGFloat]) -> FlowChange { .pads(v.count == 4 ? [v[3], v[0], v[1], v[2]] : v.count == 3 ? [v[1], v[0], v[1], v[2]] : [v[1], v[0], v[1], v[0]]) }
-    let more = Button("", icon: "square.dashed", .ghost, help: "Individual padding") { [weak self] in guard let self else { return }; Self.four.toggle(); editor.fill(node) }
+    let more = Button("", icon: "tern.sides", .ghost, help: "Individual padding") { [weak self] in guard let self else { return }; Self.four.toggle(); editor.fill(node) }
     more.chosen = open; more.isEnabled = !force
     func row(_ a: NSView, _ b: NSView, _ end: NSView) -> NSStackView { let s = NSStackView(views: [Group.pair(a, b), end]); s.spacing = 8; end.setContentHuggingPriority(.required, for: .horizontal); s.distribution = .fill; end.widthAnchor.constraint(equalToConstant: UI.height).isActive = true; return s }
     if open {

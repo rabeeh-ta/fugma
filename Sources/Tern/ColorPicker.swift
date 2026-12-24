@@ -58,25 +58,24 @@ final class ColorPicker: NSView {
   private static var shown = "On this page"
   private(set) var value: HSBA
   let area = ColorArea(), hue = ColorSlider(.hue), fade = ColorSlider(.opacity)
-  private var committed: HSBA, entries: [Field] = [], opacity: Field?, format: Dropdown!, usable: Bool, chips: ChipGrid?, sets: Dropdown?; private let shelf = PanelScroll(), inner: CGFloat = 232, own: [NSColor]
-  private let row = NSStackView()
+  private var committed: HSBA, entries: [Field] = [], opacity: Field?, format: Dropdown!, usable: Bool, chips: ChipGrid?, sets: Dropdown?; private let shelf = PanelScroll(), inner: CGFloat = 208, own: [NSColor]
+  private let row = CodeRow()
   override var isFlipped: Bool { true }
 
   init(_ c: NSColor, alpha: Bool = true) {
     own = Self.documentColors(); value = HSBA(c); committed = value; usable = alpha; if !alpha { value.a = 1; committed.a = 1 }; super.init(frame: .zero)
-    let w: CGFloat = 256, pad: CGFloat = 12; var y = pad
+    let w: CGFloat = 240, pad: CGFloat = 16; var y = pad
     func put(_ v: NSView, _ r: NSRect) { v.frame = r; addSubview(v) }
-    put(area, NSRect(x: pad, y: y, width: inner, height: 156)); y += 168
-    let dropper = Button("", icon: "eyedropper", .secondary, help: "Pick from the screen") { [weak self] in self?.sample() }
-    put(dropper, NSRect(x: pad, y: y + (alpha ? 6 : 0), width: 28, height: 28))
-    put(hue, NSRect(x: pad + 38, y: y + (alpha ? 0 : 4), width: inner - 38, height: 20)); if alpha { put(fade, NSRect(x: pad + 38, y: y + 20, width: inner - 38, height: 20)) }; y += alpha ? 52 : 40
+    put(area, NSRect(x: pad, y: y, width: inner, height: inner)); y += inner + 12
+    let dropper = Button("", icon: "eyedropper", .ghost, help: "Pick from the screen") { [weak self] in self?.sample() }
+    put(dropper, NSRect(x: pad - 4, y: y + (alpha ? 10 : -4), width: 24, height: 24))
+    put(hue, NSRect(x: 52, y: y, width: w - pad - 52, height: 16)); if alpha { put(fade, NSRect(x: 52, y: y + 28, width: w - pad - 52, height: 16)) }; y += alpha ? 56 : 28
     format = Dropdown(help: "Color model"); format.items = ColourCode.Format.allCases.map(\.title); format.index = min(max(Self.format, 0), 4); format.pick = { [weak self] in Self.format = $0; self?.build() }
-    put(format, NSRect(x: pad, y: y, width: alpha ? inner - 78 : inner, height: 28))
-    if alpha { let f = Field(icon: "tern.opacity", suffix: "%", range: 0...100, help: "Opacity"); wire(f) { $0.a = $1 / 100 }; put(f, NSRect(x: w - pad - 70, y: y, width: 70, height: 28)); opacity = f }; y += 36
-    row.distribution = .fillEqually; row.spacing = 8; put(row, NSRect(x: pad, y: y, width: inner, height: 28)); y += 28
+    put(format, NSRect(x: pad, y: y, width: 56, height: 24)); put(row, NSRect(x: pad + 64, y: y, width: inner - 64, height: 24)); y += 24
+    if alpha { let f = Field("", suffix: "%", range: 0...100, help: "Opacity"); wire(f) { $0.a = $1 / 100 }; f.bare = true; opacity = f }
     if !own.isEmpty || !RecentColours.all.isEmpty {
-      let d = Dropdown(help: "Color library"); put(d, NSRect(x: pad, y: y + 22, width: inner, height: 28)); sets = d; d.pick = { [weak self] i in guard let self else { return }; Self.shown = palettes[i].name; showChips() }
-      shelf.frame = NSRect(x: pad - 4, y: y + 54, width: inner + 12, height: 94); shelf.drawsBackground = false; shelf.verticalScroller = SlimScroller(); shelf.scrollerStyle = .overlay; addSubview(shelf); y += 54 + 94 - 4 }
+      let d = Dropdown(help: "Color library"); put(d, NSRect(x: pad, y: y + 32, width: inner, height: 24)); sets = d; d.pick = { [weak self] i in guard let self else { return }; Self.shown = palettes[i].name; showChips() }
+      shelf.frame = NSRect(x: pad - 4, y: y + 64, width: inner + 14, height: 96); shelf.drawsBackground = false; shelf.verticalScroller = SlimScroller(); shelf.scrollerStyle = .overlay; addSubview(shelf); y += 64 + 96 - 8 }
     frame = NSRect(x: 0, y: 0, width: w, height: y + pad)
     area.changed = { [weak self] s, b in self?.change { $0.s = s; $0.b = b } }; hue.changed = { [weak self] h in self?.change { $0.h = h } }; fade.changed = { [weak self] a in self?.change { $0.a = a } }
     for v in [area, hue, fade] as [DragControl] { v.ended = { [weak self] in self?.finish() } }
@@ -86,11 +85,11 @@ final class ColorPicker: NSView {
   private var palettes: [Palette] { [Palette(name: "On this page", chips: own.map { Chip(color: $0) }), Palette(name: "Recent", chips: RecentColours.all.map { Chip(color: $0) })].filter { !$0.chips.isEmpty } + more }
   private func showChips() {
     guard let sets else { return }; let l = palettes; sets.items = l.map(\.name); let i = l.firstIndex { $0.name == Self.shown } ?? 0; sets.index = i; guard l.indices.contains(i) else { return }
-    let g = ChipGrid(l[i].chips); chips = g; g.frame = NSRect(x: 0, y: 0, width: inner + 8, height: max(g.tall, 1)); shelf.hasVerticalScroller = g.tall > 94; shelf.documentView = g; g.current = ColorField.hex(value.color)
+    let g = ChipGrid(l[i].chips); chips = g; g.frame = NSRect(x: 0, y: 0, width: inner + 8, height: max(g.tall, 1)); shelf.hasVerticalScroller = g.tall > 100; shelf.documentView = g; g.current = ColorField.hex(value.color)
     g.pick = { [weak self] c in guard let self else { return }; if let id = c.id, let f = follow { f(id); return }; set(c.color) } }
   /// Takes over a colour as one change. A see-through one brings its opacity along.
   func set(_ c: NSColor) { change { v in let a = v.a; v = HSBA(c, keeping: v); if c.alphaComponent > 0.999 || !usable { v.a = a } }; finish() }
-  override func draw(_ r: NSRect) { if chips != nil { UI.line.setFill(); NSRect(x: 1, y: row.frame.maxY + 11, width: bounds.width - 2, height: 1).fill() } }
+  override func draw(_ r: NSRect) { if chips != nil { UI.line.setFill(); NSRect(x: 0, y: row.frame.maxY + 16, width: bounds.width, height: 1).fill() } }
 
   /// Shows a colour set elsewhere, for example by undo. Calls nothing.
   func sync(_ c: NSColor) {
@@ -110,7 +109,7 @@ final class ColorPicker: NSView {
     f.commit = { [weak self] t in guard let v = Double(t) else { return }; self?.change { set(&$0, CGFloat(v)) }; self?.finish(); self?.refresh() } }
   private func build() {
     row.arrangedSubviews.forEach { $0.removeFromSuperview() }; entries = []
-    func add(_ t: String, _ top: Double, _ help: String, _ set: @escaping (inout HSBA, CGFloat) -> Void) { let f = Field(t, range: 0...top, help: help); wire(f, set); entries.append(f) }
+    func add(_ t: String, _ top: Double, _ help: String, _ set: @escaping (inout HSBA, CGFloat) -> Void) { let f = Field("", range: 0...top, help: help); wire(f, set); entries.append(f) }
     func rgb(_ v: inout HSBA, _ k: Int, _ x: CGFloat) { let c = v.color; var p = [c.redComponent, c.greenComponent, c.blueComponent]; p[k] = x / 255; v = HSBA(NSColor(srgbRed: p[0], green: p[1], blue: p[2], alpha: v.a), keeping: v) }
     let kind = ColourCode.Format(rawValue: Self.format) ?? .hex
     switch kind {
@@ -118,9 +117,9 @@ final class ColorPicker: NSView {
     case .hsb: add("H", 360, "Hue") { $0.h = $1 / 360 }; add("S", 100, "Saturation") { $0.s = $1 / 100 }; add("B", 100, "Brightness") { $0.b = $1 / 100 }
     case .hsl: add("H", 360, "Hue") { $0.h = $1 / 360 }
       add("S", 100, "Saturation") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: $1 / 100, l: q.2, a: $0.a) }; add("L", 100, "Lightness") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: q.1, l: $1 / 100, a: $0.a) }
-    case .hex, .css: let f = Field(kind == .hex ? "#" : "", numeric: false, help: "Any code or name: 22AA66, #2a6, rgb(), hsl() or tomato"); f.commit = { [weak self] t in guard let self else { return }
+    case .hex, .css: let f = Field("", numeric: false, help: "Any code or name: 22AA66, #2a6, rgb(), hsl() or tomato"); f.commit = { [weak self] t in guard let self else { return }
       if let c = ColourCode.parse(t) { self.change { v in let a = v.a; v = HSBA(NSColor(c.rgb), keeping: v); v.a = self.usable ? c.alpha ?? a : 1 }; self.finish() } else { NSSound.beep() }; self.refresh() }; entries = [f] }
-    entries.forEach(row.addArrangedSubview); refresh()
+    entries.forEach { $0.bare = true; row.addArrangedSubview($0) }; if let o = opacity { row.addArrangedSubview(o) }; row.fit(entries, opacity); refresh()
   }
   private func refresh() {
     area.hue = value.h; area.point = (value.s, value.b); hue.value = value.h; fade.value = value.a; fade.base = value.color; let c = value.color
@@ -137,25 +136,39 @@ final class ColorPicker: NSView {
     NSColorSampler().show { [weak self] c in p?.holding = false; p?.makeKey(); guard let self, let c else { return }; self.change { v in let a = v.a; v = HSBA(c, keeping: v); v.a = a }; self.finish() } }
 }
 
+/// The code of a color and its opacity as one gray box with a gap between the parts.
+final class CodeRow: NSStackView {
+  private var widths: [NSLayoutConstraint] = []
+  init() { super.init(frame: .zero); spacing = 1; distribution = .fill; translatesAutoresizingMaskIntoConstraints = true }
+  required init?(coder: NSCoder) { nil }
+  func fit(_ l: [Field], _ o: Field?) { NSLayoutConstraint.deactivate(widths); widths = l.dropFirst().map { $0.widthAnchor.constraint(equalTo: l[0].widthAnchor) }; if let o { widths.append(o.widthAnchor.constraint(equalToConstant: l.count > 1 ? 45 : 54)) }; NSLayoutConstraint.activate(widths); needsDisplay = true }
+  override func layout() { super.layout(); needsDisplay = true }
+  override func draw(_ r: NSRect) { let p = NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius); UI.field.setFill(); p.fill(); UI.popover.setFill(); for v in arrangedSubviews.dropFirst() { NSRect(x: v.frame.minX - 1, y: 0, width: 1, height: bounds.height).fill() } }
+}
+
 /// A control changed by dragging or arrow keys. One drag, or one held key, ends exactly once.
 class DragControl: Control {
   var ended: () -> Void = {}; private(set) var dragging = false; private var keyed = false
   func move(to p: NSPoint) {}
   func nudge(_ dx: CGFloat, _ dy: CGFloat) {}
+  /// The ring around the knob is for the keyboard only.
+  private(set) var byKeys = false { didSet { if byKeys != oldValue { needsDisplay = true } } }
+  override func becomeFirstResponder() -> Bool { byKeys = NSApp.currentEvent?.type == .keyDown; return super.becomeFirstResponder() }
   override var acceptsFirstResponder: Bool { isEnabled }
-  override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); dragging = true; pressed = true; move(to: convert(e.locationInWindow, from: nil)) }
+  override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; byKeys = false; settle(); dragging = true; pressed = true; move(to: convert(e.locationInWindow, from: nil)) }
   override func mouseDragged(with e: NSEvent) { if dragging { move(to: convert(e.locationInWindow, from: nil)) } }
   override func mouseUp(with e: NSEvent) { guard dragging else { return }; move(to: convert(e.locationInWindow, from: nil)); dragging = false; pressed = false; ended() }
   override func keyDown(with e: NSEvent) {
     let k: CGFloat = e.modifierFlags.contains(.shift) ? 0.1 : 0.01
+    byKeys = true
     switch e.keyCode { case 123: nudge(-k, 0); case 124: nudge(k, 0); case 125: nudge(0, -k); case 126: nudge(0, k); default: super.keyDown(with: e); return }; keyed = true }
   override func keyUp(with e: NSEvent) { if keyed { keyed = false; ended() } else { super.keyUp(with: e) } }
   override func resignFirstResponder() -> Bool { if keyed { keyed = false; ended() }; return super.resignFirstResponder() }
   func knob(at p: NSPoint, _ fill: NSColor, _ size: CGFloat) {
     let r = NSRect(x: p.x - size / 2, y: p.y - size / 2, width: size, height: size), o = NSBezierPath(ovalIn: r)
-    if focused { let f = NSBezierPath(ovalIn: r.insetBy(dx: -2, dy: -2)); UI.accent.setFill(); f.fill() }
+    if focused, byKeys { let f = NSBezierPath(ovalIn: r.insetBy(dx: -2, dy: -2)); UI.accent.setFill(); f.fill() }
     NSGraphicsContext.saveGraphicsState(); let s = NSShadow(); s.shadowBlurRadius = 3; s.shadowOffset = NSSize(width: 0, height: -1); s.shadowColor = NSColor.black.withAlphaComponent(0.4); s.set(); NSColor.white.setFill(); o.fill(); NSGraphicsContext.restoreGraphicsState()
-    let i = NSBezierPath(ovalIn: r.insetBy(dx: pressed ? 2 : 2.5, dy: pressed ? 2 : 2.5)); Checker.draw(under: fill, i, r); fill.setFill(); i.fill(); NSColor.black.withAlphaComponent(0.14).setStroke(); i.lineWidth = 0.5; i.stroke()
+    let i = NSBezierPath(ovalIn: r.insetBy(dx: pressed ? 3.5 : 4, dy: pressed ? 3.5 : 4)); Checker.draw(under: fill, i, r); fill.setFill(); i.fill(); NSColor.black.withAlphaComponent(0.14).setStroke(); i.lineWidth = 0.5; i.stroke()
   }
 }
 
@@ -178,11 +191,11 @@ final class ColorArea: DragControl {
     let l = NSBezierPath(); l.lineJoinStyle = .round; for c in edges { for (i, q) in c.enumerated() { let o = NSPoint(x: q.x * w, y: (1 - q.y) * h); if i == 0 { l.move(to: o) } else { l.line(to: o) } } }
     NSColor.black.withAlphaComponent(0.35).setStroke(); l.lineWidth = 3; l.stroke(); NSColor.white.setStroke(); l.lineWidth = 1.5; l.stroke() }
   override func draw(_ r: NSRect) {
-    let p = NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7); NSGraphicsContext.saveGraphicsState(); p.addClip()
+    let p = NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius); NSGraphicsContext.saveGraphicsState(); p.addClip()
     NSGradient(starting: .init(srgbRed: 1, green: 1, blue: 1, alpha: 1), ending: HSBA(h: hue, s: 1, b: 1).color)?.draw(in: bounds, angle: 0)
     NSGradient(starting: UI.c(0, 0, 0, 0), ending: UI.c(0, 0, 0, 1))?.draw(in: bounds, angle: 90); limits(); NSGraphicsContext.restoreGraphicsState()
-    let e = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6.5, yRadius: 6.5); (hovering ? UI.lineHover : UI.popoverEdge).setStroke(); e.stroke()
-    knob(at: NSPoint(x: min(max(point.s * bounds.width, 9), bounds.width - 9), y: min(max((1 - point.b) * bounds.height, 9), bounds.height - 9)), HSBA(h: hue, s: point.s, b: point.b).color, pressed ? 17 : 15)
+    let e = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius - 0.5, yRadius: UI.radius - 0.5); (hovering ? UI.lineHover : UI.popoverEdge).setStroke(); e.stroke()
+    knob(at: NSPoint(x: min(max(point.s * bounds.width, 9), bounds.width - 9), y: min(max((1 - point.b) * bounds.height, 9), bounds.height - 9)), HSBA(h: hue, s: point.s, b: point.b).color, 16)
   }
 }
 
@@ -192,7 +205,7 @@ final class ColorSlider: DragControl {
   var base = NSColor.black { didSet { needsDisplay = true } }; var changed: (CGFloat) -> Void = { _ in }
   init(_ k: Kind) { kind = k; super.init(frame: .zero); toolTip = k == .hue ? "Hue" : "Opacity"; setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(toolTip) }
   required init?(coder: NSCoder) { nil }
-  private var track: NSRect { NSRect(x: 0, y: (bounds.height - 10) / 2, width: bounds.width, height: 10) }
+  private var track: NSRect { NSRect(x: 0, y: (bounds.height - 16) / 2, width: bounds.width, height: 16) }
   // The knob stays inside the track, so its centre travels between the two inset ends.
   override func move(to p: NSPoint) { changed(min(max((p.x - 8) / (bounds.width - 16), 0), 1)) }
   // One degree of the hue, or one hundredth.
@@ -200,36 +213,36 @@ final class ColorSlider: DragControl {
   override func accessibilityPerformIncrement() -> Bool { nudge(0.01, 0); ended(); return true }
   override func accessibilityPerformDecrement() -> Bool { nudge(-0.01, 0); ended(); return true }
   override func draw(_ r: NSRect) {
-    let t = track, p = NSBezierPath(roundedRect: t, xRadius: 5, yRadius: 5), solid = base.withAlphaComponent(1)
+    let t = track, p = NSBezierPath(roundedRect: t, xRadius: 8, yRadius: 8), solid = base.withAlphaComponent(1)
     if kind == .opacity { Checker.draw(under: .clear, p, t) }
-    let g = kind == .hue ? NSGradient(colors: (0...6).map { HSBA(h: CGFloat($0) / 6, s: 0.92, b: 0.96).color }) : NSGradient(starting: solid.withAlphaComponent(0), ending: solid); g?.draw(in: p, angle: 0)
-    let e = NSBezierPath(roundedRect: t.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5); (hovering ? UI.lineHover : UI.popoverEdge).setStroke(); e.stroke()
-    knob(at: NSPoint(x: 8 + value * (bounds.width - 16), y: bounds.midY), kind == .hue ? HSBA(h: value, s: 0.92, b: 0.96).color : base, pressed ? 17 : 15)
+    let g = kind == .hue ? NSGradient(colors: (0...6).map { HSBA(h: CGFloat($0) / 6, s: 1, b: 1).color }) : NSGradient(starting: solid.withAlphaComponent(0), ending: solid); g?.draw(in: p, angle: 0)
+    let e = NSBezierPath(roundedRect: t.insetBy(dx: 0.5, dy: 0.5), xRadius: 7.5, yRadius: 7.5); (hovering ? UI.lineHover : UI.popoverEdge).setStroke(); e.stroke()
+    knob(at: NSPoint(x: 8 + value * (bounds.width - 16), y: bounds.midY), kind == .hue ? HSBA(h: value, s: 1, b: 1).color : base, 16)
   }
 }
 
-/// Colours in rows of eight. Arrows move, Return picks.
+/// Colours in rows of nine. Arrows move, Return picks.
 final class ChipGrid: Control {
   let colors: [Chip]; var pick: (Chip) -> Void = { _ in }; var current = "" { didSet { needsDisplay = true } }
   private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }; private var cursor = 0 { didSet { needsDisplay = true; scrollToVisible(rect(cursor)) } }
-  private let side: CGFloat = 22
+  private let side: CGFloat = 16
   init(_ c: [Chip]) { colors = c; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Colors") }
   required init?(coder: NSCoder) { nil }
-  var tall: CGFloat { CGFloat((colors.count + 7) / 8) * 30 }
-  private func rect(_ i: Int) -> NSRect { NSRect(x: 4 + CGFloat(i % 8) * 30, y: 4 + CGFloat(i / 8) * 30, width: side, height: side) }
+  var tall: CGFloat { CGFloat((colors.count + 8) / 9) * 24 }
+  private func rect(_ i: Int) -> NSRect { NSRect(x: 4 + CGFloat(i % 9) * 24, y: 4 + CGFloat(i / 9) * 24, width: side, height: side) }
   private func said(_ i: Int) -> String { let c = colors[i], t = ColourCode.text(c.color.parts, c.color.alphaComponent, .hex); return c.name.map { $0 + "\n" + t } ?? t }
   private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return colors.indices.first { rect($0).insetBy(dx: -4, dy: -4).contains(p) } }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     for (i, k) in colors.enumerated() { let c = k.color, q = rect(i); guard q.intersects(r) else { continue }
-      let p = NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5); Checker.split(c, p, q); let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5); UI.popoverEdge.setStroke(); e.stroke()
-      if ColorField.hex(c) == current || i == hot || (focused && i == cursor) { let o = NSBezierPath(roundedRect: q.insetBy(dx: -2.25, dy: -2.25), xRadius: 7, yRadius: 7); o.lineWidth = 1.5; (i == hot && ColorField.hex(c) != current ? UI.lineHover : UI.accent).setStroke(); o.stroke() } }
+      let p = NSBezierPath(roundedRect: q, xRadius: 3, yRadius: 3); Checker.split(c, p, q); let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 2.5, yRadius: 2.5); UI.popoverEdge.setStroke(); e.stroke()
+      if ColorField.hex(c) == current || i == hot || (focused && i == cursor) { let o = NSBezierPath(roundedRect: q.insetBy(dx: -2.25, dy: -2.25), xRadius: 5, yRadius: 5); o.lineWidth = 1.5; (i == hot && ColorField.hex(c) != current ? UI.lineHover : UI.accent).setStroke(); o.stroke() } }
   }
   override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
   override func mouseMoved(with e: NSEvent) { let h = at(e); if h != hot { hot = h; if let h { Tooltip.schedule(said(h), for: rect(h), in: self) } else { Tooltip.hide() } } }
   override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }
   override func mouseDown(with e: NSEvent) { settle(); if let i = at(e) { cursor = i; pick(colors[i]) } }
   override func keyDown(with e: NSEvent) {
-    switch e.keyCode { case 123: cursor = max(cursor - 1, 0); case 124: cursor = min(cursor + 1, colors.count - 1); case 125: cursor = min(cursor + 8, colors.count - 1); case 126: cursor = max(cursor - 8, 0); case 36, 49: pick(colors[cursor]); default: super.keyDown(with: e) } }
+    switch e.keyCode { case 123: cursor = max(cursor - 1, 0); case 124: cursor = min(cursor + 1, colors.count - 1); case 125: cursor = min(cursor + 9, colors.count - 1); case 126: cursor = max(cursor - 9, 0); case 36, 49: pick(colors[cursor]); default: super.keyDown(with: e) } }
   override func accessibilityChildren() -> [Any]? { kept(colors.indices.map { i in Part(self, .button, said(i), { [weak self] in self?.rect(i) ?? .zero }) { [weak self] in self.map { $0.pick($0.colors[i]) } } }) }
 }

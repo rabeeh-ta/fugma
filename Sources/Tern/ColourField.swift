@@ -139,7 +139,7 @@ final class Swatch: Control, Pickable {
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     if !bare || focused { box(pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, nil, focus: focused) }
-    let q = bounds.insetBy(dx: 4, dy: 4), p = NSBezierPath(roundedRect: q, xRadius: 3.5, yRadius: 3.5)
+    let q = NSRect(x: ((bounds.width - 16) / 2).rounded(), y: ((bounds.height - 16) / 2).rounded(), width: 16, height: 16), p = NSBezierPath(roundedRect: q, xRadius: 3.5, yRadius: 3.5)
     if let c = owner.map({ $0.alpha.isMixed || color == nil ? color : $0.full }) ?? color { Checker.split(c, p, q); let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3); UI.popoverEdge.setStroke(); e.stroke() }
     else { UI.dim.setStroke(); let l = NSBezierPath(); l.lineWidth = 1.5; l.lineCapStyle = .round
       if isMixed { l.move(to: NSPoint(x: q.midX - 4, y: q.midY)); l.line(to: NSPoint(x: q.midX + 4, y: q.midY)) } else { l.move(to: NSPoint(x: q.minX + 3, y: q.maxY - 3)); l.line(to: NSPoint(x: q.maxX - 3, y: q.minY + 3)) }; l.stroke() }

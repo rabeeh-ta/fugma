@@ -46,14 +46,16 @@ extension Editor {
   /// The dashes of the stroke.
   func strokeRows(_ l: [Node]) -> [NSView] {
     guard l.allSatisfy({ $0.isBox || ($0.p.type == "LINE" || $0.isShape) && $0.isLoose }) else { return [] }; var out: [NSView] = []
-    let d = same(l) { $0.p.dash ?? [] }
+    let d = same(l) { $0.p.dash ?? [] }, style = Dropdown(help: "Stroke style"); style.items = ["Solid", "Dashed", "Custom"]; if let d { style.index = d.allSatisfy { $0 == 0 } ? 0 : d.count > 2 ? 2 : 1 } else { style.isMixed = true }
+    style.pick = { [weak self] k in let a = max(d?.first ?? 0, 0) > 0 ? d![0] : 10, b = (d?.count ?? 0) > 1 ? d![1] : a; self?.change { _ in [.look(.dash(k == 0 ? [] : k == 1 ? [a, b] : [a, b, a, b]))] } }
+    out.append(Setting("Stroke style", style)); if let d, d.allSatisfy({ $0 == 0 }) { return out }
     if let d, d.count > 2 {
-      let f = Field(icon: "line.horizontal.3", numeric: false, help: "Lengths of dashes and gaps"); f.value = d.map { Field.text(Double($0)) }.joined(separator: ", ")
-      f.commit = { [weak self] t in let v = t.split(whereSeparator: { ", ".contains($0) }).compactMap { Double($0).map { CGFloat($0) } }; self?.change { _ in [.look(.dash(v))] } }; out.append(f)
+      let f = Field("", numeric: false, help: "Lengths of dashes and gaps"); f.value = d.map { Field.text(Double($0)) }.joined(separator: ", ")
+      f.commit = { [weak self] t in let v = t.split(whereSeparator: { ", ".contains($0) }).compactMap { Double($0).map { CGFloat($0) } }; self?.change { _ in [.look(.dash(v))] } }; out.append(Setting("Dashes", f))
     } else {
       let on = d?.first ?? 0, off = (d?.count ?? 0) > 1 ? d![1] : on
-      let a = amount(icon: "rectangle.split.3x1", d == nil ? nil : on, 0...1000, "Length of a dash. 0 is a solid line") { .look(.dash($0 > 0 ? [$0, off > 0 ? off : $0] : [])) }
-      let b = amount(icon: "arrow.left.and.right", d == nil ? nil : off, 0...1000, "Gap between dashes") { .look(.dash($0 > 0 ? [on > 0 ? on : $0, $0] : [])) }; out.append(Captioned("Dash", "Gap", row: Group.pair(a, b))) }
+      let a = amount(icon: nil, d == nil ? nil : on, 0...1000, "Length of a dash. 0 is a solid line") { .look(.dash($0 > 0 ? [$0, off > 0 ? off : $0] : [])) }
+      let b = amount(icon: nil, d == nil ? nil : off, 0...1000, "Gap between dashes") { .look(.dash($0 > 0 ? [on > 0 ? on : $0, $0] : [])) }; out += [Setting("Dash", a), Setting("Gap", b)] }
     return out
   }
 }

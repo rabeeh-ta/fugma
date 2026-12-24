@@ -178,6 +178,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var sizing = false
   let work = Paintwork()
   var points: PointEditor?, texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
+  /// What the buttons in the panel open beside it, by the place it belongs to, and the one to open as soon as the panel has it.
+  var asides: [String: Aside] = [:], wantsAside: String?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
     "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
     "Rotation": Field(icon: "tern.angle", suffix: "°", range: -360...360, help: "Rotation"), "Opacity": Field(icon: "tern.opacity", suffix: "%", range: 0...100, help: "Layer opacity"), "Radius": Field(icon: "tern.corner", range: 0...1e5, help: "Corner radius")]
@@ -186,7 +188,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// Takes a layer out of the arrangement of the frame around it, so that it is placed by hand.
   lazy var placed: Button = { let b = Button("", icon: "plus.viewfinder", .ghost, help: "Ignore auto layout") { [weak self] in if let self { place(byHand: placed.chosen) } }; b.toggles = true; b.isHidden = true; return b }()
   let extra = NSStackView(), kind = label("", 11, UI.dim, .medium), edited = label("Edited", 11, UI.accent, .medium), count = label("", 11), search = Field(icon: "magnifyingglass", numeric: false, help: "Find a screen or section")
-  var keepButton: Button?, sizes: NSStackView?
+  var keepButton: Button?, pagePanel: PagePanel?
   var aligns: NSView!, spaces: NSView!
   var found: [Node]? { didSet { if found == nil, hands.kind != nil { hands.kind = nil } } }
 
@@ -242,7 +244,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     wireSums(); for (k, f) in fields { f.commit = { [weak self] in self?.commit(k, $0) }; f.scrubbed = { [weak self] in self?.commit(k, Field.text($0)) }; if f.numeric { f.scrubbing = { [weak self] in self?.preview(k, CGFloat($0)) } } }
     empty.maximumNumberOfLines = 0; empty.lineBreakMode = .byWordWrapping; empty.preferredMaxLayoutWidth = 200
     extra.orientation = .vertical; extra.alignment = .leading; extra.spacing = 0
-    groups = inspector.fixed + [extra, Group("Page", [hands.pageRow, empty, modes.pageRows, { let v = makeSizes(); sizes = v; return v }()])]
+    groups = inspector.fixed + [extra, { let v = PagePanel(self); pagePanel = v; return v }()]
     let stack = NSStackView(views: groups + [handover.panel, shareOut.panel]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0; stack.translatesAutoresizingMaskIntoConstraints = false
     for v in stack.arrangedSubviews { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
     let doc = TopView(); doc.translatesAutoresizingMaskIntoConstraints = false; doc.addSubview(stack)
@@ -483,9 +485,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func fill(_ n: Node?) {
     endTrial(); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }
-    Later.cancel("panel"); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }
+    Later.cancel("panel"); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }; if n == nil { asides = [:] } else if SideWindow.current?.aside.key.hasPrefix("export") == false, asides.isEmpty { settle() }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
-    guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); showSizes(); loneStyle(); return }
+    guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }
     work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); return }
     panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs() }; lineUp(canAlign(n))
@@ -502,7 +504,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func panel(_ f: @escaping () -> Void) {
     let l = picked, p = canvas.page
     Later.run("panel") { [weak self] in self?.steady("panel") { guard let self, self.ready, self.canvas.page === p, self.picked.count == l.count, zip(self.picked, l).allSatisfy({ $0 === $1 }) else { return }
-      let stack = self.extra.superview!, at = self.focused(in: stack); f(); self.sortPanel(); if self.focused(in: stack) == nil { self.focus(at, in: stack) }; if l.count == 1, l[0].p.type == "TEXT" { self.canvas.drawSelection() } } }
+      let stack = self.extra.superview!, at = self.focused(in: stack); f(); self.sortPanel(); self.settle(); if self.focused(in: stack) == nil { self.focus(at, in: stack) }; if l.count == 1, l[0].p.type == "TEXT" { self.canvas.drawSelection() } } }
   }
   /// The eye in the head of Appearance. A hidden layer has it closed.
   func showEye(_ on: Bool) { eye.isEnabled = true; eye.icon = on ? "eye" : "eye.slash"; eye.toolTip = on ? "Hide (⇧⌘H)" : "Show (⇧⌘H)" }
@@ -524,7 +526,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
       let g = Group(title, (styleRow([n], list) ?? ps.enumerated().reversed().map { paintRow(n, list, $0, $1) }) + (ps.isEmpty ? [] : more), accessory: styling(list == .fills ? .fill : .stroke, plus)); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], []) }
-    paints("Stroke", .strokes, n.p.strokes ?? [], n.p.strokes?.isEmpty != false ? [] : n.isBox || n.p.type == "LINE" || n.isShape ? strokeGroup([n], plain ? [] : (n.p.type == "LINE" ? lineRows(n) : borderRows(n)) + strokeRows([n]) + roughRows(n)) : [ValueRow("Weight", num(n.p.strokeWeight ?? 1))])
+    paints("Stroke", .strokes, n.p.strokes ?? [], n.p.strokes?.isEmpty != false ? [] : n.isBox || n.p.type == "LINE" || n.isShape ? strokeGroup([n], plain ? [] : endRows(n)) : [ValueRow("Weight", num(n.p.strokeWeight ?? 1))])
     if !plain { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })

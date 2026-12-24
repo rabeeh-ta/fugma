@@ -20,16 +20,37 @@ final class AdjustRow: DragControl {
   init(_ n: String, _ v: CGFloat) { name = n; value = v; first = v; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(n); setAccessibilityValue("\(Int((v * 100).rounded()))")
     ended = { [weak self] in guard let self, value != first else { return }; first = value; commit(value) } }
   required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 22) }
-  private var track: NSRect { NSRect(x: 78, y: bounds.midY - 1.5, width: max(bounds.width - 78 - 40, 1), height: 3) }
-  override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { value = 0; preview(0); ended() } else if convert(e.locationInWindow, from: nil).x > 70 { super.mouseDown(with: e) } }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 24) }
+  private var track: NSRect { NSRect(x: 88, y: bounds.midY - 1, width: max(bounds.width - 96, 1), height: 2) }
+  override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { value = 0; preview(0); ended() } else if convert(e.locationInWindow, from: nil).x > 78 { super.mouseDown(with: e) } }
   override func move(to p: NSPoint) { var v = min(max((p.x - track.minX) / track.width, 0), 1) * 2 - 1; if abs(v) < 0.04 { v = 0 }; v = (v * 100).rounded() / 100; if v != value { value = v; preview(v) } }
   override func nudge(_ dx: CGFloat, _ dy: CGFloat) { value = min(max(((value + dx + dy) * 100).rounded() / 100, -1), 1); preview(value) }
   override func draw(_ r: NSRect) {
-    write(name, UI.font(11), UI.dim, in: NSRect(x: 0, y: 0, width: 74, height: bounds.height)); write("\(Int((value * 100).rounded()))", UI.font(11, .medium), value == 0 ? UI.dim : UI.ink, in: NSRect(x: bounds.width - 34, y: 0, width: 34, height: bounds.height), .right)
-    let t = track, x = t.minX + t.width * (value + 1) / 2, l = NSBezierPath(roundedRect: t, xRadius: 1.5, yRadius: 1.5); UI.line.setFill(); l.fill()
-    UI.accent.setFill(); NSRect(x: min(x, t.midX), y: t.minY, width: abs(x - t.midX), height: t.height).fill(); UI.lineHover.setFill(); NSRect(x: t.midX - 0.5, y: t.minY - 2, width: 1, height: 7).fill()
-    let k = NSBezierPath(ovalIn: NSRect(x: x - 5.5, y: t.midY - 5.5, width: 11, height: 11)); NSColor.white.setFill(); k.fill(); (focused || pressed ? UI.accent : UI.lineHover).setStroke(); k.lineWidth = focused || pressed ? 2 : 1; k.stroke() }
+    let busy = hovering || focused || pressed; write(name, UI.font(11), UI.ink, in: NSRect(x: 0, y: 0, width: 84, height: bounds.height))
+    let t = track, x = t.minX + t.width * (value + 1) / 2, l = NSBezierPath(roundedRect: t, xRadius: 1, yRadius: 1); UI.raisedHover.setFill(); l.fill(); UI.ink.setFill(); NSRect(x: min(x, t.midX), y: t.minY, width: abs(x - t.midX), height: t.height).fill()
+    let m = NSBezierPath(ovalIn: NSRect(x: t.midX - 2, y: t.midY - 2, width: 4, height: 4)); (value == 0 ? UI.dim : UI.ink).setFill(); m.fill()
+    let k = NSBezierPath(ovalIn: NSRect(x: x - 6, y: t.midY - 6, width: 12, height: 12)); NSGraphicsContext.saveGraphicsState(); let d = NSShadow(); d.shadowBlurRadius = 2; d.shadowOffset = NSSize(width: 0, height: -0.5); d.shadowColor = NSColor.black.withAlphaComponent(0.35); d.set(); NSColor.white.setFill(); k.fill(); NSGraphicsContext.restoreGraphicsState()
+    if focused || pressed { UI.brand.setStroke(); k.lineWidth = 1.5; k.stroke() }
+    // The number stands where the name is while the line is under the pointer or the keys.
+    if busy { let w = width(name, UI.font(11)); if w < 50 { write("\(Int((value * 100).rounded()))", UI.font(11), UI.dim, in: NSRect(x: 50, y: 0, width: 30, height: bounds.height), .right) } } }
+}
+
+/// The picture of a paint. A press on it chooses another one.
+final class PictureView: Control {
+  private unowned let editor: Editor; private let paint: Paint, run: () -> Void
+  init(_ e: Editor, _ p: Paint, _ f: @escaping () -> Void) { editor = e; paint = p; run = f; super.init(frame: .zero); toolTip = nil; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Replace image") }
+  required init?(coder: NSCoder) { nil }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 156) }
+  override var acceptsFirstResponder: Bool { takesFocus }
+  override func draw(_ r: NSRect) {
+    let p = NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius); Checker.draw(under: .clear, p, bounds)
+    if let h = paint.image, let a = editor.engine?.archive, let im = FillThumbs.get(h, a, { [weak self] in self?.needsDisplay = true }), im.size.width > 0, im.size.height > 0 { let k = min(bounds.width / im.size.width, bounds.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
+      NSGraphicsContext.saveGraphicsState(); p.addClip(); im.draw(in: NSRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); NSGraphicsContext.restoreGraphicsState() }
+    if hovering || focused || pressed { NSColor.black.withAlphaComponent(0.3).setFill(); p.fill(); let f = UI.font(11, .medium), t = "Choose image…", w = width(t, f) + 24, b = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - 24) / 2).rounded(), width: w, height: 24), o = NSBezierPath(roundedRect: b, xRadius: UI.radius, yRadius: UI.radius); (pressed ? UI.brandDown : UI.brand).setFill(); o.fill(); write(t, f, UI.onAccent, in: b, .center) }
+    if focused { let o = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: UI.radius, yRadius: UI.radius); o.lineWidth = 1.5; UI.brand.setStroke(); o.stroke() } }
+  override func mouseDown(with e: NSEvent) { if press(in: bounds, { pressed = $0 }) { run() } }
+  override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { run() } else { super.keyDown(with: e) } }
+  override func accessibilityPerformPress() -> Bool { run(); return true }
 }
 
 extension Editor {
@@ -43,9 +64,9 @@ extension Editor {
   func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> [NSView] {
     func edit(_ c: PictureChange) -> Edit { .look(.picture(list, i, c)) }
     let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in self?.apply(n, edit(.mode(Self.modes[k].0))) }
-    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, other = Button("", icon: "photo.on.rectangle", .ghost, help: "Replace image") { [weak self] in self?.choosePicture(n, list, i) }
-    how.setContentHuggingPriority(.init(1), for: .horizontal); let line = NSStackView(views: [how, turn, other]); line.distribution = .fill; line.spacing = 2; line.setCustomSpacing(6, after: how); var rows: [NSView] = [line]
-    if p.scaleMode == 3 { rows.append(amount(icon: "square.grid.2x2", p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }) }
+    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, gap = NSView(), show = PictureView(self, p) { [weak self] in self?.choosePicture(n, list, i) }
+    gap.setContentHuggingPriority(.init(1), for: .horizontal); how.widthAnchor.constraint(equalToConstant: 96).isActive = true; let line = NSStackView(views: [how, gap, turn]); line.distribution = .fill; line.spacing = 0; var rows: [NSView] = [line, show]
+    if p.scaleMode == 3 { rows.append(Setting("Scale", amount(icon: nil, p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }, wide: 120)) }
     if p.scaleMode == 0, picked.count == 1, !n.insideInstance { let t = label("Drag the dots on the canvas to crop", 11); rows.append(t) }
     // Contrast is written as at most 0.3; more changes nothing.
     for (k, name) in Self.adjusting { let full: CGFloat = k == 8 ? 0.3 : 1, a = AdjustRow(name, min(max(CGFloat(p.adjust?[k] ?? 0) / full, -1), 1)); a.preview = { [weak self] v in self?.tryOut(n, [edit(.adjust(k, v * full))]) }; a.commit = { [weak self] v in self?.apply(n, edit(.adjust(k, v * full))) }; rows.append(a) }

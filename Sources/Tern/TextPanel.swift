@@ -16,8 +16,7 @@ final class TextPanel: NSStackView {
   /// How the layer gets its size. It stands in Layout.
   let box = Segmented([.init(icon: "arrow.left.and.right", help: "Auto width"), .init(icon: "arrow.up.and.down", help: "Auto height"), .init(icon: "square", help: "Fixed size")], help: "Resizing")
   /// The row of a shared style in place of font, size and spacing, and its own settings under everything.
-  private let worn = Shelf(), below = NSStackView(); private var plainRows: [NSView] = [], gear: Button!
-  private static var isOpen = false
+  private let worn = Shelf(), below = NSStackView(); private var plainRows: [NSView] = [], gear: Button!, shown = ""
   private let color = ColorField()
   private var styles: [String] = []
 
@@ -38,12 +37,11 @@ final class TextPanel: NSStackView {
       rows.append(Group.pair(add, pick)); let first = m.used.first { $0.missing }?.family ?? ""
       rows.append(Button("Replace in whole file…", .secondary, help: "Use another font everywhere this one is used") { [weak e] in e?.replaceFont(first) }) }
     let two = Group.pair(style, size); plainRows = [family, two, Captioned("Line height", "Letter spacing", row: Group.pair(line, tracking))]
-    gear = Button("", icon: "slider.horizontal.3", .ghost, help: "Type settings") { [weak self] in Self.isOpen.toggle(); self?.unfold() }
+    gear = Button("", icon: "slider.horizontal.3", .ghost, help: "Type settings") { [weak e] in if let e, let a = e.asides["type"] { SideWindow.toggle(a, e) } }
     rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear)), color] : [])
     let g = Group("Typography", rows, accessory: instead == nil ? e.styling(.text, nil) : nil); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-    if crowd.isEmpty { let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-      let q = TextRoom(on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; room = q; addArrangedSubview(q); q.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
-    below.orientation = .vertical; below.spacing = 0; addArrangedSubview(below); below.widthAnchor.constraint(equalTo: widthAnchor).isActive = true; wear(); unfold()
+    if crowd.isEmpty { let on = missing.isEmpty && why == nil, t = TextTools(e, on: on, styles: instead != nil) { [weak self] in self?.change($0) }, q = TextRoom(on: on, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; room = q; gear.isEnabled = on } else { gear.isEnabled = false }
+    below.orientation = .vertical; below.spacing = 0; addArrangedSubview(below); below.widthAnchor.constraint(equalTo: widthAnchor).isActive = true; wear()
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
@@ -62,12 +60,16 @@ final class TextPanel: NSStackView {
     show(m, nil); Self.warm { [weak self] in guard let self else { return }; self.show(self.model, self.range) }
   }
   required init?(coder: NSCoder) { nil }
-  /// Lists, links, letter case, paragraphs and what the font offers come behind the button at the end of the alignment row.
-  private func unfold() { let on = Self.isOpen || instead != nil; gear.chosen = on; tools?.isHidden = !on; room?.isHidden = !on; if crowd.isEmpty == false { gear.isEnabled = false } }
+  /// Lists, links, letter case, paragraphs and what the font offers come in a window behind the button at the end of the alignment row. A shared style has them under its font.
+  private func unfold(_ m: TextModel) {
+    guard let t = tools, let q = room else { return }; let s = m.looks(range)[0], now = "\(q.axes.count) \(m.hasList) \(m.truncates) \(s.fontName) \(s.features)"; defer { shown = now }
+    if instead != nil { guard shown.isEmpty || now != shown else { return }; below.arrangedSubviews.forEach { $0.removeFromSuperview() }; let g = Group("Type settings", t.inline + q.inline); below.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: below.widthAnchor).isActive = true; return }
+    guard let e = editor, gear.isEnabled else { return }; let a = Aside("type", "Type settings", from: gear, tabs: [("Basics", { [weak t, weak q] in if let t, let q { return t.basics(q) }; return [] }), ("Details", { [weak t, weak q] in if let t, let q { return t.details(q) }; return [] })] + (q.axes.isEmpty ? [] : [("Variable", { [weak t, weak q] in if let t, let q { return t.variable(q) }; return [] })]))
+    let again = !shown.isEmpty && now != shown; if shown.isEmpty { e.offer(a) } else { e.asides["type"] = a }; if again, SideWindow.current?.aside.key == "type" { e.settle() } }
   /// A shared style takes the place of the fields it decides.
   private func wear() {
     guard instead == nil else { return }; let l = editor?.stylePanel?.rows(.text); worn.fill(l ?? []); for v in plainRows { v.isHidden = l != nil }
-    below.arrangedSubviews.forEach { $0.removeFromSuperview() }; if l != nil, let v = editor?.stylePanel?.under() { below.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: below.widthAnchor).isActive = true } }
+    below.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   private static func words(_ s: String) -> NSTextField { let l = label(s, 12); l.maximumNumberOfLines = 0; l.lineBreakMode = .byWordWrapping; l.preferredMaxLayoutWidth = 180; return l }
   /// The list of fonts takes a moment to read, so it is read once, away from the main thread.
   static func warm(_ done: @escaping () -> Void) {
@@ -95,7 +97,7 @@ final class TextPanel: NSStackView {
     // The Fill section below colours the whole layer. This row is for letters of their own colour.
     let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !crowd.isEmpty || !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
     if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
-    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); room?.show(m, range); if at != nil, editor?.stylePanel?.typing(m, range) == true { wear() }
+    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); room?.show(m, range); unfold(m); if at != nil, editor?.stylePanel?.typing(m, range) == true { wear() }
   }
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
   /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.

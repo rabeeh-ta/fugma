@@ -83,13 +83,6 @@ extension Editor {
 
   // Ready sizes for a first screen, kept behind one button
   static let sizes: [(String, String, CGSize)] = [("Phone", "iphone", CGSize(width: 402, height: 874)), ("Tablet", "ipad", CGSize(width: 834, height: 1194)), ("Laptop", "laptopcomputer", CGSize(width: 1440, height: 900)), ("Desktop", "desktopcomputer", CGSize(width: 1920, height: 1080))]
-  func makeSizes() -> NSStackView {
-    var from: () -> Void = {}; let b = Button("Add a screen", icon: "plus", .secondary, help: "Add a frame in the size of a phone, tablet or computer") { from() }
-    from = { [weak self, weak b] in guard let self, let b else { return }
-      MenuList.show(Self.sizes.map { n, i, z in MenuEntry(n, icon: i, shortcut: "\(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }, from: b.bounds, in: b) }
-    let v = NSStackView(views: [b]); v.orientation = .vertical; v.alignment = .leading; v.edgeInsets.top = 6; v.isHidden = true
-    b.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true; return v
-  }
   /// Beside what is already there, or in the middle of an empty page.
   func addScreen(_ name: String, _ z: CGSize) {
     guard let p = canvas.page, let g = engine else { return }; let all = g.sync { Painter.bounds(p) }, none = p.children.isEmpty || all.isNull || all.isEmpty
@@ -97,10 +90,5 @@ extension Editor {
     act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create("FRAME", name: name, in: p, frame: f) }; return (s, [n]) }; tool(); canvas.fit(f)
   }
   /// On an empty page, and while the frame tool is chosen.
-  func showSizes() {
-    hands.showPage()
-    let bare = canvas.page?.children.isEmpty == true; if bare, modes.pageRows.isHidden { modes.pageChanged() }     // the way to the variables
-    empty.stringValue = bare ? "Nothing here yet. Press F to draw a frame, or start from a ready size." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space or the scroll wheel, then drag, to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
-    empty.isHidden = true; sizes?.isHidden = !(canvas.page != nil && canvas.selected == nil && canvas.shape == "FRAME")
-  }
+  func showSizes() { if canvas.selected == nil { pagePanel?.show() } }
 }
