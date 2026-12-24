@@ -213,9 +213,9 @@ extension Editor {
     kind.stringValue = "\(l.count) selected"; let own = l.allSatisfy { $0.isLoose }, loose = own && l.allSatisfy { g.scene.hindrance($0) == nil && !g.scene.seated($0) }
     showEye(l.contains { $0.p.visible != false })
     note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of an instance. Their position and size come from the main component."; note.isHidden = loose
-    hands.showGaps(loose); aligns.isHidden = !loose; spaces.isHidden = !loose; inspector.show(l, radius: boxes)
+    hands.showGaps(loose); aligns.isHidden = !loose; spaces.isHidden = !loose
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
-    let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize)
+    let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize); inspector.show(l, radius: boxes)
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
     set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }

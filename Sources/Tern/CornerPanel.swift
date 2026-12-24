@@ -10,7 +10,7 @@ extension Editor {
 
   /// How round each corner is, and how gently corners go over into the sides.
   func cornerRows(_ l: [Node]) -> [NSView] {
-    let s = Set(l.map { Int((($0.p.smoothing ?? 0) * 100).rounded()) }), smooth = amount(s.count == 1 ? CGFloat(s.first!) : nil, 0...100, "Corner smoothing. 60 is what iPhone uses", suffix: "%") { .look(.smoothing($0 / 100)) }
+    let s = Set(l.map { Int((($0.p.smoothing ?? 0) * 100).rounded()) }), smooth = amount(icon: "tern.corner", s.count == 1 ? CGFloat(s.first!) : nil, 0...100, "Corner smoothing. 60 is what iPhone uses", suffix: "%") { .look(.smoothing($0 / 100)) }
     let f = [("arrow.up.left", "Top left corner radius"), ("arrow.up.right", "Top right corner radius"), ("arrow.down.right", "Bottom right corner radius"), ("arrow.down.left", "Bottom left corner radius")].enumerated().map { i, k in
       amount(icon: k.0, shared(l, i, radii), 0...1e5, k.1) { v in .look(.corners((0..<4).map { $0 == i ? v : nil })) } }
     for (k, x) in f.enumerated() { x.codes = Bound.corner[k] }

@@ -240,7 +240,7 @@ extension Scene {
     guard !kinds.isEmpty, let s = try? specs(n) else { return kinds.map { _ in nil } }; let num = Specs.num
     func many(_ v: [CGFloat]) -> String { Set(v.map(num)).count == 1 ? num(v[0]) : v.map(num).joined(separator: ", ") }
     func paint(_ l: [Specs.Tint], _ st: Specs.Token?) -> String? { st?.name ?? (l.isEmpty ? nil : l.reversed().map { t in t.token?.name ?? (t.kind == 0 ? Specs.hex(t.color) + (t.opacity < 0.995 ? " \(num(t.opacity * 100))%" : "") : t.kind == 5 ? "Image" : (1...4).contains(t.kind) ? "Gradient" : "Other") }.joined(separator: ", ")) }
-    let ends = ["MIN": "start", "CENTER": "centre", "MAX": "end", "BASELINE": "baseline", "SPACE_BETWEEN": "spread out", "SPACE_EVENLY": "spread out"], lo = n.p.flow?.least, hi = n.p.flow?.most, k = s.stack, w = s.words
+    let ends = ["MIN": "start", "CENTER": "center", "MAX": "end", "BASELINE": "baseline", "SPACE_BETWEEN": "spread out", "SPACE_EVENLY": "spread out"], lo = n.p.flow?.least, hi = n.p.flow?.most, k = s.stack, w = s.words
     func limit(_ v: CGFloat?) -> String? { v.flatMap { $0 > 0 && $0.isFinite && $0 < 1e9 ? num($0) : nil } }
     let seat = kinds.contains { $0.hasPrefix("GRID_") } ? (try? shown(n, ["gridRows", "gridColumns", "gridRowSpan", "gridColumnSpan", "gridRowAnchor", "gridColumnAnchor"])) ?? [:] : [:]
     func tracks(_ v: Any?) -> [[String: Any]] { ((v as? [String: Any])?["entries"] as? [[String: Any]] ?? []).sorted { ($0["position"] as? String ?? "") < ($1["position"] as? String ?? "") } }

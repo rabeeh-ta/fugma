@@ -124,7 +124,7 @@ extension Extras {
   static let names = ["Squares", "Columns", "Rows"]
   static func words(_ g: LayoutGrid) -> String {
     let n = { (v: CGFloat) in Field.text(Double(v)) }; if g.shape == .squares { return n(g.size) }
-    let many = g.isAuto ? "Auto" : "\(g.count)", side = g.shape == .columns ? ["left", "centre", "", "right"] : ["top", "middle", "", "bottom"]
+    let many = g.isAuto ? "Auto" : "\(g.count)", side = g.shape == .columns ? ["left", "center", "", "right"] : ["top", "center", "", "bottom"]
     return g.fit == .stretch ? "\(many), gap \(n(g.gutter))" + (g.offset == 0 ? "" : ", margin \(n(g.offset))") : "\(many) × \(n(g.size)), \(side[g.fit.rawValue])" }
   private func gridGroup(_ n: Node, _ g: Engine) -> NSView {
     let (l, style) = g.sync { let r = g.scene.grids(n); return (r.list, r.style.map(g.scene.title)) }; if open.map({ !l.indices.contains($0) }) == true { open = nil }
