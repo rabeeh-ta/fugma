@@ -112,7 +112,10 @@ extension AgentEdits {
       let (n, page) = try added(a["parent"] as? String) { parent in
         let at = CGPoint(x: num("x") ?? 0, y: num("y") ?? 0), n = try s.placeCopy(of: i, in: parent, at: at.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage)).1
         if !s.seated(n) { try s.edit(n, .move(at)) }; return n }
-      try named(n); return Outcome(node: n, page: page, steps: [])
+      try named(n); var out = Outcome(node: n, page: page, steps: []), all = made; all[at] = (n, page)
+      for (k, v) in (a["texts"] as? JSON ?? [:]).sorted(by: { $0.key < $1.key }) { guard let t = v as? String else { throw AgentRefusal("texts goes from layer names to words.") }
+        out.notes += try one(g, "set_text", ["id": "$\(at)/\(k)", "text": t], all, &steps, &dirty).notes.filter { $0.hasPrefix("Only frames") && !out.notes.contains($0) } }
+      return out
 
     case "set_page_color":
       let (p, page) = try live(g, a["page"] as? String ?? here, made); try said { try s.setPageColor(p, Array(try tint(a["color"] as? String ?? "").prefix(3))) }

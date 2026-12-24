@@ -73,7 +73,7 @@ final class AgentEdits {
   private func apply(_ a: Agent, _ g: Engine, _ list: [(String, JSON)], many: Bool) -> Result<JSON, AgentRefusal> {
     editor.endTrial()
     if home !== editor.canvas.page { others = [:]; home = editor.canvas.page }
-    var steps: [Touch] = [], results: [JSON] = [], made: [Int: (Node, Int)] = [:], dirty = CGRect.null, touched: [(Node, Int)] = [], taken: Step?
+    var steps: [Touch] = [], results: [JSON] = [], ids: [Any] = [], made: [Int: (Node, Int)] = [:], dirty = CGRect.null, touched: [(Node, Int)] = [], taken: Step?
     let failed = g.sync { () -> AgentRefusal? in
       // Everything together is one step. If a part of it fails, all of it goes back.
       do { taken = try g.scene.recorded(g.archive) { for (i, e) in list.enumerated() {
@@ -84,7 +84,7 @@ final class AgentEdits {
           var r: JSON = [:]
           if let n = o.node { r["id"] = g.scene.id(n); if o.gone { r["deleted"] = true } else { let t = n.p.transform ?? .identity, s = n.p.size ?? .zero; r["name"] = n.p.name ?? ""; r["x"] = tidy(t.tx); r["y"] = tidy(t.ty); r["width"] = tidy(s.width); r["height"] = tidy(s.height) } }
           r.merge(o.more) { $1 }; if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
-          results.append(r)
+          results.append(r); ids.append(Self.makers.contains(e.0) || e.0 == "create_style" ? r["id"] ?? NSNull() : NSNull())
         } catch {
           let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "\(appName) couldn't make this change (\(error))."
           throw AgentRefusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
@@ -98,7 +98,7 @@ final class AgentEdits {
     let here = touched.last?.1 ?? editor.pageIndex, boxes = g.sync { touched.filter { $0.1 == here && !g.scene.isGone($0.0.index) }.map { $0.0.pageFrame } }
     let name = touched.last?.0.p.name ?? ""
     agents.show(a, many ? "Made \(list.count) changes" : (Self.verbs[list[0].0] ?? "Change") + (name.isEmpty ? "" : ": “\(name)”"), page: here, boxes)
-    return .success(many ? ["edits": results, "undo": "one step"] : results.first ?? [:])
+    return .success(many ? ["edits": results, "new_ids": ids, "undo": "one step"] : results.first ?? [:])
   }
 
   /// Keeps an agent's change out of any undo step the person has open.
@@ -150,8 +150,15 @@ final class AgentEdits {
 
   // Finding layers. Main thread, holding the document.
   func live(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool = false, inside: Bool = false) throws -> (Node, Int) {
-    if id.hasPrefix("$") { guard let k = Int(id.dropFirst()), let n = made[k] else { throw AgentRefusal("\(id.prefix(20)) does not point to a layer made earlier in this batch.") }; return n }
-    let steps = id.hasPrefix("I") ? id.dropFirst().split(separator: ";", omittingEmptySubsequences: false).map(String.init) : [id]
+    if id.hasPrefix("$") {
+      // $3 is the layer edit 3 made, $3/Label the layer called Label inside it.
+      let cut = id.firstIndex(of: "/") ?? id.endIndex; guard let k = Int(id[id.index(after: id.startIndex)..<cut]), let n = made[k] else { throw AgentRefusal("\(id.prefix(20)) does not point to a layer made earlier in this batch.") }; guard cut < id.endIndex else { return n }
+      let name = String(id[id.index(after: cut)...]); var q = n.0.children, i = 0; while i < q.count, i < 20_000, q[i].p.name != name { q += q[i].children; i += 1 }
+      guard i < q.count, q[i].p.name == name else { throw AgentRefusal("\(id[..<cut]) has no layer called \(name.prefix(60)) in it.") }
+      if q[i].insideInstance, !view, !inside { throw AgentRefusal("“\(name.prefix(60))” is inside a component instance, so this can only be done in the main component.") }; return (q[i], n.1) }
+    var steps = id.hasPrefix("I") ? id.dropFirst().split(separator: ";", omittingEmptySubsequences: false).map(String.init) : [id]
+    // I$5;$2 : the layer edit 2 made in the component, inside the instance edit 5 made.
+    for (i, t) in steps.enumerated() where t.hasPrefix("$") { guard let k = Int(t.dropFirst()), let n = made[k] else { throw AgentRefusal("\(t.prefix(20)) does not point to a layer made earlier in this batch.") }; steps[i] = Scene.name(g.scene.guid(of: n.0.index)) }
     if steps.count > 1, !view, !inside { throw AgentRefusal("Layer \(id.prefix(80)) is inside a component instance, so it can't be moved, resized, renamed, copied, reordered or deleted there. Change the main component, or the instance itself.") }
     guard let i = Scene.guid(steps[0]).flatMap(g.scene.position), let (chain, page) = g.scene.climb(i) else { throw AgentRefusal("There is no layer \(id.prefix(80)). It may have been deleted.") }
     if page != editor.pageIndex, others[page] == nil { others[page] = try g.scene.page(page) }
@@ -169,7 +176,7 @@ final class AgentEdits {
     guard let c = ColorField.parse(s)?.usingColorSpace(.sRGB) else { throw AgentRefusal("\"\(s.prefix(30))\" is not a hex colour such as #1A73E8.") }; return [c.redComponent, c.greenComponent, c.blueComponent] }
 
   /// Makes one change. Steps are added as they happen, so a failure part way can be taken back.
-  private func one(_ g: Engine, _ tool: String, _ a: JSON, _ made: [Int: (Node, Int)], _ steps: inout [Touch], _ dirty: inout CGRect) throws -> Outcome {
+  func one(_ g: Engine, _ tool: String, _ a: JSON, _ made: [Int: (Node, Int)], _ steps: inout [Touch], _ dirty: inout CGRect) throws -> Outcome {
     let s = g.scene
     func num(_ k: String) -> CGFloat? { (a[k] as? NSNumber).map { CGFloat($0.doubleValue) } }
     if let o = try making(g, tool, a, made, &steps, &dirty) { return o }
