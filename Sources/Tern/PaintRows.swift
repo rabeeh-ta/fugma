@@ -18,7 +18,7 @@ extension Editor {
 
   func paintRow(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> NSView {
     let see = Button("", icon: p.visible ? "eye" : "eye.slash", .ghost, help: p.visible ? "Hide" : "Show") { [weak self] in self?.apply(n, .paint(list, .visible(i, !p.visible))) }
-    let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.apply(n, .paint(list, .remove(i))) }; for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 23).isActive = true }
+    let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.apply(n, .paint(list, .remove(i))) }
     let place = spot(n, list, i); let row: NSStackView
     if p.type == 0 {
       let c = ColorField(); c.set(NSColor(p.color).withAlphaComponent(1), enabled: true); c.alpha.value = Field.text(Double(p.opacity) * 100); c.spot = place
