@@ -10,11 +10,11 @@ extension Modes {
     public let within: String? }
   public static let everywhere = "ALL_SCOPES"
   public static let places: [Use] = [
-    .init(code: "ALL_FILLS", title: "All fills", kinds: [.color], within: nil), .init(code: "FRAME_FILL", title: "Fills of frames", kinds: [.color], within: "ALL_FILLS"), .init(code: "SHAPE_FILL", title: "Fills of shapes", kinds: [.color], within: "ALL_FILLS"), .init(code: "TEXT_FILL", title: "Text color", kinds: [.color], within: "ALL_FILLS"),
-    .init(code: "STROKE", title: "Strokes", kinds: [.color], within: nil), .init(code: "EFFECT_COLOR", title: "Shadows", kinds: [.color], within: nil),
-    .init(code: "CORNER_RADIUS", title: "Corners", kinds: [.number], within: nil), .init(code: "WIDTH_HEIGHT", title: "Width and height", kinds: [.number], within: nil), .init(code: "GAP", title: "Gaps and padding", kinds: [.number], within: nil), .init(code: "STROKE_FLOAT", title: "Stroke width", kinds: [.number], within: nil), .init(code: "OPACITY", title: "Layer opacity", kinds: [.number], within: nil), .init(code: "EFFECT_FLOAT", title: "Shadows and blurs", kinds: [.number], within: nil),
-    .init(code: "FONT_SIZE", title: "Font size", kinds: [.number], within: nil), .init(code: "LINE_HEIGHT", title: "Line height", kinds: [.number], within: nil), .init(code: "LETTER_SPACING", title: "Letter spacing", kinds: [.number], within: nil), .init(code: "PARAGRAPH_SPACING", title: "Paragraph gap", kinds: [.number], within: nil), .init(code: "PARAGRAPH_INDENT", title: "Paragraph indent", kinds: [.number], within: nil),
-    .init(code: "TEXT_CONTENT", title: "Text content", kinds: [.text, .number], within: nil), .init(code: "FONT_FAMILY", title: "Font", kinds: [.text], within: nil), .init(code: "FONT_STYLE", title: "Font weight or style", kinds: [.text, .number], within: nil)]
+    .init(code: "ALL_FILLS", title: "Fill", kinds: [.color], within: nil), .init(code: "FRAME_FILL", title: "Frame fill", kinds: [.color], within: "ALL_FILLS"), .init(code: "SHAPE_FILL", title: "Shape fill", kinds: [.color], within: "ALL_FILLS"), .init(code: "TEXT_FILL", title: "Text fill", kinds: [.color], within: "ALL_FILLS"),
+    .init(code: "STROKE", title: "Stroke", kinds: [.color], within: nil), .init(code: "EFFECT_COLOR", title: "Effects", kinds: [.color], within: nil),
+    .init(code: "CORNER_RADIUS", title: "Corner radius", kinds: [.number], within: nil), .init(code: "WIDTH_HEIGHT", title: "Width and height", kinds: [.number], within: nil), .init(code: "GAP", title: "Gap and padding", kinds: [.number], within: nil), .init(code: "STROKE_FLOAT", title: "Stroke", kinds: [.number], within: nil), .init(code: "OPACITY", title: "Opacity", kinds: [.number], within: nil), .init(code: "EFFECT_FLOAT", title: "Effects", kinds: [.number], within: nil),
+    .init(code: "FONT_SIZE", title: "Font size", kinds: [.number], within: nil), .init(code: "LINE_HEIGHT", title: "Line height", kinds: [.number], within: nil), .init(code: "LETTER_SPACING", title: "Letter spacing", kinds: [.number], within: nil), .init(code: "PARAGRAPH_SPACING", title: "Paragraph spacing", kinds: [.number], within: nil), .init(code: "PARAGRAPH_INDENT", title: "Paragraph indent", kinds: [.number], within: nil),
+    .init(code: "TEXT_CONTENT", title: "Text content", kinds: [.text, .number], within: nil), .init(code: "FONT_FAMILY", title: "Font family", kinds: [.text], within: nil), .init(code: "FONT_STYLE", title: "Font weight or style", kinds: [.text, .number], within: nil)]
   /// The places a kind can be offered in. Switches only have one use, so there is nothing to choose.
   public static func places(for k: Kind) -> [Use] { places.filter { $0.kinds.contains(k) } }
   /// The names code can go by.
@@ -55,7 +55,7 @@ extension Modes {
 
   /// The same set again, right behind it, with everything in it. What followed a variable of the set follows the new one.
   public func duplicate(set g: GUID) throws -> (Step, GUID) {
-    let all = scene.records(of: "VARIABLE_SET").map { scene.guid(of: $0) }, taken = Set(all.compactMap(name)), base = name(g) ?? "Set", m = modes(of: g), l = members(g); guard !m.isEmpty else { throw Refusal(message: "That set isn't there any more") }; var n = 2; while taken.contains("\(base) \(n)") { n += 1 }
+    let all = scene.records(of: "VARIABLE_SET").map { scene.guid(of: $0) }, taken = Set(all.compactMap(name)), base = name(g) ?? "Set", m = modes(of: g), l = members(g); guard !m.isEmpty else { throw Refusal(message: "That collection isn't there any more") }; var n = 2; while taken.contains("\(base) \(n)") { n += 1 }
     var id: GUID = 0
     let s = try scene.recorded { let made = try addSet("\(base) \(n)", modes: unique(m.map(\.name))); id = made.1; let new = Dictionary(uniqueKeysWithValues: l.map { ($0.id, nextID()) })
       func moved(_ v: Value) -> Value { switch v { case .link(let to): .link(new[to] ?? to); case .formula(let f): v.leads.contains { new[$0] != nil } && f.tint != nil ? .formula(.tint(moved(f.tint!.color), moved(f.tint!.percent))) : v; default: v } }

@@ -21,7 +21,7 @@ public final class VariableSwap: @unchecked Sendable {
 
   /// `page`: only the layers on this one, by its record. Needs the document.
   public init(_ s: Scene, _ m: Match, page: Int? = nil, _ pause: () -> Void = {}) throws {
-    guard !m.pairs.isEmpty else { throw Refusal(message: "Nothing in the other set has the same name") }
+    guard !m.pairs.isEmpty else { throw Refusal(message: "Nothing in the other collection has the same name") }
     match = m; scene = s; only = try page.map { p in guard let k = s.pages.firstIndex(of: p) else { throw Refusal(message: "That page isn't there any more") }; return k }; search = VariableSearch(s, pause); stamp = s.doc.edits.count
     var p: [GUID: Data] = [:], d = Set<GUID>(), c = Set<GUID>(), n: [(GUID, Modes.Value)] = []; let l = s.modes, a = l.modes(of: m.from), b = l.modes(of: m.to); var by: [GUID: GUID] = [:]
     for x in a { by[x.id] = b.first { Scene.alike($0.name, x.name) }?.id }; modes = by
@@ -87,7 +87,7 @@ public final class VariableSwap: @unchecked Sendable {
   /// The file is still the one this was worked out for.
   func fits(_ s: Scene) -> Bool { s === scene && s.doc.edits.count == stamp && made.keys.allSatisfy { s.doc.edits[$0] == search.edits[$0] } }
   /// Why it can't be put in place now, asked without changing anything.
-  public func refusal(_ s: Scene) -> Refusal? { !fits(s) ? Refusal(message: "Something else changed meanwhile. Try again") : made.isEmpty ? Refusal(message: "Nothing here follows that set") : nil }
+  public func refusal(_ s: Scene) -> Refusal? { !fits(s) ? Refusal(message: "Something else changed meanwhile. Try again") : made.isEmpty ? Refusal(message: "Nothing here follows that collection") : nil }
   fileprivate func keep(_ s: Step) throws { if !numbers.isEmpty { try scene.modes.keep(Dictionary(numbers.map { ($0.to, $0.was) }, uniquingKeysWith: { a, _ in a }), s); scene.modes.start() } }
 }
 

@@ -163,7 +163,7 @@ public struct TokenFile: Sendable {
 
   /// Makes the variables, in sets of their own or in one that is there. There, variables with the same names take the new values, and modes with the same names go together.
   public func apply(to m: Modes, into: GUID? = nil) throws -> (step: Step, sets: [GUID], made: Int, changed: Int, lost: Int) {
-    let scene = m.scene, old = m.groups(items: true, empty: true); if into != nil, sets.count > 1 { throw Refusal(message: "This file has \(sets.count) sets, so they come in as sets of their own") }
+    let scene = m.scene, old = m.groups(items: true, empty: true); if into != nil, sets.count > 1 { throw Refusal(message: "This file has \(sets.count) collections, so they come in as collections of their own") }
     var ids: [GUID] = [], made = 0, changed = 0, lost = 0
     let step = try scene.recorded {
       var homes: [GUID] = [], modes: [[GUID]] = [], known: [String: GUID] = [:], all: [GUID?] = Array(repeating: nil, count: list.count), taken = Set(old.map(\.name)), fresh: [(set: GUID, l: [Modes.New])] = [], later: [(GUID, Modes.Value, GUID)] = [], touched = Set<GUID>()
@@ -187,7 +187,7 @@ public struct TokenFile: Sendable {
       for (k, h) in homes.enumerated() {
         let place = m.modes(of: h).map(\.id); var new: [Modes.New] = [], late: [(GUID, Modes.Value, GUID)] = []
         for i in list.indices where list[i].set == k { let t = list[i], id = all[i]!; var v = [Modes.Value?](repeating: nil, count: place.count); for (n, x) in t.values.enumerated() where n < modes[k].count { if let p = place.firstIndex(of: modes[k][n]) { v[p] = value(x, t.kind, k) } }
-          if there.contains(id) { guard m.variable(id)?.kind == t.kind else { throw Refusal(message: "“\(t.name)” holds something else in this set") }; for (p, x) in v.enumerated() { if let x { late.append((id, x, place[p])) } } }
+          if there.contains(id) { guard m.variable(id)?.kind == t.kind else { throw Refusal(message: "“\(t.name)” holds something else in this collection") }; for (p, x) in v.enumerated() { if let x { late.append((id, x, place[p])) } } }
           else { new.append(Modes.New(t.name, t.kind, v, note: t.note, id: id).with(try t.more.map(m.fields) ?? [:])) } }
         made += new.count; if !new.isEmpty { fresh.append((h, new)) }; later += late }
       // They may follow each other from set to set, so that is looked at once all of them are there.
