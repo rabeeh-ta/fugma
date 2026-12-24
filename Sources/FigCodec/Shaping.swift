@@ -11,6 +11,8 @@ public enum LookChange {
   case dash([CGFloat])
   /// 0 on the edge, 1 inside it, 2 outside it.
   case side(Int)
+  /// A thickness for each side: top, right, bottom, left. nil keeps a side as it is.
+  case sides([CGFloat?])
   /// The picture in one of the paints. One past the last paint adds a new one.
   case picture(PaintList, Int, PictureChange)
 }
@@ -52,6 +54,7 @@ extension Scene {
     case .side(let v):
       guard n.isBox else { throw Refusal(message: "The stroke of this shape can't be moved yet") }
       try put(n, bare.merging(["strokeAlign": encoded(min(max(v, 0), 2))]) { $1 }); n.p.strokeAlign = UInt8(min(max(v, 0), 2)); n.p.fillGeo = nil; n.p.strokeGeo = nil
+    case .sides(let v): try setSides(n, v)
     case .picture(let list, let i, let what): try picture(n, list, i, what) }
   }
 

@@ -180,7 +180,7 @@ extension Scene {
 
   func matrix(_ t: CGAffineTransform) -> Data { var w = Writer(); for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }; return w.d }
   /// Whether the layers around this one, or in it, may have to move.
-  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side): return true; case .look: return false; case .line(.ends): return true; case .line: return false; case .shape(.maskKind): return false; default: return true } }
+  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side), .look(.sides): return true; case .look: return false; case .line(.ends): return true; case .line: return false; case .shape(.maskKind): return false; default: return true } }
   private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {

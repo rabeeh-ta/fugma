@@ -468,9 +468,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let g = Group(title, ps.enumerated().reversed().map { paintRow(n, list, $0, $1, paint($1)) } + (ps.isEmpty ? [] : more), accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], []) }
     let width: NSView
-    if canEdit, Painter.boxes.contains(n.p.type ?? "") || n.p.type == "LINE" || n.isShape { let f = Field("W", range: 0...1000, help: "Stroke width"); f.value = num(n.p.strokeWeight ?? 1); f.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .strokeWeight(CGFloat(v))) } }; f.scrubbed = { [weak self] v in self?.apply(n, .strokeWeight(CGFloat(v))) }; width = f } else { width = ValueRow("Width", num(n.p.strokeWeight ?? 1)) }
-    paints("Stroke", .strokes, n.p.strokes ?? [], [width] + (canEdit && n.p.type == "LINE" ? lineRows(n) : canEdit ? borderRows(n) : []) + (canEdit ? strokeRows([n]) : []))
-    if canEdit { effects([n]); return }
+    if canEdit, Painter.boxes.contains(n.p.type ?? "") || n.p.type == "LINE" || n.isShape { let f = Field("W", range: 0...1000, help: "Stroke width"); f.codes = Bound.strokeWidth; f.value = num(n.p.strokeWeight ?? 1); f.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .strokeWeight(CGFloat(v))) } }; f.scrubbed = { [weak self] v in self?.apply(n, .strokeWeight(CGFloat(v))) }; width = f } else { width = ValueRow("Width", num(n.p.strokeWeight ?? 1)) }
+    paints("Stroke", .strokes, n.p.strokes ?? [], borderWidths(n, width) + (plain ? [] : (n.p.type == "LINE" ? lineRows(n) : borderRows(n)) + strokeRows([n])))
+    if !plain { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
   }

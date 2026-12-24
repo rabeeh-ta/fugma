@@ -77,6 +77,8 @@ extension Scene {
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
     case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
     case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : nil as Data?
+    case .borders(let on): ch["bordersTakeSpace"] = Data([on ? 1 : 0])
+    case .reversed(let on): ch["stackReverseZIndex"] = .some(on ? Data([1]) : nil)
     case .pads(let v): for (k, x) in zip(["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"], v) { if let x { ch[k] = number(max(0, x)) } }
     case .align(let a, let b): let names = ["MIN", "CENTER", "MAX", "BASELINE"]
       if let a { ch["stackPrimaryAlignItems"] = a == 0 ? nil as Data? : try code("StackJustify", names[a]) }; if let b { ch["stackCounterAlignItems"] = b == 0 ? nil as Data? : try code("StackAlign", names[b]) }
