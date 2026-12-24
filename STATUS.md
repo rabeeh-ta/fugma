@@ -1,6 +1,6 @@
 # Fugma: where everything stands
 
-**Updated 24 December 2026, night, for the handover.** Start here. This is the one file that is kept current; `PROGRESS.md`, `BACKLOG.md`, `HANDTEST.md` and `GOALS.md` are older notes. Rules, build and tests are in [CLAUDE.md](CLAUDE.md), the details of each area in [handover/](handover/).
+**Updated 25 December 2026.** Start here. This is the one file that is kept current; `PROGRESS.md`, `BACKLOG.md`, `HANDTEST.md` and `GOALS.md` are older notes. Rules, build and tests are in [CLAUDE.md](CLAUDE.md), the details of each area in [handover/](handover/).
 
 **Goal:** a designer who has used Figma for years opens Fugma and works at once, only much faster.
 
@@ -28,18 +28,62 @@ New versions for users are still built and signed by GitHub, because only GitHub
 
 ## Start here: the next jobs, in this order
 
-1. ⬜ **Look at the new layout beside Figma**, part by part, in light and dark, in a small window. The questions to settle in Figma are numbered at the top of `handover/PLACES.md`.
-2. 🔨 **Take our own extras off the screen.** The list is the first table of `handover/DIFFERENCES.md`.
-3. ⬜ **Nothing selected:** page color, styles with a plus, export. Nothing else.
-4. 🔨 **Left side:** rail with File, Assets, Variables; pages; layers with "collapse all".
-5. ⬜ **Color picker:** order of tabs and buttons.
-6. 🔨 **Menus, shortcuts and the Variables window:** `handover/MENUS.md`. The menus and shortcuts follow Figma now, the Variables window mostly not.
-7. ⬜ **One small settings window beside the right panel.** Figma opens type settings, effects and stroke settings there; ours unfold in the panel. Four of the five parts below need it.
+1. ⬜ **Look at the branch `figma-ui` beside Figma**, part by part, in light and dark, in a small window. The questions to settle in Figma are numbered at the top of `handover/PLACES.md`.
+2. 🧪 **Take our own extras off the screen.** The list is the first table of `handover/DIFFERENCES.md`.
+3. 🧪 **Nothing selected:** page color, variables, styles, export. On `figma-ui`.
+4. 🧪 **Left side:** rail with File, Assets, Variables; pages; layers with "collapse all".
+5. 🧪 **Color picker:** order of tabs and buttons.
+6. 🔨 **Menus, shortcuts and the Variables window:** `handover/MENUS.md`. The menus and shortcuts follow Figma, the Variables window does on `figma-ui`.
+7. 🧪 **One small settings window beside the right panel.** Figma opens type settings, effects and stroke settings there; ours unfold in the panel. Four of the five parts below need it.
 8. ⬜ **The finished parts, compared with Figma:** text, effects and images, export and inspect, prototype and Play, pen tools. Line by line in `handover/PARTS.md`.
-9. ⬜ **Start screen** like Figma's.
+9. 🧪 **Start screen** like Figma's.
 10. ⬜ **The designer uses it for 10 minutes without help.** Every pause is a difference that was missed.
 
 After each: build, all tests, by hand, update this file.
+
+## Branch `figma-ui`: the whole interface in Figma's look
+
+On this branch, **not merged**. Only the look and the places changed, no feature was added to or taken out of the engine. Pictured with the test driver in light and dark and in a window of 980 points, all 21 tests passed, edits, undo, save and reopen checked with the driver. ⬜ A round by hand with a real design.
+
+| Part | State |
+|---|---|
+| Typeface Inter, Figma's grays and blue, our own icons drawn on the same grid | 🧪 |
+| Bar at the far left with the main menu, File, Assets and Variables; pages and layers beside it | 🧪 |
+| Tabs, home tab, file name with its menu, Minimize UI | 🧪 |
+| Right panel: head, Position, Layout, Appearance, Typography, Fill, Stroke, Effects, Export in Figma's measures | 🧪 |
+| Nothing selected: Page, Variables, Styles, Export. With the frame tool: the ready sizes | 🧪 |
+| Settings of strokes, effects, type, guides, exports, styles and interactions in one window beside the panel | 🧪 |
+| Color window: Custom and Libraries, the kinds of paint as icons, a gradient's color in a window of its own | 🧪 |
+| Variables window: collections, groups, table with lines, search, filter, Edit variable with Details and Scope | 🧪 |
+| Prototype tab, Interaction window, flow labels on the canvas | 🧪 |
+| Inspect in the order of Dev Mode: code or list, boxes for layout and style | 🧪 |
+| Vector editing: a bar of its own over the tools; position, mirroring and corner radius in the panel | 🧪 |
+| Files: a list at the left, cards, search, drafts | 🧪 |
+| Player: icons at the top, options in a menu | 🧪 |
+| Dialogs in the app's own look instead of the Mac's | 🧪 |
+
+**Moved off the screen, still there:**
+
+| Was | Now |
+|---|---|
+| Search and settings buttons at the top | ⌘F, ⌘, and the main menu |
+| Find a layer, filter by kind, count | Actions › Find a Layer… |
+| Find a page | Actions › Find a Page… |
+| Tabs Components and Styles over the layers | Assets in the bar at the far left; Actions › Styles Panel |
+| Button Variables | The bar at the far left, and Page › Variables |
+| Add a screen | Frame tool, or Actions › Add Frame |
+| Keep with the layer, in Export | The plus in Export keeps the settings. File › Export doesn't |
+| JSON files of variables | ⋯ of a collection |
+| How often a variable is used | Tooltip of the variable |
+| Dev status | The icon `</>` in the head of a frame or section |
+| Annotations of a layer without any | The tool beside the comments, or ⇧T |
+| Join, Open Here and Done for points | The bar over the tools, and right click |
+| Play from here | Select the frame, then Play, or press the label of the flow |
+| List of links on this screen | Actions › Interactions on This Screen… |
+
+**Still different from Figma:** gray text is a little darker, so it stays legible. No video fills, no device or background for prototypes, no "animate matching layers", no lasso, paint bucket or shape builder, no plugins or comments. Double-click on a frame's name still zooms.
+
+**Also fixed on this branch:** the code builds with Swift 6.3 as well as 6.1.
 
 ## Which version has what
 
