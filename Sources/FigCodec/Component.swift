@@ -188,6 +188,8 @@ extension Scene {
     guard !list.isEmpty else { throw Refusal(message: "Nothing here differs from the component") }
     return try hostStep(n) { s, host in
       let (_, base) = try home(n)
+      // Frames in the copy that get the component's spacing back have to be put in order again. They are looked at while they still are.
+      for d in list where d.what == "Spacing" { if let k = d.path == base ? n : below(n).first(where: { ((try? spot($0))?.path ?? []) == d.path }), k.insideInstance, k.arranges { note(k, s); reflow(s).stir(k.children.first(where: \.flows) ?? k) } }
       // Swapped parts first, from the outside in, so that what is under them belongs to the right component.
       for d in list.filter({ $0.fields.contains("overriddenSymbolID") }).sorted(by: { $0.path.count < $1.path.count }) { if let k = d.path == base ? n : below(n).first(where: { ((try? spot($0))?.path ?? []) == d.path }), let g = try load(k.index).symbol, let i = byGUID[g] { try exchange(k, i); try renew(host) } }
       var texts = Set<[GUID]>(), defs = Set<GUID>()

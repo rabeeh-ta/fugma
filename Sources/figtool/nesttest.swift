@@ -53,7 +53,7 @@ func nestTest(_ dir: URL) throws -> Bool {
 
 /// figtool file nestbig : typing in real copies inside copies. Frames that were in order must be in order afterwards, by the file's own rules, and undoing brings every byte back. Only numbers are told.
 func nestBig(_ from: URL) throws {
-  let g = try Engine(from), s = g.scene, start = Date(); defer { g.stop() }; var tried = 0, right = 0, grew = 0, whole = 0, undone = 0, closed = 0, levels: [Int: Int] = [:], wrong: [String] = [], slow = 0.0
+  let g = try Engine(from), s = g.scene, start = Date(); defer { g.stop() }; var tried = 0, right = 0, grew = 0, whole = 0, undone = 0, closed = 0, levels: [Int: Int] = [:], wrong: [String] = [], kinds: [String: Int] = [:], slow = 0.0
   func flat(_ n: Node) -> [Node] { [n] + n.children.flatMap(flat) }
   for k in s.pages.indices where Date().timeIntervalSince(start) < 85 { try autoreleasepool {
     let page = try s.page(k); s.shown = page; var here = 0, hosts: [Node] = []
@@ -64,11 +64,18 @@ func nestBig(_ from: URL) throws {
       if s.closed(t) != nil || !((try? s.textModel(t).missingFonts.isEmpty) ?? false) { closed += 1; return }
       var path: [Node] = [], q = t.parent; while let x = q { path.append(x); if x.p.type == "CANVAS" || !x.arranges { path.removeLast(); break }; q = x.parent }
       let order = path.map { s.arranges($0) || $0.insideInstance && Solver.agrees($0) }, sizes = path.map { $0.p.size ?? .zero }, bytes = s.doc.edits, tw = t.p.size?.width ?? 0
+      func say(_ n: Node) -> String { let z = n.p.size ?? .zero, t = n.p.transform ?? .identity; return String(format: "%.2fx%.2f at %.2f,%.2f, %d letters", z.width, z.height, t.tx, t.ty, n.p.text?.count ?? 0) }
+      let was = flat(h).map(say); if flat(try s.layer(h.index)).map(say) != was { wrong.append("\(s.id(h)) differs before any change"); kinds["before any change", default: 0] += 1 }
       let at = Date(); guard let st = try? s.changeText(t, { s in var m = try s.textModel(t); m.replace(m.chars.count..<m.chars.count, with: " and some more words", style: m.ids.last ?? 0); try s.write(t, m) }) else { closed += 1; return }
       slow = max(slow, Date().timeIntervalSince(at) * 1000); tried += 1; here += 1; var deep = 1; for x in path where x.p.type == "INSTANCE" && x.insideInstance { deep += 1 }; levels[deep, default: 0] += 1
       let off = Swift.zip(path, order).filter { $1 && !Solver.agrees($0) }.count; if off == 0 { right += 1 } else { wrong.append("\(s.id(h)) \(off) of \(path.count)") }
       if (t.p.size?.width ?? 0) > tw + 20 { grew += 1 }; if order.allSatisfy({ $0 }), Swift.zip(path, sizes).contains(where: { ($0.p.size?.width ?? 0) > $1.width + 1 }) || path.first?.sizing(0) != .hug { whole += 1 }
-      func say(_ n: Node) -> String { "\(n.p.size ?? .zero) \(n.p.transform ?? .identity) \(n.p.text ?? "")" }; let fresh = flat(try s.layer(h.index)).map(say), now = flat(h).map(say); if fresh != now { wrong.append("\(s.id(h)) not as written") }
+      // Where the window and a fresh read of the design don't agree, what the file said before tells which one is right for layers that had no reason to change.
+      let now = flat(h), fresh = flat(try s.layer(h.index)); if now.count != fresh.count { wrong.append("\(s.id(h)) other layers: shown \(now.count), read \(fresh.count)"); kinds["other layers", default: 0] += 1 }
+      else { let mine = Set(path.map(ObjectIdentifier.init) + [ObjectIdentifier(t)]); var told = false
+        for (q, (a, b)) in Swift.zip(now, fresh).enumerated() where say(a) != say(b) { let w = was.count == now.count ? was[q] : "?", seated = a.parent.map { p in mine.contains(ObjectIdentifier(p)) } == true
+          let kind = "\(a.p.type ?? "") \(mine.contains(ObjectIdentifier(a)) ? "around the text" : seated ? "beside it" : "elsewhere"), \(say(a) == w ? "shown as before, read changed" : say(b) == w ? "read as before, shown changed" : "both changed")\(a.p.visible == false ? ", hidden" : "")"
+          kinds[kind, default: 0] += 1; if !told { told = true; wrong.append("\(s.id(h)) #\(q) of \(now.count) \(kind)\n   before \(w)\n   shown  \(say(a))\n   read   \(say(b))") } } }
       _ = s.revert(st, g.archive); if s.doc.edits.filter({ !$0.value.isEmpty }) == bytes.filter({ !$0.value.isEmpty }), Swift.zip(path, sizes).allSatisfy({ $0.p.size == $1 }) { undone += 1 } else { wrong.append("\(s.id(h)) undo") } } } } }
   print("changed", tried, "texts, copies deep:", levels.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }, "text got wider", grew, "frames in order", right, "frame around it took part", whole, "undone", undone, "not possible", closed, String(format: "slowest %.0f ms", slow))
-  print(wrong.isEmpty ? "PASS" : "FAIL", wrong.prefix(12)) }
+  for (k, n) in kinds.sorted(by: { $0.value > $1.value }) { print("  ", n, k) }; print(wrong.isEmpty ? "PASS" : "FAIL"); wrong.prefix(8).forEach { print($0) } }

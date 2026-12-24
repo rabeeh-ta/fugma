@@ -20,6 +20,8 @@ func slotTest(_ dir: URL) throws -> Bool {
   func high(_ n: Node) -> CGFloat { n.p.size?.height ?? -1 }
 
   // A card with a title and a slot that is as high as what is in it.
+  defer { if bad > 0 { print("so far", ok, "right") } }; func why() { func go(_ n: Node) { if n.isSlot, n.insideInstance, n.arranges, let w = Solver.off(n) { print("not in order:", w, look(g, n)) }; n.children.forEach(go) }; go(p) }
+  do {
   let title = try text("Title", p), one = try box("Default", p, 0, 100), hold = try kept(s.autoLayout([one])); steps.append(try s.change([(hold, [.rename("Slot")])]))
   let frame = try kept(s.autoLayout([title, hold])), card = try kept(s.makeComponent([frame])), def = try kept(s.makeProperty(hold, .slot, name: "Content"))
   func main() -> String { look(g, card) }; let before = main(), bytes = s.digest(card)
@@ -57,6 +59,7 @@ func slotTest(_ dir: URL) throws -> Bool {
   // Everything back, again, and through a file
   let end = look(g, p); var back: [Step] = []; for k in steps.reversed() { back.append(s.revert(k, g.archive)) }; do { let a = look(g, p), b = try fresh(); check("undone, shown as written", a == b, a + "\n---\n" + b) }; for k in back.reversed() { _ = s.revert(k, g.archive) }; check("done again", look(g, p) == end, look(g, p) + "\n---\n" + end)
   try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let q2 = look(e, try e.scene.page(0)); check("the same after saving and opening", q2 == end, q2 + "\n---\n" + end)
+  } catch { why(); bad += 1; print("stopped after \(ok) checks and \(steps.count) steps:", error) }
   print(bad == 0 ? "PASS" : "FAIL", "checks passed:", ok, "failed:", bad); return bad == 0
 }
 
@@ -86,3 +89,12 @@ func slotBig(_ from: URL, _ out: URL) throws {
   print("tried \(tried) filled and \(plain) unfilled slots, slowest change", String(format: "%.0f ms", slow), "refused:", refused)
   try s.export(from: g.archive, to: out); let e = try Engine(out); defer { e.stop() }; var same = 0; for (id, x) in ends { if let n = try e.scene.lookUp(id)?.node, look(n) == x { same += 1 } }; check("the same after saving and opening", same == ends.count, "\(same) of \(ends.count)"); print(bad == 0 ? "PASS" : "FAIL")
 }
+
+/// figtool file slotwhy : why frames in slots can't be arranged, counted. Only numbers are told.
+func slotWhy(_ s: Scene) throws {
+  var why: [String: Int] = [:], shown = 0
+  for k in s.pages.indices { try autoreleasepool { let p = try s.page(k)
+    func go(_ n: Node) { if n.isSlot, n.insideInstance { let w = "\(n.isFilled ? "filled" : "plain") \(n.arranges ? Solver.off(n) ?? "in order" : "by hand")"; why[w, default: 0] += 1
+        if n.arranges, Solver.off(n) != nil, shown < 12 { shown += 1; let z = n.p.size ?? .zero; print(w, "stack", n.p.stack ?? 0, "size \(z.width)x\(z.height) sizing \(n.sizing(0)),\(n.sizing(1)) gap \(n.p.gap ?? 0) pads \(n.pads)", n.children.map { "\($0.p.type ?? "") \($0.p.size ?? .zero) at \($0.p.transform?.tx ?? 0),\($0.p.transform?.ty ?? 0) \($0.sizing(0)),\($0.sizing(1)) shown \($0.p.visible != false)" }.prefix(4)) } }
+      n.children.forEach(go) }; go(p) } }
+  print(why.sorted { $0.value > $1.value }) }
