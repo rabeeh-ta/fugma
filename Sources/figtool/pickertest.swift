@@ -47,9 +47,12 @@ func pickerTest(_ file: String, _ out: String) throws {
   func green() -> Int { let im = Painter(s, g.archive).render(page, two.pageFrame, scale: 1)!, d = im.dataProvider!.data! as Data; var n = 0; for y in 0..<im.height { for x in 0..<im.width { let i = y * im.bytesPerRow + x * 4; if d[i + 1] > 200, d[i] < 60, d[i + 2] < 60 { n += 1 } } }; return n }
   let seen = green(); t.check("it is drawn: \(seen) green points", seen > 1000 && seen < 4800); try edit(two, .paint(.fills, .kind(0, 0))); t.check("back to a colour", two.p.fills?[0].type == 0 && two.p.fills?[0].pattern == nil && green() == 0); try edit(two, .paint(.fills, .kind(0, 1))); t.check("to a gradient", two.p.fills?[0].stops.count == 2)
 
+  // Finding the set for a new variable reads every variable, which is why the app does it beside the window
+  let look = Date(), found = s.modes.home(for: .color); print(String(format: "  set for a new colour: %.1f ms, %@", Date().timeIntervalSince(look) * 1000, found == nil ? "none yet" : "found"))
+
   // Colours by where they come from
   try edit(one, .paint(.fills, .blend(0, 1)), .fill([1, 0, 0])); try edit(two, .paint(.fills, .kind(0, 0)), .fill([1, 0, 0]))
-  let (made, set) = try s.modes.addSet("Test set"); steps.append(made); let (more, ids) = try s.modes.add([.init("test/red", .color, [.color([1, 0, 0, 1])]), .init("test/blue", .color, [.color([0, 0, 1, 1])])], to: set); steps.append(more)
+  let (made, set) = try s.modes.addSet("Test set"); steps.append(made); let adding = Date(), (more, ids) = try s.modes.add([.init("test/red", .color, [.color([1, 0, 0, 1])]), .init("test/blue", .color, [.color([0, 0, 1, 1])])], to: set); steps.append(more); print(String(format: "  adding two: %.1f ms", Date().timeIntervalSince(adding) * 1000))
   try edit(two, .paint(.fills, .follow(0, ids[0]))); let q = s.colours(in: [home], apart: true, yes)!.colours.filter { ColourCode.hex($0.rgb) == "FF0000" }; t.check("the same red apart: \(q.count)", q.count == 2 && Set(q.map(\.source)) == [nil, .variable(ids[0])]); t.check("and together", s.colours(in: [home], yes)!.colours.filter { ColourCode.hex($0.rgb) == "FF0000" }.map(\.layers) == [2])
   steps.append(try s.recolour(q.first { $0.source == nil }!, to: [0, 1, 1]).step); t.check("only the plain one changes", ColourCode.hex(one.p.fills![0].color) == "00FFFF" && two.p.fills?[0].colorLink == ids[0])
   steps.append(try s.recolour(q.first { $0.source != nil }!, follow: ids[1]).step); t.check("another variable", two.p.fills?[0].colorLink == ids[1] && ColourCode.hex(two.p.fills![0].color) == "0000FF")

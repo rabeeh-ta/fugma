@@ -76,7 +76,7 @@ final class ColorField: NSStackView {
     swatch.owner = self; name.open = { [weak self] in self?.swatch.open(library: true) }
   }
   required init?(coder: NSCoder) { nil }
-  func set(_ c: NSColor?, enabled: Bool) { swatch.isMixed = false; swatch.color = c; hex.value = c.map(Self.hex) ?? ""; swatch.isEnabled = enabled; hex.isEnabled = enabled }
+  func set(_ c: NSColor?, enabled: Bool) { swatch.isMixed = false; swatch.color = c; hex.value = c.map(Self.hex) ?? ""; swatch.isEnabled = enabled; hex.isEnabled = enabled; PaintWindow.follow(swatch) }
   /// The selected layers have different colours.
   func setMixed() { swatch.color = nil; swatch.isMixed = true; hex.isMixed = true; alpha.isMixed = true }
   var full: NSColor { (swatch.color ?? .white).withAlphaComponent(CGFloat(min(max(Double(alpha.value) ?? 100, 0), 100) / 100)) }

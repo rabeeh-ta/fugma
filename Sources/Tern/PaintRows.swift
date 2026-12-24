@@ -44,10 +44,17 @@ extension Editor {
     var b: Button!; b = Button("", icon: "ellipsis", .ghost, help: "Edit, rename and more") { [weak self] in if let p = self?.stylePanel { MenuList.show(p.menu(slot, t, b), from: b.bounds, in: b) } }
     let s = NSStackView(views: [r, b]); s.distribution = .fill; s.spacing = 4; return s }
 
-  /// Makes a colour variable and lets what is selected follow it, as one step.
-  @discardableResult func makeVariable(_ name: String, _ c: [CGFloat], _ use: @escaping (GUID) -> [(Node, [Edit])]) -> GUID? {
-    var made: GUID?
-    act { g in let m = g.scene.modes; var id: GUID?
-      let s = try g.scene.recorded { let home = try m.home(for: .color) ?? m.addSet("Variables").1, new = try m.add([.init(name, .color, [.color(c.count > 3 ? c : c + [1])])], to: home).1[0]; id = new; let l = use(new); if !l.isEmpty { _ = try g.scene.change(l) } }; made = id; return (s, nil) }
-    if made != nil, let r = root { Toast.show("Made the variable “\(name)”", .done, in: r) }; return made }
+  /// Makes a colour variable and lets what `use` names follow it, as one step. The set with the most colours takes it; finding that reads every variable, so it is done beside the window.
+  func makeVariable(_ name: String?, _ c: [CGFloat], _ use: @escaping (GUID) -> [(Node, [Edit])], then: @escaping (GUID) -> Void = { _ in }) {
+    helpers.beside("new variable", { g, _ -> (GUID?, String) in let m = g.scene.modes, h = m.home(for: .color); return (h, name ?? h.map { m.freeName("Colour", in: $0) } ?? "Colour") }) { [weak self] home, title in
+      guard let self else { return }; var made: GUID?
+      act { g in let m = g.scene.modes; var id: GUID?
+        let s = try g.scene.recorded { let to = try home ?? m.addSet("Variables").1, new = try m.add([.init(title, .color, [.color(c.count > 3 ? c : c + [1])])], to: to).1[0]; id = new; let l = use(new); if !l.isEmpty { _ = try g.scene.change(l) } }; made = id; return (s, nil) }
+      guard let made else { return }; if let r = root { Toast.show("Made the variable “\(title)”", .done, in: r) }; then(made) } }
+
+  /// Opens the picker for a paint that something else than its row asked for, such as a double-click on a picture. The panel may follow a moment later.
+  func showPaint(_ n: Node, _ list: PaintList, _ i: Int, _ tries: Int = 12) {
+    guard canvas.selected === n, let v = window.contentView else { return }; v.layoutSubtreeIfNeeded(); let role = "\(list.rawValue) \(i)"
+    if let c = PaintWindow.current, c.from.spot.role == role, c.from.spot.node === n { return }
+    if let p = PaintWindow.places(v).first(where: { $0.spot.role == role && $0.spot.node === n }) { PaintWindow.open(p) } else if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.showPaint(n, list, i, tries - 1) } } }
 }

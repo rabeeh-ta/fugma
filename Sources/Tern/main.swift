@@ -237,7 +237,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.menuFor = { [weak self] in self?.menu($0) }; canvas.emptyMenu = { [weak self] in self?.pageMenu() }
     canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
     canvas.onLine = { [weak self] in self?.drawLine($0, $1, $2, $3) }
-    canvas.onPoints = { [weak self] n in guard let self else { return false }; if let i = n.p.fills?.lastIndex(where: { $0.type == 5 && $0.visible && $0.scaleMode == 0 }), !n.insideInstance { self.work.open = (.fills, i); self.fill(n); return true }; guard self.hasPoints(n) else { return false }; self.editPoints(n); return true }
+    canvas.onPoints = { [weak self] n in guard let self else { return false }; if let i = n.p.fills?.lastIndex(where: { $0.type == 5 && $0.visible && $0.scaleMode == 0 }), !n.insideInstance { self.fill(n); self.showPaint(n, .fills, i); return true }; guard self.hasPoints(n) else { return false }; self.editPoints(n); return true }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
     browser.install([bar, left, right, e1, e2] + grips(root, left, right)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
@@ -387,7 +387,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     DispatchQueue.global(qos: .userInitiated).async {
       var uses: [String: Int] = [:], fonts = Set<[String]>()
       e.shared { pause in var todo = [p], seen = 0; while let n = todo.popLast(), seen < 20000 { seen += 1; if seen % 64 == 0 { _ = pause() }
-        for x in (n.p.fills ?? []) + (n.p.strokes ?? []) where x.type == 0 && x.visible && x.color.count > 2 { uses[ColourCode.text(x.color, x.opacity, .hex), default: 0] += 1 }
+        for x in (n.p.fills ?? []) + (n.p.strokes ?? []) where x.visible { if x.type == 0, x.color.count > 2 { uses[ColourCode.text(x.color, x.opacity, .hex), default: 0] += 1 } else if x.isGradient { for (c, _) in x.stops where c.count > 2 { uses[ColourCode.text(c, c.count > 3 ? c[3] : 1, .hex), default: 0] += 1 } } }
         if let f = n.p.font { fonts.insert(f) }
         if n.loaded { todo += n.children } } }
       // So the first change that makes text wrap again doesn't wait for its font file. Finding the fonts takes longest and needs nothing of the document.

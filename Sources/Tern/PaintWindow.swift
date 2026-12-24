@@ -44,9 +44,12 @@ final class PaintWindow: NSPanel {
     DispatchQueue.main.async { [weak self] in
       guard let self, PaintWindow.current === self, let w = host, from.window == nil else { return }; if picker.isStale { close(); return }; w.contentView?.layoutSubtreeIfNeeded()
       if let n = find(w) { take(n) } else if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.seek(tries - 1) } } else { close() } } }
+  /// Every place in view a picker can open from.
+  static func places(_ v: NSView) -> [any Pickable] { if v.isHidden { return [] }; return ((v as? any Pickable).map { [$0] } ?? []) + v.subviews.flatMap(places) }
+  /// The colour of a row that stays, such as the page's, was set from elsewhere, for example by undo.
+  static func follow(_ v: any Pickable) { guard current?.from === v else { return }; DispatchQueue.main.async { if let c = current, c.from === v { c.picker.follow() } } }
   private func find(_ w: NSWindow) -> (any Pickable)? {
-    var all: [any Pickable] = []; func go(_ v: NSView) { if v.isHidden { return }; if let p = v as? any Pickable { all.append(p) }; v.subviews.forEach(go) }; if let v = w.contentView { go(v) }
-    let role = from.spot.role
+    let all = w.contentView.map(Self.places) ?? [], role = from.spot.role
     if role.isEmpty { return all.first { p in guard p.spot.role.isEmpty, (p as? NSControl)?.isEnabled != false else { return false }; let q = w.convertToScreen(p.convert(p.bounds, to: nil)); return hypot(q.midX - anchor.midX, q.midY - anchor.midY) < 8 } }
     if let p = all.first(where: { $0.spot.role == role }) { return p }
     // Another layer may have fewer fills. Then it is the one on top.
@@ -135,6 +138,7 @@ final class PaintPicker: NSView {
   func take(_ v: any Pickable) {
     let was = spot.node; from = v; spot = v.spot; enter(); asked = false; if was !== spot.node { ground = nil }
     if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; picker.sync(colour); weigh(); sized() }
+  func follow() { if !isGradient { picker.sync(from.chosen) } }
   func closed() { guard let e = editor, spot.paint != nil else { return }; e.work.open = nil; e.work.stop = 0; e.showKnobs() }
 
   private func with(_ c: NSColor) -> [([CGFloat], CGFloat)] { Stops.colouring(paint?.stops ?? stops, editor?.work.stop ?? 0, c.parts) }
@@ -281,5 +285,5 @@ final class PaintPicker: NSView {
     let t = (name?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { NSSound.beep(); if let n = name { window?.makeFirstResponder(n) }; return }; guard let e = editor else { return }
     if makes == 0, let n = spot.node, let p = spot.paint { mode = .custom; let rest = e.picked.filter { $0 !== n }, slot: StyleSlot = p.list == .fills ? .fill : .stroke; e.styled { g in (try g.scene.recorded { let (_, new) = try g.scene.newStyle(t, from: n, slot); if !rest.isEmpty { _ = try g.scene.wear(rest, slot, new) } }, nil) }; StyleDesk.of(e)?.read {} }
     else { let c = colour.parts, l = e.picked, at = spot.paint, k = e.work.stop, grad = isGradient, follow = spot.follow; mode = .custom
-      if let at { e.makeVariable(t, c) { g in l.map { ($0, [.paint(at.list, grad ? .followStop(at.at, k, g) : .follow(at.at, g))]) } } } else if let g = e.makeVariable(t, c, { _ in [] }) { follow?(g) } } }
+      if let at { e.makeVariable(t, c) { g in l.map { ($0, [.paint(at.list, grad ? .followStop(at.at, k, g) : .follow(at.at, g))]) } } } else { e.makeVariable(t, c, { _ in [] }) { follow?($0) } } } }
 }

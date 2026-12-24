@@ -21,7 +21,7 @@ enum VariablePicker {
       DispatchQueue.main.async { [weak v, weak e] in
         guard let v, let e, v.window != nil, e.engine === g else { return }
         guard !l.isEmpty || color != nil else { e.say(Refusal(colors ? "This file has no colour variables" : "This file has no number variables")); return }
-        var list: [MenuEntry] = color.map { c in [MenuEntry("New Variable from This Colour", icon: "plus") { [weak e] in if let g = e?.makeVariable(e?.engine.map { g in g.sync { let m = g.scene.modes; return m.home(for: .color).map { m.freeName("Colour", in: $0) } ?? "Colour" } } ?? "Colour", c, { _ in [] }) { pick(g) } }] + (l.isEmpty ? [] : [.separator]) } ?? [], set: String?
+        var list: [MenuEntry] = color.map { c in [MenuEntry("New Variable from This Colour", icon: "plus") { [weak e] in e?.makeVariable(nil, c, { _ in [] }, then: pick) }] + (l.isEmpty ? [] : [.separator]) } ?? [], set: String?
         for i in l { if i.set != set { set = i.set; list.append(.header(i.set)) }
           var m = MenuEntry(i.name, checked: i.id == now) { pick(i.id) }
           switch i.value { case .number(let d)?: m.shortcut = Field.text(d); case .color(let c)?: m.swatch = NSColor(c); m.shortcut = "#" + ColorField.hex(NSColor(c)); default: break }
