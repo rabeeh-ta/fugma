@@ -554,7 +554,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func outlineView(_ o: NSOutlineView, child x: Int, ofItem i: Any?) -> Any { let k = kids(i); return k[k.count - 1 - x] }
   func outlineView(_ o: NSOutlineView, isItemExpandable i: Any) -> Bool { (i as? Node)?.hasChildren ?? false }
   func outlineView(_ o: NSOutlineView, viewFor c: NSTableColumn?, item: Any) -> NSView? {
-    let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(); v.addSubview(t); v.addSubview(i); v.textField = t; v.imageView = i
+    let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(); t.allowsExpansionToolTips = true; v.addSubview(t); v.addSubview(i); v.textField = t; v.imageView = i
       for q in [t, i] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 14), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 6), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -34)]); return v }()
     let icon = ["TEXT": "character", "INSTANCE": "shippingbox", "SYMBOL": "shippingbox.fill", "SECTION": "rectangle.dashed", "FRAME": "rectangle.split.2x1", "ELLIPSE": "circle", "VECTOR": "scribble", "LINE": "line.diagonal", "STAR": "star", "REGULAR_POLYGON": "triangle", "BOOLEAN_OPERATION": "square.on.square"][n.p.type ?? ""] ?? "square"
@@ -597,8 +597,14 @@ extension Editor: NSMenuItemValidation {
     if browser.player != nil, let a = i.action, !Browser.whilePlaying.contains(a) { return false }
     let t: [Selector: Theme] = [#selector(light): .light, #selector(dark): .dark, #selector(system): .system]
     if let a = i.action, let v = t[a] { i.state = Theme.current == v ? .on : .off }
-    return undoItem(i) ?? true
+    if let u = undoItem(i) { return u }; guard let a = i.action else { return true }
+    // What needs a design, or something selected in it, is off without one.
+    if !ready || engine == nil { return Self.always.contains(a) }
+    return canvas.selected != nil || !Self.onLayers.contains(a)
   }
+  private static let always: Set<Selector> = [#selector(newDesign), #selector(browse), #selector(commandPanel), #selector(light), #selector(dark), #selector(system)]
+  private static let onLayers: Set<Selector> = [#selector(exportLayers), #selector(duplicateLayer), #selector(copyPicture), #selector(groupLayers), #selector(ungroupLayers), #selector(frameLayers), #selector(toFront), #selector(toBack), #selector(bringForward), #selector(sendBackward), #selector(toggleShown), #selector(deleteLayer),
+    #selector(alignLeft), #selector(alignMiddleAcross), #selector(alignRight), #selector(alignTop), #selector(alignMiddleDown), #selector(alignBottom), #selector(spaceAcross), #selector(spaceDown), #selector(makeComponent), #selector(combineVariants), #selector(addVariant), #selector(goToMain), #selector(resetCopies), #selector(detachCopies)]
 }
 
 final class LayerList: NSOutlineView {

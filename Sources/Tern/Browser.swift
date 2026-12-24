@@ -321,7 +321,14 @@ final class Browser: NSObject {
     return false
   }
   @objc func pickTab(_ i: NSMenuItem) { activate(i.tag == 9 ? sessions.count - 1 : i.tag - 1) }
-  @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { player == nil || i.action.map { Self.whilePlaying.contains($0) || $0 == #selector(pickTab(_:)) } ?? true }
+  @objc func validateMenuItem(_ i: NSMenuItem) -> Bool {
+    guard let a = i.action else { return true }; if player != nil, !Self.whilePlaying.contains(a), a != #selector(pickTab(_:)) { return false }
+    switch a {
+    case #selector(pickTab(_:)): return i.tag == 9 ? !sessions.isEmpty : sessions.indices.contains(i.tag - 1)
+    case #selector(nextTab), #selector(previousTab): return sessions.count > 1 || session == nil && !sessions.isEmpty
+    case #selector(reopenTab): return !closed.isEmpty
+    case #selector(searchFile), #selector(goTo), #selector(togglePanels), #selector(play), #selector(present), #selector(nextScreen), #selector(previousScreen), #selector(nextPage), #selector(previousPage): return editor.ready || player != nil
+    default: return true } }
   func menus(_ bar: NSMenu) {
     func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, at: Int? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; if let at { m.insertItem(i, at: at) } else { m.addItem(i) } }
     func key(_ v: Int) -> String { String(UnicodeScalar(UInt16(v))!) }
@@ -334,6 +341,8 @@ final class Browser: NSObject {
     item(go, "Next Screen", #selector(nextScreen)); item(go, "Previous Screen", #selector(previousScreen)); item(go, "Next Page", #selector(nextPage)); item(go, "Previous Page", #selector(previousPage)); go.addItem(.separator())
     item(go, "Next Tab", #selector(nextTab), "\t", .control); item(go, "Previous Tab", #selector(previousTab), "\t", [.control, .shift])
     let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 9 ? "Last Tab" : "Tab \(n)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
-    let h = NSMenuItem(); h.submenu = go; bar.addItem(h); let help = NSMenu(title: "Help"); item(help, "Shortcuts", #selector(shortcuts)); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
+    let h = NSMenuItem(); h.submenu = go; bar.addItem(h)
+    let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; for (t, a, k) in [("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k).target = editor.window }; bar.addItem(wi)
+    let help = NSMenu(title: "Help"); item(help, "Shortcuts", #selector(shortcuts)); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
   }
 }

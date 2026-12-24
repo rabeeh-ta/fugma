@@ -146,7 +146,8 @@ extension Editor {
     own("Flip Across", "Arrange", "⇧H", "mirror horizontal", on: some) { [weak self] in self?.flip(true) }; own("Flip Down", "Arrange", "⇧V", "mirror vertical", on: some) { [weak self] in self?.flip(false) }
     own("Delete", "Edit", "⌫", "remove layer erase", on: some) { [weak self] in self?.deletePicked() }
     // Menus stay together, whoever adds to them.
-    var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }
+    var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; if let i = order.firstIndex(of: appName) { order.append(order.remove(at: i)) };     // About and Quit are not what people come for
+     let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }
     if open { for (i, p) in pages.items.enumerated() where !PageList.isDivider(p) { out.append(Command(.page(i), p, place: i == pageIndex ? "This page" : "Pages")) } }
     return out
   }
