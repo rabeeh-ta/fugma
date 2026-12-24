@@ -59,10 +59,10 @@ extension Editor {
     let (touched, back, listed) = g.sync { g.scene.reach(s) }, all = g.scene.pages, here = canvas.page?.index
     unsaved = exported || g.scene.doc.hasChanges; window.isDocumentEdited = unsaved
     if listed { listPages(ses, g) }; showStatus()
-    guard let here, let at = all.firstIndex(of: here) else { open(page: min(pageIndex, all.count - 1), g, s, nil); return }
-    if let b = back.first(where: { !PageList.isDivider(g.scene.title($0)) }), let i = all.firstIndex(of: b) { if i != at { open(page: i, g, s, nil) }; return }
+    guard let here, let at = all.firstIndex(of: here) else { open(page: min(pageIndex, all.count - 1), g, nil); return }
+    if let b = back.first(where: { !PageList.isDivider(g.scene.title($0)) }), let i = all.firstIndex(of: b) { if i != at { open(page: i, g, nil) }; return }
     if touched.contains(here) || touched.isEmpty { refresh(s, g, at, touched.isEmpty); return }
-    if let t = touched.compactMap({ all.firstIndex(of: $0) }).min() { open(page: t, g, s, g.sync { g.scene.trail(s, on: all[t]) }) }
+    if let t = touched.compactMap({ all.firstIndex(of: $0) }).min() { open(page: t, g, g.sync { g.scene.trail(s, on: all[t]) }) }
   }
   /// Brings the window up to date after pages changed without anything on screen changing.
   func pagesChanged() { guard let g = engine, let s = browser.session else { return }; unsaved = exported || g.scene.doc.hasChanges; window.isDocumentEdited = unsaved; listPages(s, g); showStatus() }
@@ -77,7 +77,7 @@ extension Editor {
     if let i = here.flatMap(g.scene.pages.firstIndex(of:)) { pageIndex = i; s.pageIndex = i; pages.index = i }
     browser.pagesChanged()
   }
-  private func open(page i: Int, _ g: Engine, _ s: Step, _ path: [Int]?) {
+  func open(page i: Int, _ g: Engine, _ path: [Int]?) {
     guard let ses = browser.session else { return }; var view: LastView?
     if let path, let first = path.first { ses.goal = path; ses.goalFits = true
       // Go straight to the place, so its layers are read first.

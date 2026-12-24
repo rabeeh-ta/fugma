@@ -200,10 +200,8 @@ extension Editor {
 }
 extension Editor {
   /// Shows a part of the page, in what the open panel leaves free of the canvas.
-  func fitBeside(_ r: CGRect) {
-    let c = canvas, all = c.bounds.width, free = all - ReplacePanel.wide - 12; guard replacing != nil, free > 260, !r.isNull, r.width > 0, r.height > 0 else { return c.fit(r) }
-    let z = min(max(min((free - 80) / r.width, (c.bounds.height - 80) / r.height), 0.003), 4)
-    c.fit(CGRect(x: r.midX - free / 2 / z + 40 / z, y: r.midY - 0.5 / z, width: (all - 80) / z, height: 1 / z)) }
+  /// Brings a layer into view, clear of the replace panel when that is open.
+  func bring(_ n: Node) { let w = ReplacePanel.wide + 12; canvas.bring(n.pageFrame, taken: replacing != nil && canvas.bounds.width - w > 260 ? w : 0) }
 }
 extension Browser {
   /// Shows a layer by its way down from the page, also one inside a component copy.

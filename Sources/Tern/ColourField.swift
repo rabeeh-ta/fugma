@@ -120,6 +120,7 @@ struct PickSpot {
   /// The colour lies on the page, so its contrast can be told.
   var seen = false
   var follow: ((GUID) -> Void)?, wear: ((SharedStyle) -> Void)?
+  var seat: PickSeat { PickSeat(role: role, list: paint?.list) }
 }
 /// Something in the panel a picker can open from.
 protocol Pickable: NSView { var spot: PickSpot { get }; var source: ColourTag? { get }; var chosen: NSColor { get }; var glows: Bool { get set }

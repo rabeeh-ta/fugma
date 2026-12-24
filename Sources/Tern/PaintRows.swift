@@ -8,7 +8,7 @@ extension Editor {
 
   /// What the picker has to know about a fill or stroke.
   private func spot(_ n: Node, _ list: PaintList, _ i: Int) -> PickSpot {
-    var s = PickSpot(role: "\(list.rawValue) \(i)", node: n, paint: (list, i), seen: true); s.follow = { [weak self] g in self?.apply(n, .paint(list, .follow(i, g))) }
+    var s = PickSpot(role: PickSeat(list, i).role, node: n, paint: (list, i), seen: true); s.follow = { [weak self] g in self?.apply(n, .paint(list, .follow(i, g))) }
     let slot: StyleSlot = list == .fills ? .fill : .stroke; if engine?.scene.slots(n).contains(slot) == true { s.wear = { [weak self] t in guard let self else { return }; let l = picked; styled { g in (try g.scene.wear(l, slot, t), nil) } } }; return s }
   private func recolour(_ n: Node, _ list: PaintList, _ i: Int, _ x: NSColor) {
     guard let p = paints(n, list).indices.contains(i) ? paints(n, list)[i] : nil else { return }; endTrial(); let q = x.parts, now = paints(n, list).indices.contains(i) ? paints(n, list)[i] : p
@@ -55,7 +55,7 @@ extension Editor {
 
   /// Opens the picker for a paint that something else than its row asked for, such as a double-click on a picture. The panel may follow a moment later.
   func showPaint(_ n: Node, _ list: PaintList, _ i: Int, _ tries: Int = 12) {
-    guard canvas.selected === n, let v = window.contentView else { return }; v.layoutSubtreeIfNeeded(); let role = "\(list.rawValue) \(i)"
+    guard canvas.selected === n, let v = window.contentView else { return }; v.layoutSubtreeIfNeeded(); let role = PickSeat(list, i).role
     if let c = PaintWindow.current, c.seat.role == role, c.seat.node === n { return }
     if let p = PaintWindow.places(v).first(where: { $0.spot.role == role && $0.spot.node === n }) { PaintWindow.open(p) } else if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.showPaint(n, list, i, tries - 1) } } }
 }

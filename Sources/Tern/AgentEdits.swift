@@ -8,7 +8,7 @@ final class AgentEdits {
   unowned let agents: Agents
   var editor: Editor { agents.editor }
   /// Layers on pages the person isn't looking at. Dropped when they change page.
-  private var others: [Int: Node] = [:], home: Node?
+  private var others: [Int: Node] = [:]; private weak var home: Node?
   init(_ a: Agents) { agents = a }
 
   /// A layer that changed, for bringing the window up to date. `along` are layers that moved with it, such as the frames around a text that got longer.
@@ -20,9 +20,10 @@ final class AgentEdits {
 
   private static let verbs = ["reset_instance": "Reset", "detach_instance": "Detach", "set_property": "Property", "move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder",
     "set_text_style": "Text", "set_gradient": "Gradient", "set_shadow": "Shadow", "set_image": "Image", "set_auto_layout": "Auto Layout", "set_layout_child": "Auto Layout", "make_component": "Create Component", "combine_variants": "Combine Variants", "create_instance": "Add Instance", "add_link": "Add Link", "remove_links": "Remove Links",
-    "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour", "create_variables": "Create Variables", "use_variable": "Use Variable"]
+    "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour", "create_variables": "Create Variables", "use_variable": "Use Variable",
+    "set_locked": "Lock", "swap_fill_and_stroke": "Swap Fill and Stroke", "space_layers": "Spacing", "create_from_svg": "Add Drawing", "replace_variable_set": "Use Another Set"]
   /// Tools whose layer later edits of a batch can point at.
-  private static let makers: Set<String> = ["create_layer", "duplicate_layer", "create_section", "create_instance", "make_component", "combine_variants", "detach_instance"]
+  private static let makers: Set<String> = ["create_layer", "duplicate_layer", "create_section", "create_instance", "make_component", "combine_variants", "detach_instance", "create_from_svg"]
   /// Adds or renames a page. The person stays where they are.
   private func pages(_ a: Agent, _ g: Engine, _ tool: String, _ args: JSON) -> Result<JSON, AgentRefusal> {
     editor.endTrial(); let s = g.scene, name = args["name"] as? String ?? ""; var made = -1
@@ -38,7 +39,7 @@ final class AgentEdits {
   }
 
   /// Waits for a moment when the person isn't dragging and the drawing thread has let go, then runs `f` on the main thread.
-  private func change<T>(_ g: Engine, _ f: @escaping () -> T) throws -> T {
+  func change<T>(_ g: Engine, _ f: @escaping () -> T) throws -> T {
     let end = Date().addingTimeInterval(10)
     while true {
       let (same, ready) = DispatchQueue.main.sync { (editor.engine === g, editor.complete && editor.texting == nil && !(NSApp.isActive && NSEvent.pressedMouseButtons != 0)) }
@@ -55,6 +56,7 @@ final class AgentEdits {
   }
 
   func run(_ a: Agent, _ g: Engine, _ tool: String, _ args: JSON) throws -> JSON {
+    if tool == "replace_variable_set" { return try exchange(a, g, args) }
     let list: [(String, JSON)] = tool == "batch" ? (args["edits"] as? [JSON] ?? []).map { ($0["tool"] as? String ?? "", $0["arguments"] as? JSON ?? [:]) } : [(tool, args)], many = tool == "batch"
     if many { for (i, e) in list.enumerated() { guard let t = Tool.named[e.0], Tool.batchable.contains(e.0) else { throw AgentRefusal("Edit \(i) uses \(e.0.prefix(60)), which can't go in a batch. Nothing was changed.") }
       if e.1["file"] != nil { throw AgentRefusal("Edit \(i): pass file once, next to edits. Nothing was changed.") }
@@ -102,7 +104,7 @@ final class AgentEdits {
   }
 
   /// Keeps an agent's change out of any undo step the person has open.
-  private func alone(_ f: () -> Void) {
+  func alone(_ f: () -> Void) {
     let u = editor.undo; guard !u.isUndoing, !u.isRedoing else { f(); return }
     while u.groupingLevel > 0 { u.endUndoGrouping() }
     u.groupsByEvent = false; u.beginUndoGrouping(); f(); u.endUndoGrouping(); u.groupsByEvent = true
@@ -179,6 +181,7 @@ final class AgentEdits {
   func one(_ g: Engine, _ tool: String, _ a: JSON, _ made: [Int: (Node, Int)], _ steps: inout [Touch], _ dirty: inout CGRect) throws -> Outcome {
     let s = g.scene
     func num(_ k: String) -> CGFloat? { (a[k] as? NSNumber).map { CGFloat($0.doubleValue) } }
+    if let o = try handling(g, tool, a, made, &steps, &dirty) { return o }
     if let o = try making(g, tool, a, made, &steps, &dirty) { return o }
     let (n, page) = try live(g, a["id"] as? String ?? "", made, inside: Self.insides.contains(tool)), t = n.p.transform ?? .identity, size = n.p.size ?? .zero, type = n.p.type ?? ""
     guard type != "CANVAS" else { throw AgentRefusal("That is a page, not a layer. A page can only be renamed, with rename_page.") }

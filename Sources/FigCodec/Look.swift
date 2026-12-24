@@ -3,28 +3,25 @@ import CoreGraphics
 
 /// Settings only blur, noise and glass use, kept apart so ordinary shadows stay small.
 public final class EffectExtra {
+  public init() {}
   /// Where a progressive blur starts and ends, as a part of the layer's box.
   public var progressive = false, from = CGPoint(x: 0.5, y: 0), to = CGPoint(x: 0.5, y: 1), startRadius: CGFloat = 0
   /// Noise: 0 many colours, 1 one colour, 2 two colours.
-  public var noise = 1, grain = CGPoint(x: 1, y: 1), density: CGFloat = 0.5, opacity: CGFloat = 1, second: [CGFloat] = [1, 1, 1, 1]
+  public var noise = 1, grain = CGPoint(x: 1, y: 1), density: CGFloat = 0.5, opacity: CGFloat = 1, second: [CGFloat] = [1, 1, 1, 1], seed: UInt64 = 0
+  /// Texture only inside the outline.
+  public var clip = false
+  /// Glass: how wide its edge is, how much that bends what is behind, how far colours part, and where light comes from (0 is above, clockwise) and how strong it is.
+  public var depth: CGFloat = 1, bend: CGFloat = 0.5, parting: CGFloat = 0, angle: CGFloat = -45, light: CGFloat = 0.5
+  func enlarged(_ k: CGFloat) -> EffectExtra { let x = copy(); x.startRadius *= k; x.grain = CGPoint(x: grain.x * k, y: grain.y * k); x.depth *= k; return x }
+  func copy() -> EffectExtra { let x = EffectExtra(); x.progressive = progressive; x.from = from; x.to = to; x.startRadius = startRadius; x.noise = noise; x.grain = grain; x.density = density; x.opacity = opacity; x.second = second; x.seed = seed; x.clip = clip
+    x.depth = depth; x.bend = bend; x.parting = parting; x.angle = angle; x.light = light; return x }
 }
 extension Effect {
   /// How far outside the layer this effect can paint.
-  var reach: CGFloat { type > 3 ? 0 : max(radius, extra?.startRadius ?? 0) * 2 + abs(offset.x) + abs(offset.y) + max(spread, 0) }
+  var reach: CGFloat { type == 6 ? extra?.clip == true ? 0 : radius : type > 3 ? 0 : max(radius, extra?.startRadius ?? 0) * 2 + abs(offset.x) + abs(offset.y) + max(spread, 0) }
 }
 /// A line drawn under or through text.
 public struct Decoration { public var rects: [CGRect] = [], style = 0 }
-
-/// Contents repeated around the middle or along a line.
-public struct Copies { var count = 1, radial = false, down = false, relative = false, step = CGPoint.zero, visible = true
-  /// Where each copy after the first goes.
-  func places(_ s: CGSize) -> [CGAffineTransform] {
-    guard visible, count > 1, count < 1000 else { return [] }
-    return (1..<count).map { i in
-      if radial { return CGAffineTransform(translationX: s.width / 2, y: s.height / 2).rotated(by: 2 * .pi * CGFloat(i) / CGFloat(count)).translatedBy(x: -s.width / 2, y: -s.height / 2) }
-      let k = relative ? CGPoint(x: step.x * s.width, y: step.y * s.height) : step
-      return CGAffineTransform(translationX: down ? 0 : k.x * CGFloat(i), y: down ? k.y * CGFloat(i) : 0) } }
-}
 
 extension PropsData {
   /// Every length times `k`. Outlines of boxes are worked out again, other outlines remember the difference.
@@ -38,7 +35,7 @@ extension PropsData {
     if let v = fontSize { fontSize = v * k }
     if let v = gap { gap = v * k }
     if let v = flow { flow = v.enlarged(k) }
-    if let v = effects { effects = v.map { var e = $0; e.radius *= k; e.spread *= k; e.offset = CGPoint(x: e.offset.x * k, y: e.offset.y * k); return e } }
+    if let v = effects { effects = v.map { var e = $0; e.radius *= k; e.spread *= k; e.offset = CGPoint(x: e.offset.x * k, y: e.offset.y * k); e.extra = e.extra?.enlarged(k); return e } }
     if let v = glyphs { glyphs = v.map { var g = $0; g.size *= k; g.position = CGPoint(x: g.position.x * k, y: g.position.y * k); return g } }
     if let v = decorations, !v.isEmpty { decorations = v.map { var d = $0; d.rects = d.rects.map { $0.applying(CGAffineTransform(scaleX: k, y: k)) }; return d } }
     if fillGeo != nil || strokeGeo != nil { if let t = type, Painter.boxes.contains(t) { fillGeo = nil; strokeGeo = nil } else { geoScale = (geoScale ?? 1) * k } }
@@ -59,15 +56,6 @@ extension Scene {
       if found, !c.field.isEmpty { out.append(c) } } } }
     return out
   }
-  func copies(_ r: inout Reader) throws -> [Copies]? {
-    let all: [Copies] = try r.list { r in
-      var c = Copies(), kind = 0
-      try self.each(.TransformModifier, &r) { f, r in switch f {
-        case .type: kind = try r.varuint(); case .offset: c.step = try r.point(); case .visible: c.visible = try r.bool(); case .count: c.count = try r.varuint()
-        case .repeatType: c.radial = try r.varuint() == 1; case .axis: c.down = try r.varuint() == 1; case .unitType: c.relative = try r.varuint() == 1; default: break } }
-      _ = kind; return c }
-    return all.isEmpty ? nil : all
-  }
   func extra(_ f: F, _ r: inout Reader, _ e: inout Effect) throws {
     func more() -> EffectExtra { if let x = e.extra { return x }; let x = EffectExtra(); e.extra = x; return x }
     switch f {
@@ -80,6 +68,13 @@ extension Scene {
     case .density: more().density = try r.float()
     case .opacity: more().opacity = try r.float()
     case .secondaryColor: more().second = try r.color()
+    case .seed: more().seed = UInt64(try r.varuint())
+    case .clipToShape: more().clip = try r.bool()
+    case .refractionRadius: more().depth = try r.float()
+    case .refractionIntensity: more().bend = try r.float()
+    case .chromaticAberration: more().parting = try r.float()
+    case .specularAngle: more().angle = try r.float()
+    case .specularIntensity: more().light = try r.float()
     default: break }
   }
   /// Image adjustments in a fixed order. nil when none is set.

@@ -32,6 +32,8 @@ extension Arranger {
 
 extension Editor {
   func wireTurning() {
+    layers.pointing.onAim = { [weak self] new, old in guard let c = self?.canvas, new != nil || c.hovered === old else { return }; c.hover(new) }; layers.pointing.onCanvas = { [weak self] in self?.canvas.aimAgain() }
+    canvas.onJump = { [weak self] in self?.leaving() }; canvas.onSide = { [weak self] in self?.travel($0) }
     canvas.arranger.onTurn = { [weak self] a, f, done in guard let self else { return }; let l = picked; guard let a else { hands.stop(); canvas.drawSelection(); return }
       let go = { (g: Engine) throws -> Step in try g.scene.change(g.scene.turned(l, by: a, about: CGPoint(x: f.midX, y: f.midY))) }
       if done { act { g in (try go(g), nil) } } else { hands.attempt(l, go); fields["Rotation"]!.value = l.count == 1 ? Field.text(angle(l[0].p.transform ?? .identity)) : "" } } }

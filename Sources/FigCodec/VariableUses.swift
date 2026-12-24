@@ -85,9 +85,11 @@ final class UseShelf: @unchecked Sendable { private let lock = NSLock(); private
 
 /// A look through all records of the file for links to variables, on several cores and without holding the document.
 public final class VariableSearch: @unchecked Sendable {
-  private let message: Data, starts: Spans, types: [Int32], edits: [Int: Data], extra: [Int: Int], sets: [GUID: GUID], walk: LinkWalk?, shelf: UseShelf, symbolKeys: SymbolKeys, variable: Int, set: Int, schema: Schema
+  private let message: Data, starts: Spans, types: [Int32], extra: [Int: Int], sets: [GUID: GUID], walk: LinkWalk?, shelf: UseShelf, symbolKeys: SymbolKeys, variable: Int, set: Int, schema: Schema
   /// Which page each record is on: its number in the list, -1 for the pages out of sight.
   let page: [Int16], pages: [Int]
+  /// What was changed by then.
+  let edits: [Int: Data]
   /// Needs the document, see `Engine.shared`. `pause` lets others in.
   public init(_ s: Scene, _ pause: () -> Void = {}) {
     message = s.doc.message; starts = s.doc.nodes; types = s.doc.columns.type; edits = s.doc.edits; walk = LinkWalk(s.doc.schema, keys: s.varKeys); shelf = s.modes.uses; pages = s.pages; schema = s.doc.schema
@@ -107,8 +109,8 @@ public final class VariableSearch: @unchecked Sendable {
         DispatchQueue.concurrentPerform(iterations: lots) { k in autoreleasepool { var t = start(), found = LinkWalk.Found()
           for i in l.lowerBound + l.count * k / lots..<l.lowerBound + l.count * (k + 1) / lots { f(i, b, self.starts[i], &t, &found) }; o[k] = t } } } }
     return out.compactMap { $0 } }
-  private func tell(_ i: Int, _ b: Plan.Ptr, _ at: Range<Int>, _ t: inout UseTally, _ f: inout LinkWalk.Found) {
-    let k = type(i); guard k != set, let walk, (try? walk.read(b, at, drawn: false, &f)) != nil, !f.links.isEmpty else { return }
+  private func tell(_ i: Int, _ b: Plan.Ptr, _ at: Range<Int>, _ t: inout UseTally, _ f: inout LinkWalk.Found, by: [GUID: GUID]? = nil) {
+    let sets = by ?? sets, k = type(i); guard k != set, let walk, (try? walk.read(b, at, drawn: false, &f)) != nil, !f.links.isEmpty else { return }
     let isVariable = k == variable, shown = i < page.count && page[i] >= 0
     // A copy also speaks of itself in its list of changes. That is the same layer.
     for n in f.links.indices where f.links[n].part > 0 { if mine(f, Int(f.links[n].part) - 1, b) { f.links[n].part = 0 } }
@@ -130,6 +132,11 @@ public final class VariableSearch: @unchecked Sendable {
     message.withUnsafeBytes { raw in let b = raw.bindMemory(to: UInt8.self).baseAddress!; for i in edits.keys where i < starts.count { tell(i, b, starts[i], &was, &f) } }
     for (i, d) in edits where !d.isEmpty { d.withUnsafeBytes { raw in tell(i, raw.bindMemory(to: UInt8.self).baseAddress!, 0..<raw.count, &now, &f) } }
     all.add(was, -1); all.add(now); all.variables = all.variables.filter { !$0.value.none }; all.sets = all.sets.filter { !$0.value.none }; return all }
+  /// How much variables taken together are used, a layer with several of them counting once: `by` says which lot each belongs to. `only`: on this page.
+  func count(by: [GUID: GUID], on only: Int? = nil) -> [GUID: UseCount] {
+    guard walk != nil else { return [:] }; func fits(_ i: Int) -> Bool { only.map { i < page.count && Int(page[i]) == $0 } ?? true }; var all = UseTally(), f = LinkWalk.Found()
+    for t in each(0..<starts.count, UseTally.init, { [self] i, b, r, t, f in if edits[i] == nil, fits(i) { tell(i, b, r, &t, &f, by: by) } }) { all.add(t) }
+    for (i, d) in edits where !d.isEmpty && fits(i) { d.withUnsafeBytes { raw in tell(i, raw.bindMemory(to: UInt8.self).baseAddress!, 0..<raw.count, &all, &f, by: by) } }; return all.sets }
   /// The layers on pages that use any of these, in the order of the file.
   public func find(_ ids: Set<GUID>) -> [VariableUse] {
     func look(_ i: Int, _ b: Plan.Ptr, _ r: Range<Int>, _ o: inout [VariableUse], _ f: inout LinkWalk.Found) {

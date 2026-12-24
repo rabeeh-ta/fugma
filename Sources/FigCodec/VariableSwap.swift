@@ -16,7 +16,7 @@ public final class VariableSwap: @unchecked Sendable {
   public private(set) var records = 0, uses = UseCount(), left = UseCount()
   private(set) var made: [Int: Data] = [:]
   private unowned let scene: Scene; private let search: VariableSearch, only: Int?, pointers: [GUID: Data], other: Set<GUID>, stamp: Int, colours: Set<GUID>
-  private let homes: (from: Data, to: Data), modes: [GUID: GUID], numbers: [(to: GUID, was: Modes.Value)]
+  private let rest: Set<GUID>, homes: (from: Data, to: Data), modes: [GUID: GUID], numbers: [(to: GUID, was: Modes.Value)]
   private var slow = Set<Int>(); private let lock = NSLock()
 
   /// `page`: only the layers on this one, by its record. Needs the document.
@@ -28,7 +28,7 @@ public final class VariableSwap: @unchecked Sendable {
     for (x, y) in m.pairs { if p.count % 32 == 0 { pause() }; p[x] = try l.pointer(y); guard let v = l.variable(x) else { continue }; if v.kind == .color { c.insert(x) }
       // Layers can also have an older value stored, from before a change made here.
       let stale = l.stale(x); if stale || l.differ(x, y, by) { d.insert(x); if v.kind != .color, let w = l.plain(x), stale || w != l.plain(y) { n.append((y, w)) } } }
-    pointers = p; other = d; colours = c; numbers = n; homes = (try l.reference(m.from), try l.reference(m.to)) }
+    rest = Set(l.members(m.from).map(\.id)).subtracting(m.pairs.keys); pointers = p; other = d; colours = c; numbers = n; homes = (try l.reference(m.from), try l.reference(m.to)) }
 
   /// Works everything out. Colours whose value differs are left to `apply`, which knows the modes around a layer.
   public func run() throws {
@@ -81,10 +81,12 @@ public final class VariableSwap: @unchecked Sendable {
   private func cast(_ d: Data, _ w: [GUID: GUID], _ back: [GUID: GUID], _ l: Modes) throws -> Data? {
     let f = try scene.fields("Effect", d); guard let t = try pair(f["colorVar"], w, back, l) else { return nil }; var one: CGFloat = 1; let c = Modes.mix(try tone(f["color"]), t.was, t.now, &one); return try scene.rewrite("Effect", d, ["color": encoded(c[0], c[1], c[2], c[3])]) }
 
-  /// What is said about it afterwards. Reads the file once more, without the document.
-  public func tell(before: UseTally) { for g in match.pairs.keys { uses += before[g] }; let all = before.ofSet(match.from); left = all; for g in match.pairs.keys { left.add(before[g], -1) } }
+  /// What is said about it afterwards, counted the way the list of sets counts: every layer once. Reads the file as it was once more, without the document.
+  public func tell() { var by = Dictionary(uniqueKeysWithValues: rest.map { ($0, match.to) }); for g in match.pairs.keys { by[g] = match.from }; let n = search.count(by: by, on: only); uses = n[match.from] ?? .init(); left = n[match.to] ?? .init() }
   /// The file is still the one this was worked out for.
-  func fits(_ s: Scene) -> Bool { s === scene && s.doc.edits.count == stamp }
+  func fits(_ s: Scene) -> Bool { s === scene && s.doc.edits.count == stamp && made.keys.allSatisfy { s.doc.edits[$0] == search.edits[$0] } }
+  /// Why it can't be put in place now, asked without changing anything.
+  public func refusal(_ s: Scene) -> Refusal? { !fits(s) ? Refusal(message: "Something else changed meanwhile. Try again") : made.isEmpty ? Refusal(message: "Nothing here follows that set") : nil }
   fileprivate func keep(_ s: Step) throws { if !numbers.isEmpty { try scene.modes.keep(Dictionary(numbers.map { ($0.to, $0.was) }, uniquingKeysWith: { a, _ in a }), s); scene.modes.start() } }
 }
 
@@ -99,9 +101,8 @@ extension Modes {
   public func partners(of set: GUID) -> [(set: GUID, match: VariableSwap.Match)] {
     scene.records(of: "VARIABLE_SET").map { scene.guid(of: $0) }.filter { g in g != set && !scene.isGone(scene.byGUID[g]!) && ((try? scene.own(scene.byGUID[g]!))?["isSoftDeleted"] ?? Data([0])) == Data([0]) }.map { ($0, match(set, $0)) }.filter { $0.1.count > 0 }.sorted { ($0.1.count, $1.0) > ($1.1.count, $0.0) } }
   func differ(_ a: GUID, _ b: GUID, _ by: [GUID: GUID]) -> Bool {
-    func near(_ x: Value?, _ y: Value?) -> Bool { if case .color(let c)? = x, case .color(let d)? = y { return zip(c, d).allSatisfy { abs($0 - $1) < 0.002 } }; if case .number(let c)? = x, case .number(let d)? = y { return abs(c - d) < 0.0001 }; return x == y }
-    guard let s = variable(a)?.set, let t = variable(b)?.set else { return plain(a) != plain(b) }; if !near(plain(a), plain(b)) { return true }
-    return modes(of: s).contains { m in guard let n = by[m.id] else { return false }; return !near(resolvedValue(a, [s: m.id]), resolvedValue(b, [t: n])) } }
+    guard let s = variable(a)?.set, let t = variable(b)?.set else { return plain(a) != plain(b) }; if !Self.near(plain(a), plain(b)) { return true }
+    return modes(of: s).contains { m in guard let n = by[m.id] else { return false }; return !Self.near(resolvedValue(a, [s: m.id]), resolvedValue(b, [t: n])) } }
   private func resolvedValue(_ g: GUID, _ p: [GUID: GUID]) -> Value? { follow(g, p) }
 }
 
@@ -109,7 +110,7 @@ extension Scene {
   static func alike(_ a: String, _ b: String) -> Bool { a.trimmingCharacters(in: .whitespaces).lowercased() == b.trimmingCharacters(in: .whitespaces).lowercased() }
   /// Puts an exchange in place as one step. On the page shown, layers take their new values when it is looked at again, see `Relook`.
   public func apply(_ w: VariableSwap) throws -> Step {
-    guard w.fits(self) else { throw Refusal(message: "Something else changed meanwhile. Try again") }; guard !w.made.isEmpty else { throw Refusal(message: "Nothing here follows that set") }
+    if let r = w.refusal(self) { throw r }
     return try step { s in s.wide = true; s.plain.reserveCapacity(w.made.count)
       for (i, d) in w.made { s.plain[i] = .some(doc.edits[i]); doc.edits[i] = d; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
       if let r = recorder, r !== s { r.wide = true; r.plain.merge(s.plain) { a, _ in a } }

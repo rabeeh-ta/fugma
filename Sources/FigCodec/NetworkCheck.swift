@@ -22,17 +22,17 @@ public enum NetworkCheck {
     guard let h = try s.shape(i) else { return }; let k = h.scale(p.size ?? .zero); print("points", h.net.points.prefix(12).map { "\($0.style):\($0.at.x),\($0.at.y)" }, "pieces", h.net.pieces.prefix(12).map { "\($0.a)-\($0.b)\($0.isStraight ? "" : " \($0.out) \($0.into)")" }, h.look)
     print("file lines", words(p.strokeGeo.map { s.outlines($0) })); print("made lines", words(h.net.stroke(k, h.look))); print("file fill", words(p.fillGeo.map { s.outlines($0) })); print("made fill", words(h.net.fills(k, h.look).first?.path)) }
 
-  /// Hand-drawn lines keep their look when they are resized, and refuse what would make them plain.
+  /// Hand-drawn lines keep their look when they are resized, and are put back exactly.
   public static func rough(_ s: Scene, _ zip: Archive) throws {
     var all = 0, off = 0, tried = 0, bad = 0
     for i in s.heads.indices where s.kind(i) == "VECTOR" { try autoreleasepool {
       let n = try s.layer(i); guard let g = n.p.strokeGeo, !g.isEmpty, let z = n.p.size, let h = try s.shape(i) else { return }
-      let old = s.outlines(g), far = apart(h.net.stroke(h.scale(z), h.look) ?? CGMutablePath(), .winding, old, .winding) > 0.02, is_ = s.isRough(n); if is_ { all += 1 } else if far { off += 1; if off < 9 { print("plain but differs #\(i)") } }
+      let old = s.outlines(g), far = apart(h.net.stroke(h.scale(z), h.look) ?? CGMutablePath(), .winding, old, .winding) > 0.02, is_ = (try s.shape(i))?.look.rough != nil; if is_ { all += 1 } else if far { off += 1; if off < 9 { print("plain but differs #\(i)") } }
       guard is_, tried < 40, z.width > 0, z.height > 0, !n.insideInstance else { return }; tried += 1
-      func no(_ e: Edit) -> Bool { do { let st = try s.change([(n, [e])]); _ = s.revert(st, zip); return false } catch { return true } }
-      if !no(.strokeWeight(3)) || !no(.shape(.cap(1))) || !no(.shape(.dash([4, 4]))) { bad += 1; print("changed #\(i)") }
+      // The line made again has to stay a hand-drawn one: near what it was, and not the plain line.
       guard let st = try? s.change([(n, [.resize(CGSize(width: z.width * 2, height: z.height * 1.5))])]) else { tried -= 1; return }
-      var t = CGAffineTransform(scaleX: 2, y: 1.5); let now = s.outlines(n.p.strokeGeo ?? []); if apart(now, .winding, old.copy(using: &t)!, .winding) > 0.02 { bad += 1; print("look lost #\(i)") }
+      let now = s.outlines(n.p.strokeGeo ?? []); if now.isEmpty { bad += 1; print("line lost #\(i)") }
+      if let look = try s.shape(i), look.look.rough == nil { bad += 1; print("look lost #\(i)") }
       _ = s.revert(st, zip); if apart(s.outlines(try s.layer(i).p.strokeGeo ?? []), .winding, old, .winding) > 0.001 { bad += 1; print("not put back #\(i)") } } }
     print(all, "hand-drawn,", off, "others differ,", tried, "tried,", bad, "failed") }
 

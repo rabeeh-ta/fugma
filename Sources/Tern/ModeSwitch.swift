@@ -45,7 +45,7 @@ final class ModeBoard: NSObject {
   func pageChanged() { update() }
   private func entries() -> [MenuEntry] {
     var out: [MenuEntry] = []
-    for s in sets { if !out.isEmpty { out.append(.separator) }; out.append(.header(s.name)); let now = shown(s)
+    for s in sets { if !out.isEmpty { out.append(.separator) }; out.append(.header(s.home)); let now = shown(s)
       for i in s.modes.indices { out.append(MenuEntry(title(s, i), checked: i == now) { [weak self] in guard let self else { return }; var p = self.look; p[s.id] = s.modes[i].id; self.show(p) }) } }
     out.append(.separator); out.append(MenuEntry("As designed", enabled: !look.isEmpty) { [weak self] in self?.show([:]) }); out.append(MenuEntry("Variables…") { [weak self] in self?.variables() }); return out }
   func update() {
@@ -95,7 +95,7 @@ final class ModeBoard: NSObject {
   private func rows(_ l: [Node]) -> [NSView] {
     guard let n = l.first else { return [] }
     return sets.map { s in let isPage = n.p.type == "CANVAS", kept = isPage ? [] : l, own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0
-      let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.name, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.name
+      let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.home, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.home
       // The button must not hold on to itself: it would keep the page it is for.
       weak var place: Button?; let b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the set" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self, let b = place else { return }; let l = isPage ? self.page.map { [$0] } ?? [] : kept
         MenuList.show([MenuEntry(isPage ? "Default" : "Inherit", checked: same && !own) { self.choose(nil, s, l) }, .separator] + s.modes.indices.map { i in MenuEntry(self.title(s, i), checked: same && own && i == at) { self.choose(s.modes[i].id, s, l) } }, from: b.bounds, in: b) }

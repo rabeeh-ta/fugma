@@ -72,5 +72,5 @@ final class TabStrip: Control {
   override func accessibilityChildren() -> [Any]? {
     let t = tabs.indices.map { i in Part(self, .radioButton, tabs[i].title + (tabs[i].edited ? ", edited" : ""), value: i == index ? 1 : 0, on: isEnabled, { [weak self] in self?.rect(i) ?? .zero }) { [weak self] in self?.act(.tab(i)) } }
     let c = tabs.indices.map { i in Part(self, .button, "Close " + tabs[i].title, on: isEnabled, { [weak self] in self?.cross(i) ?? .zero }) { [weak self] in self?.act(.close(i)) } }
-    return t + c + (add == nil ? [] : [Part(self, .button, "Open a file", on: isEnabled, { [weak self] in self?.plus ?? .zero }) { [weak self] in self?.act(.add) }]) }
+    return kept(t + c + (add == nil ? [] : [Part(self, .button, "Open a file", on: isEnabled, { [weak self] in self?.plus ?? .zero }) { [weak self] in self?.act(.add) }])) }
 }

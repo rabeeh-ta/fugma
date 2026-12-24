@@ -51,6 +51,8 @@ func pickerTest(_ file: String, _ out: String) throws {
   func green() -> Int { let im = Painter(s, g.archive).render(page, two.pageFrame, scale: 1)!, d = im.dataProvider!.data! as Data; var n = 0; for y in 0..<im.height { for x in 0..<im.width { let i = y * im.bytesPerRow + x * 4; if d[i + 1] > 200, d[i] < 60, d[i + 2] < 60 { n += 1 } } }; return n }
   let seen = green(); t.check("it is drawn: \(seen) green points", seen > 1000 && seen < 4800); try edit(two, .paint(.fills, .kind(0, 0))); t.check("back to a colour", two.p.fills?[0].type == 0 && two.p.fills?[0].pattern == nil && green() == 0); try edit(two, .paint(.fills, .kind(0, 1))); t.check("to a gradient", two.p.fills?[0].stops.count == 2)
 
+  try pickThrough(g, page, t)
+
   // Finding the set for a new variable reads every variable, which is why the app does it beside the window
   let look = Date(), found = s.modes.home(for: .color); print(String(format: "  set for a new colour: %.1f ms, %@", Date().timeIntervalSince(look) * 1000, found == nil ? "none yet" : "found"))
 

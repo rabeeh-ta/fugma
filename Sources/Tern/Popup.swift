@@ -74,9 +74,11 @@ final class Popup: NSPanel {
 /// A picker with a title. Drag the title to move it; it always stays inside the app window.
 final class TitledPanel: NSView {
   private var from: NSPoint?
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .group }
   override var isFlipped: Bool { true }
   init(_ title: String, _ body: NSView) {
-    let top: CGFloat = 38; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top - 2))
+    let top: CGFloat = 38; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top - 2)); setAccessibilityLabel(title)
     let t = NSTextField(labelWithString: title); t.font = .systemFont(ofSize: 12, weight: .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 10, y: 11, width: frame.width - 60, height: 16); addSubview(t)
     let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { Popup.current?.close() }; x.frame = NSRect(x: frame.width - 32, y: 8, width: 22, height: 22); addSubview(x)
     body.frame.origin = NSPoint(x: 0, y: top - 2); addSubview(body)
@@ -104,7 +106,7 @@ final class Surface: NSView {
 /// One line of a dropdown, split button or context menu.
 struct MenuEntry {
   enum Kind { case item, separator, header }
-  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, face: String?, star = false, starred: ((Bool) -> Void)?, run: () -> Void = {}
+  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, face: String?, star = false, starred: ((Bool) -> Void)?, help: String?, run: () -> Void = {}
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
     self.title = title; self.icon = icon; self.shortcut = shortcut; self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
   private init(kind: Kind, _ title: String) { self.kind = kind; self.title = title }
@@ -208,14 +210,15 @@ final class MenuRows: NSView {
     }
   }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
-  override func mouseMoved(with e: NSEvent) { hot = row(at: convert(e.locationInWindow, from: nil)) }
-  override func mouseExited(with e: NSEvent) { hot = nil }
+  override func mouseMoved(with e: NSEvent) { let was = hot; hot = row(at: convert(e.locationInWindow, from: nil)); if hot != was { if let i = hot, let h = entries[i].help { helped = true; Tooltip.schedule(h, for: rect(i), in: self) } else if helped { helped = false; Tooltip.hide() } } }
+  override func mouseExited(with e: NSEvent) { hot = nil; if helped { helped = false; Tooltip.hide() } }
+  private var helped = false
   override func mouseDown(with e: NSEvent) {}
   override func mouseUp(with e: NSEvent) {
     let p = convert(e.locationInWindow, from: nil), i = row(at: p); if let i, let f = entries[i].starred, starred(i).insetBy(dx: -3, dy: 0).contains(p) { entries[i].star.toggle(); f(entries[i].star); return }; choose(i) }
   /// Where the star of a row is.
   private func starred(_ i: Int) -> NSRect { let q = rect(i); return NSRect(x: q.maxX - 24, y: q.minY, width: 18, height: q.height) }
-  func choose(_ i: Int?) { guard let i, entries.indices.contains(i), entries[i].usable else { return }; let run = entries[i].run; if let p = Popup.current, p === window { p.close() }; run() }
+  func choose(_ i: Int?) { guard let i, entries.indices.contains(i), entries[i].usable else { return }; let run = entries[i].run; if helped { Tooltip.hide() }; if let p = Popup.current, p === window { p.close() }; run() }
   func step(_ d: Int) {
     let ok = entries.indices.filter { entries[$0].usable }; guard !ok.isEmpty else { return }
     let at = hot.flatMap { h in ok.firstIndex(of: h) }
@@ -238,9 +241,9 @@ final class MenuRows: NSView {
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .menu }
   override func accessibilityChildren() -> [Any]? {
-    Part.keep(self, entries.indices.filter { entries[$0].kind == .item }.map { i in let e = entries[i]; return Part(self, .menuItem, e.title, value: e.checked ? "Selected" : nil, on: e.enabled, { [weak self] in self.map { $0.entries.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.choose(i) } }) }
+    kept(entries.indices.filter { entries[$0].kind == .item }.map { i in let e = entries[i]; return Part(self, .menuItem, e.title, value: e.checked ? "Selected" : nil, on: e.enabled, { [weak self] in self.map { $0.entries.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.choose(i) } }) }
   override func accessibilityLabel() -> String? { "Menu" }
-  override func accessibilityHitTest(_ p: NSPoint) -> Any? { Part.under(p, self) }
+  override func accessibilityHitTest(_ p: NSPoint) -> Any? { part(at: p) }
 }
 
 /// Right-click menus in the same style. Call from `rightMouseDown` or `menu(for:)`.
@@ -248,25 +251,32 @@ enum ContextMenu {
   @discardableResult static func show(_ entries: [MenuEntry], at e: NSEvent, in v: NSView) -> MenuList? { let p = v.convert(e.locationInWindow, from: nil); return MenuList.show(entries, from: NSRect(x: p.x, y: p.y, width: 1, height: 1), in: v) }
 }
 
+private var partsKey: UInt8 = 0
+extension NSView {
+  /// Holds the parts it tells about. Nobody else does, and one that is gone when a screen reader comes back to it is left out. The same thing stays the same part.
+  func kept(_ l: [Part]) -> [Part] {
+    var old: [Part: Part] = [:]; for p in objc_getAssociatedObject(self, &partsKey) as? [Part] ?? [] { old[p] = p }
+    let out = l.map { n -> Part in guard let p = old.removeValue(forKey: n) else { return n }; p.take(n); return p }; objc_setAssociatedObject(self, &partsKey, out, .OBJC_ASSOCIATION_RETAIN); return out }
+  /// The part under a point of the screen, or the view itself. `accessibilityHitTest` of a view with parts.
+  func part(at p: NSPoint) -> Any? { accessibilityChildren()?.first { ($0 as? Part)?.accessibilityFrame().contains(p) == true } ?? self }
+}
+
 /// Accessibility element for one part of a control that draws several.
 final class Part: NSAccessibilityElement {
   // Made anew each time they are asked for, so two for the same thing have to count as one.
-  override func isEqual(_ o: Any?) -> Bool { guard let p = o as? Part, let v = view, v === p.view else { return false }; return accessibilityLabel() == p.accessibilityLabel() && accessibilityRole() == p.accessibilityRole() && on == p.on && rect() == p.rect() }
+  override func isEqual(_ o: Any?) -> Bool { guard let p = o as? Part, let v = view, v === p.view else { return false }; return accessibilityLabel() == p.accessibilityLabel() && accessibilityRole() == p.accessibilityRole() && rect() == p.rect() }
   override var hash: Int { (accessibilityLabel() ?? "").hashValue }
-  private weak var view: NSView?; private var rect: () -> NSRect, press: () -> Void; private let on: Bool
-  init(_ v: NSView, _ role: NSAccessibility.Role, _ label: String, value: Any? = nil, on: Bool = true, _ rect: @escaping () -> NSRect, press: @escaping () -> Void) {
-    view = v; self.rect = rect; self.press = press; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityTitle(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }
+  private weak var view: NSView?; private var rect: () -> NSRect, press: () -> Void, menu: (() -> Void)?, on: Bool
+  init(_ v: NSView, _ role: NSAccessibility.Role, _ label: String, value: Any? = nil, on: Bool = true, _ rect: @escaping () -> NSRect, menu: (() -> Void)? = nil, press: @escaping () -> Void) {
+    view = v; self.rect = rect; self.press = press; self.menu = menu; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityTitle(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }
+  /// Another one for the same thing: what it says and does now.
+  fileprivate func take(_ p: Part) { rect = p.rect; press = p.press; menu = p.menu; on = p.on; setAccessibilityValue(p.accessibilityValue()); setAccessibilityEnabled(p.on) }
   override func accessibilityFrame() -> NSRect { guard let v = view, let w = v.window else { return .zero }; return w.convertToScreen(v.convert(rect(), to: nil)) }
-  override func accessibilityPerformPress() -> Bool { guard on else { return false }; press(); return true }
+  override func accessibilityPerformPress() -> Bool { guard on, accessibilityRole() != .staticText else { return false }; press(); return true }
+  override func accessibilityPerformShowMenu() -> Bool { guard let menu else { return false }; menu(); return true }
+  override func isAccessibilitySelectorAllowed(_ s: Selector) -> Bool { s == #selector(accessibilityPerformShowMenu) ? menu != nil : s == #selector(accessibilityPerformPress) ? on && accessibilityRole() != .staticText : super.isAccessibilitySelectorAllowed(s) }
   override func accessibilityWindow() -> Any? { view?.window }
   override func accessibilityTopLevelUIElement() -> Any? { view?.window }
-  /// Nobody else holds on to these. Without this a reader is given parts that are gone by the time it asks for their names.
-  private static let shelf = NSMapTable<NSView, NSArray>.weakToStrongObjects()
-  static func keep(_ v: NSView, _ l: [Part]) -> [Any] {
-    var old = Set(shelf.object(forKey: v) as? [Part] ?? [])
-    let out = l.map { p -> Part in guard let q = old.remove(p) else { return p }; q.rect = p.rect; q.press = p.press; q.setAccessibilityValue(p.accessibilityValue()); return q }
-    shelf.setObject(out as NSArray, forKey: v); return out }
-  static func under(_ p: NSPoint, _ v: NSView) -> Any? { v.accessibilityChildren()?.first { ($0 as? Part)?.accessibilityFrame().contains(p) == true } ?? v }
 }
 
 extension NSImage {

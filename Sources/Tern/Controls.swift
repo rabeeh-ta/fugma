@@ -207,7 +207,7 @@ final class Segmented: Control {
   override func mouseDown(with e: NSEvent) { guard isEnabled, let i = at(e) else { return }; settle(); if press(in: rect(i), { pressed = $0 }) { choose(i) } }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 123: choose(max((index ?? 1) - 1, 0)); case 124: choose(min((index ?? -1) + 1, items.count - 1)); default: super.keyDown(with: e) } }
-  override func accessibilityChildren() -> [Any]? { items.indices.map { i in Part(self, .radioButton, items[i].help, value: i == index ? 1 : 0, on: isEnabled, { [weak self] in self?.rect(i) ?? .zero }) { [weak self] in self?.choose(i) } } }
+  override func accessibilityChildren() -> [Any]? { kept(items.indices.map { i in Part(self, .radioButton, items[i].help, value: i == index ? 1 : 0, on: isEnabled, { [weak self] in self?.rect(i) ?? .zero }) { [weak self] in self?.choose(i) } }) }
 }
 
 /// On and off switch with its label. `isOn` is nil when the selection is mixed.
@@ -265,7 +265,7 @@ final class Field: Control, NSTextFieldDelegate {
   /// Which numbers of a layer this shows, see `Bound`, and the variable behind them. nil where none can be used.
   var codes: [Int] = [], plainHelp: String?
   var variable: FieldVariable? { didSet {
-    if plainHelp == nil { plainHelp = toolTip }; let h = variable?.name.map { n in "\(plainHelp ?? "")\nFollows \(n)" + (value.isEmpty ? "" : ", now \(value)\(suffix)") } ?? plainHelp; if h != toolTip { toolTip = h }; room(); cover(); needsDisplay = true } }
+    if plainHelp == nil { plainHelp = toolTip }; let h = variable?.name.map { n in "\(plainHelp ?? "")\nFollows " + (variable?.about?.told ?? n + (value.isEmpty ? "" : ", now \(value)\(suffix)")) } ?? plainHelp; if h != toolTip { toolTip = h }; room(); cover(); needsDisplay = true } }
   override var hovering: Bool { didSet { if hovering != oldValue, variable != nil { room() } } }
   private var tailed: Bool { options != nil || variable?.name != nil || variable != nil && (hovering || open) && isEnabled }
   /// The name of the variable stands in the field, until a number is typed over it.
@@ -433,11 +433,9 @@ final class Group: NSStackView {
   static func pair(_ a: NSView, _ b: NSView) -> NSStackView { let s = NSStackView(views: [a, b]); s.distribution = .fillEqually; s.spacing = 8; return s }
 }
 
-/// Rounded selection and hover for layer rows.
+/// Rounded selection and hover for layer rows. The list says which row the pointer is on.
 final class LayerRow: NSTableRowView {
-  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye(); over?(hover) } } }
-  /// Told when the pointer comes and goes, so the canvas can show which layer this is.
-  var over: ((Bool) -> Void)?
+  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye() } } }
   var lockable = false { didSet { showEye() } }
   /// The layer is locked, so its lock always shows.
   var locked = false { didSet { showEye() } }
@@ -455,9 +453,6 @@ final class LayerRow: NSTableRowView {
     eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye"
     let shut = lockable && (hover || locked); if shut, lock == nil { let b = Button("", icon: "lock.open", .ghost, size: .compact, help: "Lock or unlock layer (⇧⌘L)") {}; addSubview(b); lock = b; needsLayout = true }; lock?.isHidden = !shut; lock?.icon = locked ? "lock" : "lock.open" }
   override func layout() { super.layout(); lock?.frame = NSRect(x: bounds.width - 53, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22); eye?.frame = NSRect(x: bounds.width - 31, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22) }
-  override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
-  override func mouseEntered(with e: NSEvent) { hover = true }
-  override func mouseExited(with e: NSEvent) { hover = false }
   override func drawBackground(in r: NSRect) {
     guard hover || isSelected else { return }
     (isSelected ? (isEmphasized ? UI.tintDown : UI.tint) : UI.raised).setFill()

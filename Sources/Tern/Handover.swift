@@ -147,7 +147,7 @@ final class SpacingMap: Control {
   override func resignFirstResponder() -> Bool { hot = nil; return super.resignFirstResponder() }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 126: hot = 0; case 124: hot = 1; case 125: hot = 2; case 123: hot = 3; case 36, 49, 76: if let i = hot { press(i) }; default: super.keyDown(with: e) } }
-  override func accessibilityChildren() -> [Any]? { (0..<4).map { i in Part(self, .button, "\(Self.names[i]) \(Specs.num(v[i])), copy", { [weak self] in self?.zone(i) ?? .zero }) { [weak self] in self?.press(i) } } }
+  override func accessibilityChildren() -> [Any]? { kept((0..<4).map { i in Part(self, .button, "\(Self.names[i]) \(Specs.num(v[i])), copy", { [weak self] in self?.zone(i) ?? .zero }) { [weak self] in self?.press(i) } }) }
 }
 
 /// Code in a box. The text can be selected; the whole of it is copied with one click on the button above.

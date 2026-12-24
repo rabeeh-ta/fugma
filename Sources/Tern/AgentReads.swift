@@ -42,6 +42,8 @@ struct AgentReads {
     case "get_layer": return try layers(a["ids"] as? [String] ?? [])
     case "search": return try search(a)
     case "list_variables": return try variables(a)
+    case "get_variable_usage": agents.show(agent, "Counting where variables are used"); return text(try usage(a))
+    case "compare_variable_sets": agents.show(agent, "Comparing two sets of variables"); return text(try compared(a))
     case "list_styles": return try styles(a)
     case "get_selection": return try selection()
     case "get_screenshot": return try picture(a)

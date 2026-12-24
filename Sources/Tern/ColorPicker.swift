@@ -231,5 +231,5 @@ final class ChipGrid: Control {
   override func mouseDown(with e: NSEvent) { settle(); if let i = at(e) { cursor = i; pick(colors[i]) } }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 123: cursor = max(cursor - 1, 0); case 124: cursor = min(cursor + 1, colors.count - 1); case 125: cursor = min(cursor + 8, colors.count - 1); case 126: cursor = max(cursor - 8, 0); case 36, 49: pick(colors[cursor]); default: super.keyDown(with: e) } }
-  override func accessibilityChildren() -> [Any]? { colors.indices.map { i in Part(self, .button, said(i), { [weak self] in self?.rect(i) ?? .zero }) { [weak self] in self.map { $0.pick($0.colors[i]) } } } }
+  override func accessibilityChildren() -> [Any]? { kept(colors.indices.map { i in Part(self, .button, said(i), { [weak self] in self?.rect(i) ?? .zero }) { [weak self] in self.map { $0.pick($0.colors[i]) } } }) }
 }
