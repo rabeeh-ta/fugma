@@ -202,16 +202,14 @@ extension Scene {
     }
   }
   /// Rewrites one text layer. Groups around it are fitted again.
-  /// Words in a component copy make the copies around it fit again. Replacing leaves their sizes alone.
   public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
-    try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s, inside: Memo.of(self) == nil) } }
+    try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
   func watch(_ l: [Node], _ s: Step) {
     if s.flow == nil { s.flow = Reflow(self, s) }; l.forEach { s.flow!.look($0) }
     for n in l { var g: Node? = n; while let q = g, q.isGroup || q.isCombined, !s.snug.contains(ObjectIdentifier(q)) { if !q.isCombined, fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }
   }
   /// Puts everything around a change in order again.
-  /// With `inside`, frames and copies in a component copy are put in order too, up to the copy around them all.
-  func refit(_ l: [Node], _ s: Step, inside: Bool = false) throws { try refitGroups(l, s); try recombine(around: l, s); try s.flow?.settle(l, inside: inside) }
+  func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try recombine(around: l, s); try s.flow?.settle(l) }
   func reflow(_ s: Step) -> Reflow { if s.flow == nil { s.flow = Reflow(self, s) }; return s.flow! }
   /// Fits groups to their contents again, and removes empty ones. Layers stay where they are on the page.
   func refitGroups(_ l: [Node], _ s: Step) throws {

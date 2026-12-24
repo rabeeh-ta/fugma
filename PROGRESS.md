@@ -24,7 +24,7 @@ All tested without a visible window, together with everything else. None of it w
 | Command panel (⌘K), find and replace (⌥⌘F) | Browsing | |
 | Notes, layout grids, rulers and guides | Browsing | |
 | Rules for resizing, images, scaling | The designer | |
-| Components, variants and their properties | The designer | Shapes in a copy cannot be changed yet |
+| Components, variants and their properties | The designer | Changing the words of a copy inside another copy does not resize the outer one yet |
 | Shared styles, lists and links in text | The designer | |
 | Light and dark versions (M), variables (⇧M) | Browsing and making | Changing a variable can hold the app for up to 60 ms |
 | Pen tool, points, combining shapes | The designer | Lines with a hand-drawn look can be resized, but not changed point by point |
