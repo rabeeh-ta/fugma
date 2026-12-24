@@ -70,7 +70,7 @@ extension Editor {
       let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = t(e.color[3] * 100); f.alpha.toolTip = "Opacity"
       f.pick = { [weak self] x in self?.apply(n, .effect(.color(i, Array(x.parts.prefix(3))))) }; f.preview = { [weak self] x in self?.tryOut(n, [.effect(.color(i, x.parts))]) }
       f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .effect(.alpha(i, CGFloat(v) / 100))) } }; f.commit = { [weak self] x in self?.apply(n, .effect(.color(i, x.parts))) }
-      out += [f] + [colourLink(n, e.colorLink) { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }].compactMap { $0 } + [Group.pair(number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }, number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number(n, "S", e.spread, -1000...1000, "Spread") { .effect(.spread(i, $0)) })]
+      out += [f] + [colourLink(n, e.colorLink) { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }].compactMap { $0 } + [Group.pair(number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }, number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number(n, "S", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .effect(.spread(i, $0)) })]
     } else { out.append(blur) }
     return column(out)
   }
