@@ -227,7 +227,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onPoints = { [weak self] n in guard let self else { return false }; if let i = n.p.fills?.lastIndex(where: { $0.type == 5 && $0.visible && $0.scaleMode == 0 }), !n.insideInstance { self.fill(n); self.showPaint(n, .fills, i); return true }; guard self.hasPoints(n) else { return false }; self.editPoints(n); return true }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
+    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in self?.closeFloat() == true }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }

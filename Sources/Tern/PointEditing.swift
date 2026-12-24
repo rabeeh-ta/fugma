@@ -295,7 +295,7 @@ final class PointEditor: NSView {
       if grab != nil, e.keyCode == 53 { cancel(); from = nil; return true }
       if tool == .pen, from != nil { from = nil; pulled = .zero; if shape.net.pieces.isEmpty { shape = base; load() }; let n = node; if n == nil { load() }; show(); return true }
       if tool != .move { let n = node; editor.tool(); if n == nil { editor.leavePoints() }; return true }
-      if e.keyCode == 53, !chosen.isEmpty { choose([]); return true }; editor.leavePoints(); return true
+      if e.keyCode == 53, editor.closeFloat() { return true }; if e.keyCode == 53, !chosen.isEmpty { choose([]); return true }; editor.leavePoints(); return true
     case 51, 117: remove(mend: shift); return true
     case 123...126 where !chosen.isEmpty && !cmd: let s: CGFloat = shift ? Prefs.step : 1, d = CGPoint(x: e.keyCode == 123 ? -s : e.keyCode == 124 ? s : 0, y: e.keyCode == 126 ? -s : e.keyCode == 125 ? s : 0), v = own(d) - own(.zero); run { n in for i in self.chosen { n.points[i].at += v } }; return true
     default: break }

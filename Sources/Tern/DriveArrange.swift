@@ -57,6 +57,10 @@ extension Driver {
       case "even": e = .between(v > 0); case "width": e = .size(0, how); case "height": e = .size(1, how); case "free": e = .absolute(v > 0); default: break }
       if let e { let t = CACurrentMediaTime(); var own = 0.0; editor.act { g in let u = CACurrentMediaTime(); defer { own = (CACurrentMediaTime() - u) * 1000 }; return (try g.scene.change([(n, [.flow(e)])]), nil) }
         log += String(format: "set %@: %.1f ms on the main thread, of which layout and records %.1f\n", w.dropFirst().joined(separator: " "), (CACurrentMediaTime() - t) * 1000, own) }
+    case "dialog":      // dialog open|unsaved|message : shows one without waiting for an answer; dialog away puts it away
+      if w[1] == "away" { Dialog.current?.answer(nil); break }; let a = NSAlert(); a.messageText = w[1] == "message" ? "2 files exported" : "“sample” has changes you haven’t saved"; a.informativeText = w[1] == "message" ? "These may look different: Card.\n\nThe rest stays vector." : "Save them now, or \(appName) can offer them when you open the design again."
+      for t in w[1] == "message" ? ["OK", "Show in Finder"] : ["Save", "Cancel", "Keep for Next Time", "Delete Changes"] { a.addButton(withTitle: t).hasDestructiveAction = t.hasPrefix("Delete") }
+      a.dialog { [weak self] in self?.log += "   answer \($0.map(String.init) ?? "none")\n" }.stand(over: editor.window)
     case "toast": log += "message: \(editor.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "none")\n"
     case "dropped": log += "drop: \(l.drags?.last ?? "")\n"
     case "clip": let t = Share.board.string(forType: .string) ?? "none"; log += "clipboard text: \(t.prefix(60)), layers: \(Clip.ready != nil)\n"

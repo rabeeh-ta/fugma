@@ -67,6 +67,8 @@ final class Button: Control {
   var chosen = false { didSet { needsDisplay = true; if toggles { setAccessibilityValue(chosen ? 1 : 0) } } }
   /// Flips `chosen` on each press, before `run`.
   var toggles = false { didSet { setAccessibilityRole(toggles ? .checkBox : .button); setAccessibilitySubrole(toggles ? .toggle : nil); setAccessibilityValue(toggles ? (chosen ? 1 : 0) : nil) } }
+  /// For what can't be undone: its word is red.
+  var harms = false { didSet { needsDisplay = true } }
   /// The one that is chosen among its neighbors, on a gray tile.
   var lies = false { didSet { needsDisplay = true } }
   /// Shows the active tool as a filled square instead of a tinted one.
@@ -110,7 +112,7 @@ final class Button: Control {
     // An icon of 24 has its own air around it, so the word follows it at once.
     let iw: CGFloat = im == nil ? 0 : 20, tw = min(width(title, font2), bounds.width - iw - 8)
     let x = ((bounds.width - iw - tw) / 2).rounded(); im?.paint(in: NSRect(x: x - 4, y: 0, width: 24, height: bounds.height))
-    write(title, font2, style == .primary ? UI.onAccent : on ? UI.accent : UI.ink, in: NSRect(x: x + iw, y: 0, width: tw + 1, height: bounds.height))
+    write(title, font2, style == .primary ? UI.onAccent : harms ? UI.danger : on ? UI.accent : UI.ink, in: NSRect(x: x + iw, y: 0, width: tw + 1, height: bounds.height))
   }
   private func fire() { if toggles { chosen.toggle() }; run() }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); if press(in: bounds, { pressed = $0 }) { fire() } }
@@ -441,7 +443,7 @@ final class Group: NSStackView {
     super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 8; edgeInsets = NSEdgeInsets(top: 8, left: Self.left, bottom: rows.isEmpty ? 8 : 16, right: Self.right)
     name.stringValue = title; name.font = UI.font(11, .semibold); name.textColor = rows.isEmpty ? UI.dim : UI.ink; name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     let head = NSStackView(views: [name, NSView()] + (accessory.map { [$0] } ?? [])); head.spacing = 4; head.heightAnchor.constraint(equalToConstant: 32).isActive = true
-    for v in [head] + rows { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -Self.left - Self.right - (v === head || Self.ends(v) ? 0 : v is ValueRow || v is CodeBox || v is SpacingMap ? 8 : Self.icons)).isActive = true }
+    for v in [head] + rows { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -Self.left - Self.right - (v === head || Self.ends(v) ? 0 : v is ValueRow || v is CodeBox || v is SpacingMap || v is SizeRow ? 8 : Self.icons)).isActive = true }
     if !rows.isEmpty { setCustomSpacing(5, after: head) }; for (a, b) in zip(rows, rows.dropFirst()) where b is Captioned { setCustomSpacing(5, after: a) }
     setAccessibilityRole(.group); setAccessibilityLabel(title)
   }

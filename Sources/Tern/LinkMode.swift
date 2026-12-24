@@ -48,6 +48,9 @@ final class LinkMode {
     var out: [Int: Node] = [:]; for i in l { for case .does(let a) in i.steps { guard let t = a.target else { continue }
       switch a.kind { case .state: if !n.insideInstance, n.p.type != "INSTANCE" { out[t] = place(t, s, page) }; case .scroll: out[t] = place(t, s, page); default: break } } }; return out }
   private static func place(_ i: Int, _ s: Scene, _ page: Node) -> Node? { var way = [i], k = i; while way.count < 200, let p = s.parent(k), p != page.index { way.insert(p, at: 0); k = p }; var n = page; for w in way { guard n.loaded, let c = n.children.first(where: { $0.index == w }) else { return nil }; n = c }; return n }
+  func play(from s: Int) { editor.browser.start(playing: s) }
+  /// Where the flows of the page start, for the labels beside their frames.
+  private(set) var flows: [Start] = []
   var rows: [Row] { near.flatMap { read[ObjectIdentifier($0)]?.rows ?? [] } }
   func rows(on n: Node) -> [Row] { read[ObjectIdentifier(top(n))]?.rows ?? [] }
 
@@ -92,7 +95,7 @@ final class LinkMode {
   func words(_ s: String) -> NSTextField { let t = label(s, 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 184; return t }
   func show() {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }; editor.handover.clear(); keyWait = nil; editor.asides = [:]; defer { editor.settle(); if editor.wantsAside?.hasPrefix("link ") == true { editor.wantsAside = nil } }
-    guard let g = editor.engine else { return }
+    guard let g = editor.engine else { return }; flows = g.sync { g.scene.flows(editor.pageIndex) }; defer { arrows.place() }
     guard editor.picked.count == 1, let n = editor.canvas.selected else { page(g); return }
     let (items, traits, closed) = g.sync { (g.scene.linkItems(n), g.scene.playTraits(n), g.scene.closed(n, text: false)) }
     if chosen == nil || !items.contains(where: { $0.id == chosen }) { chosen = items.first?.id }

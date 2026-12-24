@@ -41,7 +41,7 @@ final class LinkArrows: NSView {
       if a.to != nil { paths[k].move(to: a.a); paths[k].addCurve(to: a.d, control1: a.b, control2: a.c); Self.head(paths[2 + k], a.d, a.c); paths[2 + k].addEllipse(in: CGRect(x: a.a.x - 3, y: a.a.y - 3, width: 6, height: 6)) } else { icons.append((a.a, a.icon, a.strong)) }
       if a.from.width > 8, a.from.height > 6 { paths[4].addRoundedRect(in: a.from, cornerWidth: min(3, a.from.width / 2), cornerHeight: min(3, a.from.height / 2)) } }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); placed.append((CACurrentMediaTime() - t0) * 1000); if placed.count > 2000 { placed.removeFirst(1000) } }
-    light.path = paths[0]; firm.path = paths[1]; heads.path = paths[2]; firmHeads.path = paths[3]; self.frames.path = zoom > 0.05 ? paths[4] : nil; badges(icons)
+    light.path = paths[0]; firm.path = paths[1]; heads.path = paths[2]; firmHeads.path = paths[3]; self.frames.path = zoom > 0.05 ? paths[4] : nil; badges(icons); labels(m.flows.compactMap { s in tops[s.screen].map { (s, frame($0)) } }.filter { $0.1.insetBy(dx: -240, dy: -20).intersects(v) })
     let p = drag == nil ? handle : nil, on = p != nil; knob.isHidden = !on; plus.isHidden = !on
     if let p { knob.path = CGPath(ellipseIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16), transform: nil); let q = CGMutablePath(); q.move(to: CGPoint(x: p.x - 3.5, y: p.y)); q.addLine(to: CGPoint(x: p.x + 3.5, y: p.y)); q.move(to: CGPoint(x: p.x, y: p.y - 3.5)); q.addLine(to: CGPoint(x: p.x, y: p.y + 3.5)); plus.path = q }
     pulling() }
@@ -49,6 +49,21 @@ final class LinkArrows: NSView {
   private func badges(_ l: [(CGPoint, String, Bool)]) {
     while spots.count < l.count { let s = CALayer(); s.bounds = CGRect(x: 0, y: 0, width: 16, height: 16); s.actions = ["position": NSNull(), "contents": NSNull(), "hidden": NSNull()]; marks.addSublayer(s); spots.append(s) }
     for (i, s) in spots.enumerated() { guard i < l.count else { s.isHidden = true; continue }; s.isHidden = false; s.position = l[i].0; s.contents = image(l[i].1, l[i].2) } }
+  // MARK: Flows
+  /// The name of a flow beside the frame it starts at. A press plays it from there.
+  private var tiles: [(layer: CALayer, screen: Int)] = [], tileImages: [String: CGImage] = [:]
+  private func labels(_ l: [(Start, CGRect)]) {
+    while tiles.count < l.count { let s = CALayer(); s.contentsScale = 2; s.actions = ["position": NSNull(), "contents": NSNull(), "hidden": NSNull(), "bounds": NSNull()]; marks.addSublayer(s); tiles.append((s, -1)) }
+    for i in tiles.indices { guard i < l.count, let m = tile(l[i].0.name) else { tiles[i].layer.isHidden = true; tiles[i].screen = -1; continue }
+      let s = tiles[i].layer, z = CGSize(width: CGFloat(m.width) / 2, height: CGFloat(m.height) / 2), f = l[i].1; tiles[i].screen = l[i].0.screen; s.isHidden = false; s.contents = m; s.frame = CGRect(x: (f.minX - 8 - z.width).rounded(), y: f.minY.rounded(), width: z.width, height: z.height) } }
+  private func tile(_ name: String) -> CGImage? {
+    let k = (canvas.names.darkPage ? "d " : "l ") + name; if let i = tileImages[k] { return i }; if tileImages.count > 100 { tileImages = [:] }; let f = UI.font(11, .medium), st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
+    let t = NSAttributedString(string: name, attributes: [.font: f, .foregroundColor: UI.onAccent, .paragraphStyle: st]), w = min(ceil(t.size().width), 140), size = CGSize(width: w + 8 + 24, height: 24), a = ground
+    guard let c = CGContext(data: nil, width: Int(size.width) * 2, height: 48, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    c.translateBy(x: 0, y: 48); c.scaleBy(x: 2, y: -2); NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }; NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
+    a.performAsCurrentDrawingAppearance { UI.brand.setFill(); NSBezierPath(roundedRect: CGRect(origin: .zero, size: size), xRadius: UI.radius, yRadius: UI.radius).fill(); t.draw(in: NSRect(x: 8, y: 5, width: w + 1, height: 15)); UI.symbol("play", 9, UI.onAccent)?.paint(in: NSRect(x: w + 8, y: 0, width: 24, height: 24)) }
+    let i = c.makeImage(); tileImages[k] = i; return i }
+  private func flow(at p: CGPoint) -> Int? { tiles.first { $0.screen >= 0 && !$0.layer.isHidden && $0.layer.frame.contains(p) }?.screen }
   private func image(_ name: String, _ strong: Bool) -> CGImage? {
     let k = name + (strong ? "!" : ""); if let i = images[k] { return i }; let z = 32, a = ground; guard let c = CGContext(data: nil, width: z, height: z, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
     c.scaleBy(x: 2, y: 2); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false); a.resolve(UI.accent).withAlphaComponent(strong ? 1 : 0.6).setFill(); NSBezierPath(ovalIn: NSRect(x: 0.5, y: 0.5, width: 15, height: 15)).fill(); UI.symbol(name, 8, a.resolve(UI.onAccent))?.paint(in: NSRect(x: 0, y: 0, width: 16, height: 16)); NSGraphicsContext.restoreGraphicsState(); let i = c.makeImage(); images[k] = i; return i }
@@ -76,14 +91,14 @@ final class LinkArrows: NSView {
     return best?.0 }
   private func usable() -> Bool { canvas.shape == nil && !canvas.hand && canvas.only == nil && !canvas.texting && canvas.ghost == nil }
   private func onHandle(_ p: CGPoint) -> Bool { handle.map { hypot($0.x - p.x, $0.y - p.y) < 12 } ?? false }
-  override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return usable() && (drag != nil || onHandle(q) || arrow(at: q) != nil) ? self : nil }
-  override func resetCursorRects() { if let p = handle { addCursorRect(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20), cursor: .crosshair) } }
+  override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return usable() && (drag != nil || onHandle(q) || flow(at: q) != nil || arrow(at: q) != nil) ? self : nil }
+  override func resetCursorRects() { if let p = handle { addCursorRect(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20), cursor: .crosshair) }; for t in tiles where t.screen >= 0 && !t.layer.isHidden { addCursorRect(t.layer.frame, cursor: .pointingHand) } }
   private func at(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
   func page(_ p: CGPoint) -> CGPoint { CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom) }
   override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); down(at(e)) }
   override func mouseDragged(with e: NSEvent) { if drag != nil { pull(at(e)) } }
   override func mouseUp(with e: NSEvent) { up(at(e)) }
-  func down(_ p: CGPoint) { if onHandle(p), let n = canvas.selected { drag = (n, page(p), false); place() } else if let a = arrow(at: p) { mode?.choose(a.node, a.id) } }
+  func down(_ p: CGPoint) { if onHandle(p), let n = canvas.selected { drag = (n, page(p), false); place() } else if let s = flow(at: p) { mode?.play(from: s) } else if let a = arrow(at: p) { mode?.choose(a.node, a.id) } }
   func pull(_ p: CGPoint) { drag?.at = page(p); drag?.moved = true; place() }
   func up(_ p: CGPoint) { guard let d = drag else { return }; drag = nil; place(); if d.moved { mode?.connect(d.node, to: page(p)) } }
   /// Escape during a drag calls it off.

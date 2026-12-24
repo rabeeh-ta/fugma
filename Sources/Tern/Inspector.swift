@@ -127,13 +127,13 @@ final class Inspector {
     if loose, l.count > 1 || n.p.mask == true { put("circle.lefthalf.filled", n.p.mask == true && l.count == 1 ? "Remove mask (⌃⌘M)" : "Use as mask (⌃⌘M)") { e.useAsMask() } }
     menu("ellipsis", "More actions") { [weak n] in n.map { e.menu($0).entries() } ?? [] } }
   /// A button of the head that only comes once more is known about the layer, before the one for everything else.
-  func addAct(_ b: Button) { acts.insertArrangedSubview(b, at: max(acts.arrangedSubviews.count - 1, 0)) }
+  func addAct(_ b: Button) { if let i = b.identifier { acts.arrangedSubviews.filter { $0.identifier == i }.forEach { $0.removeFromSuperview() } }; acts.insertArrangedSubview(b, at: max(acts.arrangedSubviews.count - 1, 0)) }
   /// What can be reset in a copy.
-  func resets(_ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: "arrow.uturn.backward", .ghost, help: "Reset changes") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; addAct(v) }
+  func resets(_ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: "arrow.uturn.backward", .ghost, help: "Reset changes") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; v.identifier = .init("reset"); addAct(v) }
   /// Lets a component property decide whether a layer shows, what it says or which component it is. The button is where that is set.
   func property(_ field: LinkField, _ now: String?, _ m: @escaping () -> [MenuEntry]) {
     let word = [LinkField.visible: "visibility", .text: "text", .component: "instance swap", .slot: "slot"][field] ?? "value"; weak var b: Button?
-    let v = Button("", icon: "diamond", .ghost, help: now.map { "Component property for \(word): \($0)" } ?? "Apply \(word) property") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; v.chosen = now != nil
+    let v = Button("", icon: "diamond", .ghost, help: now.map { "Component property for \(word): \($0)" } ?? "Apply \(word) property") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; v.chosen = now != nil; v.identifier = .init("property " + word)
     guard field == .visible, let s = bind.superview as? NSStackView else { addAct(v); return }; s.insertArrangedSubview(v, at: 0); bind.removeFromSuperview(); bind = v }
 }
 
@@ -148,7 +148,7 @@ extension Editor {
   func cornersDiffer(_ l: [Node]) -> Bool { l.contains { Set($0.p.radii ?? []).count > 1 } }
   /// Takes everything that belongs to the last selection out of the panel.
   func clearPanel() { asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
-  private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Dev status", "Annotations", "Variables"]
+  private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Annotations", "Variables"]
   /// Brings the sections into the order they always have, however they came in.
   func sortPanel() {
     func rank(_ v: NSView) -> Int { let g = v as? Group ?? v.subviews.lazy.compactMap { $0 as? Group }.first; return g.flatMap { g in Self.places.firstIndex(of: g.title) } ?? 1 }

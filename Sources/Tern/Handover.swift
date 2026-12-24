@@ -17,7 +17,7 @@ final class Handover: NSObject {
   let ways = Segmented([.init(icon: "paintbrush.pointed", help: "Design"), .init(icon: "chevron.left.forwardslash.chevron.right", help: "Inspect (⇧D)")], index: 0, help: "Design or inspect")
   private let title = label("Inspect", 12, UI.ink, .semibold)
   /// 0 to change layers, 1 to inspect, 2 for the prototype.
-  private(set) var mode = 0 { didSet { tabs.isHidden = mode == 1; title.isHidden = mode != 1; tabs.index = mode == 2 ? 1 : 0; ways.index = mode == 1 ? 1 : 0 } }
+  private(set) var mode = 0 { didSet { tabs.isHidden = mode == 1; title.isHidden = mode != 1; head.edgeInsets.left = mode == 1 ? 16 : 8; tabs.index = mode == 2 ? 1 : 0; ways.index = mode == 1 ? 1 : 0 } }
   let head = NSStackView(), panel = NSStackView()
   var inspecting: Bool { mode == 1 }
   var linking: Bool { mode == 2 }

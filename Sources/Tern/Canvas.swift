@@ -33,7 +33,7 @@ final class Canvas: NSView {
   var hand = false { didSet { window?.invalidateCursorRects(for: self) } }
   /// "FRAME", "ROUNDED_RECTANGLE" or "ELLIPSE" while a drawing tool is active.
   var shape: String? { didSet { window?.invalidateCursorRects(for: self) } }
-  var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onShape: (String?) -> Void = { _ in }
+  var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onEscape: () -> Bool = { false }, onShape: (String?) -> Void = { _ in }
   private var drawing: (start: CGPoint, parent: Node)?
   /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
   weak var handles: NSView?, knobs: NSView?, arrows: LinkArrows?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
@@ -386,7 +386,7 @@ final class Canvas: NSView {
     case 49: if !space { space = true; NSCursor.openHand.set() }
     case 9 where !e.modifierFlags.contains(.command): onTool(false)
     case 4 where !e.modifierFlags.contains(.command): onTool(true)
-    case 53: if (knobs as? Knobs)?.stop() == true || arrows?.stop() == true || arranger.cancel() { return }; if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
+    case 53: if (knobs as? Knobs)?.stop() == true || arrows?.stop() == true || arranger.cancel() || shape == nil && onEscape() { return }; if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
     case 123, 124, 125, 126:
       onNudge(e.keyCode == 123 ? -step : e.keyCode == 124 ? step : 0, e.keyCode == 126 ? -step : e.keyCode == 125 ? step : 0)
     case 18 where e.modifierFlags.contains(.shift): if let p = page { fit(Painter.bounds(p)) }

@@ -1,6 +1,6 @@
 import AppKit
 
-/// Questions, messages and file choosers come out of the main window and move with it, instead of being windows of their own.
+/// Questions, messages and file choosers belong to the main window and move with it, instead of being windows of their own.
 /// The call returns once there is an answer, like `runModal`.
 enum Sheet {
   /// For hidden tests: what was asked last, and answers to give, each the title of a button.
@@ -16,8 +16,8 @@ enum Sheet {
   fileprivate static func run(_ a: NSAlert) -> NSApplication.ModalResponse {
     if Driver.hidden { Driver.asked += 1; asked = a.messageText + " | " + a.informativeText + " | " + a.buttons.map { "[\($0.title)]" }.joined(separator: " ")
       guard let t = answers.first, let i = a.buttons.firstIndex(where: { $0.title == t }) else { return .cancel }; answers.removeFirst(); return .init(rawValue: 1000 + i) }
-    guard let w = host else { return a.runModal() }
-    a.beginSheetModal(for: w, completionHandler: end); return NSApp.runModal(for: a.window) }
+    let w = host, d = a.dialog { i in end(i.map { .init(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + $0) } ?? .cancel) }
+    d.stand(over: w); return NSApp.runModal(for: d) }
   fileprivate static func run(_ p: NSSavePanel) -> NSApplication.ModalResponse {
     guard !Driver.hidden, let w = host else { return p.runModal() }     // in hidden runs that is cancelled unseen
     p.beginSheetModal(for: w, completionHandler: end); return NSApp.runModal(for: p) }

@@ -90,5 +90,8 @@ extension Editor {
     act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create("FRAME", name: name, in: p, frame: f) }; return (s, [n]) }; tool(); canvas.fit(f)
   }
   /// On an empty page, and while the frame tool is chosen.
-  func showSizes() { if canvas.selected == nil { pagePanel?.show() } }
+  func showSizes() {
+    guard canvas.selected != nil, let p = pagePanel else { pagePanel?.show(); return }
+    // With the frame tool in hand the sizes stand there instead of what is selected.
+    if canvas.shape == "FRAME", !handover.linking { Later.now("panel"); groups.forEach { $0.isHidden = $0 !== p }; shareOut.panel.isHidden = true; asides = [:]; settle(); p.show() } else if !p.isHidden { fill(canvas.selected) } }
 }

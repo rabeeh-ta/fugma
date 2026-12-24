@@ -90,6 +90,8 @@ extension Extras {
     guard refused == nil else { return }; if draft?.layer != n.index { draft = nil }
     let plus = Button("", icon: "plus", .ghost, help: "Add annotation") { [weak self] in self?.write(n, new: true) }
     var rows: [NSView] = []; for (i, v) in l.enumerated() { rows.append(noteRow(n, i, v, kinds, g)) }; if let d = draft { rows.append(noteRow(n, nil, d.note, kinds, g)) }
+    // Notes begin with the tool beside the comments, or with ⇧T. The section is there once a layer has one.
+    guard !rows.isEmpty else { return }
     let group = Group("Annotations", rows, accessory: plus); group.spacing = 12; put(group) }
   private func column(_ v: [NSView]) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = 6; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }
   private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 4; return s }
