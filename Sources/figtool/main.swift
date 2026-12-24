@@ -33,6 +33,8 @@ if a.count > 2, a[2] == "modescheck" { exit(try ModesCheck.run(URL(fileURLWithPa
 if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
 if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
+if a.count > 2, a[2] == "effectsheet" { try effectSheet(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "effectstest" { try effectsTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "helperstest" { try helpersTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "newtest" { try newTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "gapstest" { try gapsTest(URL(fileURLWithPath: a[1]), keep: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
@@ -85,6 +87,7 @@ if a.count > 3, a[2] == "scaletest" { try scaleTest(scene, zip, Int(a[3])!, a.co
 if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
+if a.count > 2, a[2] == "fxsurvey" { try effectSurvey(doc); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }
 if a.count > 2, a[2] == "rootlook" { try rootLook(scene); exit(0) }
 if a.count > 2, a[2] == "styledfill" { try styledFill(scene); exit(0) }

@@ -71,13 +71,13 @@ extension Scene {
     private func length(_ n: String, _ v: Data) throws -> Data? {
       if Self.plain.contains(n) { return try float(v) }; guard Self.measured.contains(n) else { return nil }
       let (x, u) = try s.read(v) { (try $0.float(), try $0.varuint()) }; return u == 1 ? encoded(x * k) + encoded(u) : nil }
-    private static let effect = ["offset": ["xVar", "yVar"], "radius": ["radiusVar"], "spread": ["spreadVar"], "startRadius": ["startRadiusVar"], "bevelSize": []]
+    private static let effect = ["offset": ["xVar", "yVar"], "radius": ["radiusVar"], "spread": ["spreadVar"], "startRadius": ["startRadiusVar"], "bevelSize": [], "noiseSize": [], "refractionRadius": []]
     private static let grid = ["offset": ["offsetVar"], "sectionSize": ["sectionSizeVar"], "gutterSize": ["gutterSizeVar"]]
     /// A list of effects or grids with its lengths scaled, each without the variable that decided it. nil when every length stays the same, as nothing does.
     private func scaled(_ type: String, _ list: Data, _ lengths: [String: [String]]) throws -> Data? {
       var hit = false
       let l = try s.items(type, list).map { d in var c: [String: Data?] = [:]
-        for (n, v) in try s.fields(type, d) { guard let vars = lengths[n] else { continue }; let x = type == "Effect" && n == "offset" ? try point(v) : try float(v); if x != v { c[n] = x; for q in vars { c[q] = .some(nil) } } }
+        for (n, v) in try s.fields(type, d) { guard let vars = lengths[n] else { continue }; let x = type == "Effect" && (n == "offset" || n == "noiseSize") ? try point(v) : try float(v); if x != v { c[n] = x; for q in vars { c[q] = .some(nil) } } }
         if c.isEmpty { return d }; hit = true; return try s.rewrite(type, d, c) }
       return hit ? encoded(list: l) : nil }
     /// The same for a list that a shared style may decide. The link stays when nothing in the style changes either.

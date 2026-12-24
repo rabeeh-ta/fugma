@@ -149,7 +149,7 @@ final class StylePanel: NSStackView {
       for (i, x) in t.effects.enumerated().reversed() { let send = { [weak self] (c: EffectChange) in self?.change(t, .effect(c)); return () }
         let kind = Dropdown(help: "Kind of effect"), order = EffectChange.order; if let k = order.firstIndex(of: x.type) { kind.items = order.map { EffectChange.names[$0]! }; kind.index = k; kind.pick = { send(.kind(i, order[$0])) } } else { kind.items = ["Other effect"]; kind.isEnabled = false }
         out.append(tools(kind, [Button("", icon: "minus", .ghost, help: "Remove") { send(.remove(i)) }])); guard order.contains(x.type) else { continue }
-        let blur = number("B", x.radius, 0...1000, "Blur") { send(.radius(i, $0)) }; guard x.type < 2 else { out.append(blur); continue }
+        let blur = number("B", x.radius, 0...1000, "Blur") { send(.radius(i, $0)) }; guard x.type < 2 else { out += EffectKnobs.rows(i, x, number: { c, v, r, h, s, f in number(c, v, r, h, s) { send(f($0)) } }, send: send, preview: { trying([.effect($0)]) }); continue }
         let f = ColorField(); f.set(NSColor(x.color).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(x.color[3]) * 100); f.pick = { send(.color(i, Array($0.parts.prefix(3)))) }; f.commit = { send(.color(i, $0.parts)) }; f.alpha.commit = { if let v = Double($0) { send(.alpha(i, CGFloat(v) / 100)) } }
         f.preview = { let c = $0.parts; trying([.effect(.color(i, c))]) }
         out += [f, Group.pair(number("X", x.offset.x, -1000...1000, "Across") { send(.offset(i, x: $0, y: nil)) }, number("Y", x.offset.y, -1000...1000, "Down") { send(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number("S", x.spread, -1000...1000, "Spread") { send(.spread(i, $0)) })] }

@@ -208,7 +208,7 @@ public final class Painter {
     let fx = page ? [] : (p.effects ?? []).filter { $0.visible && (own || $0.type == 1 || $0.type == 2) }
     if !own, fx.isEmpty { return contents(n, c, px) }
     // Copies lie over each other from the first up.
-    if let list = p.copies { let at = list.flatMap { $0.places(size) }; layers(n, c, px, fx); for t in at where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
+    if let list = p.copies { for t in Copies.all(list, size) where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
     if fx.isEmpty { return layers(n, c, px, fx) }
     if let e = fx.first(where: { $0.type == 2 }), blurred(n, c, e, px, { self.layers(n, $0, px, fx) }) { return }
     layers(n, c, px, fx)
@@ -233,6 +233,7 @@ public final class Painter {
   func layers(_ n: Node, _ c: CGContext, _ scale: CGFloat, _ fx: [Effect]) {
     let p = n.p, size = p.size ?? .zero, page = p.type == "CANVAS", ctm = c.ctm, px = page ? scale : sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
     if !fx.isEmpty {
+      if let e = fx.first(where: { $0.type == 6 }), textured(n, c, e, px, { self.layers(n, $0, px, fx.filter { $0.type != 6 }) }) { return }
       if fx.contains(where: { $0.type == 1 }) {
         if contentsWithShadow(n, c, fx, px, { self.layers(n, $0, px, fx.filter { $0.type != 1 }) }) { return }
         timed("shadow") { dropShadows(n, c, fx, px) }
@@ -242,7 +243,7 @@ public final class Painter {
     if p.type == "TEXT" || p.type == "TEXT_PATH" { text(n, c, size) } else if !page { fills(n, c) }
     if !fx.isEmpty {
       timed("inner") { innerShadows(n, c, fx, px) }
-      for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, px) } else if e.type == 4 || e.type == 5 || e.type == 6 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
+      for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, e, px) } else if e.type == 4 || e.type == 5 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
     }
     contents(n, c, px)
     if page { return }

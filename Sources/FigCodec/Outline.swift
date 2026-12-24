@@ -62,6 +62,8 @@ extension Painter {
     guard let w = p.strokeWeight, w > 0 else { return nil }
     let cap: CGLineCap = p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, join: CGLineJoin = p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter
     var line = b; if let d = p.dash, d.contains(where: { $0 > 0 }), b.reach / d.reduce(0, +) < 50_000 { line = b.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }
+    if let r = p.rough, r.counts { let d = (p.dash ?? []).contains { $0 > 0 } ? p.dash! : []
+      return (r.outline(b, align == 0 ? w : w * 2, unit: w, cap: cap, join: join, miter: 4) { d.isEmpty ? $0 : $0.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }, align == 1, align == 2) }
     return (line.copy(strokingWithWidth: align == 0 ? w : w * 2, lineCap: cap, lineJoin: join, miterLimit: 4), align == 1, align == 2)
   }
   func drawBorder(_ n: Node, _ c: CGContext) {
