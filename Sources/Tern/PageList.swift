@@ -5,7 +5,7 @@ final class PageList: NSView {
   var items: [String] = [] { didSet { find.value = ""; query = ""; seek.isHidden = items.count < 8; show() } }
   var index = 0 { didSet { box.list.needsDisplay = true; if oldValue != index { center() }; fold(); arrows() } }
   var pick: (Int) -> Void = { _ in }
-  var add: () -> Void = {}, rename: (Int, String) -> Void = { _, _ in }, copy: (Int) -> Void = { _ in }, remove: (Int) -> Void = { _ in }, move: (Int, Int) -> Void = { _, _ in }
+  var add: () -> Void = {}, rename: (Int, String) -> Void = { _, _ in }, copy: (Int) -> Void = { _ in }, remove: (Int) -> Void = { _ in }, divide: (Int) -> Void = { _ in }, move: (Int, Int) -> Void = { _, _ in }
   /// Room for the rows: as dragged to, or enough for six and a half.
   private(set) var rowsTall: CGFloat = 0; private let usual: CGFloat = 28 * 6.5
   func size(_ v: CGFloat?) { Prefs.keep("pagesHeight", v.map { min(max($0, 56), max(box.list.total, 56)) }); if folded { folded = false }; show() }

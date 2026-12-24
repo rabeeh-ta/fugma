@@ -5,7 +5,7 @@ import FigCodec
 extension Editor {
   func wirePages() {
     pages.add = { [weak self] in self?.newPage() }; pages.rename = { [weak self] in self?.renamePage($0, $1) }
-    pages.copy = { [weak self] in self?.copyPage($0) }; pages.remove = { [weak self] in self?.removePage($0) }; pages.move = { [weak self] in self?.movePage($0, $1) }
+    pages.copy = { [weak self] in self?.copyPage($0) }; pages.divide = { [weak self] in self?.divide($0) }; pages.remove = { [weak self] in self?.removePage($0) }; pages.move = { [weak self] in self?.movePage($0, $1) }
   }
   private func record(_ i: Int) -> Int? { engine.flatMap { $0.scene.pages.indices.contains(i) ? $0.scene.pages[i] : nil } }
   /// One change to the pages, as one undo step.
@@ -18,6 +18,9 @@ extension Editor {
   @objc func newPage() {
     guard ready, engine != nil else { return }
     if turn("Add Page", { [pageIndex] in try $0.scene.addPage("", at: pageIndex + 1).0 }) { pages.edit(pageIndex) } }
+  /// A line in the list, to keep groups of pages apart.
+  @objc func newDivider() { divide(pageIndex + 1) }
+  func divide(_ at: Int) { guard ready, engine != nil else { return }; turn("Add Divider") { try $0.scene.addDivider(at: at) } }
   @objc func renameThisPage() { if ready, engine != nil { pages.edit(pageIndex) } }
   @objc func copyThisPage() { if ready { copyPage(pageIndex) } }
   @objc func removeThisPage() { if ready { removePage(pageIndex) } }
@@ -104,8 +107,9 @@ extension Browser {
 /// Page rows: a click opens, a second one renames, and a drag moves the page.
 extension PageList {
   func menu(_ e: NSEvent, _ p: Int?) {
+    if let p, Self.isDivider(items[p]) { ContextMenu.show([MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) }, .separator, MenuEntry("Remove Divider", icon: "trash", destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self); return }
     guard let p else { ContextMenu.show([MenuEntry("New Page", icon: "plus") { [weak self] in self?.add() }], at: e, in: self); return }
-    ContextMenu.show([MenuEntry("New Page", icon: "plus") { [weak self] in self?.add() }, .separator, MenuEntry("Rename", icon: "pencil") { [weak self] in self?.edit(p) }, MenuEntry("Duplicate", icon: "plus.square.on.square") { [weak self] in self?.copy(p) },
+    ContextMenu.show([MenuEntry("New Page", icon: "plus") { [weak self] in self?.add() }, MenuEntry("Add Divider Below", icon: "minus") { [weak self] in self?.divide(p + 1) }, .separator, MenuEntry("Rename", icon: "pencil") { [weak self] in self?.edit(p) }, MenuEntry("Duplicate", icon: "plus.square.on.square") { [weak self] in self?.copy(p) },
       MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) },
       .separator, MenuEntry("Delete", icon: "trash", enabled: items.count > 1, destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self)
   }
