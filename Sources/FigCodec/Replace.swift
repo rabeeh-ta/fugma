@@ -451,7 +451,7 @@ extension Scene {
     return (ch, n)
   }
   /// Stretches of text with a colour of their own.
-  private func stretches(_ d: Data, _ from: [Int], _ to: [CGFloat], _ all: Bool) throws -> (Data, Int) {
+  func stretches(_ d: Data, _ from: [Int], _ to: [CGFloat], _ all: Bool) throws -> (Data, Int) {
     var l = try items("NodeChange", fields("TextData", d)["styleOverrideTable"]), n = 0
     for i in l.indices { let (c, k) = try recolored(fields("NodeChange", l[i]), from, to, all, inside: true); if k > 0 { l[i] = try rewrite("NodeChange", l[i], c); n += k } }
     return n > 0 ? (try rewrite("TextData", d, ["styleOverrideTable": encoded(list: l)]), n) : (d, 0)
