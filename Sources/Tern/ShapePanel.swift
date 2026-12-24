@@ -17,24 +17,20 @@ extension Editor {
   func shapeMenus(_ bar: NSMenu) {
     let m = NSMenu(title: "Shape"), h = NSMenuItem(); h.submenu = m; bar.insertItem(h, at: max(0, min(bar.numberOfItems, (bar.items.firstIndex { $0.submenu?.title == "Arrange" } ?? 3) + 1)))
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self }
-    for w in Self.ways { item(w.0.title, w.1) }; m.addItem(.separator()); item("Flatten", #selector(flattenShapes), "e"); item("Outline Stroke", #selector(outlineBorders), "o", [.command, .shift]); item("Use as Mask", #selector(useAsMask), "m", [.command, .control]); m.addItem(.separator()); item("Edit Points", #selector(editPicked)) }
+    for w in Self.ways { item(w.0.title, w.1) }; m.addItem(.separator()); item("Flatten", #selector(flattenShapes), "e"); item("Outline stroke", #selector(outlineBorders), "o", [.command, .option]); item("Use as mask", #selector(useAsMask), "m", [.command, .control]); m.addItem(.separator()); item("Edit object", #selector(editPicked)); repeatMenu(m) }
   /// For a right-click.
   func shapeMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
-    let own = picked.allSatisfy { !$0.insideInstance }; if picked.count > 1 { for w in Self.ways { item(w.0.title, w.1, "", .command, own) } }
-    if picked.count == 1, hasPoints(n) { item("Edit Points", #selector(editPicked), "", .command, own) }
-    item("Flatten", #selector(flattenShapes), "e", .command, own); if picked.contains(where: { $0.p.strokes?.isEmpty == false }) { item("Outline Stroke", #selector(outlineBorders), "o", [.command, .shift], own) }
-    item(picked.count == 1 && n.p.mask == true ? "Stop Using as Mask" : "Use as Mask", #selector(useAsMask), "m", [.command, .control], own) }
+    let own = picked.allSatisfy { $0.isLoose }; if picked.count > 1 { for w in Self.ways { item(w.0.title, w.1, "", .command, own) } }
+    if picked.count == 1, hasPoints(n) { item("Edit object", #selector(editPicked), "", .command, own) }
+    item("Flatten", #selector(flattenShapes), "e", .command, own); if picked.contains(where: { $0.p.strokes?.isEmpty == false }) { item("Outline stroke", #selector(outlineBorders), "o", [.command, .option], own) }
+    item(picked.count == 1 && n.p.mask == true ? "Remove mask" : "Use as mask", #selector(useAsMask), "m", [.command, .control], own) }
   /// ⌥⇧ and a letter. Not in the menu bar, since these write characters while typing.
   func shapeKey(_ e: NSEvent) -> Bool {
     guard e.modifierFlags.intersection([.command, .option, .shift, .control]) == [.option, .shift] else { return false }
     switch e.keyCode { case 32: joined(.union); case 1: joined(.subtract); case 34: joined(.intersect); case 14: joined(.exclude); case 3: flattenShapes(); default: return false }; return true }
 
-  func moreTools() -> NSView {
-    var b: Button!; b = Button("", icon: "chevron.down", .ghost, size: .compact, help: "More shapes") { [weak self] in guard let self else { return }; let s = self.canvas.shape
-      MenuList.show([MenuEntry("Section", icon: "rectangle.dashed", shortcut: "⇧S", checked: s == "SECTION") { [weak self] in self?.tool(shape: "SECTION") }, MenuEntry("Polygon", icon: "triangle", checked: s == "REGULAR_POLYGON") { [weak self] in self?.tool(shape: "REGULAR_POLYGON") }, MenuEntry("Star", icon: "star", checked: s == "STAR") { [weak self] in self?.tool(shape: "STAR") }, MenuEntry("Pencil", icon: "pencil", shortcut: "⇧P", checked: s == "PENCIL") { [weak self] in self?.tool(shape: "PENCIL") }], from: b.bounds, in: b) }
-    b.widthAnchor.constraint(equalToConstant: 18).isActive = true; return b }
   func drawPoints(_ star: Bool, _ f: CGRect, _ parent: Node) {
-    let r = f.applying(parent.toPage.inverted()); act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(star, in: parent, frame: r) }; return (s, [n]) }; tool() }
+    let r = f.applying(parent.toPage.inverted()); land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { let name = g.scene.numbered(star ? "Star" : "Polygon", near: parent); n = try g.scene.create(star, in: parent, frame: r); try g.scene.edit(n, .rename(name)) }; return (s, [n]) }; tool() }
 
   // MARK: Panel
   private func add(_ g: NSView) { extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
@@ -43,27 +39,25 @@ extension Editor {
     f.scrubbing = { [weak self] in self?.tryOut(n, [e(CGFloat($0))]) }; f.scrubbed = { [weak self] in self?.apply(n, e(CGFloat($0))) }; return f }
   private func choice(_ help: String, _ items: [(String, Int)], _ now: Int, _ pick: @escaping (Int) -> Void) -> Dropdown { let d = Dropdown(help: help); d.items = items.map(\.0); d.index = items.firstIndex { $0.1 == now } ?? 0; d.pick = { pick(items[$0].1) }; return d }
   func showVector(_ n: Node) {
-    guard !n.insideInstance, let g = engine else { return }
+    guard n.isLoose, let g = engine else { return }
     if let p = points, p.node === n { let s = NSStackView(); s.orientation = .vertical; s.alignment = .leading; s.spacing = 0; add(s); p.host = s; showPointPanel() }
     if n.isCombined { let how = g.sync { g.scene.operation(n) }; let s = choice("How the layers inside make one shape", Self.ways.map { ($0.0.title, $0.0.rawValue) }, how.rawValue) { [weak self] v in self?.apply(n, .shape(.combine(Combine(rawValue: v)!))) }
-      add(Group("Combined shape", [s, Button("Flatten", .secondary, help: "Make one vector of it (⌘E)") { [weak self] in self?.flattenShapes() }])) }
+      add(Group("Boolean group", [s, Button("Flatten", .secondary, help: "Make one vector of it (⌘E)") { [weak self] in self?.flattenShapes() }])) }
     if let q = g.sync({ g.scene.points(n) }) { let c = number("N", "Number of points", CGFloat(q.count), 3...60, "", n) { .shape(.count(Int($0.rounded()))) }
       add(Group(n.p.type == "STAR" ? "Star" : "Polygon", [n.p.type == "STAR" ? Group.pair(c, number("In", "How far out the inner points lie", q.inner * 100, 0.1...100, "%", n) { .shape(.inner($0 / 100)) }) : Group.pair(c, NSView())])) }
     if n.p.type == "ELLIPSE" { let a = Arc(n)
       add(Group("Arc", [Group.pair(number("S", "Where the arc starts", a.start * 180 / .pi, -360...360, "°", n) { .shape(.arc(Arc(start: $0 * .pi / 180, sweep: a.sweep, inner: a.inner).values)) }, number("A", "How much of the ellipse there is", a.sweep / (2 * .pi) * 100, -100...100, "%", n) { .shape(.arc(Arc(start: a.start, sweep: $0 / 100 * 2 * .pi, inner: a.inner).values)) }),
         Group.pair(number("In", "Size of the hole", a.inner * 100, 0...100, "%", n) { .shape(.arc(Arc(start: a.start, sweep: a.sweep, inner: $0 / 100).values)) }, NSView())])) }
-    if n.p.mask == true { let d = choice("What the mask goes by", [("Transparency", 0), ("Outline", 1), ("Brightness", 2)], Int(n.p.maskType ?? 0)) { [weak self] v in self?.apply(n, .shape(.maskKind(v))) }
-      add(Group("Mask", [d, Button("Stop Using as Mask", .secondary, help: "Show the layers above it in full (⌃⌘M)") { [weak self] in self?.useAsMask() }])) }
+    if n.p.mask == true { let d = choice("Mask type", [("Alpha", 0), ("Vector", 1), ("Luminance", 2)], Int(n.p.maskType ?? 0)) { [weak self] v in self?.apply(n, .shape(.maskKind(v))) }
+      add(Group("Mask", [d, Button("Remove mask", .secondary, help: "Show the layers above it in full (⌃⌘M)") { [weak self] in self?.useAsMask() }])) }
   }
   /// How the border of a shape runs, for the stroke group.
   func borderRows(_ n: Node) -> [NSView] {
-    guard !n.insideInstance, n.isShape || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
-    let join = choice("Corners of the stroke", [("Sharp join", 0), ("Cut join", 1), ("Round join", 2)], look.join) { [weak self] v in self?.apply(n, .shape(.join(v))) }; guard n.p.type == "VECTOR" else { return [join] }
-    return [Group.pair(join, choice("Ends of the line", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) })] }
-  /// For several layers at once.
-  func showCombine() {
-    guard picked.count > 1, picked.allSatisfy({ !$0.insideInstance }) else { return }
-    let l = Self.ways.map { w in Button(w.0.title, .secondary, help: "\(w.0.title) (⌥⇧\(w.2))") { [weak self] in self?.joined(w.0) } }; add(Group("Combine", [Group.pair(l[0], l[1]), Group.pair(l[2], l[3]), Group.pair(Button("Flatten", .secondary, help: "Make one vector (⌘E)") { [weak self] in self?.flattenShapes() }, Button("Mask", .secondary, help: "Use the lowest as mask (⌃⌘M)") { [weak self] in self?.useAsMask() })])) }
+    guard n.isLoose, n.isShape || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
+    let join = choice("Join", [("Miter", 0), ("Bevel", 1), ("Round", 2)], look.join) { [weak self] v in self?.apply(n, .shape(.join(v))) }; guard n.p.type == "VECTOR" else { return [Captioned("Join", row: Group.pair(join, NSView()))] }
+    return [Captioned("Join", "End points", row: Group.pair(join, choice("End points", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) }))] }
+  /// Making one shape of several, for the button in the head of the panel.
+  var booleans: [MenuEntry] { Self.ways.map { w in MenuEntry(w.0.title, shortcut: "⌥⇧" + w.2) { [weak self] in self?.joined(w.0) } } + [.separator, MenuEntry("Flatten", shortcut: "⌘E") { [weak self] in self?.flattenShapes() }] }
   func showPointPanel() {
     guard let p = points, let h = p.host, p.node != nil else { return }; h.arrangedSubviews.forEach { $0.removeFromSuperview() }; let c = p.chosen, at = p.spotText
     func f(_ cap: String, _ help: String, _ v: Double?, _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(cap, help: help); if let v { f.value = Field.text(v) } else { f.isMixed = !c.isEmpty }; f.isEnabled = !c.isEmpty; f.commit = { if let x = Double($0) { set(CGFloat(x)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
@@ -75,7 +69,7 @@ extension Editor {
 
   // MARK: Arc handles
   func arcKnobs(_ k: Knobs, _ n: Node) {
-    guard let g = engine, g.scene.obstacle(n) == nil, let z = n.p.size, min(n.pageFrame.width, n.pageFrame.height) * canvas.zoom > 60 || Arc(n).isPart else { return }
+    guard let g = engine, g.scene.hindrance(n) == nil, let z = n.p.size, min(n.pageFrame.width, n.pageFrame.height) * canvas.zoom > 60 || Arc(n).isPart else { return }
     func place(_ t: CGFloat, _ r: CGFloat) -> CGPoint { CGPoint(x: z.width / 2 * (1 + r * cos(t)), y: z.height / 2 * (1 + r * sin(t))).applying(n.toPage) }
     func turn(_ p: CGPoint) -> (CGFloat, CGFloat) { let q = p.applying(n.toPage.inverted()), x = q.x / max(z.width / 2, 0.001) - 1, y = q.y / max(z.height / 2, 0.001) - 1; return (atan2(y, x), hypot(x, y)) }
     let first = Arc(n), full = CGFloat.pi * 2; var last = first

@@ -26,12 +26,15 @@ enum F: UInt8, CaseIterable {
   case gridRows, gridColumns, gridRowsSizing, gridColumnsSizing, gridRowGap, gridColumnGap, gridAutoTracks, gridRowAnchor, gridColumnAnchor, gridRowSpan, gridColumnSpan, gridChildVerticalAlign, gridChildHorizontalAlign
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
   case sourceNodeId, spacing, patternSpacing, patternTileType, horizontalAlignment, verticalAlignment
-  case variableModeBySetMap, variableModeID, variableConsumptionMap, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString
+  case variableModeBySetMap, variableModeID, variableConsumptionMap, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString, asFloat
+  case backgroundOpacity, backgroundEnabled, locked
+  case dynamicStrokeSettings, frequency, wiggle, smoothen, strokeBrushGuid, strokeSeed, scatterStrokeSettings, gap, angularJitter, sizeJitter, stretchStrokeSettings, orientation, variableWidthPoints, ascent, descent, pathTrim, skewX, skewY
+  case seed, clipToShape, refractionRadius, refractionIntensity, specularAngle, specularIntensity, chromaticAberration
 }
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {
   case NodeChange, Paint, Image, VariableData, VariableAnyValue, VariableID, AssetRef, VariableSetID, VariableDataValues, VariableDataValuesEntry, VariableSetMode
-  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, OptionalVector, PropRefValue, SlotContentId, VariableModeBySetMap, VariableModeBySetMapEntry, ColorStopVar, VariableFontStyle
+  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, OptionalVector, PropRefValue, SlotContentId, VariableModeBySetMap, VariableModeBySetMapEntry, ColorStopVar, VariableFontStyle, DynamicStrokeSettings, ScatterStrokeSettings, StretchStrokeSettings, VariableWidthPoint
 }
 
 /// The schema flattened to small integers, so stepping over a field needs no reference counting or string comparison.

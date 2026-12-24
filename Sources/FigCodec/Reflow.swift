@@ -22,6 +22,24 @@ final class Reflow {
   /// Arranges this frame even if the file had it differently, because someone just said how.
   func insist(_ n: Node) { solver.insist(n) }
 
+  /// A layer inside a copy is about to change. The frames around it, up to the copy, are looked at while they are still in order.
+  func stir(_ n: Node) {
+    guard n.insideInstance else { return }; stirred.append(n); var k = n.parent
+    while let q = k { if q.arranges, seen.insert(ObjectIdentifier(q)).inserted { solver.vouch(q) }; if !q.insideInstance { look(q.parent); break }; k = q.parent } }
+  private var stirred: [Node] = []
+  /// Frames inside a copy follow what changed in them. Where nothing around them arranges its layers, they end up with their own new size.
+  /// Copies that arrange their own layers are given back: they have to be put in order as a whole.
+  private func calm() throws -> [Node] {
+    guard !stirred.isEmpty else { return [] }; var whole: [Node] = [], tops: [Node] = [], once = Set<ObjectIdentifier>()
+    for n in stirred { solver.touched.insert(ObjectIdentifier(n)); var k = n.parent, top: Node?
+      func end() { if let t = top, once.insert(ObjectIdentifier(t)).inserted { tops.append(t) }; top = nil }
+      while let q = k, q.insideInstance { solver.touched.insert(ObjectIdentifier(q)); if q.arranges, solver.trusts(q) { top = q } else { end() }; if q.p.absolute == true { end() }; k = q.parent }
+      if let h = k { if h.arranges && solver.trusts(h) { if top != nil { whole.append(h) } } else { end() } } }
+    stirred = []; guard !tops.isEmpty else { return whole }
+    for t in tops { let z = t.p.size ?? .zero, a = solver.solve(t, t.hugs(0) ? nil : z.width, t.hugs(1) ? nil : z.height)
+      if abs(a.size.width - z.width) > Self.slack || abs(a.size.height - z.height) > Self.slack { try resize(t, a.size) }; for s in a.seats ?? [] { try place(s) } }
+    try finish(); return whole }
+
   // MARK: After it
   private func orderly(_ n: Node) -> Bool { n.arranges ? solver.trusts(n) : n.isGroup && snug.contains(ObjectIdentifier(n)) }
   func settle(_ l: [Node]) throws {
@@ -30,19 +48,24 @@ final class Reflow {
     solver.touched.formUnion(renewed)
     // Outside such frames a text takes its new size at once.
     for (id, m) in texts where renewed.contains(id) { if let m, let n = l.lazy.flatMap(\.children).first(where: { ObjectIdentifier($0) == id }), n.parent.map({ !orderly($0) }) ?? true { scene.note(n, step); try scene.write(n, m) } }
-    for n in l where !n.insideInstance { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) } }
+    for h in try calm() { add(h) }
+    for n in l where !n.insideInstance || n.slotted >= 0 { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) } }
     while let i = todo.indices.max(by: { todo[$0].deep < todo[$1].deep }) {
       let n = todo.remove(at: i).node, z = n.p.size ?? .zero; if n.isGrid { try scene.seatGrid(n, step) }; solver.touched.insert(ObjectIdentifier(n))
       let a = solver.solve(n, n.isGroup || n.hugs(0) ? nil : z.width, n.isGroup || n.hugs(1) ? nil : z.height)
       let same = abs(a.size.width - z.width) <= Self.slack && abs(a.size.height - z.height) <= Self.slack && a.shift == .zero
       // Its own size is as before, or nobody around it minds: this is as far as the change reaches.
-      if !same, let q = n.parent, orderly(q), q.isGroup || n.flows { add(q); continue }
+      if !same || pushes(n), let q = n.parent, orderly(q), q.isGroup || n.flows { add(q); continue }
       if a.shift != .zero { try scene.setTransform(n, CGAffineTransform(translationX: a.shift.x, y: a.shift.y).concatenating(n.p.transform ?? .identity), step) }
       if !same { try resize(n, a.size) }
       for s in a.seats ?? [] { try place(s) }
     }
     try finish()
   }
+  /// Whether a layer that fills needs another size for what is in it now, in a frame that is as large as its contents.
+  private func pushes(_ n: Node) -> Bool {
+    guard let q = n.parent, let z = n.p.size, (q.p.stack ?? 0) < 3 else { return false }
+    return [(z.width, z.height), (z.height, z.width)].enumerated().contains { d, s in q.hugs(d) && n.fills(d) && solver.grows(n, d, s.1).map { v in abs(v - s.0) > Self.slack && (v > s.0 || d == (q.p.stack ?? 0) - 1 || q.children.allSatisfy { !$0.flows || $0.fills(d) }) } == true } }
   /// Gives a layer another size. What is in it follows.
   func resize(_ n: Node, to z: CGSize) throws {
     let a = solver.solve(n, z.width, z.height); try resize(n, z); for s in a.seats ?? [] { try place(s) }; try finish(); solver.forget() }
@@ -66,6 +89,7 @@ final class Reflow {
   private func resize(_ n: Node, _ z: CGSize) throws {
     let old = n.p.size ?? .zero, box = Painter.boxes.contains(n.p.type ?? "")
     if n.insideInstance {
+      if n.slotted >= 0 { scene.note(n.slotted, step); try scene.patch(n.slotted, ["size": encoded(z.width, z.height)]) }
       scene.note(n, step); n.p.size = z; if box { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type != "TEXT" { try scene.stretch(n, from: old, to: z, step) }; n.dirty(); gather(n); return }
     if n.p.type == "TEXT", var m = model(n) { scene.note(n, step); m.box = z; try scene.write(n, m); return }
     if n.p.type == "LINE" { try scene.setSize(n, z, step, keeping: true); try scene.redraw(line: n); return }
@@ -93,11 +117,11 @@ final class Reflow {
 
 extension Scene {
   /// Whether Tern can arrange this frame: it knows the kind, and would leave everything where the file has it.
-  public func arranges(_ n: Node) -> Bool { n.arranges && !n.insideInstance && Solver.agrees(n) }
+  public func arranges(_ n: Node) -> Bool { n.arranges && (!n.insideInstance || n.slotted >= 0) && Solver.agrees(n) }
   /// Whether a layer's place is decided by the frame around it.
   public func seated(_ n: Node) -> Bool { n.parent?.arranges == true && n.p.absolute != true }
   /// A slot shows layers from elsewhere in the file, which belong to whoever filled it.
-  func showsSlot(_ n: Node) -> Bool { guard n.p.type != "INSTANCE", n.insideInstance, let k = n.children.first else { return false }; return heads[k.index].parent != heads[n.index].guid }
+  func showsSlot(_ n: Node) -> Bool { guard n.p.type != "INSTANCE", n.insideInstance, n.slotted < 0, let k = n.children.first else { return false }; return heads[k.index].parent != heads[n.index].guid }
 
   /// Where everything in a frame goes at a given size, without changing anything. nil lets the frame work out a side from its contents.
   /// For layers whose values differ from the record, such as those inside component copies: what counts is what the nodes say now.

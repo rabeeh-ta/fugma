@@ -16,7 +16,7 @@ extension Scene {
   func unfit(_ l: [Node]) -> Refusal? {
     guard !l.isEmpty else { return Refusal(message: "Select layers to make a component from") }
     for n in l {
-      if n.insideInstance { return Refusal(message: "Layers in a component copy can't become a component") }
+      if n.insideInstance { return Refusal(message: "Layers in an instance can't become a component") }
       if n.p.type == "SYMBOL" { return Refusal(message: "This is a component already") }
       if ["SECTION", "CANVAS"].contains(n.p.type ?? "") { return Refusal(message: "A section can't become a component") }
       if n.ancestor("SYMBOL") != nil { return Refusal(message: "This is inside a component. Move it out first") }
@@ -53,8 +53,8 @@ extension Scene {
     if let o = obstacle(into: into) { throw o }
     if let owner = into.p.type == "SYMBOL" ? into : into.ancestor("SYMBOL") { if owner.index == main { throw Refusal.nested }; try notNested([copyRecord(of: main)], in: owner) }
     var made: Node!
-    let s = try step { s in try fitted(into, s) {
-      let z = try load(main).size ?? .zero, o = middle.applying(into.toPage.inverted()), id = fresh(), home = heads[into.index].guid, key = newOrders(in: into, above: nil, 1)[0], type = try typeID("INSTANCE"), name = componentName(main)
+    let s = try step { s in try fill(into, itself: true); try fitted(into, s) {
+      let z = try load(main).size ?? .zero, o = middle.applying(into.toPage.inverted()), id = fresh(), home = holder(into), key = newOrders(in: into, above: nil, 1)[0], type = try typeID("INSTANCE"), name = componentName(main)
       let b = try rewrite("NodeChange", copyRecord(of: main, named: name), ["guid": encoded(guid: id), "parentIndex": parentField(home, key), "visible": Data([1]), "transform": matrix(.init(translationX: (o.x - z.width / 2).rounded(), y: (o.y - z.height / 2).rounded()))])
       made = try include([insert(b, Head(guid: id, parent: home, order: key, type: type, name: name), s)], in: into, s)[0] } }
     return (s, made)
@@ -97,9 +97,16 @@ extension Scene {
     let l = Dictionary(grouping: found.sorted { $0.0 < $1.0 }, by: \.1).mapValues { $0.map(\.0) }; copiesInFile = l; return l }
   /// A component got another size: copies that had its size get it too. Ones that were made wider or narrower stay as they are on that side.
   /// A copy with something of its own in it, such as its own words, is as large as what it holds, not as large as the component.
+  /// Copies on the page in the window and on those this step reached.
+  private func inView(_ s: Step) -> [Int: Node] {
+    var out: [Int: Node] = [:], todo: [Node] = shown.map { [$0] } ?? []; for t in s.props.values.map(\.node.top) where !todo.contains(where: { $0 === t }) { todo.append(t) }
+    while let n = todo.popLast() { if n.p.type == "INSTANCE" { out[n.index] = n } else if n.loaded { todo += n.children } }; return out }
   func grown(_ s: Step) throws {
     guard s.records.count <= 5000 else { return }
     let before = Set(s.records.keys), were = recorder; recorder = s; defer { recorder = were }; var done = Set<Int>(), seen: [Int: Node]?, patched = Set<Int>(), known: Users?
+    // A component can stay as large while a text in it doesn't.
+    var set: [Node] = []; for v in s.props.values where v.node.p.type == "TEXT" && !v.node.insideInstance && s.records[v.node.index] != nil && resized(v.p, v.node.p) { if let m = v.node.ancestor("SYMBOL"), m.arranges, !isGone(m.index), !set.contains(where: { $0 === m }), s.props[ObjectIdentifier(m)].map({ !resized($0.p, m.p) }) ?? true { set.append(m) } }
+    for m in set.sorted(by: { $0.index < $1.index }) { let list = users(of: m.index).filter { !before.contains($0) }; guard !list.isEmpty, let z = m.p.size else { continue }; if seen == nil { seen = inView(s) }; try grow(list, m, from: z, seen!, &patched, s) }
     // Components can hold copies of each other, so the inner ones go first and the ones around them are looked at again.
     while true {
       let all = s.props.values.filter { v in v.node.p.type == "SYMBOL" && !v.node.insideInstance && v.p.type == "SYMBOL" && !done.contains(v.node.index) && !isGone(v.node.index) && resized(v.p, v.node.p) }.sorted { $0.node.index < $1.node.index }; if all.isEmpty { return }
@@ -109,23 +116,31 @@ extension Scene {
       var turn = all.count == 1 ? all : all.filter { !holds($0.node) }; if turn.isEmpty { turn = [all[0]] }; let sizes = s.swelled
       for v in turn { if s.swelled != sizes { break }; let main = v.node; done.insert(main.index)
       let list = (known.map { users(of: main.index, $0) } ?? users(of: main.index)).filter { !before.contains($0) }; guard !list.isEmpty else { continue }
-      if seen == nil { var out: [Int: Node] = [:], tops: [Node] = shown.map { [$0] } ?? []; for t in s.props.values.map(\.node.top) where !tops.contains(where: { $0 === t }) { tops.append(t) }
-        var todo = tops; while let n = todo.popLast() { if n.p.type == "INSTANCE" { out[n.index] = n } else if n.loaded { todo += n.children } }; seen = out }
+      if seen == nil { seen = inView(s) }
       try grow(list, main, from: v.p.size!, seen!, &patched, s) }
     }
   }
+  /// Words of a copy's own that take their size from the component: nothing is written down where both are as large, or where only the letters in the component changed their look.
+  private func inherits(_ path: [GUID], _ f: [String: Data], _ i: Int, _ words: Set<Int>, _ sizes: [Int: (Bool, Bool)]) throws -> Bool {
+    guard words.contains(i) || sizes[i] != nil else { return false }; if restyled(i) { return true }
+    return try sizes[i] != nil && !derived(f).contains { try $0.path == path && parts("NodeChange", $0.data).contains { $0.name == "size" } } }
+  /// Whether this step changed the look of the letters in a text.
+  private func restyled(_ i: Int) -> Bool {
+    guard let r = making?.records[i], let now = doc.edits[i], let was = r.bytes ?? (i < doc.nodes.count ? doc.message.subdata(in: doc.nodes[i]) : nil), !was.isEmpty, let a = try? fields("NodeChange", was), let b = try? fields("NodeChange", now) else { return false }
+    return a["styleIdForText"] != b["styleIdForText"] || Self.textFields.contains { a[$0] != b[$0] } }
   private func resized(_ a: Props, _ b: Props) -> Bool { guard let a = a.size, let b = b.size else { return false }; return abs(a.width - b.width) + abs(a.height - b.height) > 0.01 }
-  private struct Fresh { var strip: [(path: [GUID], deep: Bool)] = [], relay = Set<[GUID]>(), touched = Set<[GUID]>(), root = false, words: [(path: [GUID], def: GUID?)] = []; var isEmpty: Bool { touched.isEmpty && !root } }
+  private struct Fresh { var strip: [(path: [GUID], deep: Bool)] = [], relay = Set<[GUID]>(), touched = Set<[GUID]>(), root = false, kept = false, words: [(path: [GUID], def: GUID?)] = []; var isEmpty: Bool { touched.isEmpty && !root } }
   private func grow(_ list: [Int], _ main: Node, from a: CGSize, _ seen: [Int: Node], _ patched: inout Set<Int>, _ s: Step) throws {
     let b = main.p.size!, arranged = main.arranges && Solver.agrees(main)
     // What this step changed in components, by record.
     var sizes: [Int: (Bool, Bool)] = [:], words = Set<Int>(), ways = Set(s.lists.values.map(\.node.index)); for i in patched { sizes[i] = (true, true) }
     for v in s.props.values where !v.node.insideInstance { let o = v.p, n = v.node.p, i = v.node.index
       if let x = o.size, let y = n.size, resized(o, n) { sizes[i] = (abs(x.width - y.width) > 0.01, abs(x.height - y.height) > 0.01) }
-      if n.type == "TEXT", s.records[i] != nil, changed(i).words { words.insert(i) }
+      if n.type == "TEXT", s.records[i] != nil, changed(i).words || restyled(i) { words.insert(i) }
       if o.gap != n.gap || o.stack != n.stack || (o.visible != false) != (n.visible != false) || (o.flow == nil) != (n.flow == nil) { ways.insert(i) } }
     // Often only words changed, right in the component. Then a copy's record says whether it has its own, and its layers aren't needed.
     let whole = arranged ? try fresh(main.index, [:], [], sizes, words, ways) : Fresh(), plain = arranged && !whole.root && whole.words.count == whole.touched.count && whole.words.allSatisfy { $0.path.count == 1 }
+    let still = abs(a.width - b.width) + abs(a.height - b.height) <= 0.01; var texts: [[GUID]: Int] = [:]; if plain { for i in words.union(sizes.keys) where kind(i) == "TEXT" { texts[[try key(i)]] = i } }
     var plans: [(i: Int, size: CGSize, fresh: Fresh?)] = [], around: [Node] = [], met = Set<ObjectIdentifier>()
     for i in list {
       let p = try load(i), k = p.factor ?? 1; guard let z = p.size else { continue }
@@ -133,11 +148,13 @@ extension Scene {
       var plan: Fresh?
       if arranged, abs(k - 1) < 1e-6 { let f = try own(i), over = try overrides(f); if !(across && down) || !over.isEmpty || f["componentPropAssignments"] != nil {
         let own = try plain && whole.words.allSatisfy { w in try over.contains { e in try e.path == w.path && parts("NodeChange", e.data).contains { $0.name == "textData" } } || w.def.map { try given($0, to: [], by: f, over) } == true }
-        plan = own ? Fresh() : try fresh(i, f, over, sizes, words, ways)
+        plan = try own && !whole.words.contains { try inherits($0.path, f, texts[$0.path] ?? -1, words, sizes) } ? Fresh() : try fresh(i, f, over, sizes, words, ways)
+        // Nothing got another size, so only copies whose own words took theirs from the component need a look.
+        if still, !plan!.kept { continue }
         // Only its own words were in the way of the change: it is right as it is, unless the component got a size by hand.
         let n = try layer(i), fixed = CGSize(width: n.hugs(0) ? z.width : size.width, height: n.hugs(1) ? z.height : size.height); if plan!.isEmpty, fixed == z { continue }
         plans.append((i, fixed, plan)) } }
-      if plan == nil { if size == z { continue }; plans.append((i, size, nil)) }
+      if plan == nil { if still || size == z { continue }; plans.append((i, size, nil)) }
       if let q = seen[i]?.parent, met.insert(ObjectIdentifier(q)).inserted { around.append(q) } }
     guard !plans.isEmpty else { return }
     // A component can have tens of thousands of copies. Ones without anything of their own don't need to be looked at, so several cores write their records.
@@ -193,7 +210,7 @@ extension Scene {
     try walk(n) { k, path, near in
       if ways.contains(k.index) || k.p.type == "INSTANCE" && component(of: k).map(ways.contains) == true { out.touched.insert(path) }
       let z = sizes[k.index]
-      if k.p.type == "TEXT" { let (w, style) = try saying(k, path, near, f, over); if w { own.append(path) } else if words.contains(k.index) || z != nil { new.append(path); out.touched.insert(path); out.strip.append((path, false)); out.words.append((path, linked(k, "TEXT_DATA"))); if style { out.relay.insert(path) } }; return }
+      if k.p.type == "TEXT" { let (w, style) = try saying(k, path, near, f, over); if w { own.append(path); if try inherits(path, f, k.index, words, sizes) { out.touched.insert(path); out.relay.insert(path); out.kept = true } } else if words.contains(k.index) || z != nil { new.append(path); out.touched.insert(path); out.strip.append((path, false)); out.words.append((path, linked(k, "TEXT_DATA"))); if style { out.relay.insert(path) } }; return }
       guard let z else { return }
       // A layer as large as its contents is worked out from them. A copy whose contents didn't change here has other words in the component itself.
       if z.0 && !k.hugs(0) && !k.fills(0) || z.1 && !k.hugs(1) && !k.fills(1) { out.touched.insert(path); out.strip.append((path, false)); new.append(path) }

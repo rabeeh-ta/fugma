@@ -1,8 +1,8 @@
 import AppKit
 
-/// Floating surface for menus and pickers. One is open at a time. Closes on an outside click, Escape or leaving the app.
+/// Floating surface for menus and pickers. One is open at a time, and a menu opened from inside it lies above it. Closes on an outside click, Escape or leaving the app.
 final class Popup: NSPanel {
-  enum Side { case below, left }
+  enum Side { case below, left, right }
   static private(set) var current: Popup?
   /// Keeps popups off the screen while the gallery runs its checks.
   static var silent = Driver.hidden     // windows of their own, which would show although the app's is hidden
@@ -11,8 +11,12 @@ final class Popup: NSPanel {
   private var local = NSRect.zero   // relative to the app window, so it stays right when that window moves
   /// Set while the screen eyedropper is active, so picking does not close the popup.
   var holding = false
+  /// Opened from a row of another menu.
+  private(set) var isBeside = false
   private var monitor: Any?, away: NSObjectProtocol?, resized: NSObjectProtocol?, onClose: () -> Void = {}
   private(set) weak var host: NSWindow?
+  /// The popup this one was opened from. It stays open, and is the current one again afterwards.
+  private var under: Popup?
   override var canBecomeKey: Bool { true }
   override func selectNextKeyView(_ s: Any?) { walk(1) }
   override func selectPreviousKeyView(_ s: Any?) { walk(-1) }
@@ -21,25 +25,29 @@ final class Popup: NSPanel {
 
   @discardableResult static func show(_ content: NSView, from rect: NSRect, in view: NSView, side: Side = .below, focus: NSView? = nil, onClose: @escaping () -> Void = {}) -> Popup? {
     guard let w = view.window else { return nil }
-    current?.close(); Tooltip.hide()
+    let base = current.flatMap { $0 === w ? $0 : nil }; if base == nil { closeAll() }; Tooltip.hide()
     let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.onClose = onClose
-    let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.under = base; p.onClose = onClose; p.isBeside = side == .right
+    let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s; p.setAccessibilityRole(.window); p.setAccessibilitySubrole(.floatingWindow)
     p.local = view.convert(rect, to: nil); p.place(size, side)
     if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
     p.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak p] e in
-      guard let p, !p.holding else { return e }
+      guard let p, !p.holding, current === p else { return e }
       if e.type == .keyDown { guard e.keyCode == 53, e.window === p, !(p.firstResponder is NSTextView) else { return e }; p.close(); return nil }
       if e.window === p { return e }
-      let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; p.close(); return hit ? nil : e }
+      let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; if hit, side == .right { return nil }; p.close(); if !hit { while let c = current, c !== e.window { c.close() } }; return hit ? nil : e }
     p.away = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak p] _ in if p?.holding == false { p?.close() } }
     p.resized = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak p] _ in p?.close() }
     current = p; NSAccessibility.post(element: p, notification: .created); return p
   }
+  /// Closes a popup and everything opened from it, down to the last one.
+  static func closeAll() { while let p = current { p.close() } }
   /// Where popups may be: inside the app window, below its top bar, and on the screen.
-  private var room: NSRect {
+  private var room: NSRect { Popup.room(host, anchor) }
+  static func room(_ host: NSWindow?, _ anchor: NSRect) -> NSRect {
     let screen = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main)?.visibleFrame ?? anchor
-    guard let h = host else { return screen }
+    // A menu of a floating window belongs to the app window that one floats over.
+    guard var h = host else { return screen }; while let up = h.parent { h = up }
     var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48; let q = r.intersection(screen); return q.isEmpty ? r : q
   }
   func inside(_ o: NSPoint) -> NSPoint { let r = room; return NSPoint(x: max(r.minX, min(o.x, r.maxX - frame.width)), y: min(r.maxY - frame.height, max(o.y, r.minY))) }
@@ -51,12 +59,15 @@ final class Popup: NSPanel {
       let under = anchor.minY - 4 - r.minY, over = r.maxY - anchor.maxY - 4
       if let menu, size.height > max(under, over) { size.height = menu.cut(max(under, over, 120)) }
       o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < r.minY, anchor.maxY + 4 + size.height <= r.maxY { o.y = anchor.maxY + 4 }
-    case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 } }
+    case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 }
+    case .right: if let menu, size.height > r.height { size.height = menu.cut(r.height) }; o = NSPoint(x: anchor.maxX + 2, y: anchor.maxY + 5 - size.height); if o.x + size.width > r.maxX { o.x = anchor.minX - 2 - size.width } }
     setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true); if size != whole { menu?.showHot() }
   }
+  private func lies(on p: Popup) -> Bool { under === p || under?.lies(on: p) == true }
   override func close() {
+    if let c = Popup.current, c !== self, c.lies(on: self) { c.close(); close(); return }
     guard Popup.current === self else { super.close(); return }
-    makeFirstResponder(nil); Popup.current = nil   // commits any text still being typed
+    makeFirstResponder(nil); Popup.current = under; under = nil   // commits any text still being typed
     if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil; if let a = away { NotificationCenter.default.removeObserver(a) }; away = nil; if let r = resized { NotificationCenter.default.removeObserver(r) }; resized = nil
     let h = host; h?.removeChildWindow(self); super.close(); if NSApp.isActive { h?.makeKey() }
     let done = onClose; onClose = {}; done()
@@ -66,9 +77,11 @@ final class Popup: NSPanel {
 /// A picker with a title. Drag the title to move it; it always stays inside the app window.
 final class TitledPanel: NSView {
   private var from: NSPoint?
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .group }
   override var isFlipped: Bool { true }
   init(_ title: String, _ body: NSView) {
-    let top: CGFloat = 38; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top - 2))
+    let top: CGFloat = 38; super.init(frame: NSRect(x: 0, y: 0, width: body.frame.width, height: body.frame.height + top - 2)); setAccessibilityLabel(title)
     let t = NSTextField(labelWithString: title); t.font = .systemFont(ofSize: 12, weight: .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 10, y: 11, width: frame.width - 60, height: 16); addSubview(t)
     let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { Popup.current?.close() }; x.frame = NSRect(x: frame.width - 32, y: 8, width: 22, height: 22); addSubview(x)
     body.frame.origin = NSPoint(x: 0, y: top - 2); addSubview(body)
@@ -96,7 +109,7 @@ final class Surface: NSView {
 /// One line of a dropdown, split button or context menu.
 struct MenuEntry {
   enum Kind { case item, separator, header }
-  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, run: () -> Void = {}
+  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, face: String?, star = false, starred: ((Bool) -> Void)?, help: String?, more: [MenuEntry] = [], run: () -> Void = {}
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
     self.title = title; self.icon = icon; self.shortcut = shortcut; self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
   private init(kind: Kind, _ title: String) { self.kind = kind; self.title = title }
@@ -138,7 +151,7 @@ final class MenuList: NSView, NSTextFieldDelegate {
   }
   func filter(_ q: String) {
     let t = q.trimmingCharacters(in: .whitespaces)
-    rows.entries = t.isEmpty ? all : all.filter { $0.kind == .item && $0.title.localizedStandardContains(t) }
+    var once = Set<String>(); rows.entries = t.isEmpty ? all : all.filter { $0.kind == .item && $0.title.localizedStandardContains(t) && ($0.face == nil || once.insert($0.title).inserted) }
     rows.hot = t.isEmpty ? all.firstIndex { $0.checked && $0.usable } : rows.entries.firstIndex { $0.usable }
     rows.frame.size.height = max(rows.total, scroll.contentSize.height); rows.scroll(.zero); showHot()
   }
@@ -165,6 +178,8 @@ final class MenuList: NSView, NSTextFieldDelegate {
 final class MenuRows: NSView {
   var entries: [MenuEntry] = [] { didSet { measure(); needsDisplay = true } }
   var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
+  /// The row whose own menu is open beside it.
+  private weak var beside: Popup?; private var opened: Int?
   private var tops: [CGFloat] = [], typed = "", typedAt = Date.distantPast, iconed = false, marked = false
   private(set) var total: CGFloat = 0, wanted: CGFloat = 0
   override var isFlipped: Bool { true }
@@ -174,7 +189,7 @@ final class MenuRows: NSView {
     iconed = entries.contains { $0.icon != nil || $0.swatch != nil }; marked = entries.contains { $0.checked }
     // Width from character counts first, so a very long list only measures its longest titles.
     let long = entries.sorted { $0.title.count + $0.shortcut.count > $1.title.count + $1.shortcut.count }.prefix(12)
-    wanted = ceil(long.map { NSAttributedString(string: $0.title, attributes: [.font: NSFont.systemFont(ofSize: 12)]).size().width + ($0.shortcut.isEmpty ? 0 : 24 + NSAttributedString(string: $0.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11)]).size().width) }.max() ?? 0) + lead + 24
+    wanted = ceil(long.map { NSAttributedString(string: $0.title, attributes: [.font: NSFont.systemFont(ofSize: 12)]).size().width + ($0.more.isEmpty ? 0 : 24) + ($0.shortcut.isEmpty ? 0 : 24 + NSAttributedString(string: $0.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11)]).size().width) }.max() ?? 0) + lead + 24
   }
   private var lead: CGFloat { 14 + (marked ? 18 : 0) + (iconed ? 22 : 0) }
   func rect(_ i: Int) -> NSRect { NSRect(x: 5, y: tops[i], width: bounds.width - 10, height: entries[i].height) }
@@ -192,16 +207,38 @@ final class MenuRows: NSView {
       if marked { if e.checked { UI.symbol("checkmark", 10, UI.accent)?.paint(in: NSRect(x: 11, y: q.minY, width: 14, height: q.height)) }; x += 18 }
       if iconed { if let n = e.icon { UI.symbol(n, 12, !e.enabled || e.destructive ? ink : UI.dim)?.paint(in: NSRect(x: x - 2, y: q.minY, width: 18, height: q.height)) } else if let c = e.swatch { let b = NSRect(x: x, y: q.midY - 7, width: 14, height: 14), o = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5); Checker.draw(under: c, o, b); c.setFill(); o.fill(); UI.lineHover.setStroke(); o.stroke() }; x += 22 }
       var right = bounds.width - 14
+      if e.starred != nil { if e.star || i == hot { UI.symbol(e.star ? "star.fill" : "star", 10, e.star ? UI.accent : UI.dim)?.paint(in: starred(i)) }; right -= 20 }
+      if !e.more.isEmpty { UI.symbol("chevron.right", 9, e.enabled ? UI.dim : UI.faint)?.paint(in: NSRect(x: bounds.width - 24, y: q.minY, width: 12, height: q.height)); right -= 20 }
       if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: e.enabled ? UI.dim : UI.faint]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
-      NSAttributedString(string: e.title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: e.checked ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5.5, width: max(0, right - x), height: 16))
+      let font = e.face.map { FontList.face($0, e.checked) } ?? NSFont.systemFont(ofSize: 12, weight: e.checked ? .medium : .regular)
+      if e.face != nil { let s = NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink]), l = CTLineCreateWithAttributedString(s), c = NSGraphicsContext.current!.cgContext; c.saveGState(); c.clip(to: CGRect(x: x, y: q.minY, width: max(0, right - x), height: q.height)); c.textMatrix = CGAffineTransform(scaleX: 1, y: -1); c.textPosition = CGPoint(x: x, y: q.midY + 4.5); CTLineDraw(l, c); c.restoreGState(); continue }
+      NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5.5, width: max(0, right - x), height: 16))
     }
   }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
-  override func mouseMoved(with e: NSEvent) { hot = row(at: convert(e.locationInWindow, from: nil)) }
-  override func mouseExited(with e: NSEvent) { hot = nil }
-  override func mouseDown(with e: NSEvent) {}
-  override func mouseUp(with e: NSEvent) { choose(row(at: convert(e.locationInWindow, from: nil))) }
-  func choose(_ i: Int?) { guard let i, entries.indices.contains(i), entries[i].usable else { return }; let run = entries[i].run; if let p = Popup.current, p === window { p.close() }; run() }
+  override func mouseMoved(with e: NSEvent) { let was = hot; hot = row(at: convert(e.locationInWindow, from: nil)); if hot != was { follow(); if let i = hot, let h = entries[i].help { helped = true; Tooltip.schedule(h, for: rect(i), in: self) } else if helped { helped = false; Tooltip.hide() } } }
+  override func mouseExited(with e: NSEvent) { if beside == nil { hot = nil }; if helped { helped = false; Tooltip.hide() } }
+  private var helped = false
+  // Only a click that began in the menu picks a row, never the end of the click that opened it.
+  private var pressed = false
+  override func mouseDown(with e: NSEvent) { pressed = true }
+  override func mouseUp(with e: NSEvent) {
+    guard pressed else { return }; pressed = false
+    let p = convert(e.locationInWindow, from: nil), i = row(at: p); if let i, let f = entries[i].starred, starred(i).insetBy(dx: -3, dy: 0).contains(p) { entries[i].star.toggle(); f(entries[i].star); return }; choose(i) }
+  /// Where the star of a row is.
+  private func starred(_ i: Int) -> NSRect { let q = rect(i); return NSRect(x: q.maxX - 24, y: q.minY, width: 18, height: q.height) }
+  func choose(_ i: Int?) { guard let i, entries.indices.contains(i), entries[i].usable else { return }; if !entries[i].more.isEmpty { show(i, first: true); return }
+    let run = entries[i].run, inner = (window as? Popup)?.isBeside == true; if helped { Tooltip.hide() }; if let p = Popup.current, p === window { p.close() }
+    // The menus this one was opened from go with it.
+    if inner { while let p = Popup.current { let more = p.isBeside; p.close(); if !more { break } } }; run() }
+  /// Rests on a row for a moment: its own menu opens, and one of another row closes.
+  private func follow() {
+    let i = hot; if i == opened, i != nil { return }; guard opened != nil || i.map({ entries.indices.contains($0) && !entries[$0].more.isEmpty }) == true else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in guard let self, self.hot == i, self.window?.isVisible == true else { return }; self.shut(); if let i, self.entries.indices.contains(i), !self.entries[i].more.isEmpty { self.show(i, first: false) } } }
+  private func shut() { opened = nil; if let p = beside { beside = nil; p.close() } }
+  private func show(_ i: Int, first: Bool) {
+    if opened == i, beside != nil { return }; shut(); guard entries.indices.contains(i), entries[i].enabled, Popup.current === window || window == nil else { return }; hot = i; let m = MenuList(entries[i].more, minWidth: 160)
+    if first { m.rows.hot = nil; m.rows.step(1) }; opened = i; beside = Popup.show(m, from: rect(i), in: self, side: .right, focus: m.rows) { [weak self] in self?.opened = nil }; if beside == nil { opened = nil } }
   func step(_ d: Int) {
     let ok = entries.indices.filter { entries[$0].usable }; guard !ok.isEmpty else { return }
     let at = hot.flatMap { h in ok.firstIndex(of: h) }
@@ -214,6 +251,8 @@ final class MenuRows: NSView {
     case 115: hot = nil; step(1)
     case 119: hot = nil; step(-1)
     case 36, 49, 76: choose(hot)
+    case 124 where hot.map { !entries[$0].more.isEmpty } == true: choose(hot)
+    case 123 where (window as? Popup)?.isBeside == true: Popup.current?.close()
     case 53, 48: Popup.current?.close()
     default:
       guard let t = e.characters, let u = t.unicodeScalars.first, u.value > 32, u.value < 0xF700, !e.modifierFlags.contains(.command) else { super.keyDown(with: e); return }
@@ -224,7 +263,9 @@ final class MenuRows: NSView {
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .menu }
   override func accessibilityChildren() -> [Any]? {
-    entries.indices.filter { entries[$0].kind == .item }.map { i in let e = entries[i]; return Part(self, .menuItem, e.title, value: e.checked ? "Selected" : nil, on: e.enabled, { [weak self] in self.map { $0.entries.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.choose(i) } } }
+    kept(entries.indices.filter { entries[$0].kind == .item }.map { i in let e = entries[i]; return Part(self, .menuItem, e.title, value: e.checked ? "Selected" : nil, on: e.enabled, { [weak self] in self.map { $0.entries.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.choose(i) } }) }
+  override func accessibilityLabel() -> String? { "Menu" }
+  override func accessibilityHitTest(_ p: NSPoint) -> Any? { part(at: p) }
 }
 
 /// Right-click menus in the same style. Call from `rightMouseDown` or `menu(for:)`.
@@ -232,16 +273,32 @@ enum ContextMenu {
   @discardableResult static func show(_ entries: [MenuEntry], at e: NSEvent, in v: NSView) -> MenuList? { let p = v.convert(e.locationInWindow, from: nil); return MenuList.show(entries, from: NSRect(x: p.x, y: p.y, width: 1, height: 1), in: v) }
 }
 
+private var partsKey: UInt8 = 0
+extension NSView {
+  /// Holds the parts it tells about. Nobody else does, and one that is gone when a screen reader comes back to it is left out. The same thing stays the same part.
+  func kept(_ l: [Part]) -> [Part] {
+    var old: [Part: Part] = [:]; for p in objc_getAssociatedObject(self, &partsKey) as? [Part] ?? [] { old[p] = p }
+    let out = l.map { n -> Part in guard let p = old.removeValue(forKey: n) else { return n }; p.take(n); return p }; objc_setAssociatedObject(self, &partsKey, out, .OBJC_ASSOCIATION_RETAIN); return out }
+  /// The part under a point of the screen, or the view itself. `accessibilityHitTest` of a view with parts.
+  func part(at p: NSPoint) -> Any? { accessibilityChildren()?.first { ($0 as? Part)?.accessibilityFrame().contains(p) == true } ?? self }
+}
+
 /// Accessibility element for one part of a control that draws several.
 final class Part: NSAccessibilityElement {
   // Made anew each time they are asked for, so two for the same thing have to count as one.
   override func isEqual(_ o: Any?) -> Bool { guard let p = o as? Part, let v = view, v === p.view else { return false }; return accessibilityLabel() == p.accessibilityLabel() && accessibilityRole() == p.accessibilityRole() && rect() == p.rect() }
   override var hash: Int { (accessibilityLabel() ?? "").hashValue }
-  private weak var view: NSView?; private let rect: () -> NSRect, press: () -> Void, on: Bool
-  init(_ v: NSView, _ role: NSAccessibility.Role, _ label: String, value: Any? = nil, on: Bool = true, _ rect: @escaping () -> NSRect, press: @escaping () -> Void) {
-    view = v; self.rect = rect; self.press = press; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }
+  private weak var view: NSView?; private var rect: () -> NSRect, press: () -> Void, menu: (() -> Void)?, on: Bool
+  init(_ v: NSView, _ role: NSAccessibility.Role, _ label: String, value: Any? = nil, on: Bool = true, _ rect: @escaping () -> NSRect, menu: (() -> Void)? = nil, press: @escaping () -> Void) {
+    view = v; self.rect = rect; self.press = press; self.menu = menu; self.on = on; super.init(); setAccessibilityRole(role); setAccessibilityLabel(label); setAccessibilityTitle(label); setAccessibilityParent(v); setAccessibilityValue(value); setAccessibilityEnabled(on) }
+  /// Another one for the same thing: what it says and does now.
+  fileprivate func take(_ p: Part) { rect = p.rect; press = p.press; menu = p.menu; on = p.on; setAccessibilityValue(p.accessibilityValue()); setAccessibilityEnabled(p.on) }
   override func accessibilityFrame() -> NSRect { guard let v = view, let w = v.window else { return .zero }; return w.convertToScreen(v.convert(rect(), to: nil)) }
-  override func accessibilityPerformPress() -> Bool { guard on else { return false }; press(); return true }
+  override func accessibilityPerformPress() -> Bool { guard on, accessibilityRole() != .staticText else { return false }; press(); return true }
+  override func accessibilityPerformShowMenu() -> Bool { guard let menu else { return false }; menu(); return true }
+  override func isAccessibilitySelectorAllowed(_ s: Selector) -> Bool { s == #selector(accessibilityPerformShowMenu) ? menu != nil : s == #selector(accessibilityPerformPress) ? on && accessibilityRole() != .staticText : super.isAccessibilitySelectorAllowed(s) }
+  override func accessibilityWindow() -> Any? { view?.window }
+  override func accessibilityTopLevelUIElement() -> Any? { view?.window }
 }
 
 extension NSImage {

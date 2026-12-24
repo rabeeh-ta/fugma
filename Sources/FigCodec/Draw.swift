@@ -21,13 +21,15 @@ public final class Painter {
     if let s = CGImageSourceCreateWithData(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")! as CFData, nil) { _ = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary) }
   }
   public func trim() { stores.trim() }
+  /// For when the Mac is short of memory. Pictures and outlines are made again when they are next drawn.
+  public func ease() { stores.ease() }
 
   /// A text layer being typed in. The window draws it instead.
   public weak var hiding: Node?
   func path(_ blob: Int) -> CGPath? {
     if let p = desk.paths[blob] { return p }
     if let p = stores.path(blob) { if job.fetch != nil { desk.paths[blob] = p }; return p }
-    guard blob >= 0 else { return nil }
+    guard blob >= 0 else { return scene.centres.path(blob) }
     let old = blob < scene.doc.blobs.count, out = CGMutablePath()
     guard let own = old ? scene.doc.message : scene.doc.blobRecord(blob) else { return nil }
     let range = old ? scene.doc.blobs[blob] : 0..<own.count
@@ -121,12 +123,12 @@ public final class Painter {
   /// The longer side of an image, from its head. 0 when it can't be read.
   private func side(of name: String) -> Int {
     if let n = stores.side(name) { return n }
-    let n: Int = autoreleasepool { guard let d = try? archive.view("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return 0 }
+    let n: Int = autoreleasepool { guard let d = try? archive.picture("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return 0 }
       return max(p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0) }
     stores.keep(n, name); return n
   }
   private func decode(_ r: ImageRequest) -> CGImage? {
-    guard let d = try? archive.view("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
+    guard let d = try? archive.picture("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
       var i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
     if let v = r.adjust { i = adjusted(i, v) }
     i = Backed.copy(i, space) ?? i
@@ -208,7 +210,7 @@ public final class Painter {
     let fx = page ? [] : (p.effects ?? []).filter { $0.visible && (own || $0.type == 1 || $0.type == 2) }
     if !own, fx.isEmpty { return contents(n, c, px) }
     // Copies lie over each other from the first up.
-    if let list = p.copies { let at = list.flatMap { $0.places(size) }; layers(n, c, px, fx); for t in at where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
+    if let list = p.copies { for t in Copies.all(list, size) where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
     if fx.isEmpty { return layers(n, c, px, fx) }
     if let e = fx.first(where: { $0.type == 2 }), blurred(n, c, e, px, { self.layers(n, $0, px, fx) }) { return }
     layers(n, c, px, fx)
@@ -233,6 +235,7 @@ public final class Painter {
   func layers(_ n: Node, _ c: CGContext, _ scale: CGFloat, _ fx: [Effect]) {
     let p = n.p, size = p.size ?? .zero, page = p.type == "CANVAS", ctm = c.ctm, px = page ? scale : sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
     if !fx.isEmpty {
+      if let e = fx.first(where: { $0.type == 6 }), textured(n, c, e, px, { self.layers(n, $0, px, fx.filter { $0.type != 6 }) }) { return }
       if fx.contains(where: { $0.type == 1 }) {
         if contentsWithShadow(n, c, fx, px, { self.layers(n, $0, px, fx.filter { $0.type != 1 }) }) { return }
         timed("shadow") { dropShadows(n, c, fx, px) }
@@ -242,7 +245,7 @@ public final class Painter {
     if p.type == "TEXT" || p.type == "TEXT_PATH" { text(n, c, size) } else if !page { fills(n, c) }
     if !fx.isEmpty {
       timed("inner") { innerShadows(n, c, fx, px) }
-      for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, px) } else if e.type == 4 || e.type == 5 || e.type == 6 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
+      for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, e, px) } else if e.type == 4 || e.type == 5 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
     }
     contents(n, c, px)
     if page { return }
@@ -338,7 +341,7 @@ public final class Painter {
     // A pause can let another picture be drawn in the middle of this one.
     let outer = job; job = j; defer { job = outer }
     let era = stores.era; if desk.era != era { desk.era = era; desk.strokes = [:]; desk.paths = [:] }     // only filled by painters that draw copies
-    let ground = color((page.p.background ?? [0.9, 0.9, 0.9]).prefix(3) + [1]); job.root = page; job.ground = ground
+    let ground = color(page.ground); job.root = page; job.ground = ground
     c.saveGState(); defer { c.restoreGState() }
     c.setFillColor(ground); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -region.minX, y: -region.minY)

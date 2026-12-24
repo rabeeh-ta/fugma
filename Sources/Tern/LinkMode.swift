@@ -22,6 +22,9 @@ final class LinkMode {
     guard v != on else { return }; on = v; let c = editor.canvas
     if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; chosen = nil; keyWait = nil } }
 
+  /// The page is left, and with it the screens that were read.
+  func forget() { turn += 1; read = [:]; reading = nil; stale = [] }
+
   // MARK: Reading the links in view
   /// Screens of the page, also those in sections, without building anything.
   func tops() -> [Node] { var out: [Node] = []; func add(_ l: [Node], _ deep: Int) { for n in l where n.p.visible != false { switch n.p.type { case "SECTION" where deep < 4: add(n.ready ?? [], deep + 1); case "FRAME", "SYMBOL", "INSTANCE": out.append(n); default: break } } }; add(editor.canvas.page?.ready ?? [], 0); return out }
@@ -216,7 +219,7 @@ final class LinkMode {
     guard whole else { return }
     let p = Dropdown(help: "Where it opens over another screen"); p.items = ["In the middle", "Top left", "Top", "Top right", "Bottom left", "Bottom", "Bottom right", "Where the link says"]; p.index = min(max(t.place, 0), 7); p.pick = { [weak self] in self?.apply(n, .place($0)) }
     let c = Toggle("Close on a click outside", isOn: t.closesOutside, help: "A click beside it closes it"); c.changed = { [weak self] in self?.apply(n, .closesOutside($0)) }
-    let v = Toggle("Colour behind it", isOn: t.veil != nil, help: "Covers the screen below with a colour"); v.changed = { [weak self] in self?.apply(n, .veil($0 ? [0, 0, 0, 0.25] : nil)) }
+    let v = Toggle("Color behind it", isOn: t.veil != nil, help: "Covers the screen below with a color"); v.changed = { [weak self] in self?.apply(n, .veil($0 ? [0, 0, 0, 0.25] : nil)) }
     var over: [NSView] = [p, c, v]
     if let q = t.veil { let f = ColorField(), now = NSColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: 1); f.set(now, enabled: true); f.alpha.value = Field.text(Double((q[3] * 100).rounded())); func save(_ c: NSColor, _ a: CGFloat) { let s = c.usingColorSpace(.sRGB) ?? c; apply(n, .veil([s.redComponent, s.greenComponent, s.blueComponent, a])) }
       f.pick = { save($0, q[3]) }; f.alpha.commit = { if let x = Double($0) { save(now, CGFloat(min(max(x, 0), 100) / 100)) } }; f.commit = { save($0, $0.alphaComponent) }; over.append(f) }

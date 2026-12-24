@@ -89,7 +89,7 @@ private final class Packer: Carrier {
   static let words: Set<String> = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "paragraphSpacing", "paragraphIndent"]
   static let bound: Set<String> = ["variableConsumptionMap", "variableModeBySetMap", "prototypeInteractions", "ancestorPathBeforeDeletion", "libraryMoveInfo"]
   init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; slotDef = s.doc.schema.index["SlotContentId"] ?? -1; super.init(s.doc.schema, s.doc.schema) }
-  override func guid(_ g: GUID, _ field: String) throws -> GUID { if let i = scene.byGUID[g], scene.typeNames[scene.heads[i].type] == "SYMBOL", seen.insert(i).inserted { symbols.append(i) }; return g }
+  override func guid(_ g: GUID, _ field: String) throws -> GUID { if let i = scene.byGUID[g], ["SYMBOL", "BRUSH"].contains(scene.typeNames[scene.heads[i].type]), seen.insert(i).inserted { symbols.append(i) }; return g }
   override func blob(_ i: Int) throws -> Int { blobs.insert(i); return i }
   override func picture(_ h: Data) { hashes.insert(h.map { String(format: "%02x", $0) }.joined()) }
   override func keeps(_ def: String, _ f: Field) -> Bool {
@@ -190,12 +190,12 @@ extension Scene {
     var made: [Node] = []
     let types = Dictionary(typeNames.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
     let s = try step(a) { s in
-      let u = Unpacker(c, self, s), down = p.toPage.inverted(), home = heads[p.index].guid, keys = newOrders(in: p, above: above, c.roots.count), places = c.roots.map { place($0.toPage).concatenating(down) }
+      try fill(p, itself: true); let u = Unpacker(c, self, s), down = p.toPage.inverted(), home = holder(p), keys = newOrders(in: p, above: above, c.roots.count), places = c.roots.map { place($0.toPage).concatenating(down) }
       for l in c.layers { u.names[l.head.guid] = fresh() }
-      func add(_ l: Parcel.Item, parent: GUID?, order: String, change: ((Data) throws -> Data)? = nil) throws -> Int {
+      func add(_ l: Parcel.Item, parent: GUID?, order: String, own: Bool = false, change: ((Data) throws -> Data)? = nil) throws -> Int {
         guard let t = c.types[l.head.type].flatMap({ types[$0] }) else { throw Refusal(message: "That file is too different to paste these layers into") }
         let id = try u.guid(l.head.guid, ""), up = try parent ?? u.guid(l.head.parent, ""); var b = try u.unpack(l.bytes)
-        b = try rewrite("NodeChange", b, ["parentIndex": parentField(up, order)]); if let change { b = try change(b) }
+        b = try rewrite("NodeChange", b, ["parentIndex": parentField(up, order)]); if let change { b = try change(b) }; if own { b = try ownSlots(b, s) }     // pasting twice must not make two copies share a slot
         return insert(b, Head(guid: id, parent: up, order: order, type: t, name: l.head.name), s)
       }
       // Components first. Ones added by an earlier paste are used again if they are still there.
@@ -207,8 +207,8 @@ extension Scene {
       }
       let roots = Dictionary(uniqueKeysWithValues: c.roots.enumerated().map { ($1.guid, $0) })
       let at = try c.layers.map { l in
-        guard let k = roots[l.head.guid] else { return try add(l, parent: nil, order: l.head.order) }
-        return try add(l, parent: home, order: keys[k]) { try self.rewrite("NodeChange", $0, ["transform": self.matrix(places[k])]) }
+        guard let k = roots[l.head.guid] else { return try add(l, parent: nil, order: l.head.order, own: true) }
+        return try add(l, parent: home, order: keys[k], own: true) { try self.rewrite("NodeChange", $0, ["transform": self.matrix(places[k])]) }
       }
       for (n, d) in c.images { addImage(n, d, s, a) }
       try fitted(p, s) { made = try include(at, in: p, s) }

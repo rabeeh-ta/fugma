@@ -31,7 +31,7 @@ extension Browser {
   /// What the plus beside the tabs offers.
   func addMenu() {
     let t = shell.tabs
-    MenuList.show([MenuEntry("New Design", icon: "plus.square", shortcut: "⌘N") { [weak self] in self?.newDesign() }, MenuEntry("Open…", icon: "folder", shortcut: "⌘O") { [weak self] in self?.editor.browse() }], from: t.plus, in: t)
+    MenuList.show([MenuEntry("New design file", icon: "plus.square", shortcut: "⌘N") { [weak self] in self?.newDesign() }, MenuEntry("Open…", icon: "folder", shortcut: "⌘O") { [weak self] in self?.editor.browse() }], from: t.plus, in: t)
   }
 }
 
@@ -39,7 +39,7 @@ extension Editor {
   @objc func newDesign() { browser.newDesign() }
   var own: Bool { browser.session?.own == true }
   /// The main button saves designs started here, and exports everything else.
-  func showOwn() { keepButton?.title = own ? "Save" : "Export .fig"; keepButton?.icon = own ? "square.and.arrow.down" : "square.and.arrow.up"; keepButton?.toolTip = own ? "Save (⌘S)" : "Export a new .fig file (⇧⌘E)"; keepButton?.setAccessibilityLabel(own ? "Save" : "Export .fig") }
+  func showOwn() { keepButton?.title = own ? "Save" : "Export .fig"; keepButton?.icon = own ? "square.and.arrow.down" : "square.and.arrow.up"; keepButton?.toolTip = own ? "Save (⌘S)" : "Export a new .fig file"; keepButton?.setAccessibilityLabel(own ? "Save" : "Export .fig") }
 
   @objc func save() { save(then: nil) }
   func save(then: (() -> Void)?) {
@@ -98,8 +98,9 @@ extension Editor {
   }
   /// On an empty page, and while the frame tool is chosen.
   func showSizes() {
+    hands.showPage()
     let bare = canvas.page?.children.isEmpty == true; if bare, modes.pageRows.isHidden { modes.pageChanged() }     // the way to the variables
     empty.stringValue = bare ? "Nothing here yet. Press F to draw a frame, or start from a ready size." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space or the scroll wheel, then drag, to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
-    sizes?.isHidden = !(canvas.page != nil && canvas.selected == nil && (canvas.page?.children.isEmpty == true || canvas.shape == "FRAME"))
+    empty.isHidden = true; sizes?.isHidden = !(canvas.page != nil && canvas.selected == nil && canvas.shape == "FRAME")
   }
 }

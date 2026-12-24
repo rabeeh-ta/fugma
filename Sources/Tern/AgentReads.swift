@@ -42,6 +42,8 @@ struct AgentReads {
     case "get_layer": return try layers(a["ids"] as? [String] ?? [])
     case "search": return try search(a)
     case "list_variables": return try variables(a)
+    case "get_variable_usage": agents.show(agent, "Counting where variables are used"); return text(try usage(a))
+    case "compare_variable_sets": agents.show(agent, "Comparing two sets of variables"); return text(try compared(a))
     case "list_styles": return try styles(a)
     case "get_selection": return try selection()
     case "get_screenshot": return try picture(a)
@@ -165,7 +167,7 @@ struct AgentReads {
     if raw["locked"] as? Bool == true { o["locked"] = true }
     if let r = p.radii, r.contains(where: { $0 > 0 }) { o["corner_radius"] = Set(r).count == 1 ? tidy(r[0]) : ["top_left": tidy(r[0]), "top_right": tidy(r[1]), "bottom_right": tidy(r[2]), "bottom_left": tidy(r[3])] as JSON }
     if let q = p.fills, !q.isEmpty { o["fills"] = q.map(paint) }
-    if let q = p.strokes, !q.isEmpty { o["strokes"] = q.map(paint); o["stroke_weight"] = tidy(p.strokeWeight ?? 1); if let a = raw["strokeAlign"] { o["stroke_align"] = a }; if let d = raw["dashPattern"] as? [Double], !d.isEmpty { o["dash"] = d.map { tidy($0) } } }
+    if let q = p.strokes, !q.isEmpty { o["strokes"] = q.map(paint); o["stroke_weight"] = tidy(p.strokeWeight ?? 1); if let a = p.centred ? "CENTER" as Any? : raw["strokeAlign"] { o["stroke_align"] = a }; if let d = raw["dashPattern"] as? [Double], !d.isEmpty { o["dash"] = d.map { tidy($0) } } }
     if let q = p.effects, !q.isEmpty { let s = raw["effects"] as? [JSON]; o["effects"] = q.enumerated().map { effect($1, spread: s?.count == q.count ? s?[$0]["spread"] : nil) } }
     if let v = link(p.fillStyle) { o["fill_style"] = v }; if let v = link(p.strokeStyle) { o["stroke_style"] = v }
     for (k, t) in [("styleIdForText", "text_style"), ("styleIdForEffect", "effect_style"), ("styleIdForGrid", "grid_style")] { if let v = link(raw[k]) { o[t] = v } }

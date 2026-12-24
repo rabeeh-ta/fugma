@@ -65,6 +65,7 @@ func helpersTest(_ dir: URL, _ design: URL?) throws {
   // Contrast
   check("black on white", abs(Contrast.between([0, 0, 0], [1, 1, 1]) - 21) < 0.001); check("a known grey", Contrast(Contrast.between([118.0 / 255, 118.0 / 255, 118.0 / 255], [1, 1, 1]), large: false).shown == 4.54)
   _ = try s.change([(two, [.opacity(1), .fill([118 / 255, 118 / 255, 118 / 255]), .effect(.clear)])]); let t1 = Painter(s, g.archive).contrast(two, yes); check("grey text on the white frame: \(t1?.shown ?? 0)", t1?.shown == 4.54 && t1?.large == true && t1?.aaa == true)
+  _ = try s.change([(two, [.fill([118.4 / 255, 118.4 / 255, 118.4 / 255])])]); check("a colour between two codes counts as its code", Painter(s, g.archive).contrast(two, yes)?.shown == 4.54); _ = try s.change([(two, [.fill([118 / 255, 118 / 255, 118 / 255])])])
   _ = try s.change([(frame, [.fill([118 / 255, 118 / 255, 118 / 255])])]); check("nothing to read", Painter(s, g.archive).contrast(two, yes)?.shown == 1); check("not for shapes", Painter(s, g.archive).contrast(a, yes) == nil)
 
   // Outlines are drawn, and look different

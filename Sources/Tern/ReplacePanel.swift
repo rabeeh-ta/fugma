@@ -5,7 +5,7 @@ import FigCodec
 final class ReplacePanel: NSView {
   static let wide: CGFloat = 340
   private unowned let editor: Editor
-  let kind = Segmented([.init("Text"), .init("Colour"), .init("Font")], index: 0, help: "What to replace"), scope = Segmented([.init("This Page"), .init("Whole File")], index: 0, help: "Where to look")
+  let kind = Segmented([.init("Text"), .init("Color"), .init("Font")], index: 0, help: "What to replace"), scope = Segmented([.init("This Page"), .init("Whole File")], index: 0, help: "Where to look")
   let find = Field("", numeric: false, help: "Find"), with = Field("", numeric: false, help: "Replace with"), exact = Toggle("Match case"), words = Toggle("Whole words only"), linked = Toggle("Include ones that follow a style")
   let from = ColorField(), to = ColorField(), old = Dropdown(help: "Font to replace"), new = Dropdown(help: "New font")
   let note = label("", 11), box = QuickScroll(); private(set) var one: Button!, all: Button!
@@ -30,7 +30,7 @@ final class ReplacePanel: NSView {
     for _ in 0..<2 { let l = label("", 11); captions.append(l); addSubview(l) }
     find.placeholder = "Text to find"; with.placeholder = "New text, or nothing"; find.typed = { [weak self] _ in self?.search() }; with.typed = { [weak self] _ in self?.count() }; find.commit = { [weak self] _ in self?.search() }
     exact.changed = { [weak self] _ in self?.search() }; words.changed = exact.changed; linked.changed = exact.changed; scope.pick = { [weak self] _ in self?.search() }
-    for c in [from, to] { c.alpha.isHidden = true; c.set(nil, enabled: true); c.pick = { [weak self] _ in self?.search() } }
+    for c in [from, to] { c.hasAlpha = false; c.set(nil, enabled: true); c.pick = { [weak self] _ in self?.search() } }
     from.hex.typed = { [weak self] s in if let c = ColorField.parse(s), s.count == 6 { self?.from.swatch.color = c; self?.search() } }; to.hex.typed = { [weak self] s in if let c = ColorField.parse(s), s.count == 6 { self?.to.swatch.color = c; self?.count() } }
     old.pick = { [weak self] _ in self?.search() }; new.pick = { [weak self] _ in self?.count() }; names = Fonts.families; new.items = names; new.index = names.firstIndex(of: "Inter") ?? 0
     for v in [find, with, exact, words, linked, from, to, old, new, scope, note, box] as [NSView] { addSubview(v) }
@@ -108,8 +108,10 @@ final class ReplacePanel: NSView {
         if Date().timeIntervalSince(sent) > gap { gap = min(gap * 1.5, 1.5); let now = sorted(); sent = Date(); DispatchQueue.main.async { if self.isLive(t) { if self.times.first == 0 { self.times.first = Date().timeIntervalSince(self.started) * 1000 }; self.places = now; self.list() } } } }
       let end = sorted(), lost = finder.away; DispatchQueue.main.async { if self.isLive(t) { self.finish(end, lost) } } }
   }
+  /// Shows the fonts of the whole file, with this one chosen.
+  func fonts(_ family: String) { wanted = family; kind.index = 2; scope.index = 1; linked.isOn = true; arrange(); search() }
   private func took(_ l: [(name: String, count: Int)]) -> Swap? {
-    let was = wanted ?? (families.indices.contains(old.index) ? families[old.index].name : nil); wanted = nil; families = l; old.items = l.map { "\($0.name)  (\($0.count.formatted()))" }; old.index = was.flatMap { n in l.firstIndex { $0.name == n } } ?? 0; return swap() }
+    let was = wanted ?? (families.indices.contains(old.index) ? families[old.index].name : nil); wanted = nil; families = l; old.items = l.map { "\($0.name)  (\($0.count.formatted()))" + (Fonts.styles($0.name).isEmpty ? " · not on this Mac" : "") }; old.index = was.flatMap { n in l.firstIndex { $0.name == n } } ?? 0; return swap() }
   private func finish(_ l: [Place], _ lost: Int) { places = l; away = lost; busy = false; times.last = Date().timeIntervalSince(started) * 1000; if times.first == 0 { times.first = times.last }; list() }
 
   // MARK: The list
@@ -118,7 +120,7 @@ final class ReplacePanel: NSView {
     let hot = box.list.hot.flatMap { lines.indices.contains($0) ? lines[$0] : nil }, chosen = hot.flatMap { l -> Int? in if case .place(let i) = l, places.indices.contains(i) { return places[i].id }; return nil }
     lines = []; var kinds: [QuickRow.Kind] = [], now = -1; let pages = editor.pages.items, order = places.indices.filter { !places[$0].quiet }; var many: [Int: Int] = [:]; for i in order { many[places[i].page, default: 0] += 1 }
     for i in order.prefix(20_000) { if places[i].page != now { now = places[i].page; lines.append(.head(pages.indices.contains(now) ? pages[now] : "", (many[now] ?? 0).formatted())); kinds.append(.header) }; lines.append(.place(i)); kinds.append(.item) }
-    box.list.empty = busy ? "Looking…" : swap() == nil ? ["Type the text to find.", "Choose the colour to find.", "No text here."][kind.index ?? 0] : scope.index == 0 ? "Nothing on this page." : "Nothing found."
+    box.list.empty = busy ? "Looking…" : swap() == nil ? ["Type the text to find.", "Choose the color to find.", "No text here."][kind.index ?? 0] : scope.index == 0 ? "Nothing on this page." : "Nothing found."
     box.list.set(kinds); let at = chosen.flatMap { c in lines.firstIndex { if case .place(let i) = $0 { return places[i].id == c }; return false } }
     if let at { box.list.hot = at } else if !kinds.isEmpty { box.list.hot = 1; box.top() }; count() }
   func count() {
@@ -136,7 +138,7 @@ final class ReplacePanel: NSView {
       let q = kind.index == 0 ? find.value : ""
       if !q.isEmpty, let r = t.range(of: q, options: exact.isOn == true ? .literal : [.literal, .caseInsensitive]), t.distance(from: t.startIndex, to: r.lowerBound) > 26 { t = "…" + t[t.index(r.lowerBound, offsetBy: -16)...] }
       let home = source?.screen(of: p.host) ?? "", why = p.linked ? "Follows a style" : p.reason, more = p.hits > 1 ? "\(p.hits) times" : ""
-      return QuickRow(title: t, detail: [why ?? "", home, p.inCopy ? "In a component copy" : "", more].filter { !$0.isEmpty }.prefix(3).joined(separator: " · "), icon: why != nil ? "lock" : p.isText ? "character" : SearchPanel.icon(source?.type(p.host) ?? ""), dim: why != nil, words: q.isEmpty ? [] : [q]) } }
+      return QuickRow(title: t, detail: [why ?? "", home, p.inCopy ? "In an instance" : "", more].filter { !$0.isEmpty }.prefix(3).joined(separator: " · "), icon: why != nil ? "lock" : p.isText ? "character" : SearchPanel.icon(source?.type(p.host) ?? ""), dim: why != nil, words: q.isEmpty ? [] : [q]) } }
   private func place(_ i: Int?) -> Int? { guard let i, lines.indices.contains(i), case .place(let k) = lines[i], places.indices.contains(k) else { return nil }; return k }
   /// Shows a place in the design. The panel stays.
   func go(_ i: Int) { box.list.hot = i; guard let k = place(i) else { return }; browser.go(along: places[k].trail, page: places[k].page) }
@@ -198,10 +200,8 @@ extension Editor {
 }
 extension Editor {
   /// Shows a part of the page, in what the open panel leaves free of the canvas.
-  func fitBeside(_ r: CGRect) {
-    let c = canvas, all = c.bounds.width, free = all - ReplacePanel.wide - 12; guard replacing != nil, free > 260, !r.isNull, r.width > 0, r.height > 0 else { return c.fit(r) }
-    let z = min(max(min((free - 80) / r.width, (c.bounds.height - 80) / r.height), 0.003), 4)
-    c.fit(CGRect(x: r.midX - free / 2 / z + 40 / z, y: r.midY - 0.5 / z, width: (all - 80) / z, height: 1 / z)) }
+  /// Brings a layer into view, clear of the replace panel when that is open.
+  func bring(_ n: Node) { let w = ReplacePanel.wide + 12; canvas.bring(n.pageFrame, taken: replacing != nil && canvas.bounds.width - w > 260 ? w : 0) }
 }
 extension Browser {
   /// Shows a layer by its way down from the page, also one inside a component copy.

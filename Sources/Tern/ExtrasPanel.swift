@@ -16,7 +16,7 @@ final class NoteField: NSView, NSTextViewDelegate {
   override var isFlipped: Bool { true }
   init(_ s: String) {
     old = s; super.init(frame: NSRect(x: 0, y: 0, width: 236, height: 40)); wantsLayer = true; layer?.cornerRadius = UI.radius; layer?.borderWidth = 1; fill(UI.field); themed { v in v.layer?.borderColor = UI.line.cgColor; v.needsDisplay = true }
-    tall = heightAnchor.constraint(equalToConstant: 40); tall.isActive = true; fit(); toolTip = "Click to write"; setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Note"); setAccessibilityValue(s) }
+    tall = heightAnchor.constraint(equalToConstant: 40); tall.isActive = true; fit(); toolTip = "Click to write"; setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Annotation"); setAccessibilityValue(s) }
   required init?(coder: NSCoder) { nil }
   private var words: String { text?.string ?? old }
   private func look(_ s: String, _ c: NSColor) -> NSAttributedString { NSAttributedString(string: s, attributes: [.font: Self.font, .foregroundColor: c]) }
@@ -25,7 +25,7 @@ final class NoteField: NSView, NSTextViewDelegate {
     if let t = text, let l = t.layoutManager, let c = t.textContainer { l.ensureLayout(for: c); h = l.usedRect(for: c).height } else if !old.isEmpty { h = look(old, UI.ink).boundingRect(with: NSSize(width: bounds.width - 18, height: 100_000), options: .usesLineFragmentOrigin).height }
     h = max(40, ceil(h) + 13); if tall.constant != h { tall.constant = h } }
   override func draw(_ r: NSRect) {
-    if text != nil, !words.isEmpty { return }; let s = words.isEmpty ? look("Write a note", UI.dim) : look(old, UI.ink)
+    if text != nil, !words.isEmpty { return }; let s = words.isEmpty ? look("Add annotation", UI.dim) : look(old, UI.ink)
     s.draw(with: NSRect(x: 9, y: 6, width: bounds.width - 18, height: bounds.height - 6), options: .usesLineFragmentOrigin) }
   override func setFrameSize(_ s: NSSize) { let w = frame.width; super.setFrameSize(s); if s.width != w { fit() } }
   override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil { over = true } }     // the panel is being made anew
@@ -37,7 +37,7 @@ final class NoteField: NSView, NSTextViewDelegate {
   func edit() {
     if text == nil {
       let t = NSTextView(usingTextLayoutManager: false); t.string = old; t.font = Self.font; t.textColor = UI.ink; t.insertionPointColor = UI.ink; t.drawsBackground = false; t.isRichText = false; t.allowsUndo = true; t.delegate = self; t.isVerticallyResizable = false
-      t.textContainerInset = NSSize(width: 4, height: 6); t.textContainer?.widthTracksTextView = true; t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isContinuousSpellCheckingEnabled = false; t.isAutomaticSpellingCorrectionEnabled = false; t.isAutomaticTextReplacementEnabled = false; t.isAutomaticTextCompletionEnabled = false; t.setAccessibilityLabel("Note"); t.frame = bounds; t.autoresizingMask = [.width, .height]; text = t; addSubview(t); setAccessibilityElement(false); needsDisplay = true }
+      t.textContainerInset = NSSize(width: 4, height: 6); t.textContainer?.widthTracksTextView = true; t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isContinuousSpellCheckingEnabled = false; t.isAutomaticSpellingCorrectionEnabled = false; t.isAutomaticTextReplacementEnabled = false; t.isAutomaticTextCompletionEnabled = false; t.setAccessibilityLabel("Annotation"); t.frame = bounds; t.autoresizingMask = [.width, .height]; text = t; addSubview(t); setAccessibilityElement(false); needsDisplay = true }
     window?.makeFirstResponder(text) }
   func textDidChange(_ n: Notification) { fit(); needsDisplay = true }
   func textDidBeginEditing(_ n: Notification) { edge(true) }
@@ -78,21 +78,21 @@ extension Extras {
   /// For Inspect: the notes and grids of a layer, only to read.
   func inspect(_ n: Node, _ add: (Group) -> Void) {
     guard let g = editor.engine else { return }; let (notes, l, kinds) = g.sync { () -> ([LayerNote], [LayoutGrid], [NoteCategory]) in let a = n.insideInstance ? [] : g.scene.notes(n.index); return (a, ["FRAME", "SYMBOL", "INSTANCE"].contains(n.p.type ?? "") ? g.scene.grids(n).list : [], a.isEmpty ? [] : g.scene.noteCategories()) }
-    if !notes.isEmpty { add(Group(notes.count == 1 ? "Note" : "Notes", g.sync { notes.flatMap { reading($0, kinds, g.scene, n, width: 230) } })) }
-    if !l.isEmpty { add(Group("Layout grid", l.map { ValueRow(Self.names[$0.shape.rawValue], Self.words($0)) })) } }
+    if !notes.isEmpty { add(Group("Annotations", g.sync { notes.flatMap { reading($0, kinds, g.scene, n, width: 230) } })) }
+    if !l.isEmpty { add(Group("Layout guide", l.map { ValueRow(Self.names[$0.shape.rawValue], Self.words($0)) })) } }
 
   /// The lower part of the panel: the notes on a layer first, its grids last.
   func panel(_ n: Node) {
     guard let g = editor.engine else { return }; let box = editor.extra
-    func put(_ v: NSView, at i: Int? = nil) { if let i { box.insertArrangedSubview(v, at: i) } else { box.addArrangedSubview(v) }; v.widthAnchor.constraint(equalTo: box.widthAnchor).isActive = true }
+    func put(_ v: NSView) { box.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: box.widthAnchor).isActive = true }
     let (refused, l, kinds) = g.sync { () -> (String?, [LayerNote], [NoteCategory]) in let r = g.scene.noteRefusal(n), a = r == nil ? g.scene.notes(n.index) : []; return (r, a, r == nil ? g.scene.noteCategories() : []) }
-    if g.sync({ g.scene.gridRefusal(n) }) == nil { put(gridGroup(n, g)) } else if n.p.type == "INSTANCE" || n.insideInstance && n.p.type == "FRAME", case let l = g.sync({ g.scene.grids(n).list }), !l.isEmpty { put(Group("Layout grid", l.map { ValueRow(Self.names[$0.shape.rawValue], Self.words($0)) })) }
+    if g.sync({ g.scene.gridRefusal(n) }) == nil { put(gridGroup(n, g)) } else if n.p.type == "INSTANCE" || n.insideInstance && n.p.type == "FRAME", case let l = g.sync({ g.scene.grids(n).list }), !l.isEmpty { put(Group("Layout guide", l.map { ValueRow(Self.names[$0.shape.rawValue], Self.words($0)) })) }
     guard refused == nil else { return }; if draft?.layer != n.index { draft = nil }
-    let plus = Button("", icon: "plus", .ghost, help: "Write a note on this layer") { [weak self] in self?.write(n, new: true) }
+    let plus = Button("", icon: "plus", .ghost, help: "Add annotation") { [weak self] in self?.write(n, new: true) }
     var rows: [NSView] = []; for (i, v) in l.enumerated() { rows.append(noteRow(n, i, v, kinds, g)) }; if let d = draft { rows.append(noteRow(n, nil, d.note, kinds, g)) }
-    let group = Group("Notes", rows, accessory: plus); group.spacing = 12; put(group, at: rows.isEmpty ? nil : 0) }
+    let group = Group("Annotations", rows, accessory: plus); group.spacing = 12; put(group) }
   private func column(_ v: [NSView]) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = 6; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }
-  private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 2; s.setCustomSpacing(6, after: main); return s }
+  private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 4; return s }
 
   // MARK: Notes
   /// Puts the keyboard into the note, or into a new one.
@@ -107,12 +107,12 @@ extension Extras {
     func save(_ w: LayerNote, file: String? = nil) {
       if let i { change(n, w.isEmpty ? .remove(i) : .set(i, w), file: w.isEmpty ? nil : file) }
       else if !w.isEmpty { draft = nil; change(n, .add(w), file: file) } else { draft = (n.index, w); editor.fill(n) } }
-    let kind = Dropdown(help: "What the note is about"); kind.items = ["No category"] + kinds.map(\.name); kind.index = kinds.firstIndex { $0.id != nil && $0.id == v.category }.map { $0 + 1 } ?? 0; kind.icon = "tag"
+    let kind = Dropdown(help: "Category"); kind.items = ["No category"] + kinds.map(\.name); kind.index = kinds.firstIndex { $0.id != nil && $0.id == v.category }.map { $0 + 1 } ?? 0; kind.icon = "tag"
     kind.pick = { k in var w = v; let c = k == 0 ? nil : kinds[k - 1]; w.category = c?.id
       // A file without categories gets them with the first note that uses one.
-      if let c, c.id == nil { if w.isEmpty { self.editor.say(Refusal("Write the note first, then choose what it is about")); self.editor.fill(n) } else { save(w, file: c.preset) } } else { save(w) } }
+      if let c, c.id == nil { if w.isEmpty { self.editor.say(Refusal("Write the annotation first, then choose its category")); self.editor.fill(n) } else { save(w, file: c.preset) } } else { save(w) } }
     let text = NoteField(v.text); text.commit = { s in var w = v; w.text = s; save(w) }
-    let bin = Button("", icon: "minus", .ghost, help: "Remove this note") { [weak self] in if let i { self?.change(n, .remove(i)) } else { self?.draft = nil; self?.editor.fill(n) } }
+    let bin = Button("", icon: "minus", .ghost, help: "Remove annotation") { [weak self] in if let i { self?.change(n, .remove(i)) } else { self?.draft = nil; self?.editor.fill(n) } }
     let values = g.sync { g.scene.pinned(n, v.pins) }
     var rows: [NSView] = [tools(kind, [bin]), text] + zip(v.pins, values).enumerated().map { k, p in tools(ValueRow(Scene.pinName(p.0), p.1 ?? "None"), [Button("", icon: "minus", .ghost, size: .compact, help: "Take this value off the note") { var w = v; w.pins.remove(at: k); save(w) }]) }
     var more: Button!; more = Button("Add a Value", icon: "plus", .ghost, size: .compact, help: "Pin a value of the layer to the note") { [weak self] in
@@ -124,17 +124,18 @@ extension Extras {
   static let names = ["Squares", "Columns", "Rows"]
   static func words(_ g: LayoutGrid) -> String {
     let n = { (v: CGFloat) in Field.text(Double(v)) }; if g.shape == .squares { return n(g.size) }
-    let many = g.isAuto ? "Auto" : "\(g.count)", side = g.shape == .columns ? ["left", "centre", "", "right"] : ["top", "middle", "", "bottom"]
+    let many = g.isAuto ? "Auto" : "\(g.count)", side = g.shape == .columns ? ["left", "center", "", "right"] : ["top", "center", "", "bottom"]
     return g.fit == .stretch ? "\(many), gap \(n(g.gutter))" + (g.offset == 0 ? "" : ", margin \(n(g.offset))") : "\(many) × \(n(g.size)), \(side[g.fit.rawValue])" }
   private func gridGroup(_ n: Node, _ g: Engine) -> NSView {
     let (l, style) = g.sync { let r = g.scene.grids(n); return (r.list, r.style.map(g.scene.title)) }; if open.map({ !l.indices.contains($0) }) == true { open = nil }
-    var plus: Button!; plus = Button("", icon: "plus", .ghost, help: "Add a layout grid") { [weak self] in
-      guard let self, self.editor.engine === g else { return }; let shared = g.sync { g.scene.sharedGrids() }
-      let own = [LayoutGrid.Shape.columns, .rows, .squares].map { s in MenuEntry(Self.names[s.rawValue], icon: s == .columns ? "rectangle.split.3x1" : s == .rows ? "rectangle.split.1x2" : "grid") { self.open = l.count; self.change(n, .add(LayoutGrid(s))) } }
-      MenuList.show(own + (shared.isEmpty ? [] : [.separator, .header("Shared")] + shared.map { s in MenuEntry(s.name, checked: s.name == style) { self.change(n, .follow(s.id)) } }), from: plus.bounds, in: plus) }
-    var rows = l.enumerated().map { gridRow(n, $0, $1) }
-    if let style { let t = label("Shared: " + style, 12, UI.ink); t.setContentCompressionResistancePriority(.init(1), for: .horizontal); rows.insert(tools(t, [Button("Detach", .secondary, size: .compact, help: "Give this frame a grid of its own") { [weak self] in self?.change(n, .detach) }]), at: 0) }
-    return Group("Layout grid", rows, accessory: plus) }
+    let plus = Button("", icon: "plus", .ghost, help: "Add layout guide") { [weak self] in guard let self else { return }; self.open = l.count; self.change(n, .add(LayoutGrid(.squares))) }
+    weak var held: Button?; let look = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles") { [weak self] in
+      guard let self, let look = held, self.editor.engine === g else { return }; let shared = g.sync { g.scene.sharedGrids() }
+      MenuList.show(shared.isEmpty ? [.header("This file has no guide styles")] : shared.map { s in MenuEntry(s.name, checked: s.name == style) { self.change(n, .follow(s.id)) } }, from: look.bounds, in: look) }; held = look
+    let two = NSStackView(views: [look, plus]); two.spacing = 4; var rows = l.enumerated().map { gridRow(n, $0, $1) }
+    if let style { let t = NameTag(); t.source = ColourTag(id: 0, isStyle: true, name: style, worth: "Guide style") { [weak self] in self?.change(n, .detach) }; t.sample = { UI.symbol("grid", 12, UI.dim)?.paint(in: $0) }; t.open = { _ = look.accessibilityPerformPress() }
+      rows = [Group.row(t, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in guard let self else { return }; self.editor.act { g in (try g.scene.recorded { _ = try g.scene.change(grids: n, .detach); for i in l.indices.reversed() { _ = try g.scene.change(grids: n, .remove(i)) } }, nil) } })] }
+    return Group("Layout guide", rows, accessory: two) }
   private func gridRow(_ n: Node, _ i: Int, _ g: LayoutGrid) -> NSView {
     let isOpen = open == i, c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); change(n, .set(i, w)) }
     let head = SampleRow(Self.names[g.shape.rawValue], g.shape == .squares ? Self.words(g) : g.isAuto ? "Auto" : "\(g.count)", open: isOpen, dim: !g.shown, sample: { r in
@@ -145,12 +146,12 @@ extension Extras {
     let bar = tools(head, [Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: "Show or hide") { set { $0.shown.toggle() } }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.open = nil; self?.change(n, .remove(i)) }]); guard isOpen else { return bar }
     func number(_ t: String, _ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ f: @escaping (inout LayoutGrid, CGFloat) -> Void) -> Field {
       let x = Field(t, range: range, help: help); x.value = Field.text(Double(v)); x.commit = { s in if let v = Double(s) { set { f(&$0, CGFloat(v)) } } }; x.scrubbed = { v in set { f(&$0, CGFloat(v)) } }; return x }
-    let shape = Segmented(Self.names.map { .init($0) }, index: g.shape.rawValue, help: "Kind of grid"); shape.pick = { k in set { let was = $0.shape; $0.shape = LayoutGrid.Shape(rawValue: k)!; if k == 0 { $0.fit = .start } else if was == .squares { $0.fit = .stretch }; if k > 0, $0.isAuto { $0.count = 5 } } }
+    let shape = Segmented(Self.names.map { .init($0) }, index: g.shape.rawValue, help: "Guide type"); shape.pick = { k in set { let was = $0.shape; $0.shape = LayoutGrid.Shape(rawValue: k)!; if k == 0 { $0.fit = .start } else if was == .squares { $0.fit = .stretch }; if k > 0, $0.isAuto { $0.count = 5 } } }
     let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(g.color[3] * 100)); f.alpha.toolTip = "Opacity"
     f.pick = { x in set { $0.color = Array(x.parts.prefix(3)) + [g.color[3]] } }; f.commit = { x in set { $0.color = x.parts } }; f.preview = { _ in }; f.alpha.commit = { s in if let v = Double(s) { set { $0.color[3] = CGFloat(v) / 100 } } }
     if g.shape == .squares { return column([bar, shape, number("Size", g.size, 1...10_000, "Size of a square") { $0.size = $1 }, f]) }
     let across = g.shape == .columns, count = number("Count", CGFloat(g.count), 1...1000, "How many") { $0.count = Int($1) }; if g.isAuto { count.value = ""; count.placeholder = "Auto" }
-    let fit = Dropdown(help: across ? "Where the columns are" : "Where the rows are"), order: [LayoutGrid.Fit] = [.stretch, .start, .center, .end]; fit.items = across ? ["Stretch", "Left", "Centre", "Right"] : ["Stretch", "Top", "Middle", "Bottom"]; fit.index = order.firstIndex(of: g.fit) ?? 0; fit.pick = { k in set { $0.fit = order[k] } }
+    let fit = Dropdown(help: across ? "Where the columns are" : "Where the rows are"), order: [LayoutGrid.Fit] = [.stretch, .start, .center, .end]; fit.items = across ? ["Stretch", "Left", "Center", "Right"] : ["Stretch", "Top", "Center", "Bottom"]; fit.index = order.firstIndex(of: g.fit) ?? 0; fit.pick = { k in set { $0.fit = order[k] } }
     let gap = number("Gap", g.gutter, 0...10_000, across ? "Space between columns" : "Space between rows") { $0.gutter = $1 }, size = number(across ? "Width" : "Height", g.size, 1...10_000, across ? "Width of a column" : "Height of a row") { $0.size = $1 }
     let edge = number(g.fit == .stretch ? "Margin" : "Offset", g.offset, -10_000...10_000, g.fit == .stretch ? "Space at both ends" : "Distance from the side") { $0.offset = $1 }
     let rest: [NSView] = g.fit == .stretch ? [Group.pair(edge, gap)] : g.fit == .center ? [Group.pair(size, gap)] : [Group.pair(size, gap), Group.pair(edge, NSView())]
@@ -171,11 +172,11 @@ private final class Named: NSView {
 final class NotesPanel: NSView {
   private enum Line { case head(String, Int), item(NotedLayer, LayerNote) }
   var close: () -> Void = {}, go: (NotedLayer) -> Void = { _ in }
-  private let title = label("Notes", 13, UI.ink, .semibold), total = label("", 11), box = QuickScroll(); private var shut: Button!, lines: [Line] = [], colours: [GUID: NSColor] = [:], picked: Int?
+  private let title = label("Annotations", 13, UI.ink, .semibold), total = label("", 11), box = QuickScroll(); private var shut: Button!, lines: [Line] = [], colours: [GUID: NSColor] = [:], picked: Int?
   override var isFlipped: Bool { true }
   init() {
     super.init(frame: .zero); fill(UI.panel); shut = Button("", icon: "xmark", .ghost, size: .compact, help: "Close the list") { [weak self] in self?.close() }
-    for v in [title, total, box, shut] as [NSView] { addSubview(v) }; let l = box.list; l.name = "Notes"; l.empty = "Looking for notes…"; l.rowHeight = 42; l.below = { _ in true }
+    for v in [title, total, box, shut] as [NSView] { addSubview(v) }; let l = box.list; l.name = "Annotations"; l.empty = "Looking for annotations…"; l.rowHeight = 42; l.below = { _ in true }
     l.make = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return QuickRow() }
       switch self.lines[i] { case .head(let t, let n): return QuickRow(title: t, detail: n.formatted())
       case .item(let y, let v): return QuickRow(title: v.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? v.pins.map(Scene.pinName).joined(separator: ", "), detail: y.title, swatch: v.category.flatMap { self.colours[$0] } ?? UI.accent, checked: i == self.picked) } }
@@ -189,7 +190,7 @@ final class NotesPanel: NSView {
     lines = []; colours = [:]; for k in kinds { if let i = k.id { colours[i] = k.shade } }; var k: [QuickRow.Kind] = [], n = 0
     for p in Set(l.map(\.page)).sorted() { let here = l.filter { $0.page == p }, all = here.flatMap { y in y.notes.map { (y, $0) } }; n += all.count; lines.append(.head(pages.indices.contains(p) ? pages[p] : "", all.count)); k.append(.header); for (y, v) in all { lines.append(.item(y, v)); k.append(.item) } }
     if picked.map({ $0 >= lines.count }) == true { picked = nil }
-    total.stringValue = n == 0 ? "" : "\(n.formatted()) \(n == 1 ? "note" : "notes") on \(Set(l.map(\.page)).count == 1 ? "one page" : "\(Set(l.map(\.page)).count) pages")"; box.list.empty = "There are no notes in this design."; box.list.set(k) }
+    total.stringValue = n == 0 ? "" : "\(n.formatted()) \(n == 1 ? "note" : "notes") on \(Set(l.map(\.page)).count == 1 ? "one page" : "\(Set(l.map(\.page)).count) pages")"; box.list.empty = "There are no annotations in this file."; box.list.set(k) }
   /// For tests: how much is listed, no words.
   var report: String { "\(total.stringValue) | rows \(lines.count)" }
   func item(_ n: Int) { let r = lines.indices.filter { if case .item = lines[$0] { return true }; return false }; if r.indices.contains(n) { box.list.act(r[n]) } }

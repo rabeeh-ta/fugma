@@ -48,10 +48,10 @@ extension Editor {
     return CGPoint(x: a.x + l * cos(t), y: a.y + l * sin(t)) }
   /// Handles for what is being edited: the open gradient, or else the ends of a selected line.
   func showKnobs() {
-    let k = work.knobs ?? { let k = Knobs(canvas); work.knobs = k; return k }(); k.clear()
+    hands.handles.refresh(); let k = work.knobs ?? { let k = Knobs(canvas); work.knobs = k; return k }(); k.clear()
     guard picked.count == 1, let n = canvas.selected, !n.insideInstance else { return }
     if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].type == 5 { if paints(n, o.list)[o.at].scaleMode == 0 { cropKnobs(k, n, o.list, o.at) }; return }
-    if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].isGradient { gradientKnobs(k, n, o.list, o.at) } else if n.p.type == "LINE" { lineKnobs(k, n) } else if n.p.type == "ELLIPSE" { arcKnobs(k, n) }
+    if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].isGradient { gradientKnobs(k, n, o.list, o.at) } else if blurKnobs(k, n) {} else if n.p.type == "LINE" { lineKnobs(k, n) } else if n.p.type == "ELLIPSE" { arcKnobs(k, n) }
   }
   func paints(_ n: Node, _ l: PaintList) -> [Paint] { (l == .fills ? n.p.fills : n.p.strokes) ?? [] }
 
@@ -69,7 +69,7 @@ extension Editor {
     k.lines = { let g = GradientLine(paint()); return [(page(g.from), page(g.to))] + (wide ? [(page(g.from), page(g.side))] : []) }
     k.dots = { [unowned self] in let p = paint(), g = GradientLine(p)
       return [.init(at: page(g.from), shape: .end, help: "Start"), .init(at: page(g.to), shape: .end, help: "End")] + (wide ? [.init(at: page(g.side), shape: .side, help: "Width")] : [])
-        + zip(spots(p), p.stops).enumerated().map { .init(at: $1.0, shape: .colour(NSColor($1.1.0), $0 == self.work.stop), help: "Colour") } }
+        + zip(spots(p), p.stops).enumerated().map { .init(at: $1.0, shape: .colour(NSColor($1.1.0), $0 == self.work.stop), help: "Color") } }
     k.cancel = { [unowned self] in endTrial(); showKnobs() }
     k.drag = { [unowned self] d, at, keys, done in
       // The point keeps its distance from the pointer, so a press never makes it jump.

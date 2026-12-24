@@ -17,10 +17,10 @@ func paintTest(_ zip: Archive, _ doc: FigDocument, _ scene: Scene, _ out: String
     print("none with", what); return nil }
   let box = { (n: Node) in ["FRAME", "ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE"].contains(n.p.type ?? "") }
   if let a = find("no effects", { box($0) && $0.p.effects?.isEmpty != false }) {
-    for k in EffectChange.order { try apply("add \(EffectChange.names[k]!)", [a], [.effect(.add(k))], ["effects"]) }; t.check("four effects", a.p.effects?.map(\.type) == EffectChange.order)
+    for k in EffectChange.order { try apply("add \(EffectChange.names[k]!)", [a], [.effect(.add(k))], ["effects"]) }; t.check("every kind of effect", a.p.effects?.map(\.type) == EffectChange.order)
     try apply("numbers", [a], [.effect(.offset(0, x: 3, y: nil)), .effect(.offset(0, x: nil, y: 9)), .effect(.radius(0, 21)), .effect(.spread(0, 2)), .effect(.color(0, [1, 0, 0])), .effect(.alpha(0, 0.4))], ["effects"])
     let e = a.p.effects![0]; t.check("numbers kept", e.offset == CGPoint(x: 3, y: 9) && e.radius == 21 && e.spread == 2 && e.color[0] == 1 && abs(e.color[3] - 0.4) < 1e-6)
-    try apply("hide and remove", [a], [.effect(.visible(1, false)), .effect(.remove(2))], ["effects"]); t.check("three left, one hidden", a.p.effects?.count == 3 && a.p.effects?[1].visible == false) }
+    try apply("hide and remove", [a], [.effect(.visible(1, false)), .effect(.remove(2))], ["effects"]); t.check("one fewer, one hidden", a.p.effects?.count == EffectChange.order.count - 1 && a.p.effects?[1].visible == false) }
   if let a = find("a shadow", { $0.p.effects?.contains { $0.type < 2 } == true }), let i = a.p.effects!.firstIndex(where: { $0.type < 2 }) { let was = a.p.effects!; try apply("move a real shadow", [a], [.effect(.offset(i, x: 7, y: nil))], ["effects"])
     t.check("the rest is kept", a.p.effects!.count == was.count && a.p.effects![i].color == was[i].color && a.p.effects![i].radius == was[i].radius) }
   if let a = find("a colour", { box($0) && $0.p.fills?.count == 1 && $0.p.fills![0].type == 0 }) {

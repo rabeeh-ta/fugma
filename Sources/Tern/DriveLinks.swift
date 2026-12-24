@@ -20,7 +20,7 @@ extension Driver {
     // Undo steps are told apart by events, and there are none here.
     if let v = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(v, atStart: false) }
     switch w[0] {
-    case "linkmode": h.mode.index = w[1] == "on" ? 2 : 0; h.choose(h.mode.index ?? 0); return 0.6
+    case "linkmode": h.choose(w[1] == "on" ? 2 : 0); return 0.6
     case "links":    // what is shown, and what it cost: middle and most, in milliseconds
       log += "   links: \(r.shown.count) arrows, \(r.shown.filter(\.strong).count) strong, handle \(r.handle.map { "\(Int($0.x)),\(Int($0.y))" } ?? "none"), panel \(rows(h.panel).map { "\($0.when) > \($0.to)" }); placing \(middle(r.placed)), reading step \(middle(m.steps)), panel \(String(format: "%.1f", m.filled))\n   choices: \(drops(h.panel).map { d in d.items.indices.contains(d.index) ? d.items[d.index] : "-" }), fields \(fields(h.panel).map(\.value)), switches \(toggles(h.panel).map(\.isOn))\n"
     case "linkdrag": // linkdrag layer [stay]: pulls the handle to the middle of that screen, like a person does

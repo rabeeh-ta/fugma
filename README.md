@@ -21,6 +21,6 @@ The app is written to `build/Fugma.app`. `release/package.sh` turns it into the 
 
 ## Status
 
-[PROGRESS.md](PROGRESS.md) lists what is done and what is being worked on, [BACKLOG.md](BACKLOG.md) the full list.
+[STATUS.md](STATUS.md) says what is done, what is half done and what comes next. Working on it with Claude: open the folder and say "Read STATUS.md and continue from there."
 
 Fugma is a personal project. It isn't made by, or connected to, Figma.

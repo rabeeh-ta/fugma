@@ -57,7 +57,7 @@ extension Scene {
     let s = try recorded { _ = try step { s in try fitted(p, s) {
       let (name, axes, rows) = named(l.map { title($0.index) }), down = p.toPage.inverted(), r = l.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.toPage.concatenating(down))) }.insetBy(dx: -pad, dy: -pad)
       guard r.width.isFinite, r.height.isFinite, r.minX.isFinite, r.minY.isFinite else { throw Refusal(message: "These components have no size, so they can't be combined") }
-      let id = fresh(), home = heads[p.index].guid, all = kids[home] ?? [], key = orders(all, (all.firstIndex(of: front.index) ?? all.count - 1) + 1, 1)[0], type = try typeID("FRAME"), one = encoded(1.0 as CGFloat), five = encoded(5.0 as CGFloat), version = encoded(text: Self.name(fresh()))
+      let id = fresh(), home = holder(p), all = kids[home] ?? [], key = orders(all, (all.firstIndex(of: front.index) ?? all.count - 1) + 1, 1)[0], type = try typeID("FRAME"), one = encoded(1.0 as CGFloat), five = encoded(5.0 as CGFloat), version = encoded(text: Self.name(fresh()))
       let line = try rewrite("Paint", Data([0]), ["type": Data([0]), "color": encoded(0.541176, 0.219608, 0.960784, 1), "opacity": one, "visible": Data([1]), "blendMode": Data([1])])
       // The same fields a set has in files made elsewhere.
       let b = try rewrite("NodeChange", Data([0]), (["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(home, key), "type": encoded(type), "name": encoded(text: name), "isPublishable": Data([1]), "version": version, "userFacingVersion": version, "isStateGroup": Data([1]), "visible": Data([1]), "opacity": one,
@@ -117,8 +117,8 @@ extension Scene {
 
   // MARK: Changing
 
-  private func rework(_ n: Node, _ f: (inout Grid) throws -> [String: String]) throws -> Step {
-    let set = try among(n); return try step { s in var g = try grid(set.index); let r = try f(&g); if g.doubled { throw Refusal(message: "Two variants would be the same") }; try write(g, set, s, renamed: r) } }
+  func rework(_ n: Node, _ f: (inout Grid) throws -> [String: String]) throws -> Step {
+    let set = try among(n); return try step { s in var g = try grid(set.index); let had = g.doubled, r = try f(&g); if g.doubled, !had { throw Refusal(message: "Two variants would be the same") }; try write(g, set, s, renamed: r) } }
   private func named(_ s: String, _ what: String) throws -> String { let n = Self.plainName(s); guard !n.isEmpty else { throw Refusal(message: "\(what) needs a name") }; return n }
   /// The properties of a set, or of the set around a variant, and the values this variant has.
   public func variantGrid(_ n: Node) -> [VariantAxis] { guard let set = try? among(n), let g = try? grid(set.index) else { return [] }; let row = g.variants.first { $0.index == n.index }?.values; return g.axes.indices.map { VariantAxis(name: g.axes[$0].name, values: g.axes[$0].values, now: row?[$0] ?? "") } }

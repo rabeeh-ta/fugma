@@ -28,7 +28,6 @@ extension Driver {
     case "called": log += "   " + c.selection.map { $0.p.name ?? "" }.joined(separator: ", ") + "\n"      // only for designs made for tests
     case "keepexports": editor.shareOut.keep(w[1] == "on")
     case "exportpage": guard let p = c.page else { break }; let to = URL(fileURLWithPath: rest(1)); h.beside("exports", { g, pause in g.scene.exportable(on: p, pause) }) { [weak self] l in self?.log += "   \(l.count) layers with settings\n"; self?.editor.shareOut.run(l, to: to) }; return 2
-    case "contrast": let r = editor.extra.arrangedSubviews.compactMap { ($0 as? Group)?.arrangedSubviews.compactMap { $0 as? ContrastRow }.first }.first; log += "   contrast: \(r?.accessibilityValue() as? String ?? "no row"), " + String(format: "%.0f ms\n", h.times["contrast"] ?? -1)
     case "wires": h.flipWires(); return 1
     default: return nil }
     return 0.3

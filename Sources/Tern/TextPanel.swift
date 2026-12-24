@@ -8,17 +8,23 @@ final class TextPanel: NSStackView {
   static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 16; s.color = [0.1, 0.1, 0.1, 1]; return s }()
   private static var families: [String] = [], loading = false
 
-  private weak var editor: Editor?; private let node: Node?; private var model: TextModel, range: Range<Int>?
-  private let family = Dropdown(help: "Font"), style = Dropdown(help: "Weight and style"), size = Field(icon: "textformat.size", range: 1...2000, help: "Font size")
+  private(set) weak var editor: Editor?; private let node: Node?; private(set) var model: TextModel, range: Range<Int>?
+  private let family = Dropdown(help: "Font"), style = Dropdown(help: "Font weight"), size = Field(icon: "textformat.size", range: 1...2000, help: "Font size")
   private let line = Field(icon: "arrow.up.and.down.text.horizontal", numeric: false, help: "Line height"), tracking = Field(icon: "arrow.left.and.right.text.vertical", numeric: false, help: "Letter spacing")
-  private let across = Segmented([.init(icon: "text.alignleft", help: "Left"), .init(icon: "text.aligncenter", help: "Centre"), .init(icon: "text.alignright", help: "Right"), .init(icon: "text.justify", help: "Justified")], help: "Text alignment")
-  private let down = Segmented([.init(icon: "arrow.up.to.line", help: "Top"), .init(icon: "arrow.up.and.down", help: "Middle"), .init(icon: "arrow.down.to.line", help: "Bottom")], help: "Vertical alignment")
-  private let box = Segmented([.init("Fit text", help: "The layer is as wide as its text"), .init("Set width", help: "Text wraps; the height follows"), .init("Set size", help: "Width and height stay as they are")], help: "Layer size")
+  private let across = Segmented([.init(icon: "text.alignleft", help: "Text align left"), .init(icon: "text.aligncenter", help: "Text align center"), .init(icon: "text.alignright", help: "Text align right")], help: "Horizontal alignment")
+  private let down = Segmented([.init(icon: "arrow.up.to.line", help: "Align top"), .init(icon: "arrow.up.and.down", help: "Align middle"), .init(icon: "arrow.down.to.line", help: "Align bottom")], help: "Vertical alignment")
+  /// How the layer gets its size. It stands in Layout.
+  let box = Segmented([.init(icon: "arrow.left.and.right", help: "Auto width"), .init(icon: "arrow.up.and.down", help: "Auto height"), .init(icon: "square", help: "Fixed size")], help: "Resizing")
+  /// The row of a shared style in place of font, size and spacing, and its own settings under everything.
+  private let worn = Shelf(), below = NSStackView(); private var plainRows: [NSView] = [], gear: Button!
+  private static var isOpen = false
   private let color = ColorField()
   private var styles: [String] = []
 
   /// Set when a shared style is edited here: its changes go there.
-  private let instead: ((TextChange) -> Void)?; private var tools: TextTools?
+  private let instead: ((TextChange) -> Void)?; private var tools: TextTools?, room: TextRoom?
+  /// The layers a key works on, or nil when their text can't be changed.
+  var targets: [Node]? { guard instead == nil, model.missingFonts.isEmpty, model.untouchable == nil, crowd.allSatisfy({ $0.model.missingFonts.isEmpty && $0.model.untouchable == nil }) else { return nil }; return crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node) }
   /// Several texts are selected: every change goes to all of them.
   private var crowd: [(node: Node, model: TextModel)] = []
   init(_ e: Editor, _ n: Node?, _ m: TextModel, instead: ((TextChange) -> Void)? = nil, crowd: [(node: Node, model: TextModel)] = []) {
@@ -28,18 +34,23 @@ final class TextPanel: NSStackView {
     if let why { rows.append(Self.words(why + ".")) }
     else if !missing.isEmpty {
       rows.append(Self.words((missing.count == 1 ? "\(missing[0]) isn't on this Mac." : missing.joined(separator: ", ") + " aren't on this Mac.") + " Add the font or choose another to edit this text."))
-      let pick = Button("Choose Font", .secondary, help: "Use another font instead") { [weak self] in self?.replace() }, add = Button("Add Font File…", .secondary, help: "Use a font file you have") { [weak self] in self?.addFont() }
-      rows.append(Group.pair(add, pick)) }
-    rows += [family, Group.pair(style, size), Group.pair(line, tracking), across, Group.pair(down, NSView()), box, color]
-    if instead != nil { rows.removeAll { [across, box, color].contains($0) || $0 === down.superview } }
-    let g = Group(instead == nil ? "Text" : "Type", rows); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-    if crowd.isEmpty { let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
+      let pick = Button("Choose font", .secondary, help: "Use another font instead") { [weak self] in self?.replace() }, add = Button("Add font file…", .secondary, help: "Use a font file you have") { [weak self] in self?.addFont() }
+      rows.append(Group.pair(add, pick)); let first = m.used.first { $0.missing }?.family ?? ""
+      rows.append(Button("Replace in whole file…", .secondary, help: "Use another font everywhere this one is used") { [weak e] in e?.replaceFont(first) }) }
+    let two = Group.pair(style, size); plainRows = [family, two, Captioned("Line height", "Letter spacing", row: Group.pair(line, tracking))]
+    gear = Button("", icon: "slider.horizontal.3", .ghost, help: "Type settings") { [weak self] in Self.isOpen.toggle(); self?.unfold() }
+    rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear)), color] : [])
+    let g = Group("Typography", rows, accessory: instead == nil ? e.styling(.text, nil) : nil); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    if crowd.isEmpty { let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+      let q = TextRoom(on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; room = q; addArrangedSubview(q); q.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
+    below.orientation = .vertical; below.spacing = 0; addArrangedSubview(below); below.widthAnchor.constraint(equalTo: widthAnchor).isActive = true; wear(); unfold()
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
     if instead == nil { size.codes = Bound.fontSize; line.codes = Bound.line; tracking.codes = Bound.spacing }
     line.placeholder = "Auto"; line.commit = { [weak self] in self?.setLine($0) }; tracking.commit = { [weak self] in self?.setSpacing($0) }
     line.options = { [weak self] in [MenuEntry("Auto") { self?.change(.line(.init(100, 2))) }] + [100, 120, 140, 150, 160].map { v in MenuEntry("\(v)%") { self?.change(.line(.init(CGFloat(v) / 100, 0))) } } }
+    family.custom = { [weak self, weak e] in guard let self, let e else { return [] }; FontList.look(e); let l = model.looks(range); return FontList.entries(Self.families, now: l.allSatisfy { $0.family == l[0].family } ? l[0].family : nil, file: FontList.inFile(e)) { [weak self] in self?.change(.font($0, nil)) } }
     family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }
     style.pick = { [weak self] in guard let self, self.styles.indices.contains($0), let f = self.model.looks(self.range).first?.family else { return }; self.change(.font(f, self.styles[$0])) }
     across.pick = { [weak self] in self?.change(.alignH($0)) }; down.pick = { [weak self] in self?.change(.alignV($0)) }; box.pick = { [weak self] in self?.change(.autoSize([1, 2, 0][$0])) }
@@ -51,7 +62,13 @@ final class TextPanel: NSStackView {
     show(m, nil); Self.warm { [weak self] in guard let self else { return }; self.show(self.model, self.range) }
   }
   required init?(coder: NSCoder) { nil }
-  private static func words(_ s: String) -> NSTextField { let l = label(s, 12); l.maximumNumberOfLines = 0; l.lineBreakMode = .byWordWrapping; l.preferredMaxLayoutWidth = 230; return l }
+  /// Lists, links, letter case, paragraphs and what the font offers come behind the button at the end of the alignment row.
+  private func unfold() { let on = Self.isOpen || instead != nil; gear.chosen = on; tools?.isHidden = !on; room?.isHidden = !on; if crowd.isEmpty == false { gear.isEnabled = false } }
+  /// A shared style takes the place of the fields it decides.
+  private func wear() {
+    guard instead == nil else { return }; let l = editor?.stylePanel?.rows(.text); worn.fill(l ?? []); for v in plainRows { v.isHidden = l != nil }
+    below.arrangedSubviews.forEach { $0.removeFromSuperview() }; if l != nil, let v = editor?.stylePanel?.under() { below.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: below.widthAnchor).isActive = true } }
+  private static func words(_ s: String) -> NSTextField { let l = label(s, 12); l.maximumNumberOfLines = 0; l.lineBreakMode = .byWordWrapping; l.preferredMaxLayoutWidth = 180; return l }
   /// The list of fonts takes a moment to read, so it is read once, away from the main thread.
   static func warm(_ done: @escaping () -> Void) {
     guard families.isEmpty, !loading else { return }; loading = true
@@ -72,13 +89,13 @@ final class TextPanel: NSStackView {
     if !crowd.isEmpty { style.isEnabled = style.isEnabled && one(\.family) }     // a weight belongs to one font
     func set(_ f: Field, _ v: String, _ same: Bool) { if same { f.value = v } else { f.isMixed = true } }
     set(size, Field.text(Double(s.size)), one(\.size)); set(line, Self.lineText(s.line), one(\.line)); set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
-    across.index = min(m.alignH, 3); down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
+    across.index = m.alignH < 3 ? m.alignH : nil; down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
     func differ(_ f: (TextModel) -> Int) -> Bool { crowd.contains { f($0.model) != f(m) } }
     if differ(\.alignH) { across.index = nil }; if differ(\.alignV) { down.index = nil }; if differ(\.autoSize) { box.index = nil }
     // The Fill section below colours the whole layer. This row is for letters of their own colour.
     let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !crowd.isEmpty || !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
     if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
-    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); if at != nil { editor?.stylePanel?.typing(m, range) }
+    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); room?.show(m, range); if at != nil, editor?.stylePanel?.typing(m, range) == true { wear() }
   }
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
   /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.
@@ -123,15 +140,15 @@ enum FontChoice {
     let title = label(names.count == 1 ? "\(names[0]) isn't on this Mac" : "Some fonts aren't on this Mac", 13, UI.ink, .semibold)
     let words = label((names.count == 1 ? "" : names.joined(separator: ", ") + ". ") + "Add the font file, or choose another font for this text. Nothing changes until you do.", 12)
     title.lineBreakMode = .byWordWrapping; title.maximumNumberOfLines = 2; title.preferredMaxLayoutWidth = w - 32; words.maximumNumberOfLines = 0; words.lineBreakMode = .byWordWrapping; words.preferredMaxLayoutWidth = w - 32
-    let add = Button("Add Font File…", .secondary, help: "Use a font file you have") { Popup.current?.close(); FontChoice.add(e) { then(nil) } }
-    let pick = Button("Choose Font", .primary, help: "Use another font instead") { Popup.current?.close(); DispatchQueue.main.async { list(from: r, in: v) { then($0) } } }
+    let add = Button("Add font file…", .secondary, help: "Use a font file you have") { Popup.current?.close(); FontChoice.add(e) { then(nil) } }
+    let pick = Button("Choose font", .primary, help: "Use another font instead") { Popup.current?.close(); DispatchQueue.main.async { list(from: r, in: v) { then($0) } } }
     let row = NSStackView(views: [add, pick]); row.spacing = 8
     for x in [title, words, row] as [NSView] { body.addArrangedSubview(x) }
     body.orientation = .vertical; body.alignment = .leading; body.spacing = 6; body.setCustomSpacing(14, after: words); body.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
     body.widthAnchor.constraint(equalToConstant: w).isActive = true; body.frame.size = body.fittingSize
     Popup.show(body, from: r, in: v, focus: pick)
   }
-  static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(Fonts.families.map { f in MenuEntry(f) { then(f) } }, from: r, in: v, search: true) }
+  static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(FontList.entries(Fonts.families, now: nil, file: [], then), from: r, in: v, search: true) }
   static func add(_ e: Editor, then: @escaping () -> Void) {
     let p = NSOpenPanel(); p.allowedContentTypes = [.font]; p.allowsMultipleSelection = true; p.message = "Choose font files to use in \(appName)"; p.prompt = "Add"
     guard p.ask() == .OK, let root = e.root else { return }

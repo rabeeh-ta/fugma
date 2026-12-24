@@ -1,0 +1,65 @@
+import AppKit
+import FigCodec
+
+/// Turning by hand: just outside a corner of the selection. And the pointer's shape over sides and corners.
+extension Arranger {
+  /// The corner a point lies just outside of. Nothing on something so small that it could not be told from its neighbours.
+  func corner(outside f: CGRect, _ p: CGPoint) -> CGPoint? {
+    let r = canvas.screen(f), q = canvas.screen(CGRect(origin: p, size: .zero)).origin; guard !r.insetBy(dx: -4, dy: -4).contains(q), r.width > 20, r.height > 20 else { return nil }
+    return [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: 1, y: 1)].first { let d = hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y); return d >= 7 && d < 20 } }
+  func canTurn() -> Bool {
+    guard !scaling, !canvas.inspecting, let s = canvas.engine?.scene, !canvas.selection.isEmpty else { return false }
+    return canvas.selection.allSatisfy { $0.isLoose && $0.p.type != "SECTION" && $0.p.type != "LINE" && s.hindrance($0) == nil && !s.seated($0) } }
+  func turn(_ p: CGPoint, _ steps: Bool) {
+    let c = CGPoint(x: around.midX, y: around.midY); var a = atan2(p.y - c.y, p.x - c.x) - atan2(from.y - c.y, from.x - c.x); if a > .pi { a -= 2 * .pi } else if a < -.pi { a += 2 * .pi }
+    let one: CGFloat = steps ? 15 : 1; a = (a * 180 / .pi / one).rounded() * one * .pi / 180; guard a != turnedBy else { return }; turnedBy = a; onTurn(a, around, false) }
+  func turnDone() { onTurn(turnedBy == 0 ? nil : turnedBy, around, true) }
+
+  /// The pointer shows what a press would do. Changes only when it comes over something else.
+  func cursor(_ p: CGPoint, _ q: NSPoint) {
+    var kind = 0; if canvas.selection.count <= 20, let f = canvas.selectionFrame, canvas.screen(f).insetBy(dx: -22, dy: -22).contains(q) {
+      if canvas.selection.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) { kind = 1 + Int(g.x * 2) + Int(g.y * 2) * 3 } else if corner(outside: f, p) != nil, canTurn() { kind = 20 } }
+    guard kind != pointing else { return }; pointing = kind; Self.cursor(kind).set() }
+  private static let turning: NSCursor = {
+    let c = NSImage.SymbolConfiguration(pointSize: 14, weight: .bold); guard let i = NSImage(systemSymbolName: "arrow.trianglehead.2.clockwise.rotate.90", accessibilityDescription: nil) ?? NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil), let s = i.withSymbolConfiguration(c) else { return .crosshair }
+    let z = NSSize(width: 22, height: 22), im = NSImage(size: z, flipped: false) { r in let q = NSRect(x: (z.width - s.size.width) / 2, y: (z.height - s.size.height) / 2, width: s.size.width, height: s.size.height); NSColor.white.withAlphaComponent(0.85).setFill(); NSBezierPath(ovalIn: r).fill(); s.draw(in: q); return true }
+    return NSCursor(image: im, hotSpot: NSPoint(x: 11, y: 11)) }()
+  private static func cursor(_ k: Int) -> NSCursor {
+    if k == 0 { return .arrow }; if k == 20 { return turning }; let x = (k - 1) % 3, y = (k - 1) / 3
+    if #available(macOS 15, *) { let at: [NSCursor.FrameResizePosition] = [.topLeft, .top, .topRight, .left, .left, .right, .bottomLeft, .bottom, .bottomRight]; return .frameResize(position: at[k - 1], directions: .all) }
+    return x == 1 ? .resizeUpDown : y == 1 ? .resizeLeftRight : .crosshair }
+}
+
+extension Editor {
+  func wireTurning() {
+    layers.pointing.onAim = { [weak self] new, old in guard let c = self?.canvas, new != nil || c.hovered === old else { return }; c.hover(new) }; layers.pointing.onCanvas = { [weak self] in self?.canvas.aimAgain() }
+    canvas.onJump = { [weak self] in self?.leaving() }; canvas.onSide = { [weak self] in self?.travel($0) }
+    canvas.arranger.onTurn = { [weak self] a, f, done in guard let self else { return }; let l = picked; guard let a else { hands.stop(); canvas.drawSelection(); return }
+      let go = { (g: Engine) throws -> Step in try g.scene.change(g.scene.turned(l, by: a, about: CGPoint(x: f.midX, y: f.midY))) }
+      if done { act { g in (try go(g), nil) } } else { hands.attempt(l, go); fields["Rotation"]!.value = l.count == 1 ? Field.text(angle(l[0].p.transform ?? .identity)) : "" } } }
+
+  /// The picture and the word for a kind of layer in lists.
+  static func look(_ n: Node) -> (String, String) {
+    if n.p.mask == true { return ("circle.lefthalf.filled", "Mask") }; if n.isGroup { return ("rectangle.on.rectangle.square", "Group") }
+    if n.p.type == "FRAME" { switch n.p.stack ?? 0 { case 1: return ("rectangle.split.3x1", "Frame, layers across"); case 2: return ("rectangle.split.1x2", "Frame, layers down"); case 3: return ("square.grid.2x2", "Frame"); default: return ("square.dashed", "Frame") } }
+    if n.p.fills?.contains(where: { $0.type == 5 && $0.visible }) == true, !n.hasChildren, n.p.type != "TEXT" { return ("photo", "Image") }
+    return ["TEXT": ("character", "Text"), "INSTANCE": ("shippingbox", "Instance"), "SYMBOL": ("shippingbox.fill", "Component"), "SECTION": ("rectangle.dashed", "Section"), "ELLIPSE": ("circle", "Ellipse"), "VECTOR": ("scribble", "Vector"), "LINE": ("line.diagonal", "Line"), "STAR": ("star", "Star"), "REGULAR_POLYGON": ("triangle", "Polygon"), "BOOLEAN_OPERATION": ("square.on.square", "Boolean group")][n.p.type ?? ""] ?? ("square", "Shape") }
+  static func icon(_ n: Node) -> String { look(n).0 }
+
+  /// Makes one layer around others and gives it the next free name of its kind. A frame that was there already keeps its own.
+  func numbered(_ base: String, _ f: () throws -> (Step, Node)) throws -> (Step, [Node]?) {
+    guard let g = engine, let page = canvas.page else { let r = try f(); return (r.0, [r.1]) }; let name = g.scene.numbered(base, near: page), had = Set(picked.map(\.index)); var n: Node!
+    let s = try g.scene.recorded { n = try f().1; if !had.contains(n.index), n.p.name == base { try g.scene.edit(n, .rename(name)) } }; return (s, [n]) }
+
+  /// More ways to paste and to select, in the menu of a layer.
+  func handMenu(_ m: NSMenu, _ own: Bool) {
+    hands.press(); func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = [.command, .shift], on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
+    let layers = Clip.ready != nil; item("Paste here", #selector(pasteHere), on: canPaste); item("Paste over selection", #selector(pasteOnTop), "v", on: own && layers); item("Paste to replace", #selector(pasteInstead), "r", on: own && layers)
+    m.addItem(.separator()); item("Select layer…", #selector(chooseUnder)); if picked.count > 1 { item("Tidy up", #selector(tidyPicked), "t", [.control, .option], on: own) } }
+  /// Pastes with the middle where the pointer was when the menu opened.
+  @objc func pasteHere() {
+    guard let g = engine, let page = canvas.page, let q = hands.pressed else { paste(nil); return }; let at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); guard let c = Clip.ready else { if !pasteWords(svg: Outside.has(Share.board), at: at) { paste(nil) }; return }; let here = c.engine === g
+    let p = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); var into = canvas.container(p) ?? page
+    act { g in while g.scene.obstacle(into: into) != nil || here && c.copied.isFrom(into), let up = into.parent { into = up }
+      let t = CGAffineTransform(translationX: (p.x - c.box.midX).rounded(), y: (p.y - c.box.midY).rounded()), r = here ? try g.scene.paste(c.copied, into: into, above: nil) { $0.concatenating(t) } : try g.scene.paste(c.contents(), into: into, above: nil, g.archive) { $0.concatenating(t) }; return (r.0, r.1) } }
+}

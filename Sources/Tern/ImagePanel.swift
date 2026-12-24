@@ -34,26 +34,22 @@ final class AdjustRow: DragControl {
 
 extension Editor {
   static let modes = [(2, "Fill"), (1, "Fit"), (0, "Crop"), (3, "Tile")], adjusting = [(4, "Exposure"), (8, "Contrast"), (7, "Saturation"), (6, "Temperature"), (0, "Tint"), (2, "Highlights"), (1, "Shadows")]
-  /// A picture fill. It opens to show how the picture sits in the layer and how it is adjusted.
-  func pictureRow(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint, _ end: [NSView]) -> NSView {
-    let open = work.open.map { $0.list == list && $0.at == i } ?? false; var head: SampleRow!
-    head = SampleRow("Image", Self.modes.first { $0.0 == p.scaleMode }?.1 ?? "", open: open, dim: !p.visible, sample: { [weak self] r in
-      let o = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4); UI.raised.setFill(); o.fill()
-      if let h = p.image, let a = self?.engine?.archive, let im = FillThumbs.get(h, a, { [weak head] in head?.needsDisplay = true }) { NSGraphicsContext.saveGraphicsState(); o.addClip(); let k = max(r.width / im.size.width, r.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
-        im.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); NSGraphicsContext.restoreGraphicsState() }
-      UI.lineHover.setStroke(); o.lineWidth = 1; o.stroke() }) { [weak self] in guard let self else { return }; work.open = open ? nil : (list, i); rebuild() }
+  func pictureSample(_ p: Paint, _ r: NSRect, _ ready: @escaping () -> Void) {
+    let o = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4); UI.raised.setFill(); o.fill(); if p.type == 8 { UI.symbol("square.grid.3x3.fill", 11, UI.dim)?.paint(in: r) }
+    if let h = p.image, let a = engine?.archive, let im = FillThumbs.get(h, a, ready) { NSGraphicsContext.saveGraphicsState(); o.addClip(); let k = max(r.width / im.size.width, r.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
+      im.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); NSGraphicsContext.restoreGraphicsState() }
+    UI.lineHover.setStroke(); o.lineWidth = 1; o.stroke() }
+  /// How a picture sits in the layer and how it is adjusted, for the picker.
+  func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> [NSView] {
     func edit(_ c: PictureChange) -> Edit { .look(.picture(list, i, c)) }
-    let fade = amount("", p.opacity * 100, 0...100, "Opacity", suffix: "%") { .paint(list, .opacity(i, $0 / 100)) }; fade.widthAnchor.constraint(equalToConstant: 58).isActive = true
-    head.setContentHuggingPriority(.init(1), for: .horizontal); let bar = NSStackView(views: [head, fade] + end); bar.distribution = .fill; bar.spacing = 2; bar.setCustomSpacing(6, after: head); bar.setCustomSpacing(6, after: fade)
-    guard open else { return bar }
-    let how = Dropdown(help: "How the picture sits in the layer"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in self?.apply(n, edit(.mode(Self.modes[k].0))) }
-    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, other = Button("", icon: "photo.on.rectangle", .ghost, help: "Choose another picture") { [weak self] in self?.choosePicture(n, list, i) }
-    how.setContentHuggingPriority(.init(1), for: .horizontal); let line = NSStackView(views: [how, turn, other]); line.distribution = .fill; line.spacing = 2; line.setCustomSpacing(6, after: how); var rows: [NSView] = [bar, line]
+    let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in self?.apply(n, edit(.mode(Self.modes[k].0))) }
+    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, other = Button("", icon: "photo.on.rectangle", .ghost, help: "Replace image") { [weak self] in self?.choosePicture(n, list, i) }
+    how.setContentHuggingPriority(.init(1), for: .horizontal); let line = NSStackView(views: [how, turn, other]); line.distribution = .fill; line.spacing = 2; line.setCustomSpacing(6, after: how); var rows: [NSView] = [line]
     if p.scaleMode == 3 { rows.append(amount(icon: "square.grid.2x2", p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }) }
     if p.scaleMode == 0, picked.count == 1, !n.insideInstance { let t = label("Drag the dots on the canvas to crop", 11); rows.append(t) }
     // Contrast is written as at most 0.3; more changes nothing.
     for (k, name) in Self.adjusting { let full: CGFloat = k == 8 ? 0.3 : 1, a = AdjustRow(name, min(max(CGFloat(p.adjust?[k] ?? 0) / full, -1), 1)); a.preview = { [weak self] v in self?.tryOut(n, [edit(.adjust(k, v * full))]) }; a.commit = { [weak self] v in self?.apply(n, edit(.adjust(k, v * full))) }; rows.append(a) }
-    let s = NSStackView(views: rows); s.orientation = .vertical; s.alignment = .leading; s.spacing = 8; for x in rows { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; for a in rows where a is AdjustRow { s.setCustomSpacing(2, after: a) }; return s
+    return rows
   }
   /// The corners of the whole picture, also where it reaches outside the layer, and its middle.
   func cropKnobs(_ k: Knobs, _ n: Node, _ list: PaintList, _ i: Int) {

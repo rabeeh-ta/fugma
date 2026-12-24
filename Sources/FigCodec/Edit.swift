@@ -8,7 +8,9 @@ public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(
   /// Another kind of paint, the colours along a gradient, and where the gradient runs.
   case kind(Int, Int), stops(Int, [([CGFloat], CGFloat)]), transform(Int, CGAffineTransform)
   /// Lets a variable decide a colour, or one of the colours along a gradient. nil lets go of it.
-  case follow(Int, GUID?), followStop(Int, Int, GUID?) }
+  case follow(Int, GUID?), followStop(Int, Int, GUID?)
+  /// How it mixes with what is under it, see `Blend`, and the settings of a repeated layer.
+  case blend(Int, Int), pattern(Int, PatternChange) }
 public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props; let home: Int; let host: Node? }
 
 struct Writer {
@@ -71,7 +73,7 @@ extension Scene {
     doc.edits[i] = d; cache[i] = fresh; tables[i] = nil; reshaped[i] = nil
   }
   @discardableResult public func edit(_ n: Node, _ e: Edit) throws -> Snapshot {
-    if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in a component copy can't be changed yet"); default: break } }
+    if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in an instance can't be changed yet"); default: break } }
     if let r = recorder { note(n, r) }
     let old = state(n)
     if try shaped(n, e) { return old }
@@ -102,7 +104,7 @@ extension Scene {
     case .strokeWeight(let v):
       let r = max(v, 0); w.float(r)
       try put(n, ["strokeWeight": w.d, "borderStrokeWeightsIndependent": Data([0]), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
-      n.p.strokeWeight = r; n.p.sided = false; n.p.fillGeo = nil; n.p.strokeGeo = nil
+      n.p.strokeWeight = r; n.p.sided = false; n.p.fillGeo = nil; n.p.strokeGeo = nil; try centre(n)
       if n.p.type == "LINE" { try redraw(line: n) }
     case .paint(let list, let change):
       var raw = try rawPaints(n, list)
@@ -115,6 +117,8 @@ extension Scene {
       case .color(let i, let v): var c = Writer(); for x in [v[0], v[1], v[2], 1] { c.float(x) }; try edit(i, ["color": c.d, "colorVar": nil as Data?, "authoredColor": nil as Data?])
       case .opacity(let i, let v): var o = Writer(); o.float(min(max(v, 0), 1)); try edit(i, ["opacity": o.d, "authoredColor": nil as Data?])
       case .visible(let i, let v): try edit(i, ["visible": Data([v ? 1 : 0])])
+      case .blend(let i, let v): try edit(i, ["blendMode": encoded(min(max(v, 1), 18))])
+      case .pattern(let i, let c): let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []; guard shown.indices.contains(i) else { throw FigError.truncated }; try edit(i, woven(shown[i], c, n).filter { knows("Paint", $0.key) })
       case .follow(let i, let g), .followStop(let i, _, let g):
         let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []; guard shown.indices.contains(i), raw.indices.contains(i) else { throw FigError.truncated }
         if case .followStop(_, let k, _) = change { try edit(i, tinted(stop: k, g, raw[i], shown[i], n).filter { knows("Paint", $0.key) }) } else { try edit(i, tinted(g, shown[i], n)) }
@@ -184,7 +188,9 @@ extension Scene {
           var top = first ?? Data(); top.replaceSubrange(top.startIndex + s.lengthAt..<top.startIndex + s.lengthAt + 4, with: n); sum.add(top); sum.add(rest)
           try file.seek(toOffset: UInt64(at)); try file.write(contentsOf: head()); try file.seek(toOffset: UInt64(written))
         } else { let drawn = own && name == "thumbnail.png" ? cover : nil
-          let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try drawn ?? (bare && name == "thumbnail.png" ? Blank.picture : src.view(name) ?? Data()); size = body.count; if drawn == nil, let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
+          // A sum worked out ahead belongs to what the file had before. What is written anew gets its own, or other programs find the file damaged.
+          let fresh = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : drawn ?? (bare && name == "thumbnail.png" ? Blank.picture : nil)
+          let body = try fresh ?? src.view(name) ?? Data(); size = body.count; if fresh == nil, let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }

@@ -17,6 +17,10 @@ public enum LookChange {
   case sides([CGFloat?])
   /// The picture in one of the paints. One past the last paint adds a new one.
   case picture(PaintList, Int, PictureChange)
+  /// Locked layers can't be picked or moved on the canvas.
+  case pinned(Bool)
+  /// How the layer mixes with what is behind it: 0 lets its contents mix by themselves, the others as in `Blend`.
+  case blend(Int)
 }
 
 extension Node {
@@ -40,11 +44,13 @@ extension Scene {
   /// Refuses changes inside scaled copies, where the file keeps lengths in the component's own measure.
   func plainScaled(_ n: Node) throws {
     guard n.insideInstance || n.p.type == "INSTANCE" else { return }
-    var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "This can't be changed in a scaled copy yet") }; k = c.insideInstance ? c.nearest : nil } }
+    var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "This can't be changed in a scaled instance yet") }; k = c.insideInstance ? c.nearest : nil } }
 
   func change(_ n: Node, _ c: LookChange) throws {
     let bare: [String: Data?] = ["fillGeometry": nil, "strokeGeometry": nil]
     switch c {
+    case .pinned(let on): if n.insideInstance { throw Refusal.instance }; try patch(n.index, ["locked": on ? Data([1]) : nil as Data?]); n.p.pinned = on
+    case .blend(let v): let v = min(max(v, 0), 18); try put(n, ["blendMode": encoded(v)]); n.p.blend = v
     case .locked(let on):
       if n.insideInstance { throw Refusal.instance }; guard let z = n.p.size, z.width > 0, z.height > 0 else { throw Refusal(message: "This layer has no proportions to keep") }
       try write(flow: ["targetAspectRatio": on ? try rewrite("OptionalVector", Data([0]), ["value": encoded(z.width, z.height)]) : nil as Data?, "proportionsConstrained": nil as Data?], n)
@@ -52,13 +58,13 @@ extension Scene {
       guard n.isBox, n.p.type != "ELLIPSE" else { throw Refusal(message: "This layer has no corners to smooth") }
       let v = min(max(v, 0), 1); try put(n, bare.merging(["cornerSmoothing": encoded(v)]) { $1 }); n.p.smoothing = Float(v); n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .dash(let d):
-      if n.p.type == "LINE" { if n.insideInstance { throw Refusal(message: "Lines in a component copy can't be changed yet") }; return try change(n, LineChange.dash(d)) }
+      if n.p.type == "LINE" { if n.insideInstance { throw Refusal(message: "Lines in an instance can't be changed yet") }; return try change(n, LineChange.dash(d)) }
       guard n.isBox else { throw Refusal(message: "Only boxes, circles and lines can have dashes for now") }; try plainScaled(n)
       let d = d.map { max($0, 0) }, on = d.contains { $0 > 0 }
       // Inside a copy an empty pattern has to be spelled out, or the component's own would show.
-      try put(n, bare.merging(["dashPattern": on ? encoded(list: d.map { encoded($0) }) : n.insideInstance || n.p.type == "INSTANCE" ? encoded(0) : nil as Data?]) { $1 }); n.p.dash = on ? d : nil; n.p.fillGeo = nil; n.p.strokeGeo = nil
+      try put(n, bare.merging(["dashPattern": on ? encoded(list: d.map { encoded($0) }) : n.insideInstance || n.p.type == "INSTANCE" ? encoded(0) : nil as Data?]) { $1 }); n.p.dash = on ? d : nil; n.p.fillGeo = nil; n.p.strokeGeo = nil; try centre(n)
     case .side(let v):
-      guard n.isBox else { throw Refusal(message: "The stroke of this shape can't be moved yet") }
+      guard n.isBox else { throw Refusal(message: "The stroke of this shape can't be moved yet") }; if v != 0, n.p.centred { throw Refusal.centred }
       try put(n, bare.merging(["strokeAlign": encoded(min(max(v, 0), 2))]) { $1 }); n.p.strokeAlign = UInt8(min(max(v, 0), 2)); n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .corners(let v):
       guard n.isSquare, v.count == 4 else { throw Refusal(message: "This layer has no corners to round one by one") }

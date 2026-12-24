@@ -124,7 +124,7 @@ extension Scene {
   /// Makes a new property out of what a layer shows now, and lets the layer follow it.
   public func makeProperty(_ n: Node, _ field: LinkField, name: String? = nil) throws -> (Step, GUID) {
     let title = n.p.name ?? "", words = name ?? (field == .visible ? "Show \(title)" : title.count > 40 ? "Text" : title); var id: GUID = 0
-    let v: Value?; switch field { case .visible: v = .bool(n.p.visible != false); case .text: v = .text(n.p.text ?? ""); case .component: guard let c = component(of: n) else { throw Refusal(message: "This copy's component isn't in the file") }; v = .component(c); case .slot: v = nil }
+    let v: Value?; switch field { case .visible: v = .bool(n.p.visible != false); case .text: v = .text(n.p.text ?? ""); case .component: guard let c = component(of: n) else { throw Refusal(message: "This instance's main component isn't in the file") }; v = .component(c); case .slot: v = nil }
     let s = try recorded { let (_, g) = try addProperty(n, words.isEmpty ? "Property" : words, v, slot: field == .slot); id = g; _ = try connect(n, field, g) }; return (s, id)
   }
 

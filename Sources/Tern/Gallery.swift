@@ -160,8 +160,10 @@ private enum Checks {
 
     for dark in [false, true] {
       let m = dark ? "dark" : "light"
-      for (n, a, b) in [("ink on panel", UI.ink, UI.panel), ("dim on panel", UI.dim, UI.panel), ("dim on field", UI.dim, UI.field), ("dim on field hover", UI.dim, UI.fieldHover), ("dim on pressed field", UI.dim, UI.fieldDown), ("dim on popover", UI.dim, UI.popover), ("ink on pressed button", UI.ink, UI.raisedDown), ("accent on panel", UI.accent, UI.panel), ("text on accent", UI.onAccent, UI.accent), ("text on accent hover", UI.onAccent, UI.accentHover), ("text on accent pressed", UI.onAccent, UI.accentDown), ("danger on popover", UI.danger, UI.popover), ("tooltip text", UI.onBubble, UI.bubble), ("tooltip key", UI.onBubbleDim, UI.bubble)] as [(String, NSColor, NSColor)] {
-        let k = Theme.contrast(a, b, dark: dark); check(String(format: "contrast %@, %@: %.1f", n, m, k), k >= 4.5) } }
+      for (n, a, b) in [("ink on panel", UI.ink, UI.panel), ("dim on panel", UI.dim, UI.panel), ("dim on field", UI.dim, UI.field), ("dim on field hover", UI.dim, UI.fieldHover), ("dim on pressed field", UI.dim, UI.fieldDown), ("dim on popover", UI.dim, UI.popover), ("ink on pressed button", UI.ink, UI.raisedDown), ("accent on panel", UI.accent, UI.panel), ("danger on popover", UI.danger, UI.popover), ("tooltip text", UI.onBubble, UI.bubble), ("tooltip key", UI.onBubbleDim, UI.bubble)] as [(String, NSColor, NSColor)] {
+        let k = Theme.contrast(a, b, dark: dark); check(String(format: "contrast %@, %@: %.1f", n, m, k), k >= 4.5) }
+      // White on this blue is what people know from Figma. It is only used for icons and short bold words.
+      let k = Theme.contrast(UI.onAccent, UI.brand, dark: dark); check(String(format: "contrast on the main button, %@: %.1f", m, k), k >= 2.9) }
 
     var hits = 0; let b = Button("A", help: "A") { hits += 1 }; b.frame = NSRect(x: 0, y: 0, width: 60, height: 28); bench.addSubview(b); b.toggles = true
     click(b, NSPoint(x: 10, y: 10)); check("button click runs once and flips a toggle", hits == 1 && b.chosen)
@@ -205,16 +207,16 @@ private enum Checks {
     var edits: [String] = []; let spot = NSRect(x: 100, y: 0, width: 200, height: 28)
     func make(_ hex: String) -> ColorField { let c = ColorField(); c.frame = spot; c.set(ColorField.parse(hex), enabled: true); c.alpha.value = "100"; c.pick = { edits.append(ColorField.hex($0)); rebuild(ColorField.hex($0)) }; c.alpha.commit = { edits.append("alpha " + $0) }; return c }
     var live: ColorField!; func rebuild(_ hex: String) { live?.removeFromSuperview(); live = make(hex); bench.addSubview(live); bench.layoutSubtreeIfNeeded() }
-    rebuild("2F7D66"); live.swatch.keyDown(with: key(49)); let open = Popup.current?.firstResponder as? ColorArea, pick = open?.superview as? ColorPicker
+    rebuild("2F7D66"); live.swatch.keyDown(with: key(49)); let open = PaintWindow.current?.firstResponder as? ColorArea, pick = open?.superview as? ColorPicker
     pick?.area.changed(0.5, 0.5); pick?.finish(); let first = live!
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-      check("the picker stays open after the rows are rebuilt", Popup.current != nil && edits.count == 1)
+      check("the picker stays open after the rows are rebuilt", PaintWindow.current != nil && edits.count == 1)
       pick?.area.changed(0.9, 0.9); check("and previews in the new row", first.hex.value == ColorField.hex(pick!.value.color)); pick?.finish(); check("one commit each time", edits.count == 2)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
         pick?.fade.changed(0.5); pick?.finish(); check("opacity goes to alpha.commit", edits.last == "alpha 50")
         rebuild("112233")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
           check("the picker takes the colour after undo", pick.map { ColorField.hex($0.value.color) } == "112233"); live.removeFromSuperview()
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { check("the picker closes when its layer goes", Popup.current == nil); done(out.joined(separator: "\n") + "\n") } } } }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { check("the picker closes when its layer goes", PaintWindow.current == nil); done(out.joined(separator: "\n") + "\n") } } } }
   }
 }

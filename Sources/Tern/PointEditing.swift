@@ -11,7 +11,7 @@ final class PointEditor: NSView {
   private enum Grab { case points, handle(Handle), box, pull(Int, Handle?), draw }
   unowned let editor: Editor; private var canvas: Canvas { editor.canvas }
   /// The layer being changed. None before the first line of a new one is drawn.
-  private(set) var node: Node?; private var home: Node; weak var host: NSStackView?
+  private(set) var node: Node?; private var home: Node, pressed: CGPoint?; weak var host: NSStackView?
   var tool: Tool { didSet { if tool != oldValue { from = nil; pulled = .zero; pointer = nil; show(); window?.invalidateCursorRects(for: self) } } }
   private(set) var shape = Shape(); private var toPage = CGAffineTransform.identity, toOwn = CGAffineTransform.identity
   private(set) var chosen = Set<Int>()
@@ -196,8 +196,7 @@ final class PointEditor: NSView {
   /// A new shape goes where it begins: into the frame under the pointer, or on the page beside it.
   private func settle(at p: CGPoint) {
     guard tool == .pencil || (tool == .pen && node == nil && shape.net.points.isEmpty) else { return }
-    func holds(_ n: Node) -> Bool { let t = n.toPage; return n.p.type != "CANVAS" && abs(t.a * t.d - t.b * t.c) > 1e-12 && CGRect(origin: .zero, size: n.p.size ?? .zero).contains(p.applying(t.inverted())) }
-    guard !holds(home), let n = canvas.container(p), n !== home else { return }
+    guard let n = canvas.container(p) else { return }; pressed = p; guard n !== home else { return }
     home = n; if node == nil { load() } }
   private func press(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
     let hit = point(at: p); if xs.isEmpty { collect(without: []) }; closes = false
@@ -257,7 +256,7 @@ final class PointEditor: NSView {
     if let p = keep, let n = node { g.sync { g.scene.restore(n, p) } }
     let old = node, home = home; var made: Node?
     editor.act { _ in if let n = old { let r = try g.scene.setPoints(n, m); made = r.1; return (r.0, [r.1]) }
-      var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(m, in: home) }; made = n; return (s, [n]) }
+      return try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(m, in: home) }; made = n; return (s, [n]) } }
     if let made { node = made } }
   private func deleteAll() { guard let n = node, let g = editor.engine else { return }; unpaint(); busy = true; node = nil; editor.act { _ in (try g.scene.delete([n]), []) }; busy = false; if tool == .move { editor.leavePoints() } else { load() } }
   /// Puts back what a drag that goes nowhere had changed.
@@ -309,7 +308,7 @@ extension Editor {
   /// Layers whose points can be shown. Boxes, ellipses and stars become vectors with the first change.
   func hasPoints(_ n: Node) -> Bool { !n.hasChildren && ["VECTOR", "STAR", "REGULAR_POLYGON", "ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE"].contains(n.p.type ?? "") }
   func editPoints(_ n: Node) {
-    endTrial(); guard let g = engine, let p = n.parent else { return }; if n.insideInstance { say(Refusal("Shapes in a component copy can't be changed yet")); return }
+    endTrial(); guard let g = engine, let p = n.parent else { return }; if n.insideInstance { say(Refusal("Shapes in an instance can't be changed yet")); return }
     if let o = g.scene.obstacle(n) ?? (g.scene.isRough(n) ? .rough : nil) { say(o); return }; leavePoints(); canvas.select([n]); canvas.texting = true; points = PointEditor(self, n, in: p, .move); tool(); fill(n) }
   func leavePoints() { guard let p = points else { return }; points = nil; p.close(); canvas.texting = false; if canvas.shape == "PEN" || canvas.shape == "PENCIL" { tool() }; fill(canvas.selected) }
   /// The pen and the pencil work in the shape that is open, or start a new one.

@@ -140,6 +140,8 @@ extension Scene {
   private func link(_ v: Any?) -> Int? {
     let o = v as? [String: Any]; if let s = o?["guid"] as? String { return Self.guid(s).flatMap(position) }
     return ((o?["assetRef"] as? [String: Any])?["key"] as? String).flatMap { varKeys[$0] }.flatMap(position) }
+  /// The grids kept in a record.
+  func gridsOf(_ i: Int) -> [LayoutGrid] { gridList((try? fields(i, ["layoutGrids"])) ?? [:]) }
   private func gridList(_ f: [String: Any]) -> [LayoutGrid] { (f["layoutGrids"] as? [[String: Any]] ?? []).map(LayoutGrid.init) }
   /// The grids of a frame, and the shared grid they come from if there is one. Layers in copies show what the copy makes of them.
   public func grids(_ n: Node) -> (list: [LayoutGrid], style: Int?) {
@@ -238,7 +240,7 @@ extension Scene {
     guard !kinds.isEmpty, let s = try? specs(n) else { return kinds.map { _ in nil } }; let num = Specs.num
     func many(_ v: [CGFloat]) -> String { Set(v.map(num)).count == 1 ? num(v[0]) : v.map(num).joined(separator: ", ") }
     func paint(_ l: [Specs.Tint], _ st: Specs.Token?) -> String? { st?.name ?? (l.isEmpty ? nil : l.reversed().map { t in t.token?.name ?? (t.kind == 0 ? Specs.hex(t.color) + (t.opacity < 0.995 ? " \(num(t.opacity * 100))%" : "") : t.kind == 5 ? "Image" : (1...4).contains(t.kind) ? "Gradient" : "Other") }.joined(separator: ", ")) }
-    let ends = ["MIN": "start", "CENTER": "centre", "MAX": "end", "BASELINE": "baseline", "SPACE_BETWEEN": "spread out", "SPACE_EVENLY": "spread out"], lo = n.p.flow?.least, hi = n.p.flow?.most, k = s.stack, w = s.words
+    let ends = ["MIN": "start", "CENTER": "center", "MAX": "end", "BASELINE": "baseline", "SPACE_BETWEEN": "spread out", "SPACE_EVENLY": "spread out"], lo = n.p.flow?.least, hi = n.p.flow?.most, k = s.stack, w = s.words
     func limit(_ v: CGFloat?) -> String? { v.flatMap { $0 > 0 && $0.isFinite && $0 < 1e9 ? num($0) : nil } }
     let seat = kinds.contains { $0.hasPrefix("GRID_") } ? (try? shown(n, ["gridRows", "gridColumns", "gridRowSpan", "gridColumnSpan", "gridRowAnchor", "gridColumnAnchor"])) ?? [:] : [:]
     func tracks(_ v: Any?) -> [[String: Any]] { ((v as? [String: Any])?["entries"] as? [[String: Any]] ?? []).sorted { ($0["position"] as? String ?? "") < ($1["position"] as? String ?? "") } }
@@ -307,8 +309,8 @@ extension Scene {
 
   /// Why the grids of a layer can't be changed, or nil.
   public func gridRefusal(_ n: Node) -> String? {
-    if n.insideInstance || n.p.type == "INSTANCE" { return "This is a component copy. Change the grid on the component itself" }
-    return ["FRAME", "SYMBOL"].contains(n.p.type ?? "") && !n.isGroup ? nil : "Only frames can have a layout grid" }
+    if n.insideInstance || n.p.type == "INSTANCE" { return "This is an instance. Change the guides on the component itself" }
+    return ["FRAME", "SYMBOL"].contains(n.p.type ?? "") && !n.isGroup ? nil : "Only frames can have a layout guide" }
   public func change(grids n: Node, _ c: GridChange) throws -> Step {
     if let r = gridRefusal(n) { throw Refusal(message: r) }
     return try step { s in
@@ -320,7 +322,7 @@ extension Scene {
       case .set(let i, let g): try free(); try at(i, l); let d = try written(g, over: l[i]); if d == l[i], style == nil { return }; l[i] = d
       case .remove(let i): try free(); try at(i, l); l.remove(at: i)
       case .detach: try free()
-      case .follow(let g): guard let i = position(g), kind(i) != "CANVAS" else { throw Refusal(message: "That shared grid isn't there any more") }
+      case .follow(let g): guard let i = position(g), kind(i) != "CANVAS" else { throw Refusal(message: "That guide style isn't there any more") }
         l = try items("LayoutGrid", own(i)["layoutGrids"]); ch["styleIdForGrid"] = try rewrite("StyleId", Data([0]), ["guid": encoded(guid: g)]) }
       ch["layoutGrids"] = .some(l.isEmpty ? nil : encoded(list: l)); note(n, s); try patch(n.index, ch) }
   }
@@ -336,7 +338,7 @@ extension Scene {
       note(i, s); try patch(i, ["guides": encoded(list: l)]) }
   }
   /// Why a layer can't have notes, or nil.
-  public func noteRefusal(_ n: Node) -> String? { n.insideInstance ? "Notes go on the copy itself, or on the component" : n.p.type == "CANVAS" ? "Notes go on layers" : nil }
+  public func noteRefusal(_ n: Node) -> String? { n.insideInstance ? "Annotations go on the instance itself, or on the main component" : n.p.type == "CANVAS" ? "Annotations go on layers" : nil }
   public func change(notes n: Node, _ c: NoteChange) throws -> Step {
     if let r = noteRefusal(n) { throw Refusal(message: r) }
     return try step { s in

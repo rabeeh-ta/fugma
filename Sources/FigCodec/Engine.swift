@@ -11,6 +11,7 @@ public final class Engine: @unchecked Sendable {
   // All guarded by `lock`.
   private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [(job: () -> Void, keep: Bool)] = [], squares: [Square] = [], stopped = false, spent = 0.0, turns = 0, builder = false
   private let gate = NSCondition(); private var waiting = 0
+  let reads = Reads()
   private var asides: [() -> Void] = [], besides = false, breath: UInt64 = 0
   private let loader = OperationQueue(), loadLock = NSLock(); private var loads: [Painter.ImageRequest: (work: Operation, then: [(CGImage?) -> Void])] = [:]
   /// Building goes first for this long, so a square is drawn once with many layers instead of once per layer.
@@ -21,7 +22,7 @@ public final class Engine: @unchecked Sendable {
   public init(_ url: URL) throws {
     archive = try Archive(url)
     guard let c = try archive.view("canvas.fig") else { throw FigError.badHeader }
-    scene = try Scene(FigDocument(canvas: c)); painter = Painter(scene, archive)
+    scene = try Scene(FigDocument(canvas: c)); painter = Painter(scene, archive); archive.hold()
     loader.maxConcurrentOperationCount = Painter.decoders; loader.qualityOfService = .userInitiated
     let t = Thread { [weak self] in while let job = self?.nextJob() { autoreleasepool { self?.turn(job) } } }
     t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()
@@ -63,10 +64,13 @@ public final class Engine: @unchecked Sendable {
   }
   public func dropBackground() { lock.lock(); later.removeAll { !$0.keep }; squares.removeAll { $0.rank >= Self.ahead }; lock.unlock() }
   public func stop() { lock.lock(); stopped = true; urgent = []; later = []; squares = []; lock.broadcast(); lock.unlock(); loader.cancelAllOperations() }
+  /// For when the Mac is short of memory: everything that can be read or made again. Not on the main thread.
+  public func ease() { sync { scene.trim() }; painter.ease() }
   private var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
 
   /// Runs `f` with the document to itself. A layer being read stops at its next part to make room.
   public func sync<T>(_ f: () throws -> T) rethrows -> T {
+    let aside = !Thread.isMainThread; if aside { reads.begin() }; defer { if aside { reads.end() } }
     gate.lock(); waiting += 1; gate.unlock()
     access.lock(); defer { access.unlock() }
     gate.lock(); waiting -= 1; if waiting == 0 { gate.broadcast() }; gate.unlock()
@@ -112,7 +116,7 @@ public final class Engine: @unchecked Sendable {
   public func apart(_ f: () -> Void) { access.unlock(); f(); letOthersIn(); access.lock() }
 
   /// Runs long work with the document on the calling thread, which must not be the main one. Calling `pause` now and then lets others in.
-  public func shared<T>(_ f: (@escaping () -> Bool) throws -> T) rethrows -> T { letOthersIn(); access.lock(); defer { access.unlock() }; return try f { self.pause(); return true } }
+  public func shared<T>(_ f: (@escaping () -> Bool) throws -> T) rethrows -> T { reads.begin(); defer { reads.end() }; letOthersIn(); access.lock(); defer { access.unlock() }; return try f { self.pause(); return true } }
 
   public enum Tile { case draft(CGImage), final(CGImage), cancelled }
   /// Draws one tile. Images still to be decoded are left out of a draft, and the final tile follows when they are ready.

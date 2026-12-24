@@ -41,7 +41,7 @@ final class ShareOut: NSObject {
       let tail = Field("", numeric: false, help: "Added to the file name"); tail.placeholder = "Suffix"; tail.value = s.suffix; tail.commit = { [weak self] t in if t != s.suffix { self?.change { if $0.indices.contains(i) { $0[i].suffix = t } } } }
       let r = NSStackView(views: [size, kind, tail, away]); r.spacing = 6; for v in [kind, tail] as [NSView] { size.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; away.isEnabled = specs.count > 1 || stored; return r }
     let own = Toggle("Keep with the \(editor.picked.count > 1 ? "layers" : "layer")", isOn: stored, help: "Saves these settings in the file"); own.changed = { [weak self] on in self?.keep(on) }
-    let many = editor.picked.count, go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers…" : "Export…", icon: "square.and.arrow.up", .secondary, help: "Save as files (⇧⌘S)") { [weak self] in self?.start() }; go.isEnabled = !busy
+    let many = editor.picked.count, go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers…" : "Export…", icon: "square.and.arrow.up", .secondary, help: "Save as files (⇧⌘E)") { [weak self] in self?.start() }; go.isEnabled = !busy
     let more = Button("", icon: "plus", .ghost, help: "Add a size or format") { [weak self] in self?.change { l in
       let next: CGFloat = { if case .times(let v)? = l.last?.size { return Self.sizes.first { $0 > v } ?? 1 }; return 1 }(); l.append(ExportSpec(l.last?.format ?? .png, .times(next))) } }
     let g = Group("Export", rows + [own, go], accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
@@ -100,6 +100,7 @@ extension NSMenu {
     items.map { i in
       if i.isSeparatorItem { return .separator }
       let f = i.keyEquivalentModifierMask, named = ["\u{8}": "⌫", "\u{7f}": "⌫"], k = i.keyEquivalent.isEmpty ? "" : (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + (named[i.keyEquivalent] ?? i.keyEquivalent.uppercased())
-      return MenuEntry(i.title, shortcut: k, checked: i.state == .on, enabled: i.isEnabled, destructive: i.title == "Delete") { if let a = i.action { NSApp.sendAction(a, to: i.target, from: i) } } }
+      if let s = i.submenu { var e = MenuEntry(i.title, enabled: i.isEnabled); e.more = s.entries(); return e }
+      return MenuEntry(i.title, shortcut: MenuBar.keys[i.title] ?? k, checked: i.state == .on, enabled: i.isEnabled, destructive: i.title == "Delete") { if let a = i.action { NSApp.sendAction(a, to: i.target, from: i) } } }
   }
 }

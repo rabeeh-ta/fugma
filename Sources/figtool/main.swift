@@ -15,6 +15,13 @@ if a.count > 3, a[2] == "shadowcheck" { try shadowCheck(URL(fileURLWithPath: a[1
 if a.count > 5, a[2] == "viewtest" { try viewTest(URL(fileURLWithPath: a[1]), Int(a[3])!, a[4], CGFloat(Double(a[5])!)); exit(0) }
 if a.count > 4, a[2] == "tilecost" { try tileCost(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Double(a[5])! : 40); exit(0) }
 if a.count > 4, a[2] == "parallel" { try parallelCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12); exit(0) }
+if a.count > 2, a[2] == "guard" { try guardSpeed(URL(fileURLWithPath: a[1]), a.count > 3 ? a[3] : nil, a.count > 4 ? a[4] : nil); exit(0) }     // see guard.swift
+if a.count > 2, a[2] == "handsteps" { try handSteps(URL(fileURLWithPath: a[1]), page: a.count > 3 ? Int(a[3])! : 0); exit(0) }     // see handsteps.swift
+if a.count > 2, a[2] == "touchtest" { try touchTest(URL(fileURLWithPath: a[1])); exit(0) }     // see touchtest.swift
+if a.count > 2, a[2] == "keepertest" { try keeperTest(URL(fileURLWithPath: a[1]), page: a.count > 3 ? Int(a[3]) : nil); exit(0) }     // see keepertest.swift
+if a.count > 2, a[2] == "sumtest" { try sumTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }     // see sumtest.swift
+if a.count > 2, a[2] == "holdtest" { try holdTest(URL(fileURLWithPath: a[1]), wait: a.count > 3 && a[3] == "wait"); exit(0) }     // see holdtest.swift
+if a.count > 3, a[2] == "soak" { try soak(URL(fileURLWithPath: a[1]), Double(a[3])!, stay: a.count > 4 ? Int(a[4])! : 1, pages: a.count > 5 && a[5] != "heavy" ? a[5].split(separator: ",").compactMap { Int($0) } : nil); exit(0) }     // see soak.swift
 if a.count > 3, a[2] == "stress" { try stress(URL(fileURLWithPath: a[1]), Double(a[3])!); exit(0) }
 if a.count > 3, a[2] == "playtest" { try playTest(URL(fileURLWithPath: a[1]), Double(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
 if a.count > 5, a[2] == "under" { try under(URL(fileURLWithPath: a[1]), Int(a[3])!, Double(a[4])!, Double(a[5])!); exit(0) }
@@ -30,14 +37,36 @@ if a.count > 2, a[2] == "linktest" { try linkTest(URL(fileURLWithPath: a[1]), a.
 if a.count > 2, a[2] == "shapetest" { try shapeTest(URL(fileURLWithPath: a[1])); exit(0) }     // figtool folder shapetest
 if a.count > 2, a[2] == "variablestest" { exit(try VariablesCheck.run(URL(fileURLWithPath: a[1]), keep: a.contains("keep")) ? 0 : 1) }
 if a.count > 2, a[2] == "modescheck" { exit(try ModesCheck.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "variablesmore" { exit(try VariablesMore.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "variablesreal" { exit(try VariablesMore.real(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
+if a.count > 2, a[2] == "closetest" { try closeTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 3, a[2] == "mcptest" { try mcpTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), app: a.count > 4 ? URL(fileURLWithPath: a[4]) : nil); exit(0) }
 if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
+if a.count > 2, a[2] == "effectsheet" { try effectSheet(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "effectstest" { try effectsTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "helperstest" { try helpersTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "newtest" { try newTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "gapstest" { try gapsTest(URL(fileURLWithPath: a[1]), keep: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "canvastest" { try canvasTest(URL(fileURLWithPath: a[1]), big: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "siftspeed" { try siftSpeed(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "modeusetest" { try modeUseTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "modeusereal" { try modeUseReal(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[1] == "menustest" { try menusTest(URL(fileURLWithPath: a[2])); exit(0) }
+if a.count > 2, a[2] == "offertest" { try offerTest(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "offerreal" { try offerReal(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "agenttest" { try agentTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
+if a.count > 2, a[2] == "overridetest" { exit(try overrideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 3, a[2] == "slotbig" { try slotBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "landtest" { exit(try landTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "nestbig" { try nestBig(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "slottest" { exit(try slotTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "insidetest" { exit(try insideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 3, a[2] == "insidebig" { try insideBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "replacetest" { try replaceTest(URL(fileURLWithPath: a[1])); exit(0) }; if a.count > 2, a[2] == "replacememory" { try replaceMemory(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
 if a.count > 4, a[2] == "toolspeed" { try toolSpeed(URL(fileURLWithPath: a[1]), Array(a[3...])); exit(0) }
 if a.count > 3, a[2] == "playtiles" { try playTiles(URL(fileURLWithPath: a[1]), Int(a[3])!, a.count > 4 ? a[4] : nil); exit(0) }
@@ -76,7 +105,10 @@ if a.count > 2, try handover(a, zip, scene) { exit(0) }   // specs, saved, expor
 if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // screens, emoji, paintkinds, patterncheck, closeup: see looks.swift
 if a.count > 2, a[2] == "roughtest" { try NetworkCheck.rough(scene, zip); exit(0) }
 if a.count > 2, a[2] == "vectorsurvey" { if a.count > 3 { for i in a[3...] { try NetworkCheck.show(scene, zip, Int(i)!) } } else { try NetworkCheck.survey(scene, zip) }; exit(0) }   // figtool file vectorsurvey : every vector read, written again and drawn, compared with the file
+if a.count > 2, a[2] == "insidesurvey" { try insideSurvey(scene); exit(0) }
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
+if a.count > 2, a[2] == "varuse" { try variableUse(doc, scene); exit(0) }
+if a.count > 2, a[2] == "formulas" { try formulaSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "modes" { try modeSurvey(doc, scene); exit(0) }
 if a.count > 4, a[2] == "modestest" { exit(try modesTest(doc, scene, URL(fileURLWithPath: a[1]), pages: a[3], out: URL(fileURLWithPath: a[4])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizesurvey" { try sizeSurvey(doc, scene, zip); exit(0) }
@@ -84,6 +116,7 @@ if a.count > 3, a[2] == "scaletest" { try scaleTest(scene, zip, Int(a[3])!, a.co
 if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
+if a.count > 2, a[2] == "fxsurvey" { try effectSurvey(doc); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }
 if a.count > 2, a[2] == "rootlook" { try rootLook(scene); exit(0) }
 if a.count > 2, a[2] == "styledfill" { try styledFill(scene); exit(0) }
@@ -94,9 +127,13 @@ if a.count > 2, a[2] == "parts2" { try partsMore(scene); exit(0) }
 if a.count > 3, a[2] == "pagestest" { try pagesTest(zip, doc, scene, a[3]); exit(0) }
 if a.count > 3, a[2] == "keeptest" { try keepTest(a[1], zip, doc, scene, a[3]); exit(0) }
 if a.count > 4, a[2] == "copykeeptest", let n = Int(a[3]) { try copyKeepTest(a[1], zip, scene, n, a[4]); exit(0) }
+if a.count > 3, a[2] == "pickertest" { try pickerTest(a[1], a[3]); exit(0) }
 if a.count > 3, a[2] == "painttest" { try paintTest(zip, doc, scene, a[3]); exit(0) }
 if a.count > 3, a[2] == "blobs" { blobs(doc, a[3...].compactMap(Int.init)); exit(0) }
 if a.count > 2, a[2] == "samples" { try samples(doc, scene); exit(0) }
+if a.count > 2, a[2] == "growbig" { try growBig(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "fillsurvey" { try FillSurvey.run(scene).forEach { print($0) }; exit(0) }
+if a.count > 2, a[2] == "slotwhy" { try slotWhy(scene); exit(0) }
 if a.count > 2, a[2] == "gaps" { try gaps(doc, scene); exit(0) }
 if a.count > 3, a[2] == "findlayers" { try find(doc, a[3]); exit(0) }
 if a.count < 4 { for (n, i) in scene.pages.enumerated() { print(n, scene.heads[i].name) }; exit(0) }

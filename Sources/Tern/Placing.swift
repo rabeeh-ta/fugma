@@ -15,7 +15,7 @@ enum Outside {
 }
 
 extension Editor {
-  var canPaste: Bool { Clip.ready != nil || Outside.has(Share.board) }
+  var canPaste: Bool { Clip.ready != nil || Outside.has(Share.board) || hasWords }
   /// Makes pictures ready and hands them over, unless another design was opened meanwhile. Those that can't be read are named once.
   func read(_ l: [Outside], _ then: @escaping ([Photo]) -> Void) {
     guard !l.isEmpty, let g = engine else { return }; let page = canvas.page
@@ -23,7 +23,7 @@ extension Editor {
       for o in l { autoreleasepool { do { out.append(try o.picture()) } catch { wrong = error as? Refusal ?? Refusal("That picture can't be opened") } } }
       DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; if !out.isEmpty { then(out) }; if let wrong { self.say(wrong) } } } }
   /// Places pictures in a frame, the first with its middle at a point of the page.
-  func place(_ l: [Outside], at p: CGPoint, in parent: Node) { read(l) { [weak self] ready in self?.act { g in let r = try g.scene.place(ready, at: p, in: parent, g.archive); return (r.0, r.1) } } }
+  func place(_ l: [Outside], at p: CGPoint, in parent: Node) { read(l) { [weak self] ready in self?.land(in: parent, at: p) { g in let r = try g.scene.place(ready, at: p, in: parent, g.archive); return (r.0, r.1) } } }
   func fill(_ l: [Node], _ list: PaintList, _ i: Int?, from o: Outside) { read([o]) { [weak self] ready in self?.act { g in (try g.scene.fill(l, with: ready[0], list, at: i, g.archive), l) } } }
 
   private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds; p.allowsMultipleSelection = many; return p.ask() == .OK ? p.urls : [] }
@@ -32,9 +32,9 @@ extension Editor {
   @objc func placeImages() { let l = ask(many: true); if !l.isEmpty { placeInView(l.map { .file($0) }) } }
   /// In the middle of the selected frame, or of what is in view.
   func placeInView(_ l: [Outside]) {
-    guard let page = canvas.page, let g = engine else { return }
+    guard canvas.page != nil, let g = engine else { return }
     if picked.count == 1, let n = picked.first, ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.isGroup, g.sync({ g.scene.obstacle(into: n) }) == nil { let f = n.pageFrame; place(l, at: CGPoint(x: f.midX, y: f.midY), in: n); return }
-    let v = canvas.visiblePage, c = CGPoint(x: v.midX, y: v.midY); place(l, at: c, in: canvas.container(c) ?? page) }
+    let v = canvas.visiblePage, c = CGPoint(x: v.midX, y: v.midY); if let n = canvas.taker(c) { place(l, at: c, in: n) } }
   /// Pictures copied elsewhere. False when there are none.
   func pastePictures() -> Bool { let l = Outside.on(Share.board); if l.isEmpty { return false }; placeInView(l); return true }
 }
@@ -60,6 +60,6 @@ extension Canvas {
     let l = s.designs; if !l.isEmpty { l.forEach(e.open); return true }
     return take(Outside.on(b), at: page(s), apart: NSEvent.modifierFlags.contains(.option)) }
   func take(_ l: [Outside], at p: CGPoint, apart: Bool) -> Bool {
-    guard !l.isEmpty, let e = editor, let home = container(p) else { return false }; window?.makeFirstResponder(self)
-    if !apart, let n = shape(under: p, l.count) { let i = (n.p.fills ?? []).lastIndex { $0.type == 5 && $0.visible } ?? (n.p.fills ?? []).lastIndex { $0.visible }; e.fill([n], .fills, i, from: l[0]) } else { e.place(l, at: p, in: home) }; return true }
+    guard !l.isEmpty, let e = editor else { return false }; window?.makeFirstResponder(self)
+    if !apart, let n = shape(under: p, l.count) { let i = (n.p.fills ?? []).lastIndex { $0.type == 5 && $0.visible } ?? (n.p.fills ?? []).lastIndex { $0.visible }; e.fill([n], .fills, i, from: l[0]) } else if let home = taker(p) { e.place(l, at: p, in: home) }; return true }
 }

@@ -25,7 +25,7 @@ extension Scene {
 
   /// Runs any mix of edits as one step.
   public func recorded(_ a: Archive? = nil, _ f: () throws -> Void) throws -> Step {
-    try step(a) { s in let was = recorder; recorder = s; defer { recorder = was }; try f(); was?.absorb(s) } }
+    try step(a) { s in let was = recorder; recorder = s; defer { recorder = was }; try f(); if !s.arriving.isEmpty { let l = unique(s.arriving); s.arriving = []; try refit(l, s) }; was?.absorb(s) } }
   /// Steps keep the layers they changed, and with them everything inside. When a page is left they keep only records.
   public func loosenSteps() { for s in steps.allObjects { s.loosen() } }
   public func loosen(_ s: Step) { s.loosen() }
@@ -75,7 +75,7 @@ extension Scene {
   /// Adds an empty page. `at` is its place in the list.
   public func addPage(_ name: String, at: Int) throws -> (Step, Int) {
     let id = fresh(), up = root, key = spot(at), type = try typeID("CANVAS"); var made = -1, one = Writer(), color = Writer(), g = Writer(), ty = Writer(), nm = Writer()
-    one.float(1); for v in pages.indices.contains(at - 1) ? pageBackground(pages[at - 1]) ?? [0.93, 0.93, 0.93, 1] : [0.93, 0.93, 0.93, 1] { color.float(v) }
+    one.float(1); for v in pages.indices.contains(at - 1) ? (pageBackground(pages[at - 1]).map { $0.prefix(3) + [1] }) ?? [0.93, 0.93, 0.93, 1] : [0.93, 0.93, 0.93, 1] { color.float(v) }
     let n = Self.clean(name); g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(type); nm.string(n.isEmpty ? freeName : n)
     // The fields every page has in files made elsewhere.
     let b = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(up, key), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d, "transform": matrix(.identity), "backgroundOpacity": one.d, "backgroundColor": color.d, "backgroundEnabled": Data([1])])

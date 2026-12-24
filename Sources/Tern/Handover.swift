@@ -9,28 +9,33 @@ enum Share {
   static func copy(_ s: String) { board.clearContents(); board.setString(s, forType: .string) }
 }
 
-/// Looking at layers and handing them over: the Edit and Inspect switch of the right panel, and what Inspect shows.
+/// Looking at layers and handing them over: designing, inspecting or linking, and what Inspect shows.
 final class Handover: NSObject {
   unowned let editor: Editor
-  let mode = Segmented([.init("Edit", help: "Change layers"), .init("Inspect", help: "Read sizes, colours and code (⌥⌘I)"), .init("Prototype", help: "Link screens and say how they move")], index: 0, help: "What this panel is for")
+  let tabs = Segmented([.init("Design", help: "Change layers"), .init("Prototype", help: "Link screens and say how they move (⇧E)")], index: 0, help: "What this panel is for")
+  /// In the bar with the tools.
+  let ways = Segmented([.init(icon: "paintbrush.pointed", help: "Design"), .init(icon: "chevron.left.forwardslash.chevron.right", help: "Inspect (⇧D)")], index: 0, help: "Design or inspect")
+  private let title = label("Inspect", 12, UI.ink, .semibold)
+  /// 0 to change layers, 1 to inspect, 2 for the prototype.
+  private(set) var mode = 0 { didSet { tabs.isHidden = mode == 1; title.isHidden = mode != 1; tabs.index = mode == 2 ? 1 : 0; ways.index = mode == 1 ? 1 : 0 } }
   let head = NSStackView(), panel = NSStackView()
-  var inspecting: Bool { mode.index == 1 }
-  var linking: Bool { mode.index == 2 }
+  var inspecting: Bool { mode == 1 }
+  var linking: Bool { mode == 2 }
   private var language: Specs.Code { get { Specs.Code(rawValue: Share.store.string(forKey: "code") ?? "") ?? .css } set { Share.store.set(newValue.rawValue, forKey: "code") } }
   /// Milliseconds the last fill took, for the test driver.
   private(set) var filled = 0.0, read = 0.0
   private(set) var specs: Specs?, code: CodeBox?
   init(_ e: Editor) {
-    editor = e; super.init(); mode.index = Share.store.bool(forKey: "inspecting") ? 1 : 0
-    head.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12); head.addArrangedSubview(mode); mode.widthAnchor.constraint(equalTo: head.widthAnchor, constant: -24).isActive = true
+    editor = e; super.init(); let was = Share.store.bool(forKey: "inspecting"); defer { mode = was ? 1 : 0 }
+    head.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8); for v in [tabs, title, NSView(), e.status] { head.addArrangedSubview(v) }; head.heightAnchor.constraint(equalToConstant: UI.height + 16).isActive = true
     panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 0
-    mode.pick = { [weak self] in self?.choose($0) }
+    tabs.pick = { [weak self] in self?.choose($0 == 1 ? 2 : 0) }; ways.pick = { [weak self] in self?.choose($0) }
   }
   func choose(_ i: Int) {
-    Share.store.set(i == 1, forKey: "inspecting"); let e = editor
-    e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); (head.enclosingScrollView?.documentView)?.scroll(.zero)
+    mode = i; Share.store.set(i == 1, forKey: "inspecting"); let e = editor
+    e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); (panel.enclosingScrollView?.documentView)?.scroll(.zero)
   }
-  @objc func toggle() { guard editor.ready else { return }; mode.index = inspecting ? 0 : 1; choose(mode.index!) }
+  @objc func toggle() { guard editor.ready else { return }; choose(inspecting ? 0 : 1) }
   func clear() { panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; specs = nil; code = nil }
 
   /// Shows the selected layers when inspecting. False when the panel is for editing.
@@ -46,7 +51,7 @@ final class Handover: NSObject {
   func show(_ n: Node?) {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }
     clear()
-    guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its size, spacing, colours and code.\n\nPoint at another layer to measure the distance to it.\nDouble-click or ⌘ click to reach layers inside.")])); return }
+    guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its size, spacing, colors and code.\n\nPoint at another layer to measure the distance to it.\nDouble-click or ⌘ click to reach layers inside.")])); return }
     if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s); editor.extras.inspect(n, add) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
   }
   func add(_ v: NSView) { panel.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true }
@@ -64,12 +69,12 @@ final class Handover: NSObject {
     // Every colour used, once.
     let all = g.sync { l.prefix(200).compactMap { try? g.scene.specs($0) } }; var seen = Set<String>(), rows: [NSView] = []
     for t in all.flatMap({ $0.fills + $0.strokes }) where t.kind == 0 { let h = Specs.hex(t.color) + num(t.opacity * 100) + (t.token?.name ?? ""); if seen.insert(h).inserted, seen.count <= 24 { rows += tint("", t) } }
-    add("Colours", rows)
+    add("Colors", rows)
   }
   /// A colour, and under it the variable it comes from.
   private func tint(_ name: String, _ t: Specs.Tint) -> [NSView] {
     let pct = t.opacity < 0.995 ? "  \(num(t.opacity * 100))%" : ""
-    if t.kind == 0 { let h = Specs.hex(t.color); return [ValueRow(name.isEmpty ? "Colour" : name, h + pct, tint: colour(t.color, t.opacity), copy: h)] + (t.token.map { [ValueRow("Variable", $0.name)] } ?? []) }
+    if t.kind == 0 { let h = Specs.hex(t.color); return [ValueRow(name.isEmpty ? "Color" : name, h + pct, tint: colour(t.color, t.opacity), copy: h)] + (t.token.map { [ValueRow("Variable", $0.name)] } ?? []) }
     if t.stops.isEmpty { return [ValueRow(name, t.kind == 5 ? "Image" + pct : "Other")] }
     let kinds = [1: "Linear gradient", 2: "Radial gradient", 3: "Angular gradient", 4: "Diamond gradient"]
     return [ValueRow(name, (kinds[t.kind] ?? "Gradient") + pct)] + t.stops.map { s in let h = Specs.hex(s.0); return ValueRow("At \(num(s.1 * 100))%", h + (s.0[3] < 0.995 ? "  \(num(s.0[3] * 100))%" : ""), tint: colour(s.0, s.0[3]), copy: h) }
@@ -77,7 +82,7 @@ final class Handover: NSObject {
   private func bound(_ s: Specs, _ name: String, _ v: CGFloat, _ fields: String...) -> [NSView] { [ValueRow(name, num(v))] + (fields.lazy.compactMap { s.bound[$0] }.first.map { [ValueRow("Variable", $0.name)] } ?? []) }
 
   private func one(_ s: Specs) {
-    let kinds = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component copy", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Combined shape"]
+    let kinds = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
     add(s.isGroup ? "Group" : kinds[s.type] ?? "Layer", [ValueRow("Name", s.name)] + (s.component.map { [ValueRow("Component", $0)] } ?? []) + (s.opacity < 0.995 ? [ValueRow("Opacity", num(s.opacity * 100) + "%")] : []) + (s.blend != "NORMAL" ? [ValueRow("Blend", s.blend.replacingOccurrences(of: "_", with: " ").capitalized)] : []))
     var size = bound(s, "Width", s.size.width, "WIDTH") + bound(s, "Height", s.size.height, "HEIGHT") + [ValueRow("X", num(s.place.x)), ValueRow("Y", num(s.place.y))]
     if s.turn != 0 { size.append(ValueRow("Rotation", num(CGFloat(s.turn)) + "°")) }
@@ -88,7 +93,7 @@ final class Handover: NSObject {
     space += s.beside.map { b in ValueRow("\(b.side)", "\(num(b.gap))  to  \(b.name.prefix(40))", copy: num(b.gap)) }
     add("Spacing", space)
     if let k = s.stack {
-      let way = ["", "Across", "Down", "Grid"][k.axis], ends = ["MIN": "Start", "CENTER": "Centre", "MAX": "End", "BASELINE": "Baseline", "SPACE_BETWEEN": "Spread out", "SPACE_EVENLY": "Spread out"]
+      let way = ["", "Across", "Down", "Grid"][k.axis], ends = ["MIN": "Start", "CENTER": "Center", "MAX": "End", "BASELINE": "Baseline", "SPACE_BETWEEN": "Spread out", "SPACE_EVENLY": "Spread out"]
       var r: [NSView] = [ValueRow("Direction", way + (k.wraps ? ", wraps" : ""))]; if k.main.hasPrefix("SPACE") { r.append(ValueRow("Gap", "Automatic")) } else { r += bound(s, k.axis == 3 ? "Column gap" : "Gap", k.gap, "STACK_SPACING", "GRID_COLUMN_GAP") }
       if k.wraps || k.axis == 3 { r += bound(s, k.axis == 3 ? "Row gap" : "Gap between rows", k.crossGap, "STACK_COUNTER_SPACING", "GRID_ROW_GAP") }
       if k.axis < 3 { r.append(ValueRow("Align", "\(ends[k.main] ?? k.main), \((ends[k.cross] ?? k.cross).lowercased())")) }
@@ -101,9 +106,9 @@ final class Handover: NSObject {
       if abs(w.tracking) > 0.004 { r.append(ValueRow("Letter spacing", num(w.tracking))) }; r.append(ValueRow("Align", w.align.capitalized)); if w.mixed { r.append(words("Parts of this text look different. These are the values of its main style.")) }
       r.append(ValueRow("Content", w.text.split(whereSeparator: \.isNewline).joined(separator: " "), copy: w.text)); add("Text", r) }
     func style(_ t: Specs.Token?) -> [NSView] { t.map { [ValueRow("Style", $0.name)] } ?? [] }
-    add(s.words == nil ? "Fill" : "Colour", style(s.fillStyle) + s.fills.reversed().flatMap { tint($0.kind == 0 ? "Colour" : "Fill", $0) })
-    if !s.strokes.isEmpty { let w = s.strokeWidths, side = ["INSIDE": "Inside", "OUTSIDE": "Outside", "CENTER": "Centred"][s.strokeAlign] ?? ""
-      add("Border", style(s.strokeStyle) + s.strokes.reversed().flatMap { tint($0.kind == 0 ? "Colour" : "Border", $0) } + [ValueRow("Width", Set(w.map(num)).count == 1 ? num(w[0]) : w.map(num).joined(separator: ", ")), ValueRow("Position", side)] + (s.dash.isEmpty ? [] : [ValueRow("Dashes", s.dash.map(num).joined(separator: ", "))])) }
+    add(s.words == nil ? "Fill" : "Color", style(s.fillStyle) + s.fills.reversed().flatMap { tint($0.kind == 0 ? "Color" : "Fill", $0) })
+    if !s.strokes.isEmpty { let w = s.strokeWidths, side = ["INSIDE": "Inside", "OUTSIDE": "Outside", "CENTER": "Center"][s.strokeAlign] ?? ""
+      add("Border", style(s.strokeStyle) + s.strokes.reversed().flatMap { tint($0.kind == 0 ? "Color" : "Border", $0) } + [ValueRow("Width", Set(w.map(num)).count == 1 ? num(w[0]) : w.map(num).joined(separator: ", ")), ValueRow("Position", side)] + (s.dash.isEmpty ? [] : [ValueRow("Dashes", s.dash.map(num).joined(separator: ", "))])) }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
     add("Shadows and blur", style(s.effectStyle) + s.shades.reversed().flatMap { e -> [NSView] in
       guard e.type < 2 else { return [ValueRow(names[e.type] ?? "Effect", num(e.radius))] }; let h = Specs.hex(e.color)
@@ -147,7 +152,7 @@ final class SpacingMap: Control {
   override func resignFirstResponder() -> Bool { hot = nil; return super.resignFirstResponder() }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 126: hot = 0; case 124: hot = 1; case 125: hot = 2; case 123: hot = 3; case 36, 49, 76: if let i = hot { press(i) }; default: super.keyDown(with: e) } }
-  override func accessibilityChildren() -> [Any]? { (0..<4).map { i in Part(self, .button, "\(Self.names[i]) \(Specs.num(v[i])), copy", { [weak self] in self?.zone(i) ?? .zero }) { [weak self] in self?.press(i) } } }
+  override func accessibilityChildren() -> [Any]? { kept((0..<4).map { i in Part(self, .button, "\(Self.names[i]) \(Specs.num(v[i])), copy", { [weak self] in self?.zone(i) ?? .zero }) { [weak self] in self?.press(i) } }) }
 }
 
 /// Code in a box. The text can be selected; the whole of it is copied with one click on the button above.
@@ -187,12 +192,12 @@ extension Driver {
     case "saved": log += "saved work: \(editor.safety.saves) saves, last \(editor.safety.note)\n"
     case "crash": try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); kill(getpid(), SIGKILL)     // no goodbye, as in a real crash
     case "exportset": editor.shareOut.set(w.dropFirst().map { t in let p = t.split(separator: ":"); return ExportSpec(ExportSpec.Format(rawValue: String(p[0]))!, .times(CGFloat(Double(p[1])!))) })     // exportset PNG:1 SVG:1
-    case "bottom": if let s = h.head.enclosingScrollView, let d = s.documentView { d.layoutSubtreeIfNeeded(); s.contentView.scroll(to: NSPoint(x: 0, y: max(0, d.frame.height - s.contentView.bounds.height))); s.reflectScrolledClipView(s.contentView) }
+    case "bottom": if let s = h.panel.enclosingScrollView, let d = s.documentView { d.layoutSubtreeIfNeeded(); s.contentView.scroll(to: NSPoint(x: 0, y: max(0, d.frame.height - s.contentView.bounds.height))); s.reflectScrolledClipView(s.contentView) }
     case "export!": editor.shareOut.run(to: URL(fileURLWithPath: w[1]))       // export! folder
     case "exports": log += "exports: \(editor.shareOut.specs.map { "\($0.format.rawValue) \($0.size)" }) from the file: \(editor.shareOut.stored) | \(editor.shareOut.report)\n"
     case "right": let p = at(w[1], w[2]); mouse(.rightMouseDown, p, []); mouse(.rightMouseUp, p, [])
     case "panel": // panel y : scrolls the right panel
-      if let s = h.head.enclosingScrollView { s.contentView.scroll(to: NSPoint(x: 0, y: Double(w[1])!)); s.reflectScrolledClipView(s.contentView) }
+      if let s = h.panel.enclosingScrollView { s.contentView.scroll(to: NSPoint(x: 0, y: Double(w[1])!)); s.reflectScrolledClipView(s.contentView) }
     default: return false }
     return true
   }

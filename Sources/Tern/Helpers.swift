@@ -54,7 +54,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
     guard open, editor.complete, !editor.picked.isEmpty, let page = editor.canvas.page else { NSSound.beep(); return }; let l = editor.picked, most = 20_000
     beside("same", { g, pause in g.scene.alike(l, a, on: page, most: most, pause) }) { [weak self] found in
       guard let self, self.editor.picked.elementsEqual(l, by: ===) else { return }; let what = a.title.lowercased()
-      if found.isEmpty { self.tell(a == .component ? "Select a component copy first" : "This layer has no \(what)"); return }
+      if found.isEmpty { self.tell(a == .component ? "Select an instance first" : "This layer has no \(what)"); return }
       if found.count <= l.count { self.tell("Nothing else on this page has the same \(what)"); return }
       self.pick(found); self.tell(found.count >= most ? "The first \(most.formatted()) layers with the same \(what)" : "\(found.count.formatted()) layers with the same \(what)", .done) }
   }
@@ -76,8 +76,8 @@ final class Helpers: NSObject, NSMenuItemValidation {
   // MARK: Renaming
   @objc func renamePicked() {
     guard open, let g = editor.engine, !editor.picked.isEmpty else { NSSound.beep(); return }; Popup.current?.close(); editor.endTrial()
-    let l = g.sync { g.scene.listed(editor.picked.filter { !$0.insideInstance }) }; guard !l.isEmpty else { editor.say(Refusal("Layers in a component copy keep the component's names")); return }
-    if editor.picked.count == 1, let f = editor.fields["Name"], !editor.handover.inspecting, let t = f.subviews.compactMap({ $0 as? NSTextField }).first(where: \.isEditable) { editor.window.makeFirstResponder(t); t.currentEditor()?.selectAll(nil); return }
+    let l = g.sync { g.scene.listed(editor.picked.filter { $0.isLoose }) }; guard !l.isEmpty else { editor.say(Refusal("Layers in an instance keep the component's names")); return }
+    if editor.picked.count == 1, let n = editor.picked.first, editor.layers.drags?.rename(n) == true { return }
     editor.renaming?.close(); guard let root = editor.root else { return }
     let c = editor.canvas.convert(editor.canvas.bounds, to: root), h = min(520, c.height - 24), v = RenamePanel(editor, l, height: h); editor.renaming = v
     v.frame.origin = NSPoint(x: c.maxX - RenamePanel.wide - 12, y: root.isFlipped ? c.minY + 12 : c.maxY - 12 - h); v.autoresizingMask = root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
@@ -94,12 +94,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
 
   // MARK: The right panel
   /// Called when the rest of the panel is there. What takes longer comes a moment later.
-  func panel(_ l: [Node]) { contrast(l); colours.fill(l) }
-  private func contrast(_ l: [Node]) {
-    _ = turn("contrast"); guard l.count == 1, let n = l.first, n.p.type == "TEXT", let g = editor.extra.arrangedSubviews.first(where: { ($0 as? Group)?.accessibilityLabel() == "Fill" }) as? Group else { return }
-    let row = ContrastRow(); g.addArrangedSubview(row); row.widthAnchor.constraint(equalTo: g.widthAnchor, constant: -24).isActive = true
-    beside("contrast", after: 0.05, { g, pause in .some(Painter(g.scene, g.archive).contrast(n, pause)) }) { [weak row] c in row?.result = .some(c) }
-  }
+  func panel(_ l: [Node]) { colours.fill(l) }
 
   // MARK: Menu and keys
   func menus(_ bar: NSMenu) {
@@ -107,11 +102,11 @@ final class Helpers: NSObject, NSMenuItemValidation {
     func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }
     if let m = menu("Edit") {
       let at = m.items.firstIndex { $0.action == #selector(Editor.copyPicture) }.map { $0 + 1 } ?? m.items.count
-      let same = NSMenu(title: "Select Same"), h = NSMenuItem(title: "Select Same", action: nil, keyEquivalent: ""); h.submenu = same
-      for a in Alike.allCases { let i = item("Same " + a.title, #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
-      for (k, i) in [item("Copy Look", #selector(copyLook), "c", [.command, .option]), item("Paste Look", #selector(pasteLook), "v", [.command, .option]), item("Rename…", #selector(renamePicked), "r"), h].enumerated() { m.insertItem(i, at: at + k) } }
-    if let m = menu("File") { m.insertItem(item("Export All with Settings…", #selector(exportPage)), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
-    menu("View")?.addItem(item("Outlines Only", #selector(outlines)))
+      let same = NSMenu(title: "Select all with"), h = NSMenuItem(title: "Select all with", action: nil, keyEquivalent: ""); h.submenu = same
+      for a in Alike.allCases { let i = item("Same " + a.title.lowercased(), #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
+      for (k, i) in [item("Copy properties", #selector(copyLook), "c", [.command, .option]), item("Paste properties", #selector(pasteLook), "v", [.command, .option]), item("Rename…", #selector(renamePicked), "r"), h].enumerated() { m.insertItem(i, at: at + k) } }
+    if let m = menu("File") { m.insertItem(item("Export…", #selector(exportPage)), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
+    menu("View")?.addItem(item("Show outlines", #selector(outlines)))
   }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
     if i.action == #selector(outlines) { i.state = editor.canvas.wires ? .on : .off; return draws }
@@ -123,35 +118,12 @@ final class Helpers: NSObject, NSMenuItemValidation {
   /// For a right-click.
   func add(to m: NSMenu) {
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
-    item("Copy Look", #selector(copyLook), "c", [.command, .option]); item("Paste Look", #selector(pasteLook), "v", [.command, .option], on: Self.copied != nil); item("Select Same…", #selector(chooseSame))
-    if editor.picked.count > 1 { item("Rename…", #selector(renamePicked), "r", on: editor.picked.contains { !$0.insideInstance }) }; m.addItem(.separator()) }
+    item("Copy properties", #selector(copyLook), "c", [.command, .option]); item("Paste properties", #selector(pasteLook), "v", [.command, .option], on: Self.copied != nil); item("Select matching…", #selector(chooseSame))
+    item("Rename", #selector(renamePicked), "r", on: editor.picked.contains { $0.isLoose }); m.addItem(.separator()) }
 }
 
 extension Editor {
   private static var help: UInt8 = 0, names: UInt8 = 0
   var helpers: Helpers { if let h = objc_getAssociatedObject(self, &Self.help) as? Helpers { return h }; let h = Helpers(self); objc_setAssociatedObject(self, &Self.help, h, .OBJC_ASSOCIATION_RETAIN); return h }
   var renaming: RenamePanel? { get { objc_getAssociatedObject(self, &Self.names) as? RenamePanel } set { objc_setAssociatedObject(self, &Self.names, newValue, .OBJC_ASSOCIATION_RETAIN) } }
-}
-
-/// How well text can be read on what is behind it, under its colour.
-final class ContrastRow: Control {
-  /// Not known yet, or nothing to measure, such as text filled with a picture.
-  var result: Contrast?? { didSet { needsDisplay = true; toolTip = help; setAccessibilityValue(words) } }
-  init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel("Contrast"); toolTip = help }
-  required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: 120, height: UI.height) }
-  private var words: String { guard case .some(.some(let c)) = result else { return result == nil ? "Measuring" : "Can't be measured" }; return String(format: "%.2f to 1, AA %@, AAA %@", c.shown, c.aa ? "passes" : "fails", c.aaa ? "passes" : "fails") }
-  private var help: String {
-    guard case .some(.some(let c)) = result else { return "Contrast of the text with what is behind it" }
-    return (c.varies ? "Where it is hardest to read. " : "") + (c.large ? "Large text needs 3 for AA and 4.5 for AAA" : "Text of this size needs 4.5 for AA and 7 for AAA") }
-  override func draw(_ r: NSRect) {
-    write("Contrast", UI.font(), UI.dim, in: NSRect(x: 0, y: 0, width: 60, height: bounds.height))
-    guard case .some(.some(let c)) = result else { write(result == nil ? "…" : "Can't tell", UI.font(), UI.dim, in: NSRect(x: 62, y: 0, width: bounds.width - 62, height: bounds.height), .right); return }
-    var x = bounds.width
-    for (t, ok) in [("AAA", c.aaa), ("AA", c.aa)] {
-      let f = UI.font(10.5, .semibold), w = width(t, f) + 24, b = NSRect(x: x - w, y: (bounds.height - 18) / 2, width: w, height: 18); x -= w + 5
-      (ok ? UI.tint : UI.raised).setFill(); NSBezierPath(roundedRect: b, xRadius: 5, yRadius: 5).fill()
-      symbol(ok ? "checkmark" : "xmark", 8, ok ? UI.accent : UI.danger)?.paint(in: NSRect(x: b.minX + 5, y: b.minY, width: 10, height: b.height)); write(t, f, ok ? UI.accent : UI.dim, in: NSRect(x: b.minX + 18, y: b.minY, width: w - 19, height: b.height)) }
-    write((c.varies ? "from " : "") + String(format: "%.2f", c.shown), UI.font(12, .medium), UI.ink, in: NSRect(x: 58, y: 0, width: max(x - 58 - 3, 0), height: bounds.height), .right)
-  }
 }

@@ -7,7 +7,7 @@ public struct Library: Sendable {
   public enum Value: Sendable { case color([CGFloat], CGFloat), gradient([[CGFloat]]), text(family: String, style: String, size: CGFloat, line: String), effect(String), number(Double), string(String), bool(Bool), image }
   public struct Style: Sendable { public let name: String, value: Value }
   public struct Variables: Sendable { public let name: String, mode: String, modes: Int; public var items: [Style] }
-  public var components: [Component] = [], colors: [Style] = [], texts: [Style] = [], effects: [Style] = [], variables: [Variables] = []
+  public var components: [Component] = [], colors: [Style] = [], texts: [Style] = [], effects: [Style] = [], grids: [Style] = [], variables: [Variables] = []
   public init() {}
 }
 extension Scene {
@@ -53,8 +53,11 @@ extension Scene {
         out.effects.append(.init(name: name, value: .effect(e.map { x in (names[x.type] ?? "Effect") + " " + (x.type < 2 ? "\(num(x.offset.x)) \(num(x.offset.y)) \(num(x.radius))" : num(x.radius)) }.joined(separator: ", "))))
       default: break }
     }
+    out.grids = sharedGrids().filter { seen.insert("5|\($0.name)").inserted }.map { g in
+      let l = byGUID[g.id].map { gridsOf($0) } ?? []; return .init(name: g.name, value: .string(l.map { x in x.shape == .squares ? "Squares \(num(x.size))" : (x.shape == .columns ? "Columns" : "Rows") + (x.isAuto ? "" : " \(x.count)") }.joined(separator: ", "))) }
     func byName(_ a: Library.Style, _ b: Library.Style) -> Bool { a.name.localizedStandardCompare(b.name) == .orderedAscending }
     out.colors.sort(by: byName); out.texts.sort(by: byName); out.effects.sort(by: byName)
+    out.colors = inOrder(out.colors, .fill); out.texts = inOrder(out.texts, .text); out.effects = inOrder(out.effects, .effect)
     for (g, s) in sets.sorted(by: { ($0.value.order, $0.value.i) < ($1.value.order, $1.value.i) }) {
       guard let m = members[g], !m.isEmpty else { continue }
       let md = modes(g); out.variables.append(.init(name: all[s.i].name, mode: md.first?.name ?? "", modes: md.count, items: m.sorted { $0.order.utf8.lexicographicallyPrecedes($1.order.utf8) }.map(\.style)))

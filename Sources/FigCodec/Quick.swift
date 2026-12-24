@@ -40,7 +40,8 @@ extension Painter {
     if let s = stores.strokes(key) { if job.fetch != nil { desk.strokes[key] = s }; return s }
     guard let p = path(blob) else { return nil }
     var l: [SIMD4<Float>] = [], at = CGPoint.zero, from = CGPoint.zero
-    func add(_ q: CGPoint) { if q.y != at.y { l.append(SIMD4(Float(at.x), Float(at.y), Float(q.x), Float(q.y))) }; at = q }
+    // Level lines count too: in turned text they are not level any more.
+    func add(_ q: CGPoint) { if q != at { l.append(SIMD4(Float(at.x), Float(at.y), Float(q.x), Float(q.y))) }; at = q }
     Self.flat(p, fine ? 0.0018 : 0.005, { if at != from { add(from) }; at = $0; from = $0 }, add, { add(from) }); if at != from { add(from) }
     let s = Strokes(l); stores.keep(s, key); return s
   }

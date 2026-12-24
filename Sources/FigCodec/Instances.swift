@@ -29,7 +29,8 @@ extension Scene {
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
     "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "libraryMoveHistory", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleCornerRadiiIndependent",
-    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing", "variableModeBySetMap"]
+    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing", "variableModeBySetMap",
+    "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems"]
 
   func key(_ i: Int) throws -> GUID { try load(i).overrideKey ?? guid(of: i) }
   /// The component a copy shows now.
@@ -195,8 +196,8 @@ extension Scene {
     return l.isEmpty ? nil : encoded(list: l)
   }
   /// Gives property `def` of copy `n` a value. nil takes the value away.
-  func assign(_ n: Node, _ def: GUID, _ v: Value?, rich: Data? = nil) throws {
-    let a = try v.map { try assignment(def, $0, rich: rich) }
+  func assign(_ n: Node, _ def: GUID, _ v: Value?, rich: Data? = nil) throws { try assign(n, def, raw: try v.map { try assignment(def, $0, rich: rich) }) }
+  func assign(_ n: Node, _ def: GUID, raw a: Data?) throws {
     guard n.insideInstance else { return try patch(n.index, ["componentPropAssignments": try replacing(own(n.index)["componentPropAssignments"], def, with: a)]) }
     let s = try spot(n)
     try relist(s.host.index) { l, _ in
@@ -207,7 +208,7 @@ extension Scene {
   /// Why a layer inside a copy can't be changed, or nil.
   public func closed(_ n: Node, text: Bool = true) -> String? {
     guard n.insideInstance else { return nil }
-    do { _ = try spot(n); if text { try plainSize(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
+    do { if !canTake([n]) { _ = try spot(n) }; if text { try plainSize(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
   }
   /// One edit without asking whether the frame around the layer allows it. Copies of a component still follow.
   public func direct(_ n: Node, _ e: Edit) throws -> Step { n.insideInstance ? try change([(n, [e])]) : try step { s in note(n, s); _ = try edit(n, e) } }

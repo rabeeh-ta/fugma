@@ -29,7 +29,7 @@ extension Driver {
     return true
   }
   private static func keys(_ i: NSMenuItem) -> String {
-    let f = i.keyEquivalentModifierMask, k = i.keyEquivalent, named = ["\t": "⇥", "\r": "↩", "=": "+", "-": "−"]
+    let f = i.keyEquivalentModifierMask, k = i.keyEquivalent, named = ["\t": "⇥", "\r": "↩", "=": "+", "-": "−", "\u{F702}": "←", "\u{F703}": "→"]
     // The sheet writes ⌃⇧⇥, the order of the keys on the keyboard's left edge.
     let mods = (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "")
     return mods + (named[k] ?? k.uppercased()) }

@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 enum Prefs {
   /// How far an arrow key goes with Shift held.
   static var step: Double { get { let v = Share.store.double(forKey: "bigStep"); return v >= 1 ? v : 10 } set { Share.store.set(newValue, forKey: "bigStep") } }
+  /// Dragging lands on whole points.
+  static var whole: Bool { get { !Share.store.bool(forKey: "betweenPoints") } set { Share.store.set(!newValue, forKey: "betweenPoints") } }
   /// Open the designs of last time at the start.
   static var reopens: Bool { get { Share.store.bool(forKey: "reopens") } set { Share.store.set(newValue, forKey: "reopens") } }
   /// The open files, in order, and which one was in front.
@@ -42,7 +44,7 @@ final class SettingsSheet: NSView {
       var b: Button!; b = Button("Open in \(appName)", .secondary, help: "Open .fig files with \(appName) when they are double-clicked") { [weak e] in guard let type else { return }
         NSWorkspace.shared.setDefaultApplication(at: mine, toOpen: type) { err in DispatchQueue.main.async { if err == nil { b.title = "Done"; b.isEnabled = false } else if let v = e?.window.contentView { Popup.current?.close(); Toast.show("macOS didn’t allow that. In Finder, choose Get Info on a .fig file and set Open with.", .problem, in: v) } } } }
       row("Double-clicked .fig files", b) }
-    row("Shortcuts", Button("Show all", .secondary, help: "Every shortcut (?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
+    row("Shortcuts", Button("Show all", .secondary, help: "Every shortcut (⌃⇧?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
     rule()
     let auto = Segmented([.init("Every day"), .init("Only when I ask")], index: Updates.automatic ? 0 : 1, help: "How often \(appName) looks for a newer version"); auto.pick = { Updates.automatic = $0 == 0 }
     row("Look for updates", auto)
@@ -91,7 +93,7 @@ final class Grip: NSView {
 }
 
 extension Editor {
-  static let usual: CGFloat = 260
+  static let usual: CGFloat = 241
   /// Edges of the side panels, and the one under the page list.
   func grips(_ root: NSView, _ left: NSView, _ right: NSView) -> [NSView] {
     var at: CGFloat = 0
@@ -99,7 +101,7 @@ extension Editor {
       let g = Grip(across: true, "Panel width", moved: { [weak self] d in self?.widen(c, key, max(least, at + d * way)) }, reset: { [weak self] in self?.widen(c, key, nil) }); g.began = { at = c.constant }
       g.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(g)
       NSLayoutConstraint.activate([g.widthAnchor.constraint(equalToConstant: 7), g.topAnchor.constraint(equalTo: v.topAnchor), g.bottomAnchor.constraint(equalTo: v.bottomAnchor), g.centerXAnchor.constraint(equalTo: way > 0 ? v.trailingAnchor : v.leadingAnchor)]); return g }
-    return [side(left, leftWide, "leftWidth", 230, 1), side(right, rightWide, "rightWidth", 260, -1)] }
+    return [side(left, leftWide, "leftWidth", 230, 1), side(right, rightWide, "rightWidth", 241, -1)] }
   /// The design stays where it is on screen while a panel gets wider or narrower.
   func widen(_ c: NSLayoutConstraint, _ key: String, _ to: CGFloat?) {
     let other: NSLayoutConstraint = c === leftWide ? rightWide : leftWide, most = min(520, max(Self.usual, (root?.bounds.width ?? 1200) - other.constant - 300)), w = min(max(to ?? Self.usual, c === leftWide ? 230 : Self.usual), most).rounded(); Prefs.keep(key, to == nil ? nil : w); guard w != c.constant else { return }

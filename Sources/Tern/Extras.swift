@@ -9,7 +9,9 @@ final class Extras: NSObject, NSMenuItemValidation {
   var on: Bool { notes || grids || rulers }
   /// What the open page has, once it has been read.
   private(set) var found = PageExtras(), page: Node?
-  private var passed: (engine: ObjectIdentifier, index: ExtraIndex)?, ticket = 0, turn = 0, asked: String?
+  private var passed: ExtraIndex?, ticket = 0, turn = 0, asked: String?
+  /// The file `passed` is about. Held weakly: another file can get the memory of a closed one.
+  private weak var passedFor: Engine?
   private let queue = DispatchQueue(label: "fugma.extras", qos: .userInitiated), sheet = GridSheet()
   private(set) var view: ExtrasView?, list: NotesPanel?
   /// A note being written that is not in the design yet, and which grid is open in the panel.
@@ -29,7 +31,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   func set(_ k: Kind, _ v: Bool, tell: Bool = false) {
     switch k { case .notes: notes = v; case .grids: grids = v; case .rulers: rulers = v }
     Share.store.set(v, forKey: k.rawValue); turn += 1; if !rulers { view?.drop() }
-    if on { page = editor.canvas.page; asked = tell && v && k != .rulers ? (k == .notes ? "No notes on this page" : "No layout grids on this page") : nil; read(); follow() } else { ticket += 1; found = PageExtras(); page = nil; sheet.clear(); view?.removeFromSuperview(); view = nil }
+    if on { page = editor.canvas.page; asked = tell && v && k != .rulers ? (k == .notes ? "No annotations on this page" : "No layout guides on this page") : nil; read(); follow() } else { ticket += 1; found = PageExtras(); page = nil; sheet.clear(); view?.removeFromSuperview(); view = nil }
   }
   func flip(_ k: Kind) { set(k, !(k == .notes ? notes : k == .grids ? grids : rulers), tell: true) }
 
@@ -38,7 +40,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   func changed() { guard on || list != nil else { return }; NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(again), object: nil); perform(#selector(again), with: nil, afterDelay: 0, inModes: [.common]) }
   @objc private func again() { if on { read() }; if list != nil { readList() } }
   /// The index of the open file. Made once, away from the main thread.
-  private func pass(_ g: Engine) -> ExtraIndex { if let p = passed, p.engine == ObjectIdentifier(g) { return p.index }; let i = ExtraIndex(g.scene); passed = (ObjectIdentifier(g), i); return i }     // only on `queue`
+  private func pass(_ g: Engine) -> ExtraIndex { if let p = passed, passedFor === g { return p }; let i = ExtraIndex(g.scene); passed = i; passedFor = g; return i }     // only on `queue`
   private func read() {
     ticket += 1; let t = ticket; guard let g = editor.engine, let p = editor.canvas.page else { found = PageExtras(); turn += 1; return }
     let i = p.index, n = notes, r = grids, l = rulers
@@ -68,8 +70,11 @@ final class Extras: NSObject, NSMenuItemValidation {
   }
   /// Guides that moving layers line up with. Only those in view, like everything else they line up with.
   private func edges() -> (x: [CGFloat], y: [CGFloat]) {
-    guard rulers else { return ([], []) }; let v = editor.canvas.visiblePage; var x: [CGFloat] = [], y: [CGFloat] = []
-    for l in found.lines where l.frame.map(v.intersects) ?? true { let p = l.place; if l.guide.upright { if p >= v.minX, p <= v.maxX { x.append(p) } } else if p >= v.minY, p <= v.maxY { y.append(p) } }
+    guard rulers || grids else { return ([], []) }; let v = editor.canvas.visiblePage; var x: [CGFloat] = [], y: [CGFloat] = []
+    if grids { // the columns and rows of the frames around what is moved
+      var home = Set<Int>(), k = editor.canvas.selected?.parent; while let q = k { home.insert(q.index); k = q.parent }
+      for g in found.grids where home.isEmpty || home.contains(g.layer) { let s = g.edges(); x += s.x.filter { $0 >= v.minX && $0 <= v.maxX }; y += s.y.filter { $0 >= v.minY && $0 <= v.maxY } } }
+    if rulers { for l in found.lines where l.frame.map(v.intersects) ?? true { let p = l.place; if l.guide.upright { if p >= v.minX, p <= v.maxX { x.append(p) } } else if p >= v.minY, p <= v.maxY { y.append(p) } } }
     return (x, y) }
 
   // MARK: Going to a layer
@@ -83,7 +88,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   func toggleList() {
     if let l = list { list = nil; l.removeFromSuperview(); editor.pages.superview?.isHidden = editor.browser.panelsHidden; return }
     guard editor.ready, editor.engine != nil, let root = editor.root, editor.browser.showing == nil, editor.browser.player == nil else { NSSound.beep(); return }
-    Comparison.current?.close(); editor.endTrial(); if editor.browser.panelsHidden { editor.browser.togglePanels() }
+    Comparison.current?.close(); editor.endTrial(); editor.browser.wide()
     let l = NotesPanel(), c = editor.canvas; list = l; l.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(l)
     NSLayoutConstraint.activate([l.topAnchor.constraint(equalTo: c.topAnchor), l.bottomAnchor.constraint(equalTo: c.bottomAnchor), l.widthAnchor.constraint(equalToConstant: 260), l.trailingAnchor.constraint(equalTo: c.leadingAnchor, constant: -1)])
     editor.pages.superview?.isHidden = true; l.close = { [weak self] in self?.toggleList() }; l.go = { [weak self] n in self?.editor.browser.visit(n.layer) }; root.layoutSubtreeIfNeeded(); if !notes { set(.notes, true) }; readList()
@@ -98,7 +103,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   /// Under the items of the View menu.
   static func add(to bar: NSMenu, _ e: Editor) {
     guard let m = bar.items.first(where: { $0.submenu?.title == "View" })?.submenu else { return }; let x = e.extras; m.addItem(.separator())
-    for (t, a, k) in [("Notes", #selector(Extras.flipNotes), ""), ("All Notes", #selector(Extras.flipList), ""), ("Layout Grids", #selector(Extras.flipGrids), "g"), ("Rulers and Guides", #selector(Extras.flipRulers), "")] {
+    for (t, a, k) in [("Annotations", #selector(Extras.flipNotes), ""), ("All annotations", #selector(Extras.flipList), ""), ("Layout guides", #selector(Extras.flipGrids), "g"), ("Rulers", #selector(Extras.flipRulers), "")] {
       let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = .control; i.target = x; m.addItem(i) } }
   @objc func flipNotes() { flip(.notes) }
   @objc func flipGrids() { flip(.grids) }

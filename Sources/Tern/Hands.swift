@@ -1,0 +1,151 @@
+import AppKit
+import FigCodec
+
+/// What the canvas remembers between one press and the next: the last copy, a digit just typed, a change that is only being tried.
+final class Hands {
+  unowned let editor: Editor; private(set) lazy var handles = HandleView(self)
+  private var trail = CopyTrail(), digits = DigitTyping(), typed: Int?; private weak var trailOf: Engine?
+  init(_ e: Editor) { editor = e }
+  /// Going back to an earlier view, which is not a new jump.
+  var travelling = false
+  /// The kind of layer the list is narrowed to.
+  var kind: LayerKind? { didSet { sieve.chosen = kind != nil; if kind == nil { sifting += 1 } } }
+  var sifting = 0; private(set) lazy var sieve = makeSieve()
+  /// Where the pointer was when a menu opened, on the canvas.
+  private(set) var pressed: NSPoint?
+  func press() { pressed = editor.canvas.window.map { editor.canvas.convert($0.mouseLocationOutsideOfEventStream, from: nil) } }
+
+  // MARK: Trying something out
+
+  private var held: (step: Step, around: [Node], all: Bool)?, waiting: (() -> Void)?
+  var isTrying: Bool { held != nil || waiting != nil }
+  /// Shows a change while something is dragged. It is taken back before the next one, and before anything is recorded.
+  func attempt(_ around: [Node], all: Bool = false, _ f: @escaping (Engine) throws -> Step) {
+    guard let g = editor.engine else { return }; let c = editor.canvas
+    // One drawing at a time. While it is busy only the newest is kept, so the pointer never waits.
+    if !c.idle { waiting = { [weak self] in self?.attempt(around, all: all, f) }; return }; waiting = nil
+    let was = all ? [] : editor.areas(around); g.sync { if let h = held { _ = g.scene.revert(h.step, g.archive) }; held = (try? f(g)).map { ($0, around, all) } }
+    c.invalidate((all ? [.infinite] : was + editor.areas(around)) + editor.fresher()); c.drawSelection() }
+  func again() { if let w = waiting { waiting = nil; DispatchQueue.main.async(execute: w) } }
+  /// Takes back what was only tried.
+  func stop() {
+    waiting = nil; guard let h = held, let g = editor.engine else { held = nil; return }; held = nil
+    let was = h.all ? [] : editor.areas(h.around); g.sync { _ = g.scene.revert(h.step, g.archive) }; editor.canvas.invalidate((h.all ? [.infinite] : was + editor.areas(h.around)) + editor.fresher()) }
+
+  // MARK: Copies
+
+  /// How far ⌘D puts the next copy: as far as the last one was moved, or nil when there is nothing to repeat.
+  func distance() -> CGPoint? {
+    guard trailOf != nil, trailOf === editor.engine, let f = editor.canvas.selectionFrame, let s = editor.engine?.scene, !editor.picked.contains(where: { s.seated($0) }) else { return nil }
+    return trail.next(editor.picked, at: f) }
+  func copied(from f: CGRect, by d: CGPoint, chosen: Bool) { trail.made(from: f, editor.picked, by: d, chosen: chosen); trailOf = editor.engine }
+
+  // MARK: Keys
+
+  func key(_ e: NSEvent) -> Bool {
+    let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers?.lowercased() ?? "", any = !editor.picked.isEmpty
+    if e.keyCode == 53, handles.stop() { return true }
+    switch (f, Int(e.keyCode)) {
+    case (.shift, 29): editor.actual(); return true
+    case ([], 24), (.shift, 24), ([], 69): editor.zoomIn(); return true
+    case ([], 27), ([], 78): editor.zoomOut(); return true
+    case ([], 6): editor.canvas.arranger.zooming = true; return true
+    case (.option, 37): editor.foldAll(); return true
+    case ([.command, .shift], 0): editor.selectOthers(); return true
+    case (.command, 37): editor.copyLink(); return true
+    default: break }
+    guard any else { return false }
+    if f.isEmpty, c.count == 1, let d = Int(c) { opacity(d, e.timestamp); return true }
+    switch (f, Int(e.keyCode)) {
+    case ([], 30): editor.toFront(); return true
+    case ([], 33): editor.toBack(); return true
+    case ([], 42): return up()
+    case ([], 36) where editor.canvas.selected.map { $0.hasChildren && !editor.hasPoints($0) } == true: return into()
+    case ([.command, .shift], 37): editor.toggleLocked(); return true
+    case ([.command, .shift], 15): editor.pasteOver(instead: true); return true
+    case ([.command, .shift], 9): editor.pasteOver(instead: false); return true
+    case (.command, 51) where editor.picked.contains { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }: editor.ungroupLayers(); return true
+    case ([.control, .option], 17): editor.tidyPicked(); return true
+    case (.shift, 7): editor.swapPaints(); return true
+    case (.shift, 44): editor.change { n in (n.p.strokes ?? []).indices.reversed().map { .paint(.strokes, .remove($0)) } }; return true
+    case (.option, 44): editor.change { n in (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } }; return true
+    case ([.option, .shift], 0): let l = editor.picked.filter(\.arranges); if !l.isEmpty { editor.act { g in (try g.scene.change(l.map { ($0, [.flow(.direction(0))]) }), nil) } }; return true
+    case (.command, 123...126), ([.command, .shift], 123...126):
+      let s = f.contains(.shift) ? Prefs.step : 1, k = Int(e.keyCode), w = k == 123 ? -s : k == 124 ? s : 0, h = k == 126 ? -s : k == 125 ? s : 0
+      guard editor.picked.allSatisfy(editor.canvas.canResize) else { NSSound.beep(); return true }
+      editor.change { n in let z = n.p.size ?? .zero; return [.resize(CGSize(width: max(1, z.width + w), height: max(1, z.height + h)))] }; return true
+    default: return false } }
+  /// 5 is 50%, 0 is 100%, and two digits in quick succession are one number. Both together are one step to undo.
+  private func opacity(_ d: Int, _ at: Double) {
+    let (v, again) = digits.type(d, at: at); if again, typed == editor.revision, editor.undo.canUndo { editor.undo.undo() }
+    let was = editor.revision; editor.change { _ in [.opacity(CGFloat(v) / 100)] }; typed = editor.revision != was ? editor.revision : nil }
+  private func up() -> Bool { var l: [Node] = []; for n in editor.picked { if let p = n.parent, p.p.type != "CANVAS", !l.contains(where: { $0 === p }) { l.append(p) } }; guard !l.isEmpty else { return false }; editor.pick(l); return true }
+  private func into() -> Bool { let l = editor.picked.flatMap { editor.kids($0) }.filter { $0.p.visible != false }; guard !l.isEmpty else { return false }; editor.pick(l); return true }
+
+  // MARK: The panel
+
+  private lazy var gapX = gap(true)
+  private lazy var gapY = gap(false)
+  private lazy var gaps = Group.pair(gapX, gapY)
+  private(set) lazy var gapRow: NSStackView = { let v = NSStackView(views: [Captioned("Spacing", row: gaps)]); v.orientation = .vertical; v.alignment = .leading; for k in v.arrangedSubviews { k.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; v.isHidden = true; return v }()
+  private func gap(_ across: Bool) -> Field {
+    let f = Field(icon: across ? "arrow.left.and.right" : "arrow.up.and.down", range: -100_000...100_000, help: across ? "Horizontal spacing" : "Vertical spacing")
+    f.commit = { [weak self] t in if let v = Double(t) { self?.editor.space(CGFloat(v), across: across) } }; f.scrubbing = { [weak self] v in self?.editor.space(CGFloat(v), across: across, live: true) }; f.scrubbed = { [weak self] v in self?.editor.space(CGFloat(v), across: across) }; return f }
+  /// The gaps between the selected layers, as numbers. Called with every new selection.
+  func showGaps(_ loose: Bool) {
+    guard loose, editor.picked.count > 1, let g = editor.engine else { gapRow.isHidden = true; return }
+    let q = g.scene.spacing(editor.picked)?.spacing; gapRow.isHidden = q == nil; guard let q else { return }
+    for (f, across, on) in [(gapX, true, q.across), (gapY, false, q.down)] { f.isHidden = !on; if on { if let v = q.gap(across: across) { f.value = Field.text(Double(v)) } else { f.value = ""; f.isMixed = true } } } }
+
+  /// The colour behind the page, when nothing is selected.
+  private lazy var ground: ColorField = {
+    let f = ColorField(); f.setContentHuggingPriority(.init(1), for: .horizontal)
+    f.pick = { [weak self] c in self?.paintPage(c, nil) }; f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.paintPage(nil, CGFloat(v) / 100) } }
+    f.commit = { [weak self] c in self?.paintPage(c, c.alphaComponent) }; f.preview = { [weak self] c in self?.paintPage(c, c.alphaComponent, live: true) }; return f }()
+  private lazy var groundEye = Button("", icon: "eye", .ghost, help: "Show or hide the page color") { [weak self] in guard let self, let p = editor.canvas.page, let g = editor.engine else { return }; let c = g.sync { g.scene.pageColor(p) }; paintPage(nil, nil, shown: !c.shown) }
+  private(set) lazy var pageRow: NSStackView = { let t = label("Page color", 11), row = NSStackView(views: [ground, groundEye]); row.spacing = 6; row.distribution = .fill; let v = NSStackView(views: [t, row]); v.orientation = .vertical; v.alignment = .leading; v.spacing = 6; row.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true; return v }()
+  func showPage() {
+    guard editor.canvas.selected == nil, let p = editor.canvas.page, let g = editor.engine else { pageRow.isHidden = true; return }
+    // While something is drawn the document may be busy; the colour that shows is right already then.
+    guard let c = g.brief(0.004, { g.scene.pageColor(p) }) else { return }; pageRow.isHidden = false
+    ground.set(NSColor(srgbRed: c.rgb[0], green: c.rgb[1], blue: c.rgb[2], alpha: 1), enabled: true); ground.alpha.value = Field.text(Double(c.opacity) * 100); groundEye.icon = c.shown ? "eye" : "eye.slash" }
+  private func paintPage(_ c: NSColor?, _ a: CGFloat?, shown: Bool? = nil, live: Bool = false) {
+    guard let p = editor.canvas.page else { return }; let v = c.map { Array($0.parts.prefix(3)) }
+    let go = { (g: Engine) throws -> Step in let now = g.scene.pageColor(p); return try g.scene.recorded { try g.scene.setPageColor(p, v ?? now.rgb, opacity: a ?? now.opacity, shown: shown ?? now.shown) } }
+    if live { attempt([], all: true, go) } else { editor.act { g in (try go(g), nil) } } }
+}
+
+extension Editor {
+  /// Selects layers from anywhere, and shows them in the list and the panel.
+  func pick(_ l: [Node]) { canvas.select(l); reveal(canvas.selected); fill(canvas.selected) }
+  func space(_ v: CGFloat, across: Bool, live: Bool = false) {
+    let l = picked, go = { (g: Engine) throws -> Step in guard let q = g.scene.spacing(l) else { throw Refusal("These layers don't stand in rows or columns. Tidy up first") }
+      return try g.scene.settle(q.layers, from: q.spacing.boxes, to: q.spacing.spaced(across: across ? v : nil, down: across ? nil : v)) }
+    if live { hands.attempt(l, go) } else { act { g in (try go(g), nil) } } }
+  @objc func tidyPicked() {
+    act { g in let l = g.scene.tops(picked); guard l.count > 1 else { throw Refusal("Select two or more layers to tidy up") }
+      if let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; guard !l.contains(where: { g.scene.seated($0) }) else { throw Refusal("The frame around these layers sets their places") }
+      let b = l.map(\.pageFrame); return (try g.scene.settle(l, from: b, to: Spacing.tidied(b)), nil) } }
+  /// Everything beside the selected layers that isn't selected.
+  @objc func selectOthers() {
+    guard let p = canvas.selected?.parent ?? canvas.page else { return }; let now = Set(picked.map(ObjectIdentifier.init)); pick(kids(p).filter { $0.p.visible != false && $0.p.size != nil && !now.contains(ObjectIdentifier($0)) }) }
+  /// Folds the whole list, and shows the row that is selected.
+  @objc func foldAll() { layers.collapseItem(nil, collapseChildren: true) }
+  /// Pastes where the selected layers are, in front of them or in their place.
+  func pasteOver(instead: Bool) {
+    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
+    act { g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
+      if instead, let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; if let o = g.scene.obstacle(into: p) { throw o }
+      let b = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, t = CGAffineTransform(translationX: b.minX - c.box.minX, y: b.minY - c.box.minY); var made: [Node] = []
+      let s = try g.scene.recorded { made = here ? try g.scene.paste(c.copied, into: p, above: n) { $0.concatenating(t) }.1 : try g.scene.paste(c.contents(), into: p, above: n, g.archive) { $0.concatenating(t) }.1; if instead { _ = try g.scene.delete(l) } }
+      return (s, made) } }
+  @objc func pasteInstead() { pasteOver(instead: true) }
+  @objc func pasteOnTop() { pasteOver(instead: false) }
+  /// Fills become strokes and the other way round, whatever kind of paint they are.
+  @objc func swapPaints() { act { g in (try g.scene.swapPaints(picked), nil) } }
+  /// What lies under the pointer, to choose from.
+  @objc func chooseUnder() {
+    guard let p = canvas.page, let w = canvas.window, let g = engine else { return }; let q = hands.pressed ?? canvas.convert(w.mouseLocationOutsideOfEventStream, from: nil), at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom)
+    let l = g.peek { Scene.under(at, p, $0) }; guard !l.isEmpty else { NSSound.beep(); return }
+    MenuList.show(l.map { n in MenuEntry(String((n.p.name ?? "Layer").prefix(60)), icon: Self.icon(n), checked: picked.contains { $0 === n }) { [weak self] in self?.pick([n]) } }, from: NSRect(x: q.x, y: q.y, width: 1, height: 1), in: canvas) }
+}

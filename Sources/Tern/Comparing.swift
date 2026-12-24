@@ -23,7 +23,7 @@ final class Comparison: NSObject {
 
   @discardableResult static func start(_ e: Editor, _ u: URL) -> Comparison? {
     guard e.ready, let s = e.browser.session, let g = e.engine, let root = e.root, e.browser.showing == nil, e.browser.player == nil else { NSSound.beep(); return nil }
-    current?.close(); e.endTrial(); if e.browser.panelsHidden { e.browser.togglePanels() }
+    current?.close(); e.endTrial(); e.browser.wide()
     let c = Comparison(e, u, s, g); current = c; c.attach(root); c.read(); return c
   }
   private init(_ e: Editor, _ u: URL, _ s: Session, _ g: Engine) { editor = e; url = u; session = s; engine = g; over = OldVersion(e.canvas); super.init() }

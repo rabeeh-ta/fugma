@@ -126,7 +126,11 @@ Added 23 December 2026. Taken from what two real designs were built with, most u
 - [ ] Text: bullets, numbers, links, case, underline, cutting off after some lines
 - [ ] Wrapping and grid auto layout, sections, dashed lines, corner smoothing
 - [x] Masks, polygons, stars
-- [ ] Brushes, noise and glass effects
+- [x] Brushes, hand-drawn lines, changing widths, trims, repeated groups, noise, texture, glass and gradual blur
+- [x] Compare noise, texture, glass, brushes and repeats with Figma side by side, and fit them to its pictures
+- [x] Brushes join up where a closed shape starts and ends
+- [ ] Compare brush lines on closed shapes with Figma: where its brush starts and how it meets itself
+- [x] Brush and hand-drawn lines are always centred, like in Figma
 - [ ] Animation tracks (one design has 137)
 - [ ] The way back: a file saved here opens in Figma with everything intact
 

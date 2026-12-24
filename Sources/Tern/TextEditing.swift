@@ -14,9 +14,11 @@ final class TextEditing: NSView, NSTextInputClient {
   var selection: Range<Int> { min(from, to)..<max(from, to) }
 
   /// `first` is the text as it is in the file; `model` may already differ, for example by a font the user just chose.
+  /// Where the pointer was pressed for a new text.
+  private let pressed: CGPoint?
   init?(_ e: Editor, _ n: Node?, in p: Node, _ m: TextModel, first: TextModel, at base: CGAffineTransform) {
     guard let l = TextLayout(m) else { return nil }
-    editor = e; node = n; parent = p; model = m; self.first = first; self.base = base; size0 = n?.p.size ?? l.size; layout = l
+    pressed = e.canvas.landed; editor = e; node = n; parent = p; model = m; self.first = first; self.base = base; size0 = n?.p.size ?? l.size; layout = l
     super.init(frame: e.canvas.bounds); autoresizingMask = [.width, .height]; wantsLayer = true
     setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Text")
   }
@@ -38,7 +40,7 @@ final class TextEditing: NSView, NSTextInputClient {
     let e = editor, c = e.canvas; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
     e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
     if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
-    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted())) } else { e.fill(c.selected) }
+    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed) } else { e.fill(c.selected) }
     e.safety.changed()
     // The drawn letters stay until the canvas has caught up, so nothing flickers.
     if c.idle { removeFromSuperview() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.removeFromSuperview() } }
@@ -121,7 +123,7 @@ final class TextEditing: NSView, NSTextInputClient {
   override func rightMouseDown(with e: NSEvent) {
     guard box.contains(spot(e)) else { finish(); editor.canvas.rightMouseDown(with: e); return }
     let some = !selection.isEmpty
-    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select All", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
+    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select all", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
   }
   /// The word or paragraph around a place.
   private func around(_ i: Int, _ clicks: Int) -> Range<Int> {
@@ -133,6 +135,8 @@ final class TextEditing: NSView, NSTextInputClient {
   // MARK: Keys
   override func keyDown(with e: NSEvent) { if e.keyCode == 36, e.modifierFlags.contains(.command) { finish() } else { NSCursor.setHiddenUntilMouseMoves(true); interpretKeyEvents([e]) } }
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
+    // Without letters selected, Option with a comma or full stop types a sign.
+    if window?.firstResponder === self, !selection.isEmpty || e.modifierFlags.contains(.command), editor.textPanel?.nudge(e) == true { return true }
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if window?.firstResponder === self, f.contains(.option), !f.contains(.command), !f.contains(.control) { keyDown(with: e); return true }     // accents
     if window?.firstResponder === self, f == [.command, .shift], shortcut(e) { return true }
     guard window?.firstResponder === self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return super.performKeyEquivalent(with: e) }
@@ -272,18 +276,18 @@ extension Editor {
     canvas.selected = nil; reveal(nil); fill(nil)
     guard let t = TextEditing(self, nil, in: parent, m, first: m, at: CGAffineTransform(translationX: o.x, y: o.y)) else { NSSound.beep(); return }
     // There is no layer yet, so only the text settings show.
-    for (i, g) in groups.enumerated() { g.isHidden = i != groups.count - 2 }
-    extra.arrangedSubviews.forEach { $0.removeFromSuperview() }; put(TextPanel(self, nil, m)); t.begin(at: nil)
+    for g in groups { g.isHidden = g !== extra }
+    inspector.clear(); clearPanel(); put(TextPanel(self, nil, m)); t.begin(at: nil)
   }
-  func addText(_ m: TextModel, in parent: Node, at o: CGPoint) {
+  func addText(_ m: TextModel, in parent: Node, at o: CGPoint, from p: CGPoint? = nil) {
     TextPanel.lastStyle = m.base
-    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
+    land(in: parent, at: p) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
   }
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {
     guard let root else { return }
     let wasCut = cut(n) != nil, t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }
-    act { g in do { let s = try g.scene.changeText(n, f); Self.wrote = (CACurrentMediaTime() - t0) * 1000; return (s, nil) } catch let r as Refusal { throw r } catch { throw Refusal("This text couldn't be changed") } }
+    act(on: [n]) { g in do { let s = try g.scene.changeText(n, f); Self.wrote = (CACurrentMediaTime() - t0) * 1000; return (s, nil) } catch let r as Refusal { throw r } catch { throw Refusal("This text couldn't be changed") } }
     // Frames of a set size don't grow, so say when part of the text disappears.
     if !wasCut, let p = cut(n) { Toast.show("Part of this text is hidden: \(p.p.name ?? "its frame") is too small", .info, in: root) }
   }

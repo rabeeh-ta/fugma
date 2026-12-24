@@ -35,6 +35,8 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
   public var strokes: [Paint]? { get { box.d.strokes } _modify { own(); yield &box.d.strokes } }
   public var effects: [Effect]? { get { box.d.effects } _modify { own(); yield &box.d.effects } }
   public var mask: Bool? { get { box.d.mask } _modify { own(); yield &box.d.mask } }
+  /// Locked: a press on the canvas goes past it.
+  public var pinned: Bool? { get { box.d.pinned } _modify { own(); yield &box.d.pinned } }
   public var strokeWeight: CGFloat? { get { box.d.strokeWeight } _modify { own(); yield &box.d.strokeWeight } }
   public var noClip: Bool? { get { box.d.noClip } _modify { own(); yield &box.d.noClip } }
   private mutating func own() { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) } }
@@ -70,7 +72,7 @@ struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int:
     if let v = o.styleTable { styleTable = v }
     if let v = o.glyphs { glyphs = v } } }
 /// Everything about lines, masks and rounded shapes that is not the usual.
-struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?, sides: [CGFloat]?, dash: [CGFloat]?, arc: [CGFloat]?
+struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?, sides: [CGFloat]?, dash: [CGFloat]?, arc: [CGFloat]?, rough: Rough?
   mutating func merge(_ o: LinePart) {
     if let v = o.strokeAlign { strokeAlign = v }
     if let v = o.strokeCap { strokeCap = v }
@@ -81,6 +83,7 @@ struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: 
     if let v = o.maskType { maskType = v }
     if let v = o.maskOutline { maskOutline = v }
     if let v = o.smoothing { smoothing = v }
+    if let v = o.rough { rough = rough.map(v.over) ?? v }
     if let v = o.arc { arc = v } } }
 /// How contents are arranged.
 struct SeatPart: Part { var stack: Int?, gap: CGFloat?, flow: Flow?
@@ -102,7 +105,7 @@ public struct PropsData {
   // Numbers stand next to one byte of marks that says which are there: an optional number would take twice the room.
   private var guidValue: GUID = 0, opacityValue: CGFloat = 0, sizeValue = CGSize.zero, transformValue = CGAffineTransform.identity, weightValue: CGFloat = 0, fillStyleValue: GUID = 0, strokeStyleValue: GUID = 0
   private var marks: UInt8 = 0, blendValue: UInt8 = 0
-  public var visible: Bool?, noClip: Bool?, resizeToFit: Bool?, mask: Bool?, ownCorners: Bool?
+  public var visible: Bool?, noClip: Bool?, resizeToFit: Bool?, mask: Bool?, pinned: Bool?, ownCorners: Bool?
   /// Placed by hand inside a frame that arranges its other layers.
   public var absolute: Bool?
   public init() {}
@@ -135,6 +138,8 @@ public struct PropsData {
   public var sides: [CGFloat]? { @inline(__always) get { linePart?.v.sides } set { if newValue == nil, linePart == nil { return }; linePart.own().v.sides = newValue } }
   public var dash: [CGFloat]? { @inline(__always) get { linePart?.v.dash } set { if newValue == nil, linePart == nil { return }; linePart.own().v.dash = newValue } }
   public var arc: [CGFloat]? { @inline(__always) get { linePart?.v.arc } set { if newValue == nil, linePart == nil { return }; linePart.own().v.arc = newValue } }
+  /// What makes its line more than a plain one, see Rough.
+  public var rough: Rough? { @inline(__always) get { linePart?.v.rough } set { if newValue == nil, linePart == nil { return }; linePart.own().v.rough = newValue } }
   public var stack: Int? { @inline(__always) get { seatPart?.v.stack } set { if newValue == nil, seatPart == nil { return }; seatPart.own().v.stack = newValue } }
   public var gap: CGFloat? { @inline(__always) get { seatPart?.v.gap } set { if newValue == nil, seatPart == nil { return }; seatPart.own().v.gap = newValue } }
   /// How the layer arranges what is in it and how it is arranged itself. nil when the file says nothing about it.
@@ -197,17 +202,20 @@ public struct PropsData {
     if let v = o.strokes { strokes = v }
     if let v = o.effects { effects = v }
     if let v = o.noClip { noClip = v }
-    if let v = o.mask { mask = v }
+    if let v = o.mask { mask = v }; if let v = o.pinned { pinned = v }
     if o.fills != nil && o.fillStyle == nil { fillStyle = nil } else if let v = o.fillStyle { fillStyle = v }
     if o.strokes != nil && o.strokeStyle == nil { strokeStyle = nil } else if let v = o.strokeStyle { strokeStyle = v }
   }
 }
 public final class Node {
-  public var p: Props; public let index: Int
+  public var p: Props; public internal(set) var index: Int
+  /// In a slot that a copy filled itself: the record that holds the layers. -1 for all others.
+  var slotted = -1
   public internal(set) weak var parent: Node?
   /// Layers inside a component instance are shared, so they are view-only for now.
   public internal(set) var insideInstance = false
   /// Contents are built on first use, so off-screen and tiny layers cost almost nothing.
+  /// Looks for its file each time: a layer kept after its file was closed has nothing in it, instead of ending the app.
   var loader: (count: Int, make: (Int) throws -> Node)?
   private var built: [Node] = []
   public internal(set) var hasChildren = false
@@ -222,12 +230,14 @@ public final class Node {
   /// The contents of a copy and where they paint, taken in one go: another thread may be filling this copy right now.
   var placed: (kids: [Node], spots: [Whereabouts])? { Latch.with(serial) { filled ? spots.map { (built, $0) } : nil } }
   func fill(_ v: [Node], _ e: CGRect) { let s = Whereabouts.all(v, stacked(v)); Latch.with(serial) { if !filled { built = v; spots = s; cachedExtent = e; filled = true } } }
-  init(copyOf n: Node) { p = n.p; index = n.index; insideInstance = n.insideInstance; hasChildren = n.hasChildren; stamp = n.stamp; serial = n.serial; isCopy = true; live = n; cachedExtent = n.extent }
+  init(copyOf n: Node) { p = n.p; index = n.index; slotted = n.slotted; insideInstance = n.insideInstance; hasChildren = n.hasChildren; stamp = n.stamp; serial = n.serial; isCopy = true; live = n; cachedExtent = n.extent }
   public var children: [Node] {
     get { if isCopy { return Latch.with(serial) { built } }; if let l = loader { adopt((try? (0..<l.count).map(l.make)) ?? []) }; return built }
     set { adopt(newValue); dirty() }
   }
   private func adopt(_ v: [Node]) { for c in v { c.parent = self }; Self.door.lock(); let old = built; loader = nil; built = v; hasChildren = !v.isEmpty; Self.door.unlock(); withExtendedLifetime(old) {}; forgetExtents() }
+  /// Lets go of contents that can be built again. How the layer looks stays the same, and so does the room it takes. Only while holding the document.
+  func fold(_ l: (count: Int, make: (Int) throws -> Node)) -> [Node] { Self.door.lock(); let old = built; built = []; loader = l; copy = nil; Self.door.unlock(); return old }
   /// Held only while the contents of a layer are put in place or looked up, so nobody waits for it.
   private static let door = NSLock()
   /// The contents if they are there already, nil if they still have to be built. For the main thread, which makes every change to layers itself:
@@ -257,7 +267,7 @@ public final class Node {
   private var base: CGRect {
     let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
     var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
-    if let list = p.copies { let s = r; for t in list.flatMap({ $0.places(p.size ?? .zero) }) { r = r.union(s.applying(t)) } }
+    if let list = p.copies { let s = r; for t in Copies.all(list, p.size ?? .zero) { r = r.union(s.applying(t)) } }
     return r
   }
   /// Shadows and blurs also spread whatever the contents paint outside the box.
@@ -274,6 +284,7 @@ public final class Node {
       return spread(r)
     }
     if !clips { for c in children where c.p.visible != false { r = r.union(c.extent.applying(c.p.transform ?? .identity)) } }
+    if let list = p.copies { let s = r; for t in Copies.all(list, p.size ?? .zero) { r = r.union(s.applying(t)) } }
     r = spread(r); cachedExtent = r; return r
   }
   private func forgetExtents() { var n: Node? = self; while let k = n { k.cachedExtent = nil; n = k.parent } }
@@ -342,6 +353,8 @@ public final class Scene {
   private var newHeads: [Head] = [], newOrder: [Int: String] = [:]
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
+  var brushes: [GUID: Rough.Brush] = [:]
+  let centres = CentredLines()
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
@@ -350,6 +363,8 @@ public final class Scene {
   public private(set) lazy var modes = Modes(self)
   /// The page on screen, whose copies must follow a component that changes on another page.
   public weak var shown: Node?
+  /// Which copy each filled slot seen so far belongs to.
+  var holders: [GUID: Int] = [:]
   /// Whether the window is using layers inside a copy, so that they have to stay the same objects. Without an answer they stay.
   public var held: ((Node) -> Bool)?
   /// Copies drawn anew since somebody last asked, with where they were and are.
@@ -479,7 +494,7 @@ public final class Scene {
       try self.each(.VariableSetMode, &r) { n, r in if n == .id { id = try r.guid() } else if n == .sortPosition { o = try r.string() } }
       modes.append((id, o)) } } } }
     let first = modes.min { $0.1.utf8.lexicographicallyPrecedes($1.1.utf8) }?.0
-    if let v = values.first(where: { $0.0 == first }) ?? values.first { result = v.2 ?? v.1.flatMap { variable($0, depth + 1) } }
+    if let v = values.first(where: { $0.0 == first }) ?? values.first { result = v.2 ?? v.1.flatMap { variable($0, depth + 1) }; if v.1 == nil, v.2 == nil, case .color(let c)? = self.modes.plain(g) { result = c } }
     if let c = result { varCache[g] = c }
     return result
   }
@@ -532,7 +547,8 @@ public final class Scene {
   /// `src` owns the bytes when they are not the document's message.
   func props(_ r: inout Reader, _ src: Data?) throws -> Props { var p = PropsData(); try props(&r, src, &p); return Props(p) }
   private func props(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
-    let fields = propFields; var newer: [PropRef] = []
+    let fields = propFields; var newer: [PropRef] = [], veil: CGFloat = 1
+    defer { if veil != 1, p.type == "CANVAS" { p.background = Self.veiled(p.background, veil) } }
     defer { if !newer.isEmpty { p.refs = newer + (p.refs ?? []).filter { r in !newer.contains { $0.field == r.field } } } }
     try each(.NodeChange, &r) { n, r in switch n {
       case .guid: p.guid = try r.guid()
@@ -558,7 +574,10 @@ public final class Scene {
       case .maskType: p.maskType = UInt8(truncatingIfNeeded: try r.varuint())
       case .maskIsOutline: p.maskOutline = try r.bool()
       case .backgroundColor: if p.type == "CANVAS" || p.type == nil { p.background = try r.color() }
+      case .backgroundOpacity: veil *= try r.float()
+      case .backgroundEnabled: if try !r.bool() { veil = 0 }
       case .transformModifiers: p.copies = try self.copies(&r)
+      case .dynamicStrokeSettings, .strokeBrushGuid, .strokeSeed, .scatterStrokeSettings, .stretchStrokeSettings, .variableWidthPoints, .pathTrim: try self.rough(n, &r, &p)
       case .arcData: p.arc = try self.arc(&r)
       case .fontName: p.font = [try r.string(), try r.string(), try r.string()]
       case .fontSize: p.fontSize = try r.float()
@@ -576,6 +595,7 @@ public final class Scene {
       case .frameMaskDisabled: p.noClip = try r.bool()
       case .resizeToFit: p.resizeToFit = try r.bool()
       case .mask: p.mask = try r.bool()
+      case .locked: p.pinned = try r.bool()
       case .overrideKey: let g = try r.guid(); if g != .max { p.overrideKey = g }     // the largest id stands for none
       case .overriddenSymbolID: let g = try r.guid(); if g != .max { p.swapped = g }
       case .styleID: p.styleID = try r.varuint()
@@ -635,7 +655,11 @@ public final class Scene {
     /// A prototype shows another state of another size here, so places and sizes worked out for the first one don't hold.
     var loose = false
     /// In another state, layers go by the ids they had in the first one, so that what a copy changes still reaches them.
-    var names: [GUID: GUID]? }
+    var names: [GUID: GUID]?
+    /// What the outermost copy itself says about the properties of this one. Contents of a slot named there are that copy's own.
+    var own: [GUID: PropValue]?
+    /// The layers below were put in a slot by the copy, so they are ordinary layers.
+    var free = false }
 
   /// Layers built for the page on show. Components inside components can multiply without end.
   private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { if tally.value >= Self.most { Leftovers.settle(); let n = tally.value; if n >= Self.most, n >= Memo.of(self)?.roof ?? 0 { throw FigError.badSchema("too many layers") } }; return try build(i, scopes, depth, stage) }
@@ -644,7 +668,7 @@ public final class Scene {
     var p = try load(i); let grown = scopes.last?.inside ?? 1; if modes.on, modes.check() { p = try load(i) }
     let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty)
     if grown != 1 { p.enlarge(grown) }
-    let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?
+    let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
     for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
@@ -652,7 +676,7 @@ public final class Scene {
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
       case "TEXT_DATA": if let t = v.text { if t != p.text { p.charStyles = v.styles; p.styleTable = v.table }; p.text = t; if let g = v.glyphs { p.glyphs = g; p.decorations = [] } }
       case "OVERRIDDEN_SYMBOL_ID": if let g = v.guid, byGUID[g] != nil { p.swapped = g }
-      case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g }
+      case "SLOT_CONTENT_ID": if let g = v.guid, byGUID[g] != nil { slot = g; slotDef = r.def }
       default: break }
     }
     var drawnAt: CGSize?
@@ -663,7 +687,7 @@ public final class Scene {
     if let stage, p.type == "INSTANCE" { (loose, names) = try stage.turn(i, &p, &given, scopes, inner, grown, self) }
     var way = modes.inside(p, out); if let way, p.type != "INSTANCE" { modes.dress(&p, way, grown, record: i) }
     let node = Node(p, i); node.tally = tally; tally.add(1)
-    node.insideInstance = !scopes.isEmpty
+    node.insideInstance = scopes.count > base
     guard depth < 64, depth == 0 || p.type != "CANVAS" else { return node }; let open = scopes.last?.open ?? []
     if p.type == "INSTANCE" {
       defer { if let way, node.p.same(p) { modes.dress(&node.p, way, grown, record: i) } }
@@ -676,7 +700,7 @@ public final class Scene {
       // A copy's record repeats the look of its component as it was when the file was saved. What really differs is among its overrides,
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
-      q.mask = p.mask; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
+      q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
       if modes.on { q.settleVars(p) }
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t; q.size = p.size
@@ -693,16 +717,20 @@ public final class Scene {
       if modes.on { way = modes.inside(q, out); if let way { modes.dress(&q, way, inside, record: i) } }
       node.p = q
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
+      scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
+      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
       var scopes = scopes
       if let s = slot, open.contains(s) { return node }
-      if let s = slot { scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: scopes.last?.assigns ?? [:], inside: grown, outside: grown, open: open + [s])) }
+      let mine = slot != nil && scopes.last?.own?[slotDef]?.guid == slot
+      if mine, let s = slot { node.slotted = byGUID[s] ?? -1; holders[s] = scopes[base].host }
+      // What was put in a slot may well be a copy of the same component. Only contents that hold themselves would never end.
+      if let s = slot { let open = open.filter { g in byGUID[g].map { kind($0) } != "SYMBOL" }, was = scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: was.assigns, inside: grown, outside: grown, open: open + [s], free: mine)) }
       let ids = kids[slot ?? guid(of: i)] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let scopes = scopes, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], scopes, depth + 1, stage) } }) }
+      if !ids.isEmpty { let scopes = scopes, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], scopes, depth + 1, stage) } }) }
     }
     return node
   }
@@ -714,6 +742,10 @@ public final class Scene {
   /// The page with no layers yet, plus its layer indices, so a window can fill in progressively.
   public func emptyPage(_ n: Int) throws -> (Node, [Int]) { (Node(try load(pages[n]), pages[n]), kids[heads[pages[n]].guid] ?? []) }
   /// Forget decoded layers from the previous page. Edits live in the document, not here.
+  /// So many layers may stay while a whole file is worked on. Beyond that, those that are done go: they take about 5 KB each, and with 400 000 no more can be made.
+  static let plenty = 120_000
+  /// During work on a whole file: what was read is let go of now and then, or it would all be held at once. Only between two pieces of work.
+  func lighten() { guard cache.count > 40_000 else { return }; Leftovers.drop((cache, tables)); cache = [:]; tables = [:] }
   public func trim() { if cache.count > 1000 { Leftovers.drop((cache, tables)) }; cache = [:]; tables = [:]; reshaped = [:]; modes.trim() }
   public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }

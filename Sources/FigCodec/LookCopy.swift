@@ -41,7 +41,7 @@ extension Scene {
     // In a scaled copy lengths are written one way and drawn another, so there effects stay behind.
     if (try? plainScaled(n)) == nil { k.fields["effects"] = nil; k.links["styleIdForEffect"] = nil }
     if let b = f["blendMode"] { k.fields["blendMode"] = b }; if let j = f["strokeJoin"] { k.fields["strokeJoin"] = j }
-    k.opacity = n.p.opacity ?? 1; k.weight = n.p.strokeWeight ?? 1; k.side = Int(n.p.strokeAlign ?? 1); k.dash = n.p.dash ?? []; if n.p.sided == true { k.sides = n.p.sides }
+    k.opacity = n.p.opacity ?? 1; k.weight = n.p.strokeWeight ?? 1; k.side = Int(n.p.strokeSide ?? 1); k.dash = n.p.dash ?? []; if n.p.sided == true { k.sides = n.p.sides }
     if k.kind == .box, n.p.type != "ELLIPSE" { let r = n.p.radii ?? [0, 0, 0, 0]; k.radii = r.count == 4 ? r : [0, 0, 0, 0]; k.smoothing = CGFloat(n.p.smoothing ?? 0) }
     if k.kind == .text {
       // Text whose letters all have the same style of their own is set in that one.
@@ -81,7 +81,7 @@ extension Scene {
         // Shapes in a component copy keep their outline; only their colours change.
         if !n.insideInstance {
           func set(_ e: Edit, _ differs: Bool) throws { if differs { try edit(n, e) } }
-          if stroked { try set(.strokeWeight(k.weight), k.weight != n.p.strokeWeight ?? 1); if n.isShape { try set(.look(.side(k.side)), k.side != Int(n.p.strokeAlign ?? 1)) }; try set(to == .line ? .line(.dash(k.dash)) : .look(.dash(k.dash)), k.dash != n.p.dash ?? []) }
+          if stroked { try set(.strokeWeight(k.weight), k.weight != n.p.strokeWeight ?? 1); if n.isShape, !n.p.centred { try set(.look(.side(k.side)), k.side != Int(n.p.strokeAlign ?? 1)) }; try set(to == .line ? .line(.dash(k.dash)) : .look(.dash(k.dash)), k.dash != n.p.dash ?? []) }
           if let r = k.radii?.max(), n.p.type != "BOOLEAN_OPERATION", n.isShape { try set(.radius(r), r != n.p.radii?.max() ?? 0) } }
       } else {
         var v = to == .group ? [:] : try lengths(k, n, stroked); if k.opacity != n.p.opacity ?? 1 { v["opacity"] = encoded(k.opacity) }
@@ -99,7 +99,7 @@ extension Scene {
       ch["cornerRadius"] = encoded(r[0]); for (q, v) in zip(["TopLeft", "TopRight", "BottomRight", "BottomLeft"], r) { ch["rectangle\(q)CornerRadius"] = encoded(v) }
       ch["rectangleCornerRadiiIndependent"] = Data([Set(r).count > 1 ? 1 : 0]); ch["cornerSmoothing"] = encoded(k.smoothing) }
     if stroked {
-      ch["strokeWeight"] = encoded(k.weight); ch["strokeAlign"] = encoded(k.side)
+      ch["strokeWeight"] = encoded(k.weight); ch["strokeAlign"] = encoded(n.p.centred ? 0 : k.side)
       if k.dash != n.p.dash ?? [] { try plainScaled(n); ch["dashPattern"] = .some(!k.dash.isEmpty ? encoded(list: k.dash.map { encoded($0) }) : copy ? encoded(0) : nil) }
       if n.isBox {
         // A copy keeps a border per side only where its record has room for that.

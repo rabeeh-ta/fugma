@@ -22,7 +22,8 @@ func modesTest(_ doc: FigDocument, _ scene: Scene, _ file: URL, pages: String, o
   func ref(_ v: Any?) -> GUID? { guard let d = v as? Dict else { return nil }; return id(d["guid"]) ?? ((d["assetRef"] as? Dict)?["key"] as? String).flatMap { keys[$0] } }
   func want(_ g: GUID, _ picks: [GUID: GUID], _ deep: Int = 0) -> [CGFloat]? {
     guard deep < 16, let v = values[g] else { return nil }; let s = ref(v.set), mode = s.flatMap { picks[$0] ?? first[$0] }, x = (v.list.first { $0.0 == mode } ?? v.list.first)?.1
-    if let c = x?["colorValue"] as? Dict { return ["r", "g", "b", "a"].map { k in CGFloat((c[k] as? Double) ?? Double(c[k] as? Float ?? 0)) } }; return ref(x?["alias"]).flatMap { want($0, picks, deep + 1) } }
+    if let c = x?["colorValue"] as? Dict { return ["r", "g", "b", "a"].map { k in CGFloat((c[k] as? Double) ?? Double(c[k] as? Float ?? 0)) } }; if let e = x?["expressionValue"] as? Dict { let l = e.list("expressionArguments").compactMap { $0["value"] as? Dict }; guard l.count == 2, var c = ref(l[0]["alias"]).flatMap({ want($0, picks, deep + 1) }), let p = (l[1]["floatValue"] as? CGFloat).map(Double.init) ?? (l[1]["floatValue"] as? Float).map(Double.init) ?? l[1]["floatValue"] as? Double else { return nil }; c[3] *= CGFloat(p / 100); return c }
+    return ref(x?["alias"]).flatMap { want($0, picks, deep + 1) } }
   var tested = 0, off = 0; for g in values.keys { if let a = scene.variable(g) { tested += 1; if let b = want(g, [:]), zip2(a, b) { continue }; off += 1 } }
   check("colours without a choice", off == 0 && tested > 0, "\(off) of \(tested)"); print(tested, "colours agree with a second reading")
 

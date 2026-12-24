@@ -49,11 +49,11 @@ struct Command {
   /// Other words people use for the same thing.
   private static let also = ["newDesign": "create file", "browse": "import", "export": "save as download fig", "exportLayers": "download png svg pdf image", "undoEdit": "back", "duplicateLayer": "clone copy", "copyPicture": "image screenshot", "groupLayers": "combine", "frameLayers": "wrap", "autoLayout": "stack flex arrange",
     "toFront": "top order", "toBack": "bottom order", "alignMiddleAcross": "center horizontal", "alignMiddleDown": "center vertical", "spaceAcross": "distribute horizontal", "spaceDown": "distribute vertical", "toggleShown": "visible hidden eye", "goToMain": "master source", "resetCopies": "revert overrides", "detachCopies": "unlink instance",
-    "actual": "100% zoom", "light": "theme appearance", "dark": "theme night appearance", "system": "theme auto appearance", "searchFile": "find layers text", "shortcuts": "keyboard keys help", "present": "slideshow presentation", "play": "preview run", "togglePanels": "sidebar interface ui", "goTo": "jump navigate", "replaceAll": "change substitute swap color font text"]
+    "actual": "100% zoom", "fitPage": "show whole page", "zoomToSelection": "show selected layer fit", "across": "flip across mirror", "down": "flip down mirror", "remove": "delete layer erase", "pickColour": "eyedropper", "toggleSlim": "smaller panels", "light": "theme appearance", "dark": "theme night appearance", "system": "theme auto appearance", "searchFile": "find layers text", "shortcuts": "keyboard keys help", "present": "slideshow presentation", "play": "preview run", "togglePanels": "sidebar interface ui", "goTo": "jump navigate", "replaceAll": "change substitute swap color font text"]
   /// The keys the way menus write them.
   static func keys(_ i: NSMenuItem) -> String {
-    let f = i.keyEquivalentModifierMask, k = i.keyEquivalent; guard !k.isEmpty else { return "" }
-    let named = ["\t": "⇥", "\r": "↩", "=": "+", "-": "−"]; return (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + (named[k] ?? k.uppercased()) }
+    let f = i.keyEquivalentModifierMask, k = i.keyEquivalent; guard !k.isEmpty else { return MenuBar.keys[i.title] ?? "" }
+    let named = ["\t": "⇥", "\r": "↩", "=": "+", "-": "−", "\u{F702}": "←", "\u{F703}": "→"]; return (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + (named[k] ?? k.uppercased()) }
   /// Items macOS adds by itself, which need the menu bar or a text field.
   private static let foreign: Set<String> = ["startDictation:", "orderFrontCharacterPalette:"]
 
@@ -143,10 +143,6 @@ extension Editor {
     func own(_ t: String, _ place: String, _ keys: String, _ also: String, on: Bool = true, _ f: @escaping () -> Void) { out.append(Command(.run(f), t, place: place, keys: keys, on: open && on, id: "own " + t, also: also)) }
     for (t, type, k, also) in [("Frame Tool", "FRAME", "F", "draw screen artboard"), ("Rectangle Tool", "ROUNDED_RECTANGLE", "R", "draw box square"), ("Ellipse Tool", "ELLIPSE", "O", "draw circle"), ("Line Tool", "LINE", "L", "draw"), ("Arrow Tool", "ARROW", "⇧L", "draw"), ("Text Tool", "TEXT", "T", "add type write")] { own(t, "Tools", k, also) { [weak self] in self?.tool(shape: type) } }
     own("Move Tool", "Tools", "V", "select pointer") { [weak self] in self?.tool() }; own("Hand Tool", "Tools", "H", "pan") { [weak self] in self?.tool(hand: true) }
-    own("Show Whole Page", "View", "⇧1", "zoom to fit") { [weak self] in guard let c = self?.canvas, let p = c.page else { return }; c.fit(Painter.bounds(p)) }
-    own("Show Selected Layer", "View", "⇧2", "zoom to selection fit", on: some) { [weak self] in guard let c = self?.canvas, let f = c.selectionFrame else { return }; c.fit(f) }
-    own("Flip Across", "Arrange", "⇧H", "mirror horizontal", on: some) { [weak self] in self?.flip(true) }; own("Flip Down", "Arrange", "⇧V", "mirror vertical", on: some) { [weak self] in self?.flip(false) }
-    own("Delete", "Edit", "⌫", "remove layer erase", on: some) { [weak self] in self?.deletePicked() }
     // Menus stay together, whoever adds to them.
     var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; if let i = order.firstIndex(of: appName) { order.append(order.remove(at: i)) };     // About and Quit are not what people come for
      let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }

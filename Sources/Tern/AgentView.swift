@@ -54,11 +54,12 @@ final class AgentChips: Control {
   }
   func update() {
     guard let list = agents?.here else { return }
-    isHidden = list.isEmpty; more = max(0, list.count - 3)
+    isHidden = list.isEmpty
     let names = list.prefix(3).map { a in Chip(name: a.name, color: a.color, busy: a.busy, width: ceil((a.name as NSString).size(withAttributes: [.font: Self.font]).width) + 34) }
-    // The tools sit in the middle of the bar, so this has less than half of it to share with zoom and export.
-    let room = (window?.frame.width ?? 0) / 2 - 470; short = names.reduce(0) { $0 + $1.width + 4 } > room
-    chips = short ? names.map { Chip(name: $0.name, color: $0.color, busy: $0.busy, width: 28) } : names
+    // In the panel on the right, beside Play and the main button.
+    let room = (agents?.editor.rightWide?.constant ?? 260) - 96 - (agents?.editor.keepButton?.intrinsicContentSize.width ?? 110); short = names.reduce(0) { $0 + $1.width + 4 } > room
+    let fits = short ? max(1, Int((room - 24) / 32)) : 3; more = max(0, list.count - min(3, fits))
+    chips = short ? names.prefix(fits).map { Chip(name: $0.name, color: $0.color, busy: $0.busy, width: 28) } : names
     let help = list.map { "\($0.name): \($0.doing)" }.joined(separator: "\n"); if toolTip != help { toolTip = help }
     setAccessibilityLabel("Agents in this file: " + list.map(\.name).joined(separator: ", ")); invalidateIntrinsicContentSize(); needsDisplay = true
   }

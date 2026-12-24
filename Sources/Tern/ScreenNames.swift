@@ -7,9 +7,9 @@ import FigCodec
 /// Moving the canvas only shifts one layer; pictures of the names are drawn on another thread.
 final class ScreenNames {
   /// `gap` is the free height above the box, on the page. `deep` counts the sections around it.
-  private struct Item { let node: Node, box: CGRect, name: String, ground: CGFloat, deep: Int, section: Bool; var gap: CGFloat }
+  private struct Item { let node: Node, box: CGRect, name: String, ground: CGFloat, deep: Int, section, part: Bool; var gap: CGFloat }
   /// Width 0 is a name that is not cut.
-  private struct Key: Hashable { let name: String; var width: Int; let on, dark, firm, plate: Bool, scale: Int }
+  private struct Key: Hashable { let name: String; var width: Int; let on, dark, firm, plate, part: Bool, scale: Int }
   private final class Tag: CALayer { var key: Key?, node: Node?, reach: CGFloat = 0 }
   let root = CALayer()
   var hidden = false { didSet { root.isHidden = hidden } }
@@ -37,7 +37,7 @@ final class ScreenNames {
       var row: [Item] = []
       for n in kids where n.p.visible != false {
         guard let t = n.p.type, ["SECTION", "FRAME", "SYMBOL", "INSTANCE"].contains(t) else { continue }; let f = n.pageFrame
-        row.append(Item(node: n, box: f, name: n.p.name ?? "", ground: l, deep: deep, section: t == "SECTION", gap: top.map { max(0, f.minY - $0) } ?? .infinity)) }
+        row.append(Item(node: n, box: f, name: n.p.name ?? "", ground: l, deep: deep, section: t == "SECTION", part: t != "SECTION" && Editor.isComponent(n, c.engine), gap: top.map { max(0, f.minY - $0) } ?? .infinity)) }
       // The nearest neighbour above. Neighbours that lie over the box itself don't count: zooming in would never make room.
       let ends = row.map(\.box).sorted { $0.maxY < $1.maxY }
       for i in row.indices {
@@ -59,19 +59,19 @@ final class ScreenNames {
     func whole(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }       // between pixels, letters are blurred
     root.position = CGPoint(x: whole(-c.origin.x * z), y: whole(-c.origin.y * z))
     let v = c.visiblePage.insetBy(dx: 0, dy: -30 / z), marked = Set(((c.hovered.map { [$0] } ?? []) + c.selection).map(ObjectIdentifier.init))
-    var keep = Set<ObjectIdentifier>(), taken: [CGRect] = []
+    var keep = Set<ObjectIdentifier>(), taken: [CGRect] = []; let few = marked.count <= 20
     for i in items where v.intersects(i.box) {
       let id = ObjectIdentifier(i.node), on = !marked.isEmpty && marked.contains(id), room = i.box.width * z, tall = i.box.height * z, outer = i.deep == 0 && i.section, gap = i.gap * z
-      guard on || (keep.count < 150 && (outer ? room >= 40 && tall >= 16 : room >= 60 && tall >= 30) && (i.deep == 0 || gap >= 10)) else { continue }
+      guard on || (keep.count < 150 && (outer ? room >= 40 && tall >= 16 : Sight.named(width: room, height: tall, name: long[i.name] ?? CGFloat(i.name.count) * 6.5)) && (i.deep == 0 || gap >= 10)) else { continue }
       // A name moves a little closer to its box where that keeps it off what is above.
-      let limit = min(320, on ? max(room, 240) : room), full = long[i.name], x = whole(i.box.minX * z), top = i.box.minY * z
+      let full = long[i.name], need = full ?? CGFloat(i.name.count) * 6.5; var limit = min(320, room); if on, need > room { limit = max(limit, min(320, free(i, z, few))) }; let x = whole(i.box.minX * z), top = i.box.minY * z
       var place = CGRect(x: x, y: whole(top - min(max(gap, h), h + 4)), width: min(room, limit, full ?? CGFloat(i.name.count) * 6.5), height: h), within = false
-      if taken.contains(where: { $0.intersects(place.insetBy(dx: 0, dy: 2.5)) }) { if on { within = true; place.origin = CGPoint(x: x + Self.pad + 4, y: whole(top + 4)) } else { continue } }     // the outer name stays, this one goes into its box
+      if taken.contains(where: { $0.intersects(place.insetBy(dx: 0, dy: 2.5)) }) { if on { within = true; limit = max(24, min(limit, room - 2 * Self.pad - 8)); place.origin = CGPoint(x: x + Self.pad + 4, y: whole(top + 4)) } else { continue } }     // the outer name stays, this one goes into its box
       if !within { taken.append(place.insetBy(dx: 0, dy: 2.5)) }
       let t = tags[id] ?? { let t = spare.popLast() ?? Tag(); t.actions = still; t.contentsGravity = .left; t.masksToBounds = true; t.anchorPoint = .zero; t.contents = nil; t.key = nil; t.node = i.node; tags[id] = t; root.addSublayer(t); return t }()
       keep.insert(id)
-      let middling = i.ground > 0.3 && i.ground < 0.7, plate = within || gap < 10 || (on && (middling || (full ?? CGFloat(i.name.count) * 6.5) > room))
-      let key = Key(name: i.name, width: full.map { $0 <= limit } == true ? 0 : Int(limit / 12) * 12, on: on, dark: i.ground < 0.5, firm: middling, plate: plate, scale: Int(scale))
+      let middling = i.ground > 0.3 && i.ground < 0.7, plate = within || gap < 10 || (on && (middling || min(need, limit) > room))
+      let key = Key(name: i.name, width: full.map { $0 <= limit } == true ? 0 : max(12, Int(limit / 12) * 12), on: on, dark: i.ground < 0.5, firm: middling, plate: plate, part: i.part, scale: Int(scale))
       if t.key != key { if let im = pictures[key] { t.contents = im; t.contentsScale = scale; t.key = key } else { ask(key) } }
       let bleed = t.key?.plate == true ? Self.pad : 0, wide = t.contents.map { CGFloat(($0 as! CGImage).width) / t.contentsScale } ?? 0
       let f = CGRect(x: place.minX - bleed, y: place.minY, width: on || bleed > 0 ? wide : min(wide, whole(room)), height: h); if t.frame != f { t.frame = f }
@@ -79,9 +79,14 @@ final class ScreenNames {
     }
     for (id, t) in tags where !keep.contains(id) { t.removeFromSuperlayer(); t.contents = nil; t.node = nil; t.key = nil; tags[id] = nil; if spare.count < 60 { spare.append(t) } }
   }
+  /// How wide the name of a selected screen can be before it reaches the next screen or that one's name. With many selected, every name keeps to its own screen.
+  private func free(_ i: Item, _ z: CGFloat, _ few: Bool) -> CGFloat {
+    guard few else { return 0 }; let top = i.box.minY - (Self.height + 6) / z; var end = CGFloat.infinity
+    for o in items where o.box.minX > i.box.minX && o.box.minX < end && o.node !== i.node && o.box.minY - (Self.height + 6) / z < i.box.minY && o.box.maxY > top && !i.box.contains(o.box) { end = o.box.minX }
+    return (end - i.box.minX) * z - 2 * Self.pad - 4 }
   private func ask(_ k: Key) {
     guard asked.insert(k).inserted else { return }
-    let look = NSAppearance(named: k.dark ? .darkAqua : .aqua)!, color = look.resolve(k.on ? UI.accent : k.firm ? UI.ink : UI.dim), back = look.resolve(UI.panel)
+    let look = NSAppearance(named: k.dark ? .darkAqua : .aqua)!, color = look.resolve(k.part ? UI.part : k.on ? UI.accent : k.firm ? UI.ink : UI.dim), back = look.resolve(UI.panel)
     let space = canvas?.window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!     // the screen's own, so nothing is converted later
     Self.queue.async { [weak self] in
       let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
@@ -100,6 +105,8 @@ final class ScreenNames {
   private var due = false
   private func soon() { guard !due else { return }; due = true; DispatchQueue.main.async { [weak self] in self?.due = false; self?.update() } }
   /// The screen whose name is under a point of the canvas view.
+  /// The layers whose names are shown, or would be at another zoom.
+  var layers: [Node] { items.map(\.node) }
   func hit(_ p: CGPoint) -> Node? {
     guard !hidden else { return nil }; let q = CGPoint(x: p.x - root.position.x, y: p.y - root.position.y)
     return tags.values.filter { let f = $0.frame.insetBy(dx: -2, dy: -3); return $0.contents != nil && f.contains(q) && q.x <= $0.reach }.max { $0.zPosition < $1.zPosition }?.node

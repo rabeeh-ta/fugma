@@ -1,0 +1,54 @@
+import AppKit
+import FigCodec
+
+/// Ways around a design: back to an earlier view, the list narrowed to one kind of layer, and links to a layer.
+extension Editor {
+  private var place: ViewTrail.Place? { canvas.page.map { ViewTrail.Place(page: $0.index, origin: canvas.origin, zoom: canvas.zoom) } }
+  /// Call before the view jumps somewhere else, so there is a way back.
+  func leaving() { guard ready, complete, !hands.travelling, browser.showing == nil, canvas.only == nil, let s = browser.session, let p = place else { return }; s.places.trail.leave(p, at: CACurrentMediaTime()) }
+  func travel(_ way: Int) {
+    guard ready, complete, browser.showing == nil, let s = browser.session, let g = engine, let now = place else { return }
+    var to = s.places.trail.step(way, from: now); while let t = to, g.scene.pages.firstIndex(of: t.page) == nil { to = s.places.trail.step(way, from: now) }     // a page that was deleted
+    guard let to, let i = g.scene.pages.firstIndex(of: to.page) else { NSSound.beep(); return }
+    hands.travelling = true; defer { hands.travelling = false }
+    if to.page == now.page { canvas.look(from: to.origin, to.zoom) } else { pages.index = i; changePage(i, LastView(page: i, x: to.origin.x, y: to.origin.y, zoom: to.zoom)) } }
+  @objc func viewBack() { travel(-1) }
+  @objc func viewForward() { travel(1) }
+
+  // MARK: Links
+
+  /// A link that opens this design and shows the layer. It works on this Mac, as the design is a file on it.
+  @objc func copyLink() {
+    guard let g = engine, let u = url else { NSSound.beep(); return }; var n = canvas.selected; while let k = n, k.insideInstance { n = k.parent }
+    guard let l = LayerLink(file: u.standardizedFileURL.path, layer: (n ?? canvas.page).map { g.scene.guid(of: $0.index) }).url else { NSSound.beep(); return }
+    Share.copy(l.absoluteString); if let r = root { Toast.show("Copied a link that works on this Mac", .done, in: r) } }
+  func go(link l: LayerLink) {
+    let name = (l.file as NSString).lastPathComponent, all = browser.sessions
+    // A design that was moved can still be found when it is open.
+    if let s = all.first(where: { $0.url.standardizedFileURL.path == l.file }) ?? (FileManager.default.fileExists(atPath: l.file) ? nil : all.first { $0.url.lastPathComponent == name }) { browser.open(s.url) }
+    else if FileManager.default.fileExists(atPath: l.file) { browser.open(URL(fileURLWithPath: l.file)) }
+    else { say(Refusal("“\(name)” isn't where the link says")); return }
+    guard let id = l.layer, let s = browser.session else { return }; if s.engine != nil, engine === s.engine { land(id) } else { s.linked = id } }
+  /// Shows a layer by its id, on whatever page it is.
+  func land(_ id: GUID) {
+    guard let g = engine else { return }; let way = g.sync { g.scene.position(id).flatMap(g.scene.climb) }
+    guard let way else { say(Refusal("The layer this link was made for is gone")); return }; let path = Array(way.chain.reversed().dropFirst())
+    if path.isEmpty { if way.page != pageIndex { pages.index = way.page; changePage(way.page) } } else { open(page: way.page, g, path) } }
+}
+
+/// The button that narrows the list to one kind of layer.
+extension Hands {
+  static let kinds: [(LayerKind, String, String)] = [(.frame, "Frames", "square.dashed"), (.group, "Groups", "rectangle.on.rectangle.square"), (.section, "Sections", "rectangle.dashed"), (.component, "Components", "shippingbox.fill"), (.instance, "Instances", "shippingbox"), (.text, "Text", "character"), (.image, "Images", "photo"), (.shape, "Shapes", "square.on.circle")]
+  func makeSieve() -> Button { Button("", icon: "line.3.horizontal.decrease", .ghost, size: .compact, help: "Show one kind of layer") { [weak self] in self?.chooseKind() } }
+  private func chooseKind() {
+    let e = editor; guard e.ready, e.engine != nil else { return }; func set(_ k: LayerKind?) { kind = k; e.find(e.search.value) }
+    MenuList.show([MenuEntry("Everything", icon: "list.bullet", checked: kind == nil) { set(nil) }, .separator] + Self.kinds.map { k, t, i in MenuEntry(t, icon: i, checked: kind == k) { set(k) } }, from: sieve.bounds, in: sieve) }
+  /// Looks through the records of the page beside the window, then shows what was found.
+  func sift(_ words: String) {
+    guard let k = kind, let g = editor.engine, let p = editor.canvas.page else { return }; sifting += 1; let turn = sifting
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in let r = g.sync { g.scene.sift(p, k, words) }
+      DispatchQueue.main.async { guard let self, turn == self.sifting, self.kind == k, self.editor.engine === g, self.editor.canvas.page === p else { return }
+        // `found` is back to front, like the layers themselves.
+        self.editor.found = r.nodes; self.editor.layers.reloadData(); self.editor.showCount(); if r.total > r.nodes.count { self.editor.count.stringValue = "\(r.nodes.count) of \(r.total)" }
+        self.editor.reveal(self.editor.canvas.selected) } } }
+}
