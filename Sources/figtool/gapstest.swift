@@ -4,7 +4,7 @@ import FigCodec
 /// figtool folder gapstest [keep.fig] : borders per side, variables behind numbers and colours, sections, grids, letter shapes, lines between pages and marks for building,
 /// each made from nothing, undone, done again, exported and opened again.
 func gapsTest(_ dir: URL, keep: URL? = nil) throws {
-  var ok = 0, bad = 0; func check(_ w: String, _ b: Bool) { if b { ok += 1 } else { bad += 1; print("FAIL", w) } }
+  setvbuf(stdout, nil, _IOLBF, 0); var ok = 0, bad = 0; func check(_ w: String, _ b: Bool) { if b { ok += 1 } else { bad += 1; print("FAIL", w) } }
   func refused(_ w: String, _ f: () throws -> Void) { do { try f(); check(w + " is refused", false) } catch is Refusal { ok += 1 } catch { check(w + " is refused in words: \(error)", false) } }
   let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true)
   let u = dir.appendingPathComponent("gaps.fig"), v = dir.appendingPathComponent("gaps-out.fig"); defer { try? fm.removeItem(at: u); try? fm.removeItem(at: v) }
@@ -21,7 +21,7 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
     return o + "\n" + n.children.map { tell(e, $0, deep + 1) }.joined() }
   func now(_ e: Engine, _ page: Node? = nil) throws -> String { try tell(e, page ?? e.scene.page(0)) }
   func agree(_ w: String) throws { let a = try now(g, p), b = try now(g); check(w + ": what is shown is what the records say", a == b); if a != b { for (x, y) in Swift.zip(a.split(separator: "\n"), b.split(separator: "\n")) where x != y { print("  shown ", x, "\n  record", y); break } } }
-  var steps: [Step] = []; @discardableResult func did(_ w: String, _ x: Step) throws -> Step { steps.append(x); check(w + " did something", !x.isEmpty); try agree(w); return x }
+  var steps: [Step] = []; func did(_ w: String, _ made: @autoclosure () throws -> Step) throws { let x: Step; do { x = try made() } catch let e as Refusal { check(w + ": \(e.message)", false); return }; steps.append(x); check(w + " did something", !x.isEmpty); try agree(w) }
   func edit(_ n: Node, _ e: Edit...) throws -> Step { try s.change([(n, e)]) }
   let start = try now(g)
 

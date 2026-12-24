@@ -84,7 +84,7 @@ extension Scene {
     let s = try step { s in
       let set = fresh(), mode = fresh(), one = try rewrite("VariableSetMode", Data([0]), ["id": encoded(guid: mode), "name": word("Usual"), "sortPosition": word("!")])
       func add(_ type: String, _ g: GUID, _ up: GUID, _ name: String, _ order: String, _ more: [String: Data?]) throws {
-        let b = try rewrite("NodeChange", Data([0]), ["guid": encoded(guid: g), "phase": Data([0]), "parentIndex": parentField(up, order), "type": encoded(typeID(type)), "name": word(name)].merging(more) { $1 }); _ = insert(b, Head(guid: g, parent: up, order: order, type: try typeID(type), name: name), s) }
+        let b = try rewrite("NodeChange", Data([0]), ["guid": encoded(guid: g), "phase": Data([0]), "parentIndex": parentField(up, order), "type": encoded(typeID(type)), "name": word(name)].merging(more) { $1 }); let r = insert(b, Head(guid: g, parent: up, order: order, type: try typeID(type), name: name), s); listRecords([r]) }
       try add("VARIABLE_SET", set, home, "Sizes", "~~", ["variableSetModes": encoded(list: [one])])
       let half = encoded(1.0 as CGFloat, 0, 0, 0.5); for (k, (name, field, kind, d)) in [("small", "floatValue", "FLOAT", encoded(8.0 as CGFloat)), ("large", "floatValue", "FLOAT", encoded(24.0 as CGFloat)), ("faint", "floatValue", "FLOAT", encoded(50.0 as CGFloat)), ("red", "colorValue", "COLOR", half)].enumerated() {
         let g = fresh(); ids.append(g); let v = try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), [field: d]), "dataType": enumeration("VariableDataType", kind), "resolvedDataType": enumeration("VariableResolvedDataType", kind)])
