@@ -1,0 +1,77 @@
+import AppKit
+import FigCodec
+
+/// Copying layers for other apps, and pasting what other apps copy: drawings as SVG, and words.
+extension Editor {
+  @objc func copySVG() {
+    guard let g = engine, let n = canvas.selected else { NSSound.beep(); return }; let r = root
+    // A large screen can take a while to describe, so it is done beside the window.
+    DispatchQueue.global(qos: .userInitiated).async { let d = g.sync { try? g.painter.export(n, ExportSpec(.svg, .times(1))) }
+      DispatchQueue.main.async { guard let d, let t = String(data: d.data, encoding: .utf8) else { NSSound.beep(); return }; Share.copy(t); if let r { Toast.show("Copied as SVG", .done, in: r) } } } }
+  @objc func copyCSS() {
+    guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let t = g.sync { picked.compactMap { try? g.scene.specs($0).code(.css) } }.joined(separator: "\n\n")
+    if t.isEmpty { NSSound.beep() } else { Share.copy(t); if let r = root { Toast.show("Copied as CSS", .done, in: r) } } }
+  var hasWords: Bool { Share.board.availableType(from: [.string]) != nil }
+  /// Words from elsewhere become a text layer, and SVG code becomes shapes. False when there is nothing to use.
+  func pasteWords(svg only: Bool = false, at spot: CGPoint? = nil) -> Bool {
+    guard let page = canvas.page, let g = engine, let t = Share.board.string(forType: .string), t.contains(where: { !$0.isWhitespace }) else { return false }; let svg = SVGDrawing.isLikely(t); if only, !svg { return false }
+    var into = page, c = spot ?? { let v = canvas.visiblePage; return CGPoint(x: v.midX, y: v.midY) }()
+    if spot == nil, picked.count == 1, let n = picked.first, g.scene.holds(n), !n.isGroup, g.scene.obstacle(into: n) == nil { into = n; let f = n.pageFrame; c = CGPoint(x: f.midX, y: f.midY) } else { into = canvas.container(c) ?? page }
+    if svg { act { g in let r = try g.scene.place(SVGDrawing(t), at: c, in: into); return (r.0, [r.1]) }; return true }
+    guard t.utf8.count < 200_000 else { say(Refusal("That text is too long for one layer")); return true }
+    var m = TextModel(); m.base = TextPanel.lastStyle; m.replace(0..<0, with: t.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines), style: 0)
+    // Long lines wrap at a width that can be read.
+    let long = t.split(whereSeparator: \.isNewline).map(\.count).max() ?? 0; if long > 80 { m.autoSize = 2; m.box = CGSize(width: 480, height: m.base.size * 1.2) } else { m.autoSize = 1 }
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: into, at: c.applying(into.toPage.inverted())); let z = n.p.size ?? .zero, o = n.p.transform ?? .identity
+        if !g.scene.seated(n) { try g.scene.edit(n, .move(CGPoint(x: (o.tx - z.width / 2).rounded(), y: (o.ty - z.height / 2).rounded()))) } }; return (s, [n]) }
+    return true }
+
+  /// The same layers into every selected frame, where they were in the frame they came from. False when that isn't what is selected.
+  func pasteIntoEach(_ c: Clip) -> Bool {
+    let l = picked; guard let g = engine, l.count > 1, l.allSatisfy({ g.scene.holds($0) && !$0.isGroup && $0.p.type != "SECTION" && g.scene.obstacle(into: $0) == nil }) else { return false }; let here = c.engine === g
+    guard !here || !l.contains(where: c.copied.isFrom) else { return false }
+    act { g in var made: [Node] = []; let s = try g.scene.recorded { for n in l { let f = n.pageFrame; var d = c.home.map { CGPoint(x: f.minX - $0.minX, y: f.minY - $0.minY) } ?? .zero
+          if c.home == nil || !f.contains(c.box.offsetBy(dx: d.x, dy: d.y)) { d = CGPoint(x: (f.midX - c.box.midX).rounded(), y: (f.midY - c.box.midY).rounded()) }; let t = CGAffineTransform(translationX: d.x, y: d.y)
+          made += here ? try g.scene.paste(c.copied, into: n, above: nil) { $0.concatenating(t) }.1 : try g.scene.paste(c.contents(), into: n, above: nil, g.archive) { $0.concatenating(t) }.1 } }
+      return (s, made) }; return true }
+
+  // MARK: Locking
+
+  @objc func toggleLocked() { let on = picked.contains { $0.p.pinned != true }; if !picked.isEmpty { change { n in [.look(.pinned(on))] } } }
+  /// Shows, hides, locks or unlocks several rows of the list as one step.
+  func sweep(_ l: [Node], locks: Bool, to on: Bool) { act { g in (try g.scene.change(l.map { ($0, [locks ? .look(.pinned(on)) : .visible(on)]) }), nil) } }
+
+  // MARK: Zoom
+
+  /// The choices behind the zoom in the bar, with a field for any other.
+  @objc func zoomMenu() { guard let v = status.superview else { return }; Popup.show(ZoomSheet(self), from: status.frame, in: v) }
+}
+
+private final class ZoomSheet: NSView {
+  override var isFlipped: Bool { true }
+  init(_ e: Editor) {
+    super.init(frame: NSRect(x: 0, y: 0, width: 208, height: 0)); let f = Field(suffix: "%", range: 0.3...6400, help: "Zoom"); f.value = Field.text((Double(e.canvas.zoom) * 100).rounded()); var y: CGFloat = 8
+    func put(_ v: NSView, _ h: CGFloat) { v.translatesAutoresizingMaskIntoConstraints = true; v.frame = NSRect(x: 8, y: y, width: 192, height: h); addSubview(v); y += h + 4 }
+    let zoom = { [weak e] (z: CGFloat) in guard let c = e?.canvas else { return }; c.setZoom(z, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
+    f.commit = { t in if let v = Double(t) { zoom(CGFloat(v) / 100) }; Popup.current?.close() }; put(f, 28)
+    let rows: [(String, String, () -> Void)] = [("Zoom in", "+", { [weak e] in e?.zoomIn() }), ("Zoom out", "−", { [weak e] in e?.zoomOut() }), ("Whole page", "⇧1", { [weak e] in e?.fitPage() }), ("Selected layers", "⇧2", { [weak e] in e?.zoomToSelection() }), ("50%", "", { zoom(0.5) }), ("100%", "⇧0", { zoom(1) }), ("200%", "", { zoom(2) })]
+    let list = MenuRows(); list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } }; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
+  required init?(coder: NSCoder) { nil }
+}
+
+extension Editor {
+  /// The number a layer has in one of the main fields.
+  func amount(of k: String, _ n: Node) -> Double {
+    switch k { case "X": return Double(n.p.transform?.tx ?? 0); case "Y": return Double(n.p.transform?.ty ?? 0); case "Width": return Double(n.p.size?.width ?? 0); case "Height": return Double(n.p.size?.height ?? 0)
+    case "Rotation": return angle(n.p.transform ?? .identity); case "Opacity": return Double(n.p.opacity ?? 1) * 100; default: return Double(n.p.radii?.max() ?? 0) } }
+  func wireSums() {
+    for (k, f) in fields where f.numeric { let r = f.range; f.each = { [weak self] g in self?.change { [weak self] n in guard let self else { return [] }; return edits(k, CGFloat(min(max(g(amount(of: k, n)), r.lowerBound), r.upperBound)), n) } } }
+    status.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(zoomMenu))); status.toolTip = "Choose a zoom" }
+  @objc func flipWhole() { Prefs.whole.toggle(); if let r = root { Toast.show(Prefs.whole ? "Dragging lands on whole points" : "Dragging can stop between points", .info, in: r) } }
+  /// The commands of this file and `Hands` in the menu bar.
+  func handMenus(_ bar: NSMenu) {
+    func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }
+    func item(_ m: NSMenu?, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; m?.addItem(i) }
+    let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste in Front", #selector(pasteOnTop)); item(e, "Paste to Replace", #selector(pasteInstead)); item(e, "Copy as SVG", #selector(copySVG)); item(e, "Copy as CSS", #selector(copyCSS)); item(e, "Select Everything Else", #selector(selectOthers))
+    item(r, "Tidy Up", #selector(tidyPicked)); item(r, "Lock or Unlock", #selector(toggleLocked)); item(menu("View"), "Snap to Whole Points", #selector(flipWhole)); item(menu("View"), "Fold All Layers", #selector(foldAll)) }
+}

@@ -75,7 +75,7 @@ extension Scene {
   /// Adds an empty page. `at` is its place in the list.
   public func addPage(_ name: String, at: Int) throws -> (Step, Int) {
     let id = fresh(), up = root, key = spot(at), type = try typeID("CANVAS"); var made = -1, one = Writer(), color = Writer(), g = Writer(), ty = Writer(), nm = Writer()
-    one.float(1); for v in pages.indices.contains(at - 1) ? pageBackground(pages[at - 1]) ?? [0.93, 0.93, 0.93, 1] : [0.93, 0.93, 0.93, 1] { color.float(v) }
+    one.float(1); for v in pages.indices.contains(at - 1) ? (pageBackground(pages[at - 1]).map { $0.prefix(3) + [1] }) ?? [0.93, 0.93, 0.93, 1] : [0.93, 0.93, 0.93, 1] { color.float(v) }
     let n = Self.clean(name); g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(type); nm.string(n.isEmpty ? freeName : n)
     // The fields every page has in files made elsewhere.
     let b = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(up, key), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d, "transform": matrix(.identity), "backgroundOpacity": one.d, "backgroundColor": color.d, "backgroundEnabled": Data([1])])

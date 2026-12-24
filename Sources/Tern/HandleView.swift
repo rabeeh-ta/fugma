@@ -1,0 +1,126 @@
+import AppKit
+import FigCodec
+
+/// Handles over what is selected: the gaps between layers, a dot in each to change their order, and the padding and gap of a frame that lines up its layers.
+/// They show while the pointer is over the selection. Everything else goes through to the canvas.
+final class HandleView: NSView {
+  enum Spot: Equatable { case gap(Int), dot(Int), pad(Int), flow(Int) }
+  private struct Bar { let spot: Spot, area: CGRect, across: Bool, value: CGFloat }
+  private unowned let hands: Hands; private var editor: Editor { hands.editor }; private var canvas: Canvas { hands.editor.canvas }
+  private var bars: [Bar] = [], dots: [CGRect] = [], layers: [Node] = [], frame_: Node?, spacing: Spacing?, over = false
+  /// The frame of the selection, kept so that a move of the pointer costs nothing.
+  private var around: CGRect?
+  private var hot: Spot? { didSet { if hot != oldValue { needsDisplay = true; cursor() } } }
+  private var pull: (spot: Spot, from: CGPoint, at: NSPoint, value: CGFloat, moved: Bool)?, now: CGFloat = 0, target: Int?
+  private var typing: Field?, watch: NSKeyValueObservation?
+  static let ink = NSColor(cgColor: Arranger.tint) ?? .systemPink
+  init(_ h: Hands) { hands = h; super.init(frame: h.editor.canvas.bounds); autoresizingMask = [.width, .height]; isHidden = true; canvas.addSubview(self) }
+  required init?(coder: NSCoder) { nil }
+  override var isFlipped: Bool { true }
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  private var usable: Bool { canvas.shape == nil && !canvas.hand && !canvas.space && canvas.only == nil && !canvas.texting && canvas.ghost == nil && !canvas.inspecting && editor.points == nil && !canvas.arranger.scaling }
+
+  /// Looks again at what is selected. Cheap for one layer, and nothing at all for thousands.
+  func refresh() {
+    guard pull == nil else { return }; let l = editor.picked; bars = []; dots = []; layers = []; frame_ = nil; spacing = nil; close()
+    defer { let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; needsDisplay = true }
+    around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200 else { return }; around = canvas.selectionFrame
+    if l.count > 1 { guard let q = g.scene.spacing(l) else { return }; layers = q.layers; lay(q.spacing); return }
+    let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
+    frame_ = n; flow(n) }
+  private func lay(_ s: Spacing) { spacing = s; dots = s.boxes; bars = s.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) } }
+  private func flow(_ n: Node) {
+    let f = n.pageFrame, p = n.pads, across = n.p.stack == 1; var out: [Bar] = []
+    let areas = [CGRect(x: f.minX, y: f.minY, width: p[0], height: f.height), CGRect(x: f.minX, y: f.minY, width: f.width, height: p[1]), CGRect(x: f.maxX - p[2], y: f.minY, width: p[2], height: f.height), CGRect(x: f.minX, y: f.maxY - p[3], width: f.width, height: p[3])]
+    for i in 0..<4 { out.append(Bar(spot: .pad(i), area: areas[i], across: i % 2 == 0, value: p[i])) }
+    if !n.spreads {
+      let k = n.children.filter { $0.p.visible != false && $0.p.absolute != true && $0.p.size != nil }.map(\.pageFrame).sorted { across ? ($0.minX, $0.minY) < ($1.minX, $1.minY) : $0.minY < $1.minY }, inner = CGRect(x: f.minX + p[0], y: f.minY + p[1], width: max(f.width - p[0] - p[2], 0), height: max(f.height - p[1] - p[3], 0))
+      if n.p.flow?.wrap != true { for (i, (a, b)) in zip(k, k.dropFirst()).enumerated() { let lo = across ? min(a.maxX, b.minX) : min(a.maxY, b.minY), d = across ? abs(b.minX - a.maxX) : abs(b.minY - a.maxY)
+        out.append(Bar(spot: .flow(i), area: across ? CGRect(x: lo, y: inner.minY, width: d, height: inner.height) : CGRect(x: inner.minX, y: lo, width: inner.width, height: d), across: across, value: n.p.gap ?? 0)) } } }
+    bars = out }
+
+  // MARK: Under the pointer
+
+  /// Where the bar of a gap is on screen, or nil when there is no room for it.
+  private func grip(_ b: Bar) -> NSRect? {
+    let r = canvas.screen(b.area), side = b.across ? r.height : r.width; guard side > 18 else { return nil }
+    let long = min(18, side * 0.5), c = NSPoint(x: r.midX, y: r.midY); return b.across ? NSRect(x: c.x - 1.5, y: c.y - long / 2, width: 3, height: long) : NSRect(x: c.x - long / 2, y: c.y - 1.5, width: long, height: 3) }
+  private func dot(_ i: Int) -> NSPoint? { let r = canvas.screen(dots[i]); return min(r.width, r.height) < 34 ? nil : NSPoint(x: r.midX, y: r.midY) }
+  private func spot(_ p: NSPoint) -> Spot? {
+    guard over, usable else { return nil }; if canvas.grip(at: CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom)) != nil { return nil }
+    if let i = dots.indices.first(where: { i in dot(i).map { hypot($0.x - p.x, $0.y - p.y) < 8 } ?? false }) { return .dot(i) }
+    return bars.compactMap { b in grip(b).flatMap { $0.insetBy(dx: b.across ? -5 : -3, dy: b.across ? -3 : -5).contains(p) ? (b.spot, hypot($0.midX - p.x, $0.midY - p.y)) : nil } }.min { $0.1 < $1.1 }?.0 }
+  override func hitTest(_ p: NSPoint) -> NSView? {
+    let q = convert(p, from: superview); if let t = typing, t.frame.contains(q) { return super.hitTest(p) }
+    guard !isHidden else { return nil }; if pull != nil { return self }
+    if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) { return nil }; return spot(q) == nil ? nil : self }
+  override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
+  override func mouseMoved(with e: NSEvent) {
+    guard !bars.isEmpty, pull == nil, let f = around else { return }; let p = convert(e.locationInWindow, from: nil), on = canvas.screen(f).insetBy(dx: -4, dy: -4).contains(p) && usable
+    if on != over { over = on; needsDisplay = true }; hot = on ? spot(p) : nil }
+  override func mouseExited(with e: NSEvent) { if pull == nil { over = false; hot = nil; needsDisplay = true } }
+  private func cursor() {
+    guard let h = hot else { NSCursor.arrow.set(); return }; if case .dot = h { NSCursor.openHand.set() } else if let b = bars.first(where: { $0.spot == h }) { (b.across ? NSCursor.resizeLeftRight : .resizeUpDown).set() } }
+
+  // MARK: Dragging
+
+  override func mouseDown(with e: NSEvent) {
+    window?.makeFirstResponder(canvas); let p = convert(e.locationInWindow, from: nil); guard let s = spot(p) else { return }
+    pull = (s, canvas.pagePoint(e), e.locationInWindow, bars.first { $0.spot == s }?.value ?? 0, false); now = pull!.value; hot = s; canvas.hover(nil) }
+  override func mouseDragged(with e: NSEvent) {
+    guard var d = pull else { return }; if !d.moved, hypot(e.locationInWindow.x - d.at.x, e.locationInWindow.y - d.at.y) < 3 { return }; d.moved = true; pull = d
+    let p = canvas.pagePoint(e)
+    if case .dot(let i) = d.spot, let s = spacing {
+      NSCursor.closedHand.set(); let near = s.boxes.indices.min { hypot(s.boxes[$0].midX - p.x, s.boxes[$0].midY - p.y) < hypot(s.boxes[$1].midX - p.x, s.boxes[$1].midY - p.y) }
+      if near != target { target = near; if let t = near { hands.attempt(layers, order(i, t)) } }; dots = target.map { s.moved(i, to: $0) } ?? s.boxes; needsDisplay = true; return }
+    guard let b = bars.first(where: { $0.spot == d.spot }) else { return }; var by = b.across ? p.x - d.from.x : p.y - d.from.y; if d.spot == .pad(2) || d.spot == .pad(3) { by = -by }
+    let step: CGFloat = e.modifierFlags.contains(.shift) ? max(CGFloat(Prefs.step), 1) : 1; var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) }
+    guard v != now else { return }; now = v; hands.attempt(frame_.map { [$0] } ?? layers, change(d.spot, v, e.modifierFlags)); follow() }
+  override func mouseUp(with e: NSEvent) {
+    guard let d = pull else { return }; pull = nil; let t = target; target = nil
+    if case .dot(let i) = d.spot { if d.moved, let t, t != i { let f = order(i, t); editor.act { g in (try f(g), nil) } } else { hands.stop(); if !d.moved, layers.indices.contains(i) { editor.pick([layers[i]]) } }; refresh(); return }
+    if !d.moved { refresh(); ask(d.spot, d.value, e.modifierFlags); return }
+    let f = change(d.spot, now, e.modifierFlags); editor.act { g in (try f(g), nil) }; refresh() }
+  /// Escape during a drag puts everything back.
+  func stop() -> Bool { if typing != nil { close(); return true }; guard pull != nil else { return false }; pull = nil; target = nil; hands.stop(); refresh(); return true }
+  /// While a change is tried the bars go along with it.
+  private func follow() { if let n = frame_ { flow(n) } else if let g = editor.engine, let q = g.scene.spacing(layers) { bars = q.spacing.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) }; dots = q.spacing.boxes }; needsDisplay = true }
+
+  private func order(_ i: Int, _ t: Int) -> (Engine) throws -> Step { let l = layers, s = spacing!; return { g in try g.scene.settle(l, from: s.boxes, to: s.moved(i, to: t)) } }
+  /// Option does the same on the other side, Option and Shift on all four.
+  private func change(_ s: Spot, _ v: CGFloat, _ keys: NSEvent.ModifierFlags) -> (Engine) throws -> Step {
+    let l = layers, sp = spacing, n = frame_, both = keys.contains(.option), all = both && keys.contains(.shift)
+    switch s {
+    case .gap(let i): let x = sp?.gaps[i].across ?? true; return { g in guard let sp else { throw Refusal("Nothing to space") }; return try g.scene.settle(l, from: sp.boxes, to: sp.spaced(across: x ? v : nil, down: x ? nil : v)) }
+    case .pad(let i): return { g in guard let n else { throw Refusal("Nothing to space") }; return try g.scene.change([(n, [.flow(.pads((0..<4).map { all || $0 == i || both && $0 % 2 == i % 2 ? v : nil }))])]) }
+    default: return { g in guard let n else { throw Refusal("Nothing to space") }; return try g.scene.change([(n, [.flow(.gap(v))])]) } } }
+
+  // MARK: Typing
+
+  /// A press without a drag opens a small field right there.
+  private func ask(_ s: Spot, _ v: CGFloat, _ keys: NSEvent.ModifierFlags) {
+    guard let b = bars.first(where: { $0.spot == s }), let r = grip(b) else { return }; let isPad: Bool; if case .pad = s { isPad = true } else { isPad = false }
+    let f = Field(range: isPad ? 0...100_000 : -100_000...100_000, help: isPad ? "Padding" : "Gap"); f.value = Field.text(Double(v)); f.translatesAutoresizingMaskIntoConstraints = true
+    f.frame = NSRect(x: min(max(r.midX - 32, 4), max(bounds.width - 68, 4)), y: min(max(r.midY - 14, 4), max(bounds.height - 32, 4)), width: 64, height: 28); addSubview(f); typing = f
+    f.commit = { [weak self] t in guard let self, let x = Double(t) else { return }; let go = change(s, CGFloat(x), keys); editor.act { g in (try go(g), nil) } }
+    guard let input = f.subviews.compactMap({ $0 as? NSTextField }).first(where: \.isEditable) else { return }; window?.makeFirstResponder(input); input.currentEditor()?.selectAll(nil)
+    // Whatever ends it, Return, Escape or a press elsewhere, the field goes.
+    watch = window?.observe(\.firstResponder) { [weak self, weak f] _, _ in DispatchQueue.main.async { guard let self, let f, self.typing === f, !((self.window?.firstResponder as? NSView)?.isDescendant(of: f) ?? false) else { return }; self.close() } } }
+  private func close() { watch = nil; guard let f = typing else { return }; typing = nil; f.removeFromSuperview() }
+
+  // MARK: Drawing
+
+  override func draw(_ r: NSRect) {
+    guard over || pull != nil, usable || pull != nil else { return }; let live = pull?.spot ?? hot
+    if let s = live, let b = bars.first(where: { $0.spot == s }) {
+      // The whole of what the number means, and for a gap all the others that go with it.
+      Self.ink.withAlphaComponent(0.14).setFill(); let keys = NSEvent.modifierFlags
+      for x in bars where x.spot == s || mates(x.spot, s, keys, x.across == b.across) { canvas.screen(x.area).fill(using: .sourceOver) } }
+    for b in bars { guard let q = grip(b) else { continue }; let o = NSBezierPath(roundedRect: q.insetBy(dx: -1, dy: -1), xRadius: 2.5, yRadius: 2.5); NSColor.white.setFill(); o.fill(); Self.ink.setFill(); NSBezierPath(roundedRect: q, xRadius: 1.5, yRadius: 1.5).fill() }
+    for i in dots.indices { guard let c = dot(i) else { continue }; var on = false; if case .dot(i)? = live { on = true }; let o = NSBezierPath(ovalIn: NSRect(x: c.x - 4.5, y: c.y - 4.5, width: 9, height: 9)); (on ? Self.ink : .white).setFill(); o.fill(); Self.ink.setStroke(); o.lineWidth = 1.5; o.stroke() }
+    if let s = live, let b = bars.first(where: { $0.spot == s }), let q = grip(b), typing == nil {
+      let t = NSAttributedString(string: Field.text(Double(pull == nil ? b.value : now)), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white]), z = t.size(), box = NSRect(x: (b.across ? q.midX - z.width / 2 - 5 : q.maxX + 8).rounded(), y: (b.across ? q.maxY + 6 : q.midY - 8).rounded(), width: z.width + 10, height: 16)
+      Self.ink.setFill(); NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill(); t.draw(at: NSPoint(x: box.minX + 5, y: box.minY + 1)) } }
+  private func mates(_ a: Spot, _ b: Spot, _ k: NSEvent.ModifierFlags, _ same: Bool) -> Bool {
+    switch (a, b) { case (.gap, .gap): return same; case (.flow, .flow): return true; case (.pad(let i), .pad(let j)): return k.contains(.option) && (k.contains(.shift) || i % 2 == j % 2); default: return false } }
+}

@@ -164,7 +164,7 @@ final class PlayMotion {
     engine.aside { [weak self, engine] in let q = Mover(engine.second, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: ahead ? most : max(most - Date().timeIntervalSince(start), 0.01)); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; let plain = q.turn(to: b.stage); var m: Motion?; engine.apart { m = Moving.ready(plain) }
       DispatchQueue.main.async { t.motion = m; t.waiting = false; self?.spent.append(Date().timeIntervalSince(start) * 1000); if m == nil { self?.skipped += 1 } } }
     return t }
-  func play(_ m: Motion, on s: Player.Screen, _ a: Link.Action) { let g = s.stage.page.p.background ?? [0.9, 0.9, 0.9]; lay(m, Pace(a), s, ground: CGColor(srgbRed: g[0], green: g[1], blue: g[2], alpha: 1)) }
+  func play(_ m: Motion, on s: Player.Screen, _ a: Link.Action) { let g = s.stage.page.ground; lay(m, Pace(a), s, ground: CGColor(srgbRed: g[0], green: g[1], blue: g[2], alpha: 1)) }
 
   // MARK: Over the screen
   private var pendingOver: [ObjectIdentifier: () -> Void] = [:]
