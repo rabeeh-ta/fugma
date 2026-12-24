@@ -1,0 +1,24 @@
+# Checks that every change still builds. It never sees the signing key.
+name: Build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # Not macos-latest: another macOS kit can change how the app looks.
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: brew list zstd >/dev/null 2>&1 || brew install zstd
+      - run: ./build-app.sh
+      - run: codesign --verify --strict build/Fugma.app
