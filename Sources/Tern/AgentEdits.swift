@@ -23,7 +23,7 @@ final class AgentEdits {
     "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour", "create_variables": "Create Variables", "use_variable": "Use Variable",
     "set_locked": "Lock", "swap_fill_and_stroke": "Swap Fill and Stroke", "space_layers": "Spacing", "create_from_svg": "Add Drawing"]
   /// Tools whose layer later edits of a batch can point at.
-  private static let makers: Set<String> = ["create_layer", "duplicate_layer", "create_section", "create_instance", "make_component", "combine_variants", "detach_instance"]
+  private static let makers: Set<String> = ["create_layer", "duplicate_layer", "create_section", "create_instance", "make_component", "combine_variants", "detach_instance", "create_from_svg"]
   /// Adds or renames a page. The person stays where they are.
   private func pages(_ a: Agent, _ g: Engine, _ tool: String, _ args: JSON) -> Result<JSON, AgentRefusal> {
     editor.endTrial(); let s = g.scene, name = args["name"] as? String ?? ""; var made = -1

@@ -62,7 +62,7 @@ final class ScreenNames {
     var keep = Set<ObjectIdentifier>(), taken: [CGRect] = []
     for i in items where v.intersects(i.box) {
       let id = ObjectIdentifier(i.node), on = !marked.isEmpty && marked.contains(id), room = i.box.width * z, tall = i.box.height * z, outer = i.deep == 0 && i.section, gap = i.gap * z
-      guard on || (keep.count < 150 && (outer ? room >= 40 && tall >= 16 : room >= 60 && tall >= 30) && (i.deep == 0 || gap >= 10)) else { continue }
+      guard on || (keep.count < 150 && (outer ? room >= 40 && tall >= 16 : Sight.named(width: room, height: tall, name: long[i.name] ?? CGFloat(i.name.count) * 6.5)) && (i.deep == 0 || gap >= 10)) else { continue }
       // A name moves a little closer to its box where that keeps it off what is above.
       let limit = min(320, on ? max(room, 240) : room), full = long[i.name], x = whole(i.box.minX * z), top = i.box.minY * z
       var place = CGRect(x: x, y: whole(top - min(max(gap, h), h + 4)), width: min(room, limit, full ?? CGFloat(i.name.count) * 6.5), height: h), within = false
