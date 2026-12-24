@@ -8,10 +8,10 @@ struct LibraryEntry {
   var folder: String { name.split(separator: "/").dropLast().map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " / ") }
   var title: String { FieldVariable.short(name) }
   var words: String { color.map { ColourCode.text($0.parts, $0.alphaComponent, .hex) } ?? (paint?.isGradient == true ? "Gradient" : style != nil ? "Picture" : "Formula") }
-  private static var last: (engine: ObjectIdentifier, list: [LibraryEntry])?
+  private static var last: [LibraryEntry] = []; private static weak var of: Engine?
   /// Reads them beside the window. What was read last is given at once, so the list never opens empty twice.
   static func read(_ e: Editor, _ at: Node?, styles: Bool, _ then: @escaping ([LibraryEntry]) -> Void) {
-    guard let g = e.engine else { return }; if let l = last, l.engine == ObjectIdentifier(g) { DispatchQueue.main.async { then(styles ? l.list : l.list.filter { !$0.isStyle }) } }
+    guard let g = e.engine else { return }; if of === g { let l = last; DispatchQueue.main.async { then(styles ? l : l.filter { !$0.isStyle }) } } else { last = [] }
     let t = Thread {
       let l = g.shared { pause -> [LibraryEntry] in
         let m = g.scene.modes; var out: [LibraryEntry] = [], k = 0
@@ -19,7 +19,7 @@ struct LibraryEntry {
           let v = at.map { m.worth(i.id, at: $0) } ?? m.plain(i.id); var c: NSColor?; if case .color(let q)? = v { c = NSColor(q) }; out.append(LibraryEntry(id: i.id, set: s.name, name: i.name, color: c, paint: nil, note: i.note, away: s.library, style: nil)) } }
         g.scene.readyStyles(); for s in g.scene.sharedStyles(.fill) { let p = s.paints.last(where: \.visible) ?? s.paints.last; out.append(LibraryEntry(id: s.id, set: s.isOwn ? "Styles" : "Styles of other files", name: s.name, color: p?.type == 0 ? NSColor(p!.color).withAlphaComponent(p!.opacity) : nil, paint: p, note: s.note, away: !s.isOwn, style: s)) }
         return out }
-      DispatchQueue.main.async { [weak e] in guard e?.engine === g else { return }; last = (ObjectIdentifier(g), l); then(styles ? l : l.filter { !$0.isStyle }) } }
+      DispatchQueue.main.async { [weak e] in guard e?.engine === g else { return }; last = l; of = g; then(styles ? l : l.filter { !$0.isStyle }) } }
     t.stackSize = 4 << 20; t.qualityOfService = .userInitiated; t.start() }
 }
 
