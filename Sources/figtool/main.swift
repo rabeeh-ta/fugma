@@ -77,6 +77,7 @@ if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // scre
 if a.count > 2, a[2] == "roughtest" { try NetworkCheck.rough(scene, zip); exit(0) }
 if a.count > 2, a[2] == "vectorsurvey" { if a.count > 3 { for i in a[3...] { try NetworkCheck.show(scene, zip, Int(i)!) } } else { try NetworkCheck.survey(scene, zip) }; exit(0) }   // figtool file vectorsurvey : every vector read, written again and drawn, compared with the file
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
+if a.count > 2, a[2] == "varuse" { try variableUse(doc, scene); exit(0) }
 if a.count > 2, a[2] == "modes" { try modeSurvey(doc, scene); exit(0) }
 if a.count > 4, a[2] == "modestest" { exit(try modesTest(doc, scene, URL(fileURLWithPath: a[1]), pages: a[3], out: URL(fileURLWithPath: a[4])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizesurvey" { try sizeSurvey(doc, scene, zip); exit(0) }
