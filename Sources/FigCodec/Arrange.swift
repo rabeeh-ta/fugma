@@ -22,6 +22,8 @@ public final class Step {
   public var picks: (before: [Node]?, after: [Node]?) = (nil, nil), paths: (before: [[Int]], after: [[Int]]) = ([], [])
   /// Made on a page that has been left since. It still holds every record, but not the layers that were on screen.
   public internal(set) var isLoose = false
+  /// Layers all over the file may look different: the whole page has to be brought up to date, see `Relook`.
+  public internal(set) var wide = false
   /// The order steps were made in, whether this one takes another back, and style changes that are still being carried through.
   var made = Step.next(), undone = false, spreads: [StyleSpread] = []
   nonisolated(unsafe) private static var last = 0; private static let door = NSLock(); private static func next() -> Int { door.lock(); defer { door.unlock() }; last += 1; return last }
@@ -120,7 +122,7 @@ extension Scene {
   }
   /// Puts everything back and returns the step that does it again.
   public func revert(_ s: Step, _ a: Archive? = nil) -> Step {
-    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }; back.made = s.made; back.undone = !s.undone; defer { turnStyles(s, back) }
+    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }; back.made = s.made; back.undone = !s.undone; back.wide = s.wide; defer { turnStyles(s, back) }
     back.isLoose = s.isLoose; back.picks = (s.picks.after, s.picks.before); back.paths = (s.paths.after, s.paths.before)
     for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
     for v in s.props.values { back.props[ObjectIdentifier(v.node)] = (v.node, v.node.p) }

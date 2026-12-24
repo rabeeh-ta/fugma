@@ -6,7 +6,8 @@ import FigCodec
 extension AgentEdits {
   private static let sorts: [String: Modes.Kind] = ["COLOR": .color, "NUMBER": .number, "TEXT": .text, "BOOLEAN": .bool]
   /// What a layer's numbers are called, and what the format calls them.
-  private static let numbers: [String: [Int]] = ["radius": Bound.radius, "gap": Bound.gap, "padding": Bound.pads.flatMap { $0 }, "padding_top": Bound.pads[1], "padding_right": Bound.pads[2], "padding_bottom": Bound.pads[3], "padding_left": Bound.pads[0], "width": Bound.width, "height": Bound.height, "opacity": Bound.opacity, "stroke_weight": Bound.strokeWidth, "font_size": Bound.fontSize, "line_height": Bound.line, "letter_spacing": Bound.spacing]
+  private static let numbers: [String: [Int]] = ["radius": Bound.radius, "gap": Bound.gap, "padding": Bound.pads.flatMap { $0 }, "padding_top": Bound.pads[1], "padding_right": Bound.pads[2], "padding_bottom": Bound.pads[3], "padding_left": Bound.pads[0], "width": Bound.width, "height": Bound.height, "opacity": Bound.opacity, "stroke_weight": Bound.strokeWidth, "font_size": Bound.fontSize, "line_height": Bound.line, "letter_spacing": Bound.spacing,
+    "text": Bound.words, "font_family": Bound.family, "font_style": Bound.style, "visible": Bound.visible, "paragraph_spacing": Bound.paragraphGap, "paragraph_indent": Bound.indent]
 
   /// Makes a set, or adds to one of the file's own. Variables that are there already get the new values.
   func createVariables(_ g: Engine, _ a: JSON) throws -> JSON {

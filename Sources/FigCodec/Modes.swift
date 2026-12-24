@@ -10,7 +10,7 @@ public final class Modes {
 
   // MARK: Values
   public enum Kind: Sendable { case color, number, text, bool }
-  public enum Value: Equatable, Sendable { case color([CGFloat]), number(Double), text(String), bool(Bool), link(GUID), formula }
+  public enum Value: Equatable, Sendable { case color([CGFloat]), number(Double), text(String), bool(Bool), link(GUID), formula(Formula) }
   struct Variable { var set: GUID?, values: [(mode: GUID, value: Value)] = [], name = "", order = "", note = "", kind = Kind.color, gone = false, library = false }
   private var variables: [GUID: Variable?] = [:], sets: [GUID: [(id: GUID, name: String)]] = [:], setKeys: [String: GUID]?
 
@@ -23,14 +23,14 @@ public final class Modes {
   func set(key: String) -> GUID? {
     if setKeys == nil { var l: [String: GUID] = [:]; for i in scene.records(of: "VARIABLE_SET") { if let k = (try? scene.fields(i: i))?["key"], let s = try? scene.read(k, { try $0.string() }) { l[s] = scene.guid(of: i) } }; setKeys = l }
     return setKeys?[key] }
-  private func value(_ d: Data) -> Value? {
+  func value(_ d: Data, _ depth: Int = 0) -> Value? {
     guard let v = try? scene.fields("VariableData", d)["value"], let f = try? scene.fields("VariableAnyValue", v) else { return nil }
     if let a = f["alias"] { return target("VariableID", a).map { .link($0) } }
     if let c = f["colorValue"] { return (try? scene.read(c) { try $0.color() }).map { .color($0) } }
     if let c = f["floatValue"] { return (try? scene.read(c) { Double(try $0.float()) }).map { .number($0) } }
     if let c = f["textValue"] { return (try? scene.read(c) { try $0.string() }).map { .text($0) } }
     if let c = f["boolValue"] { return (try? scene.read(c) { try $0.bool() }).map { .bool($0) } }
-    return f["expressionValue"] == nil ? nil : .formula }
+    return f["expressionValue"].map { .formula(formula($0, d, depth)) } }
   func variable(_ g: GUID) -> Variable? {
     if let v = variables[g] { return v }
     var out: Variable?
@@ -56,8 +56,11 @@ public final class Modes {
     guard depth < 16, let v = variable(g) else { return nil }
     let l = v.set.map(modes) ?? [], mode = v.set.flatMap { picks[$0] } ?? l.first?.id; var hot = l.count > 1 || edited[g] != nil
     guard let x = (v.values.first { $0.mode == mode } ?? v.values.first { $0.mode == l.first?.id } ?? v.values.first)?.value else { return nil }
-    guard case .link(let to) = x else { return x == .formula ? nil : (x, hot) }
-    guard let r = resolve(to, picks, depth + 1) else { return nil }; hot = hot || r.hot; return (r.value, hot) }
+    guard let r = worked(x, picks, depth) else { return nil }; hot = hot || r.hot; return (r.value, hot) }
+  private func worked(_ x: Value, _ picks: [GUID: GUID], _ depth: Int) -> (value: Value, hot: Bool)? {
+    switch x { case .link(let to): return resolve(to, picks, depth + 1)
+    case .formula(let f): guard f.whole, depth < 16 else { return nil }; var l: [Value] = [], hot = false; for a in f.args { guard let r = worked(a, picks, depth + 1) else { return nil }; l.append(r.value); hot = hot || r.hot }; return f.result(l).map { ($0, hot) }
+    default: return (x, false) } }
   func follow(_ g: GUID, _ picks: [GUID: GUID]) -> Value? { resolve(g, picks)?.value }
   /// What a variable is worth where nobody chose a mode.
   public func plain(_ g: GUID) -> Value? { resolve(g, [:])?.value }
@@ -108,6 +111,10 @@ public final class Modes {
     on = !look.isEmpty || !explicit.isEmpty || !edited.isEmpty; count() }
   /// Forgets what follows from records, after a variable or a set changed.
   private func forget() { variables = [:]; forgetSets() }
+  /// Layers follow other variables now. What the variables are worth is as it was.
+  func forgetWays() { ways = [:]; scene.trim() }
+  /// How often they are used, see `VariableSearch`.
+  let uses = UseShelf()
   /// Everything read again, after records were put in place in some other way.
   func restart() { forget(); start() }
   /// For the middle of a step that changes them: these were written, the rest is as it was.
@@ -123,7 +130,7 @@ public final class Modes {
     func reach(_ g: GUID, _ depth: Int) -> Set<GUID> {
       if let k = known[g] { return k }; guard depth < 16, let v = variable(g) else { return [] }; var o = Set<GUID>()
       if let s = v.set, modes(of: s).count > 1, v.values.contains(where: { $0.value != v.values[0].value }) { o.insert(s) }
-      for x in v.values { if case .link(let to) = x.value { o.formUnion(reach(to, depth + 1)) } }; known[g] = o; return o }
+      for x in v.values { for to in x.value.leads { o.formUnion(reach(to, depth + 1)) } }; known[g] = o; return o }
     for i in scene.records(of: "VARIABLE") where resolved(i) != .color { n += 1; if n % 32 == 0 { pause() }; out.formUnion(reach(scene.guid(of: i), 0)) }
     if turn == began { numeric = out }; return out }
   private func resolved(_ i: Int) -> Kind { variable(scene.guid(of: i))?.kind ?? .color }
@@ -178,7 +185,7 @@ public final class Modes {
   public enum Reach { case nothing, some([Node]), all }
   /// Which layers have to be brought up to date after a step, because a mode or a variable changed. `page` is the one on screen.
   public func reach(_ s: Step, on page: Node) -> Reach {
-    guard on else { return .nothing }; var out: [Node] = []
+    if s.wide { return .all }; guard on else { return .nothing }; var out: [Node] = []
     for (i, r) in s.records { let k = scene.kind(i); if k == "VARIABLE" || k == "VARIABLE_SET" { return .all }
       func modes(_ d: Data?) -> Data? { guard let d, !d.isEmpty else { return nil }; return try? scene.parts("NodeChange", d).first { $0.name == "variableModeBySetMap" }?.value }
       let was = modes(r.bytes ?? (scene.inFile(i) ? scene.doc.message.subdata(in: scene.doc.nodes[i]) : nil)), now = modes(scene.doc.bytes(i)); guard was != now, was != nil && was != Data([0]) || now != nil && now != Data([0]) else { continue }
@@ -196,7 +203,7 @@ public final class Modes {
   /// The same for what is stored without being read through its variable: stops and effects.
   private func drift(_ g: GUID, _ w: Way) -> (was: [CGFloat], now: [CGFloat])? {
     let a = edited.isEmpty ? nil : before(g, 0); guard var t = tint(g, w) ?? (a == nil ? nil : scene.variable(g).map { ($0, $0) }) else { return nil }; if let a { t.was[3] = a }; return t }
-  private static func mix(_ c: [CGFloat], _ was: [CGFloat], _ now: [CGFloat], _ opacity: inout CGFloat) -> [CGFloat] {
+  static func mix(_ c: [CGFloat], _ was: [CGFloat], _ now: [CGFloat], _ opacity: inout CGFloat) -> [CGFloat] {
     // The variable's own opacity goes with it; one the layer has of itself stays.
     var a = c[3]; if abs(opacity * a - was[3]) < 0.004 { if abs(opacity - 1) < 0.004 { a = now[3] } else { a = 1; opacity = now[3] } }
     return [now[0], now[1], now[2], a] }
@@ -207,7 +214,9 @@ public final class Modes {
   /// The opacity a colour had when layers took it over. Nil when nothing it depends on was changed.
   private func before(_ g: GUID, _ depth: Int) -> CGFloat? {
     if let e = edited[g] { return e ?? 1 }; guard depth < 16, let v = variable(g) else { return nil }; let first = v.set.flatMap { modes(of: $0).first?.id }
-    if case .link(let to)? = (v.values.first { $0.mode == first } ?? v.values.first)?.value { return before(to, depth + 1) }; return nil }
+    switch (v.values.first { $0.mode == first } ?? v.values.first)?.value { case .link(let to)?: return before(to, depth + 1)
+    case .formula(let f)?: guard let t = f.tint, case .number(let p)? = worked(t.percent, [:], depth + 1)?.value, case .link(let to) = t.color, let a = before(to, depth + 1) else { return nil }; return a * CGFloat(min(max(p / 100, 0), 1))
+    default: return nil } }
   private func paints(_ l: [Paint]?, _ w: Way) -> [Paint]? {
     guard var l else { return nil }; var hit = false
     for i in l.indices {
@@ -272,6 +281,8 @@ public final class Modes {
           case (11, .text(let t)): if t != m.text { m.replace(0..<m.chars.count, with: t, style: 0) }
           case (28, .text(let t)): each({ $0.family = t; $0.postscript = "" }) { $0.family == old.family }
           case (29, .text(let t)): each({ $0.style = t; $0.postscript = "" }) { $0.style == old.style }
+          case (11, .number(let d)): let t = Modes.plain(d); if t != m.text { m.replace(0..<m.chars.count, with: t, style: 0) }
+          case (29, .number(let d)): each({ if let t = Fonts.nearest($0.family, to: Scene.weight(d), of: $0.family) { $0.style = t; $0.postscript = "" } }) { $0.style == old.style }
           case (32, .number(let d)): each({ $0.size = CGFloat(d) }) { $0.size == old.size }
           case (34, .number(let d)): each({ $0.spacing = .init(CGFloat(d), 1) }) { $0.spacing == old.spacing }
           case (36, .number(let d)): each({ $0.line = .init(CGFloat(d), 1) }) { $0.line == old.line }
@@ -316,7 +327,7 @@ public final class Modes {
       let ch: [String: Data?] = ["variableModeBySetMap": now]; if n.insideInstance { try scene.put(n, ch) } else { try scene.patch(n.index, ch) }
       var m = n.p.modes ?? [:]; m[set] = mode; n.p.modes = m.isEmpty ? nil : m; if mode != nil { met(m) } }; check() } }
   /// How records point to a set: as its own variables do, which is by key when it comes from a library.
-  private func reference(_ set: GUID) throws -> Data {
+  func reference(_ set: GUID) throws -> Data {
     for i in scene.records(of: "VARIABLE") { if let v = variable(scene.guid(of: i)), v.set == set, let d = try scene.own(i)["variableSetID"] { return d } }
     return try scene.rewrite("VariableSetID", Data([0]), ["guid": encoded(guid: set)]) }
 
@@ -324,15 +335,15 @@ public final class Modes {
   public func assign(_ v: Value, to g: GUID, mode: GUID) throws -> Step {
     guard let i = scene.byGUID[g], !scene.doc.bytes(i).isEmpty, let mine = variable(g), !mine.gone else { throw Refusal(message: "That variable isn't there any more") }
     if let old = variable(g)?.values.first(where: { $0.mode == mode })?.value, old == v { return Step() }
-    if case .link(let to) = v { try allow(g, mine.kind, to) }
+    try allow(g, mine.kind, v)
     let data = try stored(v, mine.kind)
     let f = try scene.own(i), was = f["variableDataValues"] ?? Data([0]); var list = try scene.items("VariableDataValuesEntry", scene.fields("VariableDataValues", was)["entries"])
     if let at = list.firstIndex(where: { guid((try? scene.fields("VariableDataValuesEntry", $0))?["modeID"]) == mode }) { list[at] = try scene.rewrite("VariableDataValuesEntry", list[at], ["variableData": data]) }
     else { list.append(try scene.rewrite("VariableDataValuesEntry", Data([0]), ["modeID": encoded(guid: mode), "variableData": data])) }
-    let old = plain(g)
+    let old = Dictionary(([g] + (mine.kind == .number ? faded(by: g) : [])).compactMap { k in plain(k).map { (k, $0) } }, uniquingKeysWith: { a, _ in a })
     return try scene.step { s in
       scene.note(i, s); try scene.patch(i, ["variableDataValues": scene.rewrite("VariableDataValues", was, ["entries": encoded(list: list)])])
-      if let old { try keep([g: old], s) } } }
+      if !old.isEmpty { try keep(old, s) } } }
   /// Kept from before the first change: that is what layers have stored.
   func keep(_ was: [GUID: Value], _ s: Step) throws {
     var all = edited; for (g, v) in was where all[g] == nil { let a: CGFloat? = if case .color(let c) = v { c[3] } else { nil }; all.updateValue(a, forKey: g) }
@@ -391,7 +402,7 @@ extension Scene {
       try self.each(.VariableDataMapEntry, &r) { f, r in
         if f == .variableField { k = try r.varuint() }
         if f == .variableData { try self.each(.VariableData, &r) { f, r in if f == .value { try self.each(.VariableAnyValue, &r) { f, r in
-          if f == .alias { g = try self.link(&r) } else if f == .fontStyleValue { try self.each(.VariableFontStyle, &r) { f, r in if f == .asString { g = try self.alias(&r).alias } } } } } } } }
+          if f == .alias { g = try self.link(&r) } else if f == .fontStyleValue { try self.each(.VariableFontStyle, &r) { f, r in if f == .asString || f == .asFloat { g = try self.alias(&r).alias } } } } } } } }
       if let g, k > 0, k < 200 { out[UInt8(k)] = g } } } }
     return out.isEmpty ? nil : out }
   func link(_ r: inout Reader) throws -> GUID? {

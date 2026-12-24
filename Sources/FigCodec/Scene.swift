@@ -479,7 +479,7 @@ public final class Scene {
       try self.each(.VariableSetMode, &r) { n, r in if n == .id { id = try r.guid() } else if n == .sortPosition { o = try r.string() } }
       modes.append((id, o)) } } } }
     let first = modes.min { $0.1.utf8.lexicographicallyPrecedes($1.1.utf8) }?.0
-    if let v = values.first(where: { $0.0 == first }) ?? values.first { result = v.2 ?? v.1.flatMap { variable($0, depth + 1) } }
+    if let v = values.first(where: { $0.0 == first }) ?? values.first { result = v.2 ?? v.1.flatMap { variable($0, depth + 1) }; if v.1 == nil, v.2 == nil, case .color(let c)? = self.modes.plain(g) { result = c } }
     if let c = result { varCache[g] = c }
     return result
   }

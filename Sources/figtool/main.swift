@@ -30,6 +30,8 @@ if a.count > 2, a[2] == "linktest" { try linkTest(URL(fileURLWithPath: a[1]), a.
 if a.count > 2, a[2] == "shapetest" { try shapeTest(URL(fileURLWithPath: a[1])); exit(0) }     // figtool folder shapetest
 if a.count > 2, a[2] == "variablestest" { exit(try VariablesCheck.run(URL(fileURLWithPath: a[1]), keep: a.contains("keep")) ? 0 : 1) }
 if a.count > 2, a[2] == "modescheck" { exit(try ModesCheck.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "variablesmore" { exit(try VariablesMore.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "variablesreal" { exit(try VariablesMore.real(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
 if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
@@ -78,6 +80,7 @@ if a.count > 2, a[2] == "roughtest" { try NetworkCheck.rough(scene, zip); exit(0
 if a.count > 2, a[2] == "vectorsurvey" { if a.count > 3 { for i in a[3...] { try NetworkCheck.show(scene, zip, Int(i)!) } } else { try NetworkCheck.survey(scene, zip) }; exit(0) }   // figtool file vectorsurvey : every vector read, written again and drawn, compared with the file
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
 if a.count > 2, a[2] == "varuse" { try variableUse(doc, scene); exit(0) }
+if a.count > 2, a[2] == "formulas" { try formulaSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "modes" { try modeSurvey(doc, scene); exit(0) }
 if a.count > 4, a[2] == "modestest" { exit(try modesTest(doc, scene, URL(fileURLWithPath: a[1]), pages: a[3], out: URL(fileURLWithPath: a[4])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizesurvey" { try sizeSurvey(doc, scene, zip); exit(0) }

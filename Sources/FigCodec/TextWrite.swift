@@ -148,7 +148,7 @@ extension Scene {
   func work(_ m: TextModel, _ l: TextLayout, _ f: [String: Data], _ was: TextModel) throws -> TextWork {
     let changed = was.chars != m.chars; var ch = m.layer
     if changed || was.ids != m.ids || was.raw != m.raw || was.paras != m.paras { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
-    for (k, v) in try unlink(f, m.unlinked) { ch[k] = v }
+    for (k, v) in try unlink(f, m.unlinked) { ch[k] = v }; if changed { for (k, v) in try unworded(f, ch) { ch[k] = v } }
     if l.isRTL, has("NodeChange", "hasHadRTLText") { ch["hasHadRTLText"] = Data([1]) }
     if f["strokeGeometry"] != nil { ch["strokeGeometry"] = .some(nil) }; if f["fillGeometry"] != nil { ch["fillGeometry"] = .some(nil) }
     return TextWork(ch: ch, draft: try draft(m, l, fontFacts(m, f["derivedTextData"])), size: l.size, changed: changed, was: changed ? was.text : "", name: changed && (f["autoRename"].map { $0 != Data([0]) } ?? false) ? Self.name(m.text) : nil, autoSize: m.autoSize, alignH: m.alignH)
