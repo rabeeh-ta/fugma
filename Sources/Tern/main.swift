@@ -252,7 +252,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none) }; return (s, [n]) } }
   func key(_ e: NSEvent) -> Bool {
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
-    if points?.key(e) == true || browser.key(e) || extras.key(e) { return true }
+    if points?.key(e) == true || browser.key(e) || extras.key(e) || helpers.key(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
     if !cmd, !alt, shift, c == "l" || c == "p" { tool(shape: c == "l" ? "ARROW" : "PENCIL"); return true }
     if !cmd, !alt, !shift, let t = ["l": "LINE", "f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE", "t": "TEXT", "p": "PEN"][c] { tool(shape: t); return true }
@@ -288,7 +288,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let m = NSMenu(); m.autoenablesItems = false; let own = !n.insideInstance
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
     if n.p.text != nil { item("Copy Text", #selector(copyText)) }
-    item("Copy", #selector(copy(_:)), "c", on: own); item("Cut", #selector(cut(_:)), "x", on: own); item("Paste", #selector(paste(_:)), "v", on: canPaste); m.addItem(.separator())
+    item("Copy", #selector(copy(_:)), "c", on: own); item("Cut", #selector(cut(_:)), "x", on: own); item("Paste", #selector(paste(_:)), "v", on: canPaste); m.addItem(.separator()); helpers.add(to: m)
     item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Export…", #selector(exportLayers), "s", [.command, .shift]); m.addItem(.separator())
     item("Bring to Front", #selector(toFront), "]", [.command, .option], on: own); item("Send to Back", #selector(toBack), "[", [.command, .option], on: own); m.addItem(.separator())
     item(n.p.visible == false ? "Show" : "Hide", #selector(toggleShown)); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own); componentMenu(n) { item($0, $1, $2, $3, on: $4) }
@@ -433,7 +433,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let n else { work.keep([]); showKnobs(); showSizes(); return }
     work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); return }
-    panel { [self] in details(n); copyPanel(n); makingPanel(n); extras.panel(n); modes.fill([n]); showKnobs() }; aligns.isHidden = !canAlign(n)
+    panel { [self] in details(n); copyPanel(n); makingPanel(n); extras.panel(n); modes.fill([n]); helpers.panel([n]); showKnobs() }; aligns.isHidden = !canAlign(n)
     kind.stringValue = n.isGroup ? "Group" : ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component copy", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Combined shape"][n.p.type ?? ""] ?? "Layer"
     let ok = !n.insideInstance, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
@@ -575,7 +575,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     Later.cancel("reveal")
     quiet = true; defer { quiet = false }
     guard let n else { layers.deselectAll(nil); return }
-    var opened = Set<ObjectIdentifier>(), shut: [Node] = []; let l = n === canvas.selected ? picked : [n]
+    var opened = Set<ObjectIdentifier>(), shut: [Node] = []; let l = n === canvas.selected && picked.count <= 1000 ? picked : [n]     // opening the list for thousands would take longer than finding them
     for m in l { var chain: [Node] = [], k = m.parent; while let q = k, !opened.contains(ObjectIdentifier(q)) { chain.append(q); opened.insert(ObjectIdentifier(q)); k = q.parent }
       shut += chain.reversed().filter { $0 !== canvas.page && !layers.isItemExpanded($0) } }
     // In one go for all of them, so the rows in view are made one time.
@@ -632,7 +632,7 @@ final class App: NSObject, NSApplicationDelegate {
     menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
-    CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); Extras.add(to: bar, editor)
+    CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); Extras.add(to: bar, editor); editor.helpers.menus(bar)
     NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     driver = Driver(editor)
     if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) } else if Prefs.reopens { editor.browser.restore(last.files, last.at) }
