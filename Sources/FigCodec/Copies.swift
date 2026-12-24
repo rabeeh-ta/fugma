@@ -26,7 +26,7 @@ extension Scene {
     renewed.replaceSubrange(0..<2000, with: out)
   }
   private func adopt(_ o: Node, _ f: Node) {
-    o.p = f.p; o.hasChildren = f.hasChildren; o.cachedExtent = nil; o.touch()
+    o.p = f.p; o.slotted = f.slotted; o.insideInstance = f.insideInstance; o.hasChildren = f.hasChildren; o.cachedExtent = nil; o.touch()
     guard o.loaded else { o.loader = f.loader; o.dirty(); return }
     let old = o.children, new = f.children
     if old.count == new.count, zip(old, new).allSatisfy({ $0.index == $1.index }) { for (a, b) in zip(old, new) { adopt(a, b) } }
@@ -35,7 +35,7 @@ extension Scene {
 
   /// The main components a record is part of. A record that is one itself counts unless only its place or name changed.
   private func mains(_ i: Int, _ was: Step.Record?) -> [Int] {
-    func up(_ i: Int?) -> Int? { var k = i, n = 0; while let c = k, n < 200 { if kind(c) == "SYMBOL" { return c }; k = parent(c); n += 1 }; return nil }
+    func up(_ i: Int?) -> Int? { var k = i, n = 0; while let c = k, n < 200 { if kind(c) == "SYMBOL" { return c }; k = holders[guid(of: c)] ?? parent(c); n += 1 }; return nil }
     if kind(i) == "SYMBOL" {
       if let t = was?.type, typeNames[t] != "SYMBOL" { return [] }     // it has just become one
       let place: [String: Data?] = ["transform": nil as Data?, "parentIndex": nil as Data?, "name": nil as Data?, "ancestorPathBeforeDeletion": nil as Data?, "componentPropDefs": nil as Data?, "variantPropSpecs": nil as Data?], now = doc.bytes(i)

@@ -9,7 +9,7 @@ extension Editor {
   @objc func combineVariants() { let l = picked, plain = l.contains { $0.p.type != "SYMBOL" }; act { g in let (s, n) = try plain ? g.scene.makeSet(l) : g.scene.combine(l); return (s, [n]) } }
   @objc func addVariant() { guard let n = canvas.selected else { say(Refusal("Select a component first")); return }; act { g in let (s, v) = try g.scene.addVariant(n); return (s, [v]) } }
   /// A new name from the panel. A variant's name sets its values.
-  func rename(_ n: Node, _ name: String) { act { g in (try g.scene.renameVariant(n, name) ?? g.scene.change([(n, [.rename(name)])]), nil) } }
+  func rename(_ n: Node, _ name: String) { act(on: [n]) { g in (try g.scene.renameVariant(n, name) ?? g.scene.change([(n, [.rename(name)])]), nil) } }
 
   func makingMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     guard !n.insideInstance, let g = engine else { return }; let all = picked, mains = all.allSatisfy { $0.p.type == "SYMBOL" }, set = g.sync { g.scene.isVariantSet(n) }

@@ -140,6 +140,8 @@ extension Scene {
   private func link(_ v: Any?) -> Int? {
     let o = v as? [String: Any]; if let s = o?["guid"] as? String { return Self.guid(s).flatMap(position) }
     return ((o?["assetRef"] as? [String: Any])?["key"] as? String).flatMap { varKeys[$0] }.flatMap(position) }
+  /// The grids kept in a record.
+  func gridsOf(_ i: Int) -> [LayoutGrid] { gridList((try? fields(i, ["layoutGrids"])) ?? [:]) }
   private func gridList(_ f: [String: Any]) -> [LayoutGrid] { (f["layoutGrids"] as? [[String: Any]] ?? []).map(LayoutGrid.init) }
   /// The grids of a frame, and the shared grid they come from if there is one. Layers in copies show what the copy makes of them.
   public func grids(_ n: Node) -> (list: [LayoutGrid], style: Int?) {

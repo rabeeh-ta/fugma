@@ -8,11 +8,11 @@ final class FlowPanel: NSStackView {
   init(_ e: Editor, _ n: Node) {
     editor = e; node = n; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
     let frame = ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), m = n.p.stack ?? 0
-    if n.insideInstance || n.p.type == "INSTANCE" || m > 3 || m == 3 && (n.gridColumns.isEmpty || n.gridRows.isEmpty) { if m > 0 { put(Group("Auto layout", reading())) } }
+    if n.insideInstance || n.p.type == "INSTANCE" || m > 3 || m == 3 && (n.gridColumns.isEmpty || n.gridRows.isEmpty) { if m > 0 { put(Group("Auto layout", (n.insideInstance || n.p.type == "INSTANCE") && e.engine?.scene.canSpace(n) == true ? spacing() : reading())) } }
     else if m > 0 { put(Group("Auto layout", m == 3 ? gridRows() : rows(), accessory: Button("", icon: "minus", .ghost, help: "Turn off auto layout") { [weak self] in self?.set(.direction(0)) })) }
     else if frame, !n.isGroup { put(Group("Auto layout", [], accessory: Button("", icon: "plus", .ghost, help: "Line up the layers in this frame") { [weak e] in e?.autoLayout() })) }
     let placed = e.engine?.scene.seated(n) == true || n.parent?.arranges == true
-    if !n.insideInstance, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.obstacle(n) == nil { put(cell()) }
+    if n.isLoose, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.hindrance(n) == nil { put(cell()) }
   }
   required init?(coder: NSCoder) { nil }
   private func put(_ g: NSView) { addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
@@ -23,6 +23,17 @@ final class FlowPanel: NSStackView {
   private func reading() -> [NSView] {
     let p = node.pads; return [ValueRow("Direction", ["", "Across", "Down", "Grid"][min(node.p.stack ?? 0, 3)]), ValueRow("Gap", node.spreads ? "Spread out" : num(node.p.gap ?? 0))] + (p.contains { $0 != 0 } ? [ValueRow("Padding", p.map(num).joined(separator: ", "))] : []) }
 
+  /// What a copy may have differently: the gap, the padding and where its layers sit.
+  private func spacing() -> [NSView] {
+    let f = node.p.flow, across = node.p.stack == 1, pad = pad(across)
+    let gap = gapField(across), top = Group.pair(pad, gap); top.alignment = .top; pad.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true
+    return [ValueRow("Direction", f?.wrap == true ? "Across, wrapped" : across ? "Across" : "Down"), top] + pads() }
+  /// Where the layers sit, in screen directions whichever way they run.
+  private func pad(_ across: Bool) -> AlignPad {
+    let f = node.p.flow, main = min(f?.alignMain ?? 0, 2), side = f?.alignCross ?? 0, cross = side < 3 ? side : nil, even = node.spreads
+    let pad = AlignPad(lane: across ? 1 : 2, spread: even, x: across ? main : cross, y: across ? cross : main)
+    pad.pick = { [weak self] x, y in self?.set(.align(main: even ? nil : across ? x : y, cross: across ? y : x)) }; pad.flip = { [weak self] in self?.set(.between(!even)) }; return pad }
+
   func number(_ icon: String, _ help: String, _ v: CGFloat, low: Double = 0, _ codes: [Int] = [], _ change: @escaping (CGFloat) -> FlowChange) -> Field {
     let f = Field(icon: icon, range: low...100_000, help: help); f.value = num(v); f.codes = codes
     f.commit = { [weak self] in if let v = Double($0) { self?.set(change(CGFloat(v))) } }; f.scrubbed = { [weak self] in self?.set(change(CGFloat($0))) }; return f }
@@ -31,10 +42,7 @@ final class FlowPanel: NSStackView {
     let way = Self.ways(wrap ? 2 : across ? 0 : 1)
     way.pick = { [weak self] i in guard let self else { return }
       if i == 3 { self.set(.grid) } else if i == 2 { self.set(.direction(1), .wrap(true)) } else { self.set(.direction(i + 1), .wrap(false)) } }
-    // Where the layers sit, in screen directions whichever way they run.
-    let main = min(f?.alignMain ?? 0, 2), side = f?.alignCross ?? 0, cross = side < 3 ? side : nil
-    let pad = AlignPad(lane: across ? 1 : 2, spread: node.spreads, x: across ? main : cross, y: across ? cross : main), even = node.spreads
-    pad.pick = { [weak self] x, y in self?.set(.align(main: even ? nil : across ? x : y, cross: across ? y : x)) }; pad.flip = { [weak self] in self?.set(.between(!even)) }
+    let pad = pad(across)
     let column = NSStackView(views: [gapField(across)] + (wrap ? [number("arrow.up.and.down", "Gap between lines", node.rowGap, Bound.crossGap) { .crossGap($0) }] : []) + [extras()]); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
     for v in column.arrangedSubviews { v.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true }
     let top = Group.pair(pad, column); top.alignment = .top; pad.heightAnchor.constraint(equalTo: column.heightAnchor).isActive = true
@@ -71,13 +79,15 @@ extension Arranger {
       let seated = moving.contains { g.scene.seated($0) }; if free, !seated { return nil }
       let z = moving.reduce(CGSize.zero) { CGSize(width: max($0.width, $1.p.size?.width ?? 0), height: max($0.height, $1.p.size?.height ?? 0)) }, mine = Set(moving.map(ObjectIdentifier.init))
       var best = page
-      func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(n.children).reversed() where k.p.visible != false && ["FRAME", "SECTION", "SYMBOL"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
+      func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(n.children).reversed() where k.p.visible != false && ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
         guard let t = k.p.transform, let s = k.p.size, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); guard CGRect(origin: .zero, size: s).contains(q) else { continue }
         // A neighbour of the same size is something to move past, not to go into.
-        if k === home || !k.isGroup && s.width >= z.width && s.height >= z.height && s.width * s.height > z.width * z.height * 1.2 { best = k }
+        // Of a copy only its slots take anything, whatever their size.
+        if k.insideInstance || k.p.type == "INSTANCE" { if g.scene.canFill(k) { best = k } } else if k === home || !k.isGroup && s.width >= z.width && s.height >= z.height && s.width * s.height > z.width * z.height * 1.2 { best = k }
         go(k, q); return } }
       go(page, p)
       if best.arranges { guard g.scene.obstacle(into: best) == nil, let s = g.scene.spot(in: best, at: p, moving: moving) else { return nil }; return Drop(into: best, at: s.index, by: d, line: s.line) }
+      if g.scene.canFill(best) { return best === home && !seated ? nil : Drop(into: best, at: best.children.count, by: d, line: nil) }
       // Sections and the page pass layers to each other as they are dragged over the edge. A frame only takes what a frame let go.
       if !seated { let to = g.scene.ground(best); guard ["CANVAS", "SECTION"].contains(home.p.type ?? ""), to !== home, moving.allSatisfy({ $0.parent === home }) else { return nil }; return Drop(into: to, at: to.children.count, by: d, line: nil) }
       return g.scene.obstacle(into: best) == nil ? Drop(into: best, at: best.children.count, by: d, line: nil) : nil

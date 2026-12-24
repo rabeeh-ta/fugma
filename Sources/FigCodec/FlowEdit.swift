@@ -12,6 +12,8 @@ public enum FlowChange {
   case gap(CGFloat), crossGap(CGFloat), wrap(Bool), between(Bool)
   /// Whether borders take room, so that the layers start inside them. Whether the first layer lies on top of the next ones.
   case borders(Bool), reversed(Bool)
+  /// Whether wrapped lines share out the free room, instead of standing the gap apart.
+  case lines(spread: Bool)
   /// Turns a frame into rows and columns, and changes how many there are. One row or column by its place: how it gets its size, and how much.
   case grid, columns(Int), rows(Int), track(row: Bool, Int, Lattice.Kind, CGFloat), gridGap(row: CGFloat?, column: CGFloat?)
   /// How many rows and columns a layer in a grid takes, and where in its cell it sits: 0 start, 1 middle, 2 end.
@@ -47,7 +49,13 @@ extension Scene {
     var w = Writer(); w.uint(f.id); return w.d }
   private func known(_ ch: [String: Data?]) -> [String: Data?] { ch.filter { (try? fieldID("NodeChange", $0.key)) != nil } }
 
+  /// Whether the gap, the padding and the side its layers sit on can be changed for this copy, or a frame in one. Direction and wrapping stay the component's.
+  public func canSpace(_ n: Node) -> Bool { (try? maySpace(n)) != nil }
+  private func maySpace(_ n: Node) throws {
+    guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal.instance }; if n.insideInstance, !canTake([n]) { _ = try spot(n) }
+    var k: Node? = n.p.type == "INSTANCE" ? n : n.nearest; while let q = k { if abs((q.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Spacing in a scaled copy can't be changed yet") }; k = q.insideInstance ? q.nearest : nil } }
   func mayFlow(_ n: Node, _ c: FlowChange) throws {
+    if n.insideInstance || n.p.type == "INSTANCE" { switch c { case .gap, .pads, .align, .between: return try maySpace(n); default: break } }
     if n.insideInstance { throw Refusal.instance }
     switch c {
     case .size, .absolute: if let o = obstacle(n) { throw o }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
@@ -60,11 +68,13 @@ extension Scene {
   }
   /// Writes the fields of one change and reads the layer's values back.
   func write(flow ch: [String: Data?], _ n: Node) throws {
+    if n.insideInstance { try put(n, known(ch)); n.dirty(); return }
     let keep = n.p; try put(n, known(ch)); let p = try n.p.type == "INSTANCE" ? layer(n.index).p : load(n.index); n.p = keep
     n.p.stack = p.stack; n.p.gap = p.gap; n.p.absolute = p.absolute; n.p.resizeToFit = p.resizeToFit; n.p.flow = p.flow
     n.dirty() }
   func setFlow(_ n: Node, _ c: FlowChange) throws {
-    var ch: [String: Data?] = [:]
+    // What a copy leaves out, it takes from the component. So there the usual choice is written down too.
+    var ch: [String: Data?] = [:]; let copy = n.insideInstance || n.p.type == "INSTANCE"
     switch c {
     case .direction(let m):
       if m == 0 { for k in ["stackMode", "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimarySizing", "stackCounterSizing", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackWrap", "stackCounterSpacing", "stackCounterAlignContent", "stackLayoutVersion", "stackReverseZIndex", "bordersTakeSpace"] + (n.isGrid ? Self.gridFields : []) { ch[k] = .some(nil) } }
@@ -76,12 +86,13 @@ extension Scene {
     case .gap(let v): ch["stackSpacing"] = number(v)
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
     case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
-    case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : nil as Data?
+    case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : copy ? try code("StackJustify", "MIN") : nil as Data?
     case .borders(let on): ch["bordersTakeSpace"] = Data([on ? 1 : 0])
     case .reversed(let on): ch["stackReverseZIndex"] = .some(on ? Data([1]) : nil)
+    case .lines(let on): ch["stackCounterAlignContent"] = on ? try code("StackCounterAlignContent", "SPACE_BETWEEN") : nil as Data?
     case .pads(let v): for (k, x) in zip(["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"], v) { if let x { ch[k] = number(max(0, x)) } }
     case .align(let a, let b): let names = ["MIN", "CENTER", "MAX", "BASELINE"]
-      if let a { ch["stackPrimaryAlignItems"] = a == 0 ? nil as Data? : try code("StackJustify", names[a]) }; if let b { ch["stackCounterAlignItems"] = b == 0 ? nil as Data? : try code("StackAlign", names[b]) }
+      if let a { ch["stackPrimaryAlignItems"] = a == 0 && !copy ? nil as Data? : try code("StackJustify", names[a]) }; if let b { ch["stackCounterAlignItems"] = b == 0 && !copy ? nil as Data? : try code("StackAlign", names[b]) }
     case .absolute(let on): ch["stackPositioning"] = on ? try code("StackPositioning", "ABSOLUTE") : nil as Data?
     case .hold(let a, let b): let names = ["MIN", "CENTER", "MAX", "STRETCH", "SCALE"]
       if let a { ch["horizontalConstraint"] = a == 0 ? nil as Data? : try code("ConstraintType", names[a]) }; if let b { ch["verticalConstraint"] = b == 0 ? nil as Data? : try code("ConstraintType", names[b]) }
@@ -90,8 +101,18 @@ extension Scene {
         if z.width == none, z.height == none { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
       if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
     case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide: return }
-    try write(flow: ch, n)
+    try write(flow: ch, n); if n.insideInstance { shown(n, c) }
   }
+  /// The same on the layer itself, for one in a copy, which has no record of its own to read back.
+  private func shown(_ n: Node, _ c: FlowChange) {
+    let f = n.p.flow?.copy() ?? Flow()
+    switch c {
+    case .gap(let v): n.p.gap = v
+    case .between(let on): f.alignMain = on ? 3 : 0
+    case .align(let a, let b): if let a { f.alignMain = a }; if let b { f.alignCross = b }
+    case .pads(let v): for (i, x) in v.enumerated() { if let x { f.pads[i] = max(0, x) } }
+    default: return }
+    n.p.flow = f; n.dirty() }
   /// Fields that say which sides a frame works out from its contents. The usual choices are left out of the file, except in copies, which would take the component's.
   private func own(_ hugs: [Bool], _ m: Int, _ n: Node) throws -> [String: Data?] {
     let a = hugs[m - 1], b = hugs[2 - m], copy = n.p.type == "INSTANCE", fit = try code("StackSize", "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE"), set = try code("StackSize", "FIXED")

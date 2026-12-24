@@ -49,7 +49,7 @@ extension Editor {
       let two = NSStackView(views: menus); two.orientation = .vertical; two.spacing = 8; two.distribution = .fillEqually; for m in menus { m.widthAnchor.constraint(equalTo: two.widthAnchor).isActive = true }
       sides.setContentHuggingPriority(.required, for: .horizontal); sides.widthAnchor.constraint(equalToConstant: 64).isActive = true; sides.heightAnchor.constraint(equalToConstant: 64).isActive = true
       let all = NSStackView(views: [sides, two]); all.spacing = 8; rows.append(all) }
-    if l.allSatisfy({ !$0.insideInstance && !["TEXT", "LINE", "SECTION"].contains($0.p.type ?? "") && !$0.isGroup }) {
+    if l.allSatisfy({ $0.isLoose && !["TEXT", "LINE", "SECTION"].contains($0.p.type ?? "") && !$0.isGroup }) {
       let t = Toggle("Keep proportions", isOn: same(l) { $0.proportions != nil }, help: "Width and height change together"); t.changed = { [weak self] on in self?.change { _ in [.look(.locked(on))] } }; rows.append(t) }
     if !rows.isEmpty { put(Group("Resizing", rows)) }
     if l.allSatisfy({ $0.isBox && !["ELLIPSE", "SECTION"].contains($0.p.type ?? "") }), l.contains(where: { ($0.p.radii?.max() ?? 0) > 0 || ($0.p.smoothing ?? 0) > 0 }) {
@@ -58,7 +58,7 @@ extension Editor {
   }
   /// Where the stroke goes and its dashes, under its width.
   func strokeRows(_ l: [Node]) -> [NSView] {
-    guard l.allSatisfy({ $0.isBox || ($0.p.type == "LINE" || $0.isShape) && !$0.insideInstance }) else { return [] }; var out: [NSView] = []
+    guard l.allSatisfy({ $0.isBox || ($0.p.type == "LINE" || $0.isShape) && $0.isLoose }) else { return [] }; var out: [NSView] = []
     if l.allSatisfy({ $0.p.type != "LINE" }) { let s = Segmented([.init("Inside"), .init("Centre"), .init("Outside")], index: same(l) { Int($0.p.strokeAlign ?? 1) }.flatMap { [1, 0, 2].firstIndex(of: $0) }, help: "Where the stroke goes"); s.pick = { [weak self] i in self?.change { _ in [.look(.side([1, 0, 2][i]))] } }; out.append(s) }
     let d = same(l) { $0.p.dash ?? [] }
     if let d, d.count > 2 {
@@ -103,7 +103,7 @@ final class Scaler {
     // The layers are read anew, so rows that were open are opened again.
     let open = editor.picked.map { editor.layers.isItemExpanded($0) }; editor.act { g in let r = try g.scene.scale(editor.picked, by: k, about: about); return (r.0, r.1) }
     if editor.picked.count == open.count { for (n, o) in zip(editor.picked, open) where o { editor.layers.expandItem(n) } } }
-  func canScale(_ n: Node) -> Bool { !n.insideInstance && editor.engine?.scene.unscalable(n) == nil }
+  func canScale(_ n: Node) -> Bool { n.isLoose && editor.engine?.scene.unscalable(n) == nil }
   /// The factor, typed or picked, from the top left corner.
   func show() {
     guard on, !editor.picked.isEmpty, editor.picked.allSatisfy(canScale) else { return }
