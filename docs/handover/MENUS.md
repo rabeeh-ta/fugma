@@ -1,8 +1,20 @@
 # Menus, shortcuts, Variables window and Libraries: Figma beside Fugma
 
-State: sections 1 to 3 are in the code. Of section 4 only the words are done, of section 5 the words and the number field menu. Nothing here has been tried by hand in a window yet: the menu order has a test (`figtool menustest Sources/Tern`), the clicking has not.
+## Read this first
 
-Where it is in the code: the order of every menu is one list in `Sources/FigCodec/MenuPlan.swift`; `Sources/Tern/MenuBar.swift` fills the menus from it and holds the new commands. An item the plan does not name lands at the end of a fitting menu in the bar and is left out of the right click. Menus inside menus are in `Popup.swift` (`MenuEntry.more`).
+"Now" and "done" below mean written. There are two parts.
+
+- **In the code:** the word "collection" in messages, and Figma's names for the places a variable may be used. Tests pass.
+- **In `docs/handover/menus-app.patch`, not in the code:** everything else marked Now, changed, added or done in sections 1 to 5. Its app part has never been through a successful build: the only try stopped at two lines elsewhere that are repaired since. The compiler named no error in the patch, which is a good sign and no proof. Nobody has clicked through it.
+
+To bring it in:
+1. `git apply docs/handover/menus-app.patch` from the top of the repo. It was made on the commit that added this file.
+2. `tools/check.sh` for compile errors, then a release build of figtool and Tern.
+3. `figtool menustest Sources/Tern` must say 0 bad. At the last run one word was wrong ("Dev Mode", the item is called "Inspect"). That is corrected in the patch, the test has not run since. Its other checks, on order and lines, passed.
+4. `tools/test.sh`, then try it by hand (section 7), commit, and delete the patch file.
+
+In the patch: the order of every menu is one list in `Sources/FigCodec/MenuPlan.swift`; `Sources/Tern/MenuBar.swift` fills the menus from it and holds the new commands. An item the plan does not name lands at the end of a fitting menu in the bar and is left out of the right click. Menus inside menus are in `Popup.swift` (`MenuEntry.more`). Figma calls "Inspect" Dev Mode: rename it if the rest of the app follows.
+
 Marks: **H** stated on a Figma help page. **?** known behaviour, please look in Figma (help pages give no full menu order anywhere). Work: S under an hour, M half a day, L more.
 Rule: right click shows only Figma's items. What only we have stays in Actions (Cmd+K) and at the end of the fitting menu in the menu bar. A Figma shortcut always wins.
 
@@ -66,8 +78,8 @@ Only ours, on no Figma key I know: M next mode, Ctrl N annotations, Ctrl Cmd arr
 
 | Part | Figma | Ours now | State |
 |---|---|---|---|
-| Name | collection | collection | done |
-| Where a variable may be used | Frame fill, Shape fill, Text fill, Stroke, Effects, Corner radius, Gap, Opacity and so on | same words | done |
+| Name | collection | collection | messages in the code, window in the patch |
+| Where a variable may be used | Frame fill, Shape fill, Text fill, Stroke, Effects, Corner radius, Gap, Opacity and so on | same words | in the code |
 | Bottom | Create variable H, nothing else | Create variable, Details, a note | wrong, S |
 | Types | Color, Number, String, Boolean H; True, False | Color, Number, Text, Yes or No; Yes, No | wrong, S |
 | Left | collections, groups of the open one under it, a click filters H | collections only, groups are heads in the table | wrong, M |
@@ -97,9 +109,9 @@ The code: `VariableList.swift` (window and table), `VariableSets.swift` (details
 
 | Figma | Ours now | State |
 |---|---|---|
-| All libraries H | same | done |
-| Search | same | done |
-| Number field: Apply variable, Detach variable H | same | done |
+| All libraries H | same | in the patch |
+| Search | same | in the patch |
+| Number field: Apply variable, Detach variable H | same | in the patch |
 | list or grid H, by library and folder H | yes | done before |
 | Rows: swatch and name | also the color code at the right | extra, S: put it in the tooltip, keep it searchable |
 | Right click: Edit style H, Edit variable ? | nothing | missing, S: `edits(_:)` in `LibraryTab.swift` already opens both |
@@ -116,7 +128,7 @@ The code: `VariableList.swift` (window and table), `VariableSets.swift` (details
 
 ## 7. Order to do it in
 
-1. Try sections 1 to 3 by hand: right click on each kind of layer, the menus inside menus with mouse and arrow keys, every key in section 3, typing in a text layer with A, I and Shift T.
+1. Bring in the patch (top of this page). Try sections 1 to 3 by hand: right click on each kind of layer, the menus inside menus with mouse and arrow keys, every key in section 3, typing in a text layer with A, I and Shift T.
 2. Answer the questions in section 6 and correct `MenuPlan.swift`.
 3. Variables window, small things: types, bottom row, value, mode and collection menus, hover icon.
 4. Groups at the left, then several at once, then copy, paste and groups.
