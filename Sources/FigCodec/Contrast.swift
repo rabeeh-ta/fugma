@@ -18,6 +18,7 @@ public struct Contrast: Equatable, Sendable {
   static func light(_ c: [Double]) -> Double { func l(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }; return 0.2126 * l(c[0]) + 0.7152 * l(c[1]) + 0.0722 * l(c[2]) }
   /// Between two colours nothing shines through.
   public static func between(_ a: [Double], _ b: [Double]) -> Double { let x = light(a), y = light(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05) }
+  static func step(_ v: CGFloat) -> Double { (Double(v) * 255).rounded() / 255 }
   static func isLarge(_ size: CGFloat, _ style: String) -> Bool { let s = style.lowercased(); return size >= 24 || size >= 18.66 && !s.contains("semi") && !s.contains("demi") && ["bold", "black", "heavy"].contains(where: s.contains) }
 }
 
@@ -47,7 +48,7 @@ extension Painter {
       for paints in kinds {
         var all: [(Double, Int)] = tones.map { t, count in
           let under = [Double(t >> 16) / 255, Double(t >> 8 & 255) / 255, Double(t & 255) / 255]; var c = under
-          for p in paints where p.type == 0 { let a = Double(p.opacity); c = (0..<3).map { c[$0] * (1 - a) + (Double(p.color[$0]) * 255).rounded() / 255 * a } }
+          for p in paints where p.type == 0 { let a = Double(p.opacity); c = (0..<3).map { c[$0] * (1 - a) + Contrast.step(p.color[$0]) * a } }
           return (Contrast.between((0..<3).map { under[$0] * (1 - fade) + c[$0] * fade }, under), count) }
         all.sort { $0.0 < $1.0 }
         // A few stray pixels at an edge don't count.
