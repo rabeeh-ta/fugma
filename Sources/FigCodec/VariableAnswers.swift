@@ -22,7 +22,7 @@ extension Modes {
   /// Both values of what differs, and the names only one of them has.
   public func answer(_ c: SetComparison, limit: Int, from: Int = 0) -> [String: Any] {
     let d = c.different, part = d.dropFirst(from).prefix(limit); func names(_ l: [SetComparison.Row]) -> [String] { l.prefix(200).map(\.name) }
-    var o: [String: Any] = ["same": c.rows.filter(\.same).count, "different": d.count, "only_in_from": names(c.rows.filter { $0.b == nil }), "only_in_to": names(c.rows.filter { $0.a == nil }), "modes_compared": c.columns.map(\.name),
+    var o: [String: Any] = ["names_in_both": c.shared, "same": c.rows.filter(\.same).count, "different": d.count, "only_in_from": names(c.rows.filter { $0.b == nil }), "only_in_to": names(c.rows.filter { $0.a == nil }), "modes_compared": c.columns.map(\.name),
       "differences": part.map { r in ["name": r.name, "from_id": r.a.map(Scene.name) ?? "", "to_id": r.b.map(Scene.name) ?? "", "values": Dictionary(zip(c.columns, r.cells).filter { !$1.same }.map { ($0.name, ["from": $1.left, "to": $1.right]) }, uniquingKeysWith: { a, _ in a })] as [String: Any] }]
     if from + part.count < d.count { o["next_cursor"] = "\(from + part.count)" }; return o }
   /// What an exchange did, or would do.

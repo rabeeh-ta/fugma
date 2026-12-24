@@ -81,10 +81,10 @@ final class Toast: NSView {
   }
   /// Takes away a message that no longer holds.
   static func clear() { current?.dismiss() }
-  /// Shows a message over `host`, replacing the one before it. Problems stay longer.
-  @discardableResult static func show(_ message: String, _ kind: Kind = .done, in host: NSView, action: (title: String, run: () -> Void)? = nil) -> Toast {
+  /// Shows a message over `host`, replacing the one before it. Problems stay longer, and what can be pressed at least ten seconds, or for as long as the pointer is on it.
+  @discardableResult static func show(_ message: String, _ kind: Kind = .done, in host: NSView, stay: Double? = nil, action: (title: String, run: () -> Void)? = nil) -> Toast {
     current?.timer?.invalidate(); current?.removeFromSuperview()
-    let t = Toast(message, kind, action: action); t.seconds = action != nil || kind == .problem ? 7 : min(7, max(3.5, Double(message.count) * 0.06)); t.translatesAutoresizingMaskIntoConstraints = false; host.addSubview(t); current = t
+    let t = Toast(message, kind, action: action); t.seconds = stay ?? (action != nil ? 10 : kind == .problem ? 7 : min(7, max(3.5, Double(message.count) * 0.06))); t.translatesAutoresizingMaskIntoConstraints = false; host.addSubview(t); current = t
     let y = t.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: UI.calm ? -20 : -10)
     NSLayoutConstraint.activate([t.centerXAnchor.constraint(equalTo: host.centerXAnchor), y, t.widthAnchor.constraint(equalToConstant: t.frame.width), t.heightAnchor.constraint(equalToConstant: t.frame.height)])
     t.alphaValue = 0; host.layoutSubtreeIfNeeded()
