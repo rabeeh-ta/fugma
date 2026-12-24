@@ -36,6 +36,8 @@ func waysTest(_ u: URL, _ v: URL, _ check: (String, Bool) -> Void) throws {
   if let s = Sight.of(r(2000, 0, 50, 50), from: o, zoom: 1, room: room) { check("out of view: same zoom, in the middle", s.zoom == 1 && s.origin == CGPoint(x: 1625, y: -275)) } else { check("out of view", false) }
   check("half in view comes in whole", Sight.of(r(80, 150, 50, 50), from: o, zoom: 2, room: room)?.zoom == 2)
   if let s = Sight.of(r(0, 0, 1440, 900), from: o, zoom: 1, room: room) { check("too large: out until it fits", s.zoom == 0.5 && Sight.of(r(0, 0, 1440, 900), from: s.origin, zoom: s.zoom, room: room) == nil) } else { check("too large", false) }
+  if let s = Sight.of(r(3000, 3000, 394, 360), from: o, zoom: 0.02, room: room) { check("too small to see: closer, in the middle", s.zoom == 1 && s.origin == CGPoint(x: 2797, y: 2880) && Sight.of(r(3000, 3000, 394, 360), from: s.origin, zoom: s.zoom, room: room) == nil) } else { check("too small to see", false) }
+  check("a small icon near its real size stays", Sight.of(r(150, 150, 16, 16), from: o, zoom: 0.8, room: room) == nil)
   check("a line without height", Sight.of(r(5000, 5, 40, 0), from: o, zoom: 1, room: room)?.zoom == 1)
   check("a narrow screen keeps a name that fits", Sight.named(width: 59, height: 40, name: 45) && Sight.named(width: 30, height: 20, name: 28)); check("cut names need more", Sight.named(width: 59, height: 40, name: 200) && !Sight.named(width: 30, height: 40, name: 200)); check("none on tiny ones", !Sight.named(width: 400, height: 9, name: 20) && !Sight.named(width: 12, height: 40, name: 10))
 
