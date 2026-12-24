@@ -22,6 +22,9 @@ final class LinkMode {
     guard v != on else { return }; on = v; let c = editor.canvas
     if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; chosen = nil; keyWait = nil } }
 
+  /// The page is left, and with it the screens that were read.
+  func forget() { turn += 1; read = [:]; reading = nil; stale = [] }
+
   // MARK: Reading the links in view
   /// Screens of the page, also those in sections, without building anything.
   func tops() -> [Node] { var out: [Node] = []; func add(_ l: [Node], _ deep: Int) { for n in l where n.p.visible != false { switch n.p.type { case "SECTION" where deep < 4: add(n.ready ?? [], deep + 1); case "FRAME", "SYMBOL", "INSTANCE": out.append(n); default: break } } }; add(editor.canvas.page?.ready ?? [], 0); return out }

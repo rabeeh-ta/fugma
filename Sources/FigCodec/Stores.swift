@@ -33,6 +33,9 @@ final class Stores: @unchecked Sendable {
   var era: Int { locked { trims } }; private var trims = 0
   func trim() { locked { trims += 1; sides = [:]; paths = [:]; letters = [:]; glasses = [:]; woven = [:] }; slabs.trim(); leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
 
+  /// Gives back what can be made again, while the page stays in use. What is known about blurs and patterns stays: without it a change behind one wouldn't show.
+  func ease() { locked { trims += 1; paths = [:]; letters = [:] }; slabs.trim(); leans.removeAllObjects(); softs.removeAllObjects(); images.removeAllObjects() }
+
   /// Several squares often need the same blurred picture at once. The first to ask makes it; the others wait for it.
   /// Returns false when somebody else has just finished it, so it is worth looking again.
   func claim(_ k: NSString) -> Bool {

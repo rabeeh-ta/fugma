@@ -281,7 +281,7 @@ public final class SwapFinder: @unchecked Sendable {
     guard live() else { return }
     raw.sort { ($0.host) < ($1.host) }; var i = 0, size = 60
     while i < raw.count, live() { let part = Array(raw[i..<min(raw.count, i + size)]); i += size; size = min(size * 2, 2000)
-      let l = g.shared { pause in live() ? Memo.during(scene) { check(part, what) { pause() && live() } } : [] }; if live(), !l.isEmpty { found(l) } }
+      let l = g.shared { pause in defer { scene.lighten() }; return live() ? Memo.during(scene) { check(part, what) { pause() && live() } } : [] }; if live(), !l.isEmpty { found(l) } }
   }
 }
 
@@ -341,16 +341,17 @@ extension Scene {
     // Layers don't hold what is around them. Copies are brought up to date after the last text is written, and need their pages until then.
     var pages: [Int: Node] = [:]; defer { withExtendedLifetime(pages) {} }
     let step: Step
-    do { step = try Memo.during(self) { Memo.of(self)?.pulse = { if !progress(n) { throw Stopped() } }; return try recorded {
+    do { step = try Memo.during(self) { Memo.of(self)?.pulse = { if !progress(n) { throw Stopped() } }; return try recorded { let mine = recorder!; mine.aside = true; if case .color = what { mine.arranged = true }
       if case .color(let from, let to, let all) = what {
         var by: [Int: [Place]] = [:], order: [Int] = []; for p in places where !p.linked || all { if by[p.host] == nil { order.append(p.host) }; by[p.host, default: []].append(p) }
         for i in order { let l = by[i]!; let (ch, k) = try recolor(i, l, SwapFinder.bytes(from), to, all); if k > 0 { try patch(i, ch); out.layers += l.count; out.hits += k; out.done += l.map(\.id) }; try tick() }
         return }
       // Mains before copies, so that a copy is arranged with the component as it will be.
       var changed = Set<Int>(), known: [ObjectIdentifier: [GUID: Node]] = [:]
-      let real = places.filter { !$0.follows && ($0.reason == nil) }, tops = Dictionary(grouping: real + places.filter(\.follows), by: \.page)
+      let real = places.filter { !$0.follows && ($0.reason == nil) }
       out.refused = places.filter { $0.reason != nil && !$0.linked }
-      for (p, l) in tops { let page = try emptyPage(p).0; let want = Set(l.compactMap(\.trail.first)); page.children = try want.sorted().map { try layer($0) }; pages[p] = page }
+      func open(_ l: [Place]) throws { for (p, l) in Dictionary(grouping: l, by: \.page) { let page = try emptyPage(p).0; let want = Set(l.compactMap(\.trail.first)); page.children = try want.sorted().map { try layer($0) }; pages[p] = page } }
+      try open(real + places.filter(\.follows))
       func host(_ p: Place) -> Node? { var n = pages[p.page]; let way = climb(p.host)?.chain.reversed().dropFirst() ?? []; for i in way { n = n?.children.first { $0.index == i } }; return n }
       let all: Bool; if case .font(_, _, let l) = what { all = l } else { all = true }
       let work = Swapping(self, what, recorder!), plan = (real.filter { !$0.inCopy } + real.filter(\.inCopy)).filter { all || !$0.linked }
@@ -368,8 +369,16 @@ extension Scene {
           done(p, t.index, k)
         } catch { try failed(p, error) }
       }
-      var from = 0
-      while from < plan.count { let part = Array(plan[from..<min(plan.count, from + Swapping.step)]); from += part.count
+      // A page is let go of after the last place on it, so that a change to the whole file doesn't hold all of its layers at once.
+      var from = 0, last: [Int: Int] = [:]; for (i, p) in plan.enumerated() { last[p.page] = i }; let later = Set(places.filter(\.follows).map(\.page))
+      // Copies that arrange a changed text themselves do so now, while their page is still there. By then all texts of components are done.
+      let mains = plan.firstIndex(where: \.inCopy) ?? plan.count; var trail: Following??
+      func letGo(_ gone: [Int]) throws {
+        // Up to this many records, components that got another size are looked at in the end, with their layers.
+        guard !gone.isEmpty, mine.records.count > 5000, made > Self.plenty, !Self.followsAlways else { return }
+        if !mine.arranged { guard from >= mains else { return }; if trail == nil { trail = .some(try following(mine)) }; if let q = trail! { for p in gone { if let n = pages[p] { try rearrange(copies(of: q.mains, on: n), q, mine) } } } }
+        let l = gone.compactMap { pages.removeValue(forKey: $0) }; known = [:]; Leftovers.drop((mine.shed(), l)) }
+      while from < plan.count { lighten(); try letGo(pages.keys.filter { last[$0, default: -1] < from && !later.contains($0) }); let part = Array(plan[from..<min(plan.count, from + Swapping.step)]); from += part.count
         // Looking at the layers needs the document, working out the new lines doesn't: that is shared among the cores.
         Memo.of(self)?.fill(part.filter(\.inCopy).map(\.host))
         let jobs = try part.enumerated().map { i, p -> Swapping.Job? in if i % 16 == 0 { try Memo.of(self)?.pulse?() }
@@ -391,8 +400,10 @@ extension Scene {
           } catch { try failed(p, error) } }
         try flush() }
       // Texts that only follow: all of one copy are worked out first and written once.
-      let groups = Dictionary(grouping: places.filter(\.follows), by: \.host).sorted { $0.key < $1.key }; from = 0
-      while from < groups.count { var part: [(host: Int, jobs: Range<Int>)] = [], jobs: [Swapping.Job?] = [], nodes: [Node] = [], ahead = 0
+      let groups = Dictionary(grouping: places.filter(\.follows), by: \.host).sorted { $0.key < $1.key }; from = 0; last = [:]; for (i, g) in groups.enumerated() { for p in g.value { last[p.page] = i } }
+      // Read again, so that they are arranged with the components as they are now.
+      let were = mine.records.count > 5000 ? [:] : pages; if !groups.isEmpty, !Self.followsAlways { if were.isEmpty { Leftovers.drop(mine.shed()) }; try open(places.filter(\.follows)); known = [:] }; defer { withExtendedLifetime(were) {} }
+      while from < groups.count { lighten(); try letGo(pages.keys.filter { last[$0, default: -1] < from }); var part: [(host: Int, jobs: Range<Int>)] = [], jobs: [Swapping.Job?] = [], nodes: [Node] = [], ahead = 0
         var end = from; while end < groups.count, ahead < Swapping.step { ahead += groups[end].value.count; end += 1 }; Memo.of(self)?.fill(groups[from..<end].map(\.key))
         while from < groups.count, jobs.count < Swapping.step { let g = groups[from], first = jobs.count; from += 1
           for p in g.value { guard !isGone(p.host), let h = host(p) else { continue }
@@ -406,6 +417,7 @@ extension Scene {
             // Where that can't be done here, the old lines go, so that they are arranged again wherever the file is opened.
             if let at = try? spot(t) { write[at.host.index, default: []].append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])); out.loose += 1 } }
           for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } }; work.touched(i) } } }
+      mine.tops = pages.sorted { $0.key < $1.key }.map(\.value)
     } } } catch is Stopped { throw CancellationError() }
     out.kept = step.kept.count; loosen(step); return (step, out)
   }
