@@ -79,6 +79,8 @@ final class StylePanel: NSStackView {
     arrangedSubviews.forEach { $0.removeFromSuperview() }; var rows: [NSView] = []
     for s in slots { switch uses[s] ?? .none {
       case .none: break
+      // The row of the fill or stroke itself says which style it wears. Here it comes only with its settings.
+      case .one(let t) where (s == .fill || s == .stroke) && desk.open.map({ $0.id == t.id && $0.slot == s }) != true: break
       case .one(let t): rows.append(row(s, t)); if let o = desk.open, o.id == t.id, o.slot == s, t.isOwn { rows += settings(s, t) }
       case .lost: rows.append(tools(plain(s, "A style from another file", "It isn't kept in this file, so it can't be shown."), [more(s, nil)]))
       case .mixed: rows.append(tools(plain(s, "Different styles", "The selected layers don't share one style"), [more(s, nil)])) } }
@@ -135,6 +137,7 @@ final class StylePanel: NSStackView {
         if p.type == 0 { f.set(NSColor(p.color).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(p.opacity) * 100)
           f.pick = { send(.color(i, Array($0.parts.prefix(3)))) }; f.commit = { send(.color(i, $0.parts)) }; f.alpha.commit = { if let v = Double($0) { send(.opacity(i, CGFloat(v) / 100)) } }
           f.preview = { let c = $0.parts; trying([.paint(list, .color(i, Array(c.prefix(3)))), .paint(list, .opacity(i, c[3]))]) }; out.append(f)
+          f.spot = PickSpot(role: "style \(i)", node: nodes.last, follow: { send(.follow(i, $0)) }); f.source = e.tag(p.colorLink, Array(p.color.prefix(3)) + [p.opacity]) { send(.follow(i, nil)) }
         } else if p.isGradient, p.stops.count > 1 {
           let bar = StopBar(p.stops, at: min(desk.stop, p.stops.count - 1)), kind = Dropdown(help: "Kind of gradient"); kind.items = Editor.kinds; kind.index = p.type; kind.pick = { send(.kind(i, $0)) }
           let show = { [weak desk] in guard let k = desk?.stop, bar.stops.indices.contains(k) else { return }; let c = bar.stops[k].0; f.set(NSColor(c).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(c[3]) * 100) }; desk.stop = bar.at; show()
@@ -152,6 +155,7 @@ final class StylePanel: NSStackView {
         let blur = number("B", x.radius, 0...1000, "Blur") { send(.radius(i, $0)) }; guard x.type < 2 else { out.append(blur); continue }
         let f = ColorField(); f.set(NSColor(x.color).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(x.color[3]) * 100); f.pick = { send(.color(i, Array($0.parts.prefix(3)))) }; f.commit = { send(.color(i, $0.parts)) }; f.alpha.commit = { if let v = Double($0) { send(.alpha(i, CGFloat(v) / 100)) } }
         f.preview = { let c = $0.parts; trying([.effect(.color(i, c))]) }
+        f.spot = PickSpot(role: "style effect \(i)", node: nodes.last, follow: { send(.follow(i, $0)) }); f.source = e.tag(x.colorLink, x.color) { send(.follow(i, nil)) }
         out += [f, Group.pair(number("X", x.offset.x, -1000...1000, "Across") { send(.offset(i, x: $0, y: nil)) }, number("Y", x.offset.y, -1000...1000, "Down") { send(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number("S", x.spread, -1000...1000, "Spread") { send(.spread(i, $0)) })] }
       var add: Button!; add = Button("Add Effect", icon: "plus", .secondary, help: "Add an effect to this style") { [weak self] in MenuList.show(EffectChange.order.map { k in MenuEntry(EffectChange.names[k]!) { self?.change(t, .effect(.add(k))) } }, from: add.bounds, in: add) }; out.append(add)
     case .text:

@@ -58,6 +58,10 @@ enum UI {
         p.move(to: NSPoint(x: q.minX, y: q.maxY)); p.line(to: NSPoint(x: q.minX, y: q.minY + q.height * 0.62))
         p.curve(to: NSPoint(x: q.minX + q.width * 0.62, y: q.minY), controlPoint1: NSPoint(x: q.minX, y: q.minY + q.height * 0.24), controlPoint2: NSPoint(x: q.minX + q.width * 0.24, y: q.minY))
         p.line(to: NSPoint(x: q.maxX, y: q.minY)); p.stroke()
+      } else if name == "tern.detach" {
+        // A hexagon pulled in two.
+        let c = NSPoint(x: q.midX, y: q.midY), k = q.width / 2, at = (0..<6).map { NSPoint(x: c.x + k * cos(CGFloat($0) * .pi / 3 + .pi / 6), y: c.y + k * sin(CGFloat($0) * .pi / 3 + .pi / 6)) }
+        for (l, d) in [([1, 0, 5], 1.0), ([4, 3, 2], -1.0)] as [([Int], CGFloat)] { for (i, a) in l.enumerated() { let o = NSPoint(x: at[a].x * 0.86 + c.x * 0.14 + d * 1.1, y: at[a].y * 0.86 + c.y * 0.14 - d * 1.1); if i == 0 { p.move(to: o) } else { p.line(to: o) } } }; p.lineWidth = 1.2; p.stroke()
       } else {
         let o = NSBezierPath(ovalIn: q); o.lineWidth = 1.4; o.stroke(); o.addClip()
         NSRect(x: q.midX, y: q.minY, width: q.width / 2, height: q.height).fill()

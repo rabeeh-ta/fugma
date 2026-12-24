@@ -385,13 +385,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     DispatchQueue.global(qos: .userInitiated).async {
       var uses: [String: Int] = [:], fonts = Set<[String]>()
       e.shared { pause in var todo = [p], seen = 0; while let n = todo.popLast(), seen < 20000 { seen += 1; if seen % 64 == 0 { _ = pause() }
-        for x in (n.p.fills ?? []) + (n.p.strokes ?? []) where x.type == 0 && x.visible && x.color.count > 2 { uses[ColorField.hex(NSColor(srgbRed: x.color[0], green: x.color[1], blue: x.color[2], alpha: 1)), default: 0] += 1 }
+        for x in (n.p.fills ?? []) + (n.p.strokes ?? []) where x.type == 0 && x.visible && x.color.count > 2 { uses[ColourCode.text(x.color, x.opacity, .hex), default: 0] += 1 }
         if let f = n.p.font { fonts.insert(f) }
         if n.loaded { todo += n.children } } }
       // So the first change that makes text wrap again doesn't wait for its font file. Finding the fonts takes longest and needs nothing of the document.
       Fonts.prepare(fonts.filter { $0.count > 1 }.map { var t = TextStyle(); t.family = $0[0]; t.style = $0[1]; return t })
-      let top = uses.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(24).map(\.key)
-      DispatchQueue.main.async { if self.canvas.page === p { self.colours = top.compactMap(ColorField.parse) } } }
+      let top = uses.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(64).map(\.key)
+      DispatchQueue.main.async { if self.canvas.page === p { self.colours = top.compactMap { ColorField.parse($0) ?? ColorField.deep($0) } } } }
   }
   func sharp() {
     TextEditing.settle(canvas)
@@ -486,7 +486,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     func paints(_ title: String, _ list: PaintList, _ ps: [Paint], _ more: [NSView]) {
       if !canEdit { add(title, ps.reversed().map(paint) + (ps.isEmpty ? [] : more)); return }
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
-      let g = Group(title, ps.enumerated().reversed().map { paintRow(n, list, $0, $1, paint($1)) } + (ps.isEmpty ? [] : more), accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
+      let g = Group(title, (styleRow([n], list).map { [$0] } ?? ps.enumerated().reversed().map { paintRow(n, list, $0, $1) }) + (ps.isEmpty ? [] : more), accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], []) }
     let width = n.isBox || n.p.type == "LINE" || n.isShape ? widthRows([n]) : [ValueRow("Width", num(n.p.strokeWeight ?? 1))]
     paints("Stroke", .strokes, n.p.strokes ?? [], width + (plain ? [] : (n.p.type == "LINE" ? lineRows(n) : borderRows(n)) + strokeRows([n])))
@@ -524,21 +524,6 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let own = CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? s.width : 0, ty: h ? 0 : s.height).concatenating(n.p.transform ?? .identity)
       let all = n.toPage.concatenating(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? f.midX * 2 : 0, ty: h ? 0 : f.midY * 2)).concatenating(up.inverted())
       return (n, [.transform(many ? all : own)]) }), nil) }
-  }
-  func paintRow(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint, _ readOnly: NSView) -> NSView {
-    let see = Button("", icon: p.visible ? "eye" : "eye.slash", .ghost, help: p.visible ? "Hide" : "Show") { [weak self] in self?.apply(n, .paint(list, .visible(i, !p.visible))) }
-    let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.work.open = nil; self?.apply(n, .paint(list, .remove(i))) }
-    if p.isGradient, p.stops.count > 1 { return gradientRow(n, list, i, p, [see, gone]) }
-    if p.type == 5 { return pictureRow(n, list, i, p, [see, gone]) }
-    var main: NSView = readOnly
-    if p.type == 0 { let c = ColorField(); c.set(NSColor(srgbRed: p.color[0], green: p.color[1], blue: p.color[2], alpha: 1), enabled: true); c.alpha.value = Field.text(Double(p.opacity) * 100); c.alpha.toolTip = "Opacity"
-      c.pick = { [weak self] x in if let q = x.usingColorSpace(.sRGB) { self?.apply(n, .paint(list, .color(i, [q.redComponent, q.greenComponent, q.blueComponent]))) } }
-      c.preview = { [weak self] x in if let q = x.usingColorSpace(.sRGB) { self?.tryOut(n, [.paint(list, .color(i, [q.redComponent, q.greenComponent, q.blueComponent])), .paint(list, .opacity(i, q.alphaComponent))]) } }
-      c.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .paint(list, .opacity(i, CGFloat(v) / 100))) } }; main = c }
-    main.setContentHuggingPriority(.init(1), for: .horizontal)
-    var kind: Button!; kind = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Colour, gradient or picture") { [weak self] in guard let self, let g = engine else { return }; let c = Array(p.color.prefix(3)) + [p.opacity]; let more = p.type == 0 && !g.sync({ g.scene.modes.any }) ? [MenuEntry.separator, MenuEntry("New Variable from This Colour", icon: "plus") { self.newVariable(c) { v in self.apply(n, .paint(list, .follow(i, v))) } }] : p.type == 0 ? [MenuEntry.separator, MenuEntry("Use a Variable…", icon: "hexagon") { DispatchQueue.main.async { VariablePicker.show(self, colors: true, at: n, now: p.colorLink, from: kind, color: c) { v in self.apply(n, .paint(list, .follow(i, v))) } } }] : []; MenuList.show(kindMenu(n, list, i, p.type) + more, from: kind.bounds, in: kind) }
-    kind.widthAnchor.constraint(equalToConstant: 16).isActive = true; if p.type == 0 { for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 23).isActive = true } }; let row = NSStackView(views: p.type == 0 ? [main, kind, see, gone] : [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(p.type == 0 ? 2 : 6, after: main)
-    if let v = p.colorLink, let t = colourLink(n, v, color: Array(p.color.prefix(3)) + [p.opacity], { [weak self] g in self?.apply(n, .paint(list, .follow(i, g))) }) { return stacked([row, t]) }; return row
   }
   @objc func undoEdit() { if let t = texting { t.back(); return }; points?.finish(); endTrial(); undo.undo() }
   @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }

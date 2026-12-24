@@ -259,9 +259,13 @@ final class Field: Control, NSTextFieldDelegate {
   /// Which numbers of a layer this shows, see `Bound`, and the variable behind them. nil where none can be used.
   var codes: [Int] = [], plainHelp: String?
   var variable: FieldVariable? { didSet {
-    if plainHelp == nil { plainHelp = toolTip }; let h = variable?.name.map { "\(plainHelp ?? ""). Follows \($0)" } ?? plainHelp; if h != toolTip { toolTip = h }; room(); needsDisplay = true } }
+    if plainHelp == nil { plainHelp = toolTip }; let h = variable?.name.map { n in "\(plainHelp ?? "")\nFollows \(n)" + (value.isEmpty ? "" : ", now \(value)\(suffix)") } ?? plainHelp; if h != toolTip { toolTip = h }; room(); cover(); needsDisplay = true } }
   override var hovering: Bool { didSet { if hovering != oldValue, variable != nil { room() } } }
   private var tailed: Bool { options != nil || variable?.name != nil || variable != nil && (hovering || open) && isEnabled }
+  /// The name of the variable stands in the field, until a number is typed over it.
+  private var chip: NSRect { let x = input.frame.minX - 2; return NSRect(x: x, y: 4, width: max(bounds.width - 24 - x, 0), height: bounds.height - 8) }
+  private var named: Bool { variable?.name != nil && !editing && !isMixed }
+  private func cover() { let a: CGFloat = named ? 0 : 1; if input.alphaValue != a { input.alphaValue = a; unit.alphaValue = a } }
   private func room() { let w: CGFloat = tailed ? -22 : -8; if tail.constant != w { tail.constant = w } }
   override func rightMouseDown(with e: NSEvent) { if variable != nil, isEnabled { show() } else { super.rightMouseDown(with: e) } }
   override func accessibilityPerformShowMenu() -> Bool { show(); return isEnabled }
@@ -272,7 +276,7 @@ final class Field: Control, NSTextFieldDelegate {
   override var focused: Bool { showsFocus || editing }
   func controlTextDidChange(_ n: Notification) { typed?(input.stringValue) }
   private let input = Input(), tag2: NSTextField, unit: NSTextField; private var tail: NSLayoutConstraint!
-  private var editing = false { didSet { needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
+  private var editing = false { didSet { cover(); needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
   private var original = "", cancelled = false, stepped = false
   var value: String { get { input.stringValue } set { if !editing { isMixed = false; input.stringValue = newValue } } }
   init(_ caption: String = "", icon: String? = nil, numeric: Bool = true, suffix: String = "", range: ClosedRange<Double> = -1e6...1e6, help: String) {
@@ -294,26 +298,27 @@ final class Field: Control, NSTextFieldDelegate {
   override func draw(_ r: NSRect) {
     let live = editing || showsFocus
     box(pressed ? UI.fieldDown : live ? UI.pair(UI.popover, UI.field) : hovering ? UI.fieldHover : UI.field, hovering || pressed ? UI.lineHover : UI.line, focus: live)
-    if let n = icon { symbol(n, 12, pressed ? UI.accent : UI.dim)?.paint(in: NSRect(x: 7, y: 0, width: 16, height: bounds.height)) }
+    cover(); if let n = icon { symbol(n, 12, pressed ? UI.accent : UI.dim)?.paint(in: NSRect(x: 7, y: 0, width: 16, height: bounds.height)) }
     if options != nil { if open || (hovering && isEnabled) { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol("chevron.down", 9, UI.dim)?.paint(in: arrow) }
-    else if tailed { if open || hovering { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol(variable?.name == nil ? "hexagon" : "hexagon.fill", 10, variable?.name == nil ? UI.dim : UI.accent)?.paint(in: arrow) }
-    // The name of the variable stands after the number, as far as there is room.
-    if !editing, let n = variable?.name { let x = input.frame.minX + width(input.stringValue, UI.font()) + 8, end = bounds.width - 24 - (suffix.isEmpty ? 0 : 14); if end - x > 16 { write(FieldVariable.short(n), UI.font(11), UI.accent, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
+    else if tailed { if open || hovering { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol(variable?.name == nil ? "hexagon" : hovering ? "tern.detach" : "hexagon.fill", 10, variable?.name == nil || hovering ? UI.dim : UI.accent)?.paint(in: arrow) }
+    if named, let n = variable?.name { let q = chip, p = NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4); (open ? UI.tintDown : UI.tint).setFill(); p.fill(); write(ColourTag.fit(n, q.width - 12) { self.width($0, UI.font(11, .medium)) }, UI.font(11, .medium), UI.accent, in: q.insetBy(dx: 6, dy: 0)) }
   }
   /// The whole label can be dragged, however long its word is.
   private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0
   private var grip: NSRect { NSRect(x: 0, y: 0, width: lead, height: bounds.height) }
   private var arrow: NSRect { NSRect(x: bounds.width - 22, y: 0, width: tailed ? 20 : 0, height: bounds.height) }
   override func resetCursorRects() { if isEnabled, numeric { addCursorRect(grip, cursor: .resizeLeftRight) }; if options != nil { addCursorRect(arrow, cursor: .arrow) } }
-  override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return bounds.contains(q) && (grip.contains(q) || arrow.contains(q)) ? self : super.hitTest(p) }
+  override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return bounds.contains(q) && (grip.contains(q) || arrow.contains(q) || named && chip.contains(q)) ? self : super.hitTest(p) }
   static func text(_ v: Double) -> String { let r = (v * 100).rounded() / 100; return r == r.rounded() && abs(r) < 1e15 ? String(Int(r)) : String(r) }
   private func clamp(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
   private func show() { guard isEnabled, options != nil || variable != nil else { return }; if editing { window?.makeFirstResponder(nil) }
     if options == nil, let v = variable, v.name == nil { v.choose(self); return }
-    let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more, from: bounds, in: self) { [weak self] in self?.open = false } }
+    let number = variable?.name == nil ? [] : [MenuEntry("Type a Number", icon: "number") { [weak self] in guard let self else { return }; window?.makeKey(); window?.makeFirstResponder(input) }]
+    let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more + number, from: bounds, in: self) { [weak self] in self?.open = false } }
   override func mouseDown(with e: NSEvent) {
     guard isEnabled else { return }
-    let p = convert(e.locationInWindow, from: nil); if arrow.contains(p) { show(); return }
+    let p = convert(e.locationInWindow, from: nil); if arrow.contains(p) { if options == nil, let v = variable, v.name != nil { v.drop() } else { show() }; return }
+    if named, chip.contains(p) { show(); return }
     if grip.contains(p), editing { window?.makeFirstResponder(nil) }
     guard numeric, grip.contains(p), let start = Double(input.stringValue) else { window?.makeFirstResponder(input); return }
     window?.makeFirstResponder(nil); pressed = true; defer { pressed = false }
@@ -399,100 +404,6 @@ final class Dropdown: Control {
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); show() }
   override func keyDown(with e: NSEvent) { if [36, 49, 125, 126].contains(e.keyCode) { show() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { show(); return isEnabled }
-}
-
-/// Swatch, hex and opacity in one row.
-final class ColorField: NSStackView {
-  let hex = Field("", numeric: false, help: "Hex colour"), alpha = Field("", suffix: "%", range: 0...100, help: "Opacity"), swatch = Swatch()
-  /// A new colour, once per change. A new opacity goes to `alpha.commit`.
-  var pick: (NSColor) -> Void = { _ in }
-  /// Colour and opacity on every step of a drag, for drawing only. Never record undo here.
-  var preview: ((NSColor) -> Void)?
-  /// If set, the picker sends one colour with its opacity here instead of `pick` and `alpha.commit`.
-  var commit: ((NSColor) -> Void)?
-  init() {
-    super.init(frame: .zero); spacing = 6; distribution = .fill
-    hex.setContentHuggingPriority(.init(1), for: .horizontal)
-    for v in [swatch, hex, alpha] { addArrangedSubview(v) }
-    alpha.widthAnchor.constraint(equalToConstant: 58).isActive = true
-    hex.commit = { [weak self] s in guard let self else { return }
-      if let c = Self.deep(s) { self.show(c); if let f = self.commit { f(c) } else { self.pick(c.withAlphaComponent(1)); self.alpha.commit(self.alpha.value) } }
-      else if let c = Self.parse(s) { self.swatch.color = c; self.hex.value = Self.hex(c); self.pick(c) } else { self.hex.value = self.swatch.color.map(Self.hex) ?? ""; NSSound.beep() } }
-    swatch.owner = self
-  }
-  required init?(coder: NSCoder) { nil }
-  func set(_ c: NSColor?, enabled: Bool) { swatch.isMixed = false; swatch.color = c; hex.value = c.map(Self.hex) ?? ""; swatch.isEnabled = enabled; hex.isEnabled = enabled }
-  /// The selected layers have different colours.
-  func setMixed() { swatch.color = nil; swatch.isMixed = true; hex.isMixed = true; alpha.isMixed = true }
-  fileprivate var full: NSColor { (swatch.color ?? .white).withAlphaComponent(CGFloat(min(max(Double(alpha.value) ?? 100, 0), 100) / 100)) }
-  fileprivate func show(_ c: NSColor) { swatch.isMixed = false; swatch.color = c.withAlphaComponent(1); hex.value = Self.hex(c); alpha.value = Field.text(Double(c.alphaComponent * 100).rounded()) }
-  fileprivate func finish(_ c: NSColor, from old: NSColor) {
-    show(c); if let f = commit { f(c); return }
-    if Self.hex(c) != Self.hex(old) { pick(c.withAlphaComponent(1)) } else { alpha.commit(alpha.value) }
-  }
-  static func hex(_ c: NSColor) -> String { let s = c.usingColorSpace(.sRGB) ?? c; return String(format: "%02X%02X%02X", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded())) }
-  /// Eight digits: the last two are the opacity.
-  static func deep(_ s: String) -> NSColor? {
-    let h = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: ""); guard h.count == 8, let a = Int(h.suffix(2), radix: 16) else { return nil }
-    return parse(String(h.prefix(6)))?.withAlphaComponent(CGFloat(a) / 255) }
-  static func parse(_ s: String) -> NSColor? {
-    var h = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
-    if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }; guard h.count == 6, h.allSatisfy(\.isHexDigit), let v = Int(h, radix: 16) else { return nil }
-    return UI.c(CGFloat(v >> 16), CGFloat(v >> 8 & 255), CGFloat(v & 255))
-  }
-}
-
-/// A colour chip that opens the colour picker beside it.
-final class Swatch: Control {
-  var color: NSColor? { didSet { needsDisplay = true; setAccessibilityValue(color.map { "#" + ColorField.hex($0) }) } }
-  var isMixed = false { didSet { needsDisplay = true } }
-  /// One call per change: a whole drag in the picker is one call.
-  var pick: (NSColor) -> Void = { _ in }
-  /// Every step of a drag.
-  var preview: ((NSColor) -> Void)?
-  fileprivate weak var owner: ColorField?
-  init() { super.init(frame: .zero); toolTip = "Choose a colour"; setAccessibilityElement(true); setAccessibilityRole(.colorWell); setAccessibilityLabel("Colour") }
-  required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: UI.height, height: UI.height) }
-  override var acceptsFirstResponder: Bool { takesFocus }
-  override func draw(_ r: NSRect) {
-    box(pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, hovering || pressed ? UI.lineHover : UI.line, focus: focused)
-    let q = bounds.insetBy(dx: 5, dy: 5), p = NSBezierPath(roundedRect: q, xRadius: 3.5, yRadius: 3.5)
-    if let c = color { Checker.draw(under: c, p, q); c.setFill(); p.fill(); let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3); UI.popoverEdge.setStroke(); e.stroke() }
-    else { UI.dim.setStroke(); let l = NSBezierPath(); l.lineWidth = 1.5; l.lineCapStyle = .round
-      if isMixed { l.move(to: NSPoint(x: q.midX - 4, y: q.midY)); l.line(to: NSPoint(x: q.midX + 4, y: q.midY)) } else { l.move(to: NSPoint(x: q.minX + 3, y: q.maxY - 3)); l.line(to: NSPoint(x: q.maxX - 3, y: q.minY + 3)) }; l.stroke() }
-  }
-  private func open() { guard isEnabled else { return }; pressed = true; PickerSession(self).open() }
-  override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); open() }
-  override func keyDown(with e: NSEvent) { if [36, 49, 125].contains(e.keyCode) { open() } else { super.keyDown(with: e) } }
-  override func accessibilityPerformPress() -> Bool { open(); return isEnabled }
-  override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { PickerSession.current?.lost(self) } }
-}
-
-/// Ties an open picker to the swatch it changes. The inspector rebuilds its rows after an edit or undo, so the session moves to the swatch that took the old one's place, or closes if there is none.
-final class PickerSession {
-  static private(set) var current: PickerSession?
-  private var swatch: Swatch, owner: ColorField?; private let picker: ColorPicker; private weak var popup: Popup?, host: NSWindow?
-  init(_ s: Swatch) {
-    swatch = s; owner = s.owner; host = s.window; picker = ColorPicker(Self.color(s), alpha: s.owner != nil)
-    picker.preview = { [weak self] c in guard let self else { return }; if let o = self.owner { o.show(c); o.preview?(c) } else { self.swatch.color = c; self.swatch.preview?(c) } }
-    picker.commit = { [weak self] c, old in guard let self else { return }; if let o = self.owner { o.finish(c, from: old) } else { self.swatch.color = c; self.swatch.pick(c) } }
-  }
-  private static func color(_ s: Swatch) -> NSColor { s.owner?.full ?? s.color ?? .white }
-  func open() {
-    popup = Popup.show(TitledPanel("Colour", picker), from: swatch.bounds, in: swatch, side: .left, focus: picker.area) { [self] in swatch.pressed = false; if PickerSession.current === self { PickerSession.current = nil } }
-    if popup != nil { PickerSession.current = self } else { swatch.pressed = false }
-  }
-  fileprivate func lost(_ s: Swatch) {
-    guard s === swatch else { return }
-    DispatchQueue.main.async { [self] in
-      guard PickerSession.current === self, let w = host, let p = popup, swatch.window == nil else { return }
-      w.contentView?.layoutSubtreeIfNeeded()
-      func find(_ v: NSView) -> Swatch? { if let s = v as? Swatch, !s.isHiddenOrHasHiddenAncestor, s.isEnabled { let q = w.convertToScreen(s.convert(s.bounds, to: nil)); if hypot(q.midX - p.anchor.midX, q.midY - p.anchor.midY) < 8 { return s } }; for k in v.subviews { if let f = find(k) { return f } }; return nil }
-      guard let n = w.contentView.flatMap(find) else { p.close(); return }
-      swatch = n; owner = n.owner; n.pressed = true; picker.sync(Self.color(n))
-    }
-  }
 }
 
 /// Titled inspector group with a hairline above.
