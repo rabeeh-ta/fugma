@@ -3,15 +3,19 @@ import CoreGraphics
 
 /// Glass that bends what is behind it, rough texture, and blurs that grow along a line.
 /// How the format's own apps work these out is not published. The settings are the format's; the sums here give the same kind of picture, not the same pixels:
-///  - the edge of glass is `depth` wide and round like a quarter of a circle; at the very edge things behind shift inwards by `depth` times `bend`;
-///  - red shifts less and blue more than that, by up to half of the shift when `parting` is 1;
+///  - the edge of glass is `depth` wide; things behind shift inwards by 1.15 times `depth` times `bend` at the very edge, and by less further in, with the power 3.3.
+///    Red shifts a tenth more and blue a tenth less when `parting` is 1. Frost blurs a little less than an even blur of that size, and clear glass still softens by half a unit.
+///    All of these were fitted to pictures of the format's own app;
 ///  - light lies as a thin line on the edge that faces it, and weaker on the opposite edge;
-///  - texture moves each grain to a random place up to the radius away.
+///  - texture moves every point along the diagonal, by the height of the noise pattern times the radius. How far was measured too.
 struct Lens {
-  static let line: CGFloat = 1.5, opposite: CGFloat = 0.6
+  static let line: CGFloat = 1, opposite: CGFloat = 1, most: CGFloat = 1.15, parts: CGFloat = 0.1
+  /// How strongly the edge bends, from the middle of the glass outwards.
+  static let curve: [Float] = (0...512).map { pow(Float($0) / 512, 3.3) }
+  static func frost(_ r: CGFloat) -> CGFloat { hypot(r * 0.42, 0.5) }
   let depth: CGFloat, bend: CGFloat, parting: CGFloat
   /// The furthest anything shifts, in the layer's units.
-  var far: CGFloat { depth * bend * (1 + parting / 2) }
+  var far: CGFloat { depth * bend * Self.most * (1 + parting * Self.parts) }
   init(_ e: Effect, _ px: CGFloat) { let x = e.extra; depth = max(x?.depth ?? 0, 0); bend = min(max(x?.bend ?? 0, 0), 1); parting = min(max(x?.parting ?? 0, 0), 1) }
 }
 
@@ -50,13 +54,13 @@ extension Painter {
     guard g.depth * g.bend * px >= 0.5 else { return }; let r = visible(c, s.boundingBox), m = c.ctm; guard !r.isNull, r.width >= 1, r.height >= 1, let rim = Rim(s, rule(n), g.depth, r, m.inverted()) else { return }
     let far = ceil(g.far * px) + 2, q = r.insetBy(dx: -far, dy: -far); guard let from = surface(q), let to = surface(r) else { return }; from.saveGState(); behind(from); from.restoreGState()
     guard let a = from.data?.assumingMemoryBound(to: UInt8.self), let b = to.data?.assumingMemoryBound(to: UInt8.self) else { return }
-    let w = Int(r.width), h = Int(r.height), fw = from.width, fh = from.height, fr = from.bytesPerRow, off = Float(far), depth = Float(g.depth), most = Float(g.depth * g.bend), part = Float(g.parting) / 2, ma = Float(m.a), mb = Float(m.b), mc = Float(m.c), md = Float(m.d)
+    let w = Int(r.width), h = Int(r.height), fw = from.width, fh = from.height, fr = from.bytesPerRow, off = Float(far), depth = Float(g.depth), most = Float(g.depth * g.bend * Lens.most), part = Float(g.parting * Lens.parts), curve = Lens.curve, ma = Float(m.a), mb = Float(m.b), mc = Float(m.c), md = Float(m.d)
     @inline(__always) func pick(_ x: Float, _ y: Float, _ k: Int) -> Float { let x = min(max(x, 0), Float(fw - 1)), y = min(max(y, 0), Float(fh - 1)), i = min(Int(x), fw - 2), j = min(Int(y), fh - 2), u = x - Float(i), t = y - Float(j), o = j * fr + i * 4 + k
       return (Float(a[o]) * (1 - u) + Float(a[o + 4]) * u) * (1 - t) + (Float(a[o + fr]) * (1 - u) + Float(a[o + fr + 4]) * u) * t }
-    for y in 0..<h { let row = b + y * to.bytesPerRow; for x in 0..<w { let v = rim.at(x, y); guard v.x < depth else { continue }; let z = 1 - v.x / depth, k = (1 - (max(1 - z * z, 0)).squareRoot()) * most
+    for y in 0..<h { let row = b + y * to.bytesPerRow; for x in 0..<w { let v = rim.at(x, y); guard v.x < depth else { continue }; let z = 1 - v.x / depth, k = curve[Int(max(z, 0) * 512)] * most
       // Rows run down, device coordinates up.
       let dx = (ma * v.y + mc * v.z) * k, dy = -(mb * v.y + md * v.z) * k, px = Float(x) + off, py = Float(y) + off, o = row + x * 4
-      let al = pick(px + dx, py + dy, 3); o[3] = UInt8(al); o[1] = UInt8(min(pick(px + dx, py + dy, 1), al)); o[2] = UInt8(min(pick(px + dx * (1 - part), py + dy * (1 - part), 2), al)); o[0] = UInt8(min(pick(px + dx * (1 + part), py + dy * (1 + part), 0), al)) } }
+      let al = pick(px + dx, py + dy, 3); o[3] = UInt8(al); o[1] = UInt8(min(pick(px + dx, py + dy, 1), al)); o[2] = UInt8(min(pick(px + dx * (1 + part), py + dy * (1 + part), 2), al)); o[0] = UInt8(min(pick(px + dx * (1 - part), py + dy * (1 - part), 0), al)) } }
     guard let im = to.makeImage() else { return }; c.saveGState(); defer { c.restoreGState() }; c.addPath(s); c.clip(using: rule(n)); onDevice(c) { c.draw(im, in: r) }
   }
   /// Light along the edges of glass.
@@ -71,7 +75,7 @@ extension Painter {
 
   // MARK: Texture
   @inline(__always) static func scramble(_ u: Int64, _ v: Int64, _ seed: UInt64) -> UInt64 { var h = UInt64(bitPattern: u &* 0x1F123BB5 ^ v &* 0x5D588B65 &+ 0x9E3779B9) ^ seed &* 0x2545F4914F6CDD1D; h = (h ^ h >> 30) &* 0xBF58476D1CE4E5B9; h = (h ^ h >> 27) &* 0x94D049BB133111EB; return h ^ h >> 31 }
-  /// Draws a layer with every grain of it moved a little. Returns false when that is too little to see.
+  /// Draws a layer with every point of it moved a little. Returns false when that is too little to see.
   func textured(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat, _ body: (CGContext) -> Void) -> Bool {
     let x = e.extra ?? EffectExtra(), far = e.radius * px; guard far >= 0.5 else { return false }; if job.stop != nil, job.around.contains(where: { $0 === n }) { return false }
     guard ready(n) else { return true }; let whole = n.extent.applying(c.ctm).integral, r = reachable(c).intersection(whole); guard !r.isNull, r.width >= 1, r.height >= 1 else { return true }
@@ -79,11 +83,14 @@ extension Painter {
     guard let from = surface(q) else { return false }; from.saveGState(); from.concatenate(c.ctm); directly(from) { body(from) }; from.restoreGState(); if job.cancelled { return true }
     var im: CGImage?, at = r
     // Grains finer than the screen leave a soft edge.
-    if fine { Self.blur(from, far / 2); im = from.makeImage(); at = q } else {
+    if fine { Self.blur(from, far * 0.2); im = from.makeImage(); at = q } else {
       guard let to = surface(r), let a = from.data, let b = to.data else { return false }; let back = c.ctm.inverted(), m = c.ctm, w = to.width, h = to.height, fw = from.width, fh = from.height
-      for y in 0..<h { let row = (b + y * to.bytesPerRow).assumingMemoryBound(to: UInt32.self), p = CGPoint(x: r.minX + 0.5, y: r.maxY - CGFloat(y) - 0.5).applying(back); for i in 0..<w {
-        let k = Self.scramble(Int64(floor((p.x + back.a * CGFloat(i)) / gx + 0.37)), Int64(floor((p.y + back.b * CGFloat(i)) / gy + 0.37)), x.seed), dx = (CGFloat(k & 0xFFFF) / 32767.5 - 1) * e.radius, dy = (CGFloat(k >> 16 & 0xFFFF) / 32767.5 - 1) * e.radius
-        let u = i + Int(edge) + Int((m.a * dx + m.c * dy).rounded()), v = y + Int(edge) - Int((m.b * dx + m.d * dy).rounded()); if u >= 0, v >= 0, u < fw, v < fh { row[i] = (a + v * from.bytesPerRow).assumingMemoryBound(to: UInt32.self)[u] } } }
+      let z = n.p.size ?? .zero, reach = Double(e.radius), mx = Double(m.a + m.c) * reach, my = Double(m.b + m.d) * reach, sx = Double(back.a / gx), sy = Double(back.b / gy), out = Int(edge)
+      Grain.field { f in for y in 0..<h { let row = (b + y * to.bytesPerRow).assumingMemoryBound(to: UInt32.self), p = CGPoint(x: r.minX + 0.5, y: r.maxY - CGFloat(y) - 0.5).applying(back), px = Double((p.x - z.width / 2) / gx), py = Double((p.y - z.height / 2) / gy)
+        for i in 0..<w { let k = Double(Grain.at(f, px + sx * Double(i), py + sy * Double(i))), u = i + out + Int((mx * k).rounded()), v = y + out - Int((my * k).rounded())
+          if u >= 0, v >= 0, u < fw, v < fh { row[i] = (a + v * from.bytesPerRow).assumingMemoryBound(to: UInt32.self)[u] }
+          // Kept inside its shape, a layer has no holes at the edge: what would come from outside stays as it is.
+          if x.clip { let own = (a + (y + out) * from.bytesPerRow).assumingMemoryBound(to: UInt32.self)[i + out]; if own >> 24 > row[i] >> 24 { row[i] = own } } } } }
       im = to.makeImage() }
     guard let im else { return false }; c.saveGState(); defer { c.restoreGState() }; let open = plain; defer { plain = open }; plain = nil
     if x.clip, let s = shape(n) { c.addPath(s); c.clip(using: rule(n)) }; onDevice(c) { c.draw(im, in: at) }; return true

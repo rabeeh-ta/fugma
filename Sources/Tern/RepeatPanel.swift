@@ -12,9 +12,9 @@ extension Editor {
     guard n.p.type == "TRANSFORM", !n.insideInstance, let l = n.p.copies, !l.isEmpty else { return }
     func add(_ v: [NSView]) { let g = Group("Repeat", v); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     guard l.count == 1, l[0].kind == 0, !l[0].relative, l[0].axis < 2 else { let t = NSTextField(wrappingLabelWithString: "This group repeats in a way that can be seen but not changed here."); t.font = .systemFont(ofSize: 11); t.textColor = UI.dim; add([t]); return }
-    let c = l[0], far = c.axis == 1 && !c.radial ? c.step.y : c.step.x
+    let c = l[0], far = c.step.x
     func set(_ f: @escaping (inout Copies) -> Void) { var x = c; f(&x); act { g in (try g.scene.change(n, repeat: x), nil) } }
-    func place(_ x: inout Copies, _ v: CGFloat) { x.step = x.axis == 1 && !x.radial ? CGPoint(x: 0, y: v) : CGPoint(x: v, y: 0) }
+    func place(_ x: inout Copies, _ v: CGFloat) { x.step = CGPoint(x: v, y: 0) }
     let way = Segmented([.init("Around", help: "On a circle"), .init("Across", help: "In a row"), .init("Down", help: "In a column")], index: c.radial ? 0 : c.axis == 1 ? 2 : 1, help: "How the copies are placed"); way.pick = { i in set { $0.radial = i == 0; $0.axis = i == 2 ? 1 : 0; place(&$0, abs(far)) } }
     func number(_ t: String, _ v: CGFloat, _ r: ClosedRange<Double>, _ help: String, _ f: @escaping (inout Copies, CGFloat) -> Void) -> Field { let q = Field(t, range: r, help: help); q.value = Field.text(Double(v)); q.commit = { if let v = Double($0) { set { f(&$0, CGFloat(v)) } } }; q.scrubbed = { v in set { f(&$0, CGFloat(v)) } }; return q }
     let turn = Toggle("First one on top", isOn: c.backwards, help: "Which copy lies over the others"); turn.changed = { on in set { $0.backwards = on } }

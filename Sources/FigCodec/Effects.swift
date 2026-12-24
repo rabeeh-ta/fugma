@@ -87,7 +87,7 @@ extension Painter {
   /// Blurs what is behind a layer, inside its outline.
   func backdrop(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
     guard let root = job.root, let s = shape(n) else { return }
-    let sigma = max(e.radius, e.extra?.progressive == true ? e.extra!.startRadius : 0) / 2, glass = e.type == 8 ? Lens(e, px) : nil
+    let sigma = e.type == 8 ? Lens.frost(e.radius) : max(e.radius, e.extra?.progressive == true ? e.extra!.startRadius : 0) / 2, glass = e.type == 8 ? Lens(e, px) : nil
     // Nothing shows through a solid fill.
     guard sigma > 0 || glass != nil, !(n.p.fills ?? []).contains(where: \.solid) else { return }
     var outer = CGAffineTransform.identity, found = false; let above = around(n)
@@ -113,7 +113,7 @@ extension Painter {
       guard reached, !job.cancelled else { return nil }
       Self.blur(t, sigma * k); return t.makeImage()
     }
-    guard let (im, r) = all ? shared(n, "behind\(e.radius)", l, root.stamp, r, make) : make().map({ ($0, r) }) else { return }
+    guard let (im, r) = all ? shared(n, "behind\(sigma)", l, root.stamp, r, make) : make().map({ ($0, r) }) else { return }
     c.saveGState()
     c.addPath(s); c.clip(using: rule(n)); c.concatenate(grid.inverted().concatenating(base).concatenating(c.ctm.inverted()))
     if near { c.interpolationQuality = .none; c.draw(im, in: r) } else { enlarge(c, im, r) }; c.restoreGState()
@@ -123,7 +123,7 @@ extension Painter {
   func note(_ n: Node) {
     weaves(n)
     guard let e = (n.p.effects ?? []).first(where: { $0.visible && ($0.type == 3 || $0.type == 8) }) else { return }
-    let t = n.toPage; stores.note(Glass(node: n, reach: (max(e.radius, e.extra?.startRadius ?? 0) * 1.5 + (e.type == 8 ? Lens(e, 1).far : 0)) * sqrt(abs(t.a * t.d - t.b * t.c)) + 2), n.serial)
+    let t = n.toPage; stores.note(Glass(node: n, reach: (max(e.radius, e.extra?.startRadius ?? 0) * 1.5 + (e.type == 8 ? Lens(e, 1).far + 1.5 : 0)) * sqrt(abs(t.a * t.d - t.b * t.c)) + 2), n.serial)
   }
   /// Everything to redraw when `r` of a page has changed: layers that blur what is behind them show it a little further out.
   public func affected(_ r: CGRect) -> CGRect { affected([r])[0] }
@@ -288,43 +288,6 @@ extension Painter {
       if !wideShadow(n, "inner", c, e, px, 1, s.boundingBox.insetBy(dx: -abs(e.offset.x), dy: -abs(e.offset.y)), paint) { shadowOnly(c, e, px, s.boundingBox) { paint($0) } }
       c.restoreGState()
     }
-  }
-
-  // MARK: Noise and glass
-  /// Share of the surface that grains cover. Grain strength is spread like a bell around the middle and density moves the cut-off,
-  /// so full density covers about half and half density only a few percent.
-  static func covered(_ density: CGFloat) -> CGFloat { 0.5 * erfc((0.5 - 0.51 * density) / 0.12 / 2.squareRoot()) }
-  func noise(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat, _ within: CGPath? = nil) {
-    if within == nil, n.p.type == "TEXT" || n.p.type == "TEXT_PATH" { return noise(text: n, c, e, px) }
-    guard let x = e.extra, let s = within ?? shape(n), x.density > 0 else { return }
-    let cell = max(min(x.grain.x, x.grain.y), 0.1), many = x.noise == 0, share = Self.covered(x.density)
-    c.saveGState(); let open = plain; defer { c.restoreGState(); plain = open }; plain = nil; c.addPath(s); c.clip(using: rule(n))
-    if cell * px < 0.6 {   // finer than the screen: what is left is an even tint
-      let all = c.boundingBoxOfClipPath; if many { tint(c, [0.5, 0.5, 0.5, 1], x.opacity * share, all) } else { tint(c, e.color, share, all) }
-      if x.noise == 2 { tint(c, x.second, share, all) }
-      return
-    }
-    // Each pixel asks which grain it lies in, so a tile never depends on where it starts.
-    let r = reachable(c); guard !r.isEmpty, let to = surface(r), let d = to.data?.assumingMemoryBound(to: UInt8.self) else { return }
-    let back = c.ctm.inverted(), gx = max(x.grain.x, 0.1), gy = max(x.grain.y, 0.1), limit = UInt32(share * 65536), second = UInt32((1 - share) * 65536)
-    func ink(_ q: [CGFloat]) -> UInt32 { let a = min(max(q[3], 0), 1); return [q[2], q[1], q[0], 1].enumerated().reduce(0) { $0 | UInt32(min(max($1.1, 0), 1) * a * 255) << UInt32($1.0 * 8) } }
-    let first = ink(e.color), other = ink(x.second), alpha = UInt32(min(max(x.opacity, 0), 1) * 255)
-    for row in 0..<to.height {
-      let line = UnsafeMutableRawPointer(d + row * to.bytesPerRow).assumingMemoryBound(to: UInt32.self)
-      var p = CGPoint(x: r.minX + 0.5, y: r.maxY - CGFloat(row) - 0.5).applying(back); p.x = p.x / gx + 0.37; p.y = p.y / gy + 0.37
-      let sx = back.a / gx, sy = back.b / gy
-      for i in 0..<to.width {
-        let u = Int64(floor(p.x + sx * CGFloat(i))), v = Int64(floor(p.y + sy * CGFloat(i)))
-        var h = UInt64(bitPattern: u &* 0x1F123BB5 ^ v &* 0x5D588B65 &+ 0x9E3779B9) ^ x.seed &* 0x2545F4914F6CDD1D; h = (h ^ h >> 30) &* 0xBF58476D1CE4E5B9; h = (h ^ h >> 27) &* 0x94D049BB133111EB; h ^= h >> 31
-        let level = UInt32(h & 0xFFFF)
-        if level < limit {
-          if !many { line[i] = first; continue }
-          // Two dice per channel gather around the middle.
-          var c: UInt32 = alpha << 24; for k in 0..<3 { let b = UInt32(h >> (16 + 16 * UInt64(k)) & 0xFF) + UInt32(h >> (24 + 16 * UInt64(k)) & 0xFF); c |= (b / 2 * alpha / 255) << UInt32(k * 8) }; line[i] = c
-        } else if x.noise == 2, level > second { line[i] = other }
-      }
-    }
-    if let im = to.makeImage() { onDevice(c) { c.draw(im, in: r) } }
   }
 }
 extension Paint {

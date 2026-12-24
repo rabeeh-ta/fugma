@@ -13,7 +13,6 @@ enum EffectKnobs {
   static func rows(_ i: Int, _ e: Effect, number: Number, send: @escaping (EffectChange) -> Void, preview: @escaping (EffectChange) -> Void) -> [NSView] {
     let x = e.extra ?? EffectExtra()
     func part(_ c: String, _ v: CGFloat, _ help: String, _ s: @escaping (CGFloat) -> EffectSetting) -> Field { number(c, v * 100, 0...100, help, "%") { .set(i, s($0 / 100)) } }
-    func again() -> Button { Button("Shuffle", .secondary, help: "Another pattern of the same kind") { send(.set(i, .again)) } }
     func colour(_ c: [CGFloat], _ help: String, _ set: @escaping ([CGFloat]) -> EffectChange) -> ColorField {
       let f = ColorField(); f.set(NSColor(c).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(c[3]) * 100); f.alpha.toolTip = "Opacity"; f.toolTip = help
       f.pick = { send(set(Array($0.parts.prefix(3)) + [c[3]])) }; f.preview = { preview(set($0.parts)) }; f.commit = { send(set($0.parts)) }; f.alpha.commit = { if let v = Double($0) { send(set(Array(c.prefix(3)) + [min(max(CGFloat(v) / 100, 0), 1)])) } }; return f }
@@ -27,14 +26,14 @@ enum EffectKnobs {
       return [t, Group.pair(number("S", x.startRadius, 0...1000, "Blur at the start", "") { .set(i, .start($0)) }, number("E", e.radius, 0...1000, "Blur at the end", "") { .radius(i, $0) }), d]
     case 6:
       let t = Toggle("Stay inside the shape", isOn: x.clip, help: "Keep grains from leaving the outline"); t.changed = { send(.set(i, .clip($0))) }
-      return [Group.pair(number("G", max(x.grain.x, x.grain.y), 0.1...100, "Size of the grains", "") { .set(i, .grain($0)) }, number("R", e.radius, 0...1000, "How far grains move", "") { .radius(i, $0) }), t, again()]
+      return [Group.pair(number("G", max(x.grain.x, x.grain.y), 0.1...100, "Size of the grains", "") { .set(i, .grain($0)) }, number("R", e.radius, 0...1000, "How far grains move", "") { .radius(i, $0) }), t]
     case 7:
       let kind = Segmented([.init("One", help: "Grains of one colour"), .init("Two", help: "Grains of two colours"), .init("Many", help: "Grains of all colours")], index: [2, 0, 1][min(max(x.noise, 0), 2)], help: "Colours of the noise"); kind.pick = { send(.set(i, .noise([1, 2, 0][$0]))) }
       let size = Group.pair(number("G", max(x.grain.x, x.grain.y), 0.1...100, "Size of the grains", "") { .set(i, .grain($0)) }, part("D", x.density, "How much of the surface they cover") { .density($0) })
       var out: [NSView] = [kind]
       if x.noise == 0 { out.append(part("O", x.opacity, "Opacity") { .strength($0) }) } else { out.append(colour(e.color, "Colour of the grains") { .color(i, $0) }) }
       if x.noise == 2 { out.append(colour(x.second, "Second colour") { .set(i, .second($0)) }) }
-      return out + [size, again()]
+      return out + [size]
     default:
       let light = Group.pair(number("L", x.angle, -180...180, "Where the light comes from. 0 is above", "°") { .set(i, .angle($0)) }, part("I", x.light, "Strength of the light") { .light($0) })
       let edge = Group.pair(number("D", x.depth, 0...1000, "Depth: how wide the edge of the glass is", "") { .set(i, .depth($0)) }, part("R", x.bend, "Refraction: how much the edge bends what is behind") { .bend($0) })
