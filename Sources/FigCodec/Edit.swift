@@ -104,7 +104,7 @@ extension Scene {
     case .strokeWeight(let v):
       let r = max(v, 0); w.float(r)
       try put(n, ["strokeWeight": w.d, "borderStrokeWeightsIndependent": Data([0]), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
-      n.p.strokeWeight = r; n.p.sided = false; n.p.fillGeo = nil; n.p.strokeGeo = nil
+      n.p.strokeWeight = r; n.p.sided = false; n.p.fillGeo = nil; n.p.strokeGeo = nil; try centre(n)
       if n.p.type == "LINE" { try redraw(line: n) }
     case .paint(let list, let change):
       var raw = try rawPaints(n, list)

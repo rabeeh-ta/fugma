@@ -59,7 +59,7 @@ public final class Solver {
   /// The room its lines take inside its box: left, top, right, bottom.
   static func edges(_ n: Node) -> [CGFloat] {
     guard (n.p.strokes ?? []).contains(where: \.visible) else { return [0, 0, 0, 0] }
-    let w = n.p.strokeWeight ?? 0, k: CGFloat = [0.5, 1, 0][min(Int(n.p.strokeAlign ?? 0), 2)]
+    let w = n.p.strokeWeight ?? 0, k: CGFloat = [0.5, 1, 0][min(Int(n.p.strokeSide ?? 0), 2)]
     if n.p.sided == true, let s = n.p.sides { let v = s.map { ($0.isNaN ? 0 : $0) * k }; return [v[3], v[0], v[1], v[2]] }
     return [w * k, w * k, w * k, w * k] }
   /// The room its padding and lines need along a direction.

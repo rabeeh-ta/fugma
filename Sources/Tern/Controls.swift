@@ -200,7 +200,7 @@ final class Segmented: Control {
       if let n = x.icon { symbol(n, 12, c)?.paint(in: rect(i)) } else { write(x.title, font2, c, in: rect(i), .center) }
     }
   }
-  override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
+  override func mouseEntered(with e: NSEvent) { if isEnabled { mouseMoved(with: e) } else { Tooltip.schedule(toolTip, for: bounds, in: self) } }
   override func mouseMoved(with e: NSEvent) { guard isEnabled else { return }; let h = at(e); if h != hot { hot = h; if let h { Tooltip.schedule(items[h].help, for: rect(h), in: self) } } }
   override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }
   private func choose(_ i: Int) { guard isEnabled, i != index else { return }; index = i; pick(i) }
