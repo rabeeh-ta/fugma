@@ -25,6 +25,8 @@ enum UI {
   static let accent = pair(c(22, 92, 74), c(124, 204, 175)), accentHover = pair(c(28, 110, 89), c(146, 217, 191)), accentDown = pair(c(16, 74, 59), c(103, 183, 154))
   static let onAccent = pair(c(255, 255, 255), c(12, 36, 28))
   static let tint = pair(c(22, 92, 74, 0.12), c(124, 204, 175, 0.17)), tintDown = pair(c(22, 92, 74, 0.2), c(124, 204, 175, 0.26))
+  /// Components, their copies and what is in them.
+  static let part = pair(c(112, 74, 206), c(180, 160, 252))
   static let danger = pair(c(172, 45, 40), c(255, 145, 135))
   // Text
   static let ink = pair(c(27, 30, 28), c(236, 239, 236)), dim = pair(c(88, 95, 90), c(164, 173, 167)), faint = pair(c(126, 132, 126), c(118, 127, 121))

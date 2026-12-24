@@ -195,12 +195,12 @@ final class Canvas: NSView {
   override func resetCursorRects() { if hand { addCursorRect(bounds, cursor: .openHand) } else if shape != nil { addCursorRect(bounds, cursor: .crosshair) } }
   /// Lines over the design are lighter on a dark page.
   func tone(dark: Bool) {
-    let c = dark ? UI.c(44, 164, 130) : Look.mark; guard outline.strokeColor != c.cgColor else { return }
-    CATransaction.begin(); CATransaction.setDisableActions(true); outline.strokeColor = c.cgColor; handle.strokeColor = c.cgColor; hoverLine.strokeColor = c.withAlphaComponent(dark ? 0.9 : 0.65).cgColor; CATransaction.commit() }
+    let c = marking(selection, dark: dark).cgColor, h = marking(hovered.map { [$0] } ?? [], dark: dark).withAlphaComponent(dark ? 0.9 : 0.65).cgColor; guard outline.strokeColor != c || hoverLine.strokeColor != h else { return }
+    CATransaction.begin(); CATransaction.setDisableActions(true); outline.strokeColor = c; handle.strokeColor = c; hoverLine.strokeColor = h; badge.backgroundColor = marking(selection, dark: false).cgColor; CATransaction.commit() }
   func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
   func hover(_ n: Node?) {
     let new = n !== hovered; hovered = n; if new { names.update() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    hoverLine.path = n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
+    tone(dark: names.darkPage); hoverLine.path = n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
   }
   override func mouseMoved(with e: NSEvent) {
     // Never wait for a drawing in progress just to show a hover outline.
@@ -250,7 +250,7 @@ final class Canvas: NSView {
     guard !texting, let whole = selectionFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     let f = ghost ?? whole
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
-    let lines = CGMutablePath(); lines.addRect(r)
+    tone(dark: names.darkPage); let lines = CGMutablePath(); lines.addRect(r)
     if selection.count > 1 { for n in selection { lines.addRect(screen(Arranger.fit(n.pageFrame, from: whole, to: f))) } }
     outline.path = lines
     let size = "\(Field.text(Double(f.width))) × \(Field.text(Double(f.height)))", bw = CGFloat(size.count) * 6.6 + 12

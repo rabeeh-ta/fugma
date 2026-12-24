@@ -252,6 +252,10 @@ final class Field: Control, NSTextFieldDelegate {
   var scrubbing: ((Double) -> Void)?
   var typed: ((String) -> Void)?
   var placeholder = "" { didSet { hint() } }
+  /// Takes what is typed before it is read as a number. True when it was something else, like "Auto" or "8, 16".
+  var special: ((String) -> Bool)?
+  /// A quiet word at the end, such as how a size comes about.
+  var aside: String? { didSet { if aside != oldValue { needsDisplay = true } } }
   /// The selected layers differ. Shows "Mixed"; leaving it untouched changes nothing.
   var isMixed = false { didSet { if isMixed, !editing { input.stringValue = "" }; hint() } }
   /// Presets behind a small arrow at the end of the field.
@@ -299,6 +303,7 @@ final class Field: Control, NSTextFieldDelegate {
     else if tailed { if open || hovering { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol(variable?.name == nil ? "hexagon" : "hexagon.fill", 10, variable?.name == nil ? UI.dim : UI.accent)?.paint(in: arrow) }
     // The name of the variable stands after the number, as far as there is room.
     if !editing, let n = variable?.name { let x = input.frame.minX + width(input.stringValue, UI.font()) + 8, end = bounds.width - 24 - (suffix.isEmpty ? 0 : 14); if end - x > 16 { write(FieldVariable.short(n), UI.font(11), UI.accent, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
+    else if !editing, let n = aside { let x = input.frame.minX + width(input.stringValue, UI.font()) + 6, end = bounds.width - (tailed ? 24 : 8); if end - x > 14 { write(n, UI.font(11), UI.dim, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
   }
   /// The whole label can be dragged, however long its word is.
   private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0
@@ -351,6 +356,7 @@ final class Field: Control, NSTextFieldDelegate {
     defer { if stepped, !kept, let o = sent { scrubbing?(o) }; stepped = false }     // nothing changed after all, so the design goes back
     guard was, !cancelled else { if was { let t = input.stringValue != original; input.stringValue = original; if t { typed?(original) } }; return }
     guard input.stringValue != original else { return }
+    if special?(input.stringValue) == true { isMixed = false; kept = true; return }
     if numeric { guard let v = Self.evaluate(input.stringValue) else { input.stringValue = original; if !isMixed { NSSound.beep() }; return }
       input.stringValue = Self.text(clamp(v)) }
     if input.stringValue != original { isMixed = false; kept = true; commit(input.stringValue) }
@@ -362,7 +368,7 @@ final class Field: Control, NSTextFieldDelegate {
     if s == #selector(insertTab(_:)) || s == #selector(insertBacktab(_:)) { window?.leave(input, s == #selector(insertTab(_:)) ? 1 : -1); return true }
     if s == #selector(insertTabIgnoringFieldEditor(_:)) { window?.walk(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }
     if options != nil, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 125, e.modifierFlags.contains(.option) { show(); return true }
-    guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), let v = Self.evaluate(t.string) else { return false }
+    guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), special == nil || !t.string.contains(","), let v = Self.evaluate(t.string) else { return false }
     begin(); let up = s == #selector(moveUp(_:)) || s == #selector(moveUpAndModifySelection(_:)), big = s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:))
     let to = clamp(v + (up ? 1 : -1) * (big ? Prefs.step : 1)); t.string = Self.text(to); t.selectAll(nil)
     if let f = scrubbing, Double(original) != nil { stepped = true; f(to) }     // the design follows; it is recorded once, when the field is left
@@ -395,7 +401,9 @@ final class Dropdown: Control {
   override func mouseEntered(with e: NSEvent) { super.mouseEntered(with: e); if width(shown, UI.font()) > bounds.width - (icon == nil ? 32 : 50) { Tooltip.schedule(shown, for: bounds, in: self) } }
   var entries: [MenuEntry] { items.enumerated().map { i, t in dividers.contains(i) ? .separator : MenuEntry(t, checked: i == index && !isMixed) { [weak self] in self?.choose(i) } } }
   private func choose(_ i: Int) { guard i != index || isMixed else { return }; index = i; pick(i) }
-  private func show() { guard isEnabled, !items.isEmpty else { return }; pressed = true; openMenu = MenuList.show(entries, from: bounds, in: self, search: items.count > searchAbove) { [weak self] in self?.pressed = false; self?.hovering = false } }
+  /// Makes the entries when the list opens, instead of the plain ones.
+  var custom: (() -> [MenuEntry])?
+  private func show() { guard isEnabled, !items.isEmpty else { return }; pressed = true; let l = custom?() ?? entries; openMenu = MenuList.show(l, from: bounds, in: self, search: l.count > searchAbove) { [weak self] in self?.pressed = false; self?.hovering = false } }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); show() }
   override func keyDown(with e: NSEvent) { if [36, 49, 125, 126].contains(e.keyCode) { show() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { show(); return isEnabled }
