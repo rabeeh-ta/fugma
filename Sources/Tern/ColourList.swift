@@ -17,6 +17,12 @@ final class ColourList {
     home.beside("colours", after: 0.12, { g, pause in g.scene.colours(in: l, most: Self.layers, apart: true, pause) }) { [weak self] s in
       guard let self, self.editor.picked.elementsEqual(l, by: ===), !self.editor.handover.inspecting else { return }; self.survey = s; self.show() }
   }
+  /// The layers are the same but look different, as in another mode. The list stays as it is when no colour in it changed.
+  func refresh() {
+    let l = editor.picked; guard !shownFor.isEmpty, shownFor == l.map(ObjectIdentifier.init), l.count > 1 || l.first?.hasChildren == true, l.first?.p.type != "CANVAS" else { return }
+    home.beside("colours", { g, pause in g.scene.colours(in: l, most: Self.layers, apart: true, pause) }) { [weak self] s in
+      guard let self, self.editor.picked.elementsEqual(l, by: ===), !self.editor.handover.inspecting else { return }; let old = self.survey; self.survey = s
+      if old == nil || old!.colours.count != s.colours.count || !zip(old!.colours, s.colours).allSatisfy({ $0.rgb == $1.rgb && $0.source == $1.source && $0.layers == $1.layers }) { self.show() } } }
   private func show() {
     box?.removeFromSuperview(); box = nil; guard let s = survey, s.colours.count > 1 || s.seen > editor.picked.count && !s.colours.isEmpty else { return }     // the only colour of plain layers is above already
     let l = s.colours.prefix(all ? Self.most : Self.few), n = s.colours.count; var rows: [NSView] = l.enumerated().map { row($0, $1) }
