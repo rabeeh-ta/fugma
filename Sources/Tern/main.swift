@@ -40,10 +40,13 @@ final class FileCard: Control {
       let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap(Self.unpacked)
       DispatchQueue.main.async { self.picture = im; self.needsDisplay = true } }
   }
-  /// The same picture, unpacked. Done away from the main thread, which would otherwise unpack a whole window while it draws the card.
+  /// The picture, unpacked. Done away from the main thread, which would otherwise unpack a whole window while it draws the card.
   private static func unpacked(_ d: Data) -> NSImage? {
-    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let c = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary), let size = NSImage(data: d)?.size else { return NSImage(data: d) }
-    return NSImage(cgImage: c, size: size)
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { return NSImage(data: d) }
+    // Only as large as the card shows it on a sharp screen. A whole window takes 17 MB, and was made smaller again each time the pointer touched a card.
+    let k = min(max(536 / w, 300 / h), 1), o = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: Int((max(w, h) * k).rounded(.up))] as [CFString: Any]
+    guard let c = CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary) else { return NSImage(data: d) }
+    return NSImage(cgImage: c, size: NSSize(width: c.width, height: c.height))
   }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: 268, height: 214) }
