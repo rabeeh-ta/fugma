@@ -40,6 +40,7 @@ if a.count > 2, a[2] == "variablesmore" { exit(try VariablesMore.run(URL(fileURL
 if a.count > 2, a[2] == "variablesreal" { exit(try VariablesMore.real(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
+if a.count > 2, a[2] == "closetest" { try closeTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 3, a[2] == "mcptest" { try mcpTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), app: a.count > 4 ? URL(fileURLWithPath: a[4]) : nil); exit(0) }
 if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
 if a.count > 2, a[2] == "effectsheet" { try effectSheet(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
@@ -57,6 +58,7 @@ if a.count > 2, a[2] == "agenttest" { try agentTest(URL(fileURLWithPath: a[1]));
 if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "overridetest" { exit(try overrideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 3, a[2] == "slotbig" { try slotBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nestbig" { try nestBig(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "slottest" { exit(try slotTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

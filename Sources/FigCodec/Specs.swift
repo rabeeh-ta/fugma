@@ -112,7 +112,7 @@ extension Scene {
       return c }
     o.fills = (p.fills ?? []).filter(\.visible).map(tint); o.strokes = (p.strokes ?? []).filter(\.visible).map(tint); o.fillStyle = token(p.fillStyle); o.strokeStyle = token(p.strokeStyle)
     let w = p.strokeWeight ?? 1; o.strokeWidths = p.sided == true ? (p.sides ?? []).map { $0.isNaN ? w : $0 } : [w, w, w, w]; if o.strokeWidths.count != 4 { o.strokeWidths = [w, w, w, w] }
-    o.strokeAlign = raw["strokeAlign"] as? String ?? "INSIDE"; o.dash = p.dash ?? []
+    o.strokeAlign = p.centred ? "CENTER" : raw["strokeAlign"] as? String ?? "INSIDE"; o.dash = p.dash ?? []
     if let r = p.radii, r.count == 4 { o.radii = r }
     let kept = raw["effects"] as? [[String: Any]] ?? [], own = p.effects ?? []
     for (i, e) in own.enumerated() where e.visible && e.type < 4 {

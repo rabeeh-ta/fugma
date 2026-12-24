@@ -9,7 +9,9 @@ final class Extras: NSObject, NSMenuItemValidation {
   var on: Bool { notes || grids || rulers }
   /// What the open page has, once it has been read.
   private(set) var found = PageExtras(), page: Node?
-  private var passed: (engine: ObjectIdentifier, index: ExtraIndex)?, ticket = 0, turn = 0, asked: String?
+  private var passed: ExtraIndex?, ticket = 0, turn = 0, asked: String?
+  /// The file `passed` is about. Held weakly: another file can get the memory of a closed one.
+  private weak var passedFor: Engine?
   private let queue = DispatchQueue(label: "fugma.extras", qos: .userInitiated), sheet = GridSheet()
   private(set) var view: ExtrasView?, list: NotesPanel?
   /// A note being written that is not in the design yet, and which grid is open in the panel.
@@ -38,7 +40,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   func changed() { guard on || list != nil else { return }; NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(again), object: nil); perform(#selector(again), with: nil, afterDelay: 0, inModes: [.common]) }
   @objc private func again() { if on { read() }; if list != nil { readList() } }
   /// The index of the open file. Made once, away from the main thread.
-  private func pass(_ g: Engine) -> ExtraIndex { if let p = passed, p.engine == ObjectIdentifier(g) { return p.index }; let i = ExtraIndex(g.scene); passed = (ObjectIdentifier(g), i); return i }     // only on `queue`
+  private func pass(_ g: Engine) -> ExtraIndex { if let p = passed, passedFor === g { return p }; let i = ExtraIndex(g.scene); passed = i; passedFor = g; return i }     // only on `queue`
   private func read() {
     ticket += 1; let t = ticket; guard let g = editor.engine, let p = editor.canvas.page else { found = PageExtras(); turn += 1; return }
     let i = p.index, n = notes, r = grids, l = rulers

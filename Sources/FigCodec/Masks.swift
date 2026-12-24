@@ -31,7 +31,7 @@ extension Painter {
       if !k.hasChildren || own, let s = shape(k) { return (s, rule(k)) }
       return (outline(k, .identity, 0), .winding)
     }
-    guard p.maskType != 2, (p.opacity ?? 1) >= 0.999, !(p.effects ?? []).contains(where: \.visible), (p.fills ?? []).contains(where: \.solid), !(p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) || p.strokeAlign == 1,
+    guard p.maskType != 2, (p.opacity ?? 1) >= 0.999, !(p.effects ?? []).contains(where: \.visible), (p.fills ?? []).contains(where: \.solid), !(p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) || p.strokeSide == 1,
       !k.hasChildren || k.clips, let s = shape(k) else { return nil }
     return (s, rule(k))
   }

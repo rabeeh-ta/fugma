@@ -54,7 +54,7 @@ extension Scene {
   }
   func strokeLook(_ f: [String: Data]) -> StrokeLook {
     var l = StrokeLook(); l.weight = number(f["strokeWeight"]) ?? 1; l.align = number(int: f["strokeAlign"]) ?? 0; l.cap = number(int: f["strokeCap"]) ?? 0; l.join = number(int: f["strokeJoin"]) ?? 0
-    l.miter = number(f["miterLimit"]) ?? 4; l.radius = number(f["cornerRadius"]) ?? 0; l.smooth = number(f["cornerSmoothing"]) ?? 0; if let d = f["dashPattern"] { l.dash = (try? read(d) { try $0.list { try $0.float() } }) ?? [] }; l.rough = rough(f); return l }
+    l.miter = number(f["miterLimit"]) ?? 4; l.radius = number(f["cornerRadius"]) ?? 0; l.smooth = number(f["cornerSmoothing"]) ?? 0; if let d = f["dashPattern"] { l.dash = (try? read(d) { try $0.list { try $0.float() } }) ?? [] }; l.rough = rough(f); if l.rough?.centred == true { l.align = 0 }; return l }
   /// Points that get a value of their own, such as another rounding. Points that share a style also share its next one.
   public func restyle(_ s: inout Shape, _ points: [Int], mirror: Int? = nil, radius: CGFloat? = nil, cap: Int? = nil) throws {
     var new: [UInt32: UInt32] = [:]
