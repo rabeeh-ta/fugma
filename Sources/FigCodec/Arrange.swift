@@ -36,6 +36,8 @@ public final class Step {
   fileprivate var flow: Reflow?
   /// Texts that kept their lines, because their font is missing or they can't be laid out here.
   public internal(set) var kept: [Node] = []
+  /// How often a component got another size.
+  var swelled = 0
   /// Copies whose contents have to be built again.
   public internal(set) var hosts: [ObjectIdentifier: Node] = [:]
   /// Groups that fitted their contents before the change. Others were sized some other way and are left alone.
@@ -238,6 +240,7 @@ extension Scene {
     note(n, s); try put(n, ["transform": matrix(t)]); n.p.transform = t; n.dirty() }
   /// Boxes are drawn from their size. Other shapes keep their outline.
   func setSize(_ n: Node, _ z: CGSize, _ s: Step, keeping: Bool = false) throws {
+    if n.p.type == "SYMBOL" { s.swelled += 1; making?.swelled += 1; recorder?.swelled += 1 }
     note(n, s); var w = Writer(); w.float(z.width); w.float(z.height)
     if keeping { try put(n, ["size": w.d]); n.p.size = z; n.dirty(); return }
     try put(n, ["size": w.d, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]); n.p.size = z; n.p.fillGeo = nil; n.p.strokeGeo = nil; n.dirty() }
