@@ -49,8 +49,9 @@ After each: build, all tests, by hand, update this file.
 | Lock aspect ratio beside W and H, Clip content, blend mode of a layer | 🧪 |
 | Styles through a button in each section, no group of their own | 🧪 |
 | Figma's words everywhere | 🧪 unsure ones are marked in `handover/WORDS.md` |
-| Menu bar, right-click menus and shortcuts in Figma's order and words | 🧪 the exact order was not seen in Figma yet |
-| Neutral grays, Figma's blue | ✅ dark; ⬜ light |
+| Menu bar, right-click menus and shortcuts in Figma's order and words | ✅ right click on a shape, its submenu, a few shortcuts; 🧪 the rest. The exact order was not compared with Figma yet |
+| Neutral grays, Figma's blue | ✅ dark and light in Fugma; ⬜ light beside Figma |
+| Save, close, reopen with the new layout | ✅ |
 
 ### Working in a design
 | Part | State |
