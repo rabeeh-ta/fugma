@@ -18,15 +18,18 @@ final class ShareOut: NSObject {
   }
   /// What was used last, for layers without settings of their own.
   private var last: [ExportSpec] {
-    get { let l = (Share.store.stringArray(forKey: "exports") ?? []).compactMap { s -> ExportSpec? in let p = s.split(separator: " "); guard p.count == 2, let f = ExportSpec.Format(rawValue: String(p[0])), let v = Double(p[1]), v > 0 else { return nil }; return ExportSpec(f, .times(v), suffix: "") }; return l.isEmpty ? [ExportSpec(.png, .times(2))] : l }
-    set { Share.store.set(newValue.compactMap { s in if case .times(let v) = s.size { return "\(s.format.rawValue) \(v)" }; return nil }, forKey: "exports") }
+    get { let l = (Share.store.stringArray(forKey: "exports") ?? []).compactMap { s -> ExportSpec? in let p = s.split(separator: " ", maxSplits: 2); guard p.count > 1, let f = ExportSpec.Format(rawValue: String(p[0])), let v = Double(p[1]), v > 0 else { return nil }; return ExportSpec(f, .times(v), suffix: p.count > 2 ? String(p[2]) : "") }; return l.isEmpty ? [ExportSpec(.png, .times(2))] : l }
+    set { Share.store.set(newValue.compactMap { s in if case .times(let v) = s.size { return "\(s.format.rawValue) \(v)" + (s.suffix.isEmpty ? "" : " " + s.suffix) }; return nil }, forKey: "exports") }
   }
   private static let sizes: [CGFloat] = [0.5, 0.75, 1, 1.5, 2, 3, 4]
   private func name(_ s: ExportSpec.Size) -> String { switch s { case .times(let v): return Specs.num(v) + "x"; case .width(let v): return Specs.num(v) + " wide"; case .height(let v): return Specs.num(v) + " high" } }
-  private func change(_ f: (inout [ExportSpec]) -> Void) { f(&specs); if !stored { last = specs }; show() }
+  private func change(_ f: (inout [ExportSpec]) -> Void) { f(&specs); if stored { write(specs) } else { last = specs; show() } }
+  /// Settings that stay with the layers are part of the design: one step to undo, and other programs find them in the file.
+  private func write(_ l: [ExportSpec]) { editor.act { g in (try g.scene.keep(exports: l, on: editor.picked), nil) }; fill() }
+  func keep(_ on: Bool) { write(on ? specs : []) }
   func set(_ l: [ExportSpec]) { change { $0 = l } }
   /// What the controls depend on. Moving through layers with the same settings leaves them as they are.
-  private var state: String { "\(specs) \(busy) \(editor.picked.count)" }
+  private var state: String { "\(specs) \(busy) \(stored) \(editor.picked.count)" }
   private func show() {
     let at = editor.focused(in: panel); defer { editor.focus(at, in: panel) }; shown = state
     panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; panel.isHidden = false
@@ -35,27 +38,33 @@ final class ShareOut: NSObject {
       var all = Self.sizes.map(ExportSpec.Size.times); if !all.contains(s.size) { all.append(s.size) }
       size.items = all.map(name); size.index = all.firstIndex(of: s.size) ?? 0; size.pick = { [weak self] k in self?.change { $0[i].size = all[k] } }
       kind.items = ExportSpec.Format.allCases.map(\.rawValue); kind.index = ExportSpec.Format.allCases.firstIndex(of: s.format) ?? 0; kind.pick = { [weak self] k in self?.change { $0[i].format = ExportSpec.Format.allCases[k] } }
-      let r = NSStackView(views: [size, kind, away]); r.spacing = 6; size.widthAnchor.constraint(equalTo: kind.widthAnchor).isActive = true; away.isEnabled = specs.count > 1; return r }
+      let tail = Field("", numeric: false, help: "Added to the file name"); tail.placeholder = "Suffix"; tail.value = s.suffix; tail.commit = { [weak self] t in if t != s.suffix { self?.change { if $0.indices.contains(i) { $0[i].suffix = t } } } }
+      let r = NSStackView(views: [size, kind, tail, away]); r.spacing = 6; for v in [kind, tail] as [NSView] { size.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; away.isEnabled = specs.count > 1 || stored; return r }
+    let own = Toggle("Keep with the \(editor.picked.count > 1 ? "layers" : "layer")", isOn: stored, help: "Saves these settings in the file"); own.changed = { [weak self] on in self?.keep(on) }
     let many = editor.picked.count, go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers…" : "Export…", icon: "square.and.arrow.up", .secondary, help: "Save as files (⇧⌘S)") { [weak self] in self?.start() }; go.isEnabled = !busy
     let more = Button("", icon: "plus", .ghost, size: .compact, help: "Add a size or format") { [weak self] in self?.change { l in
       let next: CGFloat = { if case .times(let v)? = l.last?.size { return Self.sizes.first { $0 > v } ?? 1 }; return 1 }(); l.append(ExportSpec(l.last?.format ?? .png, .times(next))) } }
-    let g = Group("Export", rows + [go], accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
+    let g = Group("Export", rows + [own, go], accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
   }
 
-  @objc func start() {
-    guard !busy, !editor.picked.isEmpty, editor.engine != nil else { NSSound.beep(); return }
+  @objc func start() { start(nil) }
+  /// `l`: these layers, each with its own settings, instead of the selected ones.
+  func start(_ l: [(node: Node, specs: [ExportSpec])]?) {
+    guard !busy, l != nil || !editor.picked.isEmpty, editor.engine != nil else { NSSound.beep(); return }
     let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Export Here"; p.message = "Choose a folder for the files"
     if let d = Share.store.string(forKey: "exportFolder") { p.directoryURL = URL(fileURLWithPath: d) }
-    guard p.runModal() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(to: u)
+    guard p.runModal() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(l, to: u)
   }
   /// Writes every file on another thread. Files that exist already are kept, and the new one gets a number.
-  func run(to folder: URL) {
-    guard !busy, let g = editor.engine, let host = editor.root else { return }; let l = editor.picked, all = specs; guard !l.isEmpty else { return }
-    busy = true; stop = false; report = ""; show(); let several = Dictionary(grouping: all.map(\.format)) { $0 }.mapValues(\.count)
+  func run(_ given: [(node: Node, specs: [ExportSpec])]? = nil, to folder: URL) {
+    guard !busy, let g = editor.engine, let host = editor.root else { return }
+    // Layers that have settings of their own are made with those.
+    let main = editor.canvas.selected, l = given ?? g.sync { editor.picked.map { n in let own = n === main ? [] : g.scene.exports(n); return (node: n, specs: own.isEmpty ? specs : own) } }; guard !l.isEmpty else { return }
+    busy = true; stop = false; report = ""; if given == nil { show() }
     DispatchQueue.global(qos: .userInitiated).async { [self] in
       // Its own painter: tiles on the canvas keep being drawn meanwhile.
       let p = Painter(g.scene, g.archive); var made: [URL] = [], pictures: [String: Int] = [:], different: [String: Int] = [:], failed: [String] = [], used = Set<String>()
-      for n in l { for s in all { if stop { break }; autoreleasepool {
+      for (n, all) in l { let several = Dictionary(grouping: all.map(\.format)) { $0 }.mapValues(\.count); for s in all { if stop { break }; autoreleasepool {
         let raw = g.sync { n.p.name ?? "" }
         do {
           let e = try g.shared { pause in try p.export(n, s) { _ = pause(); return !self.stop } }
