@@ -41,8 +41,9 @@ extension Editor {
   // MARK: One action, one undo step
 
   /// Runs a change, records it, and shows it. `f` returns the layers to select afterwards, or nil to keep the selection.
-  func act(_ f: (Engine) throws -> (Step, [Node]?)) {
-    endTrial(); guard let g = engine, !modes.holds() else { return }
+  /// `sizes`: whether it can write down sizes of layers. A look with other sizes only stands in the way of those.
+  func act(sizes: Bool = true, _ f: (Engine) throws -> (Step, [Node]?)) {
+    endTrial(); guard let g = engine, !sizes || !modes.holds() else { return }
     let old = picked, was = areas(old)
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }

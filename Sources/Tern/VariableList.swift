@@ -104,11 +104,11 @@ final class VariableList: NSView {
   private func footer() {
     guard read else { return }; let r = chosen, lib = r.map { groups[$0.set].library } ?? set?.library ?? false, now = "\(r?.item?.id ?? 0) \(r?.item?.note ?? "") \(lib) \(groups.isEmpty) \(r?.item?.name ?? "")"; guard now != shownFoot else { return }; hint(""); shownFoot = now; foot.subviews.forEach { $0.removeFromSuperview() }
     var l: [NSView] = lib ? [label("From a library. Values changed here stay in this file.", 12, UI.dim)] : [adder("New Variable")]
-    if let i = r?.item, !lib { let f = Field("", numeric: false, help: "What “\(i.name)” is for"); f.placeholder = "What it is for"; f.value = i.note; f.commit = { [weak self] t in self?.act { m in try m.describe(i.id, t) } }; l.append(f); f.setContentHuggingPriority(.init(1), for: .horizontal) } else { l.append(NSView()) }
+    if let i = r?.item, !lib { let f = Field("", numeric: false, help: "What “\(i.name)” is for"); f.placeholder = "What it is for"; f.value = i.note; f.commit = { [weak self] t in self?.act { m in try m.describe(i.id, t) } }; l.append(f); f.widthAnchor.constraint(equalToConstant: 260).isActive = true }; l.append(NSView())
     let row = NSStackView(views: l); row.distribution = .fill; row.spacing = 12; row.frame = NSRect(x: 10, y: 9, width: foot.bounds.width - 20, height: 28); row.autoresizingMask = [.width]; foot.addSubview(row) }
 
   // MARK: Changing things
-  private func act(_ f: (Modes) throws -> Step) { board.editor.act { e in (try f(e.scene.modes), nil) } }
+  private func act(_ f: (Modes) throws -> Step) { board.editor.act(sizes: false) { e in (try f(e.scene.modes), nil) } }
   /// The same for something new: `next` runs once it is in the list.
   private func make(_ f: (Modes) throws -> (Step, GUID), _ next: @escaping (GUID) -> Void) { var id: GUID?; act { m in let r = try f(m); id = r.1; return r.0 }; if let id { then = { next(id) } } }
   private func put(_ v: Modes.Value, _ id: GUID, _ mode: GUID) { act { try $0.assign(v, to: id, mode: mode) } }
@@ -116,7 +116,7 @@ final class VariableList: NSView {
   /// A new variable, named at once. In a design without any set it gets one.
   func newVariable(_ k: Modes.Kind, _ base: String) {
     finish(); if !query.isEmpty { query = ""; find.value = "" }; let home = set, after = chosen?.item?.id; guard home?.library != true else { return }
-    board.editor.act { e in let m = e.scene.modes; var id: GUID = 0, to: GUID = home?.id ?? 0
+    board.editor.act(sizes: false) { e in let m = e.scene.modes; var id: GUID = 0, to: GUID = home?.id ?? 0
       let s = try e.scene.recorded { if home == nil { to = try m.addSet("Variables").1 }; id = try m.add([.init(m.freeName(base, in: to), k)], to: to, after: after).1[0] }
       wanted = to; then = { [weak self] in guard let self else { return }; self.table.chosen = (id, -1); self.reveal(id); self.renameItem(id) }; return (s, nil) } }
   func newMode() { finish(); guard let g = set, !g.library else { return }; var n = g.modes.count + 1; let taken = Swift.Set(g.modes.map(\.name)); if g.modes.count == 1, !taken.contains("Dark"), g.modes[0].name.lowercased() == "light" { make({ try $0.addMode("Dark", to: g.id) }) { [weak self] _ in self?.renameMode(1) }; return }
