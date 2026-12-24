@@ -70,6 +70,16 @@ extension Scene {
   func users(of main: Int) -> [Int] {
     let g = guid(of: main), id = encoded(guid: g), old = copyList()[g] ?? [], new = edited(naming: id)
     return (old.filter { doc.edits[$0] == nil } + new).filter { kind($0) == "INSTANCE" && (try? load($0))?.symbol == g } }
+  /// The same for many components in one go: the changed copies are sorted by component once. Sizes may change meanwhile, but not which component a copy shows.
+  private struct Users { let edited: Set<Int>, by: [GUID: [Int]] }
+  private func usersNow() -> Users {
+    let one = (try? typeID("INSTANCE")) ?? -1, all = doc.edits.filter { !$0.value.isEmpty && kindNumber($0.key) == one }.map { ($0.key, $0.value) }, step = 64; var ids = [GUID?](repeating: nil, count: all.count)
+    ids.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b, s = self; DispatchQueue.concurrentPerform(iterations: (all.count + step - 1) / step) { c in for k in c * step..<min(all.count, (c + 1) * step) { b[k] = try? s.read(all[k].1) { try s.symbol(&$0) } } } }
+    var by: [GUID: [Int]] = [:]; for (k, g) in ids.enumerated() { if let g { by[g, default: []].append(all[k].0) } }; return Users(edited: Set(all.map(\.0)), by: by) }
+  private func symbol(_ r: inout Reader) throws -> GUID? { var g: GUID?; try each(.NodeChange, &r) { f, r in if f == .symbolData { try self.each(.SymbolData, &r) { f, r in if f == .symbolID { g = try r.guid() } } } }; return g }
+  private func users(of main: Int, _ u: Users) -> [Int] {
+    let g = guid(of: main), l = (copyList()[g] ?? []).filter { !u.edited.contains($0) } + (u.by[g] ?? [])
+    return (l.filter { doc.edits[$0] == nil } + l.filter { doc.edits[$0] != nil }.sorted()).filter { kind($0) == "INSTANCE" && (try? load($0))?.symbol == g } }
   /// Changed records that mention an id. There can be tens of thousands, so several cores look.
   private func edited(naming id: Data) -> [Int] {
     let all = doc.edits.filter { !$0.value.isEmpty }.map { ($0.key, $0.value) }, size = 512, lock = NSLock(); var out: [Int] = []
@@ -82,23 +92,26 @@ extension Scene {
     doc.message.withUnsafeBytes { raw in guard n > 0, let b = raw.bindMemory(to: UInt8.self).baseAddress else { return }
       DispatchQueue.concurrentPerform(iterations: parts) { c in var out: [(Int, GUID)] = []
         for i in (c * step)..<min(n, (c + 1) * step) where types[i] == type { var r = Reader(b, count: nodes[i].upperBound, pos: nodes[i].lowerBound), g: GUID?
-          try? self.each(.NodeChange, &r) { f, r in if f == .symbolData { try self.each(.SymbolData, &r) { f, r in if f == .symbolID { g = try r.guid() } } } }; if let g { out.append((i, g)) } }
+          g = (try? self.symbol(&r)) ?? nil; if let g { out.append((i, g)) } }
         lock.lock(); found += out; lock.unlock() } }
     let l = Dictionary(grouping: found.sorted { $0.0 < $1.0 }, by: \.1).mapValues { $0.map(\.0) }; copiesInFile = l; return l }
   /// A component got another size: copies that had its size get it too. Ones that were made wider or narrower stay as they are on that side.
   /// A copy with something of its own in it, such as its own words, is as large as what it holds, not as large as the component.
   func grown(_ s: Step) throws {
     guard s.records.count <= 5000 else { return }
-    let before = Set(s.records.keys), were = recorder; recorder = s; defer { recorder = were }; var done = Set<Int>(), seen: [Int: Node]?, patched = Set<Int>()
+    let before = Set(s.records.keys), were = recorder; recorder = s; defer { recorder = were }; var done = Set<Int>(), seen: [Int: Node]?, patched = Set<Int>(), known: Users?
     // Components can hold copies of each other, so the inner ones go first and the ones around them are looked at again.
     while true {
-      let all = s.props.values.filter { v in v.node.p.type == "SYMBOL" && !v.node.insideInstance && v.p.type == "SYMBOL" && !done.contains(v.node.index) && !isGone(v.node.index) && resized(v.p, v.node.p) }; if all.isEmpty { return }
+      let all = s.props.values.filter { v in v.node.p.type == "SYMBOL" && !v.node.insideInstance && v.p.type == "SYMBOL" && !done.contains(v.node.index) && !isGone(v.node.index) && resized(v.p, v.node.p) }.sorted { $0.node.index < $1.node.index }; if all.isEmpty { return }
       let names = Set(all.map(\.node.index)); func holds(_ n: Node) -> Bool { n.children.contains { k in k.p.type == "INSTANCE" ? component(of: k).map(names.contains) == true : holds(k) } }
-      let v = all.count == 1 ? all[0] : all.first { !holds($0.node) } ?? all[0], main = v.node; done.insert(main.index)
-      let list = users(of: main.index).filter { !before.contains($0) }; guard !list.isEmpty else { continue }
+      if all.count > 1, known == nil { known = usersNow() }
+      // Ones that hold none of the others go one after the other, until something in a component gets another size on the way.
+      var turn = all.count == 1 ? all : all.filter { !holds($0.node) }; if turn.isEmpty { turn = [all[0]] }; let sizes = s.swelled
+      for v in turn { if s.swelled != sizes { break }; let main = v.node; done.insert(main.index)
+      let list = (known.map { users(of: main.index, $0) } ?? users(of: main.index)).filter { !before.contains($0) }; guard !list.isEmpty else { continue }
       if seen == nil { var out: [Int: Node] = [:], tops: [Node] = shown.map { [$0] } ?? []; for t in s.props.values.map(\.node.top) where !tops.contains(where: { $0 === t }) { tops.append(t) }
         var todo = tops; while let n = todo.popLast() { if n.p.type == "INSTANCE" { out[n.index] = n } else if n.loaded { todo += n.children } }; seen = out }
-      try grow(list, main, from: v.p.size!, seen!, &patched, s)
+      try grow(list, main, from: v.p.size!, seen!, &patched, s) }
     }
   }
   private func resized(_ a: Props, _ b: Props) -> Bool { guard let a = a.size, let b = b.size else { return false }; return abs(a.width - b.width) + abs(a.height - b.height) > 0.01 }
@@ -110,7 +123,7 @@ extension Scene {
     for v in s.props.values where !v.node.insideInstance { let o = v.p, n = v.node.p, i = v.node.index
       if let x = o.size, let y = n.size, resized(o, n) { sizes[i] = (abs(x.width - y.width) > 0.01, abs(x.height - y.height) > 0.01) }
       if n.type == "TEXT", s.records[i] != nil, changed(i).words { words.insert(i) }
-      if o.gap != n.gap || o.stack != n.stack || (o.visible != false) != (n.visible != false) || String(describing: o.flow) != String(describing: n.flow) { ways.insert(i) } }
+      if o.gap != n.gap || o.stack != n.stack || (o.visible != false) != (n.visible != false) || (o.flow == nil) != (n.flow == nil) { ways.insert(i) } }
     // Often only words changed, right in the component. Then a copy's record says whether it has its own, and its layers aren't needed.
     let whole = arranged ? try fresh(main.index, [:], [], sizes, words, ways) : Fresh(), plain = arranged && !whole.root && whole.words.count == whole.touched.count && whole.words.allSatisfy { $0.path.count == 1 }
     var plans: [(i: Int, size: CGSize, fresh: Fresh?)] = [], around: [Node] = [], met = Set<ObjectIdentifier>()
@@ -131,10 +144,11 @@ extension Scene {
     let letters = try Set(words.map(key)), part = 128; var out = [Result<Data?, Error>?](repeating: nil, count: plans.count); let f = try own(main.index); _ = try load(main.index)
     if plans.count > 8 { out.withUnsafeMutableBufferPointer { o in nonisolated(unsafe) let o = o; DispatchQueue.concurrentPerform(iterations: (plans.count + part - 1) / part) { c in autoreleasepool { for k in c * part..<min(plans.count, (c + 1) * part) where plans[k].fresh == nil { let (i, z, _) = plans[k]; o[k] = Result { try rewritten(i, z, z.width == b.width && z.height == b.height ? letters : [], f) } } } } } }
     s.records.reserveCapacity(s.records.count + plans.count); s.hosts.reserveCapacity(s.hosts.count + plans.count); s.props.reserveCapacity(s.props.count + plans.count); doc.edits.reserveCapacity(doc.edits.count + plans.count)
+    var spare: [Props] = []; spare.reserveCapacity(plans.count); defer { Leftovers.drop(spare); spare = [] }
     try fitted(around, s) { for (k, (i, size, plan)) in plans.enumerated() {
       if let r = out[k], let d = try r.get() { patched.insert(i)
         if let n = seen[i] { note(n, s); hold(n, s); n.p.size = size; n.p.fillGeo = nil; n.p.strokeGeo = nil; n.dirty() } else { note(i, s) }
-        doc.edits[i] = d; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; continue }
+        doc.edits[i] = d; if let c = cache.removeValue(forKey: i) { spare.append(c) }; tables[i] = nil; reshaped[i] = nil; continue }
       note(i, s); patched.insert(i); var z = size
       if let plan {
         if !plan.strip.isEmpty { try relist(i) { _, d in d = try d.map { e in guard plan.strip.contains(where: { x in e.path == x.path || x.deep && e.path.starts(with: x.path) }) else { return e }; return Change(path: e.path, data: try rewrite("NodeChange", e.data, ["size": nil as Data?, "transform": nil as Data?, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?].merging(plan.relay.contains(e.path) ? [:] : ["derivedTextData": nil as Data?]) { $1 })) } } }
@@ -151,12 +165,17 @@ extension Scene {
   }
   /// The record of a copy that takes over the new size of its component, or nil if it has something of its own. Changes nothing, so any thread can do it while nobody writes.
   private func rewritten(_ i: Int, _ z: CGSize, _ letters: Set<GUID>, _ main: [String: Data]) throws -> Data? {
-    var d = doc.bytes(i); let f = try fields("NodeChange", d); guard f["componentPropAssignments"] == nil, try overrides(f).isEmpty else { return nil }
+    let d = doc.bytes(i), f = try few(d); guard f["componentPropAssignments"] == nil, try overrides(f).isEmpty else { return nil }
+    var ch: [String: Data?] = ["size": encoded(z.width, z.height), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]; let own = ch
     if let list = f["derivedSymbolData"] { var l = try changes(list)
       for k in l.indices { l[k].data = try rewrite("NodeChange", l[k].data, ["size": nil as Data?, "transform": nil as Data?, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?].merging(l[k].path.last.map(letters.contains) == true ? ["derivedTextData": nil as Data?] : [:]) { $1 }) }
-      d = try rewrite("NodeChange", d, ["derivedSymbolData": encoded(list: l.map(\.data))]) }
-    let ch: [String: Data?] = ["size": encoded(z.width, z.height), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]
-    return try alsoOwn(i, rewrite("NodeChange", d, ch), ch, f, main: main) }
+      ch["derivedSymbolData"] = encoded(list: l.map(\.data)) }
+    // Its component's own look only matters where these fields are part of one.
+    let out = try rewrite("NodeChange", d, ch); return own.contains { Self.looks.contains($0.key) && ($0.value != nil || main[$0.key] != nil) } ? try alsoOwn(i, out, own, f, main: main) : out }
+  /// The three fields of a copy that tell whether it has something of its own.
+  private func few(_ d: Data) throws -> [String: Data] {
+    guard let def = doc.schema.index["NodeChange"] else { throw FigError.badSchema("NodeChange") }; let plan = doc.schema.plan, names = ["componentPropAssignments", "derivedSymbolData", "symbolData"], ids = names.map { doc.schema.defs[def].id($0) ?? -1 }; var out: [String: Data] = [:]
+    return try read(d) { r in while true { let id = try r.varuint(); if id == 0 { return out }; let s = r.pos; try r.skip(plan, plan.op(def, id)); if let k = ids.firstIndex(of: id) { out[names[k]] = Data(bytes: r.base + s, count: r.pos - s) } } } }
   /// Every layer in a copy with its path in the copy's record, and the path of the copy it is in. Contents of a layer come before the layer.
   private func walk(_ n: Node, _ at: [GUID] = [], _ f: (Node, [GUID], [GUID]) throws -> Void) throws {
     for k in n.children { let path = at + [try key(k.index)]; if !showsSlot(k) { try walk(k, k.p.type == "INSTANCE" ? path : at, f) }; try f(k, path, at) } }
