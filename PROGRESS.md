@@ -15,7 +15,7 @@ No new features until this version is out. Everything a designer needs for the f
 | Picture adjustments (exposure, contrast and so on) | Measured against Figma: one step of 255 away on average |
 | The download, with the steps to install it in its window | `release/package.sh` |
 
-**Not in it:** noise, glass, gradual blur, "sticky" layers, live teamwork, plugins.
+**Not in it:** "sticky" layers, live teamwork, plugins.
 **Slow spots:** on the fullest pages, changing a font takes about 10 seconds and replacing words across the whole file about 25.
 
 ## Went in on the night of 23 to 24 December

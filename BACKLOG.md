@@ -126,7 +126,8 @@ Added 23 December 2026. Taken from what two real designs were built with, most u
 - [ ] Text: bullets, numbers, links, case, underline, cutting off after some lines
 - [ ] Wrapping and grid auto layout, sections, dashed lines, corner smoothing
 - [x] Masks, polygons, stars
-- [ ] Brushes, noise and glass effects
+- [x] Brushes, hand-drawn lines, changing widths, trims, repeated groups, noise, texture, glass and gradual blur
+- [ ] Compare glass, texture, brushes, and repeats in a row with Figma side by side; their formulas are guesses
 - [ ] Animation tracks (one design has 137)
 - [ ] The way back: a file saved here opens in Figma with everything intact
 

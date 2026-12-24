@@ -81,7 +81,7 @@ extension Painter {
     }
     let got = all ? shared(n, "layer\(e.radius)", l, n.stamp, r, make) : make().map { ($0, r) }; if job.cancelled { return true }
     guard let (im, r) = got else { return false }
-    c.saveGState(); c.concatenate(grid.inverted()); c.interpolationQuality = near ? .none : .high; c.draw(im, in: r); c.restoreGState(); return true
+    c.saveGState(); c.concatenate(grid.inverted()); if near { c.interpolationQuality = .none; c.draw(im, in: r) } else { enlarge(c, im, r) }; c.restoreGState(); return true
   }
 
   /// Blurs what is behind a layer, inside its outline.
@@ -116,8 +116,8 @@ extension Painter {
     guard let (im, r) = all ? shared(n, "behind\(e.radius)", l, root.stamp, r, make) : make().map({ ($0, r) }) else { return }
     c.saveGState()
     c.addPath(s); c.clip(using: rule(n)); c.concatenate(grid.inverted().concatenating(base).concatenating(c.ctm.inverted()))
-    c.interpolationQuality = near ? .none : .high; c.draw(im, in: r); c.restoreGState()
-    if let glass { let onto = grid.inverted().concatenating(base); bend(n, c, glass, s, px) { t in t.concatenate(onto); t.interpolationQuality = near ? .none : .high; t.draw(im, in: r) } }
+    if near { c.interpolationQuality = .none; c.draw(im, in: r) } else { enlarge(c, im, r) }; c.restoreGState()
+    if let glass { let onto = grid.inverted().concatenating(base); bend(n, c, glass, s, px) { t in t.concatenate(onto); if near { t.interpolationQuality = .none; t.draw(im, in: r) } else { self.enlarge(t, im, r) } } }
   }
   /// Remembers a layer that blurs what is behind it, before it is drawn for the first time. Only while holding the document.
   func note(_ n: Node) {

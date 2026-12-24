@@ -42,7 +42,7 @@ private struct Rim {
 }
 
 extension Painter {
-  private func visible(_ c: CGContext, _ box: CGRect) -> CGRect { reachable(c).intersection(box.applying(c.ctm).insetBy(dx: -1, dy: -1).integral) }
+  func visible(_ c: CGContext, _ box: CGRect) -> CGRect { reachable(c).intersection(box.applying(c.ctm).insetBy(dx: -1, dy: -1).integral) }
 
   // MARK: Glass
   /// Paints the edge of glass over what is seen straight through it. `behind` draws that in device pixels.
