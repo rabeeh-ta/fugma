@@ -251,6 +251,8 @@ final class Field: Control, NSTextFieldDelegate {
   /// Called for each step while the label is dragged. `scrubbed` still follows once, on release.
   var scrubbing: ((Double) -> Void)?
   var typed: ((String) -> Void)?
+  /// Changes each of several different numbers in the same way.
+  var each: ((@escaping (Double) -> Double) -> Void)?
   var placeholder = "" { didSet { hint() } }
   /// The selected layers differ. Shows "Mixed"; leaving it untouched changes nothing.
   var isMixed = false { didSet { if isMixed, !editing { input.stringValue = "" }; hint() } }
@@ -351,6 +353,9 @@ final class Field: Control, NSTextFieldDelegate {
     defer { if stepped, !kept, let o = sent { scrubbing?(o) }; stepped = false }     // nothing changed after all, so the design goes back
     guard was, !cancelled else { if was { let t = input.stringValue != original; input.stringValue = original; if t { typed?(original) } }; return }
     guard input.stringValue != original else { return }
+    // +10, *2 or /3 on layers that differ goes for each of them; 50% is half of what was there.
+    if numeric, isMixed, let each { let t = input.stringValue.trimmingCharacters(in: .whitespaces); if let c = t.first, "+*/×÷".contains(c), let v = Self.evaluate(String(t.dropFirst())) { input.stringValue = ""; kept = true; each { c == "+" ? $0 + v : c == "/" || c == "÷" ? (v == 0 ? $0 : $0 / v) : $0 * v }; return } }
+    if numeric, suffix != "%", input.stringValue.trimmingCharacters(in: .whitespaces).hasSuffix("%"), let o = sent, let v = Self.evaluate(input.stringValue) { input.stringValue = Self.text(clamp(o * v / 100)) }
     if numeric { guard let v = Self.evaluate(input.stringValue) else { input.stringValue = original; if !isMixed { NSSound.beep() }; return }
       input.stringValue = Self.text(clamp(v)) }
     if input.stringValue != original { isMixed = false; kept = true; commit(input.stringValue) }
@@ -511,7 +516,15 @@ final class Group: NSStackView {
 
 /// Rounded selection and hover for layer rows.
 final class LayerRow: NSTableRowView {
-  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye() } } }
+  var hover = false { didSet { if hover != oldValue { needsDisplay = true; showEye(); over?(hover) } } }
+  /// Told when the pointer comes and goes, so the canvas can show which layer this is.
+  var over: ((Bool) -> Void)?
+  var lockable = false { didSet { showEye() } }
+  /// The layer is locked, so its lock always shows.
+  var locked = false { didSet { showEye() } }
+  private(set) var lock: Button?
+  /// Presses on the two buttons go to the list, which follows them over several rows.
+  override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v === eye || v === lock ? self : v }
   /// Shows or hides the layer. Nil where that can't be changed.
   var toggle: (() -> Void)? { didSet { showEye() } }
   /// The layer is hidden, so its eye always shows.
@@ -520,8 +533,9 @@ final class LayerRow: NSTableRowView {
   /// Most rows are never pointed at, so the button is made when it is first needed.
   private func showEye() {
     let on = toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, size: .compact, help: "Show or hide layer") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
-    eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye" }
-  override func layout() { super.layout(); eye?.frame = NSRect(x: bounds.width - 31, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22) }
+    eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye"
+    let shut = lockable && (hover || locked); if shut, lock == nil { let b = Button("", icon: "lock.open", .ghost, size: .compact, help: "Lock or unlock layer (⇧⌘L)") {}; addSubview(b); lock = b; needsLayout = true }; lock?.isHidden = !shut; lock?.icon = locked ? "lock" : "lock.open" }
+  override func layout() { super.layout(); lock?.frame = NSRect(x: bounds.width - 53, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22); eye?.frame = NSRect(x: bounds.width - 31, y: ((bounds.height - 22) / 2).rounded(), width: 22, height: 22) }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseEntered(with e: NSEvent) { hover = true }
   override func mouseExited(with e: NSEvent) { hover = false }

@@ -35,6 +35,8 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
   public var strokes: [Paint]? { get { box.d.strokes } _modify { own(); yield &box.d.strokes } }
   public var effects: [Effect]? { get { box.d.effects } _modify { own(); yield &box.d.effects } }
   public var mask: Bool? { get { box.d.mask } _modify { own(); yield &box.d.mask } }
+  /// Locked: a press on the canvas goes past it.
+  public var pinned: Bool? { get { box.d.pinned } _modify { own(); yield &box.d.pinned } }
   public var strokeWeight: CGFloat? { get { box.d.strokeWeight } _modify { own(); yield &box.d.strokeWeight } }
   public var noClip: Bool? { get { box.d.noClip } _modify { own(); yield &box.d.noClip } }
   private mutating func own() { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) } }
@@ -102,7 +104,7 @@ public struct PropsData {
   // Numbers stand next to one byte of marks that says which are there: an optional number would take twice the room.
   private var guidValue: GUID = 0, opacityValue: CGFloat = 0, sizeValue = CGSize.zero, transformValue = CGAffineTransform.identity, weightValue: CGFloat = 0, fillStyleValue: GUID = 0, strokeStyleValue: GUID = 0
   private var marks: UInt8 = 0, blendValue: UInt8 = 0
-  public var visible: Bool?, noClip: Bool?, resizeToFit: Bool?, mask: Bool?, ownCorners: Bool?
+  public var visible: Bool?, noClip: Bool?, resizeToFit: Bool?, mask: Bool?, pinned: Bool?, ownCorners: Bool?
   /// Placed by hand inside a frame that arranges its other layers.
   public var absolute: Bool?
   public init() {}
@@ -197,7 +199,7 @@ public struct PropsData {
     if let v = o.strokes { strokes = v }
     if let v = o.effects { effects = v }
     if let v = o.noClip { noClip = v }
-    if let v = o.mask { mask = v }
+    if let v = o.mask { mask = v }; if let v = o.pinned { pinned = v }
     if o.fills != nil && o.fillStyle == nil { fillStyle = nil } else if let v = o.fillStyle { fillStyle = v }
     if o.strokes != nil && o.strokeStyle == nil { strokeStyle = nil } else if let v = o.strokeStyle { strokeStyle = v }
   }
@@ -532,7 +534,8 @@ public final class Scene {
   /// `src` owns the bytes when they are not the document's message.
   func props(_ r: inout Reader, _ src: Data?) throws -> Props { var p = PropsData(); try props(&r, src, &p); return Props(p) }
   private func props(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
-    let fields = propFields; var newer: [PropRef] = []
+    let fields = propFields; var newer: [PropRef] = [], veil: CGFloat = 1
+    defer { if veil != 1, p.type == "CANVAS" { p.background = Self.veiled(p.background, veil) } }
     defer { if !newer.isEmpty { p.refs = newer + (p.refs ?? []).filter { r in !newer.contains { $0.field == r.field } } } }
     try each(.NodeChange, &r) { n, r in switch n {
       case .guid: p.guid = try r.guid()
@@ -558,6 +561,8 @@ public final class Scene {
       case .maskType: p.maskType = UInt8(truncatingIfNeeded: try r.varuint())
       case .maskIsOutline: p.maskOutline = try r.bool()
       case .backgroundColor: if p.type == "CANVAS" || p.type == nil { p.background = try r.color() }
+      case .backgroundOpacity: veil *= try r.float()
+      case .backgroundEnabled: if try !r.bool() { veil = 0 }
       case .transformModifiers: p.copies = try self.copies(&r)
       case .arcData: p.arc = try self.arc(&r)
       case .fontName: p.font = [try r.string(), try r.string(), try r.string()]
@@ -576,6 +581,7 @@ public final class Scene {
       case .frameMaskDisabled: p.noClip = try r.bool()
       case .resizeToFit: p.resizeToFit = try r.bool()
       case .mask: p.mask = try r.bool()
+      case .locked: p.pinned = try r.bool()
       case .overrideKey: let g = try r.guid(); if g != .max { p.overrideKey = g }     // the largest id stands for none
       case .overriddenSymbolID: let g = try r.guid(); if g != .max { p.swapped = g }
       case .styleID: p.styleID = try r.varuint()
@@ -676,7 +682,7 @@ public final class Scene {
       // A copy's record repeats the look of its component as it was when the file was saved. What really differs is among its overrides,
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
-      q.mask = p.mask; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
+      q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
       if modes.on { q.settleVars(p) }
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
       tables[i] = t; q.size = p.size

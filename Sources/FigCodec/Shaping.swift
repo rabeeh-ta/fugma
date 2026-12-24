@@ -17,6 +17,8 @@ public enum LookChange {
   case sides([CGFloat?])
   /// The picture in one of the paints. One past the last paint adds a new one.
   case picture(PaintList, Int, PictureChange)
+  /// Locked layers can't be picked or moved on the canvas.
+  case pinned(Bool)
 }
 
 extension Node {
@@ -45,6 +47,7 @@ extension Scene {
   func change(_ n: Node, _ c: LookChange) throws {
     let bare: [String: Data?] = ["fillGeometry": nil, "strokeGeometry": nil]
     switch c {
+    case .pinned(let on): if n.insideInstance { throw Refusal.instance }; try patch(n.index, ["locked": on ? Data([1]) : nil as Data?]); n.p.pinned = on
     case .locked(let on):
       if n.insideInstance { throw Refusal.instance }; guard let z = n.p.size, z.width > 0, z.height > 0 else { throw Refusal(message: "This layer has no proportions to keep") }
       try write(flow: ["targetAspectRatio": on ? try rewrite("OptionalVector", Data([0]), ["value": encoded(z.width, z.height)]) : nil as Data?, "proportionsConstrained": nil as Data?], n)

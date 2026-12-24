@@ -15,7 +15,7 @@ extension Scene {
       guard f(k), k.hasChildren else { continue }
       if !k.loaded, !k.prepare(pause) { return }; todo += k.children.reversed() }
   }
-  private func locked(_ n: Node) -> Bool { ((try? own(n.index)["locked"]) ?? nil) == Data([1]) }
+  private func locked(_ n: Node) -> Bool { n.p.pinned == true }
 
   private func mark(_ l: [Paint]?) -> String? {
     let l = (l ?? []).filter { $0.visible && $0.opacity > 0 }; if l.isEmpty { return nil }

@@ -338,7 +338,7 @@ public final class Painter {
     // A pause can let another picture be drawn in the middle of this one.
     let outer = job; job = j; defer { job = outer }
     let era = stores.era; if desk.era != era { desk.era = era; desk.strokes = [:]; desk.paths = [:] }     // only filled by painters that draw copies
-    let ground = color((page.p.background ?? [0.9, 0.9, 0.9]).prefix(3) + [1]); job.root = page; job.ground = ground
+    let ground = color(page.ground); job.root = page; job.ground = ground
     c.saveGState(); defer { c.restoreGState() }
     c.setFillColor(ground); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -region.minX, y: -region.minY)

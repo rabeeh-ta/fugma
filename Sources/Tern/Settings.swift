@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 enum Prefs {
   /// How far an arrow key goes with Shift held.
   static var step: Double { get { let v = Share.store.double(forKey: "bigStep"); return v >= 1 ? v : 10 } set { Share.store.set(newValue, forKey: "bigStep") } }
+  /// Dragging lands on whole points.
+  static var whole: Bool { get { !Share.store.bool(forKey: "betweenPoints") } set { Share.store.set(!newValue, forKey: "betweenPoints") } }
   /// Open the designs of last time at the start.
   static var reopens: Bool { get { Share.store.bool(forKey: "reopens") } set { Share.store.set(newValue, forKey: "reopens") } }
   /// The open files, in order, and which one was in front.
