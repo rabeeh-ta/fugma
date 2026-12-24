@@ -49,6 +49,8 @@ final class Canvas: NSView {
   var guideEdges: () -> (x: [CGFloat], y: [CGFloat])? = { nil }
   /// Distances show without holding Option while the panel is for reading.
   var inspecting = false
+  /// Only the outlines of layers. What was drawn the other way stays until its square is drawn again.
+  var wires = false { didSet { if wires != oldValue { invalidate(.infinite) } } }
   let tile = CanvasLevel.tile; var budget = 120
 
   override init(frame: NSRect) {
@@ -122,7 +124,7 @@ final class Canvas: NSView {
       pending[k] = t; ranks[k] = rank; stale.remove(k); liveLock.lock(); live.insert(t); liveLock.unlock()
       let r = rect(k), page = self.page!
       // Drop work the user has already scrolled past, and results replaced by a newer edit.
-      engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, rank: rank, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
+      engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, rank: rank, wires: wires, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
         let shown: Any? = { switch out { case .draft(let im), .final(let im): return TileSurface.make(im) ?? im; case .cancelled: return nil } }()
         DispatchQueue.main.async {
           guard let self, self.generation == gen, self.pending[k] == t else { return }
@@ -165,7 +167,7 @@ final class Canvas: NSView {
   func keep() -> Kept? {
     var out: [Key: Any] = [:]; for (k, l) in tiles where rect(k).intersects(visiblePage) && !stale.contains(k) { if let c = l.contents { out[k] = c } }
     return out.isEmpty ? nil : Kept(out, self) }
-  func restore(_ k: Kept) { for (key, im) in k.tiles { place(key, im, tidy: false) } }
+  func restore(_ k: Kept) { if k.wires != wires { return }; for (key, im) in k.tiles { place(key, im, tidy: false) } }
   var previewShown: Bool { !preview.isHidden && preview.contents != nil }
   func setZoom(_ z: CGFloat, at p: CGPoint) {
     let q = CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom)
@@ -355,8 +357,8 @@ final class Canvas: NSView {
 
 extension Canvas {
   /// What the canvas shows, without the layers that show it. Pictures never change, so this can be read on any thread.
-  final class Kept: @unchecked Sendable { let tiles: [Key: Any], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat
-    init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.window?.backingScaleFactor ?? 2; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile }
+  final class Kept: @unchecked Sendable { let tiles: [Key: Any], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat, wires: Bool
+    init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.window?.backingScaleFactor ?? 2; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile; wires = c.wires }
     func picture() -> CGImage? {
       guard let g = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
       g.setFillColor(ground); g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height)); g.scaleBy(x: scale, y: scale); g.interpolationQuality = .medium

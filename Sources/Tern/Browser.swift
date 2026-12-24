@@ -205,7 +205,7 @@ final class Browser: NSObject {
   func remember() {
     let e = editor, c = e.canvas; guard let u = e.url, e.engine != nil, c.page != nil, c.bounds.width > 10, showing == nil, !e.unsaved, e.engine?.scene.modes.look.isEmpty == true, e.engine?.scene.pagesMoved != true, let b = LastView.base(u) else { return }     // changes may still be thrown away, so they never end up in the picture
     let v = LastView(page: e.pageIndex, x: c.origin.x, y: c.origin.y, zoom: c.zoom); Self.saver.async { try? JSONEncoder().encode(v).write(to: b.appendingPathExtension("json")) }
-    guard c.idle, let k = c.keep() else { return }
+    guard c.idle, !c.wires, let k = c.keep() else { return }
     Self.saver.async { guard let im = k.picture(), let d = CGImageDestinationCreateWithURL(b.appendingPathExtension("png") as CFURL, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
   }
 
