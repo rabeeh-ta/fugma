@@ -80,7 +80,7 @@ final class Browser: NSObject {
   }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
-    editor.replacement?.leave(); player?.close(); guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
+    player?.close(); guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
@@ -159,7 +159,7 @@ final class Browser: NSObject {
     guard sessions.indices.contains(i) else { return }; let s = sessions[i]
     // A save that is under way decides what is left to lose.
     if s.own, s.exporting > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) }; return }
-    if s === session { editor.replacement?.leave(); editor.endTrial() }     // text still being typed counts too
+    if s === session { editor.endTrial() }     // text still being typed counts too
     if losing(s) {
       if s !== session { activate(i) }     // show what this is about
       switch Safety.ask([s.title], quit: false, own: s.own) {
@@ -181,7 +181,7 @@ final class Browser: NSObject {
   @objc func previousTab() { turn(-1) }
   func goHome() { stash(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = UndoManager(); editor.window.isDocumentEdited = false; editor.window.title = appName; editor.home(); showTabs(); tidy() }
   func mayQuit() -> Bool {
-    editor.replacement?.leave(); editor.endTrial(); let until = Date().addingTimeInterval(20); while sessions.contains(where: { $0.own && $0.exporting > 0 }), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    editor.endTrial(); let until = Date().addingTimeInterval(20); while sessions.contains(where: { $0.own && $0.exporting > 0 }), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     remember(); let list = sessions.filter(losing)
     if !list.isEmpty {
       func show(_ s: Session) { if s !== session, let i = sessions.firstIndex(where: { $0 === s }) { activate(i) } }

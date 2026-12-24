@@ -6,9 +6,8 @@ extension Scene {
   /// Builds a copy again. Layers that are still there stay the same objects, so a selection survives. Contents that were never looked at stay unbuilt.
   /// With `fold`, layers inside are forgotten until something draws them, which keeps a component with hundreds of copies quick to change.
   func renew(_ h: Node, fold: Bool = false) throws {
-    // Nobody looks at layers that long work has beside the ones in the window.
-    func box() -> CGRect { unseen ? .null : h.extent.applying(h.toPage) }
-    let was = box(); if !fold { tables[h.index] = nil }; let f = try layer(h.index); if !fold { tables[h.index] = nil }; if fold { if h.loaded { Leftovers.drop(h.children) }; h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); if unseen { return }; renewed.append((h.top, was.union(box())))
+    func box() -> CGRect { h.extent.applying(h.toPage) }
+    let was = box(); if !fold { tables[h.index] = nil }; let f = try layer(h.index); if !fold { tables[h.index] = nil }; if fold { if h.loaded { Leftovers.drop(h.children) }; h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
     if renewed.count > 4000 { fewer() }
   }
   /// The same for a copy that itself looks as before, and only has something in it that changed: its contents are built when somebody looks.
@@ -130,7 +129,7 @@ extension Scene {
   // MARK: What a copy worked out from the component as it was
   private static let wording: Set<String> = ["textData", "size", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize"]
   private static let shaping: Set<String> = ["size", "strokeWeight", "strokeAlign", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "vectorData", "arcData", "count", "starInnerScale", "booleanOperation", "strokeCap", "strokeJoin", "dashPattern"]
-  func differs(_ i: Int, _ now: Data) -> (words: Bool, shape: Bool) {
+  private func differs(_ i: Int, _ now: Data) -> (words: Bool, shape: Bool) {
     guard i < doc.nodes.count, !now.isEmpty, let a = try? fields("NodeChange", doc.message.subdata(in: doc.nodes[i])), let b = try? fields("NodeChange", now) else { return (false, false) }
     func any(_ k: Set<String>) -> Bool { k.contains { a[$0] != b[$0] } }
     return (any(Self.wording.union(Self.textFields)), any(Self.shaping))

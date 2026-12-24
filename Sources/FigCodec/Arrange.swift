@@ -36,8 +36,6 @@ public final class Step {
   fileprivate var flow: Reflow?
   /// Texts that kept their lines, because their font is missing or they can't be laid out here.
   public internal(set) var kept: [Node] = []
-  /// How often a component got another size.
-  var swelled = 0
   /// Copies whose contents have to be built again.
   public internal(set) var hosts: [ObjectIdentifier: Node] = [:]
   /// Groups that fitted their contents before the change. Others were sized some other way and are left alone.
@@ -115,7 +113,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    try mayChange(); let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try agree(s); try grown(s); if !unseen { try follow(s); modes.redress(s) } } } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.
@@ -138,11 +136,11 @@ extension Scene {
     // With many copies, those nobody has open or remembers a layer of are built again only when they are drawn, as after the change itself.
     let many = s.hosts.count > 40, tied = many ? remembered() : []
     var old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
-    back.hosts = s.hosts; var all = unseen ? [] : Array(s.hosts.values)
+    back.hosts = s.hosts; var all = Array(s.hosts.values)
     if all.count > 300, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
     for h in all { let free = many && !tied.contains(ObjectIdentifier(h)) && held?(h) == false; try? refresh(h, free: free, own: s.records[h.index] != nil || component(of: h).map { s.records[$0] != nil } ?? true, &old) }
     if s.records.keys.contains(where: isPage) { findPages() }
-    if !unseen { modes.redress(s) }; return back
+    modes.redress(s); return back
   }
   /// Copies that some step still knows a layer inside of.
   func remembered() -> Set<ObjectIdentifier> {
@@ -203,14 +201,13 @@ extension Scene {
   }
   /// Rewrites one text layer. Groups around it are fitted again.
   public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
-    try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s, inside: true) } }
+    try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
   func watch(_ l: [Node], _ s: Step) {
     if s.flow == nil { s.flow = Reflow(self, s) }; l.forEach { s.flow!.look($0) }
     for n in l { var g: Node? = n; while let q = g, q.isGroup || q.isCombined, !s.snug.contains(ObjectIdentifier(q)) { if !q.isCombined, fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }
   }
   /// Puts everything around a change in order again.
-  /// With `inside`, frames and copies in a component copy are put in order too, up to the copy around them all.
-  func refit(_ l: [Node], _ s: Step, inside: Bool = false) throws { try refitGroups(l, s); try recombine(around: l, s); try s.flow?.settle(l, inside: inside) }
+  func refit(_ l: [Node], _ s: Step) throws { try refitGroups(l, s); try recombine(around: l, s); try s.flow?.settle(l) }
   func reflow(_ s: Step) -> Reflow { if s.flow == nil { s.flow = Reflow(self, s) }; return s.flow! }
   /// Fits groups to their contents again, and removes empty ones. Layers stay where they are on the page.
   func refitGroups(_ l: [Node], _ s: Step) throws {
@@ -241,7 +238,6 @@ extension Scene {
     note(n, s); try put(n, ["transform": matrix(t)]); n.p.transform = t; n.dirty() }
   /// Boxes are drawn from their size. Other shapes keep their outline.
   func setSize(_ n: Node, _ z: CGSize, _ s: Step, keeping: Bool = false) throws {
-    if n.p.type == "SYMBOL" { s.swelled += 1; making?.swelled += 1; recorder?.swelled += 1 }
     note(n, s); var w = Writer(); w.float(z.width); w.float(z.height)
     if keeping { try put(n, ["size": w.d]); n.p.size = z; n.dirty(); return }
     try put(n, ["size": w.d, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]); n.p.size = z; n.p.fillGeo = nil; n.p.strokeGeo = nil; n.dirty() }

@@ -52,7 +52,7 @@ extension Scene {
     return nil }
   /// The next turn, of about `seconds`.
   public func styleWork(_ seconds: Double) -> StyleWork {
-    guard working == nil, let r = nextSpread() else { return .idle }; let end = CFAbsoluteTimeGetCurrent() + seconds; var rects: [CGRect] = []
+    guard let r = nextSpread() else { return .idle }; let end = CFAbsoluteTimeGetCurrent() + seconds; var rects: [CGRect] = []
     if r.live, r.found == nil { if !r.asked { r.asked = true; let f = StyleSearch(self, r); return .search { f.run() } }; r.asked = false; return .more([]) }
     do {
       if r.paint { r.last = "paint"; try repaint(r, end, &rects) }

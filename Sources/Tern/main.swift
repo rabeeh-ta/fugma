@@ -407,7 +407,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func area(_ n: Node) -> CGRect { engine.map { e in e.sync { e.painter.affected(n.extent.applying(n.toPage)) } } ?? n.pageFrame }
   /// Draws an edit while a colour is being dragged. Nothing is recorded: `endTrial` puts the layer back, then the final edit is applied once.
   func tryOut(_ n: Node, _ edits: [Edit]) {
-    guard let g = engine, replacement == nil else { return }
+    guard let g = engine else { return }
     // One drawing at a time. While it is busy only the newest colour is kept, so the pointer never waits.
     if !canvas.idle { nextTry = (n, edits); return }
     // With several layers selected, a colour is tried on all of them.
@@ -515,13 +515,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     var kind: Button!; kind = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Colour, gradient or picture") { [weak self] in MenuList.show(self?.kindMenu(n, list, i, p.type) ?? [], from: kind.bounds, in: kind) }
     kind.widthAnchor.constraint(equalToConstant: 16).isActive = true; if p.type == 0 { for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 23).isActive = true } }; let row = NSStackView(views: p.type == 0 ? [main, kind, see, gone] : [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(p.type == 0 ? 2 : 6, after: main); return row
   }
-  @objc func undoEdit() { if let r = replacement { r.stop(); return }; if let t = texting { t.back(); return }; points?.finish(); endTrial(); undo.undo() }
-  @objc func redoEdit() { if isReplacing() { return }; if let t = texting { t.forward(); return }; endTrial(); undo.redo() }
+  @objc func undoEdit() { if let t = texting { t.back(); return }; points?.finish(); endTrial(); undo.undo() }
+  @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }
   @objc func zoomIn() { canvas.setZoom(canvas.zoom * 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
   @objc func zoomOut() { canvas.setZoom(canvas.zoom / 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
   @objc func actual() { canvas.setZoom(1, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
   @objc func export() {
-    if isReplacing() { return }; guard let e = engine, let u = url else { return }
+    guard let e = engine, let u = url else { return }
     let p = NSSavePanel(); p.allowedContentTypes = [figType]; p.nameFieldStringValue = u.deletingPathExtension().lastPathComponent + (own ? " copy.fig" : " edited.fig")
     guard p.runModal() == .OK, let out = p.url else { return }
     if let s = browser.session, !free(out, for: s) { return }
@@ -531,7 +531,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   /// `saving` makes the new file the design's own; otherwise it is a copy to pass on.
   func write(to out: URL, saving: Bool = false, then: (() -> Void)? = nil) {
-    endTrial(); if isReplacing() { return }
+    endTrial()
     guard let e = engine, let s = browser.session else { return }
     status.stringValue = saving ? "Saving…" : "Exporting…"; s.exporting += 1; let copy = s.own && !saving
     let now = e.sync { e.scene.stylesPending ? nil : e.scene.doc.changes }, at = revision

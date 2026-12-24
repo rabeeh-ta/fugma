@@ -309,13 +309,13 @@ extension Editor {
   /// Layers whose points can be shown. Boxes, ellipses and stars become vectors with the first change.
   func hasPoints(_ n: Node) -> Bool { !n.hasChildren && ["VECTOR", "STAR", "REGULAR_POLYGON", "ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE"].contains(n.p.type ?? "") }
   func editPoints(_ n: Node) {
-    endTrial(); guard let g = engine, let p = n.parent, !isReplacing() else { return }; if n.insideInstance { say(Refusal("Shapes in a component copy can't be changed yet")); return }
+    endTrial(); guard let g = engine, let p = n.parent else { return }; if n.insideInstance { say(Refusal("Shapes in a component copy can't be changed yet")); return }
     if let o = g.scene.obstacle(n) ?? (g.scene.isRough(n) ? .rough : nil) { say(o); return }; leavePoints(); canvas.select([n]); canvas.texting = true; points = PointEditor(self, n, in: p, .move); tool(); fill(n) }
   func leavePoints() { guard let p = points else { return }; points = nil; p.close(); canvas.texting = false; if canvas.shape == "PEN" || canvas.shape == "PENCIL" { tool() }; fill(canvas.selected) }
   /// The pen and the pencil work in the shape that is open, or start a new one.
   func toolChanged(_ s: String?, hand: Bool) {
     let t: PointEditor.Tool? = s == "PEN" ? .pen : s == "PENCIL" ? .pencil : nil
-    if let t { guard let page = canvas.page, !isReplacing() else { return }
+    if let t { guard let page = canvas.page else { return }
       if let p = points { p.tool = t } else { let c = canvas.selected.flatMap { n in n.hasChildren && ["FRAME", "SECTION"].contains(n.p.type ?? "") && engine?.scene.obstacle(into: n) == nil ? n : n.parent } ?? page, home = !c.insideInstance && ["FRAME", "SECTION", "CANVAS", "SYMBOL"].contains(c.p.type ?? "") && !c.arranges ? c : page; canvas.select([]); canvas.texting = true; points = PointEditor(self, nil, in: home, t); fill(nil) }
     } else if let p = points, !hand { if s != nil || p.node == nil { leavePoints() } else { p.tool = .move } } }
 }
