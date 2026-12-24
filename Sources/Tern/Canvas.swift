@@ -9,7 +9,7 @@ final class Canvas: NSView {
   var engine: Engine?, page: Node?
   var origin = CGPoint.zero, zoom: CGFloat = 1      // page point at top-left, view points per page unit
   /// The layer picked last. Setting it selects that layer alone; `select` picks several.
-  var selected: Node? { didSet { if !choosing { selection = selected.map { [$0] } ?? [] }; drawSelection(); measure(false) } }
+  var selected: Node? { didSet { if !choosing { selection = selected.map { [$0] } ?? [] }; names.update(); drawSelection(); measure(false) } }
   /// Every selected layer. `selected` is the last one.
   private(set) var selection: [Node] = []; private var choosing = false
   func select(_ l: [Node]) { choosing = true; selection = l; selected = l.last; choosing = false }
@@ -183,9 +183,13 @@ final class Canvas: NSView {
     trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas()
   }
   override func resetCursorRects() { if hand { addCursorRect(bounds, cursor: .openHand) } else if shape != nil { addCursorRect(bounds, cursor: .crosshair) } }
+  /// Lines over the design are lighter on a dark page.
+  func tone(dark: Bool) {
+    let c = dark ? UI.c(44, 164, 130) : Look.mark; guard outline.strokeColor != c.cgColor else { return }
+    CATransaction.begin(); CATransaction.setDisableActions(true); outline.strokeColor = c.cgColor; handle.strokeColor = c.cgColor; hoverLine.strokeColor = c.withAlphaComponent(dark ? 0.9 : 0.65).cgColor; CATransaction.commit() }
   func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
   func hover(_ n: Node?) {
-    hovered = n; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    let new = n !== hovered; hovered = n; if new { names.update() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     hoverLine.path = n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
   }
   override func mouseMoved(with e: NSEvent) {
@@ -211,7 +215,7 @@ final class Canvas: NSView {
       let s = screen(CGRect(x: x0, y: y0, width: 0, height: 0)).origin, e = screen(CGRect(x: x1, y: y1, width: 0, height: 0)).origin; p.move(to: s); p.addLine(to: e); distances.append(d)
       let t = gapText[k], w = CGFloat("\(d)".count) * 7 + 10; k += 1
       t.string = "\(d)"; t.font = NSFont.systemFont(ofSize: 11, weight: .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
-      t.frame = CGRect(x: (s.x + e.x) / 2 - w / 2, y: (s.y + e.y) / 2 - 8, width: w, height: 16)
+      t.frame = CGRect(x: ((s.x + e.x) / 2 - w / 2).rounded(), y: ((s.y + e.y) / 2 - 8).rounded(), width: w, height: 16)
     }
     let inside = b.contains(a) || a.contains(b), midY = inside ? a.intersection(b).midY : max(a.minY, b.minY) < min(a.maxY, b.maxY) ? (max(a.minY, b.minY) + min(a.maxY, b.maxY)) / 2 : a.midY
     let midX = inside ? a.intersection(b).midX : max(a.minX, b.minX) < min(a.maxX, b.maxX) ? (max(a.minX, b.minX) + min(a.maxX, b.maxX)) / 2 : a.midX
@@ -240,12 +244,32 @@ final class Canvas: NSView {
     if selection.count > 1 { for n in selection { lines.addRect(screen(Arranger.fit(n.pageFrame, from: whole, to: f))) } }
     outline.path = lines
     let size = "\(Field.text(Double(f.width))) × \(Field.text(Double(f.height)))", bw = CGFloat(size.count) * 6.6 + 12
-    badge.string = size; badge.isHidden = arranger.moving; badge.frame = CGRect(x: r.midX - bw / 2, y: r.maxY + 7, width: bw, height: 17)
-let knobs = CGMutablePath()
-    if selection.allSatisfy(canPull) { for k in Self.grips where (k.x != 0.5 || r.width > 30) && (k.y != 0.5 || r.height > 30) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
+    badge.string = size; badge.isHidden = arranger.moving; badge.frame = badgePlace(r, bw)
+    let knobs = CGMutablePath()
+    if selection.allSatisfy(canPull) { for k in grips(r) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
     handle.path = knobs
   }
-static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
+  /// The size stands below the selection, or at the bottom of the view when the selection goes on below that, always under the part in view.
+  private func badgePlace(_ r: CGRect, _ w: CGFloat) -> CGRect {
+    let v = r.insetBy(dx: -1, dy: -1).intersection(bounds), low = bounds.maxY - 24
+    guard !v.isNull else { return CGRect(x: (r.midX - w / 2).rounded(), y: (r.maxY + 7).rounded(), width: w.rounded(), height: 17) }
+    return CGRect(x: min(max(v.midX - w / 2, 24), max(24, bounds.maxX - w - 4)).rounded(), y: (r.minY < low ? min(r.maxY + 7, low) : r.maxY + 7).rounded(), width: w.rounded(), height: 17)
+  }
+  /// The squares there is room for around a box on screen. On something tiny one is left, so the rest of it can be taken hold of.
+  func grips(_ r: CGRect) -> [CGPoint] {
+    let flat = r.height < 14, thin = r.width < 14
+    if flat, thin { return [CGPoint(x: 1, y: 1)] }
+    if flat { return [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)] + (r.width > 30 ? [CGPoint(x: 0.5, y: 1)] : []) }
+    if thin { return [CGPoint(x: 0.5, y: 0), CGPoint(x: 0.5, y: 1)] + (r.height > 30 ? [CGPoint(x: 1, y: 0.5)] : []) }
+    return Self.grips.filter { ($0.x != 0.5 || r.width > 30) && ($0.y != 0.5 || r.height > 30) }
+  }
+  /// The square under a point of the page. Inside something small only a press right on it counts, or it could never be moved.
+  func grip(at p: CGPoint) -> CGPoint? {
+    guard let f = selectionFrame else { return nil }; let r = screen(f), q = screen(CGRect(origin: p, size: .zero)).origin
+    let reach: CGFloat = min(r.width, r.height) < 24 && r.contains(q) ? 3.5 : 8
+    return grips(r).map { ($0, hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y)) }.filter { $0.1 < reach }.min { $0.1 < $1.1 }?.0
+  }
+  static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Frames arranged in a grid keep their size, since Tern can't redo a grid.
   func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
