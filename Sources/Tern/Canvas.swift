@@ -100,8 +100,10 @@ final class Canvas: NSView {
   private func size(_ level: Int) -> CGFloat { CanvasLevel.size(level) }
   private func rect(_ k: Key) -> CGRect { let s = size(k.level); return CGRect(x: CGFloat(k.x) * s, y: CGFloat(k.y) * s, width: s, height: s) }
 
+  /// The view or something in it changed.
+  var onMove: () -> Void = {}
   func refresh() {
-    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
+    onMove(); CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
     let back = window?.backingScaleFactor ?? 2, level = CanvasLevel.level(zoom * back), s = size(level), v = visiblePage
     world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
     world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update(); covers.forEach(follow)
@@ -173,6 +175,9 @@ final class Canvas: NSView {
   }
   /// Lets go of the squares that are not in view.
   func ease() { for k in Array(tiles.keys) where !needed.contains(k) { tiles[k]?.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) } }
+  /// Only so many stay, the nearest to the view.
+  func ease(leaving n: Int) { guard tiles.count > n else { return }; let v = visiblePage, c = CGPoint(x: v.midX, y: v.midY)
+    for k in tiles.keys.filter({ !needed.contains($0) }).map({ k in (k, { let r = rect(k); return hypot(r.midX - c.x, r.midY - c.y) }()) }).sorted(by: { $0.1 > $1.1 }).prefix(tiles.count - n).map(\.0) { tiles[k]?.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) } }
   func keep() -> Kept? {
     var out: [Key: Any] = [:]; for (k, l) in tiles where rect(k).intersects(visiblePage) && !stale.contains(k) { if let c = l.contents { out[k] = c } }
     return out.isEmpty ? nil : Kept(out, self) }

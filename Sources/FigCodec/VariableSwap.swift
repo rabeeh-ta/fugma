@@ -82,7 +82,8 @@ public final class VariableSwap: @unchecked Sendable {
     let f = try scene.fields("Effect", d); guard let t = try pair(f["colorVar"], w, back, l) else { return nil }; var one: CGFloat = 1; let c = Modes.mix(try tone(f["color"]), t.was, t.now, &one); return try scene.rewrite("Effect", d, ["color": encoded(c[0], c[1], c[2], c[3])]) }
 
   /// What is said about it afterwards. Reads the file once more, without the document.
-  public func tell(before: UseTally) { for g in match.pairs.keys { uses += before[g] }; let all = before.ofSet(match.from); left = all; for g in match.pairs.keys { left.add(before[g], -1) } }
+  /// The records also go where they take no memory.
+  public func tell(before: UseTally) { made = Packing.packed(made); for g in match.pairs.keys { uses += before[g] }; let all = before.ofSet(match.from); left = all; for g in match.pairs.keys { left.add(before[g], -1) } }
   /// The file is still the one this was worked out for.
   func fits(_ s: Scene) -> Bool { s === scene && s.doc.edits.count == stamp }
   fileprivate func keep(_ s: Step) throws { if !numbers.isEmpty { try scene.modes.keep(Dictionary(numbers.map { ($0.to, $0.was) }, uniquingKeysWith: { a, _ in a }), s); scene.modes.start() } }
