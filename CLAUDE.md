@@ -49,5 +49,9 @@ Apple silicon, macOS 15, Command Line Tools with Swift 6.1 (no Xcode needed), `b
 
 ## Git and publishing
 - The repository is public. Never put names, texts, pictures or paths from private designs into source, tests, notes or commit messages, and no private email address.
-- A version goes out when a tag `vX.Y` is pushed: `.github/workflows/release.yml` builds, signs and publishes `Fugma.dmg`. The app updates itself from the latest release.
-- **Signing:** all builds use one key, "Fugma Self-Signed". It is not in git and must never be. The owner has it. Never make a second one with `release/make-key.sh`: installed apps would refuse the update and macOS would ask for permissions again. Without the key everything builds and runs, signed for that Mac only.
+- **Every push to `main`** is built by GitHub (`.github/workflows/build.yml`) to see that it still compiles. It publishes nothing. If that check says "cancelled" with no steps, GitHub had no Mac free: run it again.
+- **A new version** goes to everyone, because installed apps update themselves from the latest release. So only when the owner says so, with all tests passed and a round by hand:
+  1. Set the same version in `build-app.sh` (`CFBundleShortVersionString`) and in the first line of `release/notes.md` (`# Fugma 0.4`), and write what is new under it.
+  2. Commit, push `main`, then push the tag: `git tag v0.4 && git push origin v0.4`.
+  3. GitHub builds, signs, checks the signature and publishes `Fugma.dmg` (`release.yml`, about 12 minutes).
+- **Signing:** all versions use one key, "Fugma Self-Signed". GitHub has it as a secret (environment `release`, only for `v*` tags), so nobody needs it on their own Mac. Never make a second one with `release/make-key.sh`: installed apps would refuse the update. A build on your own Mac is signed for that Mac only, can't update itself, and macOS may ask for its permissions again after each build. That is fine for testing.
