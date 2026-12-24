@@ -34,6 +34,8 @@ public final class Step {
   var seats: [ObjectIdentifier: (node: Node, index: Int, slotted: Int, inside: Bool)] = [:]
   /// In a very large change the layers themselves are let go of while it is still going on. The records stay, and they are what undo needs.
   func shed() -> Any { let all = (props, lists, hosts, seats); props = [:]; seats = [:]; lists = [:]; hosts = [:]; snug = []; return all }
+  /// Frames that arrange their layers and got a new one. They are put in order when the step is done.
+  var arriving: [Node] = []
   func loosen() {
     guard !isLoose else { return }; isLoose = true; props = [:]; seats = [:]; tops = []; lists = [:]; hosts = [:]; snug = []; kept = []
     paths = ((picks.before ?? []).map(\.path), (picks.after ?? []).map(\.path)); picks = (nil, nil)
@@ -282,7 +284,7 @@ extension Scene {
     for p in unique(l.compactMap(\.parent)) { let gone = Set(l.map(\.index)); p.children = p.children.filter { !gone.contains($0.index) } }
     if !mains.isEmpty { for p in unique(l.compactMap(\.parent)) where !isGone(p.index) && p.p.type == "FRAME" { if try isSet(p.index) { try thinned(p, s) } } }
   }
-  private func unique(_ l: [Node]) -> [Node] { var seen = Set<ObjectIdentifier>(); return l.filter { seen.insert(ObjectIdentifier($0)).inserted } }
+  func unique(_ l: [Node]) -> [Node] { var seen = Set<ObjectIdentifier>(); return l.filter { seen.insert(ObjectIdentifier($0)).inserted } }
 
   /// Copies layers in front of the ones they came from. Returns the copies, back to front.
   public func duplicate(_ nodes: [Node], by d: CGPoint) throws -> (Step, [Node]) {

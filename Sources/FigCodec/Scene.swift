@@ -723,7 +723,8 @@ public final class Scene {
       if let s = slot, open.contains(s) { return node }
       let mine = slot != nil && scopes.last?.own?[slotDef]?.guid == slot
       if mine, let s = slot { node.slotted = byGUID[s] ?? -1; holders[s] = scopes[base].host }
-      if let s = slot { let was = scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: was.assigns, inside: grown, outside: grown, open: open + [s], free: mine)) }
+      // What was put in a slot may well be a copy of the same component. Only contents that hold themselves would never end.
+      if let s = slot { let open = open.filter { g in byGUID[g].map { kind($0) } != "SYMBOL" }, was = scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: was.assigns, inside: grown, outside: grown, open: open + [s], free: mine)) }
       let ids = kids[slot ?? guid(of: i)] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { let scopes = scopes, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], scopes, depth + 1, stage) } }) }
     }

@@ -46,6 +46,10 @@ func nestTest(_ dir: URL) throws -> Bool {
     // The component changes: copies keep their own padding and take the rest.
     if deep == 2 { let c = try copy(2400); _ = try s.change([(c, [.flow(.pads([40, 40, 40, 40]))])]); let x = try s.change([(main, [.flow(.pads([5, 5, 5, 5]))])]); check("own padding stays when the component's changes", c.pads == [40, 40, 40, 40] && abs(wide(c) - wide(c.children[0]) - 80) < 0.02, look(c)); try written("own padding, component changed", c); _ = s.revert(x, g.archive); try written("own padding, component back", c) }
     inner = try copy(3000) }
+  // Something drawn into a frame that arranges its layers takes its place there.
+  do { var x: Node!, y: Node!; _ = try s.recorded { x = try s.create("ROUNDED_RECTANGLE", name: "One", in: p, frame: CGRect(x: 0, y: 9000, width: 40, height: 40)) }; let f = try s.autoLayout([x]).1, was = look(f)
+    let st = try s.recorded { y = try s.create("ROUNDED_RECTANGLE", name: "Two", in: f, frame: CGRect(x: 5, y: 5, width: 30, height: 60)) }; check("drawn into a frame: in order", s.arranges(f) && high(f) + wide(f) > 60 + 30 + 40, look(f)); try written("drawn into a frame", f); check("drawn into a frame: apart", !x.pageFrame.intersects(y.pageFrame), look(f))
+    let b = s.revert(st, g.archive); check("drawn into a frame: undone", look(f) == was); _ = s.revert(b, g.archive); _ = try s.recorded { _ = try s.createText(m, in: f, at: .zero) }; check("typed into a frame: in order", s.arranges(f) && f.children.count == 3, look(f)); try written("typed into a frame", f); ends.append((f.index, look(f))) }
   try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }
   for (i, l) in ends { guard let q = try e.scene.lookUp(s.id(try s.layer(i)))?.node else { check("still there", false); continue }; let now = look(q); check("the same after opening", now == look(try s.layer(i)) && now == l, now + "---\n" + l) }
   print(bad == 0 ? "PASS" : "FAIL", "checks passed:", ok, "failed:", bad); return bad == 0
@@ -53,7 +57,7 @@ func nestTest(_ dir: URL) throws -> Bool {
 
 /// figtool file nestbig : typing in real copies inside copies. Frames that were in order must be in order afterwards, by the file's own rules, and undoing brings every byte back. Only numbers are told.
 func nestBig(_ from: URL) throws {
-  let g = try Engine(from), s = g.scene, start = Date(); defer { g.stop() }; var tried = 0, right = 0, grew = 0, whole = 0, undone = 0, closed = 0, levels: [Int: Int] = [:], wrong: [String] = [], kinds: [String: Int] = [:], slow = 0.0
+  let g = try Engine(from), s = g.scene, start = Date(); defer { g.stop() }; var tried = 0, right = 0, grew = 0, whole = 0, undone = 0, closed = 0, levels: [Int: Int] = [:], wrong: [String] = [], kinds: [String: Int] = [:], tiny = 0, far: CGFloat = 0, slow = 0.0
   func flat(_ n: Node) -> [Node] { [n] + n.children.flatMap(flat) }
   for k in s.pages.indices where Date().timeIntervalSince(start) < 85 { try autoreleasepool {
     let page = try s.page(k); s.shown = page; var here = 0, hosts: [Node] = []
@@ -71,11 +75,14 @@ func nestBig(_ from: URL) throws {
       let off = Swift.zip(path, order).filter { $1 && !Solver.agrees($0) }.count; if off == 0 { right += 1 } else { wrong.append("\(s.id(h)) \(off) of \(path.count)") }
       if (t.p.size?.width ?? 0) > tw + 20 { grew += 1 }; if order.allSatisfy({ $0 }), Swift.zip(path, sizes).contains(where: { ($0.p.size?.width ?? 0) > $1.width + 1 }) || path.first?.sizing(0) != .hug { whole += 1 }
       // Where the window and a fresh read of the design don't agree, what the file said before tells which one is right for layers that had no reason to change.
+      func parts(_ n: Node) -> [CGFloat] { let z = n.p.size ?? .zero, t = n.p.transform ?? .identity; return [z.width, z.height, t.a, t.b, t.c, t.d, t.tx, t.ty] }
       let now = flat(h), fresh = flat(try s.layer(h.index)); if now.count != fresh.count { wrong.append("\(s.id(h)) other layers: shown \(now.count), read \(fresh.count)"); kinds["other layers", default: 0] += 1 }
       else { let mine = Set(path.map(ObjectIdentifier.init) + [ObjectIdentifier(t)]); var told = false
+        for (a, b) in Swift.zip(now, fresh) { let d = Swift.zip(parts(a), parts(b)).map { abs($0 - $1) }.max()!; if d > 0 { tiny += 1; far = max(far, d) } }
         for (q, (a, b)) in Swift.zip(now, fresh).enumerated() where say(a) != say(b) { let w = was.count == now.count ? was[q] : "?", seated = a.parent.map { p in mine.contains(ObjectIdentifier(p)) } == true
           let kind = "\(a.p.type ?? "") \(mine.contains(ObjectIdentifier(a)) ? "around the text" : seated ? "beside it" : "elsewhere"), \(say(a) == w ? "shown as before, read changed" : say(b) == w ? "read as before, shown changed" : "both changed")\(a.p.visible == false ? ", hidden" : "")"
           kinds[kind, default: 0] += 1; if !told { told = true; wrong.append("\(s.id(h)) #\(q) of \(now.count) \(kind)\n   before \(w)\n   shown  \(say(a))\n   read   \(say(b))") } } }
       _ = s.revert(st, g.archive); if s.doc.edits.filter({ !$0.value.isEmpty }) == bytes.filter({ !$0.value.isEmpty }), Swift.zip(path, sizes).allSatisfy({ $0.p.size == $1 }) { undone += 1 } else { wrong.append("\(s.id(h)) undo") } } } } }
   print("changed", tried, "texts, copies deep:", levels.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }, "text got wider", grew, "frames in order", right, "frame around it took part", whole, "undone", undone, "not possible", closed, String(format: "slowest %.0f ms", slow))
+  print("layers whose numbers differ at all between window and design:", tiny, "by at most", far)
   for (k, n) in kinds.sorted(by: { $0.value > $1.value }) { print("  ", n, k) }; print(wrong.isEmpty ? "PASS" : "FAIL"); wrong.prefix(8).forEach { print($0) } }
