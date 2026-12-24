@@ -53,14 +53,15 @@ final class Safety {
   }
   enum Choice { case keep, stay, export, delete }
   /// What to do with changes that are not exported, before closing one design or quitting with several.
-  static func ask(_ l: [String], quit: Bool, own: Bool = false) -> Choice {
-    if Driver.hidden { Driver.asked += 1; return .stay }     // nobody is there to answer
-    let a = NSAlert(), one = l.count == 1; a.messageText = one ? "“\(l[0])” has changes you haven’t \(own ? "saved" : "exported")" : "\(l.count) designs have changes you haven’t \(own ? "saved" : "exported")"
-    a.informativeText = (one ? "" : l.joined(separator: "\n") + "\n\n") + "\(appName) can save them and offer them when you open \(one ? "the design" : "them") again." + (own ? "" : " The original file is never changed.")
-    if own, one { a.informativeText = "Save them now, or \(appName) can offer them when you open the design again."; for (t, _) in [("Save", 0), ("Cancel", 1), ("Keep for Next Time", 2)] { a.addButton(withTitle: t) }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
-      switch a.ask().rawValue { case 1000: return .export; case 1002: return .keep; case 1003: return .delete; default: return .stay } }
-    a.addButton(withTitle: own ? "Keep for Next Time" : "Save for Next Time"); a.addButton(withTitle: "Cancel"); if !quit { a.addButton(withTitle: "Export…") }; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
-    switch a.ask() { case .alertFirstButtonReturn: return .keep; case .alertSecondButtonReturn: return .stay; case .alertThirdButtonReturn: return quit ? .delete : .export; case .init(rawValue: 1003): return .delete; default: return .stay }
+  static func ask(_ names: [String], quit: Bool, own: Bool = false) -> Choice {
+    let a = NSAlert(), one = names.count == 1; a.messageText = one ? "“\(names[0])” has changes you haven’t \(own ? "saved" : "exported")" : "\(names.count) designs have changes you haven’t \(own ? "saved" : "exported")"
+    a.informativeText = (one ? "" : names.joined(separator: "\n") + "\n\n") + "\(appName) can keep them and offer them when you open \(one ? "the design" : "them") again." + (own ? "" : " The original file is never changed.")
+    if own, one { a.informativeText = "Save them now, or \(appName) can offer them when you open the design again."; }
+    // Several at once can't all be exported from here, one can.
+    let l: [(String, Choice)] = own && one ? [("Save", .export), ("Cancel", .stay), ("Keep for Next Time", .keep), ("Delete Changes", .delete)]
+      : [("Keep for Next Time", .keep), ("Cancel", .stay)] + (one ? [("Export…", .export)] : []) + [("Delete Changes", .delete)]
+    for (t, c) in l { a.addButton(withTitle: t).hasDestructiveAction = c == .delete }
+    let i = a.ask().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue; return l.indices.contains(i) ? l[i].1 : .stay
   }
   static func sayNotKept(_ name: String) { let a = NSAlert(); a.messageText = "The changes to “\(name)” couldn’t be saved"; a.informativeText = "It is still open and nothing is lost. Export it to keep your changes."; a.ask() }
 
@@ -77,7 +78,7 @@ final class Safety {
     let when = RelativeDateTimeFormatter().localizedString(for: min(f.date, Date()), relativeTo: Date()), many = f.layers == 1 ? "1 layer" : "\(f.layers) layers", a = NSAlert()
     if f.fits || f.follows {
       a.messageText = "Bring back your changes to “\(s.title)”?"; a.informativeText = (f.kept ? "You saved them for next time." : "\(appName) closed before they were \(s.own ? "saved" : "exported").") + " The last change was \(when)" + (f.follows ? "." : ", and \(many) changed.")
-      a.addButton(withTitle: "Bring Back"); a.addButton(withTitle: "Not Now"); a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
+      a.addButton(withTitle: "Bring Back"); a.addButton(withTitle: "Not Now").keyEquivalent = "\u{1b}"; a.addButton(withTitle: "Delete Changes").hasDestructiveAction = true
       switch a.ask() { case .alertFirstButtonReturn: if f.follows, let u = f.original { earlier(u, f, s, g) } else { restore(f, s, g) }; case .alertThirdButtonReturn: drop(f); default: later.insert(f.file) }; return }
     a.messageText = "“\(s.title)” is a different version now"; let old = f.original
     a.informativeText = "You changed \(many) \(when), but the file has been replaced since. Your changes don’t fit the new version, so \(appName) has left it as it is." + (old == nil ? "\n\nThey are kept in case the earlier version comes back." : "\n\nThe version you worked on is still here, and you can open it with your changes.")

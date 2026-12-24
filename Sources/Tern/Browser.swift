@@ -176,7 +176,7 @@ final class Browser: NSObject {
       if s !== session { activate(i) }     // show what this is about
       switch Safety.ask([s.title], quit: false, own: s.own) {
       case .stay: return
-      case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.export() }; return
+      case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.exportFile { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } }; return
       case .delete: break
       case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return } }
     }
@@ -200,7 +200,7 @@ final class Browser: NSObject {
       switch Safety.ask(list.map(\.title), quit: true, own: list.allSatisfy(\.own)) {
       case .delete: break
       case .keep: for s in list { if !editor.safety.keep(s) { show(s); Safety.sayNotKept(s.title); return false } }
-      case .export: show(list[0]); editor.save { NSApp.terminate(nil) }; return false
+      case .export: show(list[0]); let go = { NSApp.terminate(nil) }; if list[0].own { editor.save(then: go) } else { editor.exportFile(then: go) }; return false
       default: if !list.contains(where: { $0 === session }) { show(list[0]) }; return false } }
     sessions.forEach(editor.safety.forget); sessions.map(\.url).forEach(editor.safety.dropDraft); editor.safety.finish(); Self.saver.sync {}; return true
   }
