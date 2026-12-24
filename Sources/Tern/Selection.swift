@@ -210,20 +210,20 @@ extension Editor {
 
   func fillMany() {
     let l = picked; guard let g = engine else { return }
-    kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { $0.isLoose }, loose = own && l.allSatisfy { g.scene.hindrance($0) == nil && !g.scene.seated($0) }
-    fields["Name"]!.isHidden = true; eye.isEnabled = true; eye.isOn = l.contains { $0.p.visible != false }
-    note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component copy. Their place and size come from the component."; note.isHidden = loose
-    hands.showGaps(loose); aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
+    kind.stringValue = "\(l.count) selected"; let own = l.allSatisfy { $0.isLoose }, loose = own && l.allSatisfy { g.scene.hindrance($0) == nil && !g.scene.seated($0) }
+    showEye(l.contains { $0.p.visible != false })
+    note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of an instance. Their position and size come from the main component."; note.isHidden = loose
+    hands.showGaps(loose); aligns.isHidden = !loose; spaces.isHidden = !loose; inspector.show(l, radius: boxes)
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
     let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize)
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
     set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
     panel { [self] in
-      extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
-      guard l.allSatisfy({ $0.p.type != "SECTION" }) else { helpers.panel(l); return }
-      showTexts(l); scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); showCombine(); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs() }
+      clearPanel(); showStyles(l)
+      guard l.allSatisfy({ $0.p.type != "SECTION" }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }
+      showTexts(l); inspector.arrange(l, size: textPanel?.box); scaler.show(); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+      effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" }) \($0.colorLink ?? 0) \($0.pattern.map { "\($0.source) \($0.kind) \($0.gap) \($0.across) \($0.down)" } ?? "") \($0.scale)" }.joined(separator: "|") }
@@ -231,22 +231,22 @@ extension Editor {
     let plus = Button("", icon: "plus", .ghost, help: same ? "Add " + title.lowercased() : "Replace with one " + title.lowercased()) { [weak self] in
       self?.change { n in same ? [.paint(list, .add)] : ((list == .fills ? n.p.fills : n.p.strokes) ?? []).indices.reversed().map { .paint(list, .remove($0)) } + [.paint(list, .add)] } }
     var rows: [NSView] = []
-    if same { rows = styleRow(l, list).map { [$0] } ?? ps.enumerated().reversed().map { paintRow(first, list, $0, $1) } }
-    else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
+    if same { rows = styleRow(l, list) ?? ps.enumerated().reversed().map { paintRow(first, list, $0, $1) } }
+    else { let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows = [t] }
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
-      rows += widthRows(l); rows += strokeRows(l)
+      rows += strokeGroup(l, strokeRows(l))
     }
-    let g = Group(title, rows, accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
+    let g = Group(title, rows, accessory: styling(list == .fills ? .fill : .stroke, plus)); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
   }
   /// Turns off what the frame around a single layer decides.
   func limit(_ n: Node) {
-    fields["Name"]!.isHidden = false; spaces.isHidden = true; hands.showGaps(false)
+    fields["Name"]!.isHidden = true; spaces.isHidden = true; hands.showGaps(false)
     guard n.isLoose, let g = engine else { return }
     if g.scene.hindrance(n) == nil, g.scene.seated(n) {
       for k in ["X", "Y"] { fields[k]!.isEnabled = false }; aligns.isHidden = true; note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }
     guard let o = g.scene.hindrance(n) else { return }
     for k in ["X", "Y", "Width", "Height", "Rotation"] { fields[k]!.isEnabled = false }; aligns.isHidden = true
-    note.isHidden = false; note.stringValue = o == .combined ? "Part of a combined shape, so it can't be moved yet." : "Its position is set by the frame around it, so it can't be moved by hand."
+    note.isHidden = false; note.stringValue = o == .combined ? "Part of a boolean group, so it can't be moved yet." : "Its position is set by the frame around it, so it can't be moved by hand."
   }
 }
 

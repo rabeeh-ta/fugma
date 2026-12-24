@@ -15,7 +15,7 @@ extension Scene {
   public func scale(_ nodes: [Node], by k: CGFloat, about c: CGPoint) throws -> (Step, [Node]) {
     let l = tops(nodes); guard !l.isEmpty else { throw Refusal(message: "Select the layers to scale") }
     guard k.isFinite, k > 0.0001, k < 10_000 else { throw Refusal(message: "That is too small or too large") }
-    for n in l { if let o = unscalable(n) { throw o }; if holdsMain(n.index) { throw Refusal(message: "Main components can't be scaled yet. Scale a copy instead") } }
+    for n in l { if let o = unscalable(n) { throw o }; if holdsMain(n.index) { throw Refusal(message: "Main components can't be scaled yet. Scale an instance instead") } }
     var made: [Node] = []
     let s = try step { s in
       var parents: [Node] = []; for n in l { if let p = n.parent, !parents.contains(where: { $0 === p }) { parents.append(p) } }

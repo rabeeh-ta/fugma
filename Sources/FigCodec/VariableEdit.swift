@@ -88,7 +88,7 @@ extension Modes {
   /// The same for everything a value is worked out from.
   func allow(_ g: GUID, _ kind: Kind, _ v: Value) throws {
     if case .link(let to) = v { try allow(g, kind, to) }
-    if case .formula(let f) = v { if let t = f.tint { guard kind == .color else { throw Refusal(message: "Only a colour can have an opacity") }; try allow(g, .color, t.color); try allow(g, .number, t.percent) } else { for to in v.leads where leads(to, g) { throw Refusal(message: "That would go round in a circle") } } } }
+    if case .formula(let f) = v { if let t = f.tint { guard kind == .color else { throw Refusal(message: "Only a color can have an opacity") }; try allow(g, .color, t.color); try allow(g, .number, t.percent) } else { for to in v.leads where leads(to, g) { throw Refusal(message: "That would go round in a circle") } } } }
   /// Whether `to` can be followed by `g`. For lists of what to choose from.
   public func canFollow(_ g: GUID, _ to: GUID) -> Bool { guard let v = variable(g) else { return false }; return (try? allow(g, v.kind, to)) != nil }
 

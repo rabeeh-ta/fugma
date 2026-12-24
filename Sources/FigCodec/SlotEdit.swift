@@ -62,7 +62,7 @@ extension Scene {
       guard let p else { return }; try fillOne(p) } }
   private func fillOne(_ p: Node) throws {
     guard let s = making ?? recorder, let def = linked(p, "SLOT_CONTENT_ID"), let near = p.nearest, let host = p.outer else { throw Refusal.instance }
-    guard abs((near.p.factor ?? 1) - 1) < 1e-4, abs((host.p.factor ?? 1) - 1) < 1e-4 else { throw Refusal(message: "Slots in a scaled copy can't be filled yet") }
+    guard abs((near.p.factor ?? 1) - 1) < 1e-4, abs((host.p.factor ?? 1) - 1) < 1e-4 else { throw Refusal(message: "Slots in a scaled instance can't be filled yet") }
     note(p, s); note(seat: p, s); note(list: p, s)
     let away = try attic(s), key = newOrders(inRecord: away, 1)[0], b = try baked(p, into: away, key, s)
     listRecords(b.made); for (n, i) in b.new { note(n, s); note(seat: n, s) }; for (n, i) in b.new { n.index = i; n.insideInstance = false }; p.slotted = b.made[0]
@@ -77,7 +77,7 @@ extension Scene {
     try assign(near, def, raw: try rewrite("ComponentPropAssignment", Data([0]), ["defID": encoded(guid: def), "value": Data([0]), "varValue": v])) }
   /// The slot of a copy shows what its component has there again.
   public func resetSlot(_ p: Node) throws -> Step {
-    guard p.insideInstance, p.isSlot, let def = linked(p, "SLOT_CONTENT_ID"), let near = p.nearest, let host = p.outer else { throw Refusal(message: "Select a slot in a copy") }
+    guard p.insideInstance, p.isSlot, let def = linked(p, "SLOT_CONTENT_ID"), let near = p.nearest, let host = p.outer else { throw Refusal(message: "Select a slot in an instance") }
     return try step { s in watch([p], s); note(p, s); let old = p.slotted
       try assignSlot(near, def, nil); if old >= 0 { let all = family(old); for i in all { note(i, s) }; unlist([old]); for i in all { doc.edits[i] = Data(); cache[i] = nil; tables[i] = nil } }
       try renew(host); try refit([p], s) } }

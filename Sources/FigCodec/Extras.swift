@@ -309,8 +309,8 @@ extension Scene {
 
   /// Why the grids of a layer can't be changed, or nil.
   public func gridRefusal(_ n: Node) -> String? {
-    if n.insideInstance || n.p.type == "INSTANCE" { return "This is a component copy. Change the grid on the component itself" }
-    return ["FRAME", "SYMBOL"].contains(n.p.type ?? "") && !n.isGroup ? nil : "Only frames can have a layout grid" }
+    if n.insideInstance || n.p.type == "INSTANCE" { return "This is an instance. Change the guides on the component itself" }
+    return ["FRAME", "SYMBOL"].contains(n.p.type ?? "") && !n.isGroup ? nil : "Only frames can have a layout guide" }
   public func change(grids n: Node, _ c: GridChange) throws -> Step {
     if let r = gridRefusal(n) { throw Refusal(message: r) }
     return try step { s in
@@ -322,7 +322,7 @@ extension Scene {
       case .set(let i, let g): try free(); try at(i, l); let d = try written(g, over: l[i]); if d == l[i], style == nil { return }; l[i] = d
       case .remove(let i): try free(); try at(i, l); l.remove(at: i)
       case .detach: try free()
-      case .follow(let g): guard let i = position(g), kind(i) != "CANVAS" else { throw Refusal(message: "That shared grid isn't there any more") }
+      case .follow(let g): guard let i = position(g), kind(i) != "CANVAS" else { throw Refusal(message: "That guide style isn't there any more") }
         l = try items("LayoutGrid", own(i)["layoutGrids"]); ch["styleIdForGrid"] = try rewrite("StyleId", Data([0]), ["guid": encoded(guid: g)]) }
       ch["layoutGrids"] = .some(l.isEmpty ? nil : encoded(list: l)); note(n, s); try patch(n.index, ch) }
   }
@@ -338,7 +338,7 @@ extension Scene {
       note(i, s); try patch(i, ["guides": encoded(list: l)]) }
   }
   /// Why a layer can't have notes, or nil.
-  public func noteRefusal(_ n: Node) -> String? { n.insideInstance ? "Notes go on the copy itself, or on the component" : n.p.type == "CANVAS" ? "Notes go on layers" : nil }
+  public func noteRefusal(_ n: Node) -> String? { n.insideInstance ? "Annotations go on the instance itself, or on the main component" : n.p.type == "CANVAS" ? "Annotations go on layers" : nil }
   public func change(notes n: Node, _ c: NoteChange) throws -> Step {
     if let r = noteRefusal(n) { throw Refusal(message: r) }
     return try step { s in

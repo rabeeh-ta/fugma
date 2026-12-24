@@ -174,14 +174,14 @@ extension Scene {
     return sized ? out + [.resize(z)] : out }
 
   // MARK: Colours
-  private func tone(_ g: GUID, _ n: Node) throws -> [CGFloat] { guard case .color(let c)? = modes.worth(g, at: n) else { throw Refusal(message: "That variable holds no colour") }; return c.count > 3 ? c : c + [1] }
+  private func tone(_ g: GUID, _ n: Node) throws -> [CGFloat] { guard case .color(let c)? = modes.worth(g, at: n) else { throw Refusal(message: "That variable holds no color") }; return c.count > 3 ? c : c + [1] }
   /// The fields of a solid paint that follows a variable. Its see-through part goes in the paint's opacity, as real files have it.
   func tinted(_ g: GUID?, _ shown: Paint, _ n: Node) throws -> [String: Data?] {
-    guard shown.type == 0 else { throw Refusal(message: "Only a plain colour can follow a variable") }; let c = try g.map { try tone($0, n) } ?? shown.color
+    guard shown.type == 0 else { throw Refusal(message: "Only a plain color can follow a variable") }; let c = try g.map { try tone($0, n) } ?? shown.color
     return ["color": encoded(c[0], c[1], c[2], g == nil ? shown.color[3] : 1), "opacity": encoded(g == nil ? shown.opacity : c[3]), "colorVar": try g.map { try follows($0, "COLOR") }, "authoredColor": nil] }
   /// The same for one colour along a gradient.
   func tinted(stop k: Int, _ g: GUID?, _ raw: Data, _ shown: Paint, _ n: Node) throws -> [String: Data?] {
-    guard shown.stops.indices.contains(k) else { throw Refusal(message: "That colour isn't there any more") }; var stops = shown.stops
+    guard shown.stops.indices.contains(k) else { throw Refusal(message: "That color isn't there any more") }; var stops = shown.stops
     if let g { stops[k].0 = try tone(g, n) }
     let old = try fields("Paint", raw)["stopsVar"].map { try items("ColorStopVar", $0) } ?? [], same = old.count == stops.count
     let list = try stops.enumerated().map { i, s in let c = s.0.count > 3 ? s.0 : s.0 + [1]; var ch: [String: Data?] = ["color": encoded(c[0], c[1], c[2], c[3]), "position": encoded(s.1)]
@@ -190,7 +190,7 @@ extension Scene {
     return ["stops": encoded(stops.count) + stops.reduce(into: Data()) { let c = $1.0.count > 3 ? $1.0 : $1.0 + [1]; $0.append(encoded(c[0], c[1], c[2], c[3], $1.1)) }, "stopsVar": encoded(list: list), "authoredStops": nil, "gradientVar": nil] }
   /// And for a shadow, whose colour keeps its see-through part to itself.
   func tinted(shadow e: Effect, _ g: GUID?, _ n: Node) throws -> [String: Data?] {
-    guard e.type < 2 else { throw Refusal(message: "Only a shadow has a colour") }; let c = try g.map { try tone($0, n) } ?? e.color
+    guard e.type < 2 else { throw Refusal(message: "Only a shadow has a color") }; let c = try g.map { try tone($0, n) } ?? e.color
     return ["color": encoded(c[0], c[1], c[2], c[3]), "colorVar": try g.map { try follows($0, "COLOR") }, "authoredColor": nil] }
 }
 extension Effect { /// The variable its colour follows.

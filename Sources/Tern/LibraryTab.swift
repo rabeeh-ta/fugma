@@ -10,7 +10,7 @@ struct LibraryEntry {
   /// Styles go anywhere, variables where they are offered. The one that is there `now` stays in the list.
   func fits(_ use: String?, _ now: GUID?) -> Bool { isStyle || id == now || use.map(uses.contains) ?? true }
   func has(_ w: String) -> Bool { name.localizedCaseInsensitiveContains(w) || words.localizedCaseInsensitiveContains(w) || about?.source?.localizedCaseInsensitiveContains(w) == true }
-  var words: String { if let a = about { return a.brief }; return color.map { ColourCode.text($0.parts, $0.alphaComponent, .hex) } ?? (paint?.isGradient == true ? "Gradient" : style != nil ? "Picture" : "No colour") }
+  var words: String { if let a = about { return a.brief }; return color.map { ColourCode.text($0.parts, $0.alphaComponent, .hex) } ?? (paint?.isGradient == true ? "Gradient" : style != nil ? "Image" : "No color") }
   private static var last: [LibraryEntry] = []; private static weak var of: Engine?
   /// Reads them beside the window. What was read last is given at once, so the list never opens empty twice.
   static func read(_ e: Editor, _ at: Node?, styles: Bool, _ then: @escaping ([LibraryEntry]) -> Void) {
@@ -62,7 +62,7 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
     let only = sets.index == 0 ? nil : names[sets.index - 1], w = FileSearch.split(input.stringValue), l = all.filter { x in (only == nil || x.set == only) && w.allSatisfy(x.has) }
     lines = []; heads = [:]; var last: String?, parts: [(String, [LibraryEntry])] = []
     for x in l { let t = only == nil ? x.set + (x.folder.isEmpty ? "" : " · " + x.folder) : x.folder; if t != last { if !t.isEmpty { heads[lines.count] = t; lines.append(nil) }; parts.append((t, [])); last = t }; lines.append(x); parts[parts.count - 1].1.append(x) }
-    let tiles = Self.tiles; list.isHidden = tiles; slide.isHidden = !tiles; let none = !read && all.isEmpty ? "Reading the file…" : all.isEmpty ? others ? "Nothing is offered for this place. A variable’s details say where it is." : "No colour styles or variables yet. Make one with +." : "Nothing with that name."
+    let tiles = Self.tiles; list.isHidden = tiles; slide.isHidden = !tiles; let none = !read && all.isEmpty ? "Reading the file…" : all.isEmpty ? others ? "Nothing is offered for this place. A variable’s details say where it is." : "No color styles or variables yet. Make one with +." : "Nothing with that name."
     if tiles { grid.empty = none; grid.now = now; grid.parts = parts; grid.frame = NSRect(x: 0, y: 0, width: 254, height: max(grid.tall, 348)) }
     else { list.list.empty = none; list.list.set(lines.map { $0 == nil ? .header : .item }); if let i = lines.firstIndex(where: { $0 != nil && (w.isEmpty ? $0!.id == now : true) }) { list.list.hot = i; list.list.show(i) } } }
   private func row(_ i: Int) -> QuickRow {

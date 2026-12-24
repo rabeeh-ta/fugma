@@ -70,17 +70,17 @@ final class ColorPicker: NSView {
     let dropper = Button("", icon: "eyedropper", .secondary, help: "Pick from the screen") { [weak self] in self?.sample() }
     put(dropper, NSRect(x: pad, y: y + (alpha ? 6 : 0), width: 28, height: 28))
     put(hue, NSRect(x: pad + 38, y: y + (alpha ? 0 : 4), width: inner - 38, height: 20)); if alpha { put(fade, NSRect(x: pad + 38, y: y + 20, width: inner - 38, height: 20)) }; y += alpha ? 52 : 40
-    format = Dropdown(help: "How the colour is written"); format.items = ColourCode.Format.allCases.map(\.title); format.index = min(max(Self.format, 0), 4); format.pick = { [weak self] in Self.format = $0; self?.build() }
+    format = Dropdown(help: "Color model"); format.items = ColourCode.Format.allCases.map(\.title); format.index = min(max(Self.format, 0), 4); format.pick = { [weak self] in Self.format = $0; self?.build() }
     put(format, NSRect(x: pad, y: y, width: alpha ? inner - 78 : inner, height: 28))
     if alpha { let f = Field(icon: "tern.opacity", suffix: "%", range: 0...100, help: "Opacity"); wire(f) { $0.a = $1 / 100 }; put(f, NSRect(x: w - pad - 70, y: y, width: 70, height: 28)); opacity = f }; y += 36
     row.distribution = .fillEqually; row.spacing = 8; put(row, NSRect(x: pad, y: y, width: inner, height: 28)); y += 28
     if !own.isEmpty || !RecentColours.all.isEmpty {
-      let d = Dropdown(help: "Which colours to choose from"); put(d, NSRect(x: pad, y: y + 22, width: inner, height: 28)); sets = d; d.pick = { [weak self] i in guard let self else { return }; Self.shown = palettes[i].name; showChips() }
+      let d = Dropdown(help: "Color library"); put(d, NSRect(x: pad, y: y + 22, width: inner, height: 28)); sets = d; d.pick = { [weak self] i in guard let self else { return }; Self.shown = palettes[i].name; showChips() }
       shelf.frame = NSRect(x: pad - 4, y: y + 54, width: inner + 12, height: 94); shelf.drawsBackground = false; shelf.verticalScroller = SlimScroller(); shelf.scrollerStyle = .overlay; addSubview(shelf); y += 54 + 94 - 4 }
     frame = NSRect(x: 0, y: 0, width: w, height: y + pad)
     area.changed = { [weak self] s, b in self?.change { $0.s = s; $0.b = b } }; hue.changed = { [weak self] h in self?.change { $0.h = h } }; fade.changed = { [weak self] a in self?.change { $0.a = a } }
     for v in [area, hue, fade] as [DragControl] { v.ended = { [weak self] in self?.finish() } }
-    build(); showChips(); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Colour picker")
+    build(); showChips(); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Color picker")
   }
   required init?(coder: NSCoder) { nil }
   private var palettes: [Palette] { [Palette(name: "On this page", chips: own.map { Chip(color: $0) }), Palette(name: "Recent", chips: RecentColours.all.map { Chip(color: $0) })].filter { !$0.chips.isEmpty } + more }
@@ -213,7 +213,7 @@ final class ChipGrid: Control {
   let colors: [Chip]; var pick: (Chip) -> Void = { _ in }; var current = "" { didSet { needsDisplay = true } }
   private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }; private var cursor = 0 { didSet { needsDisplay = true; scrollToVisible(rect(cursor)) } }
   private let side: CGFloat = 22
-  init(_ c: [Chip]) { colors = c; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Colours") }
+  init(_ c: [Chip]) { colors = c; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Colors") }
   required init?(coder: NSCoder) { nil }
   var tall: CGFloat { CGFloat((colors.count + 7) / 8) * 30 }
   private func rect(_ i: Int) -> NSRect { NSRect(x: 4 + CGFloat(i % 8) * 30, y: 4 + CGFloat(i / 8) * 30, width: side, height: side) }

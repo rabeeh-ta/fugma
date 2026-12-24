@@ -23,7 +23,7 @@ extension Scene {
     let c = e.color
     return try rewrite("Effect", Data([0]), some("Effect", ["type": u(e.type), "offset": f(e.offset.x, e.offset.y), "radius": f(e.radius), "visible": Data([e.visible ? 1 : 0]), "blendMode": u(1), "spread": f(e.spread), "showShadowBehindNode": Data([e.behind ? 1 : 0]), "color": f(c[0], c[1], c[2], c.count > 3 ? c[3] : 1)]).merging(some("Effect", settings(e))) { $1 }) }
   func change(_ n: Node, _ e: EffectChange) throws {
-    if n.insideInstance || n.p.type == "INSTANCE" { var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled copy can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
+    if n.insideInstance || n.p.type == "INSTANCE" { var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
     var raw = try list(merged(n)["effects"], "Effect"); let shown = n.p.effects ?? []
     // A component copy may show the effects of its main component without having any of its own.
     if raw.count != shown.count { raw = try shown.map(plain) }
@@ -67,7 +67,7 @@ extension Scene {
   /// What a change to the kind, the stops or the direction of a paint writes. `shown` is the paint as it looks now.
   func gradient(_ raw: Data, _ shown: Paint, _ c: PaintChange) throws -> [String: Data?] {
     switch c {
-    case .stops(_, let s): guard s.count > 1 else { throw Refusal(message: "A gradient needs at least two colours") }; return try stops(s, raw)
+    case .stops(_, let s): guard s.count > 1 else { throw Refusal(message: "A gradient needs at least two colors") }; return try stops(s, raw)
     case .transform(_, let t): return ["transform": matrix(t)]
     case .kind(_, let t):
       guard t != shown.type else { return [:] }

@@ -9,16 +9,16 @@ extension Editor {
     if let t = objc_getAssociatedObject(self, &Self.ways) as? NSMapTable<Engine, NSNumber> { return t }; let t = NSMapTable<Engine, NSNumber>.weakToStrongObjects(); objc_setAssociatedObject(self, &Self.ways, t, .OBJC_ASSOCIATION_RETAIN); return t }
   func leave(copy n: Node) { if let g = engine { ways.setObject((n.outer ?? n).index as NSNumber, forKey: g) } }
   private var cameFrom: Int? { guard let g = engine, let i = ways.object(forKey: g)?.intValue, i < g.scene.total(), !g.scene.isGone(i) else { return nil }; return i }
-  @objc func backToCopy() { if let i = cameFrom { browser.visit(i) } else { say(Refusal("Go to a main component from a copy first")) } }
+  @objc func backToCopy() { if let i = cameFrom { browser.visit(i) } else { say(Refusal("Go to a main component from an instance first")) } }
 
   @objc func makeComponents() { let l = picked; act { g in try g.scene.makeComponents(l) } }
-  @objc func pushToMain() { guard let n = canvas.selected else { say(Refusal("Select a component copy first")); return }; act { g in (try g.scene.push(n), nil) } }
+  @objc func pushToMain() { guard let n = canvas.selected else { say(Refusal("Select an instance first")); return }; act { g in (try g.scene.push(n), nil) } }
   @objc func selectMatching() {
     guard let g = engine, !picked.isEmpty else { return }; let l = g.sync { g.scene.matching(picked) }; guard l.count > picked.count else { say(Refusal("No other variant has a layer like this")); return }
     canvas.select(l); l.forEach(reveal) }
   @objc func replaceEveryUse() {
     guard let g = engine, let n = canvas.selected else { return }; let from: Int? = g.sync { if n.p.type == "SYMBOL" || g.scene.isVariantSet(n) { return n.index }; return g.scene.component(of: n).map { i in g.scene.parent(i).flatMap { g.scene.isVariants($0) ? $0 : nil } ?? i } }
-    guard let from else { say(Refusal("Select a component or a copy first")); return }; replaceUses(of: from) }
+    guard let from else { say(Refusal("Select a component or an instance first")); return }; replaceUses(of: from) }
   /// Asks for the other component, then switches every copy. One step to undo.
   func replaceUses(of from: Int) {
     guard let v = root else { return }; let c = canvas.convert(canvas.bounds, to: v)
@@ -35,11 +35,11 @@ extension Editor {
   /// Menu items that belong here, for the right-click menu.
   func workMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     guard let g = engine else { return }; let all = picked, mains = all.allSatisfy { $0.p.type == "SYMBOL" }, set = g.sync { g.scene.isVariantSet(n) }
-    if n.isLoose, all.count > 1, !mains, all.allSatisfy({ $0.isLoose && $0.p.type != "SECTION" }) { item("Make a Component of Each", #selector(makeComponents), "", .command, true); item("Combine as Variants", #selector(combineVariants), "", .command, true) }
-    if let v = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), !n.insideInstance, let p = v.parent, g.sync({ g.scene.isVariantSet(p) }) { item("Select in All Variants", #selector(selectMatching), "", .command, true) }
-    if n.p.type == "SYMBOL" || set || n.p.type == "INSTANCE" && n.isLoose { item("Replace Every Use…", #selector(replaceEveryUse), "", .command, true) }
-    if n.p.type == "INSTANCE", n.isLoose { item("Push Changes to Main", #selector(pushToMain), "", .command, true) }
-    if n.p.type == "SYMBOL" || set, cameFrom != nil { item("Back to Copy", #selector(backToCopy), "", .command, true) } }
+    if n.isLoose, all.count > 1, !mains, all.allSatisfy({ $0.isLoose && $0.p.type != "SECTION" }) { item("Create multiple components", #selector(makeComponents), "", .command, true); item("Combine as variants", #selector(combineVariants), "", .command, true) }
+    if let v = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), !n.insideInstance, let p = v.parent, g.sync({ g.scene.isVariantSet(p) }) { item("Select matching layers", #selector(selectMatching), "", .command, true) }
+    if n.p.type == "SYMBOL" || set || n.p.type == "INSTANCE" && n.isLoose { item("Replace every use…", #selector(replaceEveryUse), "", .command, true) }
+    if n.p.type == "INSTANCE", n.isLoose { item("Push changes to main component", #selector(pushToMain), "", .command, true) }
+    if n.p.type == "SYMBOL" || set, cameFrom != nil { item("Return to instance", #selector(backToCopy), "", .command, true) } }
 
   // MARK: Panel
   /// The note and link of a component, and variants nobody can reach.
@@ -47,13 +47,13 @@ extension Editor {
     guard let g = engine, let a = g.sync({ g.scene.about(n) }) else { return nil }; let twice = g.sync { g.scene.conflicts(n) }, note = NoteField(a.note), link = Field(icon: "link", numeric: false, help: "Where to read more"); var rows: [NSView] = []
     note.setAccessibilityLabel("What this component is for"); note.commit = { [weak self] t in self?.act { g in (try g.scene.describe(n, note: t), nil) } }
     link.value = a.link; link.placeholder = "Link to more about it"; link.commit = { [weak self] t in let s = t.trimmingCharacters(in: .whitespaces); if s != a.link { self?.act { g in (try g.scene.describe(n, link: s.isEmpty || s.contains(":") ? s : "https://" + s), nil) } } }
-    if !twice.isEmpty { let t = label("\(twice.count) variants have the same values, so copies can only show one of them.", 12, UI.danger); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows += [t, Button("Show Them", .secondary, help: "Select these variants") { [weak self] in self?.canvas.select(twice) }] }
-    rows += [note, link]; if cameFrom != nil { rows.append(Button("Back to Copy", icon: "arrow.uturn.backward", .secondary, help: "Return to the copy you came from") { [weak self] in self?.backToCopy() }) }
+    if !twice.isEmpty { let t = label("\(twice.count) variants have the same values, so instances can only show one of them.", 12, UI.danger); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows += [t, Button("Show Them", .secondary, help: "Select these variants") { [weak self] in self?.canvas.select(twice) }] }
+    rows += [note, link]; if cameFrom != nil { rows.append(Button("Return to instance", icon: "arrow.uturn.backward", .secondary, help: "Return to the instance you came from") { [weak self] in self?.backToCopy() }) }
     return Group("About", rows) }
   /// Switch for a copy inside a main component: its properties can be set on the copies of that component.
   func exposeGroup(_ n: Node) -> Group? {
     guard let g = engine, let on = g.sync({ g.scene.exposure(n) }) else { return nil }
-    let t = Toggle("Show its properties outside", isOn: on, help: "Copies of this component can set the properties of this part"); t.changed = { [weak self] x in self?.act { g in (try g.scene.expose(n, x), nil) } }; return Group("Inside a component", [t]) }
+    let t = Toggle("Show its properties outside", isOn: on, help: "Instances of this component can set the properties of this part"); t.changed = { [weak self] x in self?.act { g in (try g.scene.expose(n, x), nil) } }; return Group("Inside a component", [t]) }
   /// A small menu for one row of a main component's properties.
   func rowMenu(_ what: String, first: Bool, last: Bool, up: @escaping () -> Void, down: @escaping () -> Void, gone: (() -> Void)?) -> Button {
     var b: Button!; b = Button("", icon: "ellipsis", .ghost, size: .compact, help: "Move or delete \(what)") { [weak b] in guard let b else { return }
@@ -84,9 +84,9 @@ struct PartShelf {
 extension Editor {
   /// Shows another component in the copy under a point of the page.
   func swapUnder(_ p: CGPoint, _ c: Int) {
-    var k = canvas.hit(p, deep: false); while let n = k, n.p.type != "INSTANCE" { k = n.parent }; guard let n = k else { say(Refusal("Drop it on a copy to swap that")); return }
+    var k = canvas.hit(p, deep: false); while let n = k, n.p.type != "INSTANCE" { k = n.parent }; guard let n = k else { say(Refusal("Drop it on an instance to swap it")); return }
     canvas.select([n]); swapPicked(c) }
   func swapPicked(_ c: Int) {
-    let l = picked.filter { $0.p.type == "INSTANCE" }; guard !l.isEmpty else { say(Refusal("Select a component copy first")); return }
+    let l = picked.filter { $0.p.type == "INSTANCE" }; guard !l.isEmpty else { say(Refusal("Select an instance first")); return }
     act { g in let to = g.scene.kind(c) == "SYMBOL" ? c : g.scene.inside(c).first { g.scene.kind($0) == "SYMBOL" } ?? c; return (try g.scene.recorded { for n in l { _ = try g.scene.swap(n, to: to) } }, nil) } }
 }

@@ -20,11 +20,11 @@ extension Editor {
     if turn("Add Page", { [pageIndex] in try $0.scene.addPage("", at: pageIndex + 1).0 }) { pages.edit(pageIndex) } }
   /// A line in the list, to keep groups of pages apart.
   @objc func newDivider() { divide(pageIndex + 1) }
-  func divide(_ at: Int) { guard ready, engine != nil else { return }; turn("Add Divider") { try $0.scene.addDivider(at: at) } }
+  func divide(_ at: Int) { guard ready, engine != nil else { return }; turn("Add page divider") { try $0.scene.addDivider(at: at) } }
   @objc func renameThisPage() { if ready, engine != nil { pages.edit(pageIndex) } }
   @objc func copyThisPage() { if ready { copyPage(pageIndex) } }
   @objc func removeThisPage() { if ready { removePage(pageIndex) } }
-  func renamePage(_ i: Int, _ name: String) { guard let p = record(i) else { return }; turn("Rename Page") { try $0.scene.renamePage(p, name) } }
+  func renamePage(_ i: Int, _ name: String) { guard let p = record(i) else { return }; turn("Rename page") { try $0.scene.renamePage(p, name) } }
   func movePage(_ i: Int, _ to: Int) { guard let p = record(i) else { return }; turn("Move Page") { try $0.scene.movePage(p, to: to) } }
   /// A page can hold thousands of layers, so the copy is made aside and only put in place here.
   func copyPage(_ i: Int) {
@@ -32,7 +32,7 @@ extension Editor {
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { () -> PageCopy in let c = try g.sync { try PageCopy(g.scene, p) }; try c.make(); return c }
       DispatchQueue.main.async { [self] in
         guard browser.session === s, engine === g else { return }
-        switch r { case .success(let c): turn("Duplicate Page") { try $0.scene.add(c).0 }
+        switch r { case .success(let c): turn("Duplicate page") { try $0.scene.add(c).0 }
         case .failure(let e): if let r = e as? Refusal { say(r) } else { NSAlert(error: e).ask() } } } }
   }
   func removePage(_ i: Int) {
@@ -44,7 +44,7 @@ extension Editor {
       DispatchQueue.main.async { [self] in
         guard browser.session === s, engine === g else { return }
         if let u = users.first { say(Refusal(users.count == 1 ? "“\(u)” uses components from this page, so it can't be deleted" : "\(users.count) other pages use components from this page, so it can't be deleted")); return }
-        guard turn("Delete Page", { try $0.scene.deletePage(p) }), let root else { return }; let at = revision
+        guard turn("Delete page", { try $0.scene.deletePage(p) }), let root else { return }; let at = revision
         Toast.show("Deleted “\(name)”", .done, in: root, action: ("Undo", { [weak self] in if let self, self.revision == at { self.undoEdit() } })) } }
   }
 
@@ -108,8 +108,8 @@ extension Browser {
 extension PageList {
   func menu(_ e: NSEvent, _ p: Int?) {
     if let p, Self.isDivider(items[p]) { ContextMenu.show([MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) }, .separator, MenuEntry("Remove Divider", icon: "trash", destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self); return }
-    guard let p else { ContextMenu.show([MenuEntry("New Page", icon: "plus") { [weak self] in self?.add() }], at: e, in: self); return }
-    ContextMenu.show([MenuEntry("New Page", icon: "plus") { [weak self] in self?.add() }, MenuEntry("Add Divider Below", icon: "minus") { [weak self] in self?.divide(p + 1) }, .separator, MenuEntry("Rename", icon: "pencil") { [weak self] in self?.edit(p) }, MenuEntry("Duplicate", icon: "plus.square.on.square") { [weak self] in self?.copy(p) },
+    guard let p else { ContextMenu.show([MenuEntry("Add new page", icon: "plus") { [weak self] in self?.add() }], at: e, in: self); return }
+    ContextMenu.show([MenuEntry("Add new page", icon: "plus") { [weak self] in self?.add() }, MenuEntry("Add Divider Below", icon: "minus") { [weak self] in self?.divide(p + 1) }, .separator, MenuEntry("Rename", icon: "pencil") { [weak self] in self?.edit(p) }, MenuEntry("Duplicate", icon: "plus.square.on.square") { [weak self] in self?.copy(p) },
       MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) },
       .separator, MenuEntry("Delete", icon: "trash", enabled: items.count > 1, destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self)
   }

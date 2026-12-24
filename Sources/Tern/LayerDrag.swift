@@ -51,7 +51,7 @@ final class LayerDrag {
   private var naming: Field?, named: NSObjectProtocol?
   /// Types a new name in the row itself, after a double-click on the name. On the picture before it, or where the name can't change, false.
   private func edit(_ n: Node, _ r: Int, at p: NSPoint) -> Bool {
-    endNaming(); guard n.isLoose, let c = list.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = c.textField else { return false }
+    endNaming(); guard n.isLoose, let c = list.view(atColumn: 0, row: r, makeIfNecessary: true) as? NSTableCellView, let t = c.textField else { return false }
     let from = c.convert(t.frame, to: list).minX; guard p.x >= from - 2 else { return false }
     let f = Field(numeric: false, help: "Layer name"), row = list.rect(ofRow: r); f.value = n.p.name ?? ""; f.translatesAutoresizingMaskIntoConstraints = true
     f.frame = NSRect(x: from - 6, y: row.midY - 13, width: list.bounds.width - from, height: 26); f.autoresizingMask = [.width]; list.addSubview(f); naming = f
@@ -63,6 +63,10 @@ final class LayerDrag {
       DispatchQueue.main.async { guard let self, self.naming === f else { return }; self.endNaming(); if way != 0 { self.name(n, way) } } }
     return true
   }
+  /// Types a new name for a layer that may not be in view yet. False while the list is away.
+  func rename(_ n: Node) -> Bool {
+    guard list.window != nil, !list.isHiddenOrHasHiddenAncestor else { return false }; editor.reveal(n); let r = list.row(forItem: n); guard r >= 0 else { return false }
+    list.layoutSubtreeIfNeeded(); return edit(n, r, at: NSPoint(x: list.bounds.width, y: list.rect(ofRow: r).midY)) }
   /// The next row that can have another name, after Tab.
   private func name(_ n: Node, _ way: Int) {
     var r = list.row(forItem: n) + way; while let k = node(r), !k.isLoose { r += way }; guard let k = node(r) else { return }

@@ -71,7 +71,7 @@ extension Specs {
     } else if isShape { if !fills.isEmpty { o.append("/* Export this shape as SVG. Its fill: \(cssFills(fills)) */") } } else if !fills.isEmpty { add("background", cssFills(fills)) }
     if hasBorder, words == nil, !isShape, let s = strokes.last {
       let c = s.kind == 0 ? css(s) : s.stops.first.map { css($0.0, $0.0[3]) } ?? "currentColor", kind = dash.isEmpty ? "solid" : "dashed", w = strokeWidths
-      if s.kind != 0 { o.append("/* The border is a gradient or an image; this is its first colour. */") }
+      if s.kind != 0 { o.append("/* The border is a gradient or an image; this is its first color. */") }
       if strokeAlign == "INSIDE" || !oneWidth { add("box-sizing", "border-box"); if oneWidth { add("border", "\(px(w[0])) \(kind) \(c)") } else { add("border-style", kind); add("border-color", c); add("border-width", w.map(px).joined(separator: " ")) } }
       else { add("outline", "\(px(w[0])) \(kind) \(c)"); if strokeAlign == "CENTER" { add("outline-offset", n(-w[0] / 2) + "px") } } }
     let sh = shades.filter { $0.type < 2 }.reversed().map { s in (s.type == 0 && words == nil ? "inset " : "") + [px(s.offset.x), px(s.offset.y), px(s.radius)].joined(separator: " ") + (words == nil && s.spread != 0 ? " " + px(s.spread) : "") + " " + (s.token.map { "var(\(Self.cssName($0.name)), \(css(s.color, s.color[3])))" } ?? css(s.color, s.color[3])) }

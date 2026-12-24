@@ -79,12 +79,12 @@ extension Scene {
           let alpha = try fields("Paint", l[i])["color"].map { try read($0) { try $0.color() } }?[3] ?? 1
           l[i] = try rewrite("Paint", l[i], ["color": encoded(to[0], to[1], to[2], alpha), "colorVar": nil as Data?, "authoredColor": nil as Data?].filter { (try? fieldID("Paint", $0.key)) != nil }); hit = true }
         else if p.type < 5, case let ks = p.stops.indices.filter({ meant(p.stops[$0].0, $0) }), !ks.isEmpty {
-          guard let to else { guard ks.count == 1 else { throw Refusal(message: "A gradient has this colour more than once, so its colours are chosen one by one") }; l[i] = try rewrite("Paint", l[i], tinted(stop: ks[0], follow, l[i], p, n).filter { knows("Paint", $0.key) }); hit = true; continue }
+          guard let to else { guard ks.count == 1 else { throw Refusal(message: "A gradient has this color more than once, so its colors are chosen one by one") }; l[i] = try rewrite("Paint", l[i], tinted(stop: ks[0], follow, l[i], p, n).filter { knows("Paint", $0.key) }); hit = true; continue }
           let new = p.stops.enumerated().map { ks.contains($0) ? ([to[0], to[1], to[2], $1.0[3]], $1.1) : $1 }
           l[i] = try rewrite("Paint", l[i], try gradient(l[i], p, .stops(i, new)).filter { (try? fieldID("Paint", $0.key)) != nil }); hit = true } }
       guard hit else { continue }; ch[key] = encoded(list: l); if f[link] != nil { ch[link] = .some(n.insideInstance ? try nobody() : nil) } }
     if n.p.styleTable?.isEmpty == false, let t = f["textData"] {
-      guard let to else { let used = Set(n.p.charStyles ?? []), has = n.p.styleTable!.contains { k, l in used.contains(k) && l.contains { $0.type == 0 && SwapFinder.same($0.color, from) } }; if ch.isEmpty, has { throw Refusal(message: "Words with a colour of their own are changed in the text itself") }; return ch }
+      guard let to else { let used = Set(n.p.charStyles ?? []), has = n.p.styleTable!.contains { k, l in used.contains(k) && l.contains { $0.type == 0 && SwapFinder.same($0.color, from) } }; if ch.isEmpty, has { throw Refusal(message: "Words with a color of their own are changed in the text itself") }; return ch }
       let (new, k) = try stretches(t, from, to, !c.apart || c.source != nil); if k > 0 { ch["textData"] = new } }
     return ch
   }

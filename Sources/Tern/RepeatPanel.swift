@@ -7,7 +7,7 @@ extension Editor {
   @objc func repeatAround() { repeated { $0.radial = true; $0.count = 6 } }
   @objc func repeatAcross() { repeated { $0.count = 3 } }
   @objc func repeatDown() { repeated { $0.count = 3; $0.axis = 1 } }
-  func repeatMenu(_ m: NSMenu) { m.addItem(.separator()); for (t, a) in [("Repeat Around", #selector(repeatAround)), ("Repeat Across", #selector(repeatAcross)), ("Repeat Down", #selector(repeatDown))] { m.addItem(withTitle: t, action: a, keyEquivalent: "").target = self } }
+  func repeatMenu(_ m: NSMenu) { m.addItem(.separator()); for (t, a) in [("Radial repeat", #selector(repeatAround)), ("Linear repeat, horizontal", #selector(repeatAcross)), ("Linear repeat, vertical", #selector(repeatDown))] { m.addItem(withTitle: t, action: a, keyEquivalent: "").target = self } }
   func showRepeat(_ n: Node) {
     guard n.p.type == "TRANSFORM", !n.insideInstance, let l = n.p.copies, !l.isEmpty else { return }
     func add(_ v: [NSView]) { let g = Group("Repeat", v); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }

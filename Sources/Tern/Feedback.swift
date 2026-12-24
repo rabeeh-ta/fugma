@@ -85,10 +85,10 @@ final class Toast: NSView {
   @discardableResult static func show(_ message: String, _ kind: Kind = .done, in host: NSView, stay: Double? = nil, action: (title: String, run: () -> Void)? = nil) -> Toast {
     current?.timer?.invalidate(); current?.removeFromSuperview()
     let t = Toast(message, kind, action: action); t.seconds = stay ?? (action != nil ? 10 : kind == .problem ? 7 : min(7, max(3.5, Double(message.count) * 0.06))); t.translatesAutoresizingMaskIntoConstraints = false; host.addSubview(t); current = t
-    let y = t.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: UI.calm ? -20 : -10)
+    let low = -ToolDock.room(in: host), y = t.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: UI.calm ? low : low + 10)
     NSLayoutConstraint.activate([t.centerXAnchor.constraint(equalTo: host.centerXAnchor), y, t.widthAnchor.constraint(equalToConstant: t.frame.width), t.heightAnchor.constraint(equalToConstant: t.frame.height)])
     t.alphaValue = 0; host.layoutSubtreeIfNeeded()
-    NSAnimationContext.runAnimationGroup { $0.duration = UI.calm ? 0 : 0.2; $0.allowsImplicitAnimation = true; t.animator().alphaValue = 1; y.animator().constant = -20 }
+    NSAnimationContext.runAnimationGroup { $0.duration = UI.calm ? 0 : 0.2; $0.allowsImplicitAnimation = true; t.animator().alphaValue = 1; y.animator().constant = low }
     t.wait(); NSAccessibility.post(element: NSApp.mainWindow ?? host, notification: .announcementRequested, userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue]); return t
   }
 }

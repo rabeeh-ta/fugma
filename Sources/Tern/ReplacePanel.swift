@@ -5,7 +5,7 @@ import FigCodec
 final class ReplacePanel: NSView {
   static let wide: CGFloat = 340
   private unowned let editor: Editor
-  let kind = Segmented([.init("Text"), .init("Colour"), .init("Font")], index: 0, help: "What to replace"), scope = Segmented([.init("This Page"), .init("Whole File")], index: 0, help: "Where to look")
+  let kind = Segmented([.init("Text"), .init("Color"), .init("Font")], index: 0, help: "What to replace"), scope = Segmented([.init("This Page"), .init("Whole File")], index: 0, help: "Where to look")
   let find = Field("", numeric: false, help: "Find"), with = Field("", numeric: false, help: "Replace with"), exact = Toggle("Match case"), words = Toggle("Whole words only"), linked = Toggle("Include ones that follow a style")
   let from = ColorField(), to = ColorField(), old = Dropdown(help: "Font to replace"), new = Dropdown(help: "New font")
   let note = label("", 11), box = QuickScroll(); private(set) var one: Button!, all: Button!
@@ -120,7 +120,7 @@ final class ReplacePanel: NSView {
     let hot = box.list.hot.flatMap { lines.indices.contains($0) ? lines[$0] : nil }, chosen = hot.flatMap { l -> Int? in if case .place(let i) = l, places.indices.contains(i) { return places[i].id }; return nil }
     lines = []; var kinds: [QuickRow.Kind] = [], now = -1; let pages = editor.pages.items, order = places.indices.filter { !places[$0].quiet }; var many: [Int: Int] = [:]; for i in order { many[places[i].page, default: 0] += 1 }
     for i in order.prefix(20_000) { if places[i].page != now { now = places[i].page; lines.append(.head(pages.indices.contains(now) ? pages[now] : "", (many[now] ?? 0).formatted())); kinds.append(.header) }; lines.append(.place(i)); kinds.append(.item) }
-    box.list.empty = busy ? "Looking…" : swap() == nil ? ["Type the text to find.", "Choose the colour to find.", "No text here."][kind.index ?? 0] : scope.index == 0 ? "Nothing on this page." : "Nothing found."
+    box.list.empty = busy ? "Looking…" : swap() == nil ? ["Type the text to find.", "Choose the color to find.", "No text here."][kind.index ?? 0] : scope.index == 0 ? "Nothing on this page." : "Nothing found."
     box.list.set(kinds); let at = chosen.flatMap { c in lines.firstIndex { if case .place(let i) = $0 { return places[i].id == c }; return false } }
     if let at { box.list.hot = at } else if !kinds.isEmpty { box.list.hot = 1; box.top() }; count() }
   func count() {
@@ -138,7 +138,7 @@ final class ReplacePanel: NSView {
       let q = kind.index == 0 ? find.value : ""
       if !q.isEmpty, let r = t.range(of: q, options: exact.isOn == true ? .literal : [.literal, .caseInsensitive]), t.distance(from: t.startIndex, to: r.lowerBound) > 26 { t = "…" + t[t.index(r.lowerBound, offsetBy: -16)...] }
       let home = source?.screen(of: p.host) ?? "", why = p.linked ? "Follows a style" : p.reason, more = p.hits > 1 ? "\(p.hits) times" : ""
-      return QuickRow(title: t, detail: [why ?? "", home, p.inCopy ? "In a component copy" : "", more].filter { !$0.isEmpty }.prefix(3).joined(separator: " · "), icon: why != nil ? "lock" : p.isText ? "character" : SearchPanel.icon(source?.type(p.host) ?? ""), dim: why != nil, words: q.isEmpty ? [] : [q]) } }
+      return QuickRow(title: t, detail: [why ?? "", home, p.inCopy ? "In an instance" : "", more].filter { !$0.isEmpty }.prefix(3).joined(separator: " · "), icon: why != nil ? "lock" : p.isText ? "character" : SearchPanel.icon(source?.type(p.host) ?? ""), dim: why != nil, words: q.isEmpty ? [] : [q]) } }
   private func place(_ i: Int?) -> Int? { guard let i, lines.indices.contains(i), case .place(let k) = lines[i], places.indices.contains(k) else { return nil }; return k }
   /// Shows a place in the design. The panel stays.
   func go(_ i: Int) { box.list.hot = i; guard let k = place(i) else { return }; browser.go(along: places[k].trail, page: places[k].page) }

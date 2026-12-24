@@ -38,7 +38,7 @@ extension Editor {
 
 /// The button that narrows the list to one kind of layer.
 extension Hands {
-  static let kinds: [(LayerKind, String, String)] = [(.frame, "Frames", "square.dashed"), (.group, "Groups", "rectangle.on.rectangle.square"), (.section, "Sections", "rectangle.dashed"), (.component, "Components", "shippingbox.fill"), (.instance, "Component copies", "shippingbox"), (.text, "Text", "character"), (.image, "Images", "photo"), (.shape, "Shapes", "square.on.circle")]
+  static let kinds: [(LayerKind, String, String)] = [(.frame, "Frames", "square.dashed"), (.group, "Groups", "rectangle.on.rectangle.square"), (.section, "Sections", "rectangle.dashed"), (.component, "Components", "shippingbox.fill"), (.instance, "Instances", "shippingbox"), (.text, "Text", "character"), (.image, "Images", "photo"), (.shape, "Shapes", "square.on.circle")]
   func makeSieve() -> Button { Button("", icon: "line.3.horizontal.decrease", .ghost, size: .compact, help: "Show one kind of layer") { [weak self] in self?.chooseKind() } }
   private func chooseKind() {
     let e = editor; guard e.ready, e.engine != nil else { return }; func set(_ k: LayerKind?) { kind = k; e.find(e.search.value) }

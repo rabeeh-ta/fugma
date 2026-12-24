@@ -27,10 +27,15 @@ final class NameTag: Control, Pickable {
   var chosen: NSColor { colour }; var sees: Bool { true }; var glows: Bool { get { pressed } set { pressed = newValue } }
   func show(picked c: NSColor) { colour = c; preview(c) }
   func finish(picked c: NSColor, from old: NSColor) { let k = Editor.refusals; colour = c; commit(c); if k != Editor.refusals { colour = old } }
-  /// What the buttons do that show only under the pointer.
+  /// Stands on the ground of the row around it.
+  var bare = false
+  /// What a right click offers.
+  var menu: (() -> [MenuEntry])?
+  override func rightMouseDown(with e: NSEvent) { if let l = menu?(), !l.isEmpty { ContextMenu.show(l, at: e, in: self) } else { super.rightMouseDown(with: e) } }
+  /// What the buttons beside it do, for assistive tools.
   var actions: [(String, () -> Void)] = []
   override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { PaintWindow.current?.lost(self) } }
-  private var hot = false { didSet { if hot != oldValue { needsDisplay = true; Tooltip.schedule(hot ? "Detach" : toolTip, for: hot ? out : bounds, in: self) } } }
+  private var hot = false { didSet { if hot != oldValue { needsDisplay = true; Tooltip.schedule(hot ? (source?.isStyle == true ? "Detach style" : "Detach variable") : toolTip, for: hot ? out : bounds, in: self) } } }
   init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.button); setContentHuggingPriority(.init(1), for: .horizontal); setContentCompressionResistancePriority(.init(1), for: .horizontal) }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: 60, height: UI.height) }
@@ -38,7 +43,7 @@ final class NameTag: Control, Pickable {
   private var loose: Bool { source?.drop != nil && isEnabled }
   private var out: NSRect { NSRect(x: bounds.width - 24, y: 0, width: loose ? 24 : 0, height: bounds.height) }
   override func draw(_ r: NSRect) {
-    box(pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, hovering || pressed ? UI.lineHover : UI.line, focus: focused); guard let source else { return }
+    if !bare || pressed || focused || hovering { box(pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, nil, focus: focused) }; guard let source else { return }
     var x: CGFloat = 8; if let sample { sample(NSRect(x: 6, y: bounds.midY - 8, width: 16, height: 16)); x = 29 }
     let shows = loose && (hovering || focused), room = bounds.width - x - (shows ? 24 : 8), f = UI.font()
     write(ColourTag.fit(source.name, room) { width($0, f) }, f, UI.ink, in: NSRect(x: x, y: 0, width: room, height: bounds.height))
@@ -55,7 +60,7 @@ final class NameTag: Control, Pickable {
 
 /// Swatch, code and opacity in one row. When a variable or style decides the colour, its name stands where the code would.
 final class ColorField: NSStackView {
-  let hex = Field("", numeric: false, help: "Colour code or name"), alpha = Field("", suffix: "%", range: 0...100, help: "Opacity"), swatch = Swatch(), name = NameTag()
+  let hex = Field("", numeric: false, help: "Color"), alpha = Field("", suffix: "%", range: 0...100, help: "Opacity"), swatch = Swatch(), name = NameTag()
   /// A new colour, once per change. A new opacity goes to `alpha.commit`.
   var pick: (NSColor) -> Void = { _ in }
   /// Colour and opacity on every step of a drag, for drawing only. Never record undo here.
@@ -70,11 +75,10 @@ final class ColorField: NSStackView {
   var hasAlpha = true { didSet { tend() } }
   /// The buttons beside it in the same row. `keeps` is for one that says something and so always shows.
   var extras: [(view: NSView, keeps: Bool)] = []
-  private var area: NSTrackingArea?, watch: NSKeyValueObservation?; private weak var ground: NSView?
   init() {
-    room = alpha.widthAnchor.constraint(equalToConstant: 58); super.init(frame: .zero); spacing = 6; distribution = .fill
+    room = alpha.widthAnchor.constraint(equalToConstant: 54); super.init(frame: .zero); spacing = 0; hex.bare = true; alpha.bare = true; swatch.bare = true; name.bare = true; distribution = .fill
     hex.setContentHuggingPriority(.init(1), for: .horizontal); name.isHidden = true
-    for v in [swatch, hex, name, alpha] { addArrangedSubview(v) }
+    for v in [swatch, hex, name, alpha] { addArrangedSubview(v) }; setCustomSpacing(1, after: hex)
     room.isActive = true
     hex.commit = { [weak self] s in guard let self else { return }; let old = self.full, k = Editor.refusals; defer { if k != Editor.refusals { self.show(old) } }
       if let c = Self.deep(s) { self.show(c); if let f = self.commit { f(c) } else { self.pick(c.withAlphaComponent(1)); self.alpha.commit(self.alpha.value) } }
@@ -82,21 +86,11 @@ final class ColorField: NSStackView {
     swatch.owner = self; name.open = { [weak self] in self?.swatch.open(library: true) }
   }
   required init?(coder: NSCoder) { nil }
-  // A name gets the whole row. The opacity and the buttons come with the pointer or the keyboard, and the opacity also when it isn't 100%.
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow(); if let a = area { ground?.removeTrackingArea(a) }; area = nil; watch = nil; guard window != nil else { return }
-    let g = extras.first?.view.superview ?? self, a = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self); g.addTrackingArea(a); area = a; ground = g; tend() }
-  override func mouseEntered(with e: NSEvent) { tend() }
-  override func mouseExited(with e: NSEvent) { tend() }
-  private func tend() {
-    guard source != nil, let w = window, let g = ground else { watch = nil; alpha.isHidden = !hasAlpha; for x in extras { x.view.isHidden = false }; return }
-    if watch == nil { watch = w.observe(\.firstResponder) { [weak self] _, _ in DispatchQueue.main.async { self?.tend() } } }
-    var v = w.firstResponder as? NSView; if let t = v as? NSTextView, t.isFieldEditor { v = t.delegate as? NSView }
-    let on = g.bounds.contains(g.convert(w.mouseLocationOutsideOfEventStream, from: nil)) || v?.isDescendant(of: g) == true
-    // A number being dragged stays until it is let go.
-    if !on, NSEvent.pressedMouseButtons != 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.tend() }; return }
-    let a = !hasAlpha || !(on || alpha.isMixed || alpha.value != "100"); if alpha.isHidden != a { alpha.isHidden = a }
-    for x in extras where x.view.isHidden == (on || x.keeps) { x.view.isHidden = !(on || x.keeps) } }
+  // A name gets the whole row: colour and opacity come back once it is detached.
+  private func tend() { alpha.isHidden = !hasAlpha || source != nil; needsDisplay = true }
+  override func draw(_ r: NSRect) {
+    let p = NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius); UI.field.setFill(); p.fill()
+    if !alpha.isHidden { UI.panel.setFill(); NSRect(x: alpha.frame.minX - 1, y: 0, width: 1, height: bounds.height).fill() } }
   func set(_ c: NSColor?, enabled: Bool) { swatch.isMixed = false; swatch.color = c; hex.value = c.map(Self.hex) ?? ""; swatch.isEnabled = enabled; hex.isEnabled = enabled; PaintWindow.follow(swatch) }
   /// The selected layers have different colours.
   func setMixed() { swatch.color = nil; swatch.isMixed = true; hex.isMixed = true; alpha.isMixed = true }
@@ -137,13 +131,15 @@ final class Swatch: Control, Pickable {
   /// Does something else than opening a picker.
   var tapped: ((_ clicks: Int) -> Void)?
   weak var owner: ColorField?
-  init() { super.init(frame: .zero); toolTip = "Choose a colour"; setAccessibilityElement(true); setAccessibilityRole(.colorWell); setAccessibilityLabel("Colour") }
+  /// Stands on the ground of the row around it.
+  var bare = false
+  init() { super.init(frame: .zero); toolTip = "Choose a color"; setAccessibilityElement(true); setAccessibilityRole(.colorWell); setAccessibilityLabel("Color") }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: UI.height, height: UI.height) }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
-    box(pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, hovering || pressed ? UI.lineHover : UI.line, focus: focused)
-    let q = bounds.insetBy(dx: 5, dy: 5), p = NSBezierPath(roundedRect: q, xRadius: 3.5, yRadius: 3.5)
+    if !bare || focused { box(pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, nil, focus: focused) }
+    let q = bounds.insetBy(dx: 4, dy: 4), p = NSBezierPath(roundedRect: q, xRadius: 3.5, yRadius: 3.5)
     if let c = owner.map({ $0.alpha.isMixed || color == nil ? color : $0.full }) ?? color { Checker.split(c, p, q); let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3); UI.popoverEdge.setStroke(); e.stroke() }
     else { UI.dim.setStroke(); let l = NSBezierPath(); l.lineWidth = 1.5; l.lineCapStyle = .round
       if isMixed { l.move(to: NSPoint(x: q.midX - 4, y: q.midY)); l.line(to: NSPoint(x: q.midX + 4, y: q.midY)) } else { l.move(to: NSPoint(x: q.minX + 3, y: q.maxY - 3)); l.line(to: NSPoint(x: q.maxX - 3, y: q.minY + 3)) }; l.stroke() }

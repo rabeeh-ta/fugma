@@ -31,7 +31,7 @@ extension Browser {
   /// What the plus beside the tabs offers.
   func addMenu() {
     let t = shell.tabs
-    MenuList.show([MenuEntry("New Design", icon: "plus.square", shortcut: "⌘N") { [weak self] in self?.newDesign() }, MenuEntry("Open…", icon: "folder", shortcut: "⌘O") { [weak self] in self?.editor.browse() }], from: t.plus, in: t)
+    MenuList.show([MenuEntry("New design file", icon: "plus.square", shortcut: "⌘N") { [weak self] in self?.newDesign() }, MenuEntry("Open…", icon: "folder", shortcut: "⌘O") { [weak self] in self?.editor.browse() }], from: t.plus, in: t)
   }
 }
 

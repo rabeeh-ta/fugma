@@ -2,7 +2,7 @@ import AppKit
 import FigCodec
 import IOSurface
 
-enum Look { static let ground = UI.ground, mark = UI.c(22, 120, 94), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
+enum Look { static let ground = UI.ground, mark = UI.c(13, 153, 255), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
 
 final class Canvas: NSView {
   struct Key: Hashable { let level, x, y: Int }
@@ -38,7 +38,7 @@ final class Canvas: NSView {
   /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
   weak var handles: NSView?, knobs: NSView?, arrows: LinkArrows?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
   private var ruling: Bool { shape == "LINE" || shape == "ARROW" }
-  private var panning = false; private(set) var space = false; var ghost: CGRect?
+  private var panning = false; private(set) var space = false; var ghost: CGRect?; private(set) lazy var ties = HoldTies(self)
   /// Everything in view is sharp. Work on what lies around it does not count.
   var idle: Bool { !pending.keys.contains(where: needed.contains) }
   var waitingFor: String { "tiles waited for \(pending.count), here \(tiles.count), size \(Int(bounds.width))x\(Int(bounds.height)), zoom \(zoom)" }
@@ -215,7 +215,9 @@ final class Canvas: NSView {
     let new = n !== hovered; hovered = n; if new { names.update() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     tone(dark: names.darkPage); hoverLine.path = n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
   }
-  override func mouseMoved(with e: NSEvent) { aim(e.locationInWindow, e.modifierFlags) }
+  /// Whether something that floats over the canvas is under a point of the window. Tracking goes on beneath it.
+  var covered: (NSPoint) -> Bool = { _ in false }
+  override func mouseMoved(with e: NSEvent) { if covered(e.locationInWindow) { if hovered != nil { hover(nil) }; NSCursor.arrow.set(); return }; aim(e.locationInWindow, e.modifierFlags) }
   /// Looks again at what is under a pointer that may not have moved, after layers changed.
   func aimAgain() {
     guard let w = window, w.isKeyWindow, NSEvent.pressedMouseButtons == 0 else { return }; let p = w.mouseLocationOutsideOfEventStream
@@ -260,7 +262,7 @@ final class Canvas: NSView {
     if let m = selected.map(menuFor) ?? emptyMenu() { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
   func drawSelection() {
-    defer { onOverlay(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
+    defer { onOverlay(); ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
     if hovered != nil { hover(hovered) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }

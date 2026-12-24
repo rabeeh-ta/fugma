@@ -73,7 +73,7 @@ extension Scene {
     doc.edits[i] = d; cache[i] = fresh; tables[i] = nil; reshaped[i] = nil
   }
   @discardableResult public func edit(_ n: Node, _ e: Edit) throws -> Snapshot {
-    if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in a component copy can't be changed yet"); default: break } }
+    if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in an instance can't be changed yet"); default: break } }
     if let r = recorder { note(n, r) }
     let old = state(n)
     if try shaped(n, e) { return old }

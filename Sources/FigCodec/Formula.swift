@@ -70,7 +70,7 @@ extension Modes {
   func stored(_ f: Formula, _ kind: Kind) throws -> Data {
     if let r = f.raw { return r }; guard let t = f.tint, kind == .color else { throw Refusal(message: "That variable holds something else") }
     func has(_ e: String, _ n: String) -> Bool { scene.doc.schema.index[e].flatMap { scene.doc.schema.defs[$0].id(n) } != nil }
-    guard has("ExpressionFunction", f.name), has("VariableDataType", "EXPRESSION"), scene.knows("VariableAnyValue", "expressionValue") else { throw Refusal(message: "This file is too old for colours worked out from others") }
+    guard has("ExpressionFunction", f.name), has("VariableDataType", "EXPRESSION"), scene.knows("VariableAnyValue", "expressionValue") else { throw Refusal(message: "This file is too old for colors worked out from others") }
     if case .number(let p) = t.percent { guard p.isFinite, p >= 0, p <= 100 else { throw Refusal(message: "An opacity goes from 0 to 100") } }
     let e = try full("Expression", ["expressionFunction": scene.enumeration("ExpressionFunction", f.name), "expressionArguments": encoded(list: [stored(t.color, .color), stored(t.percent, .number)])])
     return try full("VariableData", ["value": full("VariableAnyValue", ["expressionValue": e]), "dataType": scene.enumeration("VariableDataType", "EXPRESSION"), "resolvedDataType": scene.enumeration("VariableResolvedDataType", "COLOR")]) }

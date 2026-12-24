@@ -10,11 +10,11 @@ extension Modes {
     public let within: String? }
   public static let everywhere = "ALL_SCOPES"
   public static let places: [Use] = [
-    .init(code: "ALL_FILLS", title: "All fills", kinds: [.color], within: nil), .init(code: "FRAME_FILL", title: "Fills of frames", kinds: [.color], within: "ALL_FILLS"), .init(code: "SHAPE_FILL", title: "Fills of shapes", kinds: [.color], within: "ALL_FILLS"), .init(code: "TEXT_FILL", title: "Text colour", kinds: [.color], within: "ALL_FILLS"),
+    .init(code: "ALL_FILLS", title: "All fills", kinds: [.color], within: nil), .init(code: "FRAME_FILL", title: "Fills of frames", kinds: [.color], within: "ALL_FILLS"), .init(code: "SHAPE_FILL", title: "Fills of shapes", kinds: [.color], within: "ALL_FILLS"), .init(code: "TEXT_FILL", title: "Text color", kinds: [.color], within: "ALL_FILLS"),
     .init(code: "STROKE", title: "Strokes", kinds: [.color], within: nil), .init(code: "EFFECT_COLOR", title: "Shadows", kinds: [.color], within: nil),
     .init(code: "CORNER_RADIUS", title: "Corners", kinds: [.number], within: nil), .init(code: "WIDTH_HEIGHT", title: "Width and height", kinds: [.number], within: nil), .init(code: "GAP", title: "Gaps and padding", kinds: [.number], within: nil), .init(code: "STROKE_FLOAT", title: "Stroke width", kinds: [.number], within: nil), .init(code: "OPACITY", title: "Layer opacity", kinds: [.number], within: nil), .init(code: "EFFECT_FLOAT", title: "Shadows and blurs", kinds: [.number], within: nil),
     .init(code: "FONT_SIZE", title: "Font size", kinds: [.number], within: nil), .init(code: "LINE_HEIGHT", title: "Line height", kinds: [.number], within: nil), .init(code: "LETTER_SPACING", title: "Letter spacing", kinds: [.number], within: nil), .init(code: "PARAGRAPH_SPACING", title: "Paragraph gap", kinds: [.number], within: nil), .init(code: "PARAGRAPH_INDENT", title: "Paragraph indent", kinds: [.number], within: nil),
-    .init(code: "TEXT_CONTENT", title: "Words of a text", kinds: [.text, .number], within: nil), .init(code: "FONT_FAMILY", title: "Font", kinds: [.text], within: nil), .init(code: "FONT_STYLE", title: "Font weight or style", kinds: [.text, .number], within: nil)]
+    .init(code: "TEXT_CONTENT", title: "Text content", kinds: [.text, .number], within: nil), .init(code: "FONT_FAMILY", title: "Font", kinds: [.text], within: nil), .init(code: "FONT_STYLE", title: "Font weight or style", kinds: [.text, .number], within: nil)]
   /// The places a kind can be offered in. Switches only have one use, so there is nothing to choose.
   public static func places(for k: Kind) -> [Use] { places.filter { $0.kinds.contains(k) } }
   /// The names code can go by.

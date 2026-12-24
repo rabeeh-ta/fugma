@@ -174,7 +174,7 @@ final class VariableTies {
   struct Tie: Sendable { let id: GUID, name: String, set: String, library: Bool, kind: Modes.Kind, text: String, uses: Set<String> }
   private unowned let board: ModeBoard; var list: [Tie] = []
   init(_ b: ModeBoard) { board = b }
-  private static let rows: [(title: String, use: String?, codes: [Int], text: Bool)] = [("Visible", nil, Bound.visible, false), ("Words", "TEXT_CONTENT", Bound.words, true), ("Font", "FONT_FAMILY", Bound.family, true), ("Weight", "FONT_STYLE", Bound.style, true)]
+  private static let rows: [(title: String, use: String?, codes: [Int], text: Bool)] = [("Visible", nil, Bound.visible, false), ("Text", "TEXT_CONTENT", Bound.words, true), ("Font", "FONT_FAMILY", Bound.family, true), ("Weight", "FONT_STYLE", Bound.style, true)]
   /// Everything but colours, with the uses of this panel it is offered for. Needs the document.
   static func read(_ s: Scene, _ pause: () -> Void) -> [Tie] {
     let m = s.modes; return m.groups(items: true, pause).flatMap { g in g.items.filter { $0.kind != .color }.map { v in Tie(id: v.id, name: v.name, set: g.name, library: g.library, kind: v.kind, text: m.plain(v.id).map(m.say) ?? "", uses: Set(rows.compactMap(\.use).filter { m.offered(v.id, for: $0) })) } } }
@@ -185,6 +185,6 @@ final class VariableTies {
       let b = Button(shown, icon: tied[0] == nil && same ? nil : "link", .secondary, help: tied[0] == nil ? "Let a variable decide this" : "Follows \(of?.name ?? "a variable that is missing")") { [weak self] in guard let self, let b = place else { return }; var m = [MenuEntry("None", checked: same && tied[0] == nil) { [weak self] in self?.bind(l, r.codes, nil) }, .separator], last = ""
         for t in fit.filter({ !$0.library }) + fit.filter(\.library) { let h = t.set + (t.library ? ", from a library" : ""); if h != last { m.append(.header(h)); last = h }; m.append(MenuEntry(t.name, shortcut: String(t.text.prefix(20)), checked: same && t.id == tied[0]) { [weak self] in self?.bind(l, r.codes, t.id) }) }; MenuList.show(m, from: b.bounds, in: b, search: m.count > 12) }
       place = b; b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); let s = NSStackView(views: [name, NSView(), b]); s.spacing = 8; out.append(s) }
-    guard !out.isEmpty else { return }; let g = Group("Follows a variable", out); board.editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: board.editor.extra.widthAnchor).isActive = true }
+    guard !out.isEmpty else { return }; let g = Group("Variables", out); board.editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: board.editor.extra.widthAnchor).isActive = true }
   private func bind(_ l: [Node], _ codes: [Int], _ g: GUID?) { board.editor.act { e in (try e.scene.bind(l, codes, to: g), nil) }; board.editor.fill(board.editor.canvas.selected) }
 }

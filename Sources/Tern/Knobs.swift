@@ -69,7 +69,7 @@ extension Editor {
     k.lines = { let g = GradientLine(paint()); return [(page(g.from), page(g.to))] + (wide ? [(page(g.from), page(g.side))] : []) }
     k.dots = { [unowned self] in let p = paint(), g = GradientLine(p)
       return [.init(at: page(g.from), shape: .end, help: "Start"), .init(at: page(g.to), shape: .end, help: "End")] + (wide ? [.init(at: page(g.side), shape: .side, help: "Width")] : [])
-        + zip(spots(p), p.stops).enumerated().map { .init(at: $1.0, shape: .colour(NSColor($1.1.0), $0 == self.work.stop), help: "Colour") } }
+        + zip(spots(p), p.stops).enumerated().map { .init(at: $1.0, shape: .colour(NSColor($1.1.0), $0 == self.work.stop), help: "Color") } }
     k.cancel = { [unowned self] in endTrial(); showKnobs() }
     k.drag = { [unowned self] d, at, keys, done in
       // The point keeps its distance from the pointer, so a press never makes it jump.

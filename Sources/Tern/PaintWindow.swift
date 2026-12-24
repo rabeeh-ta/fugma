@@ -22,7 +22,7 @@ final class PaintWindow: NSPanel {
     from = v; host = w; picker = PaintPicker(v, (NSApp.delegate as? App)?.editor, library: library)
     super.init(contentRect: NSRect(origin: .zero, size: picker.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; appearance = v.effectiveAppearance; hidesOnDeactivate = false
-    let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = s; setAccessibilityLabel("Colour"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
+    let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = s; setAccessibilityLabel("Color"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     picker.sized = { [weak self] in self?.fit() }; note(v) }
   private func note(_ v: any Pickable) { seat = v.spot; if let w = v.window { anchor = v.convert(v.bounds, to: nil).offsetBy(dx: w.frame.minX, dy: w.frame.minY) } }
   private func show() {
@@ -162,8 +162,8 @@ final class PaintPicker: NSView {
     top.removeFromSuperview(); top = Flipped(frame: NSRect(x: 0, y: 0, width: Self.wide, height: Self.head)); addSubview(top)
     func put(_ v: NSView, _ x: CGFloat, _ w: CGFloat, _ h: CGFloat = 22) { v.frame = NSRect(x: x, y: (Self.head - h) / 2, width: w, height: h); top.addSubview(v) }
     if mode == .make { let b = Button("", icon: "chevron.left", .ghost, size: .compact, help: "Back") { [weak self] in self?.mode = .custom }; put(b, 8, 22); put(title(makes == 0 ? "New style" : "New variable"), 36, 150, 16) }
-    else if hasLibrary { let t = Segmented([.init("Custom"), .init("Libraries")], index: mode == .custom ? 0 : 1, help: "Where the colour comes from"); t.pick = { [weak self] i in self?.mode = i == 0 ? .custom : .library }; put(t, 8, 150, 26) } else { put(title("Colour"), 12, 150, 16) }
-    if mode != .make, hasLibrary { put(Button("", icon: "plus", .ghost, size: .compact, help: "Make a style or variable from this") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 58, 22) }
+    else if hasLibrary { let t = Segmented([.init("Custom"), .init("Libraries")], index: mode == .custom ? 0 : 1, help: "Where the color comes from"); t.pick = { [weak self] i in self?.mode = i == 0 ? .custom : .library }; put(t, 8, 150, 26) } else { put(title("Color"), 12, 150, 16) }
+    if mode != .make, hasLibrary { put(Button("", icon: "plus", .ghost, size: .compact, help: "Create style or variable") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 58, 22) }
     put(Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { [weak self] in self?.window?.close() }, Self.wide - 32, 22)
     if picker.superview != nil, mode != .custom { picker.removeFromSuperview() }; body.subviews.filter { $0 !== picker }.forEach { $0.removeFromSuperview() }; rows = nil; strip = nil; places = []; line = nil; library = nil; name = nil
     var y: CGFloat = 0
@@ -194,8 +194,8 @@ final class PaintPicker: NSView {
   private func custom() -> [NSView] {
     var out: [NSView] = []
     if let p = paint, let at = spot.paint?.at, let n = spot.node, let e = editor, let list = spot.paint?.list {
-      let kinds: [(String, String, Bool, () -> Void)] = [("square.fill", "Plain colour", p.type == 0, { [weak self] in self?.apply(.kind(at, 0)) }), ("square.bottomhalf.filled", "Gradient", p.isGradient, { [weak self] in self?.apply(.kind(at, 1)) }),
-        ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Picture", p.type == 5, { [weak e] in e?.choosePicture(n, list, at) })]
+      let kinds: [(String, String, Bool, () -> Void)] = [("square.fill", "Solid", p.type == 0, { [weak self] in self?.apply(.kind(at, 0)) }), ("square.bottomhalf.filled", "Gradient", p.isGradient, { [weak self] in self?.apply(.kind(at, 1)) }),
+        ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak e] in e?.choosePicture(n, list, at) })]
       var l: [NSView] = []; for (icon, help, on, run) in kinds { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.chosen = on; l.append(b) }
       let gap = NSView(); var mix: Button!; mix = Button("", icon: "square.on.square.intersection.dashed", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
         MenuList.show(Array(Blend.groups.map { $0.map { b in MenuEntry(b.name, checked: b.id == p.blend) { self?.apply(.blend(at, b.id)) } } }.joined(separator: [.separator])), from: mix.bounds, in: mix) }; mix.chosen = p.blend > 1
@@ -211,12 +211,12 @@ final class PaintPicker: NSView {
 
   private func gradient(_ p: Paint, _ n: Node, _ list: PaintList, _ i: Int, _ e: Editor) -> [NSView] {
     let kind = Dropdown(help: "Kind of gradient"); kind.items = Array(Editor.kinds.dropFirst()); kind.index = p.type - 1; kind.pick = { [weak self] k in self?.apply(.kind(i, k + 1)) }
-    let flip = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the colours around") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let f = Stops.flipped(s, e.work.stop); e.work.stop = f.at; e.setStops(n, list, i, f.stops) }
+    let flip = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Flip gradient") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let f = Stops.flipped(s, e.work.stop); e.work.stop = f.at; e.setStops(n, list, i, f.stops) }
     let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter") { [weak self] in if let t = self?.paint?.transform { self?.apply(.transform(i, Stops.turned(t))) } }
     let b = StopBar(p.stops, at: e.work.stop); strip = b; stops = p.stops; e.work.bar = b; e.work.showStop = { [weak self] in guard let self, let e = editor else { return }; choose(e.work.stop) }
     b.chosen = { [weak self] k in self?.choose(k) }; b.preview = { [weak self] s in self?.attempt(.stops(i, s)); self?.tell(s) }; b.commit = { [weak e] s in e?.setStops(n, list, i, s) }; b.remove = { [weak self] in self?.remove(self?.editor?.work.stop ?? 0) }; b.twice = { [weak self] in self?.picker.type() }
-    let words = NSTextField(labelWithString: "Colours"); words.font = .systemFont(ofSize: 11, weight: .semibold); words.textColor = UI.dim
-    let add = Button("", icon: "plus", .ghost, size: .compact, help: "Add a colour in the widest gap") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let a = Stops.adding(s); e.work.stop = a.at; e.setStops(n, list, i, a.stops) }
+    let words = NSTextField(labelWithString: "Colors"); words.font = .systemFont(ofSize: 11, weight: .semibold); words.textColor = UI.dim
+    let add = Button("", icon: "plus", .ghost, size: .compact, help: "Add a color in the widest gap") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let a = Stops.adding(s); e.work.stop = a.at; e.setStops(n, list, i, a.stops) }
     var l: [NSView] = []; for (k, s) in p.stops.enumerated() { l.append(row(k, s, p, n, list, i, e)) }
     let col = Self.column(l, 4); var all: NSView = col; let most = 5
     if l.count > most { let f = Flipped(), box = PanelScroll(); box.drawsBackground = false; box.hasVerticalScroller = true; box.verticalScroller = SlimScroller(); box.scrollerStyle = .overlay; col.translatesAutoresizingMaskIntoConstraints = false; f.translatesAutoresizingMaskIntoConstraints = false; f.addSubview(col); box.documentView = f
@@ -231,7 +231,7 @@ final class PaintPicker: NSView {
     f.commit = { put($0.parts) }; f.pick = { put(Array($0.parts.prefix(3))) }; f.alpha.commit = { [weak self] t in if let v = Double(t), let c = self?.paint?.stops, c.indices.contains(k) { put(Array(c[k].0.prefix(3)) + [CGFloat(v) / 100]) } }
     f.source = e.tag(p.link(stop: k), s.0) { [weak self] in self?.apply(.followStop(i, k, nil)) }
     f.swatch.tapped = { [weak self] clicks in self?.choose(k); if clicks > 1 { self?.picker.type() } }; f.name.open = { [weak self] in self?.choose(k); self?.mode = .library }; f.swatch.glows = k == e.work.stop
-    let less = Button("", icon: "minus", .ghost, size: .compact, help: "Remove this colour") { [weak self] in self?.remove(k) }; less.isEnabled = p.stops.count > 2; places.append((at, f))
+    let less = Button("", icon: "minus", .ghost, size: .compact, help: "Remove color") { [weak self] in self?.remove(k) }; less.isEnabled = p.stops.count > 2; places.append((at, f))
     return Self.bar([at, f, less], wide: f, 4) }
   private func choose(_ k: Int) { guard let e = editor, let s = strip?.stops ?? paint?.stops, s.indices.contains(k) else { return }; e.work.stop = k; strip?.at = k; picker.sync(NSColor(s[k].0)); for (i, p) in places.enumerated() { p.colour.swatch.glows = i == k }; e.work.knobs?.needsDisplay = true }
   private func remove(_ k: Int) { guard let e = editor, let p = spot.paint, let n = spot.node, let r = Stops.removing(paint?.stops ?? [], k) else { NSSound.beep(); return }; e.work.stop = r.at; e.setStops(n, p.list, p.at, r.stops) }
@@ -272,7 +272,7 @@ final class PaintPicker: NSView {
     guard let g = ground else { line.ratio = nil; line.kind = ""; line.why = "Looking at what lies behind"; picker.area.field = nil; return }
     let c = picker.value, f = ContrastField(hue: c.h, alpha: c.a * (n.p.opacity ?? 1), ground: g.rgb, least: r.least(kind)), own = ColourCode.rgb(c.h, c.s, c.b), rounded = own.map { ($0 * 255).rounded() / 255 }, v = Contrast(ContrastField.ratio(rounded, f.alpha, on: g.rgb), large: false)
     picker.area.field = f; line.ratio = v.shown; line.passes = f.passes(rounded); line.level = r.level(kind); line.kind = kind.title
-    line.why = "#\(ColourCode.hex(own)) on #\(ColourCode.hex(g.rgb))\(g.varies ? ", the most common colour behind it" : "")\n" + (line.passes ? "Enough" : "Press the mark for the nearest colour that is enough") + ": \(line.level) for \(kind.title.lowercased()) asks for \(Field.text(f.least)) : 1" }
+    line.why = "#\(ColourCode.hex(own)) on #\(ColourCode.hex(g.rgb))\(g.varies ? ", the most common colour behind it" : "")\n" + (line.passes ? "Enough" : "Press the mark for the nearest color that is enough") + ": \(line.level) for \(kind.title.lowercased()) asks for \(Field.text(f.least)) : 1" }
   private func correct() {
     guard let f = picker.area.field else { return }; let c = picker.value
     guard let q = f.nearest(c.s, c.b) else { editor?.say(Refusal(c.a < 0.999 ? "No shade of this hue stands out enough while it is this see-through" : "No shade of this hue stands out enough here")); return }
@@ -285,9 +285,9 @@ final class PaintPicker: NSView {
     let both = spot.wear != nil && spot.follow != nil && (paint == nil || paint!.type == 0 || isGradient); var l: [NSView] = []; if !both { makes = spot.wear == nil ? 1 : 0 }
     if both { let t = Segmented([.init("Style"), .init("Variable")], index: makes, help: "What to make"); t.pick = { [weak self] i in guard let self, let old = name?.stringValue else { return }; makes = i; build(); name?.stringValue = old; sized() }; l.append(t) }
     let f = Field(icon: "pencil", numeric: false, help: "Name, or Folder / Name"); f.placeholder = "Folder / Name"; name = f.subviews.compactMap { $0 as? NSTextField }.first(where: \.isEditable); l.append(f)
-    let c = colour, p = paint, whole = makes == 0, source = NameTag(); source.isEnabled = false; source.alphaValue = 1; source.source = ColourTag(id: 0, name: whole && isGradient ? "Gradient" : whole && p?.type == 5 ? "Picture" : whole && p?.type == 8 ? "Pattern" : ColourCode.text(c.parts, c.alphaComponent, .hex))
+    let c = colour, p = paint, whole = makes == 0, source = NameTag(); source.isEnabled = false; source.alphaValue = 1; source.source = ColourTag(id: 0, name: whole && isGradient ? "Gradient" : whole && p?.type == 5 ? "Image" : whole && p?.type == 8 ? "Pattern" : ColourCode.text(c.parts, c.alphaComponent, .hex))
     source.toolTip = "Its value"; source.sample = { r in if whole, let p, p.isGradient { Editor.paintSample(p, r) } else { let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.split(c, o, r); UI.lineHover.setStroke(); o.stroke() } }; l.append(source)
-    let go = Button("Create", .primary, help: whole ? "Make a style and use it here" : "Make a variable and use it here") { [weak self] in self?.create() }, gap = NSView(); l.append(Self.bar([gap, Button("Cancel", .secondary) { [weak self] in self?.mode = .custom }, go], wide: gap, 8))
+    let go = Button("Create", .primary, help: whole ? "Create style" : "Create color variable") { [weak self] in self?.create() }, gap = NSView(); l.append(Self.bar([gap, Button("Cancel", .secondary) { [weak self] in self?.mode = .custom }, go], wide: gap, 8))
     if whole, let e = editor, let at = spot.paint, e.paints(spot.node!, at.list).count > 1 { let t = NSTextField(wrappingLabelWithString: "The style takes all \(e.paints(spot.node!, at.list).count) \(at.list == .fills ? "fills" : "strokes") of this layer."); t.font = .systemFont(ofSize: 11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 232; l.insert(t, at: l.count - 1) }
     let s = Self.column(l, 10); body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 11), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: 232)])
     DispatchQueue.main.async { [weak self] in if let n = self?.name { self?.window?.makeFirstResponder(n) } }

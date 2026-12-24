@@ -1,7 +1,7 @@
 import AppKit
 import FigCodec
 
-/// Light, dark and whatever other modes a file's variables have: the switch in the top bar, the choice in the panel at the right, and the list of variables.
+/// Light, dark and whatever other modes a file's variables have: the switch under the name of the file, the choice in the panel at the right, and the list of variables.
 final class ModeBoard: NSObject {
   unowned let editor: Editor
   /// Sets with more than one mode. Looked up once per file, after its first page is complete.
@@ -18,7 +18,7 @@ final class ModeBoard: NSObject {
   init(_ e: Editor) { editor = e }
 
   // MARK: The switch
-  private lazy var flipButton = Button("", icon: "circle.lefthalf.filled", .secondary, help: "Switch mode, only to look (M)") { [weak self] in self?.flip() }
+  private lazy var flipButton = Button("", icon: "circle.lefthalf.filled", .secondary, size: .compact, help: "Switch mode, only to look (M)") { [weak self] in self?.flip() }
   private lazy var moreButton: Button = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Choose modes to look at") { [weak self] in guard let self else { return }; MenuList.show(self.entries(), from: self.moreButton.bounds, in: self.moreButton) }
   private(set) lazy var bar: NSStackView = { let v = NSStackView(views: [flipButton, moreButton]); v.spacing = 0; v.isHidden = true; moreButton.widthAnchor.constraint(equalToConstant: 18).isActive = true; return v }()
   private var scene: Scene? { editor.engine?.scene }
@@ -130,13 +130,13 @@ final class ModeBoard: NSObject {
   /// Rows for what is selected, under everything else.
   func fill(_ l: [Node]) {
     ties.fill(l); guard !sets.isEmpty, !l.isEmpty, l.allSatisfy({ ["FRAME", "INSTANCE", "SYMBOL", "SECTION"].contains($0.p.type ?? "") }) else { return }
-    let g = Group("Modes", rows(l)); editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: editor.extra.widthAnchor).isActive = true }
+    let g = Group("Variable modes", rows(l)); editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: editor.extra.widthAnchor).isActive = true }
 
   // MARK: Keys and menus
   func key(_ e: NSEvent) -> Bool {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if e.keyCode == 53, list != nil { closeList(); return true }
     guard f.isEmpty || f == .shift, e.charactersIgnoringModifiers?.lowercased() == "m" else { return false }; if f == .shift { variables() } else if !sets.isEmpty { flip() }; return true }
-  func menus(_ m: NSMenu) { for (t, a) in [("Variables…", #selector(variables)), ("Switch Mode", #selector(flip))] { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; m.insertItem(i, at: 1) } }
+  func menus(_ m: NSMenu) { for (t, a) in [("Variables…", #selector(variables)), ("Change variable mode", #selector(flip))] { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; m.insertItem(i, at: 1) } }
   @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { editor.ready && editor.browser.player == nil && (i.action != #selector(flip) || !sets.isEmpty) }
   @objc func variables() {
     if list != nil { closeList(); return }; guard editor.ready, let e = editor.engine, let root = editor.root, editor.browser.showing == nil else { return }

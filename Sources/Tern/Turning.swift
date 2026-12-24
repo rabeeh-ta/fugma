@@ -41,9 +41,9 @@ extension Editor {
   /// The picture and the word for a kind of layer in lists.
   static func look(_ n: Node) -> (String, String) {
     if n.p.mask == true { return ("circle.lefthalf.filled", "Mask") }; if n.isGroup { return ("rectangle.on.rectangle.square", "Group") }
-    if n.p.type == "FRAME" { switch n.p.stack ?? 0 { case 1: return ("rectangle.split.3x1", "Frame, layers across"); case 2: return ("rectangle.split.1x2", "Frame, layers down"); case 3: return ("square.grid.2x2", "Frame, grid"); default: return ("square.dashed", "Frame") } }
+    if n.p.type == "FRAME" { switch n.p.stack ?? 0 { case 1: return ("rectangle.split.3x1", "Frame, layers across"); case 2: return ("rectangle.split.1x2", "Frame, layers down"); case 3: return ("square.grid.2x2", "Frame"); default: return ("square.dashed", "Frame") } }
     if n.p.fills?.contains(where: { $0.type == 5 && $0.visible }) == true, !n.hasChildren, n.p.type != "TEXT" { return ("photo", "Image") }
-    return ["TEXT": ("character", "Text"), "INSTANCE": ("shippingbox", "Component copy"), "SYMBOL": ("shippingbox.fill", "Component"), "SECTION": ("rectangle.dashed", "Section"), "ELLIPSE": ("circle", "Ellipse"), "VECTOR": ("scribble", "Vector"), "LINE": ("line.diagonal", "Line"), "STAR": ("star", "Star"), "REGULAR_POLYGON": ("triangle", "Polygon"), "BOOLEAN_OPERATION": ("square.on.square", "Combined shape")][n.p.type ?? ""] ?? ("square", "Shape") }
+    return ["TEXT": ("character", "Text"), "INSTANCE": ("shippingbox", "Instance"), "SYMBOL": ("shippingbox.fill", "Component"), "SECTION": ("rectangle.dashed", "Section"), "ELLIPSE": ("circle", "Ellipse"), "VECTOR": ("scribble", "Vector"), "LINE": ("line.diagonal", "Line"), "STAR": ("star", "Star"), "REGULAR_POLYGON": ("triangle", "Polygon"), "BOOLEAN_OPERATION": ("square.on.square", "Boolean group")][n.p.type ?? ""] ?? ("square", "Shape") }
   static func icon(_ n: Node) -> String { look(n).0 }
 
   /// Makes one layer around others and gives it the next free name of its kind. A frame that was there already keeps its own.
@@ -54,8 +54,8 @@ extension Editor {
   /// More ways to paste and to select, in the menu of a layer.
   func handMenu(_ m: NSMenu, _ own: Bool) {
     hands.press(); func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = [.command, .shift], on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
-    let layers = Clip.ready != nil; item("Paste Here", #selector(pasteHere), on: canPaste); item("Paste in Front", #selector(pasteOnTop), "v", on: own && layers); item("Paste to Replace", #selector(pasteInstead), "r", on: own && layers)
-    m.addItem(.separator()); item("Select Layer…", #selector(chooseUnder)); if picked.count > 1 { item("Tidy Up", #selector(tidyPicked), "t", [.control, .option], on: own) } }
+    let layers = Clip.ready != nil; item("Paste here", #selector(pasteHere), on: canPaste); item("Paste over selection", #selector(pasteOnTop), "v", on: own && layers); item("Paste to replace", #selector(pasteInstead), "r", on: own && layers)
+    m.addItem(.separator()); item("Select layer…", #selector(chooseUnder)); if picked.count > 1 { item("Tidy up", #selector(tidyPicked), "t", [.control, .option], on: own) } }
   /// Pastes with the middle where the pointer was when the menu opened.
   @objc func pasteHere() {
     guard let g = engine, let page = canvas.page, let q = hands.pressed else { paste(nil); return }; let at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); guard let c = Clip.ready else { if !pasteWords(svg: Outside.has(Share.board), at: at) { paste(nil) }; return }; let here = c.engine === g

@@ -72,6 +72,7 @@ func sizesTest(_ dir: URL) throws {
   _ = try s.change([(shape, [.resize(CGSize(width: 300, height: 100))])]); both("in proportion", shape) { at($0)[2...] == hundred(300, 150)[...] && $0.proportions == CGSize(width: 200, height: 100) }
   _ = try s.change([(shape, [.resize(CGSize(width: 300, height: 50))])]); check("the height decides", at(shape)[2...] == hundred(100, 50)[...]); _ = try s.change([(shape, [.resize(CGSize(width: 300, height: 150))])])
   let free = try s.change([(shape, [.look(.locked(false)), .resize(CGSize(width: 10, height: 20))])]); check("let go", at(shape)[2...] == hundred(10, 20)[...]); _ = s.revert(free, g.archive)
+  let mixed = try s.change([(shape, [.look(.blend(3))])]); check("blend mode", shape.p.blend == 3); back("blend mode", shape, mixed) { shape.p.blend == nil || shape.p.blend == 0 || shape.p.blend == 1 }
   // Dashes, eased corners and where the stroke goes.
   let box = try make("ROUNDED_RECTANGLE", "Box", p, r(800, 0, 200, 100)); _ = try s.change([(box, [.paint(.strokes, .add), .strokeWeight(4), .radius(30)])]); let solid = g.painter.picture(box, scale: 1)
   let dash = try s.change([(box, [.look(.dash([10, 6]))])]); check("dashes are drawn", (farApart(solid, g.painter.picture(box, scale: 1))?.0 ?? 0) > 0.001); back("dashes", box, dash) { box.p.dash == nil }

@@ -59,7 +59,7 @@ final class StylePanel: NSStackView {
   init?(_ e: Editor, _ l: [Node]) {
     guard !l.isEmpty, let d = StyleDesk.of(e) else { return nil }
     d.alone = false; editor = e; nodes = l; desk = d; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
-    if d.ready { look(); build() } else { build(); d.read { [weak self] in guard let self, superview != nil else { return }; look(); build() } }
+    look(); if !d.ready { d.read { [weak self] in guard let self, let e = editor, e.stylePanel === self else { return }; let was = report; look(); if report != was { e.rebuild() } } }
   }
   /// The settings of one style by itself.
   init(_ e: Editor, only t: SharedStyle, _ s: StyleSlot, _ d: StyleDesk) {
@@ -75,42 +75,37 @@ final class StylePanel: NSStackView {
       let l = all.map { u -> (String, Use) in switch u[s] ?? .none { case .none: return ("", .none); case .one(let t): return ("\(t.id)", .one(t)); case .lost: return ("?", .lost) } }
       uses[s] = Set(l.map(\.0)).count == 1 ? l[0].1 : .mixed } }
   /// Follows the letters selected while typing.
-  func typing(_ m: TextModel, _ r: Range<Int>?) {
-    guard editor?.texting != nil, let g = editor?.engine else { return }; let was = uses[.text]; letters = r; model = m
+  func typing(_ m: TextModel, _ r: Range<Int>?) -> Bool {
+    guard editor?.texting != nil, let g = editor?.engine else { return false }; let was = uses[.text]; letters = r; model = m
     let u = g.sync { g.scene.styleUse(m, r) }; let now: Use; switch u { case .one(let s)?: now = .one(s); case .lost?: now = .lost; case nil: now = .mixed; default: now = .none }
     func id(_ u: Use?) -> String { switch u { case .one(let s)?: return "\(s.id)"; case .mixed?: return "m"; case .lost?: return "?"; default: return "" } }
-    if id(was) != id(now) { uses[.text] = now; build() } }
+    uses[.text] = now; return id(was) != id(now) }
 
-  private func build() {
-    arrangedSubviews.forEach { $0.removeFromSuperview() }; var rows: [NSView] = []
-    for s in slots { switch uses[s] ?? .none {
-      case .none: break
-      // The row of the fill or stroke itself says which style it wears. Here it comes only with its settings.
-      case .one(let t) where (s == .fill || s == .stroke) && desk.open.map({ $0.id == t.id && $0.slot == s }) != true: break
-      case .one(let t): rows.append(row(s, t)); if let o = desk.open, o.id == t.id, o.slot == s, t.isOwn { rows += settings(s, t) }
-      case .lost: rows.append(tools(plain(s, "A style from another file", "It isn't kept in this file, so it can't be shown."), [more(s, nil)]))
-      case .mixed: rows.append(tools(plain(s, "Different styles", "The selected layers don't share one style"), [more(s, nil)])) } }
-    var plus: Button!; let free = slots.filter { if case .none = uses[$0] ?? .none { return true }; return false }
-    plus = Button("", icon: "plus", .ghost, help: "Use a shared style") { [weak self] in guard let self else { return }
-      if free.count == 1 { choose(free[0], plus) } else { MenuList.show(free.map { s in MenuEntry(Self.names[s]! + " style") { [weak self] in DispatchQueue.main.async { self?.choose(s, plus) } } }, from: plus.bounds, in: plus) } }
-    plus.isEnabled = !free.isEmpty
-    let g = Group("Styles", rows, accessory: plus); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-  }
-  private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 2; s.setCustomSpacing(6, after: main); return s }
-  private func plain(_ s: StyleSlot, _ name: String, _ why: String) -> SampleRow {
-    var r: SampleRow!; r = SampleRow(name, Self.names[s]!, open: false, sample: { UI.symbol("questionmark.square.dashed", 12, UI.dim)?.paint(in: $0) }) { [weak self] in self?.choose(s, r) }; r.toolTip = why; return r }
-  private func row(_ s: StyleSlot, _ t: SharedStyle) -> NSView {
-    var r: SampleRow!; r = SampleRow(t.title, Self.names[s]!, open: false, sample: { StyleLook.sample(t, $0) }) { [weak self] in self?.choose(s, r) }
-    r.toolTip = [t.name, t.note, "Click to use another style"].filter { !$0.isEmpty }.joined(separator: "\n"); return tools(r, [more(s, t)]) }
-  private func more(_ s: StyleSlot, _ t: SharedStyle?) -> Button {
-    var b: Button!; b = Button("", icon: "ellipsis", .ghost, help: "Edit, detach and more") { [weak self] in guard let self else { return }; MenuList.show(menu(s, t, b), from: b.bounds, in: b) }; return b }
+  /// What stands in place of the settings of `s`: one row with the style and, while the style itself is changed, what it holds. nil when there is no style, or several.
+  func rows(_ s: StyleSlot, open spot: ((NameTag) -> Void)? = nil) -> [NSView]? {
+    let tag = NameTag(), out: () -> Void = { [weak self] in self?.detach(s) }; var l: [NSView] = []
+    switch uses[s] ?? .none { case .none, .mixed: return nil
+    case .lost: tag.source = ColourTag(id: 0, isStyle: true, name: "Missing style", worth: "It isn't kept in this file", drop: out); tag.sample = { UI.symbol("questionmark.square.dashed", 12, UI.dim)?.paint(in: $0) }
+    case .one(let t): tag.source = ColourTag(id: t.id, isStyle: true, name: t.name, worth: t.note.isEmpty ? StyleLook.words(t) : t.note, drop: out); tag.sample = { StyleLook.sample(t, $0) }; tag.menu = { [weak self, weak tag] in tag.flatMap { self?.menu(s, t, $0) } ?? [] }
+      if let o = desk.open, o.id == t.id, o.slot == s, t.isOwn { l = settings(s, t).filter { !($0 is TextPanel) } } }
+    tag.open = { [weak self, weak tag] in if let tag { self?.choose(s, tag) } }; spot?(tag)
+    return [Group.row(tag, s == .text ? nil : Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.remove(s) })] + l }
+  /// The type settings of a text style that is being changed. They come under the row, in a group of their own.
+  func under() -> NSView? { guard case .one(let t)? = uses[.text], let o = desk.open, o.id == t.id, o.slot == .text, t.isOwn else { return nil }; return settings(.text, t).first { $0 is TextPanel } }
+  /// Takes the style away and with it what it brought.
+  private func remove(_ s: StyleSlot) {
+    guard let e = editor else { return }; let l = nodes; e.styled { g in (try g.scene.recorded { _ = try g.scene.leave(l, s)
+      for n in l { switch s { case .fill: for i in (n.p.fills ?? []).indices.reversed() { _ = try g.scene.change([(n, [.paint(.fills, .remove(i))])]) }; case .stroke: for i in (n.p.strokes ?? []).indices.reversed() { _ = try g.scene.change([(n, [.paint(.strokes, .remove(i))])]) }
+        case .effect: for i in (n.p.effects ?? []).indices.reversed() { _ = try g.scene.change([(n, [.effect(.remove(i))])]) }; case .text: break } } }, nil) } }
+  func has(_ s: StyleSlot) -> Bool { slots.contains(s) }
+  private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { l.count == 1 ? Group.row(main, l[0]) : { let s = NSStackView(views: [main] + l); main.setContentHuggingPriority(.init(1), for: .horizontal); s.distribution = .fill; s.spacing = 4; return s }() }
   func menu(_ s: StyleSlot, _ t: SharedStyle?, _ b: NSView) -> [MenuEntry] {
-    var out = [MenuEntry("Use Another Style…") { [weak self] in DispatchQueue.main.async { self?.choose(s, b) } }, MenuEntry("Detach") { [weak self] in self?.detach(s) }]
+    var out = [MenuEntry("Change style…") { [weak self] in DispatchQueue.main.async { self?.choose(s, b) } }, MenuEntry("Detach style") { [weak self] in self?.detach(s) }]
     guard let t else { return out }; let own = t.isOwn, shut = desk.open.map { $0.id == t.id && $0.slot == s } != true
-    out += [.separator] + (own ? [] : [.header("From another file")]) + [MenuEntry(shut ? "Edit Style" : "Close Settings", enabled: own) { [weak self] in guard let self else { return }; desk.open = shut ? (t.id, s) : nil; desk.stop = 0; build() },
-      MenuEntry("Match Style to Layer", enabled: own && nodes.count == 1 && editor?.texting == nil) { [weak self] in guard let self else { return }; change(t, .like(nodes[0], s)) },
+    out += [.separator] + (own ? [] : [.header("From another file")]) + [MenuEntry(shut ? "Edit style" : "Close settings", enabled: own) { [weak self] in guard let self else { return }; desk.open = shut ? (t.id, s) : nil; desk.stop = 0; editor?.rebuild() },
+      MenuEntry("Update style to match layer", enabled: own && nodes.count == 1 && editor?.texting == nil) { [weak self] in guard let self else { return }; change(t, .like(nodes[0], s)) },
       MenuEntry("Rename…", enabled: own) { [weak self] in DispatchQueue.main.async { guard let self else { return }; NameBox.ask("Rename style", t.name, "Rename", b) { self.change(t, .name($0)) } } }, .separator,
-      MenuEntry("Delete Style", enabled: own, destructive: true) { [weak self] in guard let self else { return }; desk.open = nil; editor?.styled { g in (try g.scene.delete(t), nil) }; refresh(); if let r = editor?.root { Toast.show("Style deleted. Layers keep their look.", .done, in: r) } }]
+      MenuEntry("Delete style", enabled: own, destructive: true) { [weak self] in guard let self else { return }; desk.open = nil; editor?.styled { g in (try g.scene.delete(t), nil) }; refresh(); if let r = editor?.root { Toast.show("Style deleted. Layers keep their look.", .done, in: r) } }]
     return out }
 
   // MARK: What can be done
@@ -157,7 +152,7 @@ final class StylePanel: NSStackView {
         } else { out.append(ValueRow("Image", "")) } }
     case .effect:
       for (i, x) in t.effects.enumerated().reversed() { let send = { [weak self] (c: EffectChange) in self?.change(t, .effect(c)); return () }
-        let kind = Dropdown(help: "Kind of effect"), order = EffectChange.order; if let k = order.firstIndex(of: x.type) { kind.items = order.map { EffectChange.names[$0]! }; kind.index = k; kind.pick = { send(.kind(i, order[$0])) } } else { kind.items = ["Other effect"]; kind.isEnabled = false }
+        let kind = Dropdown(help: "Effect type"), order = EffectChange.order; if let k = order.firstIndex(of: x.type) { kind.items = order.map { EffectChange.names[$0]! }; kind.index = k; kind.pick = { send(.kind(i, order[$0])) } } else { kind.items = ["Other effect"]; kind.isEnabled = false }
         out.append(tools(kind, [Button("", icon: "minus", .ghost, help: "Remove") { send(.remove(i)) }])); guard order.contains(x.type) else { continue }
         let blur = number("B", x.radius, 0...1000, "Blur") { send(.radius(i, $0)) }; guard x.type < 2 else { out += EffectKnobs.rows(i, x, number: { c, v, r, h, s, f in number(c, v, r, h, s) { send(f($0)) } }, send: send, preview: { trying([.effect($0)]) }); continue }
         let f = ColorField(); f.set(NSColor(x.color).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(x.color[3]) * 100); f.pick = { send(.color(i, Array($0.parts.prefix(3)))) }; f.commit = { send(.color(i, $0.parts)) }; f.alpha.commit = { if let v = Double($0) { send(.alpha(i, CGFloat(v) / 100)) } }
@@ -167,7 +162,7 @@ final class StylePanel: NSStackView {
       var add: Button!; add = Button("Add Effect", icon: "plus", .secondary, help: "Add an effect to this style") { [weak self] in MenuList.show(EffectChange.order.map { k in MenuEntry(EffectChange.names[k]!) { self?.change(t, .effect(.add(k))) } }, from: add.bounds, in: add) }; out.append(add)
     case .text:
       if let g = e.engine, let m = try? g.sync({ try g.scene.textModel(t.node) }) { let p = TextPanel(e, nil, m, instead: { [weak self] in self?.change(t, .text($0)) }); out.append(p) } }
-    out.append(Button("Done", .secondary, help: "Close the style's settings") { [weak self] in self?.desk.open = nil; self?.build() }); return out
+    out.append(Button("Done", .secondary, help: "Close the style's settings") { [weak self] in self?.desk.open = nil; self?.editor?.rebuild() }); return out
   }
 
   // For the test driver
@@ -264,5 +259,11 @@ extension Editor {
   func styled(_ f: (Engine) throws -> (Step, [Node]?)) { act { g in do { return try f(g) } catch let r as Refusal { throw r } catch { throw Refusal("This style couldn't be changed") } } }
   /// The styles of the selected layers, as a group of its own in the panel.
   func showStyles(_ l: [Node]) {
-    stylePanel = nil; guard !handover.inspecting, let p = StylePanel(self, l) else { return }; stylePanel = p; extra.insertArrangedSubview(p, at: 0); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
+    stylePanel = nil; guard !handover.inspecting, let p = StylePanel(self, l) else { return }; stylePanel = p }
+  /// The button for shared styles in the head of a section, before the one that adds something.
+  func styling(_ s: StyleSlot, _ plus: NSView?) -> NSView {
+    var b: Button!; b = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles" + (s == .fill || s == .stroke ? " and variables" : "")) { [weak self] in guard let self, let v = window.contentView else { return }
+      // Colours have their styles and variables in the picker.
+      let role = s == .fill ? "fillPaints" : "strokePaints"; if s == .fill || s == .stroke, let p = PaintWindow.places(v).first(where: { $0.spot.role.hasPrefix(role) }) { PaintWindow.open(p, library: true) } else { stylePanel?.choose(s, b) } }
+    b.isHidden = stylePanel?.has(s) != true; let v = NSStackView(views: [b] + (plus.map { [$0] } ?? [])); v.spacing = 4; return v }
 }

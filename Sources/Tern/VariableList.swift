@@ -91,7 +91,7 @@ final class VariableList: NSView {
   /// What a set without variables, or a design without sets, offers.
   private func begin() {
     start0.arrangedSubviews.forEach { $0.removeFromSuperview() }; let lib = set?.library ?? false
-    let t = label(groups.isEmpty ? "No variables yet" : "Nothing in this set yet", 13, UI.ink, .semibold), d = label(lib ? "It comes from a library." : "A variable is a colour, number, text or switch with a name. Use it in many places and change it once.", 12, UI.dim); d.maximumNumberOfLines = 3; d.lineBreakMode = .byWordWrapping; d.alignment = .center; d.preferredMaxLayoutWidth = 300
+    let t = label(groups.isEmpty ? "No variables yet" : "Nothing in this set yet", 13, UI.ink, .semibold), d = label(lib ? "It comes from a library." : "A variable is a color, number, text or switch with a name. Use it in many places and change it once.", 12, UI.dim); d.maximumNumberOfLines = 3; d.lineBreakMode = .byWordWrapping; d.alignment = .center; d.preferredMaxLayoutWidth = 300
     for v in [t, d] { start0.addArrangedSubview(v) }; if !lib { start0.addArrangedSubview(adder("New Variable", .primary)) } }
   /// Everything with the same group under one heading, groups in the order the file has them.
   private static func together(_ l: [Modes.Item]) -> [Modes.Item] {
@@ -109,7 +109,7 @@ final class VariableList: NSView {
 
   // MARK: The line at the bottom
   private func adder(_ t: String, _ style: Button.Style = .secondary) -> Button { var b: Button!; b = Button(t, icon: "plus", style, help: "Make a variable in this set") { [weak self] in guard let self else { return }; MenuList.show(self.kinds(self.chosen?.path), from: b.bounds, in: b) }; return b }
-  static let kinds: [(name: String, base: String, icon: String, kind: Modes.Kind)] = [("Colour", "Colour", "paintpalette", .color), ("Number", "Number", "number", .number), ("Text", "Text", "textformat", .text), ("Yes or No", "Switch", "switch.2", .bool)]
+  static let kinds: [(name: String, base: String, icon: String, kind: Modes.Kind)] = [("Color", "Color", "paintpalette", .color), ("Number", "Number", "number", .number), ("Text", "Text", "textformat", .text), ("Yes or No", "Switch", "switch.2", .bool)]
   private func kinds(_ path: String?) -> [MenuEntry] { Self.kinds.map { k in MenuEntry(k.name, icon: k.icon) { [weak self] in self?.newVariable(k.kind, (path.map { $0.isEmpty ? "" : $0 + "/" } ?? "") + k.base) } } }
   private func hint(_ s: String) { foot.subviews.forEach { $0.removeFromSuperview() }; let l = label(s, 12, UI.dim); l.frame = NSRect(x: 14, y: 16, width: foot.bounds.width - 28, height: 16); foot.addSubview(l); shownFoot = "" }
   private var chosen: VariableTable.Row? { table.chosen.flatMap { c in table.rows.first { $0.item?.id == c.item } } }
@@ -174,7 +174,7 @@ final class VariableList: NSView {
   private func pickColour(_ id: GUID, _ k: Int, _ mode: GUID, _ c: [CGFloat], _ box: NSRect) {
     let p = ColorPicker(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: c[3])); p.preview = { [weak self] x in self?.trial = (id, k, x); self?.table.needsDisplay = true }
     p.commit = { [weak self] x, _ in self?.put(Self.value(x), id, mode); self?.then = { [weak self] in self?.trial = nil; self?.table.needsDisplay = true } }
-    Popup.show(TitledPanel("Colour", p), from: NSRect(x: box.minX + 8, y: box.minY + 6, width: 16, height: 16), in: table, side: .left, focus: p.area) { [weak self] in self?.trial = nil; self?.table.needsDisplay = true } }
+    Popup.show(TitledPanel("Color", p), from: NSRect(x: box.minX + 8, y: box.minY + 6, width: 16, height: 16), in: table, side: .left, focus: p.area) { [weak self] in self?.trial = nil; self?.table.needsDisplay = true } }
 
   // MARK: Menus
   func following(_ v: Modes.Item, _ g: Modes.Group, _ k: Int) -> [MenuEntry] {
@@ -185,7 +185,7 @@ final class VariableList: NSView {
     case .link(let to)?: goes(to); out.append(MenuEntry("Follow Another…", icon: "link") { [weak self] in self?.follow(v, k, v.kind) { .link($0) } })
       if v.kind == .color { out.append(MenuEntry("Set an Opacity…", icon: "circle.lefthalf.filled") { [weak self] in self?.fade(v, k, .link(to), nil) }) }; own()
     case .formula(let f)?: for to in f.args.flatMap(\.leads) { goes(to) }
-      if let t = f.tint { out.append(MenuEntry("Another Colour…", icon: "link") { [weak self] in self?.follow(v, k, .color) { .formula(.tint(.link($0), t.percent)) } }); out.append(MenuEntry("Change Opacity…", icon: "circle.lefthalf.filled") { [weak self] in self?.fade(v, k, t.color, t.percent) })
+      if let t = f.tint { out.append(MenuEntry("Another color…", icon: "link") { [weak self] in self?.follow(v, k, .color) { .formula(.tint(.link($0), t.percent)) } }); out.append(MenuEntry("Change Opacity…", icon: "circle.lefthalf.filled") { [weak self] in self?.fade(v, k, t.color, t.percent) })
         out.append(MenuEntry("Opacity From a Number…", icon: "number") { [weak self] in self?.follow(v, k, .number) { .formula(.tint(t.color, .link($0))) } }); if case .link = t.color { out.append(MenuEntry("Full Opacity", icon: "circle.fill") { [weak self] in self?.put(t.color, v.id, mode) }) } }; own()
     default: out.append(MenuEntry("Follow Another Variable…", icon: "link") { [weak self] in self?.follow(v, k, v.kind) { .link($0) } })
       if v.kind == .color { out.append(MenuEntry("Follow at an Opacity…", icon: "circle.lefthalf.filled") { [weak self] in self?.follow(v, k, .color) { .formula(.tint(.link($0), .number(50))) } }) } }

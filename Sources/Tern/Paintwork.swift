@@ -26,7 +26,7 @@ final class SampleRow: Control, Pickable {
   override var intrinsicContentSize: NSSize { NSSize(width: 90, height: UI.height) }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
-    box(pressed || glows ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, hovering || isOpen || glows ? UI.lineHover : UI.line, focus: focused)
+    box(pressed || glows ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, isOpen || glows ? UI.line : nil, focus: focused)
     sample(NSRect(x: 6, y: bounds.midY - 8, width: 16, height: 16))
     if folds { symbol(isOpen ? "chevron.up" : "chevron.down", 8, UI.dim)?.paint(in: NSRect(x: bounds.width - 19, y: 0, width: 12, height: bounds.height)) }
     let right = bounds.width - (folds ? 22 : 8), w = detail.isEmpty ? 0 : min(width(detail, UI.font(11)) + 1, 70), full = width(name, UI.font()) + 28, fits = full + w + 6 <= right
@@ -41,7 +41,7 @@ final class SampleRow: Control, Pickable {
 extension Editor {
   /// Rows under one another, as wide as the panel.
   private func column(_ v: [NSView]) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = 8; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }
-  private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 2; s.setCustomSpacing(6, after: main); return s }
+  private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 4; return s }
   private func rows(_ g: Group) { extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   /// A number that is drawn while it is dragged and recorded once.
   private func number(_ n: Node, _ caption: String, _ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ suffix: String = "", _ e: @escaping (CGFloat) -> Edit) -> Field {
@@ -59,8 +59,9 @@ extension Editor {
       if same { apply(n, .effect(.add(t))) } else { change { _ in [.effect(.clear), .effect(.add(t))] } } }
     var plus: Button!; plus = Button("", icon: "plus", .ghost, help: same ? "Add an effect" : "Replace with one effect") { MenuList.show(types.map { t in MenuEntry(EffectChange.names[t]!) { add(t) } }, from: plus.bounds, in: plus) }
     guard same else {
-      let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows(Group("Effects", [t], accessory: plus)); return }
-    rows(Group("Effects", list.enumerated().reversed().map { effect(n, $0, $1) }, accessory: plus))
+      let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows(Group("Effects", [t], accessory: styling(.effect, plus))); return }
+    if let l = stylePanel?.rows(.effect) { rows(Group("Effects", l, accessory: styling(.effect, plus))); return }
+    rows(Group("Effects", list.enumerated().reversed().map { effect(n, $0, $1) }, accessory: styling(.effect, plus)))
   }
   private func effect(_ n: Node, _ i: Int, _ e: Effect) -> NSView {
     let known = EffectChange.names[e.type] != nil, open = work.effect == i && known, c = NSColor(e.color), t = { (v: CGFloat) in Field.text(Double(v)) }
@@ -70,7 +71,7 @@ extension Editor {
     let bar = tools(head, [Button("", icon: e.visible ? "eye" : "eye.slash", .ghost, help: "Show or hide") { [weak self] in self?.apply(n, .effect(.visible(i, !e.visible))) },
       Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.work.effect = nil; self?.apply(n, .effect(.remove(i))) }])
     guard open else { return bar }
-    let kind = Dropdown(help: "Kind of effect"), order = EffectChange.order; kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }
+    let kind = Dropdown(help: "Effect type"), order = EffectChange.order; kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }
     var out: [NSView] = [bar, kind]; let blur = number(n, "B", e.radius, 0...1000, "Blur") { .effect(.radius(i, $0)) }
     if e.type < 2 {
       let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = t(e.color[3] * 100); f.alpha.toolTip = "Opacity"
@@ -105,7 +106,7 @@ final class StopBar: DragControl {
   var stops: [([CGFloat], CGFloat)] { didSet { needsDisplay = true } }; var at: Int { didSet { needsDisplay = true } }
   var chosen: (Int) -> Void = { _ in }, preview: ([([CGFloat], CGFloat)]) -> Void = { _ in }, commit: ([([CGFloat], CGFloat)]) -> Void = { _ in }, remove: () -> Void = {}, twice: () -> Void = {}
   private var from = NSPoint.zero, began: [([CGFloat], CGFloat)] = [], moved = false, added = false, off = false
-  init(_ s: [([CGFloat], CGFloat)], at: Int) { stops = s; self.at = at; super.init(frame: .zero); toolTip = "Click to add a colour, drag to move one"; setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel("Colours of the gradient")
+  init(_ s: [([CGFloat], CGFloat)], at: Int) { stops = s; self.at = at; super.init(frame: .zero); toolTip = "Click to add a color, drag to move one"; setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel("Colors of the gradient")
     ended = { [weak self] in guard let self else { return }; if self.off { self.off = false; self.stops = self.began; self.remove() } else if self.moved || self.added { self.commit(self.stops) }; self.moved = false; self.added = false } }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 40) }

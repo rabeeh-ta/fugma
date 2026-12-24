@@ -2,38 +2,39 @@ import AppKit
 import ObjectiveC
 
 /// Design tokens. Every colour follows the appearance of the view it is drawn in.
-/// 28 pt controls (22 compact), 6 pt corners, 4 pt grid, one icon weight.
+/// 24 pt controls, 5 pt corners, neutral greys, blue for what is chosen, one icon weight.
 enum UI {
-  static let height: CGFloat = 28, compact: CGFloat = 22, radius: CGFloat = 6
+  static let height: CGFloat = 24, compact: CGFloat = 22, radius: CGFloat = 5
   static func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a) }
   static func pair(_ light: NSColor, _ dark: NSColor) -> NSColor { NSColor(name: nil) { $0.isDark ? dark : light } }
 
   // Surfaces
-  static let ground = pair(c(236, 236, 231), c(19, 22, 21))
-  static let panel = pair(c(252, 252, 250), c(29, 33, 31))
-  static let popover = pair(c(255, 255, 254), c(36, 41, 38))
-  static let popoverEdge = pair(c(27, 30, 28, 0.13), c(255, 255, 255, 0.13))
-  // Inputs
-  static let field = pair(c(243, 243, 239), c(38, 43, 40)), fieldHover = pair(c(237, 238, 233), c(46, 53, 49)), fieldDown = pair(c(230, 232, 226), c(55, 63, 58))
-  static let line = pair(c(224, 225, 219), c(52, 59, 55)), lineHover = pair(c(188, 190, 182), c(84, 94, 88))
+  static let ground = pair(c(229, 229, 229), c(30, 30, 30))
+  static let panel = pair(c(255, 255, 255), c(44, 44, 44))
+  static let popover = pair(c(255, 255, 255), c(44, 44, 44))
+  static let popoverEdge = pair(c(0, 0, 0, 0.12), c(255, 255, 255, 0.12))
+  // Inputs: no outline until the pointer is on them.
+  static let field = pair(c(245, 245, 245), c(56, 56, 56)), fieldHover = field, fieldDown = pair(c(235, 235, 235), c(64, 64, 64))
+  static let line = pair(c(230, 230, 230), c(68, 68, 68)), lineHover = pair(c(196, 196, 196), c(100, 100, 100))
   // Buttons
-  static let raised = pair(c(239, 240, 235), c(46, 52, 49)), raisedHover = pair(c(230, 232, 225), c(58, 66, 61)), raisedDown = pair(c(219, 222, 213), c(75, 85, 79))
-  static let thumb = pair(c(255, 255, 255), c(80, 91, 85))
+  static let raised = pair(c(245, 245, 245), c(56, 56, 56)), raisedHover = pair(c(240, 240, 240), c(62, 62, 62)), raisedDown = pair(c(230, 230, 230), c(74, 74, 74))
+  static let thumb = pair(c(255, 255, 255), c(44, 44, 44))
   // Switches that are off
-  static let track = pair(c(160, 167, 159), c(84, 94, 88)), trackHover = pair(c(146, 153, 145), c(98, 109, 102)), trackDown = pair(c(130, 138, 130), c(112, 124, 116)), knob = pair(.white, c(228, 233, 229))
-  // Accent
-  static let accent = pair(c(22, 92, 74), c(124, 204, 175)), accentHover = pair(c(28, 110, 89), c(146, 217, 191)), accentDown = pair(c(16, 74, 59), c(103, 183, 154))
-  static let onAccent = pair(c(255, 255, 255), c(12, 36, 28))
-  static let tint = pair(c(22, 92, 74, 0.12), c(124, 204, 175, 0.17)), tintDown = pair(c(22, 92, 74, 0.2), c(124, 204, 175, 0.26))
+  static let track = pair(c(150, 150, 150), c(110, 110, 110)), trackHover = pair(c(135, 135, 135), c(125, 125, 125)), trackDown = pair(c(120, 120, 120), c(140, 140, 140)), knob = pair(.white, c(236, 236, 236))
+  // Accent: for words, icons and lines on the panel. `brand` is the ground of the main button, the tool in use and what is switched on.
+  static let accent = pair(c(0, 109, 204), c(124, 196, 248)), accentHover = pair(c(0, 98, 184), c(150, 208, 250)), accentDown = pair(c(0, 87, 163), c(104, 180, 236))
+  static let brand = pair(c(13, 153, 255), c(12, 140, 233)), brandHover = pair(c(0, 138, 238), c(10, 128, 214)), brandDown = pair(c(0, 123, 229), c(10, 109, 194))
+  static let onAccent = c(255, 255, 255)
+  static let tint = pair(c(229, 244, 255), c(57, 66, 95)), tintDown = pair(c(214, 236, 255), c(66, 78, 112))
   /// Components, their copies and what is in them.
   static let part = pair(c(112, 74, 206), c(180, 160, 252))
-  static let danger = pair(c(172, 45, 40), c(255, 145, 135))
+  static let danger = pair(c(190, 40, 30), c(252, 160, 150))
   // Text
-  static let ink = pair(c(27, 30, 28), c(236, 239, 236)), dim = pair(c(88, 95, 90), c(164, 173, 167)), faint = pair(c(126, 132, 126), c(118, 127, 121))
+  static let ink = pair(c(30, 30, 30), c(245, 245, 245)), dim = pair(c(100, 100, 100), c(179, 179, 179)), faint = pair(c(140, 140, 140), c(130, 130, 130))
   // Tooltips
-  static let bubble = pair(c(30, 35, 32), c(66, 75, 70)), onBubble = c(246, 248, 246), onBubbleDim = pair(c(178, 187, 181), c(204, 211, 206))
+  static let bubble = c(30, 30, 30), onBubble = c(255, 255, 255), onBubbleDim = c(190, 190, 190)
 
-  static func font(_ s: CGFloat = 12, _ w: NSFont.Weight = .regular) -> NSFont { .monospacedDigitSystemFont(ofSize: s, weight: w) }
+  static func font(_ s: CGFloat = 11, _ w: NSFont.Weight = .regular) -> NSFont { .monospacedDigitSystemFont(ofSize: s, weight: w) }
   /// The narrowest width that needs no more lines than `most` does, so no word is left alone on the last line.
   static func balanced(_ s: NSAttributedString, _ most: CGFloat) -> CGFloat {
     let one = ceil(s.size().width); if one <= most { return one }

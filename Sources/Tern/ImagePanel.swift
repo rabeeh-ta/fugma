@@ -42,8 +42,8 @@ extension Editor {
   /// How a picture sits in the layer and how it is adjusted, for the picker.
   func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> [NSView] {
     func edit(_ c: PictureChange) -> Edit { .look(.picture(list, i, c)) }
-    let how = Dropdown(help: "How the picture sits in the layer"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in self?.apply(n, edit(.mode(Self.modes[k].0))) }
-    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, other = Button("", icon: "photo.on.rectangle", .ghost, help: "Choose another picture") { [weak self] in self?.choosePicture(n, list, i) }
+    let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in self?.apply(n, edit(.mode(Self.modes[k].0))) }
+    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, other = Button("", icon: "photo.on.rectangle", .ghost, help: "Replace image") { [weak self] in self?.choosePicture(n, list, i) }
     how.setContentHuggingPriority(.init(1), for: .horizontal); let line = NSStackView(views: [how, turn, other]); line.distribution = .fill; line.spacing = 2; line.setCustomSpacing(6, after: how); var rows: [NSView] = [line]
     if p.scaleMode == 3 { rows.append(amount(icon: "square.grid.2x2", p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }) }
     if p.scaleMode == 0, picked.count == 1, !n.insideInstance { let t = label("Drag the dots on the canvas to crop", 11); rows.append(t) }

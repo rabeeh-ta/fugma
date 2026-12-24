@@ -86,16 +86,15 @@ final class Hands {
 
   private lazy var gapX = gap(true)
   private lazy var gapY = gap(false)
-  private lazy var tidy = Button("Tidy up", icon: "square.grid.3x3", .secondary, help: "Even gaps and straight lines (⌃⌥T)") { [weak self] in self?.editor.tidyPicked() }
   private lazy var gaps = Group.pair(gapX, gapY)
-  private(set) lazy var gapRow: NSStackView = { let v = NSStackView(views: [gaps, tidy]); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; for k in [gaps, tidy] { k.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; v.isHidden = true; return v }()
+  private(set) lazy var gapRow: NSStackView = { let v = NSStackView(views: [Captioned("Spacing", row: gaps)]); v.orientation = .vertical; v.alignment = .leading; for k in v.arrangedSubviews { k.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; v.isHidden = true; return v }()
   private func gap(_ across: Bool) -> Field {
-    let f = Field(icon: across ? "arrow.left.and.right" : "arrow.up.and.down", range: -100_000...100_000, help: across ? "Gap across" : "Gap down")
+    let f = Field(icon: across ? "arrow.left.and.right" : "arrow.up.and.down", range: -100_000...100_000, help: across ? "Horizontal spacing" : "Vertical spacing")
     f.commit = { [weak self] t in if let v = Double(t) { self?.editor.space(CGFloat(v), across: across) } }; f.scrubbing = { [weak self] v in self?.editor.space(CGFloat(v), across: across, live: true) }; f.scrubbed = { [weak self] v in self?.editor.space(CGFloat(v), across: across) }; return f }
   /// The gaps between the selected layers, as numbers. Called with every new selection.
   func showGaps(_ loose: Bool) {
     guard loose, editor.picked.count > 1, let g = editor.engine else { gapRow.isHidden = true; return }
-    let q = g.scene.spacing(editor.picked)?.spacing; gapRow.isHidden = false; gaps.isHidden = q == nil; tidy.isHidden = q?.isTidy == true; guard let q else { return }
+    let q = g.scene.spacing(editor.picked)?.spacing; gapRow.isHidden = q == nil; guard let q else { return }
     for (f, across, on) in [(gapX, true, q.across), (gapY, false, q.down)] { f.isHidden = !on; if on { if let v = q.gap(across: across) { f.value = Field.text(Double(v)) } else { f.value = ""; f.isMixed = true } } } }
 
   /// The colour behind the page, when nothing is selected.
@@ -103,8 +102,8 @@ final class Hands {
     let f = ColorField(); f.setContentHuggingPriority(.init(1), for: .horizontal)
     f.pick = { [weak self] c in self?.paintPage(c, nil) }; f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.paintPage(nil, CGFloat(v) / 100) } }
     f.commit = { [weak self] c in self?.paintPage(c, c.alphaComponent) }; f.preview = { [weak self] c in self?.paintPage(c, c.alphaComponent, live: true) }; return f }()
-  private lazy var groundEye = Button("", icon: "eye", .ghost, help: "Show or hide the page colour") { [weak self] in guard let self, let p = editor.canvas.page, let g = editor.engine else { return }; let c = g.sync { g.scene.pageColor(p) }; paintPage(nil, nil, shown: !c.shown) }
-  private(set) lazy var pageRow: NSStackView = { let t = label("Page colour", 11), row = NSStackView(views: [ground, groundEye]); row.spacing = 6; row.distribution = .fill; let v = NSStackView(views: [t, row]); v.orientation = .vertical; v.alignment = .leading; v.spacing = 6; row.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true; return v }()
+  private lazy var groundEye = Button("", icon: "eye", .ghost, help: "Show or hide the page color") { [weak self] in guard let self, let p = editor.canvas.page, let g = editor.engine else { return }; let c = g.sync { g.scene.pageColor(p) }; paintPage(nil, nil, shown: !c.shown) }
+  private(set) lazy var pageRow: NSStackView = { let t = label("Page color", 11), row = NSStackView(views: [ground, groundEye]); row.spacing = 6; row.distribution = .fill; let v = NSStackView(views: [t, row]); v.orientation = .vertical; v.alignment = .leading; v.spacing = 6; row.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true; return v }()
   func showPage() {
     guard editor.canvas.selected == nil, let p = editor.canvas.page, let g = editor.engine else { pageRow.isHidden = true; return }
     // While something is drawn the document may be busy; the colour that shows is right already then.

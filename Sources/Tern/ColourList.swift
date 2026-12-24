@@ -26,9 +26,9 @@ final class ColourList {
   private func show() {
     box?.removeFromSuperview(); box = nil; guard let s = survey, s.colours.count > 1 || s.seen > editor.picked.count && !s.colours.isEmpty else { return }     // the only colour of plain layers is above already
     let l = s.colours.prefix(all ? Self.most : Self.few), n = s.colours.count; var rows: [NSView] = l.enumerated().map { row($0, $1) }
-    if n > Self.few { rows.append(Button(all ? "Show fewer" : n > Self.most ? "Show the \(Self.most) most used of \(n)" : "Show all \(n)", .ghost, size: .compact, help: "Colours used in the selection") { [weak self] in guard let self else { return }; self.all.toggle(); self.show() }) }
+    if n > Self.few { rows.append(Button(all ? "Show fewer" : n > Self.most ? "Show the \(Self.most) most used of \(n)" : "Show all \(n)", .ghost, size: .compact, help: "Colors used in the selection") { [weak self] in guard let self else { return }; self.all.toggle(); self.show() }) }
     if s.cut { let t = label("Only the first \(Self.layers.formatted()) layers are looked at and changed.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows.append(t) }
-    add(Group("Colours in selection", rows))
+    add(Group("Selection colors", rows))
   }
   private func add(_ g: Group) { let extra = editor.extra; box = g; extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   private func row(_ i: Int, _ c: ColourSurvey.Colour) -> NSView {
@@ -37,7 +37,7 @@ final class ColourList {
     switch c.source { case .variable(let g)?: f.source = editor.tag(g, c.rgb) { [weak self] in self?.loosen(i) }; case .style(let g)?: f.source = editor.tag(g, c.rgb) { [weak self] in self?.loosen(i) }; f.source?.isStyle = true; case nil: break }
     f.pick = { [weak self] x in self?.change(i, x) }; f.commit = { [weak self] x in self?.change(i, x) }
     let count = label(c.layers.formatted(), 11); count.alignment = .right; count.setContentHuggingPriority(.required, for: .horizontal); count.toolTip = f.hex.toolTip
-    let pick = Button("", icon: "scope", .ghost, help: "Select the layers with this colour") { [weak self] in guard let self, let c = self.survey?.colours[i] else { return }; self.home.pick(c.holders) }
+    let pick = Button("", icon: "scope", .ghost, help: "Select the layers with this color") { [weak self] in guard let self, let c = self.survey?.colours[i] else { return }; self.home.pick(c.holders) }
     f.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [f, count, pick]); s.spacing = 6; s.distribution = .fill; return s
   }
   /// One step for all of them. Styles and variables are let go of only on these layers.

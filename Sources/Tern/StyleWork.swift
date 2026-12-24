@@ -25,11 +25,11 @@ extension Editor {
     guard let g = engine, let root else { return }; endTrial(); StyleDesk.of(self)?.ready(self)
     do { let r = try g.sync { try g.scene.replaceStyle(t, with: n) }; remember(r.step, "Replace Style"); agents.edits.forget(); land(r.step); Toast.show("“\(n.title)” is used in \(r.count.formatted()) \(r.count == 1 ? "layer" : "layers") now", .done, in: root, stay: 12, action: ("Undo", { [weak self] in self?.undoEdit() })) } catch { say(error as? Refusal ?? Refusal("This style couldn't be replaced")) } }
   /// Shows the settings of a style in the panel on the right, with nothing selected.
-  func edit(style t: SharedStyle, _ slot: StyleSlot) { guard let d = StyleDesk.of(self) else { return }; handover.mode.index == 0 ? () : handover.choose(0); canvas.select([]); d.open = (t.id, slot); d.stop = 0; d.alone = true; fill(nil) }
+  func edit(style t: SharedStyle, _ slot: StyleSlot) { guard let d = StyleDesk.of(self) else { return }; handover.mode == 0 ? () : handover.choose(0); canvas.select([]); d.open = (t.id, slot); d.stop = 0; d.alone = true; fill(nil) }
   /// Called when nothing is selected: the style that is open, if one is.
   func loneStyle() {
     guard let d = StyleDesk.of(self), d.alone, let o = d.open, let g = engine, let t = g.sync({ g.scene.sharedStyles(o.slot.kind).first { $0.id == o.id } }) else { return }
-    extra.arrangedSubviews.forEach { $0.removeFromSuperview() }; let p = StylePanel(self, only: t, o.slot, d); extra.isHidden = false; extra.superview?.isHidden = false; extra.addArrangedSubview(p); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
+    clearPanel(); let p = StylePanel(self, only: t, o.slot, d); extra.isHidden = false; extra.superview?.isHidden = false; extra.addArrangedSubview(p); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
 }
 
 /// Shared layout grids from the library list.

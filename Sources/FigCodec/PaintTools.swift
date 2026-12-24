@@ -26,8 +26,8 @@ public enum Stops {
 /// How a paint mixes with what is under it.
 public enum Blend {
   /// In groups, as menus show them, with the number the file has for each.
-  public static let groups: [[(id: Int, name: String)]] = [[(1, "Normal")], [(2, "Darken"), (3, "Multiply"), (4, "Plus darker"), (5, "Colour burn")], [(6, "Lighten"), (7, "Screen"), (8, "Plus lighter"), (9, "Colour dodge")],
-    [(10, "Overlay"), (11, "Soft light"), (12, "Hard light")], [(13, "Difference"), (14, "Exclusion")], [(15, "Hue"), (16, "Saturation"), (17, "Colour"), (18, "Luminosity")]]
+  public static let groups: [[(id: Int, name: String)]] = [[(1, "Normal")], [(2, "Darken"), (3, "Multiply"), (4, "Plus darker"), (5, "Color burn")], [(6, "Lighten"), (7, "Screen"), (8, "Plus lighter"), (9, "Color dodge")],
+    [(10, "Overlay"), (11, "Soft light"), (12, "Hard light")], [(13, "Difference"), (14, "Exclusion")], [(15, "Hue"), (16, "Saturation"), (17, "Color"), (18, "Luminosity")]]
   public static func name(_ i: Int) -> String { groups.joined().first { $0.id == i }?.name ?? "Normal" }
 }
 

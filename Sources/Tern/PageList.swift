@@ -7,7 +7,7 @@ final class PageList: NSView {
   var pick: (Int) -> Void = { _ in }
   var add: () -> Void = {}, rename: (Int, String) -> Void = { _, _ in }, copy: (Int) -> Void = { _ in }, remove: (Int) -> Void = { _ in }, divide: (Int) -> Void = { _ in }, move: (Int, Int) -> Void = { _, _ in }
   /// Room for the rows: as dragged to, or enough for six and a half.
-  private(set) var rowsTall: CGFloat = 0; private let usual: CGFloat = 28 * 6.5
+  private(set) var rowsTall: CGFloat = 0; private let usual: CGFloat = 32 * 6.5
   func size(_ v: CGFloat?) { Prefs.keep("pagesHeight", v.map { min(max($0, 56), max(box.list.total, 56)) }); if folded { folded = false }; show() }
   private var naming: Field?, named: NSObjectProtocol?
   private let box = QuickScroll(), title = NSTextField(labelWithString: "Pages"), find = Field(icon: "magnifyingglass", numeric: false, help: "Find a page")
@@ -28,7 +28,7 @@ final class PageList: NSView {
     tall = box.heightAnchor.constraint(equalToConstant: 28)
     NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: topAnchor), s.bottomAnchor.constraint(equalTo: bottomAnchor), s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
       head.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -24), find.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -24), box.widthAnchor.constraint(equalTo: s.widthAnchor), tall])
-    let l = box.list; l.name = "Pages"; l.empty = "No page with that name"
+    let l = box.list; l.rowHeight = 32; l.name = "Pages"; l.empty = "No page with that name"
     l.make = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return QuickRow() }; let p = self.shown[i]; return QuickRow(title: self.items[p], icon: p == self.index ? "doc.fill" : "doc", checked: p == self.index, words: self.query.isEmpty ? [] : [self.query]) }
     l.help = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return nil }; let t = self.items[self.shown[i]]; return t.count > 24 ? t : nil }     // it may be cut off
     l.act = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return }; let p = self.shown[i]; if self.searching { self.search() }; self.go(p) }
@@ -47,7 +47,7 @@ final class PageList: NSView {
   private func show() {
     let t = query.trimmingCharacters(in: .whitespaces); shown = items.indices.filter { t.isEmpty || items[$0].localizedCaseInsensitiveContains(t) }
     box.list.set(shown.map { Self.isDivider(items[$0]) ? .divider : .item }); fold(); arrows()
-    rowsTall = min(max(box.list.total, 28) + 6, min(Prefs.size("pagesHeight") ?? usual, max(84, (superview?.bounds.height ?? 0) < 300 ? usual : superview!.bounds.height - 240))); tall.constant = rowsTall; box.isHidden = folded; box.needsLayout = true; layoutSubtreeIfNeeded(); center()
+    rowsTall = min(max(box.list.total, 32) + 6, min(Prefs.size("pagesHeight") ?? usual, max(84, (superview?.bounds.height ?? 0) < 300 ? usual : superview!.bounds.height - 240))); tall.constant = rowsTall; box.isHidden = folded; box.needsLayout = true; layoutSubtreeIfNeeded(); center()
   }
   /// Types a new name in the row itself.
   func edit(_ p: Int) {

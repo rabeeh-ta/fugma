@@ -54,8 +54,9 @@ private final class ZoomSheet: NSView {
     func put(_ v: NSView, _ h: CGFloat) { v.translatesAutoresizingMaskIntoConstraints = true; v.frame = NSRect(x: 8, y: y, width: 192, height: h); addSubview(v); y += h + 4 }
     let zoom = { [weak e] (z: CGFloat) in guard let c = e?.canvas else { return }; c.setZoom(z, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
     f.commit = { t in if let v = Double(t) { zoom(CGFloat(v) / 100) }; Popup.current?.close() }; put(f, 28)
-    let rows: [(String, String, () -> Void)] = [("Zoom in", "+", { [weak e] in e?.zoomIn() }), ("Zoom out", "−", { [weak e] in e?.zoomOut() }), ("Whole page", "⇧1", { [weak e] in e?.fitPage() }), ("Selected layers", "⇧2", { [weak e] in e?.zoomToSelection() }), ("50%", "", { zoom(0.5) }), ("100%", "⇧0", { zoom(1) }), ("200%", "", { zoom(2) })]
-    let list = MenuRows(); list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } }; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
+    let rows: [(String, String, () -> Void)] = [("Zoom in", "+", { [weak e] in e?.zoomIn() }), ("Zoom out", "−", { [weak e] in e?.zoomOut() }), ("Zoom to fit", "⇧1", { [weak e] in e?.fitPage() }), ("Zoom to selection", "⇧2", { [weak e] in e?.zoomToSelection() }), ("50%", "", { zoom(0.5) }), ("100%", "⇧0", { zoom(1) }), ("200%", "", { zoom(2) })]
+    let list = MenuRows(), view: [(String, String, Bool, () -> Void)] = [("Layout guides", "⌃G", e.extras.grids, { [weak e] in e?.extras.flipGrids() }), ("Rulers", "⇧R", e.extras.rulers, { [weak e] in e?.extras.flipRulers() }), ("Outlines", "⇧O", e.canvas.wires, { [weak e] in e?.helpers.outlines() }), ("Annotations", "⌃N", e.extras.notes, { [weak e] in e?.extras.flipNotes() }), ("Snap to whole points", "", Prefs.whole, { [weak e] in e?.flipWhole() })]
+    list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } } + [.separator] + view.map { t, k, on, run in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } } + [.separator, MenuEntry("Hide panels", shortcut: "⌘\\") { [weak e] in Popup.current?.close(); e?.browser.togglePanels() }]; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
   required init?(coder: NSCoder) { nil }
 }
 
@@ -66,13 +67,13 @@ extension Editor {
     case "Rotation": return angle(n.p.transform ?? .identity); case "Opacity": return Double(n.p.opacity ?? 1) * 100; default: return Double(n.p.radii?.max() ?? 0) } }
   func wireSums() {
     for (k, f) in fields where f.numeric { let r = f.range; f.each = { [weak self] g in self?.change { [weak self] n in guard let self else { return [] }; return edits(k, CGFloat(min(max(g(amount(of: k, n)), r.lowerBound), r.upperBound)), n) } } }
-    status.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(zoomMenu))); status.toolTip = "Choose a zoom" }
+    status.run = { [weak self] in self?.zoomMenu() } }
   @objc func flipWhole() { Prefs.whole.toggle(); if let r = root { Toast.show(Prefs.whole ? "Dragging lands on whole points" : "Dragging can stop between points", .info, in: r) } }
   /// The commands of this file and `Hands` in the menu bar.
   func handMenus(_ bar: NSMenu) {
     func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }
     func item(_ m: NSMenu?, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; m?.addItem(i) }
-    let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste in Front", #selector(pasteOnTop)); item(e, "Paste to Replace", #selector(pasteInstead)); item(e, "Copy as SVG", #selector(copySVG)); item(e, "Copy as CSS", #selector(copyCSS)); item(e, "Copy Link", #selector(copyLink), "l"); item(e, "Swap Fill and Stroke", #selector(swapPaints)); item(e, "Select Everything Else", #selector(selectOthers))
-    item(r, "Tidy Up", #selector(tidyPicked)); item(r, "Lock or Unlock", #selector(toggleLocked)); item(menu("View"), "Snap to Whole Points", #selector(flipWhole)); item(menu("View"), "Fold All Layers", #selector(foldAll))
+    let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste over selection", #selector(pasteOnTop)); item(e, "Paste to replace", #selector(pasteInstead)); item(e, "Copy as SVG", #selector(copySVG)); item(e, "Copy as CSS", #selector(copyCSS)); item(e, "Copy link to selection", #selector(copyLink), "l"); item(e, "Swap fill and stroke", #selector(swapPaints)); item(e, "Select inverse", #selector(selectOthers))
+    item(r, "Tidy up", #selector(tidyPicked)); item(r, "Lock/Unlock selection", #selector(toggleLocked)); item(menu("View"), "Snap to pixel grid", #selector(flipWhole)); item(menu("View"), "Collapse layers", #selector(foldAll))
     let go = menu("Go"); go?.addItem(.separator()); item(go, "Back to the Last View", #selector(viewBack), "\u{F702}", [.command, .control]); item(go, "Forward Again", #selector(viewForward), "\u{F703}", [.command, .control]) }
 }

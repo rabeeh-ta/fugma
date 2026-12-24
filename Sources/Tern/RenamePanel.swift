@@ -51,7 +51,7 @@ final class RenamePanel: NSView {
   var plan: Renaming { var r = Renaming(); r.way = way.index == 1 ? .replace : .fresh; r.base = base.value; r.numbered = numbers.isOn == true; r.first = first.value; r.down = order.index == 1; r.find = find.value; r.with = with.value; r.matchCase = exact.isOn == true; return r }
   func work() {
     new = plan.names(old); let n = zip(new, old).filter { $0 != $1 }.count, away = editor.picked.count - layers.count; box.list.set(new.map { _ in .item })
-    note.stringValue = (n == 0 ? "No names change" : "\(n.formatted()) \(n == 1 ? "name changes" : "names change")") + (away > 0 ? ", \(away.formatted()) in component copies stay" : ""); go.isEnabled = n > 0 }
+    note.stringValue = (n == 0 ? "No names change" : "\(n.formatted()) \(n == 1 ? "name changes" : "names change")") + (away > 0 ? ", \(away.formatted()) in instances stay" : ""); go.isEnabled = n > 0 }
   func apply() {
     guard go.isEnabled, editor.revision == revision else { NSSound.beep(); return }; let l = zip(layers, new).map { (node: $0, name: $1) }, e = editor; close()
     e.act { g in (try g.scene.rename(l), nil) } }

@@ -13,20 +13,17 @@ extension Editor {
 
   func makingMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     guard !n.insideInstance, let g = engine else { return }; let all = picked, mains = all.allSatisfy { $0.p.type == "SYMBOL" }, set = g.sync { g.scene.isVariantSet(n) }
-    if !mains, !set, n.p.type != "SECTION" { item("Make Component", #selector(makeComponent), "k", [.command, .option], true) }
-    if mains, all.count > 1 { item("Combine as Variants", #selector(combineVariants), "", .command, true) }
-    if all.count == 1, mains || set { item("Add Variant", #selector(addVariant), "", .command, true) }
+    if !mains, !set, n.p.type != "SECTION" { item("Create component", #selector(makeComponent), "k", [.command, .option], true) }
+    if mains, all.count > 1 { item("Combine as variants", #selector(combineVariants), "", .command, true) }
+    if all.count == 1, mains || set { item("Add variant", #selector(addVariant), "", .command, true) }
   }
 
   // MARK: Panel
   func makingPanel(_ n: Node) {
-    guard let g = engine else { return }; func put(_ v: Group, at i: Int = 0) { extra.insertArrangedSubview(v, at: min(i, extra.arrangedSubviews.count)); v.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
-    if n.p.type == "INSTANCE" { let r = settings(n, g); if !r.isEmpty { put(Group("Properties", r), at: 1) } }
-    if n.insideInstance { return }
-    let set = n.p.type == "FRAME" && g.sync { g.scene.isVariantSet(n) }
-    if set { kind.stringValue = "Set of variants" }
-    if set || n.p.type == "SYMBOL" { if let a = aboutGroup(n) { put(a) }; put(mainGroup(n, set, g)); return }
-    let l = g.sync { g.scene.linkFields(n).isEmpty ? [] : g.scene.linkFields(n) }; if !l.isEmpty { put(follows(n, l, g)) }; if let x = exposeGroup(n) { put(x) }
+    guard let g = engine, !n.insideInstance else { return }
+    let set = n.p.type == "FRAME" && g.sync { g.scene.isVariantSet(n) }; if set { kind.stringValue = "Component set" }
+    if set || n.p.type == "SYMBOL" { inspector.add(mainGroup(n, set, g)); if let a = aboutGroup(n) { inspector.add(a) }; return }
+    follows(n, g.sync { g.scene.linkFields(n) }, g); if let x = exposeGroup(n) { inspector.add(x) }
   }
   private func wide(_ v: NSView, _ w: CGFloat) -> NSView { v.widthAnchor.constraint(equalToConstant: w).isActive = true; return v }
   private func row(_ l: [NSView]) -> NSStackView { let r = NSStackView(views: l); r.spacing = 6; return r }
@@ -34,7 +31,7 @@ extension Editor {
   private func line(_ s: String, help: String, _ done: @escaping (String) -> Void) -> Field { let f = Field(numeric: false, help: help); f.value = s; f.commit = { t in if t != s { done(t) } }; return f }
 
   /// What one copy is set to: its variant and its properties.
-  private func settings(_ n: Node, _ g: Engine, deep: Bool = true) -> [NSView] {
+  func settings(_ n: Node, _ g: Engine, deep: Bool = true) -> [NSView] {
     let part = g.sync { g.scene.component(of: n) }
     let (axes, props) = g.sync { (g.scene.variantAxes(n), g.scene.properties(n)) }; var out: [NSView] = []
     // A switch carries its own name, so long names get the whole row.
@@ -82,29 +79,28 @@ extension Editor {
       let name = line(p.name, help: "Name of this property") { [weak self] t in self?.act { g in (try g.scene.renameProperty(n, p.id, to: t), nil) } }, v: NSView
       let store: (Scene.Value) -> Void = { [weak self] x in self?.act { g in (try g.scene.setStandard(n, p.id, x), nil) } }
       switch p.value {
-      case .bool(let b): let t = Toggle("", isOn: b, help: "What copies show unless they say otherwise"); t.changed = { store(.bool($0)) }; v = t
-      case .text(let s): v = line(s, help: "What copies say unless they say otherwise") { store(.text($0)) }
-      case .component(let i): v = chooser(i, "What copies show unless they say otherwise", g) { store(.component($0)) }
+      case .bool(let b): let t = Toggle("", isOn: b, help: "What instances show unless they say otherwise"); t.changed = { store(.bool($0)) }; v = t
+      case .text(let s): v = line(s, help: "What instances say unless they say otherwise") { store(.text($0)) }
+      case .component(let i): v = chooser(i, "What instances show unless they say otherwise", g) { store(.component($0)) }
       case nil: v = label(p.kind == .slot ? "Slot" : "Missing", 12) }
       let r = row([v is Toggle || v is NSTextField ? name : wide(name, 92), v] + [rowMenu(p.name, first: p.id == props.first?.id, last: p.id == props.last?.id, up: step { try $0.moveProperty(n, p.id, by: -1) }, down: step { try $0.moveProperty(n, p.id, by: 1) }, gone: step { try $0.deleteProperty(n, p.id) })]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
-    if out.isEmpty { let t = label("Properties let each copy show other words, hide a part or swap one.", 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.setContentCompressionResistancePriority(.init(1), for: .horizontal); out.append(t) }
-    out.append(Button("Add Variant", icon: "plus", .secondary, help: "Another version of this component") { [weak self] in self?.addVariant() })
+    if out.isEmpty { let t = label("Properties let each instance show other words, hide a part or swap one.", 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.setContentCompressionResistancePriority(.init(1), for: .horizontal); out.append(t) }
+    out.append(Button("Add variant", icon: "plus", .secondary, help: "Another version of this component") { [weak self] in self?.addVariant() })
     var plus: Button!; plus = Button("", icon: "plus", .ghost, help: "Add a property") { [weak self] in guard let self else { return }
       func add(_ name: String, _ v: Scene.Value) { self.act { g in (try g.scene.addProperty(n, name, v).0, nil) } }
-      var l = [MenuEntry("Yes or No", icon: "switch.2") { add("Show", .bool(true)) }, MenuEntry("Text", icon: "character") { add("Text", .text("Text")) }, MenuEntry("Component", icon: "square.on.square.dashed") { [weak self] in guard let self else { return }; self.browser.parts { l in guard let v = self.root else { return }
+      var l = [MenuEntry("Boolean", icon: "switch.2") { add("Show", .bool(true)) }, MenuEntry("Text", icon: "character") { add("Text", .text("Text")) }, MenuEntry("Instance swap", icon: "square.on.square.dashed") { [weak self] in guard let self else { return }; self.browser.parts { l in guard let v = self.root else { return }
         MenuList.show(l.map { c in MenuEntry(c.name) { add("Component", .component(c.variants > 0 ? c.picture : c.node)) } }, from: v.convert(plus.bounds, from: plus), in: v, search: true) } }]
-      if !axes.isEmpty { l += [.separator, MenuEntry("Variant Property", icon: "square.grid.2x2") { [weak self] in self?.act { g in (try g.scene.addAxis(n), nil) } }] }
+      if !axes.isEmpty { l += [.separator, MenuEntry("Variant", icon: "square.grid.2x2") { [weak self] in self?.act { g in (try g.scene.addAxis(n), nil) } }] }
       MenuList.show(l, from: plus.bounds, in: plus) }
     return Group("Properties", out, accessory: plus)
   }
-  /// Which properties of the component around it a layer follows.
-  private func follows(_ n: Node, _ l: [(field: LinkField, now: GUID?)], _ g: Engine) -> Group {
-    let props = g.sync { g.scene.mainProperties(n) }, names: [LinkField: String] = [.visible: "Shown", .text: "Words", .component: "Component", .slot: "Slot"]
-    return Group("Follows a property", l.map { x in
-      let fit = props.filter { $0.kind == x.field.kind }, d = Dropdown(help: "Property that decides this"); d.items = ["None"] + fit.map(\.name) + ["", "New Property"]; d.dividers = [fit.count + 1]; d.index = (x.now.flatMap { id in fit.firstIndex { $0.id == id } } ?? -1) + 1
-      d.pick = { [weak self] i in self?.act { g in i == fit.count + 2 ? (try g.scene.makeProperty(n, x.field).0, nil) : (try g.scene.connect(n, x.field, i == 0 ? nil : fit[i - 1].id), nil) } }
-      return row([wide(caption(names[x.field] ?? ""), 84), d]) })
-  }
+  /// A button at each setting that a property of the component around the layer can decide.
+  private func follows(_ n: Node, _ l: [(field: LinkField, now: GUID?)], _ g: Engine) {
+    guard !l.isEmpty else { return }; let props = g.sync { g.scene.mainProperties(n) }
+    for x in l { let fit = props.filter { $0.kind == x.field.kind }, set = { [weak self] (p: GUID?) in self?.act { g in (try g.scene.connect(n, x.field, p), nil) }; return () }
+      inspector.property(x.field, fit.first { $0.id == x.now }?.name) { [weak self] in
+        (fit.isEmpty ? [] : [.header("Apply property")] + fit.map { p in MenuEntry(p.name, checked: p.id == x.now) { set(p.id) } } + [.separator]) + (x.now == nil ? [] : [MenuEntry("Detach property") { set(nil) }])
+          + [MenuEntry("Create property") { self?.act { g in (try g.scene.makeProperty(n, x.field).0, nil) } }] } } }
 
   // MARK: Copies from the list
   /// Puts a copy of a component in the middle of the view, or where it was dropped.

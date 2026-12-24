@@ -16,7 +16,7 @@ extension Scene {
   func unfit(_ l: [Node]) -> Refusal? {
     guard !l.isEmpty else { return Refusal(message: "Select layers to make a component from") }
     for n in l {
-      if n.insideInstance { return Refusal(message: "Layers in a component copy can't become a component") }
+      if n.insideInstance { return Refusal(message: "Layers in an instance can't become a component") }
       if n.p.type == "SYMBOL" { return Refusal(message: "This is a component already") }
       if ["SECTION", "CANVAS"].contains(n.p.type ?? "") { return Refusal(message: "A section can't become a component") }
       if n.ancestor("SYMBOL") != nil { return Refusal(message: "This is inside a component. Move it out first") }

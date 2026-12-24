@@ -1,33 +1,38 @@
 import AppKit
 import FigCodec
 
-/// How a frame arranges its layers, and how a layer gets its size.
-final class FlowPanel: NSStackView {
+/// How a frame arranges its layers: the choice of a flow, and what belongs to it.
+final class FlowPanel {
   unowned let editor: Editor; let node: Node
-  /// Nothing to show for this layer gives an empty panel.
+  /// Above the size of the layer, and below it. Nothing for layers that arrange nothing.
+  private(set) var lead: [NSView] = [], rest: [NSView] = []
   init(_ e: Editor, _ n: Node) {
-    editor = e; node = n; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
-    let frame = ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), m = n.p.stack ?? 0
-    if n.insideInstance || n.p.type == "INSTANCE" || m > 3 || m == 3 && (n.gridColumns.isEmpty || n.gridRows.isEmpty) { if m > 0 { put(Group("Auto layout", (n.insideInstance || n.p.type == "INSTANCE") && e.engine?.scene.canSpace(n) == true ? spacing() : reading())) } }
-    else if m > 0 { put(Group("Auto layout", m == 3 ? gridRows() : rows(), accessory: Button("", icon: "minus", .ghost, help: "Turn off auto layout") { [weak self] in self?.set(.direction(0)) })) }
-    else if frame, !n.isGroup { put(Group("Auto layout", [], accessory: Button("", icon: "plus", .ghost, help: "Line up the layers in this frame") { [weak e] in e?.autoLayout() })) }
+    editor = e; node = n; let frame = ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), m = n.p.stack ?? 0
+    if n.insideInstance || n.p.type == "INSTANCE" || m > 3 || m == 3 && (n.gridColumns.isEmpty || n.gridRows.isEmpty) { if m > 0 { rest = (n.insideInstance || n.p.type == "INSTANCE") && e.engine?.scene.canSpace(n) == true ? spacing() : reading() } }
+    else if frame, !n.isGroup { lead = [flowRow(m)]; rest = m == 0 ? [] : m == 3 ? gridRows() : rows() }
     let placed = e.engine?.scene.seated(n) == true || n.parent?.arranges == true
-    if n.isLoose, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.hindrance(n) == nil { put(cell()) }
+    if n.isLoose, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.hindrance(n) == nil { let c = cell(); e.extra.addArrangedSubview(c); c.widthAnchor.constraint(equalTo: e.extra.widthAnchor).isActive = true }
   }
-  required init?(coder: NSCoder) { nil }
-  private func put(_ g: NSView) { addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
+  /// Freeform, down, across or a grid, and whether layers go onto new lines.
+  private func flowRow(_ m: Int) -> NSView {
+    let way = Segmented([.init(icon: "square.on.square", help: "Freeform"), .init(icon: "arrow.down", help: "Vertical"), .init(icon: "arrow.right", help: "Horizontal"), .init(icon: "square.grid.2x2", help: "Grid")], index: [0, 2, 1, 3][m], help: "Flow"), wrap = m == 1 && node.p.flow?.wrap == true
+    way.pick = { [weak self] i in guard let self else { return }; let to = [0, 2, 1, 3][i]
+      if m == 0 { let n = node; editor.act { g in (try g.scene.recorded { _ = try g.scene.autoLayout([n]); if to == 3 { _ = try g.scene.change([(n, [.flow(.grid)])]) } else if n.p.stack != to { _ = try g.scene.change([(n, [.flow(.direction(to))])]) } }, nil) } }
+      else if to == 3 { set(.grid) } else if to == 0 { set(.direction(0)) } else { set(.direction(to), .wrap(false)) } }
+    let line = Button("", icon: "arrow.turn.down.left", .ghost, help: "Wrap") { [weak self] in self?.set(.wrap(!wrap)) }; line.chosen = wrap
+    return Captioned("Flow", row: Group.row(way, m == 1 ? line : nil)) }
   func set(_ c: FlowChange...) { editor.apply(flow: node, c) }
   func num(_ v: CGFloat) -> String { Field.text(Double(v)) }
 
   /// Only the values, for layers that can't be changed.
   private func reading() -> [NSView] {
-    let p = node.pads; return [ValueRow("Direction", ["", "Across", "Down", "Grid"][min(node.p.stack ?? 0, 3)]), ValueRow("Gap", node.spreads ? "Spread out" : num(node.p.gap ?? 0))] + (p.contains { $0 != 0 } ? [ValueRow("Padding", p.map(num).joined(separator: ", "))] : []) }
+    let p = node.pads; return [ValueRow("Flow", ["", "Horizontal", "Vertical", "Grid"][min(node.p.stack ?? 0, 3)]), ValueRow("Gap", node.spreads ? "Auto" : num(node.p.gap ?? 0))] + (p.contains { $0 != 0 } ? [ValueRow("Padding", p.map(num).joined(separator: ", "))] : []) }
 
   /// What a copy may have differently: the gap, the padding and where its layers sit.
   private func spacing() -> [NSView] {
     let f = node.p.flow, across = node.p.stack == 1, pad = pad(across)
     let gap = gapField(across), top = Group.pair(pad, gap); top.alignment = .top; pad.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true
-    return [ValueRow("Direction", f?.wrap == true ? "Across, wrapped" : across ? "Across" : "Down"), top] + pads() }
+    return [ValueRow("Flow", f?.wrap == true ? "Wrap" : across ? "Horizontal" : "Vertical"), Captioned("Alignment", "Gap", row: top)] + pads() }
   /// Where the layers sit, in screen directions whichever way they run.
   private func pad(_ across: Bool) -> AlignPad {
     let f = node.p.flow, main = min(f?.alignMain ?? 0, 2), side = f?.alignCross ?? 0, cross = side < 3 ? side : nil, even = node.spreads
@@ -39,14 +44,11 @@ final class FlowPanel: NSStackView {
     f.commit = { [weak self] in if let v = Double($0) { self?.set(change(CGFloat(v))) } }; f.scrubbed = { [weak self] in self?.set(change(CGFloat($0))) }; return f }
   private func rows() -> [NSView] {
     let f = node.p.flow, across = node.p.stack == 1, wrap = across && f?.wrap == true
-    let way = Self.ways(wrap ? 2 : across ? 0 : 1)
-    way.pick = { [weak self] i in guard let self else { return }
-      if i == 3 { self.set(.grid) } else if i == 2 { self.set(.direction(1), .wrap(true)) } else { self.set(.direction(i + 1), .wrap(false)) } }
     let pad = pad(across)
-    let column = NSStackView(views: [gapField(across)] + (wrap ? [number("arrow.up.and.down", "Gap between lines", node.rowGap, Bound.crossGap) { .crossGap($0) }] : []) + [extras()]); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
+    let column = NSStackView(views: [gapField(across)] + (wrap ? [number("arrow.up.and.down", "Vertical gap between items", node.rowGap, Bound.crossGap) { .crossGap($0) }] : [])); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
     for v in column.arrangedSubviews { v.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true }
-    let top = Group.pair(pad, column); top.alignment = .top; pad.heightAnchor.constraint(equalTo: column.heightAnchor).isActive = true
-    return [way, top] + pads()
+    let top = Group.pair(pad, column); top.alignment = .top; pad.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true; let row = Group.row(top, extras()); row.alignment = .top
+    return [Captioned("Alignment", "Gap", row: row)] + pads()
   }
 }
 
@@ -55,7 +57,6 @@ extension Editor {
   /// Gives the selected frame auto layout, or puts the selected layers in a new frame that has it.
   @objc func autoLayout() {
     act { g in guard !picked.isEmpty else { throw Refusal("Select a frame, or the layers to put in one") }; let was = picked; return try numbered("Frame", { try g.scene.autoLayout(was) }) } }
-  func showFlow(_ n: Node) { let v = FlowPanel(self, n); guard !v.arrangedSubviews.isEmpty else { return }; extra.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   /// Arrow keys move a layer past its neighbours when the frame around it decides where it goes. False if it doesn't.
   func stepSeated(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
     guard let g = engine else { return false }; let l = g.sync { g.scene.tops(picked) }

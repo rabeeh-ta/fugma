@@ -4,7 +4,7 @@ import CoreGraphics
 /// Why something was not done, in words for the person using the app.
 public struct Refusal: Error, Equatable { public let message: String
   public init(message: String) { self.message = message }
-  static let instance = Refusal(message: "Layers in a component copy can't be moved, added or deleted")
+  static let instance = Refusal(message: "Layers in an instance can't be moved, added or deleted")
   public static let stack = Refusal(message: "This frame decides where its layers go")
   static let grid = Refusal(message: "This frame arranges its layers in a way that can't be redone yet")
   public static let combined = Refusal(message: "Parts of a combined shape can't be changed yet")
@@ -204,7 +204,7 @@ extension Scene {
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
-      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in a component copy can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in a component copy can't be changed yet"); case .rename: throw Refusal(message: "Layers in a component copy keep the component's names"); default: break } }; continue }
+      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in an instance can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in an instance can't be changed yet"); case .rename: throw Refusal(message: "Layers in an instance keep the component's names"); default: break } }; continue }
       var turned = false      // what follows a new direction speaks of the frame as it is by then
       for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e, !turned { try mayFlow(n, c); switch c { case .direction, .start, .grid: turned = true; default: break } } }
     }

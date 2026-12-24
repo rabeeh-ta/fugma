@@ -361,7 +361,7 @@ extension Scene {
       /// One place by itself, for the ones that have to do with others.
       func alone(_ p: Place) throws {
         guard !isGone(p.host), let h = host(p) else { lost(p, "It isn't in the design any more"); return }
-        let l = p.inCopy ? spots(in: h, p.path, p.prop, &known) : [h]; guard let t = l.first else { lost(p, "No layer in this copy shows this text"); return }
+        let l = p.inCopy ? spots(in: h, p.path, p.prop, &known) : [h]; guard let t = l.first else { lost(p, "No layer in this instance shows this text"); return }
         do {
           var m = try textModel(t); let was = m, k = try swapped(&m, what); guard k > 0, !m.same(as: was) else { lost(p, "It has changed since it was found"); return }
           if let why = stuck(t, m, m.missingFonts) { throw Refusal(message: why) }

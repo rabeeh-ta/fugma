@@ -18,8 +18,8 @@ enum VariablePicker {
       let all = g.shared { pause in g.scene.modes.choices([colors ? .color : .number], at: n) { _ = pause() } }, l = Modes.fitting(all, for: use, keep: now)
       DispatchQueue.main.async { [weak v, weak e] in
         guard let v, let e, v.window != nil, e.engine === g else { return }
-        guard !l.isEmpty || color != nil else { let place = Modes.places.first { $0.code == use }?.title ?? ""; e.say(Refusal(all.isEmpty ? (colors ? "This file has no colour variables" : "This file has no number variables") : "No variable is offered for “\(place)”. A variable’s details say where it is")); return }
-        var list: [MenuEntry] = color.map { c in [MenuEntry("New Variable from This Colour", icon: "plus") { [weak e] in e?.makeVariable(nil, c, { _ in [] }, then: pick) }] + (l.isEmpty ? [] : [.separator]) } ?? [], home: GUID??
+        guard !l.isEmpty || color != nil else { let place = Modes.places.first { $0.code == use }?.title ?? ""; e.say(Refusal(all.isEmpty ? (colors ? "This file has no color variables" : "This file has no number variables") : "No variable is offered for “\(place)”. A variable’s details say where it is")); return }
+        var list: [MenuEntry] = color.map { c in [MenuEntry("Create variable", icon: "plus") { [weak e] in e?.makeVariable(nil, c, { _ in [] }, then: pick) }] + (l.isEmpty ? [] : [.separator]) } ?? [], home: GUID??
         for i in l { let a = i.about; if home != .some(a.set) { home = .some(a.set); list.append(.header(a.home)) }
           var m = MenuEntry(a.name, shortcut: a.brief, checked: i.id == now) { pick(i.id) }; m.help = a.told; if case .color(let c)? = a.value { m.swatch = NSColor(c) }; list.append(m) }
         if all.count > l.count { list += [.separator, MenuEntry("\(all.count - l.count) more \(all.count - l.count == 1 ? "is" : "are") for other places", enabled: false)] }

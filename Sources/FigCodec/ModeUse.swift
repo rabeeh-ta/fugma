@@ -29,9 +29,9 @@ public struct ModeUse: Sendable {
   /// Said when a look at `mode` of these sets changed nothing in view.
   public func words(_ mode: String, _ l: Set<GUID>, on page: Int) -> String {
     let name = mode.trimmingCharacters(in: .whitespaces), a = name.first.map { "aeiouAEIOU".contains($0) } == true ? "an" : "a", p = pages[page] ?? ([], [:]), none = p.turns.isDisjoint(with: l), first = none ? "Nothing on this page has \(a) \(name) version." : "Nothing in view looks different in \(name)."
-    let total = p.homes.values.reduce(0, +), one = p.homes.filter { (modes[$0.key]?.count ?? 0) == 1 }, n = one.values.reduce(0, +); if total == 0 { return none ? first + " The colours here don’t follow variables." : first }
+    let total = p.homes.values.reduce(0, +), one = p.homes.filter { (modes[$0.key]?.count ?? 0) == 1 }, n = one.values.reduce(0, +); if total == 0 { return none ? first + " The colors here don’t follow variables." : first }
     guard n * 2 > total else { return first }; let names = Set(one.keys.compactMap { modes[$0]?.first?.trimmingCharacters(in: .whitespaces) }), only = names.count == 1 && names.first!.isEmpty == false ? "one mode, \(names.first!)" : "only one mode"
-    return first + (n == total ? " The colours here have \(only)." : " Most colours here have \(only).") }
+    return first + (n == total ? " The colors here have \(only)." : " Most colors here have \(only).") }
 }
 
 extension Modes {

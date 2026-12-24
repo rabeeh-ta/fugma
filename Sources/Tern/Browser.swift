@@ -61,7 +61,7 @@ final class Browser: NSObject {
   // Tabs
   func showTabs() {
     shell.tabs.tabs = sessions.map { .init($0.title, edited: $0 === session ? editor.unsaved : $0.unsaved) }
-    shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs(); editor.showOwn()
+    shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs(); editor.showOwn(); editor.fileHead.show(session)
     let kept = sessions.filter { !$0.draft && $0.problem == nil }; Prefs.tabs = (kept.map(\.url), kept.firstIndex { $0 === session } ?? -1)
   }
   func moveTab(_ i: Int, _ to: Int) { guard i != to, sessions.indices.contains(i), sessions.indices.contains(to) else { return }; sessions.insert(sessions.remove(at: i), at: to); showTabs() }
@@ -128,7 +128,7 @@ final class Browser: NSObject {
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
           guard let src = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil), let im = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }; let out: Any = TileSurface.make(im) ?? im
           DispatchQueue.main.async { guard let self, self.session === s, !s.complete, e.canvas.blank else { return }; e.canvas.show(preview: out); e.mark("last view shown") } } }
-      e.status.stringValue = "Reading…"; library.data = nil
+      e.status.words = "Reading…"; library.data = nil
       if s.engine != nil { adopt(s) } else if !s.reading { read(s) }
     }
   }
@@ -299,11 +299,11 @@ final class Browser: NSObject {
   func frame(panels: Bool, strip: Bool) {
     let c = editor.canvas, was = c.convert(NSPoint.zero, to: nil); shell.strip(strip)
     // They slide past the edge at their full size, so nothing inside them has to be laid out or drawn again.
-    // Small: only the bar, and the properties while something is selected.
+    // Small: only the tools, and the properties while something is selected.
     let on = sides.indices.map { panels && (!slim || $0 == 0 || $0 != 1 && $0 != 3 && $0 < 5 && editor.canvas.selected != nil) }
     for (i, v) in sides.enumerated() { v.isHidden = !on[i] }
-    if sides.count > 2, let r = editor.root { for (i, (v, a, d)) in [(sides[0], NSLayoutConstraint.Attribute.top, -48.0), (sides[1], .leading, -editor.leftWide.constant - 1), (sides[2], .trailing, editor.rightWide.constant + 1)].enumerated() {
-      r.constraints.first { $0.firstItem === v && $0.firstAttribute == a && $0.secondItem === r }?.constant = on[i] ? 0 : d } }
+    if sides.count > 2, let r = editor.root { for (i, a, d) in [(1, NSLayoutConstraint.Attribute.leading, -editor.leftWide.constant - 1), (2, .trailing, editor.rightWide.constant + 1)] {
+      r.constraints.first { $0.firstItem === sides[i] && $0.firstAttribute == a && $0.secondItem === r }?.constant = on[i] ? 0 : d } }
     shell.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
   }
   @objc func togglePanels() { guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
@@ -359,7 +359,7 @@ final class Browser: NSObject {
     item(go, "Next Tab", #selector(nextTab), "\t", .control); item(go, "Previous Tab", #selector(previousTab), "\t", [.control, .shift])
     let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 9 ? "Last Tab" : "Tab \(n)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
     let h = NSMenuItem(); h.submenu = go; bar.addItem(h)
-    let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; for (t, a, k) in [("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k).target = editor.window }; bar.addItem(wi)
+    let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; for (t, a, k) in [("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k).target = editor.window }; bar.addItem(wi)
     let help = NSMenu(title: "Help"); item(help, "Shortcuts", #selector(shortcuts), "?", [.control, .shift]); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
   }
 }

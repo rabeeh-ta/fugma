@@ -131,7 +131,7 @@ extension Scene {
     return true }
   private func reshape(_ n: Node, _ c: ShapeChange) throws {
     let own = n.isShape || Painter.boxes.contains(n.p.type ?? "")
-    if n.insideInstance { throw Refusal(message: "Shapes in a component copy can't be changed yet") }
+    if n.insideInstance { throw Refusal(message: "Shapes in an instance can't be changed yet") }
     func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try load(n.index); if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
     switch c { case .align, .join, .cap, .dash, .points: if isRough(n) { throw Refusal.rough }; default: break }
     // Boxes keep no outline when something about their border changes.

@@ -189,7 +189,7 @@ extension Scene {
     return (over, ch.filter { worked.contains($0.key) })
   }
   /// In a scaled copy, sizes are written one way and drawn another. Text there is left alone for now.
-  func plainSize(_ n: Node) throws { var k: Node? = n.nearest; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Text in a scaled copy can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
+  func plainSize(_ n: Node) throws { var k: Node? = n.nearest; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Text in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
   /// Arranges the letters of a layer in a copy again, for the words and styles it has now. False if a font isn't there.
   /// `into` takes what would be written, so that many texts of one copy can be written together.
   @discardableResult func relay(_ n: Node, into: ((Int, [GUID], [String: Data?]) -> Void)? = nil) throws -> Bool {

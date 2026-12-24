@@ -4,7 +4,7 @@ import FigCodec
 /// Room between paragraphs, first lines and list items, and what can be varied in the font.
 final class TextRoom: NSStackView {
   private let send: (TextChange) -> Void, on: Bool, styles: Bool
-  private let gap = Field(icon: "text.append", range: 0...1000, help: "Room between paragraphs"), first = Field(icon: "increase.indent", range: 0...1000, help: "Indent of the first line"), items = Field(icon: "list.dash", range: 0...1000, help: "Room between list items")
+  private let gap = Field(icon: "text.append", range: 0...1000, help: "Paragraph spacing"), first = Field(icon: "increase.indent", range: 0...1000, help: "Paragraph indent"), items = Field(icon: "list.dash", range: 0...1000, help: "List spacing")
   private var bars: [AxisBar] = [], shape = "", group: Group?
   init(on: Bool, styles: Bool, _ f: @escaping (TextChange) -> Void) {
     send = f; self.on = on; self.styles = styles; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
@@ -18,7 +18,7 @@ final class TextRoom: NSStackView {
     let now = axes.map { "\($0.tag)" }.joined(separator: " ") + (m.hasList ? "l" : "")
     if now != shape || group == nil {
       shape = now; group?.removeFromSuperview(); bars = axes.map { a in AxisBar(a) { [weak self] in self?.send(.axis(a.tag, $0)) } }
-      let g = Group("Paragraphs", [Group.pair(gap, first)] + (m.hasList ? [Group.pair(items, NSView())] : []) + (bars.isEmpty ? [] : [label("Font variations", 11)] + bars)); group = g; addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
+      let g = Group("Paragraph", [Captioned("Paragraph spacing", "Indentation", row: Group.pair(gap, first))] + (m.hasList ? [Captioned("List spacing", row: Group.pair(items, NSView()))] : []) + (bars.isEmpty ? [] : [label("Variable font", 11)] + bars)); group = g; addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
     for (b, a) in zip(bars, axes) { b.show(a, mixed: !looks.allSatisfy { x in x.variations.first { $0.tag == a.tag }?.value == looks[0].variations.first { $0.tag == a.tag }?.value }) } }
 }
 
@@ -29,7 +29,7 @@ final class AxisBar: NSStackView {
     let name = a.name.isEmpty ? "Variation" : a.name; bar = Track(name); number = Field("", range: Double(a.low)...Double(a.high), help: name)
     super.init(frame: .zero); spacing = 8; distribution = .fill; let t = label(name, 11); t.lineBreakMode = .byTruncatingTail; t.toolTip = name
     for v in [t, bar, number] as [NSView] { addArrangedSubview(v) }
-    t.widthAnchor.constraint(equalToConstant: 68).isActive = true; number.widthAnchor.constraint(equalToConstant: 56).isActive = true; bar.setContentHuggingPriority(.init(1), for: .horizontal); bar.heightAnchor.constraint(equalToConstant: 28).isActive = true
+    t.widthAnchor.constraint(equalToConstant: 68).isActive = true; number.widthAnchor.constraint(equalToConstant: 56).isActive = true; bar.setContentHuggingPriority(.init(1), for: .horizontal); bar.heightAnchor.constraint(equalToConstant: UI.height).isActive = true
     // Whole steps where the axis is long, fine ones where it is short.
     let fine: CGFloat = a.high - a.low > 20 ? 1 : 0.01, whole = { (v: CGFloat) in (v / fine).rounded() * fine }
     bar.moved = { [weak self] k in self?.number.value = Field.text(Double(whole(a.low + (a.high - a.low) * k))) }; bar.done = { f(whole(a.low + (a.high - a.low) * $0)) }

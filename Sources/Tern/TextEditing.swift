@@ -121,7 +121,7 @@ final class TextEditing: NSView, NSTextInputClient {
   override func rightMouseDown(with e: NSEvent) {
     guard box.contains(spot(e)) else { finish(); editor.canvas.rightMouseDown(with: e); return }
     let some = !selection.isEmpty
-    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select All", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
+    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select all", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
   }
   /// The word or paragraph around a place.
   private func around(_ i: Int, _ clicks: Int) -> Range<Int> {
@@ -274,8 +274,8 @@ extension Editor {
     canvas.selected = nil; reveal(nil); fill(nil)
     guard let t = TextEditing(self, nil, in: parent, m, first: m, at: CGAffineTransform(translationX: o.x, y: o.y)) else { NSSound.beep(); return }
     // There is no layer yet, so only the text settings show.
-    for (i, g) in groups.enumerated() { g.isHidden = i != groups.count - 2 }
-    extra.arrangedSubviews.forEach { $0.removeFromSuperview() }; put(TextPanel(self, nil, m)); t.begin(at: nil)
+    for g in groups { g.isHidden = g !== extra }
+    inspector.clear(); clearPanel(); put(TextPanel(self, nil, m)); t.begin(at: nil)
   }
   func addText(_ m: TextModel, in parent: Node, at o: CGPoint) {
     TextPanel.lastStyle = m.base

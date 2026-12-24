@@ -94,10 +94,10 @@ extension Scene {
   // MARK: Changing the main component from a copy
   /// Gives a copy's own changes to its component. Every other copy follows, and this one has nothing of its own left. Changes further down belong to other components and stay.
   public func push(_ n: Node) throws -> Step {
-    guard n.p.type == "INSTANCE", !n.insideInstance, let main = component(of: n) else { throw Refusal(message: "Select a component copy first") }
+    guard n.p.type == "INSTANCE", !n.insideInstance, let main = component(of: n) else { throw Refusal(message: "Select an instance first") }
     guard case .page = mainPlace(main) else { throw Refusal(message: "The main component isn't in this file") }
     let selfWays = try selves(main), all = differences(n).filter { $0.def != nil ? $0.path.isEmpty : selfWays.contains($0.path) || $0.path.count == 1 }
-    guard !all.isEmpty else { throw Refusal(message: "This copy has no changes its main component could take") }
+    guard !all.isEmpty else { throw Refusal(message: "This instance has no changes its main component could take") }
     let given = properties(n), over = try overrides(own(n.index)), keys = Dictionary(try family(main).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a })
     return try recorded { let (homes, find) = try reachable([main]); defer { withExtendedLifetime(homes) {} }
       guard let top = find(main) else { throw Refusal(message: "The main component isn't in this file") }
