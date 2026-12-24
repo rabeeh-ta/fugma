@@ -61,7 +61,8 @@ public final class Painter {
   public typealias Decoded = [ImageRequest: CGImage?]
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
   /// `root` is what is being drawn. While the background of a see-through layer is drawn, `stop` is that layer: everything from there on is left out.
-  struct Job { var held: Decoded = [:], missing = Set<ImageRequest>(), wanted: ((ImageRequest) -> Void)?, hurry = false, pause: (() -> Bool)?, cancelled = false
+  /// `wires` draws outlines only, see Wires.
+  struct Job { var wires = false, held: Decoded = [:], missing = Set<ImageRequest>(), wanted: ((ImageRequest) -> Void)?, hurry = false, pause: (() -> Bool)?, cancelled = false
     var root: Node?, stop: Node?, skip: Node?, reached = false, ground: CGColor?
     /// For copies: gets the contents of one, or says that its layer has changed. Layers being drawn, from the page down, and those around `stop`.
     var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0
@@ -184,6 +185,7 @@ public final class Painter {
     if let pause = job.pause, !pause() { job.cancelled = true; return }
     let p = n.p
     guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
+    if job.wires { wire(n, c); return }
     // Most layers of a page are too small or lie elsewhere: find out before touching the canvas.
     let size = p.size ?? .zero, page = p.type == "CANVAS", t = p.transform ?? .identity, m = c.ctm, px = sqrt(abs((m.a * m.d - m.b * m.c) * (t.a * t.d - t.b * t.c)))
     // The extent is a generous guess until everything inside has been read. What is painted must not depend on that: even a layer that lies wholly outside
@@ -325,8 +327,8 @@ public final class Painter {
   }
   /// Renders with the images at hand and reports the ones that are not decoded yet.
   /// `fetch` gets the contents of a copied layer. `wanted` hears of each missing image at once, so its decoding need not wait for the rest of the picture.
-  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil, wanted: ((ImageRequest) -> Void)? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
-    pass(page, region, scale, Job(held: held, wanted: wanted, pause: pause, fetch: fetch, source: source))
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil, wanted: ((ImageRequest) -> Void)? = nil, wires: Bool = false) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(wires: wires, held: held, wanted: wanted, pause: pause, fetch: fetch, source: source))
   }
   func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))

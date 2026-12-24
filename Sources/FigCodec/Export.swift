@@ -21,14 +21,19 @@ extension Scene {
   /// The export settings a designer saved with a layer. Formats Tern can't make are left out.
   public func exports(_ n: Node) -> [ExportSpec] {
     guard let l = (try? shown(n, ["exportSettings"]))?["exportSettings"] as? [[String: Any]] else { return [] }
-    return l.compactMap { d in
-      let kinds: [String: ExportSpec.Format] = ["PNG": .png, "JPEG": .jpg, "SVG": .svg, "PDF": .pdf]
-      guard let f = kinds[d["imageType"] as? String ?? "PNG"] else { return nil }
-      var s = ExportSpec(f); s.suffix = d["suffix"] as? String ?? ""; s.alone = d["contentsOnly"] as? Bool ?? true; s.box = d["useAbsoluteBounds"] as? Bool ?? false
-      func number(_ v: Any?) -> CGFloat? { (v as? NSNumber).map { CGFloat($0.doubleValue) } ?? (v as? CGFloat) }
-      if let q = number(d["quality"]), q > 0, q <= 1 { s.quality = q }
-      if let c = d["constraint"] as? [String: Any], let v = number(c["value"]), v > 0 { let t = c["type"] as? String ?? ""; s.size = t.hasSuffix("WIDTH") ? .width(v) : t.hasSuffix("HEIGHT") ? .height(v) : .times(v) }
-      return s }
+    return l.compactMap { ExportSpec(raw: $0) }
+  }
+}
+extension ExportSpec {
+  /// One setting as the file has it, or nil for a format that can't be made here.
+  init?(raw d: [String: Any]) {
+    let kinds: [String: ExportSpec.Format] = ["PNG": .png, "JPEG": .jpg, "SVG": .svg, "PDF": .pdf]
+    guard let f = kinds[d["imageType"] as? String ?? "PNG"] else { return nil }
+    var s = ExportSpec(f); s.suffix = d["suffix"] as? String ?? ""; s.alone = d["contentsOnly"] as? Bool ?? true; s.box = d["useAbsoluteBounds"] as? Bool ?? false
+    func number(_ v: Any?) -> CGFloat? { (v as? NSNumber).map { CGFloat($0.doubleValue) } ?? (v as? CGFloat) }
+    if let q = number(d["quality"]), q > 0, q <= 1 { s.quality = q }
+    if let c = d["constraint"] as? [String: Any], let v = number(c["value"]), v > 0 { let t = c["type"] as? String ?? ""; s.size = t.hasSuffix("WIDTH") ? .width(v) : t.hasSuffix("HEIGHT") ? .height(v) : .times(v) }
+    self = s
   }
 }
 
