@@ -139,9 +139,9 @@ extension Modes {
   // MARK: Variables
   /// Makes variables at the end of a set, or behind one of its variables. They may follow each other.
   public func add(_ new: [New], to set: GUID, after: GUID? = nil) throws -> (Step, [GUID]) {
-    _ = try home(set); let modes = modes(of: set), old = members(set); var names = Set(old.map(\.v.name)), l = new; guard !new.isEmpty else { return (Step(), []) }
-    for k in l.indices { l[k].name = try path(l[k].name); guard names.insert(l[k].name).inserted else { throw Refusal(message: "This set already has a variable called “\(l[k].name)”") }; if l[k].id == nil { l[k].id = scene.fresh() } }
-    let l = l, at = after.flatMap { a in old.firstIndex { $0.id == a } }.map { $0 + 1 } ?? old.count, lo = at > 0 ? old[at - 1].v.order : "", hi = at < old.count ? old[at].v.order : nil, roomy = hi.map { lo.utf8.lexicographicallyPrecedes($0.utf8) } ?? true
+    _ = try home(set); let modes = modes(of: set), old = members(set); var names = Set(old.map(\.v.name)), given = new; guard !new.isEmpty else { return (Step(), []) }
+    for k in given.indices { given[k].name = try path(given[k].name); guard names.insert(given[k].name).inserted else { throw Refusal(message: "This set already has a variable called “\(given[k].name)”") }; if given[k].id == nil { given[k].id = scene.fresh() } }
+    let l = given, at = after.flatMap { a in old.firstIndex { $0.id == a } }.map { $0 + 1 } ?? old.count, lo = at > 0 ? old[at - 1].v.order : "", hi = at < old.count ? old[at].v.order : nil, roomy = hi.map { lo.utf8.lexicographicallyPrecedes($0.utf8) } ?? true
     let home = try full("VariableSetID", ["guid": encoded(guid: set)]), ids = l.map { $0.id! }, scopes = scene.enumeration("VariableScope", "ALL_SCOPES")
     let s = try work { s in
       let up = try scene.attic(s), places = scene.newOrders(inRecord: up, l.count), sorts = Scene.spread(lo, roomy ? hi : nil, l.count), type = try scene.typeID("VARIABLE")
