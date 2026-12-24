@@ -219,7 +219,7 @@ extension Editor {
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
       scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); showCombine(); modes.fill(l); showKnobs() }
+      effects(l); showCombine(); modes.fill(l); wireVariables(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
@@ -230,7 +230,7 @@ extension Editor {
     if same { rows = ps.enumerated().reversed().map { paintRow(first, list, $0, $1, $1.type == 0 ? NSView() : ValueRow($1.type == 5 ? "Image" : $1.type < 5 ? "Gradient" : "Other", Field.text(Double($1.opacity) * 100) + "%")) } }
     else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
-      let f = Field("W", range: 0...1000, help: "Stroke width"), w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
+      let f = Field("W", range: 0...1000, help: "Stroke width"); f.codes = Bound.strokeWidth; let w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
       let set = { [weak self] (v: Double) in self?.change { _ in [.strokeWeight(CGFloat(v))] }; return () }
       f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f); rows += strokeRows(l)
     }

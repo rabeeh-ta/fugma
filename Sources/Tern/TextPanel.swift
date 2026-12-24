@@ -35,6 +35,7 @@ final class TextPanel: NSStackView {
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
+    if instead == nil { size.codes = Bound.fontSize; line.codes = Bound.line; tracking.codes = Bound.spacing }
     line.placeholder = "Auto"; line.commit = { [weak self] in self?.setLine($0) }; tracking.commit = { [weak self] in self?.setSpacing($0) }
     line.options = { [weak self] in [MenuEntry("Auto") { self?.change(.line(.init(100, 2))) }] + [100, 120, 140, 150, 160].map { v in MenuEntry("\(v)%") { self?.change(.line(.init(CGFloat(v) / 100, 0))) } } }
     family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }

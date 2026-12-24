@@ -229,6 +229,7 @@ extension Scene {
       let g = try add(joined(r), [:], up, h.order, kind(c.index), h.name); for k in c.children { try each(k, g, from: h.guid) }
     }
     let h = heads[n.index]; var r = try dressed(f, as: main); for k in ["symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "propsAreBubbled"] + (keep ? [] : ["componentPropRefs", "parameterConsumptionMap", "overrideKey"]) { r[k] = nil }
+    if !keep, let l = try standing(n, as: main) { r["parameterConsumptionMap"] = l }
     if (try? fieldID("NodeChange", "detachedSymbolId")) != nil { r["detachedSymbolId"] = try rewrite("SymbolId", Data([0]), ["guid": encoded(guid: guid(of: main))]) }
     let g = try add(joined(r), [:], h.parent, h.order, "FRAME", h.name); for c in n.children { try each(c, g, from: guid(of: main)) }
     note(list: p, s); note(n.index, s); unlist([n.index]); doc.edits[n.index] = Data(); cache[n.index] = nil; tables[n.index] = nil

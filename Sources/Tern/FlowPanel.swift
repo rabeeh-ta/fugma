@@ -31,14 +31,14 @@ final class FlowPanel: NSStackView {
     f.commit = { [weak self] in if let v = Double($0) { self?.set(change(CGFloat(v))) } }; f.scrubbed = { [weak self] in self?.set(change(CGFloat($0))) }; return f }
   private func rows() -> [NSView] {
     let f = node.p.flow, across = node.p.stack == 1, wrap = across && f?.wrap == true, pad = node.pads
-    let way = Segmented([.init(icon: "arrow.right", help: "Side by side"), .init(icon: "arrow.down", help: "One below the other"), .init(icon: "arrow.turn.down.left", help: "Side by side, onto new lines")], index: wrap ? 2 : across ? 0 : 1, help: "Direction")
+    let way = Self.ways(wrap ? 2 : across ? 0 : 1)
     way.pick = { [weak self] i in guard let self else { return }
       if i == 3 { self.set(.grid) } else if i == 2 { self.set(.direction(1), .wrap(true)) } else { self.set(.direction(i + 1), .wrap(false)) } }
     let gap = number(across ? "arrow.left.and.right" : "arrow.up.and.down", "Gap between layers", node.p.gap ?? 0, low: -10_000, node.spreads ? [] : Bound.gap) { .gap($0) }
     if node.spreads { gap.value = ""; gap.placeholder = "Even"; gap.isEnabled = false }
     let even = Toggle("Spread out", isOn: node.spreads, help: "Share the free space between the layers"); even.changed = { [weak self] in self?.set(.between($0)) }
     var out: [NSView] = [way, Group.pair(gap, even)]
-    if wrap { out.append(Group.pair(number("arrow.up.and.down", "Gap between lines", node.rowGap) { .crossGap($0) }, NSView())) }
+    if wrap { out.append(Group.pair(number("arrow.up.and.down", "Gap between lines", node.rowGap, Bound.crossGap) { .crossGap($0) }, NSView())) }
     // Where the layers sit, in screen directions whichever way they run.
     let main = min(f?.alignMain ?? 0, 2), cross = f?.alignCross ?? 0
     let x = Segmented([.init(icon: "align.horizontal.left", help: "Left"), .init(icon: "align.horizontal.center", help: "Centre"), .init(icon: "align.horizontal.right", help: "Right")], index: across ? (node.spreads ? nil : main) : cross < 3 ? cross : nil, help: "Position across")

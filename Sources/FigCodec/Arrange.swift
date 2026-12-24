@@ -190,11 +190,12 @@ extension Scene {
     }
     return try step { s in
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } }, s); let flow = s.flow!
-      for (n, edits) in list { note(n, s); for e in edits {
+      for (n, edits) in list { note(n, s); for e in edits { let was = n.p.size ?? .zero
         switch e {
         case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren, n.p.type != "SECTION" { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
         case .flow(let c): try flowEdit(n, c, s, flow)
-        default: try edit(n, e) } } }
+        default: try edit(n, e) }
+        try loosen(n, e, from: was) } }
       let around = list.filter { !$0.node.insideInstance && ($0.edits.contains(where: matters) || $0.node.parent?.isCombined == true) }
       try refit(around.compactMap(\.node.parent) + around.map(\.node).filter { $0.arranges || $0.isCombined }, s)
     }
@@ -302,7 +303,6 @@ extension Scene {
         var g = Writer(); g.uint(Int(h.guid >> 32)); g.uint(Int(h.guid & 0xffffffff))
         // A copy with the same override key would answer to changes meant for the original.
         var ch: [String: Data?] = ["guid": g.d, "parentIndex": parentField(h.parent, h.order), "overrideKey": nil as Data?]
-        if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(nil as Data?) }
         let src = given?[i]?.0 ?? doc.bytes(i)
         if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(try unowned(fields("NodeChange", src)["parameterConsumptionMap"])) }
         if top { ch["transform"] = .some(matrix(t(try transform(src)))); if p.isGrid { for f in ["gridRowAnchor", "gridColumnAnchor"] { ch[f] = .some(nil as Data?) } } }
@@ -383,7 +383,7 @@ extension Scene {
       if let t = places[k] { ch["transform"] = .some(matrix(t)); if n.p.absolute == true, !parent.arranges { ch["stackPositioning"] = .some(nil as Data?) } }
       try patch(n.index, ch); if let t = places[k] { n.p.transform = t; if !parent.arranges { n.p.absolute = nil } }
       setHeadParent(n.index, home); setHeadOrder(n.index, keys[k])
-      if leaves[k] { for i in family(n.index) { note(i, s); try patch(i, ["componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?, "overrideKey": nil as Data?]) } }
+      if leaves[k] { for i in family(n.index) { note(i, s); try patch(i, ["componentPropRefs": nil as Data?, "parameterConsumptionMap": unowned(own(i)["parameterConsumptionMap"]), "overrideKey": nil as Data?]) } }
     }
     enlist(l.map(\.index))
     for q in unique(was.compactMap { $0 }) where q !== parent { q.children = q.children.filter { !mine.contains($0.index) } }

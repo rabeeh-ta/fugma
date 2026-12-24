@@ -55,6 +55,7 @@ public final class Modes {
     guard let x = (v.values.first { $0.mode == mode } ?? v.values.first { $0.mode == l.first?.id } ?? v.values.first)?.value else { return nil }
     guard case .link(let to) = x else { return x == .formula ? nil : (x, hot) }
     guard let r = resolve(to, picks, depth + 1) else { return nil }; hot = hot || r.hot; return (r.value, hot) }
+  func follow(_ g: GUID, _ picks: [GUID: GUID]) -> Value? { resolve(g, picks)?.value }
   /// What a variable is worth where nobody chose a mode.
   public func plain(_ g: GUID) -> Value? { resolve(g, [:])?.value }
 
@@ -69,6 +70,9 @@ public final class Modes {
   public internal(set) var on = false
   /// Numbers, words and switches can differ too, not just colours. Then more is read, and frames are arranged again.
   public private(set) var numbers = false
+  private var counted = (records: -1, any: false)
+  /// Whether the file has variables at all. Looked up once, and again when records were added.
+  public var any: Bool { if counted.records != scene.heads.count { counted = (scene.heads.count, !scene.records(of: "VARIABLE").isEmpty) }; return counted.any }
   /// Chosen to look at only: on every page this comes before what the page says. Frames that say something themselves keep it.
   public private(set) var look: [GUID: GUID] = [:]
   /// The way around the layer being built.

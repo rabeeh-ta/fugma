@@ -6,7 +6,9 @@ public enum Edit { case move(CGPoint), resize(CGSize), opacity(CGFloat), visible
 public enum PaintList: String { case fills = "fillPaints", strokes = "strokePaints" }
 public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(Int, CGFloat), visible(Int, Bool)
   /// Another kind of paint, the colours along a gradient, and where the gradient runs.
-  case kind(Int, Int), stops(Int, [([CGFloat], CGFloat)]), transform(Int, CGAffineTransform) }
+  case kind(Int, Int), stops(Int, [([CGFloat], CGFloat)]), transform(Int, CGAffineTransform)
+  /// Lets a variable decide a colour, or one of the colours along a gradient. nil lets go of it.
+  case follow(Int, GUID?), followStop(Int, Int, GUID?) }
 public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props; let home: Int; let host: Node? }
 
 struct Writer {
@@ -113,6 +115,9 @@ extension Scene {
       case .color(let i, let v): var c = Writer(); for x in [v[0], v[1], v[2], 1] { c.float(x) }; try edit(i, ["color": c.d, "colorVar": nil as Data?, "authoredColor": nil as Data?])
       case .opacity(let i, let v): var o = Writer(); o.float(min(max(v, 0), 1)); try edit(i, ["opacity": o.d, "authoredColor": nil as Data?])
       case .visible(let i, let v): try edit(i, ["visible": Data([v ? 1 : 0])])
+      case .follow(let i, let g), .followStop(let i, _, let g):
+        let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []; guard shown.indices.contains(i), raw.indices.contains(i) else { throw FigError.truncated }
+        if case .followStop(_, let k, _) = change { try edit(i, tinted(stop: k, g, raw[i], shown[i], n).filter { knows("Paint", $0.key) }) } else { try edit(i, tinted(g, shown[i], n)) }
       case .kind(let i, _), .stops(let i, _), .transform(let i, _):
         let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []; guard shown.indices.contains(i), raw.indices.contains(i) else { throw FigError.truncated }
         try edit(i, gradient(raw[i], shown[i], change).filter { (try? fieldID("Paint", $0.key)) != nil }) }
