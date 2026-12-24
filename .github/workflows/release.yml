@@ -1,0 +1,66 @@
+# A tag such as v0.4 builds Fugma, signs it with the one key and puts Fugma.dmg on the releases page,
+# where installed copies find it. The version in build-app.sh and release/notes.md must match the tag.
+#
+# The key is in the "release" environment, which only v* tags can use:
+#   SIGNING_P12       fugma-signing.p12 in base64
+#   SIGNING_PASSWORD  its password
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+concurrency:
+  group: release
+jobs:
+  release:
+    # Not macos-latest: another macOS kit can change how the app looks.
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: release
+    env:
+      # The certificate installed copies ask for. A build with any other one can't update them.
+      KEY_HASH: 42b91ea702ea4028f321baa3331edd3a850906a3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the version
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::$GITHUB_REF_NAME isn't a version tag"; exit 1; }
+          version="${GITHUB_REF_NAME#v}"
+          grep -qF "<key>CFBundleShortVersionString</key><string>$version</string>" build-app.sh || { echo "::error::build-app.sh has another version than $GITHUB_REF_NAME"; exit 1; }
+          [ "$(head -n 1 release/notes.md)" = "# Fugma $version" ] || { echo "::error::release/notes.md isn't about $version"; exit 1; }
+      - run: brew list zstd >/dev/null 2>&1 || brew install zstd
+      - name: Get the signing key
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          trap 'rm -f "$RUNNER_TEMP/key.p12"' EXIT
+          printf %s "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/key.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/key.p12" -k "$keychain" -f pkcs12 -P "$SIGNING_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+      - run: ./build-app.sh
+      - name: Check the signature
+        run: |
+          for f in build/Fugma.app build/Fugma.app/Contents/MacOS/tern-mcp; do
+            codesign --verify --strict -R="certificate leaf = H\"$KEY_HASH\"" "$f"
+          done
+      - run: release/package.sh
+      - name: Remove the key
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tail -n +2 release/notes.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" build/Fugma.dmg --verify-tag --latest --title "Fugma ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
