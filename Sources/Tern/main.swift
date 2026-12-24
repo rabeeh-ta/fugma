@@ -139,6 +139,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var scaler = Scaler(self)
   var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?
+  /// The outline on the canvas shows a size that is still being dragged in the panel.
+  var sizing = false
   let work = Paintwork()
   var points: PointEditor?, texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
@@ -201,7 +203,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let left = NSStackView(views: [pages, split] + browser.leftPanel([search, head, scroll])); left.orientation = .vertical; left.spacing = 8; left.setCustomSpacing(14, after: search); left.setCustomSpacing(1, after: pages); left.setCustomSpacing(4, after: split); split.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true; left.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
     for v in [browser.mode, search, head] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor, constant: -24).isActive = true }; for v in [pages, scroll, browser.library] as [NSView] { v.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true }
     // Properties
-    for (k, f) in fields { f.commit = { [weak self] in self?.commit(k, $0) }; f.scrubbed = { [weak self] in self?.commit(k, Field.text($0)) } }
+    for (k, f) in fields { f.commit = { [weak self] in self?.commit(k, $0) }; f.scrubbed = { [weak self] in self?.commit(k, Field.text($0)) }; if f.numeric { f.scrubbing = { [weak self] in self?.preview(k, CGFloat($0)) } } }
     eye = Button("", icon: "eye", .ghost, help: "Show or hide layer (⇧⌘H)") { [weak self] in self?.toggleShown() }
     aligns = NSStackView(views: [("align.horizontal.left", "Align left (⌥A)", 0, -1), ("align.horizontal.center", "Align centre (⌥H)", 1, -1), ("align.horizontal.right", "Align right (⌥D)", 2, -1), ("align.vertical.top", "Align top (⌥W)", -1, 0), ("align.vertical.center", "Align middle (⌥V)", -1, 1), ("align.vertical.bottom", "Align bottom (⌥S)", -1, 2)].map { i in Button("", icon: i.0, .ghost, help: i.1) { [weak self] in self?.alignPicked(i.2, i.3) } })
     aligns.distribution = .equalSpacing
@@ -416,7 +418,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let before = l.map(area); g.sync { for m in l { for e in edits { _ = try? g.scene.edit(m, e) } } }; canvas.invalidate(before + l.map(area) + fresher())
   }
   func endTrial() {
-    texting?.finish(); nextTry = nil
+    texting?.finish(); nextTry = nil; if sizing { sizing = false; canvas.ghost = nil; canvas.drawSelection() }
     guard let t = trial, let g = engine else { trial = nil; return }; trial = nil
     let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) } }; canvas.invalidate(before + all.map { area($0.node) } + fresher())
   }
@@ -439,6 +441,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
     let isBox = Painter.boxes.contains(n.p.type ?? "") && !["SECTION", "ELLIPSE"].contains(n.p.type ?? "") || n.isShape
     for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) || (k == "Width" && n.p.type == "LINE")) && (k != "Radius" || isBox) }
+    if Set(n.p.radii ?? []).count > 1 { fields["Radius"]!.value = ""; fields["Radius"]!.isMixed = true }
     eye.isEnabled = true; eye.isOn = n.p.visible != false
     note.stringValue = "Part of a component copy. Its place, size and name come from the component."; note.isHidden = ok; limit(n)
   }
@@ -460,16 +463,14 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       return ValueRow(names[p.type] ?? "Other", hexes.isEmpty ? (pct.isEmpty ? "100%" : pct) : hexes.joined(separator: " → ")) }
     if showText(n) {} else if let f = n.p.font, n.p.type == "TEXT" { add("Text", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
     scaler.show(); showFlow(n); showVector(n); showShape([n]); showStyles([n])
-    if let r = n.p.radii, Set(r).count > 1 { add("Separate corners", [ValueRow("Radius", r.map(num).joined(separator: ", "))]) }
     let canEdit = n.p.type != "SECTION"
     func paints(_ title: String, _ list: PaintList, _ ps: [Paint], _ more: [NSView]) {
       if !canEdit { add(title, ps.reversed().map(paint) + (ps.isEmpty ? [] : more)); return }
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
       let g = Group(title, ps.enumerated().reversed().map { paintRow(n, list, $0, $1, paint($1)) } + (ps.isEmpty ? [] : more), accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], []) }
-    let width: NSView
-    if canEdit, Painter.boxes.contains(n.p.type ?? "") || n.p.type == "LINE" || n.isShape { let f = Field("W", range: 0...1000, help: "Stroke width"); f.value = num(n.p.strokeWeight ?? 1); f.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .strokeWeight(CGFloat(v))) } }; f.scrubbed = { [weak self] v in self?.apply(n, .strokeWeight(CGFloat(v))) }; width = f } else { width = ValueRow("Width", num(n.p.strokeWeight ?? 1)) }
-    paints("Stroke", .strokes, n.p.strokes ?? [], [width] + (canEdit && n.p.type == "LINE" ? lineRows(n) : canEdit ? borderRows(n) : []) + (canEdit ? strokeRows([n]) : []))
+    let width = canEdit && (n.isBox || n.p.type == "LINE" || n.isShape) ? widthRows([n]) : [ValueRow("Width", num(n.p.strokeWeight ?? 1))]
+    paints("Stroke", .strokes, n.p.strokes ?? [], width + (canEdit && n.p.type == "LINE" ? lineRows(n) : canEdit ? borderRows(n) : []) + (canEdit ? strokeRows([n]) : []))
     if canEdit { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
@@ -478,15 +479,19 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let one = canvas.selected, !one.insideInstance || ["Opacity", "Radius"].contains(k) else { return }
     if k == "Name" { rename(one, text); return }
     guard let d = Double(text) else { fill(one); return }
-    let v = CGFloat(d)
-    change { [self] n in let t = n.p.transform ?? .identity, s = n.p.size ?? .zero; switch k {
+    change { [self] n in edits(k, CGFloat(d), n) }
+  }
+  /// What a new number in one of the main fields does to a layer.
+  func edits(_ k: String, _ v: CGFloat, _ n: Node) -> [Edit] {
+    let t = n.p.transform ?? .identity, s = n.p.size ?? .zero
+    switch k {
     case "X": return [.move(CGPoint(x: v, y: t.ty))]
     case "Y": return [.move(CGPoint(x: t.tx, y: v))]
     case "Width": return [.resize(CGSize(width: v, height: s.height))]
     case "Height": return [.resize(CGSize(width: s.width, height: v))]
     case "Rotation": return [.transform(turned(t, s, v - CGFloat(angle(t))))]
     case "Radius": return [.radius(v)]
-    default: return [.opacity(v / 100)] } }
+    default: return [.opacity(v / 100)] }
   }
   /// Turns a layer about its own centre. Positive is anticlockwise.
   func turned(_ t: CGAffineTransform, _ s: CGSize, _ degrees: CGFloat) -> CGAffineTransform {
