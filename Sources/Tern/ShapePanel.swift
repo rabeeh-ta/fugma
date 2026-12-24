@@ -34,7 +34,7 @@ extension Editor {
       MenuList.show([MenuEntry("Section", icon: "rectangle.dashed", shortcut: "⇧S", checked: s == "SECTION") { [weak self] in self?.tool(shape: "SECTION") }, MenuEntry("Polygon", icon: "triangle", checked: s == "REGULAR_POLYGON") { [weak self] in self?.tool(shape: "REGULAR_POLYGON") }, MenuEntry("Star", icon: "star", checked: s == "STAR") { [weak self] in self?.tool(shape: "STAR") }, MenuEntry("Pencil", icon: "pencil", shortcut: "⇧P", checked: s == "PENCIL") { [weak self] in self?.tool(shape: "PENCIL") }], from: b.bounds, in: b) }
     b.widthAnchor.constraint(equalToConstant: 18).isActive = true; return b }
   func drawPoints(_ star: Bool, _ f: CGRect, _ parent: Node) {
-    let r = f.applying(parent.toPage.inverted()); act { g in var n: Node!; let s = try g.scene.recorded { let name = g.scene.numbered(star ? "Star" : "Polygon", near: parent); n = try g.scene.create(star, in: parent, frame: r); try g.scene.edit(n, .rename(name)) }; return (s, [n]) }; tool() }
+    let r = f.applying(parent.toPage.inverted()); land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { let name = g.scene.numbered(star ? "Star" : "Polygon", near: parent); n = try g.scene.create(star, in: parent, frame: r); try g.scene.edit(n, .rename(name)) }; return (s, [n]) }; tool() }
 
   // MARK: Panel
   private func add(_ g: NSView) { extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }

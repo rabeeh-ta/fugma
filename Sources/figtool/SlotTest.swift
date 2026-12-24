@@ -60,6 +60,7 @@ func slotTest(_ dir: URL) throws -> Bool {
   let end = look(g, p); var back: [Step] = []; for k in steps.reversed() { back.append(s.revert(k, g.archive)) }; do { let a = look(g, p), b = try fresh(); check("undone, shown as written", a == b, a + "\n---\n" + b) }; for k in back.reversed() { _ = s.revert(k, g.archive) }; check("done again", look(g, p) == end, look(g, p) + "\n---\n" + end)
   try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let q2 = look(e, try e.scene.page(0)); check("the same after saving and opening", q2 == end, q2 + "\n---\n" + end)
   } catch { why(); bad += 1; print("stopped after \(ok) checks and \(steps.count) steps:", error) }
+  do { try slotGrow(dir) { w, b, more in check(w, b, more()) } } catch { bad += 1; print("growing slots stopped:", error) }
   print(bad == 0 ? "PASS" : "FAIL", "checks passed:", ok, "failed:", bad); return bad == 0
 }
 

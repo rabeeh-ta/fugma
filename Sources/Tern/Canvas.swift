@@ -302,12 +302,10 @@ final class Canvas: NSView {
   func canResize(_ n: Node) -> Bool { n.isLoose && engine?.scene.hindrance(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
   func canPull(_ n: Node) -> Bool { arranger.scaling ? n.isLoose && engine?.scene.hindrance(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
-  /// The innermost frame under a point, where a new shape should go.
-  func container(_ p: CGPoint) -> Node? {
-    engine?.peek { kids in var best = page; func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(kids(n)).reversed() where k.p.visible != false && ["FRAME", "SECTION"].contains(k.p.type ?? "") && (k.p.stack ?? 0) == 0 && k.p.resizeToFit != true {
-      guard let t = k.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); if CGRect(origin: .zero, size: k.p.size ?? .zero).contains(q) { best = k; go(k, q); return } } }
-      if let r = page { go(r, p) }; return best } ?? page
-  }
+  /// The innermost frame under a point, where something new should go. Every tool and drop asks here.
+  func container(_ p: CGPoint) -> Node? { guard let g = engine, let r = page else { return page }; landed = p; return g.sync { g.scene.landing(p, in: r) } }
+  /// The same for what is about to be made. Says why when nothing can go there, instead of putting it somewhere else.
+  func taker(_ p: CGPoint) -> Node? { guard let n = container(p) else { return nil }; if let g = engine, let o = g.sync({ g.scene.refusal(into: n) }) { arranger.onRefuse(o); return nil }; return n }
   /// What a press picks: a neighbour of what is selected inside a group, or else the layer that `hit` finds. `deeper` goes one level into it.
   private func aimed(_ p: CGPoint, deep: Bool, deeper: Bool = false, _ kids: (Node) -> [Node]) -> Node? {
     if deep || !deeper && !selection.contains(where: \.isNested) { return find(p, deep: deep, kids) }; return find(p, deep: true, kids)?.reach(selection, deeper: deeper) }
@@ -334,7 +332,7 @@ final class Canvas: NSView {
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
     let p = pagePoint(e)
     if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
-    if shape != nil { if let c = container(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
+    if shape != nil { if let c = shape == "SECTION" ? container(p) : taker(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount > 1 { selected = title; onSelect(title); fit(title.pageFrame); return }     // twice on a name goes there
     if title == nil, e.clickCount == 2, let n = press(p, deep: e.modifierFlags.contains(.command), deeper: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
     if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
@@ -368,6 +366,8 @@ final class Canvas: NSView {
     }
     arranger.up(e)
   }
+  /// The last place something was asked to go to.
+  private(set) var landed: CGPoint?
   var onPoints: (Node) -> Bool = { _ in false }, onNudge: (CGFloat, CGFloat) -> Void = { _, _ in }
   /// The box around everything selected, on the page.
   var selectionFrame: CGRect? { selection.isEmpty ? nil : selection.reduce(CGRect.null) { $0.union($1.pageFrame) } }

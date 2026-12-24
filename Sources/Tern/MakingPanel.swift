@@ -109,9 +109,9 @@ extension Editor {
   // MARK: Copies from the list
   /// Puts a copy of a component in the middle of the view, or where it was dropped.
   func place(_ c: Int, at p: CGPoint? = nil) {
-    guard let page = canvas.page, let g = engine else { return }; var into = page, at = p ?? CGPoint(x: canvas.visiblePage.midX, y: canvas.visiblePage.midY)
-    if let p { var k = canvas.hit(p, deep: true); g.sync { while let n = k, !g.scene.holds(n) || g.scene.isVariantSet(n) { k = n.parent } }; into = k ?? page } else { at.x.round(); at.y.round() }
-    act { g in let (s, n) = try g.scene.placeCopy(of: c, in: into, at: at); return (s, [n]) }
+    guard let page = canvas.page, engine != nil else { return }; var into = page, at = p ?? CGPoint(x: canvas.visiblePage.midX, y: canvas.visiblePage.midY)
+    if let p { guard let n = canvas.taker(p) else { return }; into = n } else { at.x.round(); at.y.round() }
+    let q = at; land(in: into, at: q) { g in let (s, n) = try g.scene.placeCopy(of: c, in: into, at: q); return (s, [n]) }
     window.makeFirstResponder(canvas)
   }
 }
