@@ -37,7 +37,7 @@ final class ShareOut: NSObject {
       kind.items = ExportSpec.Format.allCases.map(\.rawValue); kind.index = ExportSpec.Format.allCases.firstIndex(of: s.format) ?? 0; kind.pick = { [weak self] k in self?.change { $0[i].format = ExportSpec.Format.allCases[k] } }
       let r = NSStackView(views: [size, kind, away]); r.spacing = 6; size.widthAnchor.constraint(equalTo: kind.widthAnchor).isActive = true; away.isEnabled = specs.count > 1; return r }
     let many = editor.picked.count, go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers…" : "Export…", icon: "square.and.arrow.up", .secondary, help: "Save as files (⇧⌘S)") { [weak self] in self?.start() }; go.isEnabled = !busy
-    let more = Button("", icon: "plus", .ghost, size: .compact, help: "Add a size or format") { [weak self] in self?.change { l in
+    let more = Button("", icon: "plus", .ghost, help: "Add a size or format") { [weak self] in self?.change { l in
       let next: CGFloat = { if case .times(let v)? = l.last?.size { return Self.sizes.first { $0 > v } ?? 1 }; return 1 }(); l.append(ExportSpec(l.last?.format ?? .png, .times(next))) } }
     let g = Group("Export", rows + [go], accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
   }
