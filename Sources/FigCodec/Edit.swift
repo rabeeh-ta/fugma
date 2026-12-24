@@ -8,7 +8,9 @@ public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(
   /// Another kind of paint, the colours along a gradient, and where the gradient runs.
   case kind(Int, Int), stops(Int, [([CGFloat], CGFloat)]), transform(Int, CGAffineTransform)
   /// Lets a variable decide a colour, or one of the colours along a gradient. nil lets go of it.
-  case follow(Int, GUID?), followStop(Int, Int, GUID?) }
+  case follow(Int, GUID?), followStop(Int, Int, GUID?)
+  /// How it mixes with what is under it, see `Blend`, and the settings of a repeated layer.
+  case blend(Int, Int), pattern(Int, PatternChange) }
 public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props; let home: Int; let host: Node? }
 
 struct Writer {
@@ -115,6 +117,8 @@ extension Scene {
       case .color(let i, let v): var c = Writer(); for x in [v[0], v[1], v[2], 1] { c.float(x) }; try edit(i, ["color": c.d, "colorVar": nil as Data?, "authoredColor": nil as Data?])
       case .opacity(let i, let v): var o = Writer(); o.float(min(max(v, 0), 1)); try edit(i, ["opacity": o.d, "authoredColor": nil as Data?])
       case .visible(let i, let v): try edit(i, ["visible": Data([v ? 1 : 0])])
+      case .blend(let i, let v): try edit(i, ["blendMode": encoded(min(max(v, 1), 18))])
+      case .pattern(let i, let c): let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []; guard shown.indices.contains(i) else { throw FigError.truncated }; try edit(i, woven(shown[i], c, n).filter { knows("Paint", $0.key) })
       case .follow(let i, let g), .followStop(let i, _, let g):
         let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []; guard shown.indices.contains(i), raw.indices.contains(i) else { throw FigError.truncated }
         if case .followStop(_, let k, _) = change { try edit(i, tinted(stop: k, g, raw[i], shown[i], n).filter { knows("Paint", $0.key) }) } else { try edit(i, tinted(g, shown[i], n)) }

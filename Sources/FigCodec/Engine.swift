@@ -21,7 +21,7 @@ public final class Engine: @unchecked Sendable {
   public init(_ url: URL) throws {
     archive = try Archive(url)
     guard let c = try archive.view("canvas.fig") else { throw FigError.badHeader }
-    scene = try Scene(FigDocument(canvas: c)); painter = Painter(scene, archive)
+    scene = try Scene(FigDocument(canvas: c)); painter = Painter(scene, archive); archive.hold()
     loader.maxConcurrentOperationCount = Painter.decoders; loader.qualityOfService = .userInitiated
     let t = Thread { [weak self] in while let job = self?.nextJob() { autoreleasepool { self?.turn(job) } } }
     t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()
@@ -63,6 +63,8 @@ public final class Engine: @unchecked Sendable {
   }
   public func dropBackground() { lock.lock(); later.removeAll { !$0.keep }; squares.removeAll { $0.rank >= Self.ahead }; lock.unlock() }
   public func stop() { lock.lock(); stopped = true; urgent = []; later = []; squares = []; lock.broadcast(); lock.unlock(); loader.cancelAllOperations() }
+  /// For when the Mac is short of memory: everything that can be read or made again. Not on the main thread.
+  public func ease() { sync { scene.trim() }; painter.ease() }
   private var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
 
   /// Runs `f` with the document to itself. A layer being read stops at its next part to make room.

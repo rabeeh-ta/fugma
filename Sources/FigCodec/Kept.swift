@@ -30,11 +30,11 @@ public enum Kept {
   }
   private struct Out: @unchecked Sendable { let p: UnsafeMutablePointer<UInt64> }
   /// The name of the file for a packed design.
-  private static func place(_ packed: Data) -> URL? { folder.map { $0.appendingPathComponent(String(packed.withUnsafeBytes(sum), radix: 16) + ".design") } }
+  static func place(_ packed: Data) -> URL? { folder.map { $0.appendingPathComponent(String(packed.withUnsafeBytes(sum), radix: 16) + ".design") } }
 
   /// What was kept for a packed design, if it is there and whole.
-  static func find(_ packed: Data) -> (message: Data, lists: [Data])? {
-    guard packed.count > 1 << 20, let u = place(packed) else { return nil }
+  static func find(_ packed: Data, _ u: URL?) -> (message: Data, lists: [Data])? {
+    guard packed.count > 1 << 20, let u else { return nil }
     let f = Darwin.open(u.path, O_RDONLY); guard f >= 0 else { return nil }; defer { close(f) }
     var s = stat(); guard fstat(f, &s) == 0, s.st_size > page, let p = mmap(nil, Int(s.st_size), PROT_READ, MAP_PRIVATE, f, 0), p != MAP_FAILED else { return nil }
     let size = Int(s.st_size), all = UnsafeRawBufferPointer(start: p, count: size); func no() -> (Data, [Data])? { munmap(p, size); return nil }
@@ -51,8 +51,8 @@ public enum Kept {
   private static func room(_ n: Int) -> Int { (n + page - 1) / page * page }
 
   /// Writes the unpacked bytes to a file in the background, then lets that file take the place of the memory. `message` must come from `memory`.
-  static func keep(_ packed: Data, _ message: Data, _ lists: @escaping @Sendable () -> [Data]) {
-    guard packed.count > 1 << 20, message.count > least, message.count < most / 2, let dir = folder, let u = place(packed) else { return }
+  static func keep(_ size: Int, _ u: URL?, _ message: Data, _ lists: @escaping @Sendable () -> [Data]) {
+    guard size > 1 << 20, message.count > least, message.count < most / 2, let dir = folder, let u else { return }
     queue.async {
       let fm = FileManager.default; try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       let free = (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity ?? 0; guard free > spare + message.count else { return }

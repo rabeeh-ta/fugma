@@ -86,7 +86,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   func toggleList() {
     if let l = list { list = nil; l.removeFromSuperview(); editor.pages.superview?.isHidden = editor.browser.panelsHidden; return }
     guard editor.ready, editor.engine != nil, let root = editor.root, editor.browser.showing == nil, editor.browser.player == nil else { NSSound.beep(); return }
-    Comparison.current?.close(); editor.endTrial(); if editor.browser.panelsHidden { editor.browser.togglePanels() }
+    Comparison.current?.close(); editor.endTrial(); editor.browser.wide()
     let l = NotesPanel(), c = editor.canvas; list = l; l.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(l)
     NSLayoutConstraint.activate([l.topAnchor.constraint(equalTo: c.topAnchor), l.bottomAnchor.constraint(equalTo: c.bottomAnchor), l.widthAnchor.constraint(equalToConstant: 260), l.trailingAnchor.constraint(equalTo: c.leadingAnchor, constant: -1)])
     editor.pages.superview?.isHidden = true; l.close = { [weak self] in self?.toggleList() }; l.go = { [weak self] n in self?.editor.browser.visit(n.layer) }; root.layoutSubtreeIfNeeded(); if !notes { set(.notes, true) }; readList()

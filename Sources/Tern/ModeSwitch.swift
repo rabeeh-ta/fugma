@@ -9,7 +9,7 @@ final class ModeBoard: NSObject {
   private var work: Relook?, partial = false, busy = false, again = false, asked = Date()
   /// For tests: how long the last change took until everything in view had its new values, until all of the page had, and how long the main thread was held.
   private(set) var times: (seen: Double, done: Double, longest: Double, layers: Int) = (0, 0, 0, 0)
-  weak var list: VariableList?
+  weak var list: VariableList?; private(set) lazy var ties = VariableTies(self)
   var settled: Bool { !busy }
   init(_ e: Editor) { editor = e }
 
@@ -45,7 +45,7 @@ final class ModeBoard: NSObject {
   func pageChanged() { update() }
   private func entries() -> [MenuEntry] {
     var out: [MenuEntry] = []
-    for s in sets { if !out.isEmpty { out.append(.separator) }; out.append(.header(s.name)); let now = shown(s)
+    for s in sets { if !out.isEmpty { out.append(.separator) }; out.append(.header(s.home)); let now = shown(s)
       for i in s.modes.indices { out.append(MenuEntry(title(s, i), checked: i == now) { [weak self] in guard let self else { return }; var p = self.look; p[s.id] = s.modes[i].id; self.show(p) }) } }
     out.append(.separator); out.append(MenuEntry("As designed", enabled: !look.isEmpty) { [weak self] in self?.show([:]) }); out.append(MenuEntry("Variables…") { [weak self] in self?.variables() }); return out }
   func update() {
@@ -56,10 +56,10 @@ final class ModeBoard: NSObject {
     guard let e = editor.engine else { return }; if again || e.scene.modes.numbers { again = false; refresh() }
     if known === e { update(); return }
     guard reading !== e else { return }; reading = e
-    let t = Thread { let l = e.shared { pause in e.scene.modes.groups(items: false) { _ = pause() } }; DispatchQueue.main.async { [weak self] in guard let self else { return }; if self.reading === e { self.reading = nil }; guard self.editor.engine === e else { return }; self.known = e; self.sets = l; self.update(); if self.editor.canvas.selected != nil { self.editor.fill(self.editor.canvas.selected) } } }
+    let t = Thread { let (l, words) = e.shared { pause in (e.scene.modes.groups(items: false) { _ = pause() }, VariableTies.read(e.scene) { _ = pause() }) }; DispatchQueue.main.async { [weak self] in guard let self else { return }; if self.editor.engine === e { self.ties.list = words }; if self.reading === e { self.reading = nil }; guard self.editor.engine === e else { return }; self.known = e; self.sets = l; self.update(); if self.editor.canvas.selected != nil { self.editor.fill(self.editor.canvas.selected) } } }
     t.stackSize = 4 << 20; t.qualityOfService = .utility; t.start() }
   /// Another tab, or none.
-  func switched() { let e = editor.engine; if e == nil || known !== e { sets = []; known = nil; bar.isHidden = true; updatePage() }; closeList(); if e != nil, editor.complete { if busy { editor.canvas.invalidate(CGRect.infinite) }; ready() } }
+  func switched() { let e = editor.engine; if e == nil || known !== e { sets = []; ties.list = []; known = nil; bar.isHidden = true; updatePage() }; closeList(); if e != nil, editor.complete { if busy { editor.canvas.invalidate(CGRect.infinite) }; ready() } }
 
   // MARK: Bringing layers up to date
   /// What is in view first. Another call takes over from one that is still busy.
@@ -74,7 +74,7 @@ final class ModeBoard: NSObject {
   private func seenIn(_ c: Canvas) -> [String] { c.selection.prefix(50).map { let p = $0.p; return "\(p.fills ?? []) \(p.strokes ?? []) \(p.effects ?? []) \(p.size ?? .zero) \(p.radii ?? []) \(p.opacity ?? 1) \(p.visible ?? true) \(p.gap ?? 0) \(p.text ?? "")" } }
   /// After any change, and after undo: only looks further when a mode or a variable is part of it.
   func followed(_ s: Step) {
-    guard let e = editor.engine, let page else { return }; if e.sync({ e.scene.modes.about(s) }) { list?.reload(); lookAgain(e) }; guard e.scene.modes.on else { return }; asked = Date(); let r = e.sync { e.scene.modes.reach(s, on: page) }
+    guard let e = editor.engine, let page else { return }; if e.sync({ e.scene.modes.about(s) }) { list?.reload(); lookAgain(e) } else if s.wide { list?.reload() }; guard e.scene.modes.on || s.wide else { return }; asked = Date(); let r = e.sync { e.scene.modes.reach(s, on: page) }
     switch r { case .nothing: return; case .some(let l): refresh(l); case .all: refresh() }; update() }
   /// Sets and modes may have come or gone, or have other names.
   private func lookAgain(_ e: Engine) { if reading === e { reading = nil }; if known === e || editor.complete { known = nil; ready() } }
@@ -95,7 +95,7 @@ final class ModeBoard: NSObject {
   private func rows(_ l: [Node]) -> [NSView] {
     guard let n = l.first else { return [] }
     return sets.map { s in let isPage = n.p.type == "CANVAS", kept = isPage ? [] : l, own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0
-      let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.name, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.name
+      let same = isPage || l.allSatisfy { mode(s, $0) == (now, own) }, name = label(s.home, 12, UI.dim); name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.toolTip = s.home
       // The button must not hold on to itself: it would keep the page it is for.
       weak var place: Button?; let b = Button(!same ? "Mixed" : own ? title(s, at) : isPage ? "Default" : "Inherit", icon: "chevron.down", .secondary, help: same && !own ? "\(title(s, at)), \(isPage ? "the first mode of the set" : "from what is around it")" : "Mode for \(s.name)") { [weak self] in guard let self, let b = place else { return }; let l = isPage ? self.page.map { [$0] } ?? [] : kept
         MenuList.show([MenuEntry(isPage ? "Default" : "Inherit", checked: same && !own) { self.choose(nil, s, l) }, .separator] + s.modes.indices.map { i in MenuEntry(self.title(s, i), checked: same && own && i == at) { self.choose(s.modes[i].id, s, l) } }, from: b.bounds, in: b) }
@@ -103,7 +103,7 @@ final class ModeBoard: NSObject {
   func choose(_ mode: GUID?, _ s: Modes.Group, _ l: [Node]) { editor.act { g in (try g.scene.modes.choose(mode, for: s.id, on: l), nil) }; updatePage() }
   /// Rows for what is selected, under everything else.
   func fill(_ l: [Node]) {
-    guard !sets.isEmpty, !l.isEmpty, l.allSatisfy({ ["FRAME", "INSTANCE", "SYMBOL", "SECTION"].contains($0.p.type ?? "") }) else { return }
+    ties.fill(l); guard !sets.isEmpty, !l.isEmpty, l.allSatisfy({ ["FRAME", "INSTANCE", "SYMBOL", "SECTION"].contains($0.p.type ?? "") }) else { return }
     let g = Group("Modes", rows(l)); editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: editor.extra.widthAnchor).isActive = true }
 
   // MARK: Keys and menus

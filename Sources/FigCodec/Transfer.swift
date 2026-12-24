@@ -89,7 +89,7 @@ private final class Packer: Carrier {
   static let words: Set<String> = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "paragraphSpacing", "paragraphIndent"]
   static let bound: Set<String> = ["variableConsumptionMap", "variableModeBySetMap", "prototypeInteractions", "ancestorPathBeforeDeletion", "libraryMoveInfo"]
   init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; slotDef = s.doc.schema.index["SlotContentId"] ?? -1; super.init(s.doc.schema, s.doc.schema) }
-  override func guid(_ g: GUID, _ field: String) throws -> GUID { if let i = scene.byGUID[g], scene.typeNames[scene.heads[i].type] == "SYMBOL", seen.insert(i).inserted { symbols.append(i) }; return g }
+  override func guid(_ g: GUID, _ field: String) throws -> GUID { if let i = scene.byGUID[g], ["SYMBOL", "BRUSH"].contains(scene.typeNames[scene.heads[i].type]), seen.insert(i).inserted { symbols.append(i) }; return g }
   override func blob(_ i: Int) throws -> Int { blobs.insert(i); return i }
   override func picture(_ h: Data) { hashes.insert(h.map { String(format: "%02x", $0) }.joined()) }
   override func keeps(_ def: String, _ f: Field) -> Bool {

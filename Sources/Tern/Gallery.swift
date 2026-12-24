@@ -205,16 +205,16 @@ private enum Checks {
     var edits: [String] = []; let spot = NSRect(x: 100, y: 0, width: 200, height: 28)
     func make(_ hex: String) -> ColorField { let c = ColorField(); c.frame = spot; c.set(ColorField.parse(hex), enabled: true); c.alpha.value = "100"; c.pick = { edits.append(ColorField.hex($0)); rebuild(ColorField.hex($0)) }; c.alpha.commit = { edits.append("alpha " + $0) }; return c }
     var live: ColorField!; func rebuild(_ hex: String) { live?.removeFromSuperview(); live = make(hex); bench.addSubview(live); bench.layoutSubtreeIfNeeded() }
-    rebuild("2F7D66"); live.swatch.keyDown(with: key(49)); let open = Popup.current?.firstResponder as? ColorArea, pick = open?.superview as? ColorPicker
+    rebuild("2F7D66"); live.swatch.keyDown(with: key(49)); let open = PaintWindow.current?.firstResponder as? ColorArea, pick = open?.superview as? ColorPicker
     pick?.area.changed(0.5, 0.5); pick?.finish(); let first = live!
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-      check("the picker stays open after the rows are rebuilt", Popup.current != nil && edits.count == 1)
+      check("the picker stays open after the rows are rebuilt", PaintWindow.current != nil && edits.count == 1)
       pick?.area.changed(0.9, 0.9); check("and previews in the new row", first.hex.value == ColorField.hex(pick!.value.color)); pick?.finish(); check("one commit each time", edits.count == 2)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
         pick?.fade.changed(0.5); pick?.finish(); check("opacity goes to alpha.commit", edits.last == "alpha 50")
         rebuild("112233")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
           check("the picker takes the colour after undo", pick.map { ColorField.hex($0.value.color) } == "112233"); live.removeFromSuperview()
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { check("the picker closes when its layer goes", Popup.current == nil); done(out.joined(separator: "\n") + "\n") } } } }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { check("the picker closes when its layer goes", PaintWindow.current == nil); done(out.joined(separator: "\n") + "\n") } } } }
   }
 }

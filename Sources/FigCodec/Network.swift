@@ -47,7 +47,7 @@ public struct Network: Equatable {
 }
 
 /// How the points and lines of a shape are to be drawn.
-public struct StrokeLook: Equatable { public var weight: CGFloat = 1, align = 0, cap = 0, join = 0, miter: CGFloat = 4, dash: [CGFloat] = [], radius: CGFloat = 0, smooth: CGFloat = 0
+public struct StrokeLook: Equatable { public var weight: CGFloat = 1, align = 0, cap = 0, join = 0, miter: CGFloat = 4, dash: [CGFloat] = [], radius: CGFloat = 0, smooth: CGFloat = 0, rough: Rough?
   /// Exceptions by style number.
   public var caps: [UInt32: Int] = [:], radii: [UInt32: CGFloat] = [:], joins: [UInt32: Int] = [:], smooths: [UInt32: CGFloat] = [:]
   public init() {} }
@@ -168,13 +168,21 @@ extension Network {
     func cap(_ c: Int) -> CGLineCap { c == 1 ? .round : c == 2 ? .square : .butt }
     let join: CGLineJoin = look.join == 2 ? .round : look.join == 1 ? .bevel : .miter
     var by: [Int32: CGMutablePath] = [:], heads: [CGPath] = []
+    let rough = look.rough.flatMap { $0.counts ? $0 : nil }
     for r in list { let p = CGMutablePath(); draw(r.pieces, r.corners, closed: r.closed, k, look, into: p); var c = 0
-      if !r.closed, let a = r.corners.first, let b = r.corners.last { let x = look.caps[points[a].style] ?? look.cap, y = look.caps[points[b].style] ?? look.cap; if x == y, x < 3 { c = x } else {
+      if !r.closed, let a = r.corners.first, let b = r.corners.last { let x = look.caps[points[a].style] ?? look.cap, y = look.caps[points[b].style] ?? look.cap
+        // Points can have ends of their own. The dashes between them keep those of the line.
+        if rough == nil, !dash.isEmpty, look.cap == 1 || look.cap == 2, x != look.cap || y != look.cap {
+          let l = Way.all(Self.dashed(p, dash)); for (i, q) in l.enumerated() { let n = q.p.count, line = CGMutablePath(); line.addLines(between: q.p); heads.append(line.copy(strokingWithWidth: w, lineCap: .butt, lineJoin: join, miterLimit: look.miter)); let s = q.p[0], t = q.p[1], u = q.p[n - 2], e = q.p[n - 1], c = max(hypot(t.x - s.x, t.y - s.y), 1e-9), d = max(hypot(e.x - u.x, e.y - u.y), 1e-9)
+            heads += [Scene.head(i == 0 ? x : look.cap, at: s, toward: CGPoint(x: (s.x - t.x) / c, y: (s.y - t.y) / c), look.weight), Scene.head(i == l.count - 1 ? y : look.cap, at: e, toward: CGPoint(x: (e.x - u.x) / d, y: (e.y - u.y) / d), look.weight)].compactMap { $0 } }
+          continue }
+        if x == y, x < 3 { c = x } else if rough?.hasWidths == true { c = 0 } else if let rough, rough.isTrimmed { heads += rough.heads(p, x, y, look.weight) } else {
         let f = curve(r.pieces[0], k, from: a), l = curve(r.pieces.last!, k, from: r.corners[r.corners.count - 2]), u = f.leaves, v = l.arrives
         if let h = Scene.head(x, at: f.a, toward: CGPoint(x: -u.x, y: -u.y), look.weight) { heads.append(h) }; if let h = Scene.head(y, at: l.b, toward: v, look.weight) { heads.append(h) } } }
       let key = Int32(c); if by[key] == nil { by[key] = CGMutablePath() }; by[key]!.addPath(p) }
     let out = CGMutablePath()
-    for (c, p) in by.sorted(by: { $0.key < $1.key }) { out.addPath((dash.isEmpty ? p : Self.dashed(p, dash)).copy(strokingWithWidth: w, lineCap: cap(Int(c)), lineJoin: join, miterLimit: look.miter)) }
+    for (c, p) in by.sorted(by: { $0.key < $1.key }) { if let rough { out.addPath(rough.outline(p, w, unit: look.weight, cap: cap(Int(c)), join: join, miter: look.miter) { dash.isEmpty ? $0 : Self.dashed($0, dash) }); continue }
+      out.addPath((dash.isEmpty ? p : Self.dashed(p, dash)).copy(strokingWithWidth: w, lineCap: cap(Int(c)), lineJoin: join, miterLimit: look.miter)) }
     return heads.reduce(out as CGPath) { $0.union($1, using: .winding) }
   }
 }

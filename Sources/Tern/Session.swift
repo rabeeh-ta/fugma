@@ -18,7 +18,7 @@ final class Session {
   /// What the canvas showed, for an instant return. Tiles are handed over first and turned into one picture in the background.
   var tiles: Canvas.Kept?, picture: Any?      // a surface, or an image where that failed
   /// Where to go once the page is there.
-  var goal: [Int]?, goalFits = true, whole: CGRect?
+  var linked: GUID?, goal: [Int]?, goalFits = true, whole: CGRect?
   let places = Places()
   var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?,
     /// Started in this app, so saving replaces the file. And the version on disk, once it is newer than the one that was opened.

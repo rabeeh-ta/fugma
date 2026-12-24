@@ -108,6 +108,8 @@ final class Arranger {
   /// Selected on release if the pointer has not moved.
   private var onClick: [Node]?
   var turnedBy: CGFloat = 0, pointing = 0
+  /// ⌘ was held when a resize ended: what is in the frame stays where it is.
+  private(set) var staying = false
   var from: CGPoint { start }
   var around: CGRect { base }
   /// Turns what is selected by an angle, about the middle of a box. nil takes it back; true at the end.
@@ -234,7 +236,7 @@ final class Arranger {
     // Let go outside any place it could go: it stays where it was.
     if case .move = job, moved.contains(where: { canvas.engine?.scene.seated($0) == true }) { return }
     if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, e.modifierFlags.contains(.option)) } }
-    if case .resize = job, g != base { scaling ? onScale(base, g) : onResize(base, g) }
+    if case .resize = job, g != base { staying = e.modifierFlags.contains(.command); scaling ? onScale(base, g) : onResize(base, g); staying = false }
   }
   private func finish() { turnedBy = 0; drop = nil; moved = []; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
   func clear() { snapper = nil; show([]) }

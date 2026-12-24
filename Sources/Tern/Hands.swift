@@ -6,6 +6,11 @@ final class Hands {
   unowned let editor: Editor; private(set) lazy var handles = HandleView(self)
   private var trail = CopyTrail(), digits = DigitTyping(), typed: Int?; private weak var trailOf: Engine?
   init(_ e: Editor) { editor = e }
+  /// Going back to an earlier view, which is not a new jump.
+  var travelling = false
+  /// The kind of layer the list is narrowed to.
+  var kind: LayerKind? { didSet { sieve.chosen = kind != nil; if kind == nil { sifting += 1 } } }
+  var sifting = 0; private(set) lazy var sieve = makeSieve()
   /// Where the pointer was when a menu opened, on the canvas.
   private(set) var pressed: NSPoint?
   func press() { pressed = editor.canvas.window.map { editor.canvas.convert($0.mouseLocationOutsideOfEventStream, from: nil) } }
@@ -46,6 +51,8 @@ final class Hands {
     case ([], 6): editor.canvas.arranger.zooming = true; return true
     case (.option, 37): editor.foldAll(); return true
     case ([.command, .shift], 0): editor.selectOthers(); return true
+    case (.command, 37): editor.copyLink(); return true
+    case (.shift, 42): editor.browser.toggleSlim(); return true
     default: break }
     guard any else { return false }
     if f.isEmpty, c.count == 1, let d = Int(c) { opacity(d, e.timestamp); return true }
@@ -60,6 +67,7 @@ final class Hands {
     case (.command, 51) where editor.picked.contains { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }: editor.ungroupLayers(); return true
     case ([.control, .option], 17): editor.tidyPicked(); return true
     case (.shift, 7): editor.swapPaints(); return true
+    case (.shift, 44): editor.change { n in (n.p.strokes ?? []).indices.reversed().map { .paint(.strokes, .remove($0)) } }; return true
     case (.option, 44): editor.change { n in (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } }; return true
     case ([.option, .shift], 0): let l = editor.picked.filter(\.arranges); if !l.isEmpty { editor.act { g in (try g.scene.change(l.map { ($0, [.flow(.direction(0))]) }), nil) } }; return true
     case (.command, 123...126), ([.command, .shift], 123...126):
@@ -134,12 +142,8 @@ extension Editor {
       return (s, made) } }
   @objc func pasteInstead() { pasteOver(instead: true) }
   @objc func pasteOnTop() { pasteOver(instead: false) }
-  /// The first fill becomes the first stroke and the other way round.
-  func swapPaints() {
-    change { n in let f = n.p.fills ?? [], s = n.p.strokes ?? []; guard f.count < 2, s.count < 2, f.allSatisfy({ $0.type == 0 }), s.allSatisfy({ $0.type == 0 }), !f.isEmpty || !s.isEmpty else { return [] }
-      func put(_ l: PaintList, _ had: [Paint], _ p: Paint?) -> [Edit] { guard let p else { return had.isEmpty ? [] : [.paint(l, .remove(0))] }
-        return (had.isEmpty ? [.paint(l, .add)] : []) + [.paint(l, .color(0, p.color)), .paint(l, .opacity(0, p.opacity)), .paint(l, .visible(0, p.visible))] + (p.colorLink.map { [.paint(l, .follow(0, $0))] } ?? []) }
-      return put(.fills, f, s.first) + put(.strokes, s, f.first) } }
+  /// Fills become strokes and the other way round, whatever kind of paint they are.
+  @objc func swapPaints() { act { g in (try g.scene.swapPaints(picked), nil) } }
   /// What lies under the pointer, to choose from.
   @objc func chooseUnder() {
     guard let p = canvas.page, let w = canvas.window, let g = engine else { return }; let q = hands.pressed ?? canvas.convert(w.mouseLocationOutsideOfEventStream, from: nil), at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom)

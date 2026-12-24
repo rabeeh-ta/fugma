@@ -53,7 +53,7 @@ struct Command {
   /// The keys the way menus write them.
   static func keys(_ i: NSMenuItem) -> String {
     let f = i.keyEquivalentModifierMask, k = i.keyEquivalent; guard !k.isEmpty else { return "" }
-    let named = ["\t": "⇥", "\r": "↩", "=": "+", "-": "−"]; return (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + (named[k] ?? k.uppercased()) }
+    let named = ["\t": "⇥", "\r": "↩", "=": "+", "-": "−", "\u{F702}": "←", "\u{F703}": "→"]; return (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + (named[k] ?? k.uppercased()) }
   /// Items macOS adds by itself, which need the menu bar or a text field.
   private static let foreign: Set<String> = ["startDictation:", "orderFrontCharacterPalette:"]
 

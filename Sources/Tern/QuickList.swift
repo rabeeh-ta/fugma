@@ -29,7 +29,9 @@ final class QuickList: NSView {
   /// Keeps the highlight when the pointer leaves. For lists driven from a search box.
   var sticky = false
   /// Takes over a press on a row, dividers included, and right clicks.
-  var press: ((NSEvent, Int) -> Void)?, menuAt: ((NSEvent, Int?) -> Void)?
+  var press: ((NSEvent, Int) -> Void)?, menuAt: ((NSEvent, Int?) -> Void)?, menuFor: ((Int) -> [MenuEntry])?
+  /// A small button at the end of the highlighted row: its picture, and what it does.
+  var tool: ((Int) -> String?)?, toolRun: (Int) -> Void = { _ in }
   private var copied: Int?, copiedAt = Date.distantPast
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown && !kinds.isEmpty }
@@ -83,7 +85,8 @@ final class QuickList: NSView {
         let p = NSBezierPath(roundedRect: NSRect(x: 12.5, y: q.midY - 8, width: 16, height: 16), xRadius: 4, yRadius: 4)
         if s.alphaComponent < 1 { UI.c(255, 255, 255).setFill(); p.fill() }; s.setFill(); p.fill(); UI.lineHover.setStroke(); p.lineWidth = 1; p.stroke(); x = 37
       } else if let n = r.icon { UI.symbol(n, 11, r.checked ? UI.accent : UI.dim)?.paint(in: NSRect(x: 12, y: q.minY, width: 16, height: q.height)); x = 34 }
-      let ink = r.dim ? UI.dim : UI.ink, said = copied == i ? "Copied" : r.detail
+      let ink = r.dim ? UI.dim : UI.ink, mine = i == hot ? tool?(i) : nil, said = copied == i ? "Copied" : mine != nil && !below(i) ? "" : r.detail
+      if let mine { UI.symbol(mine, 11, UI.dim)?.paint(in: NSRect(x: q.maxX - 34, y: q.minY, width: 22, height: q.height)); right -= 24 }
       let t = NSMutableAttributedString(string: r.title.prefix(300).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: NSFont.systemFont(ofSize: 12, weight: r.checked ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut])
       if !r.words.isEmpty { let s = t.string as NSString; for w in r.words { let f = s.range(of: w, options: [.caseInsensitive]); if f.location != NSNotFound { t.addAttributes([.foregroundColor: UI.accent, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)], range: f) } } }
       let d = NSAttributedString(string: said, attributes: [.font: UI.font(11), .foregroundColor: copied == i ? UI.accent : UI.dim, .paragraphStyle: cut])
@@ -105,7 +108,7 @@ final class QuickList: NSView {
   override func mouseExited(with e: NSEvent) { Tooltip.hide(); if !sticky, window?.firstResponder !== self { hot = nil } }
   override func rightMouseDown(with e: NSEvent) { if let menuAt { Tooltip.hide(); menuAt(e, row(at: convert(e.locationInWindow, from: nil))) } else { super.rightMouseDown(with: e) } }
   override func mouseDown(with e: NSEvent) { if let press, let i = row(at: convert(e.locationInWindow, from: nil)) { hot = usable(i); press(e, i); return }; hot = usable(row(at: convert(e.locationInWindow, from: nil))) ?? hot }
-  override func mouseUp(with e: NSEvent) { if press != nil { return }; let p = convert(e.locationInWindow, from: nil); if bounds.contains(p), let i = usable(row(at: p)) { act(i) } }
+  override func mouseUp(with e: NSEvent) { if press != nil { return }; let p = convert(e.locationInWindow, from: nil); if bounds.contains(p), let i = usable(row(at: p)) { if p.x > bounds.width - 36, tool?(i) != nil { toolRun(i) } else { act(i) } } }
   func show(_ i: Int) { scrollToVisible(rect(i).insetBy(dx: 0, dy: -30)) }
   func step(_ d: Int) {
     guard kinds.contains(.item) else { return }; var i = hot ?? (d > 0 ? -1 : kinds.count)
@@ -122,7 +125,8 @@ final class QuickList: NSView {
   override func isAccessibilityEnabled() -> Bool { true }
   override func accessibilityLabel() -> String? { name }
   override func accessibilityChildren() -> [Any]? {
-    rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i); return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.act(i) } } }
+    kept(rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i), at = { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }
+      return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, at, menu: menuFor == nil ? nil : { [weak self] in guard let self, let l = self.menuFor?(i), !l.isEmpty else { return }; MenuList.show(l, from: at(), in: self) }) { [weak self] in self?.act(i) } }) }
 }
 
 /// Scroll view set up for a QuickList.

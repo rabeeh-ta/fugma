@@ -23,6 +23,8 @@ public final class Step {
   public var picks: (before: [Node]?, after: [Node]?) = (nil, nil), paths: (before: [[Int]], after: [[Int]]) = ([], [])
   /// Made on a page that has been left since. It still holds every record, but not the layers that were on screen.
   public internal(set) var isLoose = false
+  /// Layers all over the file may look different: the whole page has to be brought up to date, see `Relook`.
+  public internal(set) var wide = false
   /// The order steps were made in, whether this one takes another back, and style changes that are still being carried through.
   var made = Step.next(), undone = false, spreads: [StyleSpread] = []
   nonisolated(unsafe) private static var last = 0; private static let door = NSLock(); private static func next() -> Int { door.lock(); defer { door.unlock() }; last += 1; return last }
@@ -30,8 +32,10 @@ public final class Step {
   var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
   /// Layers that stood for another record before a slot was filled.
   var seats: [ObjectIdentifier: (node: Node, index: Int, slotted: Int, inside: Bool)] = [:]
+  /// In a very large change the layers themselves are let go of while it is still going on. The records stay, and they are what undo needs.
+  func shed() -> Any { let all = (props, lists, hosts, seats); props = [:]; seats = [:]; lists = [:]; hosts = [:]; snug = []; return all }
   func loosen() {
-    guard !isLoose else { return }; isLoose = true; props = [:]; seats = [:]; lists = [:]; hosts = [:]; snug = []; kept = []
+    guard !isLoose else { return }; isLoose = true; props = [:]; seats = [:]; tops = []; lists = [:]; hosts = [:]; snug = []; kept = []
     paths = ((picks.before ?? []).map(\.path), (picks.after ?? []).map(\.path)); picks = (nil, nil)
   }
   fileprivate var blobs: [Int: Data] = [:], images: [String: Data?] = [:]
@@ -39,6 +43,12 @@ public final class Step {
   var flow: Reflow?
   /// Texts that kept their lines, because their font is missing or they can't be laid out here.
   public internal(set) var kept: [Node] = []
+  /// Only colours changed: no text in a copy has to be arranged again, and the window reads what changed by itself. So nothing has to follow.
+  var arranged = false
+  /// Works on layers of its own beside the ones in the window.
+  var aside = false
+  /// Those of its pages whose copies still have to follow.
+  var tops: [Node] = []
   /// How often a component got another size.
   var swelled = 0
   /// Copies whose contents have to be built again.
@@ -124,7 +134,7 @@ extension Scene {
   }
   /// Puts everything back and returns the step that does it again.
   public func revert(_ s: Step, _ a: Archive? = nil) -> Step {
-    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }; back.made = s.made; back.undone = !s.undone; defer { turnStyles(s, back) }
+    let back = Step(); steps.add(back); for i in s.records.keys { note(i, back) }; back.made = s.made; back.undone = !s.undone; back.wide = s.wide; defer { turnStyles(s, back) }
     back.isLoose = s.isLoose; back.picks = (s.picks.after, s.picks.before); back.paths = (s.paths.after, s.paths.before)
     for (i, b) in s.plain { back.plain[i] = .some(doc.edits[i]); doc.edits[i] = b; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
     for v in s.props.values { back.props[ObjectIdentifier(v.node)] = (v.node, v.node.p) }
@@ -192,7 +202,7 @@ extension Scene {
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
-      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in a component copy can't be changed yet"); case .flow: throw Refusal.instance; case .shape: throw Refusal(message: "Shapes in a component copy can't be changed yet"); case .rename: throw Refusal(message: "Layers in a component copy keep the component's names"); default: break } }; continue }
+      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in a component copy can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in a component copy can't be changed yet"); case .rename: throw Refusal(message: "Layers in a component copy keep the component's names"); default: break } }; continue }
       var turned = false      // what follows a new direction speaks of the frame as it is by then
       for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e, !turned { try mayFlow(n, c); switch c { case .direction, .start, .grid: turned = true; default: break } } }
     }
@@ -201,7 +211,7 @@ extension Scene {
       for (n, edits) in list { note(n, s); for e in edits { let was = n.p.size ?? .zero
         switch e {
         case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren, n.p.type != "SECTION" { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
-        case .flow(let c): try flowEdit(n, c, s, flow)
+        case .flow(let c): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n) }; try flowEdit(n, c, s, flow)
         default: try edit(n, e) }
         try loosen(n, e, from: was) } }
       let around = list.filter { !$0.node.insideInstance && ($0.edits.contains(where: matters) || $0.node.parent?.isCombined == true) }
@@ -224,7 +234,7 @@ extension Scene {
   func reflow(_ s: Step) -> Reflow { if s.flow == nil { s.flow = Reflow(self, s) }; return s.flow! }
   /// Fits groups to their contents again, and removes empty ones. Layers stay where they are on the page.
   func refitGroups(_ l: [Node], _ s: Step) throws {
-    var seen = Set<ObjectIdentifier>()
+    try refitRepeats(l, s); var seen = Set<ObjectIdentifier>()
     for g in l.filter({ $0.isGroup && !$0.insideInstance && seen.insert(ObjectIdentifier($0)).inserted }).map({ ($0, $0.place.count) }).sorted(by: { $0.1 > $1.1 }).map(\.0) {
       guard let up = g.parent else { continue }
       let shown = g.children.filter { $0.p.size != nil }
@@ -297,9 +307,9 @@ extension Scene {
     return try paste(c, into: into, above: above) { $0.concatenating(.init(translationX: d.x, y: d.y)) }
   }
   /// Records for a paste into the same file, taken when copying, so later edits don't change what is pasted.
-  public struct Copied { let records: [(index: Int, bytes: Data, head: Head)], roots: [(index: Int, home: Node, toPage: CGAffineTransform)]
+  public struct Copied { let records: [(index: Int, bytes: Data, head: Head)], roots: [(index: Int, home: Int, owner: Int, toPage: CGAffineTransform)]
     public func isFrom(_ n: Node) -> Bool { roots.contains { $0.index == n.index } }
-    public func isBeside(_ parent: Node) -> Bool { roots.allSatisfy { $0.home.index == parent.index } } }
+    public func isBeside(_ parent: Node) -> Bool { roots.allSatisfy { $0.home == parent.index } } }
   public func copyable(_ l: [Node]) throws {
     if l.contains(where: \.insideInstance) { throw Refusal.instance }
   }
@@ -337,21 +347,22 @@ extension Scene {
   public func fits(_ g: Node) -> Bool {
     let r = box(g.children), z = g.p.size ?? .zero; return g.children.isEmpty || (abs(r.minX) < 0.05 && abs(r.minY) < 0.05 && abs(r.width - z.width) < 0.05 && abs(r.height - z.height) < 0.05) }
 
+  /// The component a layer belongs to, or -1.
+  private static func main(around n: Node) -> Int { (n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"))?.index ?? -1 }
   public func copied(_ nodes: [Node]) throws -> Copied {
     // What a slot shows from its component has records of its own only while they are read here.
     if canTake(nodes) { var out: Copied!; let s = try recorded { for n in nodes { try fill(n) }; out = try copied(nodes) }; _ = revert(s); return out }
     let l = tops(nodes); try copyable(l)
-    return Copied(records: try l.flatMap { try taken($0.index) }, roots: l.map { ($0.index, $0.parent!, $0.toPage) })
+    return Copied(records: try l.flatMap { try taken($0.index) }, roots: l.map { ($0.index, $0.parent!.index, Self.main(around: $0.parent!), $0.toPage) })
   }
   /// Pastes into the same file. `place` is where each layer goes on the page.
   public func paste(_ c: Copied, into p: Node, above: Node?, place: (CGAffineTransform) -> CGAffineTransform) throws -> (Step, [Node]) {
     if let o = obstacle(into: p) { throw o }
     if let owner = p.p.type == "SYMBOL" ? p : p.ancestor("SYMBOL") { try notNested(c.records.map { $0.bytes }, in: owner) }
     var made: [Node] = []; let given = Dictionary(uniqueKeysWithValues: c.records.map { ($0.index, ($0.bytes, $0.head)) }), down = p.toPage.inverted()
-    let owner = { (n: Node) -> Int in (n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"))?.index ?? -1 }
     let s = try step { s in
       try fill(p, itself: true); watch([p], s); let keys = newOrders(in: p, above: above, c.roots.count)
-      for (r, key) in zip(c.roots, keys) { made += try clone([r.index], into: p, [key], leaving: owner(r.home) != owner(p), from: given, s) { _ in place(r.toPage).concatenating(down) } }
+      for (r, key) in zip(c.roots, keys) { made += try clone([r.index], into: p, [key], leaving: r.owner != Self.main(around: p), from: given, s) { _ in place(r.toPage).concatenating(down) } }
       try refit([p], s)
     }
     return (s, made)
@@ -457,7 +468,7 @@ extension Scene {
   }
   /// Takes groups and frames away and leaves their layers where they are. Returns the layers.
   public func ungroup(_ nodes: [Node]) throws -> (Step, [Node]) {
-    let l = tops(nodes).filter { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
+    let l = tops(nodes).filter { ($0.p.type == "FRAME" || $0.p.type == "TRANSFORM" || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
     guard !l.isEmpty else { throw Refusal(message: "Select a group or a frame to ungroup") }
     for n in l { if let o = obstacle(n) { throw o }; if n.children.contains(where: { $0.p.type == "SYMBOL" }) { throw Refusal.variants } }
     var out: [Node] = []

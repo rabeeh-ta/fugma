@@ -77,26 +77,49 @@ extension Scene {
   }
   /// After a component changed: its copies on the page change with it.
   func follow(_ s: Step) throws {
-    // Many of the records may be copies side by side, whose way up is the same.
-    var mains = Set<Int>(), ups = Set<GUID>(); let one = (try? typeID("SYMBOL")) ?? -1
-    for (i, r) in s.records { if kindNumber(i) != one, r.type != one, parentID(i) == r.parent, !ups.insert(r.parent).inserted { continue }; mains.formUnion(self.mains(i, r)) }
-    guard !mains.isEmpty else { return }
-    var roots: [Node] = []; for n in [shown].compactMap({ $0 }) + s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
-    let text = (try? typeID("TEXT")) ?? -1, texts = Set(s.records.keys.filter { kindNumber($0) == text && changed($0).words })
-    // With many texts, each copy's list is read once instead of being searched for every one of them.
-    let keys = texts.count < 24 ? nil : Dictionary(try texts.map { (try key($0), [$0]) }, uniquingKeysWith: +), ids = keys == nil ? try texts.map { encoded(guid: try key($0)) } : []
+    if s.arranged, !Self.followsAlways { tables = [:]; return }
+    guard let q = try following(s) else { return }; let (texts, keys) = (q.texts, q.keys)
+    var roots: [Node] = []; for n in [shown].compactMap({ $0 }) + s.props.values.map(\.node.top) + s.lists.values.map(\.node.top) + s.tops where n.p.type == "CANVAS" && !roots.contains(where: { $0 === n }) { roots.append(n) }
     // Replacing works on layers of its own beside the ones in the window: each copy is done once, on the page in the window if it is built there.
     var seen = Set<Int>(), old: [[Node]] = []; defer { if !old.isEmpty { Leftovers.drop(old) } }
     for r in roots {
-      var all = copies(of: mains, on: r); if !seen.isEmpty { all.removeAll { seen.contains($0.index) } }; let many = all.count > 40, tied = many ? remembered() : [], pulse = Memo.of(self)?.pulse
+      var all = copies(of: q.mains, on: r); if !seen.isEmpty { all.removeAll { seen.contains($0.index) } }; let many = all.count > 40, tied = many ? remembered() : [], pulse = Memo.of(self)?.pulse
       s.hosts.reserveCapacity(s.hosts.count + all.count); for h in all { hold(h, s); if roots.count > 1, h.loaded { seen.insert(h.index) } }
+      if s.aside, r !== shown { try rearrange(all, q, s); continue }
       if all.count > 300, r === shown, texts.isEmpty, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
       for (k, h) in all.enumerated() {
         if keys != nil, k % 256 == 0 { Memo.of(self)?.fill(all[k..<min(all.count, k + 256)].map(\.index)) }
-        try pulse?(); if texts.isEmpty || keys == nil && !says(h.index, ids) { let free = held?(h) == false && (doc.edits[h.index] == nil || many && !tied.contains(ObjectIdentifier(h))); try refresh(h, free: free, own: component(of: h).map { s.records[$0] != nil } ?? true, &old); continue }
+        try pulse?(); if texts.isEmpty || keys == nil && !says(h.index, q.ids) { let free = held?(h) == false && (doc.edits[h.index] == nil || many && !tied.contains(ObjectIdentifier(h))); try refresh(h, free: free, own: component(of: h).map { s.records[$0] != nil } ?? true, &old); continue }
         let words = try wordy(h, texts, keys), keep = words || doc.edits[h.index] != nil || held?(h) != false
         try renew(h, fold: !keep); if words { try reword(h, texts, s) } } }
   }
+  /// The components a step changed, and the texts in it that read differently now.
+  struct Following { let mains: Set<Int>, texts: Set<Int>, keys: [GUID: [Int]]?, ids: [Data] }
+  /// For tests: goes through all copies after any replacement, and keeps all pages until then.
+  nonisolated(unsafe) public static var followsAlways = false
+  func following(_ s: Step) throws -> Following? {
+    // Many of the records may be copies side by side, whose way up is the same.
+    var mains = Set<Int>(), ups = Set<GUID>(); let one = (try? typeID("SYMBOL")) ?? -1
+    for (i, r) in s.records { if kindNumber(i) != one, r.type != one, parentID(i) == r.parent, !ups.insert(r.parent).inserted { continue }; mains.formUnion(self.mains(i, r)) }
+    guard !mains.isEmpty else { return nil }
+    let text = (try? typeID("TEXT")) ?? -1, all = s.records.keys.filter { kindNumber($0) == text }; look(changedOf: all); let texts = Set(all.filter { changed($0).words })
+    // With many texts, each copy's list is read once instead of being searched for every one of them.
+    let keys = texts.count < 24 ? nil : Dictionary(try texts.map { (try key($0), [$0]) }, uniquingKeysWith: +), ids = keys == nil ? try texts.map { encoded(guid: try key($0)) } : []
+    return Following(mains: mains, texts: texts, keys: keys, ids: ids)
+  }
+  /// Compares many records with the file on several cores.
+  private func look(changedOf l: [Int]) {
+    let l = l.filter { reshaped[$0] == nil && doc.edits[$0] != nil }; guard l.count > 200 else { return }; let step = 64, e = doc.edits
+    var out = [(words: Bool, shape: Bool)](repeating: (false, false), count: l.count)
+    out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b; DispatchQueue.concurrentPerform(iterations: (l.count + step - 1) / step) { c in autoreleasepool { for i in c * step..<min(l.count, (c + 1) * step) { b[i] = differs(l[i], e[l[i]]!) } } } }
+    for (i, c) in zip(l, out) { reshaped[i] = c } }
+  /// Copies on layers that are not in the window: only what has to be written for them counts, not how they look.
+  func rearrange(_ all: [Node], _ q: Following, _ s: Step) throws {
+    guard !q.texts.isEmpty else { return }; let pulse = Memo.of(self)?.pulse
+    for (k, h) in all.enumerated() {
+      if q.keys != nil, k % 256 == 0 { Memo.of(self)?.fill(all[k..<min(all.count, k + 256)].map(\.index)) }
+      try pulse?(); guard q.keys != nil || says(h.index, q.ids), try wordy(h, q.texts, q.keys) else { continue }
+      try renew(h); try reword(h, q.texts, s) } }
   /// Whether a record mentions any of these ids at all.
   private func says(_ i: Int, _ keys: [Data]) -> Bool {
     func look(_ b: UnsafeRawPointer?, _ n: Int) -> Bool { guard let b else { return false }; return keys.contains { k in k.withUnsafeBytes { memmem(b, n, $0.baseAddress!, $0.count) != nil } } }

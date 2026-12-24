@@ -39,7 +39,7 @@ final class AlignPad: Control {
     case 123 where plain: choose(q * 3 + max(p - 1, 0)); case 124 where plain: choose(q * 3 + min(p + 1, 2)); case 126 where plain: choose(max(q - 1, 0) * 3 + p); case 125 where plain: choose(min(q + 1, 2) * 3 + p)
     case 53: if let c = Field.returnFocus { window?.makeFirstResponder(c) }
     default: if plain, e.charactersIgnoringModifiers?.lowercased() == "x" { flip() } else if e.keyCode == 48 { super.keyDown(with: e) } else { Field.returnFocus?.keyDown(with: e) } } }
-  override func accessibilityChildren() -> [Any]? { (0..<9).map { i in Part(self, .radioButton, Self.names[i / 3][i % 3], value: on(i) ? 1 : 0, on: isEnabled, { [weak self] in self?.cell(i) ?? .zero }) { [weak self] in self?.choose(i) } } }
+  override func accessibilityChildren() -> [Any]? { kept((0..<9).map { i in Part(self, .radioButton, Self.names[i / 3][i % 3], value: on(i) ? 1 : 0, on: isEnabled, { [weak self] in self?.cell(i) ?? .zero }) { [weak self] in self?.choose(i) } }) }
 }
 
 extension Field {

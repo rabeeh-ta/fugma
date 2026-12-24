@@ -96,7 +96,7 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
     // Drawings from elsewhere
     let code = "<?xml version=\"1.0\"?><svg width=\"48\" height=\"48\" viewBox=\"0 0 24 24\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"g\"><stop stop-color=\"#00ff00\"/><stop offset=\"1\" stop-color=\"red\"/></linearGradient><clipPath id=\"c\"><rect width=\"24\" height=\"24\"/></clipPath></defs><g transform=\"translate(2 0)\" stroke=\"#F00\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M2 2h8v8H2z\"/><circle cx=\"16\" cy=\"6\" r=\"4\" fill=\"rgb(0,0,255)\" stroke=\"none\" opacity=\".5\"/></g><rect x=\"2\" y=\"14\" width=\"8\" height=\"8\" rx=\"2\" fill=\"url(#g)\"/><line x1=\"14\" y1=\"14\" x2=\"22\" y2=\"22\" style=\"stroke: currentColor\"/><text>no</text></svg>"
     check("SVG is known", SVGDrawing.isLikely(code) && !SVGDrawing.isLikely("svg is a word")); let d = try SVGDrawing(code)
-    check("its shapes", d.pieces.count == 4 && d.size == CGSize(width: 48, height: 48) && d.skipped == ["text"])
+    check("its shapes", d.pieces.count == 4 && d.size == CGSize(width: 48, height: 48) && d.skipped.isEmpty)
     check("in place and twice the size", d.pieces[0].path.boundingBoxOfPath == r(8, 4, 16, 16) && d.pieces[0].weight == 4 && d.pieces[0].cap == 1 && d.pieces[0].fill == nil && d.pieces[0].stroke == [1, 0, 0, 1])
     check("colours", d.pieces[1].fill == [0, 0, 1, 0.5] && d.pieces[1].stroke == nil && d.pieces[2].fill == [0, 1, 0, 1] && d.pieces[3].stroke == [0, 0, 0, 1])
     let (x, n) = try s.place(d, at: CGPoint(x: 100, y: 100), in: p); check("placed", n.pageFrame == r(76, 76, 48, 48) && n.children.count == 4 && n.children[0].pageFrame.insetBy(dx: -0.1, dy: -0.1).contains(r(84, 80, 16, 16))); let all = tell(p); check("as the records say", try tell(s.page(0)) == all)
@@ -104,6 +104,7 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
     for bad in ["<svg></svg>", "<svg><path d=\"M0 0", "hello", "<svg><rect width=\"0\"/></svg>", String(repeating: "<svg>", count: 5000) + "</svg>"] { do { _ = try SVGDrawing(bad); check("nonsense is refused", false) } catch is Refusal { ok += 1 } catch { check("nonsense is refused in words", false) } }
     check("turning in SVG", { let q = CGPoint(x: 1, y: 0).applying(SVGDrawing.transform("translate(10 0) rotate(90)")); return abs(q.x - 10) < 1e-6 && abs(q.y - 1) < 1e-6 }()) }
 
+  var last = ""; do { try waysTest(u, v) { last = $0; check($0, $1) } } catch { check("after \"\(last)\": \((error as? Refusal)?.message ?? "\(error)")", false) }
   if let big { let g = try Engine(big), s = g.scene; var worst = 0.0, n = 0
     for i in s.pages.indices { let (p, _) = try s.emptyPage(i); for _ in 0..<2 { let from = Date(); _ = s.numbered("Rectangle", near: p); let t = -from.timeIntervalSinceNow * 1000; if t > worst { worst = t; n = i } } }
     print(String(format: "a name on the slowest page (%d): %.1f ms", n, worst))

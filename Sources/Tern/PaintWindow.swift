@@ -1,0 +1,293 @@
+import AppKit
+import FigCodec
+
+/// The window colours, gradients, patterns and pictures are chosen in. It floats over the app window, can be moved by its top, and stays while other layers are selected:
+/// it then shows the same place of those.
+final class PaintWindow: NSPanel {
+  static private(set) var current: PaintWindow?
+  /// Where it was put by hand, kept for the next one.
+  private static var moved: NSPoint?
+  private(set) var from: any Pickable; let picker: PaintPicker; private(set) weak var host: NSWindow?
+  private var anchor = NSRect.zero, resized: NSObjectProtocol?, watch: NSObjectProtocol?, drag: NSPoint?
+  override var canBecomeKey: Bool { true }
+  override func selectNextKeyView(_ s: Any?) { walk(1) }
+  override func selectPreviousKeyView(_ s: Any?) { walk(-1) }
+
+  static func open(_ v: any Pickable, library: Bool = false) {
+    if let c = current { let same = c.from === v; if same, library, c.picker.mode == .custom, c.picker.hasLibrary { c.picker.mode = .library; return }; c.close(); if same { return } }
+    guard let w = v.window else { return }; Popup.closeAll(); Tooltip.hide(); let p = PaintWindow(v, w, library: library); current = p; p.show() }
+  private init(_ v: any Pickable, _ w: NSWindow, library: Bool) {
+    from = v; host = w; picker = PaintPicker(v, (NSApp.delegate as? App)?.editor, library: library)
+    super.init(contentRect: NSRect(origin: .zero, size: picker.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; appearance = v.effectiveAppearance; hidesOnDeactivate = false
+    let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = s; setAccessibilityLabel("Colour")
+    picker.sized = { [weak self] in self?.fit() }; note(v) }
+  private func note(_ v: any Pickable) { if let w = v.window { anchor = v.convert(v.bounds, to: nil).offsetBy(dx: w.frame.minX, dy: w.frame.minY) } }
+  private func show() {
+    guard let w = host else { return }; from.glows = true; let z = picker.wanted, r = Popup.room(w, anchor)
+    var o = NSPoint(x: anchor.minX - 20 - z.width, y: anchor.maxY - z.height); if o.x < r.minX { o.x = anchor.maxX + 12 }
+    // Beside where it was left, as long as that is over this window.
+    if let m = Self.moved { o = NSPoint(x: w.frame.minX + m.x, y: w.frame.minY + m.y - z.height) }
+    place(o, z); if !Popup.silent { w.addChildWindow(self, ordered: .above); makeKeyAndOrderFront(nil) }; makeFirstResponder(picker.first); invalidateShadow()
+    resized = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] _ in self?.fit() }
+    // The start page, the player and other files take the place of the design, and the picker goes with it.
+    watch = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: w, queue: .main) { [weak self] _ in if let self, picker.isStale { DispatchQueue.main.async { [weak self] in if PaintWindow.current === self { self?.close() } } } }
+    NSAccessibility.post(element: self, notification: .created) }
+  private func inside(_ o: NSPoint, _ z: NSSize) -> NSPoint { let r = Popup.room(host, anchor); return NSPoint(x: max(r.minX, min(o.x, r.maxX - z.width)), y: min(r.maxY - z.height, max(o.y, r.minY))) }
+  private func place(_ o: NSPoint, _ z: NSSize) { let h = min(z.height, Popup.room(host, anchor).height), s = NSSize(width: z.width, height: h); setFrame(NSRect(origin: inside(NSPoint(x: o.x, y: o.y + z.height - h), s), size: s), display: true) }
+  /// Another height keeps the top where it is.
+  private func fit() { let z = picker.wanted; place(NSPoint(x: frame.minX, y: frame.maxY - z.height), z); invalidateShadow() }
+
+  /// The row it belongs to was made anew. Looks for the same place, a moment longer when that is one of a layer, as the panel follows the selection a little later.
+  func lost(_ v: any Pickable) { guard v === from else { return }; seek(from.spot.role.isEmpty ? 1 : 12) }
+  private func seek(_ tries: Int) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, PaintWindow.current === self, let w = host, from.window == nil else { return }; if picker.isStale { close(); return }; w.contentView?.layoutSubtreeIfNeeded()
+      if let n = find(w) { take(n) } else if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.seek(tries - 1) } } else { close() } } }
+  /// Every place in view a picker can open from.
+  static func places(_ v: NSView) -> [any Pickable] { if v.isHidden { return [] }; return ((v as? any Pickable).map { [$0] } ?? []) + v.subviews.flatMap(places) }
+  /// The colour of a row that stays, such as the page's, was set from elsewhere, for example by undo.
+  static func follow(_ v: any Pickable) { guard current?.from === v else { return }; DispatchQueue.main.async { if let c = current, c.from === v { c.picker.follow() } } }
+  private func find(_ w: NSWindow) -> (any Pickable)? {
+    let all = w.contentView.map(Self.places) ?? [], role = from.spot.role
+    if role.isEmpty { return all.first { p in guard p.spot.role.isEmpty, (p as? NSControl)?.isEnabled != false else { return false }; let q = w.convertToScreen(p.convert(p.bounds, to: nil)); return hypot(q.midX - anchor.midX, q.midY - anchor.midY) < 8 } }
+    if let p = all.first(where: { $0.spot.role == role }) { return p }
+    // Another layer may have fewer fills. Then it is the one on top.
+    guard let list = from.spot.paint?.list else { return nil }; return all.first { $0.spot.paint?.list == list } }
+  private func take(_ v: any Pickable) { from = v; note(v); v.glows = true; picker.take(v) }
+  /// Nothing is selected any more, or the panel shows something else.
+  func check() { DispatchQueue.main.async { [weak self] in guard let self, PaintWindow.current === self, from.window != nil, from.isHiddenOrHasHiddenAncestor else { return }; close() } }
+
+  override func close() {
+    guard PaintWindow.current === self else { super.close(); return }
+    makeFirstResponder(nil); PaintWindow.current = nil; if let r = resized { NotificationCenter.default.removeObserver(r) }; resized = nil; if let o = watch { NotificationCenter.default.removeObserver(o) }; watch = nil
+    from.glows = false; let h = host; h?.removeChildWindow(self); super.close(); if NSApp.isActive { h?.makeKey() }; picker.closed() }
+  override func cancelOperation(_ s: Any?) { close() }
+  override func keyDown(with e: NSEvent) { if e.keyCode == 53 { close() } else { super.keyDown(with: e) } }
+
+  func hold(_ p: NSPoint?) { drag = p }
+  func pull(_ p: NSPoint) { guard let d = drag, let w = host else { return }; setFrameOrigin(inside(NSPoint(x: frame.minX + p.x - d.x, y: frame.minY + p.y - d.y), frame.size)); Self.moved = NSPoint(x: frame.minX - w.frame.minX, y: frame.maxY - w.frame.minY) }
+}
+
+/// How well a colour stands out from what lies behind it. Pressing the mark moves a colour that fails to the nearest one that passes.
+final class ContrastLine: Control {
+  var ratio: Double?, passes = false, level = "AA", kind = ""
+  var why = "" { didSet { needsDisplay = true; toolTip = why; setAccessibilityLabel("Contrast"); setAccessibilityValue(ratio == nil ? "Not known" : "\(text), \(level) \(passes ? "passes" : "fails")") } }
+  var fix: () -> Void = {}
+  init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.button) }
+  required init?(coder: NSCoder) { nil }
+  private var text: String { ratio.map { String(format: "%.2f : 1", $0) } ?? "Looking…" }
+  private var mark: NSRect { let w: CGFloat = level.count > 2 ? 58 : 50; return NSRect(x: bounds.width - w, y: 3, width: ratio == nil ? 0 : w, height: bounds.height - 6) }
+  override var acceptsFirstResponder: Bool { takesFocus && ratio != nil && !passes }
+  override func draw(_ r: NSRect) {
+    write(text, UI.font(12, .medium), ratio == nil ? UI.dim : UI.ink, in: NSRect(x: 2, y: 0, width: 80, height: bounds.height)); write(kind, UI.font(11), UI.dim, in: NSRect(x: 66, y: 0, width: max(mark.minX - 70, 0), height: bounds.height)); guard ratio != nil else { return }
+    let p = NSBezierPath(roundedRect: mark, xRadius: 5, yRadius: 5), c = passes ? UI.accent : UI.danger; c.withAlphaComponent(hovering && !passes ? 0.24 : 0.13).setFill(); p.fill(); if focused { UI.accent.setStroke(); p.lineWidth = 1.5; p.stroke() }
+    symbol(passes ? "checkmark" : "xmark", 9, c)?.paint(in: NSRect(x: mark.minX + 5, y: 0, width: 12, height: bounds.height)); write(level, UI.font(11, .semibold), c, in: NSRect(x: mark.minX + 20, y: 0, width: 34, height: bounds.height)) }
+  override func mouseMoved(with e: NSEvent) { let on = mark.contains(convert(e.locationInWindow, from: nil)) && !passes; (on ? NSCursor.pointingHand : .arrow).set() }
+  override func mouseExited(with e: NSEvent) { NSCursor.arrow.set(); super.mouseExited(with: e) }
+  override func mouseDown(with e: NSEvent) { settle(); if !passes, ratio != nil, mark.contains(convert(e.locationInWindow, from: nil)), press(in: mark, { pressed = $0 }) { fix() } }
+  override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { fix() } else { super.keyDown(with: e) } }
+  override func accessibilityPerformPress() -> Bool { guard ratio != nil, !passes else { return false }; fix(); return true }
+}
+
+/// What is in the window.
+final class PaintPicker: NSView {
+  enum Mode { case custom, library, make }
+  var mode: Mode { didSet { if mode != oldValue { build(); sized() } } }
+  var sized: () -> Void = {}; private(set) var wanted = NSSize.zero
+  private var from: any Pickable, spot: PickSpot; private let editor: Editor?, picker: ColorPicker; private weak var engine: Engine?
+  /// The design it was opened for is not the one on screen.
+  var isStale: Bool { editor.map { $0.engine !== engine || $0.browser.showing != nil || $0.browser.player != nil } ?? false }
+  private var top = NSView(), rows: NSView?, strip: StopBar?, stops: [([CGFloat], CGFloat)] = [], places: [(place: Field, colour: ColorField)] = [], line: ContrastLine?, ground: Backdrop?, asked = false, library: LibraryTab?, name: NSTextField?, makes = 0, entries: [LibraryEntry] = []
+  private let scroll = PanelScroll(), body = Flipped(); private static let head: CGFloat = 38, wide: CGFloat = 256
+  private final class Flipped: NSView { override var isFlipped: Bool { true } }
+  override var isFlipped: Bool { true }
+  var hasLibrary: Bool { editor?.engine != nil && (spot.follow != nil || spot.wear != nil) }
+  /// Where the keyboard goes when it opens.
+  var first: NSView { mode == .library ? library?.input ?? self : picker.superview == nil ? self : picker.area }
+
+  init(_ v: any Pickable, _ e: Editor?, library: Bool) {
+    from = v; spot = v.spot; editor = e; engine = e?.engine; mode = .custom; picker = ColorPicker(v.chosen, alpha: v.sees || v.spot.paint != nil); super.init(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 100))
+    if library, hasLibrary { mode = .library }
+    scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; addSubview(scroll)
+    picker.preview = { [weak self] c in self?.tried(c) }; picker.commit = { [weak self] c, old in self?.done(c, old) }; picker.moved = { [weak self] in self?.weigh() }
+    // A colour from a set is followed, not copied.
+    picker.follow = { [weak self] id in if let self, let x = entries.first(where: { $0.id == id }) { use(x) } }
+    enter(); build(); setAccessibilityElement(false)
+    if let e, hasLibrary { LibraryEntry.read(e, spot.node, styles: spot.wear != nil) { [weak self] l in guard let self else { return }; entries = l; arrived = true; offer(true) } } }
+  /// What goes in the place that is open now. Only looked through again when that is another place.
+  private func offer(_ fresh: Bool = false) {
+    let use = spot.use, now = follows; guard fresh || offered.map({ $0.use != use || $0.now != now }) ?? true else { return }; offered = (use, now); let l = entries.filter { $0.fits(use, now) }; library?.show(l, others: l.count < entries.count, read: arrived)
+    var by: [(String, [Chip])] = []; for x in l where !x.isStyle { if let c = x.color { if by.last?.0 != x.set { by.append((x.set, [])) }; by[by.count - 1].1.append(Chip(color: c, name: x.name, id: x.id)) } }; picker.more = by.map { Palette(name: $0.0, chips: $0.1) } }
+  private var offered: (use: String?, now: GUID?)?, arrived = false
+  required init?(coder: NSCoder) { nil }
+  override func layout() { super.layout(); place() }
+  private func place() { let f = NSRect(x: 1, y: Self.head, width: bounds.width - 2, height: max(bounds.height - Self.head - 1, 0)); if scroll.frame != f { scroll.frame = f }; scroll.hasVerticalScroller = body.frame.height > f.height + 1 }
+
+  // MARK: The paint
+
+  /// The paint as it is now, also in the middle of a drag.
+  private var paint: Paint? { guard let p = spot.paint, let n = spot.node, let l = editor?.paints(n, p.list), l.indices.contains(p.at) else { return nil }; return l[p.at] }
+  private var isGradient: Bool { paint.map { $0.isGradient && $0.stops.count > 1 } ?? false }
+  private var colour: NSColor { if isGradient, let e = editor, let s = paint?.stops { return NSColor(s[min(max(e.work.stop, 0), s.count - 1)].0) }; return from.chosen }
+  /// The style or variable that decides the colour now.
+  private var follows: GUID? { isGradient && from.source == nil ? paint?.link(stop: editor?.work.stop ?? 0) : from.source?.id }
+  private func edit(_ c: PaintChange) -> Edit? { spot.paint.map { .paint($0.list, c) } }
+  private func apply(_ c: PaintChange) { if let n = spot.node, let e = edit(c) { editor?.apply(n, e) } }
+  private func attempt(_ c: PaintChange) { if let n = spot.node, let e = edit(c) { editor?.tryOut(n, [e]); editor?.work.knobs?.needsDisplay = true } }
+  /// The canvas shows the handles of what is open here.
+  private func enter() {
+    guard let e = editor, spot.paint != nil else { return }; if e.work.open.map({ $0.list == spot.paint!.list && $0.at == spot.paint!.at }) != true { e.work.stop = 0 }; e.work.open = spot.paint
+    if let p = paint, p.isGradient { e.work.stop = min(max(e.work.stop, 0), p.stops.count - 1) }; picker.sync(colour); e.showKnobs() }
+  func take(_ v: any Pickable) {
+    let was = spot.node; from = v; spot = v.spot; enter(); asked = false; if was !== spot.node { ground = nil }
+    if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; if !entries.isEmpty { offer() }; picker.sync(colour); weigh(); sized() }
+  func follow() { if !isGradient { picker.sync(from.chosen) } }
+  func closed() { guard let e = editor, spot.paint != nil else { return }; e.work.open = nil; e.work.stop = 0; e.showKnobs() }
+
+  private func with(_ c: NSColor) -> [([CGFloat], CGFloat)] { Stops.colouring(paint?.stops ?? stops, editor?.work.stop ?? 0, c.parts) }
+  private func tried(_ c: NSColor) { if isGradient { let s = with(c); strip?.stops = s; tell(s); attempt(.stops(spot.paint!.at, s)) } else { from.show(picked: c) } }
+  private func done(_ c: NSColor, _ old: NSColor) { if isGradient, let p = spot.paint, let n = spot.node { editor?.setStops(n, p.list, p.at, with(c)) } else { from.finish(picked: c, from: old) } }
+
+  // MARK: Laying it out
+
+  private func build() {
+    top.removeFromSuperview(); top = Flipped(frame: NSRect(x: 0, y: 0, width: Self.wide, height: Self.head)); addSubview(top)
+    func put(_ v: NSView, _ x: CGFloat, _ w: CGFloat, _ h: CGFloat = 22) { v.frame = NSRect(x: x, y: (Self.head - h) / 2, width: w, height: h); top.addSubview(v) }
+    if mode == .make { let b = Button("", icon: "chevron.left", .ghost, size: .compact, help: "Back") { [weak self] in self?.mode = .custom }; put(b, 8, 22); put(title(makes == 0 ? "New style" : "New variable"), 36, 150, 16) }
+    else if hasLibrary { let t = Segmented([.init("Custom"), .init("Libraries")], index: mode == .custom ? 0 : 1, help: "Where the colour comes from"); t.pick = { [weak self] i in self?.mode = i == 0 ? .custom : .library }; put(t, 8, 150, 26) } else { put(title("Colour"), 12, 150, 16) }
+    if mode != .make, hasLibrary { put(Button("", icon: "plus", .ghost, size: .compact, help: "Make a style or variable from this") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 58, 22) }
+    put(Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { [weak self] in self?.window?.close() }, Self.wide - 32, 22)
+    if picker.superview != nil, mode != .custom { picker.removeFromSuperview() }; body.subviews.filter { $0 !== picker }.forEach { $0.removeFromSuperview() }; rows = nil; strip = nil; places = []; line = nil; library = nil; name = nil
+    var y: CGFloat = 0
+    switch mode {
+    case .library: let l = LibraryTab(editor!, now: follows, spot) { [weak self] in self?.use($0) }; library = l; offer(true); l.frame = NSRect(x: 0, y: 0, width: Self.wide - 2, height: 430); body.addSubview(l); y = 430
+      DispatchQueue.main.async { [weak self, weak l] in if let i = l?.input, self?.window?.isKeyWindow == true { self?.window?.makeFirstResponder(i) } }
+    case .make: y = maker()
+    case .custom:
+      let l = custom(); if !l.isEmpty { let s = Self.column(l); body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 11), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 10), s.widthAnchor.constraint(equalToConstant: 232)]); rows = s; y = 10 + s.fittingSize.height }
+      if paint == nil || paint!.type == 0 || isGradient { if picker.superview == nil { body.addSubview(picker) }; picker.setFrameOrigin(NSPoint(x: -1, y: y - (l.isEmpty ? 0 : 2))); y = picker.frame.maxY } else { picker.removeFromSuperview(); y += 12 } }
+    body.frame = NSRect(x: 0, y: 0, width: Self.wide - 2, height: y); wanted = NSSize(width: Self.wide, height: Self.head + y + 1); if window == nil { setFrameSize(wanted) }; place(); body.scroll(.zero); needsDisplay = true; weigh() }
+  private func title(_ s: String) -> NSTextField { let t = NSTextField(labelWithString: s); t.font = .systemFont(ofSize: 12, weight: .semibold); t.textColor = UI.ink; return t }
+  static func column(_ v: [NSView], _ gap: CGFloat = 8) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = gap; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }
+  static func bar(_ v: [NSView], wide: NSView? = nil, _ gap: CGFloat = 2) -> NSStackView { wide?.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: v); s.distribution = .fill; s.spacing = gap; return s }
+  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 1, y: Self.head - 1, width: bounds.width - 2, height: 1).fill() }
+  // The top moves the window, wherever nothing else is.
+  override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v === top || v is NSTextField && v?.superview === top ? self : v }
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  override func mouseDown(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); (window as? PaintWindow)?.hold(p.y < Self.head ? e.locationInWindow : nil) }
+  override func mouseDragged(with e: NSEvent) { (window as? PaintWindow)?.pull(e.locationInWindow) }
+  override func mouseUp(with e: NSEvent) { (window as? PaintWindow)?.hold(nil) }
+  /// The place of the field that has the keyboard among the rows, to give it back once they were made anew.
+  private func focus() -> [Int]? {
+    var v = window?.firstResponder as? NSView; if let t = v as? NSTextView, t.isFieldEditor { v = t.delegate as? NSView }; guard let rows, let f = v, f.isDescendant(of: rows) else { return nil }
+    var way: [Int] = []; while let k = v, k !== rows { guard let p = k.superview, let i = p.subviews.firstIndex(of: k) else { return nil }; way.append(i); v = p }; return way.reversed() }
+  private func refocus(_ way: [Int]?) { guard let way, var v = rows else { return }; for i in way { guard v.subviews.indices.contains(i) else { break }; v = v.subviews[i] }; window?.makeFirstResponder(v !== rows && v.acceptsFirstResponder ? v : picker.superview != nil ? picker.area : nil) }
+
+  private func custom() -> [NSView] {
+    var out: [NSView] = []
+    if let p = paint, let at = spot.paint?.at, let n = spot.node, let e = editor, let list = spot.paint?.list {
+      let kinds: [(String, String, Bool, () -> Void)] = [("square.fill", "Plain colour", p.type == 0, { [weak self] in self?.apply(.kind(at, 0)) }), ("square.bottomhalf.filled", "Gradient", p.isGradient, { [weak self] in self?.apply(.kind(at, 1)) }),
+        ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Picture", p.type == 5, { [weak e] in e?.choosePicture(n, list, at) })]
+      var l: [NSView] = []; for (icon, help, on, run) in kinds { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.chosen = on; l.append(b) }
+      let gap = NSView(); var mix: Button!; mix = Button("", icon: "square.on.square.intersection.dashed", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
+        MenuList.show(Array(Blend.groups.map { $0.map { b in MenuEntry(b.name, checked: b.id == p.blend) { self?.apply(.blend(at, b.id)) } } }.joined(separator: [.separator])), from: mix.bounds, in: mix) }; mix.chosen = p.blend > 1
+      l += [gap, mix]; if spot.seen, p.type == 0 || isGradient { l.append(sight()) }; out.append(Self.bar(l, wide: gap)) }
+    else if spot.seen, spot.node != nil { let t = NSTextField(labelWithString: "Contrast"); t.font = .systemFont(ofSize: 11, weight: .semibold); t.textColor = UI.dim; out.append(Self.bar([t, sight()], wide: t)) }
+    if isOnSight { let l = ContrastLine(); line = l; l.fix = { [weak self] in self?.correct() }; var set: Button!; set = Button("", icon: "slider.horizontal.3", .ghost, help: "What the contrast has to reach") { [weak self] in guard let self else { return }; MenuList.show(levels(), from: set.bounds, in: set) }; out.append(Self.bar([l, set], wide: l, 4)) }
+    guard let p = paint, let n = spot.node, let list = spot.paint?.list, let at = spot.paint?.at, let e = editor else { return out }
+    if isGradient { out += gradient(p, n, list, at, e) } else if p.type == 5 { out += e.pictureSettings(n, list, at, p) } else if p.type == 8 { out += pattern(p, at) }
+    else if p.type != 0 { let t = NSTextField(wrappingLabelWithString: p.type == 7 ? "Fugma shows the first picture of a video, but can't play or change it." : "Fugma keeps this kind of paint as it is, but can't change it."); t.font = .systemFont(ofSize: 12); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 232; out.append(t) }
+    return out }
+
+  // MARK: Gradients
+
+  private func gradient(_ p: Paint, _ n: Node, _ list: PaintList, _ i: Int, _ e: Editor) -> [NSView] {
+    let kind = Dropdown(help: "Kind of gradient"); kind.items = Array(Editor.kinds.dropFirst()); kind.index = p.type - 1; kind.pick = { [weak self] k in self?.apply(.kind(i, k + 1)) }
+    let flip = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the colours around") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let f = Stops.flipped(s, e.work.stop); e.work.stop = f.at; e.setStops(n, list, i, f.stops) }
+    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter") { [weak self] in if let t = self?.paint?.transform { self?.apply(.transform(i, Stops.turned(t))) } }
+    let b = StopBar(p.stops, at: e.work.stop); strip = b; stops = p.stops; e.work.bar = b; e.work.showStop = { [weak self] in guard let self, let e = editor else { return }; choose(e.work.stop) }
+    b.chosen = { [weak self] k in self?.choose(k) }; b.preview = { [weak self] s in self?.attempt(.stops(i, s)); self?.tell(s) }; b.commit = { [weak e] s in e?.setStops(n, list, i, s) }; b.remove = { [weak self] in self?.remove(self?.editor?.work.stop ?? 0) }; b.twice = { [weak self] in self?.picker.type() }
+    let words = NSTextField(labelWithString: "Colours"); words.font = .systemFont(ofSize: 11, weight: .semibold); words.textColor = UI.dim
+    let add = Button("", icon: "plus", .ghost, size: .compact, help: "Add a colour in the widest gap") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let a = Stops.adding(s); e.work.stop = a.at; e.setStops(n, list, i, a.stops) }
+    var l: [NSView] = []; for (k, s) in p.stops.enumerated() { l.append(row(k, s, p, n, list, i, e)) }
+    let col = Self.column(l, 4); var all: NSView = col; let most = 5
+    if l.count > most { let f = Flipped(), box = PanelScroll(); box.drawsBackground = false; box.hasVerticalScroller = true; box.verticalScroller = SlimScroller(); box.scrollerStyle = .overlay; col.translatesAutoresizingMaskIntoConstraints = false; f.translatesAutoresizingMaskIntoConstraints = false; f.addSubview(col); box.documentView = f
+      NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: f.leadingAnchor), col.topAnchor.constraint(equalTo: f.topAnchor), col.widthAnchor.constraint(equalToConstant: 232), f.widthAnchor.constraint(equalToConstant: 232), f.bottomAnchor.constraint(equalTo: col.bottomAnchor), f.topAnchor.constraint(equalTo: box.contentView.topAnchor), f.leadingAnchor.constraint(equalTo: box.contentView.leadingAnchor), box.heightAnchor.constraint(equalToConstant: 32 * CGFloat(most) + 14)]); all = box }
+    return [Self.bar([kind, flip, turn], wide: kind), b, Self.bar([words, add], wide: words), all] }
+  private func row(_ k: Int, _ s: ([CGFloat], CGFloat), _ p: Paint, _ n: Node, _ list: PaintList, _ i: Int, _ e: Editor) -> NSView {
+    let at = Field("", suffix: "%", range: 0...100, help: "Place along the gradient"), f = ColorField(); at.value = Field.text((Double(s.1) * 100).rounded()); at.widthAnchor.constraint(equalToConstant: 48).isActive = true
+    let send = { [weak self, weak e] (x: CGFloat) in guard let e, let now = self?.paint?.stops, now.indices.contains(k) else { return }; e.work.stop = k; let m = Stops.moving(now, k, to: x); e.work.stop = m.at; e.setStops(n, list, i, m.stops) }
+    at.commit = { if let v = Double($0) { send(CGFloat(v) / 100) } }
+    f.spacing = 4; f.room.constant = 50; f.set(NSColor(s.0).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text((Double(s.0[3]) * 100).rounded())
+    let put = { [weak self, weak e] (c: [CGFloat]) in guard let e, let now = self?.paint?.stops, now.indices.contains(k) else { return }; e.work.stop = k; e.setStops(n, list, i, Stops.colouring(now, k, c)) }
+    f.commit = { put($0.parts) }; f.pick = { put(Array($0.parts.prefix(3))) }; f.alpha.commit = { [weak self] t in if let v = Double(t), let c = self?.paint?.stops, c.indices.contains(k) { put(Array(c[k].0.prefix(3)) + [CGFloat(v) / 100]) } }
+    f.source = e.tag(p.link(stop: k), s.0) { [weak self] in self?.apply(.followStop(i, k, nil)) }
+    f.swatch.tapped = { [weak self] clicks in self?.choose(k); if clicks > 1 { self?.picker.type() } }; f.name.open = { [weak self] in self?.choose(k); self?.mode = .library }; f.swatch.glows = k == e.work.stop
+    let less = Button("", icon: "minus", .ghost, size: .compact, help: "Remove this colour") { [weak self] in self?.remove(k) }; less.isEnabled = p.stops.count > 2; places.append((at, f))
+    return Self.bar([at, f, less], wide: f, 4) }
+  private func choose(_ k: Int) { guard let e = editor, let s = strip?.stops ?? paint?.stops, s.indices.contains(k) else { return }; e.work.stop = k; strip?.at = k; picker.sync(NSColor(s[k].0)); for (i, p) in places.enumerated() { p.colour.swatch.glows = i == k }; e.work.knobs?.needsDisplay = true }
+  private func remove(_ k: Int) { guard let e = editor, let p = spot.paint, let n = spot.node, let r = Stops.removing(paint?.stops ?? [], k) else { NSSound.beep(); return }; e.work.stop = r.at; e.setStops(n, p.list, p.at, r.stops) }
+  /// The rows follow while something is dragged.
+  private func tell(_ s: [([CGFloat], CGFloat)]) { guard s.count == places.count else { return }; for (r, x) in zip(places, s) { r.place.value = Field.text((Double(x.1) * 100).rounded()); if r.colour.source == nil { r.colour.show(NSColor(x.0)) } } }
+
+  // MARK: Patterns
+
+  private func choosePattern(_ from: NSView) {
+    guard let e = editor, let g = e.engine, let page = e.canvas.page, let n = spot.node, let at = spot.paint?.at else { return }
+    let l = g.sync { () -> [(GUID, String, String)] in var out: [(GUID, String, String)] = []
+      func go(_ k: Node, _ d: Int) { for c in k.children.reversed() where out.count < 400 && c.p.visible != false { if c.p.type == "SECTION" { go(c, d + 1); continue }; let id = g.scene.guid(of: c.index), z = c.p.size ?? .zero; guard z.width > 0, z.height > 0, g.scene.obstacle(pattern: id, in: n) == nil else { continue }; out.append((id, c.p.name ?? "Layer", "\(Int(z.width.rounded())) × \(Int(z.height.rounded()))")) } }; go(page, 0); return out }
+    guard !l.isEmpty else { e.say(Refusal("Put a layer beside this one first. A pattern repeats another layer of the page")); return }
+    let now = paint?.pattern?.source; MenuList.show([.header("Repeat which layer?")] + l.map { x in var m = MenuEntry(x.1, checked: x.0 == now) { [weak self] in self?.apply(.pattern(at, .source(x.0))) }; m.shortcut = x.2; return m }, from: from.bounds, in: from, search: l.count > 8) }
+  private func pattern(_ p: Paint, _ i: Int) -> [NSView] {
+    guard let w = p.pattern, let e = editor, let g = e.engine else { return [] }; let what = g.sync { g.scene.position(w.source).map(g.scene.title) }
+    var other: Button!; other = Button(what ?? "Choose a layer…", icon: "square.on.square", .secondary, help: what == nil ? "The repeated layer is gone. Choose another" : "The repeated layer. Click to choose another") { [weak self] in self?.choosePattern(other) }; other.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    let how = Segmented([.init(icon: "square.grid.3x3", help: "Rows and columns"), .init(icon: "rectangle.split.3x1", help: "Every other row moved half a step"), .init(icon: "rectangle.split.1x2", help: "Every other column moved half a step")], index: w.kind, help: "How the copies lie"); how.pick = { [weak self] k in self?.apply(.pattern(i, .kind(k))) }
+    func number(_ c: String, _ v: CGFloat, _ r: ClosedRange<Double>, _ help: String, _ f: @escaping (CGFloat) -> PatternChange) -> Field { let q = Field(c, suffix: "%", range: r, help: help); q.value = Field.text(Double(v) * 100); q.commit = { [weak self] in if let v = Double($0) { self?.apply(.pattern(i, f(CGFloat(v) / 100))) } }; q.scrubbing = { [weak self] in self?.attempt(.pattern(i, f(CGFloat($0) / 100))) }; q.scrubbed = { [weak self] in self?.apply(.pattern(i, f(CGFloat($0) / 100))) }; return q }
+    func side(_ icons: [String], _ names: [String], _ at: Int, _ help: String, _ f: @escaping (Int) -> PatternChange) -> Segmented { let s = Segmented(zip(icons, names).map { .init(icon: $0, help: $1) }, index: at, help: help); s.pick = { [weak self] k in self?.apply(.pattern(i, f(k))) }; return s }
+    return [other, Self.bar([number("Size", p.scale, 1...10_000, "Size of the copies") { .scale($0) }, how], 8), Group.pair(number("X", w.gap.x, -95...1000, "Space across, as a part of one copy") { .gap(x: $0, y: nil) }, number("Y", w.gap.y, -95...1000, "Space down, as a part of one copy") { .gap(x: nil, y: $0) }),
+      Group.pair(side(["align.horizontal.left", "align.horizontal.center", "align.horizontal.right"], ["From the left", "Around the middle", "Up to the right"], w.across, "Where the copies start across") { .across($0) }, side(["align.vertical.top", "align.vertical.center", "align.vertical.bottom"], ["From the top", "Around the middle", "Up to the bottom"], w.down, "Where the copies start down") { .down($0) })] }
+
+  // MARK: Contrast
+
+  private static var on: Bool { get { Share.store.bool(forKey: "contrastOn") } set { Share.store.set(newValue, forKey: "contrastOn") } }
+  private static var rule: ContrastRule { get { ContrastRule(strict: Share.store.bool(forKey: "contrastStrict"), kind: ContrastRule.Kind(rawValue: Share.store.integer(forKey: "contrastKind")) ?? .auto) } set { Share.store.set(newValue.strict, forKey: "contrastStrict"); Share.store.set(newValue.kind.rawValue, forKey: "contrastKind") } }
+  private var isOnSight: Bool { Self.on && spot.seen && spot.node != nil && (paint == nil || paint!.type == 0 || isGradient) }
+  private func sight() -> Button { let b = Button("", icon: "circle.lefthalf.filled", .ghost, help: "Check the contrast") { [weak self] in Self.on.toggle(); self?.build(); self?.sized() }; b.chosen = Self.on; return b }
+  private func levels() -> [MenuEntry] {
+    let r = Self.rule, k = r.settled(spot.node); func put(_ n: ContrastRule) -> () -> Void { { [weak self] in Self.rule = n; self?.weigh() } }
+    return [.header("Level"), MenuEntry("AA", checked: !r.strict, run: put(.init(strict: false, kind: r.kind))), MenuEntry("AAA", checked: r.strict, enabled: k != .graphics, run: put(.init(strict: true, kind: r.kind))), .separator, .header("What it is")]
+      + ContrastRule.Kind.allCases.map { c in var m = MenuEntry(c.title, checked: r.kind == c, run: put(.init(strict: r.strict, kind: c))); if c == .auto { m.shortcut = r.settled(spot.node).title } else { m.shortcut = "\(Field.text(ContrastRule(strict: r.strict, kind: c).least(c))) : 1" }; return m } }
+  /// Compares the colour with what lies behind the layer, and shows it.
+  private func weigh() {
+    guard mode == .custom, isOnSight, let n = spot.node, let line else { picker.area.field = nil; return }; let r = Self.rule, kind = r.settled(n)
+    if !asked { asked = true; editor?.helpers.beside("backdrop", { g, pause in Painter(g.scene, g.archive).backdrop(n, pause) }) { [weak self] b in guard let self, spot.node === n else { return }; ground = b; weigh() } }
+    guard let g = ground else { line.ratio = nil; line.kind = ""; line.why = "Looking at what lies behind"; picker.area.field = nil; return }
+    let c = picker.value, f = ContrastField(hue: c.h, alpha: c.a * (n.p.opacity ?? 1), ground: g.rgb, least: r.least(kind)), own = ColourCode.rgb(c.h, c.s, c.b), rounded = own.map { ($0 * 255).rounded() / 255 }, v = Contrast(ContrastField.ratio(rounded, f.alpha, on: g.rgb), large: false)
+    picker.area.field = f; line.ratio = v.shown; line.passes = f.passes(rounded); line.level = r.level(kind); line.kind = kind.title
+    line.why = "#\(ColourCode.hex(own)) on #\(ColourCode.hex(g.rgb))\(g.varies ? ", the most common colour behind it" : "")\n" + (line.passes ? "Enough" : "Press the mark for the nearest colour that is enough") + ": \(line.level) for \(kind.title.lowercased()) asks for \(Field.text(f.least)) : 1" }
+  private func correct() {
+    guard let f = picker.area.field else { return }; let c = picker.value
+    guard let q = f.nearest(c.s, c.b) else { editor?.say(Refusal(c.a < 0.999 ? "No shade of this hue stands out enough while it is this see-through" : "No shade of this hue stands out enough here")); return }
+    picker.change { $0.s = q.s; $0.b = q.b }; picker.finish() }
+
+  // MARK: Styles and variables
+
+  private func use(_ x: LibraryEntry) { if let s = x.style { spot.wear?(s) } else if isGradient, let at = spot.paint?.at { apply(.followStop(at, editor?.work.stop ?? 0, x.id)) } else if let p = paint, p.type != 0, let n = spot.node, let l = spot.paint { editor?.apply(n, [.paint(l.list, .kind(l.at, 0)), .paint(l.list, .follow(l.at, x.id))]) } else { spot.follow?(x.id) } }
+  private func maker() -> CGFloat {
+    let both = spot.wear != nil && spot.follow != nil && (paint == nil || paint!.type == 0 || isGradient); var l: [NSView] = []; if !both { makes = spot.wear == nil ? 1 : 0 }
+    if both { let t = Segmented([.init("Style"), .init("Variable")], index: makes, help: "What to make"); t.pick = { [weak self] i in guard let self, let old = name?.stringValue else { return }; makes = i; build(); name?.stringValue = old; sized() }; l.append(t) }
+    let f = Field(icon: "pencil", numeric: false, help: "Name, or Folder / Name"); f.placeholder = "Folder / Name"; name = f.subviews.compactMap { $0 as? NSTextField }.first(where: \.isEditable); l.append(f)
+    let c = colour, p = paint, whole = makes == 0, source = NameTag(); source.isEnabled = false; source.alphaValue = 1; source.source = ColourTag(id: 0, name: whole && isGradient ? "Gradient" : whole && p?.type == 5 ? "Picture" : whole && p?.type == 8 ? "Pattern" : ColourCode.text(c.parts, c.alphaComponent, .hex))
+    source.toolTip = "Its value"; source.sample = { r in if whole, let p, p.isGradient { Editor.paintSample(p, r) } else { let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.split(c, o, r); UI.lineHover.setStroke(); o.stroke() } }; l.append(source)
+    let go = Button("Create", .primary, help: whole ? "Make a style and use it here" : "Make a variable and use it here") { [weak self] in self?.create() }, gap = NSView(); l.append(Self.bar([gap, Button("Cancel", .secondary) { [weak self] in self?.mode = .custom }, go], wide: gap, 8))
+    if whole, let e = editor, let at = spot.paint, e.paints(spot.node!, at.list).count > 1 { let t = NSTextField(wrappingLabelWithString: "The style takes all \(e.paints(spot.node!, at.list).count) \(at.list == .fills ? "fills" : "strokes") of this layer."); t.font = .systemFont(ofSize: 11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 232; l.insert(t, at: l.count - 1) }
+    let s = Self.column(l, 10); body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 11), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: 232)])
+    DispatchQueue.main.async { [weak self] in if let n = self?.name { self?.window?.makeFirstResponder(n) } }
+    return s.fittingSize.height + 24 }
+  private func create() {
+    let t = (name?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { NSSound.beep(); if let n = name { window?.makeFirstResponder(n) }; return }; guard let e = editor else { return }
+    if makes == 0, let n = spot.node, let p = spot.paint { mode = .custom; let rest = e.picked.filter { $0 !== n }, slot: StyleSlot = p.list == .fills ? .fill : .stroke; e.styled { g in (try g.scene.recorded { let (_, new) = try g.scene.newStyle(t, from: n, slot); if !rest.isEmpty { _ = try g.scene.wear(rest, slot, new) } }, nil) }; StyleDesk.of(e)?.read {} }
+    else { let c = colour.parts, l = e.picked, at = spot.paint, k = e.work.stop, grad = isGradient, follow = spot.follow; mode = .custom
+      if let at { e.makeVariable(t, c) { g in l.map { ($0, [.paint(at.list, grad ? .followStop(at.at, k, g) : .follow(at.at, g))]) } } } else { e.makeVariable(t, c, { _ in [] }) { follow?($0) } } } }
+}

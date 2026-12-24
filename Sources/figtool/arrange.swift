@@ -9,7 +9,7 @@ struct Arranging {
   init(_ z: Archive, _ d: FigDocument, _ s: Scene) { zip = z; doc = d; scene = s }
   func run(_ a: [String]) throws -> Bool {
     switch a[2] {
-    case "arrangetest": try arrange(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 200)
+    case "arrangetest": try arrange(Int(a[3])!, a[4], a.count > 5 ? Int(a[5])! : 200, seconds: a.count > 5 ? .infinity : 60)
     case "pastetest": try paste(Int(a[3])!, a[4], a[5])
     default: return false }
     return true
@@ -34,7 +34,7 @@ struct Arranging {
   /// Whether two lists of rounded places agree to the last step of rounding.
   func same(_ a: CGAffineTransform, _ b: CGAffineTransform) -> Bool { [a.a - b.a, a.b - b.b, a.c - b.c, a.d - b.d].allSatisfy { abs($0) < 1e-4 } && abs(a.tx - b.tx) < 0.05 && abs(a.ty - b.ty) < 0.05 }
 
-  func arrange(_ pg: Int, _ out: String, _ rounds: Int) throws {
+  func arrange(_ pg: Int, _ out: String, _ rounds: Int, seconds: Double) throws {
     let page = try scene.page(pg), t = Tally(); var rng = SystemRandomNumberGenerator()
     let everything = all(page); print("layers on page:", everything.count)
     let groups = everything.filter { $0.isGroup && ($0.p.size?.width.isFinite ?? false) }
@@ -62,7 +62,9 @@ struct Arranging {
       } catch let r as Refusal { refused[r.message, default: 0] += 1; t.check("refusing \(name) changes nothing", signature(scene, page) == before && doc.edits.filter { !$0.value.isEmpty } == bytes) }
       catch { t.check("\(name): \(error)", false) }
     }
-    for k in 0..<rounds {
+    // On a page with a hundred thousand layers 200 rounds take minutes. Asked for by number, they are all done.
+    let from = Date(); for k in 0..<rounds {
+      if -from.timeIntervalSinceNow > seconds { print("stopped after \(k) of \(rounds) rounds: \(Int(seconds)) seconds"); break }
       var live = Array(all(page).dropFirst()); if k % 4 != 0 { live = live.filter { $0.parent?.arranges == false } }; live = Array(live.shuffled(using: &rng).prefix(1000)); guard let first = live.randomElement(using: &rng) else { break }
       let near = first.parent!.children.shuffled(using: &rng).prefix(Int.random(in: 1...4, using: &rng)), pick = Int.random(in: 0...4, using: &rng) == 0 ? Array(live.shuffled(using: &rng).prefix(3)) : Array(near)
       let tops = scene.tops(pick), places = tops.map(\.toPage)

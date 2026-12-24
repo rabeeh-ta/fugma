@@ -69,13 +69,13 @@ extension Editor {
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
-    fill(canvas.selected); canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s)
+    fill(canvas.selected); canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s); layers.pointing.soon(canvas: true)
   }
   /// Changes only the rows that differ, so long lists stay quick and open rows stay open.
   private func updateRows(_ s: Step) {
     quiet = true; defer { quiet = false }
     let lists = s.parents
-    if !lists.isEmpty, found != nil { found = nil; search.value = ""; layers.reloadData(); return }
+    if !lists.isEmpty, found != nil { if hands.kind != nil { found = found?.filter(attached); layers.reloadData(); find(search.value); return }; found = nil; search.value = ""; layers.reloadData(); return }
     let open = lists.compactMap { p in shelf(p.node).map { (p.node, $0.item, Array(p.before.reversed()), Array(kids(p.node).reversed())) } }
     // Most steps move or change layers without touching any list. Then the rows that are there stay.
     func same(_ a: [Node], _ b: [Node]) -> Bool { a.elementsEqual(b, by: ===) }
@@ -120,8 +120,10 @@ extension Editor {
   func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
   func fitPicked(from a: CGRect, to b: CGRect) {
     if picked.count == 1, let n = picked.first, n.p.type == "SECTION" { act { g in (try g.scene.reshape(section: n, to: b), nil) }; return }
-    act { g in (try g.scene.change(g.scene.tops(picked).map { n in let f = n.pageFrame, q = Arranger.fit(f, from: a, to: b), s = n.p.size ?? .zero
-      return (n, (g.scene.seated(n) ? [] : [moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }), nil) }
+    let still = canvas.arranger.staying, plan = { (g: Engine, n: Node) -> (node: Node, edits: [Edit]) in let f = n.pageFrame, q = Arranger.fit(f, from: a, to: b), s = n.p.size ?? .zero
+      return (n, (g.scene.seated(n) ? [] : [self.moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }
+    act { g in let l = g.scene.tops(picked); guard still, l.contains(where: g.scene.canStay) else { return (try g.scene.change(l.map { plan(g, $0) }), nil) }
+      return (try g.scene.recorded { for n in l { if g.scene.canStay(n) { _ = try g.scene.resizeAlone(n, to: Arranger.fit(n.pageFrame, from: a, to: b)) } else { _ = try g.scene.change([plan(g, n)]) } } }, nil) }
   }
   /// Lines layers up with the box around all of them, or a single one with its parent.
   func alignPicked(_ h: Int, _ v: Int) {
@@ -224,12 +226,12 @@ extension Editor {
       effects(l); showCombine(); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
-    func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
+    func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" }) \($0.colorLink ?? 0) \($0.pattern.map { "\($0.source) \($0.kind) \($0.gap) \($0.across) \($0.down)" } ?? "") \($0.scale)" }.joined(separator: "|") }
     let same = Set(all.map(look)).count == 1, first = l[0], ps = all[0]
     let plus = Button("", icon: "plus", .ghost, help: same ? "Add " + title.lowercased() : "Replace with one " + title.lowercased()) { [weak self] in
       self?.change { n in same ? [.paint(list, .add)] : ((list == .fills ? n.p.fills : n.p.strokes) ?? []).indices.reversed().map { .paint(list, .remove($0)) } + [.paint(list, .add)] } }
     var rows: [NSView] = []
-    if same { rows = ps.enumerated().reversed().map { paintRow(first, list, $0, $1, $1.type == 0 ? NSView() : ValueRow($1.type == 5 ? "Image" : $1.type < 5 ? "Gradient" : "Other", Field.text(Double($1.opacity) * 100) + "%")) } }
+    if same { rows = styleRow(l, list).map { [$0] } ?? ps.enumerated().reversed().map { paintRow(first, list, $0, $1) } }
     else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
       rows += widthRows(l); rows += strokeRows(l)

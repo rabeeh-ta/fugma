@@ -17,7 +17,7 @@ extension Editor {
   func shapeMenus(_ bar: NSMenu) {
     let m = NSMenu(title: "Shape"), h = NSMenuItem(); h.submenu = m; bar.insertItem(h, at: max(0, min(bar.numberOfItems, (bar.items.firstIndex { $0.submenu?.title == "Arrange" } ?? 3) + 1)))
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self }
-    for w in Self.ways { item(w.0.title, w.1) }; m.addItem(.separator()); item("Flatten", #selector(flattenShapes), "e"); item("Outline Stroke", #selector(outlineBorders), "o", [.command, .shift]); item("Use as Mask", #selector(useAsMask), "m", [.command, .control]); m.addItem(.separator()); item("Edit Points", #selector(editPicked)) }
+    for w in Self.ways { item(w.0.title, w.1) }; m.addItem(.separator()); item("Flatten", #selector(flattenShapes), "e"); item("Outline Stroke", #selector(outlineBorders), "o", [.command, .shift]); item("Use as Mask", #selector(useAsMask), "m", [.command, .control]); m.addItem(.separator()); item("Edit Points", #selector(editPicked)); repeatMenu(m) }
   /// For a right-click.
   func shapeMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     let own = picked.allSatisfy { $0.isLoose }; if picked.count > 1 { for w in Self.ways { item(w.0.title, w.1, "", .command, own) } }
