@@ -33,9 +33,9 @@ final class SetComparePanel: NSView {
   private func read() {
     guard found.indices.contains(pick.index) else { return }; let to = found[pick.index], a = from.id; turn += 1; let mine = turn; aside({ $0.compare(a, to, $1) }) { [weak self] c in guard let self, self.turn == mine else { return }; self.shown = c; self.use.isEnabled = c.rows.contains(where: \.both); self.fill() } }
   private func fill() {
-    guard let c = shown else { return }; let k = part.index ?? 0, l = k == 0 ? c.different : k == 1 ? c.alone : c.rows, both = c.rows.filter(\.both).count, d = c.different.count, x = c.rows.filter { $0.b == nil }.count, y = c.alone.count - x
+    guard let c = shown else { return }; let k = part.index ?? 0, l = k == 0 ? c.different : k == 1 ? c.alone : c.rows, both = c.shared, d = c.changed, x = c.onlyLeft, y = c.onlyRight
     table.empty = k == 0 ? (both == 0 ? "No variable has the same name in both sets" : "Every variable with the same name has the same value") : k == 1 ? "Both sets have the same names" : "Both sets are empty"; table.show(c, l, all: k == 2)
-    note.stringValue = "\(both) in both" + (both > 0 ? ", \(d == 0 ? "all the same" : "\(d) differ\(d == 1 ? "s" : "")")" : "") + (x > 0 ? " · \(x) only at the left" : "") + (y > 0 ? " · \(y) only at the right" : ""); note.toolTip = note.stringValue }
+    note.stringValue = "\(both) name\(both == 1 ? "" : "s") in both" + (both > 0 ? ", \(d == 0 ? "all the same" : "\(d) differ\(d == 1 ? "s" : "")")" : "") + (x > 0 ? " · \(x) only at the left" : "") + (y > 0 ? " · \(y) only at the right" : "") + (c.twice.left > 0 ? " · \(c.twice.left) twice at the left" : "") + (c.twice.right > 0 ? " · \(c.twice.right) twice at the right" : ""); note.toolTip = note.stringValue }
 }
 
 /// A line for each mode in which a variable is looked at. Draws only what is in view.
