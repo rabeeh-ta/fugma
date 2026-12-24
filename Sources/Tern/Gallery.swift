@@ -53,7 +53,7 @@ final class GalleryPage: NSView {
   private static let presets = { [MenuEntry("Small, 4"), MenuEntry("Medium, 8", checked: true), MenuEntry("Large, 16")] }
 
   init() {
-    super.init(frame: NSRect(x: 0, y: 0, width: 1656, height: 1336)); wantsLayer = true
+    super.init(frame: NSRect(x: 0, y: 0, width: 1656, height: 1410)); wantsLayer = true
     states(); inspector(); popups(); feedback()
   }
   required init?(coder: NSCoder) { nil }
@@ -139,10 +139,10 @@ final class GalleryPage: NSView {
     for (i, n) in [3, 3, 9].enumerated() {
       let t = TabStrip(); t.add = {}; t.tabs = [TabStrip.Tab("Travel app"), .init("Design system", edited: true), .init("Checkout, second draft for review")] + (3..<max(n, 3)).map { .init("File \($0 + 1)") }
       t.frame = NSRect(x: 16, y: 42 + CGFloat(i) * 46, width: 824, height: 32); if i == 0 { t.showsHover = 2 }; if i == 1 { t.index = 1; t.showsFocus = true }; if i == 2 { t.index = 8 }; tabs.addSubview(t) }
-    let tips = Card("Tooltips and messages", NSRect(x: 780, y: 1042, width: 500, height: 274)); addSubview(tips)
+    let tips = Card("Tooltips and messages", NSRect(x: 780, y: 1042, width: 500, height: 348)); addSubview(tips)
     var x: CGFloat = 16; for s in ["Move (V)", "Undo (⇧⌘Z)", "Hide layer"] { let t = TipView(s); t.setFrameOrigin(NSPoint(x: x, y: 44)); tips.addSubview(t); x += t.frame.width + 12 }
     let long = TipView("Part of a component. Open the main component to change it."); long.setFrameOrigin(NSPoint(x: 16, y: 80)); tips.addSubview(long)
-    for (i, t) in [Toast("Exported Travel app"), Toast("Layer deleted", .info, action: ("Undo", {})), Toast("This file couldn't be opened", .problem, action: ("Try again", {}))].enumerated() { t.setFrameOrigin(NSPoint(x: 16, y: 126 + CGFloat(i) * 48)); tips.addSubview(t) }
+    for (i, t) in [Toast("Exported Travel app"), Toast("Layer deleted", .info, action: ("Undo", {})), Toast("This file couldn't be opened", .problem, action: ("Try again", {})), Toast("Changed 12 texts. 3 stayed: they belong to a component from another file, which can only be changed there", .info)].enumerated() { t.setFrameOrigin(NSPoint(x: 16, y: 126 + CGFloat(i) * 48)); tips.addSubview(t) }
     let empty = Card("Empty state", NSRect(x: 1300, y: 1042, width: 336, height: 274)); addSubview(empty)
     let e = EmptyState(icon: "square.on.square.dashed", "Nothing selected", "Select a layer to see its size, colours and text.", action: Button("Fit page", .secondary, help: "Fit") {}); e.frame = NSRect(x: 30, y: 50, width: 276, height: 190); empty.addSubview(e)
   }
@@ -171,14 +171,22 @@ private enum Checks {
     var got: [String] = [], steps = 0; let f = Field("X", range: 0...100, help: "X"); f.frame = NSRect(x: 0, y: 40, width: 100, height: 28); bench.addSubview(f); f.commit = { got.append($0) }; f.value = "10"
     func type(_ s: String) { w.makeFirstResponder(nil); f.window?.makeFirstResponder(f.subviews.first { ($0 as? NSTextField)?.isEditable == true }); (w.firstResponder as? NSTextView)?.string = s; w.makeFirstResponder(nil) }
     type("(2+3)*4"); check("sums are worked out", got == ["20"] && f.value == "20"); type("oops"); check("bad text is put back", got.count == 1 && f.value == "20"); type("900"); check("values stay in range", got.last == "100")
+    for (t, v) in [("1,440", 1440.0), ("24 px", 24), ("3 × 8", 24), ("3x8", 24), ("+5", 5), ("45°", 45), ("0,5", 0.5), ("−4", -4)] { check("\(t) is understood", Field.evaluate(t) == v) }; check("a word is not a number", Field.evaluate("px") == nil && Field.evaluate("3x") == nil)
     f.isMixed = true; type(""); check("mixed field left alone commits nothing", got.count == 2 && f.isMixed); type("7"); check("typing in a mixed field commits", got.last == "7" && !f.isMixed)
     var dropped: [Double] = []; f.scrubbed = { dropped.append($0) }; f.scrubbing = { _ in steps += 1 }; click(f, NSPoint(x: 8, y: 14), to: NSPoint(x: 48, y: 14)); check("scrubbing previews, then ends once", dropped == [27] && steps >= 1)
+
+    dropped = []; var seenAt: [Double] = []; f.scrubbing = { seenAt.append($0) }; f.value = "10"; NSApp.postEvent(key(53), atStart: false); NSApp.postEvent(mouse(.leftMouseDragged, f, NSPoint(x: 48, y: 14)), atStart: true); f.mouseDown(with: mouse(.leftMouseDown, f, NSPoint(x: 8, y: 14))); check("Escape while dragging a label puts the number back", f.value == "10" && dropped.isEmpty && seenAt.last == 10)
+    func arrows(_ s: [Selector]) { w.makeFirstResponder(nil); seenAt = []; got = []; w.makeFirstResponder(f.subviews.first { ($0 as? NSTextField)?.isEditable == true }); let e = w.firstResponder as! NSTextView, i = e.delegate as! NSTextField; s.forEach { _ = f.control(i, textView: e, doCommandBy: $0) }; w.makeFirstResponder(nil) }
+    arrows([#selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveUpAndModifySelection(_:))]); check("arrows show each step and commit once", seenAt == [11, 11 + Prefs.step] && got == [Field.text(11 + Prefs.step)])
+    f.value = "10"; arrows([#selector(NSResponder.moveUp(_:)), #selector(NSResponder.cancelOperation(_:))]); check("Escape takes the steps back", seenAt == [11, 10] && got.isEmpty && f.value == "10")
 
     var picked: [Int] = []; let d = Dropdown(help: "Page"); d.frame = NSRect(x: 0, y: 80, width: 160, height: 28); bench.addSubview(d); d.items = (0..<104).map { "Page \($0)" }; d.dividers = [2]; d.pick = { picked.append($0) }
     d.keyDown(with: key(125)); let list = d.openMenu; check("Down opens the list with a search box", list?.input != nil && Popup.current != nil && list?.rows.hot == 0)
     list?.rows.step(1); list?.rows.step(1); check("arrows skip separators", list?.rows.hot == 3)
     list?.filter("page 77"); list?.rows.choose(list?.rows.hot); check("search and Return pick the page", picked == [77] && d.index == 77 && Popup.current == nil && !d.pressed)
     d.keyDown(with: key(125)); check("reopening marks the current page", d.openMenu?.rows.hot == 77); Popup.current?.close()
+    let full = w.frame.size; w.setContentSize(NSSize(width: full.width, height: 420)); d.keyDown(with: key(125)); let low = Popup.current; check("a long list stays inside a low window and beside its control", low.map { w.frame.contains($0.frame) && !$0.frame.intersects($0.anchor) && $0.frame.height < 420 } ?? false); low?.close(); w.setContentSize(full)
+    let tight = Segmented([.init("Layers"), .init("Components"), .init("Styles")], help: "S"); tight.frame = NSRect(x: 0, y: 0, width: 236, height: 28); check("a long word gets a wider segment", tight.rect(1).width > 85 && abs(tight.rect(2).maxX - 234) < 0.01)
     let s = Dropdown(help: "Short"); s.frame = d.frame; bench.addSubview(s); s.items = ["Apple", "Banana", "Cherry"]; s.keyDown(with: key(49)); s.openMenu?.rows.keyDown(with: key(8, "c")); check("typing a letter jumps in a short list", s.openMenu?.rows.hot == 2 && s.openMenu?.input == nil); s.openMenu?.rows.keyDown(with: key(53)); check("Escape closes a menu", Popup.current == nil && s.index == 0)
 
     var seg: [Int] = []; let g = Segmented([.init("A"), .init("B"), .init("C")], help: "S"); g.frame = NSRect(x: 0, y: 120, width: 120, height: 28); bench.addSubview(g); g.pick = { seg.append($0) }; g.keyDown(with: key(124)); click(g, NSPoint(x: 110, y: 10)); check("segments follow arrows and clicks", seg == [1, 2])

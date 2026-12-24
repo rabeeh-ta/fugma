@@ -19,6 +19,8 @@ enum UI {
   // Buttons
   static let raised = pair(c(239, 240, 235), c(46, 52, 49)), raisedHover = pair(c(230, 232, 225), c(58, 66, 61)), raisedDown = pair(c(219, 222, 213), c(75, 85, 79))
   static let thumb = pair(c(255, 255, 255), c(80, 91, 85))
+  // Switches that are off
+  static let track = pair(c(160, 167, 159), c(84, 94, 88)), trackHover = pair(c(146, 153, 145), c(98, 109, 102)), trackDown = pair(c(130, 138, 130), c(112, 124, 116)), knob = pair(.white, c(228, 233, 229))
   // Accent
   static let accent = pair(c(22, 92, 74), c(124, 204, 175)), accentHover = pair(c(28, 110, 89), c(146, 217, 191)), accentDown = pair(c(16, 74, 59), c(103, 183, 154))
   static let onAccent = pair(c(255, 255, 255), c(12, 36, 28))
@@ -30,6 +32,13 @@ enum UI {
   static let bubble = pair(c(30, 35, 32), c(66, 75, 70)), onBubble = c(246, 248, 246), onBubbleDim = pair(c(178, 187, 181), c(204, 211, 206))
 
   static func font(_ s: CGFloat = 12, _ w: NSFont.Weight = .regular) -> NSFont { .monospacedDigitSystemFont(ofSize: s, weight: w) }
+  /// The narrowest width that needs no more lines than `most` does, so no word is left alone on the last line.
+  static func balanced(_ s: NSAttributedString, _ most: CGFloat) -> CGFloat {
+    let one = ceil(s.size().width); if one <= most { return one }
+    func tall(_ w: CGFloat) -> CGFloat { s.boundingRect(with: NSSize(width: w, height: 2000), options: [.usesLineFragmentOrigin]).height }
+    let h = tall(most) + 0.5; var lo = most / 2, hi = most
+    for _ in 0..<6 { let m = (lo + hi) / 2; if tall(m) <= h { hi = m } else { lo = m } }
+    return ceil(hi) }
   static var calm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
   private static var images: [String: NSImage] = [:]
