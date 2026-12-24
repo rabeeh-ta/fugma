@@ -97,7 +97,7 @@ extension VariableList {
   // MARK: Details
   func details(_ v: Modes.Item, from r: NSRect, in host: NSView) {
     guard let e = engine, let d = e.sync({ e.scene.modes.details(v.id) }), let g = groups.first(where: { $0.items.contains { $0.id == v.id } }) else { return }
-    let p = DetailsPanel(self, v, d, library: g.library, uses: tally.map { Self.uses($0[v.id]) } ?? "Counting who uses it…"); Popup.show(TitledPanel(Modes.brief(v.name), p), from: r, in: host) }
+Popup.show(DetailsPanel(self, v, d, g), from: r, in: host) }
 }
 
 /// Where something will land.
@@ -106,33 +106,56 @@ final class VariableDropLine: NSView {
   override func hitTest(_ p: NSPoint) -> NSView? { nil }
 }
 
-/// What a variable is for, its names in code, where it is offered and whether others see it. Every change is one step.
+/// What a variable is called and for, its values and its names in code, and on a second page where it is offered. Every change is one step.
 final class DetailsPanel: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
-  private var now: Modes.Details
-  init(_ list: VariableList, _ v: Modes.Item, _ d: Modes.Details, library: Bool, uses: String) {
-    now = d; super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 10)); var y: CGFloat = 4; let w = bounds.width - 24
-    func add(_ x: NSView, _ h: CGFloat, _ gap: CGFloat = 6, dx: CGFloat = 0) { x.frame = NSRect(x: 12 + dx, y: y, width: w - dx, height: h); addSubview(x); y += h + gap }
-    func head(_ s: String) { y += 6; add(label(s, 11, UI.ink, .semibold), 16, 4) }
-    let u = label(uses, 12, UI.dim); u.lineBreakMode = .byWordWrapping; u.maximumNumberOfLines = 4; u.preferredMaxLayoutWidth = w; add(u, ceil(u.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 200)).height), 4)
-    let go = Button("Show Layers", icon: "viewfinder", .secondary, help: "Select the layers that use it") { [weak list] in Popup.current?.close(); list?.showUses([v.id], v.name) }; add(go, 28); go.frame.size.width = 118
-    if library { let n = label("From a library. These can only be changed there.", 12, UI.dim); add(n, 16) }
-    if !library || !d.code.isEmpty { head("Name in code")
-      for p in Modes.platforms where !library || d.code[p.code] != nil { let f = Field("", numeric: false, help: "What it is called on \(p.title)"), t = label(p.title, 12, UI.dim); t.frame = NSRect(x: 12, y: y + 6, width: 60, height: 16); addSubview(t); f.placeholder = "Same as its name"; f.value = d.code[p.code] ?? ""; f.isEnabled = !library
-        f.commit = { [weak list] s in list?.act { try $0.code(v.id, p.code, s) } }; add(f, 28, 6, dx: 64) } }
-    let places = Modes.places(for: v.kind); if !places.isEmpty { head("Offered for")
-      var rows: [(Toggle, String)] = []; let all = Toggle("Everything", isOn: d.isEverywhere, help: "Offer it wherever its kind fits"); all.isEnabled = !library; add(all, 24, 2)
-      func paint() { all.isOn = now.isEverywhere; for (t, c) in rows { let up = places.first { $0.code == c }?.within; t.isOn = now.isEverywhere || now.scopes.contains(c) || up.map(now.scopes.contains) ?? false } }
-      let store: () -> Void = { [weak self, weak list] in guard let self else { return }; let l = self.now.scopes; list?.act { try $0.offer([v.id], in: l) }; paint() }
-      all.changed = { [weak self] on in self?.now.scopes = on ? [Modes.everywhere] : []; store() }
-      for p in places { let t = Toggle(p.title, isOn: false); t.isEnabled = !library; rows.append((t, p.code)); add(t, 24, 2, dx: p.within == nil ? 0 : 16)
-        t.changed = { [weak self] on in guard let self else { return }; var s = Set(self.now.isEverywhere ? places.filter { $0.within == nil }.map(\.code) : self.now.scopes); let kids = places.filter { $0.within == p.code }.map(\.code)
-          if on { s.insert(p.code); s.subtract(kids) } else { s.remove(p.code); if let up = p.within, s.remove(up) != nil { s.formUnion(places.filter { $0.within == up && $0.code != p.code }.map(\.code)) } }
-          if let up = p.within, case let k = places.filter({ $0.within == up }).map(\.code), s.isSuperset(of: k) { s.subtract(k); s.insert(up) }; let tops = places.filter { $0.within == nil }.map(\.code); self.now.scopes = s.isSuperset(of: tops) ? [Modes.everywhere] : places.map(\.code).filter(s.contains); store() } }
-      paint() }
-    head("Sharing"); let h = Toggle("Hide when this file is shared as a library", isOn: d.hidden); h.isEnabled = !library; h.changed = { [weak list] on in list?.act { try $0.hide([v.id], on) } }; add(h, 24, 10); frame.size.height = y }
+  private var now: Modes.Details, name: String, note: String; private weak var list: VariableList?; private let item: Modes.Item, set: Modes.Group; private var page = 0, codes: [String]; private let body = NSStackView(); private var tabs: Segmented!
+  private static let wide: CGFloat = 280, field: CGFloat = 160
+  init(_ l: VariableList, _ v: Modes.Item, _ d: Modes.Details, _ g: Modes.Group) {
+    list = l; now = d; item = v; set = g; name = v.name; note = v.note; codes = Modes.platforms.map(\.code).filter { d.code[$0] != nil }; super.init(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 10)); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Edit variable")
+    let places = !Modes.places(for: v.kind).isEmpty; tabs = Segmented(places ? [.init("Details"), .init("Scope")] : [.init("Details")], index: 0, help: "Edit variable"); tabs.tabs = true; tabs.pick = { [weak self] in self?.page = $0; self?.fill() }; tabs.frame = NSRect(x: 8, y: 8, width: tabs.intrinsicContentSize.width, height: 24); addSubview(tabs)
+    let x = Button("", icon: "xmark", .ghost, help: "Close (Esc)") { Popup.current?.close() }; x.frame = NSRect(x: Self.wide - 32, y: 8, width: 24, height: 24); addSubview(x)
+    body.orientation = .vertical; body.alignment = .centerX; body.spacing = 8; body.translatesAutoresizingMaskIntoConstraints = false; addSubview(body); NSLayoutConstraint.activate([body.leadingAnchor.constraint(equalTo: leadingAnchor), body.topAnchor.constraint(equalTo: topAnchor, constant: 52), body.widthAnchor.constraint(equalToConstant: Self.wide)]); fill() }
   required init?(coder: NSCoder) { nil }
+  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 1, y: 39, width: bounds.width - 2, height: 1).fill() }
+  private func fill() {
+    body.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    for v in page == 0 ? details() : scope() { body.addArrangedSubview(v); v.widthAnchor.constraint(equalToConstant: Self.wide - (v is SideLine ? 2 : 32)).isActive = true }
+    let h = 52 + body.fittingSize.height + 16; guard h != frame.height else { return }; setFrameSize(NSSize(width: Self.wide, height: h)); if window != nil { Popup.current?.resize(NSSize(width: Self.wide, height: h)) } }
+  private func row(_ n: String, _ v: NSView, _ end: NSView? = nil) -> Setting { Setting(n, v, wide: end == nil ? Self.field : Self.field - 28, end: end) }
+  private func details() -> [NSView] {
+    let own = !set.library, n = Field("", numeric: false, help: "Name. A / puts it in a group"), d = Field("", numeric: false, help: "What it is for"); n.value = name; d.value = note; d.placeholder = "How to use this variable"; for f in [n, d] { f.isEnabled = own }
+    let id = item.id; n.commit = { [weak self] t in guard let self, !t.isEmpty else { return }; name = t; list?.act { try $0.rename([id: t]) } }; d.commit = { [weak self] t in self?.note = t; self?.list?.act { try $0.describe(id, t) } }
+    var out: [NSView] = [row("Name", n), row("Description", d), SideLine(), Setting.head(set.modes.count == 1 ? "Value" : "Values")]
+    for (k, m) in set.modes.enumerated() where item.values.indices.contains(k) { out.append(row(set.modes.count == 1 && m.name == "Mode 1" ? "Value" : m.name, value(k, m.id))) }
+    out.append(SideLine()); let left = Modes.platforms.filter { !codes.contains($0.code) }; var place: Button!
+    place = Button("", icon: "plus", .ghost, help: "Add code syntax") { [weak self] in MenuList.show(left.map { p in MenuEntry(p.title) { [weak self] in self?.codes.append(p.code); self?.fill() } }, from: place.bounds, in: place) }; place.isEnabled = own && !left.isEmpty
+    let t = label("Code syntax", 11, codes.isEmpty ? UI.dim : UI.ink, .semibold), head = NSStackView(views: [t, NSView(), place]); head.distribution = .fill; out.append(head)
+    for p in Modes.platforms where codes.contains(p.code) { let f = Field("", numeric: false, help: "What it is called on \(p.title)"); f.placeholder = "Same as its name"; f.value = now.code[p.code] ?? ""; f.isEnabled = own; f.commit = { [weak self] s in self?.now.code[p.code] = s.isEmpty ? nil : s; self?.list?.act { try $0.code(id, p.code, s) } }
+      let less = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in guard let self else { return }; codes.removeAll { $0 == p.code }; if now.code[p.code] != nil { now.code[p.code] = nil; list?.act { try $0.code(id, p.code, "") } }; fill() }; less.isEnabled = own; out.append(row(p.title, f, less)) }
+    let h = Toggle("Hide from publishing", isOn: now.hidden); h.isEnabled = own; h.changed = { [weak self] on in self?.now.hidden = on; self?.list?.act { try $0.hide([id], on) } }; return out + [SideLine(), h] }
+  /// The value in one mode, with what its kind needs to change it.
+  private func value(_ k: Int, _ mode: GUID) -> NSView {
+    guard let list else { return NSView() }; let id = item.id, v = item.values[k] ?? Modes.start(item.kind); func put(_ x: Modes.Value) { list.put(x, id, mode) }
+    switch v {
+    case .color(let c): let f = ColorField(); f.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); f.alpha.value = Field.text((Double(c[3]) * 100).rounded())
+      func parts(_ x: NSColor) -> [CGFloat] { let q = x.usingColorSpace(.sRGB) ?? x; return [q.redComponent, q.greenComponent, q.blueComponent] }
+      f.pick = { [weak f] x in put(.color(parts(x) + [f?.full.alphaComponent ?? 1])) }; f.commit = { x in put(.color(parts(x) + [x.alphaComponent])) }; f.alpha.commit = { [weak f] _ in if let x = f?.full { put(.color(parts(x) + [x.alphaComponent])) } }; f.swatch.tapped = { [weak self, weak list] _ in Popup.current?.close(); if let i = list?.table.rows.firstIndex(where: { $0.item?.id == id }) { list?.edit(i, k, swatch: true) }; _ = self }; return f
+    case .number(let d): let f = Field("", help: "Value"); f.value = VariableList.number(d); f.commit = { if let x = Double($0) { put(.number(x)) } }; f.scrubbed = { put(.number($0)) }; return f
+    case .text(let s): let f = Field("", numeric: false, help: "Value"); f.value = s; f.commit = { put(.text($0)) }; return f
+    case .bool(let b): let s = Segmented([.init("False"), .init("True")], index: b ? 1 : 0, help: "Value"); s.pick = { put(.bool($0 == 1)) }; return s
+    case .link, .formula: let b = Button(list.text(v), .secondary, help: "Choose another variable") { [weak list] in Popup.current?.close(); if let i = list?.table.rows.firstIndex(where: { $0.item?.id == id }) { list?.edit(i, k) } }; b.setContentCompressionResistancePriority(.init(1), for: .horizontal); return b } }
+  private func scope() -> [NSView] {
+    let places = Modes.places(for: item.kind), own = !set.library, id = item.id; var rows: [(Toggle, String)] = []; let all = Toggle("Show in all supported properties", isOn: now.isEverywhere); all.isEnabled = own; var out: [NSView] = [all, SideLine()]
+    let paint: () -> Void = { [weak self, weak all] in guard let self else { return }; all?.isOn = now.isEverywhere; for (t, c) in rows { let up = places.first { $0.code == c }?.within; t.isOn = self.now.isEverywhere || self.now.scopes.contains(c) || up.map(self.now.scopes.contains) ?? false } }
+    let store: () -> Void = { [weak self] in guard let self else { return }; let l = now.scopes; list?.act { try $0.offer([id], in: l) }; paint() }
+    all.changed = { [weak self] on in self?.now.scopes = on ? [Modes.everywhere] : []; store() }
+    for p in places { let t = Toggle(p.title, isOn: false); t.isEnabled = own; rows.append((t, p.code)); if p.within == nil { out.append(t) } else { let gap = NSView(); gap.widthAnchor.constraint(equalToConstant: 16).isActive = true; let s = NSStackView(views: [gap, t]); s.spacing = 8; s.distribution = .fill; out.append(s) }
+      t.changed = { [weak self] on in guard let self else { return }; var s = Set(self.now.isEverywhere ? places.filter { $0.within == nil }.map(\.code) : self.now.scopes); let kids = places.filter { $0.within == p.code }.map(\.code)
+        if on { s.insert(p.code); s.subtract(kids) } else { s.remove(p.code); if let up = p.within, s.remove(up) != nil { s.formUnion(places.filter { $0.within == up && $0.code != p.code }.map(\.code)) } }
+        if let up = p.within, case let k = places.filter({ $0.within == up }).map(\.code), s.isSuperset(of: k) { s.subtract(k); s.insert(up) }; let tops = places.filter { $0.within == nil }.map(\.code); self.now.scopes = s.isSuperset(of: tops) ? [Modes.everywhere] : places.map(\.code).filter(s.contains); store() } }
+    paint(); return out }
 }
 
 /// Which set layers should follow instead, what goes with what, and the button that does it.
@@ -140,10 +163,10 @@ final class SwapPanel: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
   private let list: VariableList, e: Engine, from: Modes.Group, groups: [Modes.Group], first: GUID?; private var found: [(set: GUID, match: VariableSwap.Match)] = [], busy = false
-  private let pick = Dropdown(help: "Collection to follow instead"), scope = Segmented([.init("Whole File"), .init("This Page")], index: 0, help: "Which layers"), note = label("Looking for collections with the same names…", 12, UI.dim); private var run: Button!, look: Button!
+  private let pick = Dropdown(help: "Collection to follow instead"), scope = Segmented([.init("Whole File"), .init("This Page")], index: 0, help: "Which layers"), note = label("Looking for collections with the same names…", 11, UI.dim); private var run: Button!, look: Button!
   init(_ l: VariableList, _ e: Engine, _ g: Modes.Group, _ all: [Modes.Group], _ to: GUID? = nil) {
     list = l; self.e = e; from = g; groups = all; first = to; super.init(frame: NSRect(x: 0, y: 0, width: 320, height: 226)); let w: CGFloat = 296
-    let t = label("Layers that follow “\(g.name)”\(g.library ? " from a library" : "") will follow", 12, UI.dim); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 3; t.preferredMaxLayoutWidth = w; t.toolTip = g.home; let tall = min(48, ceil(t.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 200)).height)), d = max(0, tall - 16); t.frame = NSRect(x: 12, y: 2, width: w, height: tall); frame.size.height += d; pick.frame = NSRect(x: 12, y: 24 + d, width: w, height: 28); scope.frame = NSRect(x: 12, y: 60 + d, width: w, height: 28)
+    let t = label("Layers that follow “\(g.name)”\(g.library ? " from a library" : "") will follow", 11, UI.dim); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 3; t.preferredMaxLayoutWidth = w; t.toolTip = g.home; let tall = min(48, ceil(t.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 200)).height)), d = max(0, tall - 16); t.frame = NSRect(x: 12, y: 2, width: w, height: tall); frame.size.height += d; pick.frame = NSRect(x: 12, y: 24 + d, width: w, height: 28); scope.frame = NSRect(x: 12, y: 60 + d, width: w, height: 28)
     note.frame = NSRect(x: 12, y: 98 + d, width: w, height: 80); note.maximumNumberOfLines = 5; note.lineBreakMode = .byWordWrapping; note.preferredMaxLayoutWidth = w
     run = Button("Use It Instead", .primary, help: "Change the layers, as one step") { [weak self] in self?.start() }; run.frame = NSRect(x: 12 + 96 + 8, y: 186 + d, width: w - 104, height: 28); run.isEnabled = false
     look = Button("Compare", .secondary, help: "See both values of every variable") { [weak self] in guard let self, self.found.indices.contains(self.pick.index) else { return }; let l = self.list, a = self.from.id, b = self.found[self.pick.index].set; Popup.current?.close(); l.compare(a, b) }; look.frame = NSRect(x: 12, y: 186 + d, width: 96, height: 28); look.isEnabled = false; addSubview(look); pick.isEnabled = false; for v in [t, pick, scope, note, run] as [NSView] { addSubview(v) }; pick.pick = { [weak self] _ in self?.tell() }
@@ -181,7 +204,7 @@ final class VariableTies {
   func fill(_ l: [Node]) {
     guard let e = board.editor.engine, let n = l.first, l.count <= 200, !list.isEmpty, n.p.type != "CANVAS" else { return }; let texts = l.allSatisfy { $0.p.type == "TEXT" }, now = e.sync { l.prefix(20).map(e.scene.bindings) }; var out: [NSView] = []
     for r in Self.rows where !r.text || texts { let kinds = Bound.kinds(r.codes), fit = list.filter { t in kinds.contains(t.kind) && (r.use.map(t.uses.contains) ?? true) }, tied = now.map { $0[r.codes[0]] }, same = tied.allSatisfy { $0 == tied[0] }; guard tied.contains(where: { $0 != nil }) || fit.contains(where: { $0.kind == .bool || $0.kind == .text }) else { continue }
-      let name = label(r.title, 12, UI.dim), of = tied[0].flatMap { t in list.first { $0.id == t } }, shown = !same ? "Mixed" : tied[0] == nil ? "None" : Modes.brief(of?.name ?? "Missing variable"); weak var place: Button?
+      let name = label(r.title, 11, UI.dim), of = tied[0].flatMap { t in list.first { $0.id == t } }, shown = !same ? "Mixed" : tied[0] == nil ? "None" : Modes.brief(of?.name ?? "Missing variable"); weak var place: Button?
       let b = Button(shown, icon: tied[0] == nil && same ? nil : "link", .secondary, help: tied[0] == nil ? "Let a variable decide this" : "Follows \(of?.name ?? "a variable that is missing")") { [weak self] in guard let self, let b = place else { return }; var m = [MenuEntry("None", checked: same && tied[0] == nil) { [weak self] in self?.bind(l, r.codes, nil) }, .separator], last = ""
         for t in fit.filter({ !$0.library }) + fit.filter(\.library) { let h = t.set + (t.library ? ", from a library" : ""); if h != last { m.append(.header(h)); last = h }; m.append(MenuEntry(t.name, shortcut: String(t.text.prefix(20)), checked: same && t.id == tied[0]) { [weak self] in self?.bind(l, r.codes, t.id) }) }; MenuList.show(m, from: b.bounds, in: b, search: m.count > 12) }
       place = b; b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); let s = NSStackView(views: [name, NSView(), b]); s.spacing = 8; out.append(s) }

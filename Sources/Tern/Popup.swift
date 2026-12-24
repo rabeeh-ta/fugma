@@ -50,6 +50,8 @@ final class Popup: NSPanel {
     guard var h = host else { return screen }; while let up = h.parent { h = up }
     var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48; let q = r.intersection(screen); return q.isEmpty ? r : q
   }
+  /// Another size with the upper left corner where it is.
+  func resize(_ z: NSSize) { setFrame(NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - z.height), size: z), display: false); setFrame(NSRect(origin: inside(frame.origin), size: z), display: true); invalidateShadow() }
   func inside(_ o: NSPoint) -> NSPoint { let r = room; return NSPoint(x: max(r.minX, min(o.x, r.maxX - frame.width)), y: min(r.maxY - frame.height, max(o.y, r.minY))) }
   private func place(_ whole: NSSize, _ side: Side) {
     let r = room; var o: NSPoint, size = whole; let menu = contentView?.subviews.first as? MenuList

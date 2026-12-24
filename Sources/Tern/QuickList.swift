@@ -3,7 +3,7 @@ import AppKit
 /// One line of a QuickList. Made only when it is about to be drawn, so a list can be very long.
 struct QuickRow {
   enum Kind: UInt8 { case item, header, divider }
-  var title = "", detail = "", icon: String?, swatch: NSColor?, checked = false, dim = false
+  var title = "", detail = "", icon: String?, swatch: NSColor?, checked = false, dim = false, blue = false, strong = false, inset: CGFloat = 0
   /// Words to mark in the title.
   var words: [String] = []
   /// Shown at the left on a light card. `card` keeps the space while the picture is on its way.
@@ -69,16 +69,16 @@ final class QuickList: NSView {
     let range = rows(in: dirty); showing(rows(in: visibleRect.insetBy(dx: 0, dy: -200)))
     for i in range {
       let q = rect(i), r = make(i)
-      if kinds[i] == .divider { UI.line.setFill(); NSRect(x: 12, y: q.midY.rounded(.down), width: q.width - 24, height: 1).fill(); continue }
+      if kinds[i] == .divider { UI.line.setFill(); NSRect(x: plain ? 0 : 12, y: q.midY.rounded(.down), width: q.width - (plain ? 0 : 24), height: 1).fill(); continue }
       if kinds[i] == .header {
         let d = NSAttributedString(string: r.detail, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]), w = ceil(d.size().width)
         NSAttributedString(string: r.title, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.ink, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: q.maxY - 20, width: q.width - 40 - w, height: 15))
         d.draw(at: NSPoint(x: q.width - 14 - w, y: q.maxY - 20)); continue }
       if isTile(i) { tile(i, r, q, cut); continue }
       let body = plain ? NSRect(x: 8, y: q.midY - 12, width: q.width - 12, height: 24) : q.insetBy(dx: 8, dy: 0)
-      if plain { if i == hot || r.checked { (r.checked ? UI.raised : UI.raised.withAlphaComponent(0.6)).setFill(); NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius).fill() }; if i == hot, window?.firstResponder === self { UI.brand.setStroke(); NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() } }
+      if plain { if i == hot || r.checked { (r.checked ? r.blue ? UI.tint : UI.raised : UI.raised.withAlphaComponent(0.6)).setFill(); NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius).fill() }; if i == hot, window?.firstResponder === self { UI.brand.setStroke(); NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() } }
       else if i == hot { let b = NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius); UI.raised.setFill(); b.fill(); if window?.firstResponder === self { UI.brand.setStroke(); NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() } } else if r.checked { UI.raised.setFill(); NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius).fill() }
-      var x: CGFloat = 16, right = q.width - 16
+      var x: CGFloat = 16 + r.inset, right = q.width - 16
       if r.card {
         let s = q.height - 10, c = NSRect(x: 12, y: q.minY + 5, width: s, height: s), p = NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6)
         UI.c(230, 230, 230).setFill(); p.fill()
@@ -90,7 +90,7 @@ final class QuickList: NSView {
       } else if let n = r.icon { UI.symbol(n, 11, r.checked ? UI.accent : UI.dim)?.paint(in: NSRect(x: 12, y: q.minY, width: 16, height: q.height)); x = 34 }
       let ink = r.dim ? UI.dim : UI.ink, mine = i == hot ? tool?(i) : nil, said = copied == i ? "Copied" : mine != nil && !below(i) ? "" : r.detail
       if let mine { UI.symbol(mine, 11, UI.dim)?.paint(in: NSRect(x: q.maxX - 34, y: q.minY, width: 22, height: q.height)); right -= 24 }
-      let t = NSMutableAttributedString(string: r.title.prefix(300).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: UI.font(11, r.checked && !plain ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut])
+      let t = NSMutableAttributedString(string: r.title.prefix(300).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: UI.font(11, r.strong ? .semibold : r.checked && !plain ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut])
       if !r.words.isEmpty { let s = t.string as NSString; for w in r.words { let f = s.range(of: w, options: [.caseInsensitive]); if f.location != NSNotFound { t.addAttributes([.foregroundColor: UI.accent, .font: UI.font(11, .semibold)], range: f) } } }
       let d = NSAttributedString(string: said, attributes: [.font: UI.font(11), .foregroundColor: copied == i ? UI.accent : UI.dim, .paragraphStyle: cut])
       if !said.isEmpty, below(i) { t.draw(in: NSRect(x: x, y: q.midY - 16, width: right - x, height: 16)); d.draw(in: NSRect(x: x, y: q.midY + 1, width: right - x, height: 15)); continue }
