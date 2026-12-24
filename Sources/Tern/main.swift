@@ -65,7 +65,7 @@ final class FileCard: Control {
   override var acceptsFirstResponder: Bool { true }
   var name: String { url.deletingPathExtension().lastPathComponent }
   override func draw(_ r: NSRect) {
-    let whole = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 13, yRadius: 13), top = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - 52); UI.panel.setFill(); whole.fill()
+    let whole = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 13, yRadius: 13), top = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - 52); (pressed ? UI.raised : UI.panel).setFill(); whole.fill()
     NSGraphicsContext.saveGraphicsState(); whole.addClip(); UI.raised.setFill(); top.fill()
     if let im = picture, im.size.width > 0, im.size.height > 0 { NSBezierPath(rect: top).addClip(); let k = max(top.width / im.size.width, top.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
       im.draw(in: NSRect(x: top.midX - s.width / 2, y: top.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue]) }
@@ -73,8 +73,7 @@ final class FileCard: Control {
     let on = window?.firstResponder === self; (on ? UI.brand : hovering ? UI.lineHover : UI.line).setStroke(); whole.lineWidth = on ? 2 : 1; whole.stroke()
     let q = NSRect(x: 16, y: top.maxY + 18, width: 16, height: 16); UI.brand.setFill(); NSBezierPath(roundedRect: q, xRadius: 3, yRadius: 3).fill(); UI.symbol("pencil.tip", 9, UI.onAccent)?.paint(in: q)
     write(name, UI.font(11, .medium), UI.ink, in: NSRect(x: 42, y: top.maxY + 9, width: bounds.width - 58, height: 17)); write(detail, UI.font(11), UI.dim, in: NSRect(x: 42, y: top.maxY + 26, width: bounds.width - 58, height: 17)) }
-  override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { run() } }
-  override func mouseDown(with e: NSEvent) {}
+  override func mouseDown(with e: NSEvent) { settle(); if press(in: bounds, { pressed = $0 }) { run() } }
   override func rightMouseDown(with e: NSEvent) { Tooltip.hide(); ContextMenu.show(entries, at: e, in: self) }
   private var entries: [MenuEntry] {
     var l = [MenuEntry("Open", icon: "folder", run: run)]

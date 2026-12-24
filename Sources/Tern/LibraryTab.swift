@@ -84,7 +84,7 @@ final class SwatchGrid: NSView {
   private func at(_ e: NSEvent) -> (Int, Int)? { let p = convert(e.locationInWindow, from: nil); guard let i = tops.lastIndex(where: { $0 <= p.y }) else { return nil }; return parts[i].1.indices.first { rect(i, $0).insetBy(dx: -3, dy: -3).contains(p) }.map { (i, $0) } }
   override func draw(_ r: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail
-    if parts.isEmpty { NSAttributedString(string: empty, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: 12, width: bounds.width - 28, height: 16)); return }
+    if parts.isEmpty { NSAttributedString(string: empty, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]).draw(in: NSRect(x: 14, y: 12, width: bounds.width - 28, height: 64)); return }
     for i in parts.indices { let end = i + 1 < tops.count ? tops[i + 1] : tall; guard end > r.minY, tops[i] < r.maxY else { continue }
       NSAttributedString(string: parts[i].0, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: tops[i] + 6, width: bounds.width - 28, height: 15))
       for (k, x) in parts[i].1.enumerated() { let q = rect(i, k); guard q.insetBy(dx: -3, dy: -3).intersects(r) else { continue }; let p = NSBezierPath(roundedRect: q, xRadius: 3, yRadius: 3)

@@ -63,6 +63,10 @@ final class LinkArrows: NSView {
     c.translateBy(x: 0, y: 48); c.scaleBy(x: 2, y: -2); NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }; NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
     a.performAsCurrentDrawingAppearance { UI.brand.setFill(); NSBezierPath(roundedRect: CGRect(origin: .zero, size: size), xRadius: UI.radius, yRadius: UI.radius).fill(); t.draw(in: NSRect(x: 8, y: 5, width: w + 1, height: 15)); UI.symbol("play", 9, UI.onAccent)?.paint(in: NSRect(x: w + 8, y: 0, width: 24, height: 24)) }
     let i = c.makeImage(); tileImages[k] = i; return i }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+  override func mouseMoved(with e: NSEvent) { let p = at(e); for t in tiles { let o: Float = t.screen >= 0 && t.layer.frame.contains(p) ? 0.85 : 1; if t.layer.opacity != o { t.layer.opacity = o } } }
+  override func mouseEntered(with e: NSEvent) {}
+  override func mouseExited(with e: NSEvent) { for t in tiles { t.layer.opacity = 1 } }
   private func flow(at p: CGPoint) -> Int? { tiles.first { $0.screen >= 0 && !$0.layer.isHidden && $0.layer.frame.contains(p) }?.screen }
   private func image(_ name: String, _ strong: Bool) -> CGImage? {
     let k = name + (strong ? "!" : ""); if let i = images[k] { return i }; let z = 32, a = ground; guard let c = CGContext(data: nil, width: z, height: z, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }

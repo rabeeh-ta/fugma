@@ -119,7 +119,7 @@ final class VariableList: NSView {
     start0.arrangedSubviews.forEach { $0.removeFromSuperview() }; let lib = set?.library ?? false
     let art = NSImageView(); art.image = UI.symbol("tern.variable", 44, UI.faint); art.imageScaling = .scaleProportionallyUpOrDown; art.setAccessibilityElement(false); art.widthAnchor.constraint(equalToConstant: 72).isActive = true; art.heightAnchor.constraint(equalToConstant: 72).isActive = true
     let d = label(lib ? "This collection comes from a library and is empty." : "Create reusable numbers, text, and colors that can be used across your design and prototypes.", 11, UI.ink); d.maximumNumberOfLines = 3; d.lineBreakMode = .byWordWrapping; d.alignment = .center; d.preferredMaxLayoutWidth = 230
-    for v in [art, d] as [NSView] { start0.addArrangedSubview(v) }; if !lib { start0.addArrangedSubview(adder("Create variable")) } }
+    for v in [art, d] as [NSView] { start0.addArrangedSubview(v) }; if !lib { start0.addArrangedSubview(adder("Create variable")) }; if read, groups.isEmpty { start0.addArrangedSubview(Button("Open JSON…", .ghost, help: "Open design tokens as collections") { [weak self] in self?.bring(nil) }) } }
   /// Everything with the same group under one heading, groups in the order the file has them.
   private static func together(_ l: [Modes.Item]) -> [Modes.Item] {
     var at: [Substring: Int] = [:], out: [[Modes.Item]] = []

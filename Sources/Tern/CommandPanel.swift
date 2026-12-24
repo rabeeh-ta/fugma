@@ -146,6 +146,7 @@ extension Editor {
     // What has no button of its own on the screen.
     own("Layers Panel", "Panels", "", "pages file left") { [weak self] in self?.browser.lookFile() }; own("Assets Panel", "Panels", "", "components library left") { [weak self] in self?.browser.lookAssets() }; own("Styles Panel", "Panels", "", "colors text effects variables library left") { [weak self] in self?.browser.lookStyles() }
     own("Find a Layer…", "Panels", "", "search filter kind count layers") { [weak self] in self?.filterLayers() }; own("Find a Page…", "Panels", "", "search pages") { [weak self] in self?.browser.lookFile(); self?.pages.search() }
+    own("Open Variables from JSON…", "Variables", "", "import design tokens collection") { [weak self] in guard let self else { return }; if modes.list == nil { modes.variables() }; modes.list?.bring(nil) }
     own("Interactions on This Screen…", "Prototype", "", "links list prototype", on: linker.on && some) { [weak self] in self?.linker.listInside() }
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
     // Menus stay together, whoever adds to them.

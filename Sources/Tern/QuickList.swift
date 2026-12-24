@@ -65,7 +65,7 @@ final class QuickList: NSView {
 
   override func draw(_ dirty: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail
-    if kinds.isEmpty { NSAttributedString(string: empty, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: 12, width: bounds.width - 32, height: 16)); return }
+    if kinds.isEmpty { NSAttributedString(string: empty, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]).draw(in: NSRect(x: 16, y: 12, width: bounds.width - 32, height: 64)); return }
     let range = rows(in: dirty); showing(rows(in: visibleRect.insetBy(dx: 0, dy: -200)))
     for i in range {
       let q = rect(i), r = make(i)
