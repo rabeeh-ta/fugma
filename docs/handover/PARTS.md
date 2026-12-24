@@ -77,7 +77,7 @@ Code: `Paintwork`, `EffectKnobs`, `CornerPanel`, `SizePanel`, `ShapePanel`, `Rou
 | Width profile | a menu of its own in the Stroke section | a choice under "Look of the line", with names of ours | S |
 | Visible part of a line | ? not seen in the panel | From and To | ours only, if Figma has none |
 | Image fill | in the color picker: Fill, Fit, Crop, Tile, rotate; Exposure, Contrast, Saturation, Temperature, Tint, Highlights, Shadows | the same | same |
-| Start of cropping | double click on the image, "Crop image" in the panel, or the fill mode | only the fill mode | S |
+| Start of cropping | double click on the image, "Crop image" in the panel, or the fill mode | the fill mode; double click on an image that is already cropped | S |
 | End of cropping | Enter or a click beside it | Close the picker | S |
 | Cropping | handles cut an edge or corner, Option does both sides, Control changes the proportions; the faded part moves, outside a corner turns, the edge resizes | corners make the picture larger or smaller, the dot in the middle moves it | M |
 
