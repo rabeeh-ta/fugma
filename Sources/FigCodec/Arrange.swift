@@ -206,6 +206,10 @@ extension Scene {
   /// Rewrites one text layer. Groups around it are fitted again.
   public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
     try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
+  /// The same change to every text in the list. `f` says what to do with each; nil leaves one as it is.
+  public func changeTexts(_ l: [Node], _ f: (TextModel) -> TextChange?) throws -> Step {
+    var seen = Set<ObjectIdentifier>(); let up = l.compactMap(\.parent).filter { seen.insert(ObjectIdentifier($0)).inserted }
+    return try step { s in watch(up, s); for n in l { var m = try textModel(n); if let c = f(m) { note(n, s); try restyle(&m, nil, c); try write(n, m) } }; try refit(up, s) } }
   func watch(_ l: [Node], _ s: Step) {
     if s.flow == nil { s.flow = Reflow(self, s) }; l.forEach { s.flow!.look($0) }
     for n in l { var g: Node? = n; while let q = g, q.isGroup || q.isCombined, !s.snug.contains(ObjectIdentifier(q)) { if !q.isCombined, fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }

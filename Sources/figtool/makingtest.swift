@@ -82,6 +82,7 @@ func makingTest(_ dir: URL, _ design: URL?) throws {
   var undone: [Step] = []; for x in steps.reversed() { undone.append(s.revert(x, g.archive)) }; check("undone to the start", try now(g, p) == start && now(g) == start && !s.doc.hasChanges)
   for x in undone.reversed() { _ = s.revert(x, g.archive) }; check("done again", try now(g) == last); try same("after doing all again"); g.stop()
   try hugging(dir, check)
+  try crowded(dir, check)
   try many(dir, check)
   if let design { try makingIn(design, v, check) }
   print(ok, "passed,", bad, "failed")
@@ -123,7 +124,26 @@ private func hugging(_ dir: URL, _ check: (String, Bool) -> Void) throws {
   try each("a wider part", { try s.change([(icon, [.resize(CGSize(width: 30, height: 16))])]) }) { a, b, by, up, _ in like(by, 14) && like(up, by) && moved(a, b, [by, by, by, by, 0, 0]) }
   try each("a wider gap", { try s.change([(button, [.flow(.gap(12))])]) }) { a, b, by, up, _ in like(by, 8) && moved(a, b, [by, by, by, by, 0, 0]) }
   try each("a fixed size", { try s.change([(plate, [.resize(CGSize(width: 160, height: 40))])]) }) { a, b, _, _, by in by == 60 && moved(a, b, [0, 0, 0, 0, 60, 60]) }
+  func back(_ n: Node) throws -> Step { try s.reset(n, s.differences(n)) }
   try each("words in a fixed size", { try say(word, "Fixed as before") }) { a, b, _, _, by in by == 0 && moved(a, b, [0, 0, 0, 0, 0, 0]) }
+  // The words of the property, and then taking back everything that differs.
+  let label2 = s.properties(near.0.same).first { $0.name == "Label" }!.id
+  try each("a longer property", { try s.setProperty(near.0.same, label2, .text("Send all of it right now")) }) { a, b, _, _, _ in b[0] > a[0] + 20 && b.dropFirst().elementsEqual(a.dropFirst()) }
+  try each("taken back", { try back(near.0.same) }) { _, b, _, _, _ in like(b[0], wide(button)) }
+  try each("own words taken back", { try back(near.0.own) }) { _, b, _, _, _ in like(b[1], wide(button)) }
+}
+/// One change to several texts, on the page and in an auto layout frame.
+private func crowded(_ dir: URL, _ check: (String, Bool) -> Void) throws {
+  let u = dir.appendingPathComponent("crowd.fig"), v = dir.appendingPathComponent("crowd-out.fig"); defer { for x in [u, v] { try? FileManager.default.removeItem(at: x) } }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); s.shown = p; defer { g.stop() }
+  func text(_ t: String, _ z: CGFloat, _ n: Node) throws -> Node { var m = TextModel(); m.base.size = z; m.autoSize = 1; m.replace(0..<0, with: t, style: 0); return try s.createText(m, in: n, at: CGPoint(x: 10, y: z * 4)) }
+  let row = try s.create("FRAME", name: "Row", in: p, frame: CGRect(x: 0, y: 200, width: 200, height: 60)), a = try text("One", 12, p), b = try text("Two", 20, row), c = try text("Three", 30, row)
+  _ = try s.change([(row, [.flow(.direction(1))])]); _ = try s.change([(row, [.flow(.size(0, .hug)), .flow(.size(1, .hug))])]); let l = [a, b, c], wide = row.p.size!.width
+  func sizes(_ s: Scene) throws -> [CGFloat] { try l.map { try s.textModel(try s.lookUp(s.id($0))!.node).base.size } }
+  let x = try s.changeTexts(l) { _ in .size(40) }; check("several texts: the size", try sizes(s) == [40, 40, 40]); check("several texts: the frame follows", row.p.size!.width > wide + 20 && Solver.agrees(row))
+  try s.export(from: g.archive, to: v); let e = try Engine(v); check("several texts: after export", try sizes(e.scene) == [40, 40, 40]); e.stop()
+  let back = s.revert(x, g.archive); check("several texts: undone at once", try sizes(s) == [12, 20, 30] && row.p.size!.width == wide); _ = s.revert(back, g.archive); check("several texts: done again", try sizes(s) == [40, 40, 40])
+  _ = try s.changeTexts(l) { $0.text == "Two" ? nil : .alignH(1) }; check("several texts: one left out", try l.map { try s.textModel($0).alignH } == [1, 0, 1])
 }
 private func zip3(_ a: [CGFloat], _ b: [CGFloat]) -> [CGFloat] { a.indices.map { a[$0] - b[$0] } }
 

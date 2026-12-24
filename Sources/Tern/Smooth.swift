@@ -60,7 +60,7 @@ extension Editor {
   }
   /// Puts the keyboard back on the control in that place after the controls were made anew.
   func focus(_ way: [Int]?, in top: NSView) {
-    guard let way, !way.isEmpty else { return }; var v = top
+    guard let way, !way.isEmpty else { return }; var v = top; window.contentView?.layoutSubtreeIfNeeded()     // a field without a place yet would scroll the panel away
     for i in way { guard v.subviews.indices.contains(i) else { break }; v = v.subviews[i] }
     if v !== top, v.acceptsFirstResponder, !v.isHiddenOrHasHiddenAncestor { window.makeFirstResponder(v) } else { window.makeFirstResponder(canvas) }
   }

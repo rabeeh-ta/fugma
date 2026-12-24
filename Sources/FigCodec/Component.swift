@@ -102,8 +102,10 @@ extension Scene {
 
   // MARK: Changing
   private func hostStep(_ n: Node, _ f: (Step, Node) throws -> Void) throws -> Step {
-    let (host, _) = try home(n); return try step { s in note(n, s); note(host, s); hold(host, s); try f(s, host); try renew(host) } }
-  /// Sets one property. Text is arranged again; sizes around it stay as they are.
+    let (host, _) = try home(n), l = [host, host.parent].compactMap { $0 }
+    // A copy as large as its contents gets their new size, and what is around it follows.
+    return try step { s in watch(l, s); note(n, s); note(host, s); hold(host, s); try f(s, host); try renew(host); try refit(l, s) } }
+  /// Sets one property. Text is arranged again, and the copy grows or shrinks with it.
   public func setProperty(_ n: Node, _ id: GUID, _ v: Value) throws -> Step {
     try hostStep(n) { s, host in
       let layers = below(n)

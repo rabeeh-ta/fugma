@@ -359,6 +359,7 @@ final class Field: Control, NSTextFieldDelegate {
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
     if s == #selector(cancelOperation(_:)) { begin(); cancelled = true; leave(); return true }
     if s == #selector(insertNewline(_:)) { begin(); leave(); return true }
+    if s == #selector(insertTab(_:)) || s == #selector(insertBacktab(_:)) { window?.leave(input, s == #selector(insertTab(_:)) ? 1 : -1); return true }
     if s == #selector(insertTabIgnoringFieldEditor(_:)) { window?.walk(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }
     if options != nil, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 125, e.modifierFlags.contains(.option) { show(); return true }
     guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), let v = Self.evaluate(t.string) else { return false }

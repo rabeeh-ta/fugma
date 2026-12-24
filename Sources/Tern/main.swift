@@ -270,7 +270,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       if ctrl { switch e.keyCode { case 4: distribute(across: true); return true; case 9: distribute(across: false); return true; default: return false } }
       if let (h, v) = [0: (0, -1), 4: (1, -1), 2: (2, -1), 13: (-1, 0), 9: (-1, 1), 1: (-1, 2)][Int(e.keyCode)] { alignPicked(h, v); return true }
     }
+    if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "a", !picked.isEmpty { autoLayout(); return true }
     if !cmd, !alt, !shift, c == "k" { scaler.use(true); return true }
+    if cmd, !alt, !shift, let p = textPanel, p.key(c) { return true }
     guard let n else { return false }; if shapeKey(e) { return true }
     if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "h" || c == "v" { flip(c == "h"); return true }
     switch e.keyCode {
@@ -313,7 +315,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
   @objc func deleteLayer() { deletePicked() }
   @objc func zoomToSelection() { if let f = canvas.selectionFrame { canvas.fit(f) } }
-  @objc func duplicateLayer() { duplicatePicked(.zero) }
+  @objc func duplicateLayer() { duplicatePicked(besideScreens()) }
+  /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
+  private func besideScreens() -> CGPoint {
+    guard let p = canvas.page, !picked.isEmpty, picked.allSatisfy({ $0.parent === p && ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains($0.p.type ?? "") }) else { return .zero }
+    let own = picked.reduce(CGRect.null) { $0.union($1.pageFrame) }, gap: CGFloat = own.width < 200 ? 20 : 100, others = kids(p).map(\.pageFrame); var x = own.width + gap
+    while let hit = others.first(where: { $0.intersects(own.offsetBy(dx: x, dy: 0)) }) { x = hit.maxX - own.minX + gap }
+    return CGPoint(x: x.rounded(), y: 0) }
   /// Matches top-level layers and the screens directly inside them.
   func find(_ q: String) {
     let t = q.trimmingCharacters(in: .whitespaces)

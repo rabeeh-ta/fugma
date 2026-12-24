@@ -24,12 +24,13 @@ extension Scene {
   private func list(_ d: Data?) throws -> [Raw] { try items("PrototypeInteraction", d).map { let f = try fields("PrototypeInteraction", $0); return (f["id"], f) } }
   private func gone(_ r: Raw) -> Bool { r.f["isDeleted"].map { $0.first != 0 } ?? false }
   /// Adds what a copy changes: links are told apart by their id, and one can be taken away or lead somewhere else.
+  /// The copy's own ones come before the component's, as in Figma, so that a click does what the copy says.
   private func merge(_ base: inout [Raw], _ d: Data?, not other: Set<Data>) throws {
-    for r in try list(d) {
+    var at = 0; for r in try list(d) {
       if let k = base.firstIndex(where: { $0.id != nil && $0.id == r.id }) {
-        if gone(r) { base.remove(at: k); continue }
+        if gone(r) { base.remove(at: k); if k < at { at -= 1 }; continue }
         var f = base[k].f; for (n, v) in r.f { if n == "actions" { f[n] = try joined(f[n], v) } else { f[n] = v } }; base[k].f = f
-      } else if !gone(r), r.id.map({ !other.contains($0) }) ?? true, r.f["event"] != nil { base.append(r) } }
+      } else if !gone(r), r.id.map({ !other.contains($0) }) ?? true, r.f["event"] != nil { base.insert(r, at: at); at += 1 } }
   }
   /// Actions that only say what is different keep the rest.
   private func joined(_ a: Data?, _ b: Data) throws -> Data {

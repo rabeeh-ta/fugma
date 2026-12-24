@@ -219,7 +219,7 @@ extension Editor {
     panel { [self] in
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { helpers.panel(l); return }
-      scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+      showTexts(l); scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
       effects(l); showCombine(); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {

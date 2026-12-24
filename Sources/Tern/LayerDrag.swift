@@ -26,7 +26,7 @@ final class LayerDrag {
     guard let n = node(r) else { return }
     list.window?.makeFirstResponder(list)
     let shift = e.modifierFlags.contains(.shift), cmd = e.modifierFlags.contains(.command), was = list.selectedRowIndexes; var later: IndexSet?
-    if e.clickCount == 2 { list.selectRowIndexes([r], byExtendingSelection: false); editor.canvas.fit(n.pageFrame); return }
+    if e.clickCount == 2 { list.selectRowIndexes([r], byExtendingSelection: false); if !edit(n, r, at: list.convert(e.locationInWindow, from: nil)) { editor.canvas.fit(n.pageFrame) }; return }
     if shift, let a = anchor.map({ list.row(forItem: $0) }), a >= 0 { list.selectRowIndexes(IndexSet(integersIn: min(a, r)...max(a, r)), byExtendingSelection: false) }
     else if shift || cmd { var s = was; if s.contains(r) { s.remove(r) } else { s.insert(r) }; anchor = n; list.selectRowIndexes(s, byExtendingSelection: false) }
     else { anchor = n; if was.contains(r) { later = [r] } else { list.selectRowIndexes([r], byExtendingSelection: false) } }
@@ -48,6 +48,21 @@ final class LayerDrag {
       let h = list.row(at: p); if hover?.row != h { hover = (h, Date()) } else if let t = hover, Date().timeIntervalSince(t.since) > 0.7, h >= 0, let k = node(h), list.isExpandable(k), !list.isItemExpanded(k) { list.expandItem(k); hover = (h, Date()) }
     }
   }
+  private var naming: Field?, named: NSObjectProtocol?
+  /// Types a new name in the row itself, after a double-click on the name. On the picture before it, or where the name can't change, false.
+  private func edit(_ n: Node, _ r: Int, at p: NSPoint) -> Bool {
+    endNaming(); guard !n.insideInstance, let c = list.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = c.textField else { return false }
+    let from = c.convert(t.frame, to: list).minX; guard p.x >= from - 2 else { return false }
+    let f = Field(numeric: false, help: "Layer name"), row = list.rect(ofRow: r); f.value = n.p.name ?? ""; f.translatesAutoresizingMaskIntoConstraints = true
+    f.frame = NSRect(x: from - 6, y: row.midY - 13, width: list.bounds.width - from, height: 26); f.autoresizingMask = [.width]; list.addSubview(f); naming = f
+    f.commit = { [weak self] in self?.editor.rename(n, $0) }
+    guard let input = f.subviews.first(where: { ($0 as? NSTextField)?.isEditable == true }) as? NSTextField else { return true }
+    list.window?.makeFirstResponder(input); input.currentEditor()?.selectAll(nil)
+    // Afterwards, whatever ended it: Return, Escape or a click elsewhere.
+    named = NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: input, queue: nil) { [weak self, weak f] _ in DispatchQueue.main.async { if let self, self.naming === f { self.endNaming() } } }
+    return true
+  }
+  private func endNaming() { naming?.removeFromSuperview(); naming = nil; if let n = named { NotificationCenter.default.removeObserver(n) }; named = nil }
   private func scroll(_ p: NSPoint) {
     let v = list.visibleRect, edge: CGFloat = 24, d: CGFloat = p.y < v.minY + edge ? -10 : p.y > v.maxY - edge ? 10 : 0; guard d != 0, let c = list.enclosingScrollView?.contentView else { return }
     let y = min(max(c.bounds.minY + d, 0), max(list.frame.height - c.bounds.height, 0)); if y != c.bounds.minY { c.scroll(to: NSPoint(x: c.bounds.minX, y: y)); list.enclosingScrollView?.reflectScrolledClipView(c) }

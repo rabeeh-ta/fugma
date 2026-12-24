@@ -136,13 +136,11 @@ final class TextEditing: NSView, NSTextInputClient {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if window?.firstResponder === self, f.contains(.option), !f.contains(.command), !f.contains(.control) { keyDown(with: e); return true }     // accents
     if window?.firstResponder === self, f == [.command, .shift], shortcut(e) { return true }
     guard window?.firstResponder === self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return super.performKeyEquivalent(with: e) }
-    switch e.charactersIgnoringModifiers { case "a": selectAll(nil); case "b": bold(); case "u": toggle(1); default: return super.performKeyEquivalent(with: e) }
+    switch e.charactersIgnoringModifiers { case "a": selectAll(nil); case "b": bold(); case "i": bold(italic: true); case "u": toggle(1); default: return super.performKeyEquivalent(with: e) }
     return true
   }
-  private func bold() {
-    guard let s = model.looks(selection).first else { return }
-    let heavy = Fonts.styles(s.family).first { $0.name == s.style }.map { $0.weight >= 0.4 } ?? s.style.contains("Bold")
-    if let to = Fonts.nearest(s.family, to: heavy ? (s.style.contains("Italic") ? "Italic" : "Regular") : (s.style.contains("Italic") ? "Bold Italic" : "Bold"), of: s.family) { change(.font(s.family, to)) }
+  private func bold(italic: Bool = false) {
+    if let s = model.looks(selection).first, let to = Fonts.toggled(s, italic: italic) { change(.font(s.family, to)) }
   }
   override func selectAll(_ x: Any?) { from = 0; to = model.chars.count; moved() }
   /// The test driver has its own, so it never replaces what the user copied.
@@ -297,6 +295,11 @@ extension Editor {
   /// Milliseconds the last change held the main thread, for the test driver.
   static var cost = 0.0, wrote = 0.0
   func put(_ p: TextPanel) { textPanel = p; extra.insertArrangedSubview(p, at: 0); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
+  /// The same for several texts.
+  func showTexts(_ l: [Node]) {
+    canvas.textBox = nil; textPanel = nil
+    guard l.count <= 500, l.allSatisfy({ $0.p.type == "TEXT" }), let g = engine, let m = g.sync({ () -> [TextModel]? in guard l.allSatisfy({ g.scene.closed($0) == nil }) else { return nil }; return try? l.map(g.scene.textModel) }), !m.isEmpty else { return }
+    put(TextPanel(self, nil, m[0], crowd: Array(zip(l, m)))) }
   /// Shows the text settings of a layer. False if it is not a text layer, or one that can only be viewed.
   func showText(_ n: Node) -> Bool {
     canvas.textBox = nil; textPanel = nil
@@ -326,4 +329,17 @@ extension Editor {
     for k in path.dropFirst() { guard let next = kids(n).first(where: { $0.index == k }) else { return false }; n = next }
     canvas.selected = n; reveal(n); fill(n); canvas.fit(n.pageFrame.insetBy(dx: -80, dy: -80)); return true
   }
+}
+
+extension Fonts {
+  /// The style of the same family that is bold instead of not, or slanted instead of not, and otherwise alike. Nil if the family has none.
+  static func toggled(_ s: TextStyle, italic: Bool) -> String? {
+    let slanted = has(s, italic: true), heavy = has(s, italic: false)
+    let thick = italic ? heavy : !heavy, lean = italic ? !slanted : slanted, want: String
+    if italic { let bare = s.style.replacingOccurrences(of: "Italic", with: "").replacingOccurrences(of: "Oblique", with: "").trimmingCharacters(in: .whitespaces); want = lean ? (bare.isEmpty || bare == "Regular" ? "Italic" : bare + " Italic") : (bare.isEmpty ? "Regular" : bare) }
+    else { want = lean ? (thick ? "Bold Italic" : "Italic") : (thick ? "Bold" : "Regular") }
+    let to = nearest(s.family, to: want, of: s.family); if let to, italic, (to.contains("Italic") || to.contains("Oblique")) != lean { return nil }; return to == s.style ? nil : to }
+  /// Whether letters are slanted, or else whether they are bold.
+  static func has(_ s: TextStyle, italic: Bool) -> Bool {
+    italic ? s.style.contains("Italic") || s.style.contains("Oblique") : styles(s.family).first { $0.name == s.style }.map { $0.weight >= 0.4 } ?? s.style.contains("Bold") }
 }

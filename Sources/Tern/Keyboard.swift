@@ -23,6 +23,15 @@ extension NSWindow {
       guard !v.isHidden else { return }; if usable(v) { out.append(v); if !(v is Canvas) { return } }
       if v is Canvas { return }; for k in (v as? NSStackView)?.arrangedSubviews ?? v.subviews { go(k) } }
     if let c = contentView { go(c) }; return out }
+  /// Tab out of a text field. What was typed may make the panel anew, so the same field is looked up again by its name and the step counted from there.
+  func leave(_ f: NSTextField, _ d: Int) {
+    func alike(_ l: [NSView]) -> [Int] { let n = f.accessibilityLabel(); return l.indices.filter { (l[$0] as? NSTextField)?.accessibilityLabel() == n } }
+    let was = stops(), at = was.firstIndex { $0 === f } ?? 0, nth = alike(was).firstIndex(of: at) ?? 0, view = f.enclosingScrollView, spot = view?.contentView.bounds.origin
+    makeFirstResponder(nil); for n in ["panel", "inspect", "code", "export"] { Later.now(n) }
+    // The new controls have no place yet. Without one, going to a field would scroll the panel somewhere else.
+    contentView?.layoutSubtreeIfNeeded(); if let view, let spot, view.window === self { view.contentView.scroll(to: spot); view.reflectScrolledClipView(view.contentView) }
+    let l = stops(); guard !l.isEmpty else { return }; let same = alike(l)
+    walk(d, from: l[same.isEmpty ? min(at, l.count - 1) : same[min(nth, same.count - 1)]]) }
   func walk(_ d: Int, from v: NSView? = nil) {
     for n in ["panel", "inspect", "code", "export"] { Later.now(n) }; var at = v ?? firstResponder as? NSView; if let t = at as? NSTextView, t.isFieldEditor { at = t.delegate as? NSView }
     let l = stops(); guard !l.isEmpty else { return }

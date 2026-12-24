@@ -136,7 +136,7 @@ final class LinkMode {
     let gone = Button("", icon: "minus", .ghost, help: "Remove this link (⌫)") { [weak self] in self?.change(n, id, .remove) }
     add(Group("When", first, accessory: gone))
     for (k, s) in i.steps.enumerated() { step(n, i, k, s, g) }
-    if case .does? = i.steps.last { let b = Button("Then something else", icon: "plus", .ghost, help: "Do another thing at the same time") { [weak self] in self?.change(n, id, .step(i.steps.count, .init(kind: .close))) }; let h = NSStackView(views: [b]); h.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 10, right: 12); add(h) }
+    if case .does? = i.steps.last { let b = Button("Then something else", icon: "plus", .ghost, help: "Do another thing at the same time") { [weak self] in self?.change(n, id, .step(i.steps.count, .init(kind: .close))) }; let h = NSStackView(views: [b]); h.alignment = .top; h.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 10, right: 12); h.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: 10).isActive = true; add(h) }
   }
   private func step(_ n: Node, _ i: LinkItem, _ k: Int, _ s: LinkItem.Step, _ g: Engine) {
     let id = i.id, title = k == 0 ? "Then" : "And then", cut = i.steps.count > 1 ? Button("", icon: "minus", .ghost, help: "Remove this step") { [weak self] in self?.change(n, id, .removeStep(k)) } : nil

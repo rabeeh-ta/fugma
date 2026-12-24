@@ -19,10 +19,12 @@ final class TextPanel: NSStackView {
 
   /// Set when a shared style is edited here: its changes go there.
   private let instead: ((TextChange) -> Void)?; private var tools: TextTools?
-  init(_ e: Editor, _ n: Node?, _ m: TextModel, instead: ((TextChange) -> Void)? = nil) {
-    self.instead = instead; editor = e; node = n; model = m; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+  /// Several texts are selected: every change goes to all of them.
+  private var crowd: [(node: Node, model: TextModel)] = []
+  init(_ e: Editor, _ n: Node?, _ m: TextModel, instead: ((TextChange) -> Void)? = nil, crowd: [(node: Node, model: TextModel)] = []) {
+    self.instead = instead; self.crowd = crowd; editor = e; node = n; model = m; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
     var rows: [NSView] = []
-    let missing = m.missingFonts, why = m.untouchable
+    let missing = m.missingFonts, closed = crowd.contains { $0.model.untouchable != nil || !$0.model.missingFonts.isEmpty }, why = closed ? "Some of these texts can only be changed one by one" : m.untouchable
     if let why { rows.append(Self.words(why + ".")) }
     else if !missing.isEmpty {
       rows.append(Self.words((missing.count == 1 ? "\(missing[0]) isn't on this Mac." : missing.joined(separator: ", ") + " aren't on this Mac.") + " Add the font or choose another to edit this text."))
@@ -31,7 +33,7 @@ final class TextPanel: NSStackView {
     rows += [family, Group.pair(style, size), Group.pair(line, tracking), across, Group.pair(down, NSView()), box, color]
     if instead != nil { rows.removeAll { [across, box, color].contains($0) || $0 === down.superview } }
     let g = Group(instead == nil ? "Text" : "Type", rows); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-    let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    if crowd.isEmpty { let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
@@ -59,18 +61,22 @@ final class TextPanel: NSStackView {
 
   func show(_ m: TextModel, _ r: Range<Int>?) {
     model = m; range = r?.isEmpty == true ? nil : r
-    let all = m.looks(range), s = all[0]; func one<T: Equatable>(_ f: (TextStyle) -> T) -> Bool { all.allSatisfy { f($0) == f(s) } }
+    var all = m.looks(range); let s = all[0]; if !crowd.isEmpty { var seen = Set(all.indices.map { all[$0] }.map { "\($0)" }); for x in crowd { for k in x.model.looks(nil) where seen.insert("\(k)").inserted { all.append(k) } } }
+    func one<T: Equatable>(_ f: (TextStyle) -> T) -> Bool { all.allSatisfy { f($0) == f(s) } }
     let list = Self.families.contains(s.family) ? Self.families : Self.families.isEmpty ? [s.family] : Self.families
     if family.items != list { family.items = list }
     if one(\.family), let i = list.firstIndex(of: s.family) { family.index = i } else if one(\.family) { family.items = [s.family] + list; family.index = 0 } else { family.isMixed = true }
     styles = Fonts.styles(s.family).map(\.name); if !styles.contains(where: { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } }) { styles.insert(s.style, at: 0) }
     if style.items != styles { style.items = styles }
     if one(\.fontName) { style.index = styles.firstIndex { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } } ?? 0 } else { style.isMixed = true }
+    if !crowd.isEmpty { style.isEnabled = style.isEnabled && one(\.family) }     // a weight belongs to one font
     func set(_ f: Field, _ v: String, _ same: Bool) { if same { f.value = v } else { f.isMixed = true } }
     set(size, Field.text(Double(s.size)), one(\.size)); set(line, Self.lineText(s.line), one(\.line)); set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
     across.index = min(m.alignH, 3); down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
+    func differ(_ f: (TextModel) -> Int) -> Bool { crowd.contains { f($0.model) != f(m) } }
+    if differ(\.alignH) { across.index = nil }; if differ(\.alignV) { down.index = nil }; if differ(\.autoSize) { box.index = nil }
     // The Fill section below colours the whole layer. This row is for letters of their own colour.
-    let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
+    let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !crowd.isEmpty || !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
     if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
     let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); if at != nil { editor?.stylePanel?.typing(m, range) }
   }
@@ -87,9 +93,25 @@ final class TextPanel: NSStackView {
   func change(_ c: TextChange) {
     guard let e = editor else { return }; if let instead { instead(c); return }
     if let t = e.texting { t.change(c); return }
+    if !crowd.isEmpty { many { _ in c }; return }
     guard let n = node, e.canvas.selected === n else { return }
     e.changeText(n) { s in var m = try s.textModel(n); try s.restyle(&m, nil, c); try s.write(n, m) }
   }
+  private func many(_ f: @escaping (TextModel) -> TextChange?) {
+    guard let e = editor else { return }; let l = crowd.map(\.node); guard e.picked.count == l.count, zip(e.picked, l).allSatisfy({ $0 === $1 }) else { return }
+    e.act { g in (try g.scene.changeTexts(l, f), nil) } }
+  /// ⌘B, ⌘I and ⌘U on whole text layers, the same as while typing.
+  func key(_ c: String) -> Bool {
+    guard ["b", "i", "u"].contains(c), model.missingFonts.isEmpty else { return false }; if !crowd.isEmpty { return keys(c) }; let l = model.looks(range); guard let s = l.first else { return false }
+    if c == "u" { change(.decoration(l.allSatisfy { $0.decoration == 1 } ? 0 : 1)); return true }
+    if let to = Fonts.toggled(s, italic: c == "i") { change(.font(s.family, to)) } else { NSSound.beep() }; return true }
+  /// All of them get what the first one gets, each in its own font.
+  private func keys(_ c: String) -> Bool {
+    guard crowd.allSatisfy({ $0.model.missingFonts.isEmpty && $0.model.untouchable == nil }), let first = model.looks(nil).first else { return false }
+    if c == "u" { let on = first.decoration != 1; many { _ in .decoration(on ? 1 : 0) }; return true }
+    let slant = c == "i", on = !Fonts.has(first, italic: slant); var to: [String: String] = [:]
+    for x in crowd { if let s = x.model.looks(nil).first, Fonts.has(s, italic: slant) != on, let k = Fonts.toggled(s, italic: slant) { to[s.fontName] = k } }
+    if to.isEmpty { NSSound.beep() } else { many { m in m.looks(nil).first.flatMap { s in Fonts.has(s, italic: slant) == on ? nil : to[s.fontName].map { .font(s.family, $0) } } } }; return true }
   private func replace() { FontChoice.list(from: family.bounds, in: family) { [weak self] f in self?.change(.replaceMissing(f)) } }
   private func addFont() { guard let e = editor, let n = node else { return }; FontChoice.add(e) { e.fill(n); e.canvas.drawSelection() } }
 }

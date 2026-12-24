@@ -54,7 +54,13 @@ func linkTest(_ dir: URL, _ design: URL?, _ seconds: Double) throws {
   let m = h.sync { Mover(h.painter, from.asIs, scale: 1, view: CGRect(x: 0, y: 0, width: 400, height: 800), pictures: 200, within: 2).turn(to: to) }
   func all(_ l: [Piece]) -> [Piece] { l.flatMap { [$0] + all($0.kids) } }; let moving = all(m?.pieces ?? []).first { $0.from != nil && $0.to != nil && $0.from!.size == CGSize(width: 100, height: 60) }
   check("the card moves and grows", moving?.to?.size == CGSize(width: 160, height: 90)); id = second.id
-  let r = try s.changeLink(box, id, .remove); check("removed", s.linkItems(box).count == 1); _ = s.revert(r.step, g.archive); check("back in place", s.linkItems(box).map(\.id).last == id); g.stop(); h.stop()
+  let r = try s.changeLink(box, id, .remove); check("removed", s.linkItems(box).count == 1); _ = s.revert(r.step, g.archive); check("back in place", s.linkItems(box).map(\.id).last == id)
+  // A copy got its own link first and its component one afterwards: a click does what the copy says.
+  let three = try s.create("FRAME", name: "Three", in: p, frame: CGRect(x: 1000, y: 0, width: 400, height: 800)), plate = try s.create("FRAME", name: "Plate", in: one, frame: CGRect(x: 20, y: 300, width: 90, height: 40)), main = try s.makeComponent([plate]).1, twin = try s.duplicate([main], by: CGPoint(x: 0, y: 100)).1[0]
+  func goal(_ n: Node) -> [Int?] { s.linkItems(n).map { if case .does(let a)? = $0.steps.first { return a.target }; return nil } }
+  let mine = try s.changeLink(twin, nil, .add(.init(kind: .go, target: three.index))); let above = try s.changeLink(main, nil, .add(.init(kind: .go, target: two.index)))
+  check("a copy's own click comes first", goal(twin) == [three.index, two.index] && goal(main) == [two.index]); _ = try s.changeLink(twin, mine.id, .remove); check("without it the component's is back", goal(twin) == [two.index])
+  _ = try s.changeLink(twin, above.id, .remove); check("a copy can go without", goal(twin).isEmpty && goal(main) == [two.index]); g.stop(); h.stop()
   print("own design: \(ok) passed, \(bad) failed")
 
   // MARK: A real design, in memory only
