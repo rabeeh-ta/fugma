@@ -10,6 +10,8 @@ public struct SetComparison: Sendable {
   public struct Row: Sendable { public let name: String, kind: Modes.Kind, a: GUID?, b: GUID?; /// One for each column.
     public let cells: [Cell]; public var both: Bool { a != nil && b != nil }; public var same: Bool { both && cells.allSatisfy(\.same) } }
   public let columns: [Column], rows: [Row]
+  /// Counted by name: a name that a set has twice counts once, so both sets add up. `twice`: names that stand more than once at the left and at the right.
+  public let shared: Int, changed: Int, onlyLeft: Int, onlyRight: Int, twice: (left: Int, right: Int)
   /// The order is that of the first set, then what only the second one has.
   public var different: [Row] { rows.filter { $0.both && !$0.same } }; public var alone: [Row] { rows.filter { !$0.both } }
 }
@@ -21,8 +23,13 @@ extension Modes {
     func side(_ g: GUID?, _ set: GUID, _ mode: GUID?) -> (Value?, String, String?) { guard let g else { return (nil, "", nil) }; let v = follow(g, mode.map { [set: $0] } ?? [:]), s = about(g, mode.map { [set: $0] } ?? [:])?.source; return (v, v.map(say) ?? "", s) }
     func row(_ name: String, _ k: Kind, _ x: GUID?, _ y: GUID?) -> SetComparison.Row { .init(name: name, kind: k, a: x, b: y, cells: cols.map { c in let p = side(x, a, c.a), q = side(y, b, c.b); return .init(a: p.0, b: q.0, same: Self.near(p.0, q.0), left: p.1, right: q.1, leftFrom: p.2, rightFrom: q.2) }) }
     var out: [SetComparison.Row] = [], n = 0; func step() { n += 1; if n % 16 == 0 { pause() } }; let taken = Set(m.pairs.values)
-    for v in members(a) { step(); out.append(row(v.v.name, v.v.kind, v.id, m.pairs[v.id])) }; for v in members(b) where !taken.contains(v.id) { step(); out.append(row(v.v.name, v.v.kind, nil, v.id)) }
-    return .init(columns: cols, rows: out) }
+    // A name can stand twice in a set. Each of them is compared with the first of that name on the other side.
+    let left = members(a), right = members(b), first = Dictionary(left.map { (Self.key($0.v), $0.id) }, uniquingKeysWith: { a, _ in a }); var lk: [String: Int] = [:], rk: [String: Int] = [:], other = Set<String>()
+    func put(_ r: SetComparison.Row, _ k: String) { out.append(r); if r.both, !r.same { other.insert(k) } }
+    for v in left { step(); let k = Self.key(v.v); lk[k, default: 0] += 1; put(row(v.v.name, v.v.kind, v.id, m.pairs[v.id]), k) }
+    for v in right { let k = Self.key(v.v); rk[k, default: 0] += 1; if !taken.contains(v.id) { step(); put(row(v.v.name, v.v.kind, first[k], v.id), k) } }
+    let both = lk.keys.filter { rk[$0] != nil }.count
+    return .init(columns: cols, rows: out, shared: both, changed: other.count, onlyLeft: lk.count - both, onlyRight: rk.count - both, twice: (lk.values.filter { $0 > 1 }.count, rk.values.filter { $0 > 1 }.count)) }
   /// Sets to compare with, those of the same name first, then by how many names they share.
   public func rivals(of set: GUID) -> [(set: GUID, match: VariableSwap.Match)] { let n = name(set) ?? "", l = partners(of: set); func same(_ g: GUID) -> Bool { name(g).map { Scene.alike($0, n) } ?? false }; return l.filter { same($0.set) } + l.filter { !same($0.set) } }
 }

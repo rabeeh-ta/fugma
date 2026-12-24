@@ -92,9 +92,9 @@ public final class VariableSwap: @unchecked Sendable {
 
 extension Modes {
   /// How the variables of a set go with those of another. Names must be the same, apart from capitals and spaces at their ends.
+  static func key(_ v: Variable) -> String { v.name.lowercased().split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "/") + " \(v.kind)" }
   public func match(_ from: GUID, _ to: GUID) -> VariableSwap.Match {
-    func key(_ v: Variable) -> String { v.name.lowercased().split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "/") + " \(v.kind)" }
-    let there = Dictionary(members(to).map { (key($0.v), $0.id) }, uniquingKeysWith: { a, _ in a }); var pairs: [GUID: GUID] = [:], no: [String] = []; for m in members(from) { if let t = there[key(m.v)] { pairs[m.id] = t } else { no.append(m.v.name) } }
+    let there = Dictionary(members(to).map { (Self.key($0.v), $0.id) }, uniquingKeysWith: { a, _ in a }); var pairs: [GUID: GUID] = [:], no: [String] = []; for m in members(from) { if let t = there[Self.key(m.v)] { pairs[m.id] = t } else { no.append(m.v.name) } }
     var by: [GUID: GUID] = [:]; let b = modes(of: to); for x in modes(of: from) { by[x.id] = b.first { Scene.alike($0.name, x.name) }?.id }
     return .init(from: from, to: to, pairs: from == to ? [:] : pairs, missing: no, differ: pairs.filter { differ($0.key, $0.value, by) }.count) }
   /// Sets a set could be exchanged for, the most names in common first. Only those with any.
