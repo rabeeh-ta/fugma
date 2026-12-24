@@ -46,7 +46,7 @@ final class ShareOut: NSObject {
     guard !busy, !editor.picked.isEmpty, editor.engine != nil else { NSSound.beep(); return }
     let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Export Here"; p.message = "Choose a folder for the files"
     if let d = Share.store.string(forKey: "exportFolder") { p.directoryURL = URL(fileURLWithPath: d) }
-    guard p.runModal() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(to: u)
+    guard p.ask() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(to: u)
   }
   /// Writes every file on another thread. Files that exist already are kept, and the new one gets a number.
   func run(to folder: URL) {
@@ -81,7 +81,7 @@ final class ShareOut: NSObject {
     if !different.isEmpty { t.append("These may look different: \(list(different)).") }
     if !failed.isEmpty { t.append("Not exported:\n" + failed.prefix(6).joined(separator: "\n") + (failed.count > 6 ? "\nand \(failed.count - 6) more" : "")) }
     a.informativeText = t.joined(separator: "\n\n"); a.addButton(withTitle: "OK"); if !made.isEmpty { a.addButton(withTitle: "Show in Finder") }
-    if a.runModal() == .alertSecondButtonReturn { reveal() }
+    if a.ask() == .alertSecondButtonReturn { reveal() }
   }
 }
 

@@ -29,12 +29,14 @@ enum Recent {
 final class FileCard: Control {
   let url: URL, run: () -> Void; private var picture: NSImage?
   private var detail = ""
-  init(_ u: URL, run: @escaping () -> Void) {
+  /// `left`: changes to it are waiting to be saved or exported.
+  init(_ u: URL, left: Bool = false, run: @escaping () -> Void) {
     url = u; self.run = run; super.init(frame: .zero); toolTip = u.path
     setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Open " + u.deletingPathExtension().lastPathComponent)
     if let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
       let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named
       detail = [v.contentModificationDate.map { "Edited " + f.localizedString(for: min($0, Date()), relativeTo: Date()) }, v.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: "  ·  ") }
+    if left { detail = "Has changes of yours, not in the file yet"; setAccessibilityHelp(detail) }
     DispatchQueue.global(qos: .userInitiated).async {
       let last = LastView.base(u).flatMap { try? Data(contentsOf: $0.appendingPathExtension("png")) }.flatMap(Self.unpacked)
       let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap(Self.unpacked)
@@ -75,9 +77,9 @@ final class StartView: NSView {
     let b = Button("Open .fig file…", icon: "folder", .primary, help: "Open a design (⌘O)") { [weak self] in self?.browse() }
     let new = Button("New design", icon: "plus", .secondary, help: "Start with an empty page (⌘N)") { [weak self] in self?.create() }
     let head = NSStackView(views: [mark, NSView(), new, b])
-    let drafts = Drafts.waiting, files = Array(Recent.all.prefix(drafts.isEmpty ? 6 : 3)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
-    func cards(_ l: [URL]) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u in FileCard(u) { [weak self] in self?.open(u) } }); row.spacing = 20; body.addArrangedSubview(row) } }
-    if !drafts.isEmpty { body.addArrangedSubview(label("Not saved yet" + (drafts.count > 3 ? ", and \(drafts.count - 3) more" : ""), 13, UI.ink, .semibold)); cards(Array(drafts.prefix(3))) }
+    let left = SavedWork.designs, drafts = Drafts.waiting, files = Array(Recent.all.prefix(drafts.isEmpty ? 6 : 3)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
+    func cards(_ l: [URL], new: Bool = false) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u in FileCard(u, left: !new && left[u.path] != nil) { [weak self] in self?.open(u) } }); row.spacing = 20; body.addArrangedSubview(row) } }
+    if !drafts.isEmpty { body.addArrangedSubview(label("Not saved yet" + (drafts.count > 3 ? ", and \(drafts.count - 3) more" : ""), 13, UI.ink, .semibold)); cards(Array(drafts.prefix(3)), new: true) }
     if files.isEmpty, drafts.isEmpty {
       let t = label("Drop a .fig file here, or start a new design", 20, UI.ink, .semibold), d = label("Your original is never changed. Edits are exported as a new file.", 13)
       let s = NSStackView(views: [t, d]); s.orientation = .vertical; s.spacing = 8; body.addArrangedSubview(s); body.alignment = .centerX
@@ -91,12 +93,11 @@ final class StartView: NSView {
       files.isEmpty && drafts.isEmpty ? body.centerXAnchor.constraint(equalTo: centerXAnchor) : body.leadingAnchor.constraint(equalTo: head.leadingAnchor)])
   }
   required init?(coder: NSCoder) { nil }
-  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = true; return .copy }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = !s.designs.isEmpty; return over ? .copy : [] }
   override func draggingExited(_ s: NSDraggingInfo?) { over = false }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
     over = false
-    guard let u = (s.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL])?.first, u.pathExtension.lowercased() == "fig" else { return false }
-    open(u); return true }
+    let l = s.designs; l.forEach(open); return !l.isEmpty }
 }
 
 /// A value you can click to copy.
@@ -154,6 +155,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init()
     window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.minSize = NSSize(width: 980, height: 600); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
+    if Share.store === UserDefaults.standard { window.setFrameAutosaveName("Main") }     // the size and place of last time, but not from tests
     canvas.onSelect = { [weak self] n in self?.follow(n) }
     wireSelection()
     canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
@@ -171,7 +173,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     home()
   }
   func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; s.create = { [weak self] in self?.newDesign() }; browser.show(s) }
-  @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.runModal() == .OK, let u = p.url { open(u) } }
+  @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.ask() == .OK, let u = p.url { open(u) } }
 
   var leftWide: NSLayoutConstraint!, rightWide: NSLayoutConstraint!
   func layout() {
@@ -187,7 +189,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let actions = NSStackView(views: [Button("", icon: "minus.magnifyingglass", .ghost, help: "Zoom out (⌘−)") { [weak self] in self?.zoomOut() }, status, Button("", icon: "plus.magnifyingglass", .ghost, help: "Zoom in (⌘+)") { [weak self] in self?.zoomIn() },
       Button("Fit", .secondary, help: "Show the whole page (⇧1)") { [weak self] in guard let self, let p = self.canvas.page else { return }; self.canvas.fit(Painter.bounds(p)) }, Button("Play", icon: "play.fill", .secondary, help: "Play the prototype (⇧Space)") { [weak self] in self?.browser.play() }, Button("Show", icon: "rectangle.inset.filled", .secondary, help: "Show screens full screen (⌥⌘↩)") { [weak self] in self?.browser.present() }, keep])
     actions.insertArrangedSubview(agents.chips, at: 0)
-    actions.spacing = 4; for k in 4...6 { actions.setCustomSpacing(8, after: actions.views[k]) }; status.alignment = .center; status.font = UI.font(12, .medium); status.textColor = UI.ink; status.widthAnchor.constraint(equalToConstant: 48).isActive = true
+    actions.spacing = 4; for k in 4...6 { actions.setCustomSpacing(8, after: actions.views[k]) }; status.alignment = .center; status.font = UI.font(12, .medium); status.textColor = UI.ink; status.widthAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true; status.setContentCompressionResistancePriority(.required, for: .horizontal)
     for v in [titles, tools, actions] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }
     NSLayoutConstraint.activate([titles.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12), tools.centerXAnchor.constraint(equalTo: bar.centerXAnchor), actions.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12)])
     // Pages and layers
@@ -520,14 +522,16 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func zoomIn() { canvas.setZoom(canvas.zoom * 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
   @objc func zoomOut() { canvas.setZoom(canvas.zoom / 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
   @objc func actual() { canvas.setZoom(1, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
-  @objc func export() {
+  @objc func export() { exportFile() }
+  /// `then` runs once the file is written, not when that was cancelled.
+  func exportFile(then: (() -> Void)? = nil) {
     guard let e = engine, let u = url else { return }
     let p = NSSavePanel(); p.allowedContentTypes = [figType]; p.nameFieldStringValue = u.deletingPathExtension().lastPathComponent + (own ? " copy.fig" : " edited.fig")
-    guard p.runModal() == .OK, let out = p.url else { return }
+    guard p.ask() == .OK, let out = p.url else { return }
     if let s = browser.session, !free(out, for: s) { return }
-    if own, out.standardizedFileURL.path == u.standardizedFileURL.path { save(); return }
-    guard out.resolvingSymlinksInPath().path.lowercased() != u.resolvingSymlinksInPath().path.lowercased() else { let a = NSAlert(); a.messageText = "Choose a different name"; a.informativeText = "\(appName) never replaces the original file."; a.runModal(); return }
-    write(to: out)
+    if own, out.standardizedFileURL.path == u.standardizedFileURL.path { save(then: then); return }
+    guard out.resolvingSymlinksInPath().path.lowercased() != u.resolvingSymlinksInPath().path.lowercased() else { let a = NSAlert(); a.messageText = "Choose a different name"; a.informativeText = "\(appName) never replaces the original file."; a.ask(); return }
+    write(to: out, then: then)
   }
   /// `saving` makes the new file the design's own; otherwise it is a copy to pass on.
   func write(to out: URL, saving: Bool = false, then: (() -> Void)? = nil) {
@@ -536,7 +540,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     status.stringValue = saving ? "Saving…" : "Exporting…"; s.exporting += 1; let copy = s.own && !saving
     let now = e.sync { e.scene.stylesPending ? nil : e.scene.doc.changes }, at = revision
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { () -> String? in try e.scene.export(from: e.archive, to: out, changes: now ?? e.settled()); return saving ? try Archive(out).version : nil }
-      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).runModal() } else { if copy {} else if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); self.browser.showTabs() } }
+      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).ask() } else { if copy {} else if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); self.browser.showTabs() } }
         if saving, case .success(let v) = r { self.saved(s, out, v) }
         if let r = self.root { Toast.show((saving ? "Saved " : "Exported ") + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) }; then?() }; self.showStatus() } }
   }
@@ -550,7 +554,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func outlineView(_ o: NSOutlineView, child x: Int, ofItem i: Any?) -> Any { let k = kids(i); return k[k.count - 1 - x] }
   func outlineView(_ o: NSOutlineView, isItemExpandable i: Any) -> Bool { (i as? Node)?.hasChildren ?? false }
   func outlineView(_ o: NSOutlineView, viewFor c: NSTableColumn?, item: Any) -> NSView? {
-    let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(); v.addSubview(t); v.addSubview(i); v.textField = t; v.imageView = i
+    let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(); t.allowsExpansionToolTips = true; v.addSubview(t); v.addSubview(i); v.textField = t; v.imageView = i
       for q in [t, i] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 14), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 6), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -34)]); return v }()
     let icon = ["TEXT": "character", "INSTANCE": "shippingbox", "SYMBOL": "shippingbox.fill", "SECTION": "rectangle.dashed", "FRAME": "rectangle.split.2x1", "ELLIPSE": "circle", "VECTOR": "scribble", "LINE": "line.diagonal", "STAR": "star", "REGULAR_POLYGON": "triangle", "BOOLEAN_OPERATION": "square.on.square"][n.p.type ?? ""] ?? "square"
@@ -593,8 +597,14 @@ extension Editor: NSMenuItemValidation {
     if browser.player != nil, let a = i.action, !Browser.whilePlaying.contains(a) { return false }
     let t: [Selector: Theme] = [#selector(light): .light, #selector(dark): .dark, #selector(system): .system]
     if let a = i.action, let v = t[a] { i.state = Theme.current == v ? .on : .off }
-    return undoItem(i) ?? true
+    if let u = undoItem(i) { return u }; guard let a = i.action else { return true }
+    // What needs a design, or something selected in it, is off without one.
+    if !ready || engine == nil { return Self.always.contains(a) }
+    return canvas.selected != nil || !Self.onLayers.contains(a)
   }
+  private static let always: Set<Selector> = [#selector(newDesign), #selector(browse), #selector(commandPanel), #selector(light), #selector(dark), #selector(system)]
+  private static let onLayers: Set<Selector> = [#selector(copy(_:)), #selector(cut(_:)), #selector(exportLayers), #selector(duplicateLayer), #selector(copyPicture), #selector(groupLayers), #selector(ungroupLayers), #selector(frameLayers), #selector(toFront), #selector(toBack), #selector(bringForward), #selector(sendBackward), #selector(toggleShown), #selector(deleteLayer),
+    #selector(alignLeft), #selector(alignMiddleAcross), #selector(alignRight), #selector(alignTop), #selector(alignMiddleDown), #selector(alignBottom), #selector(spaceAcross), #selector(spaceDown), #selector(makeComponent), #selector(combineVariants), #selector(addVariant), #selector(goToMain), #selector(resetCopies), #selector(detachCopies)]
 }
 
 final class LayerList: NSOutlineView {
@@ -616,7 +626,7 @@ final class PanelScroll: NSScrollView {
 }
 
 final class App: NSObject, NSApplicationDelegate {
-  var editor: Editor!, waiting: URL?, driver: Driver?
+  var editor: Editor!, waiting: [URL] = [], driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
     Theme.apply(); if Gallery.start() { return }
     let last = Prefs.tabs; editor = Editor(); let bar = NSMenu()
@@ -635,9 +645,11 @@ final class App: NSObject, NSApplicationDelegate {
     CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); Extras.add(to: bar, editor)
     NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     driver = Driver(editor)
-    if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) } else if Prefs.reopens { editor.browser.restore(last.files, last.at) }
+    if let s = editor.shot, waiting.isEmpty { editor.capture(s) } else {
+      // A double-clicked design comes to the front of the ones from last time.
+      if Prefs.reopens { editor.browser.restore(last.files, waiting.isEmpty ? last.at : -1) }; waiting.forEach(editor.open); waiting = [] }
   }
-  func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting = urls.first } else { urls.forEach(editor.open) } }
+  func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting += urls } else { urls.forEach(editor.open) } }
   func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }
 }
 let app = Driver.hidden ? QuietApp.shared : NSApplication.shared, delegate = App()

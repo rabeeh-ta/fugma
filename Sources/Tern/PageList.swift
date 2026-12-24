@@ -30,6 +30,7 @@ final class PageList: NSView {
       head.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -24), find.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -24), box.widthAnchor.constraint(equalTo: s.widthAnchor), tall])
     let l = box.list; l.name = "Pages"; l.empty = "No page with that name"
     l.make = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return QuickRow() }; let p = self.shown[i]; return QuickRow(title: self.items[p], icon: p == self.index ? "doc.fill" : "doc", checked: p == self.index, words: self.query.isEmpty ? [] : [self.query]) }
+    l.help = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return nil }; let t = self.items[self.shown[i]]; return t.count > 24 ? t : nil }     // it may be cut off
     l.act = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return }; let p = self.shown[i]; if self.searching { self.search() }; self.go(p) }
     l.press = { [weak self] e, i in guard let self, self.shown.indices.contains(i) else { return }; self.press(e, i, self.box.list, self.shown, filtered: !self.query.isEmpty) }
     l.menuAt = { [weak self] e, i in guard let self else { return }; self.menu(e, i.flatMap { self.shown.indices.contains($0) ? self.shown[$0] : nil }) }
