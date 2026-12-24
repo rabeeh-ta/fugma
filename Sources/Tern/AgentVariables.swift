@@ -51,3 +51,38 @@ extension AgentEdits {
     if let stop { let k = at ?? paints.firstIndex { $0.isGradient } ?? 0; guard paints.indices.contains(k), paints[k].stops.indices.contains(stop) else { throw AgentRefusal("There is no such colour in a gradient of this layer.") }; return try s.change([(n, [.paint(list, .followStop(k, stop, id))])]) }
     guard let k = at ?? paints.lastIndex(where: { $0.type == 0 }), paints.indices.contains(k) else { throw AgentRefusal("The layer has no plain colour there.") }; return try s.change([(n, [.paint(list, .follow(k, id))])]) }
 }
+
+/// Whole sets: how much they are used, how two differ, and one exchanged for the other.
+extension AgentReads {
+  private func plainly<T>(_ f: () throws -> T) throws -> T { do { return try f() } catch let r as Refusal { throw AgentRefusal(r.message + ".") } }
+  private func start(_ a: JSON) throws -> Int { guard let c = a["cursor"] as? String else { return 0 }; guard let n = Int(c), n >= 0 else { throw AgentRefusal("That cursor is not one \(appName) gave out.") }; return n }
+  func usage(_ a: JSON) throws -> JSON {
+    let g = engine, s = g.scene, from = try start(a), limit = a["limit"] as? Int ?? 200, all = g.shared { p in s.modes.groups(items: true, empty: true) { _ = p() } }, look = g.shared { p in VariableSearch(s) { _ = p() } }, t = look.count(); var o: JSON = [:], l: [JSON]
+    func part(_ l: [JSON], _ k: String) { o[k] = Array(l.dropFirst(from).prefix(limit)); if from + limit < l.count { o["next_cursor"] = "\(from + limit)" } }
+    if let v = a["variable"] as? String { let x = try plainly { try s.modes.variable(called: v, all) }; o["id"] = Scene.name(x.id); o["name"] = x.name; o["used_by"] = t[x.id].plain; let f = look.find([x.id]); l = g.shared { _ in s.modes.places(Array(f.dropFirst(from).prefix(limit))) }; o["layers"] = l; o["layers_found"] = f.count; if from + limit < f.count { o["next_cursor"] = "\(from + limit)" } }
+    else if let n = a["set"] as? String { let x = try plainly { try s.modes.set(called: n, all) }; o["id"] = Scene.name(x.id); o["name"] = x.name; o["used_by"] = t.ofSet(x.id).plain; part(s.modes.usage(t, in: x, unused: a["unused"] as? Bool ?? false), "variables") }
+    else { part(s.modes.usage(t, all), "sets") }
+    return o }
+  func compared(_ a: JSON) throws -> JSON {
+    let s = engine.scene, from = try start(a); return try plainly { try engine.shared { p in let all = s.modes.groups(items: true, empty: true) { _ = p() }, x = try s.modes.set(called: a["from"] as? String ?? "", all), y = try s.modes.set(called: a["to"] as? String ?? "", all)
+      return s.modes.answer(s.modes.compare(x.id, y.id) { _ = p() }, limit: a["limit"] as? Int ?? 200, from: from) } } }
+}
+extension AgentEdits {
+  /// Worked out beside the window, put in place on it, as one step the person can undo.
+  func exchange(_ a: Agent, _ g: Engine, _ args: JSON) throws -> JSON {
+    let s = g.scene; func no(_ m: String) -> AgentRefusal { AgentRefusal(m + ". Nothing was changed.") }
+    do {
+      let (from, to, page) = try g.shared { p -> (Modes.Group, Modes.Group, Int?) in let all = s.modes.groups(items: true, empty: true) { _ = p() }, x = try s.modes.set(called: args["from"] as? String ?? "", all), y = try s.modes.set(called: args["to"] as? String ?? "", all); guard x.id != y.id else { throw Refusal("That is the same set twice") }
+        guard let q = args["page"] as? String else { return (x, y, nil) }; guard let i = Scene.guid(q).flatMap(s.position), s.pages.contains(i) else { throw Refusal("There is no page \(q.prefix(80)). list_pages has the ids") }; return (x, y, i) }
+      agents.show(a, "Exchanging “\(from.name)” for “\(to.name)”")
+      // The person can change something meanwhile. Then it is worked out again.
+      for turn in 0..<4 {
+        let w = try VariableSwap.work(g, from.id, to.id, page: page), why = try change(g) { [self] () -> Refusal? in
+          guard editor.engine === g else { return Refusal("The person closed that file or switched to another") }; guard Access.current == .write else { return Refusal("The person took away the right to change things") }
+          if let r = g.sync({ w.refusal(g.scene) }) { return r }
+          var done = false; alone { editor.act(sizes: false) { g in let s = try g.scene.apply(w); done = true; return (s, nil) }; if done { editor.undo.setActionName("Use Another Set by \(a.name)") } }; return done ? nil : Refusal("\(appName) couldn't make this change") }
+        guard let why else { agents.show(a, "Exchanged “\(from.name)” for “\(to.name)”"); return Wire.text(String(decoding: Wire.encode(g.shared { _ in s.modes.answer(w, page: page != nil) }), as: UTF8.self)) }
+        if turn == 3 || !why.message.hasPrefix("Something else") { throw no(why.message) } }
+      throw no("The file kept changing")
+    } catch let r as Refusal { throw no(r.message) } }
+}
