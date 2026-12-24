@@ -23,7 +23,7 @@ final class HandleView: NSView {
   /// Looks again at what is selected. Cheap for one layer, and nothing at all for thousands.
   func refresh() {
     guard pull == nil else { return }; let l = editor.picked; bars = []; dots = []; layers = []; frame_ = nil; spacing = nil; close()
-    defer { let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; needsDisplay = true }
+    defer { let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; if !none, let p = pointer { look(p) }; needsDisplay = true }
     around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200 else { return }; around = canvas.selectionFrame
     if l.count > 1 { guard let q = g.scene.spacing(l) else { return }; layers = q.layers; lay(q.spacing); return }
     let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
@@ -44,20 +44,29 @@ final class HandleView: NSView {
   /// Where the bar of a gap is on screen, or nil when there is no room for it.
   private func grip(_ b: Bar) -> NSRect? {
     let r = canvas.screen(b.area), side = b.across ? r.height : r.width; guard side > 18 else { return nil }
+    // Little or no padding: the bar stands inside the edge, clear of the square that resizes the frame. A small frame has no room for both.
+    if case .pad(let i) = b.spot, (b.across ? r.width : r.height) < 2 * Self.clear {
+      guard let f = frame_.map({ canvas.screen($0.pageFrame) }), min(f.width, f.height) >= 72 else { return nil }; let long = min(18, side * 0.5)
+      switch i { case 0: return NSRect(x: f.minX + Self.clear - 1.5, y: f.midY - long / 2, width: 3, height: long); case 1: return NSRect(x: f.midX - long / 2, y: f.minY + Self.clear - 1.5, width: long, height: 3)
+        case 2: return NSRect(x: f.maxX - Self.clear - 1.5, y: f.midY - long / 2, width: 3, height: long); default: return NSRect(x: f.midX - long / 2, y: f.maxY - Self.clear - 1.5, width: long, height: 3) } }
     let long = min(18, side * 0.5), c = NSPoint(x: r.midX, y: r.midY); return b.across ? NSRect(x: c.x - 1.5, y: c.y - long / 2, width: 3, height: long) : NSRect(x: c.x - long / 2, y: c.y - 1.5, width: long, height: 3) }
   private func dot(_ i: Int) -> NSPoint? { let r = canvas.screen(dots[i]); return min(r.width, r.height) < 34 ? nil : NSPoint(x: r.midX, y: r.midY) }
+  private static let clear: CGFloat = 15
+  private var pointer: NSPoint? { window.flatMap { $0.isKeyWindow ? convert($0.mouseLocationOutsideOfEventStream, from: nil) : nil } }
+  private func inside(_ p: NSPoint) -> Bool { !bars.isEmpty && usable && bounds.contains(p) && around.map { canvas.screen($0).insetBy(dx: -4, dy: -4).contains(p) } == true }
+  private func look(_ p: NSPoint) { let on = inside(p); if on != over { over = on; needsDisplay = true }; hot = on ? spot(p) : nil }
+  /// What is under a point, worked out from the point alone: the selection can change while the pointer stands still.
   private func spot(_ p: NSPoint) -> Spot? {
-    guard over, usable else { return nil }; if canvas.grip(at: CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom)) != nil { return nil }
+    guard inside(p) else { return nil }; if canvas.grip(at: CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom)) != nil { return nil }
     if let i = dots.indices.first(where: { i in dot(i).map { hypot($0.x - p.x, $0.y - p.y) < 8 } ?? false }) { return .dot(i) }
     return bars.compactMap { b in grip(b).flatMap { $0.insetBy(dx: b.across ? -5 : -3, dy: b.across ? -3 : -5).contains(p) ? (b.spot, hypot($0.midX - p.x, $0.midY - p.y)) : nil } }.min { $0.1 < $1.1 }?.0 }
   override func hitTest(_ p: NSPoint) -> NSView? {
     let q = convert(p, from: superview); if let t = typing, t.frame.contains(q) { return super.hitTest(p) }
     guard !isHidden else { return nil }; if pull != nil { return self }
-    if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) { return nil }; return spot(q) == nil ? nil : self }
+    if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) { return nil }; guard spot(q) != nil else { return nil }; if !over { over = true; needsDisplay = true }; return self }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) {
-    guard !bars.isEmpty, pull == nil, let f = around else { return }; let p = convert(e.locationInWindow, from: nil), on = canvas.screen(f).insetBy(dx: -4, dy: -4).contains(p) && usable
-    if on != over { over = on; needsDisplay = true }; hot = on ? spot(p) : nil }
+    guard !bars.isEmpty, pull == nil else { return }; look(convert(e.locationInWindow, from: nil)) }
   override func mouseExited(with e: NSEvent) { if pull == nil { over = false; hot = nil; needsDisplay = true } }
   private func cursor() {
     guard let h = hot else { NSCursor.arrow.set(); return }; if case .dot = h { NSCursor.openHand.set() } else if let b = bars.first(where: { $0.spot == h }) { (b.across ? NSCursor.resizeLeftRight : .resizeUpDown).set() } }

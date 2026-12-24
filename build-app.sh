@@ -18,6 +18,7 @@ cat > "$A/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>local.tern.editor</string><key>CFBundleName</key><string>Fugma</string><key>CFBundleDisplayName</key><string>Fugma</string><key>CFBundleIconFile</key><string>Tern</string><key>CFBundleExecutable</key><string>Tern</string>
 <key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.3</string><key>LSMinimumSystemVersion</key><string>15.0</string><key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Design file</string><key>CFBundleTypeExtensions</key><array><string>fig</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string></dict></array>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Link to a layer</string><key>CFBundleURLSchemes</key><array><string>fugma</string></array></dict></array>
 </dict></plist>
 P
 codesign --force -s "$KEY" build/Fugma.app

@@ -7,6 +7,8 @@ final class Places {
   private struct Place { let origin: CGPoint, zoom: CGFloat, stamp: Date?; weak var engine: Engine?; var tiles: Canvas.Kept?, revision = 0, look: [GUID: GUID] = [:], turn = 0 }
   /// By the page's place in the file, which stays when pages are moved, renamed or deleted.
   private var all: [Int: Place] = [:], turn = 0
+  /// The way back to views that were left with a jump.
+  var trail = ViewTrail()
   /// The most the squares may take together, in bytes. A window full is about 50 MB.
   static let most = 100 << 20
   /// Tests compare with how it was before.

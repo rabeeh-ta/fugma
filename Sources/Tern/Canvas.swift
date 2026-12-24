@@ -182,10 +182,13 @@ final class Canvas: NSView {
   }
   func fit(_ r: CGRect) {
     guard !r.isNull, r.width > 0, r.height > 0, max(abs(r.minX), abs(r.minY), abs(r.maxX), abs(r.maxY)) < 1e11, bounds.width > 100 else { return }
-    preview.isHidden = true     // another place: the picture is not of it
+    onJump(); preview.isHidden = true     // another place: the picture is not of it
     zoom = min(max(min((bounds.width - 80) / r.width, (bounds.height - 80) / r.height), 0.003), 4)
     origin = CGPoint(x: r.midX - bounds.width / 2 / zoom, y: r.midY - bounds.height / 2 / zoom); moved()
   }
+  /// Called before the view jumps, and by the side buttons of a mouse.
+  var onJump: () -> Void = {}, onSide: (Int) -> Void = { _ in }
+  func look(from o: CGPoint, _ z: CGFloat) { preview.isHidden = true; zoom = min(max(z, 0.003), 64); origin = o; moved() }
   func arrange() { refresh(); onView() }
   private func moved() { if only != nil { keepInside() }; movePreview(); refresh(); onView() }
 
@@ -202,13 +205,18 @@ final class Canvas: NSView {
     let new = n !== hovered; hovered = n; if new { names.update() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     hoverLine.path = n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
   }
-  override func mouseMoved(with e: NSEvent) {
+  override func mouseMoved(with e: NSEvent) { aim(e.locationInWindow, e.modifierFlags) }
+  /// Looks again at what is under a pointer that may not have moved, after layers changed.
+  func aimAgain() {
+    guard let w = window, w.isKeyWindow, NSEvent.pressedMouseButtons == 0 else { return }; let p = w.mouseLocationOutsideOfEventStream
+    guard let top = w.contentView?.superview?.hitTest(p) ?? w.contentView?.hitTest(p), top === self || top.isDescendant(of: self) else { hover(nil); return }; hover(nil); aim(p, NSEvent.modifierFlags) }
+  private func aim(_ at: NSPoint, _ keys: NSEvent.ModifierFlags) {
     // Never wait for a drawing in progress just to show a hover outline.
     guard !hand, !space, shape == nil, only == nil, let g = engine else { return }
-    let p = pagePoint(e), deep = e.modifierFlags.contains(.command); var n = names.hit(convert(e.locationInWindow, from: nil))
+    let p = pagePoint(at), deep = keys.contains(.command); var n = names.hit(convert(at, from: nil))
     if n == nil { guard let found = g.glance({ aimed(p, deep: deep, $0) }) else { return }; n = found }
-    if n !== hovered { hover(n) }; arranger.cursor(p, convert(e.locationInWindow, from: nil))
-    measure(e.modifierFlags.contains(.option))
+    if n !== hovered { hover(n) }; arranger.cursor(p, convert(at, from: nil))
+    measure(keys.contains(.option))
   }
   override func mouseExited(with e: NSEvent) { hover(nil); measure(false) }
   override func flagsChanged(with e: NSEvent) { measure(e.modifierFlags.contains(.option)); super.flagsChanged(with: e) }
@@ -308,7 +316,9 @@ final class Canvas: NSView {
     for k in (page.map(kids) ?? []).reversed() { if let h = go(k, p) { return h } }
     return nil
   }
-  func pagePoint(_ e: NSEvent) -> CGPoint { let p = convert(e.locationInWindow, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }
+  func pagePoint(_ e: NSEvent) -> CGPoint { pagePoint(e.locationInWindow) }
+  /// From a place in the window.
+  func pagePoint(_ at: NSPoint) -> CGPoint { let p = convert(at, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }
   override func mouseDown(with e: NSEvent) {
     window?.makeFirstResponder(self); if only != nil { onAdvance(); return }
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
@@ -323,7 +333,7 @@ final class Canvas: NSView {
   private func pan(_ e: NSEvent) { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved() }
   // Holding the scroll wheel moves the view, whatever tool is chosen. Selection and typing stay as they are.
   private var wheeling = false
-  override func otherMouseDown(with e: NSEvent) { guard e.buttonNumber == 2, !panning, !wheeling else { super.otherMouseDown(with: e); return }; wheeling = true; hover(nil); NSCursor.closedHand.push() }
+  override func otherMouseDown(with e: NSEvent) { if e.buttonNumber == 3 || e.buttonNumber == 4 { onSide(e.buttonNumber == 3 ? -1 : 1); return }; guard e.buttonNumber == 2, !panning, !wheeling else { super.otherMouseDown(with: e); return }; wheeling = true; hover(nil); NSCursor.closedHand.push() }
   override func otherMouseDragged(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseDragged(with: e); return }; NSCursor.closedHand.set(); pan(e) }
   override func otherMouseUp(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseUp(with: e); return }; wheeling = false; NSCursor.pop(); window?.invalidateCursorRects(for: self) }
   override func mouseDragged(with e: NSEvent) {
