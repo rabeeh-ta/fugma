@@ -36,7 +36,7 @@ final class Inspector {
     acts.spacing = 4; let top = NSStackView(views: [e.kind, NSView(), acts]); top.spacing = 4; top.heightAnchor.constraint(equalToConstant: 32).isActive = true
     head.edgeInsets = NSEdgeInsets(top: 9, left: Group.left, bottom: 8, right: Group.right); e.note.maximumNumberOfLines = 0; e.note.lineBreakMode = .byWordWrapping; e.note.preferredMaxLayoutWidth = 200
     let name = e.fields["Name"]!; name.isHidden = true
-    for (v, less) in [(top, 0), (name, Group.icons), (e.note, Group.icons)] as [(NSView, CGFloat)] { head.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: head.widthAnchor, constant: -Group.left - Group.right - less).isActive = true }
+    for (v, less) in [(top, 0), (name, Group.icons)] as [(NSView, CGFloat)] { head.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: head.widthAnchor, constant: -Group.left - Group.right - less).isActive = true }
     // Position
     func sides(_ l: [(String, String, Int, Int)]) -> IconBar { IconBar(l.map { i in button(i.0, i.1) { [weak e] in e?.alignPicked(i.2, i.3) } }) }
     let bars = Group.pair(sides([("align.horizontal.left", "Align left (⌥A)", 0, -1), ("align.horizontal.center", "Align horizontal centers (⌥H)", 1, -1), ("align.horizontal.right", "Align right (⌥D)", 2, -1)]),

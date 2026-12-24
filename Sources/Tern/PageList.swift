@@ -22,7 +22,7 @@ final class PageList: NSView {
     next = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Next page (Pg↓)") { [weak self] in self?.step(1) }
     open = Button("", icon: "rectangle.compress.vertical", .ghost, size: .compact, help: "Fold the page list") { [weak self] in guard let self else { return }; self.folded.toggle(); self.show() }
     let more = Button("", icon: "plus", .ghost, size: .compact, help: "New page") { [weak self] in self?.add() }
-    let head = NSStackView(views: [title, NSView(), more, seek, back, next, open]); head.spacing = 0
+    let head = NSStackView(views: [title, NSView(), seek, more]); head.spacing = 0
     find.placeholder = "Find a page"; find.isHidden = true; find.typed = { [weak self] in self?.query = $0; self?.show() }
     let s = NSStackView(views: [head, find, box]); s.orientation = .vertical; s.spacing = 4; s.alignment = .centerX; s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
     tall = box.heightAnchor.constraint(equalToConstant: 28)

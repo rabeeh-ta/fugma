@@ -43,7 +43,7 @@ final class FileHead: NSStackView {
     editor = e; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0; folder.lineBreakMode = .byTruncatingMiddle; folder.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     let find = Button("", icon: "magnifyingglass", .ghost, help: "Search the whole file (⌘F)") { [weak e] in e?.browser.searchFile() }, hide = Button("", icon: "sidebar.squares.leading", .ghost, help: "Hide panels (⌘\\)") { [weak e] in e?.browser.togglePanels() }
     let top = NSStackView(views: [name, NSView(), find, hide]); top.spacing = 0
-    let under = NSStackView(views: [folder, e.edited, NSView(), e.modes.bar]); under.spacing = 6; under.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 4); under.heightAnchor.constraint(equalToConstant: 22).isActive = true
+    let under = NSStackView(views: [folder, NSView()]); under.spacing = 6; under.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 4); under.heightAnchor.constraint(equalToConstant: 22).isActive = true
     for v in [top, under] { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }; name.entries = { [weak self] in self?.menu() ?? [] } }
   required init?(coder: NSCoder) { nil }
   func show(_ s: Session?) { name.name = s?.title ?? ""; folder.stringValue = s.map { $0.draft ? "Not saved yet" : $0.url.deletingLastPathComponent().lastPathComponent } ?? "" }
@@ -59,7 +59,7 @@ extension Editor {
   func panelTop() -> NSStackView {
     let play = SplitButton("", icon: "play.fill", help: "Play the prototype (⇧Space)", entries: { [weak self] in [MenuEntry("Play Prototype", icon: "play.fill", shortcut: "⇧Space") { self?.browser.play() }, MenuEntry("Show Full Screen", icon: "rectangle.inset.filled", shortcut: "⌥⌘↩") { self?.browser.present() }] }) { [weak self] in self?.browser.play() }
     let keep = Button("Export .fig", icon: "square.and.arrow.up", .primary, help: "Export a new .fig file (⇧⌘E)") { [weak self] in guard let self else { return }; if own { save() } else { export() } }; keepButton = keep; showOwn()
-    let top = NSStackView(views: [agents.chips, NSView(), play, keep]); top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 0, right: 12)
+    let top = NSStackView(views: [agents.chips, NSView(), play, keep]); top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 0, right: 12); top.heightAnchor.constraint(equalToConstant: 40).isActive = true
     let line = NSView(); line.fill(UI.line); line.heightAnchor.constraint(equalToConstant: 1).isActive = true
     let all = NSStackView(views: [top, handover.head, line]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 0; for v in all.arrangedSubviews { v.widthAnchor.constraint(equalTo: all.widthAnchor).isActive = true }; return all }
 }

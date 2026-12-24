@@ -26,7 +26,7 @@ func keeperTest(_ u: URL, page: Int?) throws {
   // Layers to work with: a plain one deep in a frame, one in a copy, one in a slot, each with one colour that can be seen.
   func seen(_ n: Node) -> Bool { guard let z = n.p.size, n.p.visible != false, (n.p.opacity ?? 1) > 0.5, n.p.fills?.count == 1, let f = n.p.fills?.first, f.type == 0, f.visible, f.opacity > 0.5, n.p.type != "TEXT", n.p.mask != true else { return false }; return z.width > 6 && z.height > 6 && z.width < 3000 }
   func find(_ ok: (Node, Int, Bool) -> Bool) -> Node? { e.sync { var left = 60_000
-    func go(_ n: Node, _ d: Int, _ slot: Bool) -> Node? { left -= 1; guard left > 0, n.p.visible != false, (n.p.opacity ?? 1) > 0.5 else { return nil }; let slot = slot || n.isOpening
+    func go(_ n: Node, _ d: Int, _ slot: Bool) -> Node? { left -= 1; guard left > 0, n.p.visible != false, (n.p.opacity ?? 1) > 0.5 else { return nil }; let slot = slot || n.isSlot
       if ok(n, d, slot), seen(n), shows(n) { return n }; for k in n.children { if let r = go(k, d + 1, slot) { return r } }; return nil }
     for k in p.children { if let r = go(k, 1, false) { return r } }; return nil } }
   /// Another colour there is one somebody could see.
@@ -61,7 +61,7 @@ func keeperTest(_ u: URL, page: Int?) throws {
       t.check("\(what): nothing was folded meanwhile", early == 0); t.check("\(what): folded afterwards", f.folded > 0) }
 
     // The other way round, to know that this test would notice: a layer nobody told about is replaced.
-    build(); let told = e.sync { all(p.children) }.filter { $0 !== p }; fold(); let gone = e.sync { told.filter { top($0) !== p }.count }; print("layers nobody told about: \(gone) of \(told.count) are others now"); t.check("layers nobody told about are others now", gone > 0) }
+    build(); let told = e.sync { all(p.children) }.filter { $0 !== p }; fold(); let some = stride(from: 0, to: told.count, by: max(told.count / 400, 1)).map { told[$0] }, gone = some.filter { !lives($0) }.count; print("layers nobody told about: \(gone) of \(some.count) are others now"); t.check("layers nobody told about are others now", gone > 0) }
 
   // These keep numbers and names only, so folding between two readings changes nothing.
   func told() -> [String] { e.shared { _ in let m = s.modes, l = m.groups(items: true, empty: true); var out: [String] = l.map { g in "\(g.name) \(g.items.count) \(g.modes.map(\.name))" }
@@ -69,5 +69,30 @@ func keeperTest(_ u: URL, page: Int?) throws {
     let y = VariableSearch(s).count(); out += l.map { let x = y.ofSet($0.id); return "\(x.layers) \(x.changes) \(x.onPages)" }; out += m.choices([.color], at: p.children.first).map { "\($0.about.id) \($0.about.name) \($0.about.note)" }; return out } }
   let use = ModeUse.read(e), one = told(); usleep(1_100_000); fold(); let again = ModeUse.read(e), two = told()
   t.check("compared sets, counts and the library are the same (\(one.count) lines)", one == two); t.check("the use of modes is the same", use.sets == again.sets && s.pages.allSatisfy { i in use.pages[i]?.turns == again.pages[i]?.turns && use.pages[i]?.homes == again.pages[i]?.homes })
-  e.stop(); print("\(t.ok) right, \(t.bad) wrong"); if t.bad > 0 { exit(1) }
+  e.stop(); try slotsKept(t); try slotsKept(t, folds: false); print("\(t.ok) right, \(t.bad) wrong"); if t.bad > 0 { exit(1) }
 }
+
+/// Slots that a copy fills itself, on a design made here: folded while a step still knows the layers, after it has let go of them, with the colour window open on one, and while something is only tried.
+private func slotsKept(_ t: Arranging.Tally, folds: Bool = true) throws {
+  let u = FileManager.default.temporaryDirectory.appendingPathComponent("keepertest-\(getpid()).fig"); defer { try? FileManager.default.removeItem(at: u) }; try Blank.write(to: u)
+  let e = try Engine(u), s = e.scene, p = try s.page(0); defer { e.stop() }; s.shown = p; s.held = { _ in false }; s.near = { .null }; var held: [Step] = []
+  func kept<T>(_ r: (Step, T)) -> T { held.append(r.0); return r.1 }
+  func box(_ x: CGFloat) throws -> Node { var n: Node!; held.append(try s.recorded { n = try s.create("ROUNDED_RECTANGLE", name: "Box", in: p, frame: CGRect(x: x, y: 0, width: 40, height: 40)) }); return n }
+  let one = try box(0), two = try box(100), hold = try kept(s.autoLayout([one])), frame = try kept(s.autoLayout([hold, two])), card = try kept(s.makeComponent([frame])); _ = try kept(s.makeProperty(hold, .slot, name: "Content"))
+  let a = try kept(s.placeCopy(of: card.index, in: p, at: CGPoint(x: 600, y: 100))), b = try kept(s.placeCopy(of: card.index, in: p, at: CGPoint(x: 900, y: 100))); held = []; s.loosenSteps()
+  func slot(_ n: Node) -> Node { s.slots(of: n)[0] }
+  func look() -> Data { Painter(s, e.archive).render(p, CGRect(x: -50, y: -50, width: 1300, height: 500), scale: 1)?.dataProvider?.data as Data? ?? Data() }
+  func settle() { while s.catchUp(for: 1) {}; s.renewed = [] }
+  @discardableResult func fold(_ whole: [Node] = []) -> Int { guard folds else { return 0 }; for k in p.children { _ = k.children.map(\.children) }; let f = Folding(s, e.painter, p, view: CGRect(x: -1e6, y: 0, width: 10, height: 10), room: 0, whole: whole); while f.step(until: .distantFuture) {}; return f.folded }
+  let plain = look(), first = slot(a).children[0]
+  var st = try s.filling([first]) { (try s.change([(first, [.fill([1, 0, 0])])]), 0) }.0; settle(); let red = look(); t.check("slot: the copy has its own layers", slot(a).isFilled && red != plain)
+  fold(); t.check("slot: a step still knows the layer, so it stays", slot(a).children[0] === first && look() == red)
+  st = s.revert(st, e.archive); settle(); t.check("slot: undone", !slot(a).isFilled && look() == plain); fold(); st = s.revert(st, e.archive); settle(); t.check("slot: done again", slot(a).isFilled && look() == red)
+  // Another page was open meanwhile: steps know only records by now, and the page is brought up to date as the window does it.
+  func again() throws { let q = s.revert(st, e.archive); _ = try s.renew(p, after: q); st = q; settle() }
+  s.loosenSteps(); let now = slot(a).children[0], n0 = fold(); t.check("slot: folded", n0 > 0 || !folds); t.check("slot: still filled, the same picture", (slot(a).children[0] !== now || !folds) && slot(a).isFilled && look() == red)
+  try again(); t.check("slot: undone after that", !slot(a).isFilled && look() == plain); fold(); try again(); t.check("slot: and done again", slot(a).isFilled && look() == red); s.loosenSteps()
+  // The colour window, open for a layer in the slot.
+  let n = slot(a).children[0]; fold([n]); t.check("slot: the window's layer is there", slot(a).children[0] === n); let c = try s.change([(n, [.fill([0, 0, 1])])]); settle(); t.check("slot: its colour changes", look() != red); _ = s.revert(c, e.archive); settle(); t.check("slot: and back", look() == red); s.loosenSteps()
+  // A colour tried on a layer that the slot shows from the component: borrowed for that long. The window doesn't fold then, but with the layer named it would do no harm.
+  let l = slot(b).children[0]; t.check("slot: can be borrowed", s.canTake([l])); let lent = try s.filling([l]) { (Step(), 0) }.0, was = s.state(l); fold([l]); t.check("slot: borrowed layer is there", slot(b).children[0] === l); s.restore(l, was); _ = s.revert(lent, e.archive); settle(); t.check("slot: given back", !slot(b).isFilled && look() == red) }
