@@ -31,6 +31,8 @@ enum UI {
   /// Components, their copies and what is in them.
   static let part = pair(c(134, 56, 229), c(209, 168, 255))
   static let danger = pair(c(208, 45, 14), c(252, 163, 151))
+  /// Values in code.
+  static let codeValue = pair(c(186, 28, 132), c(255, 148, 214))
   // Text
   static let ink = pair(c(26, 26, 26), c(255, 255, 255)), dim = pair(c(108, 108, 108), c(179, 179, 179)), faint = pair(c(166, 166, 166), c(130, 130, 130))
   // Tooltips

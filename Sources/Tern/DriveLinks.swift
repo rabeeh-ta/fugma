@@ -22,7 +22,7 @@ extension Driver {
     switch w[0] {
     case "linkmode": h.choose(w[1] == "on" ? 2 : 0); return 0.6
     case "links":    // what is shown, and what it cost: middle and most, in milliseconds
-      log += "   links: \(r.shown.count) arrows, \(r.shown.filter(\.strong).count) strong, handle \(r.handle.map { "\(Int($0.x)),\(Int($0.y))" } ?? "none"), panel \(rows(h.panel).map { "\($0.when) > \($0.to)" }); placing \(middle(r.placed)), reading step \(middle(m.steps)), panel \(String(format: "%.1f", m.filled))\n   choices: \(drops(h.panel).map { d in d.items.indices.contains(d.index) ? d.items[d.index] : "-" }), fields \(fields(h.panel).map(\.value)), switches \(toggles(h.panel).map(\.isOn))\n"
+      log += "   links: \(r.shown.count) arrows, \(r.shown.filter(\.strong).count) strong, handle \(r.handle.map { "\(Int($0.x)),\(Int($0.y))" } ?? "none"), panel \(rows(h.panel).map { "\($0.when) > \($0.to)" }); placing \(middle(r.placed)), reading step \(middle(m.steps)), panel \(String(format: "%.1f", m.filled))\n   choices: \((drops(h.panel) + (SideWindow.current.map { drops($0.page) } ?? [])).map { d in d.items.indices.contains(d.index) ? d.items[d.index] : "-" }), fields \((fields(h.panel) + (SideWindow.current.map { fields($0.page) } ?? [])).map(\.value)), switches \((toggles(h.panel) + (SideWindow.current.map { toggles($0.page) } ?? [])).map(\.isOn))\n"
     case "linkdrag": // linkdrag layer [stay]: pulls the handle to the middle of that screen, like a person does
       guard let a = r.handle, let t = m.tops().first(where: { w[1] == "other" ? $0 !== e.canvas.selected.map(m.top) : $0.index == Int(w[1]) }) else { log += "   no handle or no such screen\n"; break }
       let f = e.canvas.screen(t.pageFrame).intersection(r.bounds), b = CGPoint(x: f.midX, y: f.midY)
@@ -31,9 +31,9 @@ extension Driver {
       let l = r.shown.filter { $0.to != nil }, i = Int(w[1]) ?? 0; guard l.indices.contains(i) else { log += "   no such arrow\n"; break }; let q = l[i], p = CGPoint(x: (q.a.x + 3 * q.b.x + 3 * q.c.x + q.d.x) / 8, y: (q.a.y + 3 * q.b.y + 3 * q.c.y + q.d.y) / 8)
       mouse(.leftMouseDown, spot(p), []); mouse(.leftMouseUp, spot(p), []); return 0.6
     case "linkset":  // linkset n words: picks that choice in the nth list of the panel
-      let l = drops(h.panel), i = Int(w[1]) ?? 0; guard l.indices.contains(i), let k = l[i].items.firstIndex(of: rest) else { log += "   no such choice\n"; break }; l[i].pick(k); return 0.6
-    case "linkfield": let l = fields(h.panel), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].commit(rest) } else { log += "   no such field\n" }; return 0.6
-    case "linkswitch": let l = toggles(h.panel), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].changed(l[i].isOn != true) } else { log += "   no such switch\n" }; return 0.6
+      let l = (drops(h.panel) + (SideWindow.current.map { drops($0.page) } ?? [])), i = Int(w[1]) ?? 0; guard l.indices.contains(i), let k = l[i].items.firstIndex(of: rest) else { log += "   no such choice\n"; break }; l[i].pick(k); return 0.6
+    case "linkfield": let l = (fields(h.panel) + (SideWindow.current.map { fields($0.page) } ?? [])), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].commit(rest) } else { log += "   no such field\n" }; return 0.6
+    case "linkswitch": let l = (toggles(h.panel) + (SideWindow.current.map { toggles($0.page) } ?? [])), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].changed(l[i].isOn != true) } else { log += "   no such switch\n" }; return 0.6
     case "linkpan":   // moves the canvas sixty times and tells what one step costs
       var l: [Double] = []; for i in 0..<60 { let t = CACurrentMediaTime(); e.canvas.origin.x += (i < 30 ? 6 : -6) / e.canvas.zoom; e.canvas.arrange(); l.append((CACurrentMediaTime() - t) * 1000) }; log += "   moving the canvas: \(middle(l)) ms\n"
     case "linkcancel": log += "   called off: \(r.stop())\n"

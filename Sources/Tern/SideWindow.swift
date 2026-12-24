@@ -37,7 +37,7 @@ final class SideWindow: NSPanel {
     guard let w = a.from?.window else { return }; current?.close(); Popup.closeAll(); PaintWindow.current?.close(); Tooltip.hide(); let s = SideWindow(a, e, w); current = s; s.show() }
   private init(_ a: Aside, _ e: Editor, _ w: NSWindow) {
     aside = a; editor = e; host = w; engine = e.engine.map(ObjectIdentifier.init); page = SidePage(); super.init(contentRect: NSRect(x: 0, y: 0, width: Self.wide, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; appearance = a.from?.effectiveAppearance; hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = true
+    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = true
     let s = Surface(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 100)); page.frame = s.bounds; page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = s; setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     page.close = { [weak self] in self?.close() }; page.turn = { [weak self] n in guard let self else { return }; Self.at[aside.key] = n; fill(); fit() }; fill() }
   private func fill() {
@@ -56,7 +56,7 @@ final class SideWindow: NSPanel {
       c.addObserver(forName: NSWindow.didUpdateNotification, object: w, queue: .main) { [weak self] _ in guard let self, isStale else { return }; DispatchQueue.main.async { [weak self] in self?.close() } }]
     NSAccessibility.post(element: self, notification: .created); handles() }
   /// The button or row it was opened from shows it.
-  private func mark(_ v: NSView?, _ on: Bool) { (v as? Button)?.chosen = on; (v as? SampleRow)?.glows = on }
+  private func mark(_ v: NSView?, _ on: Bool) { (v as? Button)?.chosen = on; (v as? SampleRow)?.glows = on; (v as? LinkRow)?.glows = on }
   /// Some effects have handles on the canvas while their settings are open.
   private func handles() { if aside.key.hasPrefix("effect ") { editor?.showKnobs() } }
   private var isStale: Bool { guard let e = editor else { return true }; return e.engine.map(ObjectIdentifier.init) != engine || e.browser.showing != nil || e.browser.player != nil }

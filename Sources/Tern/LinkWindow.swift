@@ -1,0 +1,164 @@
+import AppKit
+import FigCodec
+
+/// The settings of one interaction, in the window beside the panel: what starts it, what it does, and how that moves.
+extension LinkMode {
+  private static let wide: CGFloat = 136
+  private static let kinds: [(String, String, Link.Kind)] = [("Navigate to", "arrow.right", .go), ("Change to", "diamond", .state), ("Back", "chevron.left", .back), ("Scroll to", "arrow.down", .scroll), ("Open link", "link", .url("")), ("Open overlay", "square.on.square", .over), ("Swap overlay", "square.on.square", .swap), ("Close overlay", "xmark", .close)]
+  private static func number(_ k: Link.Kind) -> Int { switch k { case .go: return 0; case .state: return 1; case .back: return 2; case .scroll: return 3; case .url: return 4; case .over: return 5; case .swap: return 6; case .close: return 7 } }
+  private func row(_ s: String, _ v: NSView) -> Setting { Setting(s, v, wide: Self.wide) }
+
+  func window(_ key: String, _ n: Node, _ k: Int, _ from: NSView) -> Aside {
+    var a = Aside(key, "Interaction", from: from) { [weak self, weak n] in guard let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) else { return [] }; return details(n, l[k], g) }
+    a.more = { [weak self, weak n] in let b = Button("", icon: "plus", .ghost, help: "Add action") { [weak self, weak n] in
+      guard let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) else { return }; change(n, l[k].id, .step(l[k].steps.count, .init(kind: .close))) }
+      if let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k), case .does? = l[k].steps.last { b.isEnabled = true } else { b.isEnabled = false }; return b }
+    return a }
+
+  private func details(_ n: Node, _ i: LinkItem, _ g: Engine) -> [NSView] {
+    let id = i.id, when = Dropdown(help: "Trigger"); when.items = Self.whens.map(\.0); when.index = Self.place(i.link.event); when.searchAbove = 20
+    when.pick = { [weak self] k in let e = Self.whens[k].1; self?.change(n, id, .when(e, wait: i.link.wait > 0 ? i.link.wait : 0.8, keys: i.link.keys.isEmpty ? [13] : i.link.keys)) }
+    var out: [NSView] = [row("Trigger", when)]
+    if i.link.event == .wait { let f = Field("", icon: "clock", suffix: "ms", range: 1...600_000, help: "Delay"); f.value = Field.text(i.link.wait * 1000); let put = { [weak self] (v: Double) in self?.change(n, id, .when(.wait, wait: v / 1000, keys: [])); return () }; f.commit = { if let v = Double($0) { put(v) } }; f.scrubbed = put; out.append(row("Delay", f)) }
+    if i.link.event == .key { var b: Button!; b = Button(Self.keyName(i.link.keys), icon: "keyboard", .secondary, help: "Choose another key") { [weak self, weak b] in b?.title = "Press a key"
+      self?.keyWait = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in self?.keyWait = nil; guard let c = Player.code(e) else { return nil }; self?.change(n, id, .when(.key, wait: 0, keys: [c])); return nil } }; out.append(row("Key", b)) }
+    for (k, s) in i.steps.enumerated() { out.append(SideLine()); out += step(n, i, k, s, g) }
+    return out }
+
+  private func step(_ n: Node, _ i: LinkItem, _ k: Int, _ s: LinkItem.Step, _ g: Engine) -> [NSView] {
+    let id = i.id; var rows: [NSView] = []
+    // With several, each has its number and can go on its own.
+    if i.steps.count > 1 { let h = NSStackView(views: [label("Action \(k + 1)", 11, UI.ink, .semibold), NSView(), Button("", icon: "minus", .ghost, help: "Remove action") { [weak self] in self?.change(n, id, .removeStep(k)) }]); h.distribution = .fill; rows.append(h) }
+    if case .other = s { return rows + [words("Fugma can't show this action. It stays in the file as it is.")] }
+    var a = Link.Action(kind: .go), nowhere = true; if case .does(let x) = s { a = x; nowhere = false }
+    func put(_ f: (inout Link.Action) -> Void) { var b = a; f(&b); if b.move != "SCROLL_ANIMATE" { last = b }; change(n, id, .step(k, b)) }
+    let near = screens(n, g), states = g.sync { g.scene.statesNear(n) }, mine = own(n, g), kinds = Dropdown(help: "Action"); kinds.items = Self.kinds.map(\.0); kinds.index = Self.number(a.kind); kinds.icon = Self.kinds[kinds.index].1; kinds.searchAbove = 20
+    let pick: (Int) -> Void = { [weak self, weak kinds] v in guard let self, let kinds else { return }; let kind = Self.kinds[v].2
+      switch kind {
+      case .go, .over, .swap: let keep = a.target.flatMap { near.contains($0) ? $0 : nil }; put { $0 = self.with($0, kind, keep ?? near.first) }
+      case .state: put { $0 = self.with($0, kind, states.first { $0 != mine }); if !["SMART_ANIMATE", "DISSOLVE", "INSTANT_TRANSITION"].contains($0.move) { $0.move = "SMART_ANIMATE" } }
+      case .scroll: if case .scroll = a.kind {} else { editor.say(Refusal("Drag the round handle to a layer on this screen to scroll there")); show() }
+      case .url: if case .url = a.kind {} else { address(n, id, k, kinds) }
+      default: put { $0 = Link.Action(kind: kind) } } }
+    kinds.custom = { [weak kinds] in Self.kinds.enumerated().map { v, x in MenuEntry(x.0, icon: x.1, checked: v == kinds?.index) { if v != kinds?.index { pick(v) } } } }; kinds.pick = pick; rows.append(row("Action", kinds))
+    var over: Node?
+    switch a.kind {
+    case .go, .over, .swap, .state:
+      let isState: Bool = { if case .state = a.kind { return true }; return false }(), l = isState ? states : near, d = Dropdown(help: isState ? "The variant to change to" : "The frame to go to"); let known = a.target.flatMap { l.firstIndex(of: $0) }
+      var names = l.map { isState ? Self.short(g.scene.title($0)) : g.scene.title($0) }; let extra = known == nil ? [nowhere ? "Choose a frame" : a.target.map { g.scene.title($0) } ?? "None"] : []; names = extra + names; d.items = names; d.index = known ?? 0
+      d.pick = { v in let i = v - extra.count; if l.indices.contains(i) { put { $0.target = l[i] } } }; rows.append(row(isState ? "Variant" : Self.number(a.kind) == 0 ? "Destination" : "Overlay", d)); if Self.number(a.kind) > 4 { over = tops().first { $0.index == a.target } }
+    case .scroll: let t = label(a.target.map { g.scene.title($0) } ?? "", 11, UI.ink); t.lineBreakMode = .byTruncatingTail; rows.append(row("Layer", t))
+    case .url(let u): let f = Field("", numeric: false, help: "Web address"); f.value = u; f.commit = { [weak self] t in if t.trimmingCharacters(in: .whitespaces).isEmpty { self?.show() } else { put { $0.kind = .url(Self.whole(t)) } } }; rows.append(row("Link", f))
+    default: break }
+    if case .go = a.kind, !nowhere { let k = Toggle("Preserve scroll position", isOn: a.keepsPlace, help: "The next frame is scrolled as far as this one"); k.changed = { v in put { $0.keepsPlace = v } }; rows.append(k) }
+    if nowhere, i.link.lost == .gone { rows.append(words("The frame this led to isn't in this file. Choose another one.")) }
+    if let over { rows.append(SideLine()); rows += overlay(over, g) }
+    switch a.kind { case .back, .close, .url: return rows; default: break }; if nowhere { return rows }
+    return rows + [SideLine()] + how(a, put) }
+
+  /// Where the frame stands that opens over another, and what is behind it. It is kept in that frame.
+  private func overlay(_ n: Node, _ g: Engine) -> [NSView] {
+    let t = g.sync { g.scene.playTraits(n) }, p = Dropdown(help: "Where the overlay opens"); p.items = ["Centered", "Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right", "Manual"]; p.index = min(max(t.place, 0), 7); p.pick = { [weak self] in self?.apply(n, .place($0)) }
+    let c = Toggle("Close when clicking outside", isOn: t.closesOutside), v = Toggle("Background", isOn: t.veil != nil, help: "Covers the frame below with a color"); c.changed = { [weak self] in self?.apply(n, .closesOutside($0)) }; v.changed = { [weak self] in self?.apply(n, .veil($0 ? [0, 0, 0, 0.25] : nil)) }
+    guard let q = t.veil else { return [row("Position", p), c, v] }
+    let f = ColorField(), now = NSColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: 1); f.set(now, enabled: true); f.alpha.value = Field.text(Double((q[3] * 100).rounded())); func save(_ c: NSColor, _ a: CGFloat) { let s = c.usingColorSpace(.sRGB) ?? c; apply(n, .veil([s.redComponent, s.greenComponent, s.blueComponent, a])) }
+    f.pick = { save($0, q[3]) }; f.alpha.commit = { if let x = Double($0) { save(now, CGFloat(min(max(x, 0), 100) / 100)) } }; f.commit = { save($0, $0.alphaComponent) }; return [row("Position", p), c, v, f] }
+
+  static func whole(_ t: String) -> String { let t = t.trimmingCharacters(in: .whitespacesAndNewlines); return t.contains(":") ? t : "https://" + t }
+  private func address(_ n: Node, _ id: Data, _ k: Int, _ from: NSView) {
+    let f = Field("", icon: "link", numeric: false, help: "Web address"), box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 56)); f.frame = NSRect(x: 16, y: 16, width: 208, height: UI.height); f.placeholder = "example.com"; box.addSubview(f); f.translatesAutoresizingMaskIntoConstraints = true
+    f.commit = { [weak self] t in Popup.current?.close(); if !t.trimmingCharacters(in: .whitespaces).isEmpty { self?.change(n, id, .step(k, .init(kind: .url(Self.whole(t))))) } }
+    Popup.show(TitledPanel("Open link", box), from: from.bounds, in: from, focus: f) { [weak self] in self?.show() } }
+
+  // MARK: How it moves
+  private static let styles: [(String, String)] = [("Instant", "INSTANT_TRANSITION"), ("Dissolve", "DISSOLVE"), ("Smart animate", "SMART_ANIMATE"), ("Move in", "MOVE_FROM_"), ("Move out", "MOVE_OUT_TO_"), ("Push", "PUSH_FROM_"), ("Slide in", "SLIDE_FROM_"), ("Slide out", "SLIDE_OUT_TO_")]
+  static let curves: [(String, String)] = [("Linear", "LINEAR"), ("Ease in", "IN_CUBIC"), ("Ease out", "OUT_CUBIC"), ("Ease in and out", "INOUT_CUBIC"), ("Ease in back", "IN_BACK_CUBIC"), ("Ease out back", "OUT_BACK_CUBIC"), ("Ease in and out back", "INOUT_BACK_CUBIC"), ("Custom bezier", "CUSTOM_CUBIC"), ("", ""),
+    ("Gentle", "GENTLE_SPRING"), ("Quick", "SPRING_PRESET_ONE"), ("Bouncy", "SPRING_PRESET_TWO"), ("Slow", "SPRING_PRESET_THREE"), ("Custom spring", "CUSTOM_SPRING")]
+  private func how(_ a: Link.Action, _ put: @escaping ((inout Link.Action) -> Void) -> Void) -> [NSView] {
+    var l = Self.styles; switch a.kind { case .state: l = Array(l.prefix(3)); case .scroll: l = [l[0], ("Animate", "SCROLL_ANIMATE")]; default: break }
+    let ends = ["LEFT", "RIGHT", "TOP", "BOTTOM"], move = a.move == "FADE" ? "DISSOLVE" : a.move == "MAGIC_MOVE" ? "SMART_ANIMATE" : a.move, at = l.firstIndex { move == $0.1 || $0.1.hasSuffix("_") && move.hasPrefix($0.1) && !($0.1 == "MOVE_FROM_" && move.hasPrefix("MOVE_OUT")) } ?? 0, end = ends.first { move.hasSuffix("_" + $0) }
+    let d = Dropdown(help: "Animation"); d.items = l.map(\.0); d.index = at; var out: [NSView] = [row("Animation", d)]
+    d.pick = { v in put { $0.move = l[v].1.hasSuffix("_") ? l[v].1 + (end ?? "RIGHT") : l[v].1; if $0.move != "INSTANT_TRANSITION", $0.time < 0.02 { $0.time = 0.3; if $0.bezier.isEmpty { $0.bezier = Pace.curves[$0.curve] ?? Pace.springs[$0.curve] ?? [] } } } }
+    guard at > 0 else { return out }
+    if l[at].1.hasSuffix("_") { // The arrows say which way it moves, the format which side it comes from or goes to.
+      let away = l[at].1.hasSuffix("OUT_TO_"), order = away ? ["LEFT", "RIGHT", "BOTTOM", "TOP"] : ["RIGHT", "LEFT", "TOP", "BOTTOM"]
+      let s = Segmented([.init(icon: "arrow.left", help: "Left"), .init(icon: "arrow.right", help: "Right"), .init(icon: "arrow.down", help: "Down"), .init(icon: "arrow.up", help: "Up")], index: order.firstIndex(of: end ?? "RIGHT"), help: "Direction"); s.pick = { v in put { $0.move = l[at].1 + order[v] } }; out.append(row("Direction", s)) }
+    let t = Field("", icon: "clock", suffix: "ms", range: 1...10_000, help: "Duration"), spring = Pace.isSpring(a.curve); t.value = Field.text((a.time * 1000).rounded())
+    func time(_ v: Double) { put { b in let new = v / 1000; if spring, b.time > 0.001 { let p = Self.spring(b), k = CGFloat(b.time / new); b.bezier = [p[0], p[1] * k * k, p[2] * k, p[3]] }; b.time = new } }
+    t.commit = { if let v = Double($0) { time(v) } }; t.scrubbed = time
+    let c = Dropdown(help: "Curve"); c.items = Self.curves.map(\.0); c.dividers = [8]; c.index = Self.curves.firstIndex { $0.1 == a.curve } ?? (spring ? 9 : a.curve == "EASE_IN" ? 1 : 2); c.searchAbove = 20
+    c.pick = { v in put { b in let name = Self.curves[v].1, own = name == "CUSTOM_CUBIC" || name == "CUSTOM_SPRING", now = b; b.curve = name
+      if name.contains("SPRING") { b.bezier = own ? Self.spring(now) : Pace.springs[name] ?? Pace.springs["GENTLE_SPRING"]!; b.time = Pace.rest(b.bezier[0], b.bezier[1], b.bezier[2]) } else { b.bezier = own ? (now.bezier.count == 4 && !Pace.isSpring(now.curve) ? now.bezier : Pace.curves[now.curve] ?? Pace.curves["INOUT_CUBIC"]!) : Pace.curves[name] ?? []; if spring { b.time = 0.3 } } } }
+    out += [row("Curve", c), row("Duration", t)]
+    if a.curve == "CUSTOM_CUBIC" { let f = Field("", numeric: false, help: "The curve as four numbers"), v = a.bezier.count == 4 ? a.bezier : Pace.curves["OUT_CUBIC"]!, g = CurveBox(v); func told(_ v: [CGFloat]) -> String { v.map { Field.text((Double($0) * 100).rounded() / 100) }.joined(separator: ", ") }; f.value = told(v)
+      g.moved = { [weak f] in f?.value = told($0) }; g.done = { n in put { $0.bezier = n } }
+      f.commit = { [weak self] s in let n = s.split(whereSeparator: { ", ;".contains($0) }).compactMap { Double($0) }; if n.count == 4 { put { $0.bezier = [min(max(n[0], 0), 1), n[1], min(max(n[2], 0), 1), n[3]].map { CGFloat($0) } } } else { NSSound.beep(); self?.show() } }; out += [g, row("Bezier", f)] }
+    if a.curve == "CUSTOM_SPRING" { let p = Self.spring(a); func one(_ i: Int, _ name: String, _ r: ClosedRange<Double>) -> Setting { let f = Field("", range: r, help: name); f.value = Field.text(Double(p[i])); let set = { (v: Double) in put { b in var q = p; q[i] = CGFloat(v); b.bezier = q; b.time = Pace.rest(q[0], q[1], q[2]) } }; f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; return row(name, f) }
+      out += [SpringBox(Pace(a)), one(1, "Stiffness", 1...5000), one(2, "Damping", 0.5...500), one(0, "Mass", 0.1...50)] }
+    out.append(MoveSample(a)); return out }
+  static func spring(_ a: Link.Action) -> [CGFloat] { let v = a.bezier; if Pace.isSpring(a.curve), v.count >= 3 { return v.count == 4 ? v : Array(v[0..<3]) + [0] }; if case .spring(let m, let k, let c) = Pace(a).curve { return [m, k, c, 0] }; return Pace.springs["GENTLE_SPRING"]! }
+}
+
+/// A curve of one's own in its square, with the two points that pull it.
+final class CurveBox: Control {
+  private var v: [CGFloat], held: Int?; private var over: Int? { didSet { if over != oldValue { needsDisplay = true } } }
+  var moved: ([CGFloat]) -> Void = { _ in }, done: ([CGFloat]) -> Void = { _ in }
+  init(_ v: [CGFloat]) { self.v = v; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.image); setAccessibilityLabel("Curve") }
+  required init?(coder: NSCoder) { nil }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 184) }
+  private var square: NSRect { NSRect(x: ((bounds.width - 100) / 2).rounded(), y: ((bounds.height - 100) / 2).rounded(), width: 100, height: 100) }
+  private func spot(_ x: CGFloat, _ y: CGFloat) -> NSPoint { let q = square; return NSPoint(x: q.minX + x * q.width, y: isFlipped ? q.maxY - y * q.height : q.minY + y * q.height) }
+  private func line(_ l: [NSPoint], _ c: NSColor, _ w: CGFloat = 1, dash: Bool = false) { let p = NSBezierPath(); p.move(to: l[0]); l.dropFirst().forEach { p.line(to: $0) }; p.lineWidth = w; if dash { p.setLineDash([6, 4], count: 2, phase: 0) }; c.setStroke(); p.stroke() }
+  override func draw(_ r: NSRect) {
+    let b = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius); UI.line.setStroke(); b.stroke(); let a = spot(0, 0), d = spot(1, 1), m = spot(v[0], v[1]), n = spot(v[2], v[3])
+    line([spot(0, 1), a, spot(1, 0)], UI.faint); line([spot(0, 1), d, spot(1, 0)], UI.faint, dash: true); line([a, d], UI.faint); line([a, m], UI.ink); line([d, n], UI.ink)
+    let c = NSBezierPath(); c.move(to: a); c.curve(to: d, controlPoint1: m, controlPoint2: n); c.lineWidth = 1.5; UI.ink.setStroke(); c.stroke()
+    func dot(_ p: NSPoint, _ s: CGFloat, _ c: NSColor) { c.setFill(); NSBezierPath(ovalIn: NSRect(x: p.x - s, y: p.y - s, width: s * 2, height: s * 2)).fill() }; dot(a, 2, UI.ink); dot(d, 2, UI.ink); for (i, p) in [m, n].enumerated() { dot(p, held == i || over == i ? 5 : 4, held == i || over == i ? UI.brand : UI.ink) } }
+  private func hit(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil), l = [spot(v[0], v[1]), spot(v[2], v[3])].map { hypot($0.x - p.x, $0.y - p.y) }; let i = l[0] <= l[1] ? 0 : 1; return l[i] < 14 ? i : nil }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInActiveApp], owner: self)) }
+  override func mouseMoved(with e: NSEvent) { over = hit(e) }
+  override func mouseExited(with e: NSEvent) { super.mouseExited(with: e); over = nil }
+  override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); held = hit(e); needsDisplay = true }
+  override func mouseDragged(with e: NSEvent) {
+    guard let i = held else { return }; let p = convert(e.locationInWindow, from: nil), q = square, x = min(max((p.x - q.minX) / q.width, 0), 1), y = min(max((isFlipped ? q.maxY - p.y : p.y - q.minY) / q.height, -0.38), 1.38); v[i * 2] = (x * 100).rounded() / 100; v[i * 2 + 1] = (y * 100).rounded() / 100; needsDisplay = true; moved(v) }
+  override func mouseUp(with e: NSEvent) { guard held != nil else { return }; held = nil; needsDisplay = true; done(v) }
+}
+
+/// How far a spring has gone, over its time.
+final class SpringBox: NSView {
+  let pace: Pace; init(_ p: Pace) { pace = p; super.init(frame: .zero); setAccessibilityElement(false) }
+  required init?(coder: NSCoder) { nil }
+  override var isFlipped: Bool { true }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 112) }
+  override func draw(_ r: NSRect) {
+    let b = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius); UI.line.setStroke(); b.stroke(); let q = bounds.insetBy(dx: 8, dy: 8), n = 160, l = (0...n).map { pace.at(pace.time * Double($0) / Double(n)) }, k = min(q.height / 2, q.height / 2 / max((l.max() ?? 1) - 1, 0.01)); func y(_ v: CGFloat) -> CGFloat { q.midY + (1 - v) * k }
+    UI.faint.setFill(); NSRect(x: q.minX, y: y(1), width: q.width, height: 1).fill(); let p = NSBezierPath(); for (i, v) in l.enumerated() { let s = NSPoint(x: q.minX + q.width * CGFloat(i) / CGFloat(n), y: y(v) + 0.5); i == 0 ? p.move(to: s) : p.line(to: s) }; p.lineWidth = 1.5; p.lineJoinStyle = .round; UI.ink.setStroke(); p.stroke() }
+}
+
+/// Two small screens that move as the interaction will: once when it is shown or changed, and again under the pointer.
+final class MoveSample: NSView {
+  private let how: Link.Action, old = CALayer(), new = CALayer(), bar = CALayer()
+  init(_ a: Link.Action) { how = a; super.init(frame: .zero); wantsLayer = true; layer?.masksToBounds = true; layer?.cornerRadius = UI.radius; for l in [old, new] { l.borderWidth = 1; l.cornerRadius = 2; l.masksToBounds = true; layer?.addSublayer(l) }; new.addSublayer(bar); setAccessibilityElement(false); toolTip = "Preview" }
+  required init?(coder: NSCoder) { nil }
+  override var isFlipped: Bool { true }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 96) }
+  private var smart: Bool { ["SMART_ANIMATE", "MAGIC_MOVE"].contains(how.move) }
+  override func layout() { super.layout(); lay() }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); lay() }
+  private func lay() {
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }; let a = effectiveAppearance, s: CGFloat = smart ? 36 : 60, q = CGRect(x: (bounds.width - 54) / 2, y: (bounds.height - s) / 2, width: smart ? s : 54, height: s)
+    layer?.backgroundColor = a.resolve(UI.field).cgColor; old.frame = q; new.frame = smart ? q.offsetBy(dx: 40, dy: 0) : q; old.isHidden = smart; for l in [old, new] { l.borderColor = a.resolve(UI.ink).cgColor }; old.backgroundColor = a.resolve(UI.track).cgColor; new.backgroundColor = a.resolve(smart ? UI.brand : UI.popover).cgColor; bar.frame = smart ? .zero : CGRect(x: 0, y: 0, width: q.width, height: 8); bar.backgroundColor = a.resolve(UI.brand).cgColor }
+  override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { DispatchQueue.main.async { [weak self] in self?.play() } } }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)) }
+  override func mouseEntered(with e: NSEvent) { play() }
+  private func play() {
+    guard !UI.calm, window != nil, bounds.width > 0 else { return }; let pace = Pace(how), n = 48, l = (0...n).map { pace.at(pace.time * Double($0) / Double(n)) }, m = how.move, w = new.frame.width, h = new.frame.height
+    let side: CGVector = m.hasSuffix("LEFT") ? .init(dx: -w, dy: 0) : m.hasSuffix("RIGHT") ? .init(dx: w, dy: 0) : m.hasSuffix("TOP") ? .init(dx: 0, dy: -h) : .init(dx: 0, dy: h), away = m.contains("OUT_TO"); layer?.sublayers?.forEach { $0.removeAllAnimations() }; new.zPosition = away ? 0 : 1; old.zPosition = away ? 1 : 0
+    func go(_ x: CALayer, _ f: @escaping (CGFloat) -> (CGFloat, CGFloat)) { let k = CAKeyframeAnimation(keyPath: "transform"); k.values = l.map { let p = f($0); return NSValue(caTransform3D: CATransform3DMakeTranslation(p.0, p.1, 0)) }; k.duration = max(pace.time, 0.01); k.beginTime = CACurrentMediaTime() + 0.25; k.fillMode = .backwards; x.add(k, forKey: "go") }
+    func fade(_ x: CALayer, _ f: @escaping (CGFloat) -> CGFloat) { let k = CAKeyframeAnimation(keyPath: "opacity"); k.values = l.map { min(max(f($0), 0), 1) }; k.duration = max(pace.time, 0.01); k.beginTime = CACurrentMediaTime() + 0.25; k.fillMode = .backwards; x.add(k, forKey: "fade") }
+    switch m {
+    case _ where smart: go(new) { (($0 - 1) * 80, 0) }
+    case "DISSOLVE", "FADE": fade(new) { $0 }
+    case _ where away: go(old) { (side.dx * $0, side.dy * $0) }; fade(old) { $0 < 0.98 ? 1 : 0 }; if m.hasPrefix("SLIDE") { go(new) { (-side.dx * 0.3 * (1 - $0), -side.dy * 0.3 * (1 - $0)) } }
+    default: go(new) { (side.dx * (1 - $0), side.dy * (1 - $0)) }; if m.hasPrefix("PUSH") || m.hasPrefix("SCROLL") { go(old) { (-side.dx * $0, -side.dy * $0) } } else if m.hasPrefix("SLIDE") { go(old) { (-side.dx * 0.3 * $0, -side.dy * 0.3 * $0) } } } }
+}

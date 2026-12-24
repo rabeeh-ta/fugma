@@ -51,7 +51,7 @@ final class Handover: NSObject {
   func show(_ n: Node?) {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }
     clear()
-    guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its size, spacing, colors and code.\n\nPoint at another layer to measure the distance to it.\nDouble-click or ⌘ click to reach layers inside.")])); return }
+    guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its code, size, spacing and colors.\n\nPoint at another layer to measure the distance to it. Double-click or ⌘ click to reach layers inside.")])); return }
     if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s); editor.extras.inspect(n, add) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
   }
   func add(_ v: NSView) { panel.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true }
@@ -59,13 +59,13 @@ final class Handover: NSObject {
     guard !rows.isEmpty else { return }; let g = Group(t, rows, accessory: accessory)
     // Values sit close together, like a table; anything larger keeps its room.
     g.spacing = 0; for (a, b) in zip(rows, rows.dropFirst()) where !(a is ValueRow && b is ValueRow) { g.setCustomSpacing(8, after: a) }; if !(rows[0] is ValueRow) { g.setCustomSpacing(6, after: g.arrangedSubviews[0]) }; add(g) }
-  private func words(_ s: String) -> NSTextField { let t = label(s, 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; return t }
+  private func words(_ s: String) -> NSTextField { let t = label(s, 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 184; return t }
   private func num(_ v: CGFloat) -> String { Specs.num(v) }
   private func colour(_ c: [CGFloat], _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a) }
 
   private func many(_ l: [Node], _ g: Engine) {
     let f = l.reduce(CGRect.null) { $0.union($1.pageFrame) }
-    add("\(l.count) layers", [ValueRow("Width", num(f.width)), ValueRow("Height", num(f.height)), ValueRow("X on page", num(f.minX)), ValueRow("Y on page", num(f.minY))])
+    add(NameHead("\(l.count) selected", nil, nil)); add("Layout", [ValueRow("Width", num(f.width)), ValueRow("Height", num(f.height)), ValueRow("X on page", num(f.minX)), ValueRow("Y on page", num(f.minY))])
     // Every colour used, once.
     let all = g.sync { l.prefix(200).compactMap { try? g.scene.specs($0) } }; var seen = Set<String>(), rows: [NSView] = []
     for t in all.flatMap({ $0.fills + $0.strokes }) where t.kind == 0 { let h = Specs.hex(t.color) + num(t.opacity * 100) + (t.token?.name ?? ""); if seen.insert(h).inserted, seen.count <= 24 { rows += tint("", t) } }
@@ -83,43 +83,57 @@ final class Handover: NSObject {
 
   private func one(_ s: Specs) {
     let kinds = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
-    add(s.isGroup ? "Group" : kinds[s.type] ?? "Layer", [ValueRow("Name", s.name)] + (s.component.map { [ValueRow("Component", $0)] } ?? []) + (s.opacity < 0.995 ? [ValueRow("Opacity", num(s.opacity * 100) + "%")] : []) + (s.blend != "NORMAL" ? [ValueRow("Blend", s.blend.replacingOccurrences(of: "_", with: " ").capitalized)] : []))
+    let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type)))
+    let how = WordMenu(listing ? "List" : "Code", bold: true, help: "Show code or a list of values") { [weak self] in ["Code", "List"].enumerated().map { i, t in MenuEntry(t, checked: (i == 1) == self?.listing) { self?.listing = i == 1; self?.again() } } }
+    if !listing {
+      let word = WordMenu(language.rawValue, help: "Language") { [weak self] in Specs.Code.allCases.map { c in MenuEntry(c == .compose ? "Android (Compose)" : c == .swiftUI ? "iOS (SwiftUI)" : c.rawValue, checked: c == self?.language) { self?.language = c; self?.again() } } }, box = NSStackView(); box.orientation = .vertical; box.spacing = 8; box.alignment = .leading; hold = box
+      add(CodeGroup(how, word, (s.insets.map { [SpacingMap($0, parent: s.parent ?? "", size: s.size)] } ?? []) + [box])); if let w = s.words { let b = CodeBox(nil, w.text); add(Group("Content", [b], accessory: Button("", icon: "doc.on.doc", .ghost, help: "Copy text") { [weak b] in b?.copyAll() })) }
+      let tints = (s.fills.reversed() + s.strokes.reversed()).flatMap { tint($0.kind == 0 ? "" : "Fill", $0) } + s.shades.filter { $0.type < 2 }.map { e in ValueRow("Shadow", Specs.hex(e.color) + "  \(num(e.color[3] * 100))%", tint: colour(e.color, e.color[3]), copy: Specs.hex(e.color)) }; add("Colors", tints)
+      let t = turn; Later.run("code") { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }; return }
+    let look = (s.opacity < 0.995 ? [ValueRow("Opacity", num(s.opacity * 100) + "%")] : []) + (s.blend != "NORMAL" ? [ValueRow("Blend", s.blend.replacingOccurrences(of: "_", with: " ").capitalized)] : [])
     var size = bound(s, "Width", s.size.width, "WIDTH") + bound(s, "Height", s.size.height, "HEIGHT") + [ValueRow("X", num(s.place.x)), ValueRow("Y", num(s.place.y))]
     if s.turn != 0 { size.append(ValueRow("Rotation", num(CGFloat(s.turn)) + "°")) }
     if s.radii.contains(where: { $0 > 0 }) { size += Set(s.radii.map(num)).count == 1 ? bound(s, "Corner radius", s.radii[0], "CORNER_RADIUS", "RECTANGLE_TOP_LEFT_CORNER_RADIUS") : zip(["Top left", "Top right", "Bottom right", "Bottom left"], zip(s.radii, ["RECTANGLE_TOP_LEFT_CORNER_RADIUS", "RECTANGLE_TOP_RIGHT_CORNER_RADIUS", "RECTANGLE_BOTTOM_RIGHT_CORNER_RADIUS", "RECTANGLE_BOTTOM_LEFT_CORNER_RADIUS"])).flatMap { bound(s, $0, $1.0, $1.1) } }
-    add("Size and position", size)
+    var layout: [NSView] = s.insets.map { [SpacingMap($0, parent: s.parent ?? "", size: s.size)] } ?? []; layout += size + look
 
-    var space: [NSView] = []; if let i = s.insets { space.append(SpacingMap(i, parent: s.parent ?? "", size: s.size)) }
-    space += s.beside.map { b in ValueRow("\(b.side)", "\(num(b.gap))  to  \(b.name.prefix(40))", copy: num(b.gap)) }
-    add("Spacing", space)
+    layout += s.beside.map { b in ValueRow("\(b.side)", "\(num(b.gap))  to  \(b.name.prefix(40))", copy: num(b.gap)) }
+    add(CodeGroup(how, nil, layout))
     if let k = s.stack {
-      let way = ["", "Across", "Down", "Grid"][k.axis], ends = ["MIN": "Start", "CENTER": "Center", "MAX": "End", "BASELINE": "Baseline", "SPACE_BETWEEN": "Spread out", "SPACE_EVENLY": "Spread out"]
-      var r: [NSView] = [ValueRow("Direction", way + (k.wraps ? ", wraps" : ""))]; if k.main.hasPrefix("SPACE") { r.append(ValueRow("Gap", "Automatic")) } else { r += bound(s, k.axis == 3 ? "Column gap" : "Gap", k.gap, "STACK_SPACING", "GRID_COLUMN_GAP") }
+      let way = ["", "Horizontal", "Vertical", "Grid"][k.axis], ends = ["MIN": "Start", "CENTER": "Center", "MAX": "End", "BASELINE": "Baseline", "SPACE_BETWEEN": "Space between", "SPACE_EVENLY": "Space evenly"]
+      var r: [NSView] = [ValueRow("Flow", way + (k.wraps ? ", wraps" : ""))]; if k.main.hasPrefix("SPACE") { r.append(ValueRow("Gap", "Auto")) } else { r += bound(s, k.axis == 3 ? "Column gap" : "Gap", k.gap, "STACK_SPACING", "GRID_COLUMN_GAP") }
       if k.wraps || k.axis == 3 { r += bound(s, k.axis == 3 ? "Row gap" : "Gap between rows", k.crossGap, "STACK_COUNTER_SPACING", "GRID_ROW_GAP") }
       if k.axis < 3 { r.append(ValueRow("Align", "\(ends[k.main] ?? k.main), \((ends[k.cross] ?? k.cross).lowercased())")) }
       let p = k.padding.map(num), names = ["STACK_PADDING_TOP", "STACK_PADDING_RIGHT", "STACK_PADDING_BOTTOM", "STACK_PADDING_LEFT"]
       if Set(p).count == 1 { r += k.padding[0] == 0 ? [] : bound(s, "Padding", k.padding[0], names[0], names[3]) } else if p[0] == p[2], p[1] == p[3] { r += bound(s, "Padding sides", k.padding[1], names[3], names[1]) + bound(s, "Padding top, bottom", k.padding[0], names[0], names[2]) }
       else if k.padding.contains(where: { $0 != 0 }) { r += zip(["Padding top", "Padding right", "Padding bottom", "Padding left"], zip(k.padding, names)).flatMap { bound(s, $0, $1.0, $1.1) } }
-      add("Layout", r) }
+      add("Auto layout", r) }
     if let w = s.words {
-      var r: [NSView] = w.style.map { [ValueRow("Style", $0.name)] } ?? []; r += [ValueRow("Font", w.family), ValueRow("Weight", "\(w.face)  \(w.weight)", copy: "\(w.weight)")] + bound(s, "Size", w.size, "FONT_SIZE") + [ValueRow("Line height", w.lineHeight.map(num) ?? "Automatic")]
+      var r: [NSView] = w.style.map { [ValueRow("Style", $0.name)] } ?? []; r += [ValueRow("Font", w.family), ValueRow("Weight", "\(w.face)  \(w.weight)", copy: "\(w.weight)")] + bound(s, "Size", w.size, "FONT_SIZE") + [ValueRow("Line height", w.lineHeight.map(num) ?? "Auto")]
       if abs(w.tracking) > 0.004 { r.append(ValueRow("Letter spacing", num(w.tracking))) }; r.append(ValueRow("Align", w.align.capitalized)); if w.mixed { r.append(words("Parts of this text look different. These are the values of its main style.")) }
-      r.append(ValueRow("Content", w.text.split(whereSeparator: \.isNewline).joined(separator: " "), copy: w.text)); add("Text", r) }
+      r.append(ValueRow("Content", w.text.split(whereSeparator: \.isNewline).joined(separator: " "), copy: w.text)); add("Typography", r) }
     func style(_ t: Specs.Token?) -> [NSView] { t.map { [ValueRow("Style", $0.name)] } ?? [] }
-    add(s.words == nil ? "Fill" : "Color", style(s.fillStyle) + s.fills.reversed().flatMap { tint($0.kind == 0 ? "Color" : "Fill", $0) })
+    add("Fill", style(s.fillStyle) + s.fills.reversed().flatMap { tint($0.kind == 0 ? "Color" : "Fill", $0) })
     if !s.strokes.isEmpty { let w = s.strokeWidths, side = ["INSIDE": "Inside", "OUTSIDE": "Outside", "CENTER": "Center"][s.strokeAlign] ?? ""
-      add("Border", style(s.strokeStyle) + s.strokes.reversed().flatMap { tint($0.kind == 0 ? "Color" : "Border", $0) } + [ValueRow("Width", Set(w.map(num)).count == 1 ? num(w[0]) : w.map(num).joined(separator: ", ")), ValueRow("Position", side)] + (s.dash.isEmpty ? [] : [ValueRow("Dashes", s.dash.map(num).joined(separator: ", "))])) }
+      add("Stroke", style(s.strokeStyle) + s.strokes.reversed().flatMap { tint($0.kind == 0 ? "Color" : "Stroke", $0) } + [ValueRow("Weight", Set(w.map(num)).count == 1 ? num(w[0]) : w.map(num).joined(separator: ", ")), ValueRow("Position", side)] + (s.dash.isEmpty ? [] : [ValueRow("Dashes", s.dash.map(num).joined(separator: ", "))])) }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
-    add("Shadows and blur", style(s.effectStyle) + s.shades.reversed().flatMap { e -> [NSView] in
+    add("Effects", style(s.effectStyle) + s.shades.reversed().flatMap { e -> [NSView] in
       guard e.type < 2 else { return [ValueRow(names[e.type] ?? "Effect", num(e.radius))] }; let h = Specs.hex(e.color)
       return [ValueRow(names[e.type]!, h + "  \(num(e.color[3] * 100))%", tint: colour(e.color, e.color[3]), copy: h)] + (e.token.map { [ValueRow("Variable", $0.name)] } ?? []) + [ValueRow("X, Y", "\(num(e.offset.x)), \(num(e.offset.y))"), ValueRow("Blur, spread", "\(num(e.radius)), \(num(e.spread))")] })
-    let t = turn; Later.run("code") { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }
   }
+  /// Values in a list in place of code, as it was last left.
+  private var listing: Bool { get { Share.store.bool(forKey: "inspectList") } set { Share.store.set(newValue, forKey: "inspectList") } }
+  private weak var hold: NSStackView?
+  private func again() { turn += 1; show(editor.canvas.selected) }
+  /// CSS in the parts a designer thinks in, each with its own button to copy it. Other languages come in one piece.
   private func codes(_ s: Specs) {
-    let all = Specs.Code.allCases, pick = Segmented(all.map { .init($0.rawValue, help: $0 == .compose ? "Android, Jetpack Compose" : $0.rawValue) }, index: all.firstIndex(of: language) ?? 0, help: "Kind of code"), box = CodeBox(s.code(language)); code = box
-    pick.pick = { [weak self] i in self?.language = all[i]; box.text = s.code(all[i]) }
-    add("Code", [pick, box], Button("Copy", icon: "doc.on.doc", .ghost, size: .compact, help: "Copy this code") { [weak box] in box?.copyAll() })
-  }
+    guard let hold else { return }; let all = s.code(language); var parts: [(String, String)] = [(language.rawValue, all)]
+    if language == .css {
+      let type = ["font", "text", "line-height", "letter-spacing", "white-space", "color"], place = ["position", "left", "top", "right", "bottom", "width", "height", "min-", "max-", "display", "flex", "grid", "gap", "row-gap", "column-gap", "padding", "align", "justify", "overflow", "transform", "box-sizing"], names = ["Layout", "Typography", "Style"]; var l = ["", "", ""], at = 0, plain = true
+      for x in all.split(separator: "\n", omittingEmptySubsequences: true) {
+        if x.hasPrefix("/*"), x.hasSuffix("*/") { continue }; if x.first?.isLetter != true && x.first != "-" { if x.contains("{") || x.contains("}") { plain = false }; l[at] += x + "\n"; continue }
+        guard x.contains(":") else { plain = false; break }; at = type.contains(where: x.hasPrefix) ? 1 : place.contains(where: x.hasPrefix) ? 0 : 2; l[at] += x + "\n" }
+      if plain { parts = zip(names, l).filter { !$0.1.isEmpty }.map { ($0, String($1.dropLast())) } } }
+    hold.arrangedSubviews.forEach { $0.removeFromSuperview() }; for (n, t) in parts { let b = CodeBox(n, t); hold.addArrangedSubview(b); b.widthAnchor.constraint(equalTo: hold.widthAnchor).isActive = true }; code = hold.arrangedSubviews.first as? CodeBox }
 }
 
 /// The space between a layer and the four sides of the frame it is in. Click a number to copy it.
@@ -155,22 +169,73 @@ final class SpacingMap: Control {
   override func accessibilityChildren() -> [Any]? { kept((0..<4).map { i in Part(self, .button, "\(Self.names[i]) \(Specs.num(v[i])), copy", { [weak self] in self?.zone(i) ?? .zero }) { [weak self] in self?.press(i) } }) }
 }
 
-/// Code in a box. The text can be selected; the whole of it is copied with one click on the button above.
+/// Code in a box, under what it is about. The text can be selected; the button copies all of it.
 final class CodeBox: NSView {
-  private let field = NSTextField(wrappingLabelWithString: "")
+  let text: String; private let title: String?, view = NSTextView(); private var tall: CGFloat = 0
+  private static let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   override var isFlipped: Bool { true }
-  var text: String { didSet { show() } }
-  init(_ s: String) {
-    text = s; super.init(frame: .zero); field.isSelectable = true; field.font = .monospacedSystemFont(ofSize: 11, weight: .regular); field.textColor = UI.ink; field.preferredMaxLayoutWidth = 214; field.translatesAutoresizingMaskIntoConstraints = false; addSubview(field); field.setAccessibilityLabel("Code")
-    NSLayoutConstraint.activate([field.topAnchor.constraint(equalTo: topAnchor, constant: 9), field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 9), field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9), field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9)]); show()
-  }
+  private var top: CGFloat { title == nil ? 0 : 32 }
+  private var side: CGFloat { title == nil ? 8 : 32 }
+  init(_ title: String?, _ s: String) {
+    self.title = title; text = s; super.init(frame: .zero); view.isEditable = false; view.isSelectable = true; view.drawsBackground = false; view.textContainerInset = .zero; view.textContainer?.lineFragmentPadding = 0; view.isVerticallyResizable = false; view.isHorizontallyResizable = false; view.setAccessibilityLabel(title.map { $0 + " code" } ?? "Text"); addSubview(view)
+    if let title { let b = Button("", icon: "doc.on.doc", .ghost, help: "Copy \(title.lowercased() == title || title.count < 4 ? title : title.lowercased()) code") { [weak self] in self?.copyAll() }; b.frame = NSRect(x: 0, y: 4, width: 24, height: 24); b.autoresizingMask = [.minXMargin]; b.setFrameOrigin(NSPoint(x: -28, y: 4)); addSubview(b) }
+    paint() }
   required init?(coder: NSCoder) { nil }
-  private func show() {
-    // Long lines continue a little to the right, so each start is easy to find.
-    let st = NSMutableParagraphStyle(); st.headIndent = 14; st.lineBreakMode = .byWordWrapping; st.lineSpacing = 2
-    field.attributedStringValue = NSAttributedString(string: String(text.prefix(6000)), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: UI.ink, .paragraphStyle: st]) }
-  override func draw(_ r: NSRect) { let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius); UI.field.setFill(); p.fill(); UI.line.setStroke(); p.stroke() }
-  func copyAll() { Share.copy(text); if let v = window?.contentView { Toast.show("Code copied", .done, in: v) } }
+  /// Names in ink, values in pink.
+  private func paint() {
+    let st = NSMutableParagraphStyle(); st.headIndent = title == nil ? 0 : 12; st.lineBreakMode = .byWordWrapping; st.minimumLineHeight = 16; st.maximumLineHeight = 16; let s = String(text.prefix(6000)), all = NSMutableAttributedString(string: s, attributes: [.font: Self.mono, .foregroundColor: UI.ink, .paragraphStyle: st])
+    if title != nil, let r = try? NSRegularExpression(pattern: "\"[^\"\\n]*\"|#[0-9A-Fa-f]{3,8}\\b|(?<![\\w-])-?[0-9]+(?:\\.[0-9]+)?(?:px|deg|%|f|\\.dp|\\.sp)?") { for m in r.matches(in: s, range: NSRange(location: 0, length: (s as NSString).length)) { all.addAttribute(.foregroundColor, value: UI.codeValue, range: m.range) } }
+    if title != nil, let r = try? NSRegularExpression(pattern: "/\\*.*?\\*/|//[^\\n]*") { for m in r.matches(in: s, range: NSRange(location: 0, length: (s as NSString).length)) { all.addAttribute(.foregroundColor, value: UI.dim, range: m.range) } }
+    view.textStorage?.setAttributedString(all) }
+  override func setFrameSize(_ z: NSSize) { let old = frame.width; super.setFrameSize(z); if old != z.width { measure() } }
+  private func measure() {
+    let w = bounds.width - side - 8; guard w > 20, let c = view.textContainer, let m = view.layoutManager else { return }; c.containerSize = NSSize(width: w, height: 1e6); c.widthTracksTextView = false; m.ensureLayout(for: c); let h = ceil(m.usedRect(for: c).height); view.frame = NSRect(x: side, y: top + 8, width: w, height: h); if h != tall { tall = h; invalidateIntrinsicContentSize() }; needsDisplay = true }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: top + tall + 16) }
+  override func draw(_ r: NSRect) {
+    UI.field.setFill(); NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius).fill(); guard let title else { return }
+    UI.line.setFill(); NSRect(x: 0, y: top - 1, width: bounds.width, height: 1).fill(); NSRect(x: 24, y: top, width: 1, height: bounds.height - top).fill(); NSAttributedString(string: title, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]).draw(at: NSPoint(x: 8, y: 9))
+    // A number beside each line as it was written, also when it goes on below.
+    guard let m = view.layoutManager, let t = view.textStorage else { return }; let right = NSMutableParagraphStyle(); right.alignment = .right; var k = 1, i = 0; let s = t.string as NSString
+    while i < s.length { let l = s.lineRange(for: NSRange(location: i, length: 0)), y = m.lineFragmentRect(forGlyphAt: m.glyphIndexForCharacter(at: i), effectiveRange: nil).minY; NSAttributedString(string: "\(k)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular), .foregroundColor: UI.faint, .paragraphStyle: right]).draw(in: NSRect(x: 0, y: top + 8 + y + 3, width: 19, height: 13)); k += 1; i = max(NSMaxRange(l), i + 1) } }
+  func copyAll() { Share.copy(text); if let v = window?.contentView { Toast.show(title == nil ? "Text copied" : "Code copied", .done, in: v) } }
+}
+
+/// The name of what is selected, and what kind of layer it is.
+final class NameHead: NSView {
+  private let name: String, kind: String?, icon: String?
+  init(_ n: String, _ k: String?, _ i: String?) { name = n; kind = k; icon = i; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityValue(k.map { "\(n), \($0)" } ?? n) }
+  required init?(coder: NSCoder) { nil }
+  override var isFlipped: Bool { true }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: kind == nil ? 48 : 68) }
+  override func draw(_ r: NSRect) {
+    let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; NSAttributedString(string: name, attributes: [.font: UI.font(13, .semibold), .foregroundColor: UI.ink, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: 14, width: bounds.width - 32, height: 18)); guard let kind else { return }
+    if let icon { UI.symbol(icon, 12, UI.dim)?.paint(in: NSRect(x: 12, y: 34, width: 24, height: 24)) }; NSAttributedString(string: kind, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: icon == nil ? 16 : 38, y: 39, width: bounds.width - 54, height: 15)) }
+}
+
+/// A section with a menu as its title, and another at the right.
+final class CodeGroup: NSStackView {
+  init(_ title: NSView, _ word: NSView?, _ rows: [NSView]) {
+    super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 8; edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 16); let head = NSStackView(views: [title, NSView()] + (word.map { [$0] } ?? [])); head.distribution = .fill; head.heightAnchor.constraint(equalToConstant: 32).isActive = true
+    for v in [head] + rows { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -32).isActive = true }; setCustomSpacing(5, after: head); for (a, b) in zip(rows, rows.dropFirst()) where a is ValueRow && b is ValueRow { setCustomSpacing(0, after: a) } }
+  required init?(coder: NSCoder) { nil }
+  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 0, y: isFlipped ? 0 : bounds.height - 1, width: bounds.width, height: 1).fill() }
+}
+
+/// Words with a small arrow behind them that open a menu.
+final class WordMenu: Control {
+  private let title: String, face: NSFont, entries: () -> [MenuEntry]
+  init(_ t: String, bold: Bool = false, help: String, _ e: @escaping () -> [MenuEntry]) { title = t; face = UI.font(11, bold ? .semibold : .medium); entries = e; super.init(frame: .zero); toolTip = help; setContentHuggingPriority(.required, for: .horizontal); setAccessibilityElement(true); setAccessibilityRole(.popUpButton); setAccessibilityLabel(help); setAccessibilityValue(t) }
+  required init?(coder: NSCoder) { nil }
+  override var acceptsFirstResponder: Bool { takesFocus }
+  override var intrinsicContentSize: NSSize { NSSize(width: width(title, face) + 16, height: 24) }
+  override func draw(_ r: NSRect) {
+    if hovering || pressed || focused { let q = NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height).insetBy(dx: -3.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius); (pressed ? UI.fieldDown : UI.field).setFill(); if hovering || pressed { q.fill() }; if focused { UI.brand.setStroke(); q.stroke() } }
+    write(title, face, UI.ink, in: NSRect(x: 0, y: 0, width: bounds.width - 12, height: bounds.height)); symbol("chevron.down", 7, UI.dim)?.paint(in: NSRect(x: bounds.width - 14, y: 0, width: 14, height: bounds.height)) }
+  override var clipsToBounds: Bool { get { false } set {} }
+  private func show() { pressed = true; openMenu = MenuList.show(entries(), from: bounds, in: self) { [weak self] in self?.pressed = false } }
+  override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); show() }
+  override func keyDown(with e: NSEvent) { if [36, 49, 125, 126].contains(e.keyCode) { show() } else { super.keyDown(with: e) } }
+  override func accessibilityPerformPress() -> Bool { show(); return true }
 }
 
 // For the test driver

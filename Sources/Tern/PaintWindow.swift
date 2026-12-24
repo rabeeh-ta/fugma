@@ -23,7 +23,7 @@ final class PaintWindow: NSPanel {
   private init(_ v: any Pickable, _ w: NSWindow, library: Bool) {
     from = v; host = w; picker = PaintPicker(v, (NSApp.delegate as? App)?.editor, library: library)
     super.init(contentRect: NSRect(origin: .zero, size: picker.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; appearance = v.effectiveAppearance; hidesOnDeactivate = false
+    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false
     let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = s; setAccessibilityLabel("Color"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     picker.sized = { [weak self] in self?.fit() }; picker.beside = { [weak self] v, h in self?.mix(v, h) }; note(v) }
   /// Shows `v` in the small window beside this one, or takes that away.
@@ -362,7 +362,7 @@ final class StopWindow: NSPanel {
   }
   init(_ w: PaintWindow) {
     by = w; page = Page(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 100)); super.init(contentRect: page.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; appearance = w.appearance; hidesOnDeactivate = false; let s = Surface(frame: page.frame); page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = s
+    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false; let s = Surface(frame: page.frame); page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = s
     setAccessibilityLabel("Color of the stop"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     let t = NSTextField(labelWithString: "Color"); t.font = UI.font(11, .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 16, y: 12, width: 120, height: 16); page.addSubview(t)
     let x = Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }; x.frame = NSRect(x: Self.wide - 32, y: 8, width: 24, height: 24); page.addSubview(x)
