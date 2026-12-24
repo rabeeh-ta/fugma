@@ -108,7 +108,9 @@ extension Arranger {
         go(k, q); return } }
       go(page, p)
       if best.arranges { guard g.scene.obstacle(into: best) == nil, let s = g.scene.spot(in: best, at: p, moving: moving) else { return nil }; return Drop(into: best, at: s.index, by: d, line: s.line) }
-      return seated && g.scene.obstacle(into: best) == nil ? Drop(into: best, at: best.children.count, by: d, line: nil) : nil
+      // Sections and the page pass layers to each other as they are dragged over the edge. A frame only takes what a frame let go.
+      if !seated { let to = g.scene.ground(best); guard ["CANVAS", "SECTION"].contains(home.p.type ?? ""), to !== home, moving.allSatisfy({ $0.parent === home }) else { return nil }; return Drop(into: to, at: to.children.count, by: d, line: nil) }
+      return g.scene.obstacle(into: best) == nil ? Drop(into: best, at: best.children.count, by: d, line: nil) : nil
     }
   }
 }

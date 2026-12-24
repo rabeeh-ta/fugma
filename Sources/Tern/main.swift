@@ -241,6 +241,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     endTrial()
     guard engine != nil else { return }
     if type == "TEXT" { newText(f, parent); return }
+    if type == "SECTION" { drawSection(f, parent); return }
     if type == "STAR" || type == "REGULAR_POLYGON" { drawPoints(type == "STAR", f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
     act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: name, in: parent, frame: r) }; return (s, [n]) }; tool()
@@ -254,7 +255,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
     if points?.key(e) == true || browser.key(e) || extras.key(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
-    if !cmd, !alt, shift, c == "l" || c == "p" { tool(shape: c == "l" ? "ARROW" : "PENCIL"); return true }
+    if !cmd, !alt, shift, !e.modifierFlags.contains(.control), let t = ["l": "ARROW", "p": "PENCIL", "s": "SECTION"][c] { tool(shape: t); return true }
     if !cmd, !alt, !shift, let t = ["l": "LINE", "f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE", "t": "TEXT", "p": "PEN"][c] { tool(shape: t); return true }
     if alt, !cmd, !shift {
       let ctrl = e.modifierFlags.contains(.control)
@@ -292,7 +293,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Export…", #selector(exportLayers), "s", [.command, .shift]); m.addItem(.separator())
     item("Bring to Front", #selector(toFront), "]", [.command, .option], on: own); item("Send to Back", #selector(toBack), "[", [.command, .option], on: own); m.addItem(.separator())
     item(n.p.visible == false ? "Show" : "Hide", #selector(toggleShown)); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own); componentMenu(n) { item($0, $1, $2, $3, on: $4) }
-    m.addItem(.separator()); item("Group", #selector(groupLayers), "g", on: own); item("Frame Selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Auto Layout", #selector(autoLayout), "a", [.command, .option], on: own); item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift], on: own && picked.contains { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }); shapeMenu(n) { item($0, $1, $2, $3, on: $4) }
+    m.addItem(.separator()); item("Group", #selector(groupLayers), "g", on: own); item("Frame Selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Auto Layout", #selector(autoLayout), "a", [.command, .option], on: own); if own, ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") { item("Wrap in Section", #selector(wrapInSection)); item("Mark as Ready to Build", #selector(markReady)) }; item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift], on: own && picked.contains { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }); shapeMenu(n) { item($0, $1, $2, $3, on: $4) }
     m.addItem(.separator()); item("Zoom to Layer", #selector(zoomToSelection), "2", .shift); return m
   }
   func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }
@@ -461,7 +462,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if showText(n) {} else if let f = n.p.font, n.p.type == "TEXT" { add("Text", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
     scaler.show(); showFlow(n); showVector(n); showShape([n]); showStyles([n])
     if let r = n.p.radii, Set(r).count > 1 { add("Separate corners", [ValueRow("Radius", r.map(num).joined(separator: ", "))]) }
-    let canEdit = n.p.type != "SECTION"
+    let plain = n.p.type == "SECTION", canEdit = true
     func paints(_ title: String, _ list: PaintList, _ ps: [Paint], _ more: [NSView]) {
       if !canEdit { add(title, ps.reversed().map(paint) + (ps.isEmpty ? [] : more)); return }
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
@@ -624,7 +625,7 @@ final class App: NSObject, NSApplicationDelegate {
     menu(appName, [("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", .command, NSApp), ("Settings…", #selector(Browser.openSettings), ",", .command, editor.browser), ("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", .command, NSApp), ("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
     menu("File", [("New Design", #selector(Editor.newDesign), "n", .command, editor), ("Open…", #selector(Editor.browse), "o", .command, editor), ("Save", #selector(Editor.save as (Editor) -> () -> Void), "s", .command, editor), ("Place Image…", #selector(Editor.placeImages), "k", [.command, .shift], editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Export Selected Layers…", #selector(Editor.exportLayers), "s", [.command, .shift], editor)])
     menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Select All", #selector(NSText.selectAll(_:)), "a", .command, nil), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil), ("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], editor)])
-    menu("Arrange", [("Group", #selector(Editor.groupLayers), "g", .command, editor), ("Ungroup", #selector(Editor.ungroupLayers), "g", [.command, .shift], editor), ("Frame Selection", #selector(Editor.frameLayers), "g", [.command, .option], editor), ("Auto Layout", #selector(Editor.autoLayout), "a", [.command, .option], editor),
+    menu("Arrange", [("Group", #selector(Editor.groupLayers), "g", .command, editor), ("Ungroup", #selector(Editor.ungroupLayers), "g", [.command, .shift], editor), ("Frame Selection", #selector(Editor.frameLayers), "g", [.command, .option], editor), ("Auto Layout", #selector(Editor.autoLayout), "a", [.command, .option], editor), ("Wrap in Section", #selector(Editor.wrapInSection), "", .command, editor), ("Mark as Ready to Build", #selector(Editor.markReady), "", .command, editor),
       ("Bring to Front", #selector(Editor.toFront), "]", [.command, .option], editor), ("Bring Forward", #selector(Editor.bringForward), "]", .command, editor), ("Send Backward", #selector(Editor.sendBackward), "[", .command, editor), ("Send to Back", #selector(Editor.toBack), "[", [.command, .option], editor),
       ("Align Left", #selector(Editor.alignLeft), "", .command, editor), ("Align Centre", #selector(Editor.alignMiddleAcross), "", .command, editor), ("Align Right", #selector(Editor.alignRight), "", .command, editor), ("Align Top", #selector(Editor.alignTop), "", .command, editor), ("Align Middle", #selector(Editor.alignMiddleDown), "", .command, editor), ("Align Bottom", #selector(Editor.alignBottom), "", .command, editor),
       ("Space Evenly Across", #selector(Editor.spaceAcross), "", .command, editor), ("Space Evenly Down", #selector(Editor.spaceDown), "", .command, editor), ("Show or Hide", #selector(Editor.toggleShown), "h", [.command, .shift], editor)])

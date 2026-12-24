@@ -192,7 +192,7 @@ extension Scene {
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } }, s); let flow = s.flow!
       for (n, edits) in list { note(n, s); for e in edits {
         switch e {
-        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
+        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren, n.p.type != "SECTION" { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
         case .flow(let c): try flowEdit(n, c, s, flow)
         default: try edit(n, e) } } }
       let around = list.filter { !$0.node.insideInstance && ($0.edits.contains(where: matters) || $0.node.parent?.isCombined == true) }

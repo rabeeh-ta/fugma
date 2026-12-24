@@ -118,6 +118,7 @@ extension Editor {
   func shift(_ dx: CGFloat, _ dy: CGFloat) { act { g in (try g.scene.change(g.scene.tops(picked).map { ($0, [moved($0, dx, dy)]) }), nil) } }
   func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
   func fitPicked(from a: CGRect, to b: CGRect) {
+    if picked.count == 1, let n = picked.first, n.p.type == "SECTION" { act { g in (try g.scene.reshape(section: n, to: b), nil) }; return }
     act { g in (try g.scene.change(g.scene.tops(picked).map { n in let f = n.pageFrame, q = Arranger.fit(f, from: a, to: b), s = n.p.size ?? .zero
       return (n, (g.scene.seated(n) ? [] : [moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }), nil) }
   }

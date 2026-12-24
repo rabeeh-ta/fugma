@@ -31,7 +31,7 @@ extension Editor {
 
   func moreTools() -> NSView {
     var b: Button!; b = Button("", icon: "chevron.down", .ghost, size: .compact, help: "More shapes") { [weak self] in guard let self else { return }; let s = self.canvas.shape
-      MenuList.show([MenuEntry("Polygon", icon: "triangle", checked: s == "REGULAR_POLYGON") { [weak self] in self?.tool(shape: "REGULAR_POLYGON") }, MenuEntry("Star", icon: "star", checked: s == "STAR") { [weak self] in self?.tool(shape: "STAR") }, MenuEntry("Pencil", icon: "pencil", shortcut: "⇧P", checked: s == "PENCIL") { [weak self] in self?.tool(shape: "PENCIL") }], from: b.bounds, in: b) }
+      MenuList.show([MenuEntry("Section", icon: "rectangle.dashed", shortcut: "⇧S", checked: s == "SECTION") { [weak self] in self?.tool(shape: "SECTION") }, MenuEntry("Polygon", icon: "triangle", checked: s == "REGULAR_POLYGON") { [weak self] in self?.tool(shape: "REGULAR_POLYGON") }, MenuEntry("Star", icon: "star", checked: s == "STAR") { [weak self] in self?.tool(shape: "STAR") }, MenuEntry("Pencil", icon: "pencil", shortcut: "⇧P", checked: s == "PENCIL") { [weak self] in self?.tool(shape: "PENCIL") }], from: b.bounds, in: b) }
     b.widthAnchor.constraint(equalToConstant: 18).isActive = true; return b }
   func drawPoints(_ star: Bool, _ f: CGRect, _ parent: Node) {
     let r = f.applying(parent.toPage.inverted()); act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(star, in: parent, frame: r) }; return (s, [n]) }; tool() }
