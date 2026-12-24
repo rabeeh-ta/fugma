@@ -14,7 +14,7 @@ final class ColourList {
     guard l.count > 1 || l.first?.hasChildren == true, l.allSatisfy({ $0.p.type != "CANVAS" }) else { _ = home.turn("colours"); return }
     if let old { add(old) }     // the last list stays until the new one is there, or the panel would jump
     // A moment later, so that going through layers with the arrow keys doesn't start it each time.
-    home.beside("colours", after: 0.12, { g, pause in g.scene.colours(in: l, most: Self.layers, pause) }) { [weak self] s in
+    home.beside("colours", after: 0.12, { g, pause in g.scene.colours(in: l, most: Self.layers, apart: true, pause) }) { [weak self] s in
       guard let self, self.editor.picked.elementsEqual(l, by: ===), !self.editor.handover.inspecting else { return }; self.survey = s; self.show() }
   }
   private func show() {
@@ -27,8 +27,8 @@ final class ColourList {
   private func add(_ g: Group) { let extra = editor.extra; box = g; extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   private func row(_ i: Int, _ c: ColourSurvey.Colour) -> NSView {
     let f = ColorField(); f.alpha.isHidden = true; f.set(NSColor(srgbRed: c.rgb[0], green: c.rgb[1], blue: c.rgb[2], alpha: 1), enabled: true)
-    let links = c.linked == 0 ? "" : c.linked == c.uses ? ". Follows a style or variable" : ". \(c.linked) follow a style or variable"
-    f.hex.toolTip = "Used by \(c.layers.formatted()) \(c.layers == 1 ? "layer" : "layers")\(links)"
+    f.hex.toolTip = "Used by \(c.layers.formatted()) \(c.layers == 1 ? "layer" : "layers")"; f.spot = PickSpot(follow: { [weak self] g in self?.follow(i, g) })
+    switch c.source { case .variable(let g)?: f.source = editor.tag(g, c.rgb) { [weak self] in self?.loosen(i) }; case .style(let g)?: f.source = editor.tag(g, c.rgb) { [weak self] in self?.loosen(i) }; f.source?.isStyle = true; case nil: break }
     f.pick = { [weak self] x in self?.change(i, x) }; f.commit = { [weak self] x in self?.change(i, x) }
     let count = label(c.layers.formatted(), 11); count.alignment = .right; count.setContentHuggingPriority(.required, for: .horizontal); count.toolTip = f.hex.toolTip
     let pick = Button("", icon: "scope", .ghost, help: "Select the layers with this colour") { [weak self] in guard let self, let c = self.survey?.colours[i] else { return }; self.home.pick(c.holders) }
@@ -38,6 +38,12 @@ final class ColourList {
   func change(_ i: Int, _ x: NSColor) {
     guard let c = survey?.colours[i], let q = x.usingColorSpace(.sRGB) else { return }; let to = [q.redComponent, q.greenComponent, q.blueComponent]
     guard ColorField.hex(q) != ColorField.hex(NSColor(srgbRed: c.rgb[0], green: c.rgb[1], blue: c.rgb[2], alpha: 1)) else { return }
-    var no: [Refusal] = []; let from = CACurrentMediaTime(); editor.act { g in let r = try g.scene.recolour(c, to: to); no = r.stayed; return (r.step, nil) }; home.times["recolour"] = (CACurrentMediaTime() - from) * 1000; home.stayed(no)
+    run { try $0.recolour(c, to: to) }
+  }
+  private func follow(_ i: Int, _ g: GUID) { guard let c = survey?.colours[i] else { return }; run { try $0.recolour(c, follow: g) } }
+  /// The same colour, but nothing decides it from outside any more.
+  private func loosen(_ i: Int) { guard let c = survey?.colours[i] else { return }; run { try $0.recolour(c, to: c.rgb) } }
+  private func run(_ f: (Scene) throws -> (step: Step, count: Int, stayed: [Refusal])) {
+    var no: [Refusal] = []; let from = CACurrentMediaTime(); editor.act { g in let r = try f(g.scene); no = r.stayed; return (r.step, nil) }; home.times["recolour"] = (CACurrentMediaTime() - from) * 1000; home.stayed(no)
   }
 }

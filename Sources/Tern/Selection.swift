@@ -224,12 +224,12 @@ extension Editor {
       effects(l); showCombine(); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
-    func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
+    func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" }) \($0.colorLink ?? 0) \($0.pattern.map { "\($0.source) \($0.kind) \($0.gap) \($0.across) \($0.down)" } ?? "") \($0.scale)" }.joined(separator: "|") }
     let same = Set(all.map(look)).count == 1, first = l[0], ps = all[0]
     let plus = Button("", icon: "plus", .ghost, help: same ? "Add " + title.lowercased() : "Replace with one " + title.lowercased()) { [weak self] in
       self?.change { n in same ? [.paint(list, .add)] : ((list == .fills ? n.p.fills : n.p.strokes) ?? []).indices.reversed().map { .paint(list, .remove($0)) } + [.paint(list, .add)] } }
     var rows: [NSView] = []
-    if same { rows = ps.enumerated().reversed().map { paintRow(first, list, $0, $1, $1.type == 0 ? NSView() : ValueRow($1.type == 5 ? "Image" : $1.type < 5 ? "Gradient" : "Other", Field.text(Double($1.opacity) * 100) + "%")) } }
+    if same { rows = styleRow(l, list).map { [$0] } ?? ps.enumerated().reversed().map { paintRow(first, list, $0, $1) } }
     else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
       rows += widthRows(l); rows += strokeRows(l)

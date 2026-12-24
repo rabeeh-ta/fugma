@@ -102,6 +102,7 @@ if a.count > 2, a[2] == "parts2" { try partsMore(scene); exit(0) }
 if a.count > 3, a[2] == "pagestest" { try pagesTest(zip, doc, scene, a[3]); exit(0) }
 if a.count > 3, a[2] == "keeptest" { try keepTest(a[1], zip, doc, scene, a[3]); exit(0) }
 if a.count > 4, a[2] == "copykeeptest", let n = Int(a[3]) { try copyKeepTest(a[1], zip, scene, n, a[4]); exit(0) }
+if a.count > 3, a[2] == "pickertest" { try pickerTest(a[1], a[3]); exit(0) }
 if a.count > 3, a[2] == "painttest" { try paintTest(zip, doc, scene, a[3]); exit(0) }
 if a.count > 3, a[2] == "blobs" { blobs(doc, a[3...].compactMap(Int.init)); exit(0) }
 if a.count > 2, a[2] == "samples" { try samples(doc, scene); exit(0) }

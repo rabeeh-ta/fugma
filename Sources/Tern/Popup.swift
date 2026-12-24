@@ -1,6 +1,6 @@
 import AppKit
 
-/// Floating surface for menus and pickers. One is open at a time. Closes on an outside click, Escape or leaving the app.
+/// Floating surface for menus and pickers. One is open at a time, and a menu opened from inside it lies above it. Closes on an outside click, Escape or leaving the app.
 final class Popup: NSPanel {
   enum Side { case below, left }
   static private(set) var current: Popup?
@@ -13,6 +13,8 @@ final class Popup: NSPanel {
   var holding = false
   private var monitor: Any?, away: NSObjectProtocol?, resized: NSObjectProtocol?, onClose: () -> Void = {}
   private(set) weak var host: NSWindow?
+  /// The popup this one was opened from. It stays open, and is the current one again afterwards.
+  private var under: Popup?
   override var canBecomeKey: Bool { true }
   override func selectNextKeyView(_ s: Any?) { walk(1) }
   override func selectPreviousKeyView(_ s: Any?) { walk(-1) }
@@ -21,25 +23,29 @@ final class Popup: NSPanel {
 
   @discardableResult static func show(_ content: NSView, from rect: NSRect, in view: NSView, side: Side = .below, focus: NSView? = nil, onClose: @escaping () -> Void = {}) -> Popup? {
     guard let w = view.window else { return nil }
-    current?.close(); Tooltip.hide()
+    let base = current.flatMap { $0 === w ? $0 : nil }; if base == nil { closeAll() }; Tooltip.hide()
     let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.onClose = onClose
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = view.effectiveAppearance; p.host = w; p.under = base; p.onClose = onClose
     let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s
     p.local = view.convert(rect, to: nil); p.place(size, side)
     if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
     p.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak p] e in
-      guard let p, !p.holding else { return e }
+      guard let p, !p.holding, current === p else { return e }
       if e.type == .keyDown { guard e.keyCode == 53, e.window === p, !(p.firstResponder is NSTextView) else { return e }; p.close(); return nil }
       if e.window === p { return e }
-      let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; p.close(); return hit ? nil : e }
+      let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; p.close(); if !hit { while let c = current, c !== e.window { c.close() } }; return hit ? nil : e }
     p.away = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak p] _ in if p?.holding == false { p?.close() } }
     p.resized = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak p] _ in p?.close() }
     current = p; NSAccessibility.post(element: p, notification: .created); return p
   }
+  /// Closes a popup and everything opened from it, down to the last one.
+  static func closeAll() { while let p = current { p.close() } }
   /// Where popups may be: inside the app window, below its top bar, and on the screen.
-  private var room: NSRect {
+  private var room: NSRect { Popup.room(host, anchor) }
+  static func room(_ host: NSWindow?, _ anchor: NSRect) -> NSRect {
     let screen = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main)?.visibleFrame ?? anchor
-    guard let h = host else { return screen }
+    // A menu of a floating window belongs to the app window that one floats over.
+    guard var h = host else { return screen }; while let up = h.parent { h = up }
     var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48; let q = r.intersection(screen); return q.isEmpty ? r : q
   }
   func inside(_ o: NSPoint) -> NSPoint { let r = room; return NSPoint(x: max(r.minX, min(o.x, r.maxX - frame.width)), y: min(r.maxY - frame.height, max(o.y, r.minY))) }
@@ -54,9 +60,11 @@ final class Popup: NSPanel {
     case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 } }
     setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true); if size != whole { menu?.showHot() }
   }
+  private func lies(on p: Popup) -> Bool { under === p || under?.lies(on: p) == true }
   override func close() {
+    if let c = Popup.current, c !== self, c.lies(on: self) { c.close(); close(); return }
     guard Popup.current === self else { super.close(); return }
-    makeFirstResponder(nil); Popup.current = nil   // commits any text still being typed
+    makeFirstResponder(nil); Popup.current = under; under = nil   // commits any text still being typed
     if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil; if let a = away { NotificationCenter.default.removeObserver(a) }; away = nil; if let r = resized { NotificationCenter.default.removeObserver(r) }; resized = nil
     let h = host; h?.removeChildWindow(self); super.close(); if NSApp.isActive { h?.makeKey() }
     let done = onClose; onClose = {}; done()

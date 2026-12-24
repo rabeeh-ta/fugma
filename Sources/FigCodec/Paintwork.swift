@@ -68,11 +68,13 @@ extension Scene {
     case .transform(_, let t): return ["transform": matrix(t)]
     case .kind(_, let t):
       guard t != shown.type else { return [:] }
-      if t == 0 { let c = color(shown.stops.first?.0 ?? [0.85, 0.85, 0.85, 1]); return ["type": u(0), "color": f(c[0], c[1], c[2], 1), "stops": nil, "stopsVar": nil, "authoredStops": nil, "gradientVar": nil, "transform": nil, "interpolationColorSpace": nil, "interpolationHueMethod": nil] }
+      // What only a picture or a repeated layer has.
+      let other = Dictionary(uniqueKeysWithValues: ["image", "imageThumbnail", "animatedImage", "animationFrame", "imageScaleMode", "imageShouldColorManage", "rotation", "scale", "filterColorAdjust", "paintFilter", "originalImageWidth", "originalImageHeight", "imageVar", "thumbHashBase64", "thumbHash", "altText", "video", "videoFillPlayback", "sourceNodeId", "spacing", "patternSpacing", "patternTileType", "verticalAlignment", "horizontalAlignment"].map { ($0, nil as Data?) })
+      if t == 0 { let c = color(shown.stops.first?.0 ?? [0.85, 0.85, 0.85, 1]); return ["type": u(0), "color": f(c[0], c[1], c[2], 1), "stops": nil, "stopsVar": nil, "authoredStops": nil, "gradientVar": nil, "transform": nil, "interpolationColorSpace": nil, "interpolationHueMethod": nil].merging(shown.type > 4 ? other : [:]) { $1 } }
       if (1...4).contains(shown.type) { return ["type": u(t)] }
       let a = [shown.color[0], shown.color[1], shown.color[2], 1]
       // From the top down, as real files have it.
-      var ch = try stops([(a, 0), ([a[0], a[1], a[2], 0], 1)], raw); ch["type"] = u(t); ch["transform"] = matrix(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 1)); ch["color"] = .some(nil); ch["colorVar"] = .some(nil); ch["authoredColor"] = .some(nil); return ch
+      var ch = try stops([(a, 0), ([a[0], a[1], a[2], 0], 1)], raw); ch["type"] = u(t); ch["transform"] = matrix(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 1)); ch["color"] = .some(nil); ch["colorVar"] = .some(nil); ch["authoredColor"] = .some(nil); return shown.type > 4 ? ch.merging(other) { a, _ in a } : ch
     default: return [:] }
   }
 }
