@@ -8,6 +8,8 @@ final class PaintWindow: NSPanel {
   /// Where it was put by hand, kept for the next one.
   private static var moved: NSPoint?
   private(set) var from: any Pickable; let picker: PaintPicker; private(set) weak var host: NSWindow?
+  /// Which place it changes. Kept here, as a row that was made anew can't be asked any more.
+  private(set) var seat = PickSpot()
   private var anchor = NSRect.zero, resized: NSObjectProtocol?, watch: NSObjectProtocol?, drag: NSPoint?
   override var canBecomeKey: Bool { true }
   override func selectNextKeyView(_ s: Any?) { walk(1) }
@@ -20,9 +22,9 @@ final class PaintWindow: NSPanel {
     from = v; host = w; picker = PaintPicker(v, (NSApp.delegate as? App)?.editor, library: library)
     super.init(contentRect: NSRect(origin: .zero, size: picker.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; appearance = v.effectiveAppearance; hidesOnDeactivate = false
-    let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = s; setAccessibilityLabel("Colour")
+    let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = s; setAccessibilityLabel("Colour"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     picker.sized = { [weak self] in self?.fit() }; note(v) }
-  private func note(_ v: any Pickable) { if let w = v.window { anchor = v.convert(v.bounds, to: nil).offsetBy(dx: w.frame.minX, dy: w.frame.minY) } }
+  private func note(_ v: any Pickable) { seat = v.spot; if let w = v.window { anchor = v.convert(v.bounds, to: nil).offsetBy(dx: w.frame.minX, dy: w.frame.minY) } }
   private func show() {
     guard let w = host else { return }; from.glows = true; let z = picker.wanted, r = Popup.room(w, anchor)
     var o = NSPoint(x: anchor.minX - 20 - z.width, y: anchor.maxY - z.height); if o.x < r.minX { o.x = anchor.maxX + 12 }
@@ -39,21 +41,21 @@ final class PaintWindow: NSPanel {
   private func fit() { let z = picker.wanted; place(NSPoint(x: frame.minX, y: frame.maxY - z.height), z); invalidateShadow() }
 
   /// The row it belongs to was made anew. Looks for the same place, a moment longer when that is one of a layer, as the panel follows the selection a little later.
-  func lost(_ v: any Pickable) { guard v === from else { return }; seek(from.spot.role.isEmpty ? 1 : 12) }
+  func lost(_ v: any Pickable) { guard v === from else { return }; seek(seat.role.isEmpty ? 1 : 40) }
   private func seek(_ tries: Int) {
     DispatchQueue.main.async { [weak self] in
       guard let self, PaintWindow.current === self, let w = host, from.window == nil else { return }; if picker.isStale { close(); return }; w.contentView?.layoutSubtreeIfNeeded()
-      if let n = find(w) { take(n) } else if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.seek(tries - 1) } } else { close() } } }
+      if let n = find(w) { take(n) } else if tries > 28 || tries > 1 && picker.awaits { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.seek(tries - 1) } } else { close() } } }
   /// Every place in view a picker can open from.
   static func places(_ v: NSView) -> [any Pickable] { if v.isHidden { return [] }; return ((v as? any Pickable).map { [$0] } ?? []) + v.subviews.flatMap(places) }
   /// The colour of a row that stays, such as the page's, was set from elsewhere, for example by undo.
   static func follow(_ v: any Pickable) { guard current?.from === v else { return }; DispatchQueue.main.async { if let c = current, c.from === v { c.picker.follow() } } }
   private func find(_ w: NSWindow) -> (any Pickable)? {
-    let all = w.contentView.map(Self.places) ?? [], role = from.spot.role
+    let all = w.contentView.map(Self.places) ?? [], role = seat.role
     if role.isEmpty { return all.first { p in guard p.spot.role.isEmpty, (p as? NSControl)?.isEnabled != false else { return false }; let q = w.convertToScreen(p.convert(p.bounds, to: nil)); return hypot(q.midX - anchor.midX, q.midY - anchor.midY) < 8 } }
     if let p = all.first(where: { $0.spot.role == role }) { return p }
     // Another layer may have fewer fills. Then it is the one on top.
-    guard let list = from.spot.paint?.list else { return nil }; return all.first { $0.spot.paint?.list == list } }
+    guard let list = seat.paint?.list else { return nil }; return all.first { $0.spot.paint?.list == list } }
   private func take(_ v: any Pickable) { from = v; note(v); v.glows = true; picker.take(v) }
   /// Nothing is selected any more, or the panel shows something else.
   func check() { DispatchQueue.main.async { [weak self] in guard let self, PaintWindow.current === self, from.window != nil, from.isHiddenOrHasHiddenAncestor else { return }; close() } }
@@ -65,6 +67,8 @@ final class PaintWindow: NSPanel {
   override func cancelOperation(_ s: Any?) { close() }
   override func keyDown(with e: NSEvent) { if e.keyCode == 53 { close() } else { super.keyDown(with: e) } }
 
+  /// A change was refused, so everything here goes back to what the layer has.
+  func refused() { DispatchQueue.main.async { [weak self] in if let self, PaintWindow.current === self { picker.back() } } }
   func hold(_ p: NSPoint?) { drag = p }
   func pull(_ p: NSPoint) { guard let d = drag, let w = host else { return }; setFrameOrigin(inside(NSPoint(x: frame.minX + p.x - d.x, y: frame.minY + p.y - d.y), frame.size)); Self.moved = NSPoint(x: frame.minX - w.frame.minX, y: frame.maxY - w.frame.minY) }
 }
@@ -138,6 +142,9 @@ final class PaintPicker: NSView {
   func take(_ v: any Pickable) {
     let was = spot.node; from = v; spot = v.spot; enter(); asked = false; if was !== spot.node { ground = nil }
     if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; picker.sync(colour); weigh(); sized() }
+  func back() { guard mode == .custom else { return }; let at = focus(); build(); refocus(at); picker.sync(colour); weigh(); sized() }
+  /// The selected layer has a paint of this kind, so its row is only late.
+  var awaits: Bool { guard let e = editor, let n = e.canvas.selected, let l = spot.paint?.list else { return false }; return !e.paints(n, l).isEmpty }
   func follow() { if !isGradient { picker.sync(from.chosen) } }
   func closed() { guard let e = editor, spot.paint != nil else { return }; e.work.open = nil; e.work.stop = 0; e.showKnobs() }
 

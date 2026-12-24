@@ -30,7 +30,7 @@ final class ReplacePanel: NSView {
     for _ in 0..<2 { let l = label("", 11); captions.append(l); addSubview(l) }
     find.placeholder = "Text to find"; with.placeholder = "New text, or nothing"; find.typed = { [weak self] _ in self?.search() }; with.typed = { [weak self] _ in self?.count() }; find.commit = { [weak self] _ in self?.search() }
     exact.changed = { [weak self] _ in self?.search() }; words.changed = exact.changed; linked.changed = exact.changed; scope.pick = { [weak self] _ in self?.search() }
-    for c in [from, to] { c.alpha.isHidden = true; c.set(nil, enabled: true); c.pick = { [weak self] _ in self?.search() } }
+    for c in [from, to] { c.hasAlpha = false; c.set(nil, enabled: true); c.pick = { [weak self] _ in self?.search() } }
     from.hex.typed = { [weak self] s in if let c = ColorField.parse(s), s.count == 6 { self?.from.swatch.color = c; self?.search() } }; to.hex.typed = { [weak self] s in if let c = ColorField.parse(s), s.count == 6 { self?.to.swatch.color = c; self?.count() } }
     old.pick = { [weak self] _ in self?.search() }; new.pick = { [weak self] _ in self?.count() }; names = Fonts.families; new.items = names; new.index = names.firstIndex(of: "Inter") ?? 0
     for v in [find, with, exact, words, linked, from, to, old, new, scope, note, box] as [NSView] { addSubview(v) }

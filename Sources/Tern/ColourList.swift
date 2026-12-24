@@ -26,7 +26,7 @@ final class ColourList {
   }
   private func add(_ g: Group) { let extra = editor.extra; box = g; extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   private func row(_ i: Int, _ c: ColourSurvey.Colour) -> NSView {
-    let f = ColorField(); f.alpha.isHidden = true; f.set(NSColor(srgbRed: c.rgb[0], green: c.rgb[1], blue: c.rgb[2], alpha: 1), enabled: true)
+    let f = ColorField(); f.hasAlpha = false; f.set(NSColor(srgbRed: c.rgb[0], green: c.rgb[1], blue: c.rgb[2], alpha: 1), enabled: true)
     f.hex.toolTip = "Used by \(c.layers.formatted()) \(c.layers == 1 ? "layer" : "layers")"; f.spot = PickSpot(follow: { [weak self] g in self?.follow(i, g) })
     switch c.source { case .variable(let g)?: f.source = editor.tag(g, c.rgb) { [weak self] in self?.loosen(i) }; case .style(let g)?: f.source = editor.tag(g, c.rgb) { [weak self] in self?.loosen(i) }; f.source?.isStyle = true; case nil: break }
     f.pick = { [weak self] x in self?.change(i, x) }; f.commit = { [weak self] x in self?.change(i, x) }

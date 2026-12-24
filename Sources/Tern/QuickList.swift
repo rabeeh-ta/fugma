@@ -106,7 +106,8 @@ final class QuickList: NSView {
   override func isAccessibilityEnabled() -> Bool { true }
   override func accessibilityLabel() -> String? { name }
   override func accessibilityChildren() -> [Any]? {
-    rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i); return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.act(i) } } }
+    Part.keep(self, rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i); return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.act(i) } }) }
+  override func accessibilityHitTest(_ p: NSPoint) -> Any? { Part.under(p, self) }
 }
 
 /// Scroll view set up for a QuickList.

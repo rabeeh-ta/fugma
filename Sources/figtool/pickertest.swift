@@ -28,6 +28,10 @@ func pickerTest(_ file: String, _ out: String) throws {
   let from = Date(); for i in 0..<100 { _ = ContrastField(hue: CGFloat(i) / 100, ground: [0.4, 0.4, 0.4], least: 3).curves() }; let ms = Date().timeIntervalSince(from) * 10; t.check(String(format: "curves take %.2f ms", ms), ms < 4)
   let aa = ContrastRule(), aaa = ContrastRule(strict: true); t.check("levels", aa.least(.small) == 4.5 && aaa.least(.small) == 7 && aa.least(.large) == 3 && aaa.least(.large) == 4.5 && aaa.least(.graphics) == 3 && aaa.level(.graphics) == "AA")
 
+  // Names in a narrow place, a point for every letter
+  func fit(_ s: String, _ n: Int) -> String { NameFit.short(s, CGFloat(n)) { CGFloat($0.count) } }
+  t.check("names keep their group", fit("Base/Dark Grey/2", 20) == "Base/Dark Grey/2" && fit("Base/Dark Grey/2", 13) == "…/Dark Grey/2" && fit("Base/Dark Grey/2", 11) == "Dark Grey/2" && fit("Base/Dark Grey/2", 8) == "Dark…/2" && fit("Base/Dark Grey/2", 3) == "2" && fit("Dark Grey/2", 9) == "Dark G…/2" && fit("Plain", 2) == "Plain")
+
   // Stops
   let l: [Stops.Stop] = [([1, 0, 0, 1], 0), ([0, 0, 1, 0], 1)], a = Stops.adding(l); t.check("a new stop goes in the widest gap and changes nothing", a.at == 1 && a.stops[1].1 == 0.5 && a.stops[1].0 == [0.5, 0, 0.5, 0.5])
   t.check("two have to stay", Stops.removing(l, 0) == nil && Stops.removing(a.stops, 1)?.stops.count == 2); let m = Stops.moving(a.stops, 0, to: 0.8); t.check("a moved stop stays chosen", m.at == 1 && m.stops.map(\.1) == [0.5, 0.8, 1]); let fl = Stops.flipped(a.stops, 0); t.check("the other way round", fl.at == 2 && fl.stops[2].0 == [1, 0, 0, 1] && fl.stops.map(\.1) == [0, 0.5, 1])

@@ -5,12 +5,11 @@ import FigCodec
 struct ColourTag {
   var id: GUID, isStyle = false, name: String, worth = ""; var drop: (() -> Void)? = nil
   var help: String { [name, worth, isStyle ? "Shared style. Click to use another" : "Variable. Click to use another"].filter { !$0.isEmpty }.joined(separator: "\n") }
-  /// As much of the end of a name like "gray/dark/11" as there is room for. Its last part alone says little, so the ones before it go last.
-  static func fit(_ s: String, _ room: CGFloat, _ width: (String) -> CGFloat) -> String {
-    if width(s) <= room { return s }; let l = s.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }; guard l.count > 1 else { return s }
-    for k in 1..<l.count { let t = "…/" + l[k...].joined(separator: "/"); if width(t) <= room { return t } }; return l.last! }
+  static func fit(_ s: String, _ room: CGFloat, _ width: (String) -> CGFloat) -> String { NameFit.short(s, room, width) }
 }
 extension Editor {
+  /// Counts changes that were asked for but not made. Whoever showed the new value already puts the old one back when it went up.
+  static var refusals = 0 { didSet { PaintWindow.current?.refused() } }
   /// What the panel says of a variable that decides a colour.
   func tag(_ g: GUID?, _ c: [CGFloat], drop: (() -> Void)? = nil) -> ColourTag? {
     guard let g, let e = engine else { return nil }
@@ -27,7 +26,9 @@ final class NameTag: Control, Pickable {
   var spot = PickSpot(), colour = NSColor.white, preview: (NSColor) -> Void = { _ in }, commit: (NSColor) -> Void = { _ in }
   var chosen: NSColor { colour }; var sees: Bool { true }; var glows: Bool { get { pressed } set { pressed = newValue } }
   func show(picked c: NSColor) { colour = c; preview(c) }
-  func finish(picked c: NSColor, from old: NSColor) { colour = c; commit(c) }
+  func finish(picked c: NSColor, from old: NSColor) { let k = Editor.refusals; colour = c; commit(c); if k != Editor.refusals { colour = old } }
+  /// What the buttons do that show only under the pointer.
+  var actions: [(String, () -> Void)] = []
   override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { PaintWindow.current?.lost(self) } }
   private var hot = false { didSet { if hot != oldValue { needsDisplay = true; Tooltip.schedule(hot ? "Detach" : toolTip, for: hot ? out : bounds, in: self) } } }
   init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.button); setContentHuggingPriority(.init(1), for: .horizontal); setContentCompressionResistancePriority(.init(1), for: .horizontal) }
@@ -49,7 +50,7 @@ final class NameTag: Control, Pickable {
     if press(in: off ? out : bounds, { pressed = $0 && !off }) { if off { Tooltip.hide(); source?.drop?() } else { open() } } }
   override func keyDown(with e: NSEvent) { switch e.keyCode { case 36, 49, 76: open(); case 51, 117: if let d = source?.drop, isEnabled { d() } else { NSSound.beep() }; default: super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { open(); return isEnabled }
-  override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { source?.drop.map { d in [NSAccessibilityCustomAction(name: "Detach") { d(); return true }] } }
+  override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { ((source?.drop.map { [("Detach", $0)] } ?? []) + actions).map { t, f in NSAccessibilityCustomAction(name: t) { f(); return true } } }
 }
 
 /// Swatch, code and opacity in one row. When a variable or style decides the colour, its name stands where the code would.
@@ -62,27 +63,47 @@ final class ColorField: NSStackView {
   /// If set, the picker sends one colour with its opacity here instead of `pick` and `alpha.commit`.
   var commit: ((NSColor) -> Void)?
   /// The variable or style that decides the colour, and what happens when another is chosen. Without these the picker offers plain colours only.
-  var source: ColourTag? { didSet { name.source = source; name.isHidden = source == nil; hex.isHidden = source != nil } }
+  var source: ColourTag? { didSet { name.source = source; name.isHidden = source == nil; hex.isHidden = source != nil; tend() } }
   var spot = PickSpot()
   let room: NSLayoutConstraint
+  /// Whether an opacity belongs to this colour.
+  var hasAlpha = true { didSet { tend() } }
+  /// The buttons beside it in the same row. `keeps` is for one that says something and so always shows.
+  var extras: [(view: NSView, keeps: Bool)] = []
+  private var area: NSTrackingArea?, watch: NSKeyValueObservation?; private weak var ground: NSView?
   init() {
     room = alpha.widthAnchor.constraint(equalToConstant: 58); super.init(frame: .zero); spacing = 6; distribution = .fill
     hex.setContentHuggingPriority(.init(1), for: .horizontal); name.isHidden = true
     for v in [swatch, hex, name, alpha] { addArrangedSubview(v) }
     room.isActive = true
-    hex.commit = { [weak self] s in guard let self else { return }
+    hex.commit = { [weak self] s in guard let self else { return }; let old = self.full, k = Editor.refusals; defer { if k != Editor.refusals { self.show(old) } }
       if let c = Self.deep(s) { self.show(c); if let f = self.commit { f(c) } else { self.pick(c.withAlphaComponent(1)); self.alpha.commit(self.alpha.value) } }
       else if let c = Self.parse(s) { self.swatch.color = c; self.hex.value = Self.hex(c); self.pick(c) } else { self.hex.value = self.swatch.color.map(Self.hex) ?? ""; NSSound.beep() } }
     swatch.owner = self; name.open = { [weak self] in self?.swatch.open(library: true) }
   }
   required init?(coder: NSCoder) { nil }
+  // A name gets the whole row. The opacity and the buttons come with the pointer or the keyboard, and the opacity also when it isn't 100%.
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow(); if let a = area { ground?.removeTrackingArea(a) }; area = nil; watch = nil; guard window != nil else { return }
+    let g = extras.first?.view.superview ?? self, a = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self); g.addTrackingArea(a); area = a; ground = g; tend() }
+  override func mouseEntered(with e: NSEvent) { tend() }
+  override func mouseExited(with e: NSEvent) { tend() }
+  private func tend() {
+    guard source != nil, let w = window, let g = ground else { watch = nil; alpha.isHidden = !hasAlpha; for x in extras { x.view.isHidden = false }; return }
+    if watch == nil { watch = w.observe(\.firstResponder) { [weak self] _, _ in DispatchQueue.main.async { self?.tend() } } }
+    var v = w.firstResponder as? NSView; if let t = v as? NSTextView, t.isFieldEditor { v = t.delegate as? NSView }
+    let on = g.bounds.contains(g.convert(w.mouseLocationOutsideOfEventStream, from: nil)) || v?.isDescendant(of: g) == true
+    // A number being dragged stays until it is let go.
+    if !on, NSEvent.pressedMouseButtons != 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.tend() }; return }
+    let a = !hasAlpha || !(on || alpha.isMixed || alpha.value != "100"); if alpha.isHidden != a { alpha.isHidden = a }
+    for x in extras where x.view.isHidden == (on || x.keeps) { x.view.isHidden = !(on || x.keeps) } }
   func set(_ c: NSColor?, enabled: Bool) { swatch.isMixed = false; swatch.color = c; hex.value = c.map(Self.hex) ?? ""; swatch.isEnabled = enabled; hex.isEnabled = enabled; PaintWindow.follow(swatch) }
   /// The selected layers have different colours.
   func setMixed() { swatch.color = nil; swatch.isMixed = true; hex.isMixed = true; alpha.isMixed = true }
   var full: NSColor { (swatch.color ?? .white).withAlphaComponent(CGFloat(min(max(Double(alpha.value) ?? 100, 0), 100) / 100)) }
-  func show(_ c: NSColor) { swatch.isMixed = false; swatch.color = c.withAlphaComponent(1); hex.value = Self.hex(c); alpha.value = Field.text(Double(c.alphaComponent * 100).rounded()) }
+  func show(_ c: NSColor) { swatch.isMixed = false; swatch.color = c.withAlphaComponent(1); hex.value = Self.hex(c); alpha.value = Field.text(Double(c.alphaComponent * 100).rounded()); tend() }
   func finish(_ c: NSColor, from old: NSColor) {
-    show(c); if let f = commit { f(c); return }
+    let k = Editor.refusals; defer { if k != Editor.refusals { show(old) } }; show(c); if let f = commit { f(c); return }
     if Self.hex(c) != Self.hex(old) { pick(c.withAlphaComponent(1)) } else { alpha.commit(alpha.value) }
   }
   static func hex(_ c: NSColor) -> String { let s = c.usingColorSpace(.sRGB) ?? c; return String(format: "%02X%02X%02X", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded())) }
@@ -135,8 +156,8 @@ final class Swatch: Control, Pickable {
   var spot: PickSpot { owner?.spot ?? PickSpot() }
   var source: ColourTag? { owner?.source }
   var chosen: NSColor { owner?.full ?? color ?? .white }
-  var sees: Bool { owner != nil && owner?.alpha.isHidden == false }
+  var sees: Bool { owner != nil && owner?.hasAlpha == true }
   var glows: Bool { get { pressed } set { pressed = newValue } }
   func show(picked c: NSColor) { if let o = owner { o.show(c); o.preview?(c) } else { color = c; preview?(c) } }
-  func finish(picked c: NSColor, from old: NSColor) { if let o = owner { o.finish(c, from: old) } else { color = c; pick(c) } }
+  func finish(picked c: NSColor, from old: NSColor) { if let o = owner { o.finish(c, from: old) } else { let k = Editor.refusals; color = c; pick(c); if k != Editor.refusals { color = old } } }
 }

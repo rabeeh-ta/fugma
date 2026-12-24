@@ -25,6 +25,7 @@ extension Editor {
       c.commit = { [weak self] in self?.recolour(n, list, i, $0) }; c.pick = { [weak self] in self?.apply(n, .paint(list, .color(i, Array($0.parts.prefix(3))))) }; c.preview = { [weak self] in self?.attempt(n, list, i, $0) }
       c.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .paint(list, .opacity(i, CGFloat(v) / 100))) } }
       c.source = tag(p.colorLink, Array(p.color.prefix(3)) + [p.opacity]) { [weak self] in self?.apply(n, .paint(list, .follow(i, nil))) }
+      c.extras = [(see, !p.visible), (gone, false)]; c.name.actions = [(p.visible ? "Hide" : "Show", { [weak self] in self?.apply(n, .paint(list, .visible(i, !p.visible))) }), ("Remove", { [weak self] in self?.apply(n, .paint(list, .remove(i))) })]
       c.setContentHuggingPriority(.init(1), for: .horizontal); row = NSStackView(views: [c, see, gone]); row.setCustomSpacing(4, after: c)
     } else {
       let head = SampleRow(p.isGradient ? Self.kinds[p.type] + " gradient" : [5: "Picture", 7: "Video", 8: "Pattern"][p.type] ?? "Other", p.type == 5 ? Self.modes.first { $0.0 == p.scaleMode }?.1 ?? "" : "", open: false, dim: !p.visible, folds: false, sample: { _ in }) {}
@@ -55,6 +56,6 @@ extension Editor {
   /// Opens the picker for a paint that something else than its row asked for, such as a double-click on a picture. The panel may follow a moment later.
   func showPaint(_ n: Node, _ list: PaintList, _ i: Int, _ tries: Int = 12) {
     guard canvas.selected === n, let v = window.contentView else { return }; v.layoutSubtreeIfNeeded(); let role = "\(list.rawValue) \(i)"
-    if let c = PaintWindow.current, c.from.spot.role == role, c.from.spot.node === n { return }
+    if let c = PaintWindow.current, c.seat.role == role, c.seat.node === n { return }
     if let p = PaintWindow.places(v).first(where: { $0.spot.role == role && $0.spot.node === n }) { PaintWindow.open(p) } else if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.showPaint(n, list, i, tries - 1) } } }
 }
