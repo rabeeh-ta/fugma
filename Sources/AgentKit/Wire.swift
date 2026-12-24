@@ -5,7 +5,8 @@ public typealias JSON = [String: Any]
 /// The local connection between Tern and `tern-mcp`: one JSON-RPC message per line over a Unix domain socket.
 public enum Wire {
   /// Longest request Tern reads, and longest reply `tern-mcp` reads.
-  public static let requestLimit = 4 << 20, replyLimit = 128 << 20
+  /// Pictures travel in requests, as text.
+  public static let requestLimit = 40 << 20, replyLimit = 128 << 20
 
   /// Every running Tern has its own socket here, named by process id.
   public static var folder: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Tern") }

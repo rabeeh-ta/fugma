@@ -54,7 +54,7 @@ extension Editor {
     if !rows.isEmpty { put(Group("Resizing", rows)) }
     if l.allSatisfy({ $0.isBox && !["ELLIPSE", "SECTION"].contains($0.p.type ?? "") }), l.contains(where: { ($0.p.radii?.max() ?? 0) > 0 || ($0.p.smoothing ?? 0) > 0 }) {
       let s = same(l) { Int((($0.p.smoothing ?? 0) * 100).rounded()) }, f = amount(icon: "tern.corner", s.map { CGFloat($0) }, 0...100, "How gently corners go over into the sides. 60 is what iPhone uses", suffix: "%") { .look(.smoothing($0 / 100)) }
-      put(Group("Smooth corners", [f])) }
+      put(Group("Corners", cornerRows(l, smooth: f))) }
   }
   /// Where the stroke goes and its dashes, under its width.
   func strokeRows(_ l: [Node]) -> [NSView] {

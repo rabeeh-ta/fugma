@@ -39,8 +39,8 @@ final class SettingsSheet: NSView {
     let type = UTType(filenameExtension: "fig"), mine = Bundle.main.bundleURL.standardizedFileURL
     if let type, NSWorkspace.shared.urlForApplication(toOpen: type)?.standardizedFileURL == mine { row("Double-clicked .fig files", NSTextField(labelWithString: "Open in \(appName)")) }
     else {
-      var b: Button!; b = Button("Open in \(appName)", .secondary, help: "Open .fig files with \(appName) when they are double-clicked") { guard let type else { return }
-        NSWorkspace.shared.setDefaultApplication(at: mine, toOpen: type) { err in DispatchQueue.main.async { if err == nil { b.title = "Done"; b.isEnabled = false } else { NSSound.beep() } } } }
+      var b: Button!; b = Button("Open in \(appName)", .secondary, help: "Open .fig files with \(appName) when they are double-clicked") { [weak e] in guard let type else { return }
+        NSWorkspace.shared.setDefaultApplication(at: mine, toOpen: type) { err in DispatchQueue.main.async { if err == nil { b.title = "Done"; b.isEnabled = false } else if let v = e?.window.contentView { Popup.current?.close(); Toast.show("macOS didn’t allow that. In Finder, choose Get Info on a .fig file and set Open with.", .problem, in: v) } } } }
       row("Double-clicked .fig files", b) }
     row("Shortcuts", Button("Show all", .secondary, help: "Every shortcut (?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
     let v = NSTextField(labelWithString: "\(appName) \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")"); v.font = UI.font(11); v.textColor = UI.dim; v.sizeToFit(); v.frame.origin = NSPoint(x: 16, y: y + 4); addSubview(v)

@@ -1,12 +1,17 @@
 import AppKit
 
-/// Tabs for open files. Arrows switch, Delete closes, middle click closes. Tabs shrink first, then scroll.
+extension NSDraggingInfo {
+  /// The designs among dragged files.
+  var designs: [URL] { ((draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).filter { $0.pathExtension.lowercased() == "fig" } }
+}
+
+/// Tabs for open files. Arrows switch, Delete closes, middle click closes, a drag puts them in another order. Tabs shrink first, then scroll.
 final class TabStrip: Control {
   struct Tab { var title: String, edited = false; init(_ t: String, edited: Bool = false) { title = t; self.edited = edited } }
   private enum Spot: Equatable { case tab(Int), close(Int), add }
   var tabs: [Tab] = [] { didSet { reveal(); needsDisplay = true } }
   var index = 0 { didSet { reveal(); needsDisplay = true; setAccessibilityValue(tabs.indices.contains(index) ? tabs[index].title : "") } }
-  var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }; var add: (() -> Void)? { didSet { needsDisplay = true } }
+  var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }, move: (Int, Int) -> Void = { _, _ in }, menuAt: (NSEvent, Int) -> Void = { _, _ in }; var add: (() -> Void)? { didSet { needsDisplay = true } }
   /// Forces a look on one tab. Used by the gallery.
   var showsHover: Int? { didSet { spot = showsHover.map { .tab($0) } } }
   private var spot: Spot? { didSet { if spot != oldValue { needsDisplay = true } } }; private var shift: CGFloat = 0 { didSet { needsDisplay = true } }
@@ -50,8 +55,17 @@ final class TabStrip: Control {
     switch s { case .tab(let i)?: Tooltip.schedule(tabs[i].title + (tabs[i].edited ? ", not saved yet" : ""), for: rect(i), in: self); case .close(let i)?: Tooltip.schedule("Close (⌘W)", for: cross(i), in: self); case .add?: Tooltip.schedule("New design or open a file", for: plus, in: self); case nil: Tooltip.hide() } }
   override func mouseExited(with e: NSEvent) { spot = nil; Tooltip.hide() }
   override func mouseDown(with e: NSEvent) {
-    guard isEnabled, let s = spot(e) else { return }; settle(); if case .tab = s { act(s); return }   // switching happens on press, closing on release
+    guard isEnabled, let s = spot(e) else { return }; settle(); if case .tab(let i) = s { act(s); drag(e, i); return }   // switching happens on press, closing on release
     if press(in: area(s), { pressed = $0 }) { act(s) }; spot = nil }
+  /// The tab goes along with the pointer, one place at a time.
+  private func drag(_ e: NSEvent, _ from: Int) {
+    guard tabs.count > 1, let w = window else { return }; var i = from, moving = false
+    while let q = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+      if q.type == .leftMouseUp { return }
+      if !moving { guard abs(q.locationInWindow.x - e.locationInWindow.x) > 6 else { continue }; moving = true; Tooltip.hide() }
+      let to = min(max(Int((convert(q.locationInWindow, from: nil).x + shift) / each), 0), tabs.count - 1); if to != i { move(i, to); i = to; spot = nil } }
+  }
+  override func rightMouseDown(with e: NSEvent) { guard isEnabled else { return }; switch spot(e) { case .tab(let i)?, .close(let i)?: Tooltip.hide(); menuAt(e, i); default: super.rightMouseDown(with: e) } }
   override func otherMouseUp(with e: NSEvent) { guard isEnabled else { return }; switch spot(e) { case .tab(let i)?, .close(let i)?: act(.close(i)); default: break } }
   override func scrollWheel(with e: NSEvent) { guard most > 0 else { super.scrollWheel(with: e); return }; shift = min(max(shift - (abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY), 0), most) }
   override func keyDown(with e: NSEvent) { switch e.keyCode { case 123: act(.tab(max(index - 1, 0))); case 124: act(.tab(min(index + 1, tabs.count - 1))); case 51, 117: act(.close(index)); default: super.keyDown(with: e) } }

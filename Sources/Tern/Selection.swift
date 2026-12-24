@@ -47,7 +47,7 @@ extension Editor {
     do {
       let (s, new) = try g.sync { try f(g) }; guard !s.isEmpty else { return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s)
-    } catch let r as Refusal { say(r) } catch { if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).runModal() } }
+    } catch let r as Refusal { say(r) } catch { if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
   }
   /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
   func remember(_ s: Step, _ name: String? = nil) {
@@ -229,9 +229,7 @@ extension Editor {
     if same { rows = ps.enumerated().reversed().map { paintRow(first, list, $0, $1, $1.type == 0 ? NSView() : ValueRow($1.type == 5 ? "Image" : $1.type < 5 ? "Gradient" : "Other", Field.text(Double($1.opacity) * 100) + "%")) } }
     else { let t = label("Mixed. Use + to give them all the same one.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows = [t] }
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
-      let f = Field("W", range: 0...1000, help: "Stroke width"), w = Set(l.map { Field.text(Double($0.p.strokeWeight ?? 1)) }); if w.count == 1 { f.value = w.first! } else { f.isMixed = true }
-      let set = { [weak self] (v: Double) in self?.change { _ in [.strokeWeight(CGFloat(v))] }; return () }
-      f.commit = { if let v = Double($0) { set(v) } }; f.scrubbed = set; rows.append(f); rows += strokeRows(l)
+      rows += widthRows(l); rows += strokeRows(l)
     }
     let g = Group(title, rows, accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
   }

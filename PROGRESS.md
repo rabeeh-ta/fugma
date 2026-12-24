@@ -1,5 +1,19 @@
 # Fugma progress
 
+## Now: 24 December, 09:00
+The installed app is still the one of 24 Dec 00:49. Nothing below is in it yet.
+
+| Part | State |
+|---|---|
+| New designs open in Figma | Checked by hand |
+| **A phone app built as a design through the agent connection** | Done: 13 screens, 5 pop-ups, components, styles, links. 7,222 changes in about 1.2 s |
+| The same file in Figma | Checked by hand: imports, looks the same, scrolling, links and pop-ups work |
+| Look, names, agent tools, windows and dialogs, prototype playing | Merged on `merge-browsing`, types clean, building |
+| Saved designs carry a real preview picture | Written, not tried yet |
+| Opening and moving speed, editing speed, right panel, missing design tools, designer time-savers | Being worked on |
+
+**Then:** try by mouse the dialogs (save, open, export, closing with changes), the prototype, styles, light and dark, images, variants, auto layout, image export, Compare. Full tests, install, publish, new sample file.
+
 **Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 24 December, 00:55.
 
 ## Went in on the night of 23 to 24 December

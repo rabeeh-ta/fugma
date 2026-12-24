@@ -46,7 +46,7 @@ extension Driver {
   }
   /// Seconds to wait afterwards, or nil when it is not this command.
   func speed(_ w: [String], _ line: String) -> Double? {
-    guard w[0] == "speed", w.count > 2, let n = Int(w[1]) else { return nil }
+    guard w[0] == "speed", w.count > 2, let n = Int(w[1]) else { return viewing(w, line) }
     guard deed(w, 0, []) != nil else { return nil }
     let quick = ["scroll", "zoom", "hover"].contains(w[2]), l = some(quick ? 1 : 200); var act: [Double] = [], show: [Double] = [], after: [Double] = []; held = true
     func ms(_ f: () -> Void) -> Double { let t = CACurrentMediaTime(); f(); return (CACurrentMediaTime() - t) * 1000 }

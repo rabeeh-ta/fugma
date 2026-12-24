@@ -32,8 +32,8 @@ final class TipView: NSView {
     let (t, k) = Tooltip.split(s)
     words = NSAttributedString(string: t, attributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium), .foregroundColor: UI.onBubble])
     key = k.map { NSAttributedString(string: $0, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.onBubbleDim, .kern: 0.6]) }
-    let b = words.boundingRect(with: NSSize(width: 260, height: 400), options: [.usesLineFragmentOrigin]); size = NSSize(width: ceil(b.width), height: ceil(b.height))
-    super.init(frame: NSRect(x: 0, y: 0, width: size.width + 20 + (key.map { ceil($0.size().width) + 20 } ?? 0), height: size.height + 12))
+    let b = words.boundingRect(with: NSSize(width: UI.balanced(words, 260), height: 400), options: [.usesLineFragmentOrigin]); size = NSSize(width: ceil(b.width), height: ceil(b.height))
+    super.init(frame: NSRect(x: 0, y: 0, width: size.width + 20 + (key.map { ceil($0.size().width) + 13 } ?? 0), height: size.height + 12))
   }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) {
@@ -52,20 +52,24 @@ final class Toast: NSView {
   override var isFlipped: Bool { true }
   init(_ message: String, _ kind: Kind = .done, action: (title: String, run: () -> Void)? = nil) {
     text = NSTextField(labelWithString: message.replacingOccurrences(of: "'", with: "’")); self.kind = kind; super.init(frame: .zero)
-    text.font = .systemFont(ofSize: 12, weight: .medium); text.textColor = UI.ink; text.lineBreakMode = .byTruncatingTail; addSubview(text)
-    close = Button("", icon: "xmark", .ghost, size: .compact, help: "Dismiss") { [weak self] in self?.dismiss() }; addSubview(close)
+    text.font = .systemFont(ofSize: 12, weight: .medium); text.textColor = UI.ink; addSubview(text)
+    close = Button("", icon: "xmark", .ghost, size: .compact, help: "Dismiss") { [weak self] in self?.dismiss() }; close.isOn = false; addSubview(close)
     if let a = action { let b = Button(a.title, .secondary, size: .compact, help: a.title) { [weak self] in a.run(); self?.dismiss() }; self.action = b; addSubview(b) }
-    let tw = min(ceil(text.intrinsicContentSize.width) + 4, 380), aw = self.action?.intrinsicContentSize.width ?? 0
-    text.frame = NSRect(x: 38, y: 12, width: tw, height: 16); self.action?.frame = NSRect(x: 38 + tw + 14, y: 9, width: aw, height: 22)
-    let end = 38 + tw + (aw > 0 ? 14 + aw + 4 : 8); close.frame = NSRect(x: end, y: 9, width: 22, height: 22)
-    setFrameSize(NSSize(width: end + 31, height: 40))
-    wantsLayer = true; let s = NSShadow(); s.shadowBlurRadius = 18; s.shadowOffset = NSSize(width: 0, height: -5); s.shadowColor = NSColor.black.withAlphaComponent(0.22); shadow = s
+    // Long messages take a second or third line instead of being cut off.
+    let s = NSAttributedString(string: text.stringValue, attributes: [.font: text.font!]), most: CGFloat = 380, wraps = s.size().width > most || text.stringValue.contains("\n")
+    text.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail; text.maximumNumberOfLines = wraps ? 3 : 1; text.cell?.truncatesLastVisibleLine = true
+    let tw = UI.balanced(s, most) + 6, th = wraps ? min(ceil(s.boundingRect(with: NSSize(width: tw - 4, height: 400), options: [.usesLineFragmentOrigin]).height), 48) : 16, h = th + 24
+    let aw = self.action?.intrinsicContentSize.width ?? 0
+    text.frame = NSRect(x: 38, y: 12, width: tw, height: th); self.action?.frame = NSRect(x: 38 + tw + 14, y: (h - 22) / 2, width: aw, height: 22)
+    let end = 38 + tw + (aw > 0 ? 14 + aw + 4 : 8); close.frame = NSRect(x: end, y: (h - 22) / 2, width: 22, height: 22)
+    setFrameSize(NSSize(width: end + 31, height: h))
+    wantsLayer = true; let d = NSShadow(); d.shadowBlurRadius = 18; d.shadowOffset = NSSize(width: 0, height: -5); d.shadowColor = NSColor.black.withAlphaComponent(0.22); shadow = d
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel(message)
   }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) {
     let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10); UI.popover.setFill(); p.fill(); UI.popoverEdge.setStroke(); p.stroke()
-    UI.symbol(kind == .done ? "checkmark.circle" : kind == .info ? "info.circle" : "exclamationmark.triangle", 14, kind == .problem ? UI.danger : UI.accent)?.paint(in: NSRect(x: 12, y: 0, width: 18, height: 40))
+    UI.symbol(kind == .done ? "checkmark.circle" : kind == .info ? "info.circle" : "exclamationmark.triangle", 14, kind == .problem ? UI.danger : UI.accent)?.paint(in: NSRect(x: 12, y: 0, width: 18, height: bounds.height))
   }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseEntered(with e: NSEvent) { timer?.invalidate() }
@@ -80,9 +84,9 @@ final class Toast: NSView {
   /// Shows a message over `host`, replacing the one before it. Problems stay longer.
   @discardableResult static func show(_ message: String, _ kind: Kind = .done, in host: NSView, action: (title: String, run: () -> Void)? = nil) -> Toast {
     current?.timer?.invalidate(); current?.removeFromSuperview()
-    let t = Toast(message, kind, action: action); t.seconds = action != nil || kind == .problem ? 7 : 3.5; t.translatesAutoresizingMaskIntoConstraints = false; host.addSubview(t); current = t
+    let t = Toast(message, kind, action: action); t.seconds = action != nil || kind == .problem ? 7 : min(7, max(3.5, Double(message.count) * 0.06)); t.translatesAutoresizingMaskIntoConstraints = false; host.addSubview(t); current = t
     let y = t.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: UI.calm ? -20 : -10)
-    NSLayoutConstraint.activate([t.centerXAnchor.constraint(equalTo: host.centerXAnchor), y, t.widthAnchor.constraint(equalToConstant: t.frame.width), t.heightAnchor.constraint(equalToConstant: 40)])
+    NSLayoutConstraint.activate([t.centerXAnchor.constraint(equalTo: host.centerXAnchor), y, t.widthAnchor.constraint(equalToConstant: t.frame.width), t.heightAnchor.constraint(equalToConstant: t.frame.height)])
     t.alphaValue = 0; host.layoutSubtreeIfNeeded()
     NSAnimationContext.runAnimationGroup { $0.duration = UI.calm ? 0 : 0.2; $0.allowsImplicitAnimation = true; t.animator().alphaValue = 1; y.animator().constant = -20 }
     t.wait(); NSAccessibility.post(element: NSApp.mainWindow ?? host, notification: .announcementRequested, userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue]); return t
@@ -96,7 +100,7 @@ final class EmptyState: NSView {
   init(icon: String, _ title: String, _ detail: String, action: Button? = nil) {
     self.icon = icon; super.init(frame: .zero)
     let t = NSTextField(labelWithString: title), d = NSTextField(wrappingLabelWithString: detail); t.font = .systemFont(ofSize: 14, weight: .semibold); t.textColor = UI.ink
-    d.font = .systemFont(ofSize: 12); d.textColor = UI.dim; d.alignment = .center; d.isSelectable = false; d.preferredMaxLayoutWidth = 230
+    d.font = .systemFont(ofSize: 12); d.textColor = UI.dim; d.alignment = .center; d.isSelectable = false; d.preferredMaxLayoutWidth = UI.balanced(NSAttributedString(string: detail, attributes: [.font: d.font!]), 224) + 6
     let s = NSStackView(views: [t, d] + (action.map { [$0] } ?? [])); s.orientation = .vertical; s.spacing = 5; if action != nil { s.setCustomSpacing(16, after: d) }
     s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
     NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: topAnchor, constant: 82), s.centerXAnchor.constraint(equalTo: centerXAnchor), s.bottomAnchor.constraint(equalTo: bottomAnchor), s.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor), widthAnchor.constraint(greaterThanOrEqualToConstant: 230)])

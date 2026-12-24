@@ -12,7 +12,7 @@ extension Editor {
   @discardableResult private func turn(_ name: String, _ f: (Engine) throws -> Step) -> Bool {
     endTrial(); guard let g = engine else { return false }
     do { let s = try g.sync { try f(g) }; guard !s.isEmpty else { return false }; g.sync { g.scene.loosen(s) }; remember(s, name); land(s); return true }
-    catch let r as Refusal { say(r) } catch { NSAlert(error: error).runModal() }
+    catch let r as Refusal { say(r) } catch { NSAlert(error: error).ask() }
     return false
   }
   @objc func newPage() {
@@ -30,7 +30,7 @@ extension Editor {
       DispatchQueue.main.async { [self] in
         guard browser.session === s, engine === g else { return }
         switch r { case .success(let c): turn("Duplicate Page") { try $0.scene.add(c).0 }
-        case .failure(let e): if let r = e as? Refusal { say(r) } else { NSAlert(error: e).runModal() } } } }
+        case .failure(let e): if let r = e as? Refusal { say(r) } else { NSAlert(error: e).ask() } } } }
   }
   func removePage(_ i: Int) {
     guard let p = record(i), let g = engine, let s = browser.session else { return }; endTrial()

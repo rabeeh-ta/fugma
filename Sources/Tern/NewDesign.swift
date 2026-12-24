@@ -26,7 +26,7 @@ extension Browser {
   @objc func newDesign() {
     let used = Set(sessions.map(\.title) + Drafts.waiting.map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
     while used.contains(name) { name = "Untitled \(n)"; n += 1 }
-    do { open(try Drafts.make(name)) } catch { NSAlert(error: error).runModal() }
+    do { open(try Drafts.make(name)) } catch { NSAlert(error: error).ask() }
   }
   /// What the plus beside the tabs offers.
   func addMenu() {
@@ -54,23 +54,23 @@ extension Editor {
     if let now = Session.stamp(s.url), let was = s.stamp, now != was {
       let a = NSAlert(); a.messageText = "“\(s.title)” was changed outside \(appName)"; a.informativeText = "Saving here replaces that version with yours."
       a.addButton(withTitle: "Save a Copy…"); a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Replace").hasDestructiveAction = true
-      switch a.runModal() { case .alertFirstButtonReturn: saveAs(s, then); return; case .alertThirdButtonReturn: guard browser.session === s else { return }; default: return } }
+      switch a.ask() { case .alertFirstButtonReturn: saveAs(s, then); return; case .alertThirdButtonReturn: guard browser.session === s else { return }; default: return } }
     write(to: s.url, saving: true, then: then)
   }
   private func saveAs(_ s: Session, _ then: (() -> Void)?) {
     let p = NSSavePanel(); p.allowedContentTypes = [figType]; p.nameFieldStringValue = s.title + ".fig"
-    guard p.runModal() == .OK, let out = p.url else { return }
+    guard p.ask() == .OK, let out = p.url else { return }
     guard browser.session === s else { NSSound.beep(); return }     // another design came to the front meanwhile
     guard free(out, for: s) else { return }
     if FileManager.default.fileExists(atPath: out.path), let z = try? Archive(out), !z.own {
-      let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” was not made in \(appName)"; a.informativeText = "\(appName) never replaces a designer’s file. Choose a different name."; a.runModal(); return }
+      let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” was not made in \(appName)"; a.informativeText = "\(appName) never replaces a designer’s file. Choose a different name."; a.ask(); return }
     write(to: out, saving: true, then: then)
   }
   /// Another open design must not lose its file.
   func free(_ out: URL, for s: Session) -> Bool {
     func path(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
     guard browser.sessions.contains(where: { $0 !== s && path($0.url) == path(out) }) else { return true }
-    let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” is open in another tab"; a.informativeText = "Close it first, or choose a different name."; a.runModal(); return false }
+    let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” is open in another tab"; a.informativeText = "Close it first, or choose a different name."; a.ask(); return false }
 
   /// The design has a file now, or a newer one.
   func saved(_ s: Session, _ out: URL, _ version: String?) {
@@ -81,12 +81,14 @@ extension Editor {
     safety.renew(s); if old.path != s.url.path { safety.dropDraft(old) }; browser.showTabs()
   }
 
-  // Ready sizes for a first screen
+  // Ready sizes for a first screen, kept behind one button
   static let sizes: [(String, String, CGSize)] = [("Phone", "iphone", CGSize(width: 402, height: 874)), ("Tablet", "ipad", CGSize(width: 834, height: 1194)), ("Laptop", "laptopcomputer", CGSize(width: 1440, height: 900)), ("Desktop", "desktopcomputer", CGSize(width: 1920, height: 1080))]
   func makeSizes() -> NSStackView {
-    let l = Self.sizes.map { n, i, z in Button("\(n)  \(Int(z.width)) × \(Int(z.height))", icon: i, .secondary, help: "Add a frame of this size") { [weak self] in self?.addScreen(n, z) } }
-    let v = NSStackView(views: [label("Start with a screen", 11, UI.ink, .semibold)] + l); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.edgeInsets.top = 14; v.isHidden = true
-    for b in l { b.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; return v
+    var from: () -> Void = {}; let b = Button("Add a screen", icon: "plus", .secondary, help: "Add a frame in the size of a phone, tablet or computer") { from() }
+    from = { [weak self, weak b] in guard let self, let b else { return }
+      MenuList.show(Self.sizes.map { n, i, z in MenuEntry(n, icon: i, shortcut: "\(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }, from: b.bounds, in: b) }
+    let v = NSStackView(views: [b]); v.orientation = .vertical; v.alignment = .leading; v.edgeInsets.top = 6; v.isHidden = true
+    b.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true; return v
   }
   /// Beside what is already there, or in the middle of an empty page.
   func addScreen(_ name: String, _ z: CGSize) {
@@ -97,7 +99,7 @@ extension Editor {
   /// On an empty page, and while the frame tool is chosen.
   func showSizes() {
     let bare = canvas.page?.children.isEmpty == true
-    empty.stringValue = bare ? "This page is empty.\n\nPress F to draw a frame, R for a rectangle and T for text, or paste layers from another design." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space and drag to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
+    empty.stringValue = bare ? "Nothing here yet. Press F to draw a frame, or start from a ready size." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space and drag to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
     sizes?.isHidden = !(canvas.page != nil && canvas.selected == nil && (canvas.page?.children.isEmpty == true || canvas.shape == "FRAME"))
   }
 }

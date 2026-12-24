@@ -85,7 +85,7 @@ final class ColorPicker: NSView {
     case 2: add("H", 360, "Hue") { $0.h = $1 / 360 }
       add("S", 100, "Saturation") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: $1 / 100, l: q.2, a: $0.a) }; add("L", 100, "Lightness") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: q.1, l: $1 / 100, a: $0.a) }
     default: let f = Field("#", numeric: false, help: "Hex colour"); f.commit = { [weak self] t in guard let self else { return }
-      if let c = ColorField.parse(t) { self.change { v in let a = v.a; v = HSBA(c, keeping: v); v.a = a }; self.finish() } else { NSSound.beep() }; self.refresh() }; entries = [f] }
+      if let c = ColorField.deep(t) { self.change { v in v = HSBA(c, keeping: v); if !self.usable { v.a = 1 } }; self.finish() } else if let c = ColorField.parse(t) { self.change { v in let a = v.a; v = HSBA(c, keeping: v); v.a = a }; self.finish() } else { NSSound.beep() }; self.refresh() }; entries = [f] }
     entries.forEach(row.addArrangedSubview); refresh()
   }
   private func refresh() {

@@ -21,6 +21,13 @@ extension Painter {
     if let up = n.parent?.toPage { c.concatenate(up) }
     draw(n, c); return c.makeImage()
   }
+  /// The first page at 400 by 300, as the picture that goes with a saved design. Nil when the page is empty.
+  public func cover(_ page: Node, pause: (() -> Bool)? = nil) -> Data? {
+    let b = Self.bounds(page); guard !b.isNull, b.width > 0 || b.height > 0 else { return nil }
+    let size = CGSize(width: 400, height: 300), k = min(1, size.width * 0.92 / max(b.width, 1), size.height * 0.92 / max(b.height, 1))
+    let r = CGRect(x: b.midX - size.width / k / 2, y: b.midY - size.height / k / 2, width: size.width / k, height: size.height / k)
+    return render(page, r, scale: k, pause: pause).flatMap(Self.png)
+  }
   public static func png(_ im: CGImage) -> Data? {
     let d = NSMutableData(); guard let w = CGImageDestinationCreateWithData(d, "public.png" as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(w, im, nil); return CGImageDestinationFinalize(w) ? d as Data : nil

@@ -276,7 +276,7 @@ struct AgentReads {
       guard let p = StripPicture(engine.painter, f, scale: s) else { throw AgentRefusal("That layer is too small or too thin to draw at this scale. Try a larger scale.") }; return (p, s, f) }
     agents.show(agent, "Looking at “\(f.node.p.name ?? "")”", page: f.page, f.node.p.type == "CANVAS" ? [] : [f.box])
     // One strip at a time, so the person can keep working while a large layer is drawn.
-    while once({ autoreleasepool { pic.step() } }) { usleep(400) }
+    while once({ autoreleasepool { pic.step() } }) { pic.fetch(); usleep(400) }
     guard let d = pic.png() else { throw AgentRefusal("\(appName) couldn't make that picture.") }
     return ["content": [["type": "image", "data": d.base64EncodedString(), "mimeType": "image/png"], ["type": "text", "text": String(decoding: Wire.encode(["id": id, "width": pic.width, "height": pic.height, "scale_percent": tidy(scale * 100)]), as: UTF8.self)]], "isError": false]
   }

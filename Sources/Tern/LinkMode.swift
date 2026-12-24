@@ -38,7 +38,7 @@ final class LinkMode {
         let i = g.scene.linkItems(k, memory); if !i.isEmpty { out.append(Row(node: k, items: i, aims: Self.aims(k, i, g.scene, page))) }; if k.hasChildren, k.p.type != "BOOLEAN_OPERATION" { todo += k.children } }
       let took = Date().timeIntervalSince(from) * 1000, more = !todo.isEmpty && left > 0
       DispatchQueue.main.async { guard let self, self.on, self.turn == t, self.editor.canvas.page === page else { return }; self.steps.append(took); if more { some(); return }
-        self.reading = nil; self.read[id] = (n, out); if self.read.count > 300 { self.read = self.read.filter { var k: Node? = $0.value.top; while let q = k, q !== page { k = q.parent }; return k != nil } }; self.arrows.place(); self.look() } } }
+        self.reading = nil; let had = self.read[id]?.rows.count ?? 0; self.read[id] = (n, out); if self.read.count > 300 { self.read = self.read.filter { var k: Node? = $0.value.top; while let q = k, q !== page { k = q.parent }; return k != nil } }; self.arrows.place(); if self.editor.picked.count == 1, self.editor.canvas.selected === n, out.count != had { self.refill() }; self.look() } } }
     some() }
   /// Where links lead that end on the canvas itself: another state of the component they are in, or a layer to scroll to.
   private static func aims(_ n: Node, _ l: [LinkItem], _ s: Scene, _ page: Node) -> [Int: Node] {
@@ -78,7 +78,9 @@ final class LinkMode {
   // MARK: The panel
   func fill() {
     clicked = nil
-    let l = editor.picked; for n in l { stale.insert(ObjectIdentifier(top(n))) }; look()
+    let l = editor.picked; for n in l { stale.insert(ObjectIdentifier(top(n))) }; look(); refill() }
+  /// Also when the links inside the selected screen have been read, which is a moment after it was selected.
+  private func refill() {
     Later.run("links") { [weak self] in self?.editor.steady("links") { guard let self, self.on, self.editor.ready else { return }; let p = self.editor.handover.panel, at = self.editor.focused(in: p); self.show(); self.editor.focus(at, in: p) } } }
   private func add(_ v: NSView) { editor.handover.add(v) }
   private func words(_ s: String) -> NSTextField { let t = label(s, 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; return t }
@@ -94,8 +96,8 @@ final class LinkMode {
     add(Group("Links", rows, accessory: plus))
     if let i = items.first(where: { $0.id == chosen }), closed == nil { details(n, i, g) }
     if closed == nil { frame(n, traits) }
-    if n === top(n) { let inner = self.rows(on: n).filter { $0.node !== n }; let l = inner.flatMap { r in r.items.map { (r, $0) } }
-      if !l.isEmpty { var v: [NSView] = l.prefix(14).map { r, i in LinkRow(r.node?.p.name ?? "", self.goal(i, g), on: false, icon: Self.icon(i)) { [weak self, weak node = r.node] in if let node { self?.choose(node, i.id) } } }; if l.count > 14 { v.append(label("And \(l.count - 14) more", 12)) }; add(Group("On this screen", v)) } }
+    if n === top(n) { let inner = self.rows(on: n).filter { $0.node !== n }; let l = inner.flatMap { r in r.items.map { (r, $0) } }, gone = l.filter { $0.1.link.lost == .gone }.count
+      if !l.isEmpty { var v: [NSView] = l.prefix(14).map { r, i in LinkRow(r.node?.p.name ?? "", self.goal(i, g), on: false, icon: Self.icon(i)) { [weak self, weak node = r.node] in if let node { self?.choose(node, i.id) } } }; if l.count > 14 { v.append(label("And \(l.count - 14) more", 12)) }; if gone > 0 { v.append(words(gone == 1 ? "One of these leads to a screen that isn't in this file." : "\(gone) of these lead to screens that aren't in this file.")) }; add(Group("On this screen", v)) } }
   }
   /// Nothing selected: where the prototypes of this page start.
   private func page(_ g: Engine) {
@@ -107,9 +109,9 @@ final class LinkMode {
   static let whens: [(String, Link.Event)] = [("Click", .click), ("Hover", .hover), ("Press", .press), ("Key", .key), ("After a delay", .wait), ("Mouse enters", .enter), ("Mouse leaves", .leave), ("Mouse down", .down), ("Mouse up", .up), ("Drag", .drag)]
   static func when(_ l: Link) -> String { let n = whens.first { $0.1 == l.event }?.0 ?? (l.event == .mouseIn ? "Mouse enters" : "Mouse leaves"); return l.event == .key ? keyName(l.keys) : l.event == .wait ? "After \(Field.text(l.wait * 1000)) ms" : n }
   static func keyName(_ k: [Int]) -> String { let names = [13: "Return", 27: "Esc", 32: "Space", 9: "Tab", 8: "Delete", 46: "Forward delete", 37: "←", 38: "↑", 39: "→", 40: "↓", 16: "⇧", 17: "⌃", 18: "⌥", 91: "⌘"]; return k.isEmpty ? "Key" : k.map { names[$0] ?? (UnicodeScalar($0).map { String(Character($0)) } ?? "\($0)") }.joined(separator: " ") }
-  static func icon(_ i: LinkItem) -> String { guard case .does(let a)? = i.steps.first else { return "arrow.right" }; switch a.kind { case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
+  static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.steps.first { return "exclamationmark.triangle" }; guard case .does(let a)? = i.steps.first else { return "arrow.right" }; switch a.kind { case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
   private func goal(_ i: LinkItem, _ g: Engine) -> String {
-    guard let s = i.steps.first else { return "Nowhere" }; switch s { case .nowhere: return "Nowhere"; case .other: return "Something else"
+    guard let s = i.steps.first else { return "Nowhere" }; switch s { case .nowhere: return i.link.lost == .gone ? "Not in this file" : "Nowhere"; case .other: return "Something else"
     case .does(let a): switch a.kind { case .back: return "Back"; case .close: return "Close"; case .url(let u): return u; case .state: return a.target.map { Self.short(g.scene.title($0)) } ?? ""; default: return a.target.map { g.scene.title($0) } ?? "" } } }
   /// "Size=Small, State=Hover" as "Small, Hover".
   static func short(_ s: String) -> String { let p = s.split(separator: ","); return p.allSatisfy { $0.contains("=") } && !p.isEmpty ? p.map { $0.split(separator: "=", maxSplits: 1).last!.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ") : s }
@@ -158,6 +160,7 @@ final class LinkMode {
     case .scroll: rows.append(ValueRow("Layer", a.target.map { g.scene.title($0) } ?? ""))
     case .url(let u): let f = Field("", icon: "link", numeric: false, help: "Web address"); f.value = u; f.commit = { [weak self] t in if t.trimmingCharacters(in: .whitespaces).isEmpty { self?.show() } else { put { $0.kind = .url(Self.whole(t)) } } }; rows.append(f)
     default: break }
+    if nowhere, i.link.lost == .gone { rows.append(words("The screen this led to isn't in this file. Choose another one.")) }
     add(Group(title, rows, accessory: cut))
     switch a.kind { case .back, .close, .url: return; default: break }; if nowhere { return }
     add(Group("How", how(a, put)))
@@ -225,10 +228,11 @@ final class LinkRow: Control {
   init(_ w: String, _ t: String, on: Bool, icon: String, _ f: @escaping () -> Void) { when = w; to = t; self.on = on; self.icon = icon; run = f; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(t.isEmpty ? w : "\(w), \(t)") }
   required init?(coder: NSCoder) { nil }
   override var acceptsFirstResponder: Bool { takesFocus }
+  private var tone: NSColor { icon == "exclamationmark.triangle" ? UI.danger : UI.dim }
   override func draw(_ r: NSRect) {
     box(on ? UI.tint : pressed ? UI.fieldDown : hovering ? UI.fieldHover : UI.field, on ? UI.accent : hovering ? UI.lineHover : UI.line, focus: focused); let f = NSFont.systemFont(ofSize: 12, weight: .medium), w = min(width(when, f), bounds.width * 0.45)
-    if to.isEmpty { symbol(icon, 11, UI.dim)?.paint(in: NSRect(x: 8, y: 0, width: 14, height: bounds.height)); write(when, f, UI.ink, in: NSRect(x: 28, y: 0, width: bounds.width - 36, height: bounds.height)); return }
-    write(when, f, UI.ink, in: NSRect(x: 10, y: 0, width: w + 2, height: bounds.height)); symbol(icon, 10, UI.dim)?.paint(in: NSRect(x: w + 16, y: 0, width: 14, height: bounds.height)); write(to, .systemFont(ofSize: 12), UI.dim, in: NSRect(x: w + 36, y: 0, width: max(bounds.width - w - 44, 0), height: bounds.height)) }
+    if to.isEmpty { symbol(icon, 11, tone)?.paint(in: NSRect(x: 8, y: 0, width: 14, height: bounds.height)); write(when, f, UI.ink, in: NSRect(x: 28, y: 0, width: bounds.width - 36, height: bounds.height)); return }
+    write(when, f, UI.ink, in: NSRect(x: 10, y: 0, width: w + 2, height: bounds.height)); symbol(icon, 10, tone)?.paint(in: NSRect(x: w + 16, y: 0, width: 14, height: bounds.height)); write(to, .systemFont(ofSize: 12), UI.dim, in: NSRect(x: w + 36, y: 0, width: max(bounds.width - w - 44, 0), height: bounds.height)) }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); if press(in: bounds, { pressed = $0 }) { run() } }
   override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { run(); return true }

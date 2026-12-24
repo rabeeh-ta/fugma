@@ -12,7 +12,7 @@ public final class Stage {
   public private(set) var screen: Node
   public let index: Int
   var shows: [Key: GUID] = [:]
-  private var made: [ObjectIdentifier: (node: Weak, key: Key, again: () throws -> Node)] = [:], read: [ObjectIdentifier: (node: Weak, links: [Link])] = [:]
+  private var made: [ObjectIdentifier: (node: Weak, key: Key, again: () throws -> Node)] = [:], read: [ObjectIdentifier: (node: Weak, links: [Link], lost: Link.Lost?)] = [:]
   private var slid: [ObjectIdentifier: (node: Weak, at: CGPoint)] = [:]
   private let memory = Scene.LinkMemory()
   /// `made`, `named`, `loosened` and `from` are filled while layers are built, which also happens on the drawing threads.
@@ -147,7 +147,9 @@ public final class Stage {
   }
   public func links(_ n: Node) -> [Link] {
     if let r = read[ObjectIdentifier(n)], r.node.node === n { return r.links }
-    let l = (try? scene.links(n, memory, name)) ?? []; read[ObjectIdentifier(n)] = (Weak(n), l); return l }
+    let all = (try? scene.links(n, memory, name)) ?? [], l = all.filter { !$0.actions.isEmpty }; read[ObjectIdentifier(n)] = (Weak(n), l, all.first { $0.pushed && $0.lost != nil }?.lost); return l }
+  /// Set when a click on this layer should lead to a screen that isn't there.
+  public func lost(_ n: Node) -> Link.Lost? { _ = links(n); return read[ObjectIdentifier(n)]?.lost }
   /// Every layer that is there, from the outside in. `go` false leaves out what is inside.
   public func each(_ f: (Node) -> Bool) { func go(_ n: Node) { guard n.p.visible != false, f(n) else { return }; for k in n.children { go(k) } }; for k in page.children { go(k) } }
 

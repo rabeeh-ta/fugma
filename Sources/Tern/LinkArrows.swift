@@ -15,22 +15,25 @@ final class LinkArrows: NSView {
   override var isFlipped: Bool { true }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); tone(); images = [:]; place() }
+  /// Pages keep their own colours in both themes, so the arrows go by the page.
+  private var ground: NSAppearance { NSAppearance(named: canvas.names.darkPage ? .darkAqua : .aqua)! }
+  private var toned = false
   private func tone() {
-    let a = effectiveAppearance, c = a.resolve(UI.accent); CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    let a = ground, c = a.resolve(UI.accent); toned = canvas.names.darkPage; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     light.strokeColor = c.withAlphaComponent(0.4).cgColor; heads.fillColor = c.withAlphaComponent(0.55).cgColor; frames.strokeColor = c.withAlphaComponent(0.4).cgColor; firm.strokeColor = c.cgColor; firmHeads.fillColor = c.cgColor; pull.strokeColor = c.cgColor; goal.strokeColor = c.cgColor; goal.fillColor = c.withAlphaComponent(0.1).cgColor
     knob.fillColor = c.cgColor; knob.strokeColor = a.resolve(UI.onAccent).cgColor; knob.lineWidth = 1.5; plus.strokeColor = a.resolve(UI.onAccent).cgColor }
 
   // MARK: Placing
   /// Called whenever the canvas moves or the selection changes.
   func place() {
-    guard let m = mode, m.on, canvas.page != nil else { return }; let t0 = CACurrentMediaTime(); let v = bounds.insetBy(dx: -20, dy: -20), zoom = canvas.zoom; m.look()
+    guard let m = mode, m.on, canvas.page != nil else { return }; let t0 = CACurrentMediaTime(); if toned != canvas.names.darkPage { tone(); images = [:] }; let v = bounds.insetBy(dx: -20, dy: -20), zoom = canvas.zoom; m.look()
     let one = canvas.selection.count == 1 ? canvas.selected : nil, screen = one.map(m.top), whole = one != nil && one === screen, tops = Dictionary(m.tops().map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }); var out: [Arrow] = []
     var frames = Dictionary<ObjectIdentifier, CGRect>(); func frame(_ n: Node) -> CGRect { let i = ObjectIdentifier(n); if let f = frames[i] { return f }; let f = canvas.screen(n.pageFrame); frames[i] = f; return f }
     for r in m.rows { guard let n = r.node else { continue }; let f = frame(n); guard f.width >= 1 || n === one else { continue }
       for i in r.items { guard out.count < 700 else { break }
         let (to, aim): (CGRect?, Node?) = { guard case .does(let a)? = i.steps.first, let t = a.target, let k = r.aims[t] ?? { if case .state = a.kind { return nil }; return tops[t] }() else { return (nil, nil) }; return (frame(k), k) }()
         let strong = n === one && (m.chosen == nil || m.chosen == i.id) || whole && (m.top(n) === screen || aim === screen)
-        if to == nil { if case .does(let a)? = i.steps.first { switch a.kind { case .back, .close, .url: break; default: if n !== one { continue } } } else if n !== one { continue } }
+        if to == nil { if case .does(let a)? = i.steps.first { switch a.kind { case .back, .close, .url: break; default: if n !== one { continue } } } else if n !== one, !(i.link.lost == .gone && whole && m.top(n) === screen) { continue } }
         guard f.intersects(v) || to.map(v.intersects) == true else { continue }; out.append(Self.arrow(n, i.id, f, to, LinkMode.icon(i), strong)) } }
     shown = out
     let paths = (0..<5).map { _ in CGMutablePath() }; var icons: [(CGPoint, String, Bool)] = []
@@ -47,7 +50,7 @@ final class LinkArrows: NSView {
     while spots.count < l.count { let s = CALayer(); s.bounds = CGRect(x: 0, y: 0, width: 16, height: 16); s.actions = ["position": NSNull(), "contents": NSNull(), "hidden": NSNull()]; marks.addSublayer(s); spots.append(s) }
     for (i, s) in spots.enumerated() { guard i < l.count else { s.isHidden = true; continue }; s.isHidden = false; s.position = l[i].0; s.contents = image(l[i].1, l[i].2) } }
   private func image(_ name: String, _ strong: Bool) -> CGImage? {
-    let k = name + (strong ? "!" : ""); if let i = images[k] { return i }; let z = 32, a = effectiveAppearance; guard let c = CGContext(data: nil, width: z, height: z, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    let k = name + (strong ? "!" : ""); if let i = images[k] { return i }; let z = 32, a = ground; guard let c = CGContext(data: nil, width: z, height: z, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
     c.scaleBy(x: 2, y: 2); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false); a.resolve(UI.accent).withAlphaComponent(strong ? 1 : 0.6).setFill(); NSBezierPath(ovalIn: NSRect(x: 0.5, y: 0.5, width: 15, height: 15)).fill(); UI.symbol(name, 8, a.resolve(UI.onAccent))?.paint(in: NSRect(x: 0, y: 0, width: 16, height: 16)); NSGraphicsContext.restoreGraphicsState(); let i = c.makeImage(); images[k] = i; return i }
   static func arrow(_ n: Node, _ id: Data, _ f: CGRect, _ to: CGRect?, _ icon: String, _ strong: Bool) -> Arrow {
     guard let t = to else { let p = CGPoint(x: f.maxX, y: f.minY); return Arrow(node: n, id: id, from: f, to: nil, icon: icon, strong: strong, a: p, b: p, c: p, d: p) }
@@ -59,8 +62,9 @@ final class LinkArrows: NSView {
     else { a = CGPoint(x: f.midX, y: f.minY); d = CGPoint(x: t.midX, y: t.maxY); out = CGPoint(x: 0, y: -1); into = CGPoint(x: 0, y: 1) }
     let l = min(max(hypot(d.x - a.x, d.y - a.y) * 0.4, 24), 240); return Arrow(node: n, id: id, from: f, to: t, icon: icon, strong: strong, a: a, b: CGPoint(x: a.x + out.x * l, y: a.y + out.y * l), c: CGPoint(x: d.x + into.x * l, y: d.y + into.y * l), d: d) }
   private static func head(_ p: CGMutablePath, _ d: CGPoint, _ c: CGPoint) { let t = atan2(d.y - c.y, d.x - c.x), s: CGFloat = 9; p.move(to: d); for k in [-0.42, 0.42] as [CGFloat] { p.addLine(to: CGPoint(x: d.x - s * cos(t + k), y: d.y - s * sin(t + k))) }; p.closeSubpath() }
-  /// Where the round handle is: beside the selected layer, clear of its corners.
-  var handle: CGPoint? { guard mode?.on == true, canvas.selection.count == 1, let n = canvas.selected, canvas.only == nil, !canvas.texting, canvas.shape == nil, !canvas.hand, canvas.ghost == nil, n.p.type != "SECTION" else { return nil }; let f = canvas.screen(n.pageFrame); return CGPoint(x: f.maxX + 16, y: min(max(f.midY, min(f.minY + 12, bounds.maxY)), max(f.maxY - 12, 0))) }
+  /// Where the round handle is: beside the part of the selected layer that is in view.
+  var handle: CGPoint? { guard mode?.on == true, canvas.selection.count == 1, let n = canvas.selected, canvas.only == nil, !canvas.texting, canvas.shape == nil, !canvas.hand, canvas.ghost == nil, n.p.type != "SECTION" else { return nil }; let f = canvas.screen(n.pageFrame), v = f.insetBy(dx: -1, dy: -1).intersection(bounds)
+    if v.isNull { return CGPoint(x: f.maxX + 16, y: f.midY) }; return CGPoint(x: min(f.maxX + 16, bounds.maxX - 14), y: min(max(v.midY, 14), bounds.maxY - 14)) }
 
   // MARK: The pointer
   func arrow(at p: CGPoint) -> Arrow? {

@@ -28,7 +28,7 @@ final class ReplacePanel: NSView {
     let x = Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { [weak self] in self?.close() }; x.frame = NSRect(x: Self.wide - 32, y: 8, width: 22, height: 22); addSubview(x)
     kind.frame = NSRect(x: 12, y: 44, width: Self.wide - 24, height: 28); addSubview(kind); kind.pick = { [weak self] _ in self?.arrange(); self?.search() }
     for _ in 0..<2 { let l = label("", 11); captions.append(l); addSubview(l) }
-    find.placeholder = "Text to find"; with.placeholder = "New text"; find.typed = { [weak self] _ in self?.search() }; with.typed = { [weak self] _ in self?.count() }; find.commit = { [weak self] _ in self?.search() }
+    find.placeholder = "Text to find"; with.placeholder = "New text, or nothing"; find.typed = { [weak self] _ in self?.search() }; with.typed = { [weak self] _ in self?.count() }; find.commit = { [weak self] _ in self?.search() }
     exact.changed = { [weak self] _ in self?.search() }; words.changed = exact.changed; linked.changed = exact.changed; scope.pick = { [weak self] _ in self?.search() }
     for c in [from, to] { c.alpha.isHidden = true; c.set(nil, enabled: true); c.pick = { [weak self] _ in self?.search() } }
     from.hex.typed = { [weak self] s in if let c = ColorField.parse(s), s.count == 6 { self?.from.swatch.color = c; self?.search() } }; to.hex.typed = { [weak self] s in if let c = ColorField.parse(s), s.count == 6 { self?.to.swatch.color = c; self?.count() } }
@@ -124,7 +124,9 @@ final class ReplacePanel: NSView {
   func count() {
     let l = places.filter { !$0.quiet }, no = l.filter { $0.reason != nil && !$0.linked }.count, tied = l.filter(\.linked).count, n = l.count - no - tied
     var s = busy && l.isEmpty ? "Looking…" : l.isEmpty ? "" : "\(n.formatted()) \(n == 1 ? "place" : "places")" + (busy ? " so far" : "")
-    if no > 0 { s += ", \(no.formatted()) can't change" }; if tied > 0 { s += ", \(tied.formatted()) follow a style" }; if away > 0, !busy { s += (s.isEmpty ? "" : ", ") + "\(away.formatted()) in other files' components" }
+    if no > 0 { s += ", \(no.formatted()) can't change" }; if tied > 0 { s += ", \(tied.formatted()) follow a style" }; if away > 0, !busy { s += (s.isEmpty ? "" : ", ") + "\(away.formatted()) in other files’ components" }
+    // Without new text the matches go away, and the buttons say so.
+    let gone = kind.index == 0 && with.value.isEmpty; one.title = gone ? "Remove" : "Replace"; all.title = gone ? "Remove All" : "Replace All"; one.setAccessibilityLabel(one.title); all.setAccessibilityLabel(all.title); one.toolTip = "\(one.title) the chosen place, then go to the next"; all.toolTip = "\(all.title.dropLast(4)) every place in the list, as one step"
     note.stringValue = s; note.toolTip = away > 0 ? "Components from another file, or deleted ones, can't be changed here" : nil; all.isEnabled = n > 0 && !busy && !same; one.isEnabled = n > 0 && !same }
   private func row(_ i: Int) -> QuickRow {
     guard lines.indices.contains(i) else { return QuickRow() }

@@ -82,7 +82,7 @@ extension Scene {
       if old?.type != 5 { ch.merge(["imageScaleMode": encoded(2), "transform": matrix(.identity), "scale": encoded(0.5), "rotation": encoded(0), "paintFilter": nil, "filterColorAdjust": nil]) { $1 } }
       // Another picture is cropped to its own middle; the old crop was made for the old one.
       else if old?.scaleMode == 0 { ch["imageScaleMode"] = encoded(2); ch["transform"] = matrix(.identity) }
-      if i == raw.count { ch.merge(["opacity": encoded(1), "visible": Data([1]), "blendMode": encoded(1)]) { $1 }; raw.append(Data([0])) }
+      if i == raw.count { ch.merge(["opacity": encoded(1 as CGFloat), "visible": Data([1]), "blendMode": encoded(1)]) { $1 }; raw.append(Data([0])) }
     } else {
       guard shown.indices.contains(i), shown[i].type == 5 else { throw Refusal(message: "That picture isn't there any more") }; let p = shown[i], box = n.p.size ?? .zero, size = pictureSize(raw[i], p)
       switch c {

@@ -1,14 +1,18 @@
 import AppKit
 import FigCodec
 
-/// The strip of open files above whatever is showing.
+/// The strip of open files above whatever is showing. A design dropped anywhere in the window opens.
 final class Shell: NSView {
+  var drop: ([URL]) -> Void = { _ in }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { s.designs.isEmpty ? [] : .copy }
+  override func performDragOperation(_ s: NSDraggingInfo) -> Bool { let l = s.designs; drop(l); return !l.isEmpty }
   let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!, gear: Button!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
   init(home run: @escaping () -> Void, settings: @escaping () -> Void) {
-    super.init(frame: .zero); home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs", run: run); gear = Button("", icon: "gearshape", .ghost, help: "Settings (⌘,)", run: settings)
+    super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs", run: run); gear = Button("", icon: "gearshape", .ghost, help: "Settings (⌘,)", run: settings)
     for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     for v in [home, tabs, gear] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
-    tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .defaultHigh; lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
+    tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .init(400);     // weaker than the window's own size, so many tabs shrink instead of making the window wider
+     lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), tall,
       content.topAnchor.constraint(equalTo: bar.bottomAnchor), content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
       lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.centerYAnchor.constraint(equalTo: bar.centerYAnchor), wide, gear.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), gear.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: gear.leadingAnchor, constant: -12)])
@@ -37,6 +41,7 @@ final class Browser: NSObject {
   init(_ e: Editor) {
     editor = e; super.init()
     shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.addMenu() }
+    shell.tabs.move = { [weak self] in self?.moveTab($0, $1) }; shell.tabs.menuAt = { [weak self] in self?.tabMenu($0, $1) }; shell.drop = { [weak self] in $0.forEach { self?.open($0) } }
     let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.tidy(keep: 0, after: 0) }; p.resume(); pressure = p
     let c = NotificationCenter.default
     c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(true); self?.stopPresenting() }
@@ -58,6 +63,13 @@ final class Browser: NSObject {
     shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs(); editor.showOwn()
     let kept = sessions.filter { !$0.draft && $0.problem == nil }; Prefs.tabs = (kept.map(\.url), kept.firstIndex { $0 === session } ?? -1)
   }
+  func moveTab(_ i: Int, _ to: Int) { guard i != to, sessions.indices.contains(i), sessions.indices.contains(to) else { return }; sessions.insert(sessions.remove(at: i), at: to); showTabs() }
+  /// What a right-click on a tab offers.
+  func tabMenu(_ e: NSEvent, _ i: Int) {
+    guard sessions.indices.contains(i) else { return }; let s = sessions[i], t = shell.tabs
+    func shut(_ l: [Session]) { for x in l { if let k = sessions.firstIndex(where: { $0 === x }) { close(k) } } }
+    ContextMenu.show([MenuEntry("Close Tab", icon: "xmark") { shut([s]) }, MenuEntry("Close Other Tabs", enabled: sessions.count > 1) { [weak self] in shut(self?.sessions.filter { $0 !== s } ?? []) },
+      .separator, MenuEntry("Show in Finder", icon: "folder", enabled: !s.draft && FileManager.default.fileExists(atPath: s.url.path)) { NSWorkspace.shared.activateFileViewerSelecting([s.url]) }], at: e, in: t) }
   func editedChanged() { guard let s = session, let i = sessions.firstIndex(where: { $0 === s }), shell.tabs.tabs.indices.contains(i), shell.tabs.tabs[i].edited != editor.unsaved else { return }; shell.tabs.tabs[i].edited = editor.unsaved }
 
   /// The designs of last time. Only the one in front is read now, the others when they are shown.
@@ -164,7 +176,7 @@ final class Browser: NSObject {
       if s !== session { activate(i) }     // show what this is about
       switch Safety.ask([s.title], quit: false, own: s.own) {
       case .stay: return
-      case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.export() }; return
+      case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.exportFile { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } }; return
       case .delete: break
       case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return } }
     }
@@ -188,12 +200,13 @@ final class Browser: NSObject {
       switch Safety.ask(list.map(\.title), quit: true, own: list.allSatisfy(\.own)) {
       case .delete: break
       case .keep: for s in list { if !editor.safety.keep(s) { show(s); Safety.sayNotKept(s.title); return false } }
-      case .export: show(list[0]); editor.save { NSApp.terminate(nil) }; return false
+      case .export: show(list[0]); let go = { NSApp.terminate(nil) }; if list[0].own { editor.save(then: go) } else { editor.exportFile(then: go) }; return false
       default: if !list.contains(where: { $0 === session }) { show(list[0]) }; return false } }
     sessions.forEach(editor.safety.forget); sessions.map(\.url).forEach(editor.safety.dropDraft); editor.safety.finish(); Self.saver.sync {}; return true
   }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {
+    for s in sessions where s !== session || keep == 0 { s.places.lighten() }
     let idle = sessions.filter { $0 !== session && $0.canSleep }.sorted { $0.lastSeen > $1.lastSeen }; var next: TimeInterval?, slept = false
     for (k, s) in idle.enumerated() {
       let limit = after ?? (k >= keep ? 0 : (s.engine?.scene.doc.message.count ?? 0) > 200 << 20 ? 20 : 60), left = limit - Date().timeIntervalSince(s.lastSeen)
@@ -309,7 +322,14 @@ final class Browser: NSObject {
     return false
   }
   @objc func pickTab(_ i: NSMenuItem) { activate(i.tag == 9 ? sessions.count - 1 : i.tag - 1) }
-  @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { player == nil || i.action.map { Self.whilePlaying.contains($0) || $0 == #selector(pickTab(_:)) } ?? true }
+  @objc func validateMenuItem(_ i: NSMenuItem) -> Bool {
+    guard let a = i.action else { return true }; if player != nil, !Self.whilePlaying.contains(a), a != #selector(pickTab(_:)) { return false }
+    switch a {
+    case #selector(pickTab(_:)): return i.tag == 9 ? !sessions.isEmpty : sessions.indices.contains(i.tag - 1)
+    case #selector(nextTab), #selector(previousTab): return sessions.count > 1 || session == nil && !sessions.isEmpty
+    case #selector(reopenTab): return !closed.isEmpty
+    case #selector(searchFile), #selector(goTo), #selector(togglePanels), #selector(play), #selector(present), #selector(nextScreen), #selector(previousScreen), #selector(nextPage), #selector(previousPage): return editor.ready || player != nil
+    default: return true } }
   func menus(_ bar: NSMenu) {
     func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, at: Int? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; if let at { m.insertItem(i, at: at) } else { m.addItem(i) } }
     func key(_ v: Int) -> String { String(UnicodeScalar(UInt16(v))!) }
@@ -322,6 +342,8 @@ final class Browser: NSObject {
     item(go, "Next Screen", #selector(nextScreen)); item(go, "Previous Screen", #selector(previousScreen)); item(go, "Next Page", #selector(nextPage)); item(go, "Previous Page", #selector(previousPage)); go.addItem(.separator())
     item(go, "Next Tab", #selector(nextTab), "\t", .control); item(go, "Previous Tab", #selector(previousTab), "\t", [.control, .shift])
     let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 9 ? "Last Tab" : "Tab \(n)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
-    let h = NSMenuItem(); h.submenu = go; bar.addItem(h); let help = NSMenu(title: "Help"); item(help, "Shortcuts", #selector(shortcuts)); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
+    let h = NSMenuItem(); h.submenu = go; bar.addItem(h)
+    let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; for (t, a, k) in [("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k).target = editor.window }; bar.addItem(wi)
+    let help = NSMenu(title: "Help"); item(help, "Shortcuts", #selector(shortcuts)); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
   }
 }
