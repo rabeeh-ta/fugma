@@ -85,7 +85,7 @@ final class ModeBoard: NSObject {
   private(set) lazy var pageRows: NSStackView = { let v = NSStackView(); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.isHidden = true; return v }()
   private var pageState = ""
   private func updatePage() {
-    guard let page, known != nil || !sets.isEmpty else { pageRows.isHidden = true; pageState = ""; return }
+    guard let page, editor.engine != nil else { pageRows.isHidden = true; pageState = ""; return }
     // The rows stay from page to page as long as they say the same.
     let state = "\(sets.map(\.id)) \(scene?.modes.own(page) ?? [:])"; pageRows.isHidden = false; guard state != pageState else { return }; pageState = state
     pageRows.arrangedSubviews.forEach { $0.removeFromSuperview() }

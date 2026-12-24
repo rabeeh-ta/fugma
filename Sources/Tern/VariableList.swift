@@ -105,7 +105,7 @@ final class VariableList: NSView {
     guard read else { return }; let r = chosen, lib = r.map { groups[$0.set].library } ?? set?.library ?? false, now = "\(r?.item?.id ?? 0) \(r?.item?.note ?? "") \(lib) \(groups.isEmpty) \(r?.item?.name ?? "")"; guard now != shownFoot else { return }; hint(""); shownFoot = now; foot.subviews.forEach { $0.removeFromSuperview() }
     var l: [NSView] = lib ? [label("From a library. Values changed here stay in this file.", 12, UI.dim)] : [adder("New Variable")]
     if let i = r?.item, !lib { let f = Field("", numeric: false, help: "What “\(i.name)” is for"); f.placeholder = "What it is for"; f.value = i.note; f.commit = { [weak self] t in self?.act { m in try m.describe(i.id, t) } }; l.append(f); f.setContentHuggingPriority(.init(1), for: .horizontal) } else { l.append(NSView()) }
-    let row = NSStackView(views: l); row.spacing = 12; row.frame = NSRect(x: 10, y: 9, width: foot.bounds.width - 20, height: 28); row.autoresizingMask = [.width]; foot.addSubview(row) }
+    let row = NSStackView(views: l); row.distribution = .fill; row.spacing = 12; row.frame = NSRect(x: 10, y: 9, width: foot.bounds.width - 20, height: 28); row.autoresizingMask = [.width]; foot.addSubview(row) }
 
   // MARK: Changing things
   private func act(_ f: (Modes) throws -> Step) { board.editor.act { e in (try f(e.scene.modes), nil) } }
@@ -126,7 +126,7 @@ final class VariableList: NSView {
   /// Types over one place in the table, the head or the list of sets. It goes away when it is left.
   private func type(_ s: String, _ help: String, at r: NSRect, in v: NSView, _ done: @escaping (String) -> Void) {
     inline?.end(); let f = VariableEntry(s, help); f.frame = r; f.done = { [weak self, weak f] t in guard let self else { return }; if self.inline === f { self.inline = nil }; f?.removeFromSuperview(); if let t, t != s { done(t) }; if self.window?.firstResponder is NSText == false { self.window?.makeFirstResponder(self.table) } }
-    v.addSubview(f); inline = f; window?.makeFirstResponder(f); f.selectText(nil) }
+    v.addSubview(f); inline = f; f.begin() }
   private func finish() { inline?.end() }
   func renameSet(_ i: Int) { guard groups.indices.contains(i), !groups[i].library else { return }; let g = groups[i]; type(g.name, "Name of the set", at: left.list.rect(i).insetBy(dx: 6, dy: 1), in: left.list) { [weak self] t in self?.act { try $0.rename(set: g.id, to: t) } } }
   func renameMode(_ k: Int) { guard let g = set, !g.library, query.isEmpty, g.modes.indices.contains(k) else { return }; let r = head.rect(k); type(g.modes[k].name, "Name of the mode", at: NSRect(x: r.minX, y: 2, width: min(r.width, 200), height: 24), in: head) { [weak self] t in self?.act { try $0.rename(mode: g.modes[k].id, of: g.id, to: t) } } }
@@ -232,7 +232,9 @@ final class VariableList: NSView {
 
 /// The text field that stands in the table while something is typed there.
 final class VariableEntry: NSTextField, NSTextFieldDelegate {
-  var done: (String?) -> Void = { _ in }; private var over = false, back = false
+  var done: (String?) -> Void = { _ in }; private var over = false, back = false, begun = false
+  /// Takes the keyboard with everything selected. Only from then on does leaving it mean anything.
+  func begin() { window?.makeFirstResponder(self); if currentEditor() == nil { selectText(nil) }; begun = true }
   init(_ s: String, _ help: String) { super.init(frame: .zero); stringValue = s; font = UI.font(); textColor = UI.ink; isBordered = false; focusRingType = .none; drawsBackground = false; cell?.isScrollable = true; cell?.wraps = false; delegate = self; setAccessibilityLabel(help); wantsLayer = true }
   required init?(coder: NSCoder) { nil }
   override class var cellClass: AnyClass? { get { Inset.self } set {} }
@@ -244,7 +246,7 @@ final class VariableEntry: NSTextField, NSTextFieldDelegate {
     override func select(withFrame r: NSRect, in v: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) { super.select(withFrame: inner(r), in: v, editor: editor, delegate: delegate, start: start, length: length) } }
   override func draw(_ r: NSRect) { let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 5, yRadius: 5); UI.popover.setFill(); p.fill(); UI.accent.setStroke(); p.lineWidth = 1.5; p.stroke(); super.draw(r) }
   func end() { guard !over else { return }; over = true; let t = currentEditor()?.string ?? stringValue; if currentEditor() != nil { window?.makeFirstResponder(nil) }; done(back ? nil : t) }
-  func controlTextDidEndEditing(_ n: Notification) { guard !over else { return }; over = true; let t = back ? nil : stringValue; DispatchQueue.main.async { [self] in done(t) } }
+  func controlTextDidEndEditing(_ n: Notification) { guard begun, !over else { return }; over = true; let t = back ? nil : stringValue; DispatchQueue.main.async { [self] in done(t) } }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool { if s == #selector(cancelOperation(_:)) { back = true; window?.makeFirstResponder(nil); return true }; if s == #selector(insertNewline(_:)) || s == #selector(insertTab(_:)) { window?.makeFirstResponder(nil); return true }; return false }
 }
 
