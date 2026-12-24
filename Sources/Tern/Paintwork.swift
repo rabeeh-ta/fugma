@@ -107,7 +107,8 @@ extension Editor {
     color.preview = { [weak self, weak strip] x in let s = with(x.parts); strip?.stops = s; self?.tryOut(n, [.paint(list, .stops(i, s))]) }
     color.alpha.commit = { [weak self] t in if let v = Double(t) { self?.setStops(n, list, i, with(Array(now().prefix(3)) + [CGFloat(v) / 100])) } }
     place.commit = { [weak self] t in guard let self, let v = Double(t) else { return }; var s = p.stops; s[work.stop].1 = CGFloat(v) / 100; setStops(n, list, i, s) }
-    place.scrubbed = { place.commit(Field.text($0)) }
+    place.scrubbing = { [weak self, weak strip] v in guard let self, p.stops.indices.contains(work.stop) else { return }; var s = p.stops; s[work.stop].1 = CGFloat(v) / 100; strip?.stops = s; tryOut(n, [.paint(list, .stops(i, s))]) }
+    place.scrubbed = { [weak place] in place?.commit(Field.text($0)) }
     return column([bar, tools(kind, [flip, turn]), strip, color, Group.pair(place, less)])
   }
   private func removeStop(_ n: Node, _ list: PaintList, _ i: Int) {
