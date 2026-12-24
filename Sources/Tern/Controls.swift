@@ -398,7 +398,8 @@ final class ColorField: NSStackView {
     for v in [swatch, hex, alpha] { addArrangedSubview(v) }
     alpha.widthAnchor.constraint(equalToConstant: 58).isActive = true
     hex.commit = { [weak self] s in guard let self else { return }
-      if let c = Self.parse(s) { self.swatch.color = c; self.hex.value = Self.hex(c); self.pick(c) } else { self.hex.value = self.swatch.color.map(Self.hex) ?? ""; NSSound.beep() } }
+      if let c = Self.deep(s) { self.show(c); if let f = self.commit { f(c) } else { self.pick(c.withAlphaComponent(1)); self.alpha.commit(self.alpha.value) } }
+      else if let c = Self.parse(s) { self.swatch.color = c; self.hex.value = Self.hex(c); self.pick(c) } else { self.hex.value = self.swatch.color.map(Self.hex) ?? ""; NSSound.beep() } }
     swatch.owner = self
   }
   required init?(coder: NSCoder) { nil }
@@ -412,6 +413,10 @@ final class ColorField: NSStackView {
     if Self.hex(c) != Self.hex(old) { pick(c.withAlphaComponent(1)) } else { alpha.commit(alpha.value) }
   }
   static func hex(_ c: NSColor) -> String { let s = c.usingColorSpace(.sRGB) ?? c; return String(format: "%02X%02X%02X", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded())) }
+  /// Eight digits: the last two are the opacity.
+  static func deep(_ s: String) -> NSColor? {
+    let h = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: ""); guard h.count == 8, let a = Int(h.suffix(2), radix: 16) else { return nil }
+    return parse(String(h.prefix(6)))?.withAlphaComponent(CGFloat(a) / 255) }
   static func parse(_ s: String) -> NSColor? {
     var h = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
     if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }; guard h.count == 6, h.allSatisfy(\.isHexDigit), let v = Int(h, radix: 16) else { return nil }
