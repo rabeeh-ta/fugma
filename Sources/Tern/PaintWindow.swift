@@ -108,6 +108,8 @@ final class PaintPicker: NSView {
     if library, hasLibrary { mode = .library }
     scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; addSubview(scroll)
     picker.preview = { [weak self] c in self?.tried(c) }; picker.commit = { [weak self] c, old in self?.done(c, old) }; picker.moved = { [weak self] in self?.weigh() }
+    // A colour from a set is followed, not copied.
+    picker.follow = { [weak self] id in if let self, let x = entries.first(where: { $0.id == id }) { use(x) } }
     enter(); build(); setAccessibilityElement(false)
     if let e, hasLibrary { LibraryEntry.read(e, spot.node, styles: spot.wear != nil) { [weak self] l in guard let self else { return }; entries = l; self.library?.show(l); var by: [(String, [Chip])] = []
       for x in l where !x.isStyle { if let c = x.color { if by.last?.0 != x.set { by.append((x.set, [])) }; by[by.count - 1].1.append(Chip(color: c, name: x.name, id: x.id)) } }; picker.more = by.map { Palette(name: $0.0, chips: $0.1) } } } }
