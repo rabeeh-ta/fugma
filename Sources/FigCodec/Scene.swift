@@ -215,6 +215,7 @@ public final class Node {
   /// Layers inside a component instance are shared, so they are view-only for now.
   public internal(set) var insideInstance = false
   /// Contents are built on first use, so off-screen and tiny layers cost almost nothing.
+  /// Looks for its file each time: a layer kept after its file was closed has nothing in it, instead of ending the app.
   var loader: (count: Int, make: (Int) throws -> Node)?
   private var built: [Node] = []
   public internal(set) var hasChildren = false
@@ -717,7 +718,7 @@ public final class Scene {
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
+      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
@@ -728,7 +729,7 @@ public final class Scene {
       // What was put in a slot may well be a copy of the same component. Only contents that hold themselves would never end.
       if let s = slot { let open = open.filter { g in byGUID[g].map { kind($0) } != "SYMBOL" }, was = scopes.removeLast(); scopes.append(Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: was.assigns, inside: grown, outside: grown, open: open + [s], free: mine)) }
       let ids = kids[slot ?? guid(of: i)] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { let scopes = scopes, around = way; node.loader = (ids.count, { [unowned self, weak stage] k in try self.modes.within(around) { try self.build(counted: ids[k], scopes, depth + 1, stage) } }) }
+      if !ids.isEmpty { let scopes = scopes, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], scopes, depth + 1, stage) } }) }
     }
     return node
   }
