@@ -76,6 +76,20 @@ public struct LayerLink: Equatable {
   public var url: URL? { var c = URLComponents(); c.scheme = Self.scheme; c.host = "open"; c.path = ""; c.queryItems = [URLQueryItem(name: "file", value: file)] + (layer.map { [URLQueryItem(name: "layer", value: Scene.name($0))] } ?? []); return c.url }
 }
 
+/// Bringing a layer into view after it was picked from a list.
+public enum Sight {
+  /// Where to look from, or nil when all of it is in view already. The zoom stays, unless the layer doesn't fit: then it goes out just far enough.
+  /// `room` is the free part of the canvas in points, from its top left corner.
+  public static func of(_ r: CGRect, from o: CGPoint, zoom: CGFloat, room: CGSize) -> (origin: CGPoint, zoom: CGFloat)? {
+    guard !r.isNull, r.width >= 0, r.height >= 0, max(abs(r.minX), abs(r.minY), abs(r.maxX), abs(r.maxY)) < 1e11, room.width > 100, room.height > 100, zoom > 0 else { return nil }
+    let v = CGRect(x: o.x, y: o.y, width: room.width / zoom, height: room.height / zoom)
+    if r.minX >= v.minX, r.minY >= v.minY, r.maxX <= v.maxX, r.maxY <= v.maxY { return nil }
+    let most = min((room.width - 80) / max(r.width, 1e-6), (room.height - 80) / max(r.height, 1e-6)), z = max(min(zoom, most), 0.003)
+    return (CGPoint(x: r.midX - room.width / 2 / z, y: r.midY - room.height / 2 / z), z) }
+  /// Whether there is room for the name above a screen, all in points on the display. A name that fits whole needs less than one that is cut.
+  public static func named(width: CGFloat, height: CGFloat, name: CGFloat) -> Bool { height >= 16 && (width >= 40 || width >= 20 && name <= width) }
+}
+
 /// The views someone jumped away from, to go back to and forward again. Moving about by hand is not a jump.
 public struct ViewTrail {
   public struct Place: Equatable { public let page: Int, origin: CGPoint, zoom: CGFloat; public init(page: Int, origin: CGPoint, zoom: CGFloat) { self.page = page; self.origin = origin; self.zoom = zoom }

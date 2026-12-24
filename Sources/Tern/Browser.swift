@@ -238,13 +238,9 @@ final class Browser: NSObject {
   }
   private func reach(_ s: Session) {
     guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.peek({ Session.find(g, in: p, $0) }) else { return }
-    s.goal = nil; let fits = s.goalFits; s.goalFits = true; pickLayer(n); if fits { frame(n) } }
+    s.goal = nil; let fits = s.goalFits; s.goalFits = true; pickLayer(n); if fits { editor.bring(n) } }
   func pickLayer(_ n: Node) { editor.canvas.selected = n; editor.follow(n) }
   /// Brings a layer into view: a screen fills the view, a small layer keeps some of its surroundings.
-  private func frame(_ n: Node) {
-    let f = n.pageFrame, screen = n.parent.map { ["CANVAS", "SECTION"].contains($0.p.type) } ?? true
-    editor.fitBeside(screen ? f : f.insetBy(dx: -max(f.width * 0.6, 160), dy: -max(f.height * 0.6, 120)))
-  }
 
   // Search
   func fileSearch(_ s: Session, _ g: Engine) -> (FileSearch, () -> Void) {
