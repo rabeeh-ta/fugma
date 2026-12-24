@@ -26,7 +26,7 @@ enum F: UInt8, CaseIterable {
   case gridRows, gridColumns, gridRowsSizing, gridColumnsSizing, gridRowGap, gridColumnGap, gridAutoTracks, gridRowAnchor, gridColumnAnchor, gridRowSpan, gridColumnSpan, gridChildVerticalAlign, gridChildHorizontalAlign
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
   case sourceNodeId, spacing, patternSpacing, patternTileType, horizontalAlignment, verticalAlignment
-  case variableModeBySetMap, variableModeID, variableConsumptionMap, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString
+  case variableModeBySetMap, variableModeID, variableConsumptionMap, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString, asFloat
   case backgroundOpacity, backgroundEnabled, locked
 }
 /// Messages the scene decodes. Case names match the schema.

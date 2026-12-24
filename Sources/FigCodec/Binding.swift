@@ -11,14 +11,16 @@ extension Modes {
 
 /// The numbers the format gives to what a variable can decide.
 public enum Bound {
-  public static let radius = [14, 15, 16, 17], gap = [5], strokeWidth = [4], width = [12], height = [13], opacity = [31], fontSize = [32], spacing = [34], line = [36], crossGap = [23], rowGap = [41], columnGap = [42]
+  public static let radius = [14, 15, 16, 17], gap = [5], strokeWidth = [4], width = [12], height = [13], opacity = [31], fontSize = [32], spacing = [34], line = [36], crossGap = [23], rowGap = [41], columnGap = [42], visible = [10], words = [11], family = [28], style = [29], paragraphGap = [2], indent = [3]
   /// left, top, right, bottom
   public static let pads = [[6], [7], [8], [9]]
   /// top, right, bottom, left
   public static let sides = [[18], [21], [19], [20]]
   /// top left, top right, bottom right, bottom left
   public static let corner = [[14], [15], [17], [16]]
-  static let written: Set<Int> = [28, 29, 32, 34, 36]
+  static let written: Set<Int> = [2, 3, 11, 28, 29, 32, 34, 36]
+  /// What kinds of variables can decide these.
+  public static func kinds(_ codes: [Int]) -> [Modes.Kind] { codes == [10] ? [.bool] : codes == [11] ? [.text, .number] : codes == [28] ? [.text] : codes == [29] ? [.text, .number] : [.number] }
   /// Every kind of rounding, when all corners change.
   static let corners: Set<Int> = [1, 14, 15, 16, 17]
   /// A copy's own size is its own. Everything else follows its component until the copy says otherwise.
@@ -26,7 +28,7 @@ public enum Bound {
   /// Which of them a field has the last word about.
   static let fields: [String: Set<Int>] = ["cornerRadius": corners, "rectangleTopLeftCornerRadius": [1, 14], "rectangleTopRightCornerRadius": [1, 15], "rectangleBottomLeftCornerRadius": [1, 16], "rectangleBottomRightCornerRadius": [1, 17], "opacity": [31], "visible": [10], "strokeWeight": [4],
     "borderTopWeight": [18], "borderBottomWeight": [19], "borderLeftWeight": [20], "borderRightWeight": [21], "stackSpacing": [5], "stackHorizontalPadding": [6], "stackVerticalPadding": [7], "stackPaddingRight": [8], "stackPaddingBottom": [9], "stackCounterSpacing": [23],
-    "minSize": [24, 26], "maxSize": [25, 27], "fontName": [28, 29], "fontSize": [32], "letterSpacing": [34], "lineHeight": [36], "gridRowGap": [41], "gridColumnGap": [42]]
+    "minSize": [24, 26], "maxSize": [25, 27], "fontName": [28, 29], "textData": [11], "paragraphSpacing": [2], "paragraphIndent": [3], "fontSize": [32], "letterSpacing": [34], "lineHeight": [36], "gridRowGap": [41], "gridColumnGap": [42]]
 }
 
 extension Scene {
@@ -35,8 +37,11 @@ extension Scene {
   private func leads(_ d: Data?) throws -> [(field: Int, to: GUID?, raw: Data)] {
     guard let d else { return [] }
     return try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).compactMap { e in
-      let f = try fields("VariableDataMapEntry", e); guard let k = f["variableField"], let v = f["variableData"], let any = try fields("VariableData", v)["value"], let a = try fields("VariableAnyValue", any)["alias"] else { return nil }
+      let f = try fields("VariableDataMapEntry", e); guard let k = f["variableField"], let v = f["variableData"], let any = try fields("VariableData", v)["value"], let a = try styled(fields("VariableAnyValue", any)) else { return nil }
       return (try read(k) { try $0.varuint() }, try read(a) { try self.link(&$0) }, e) } }
+  /// The link in a value. For the style of a font it stands one level deeper.
+  private func styled(_ f: [String: Data]) throws -> Data? {
+    if let a = f["alias"] { return a }; guard let s = f["fontStyleValue"], let g = try fields("VariableFontStyle", s)["asString"] ?? fields("VariableFontStyle", s)["asFloat"], let v = try fields("VariableData", g)["value"] else { return nil }; return try fields("VariableAnyValue", v)["alias"] }
   private func links(_ f: [String: Data]) throws -> [Int: GUID?] { var o: [Int: GUID?] = [:]; for m in Self.maps where f[m] != nil { for l in try leads(f[m]) { o.updateValue(l.to, forKey: l.field) } }; return o }
   /// Which variables decide the numbers of a layer. A copy follows its component, except where it has a value of its own.
   public func bindings(_ n: Node) -> [Int: GUID] {
@@ -120,15 +125,35 @@ extension Scene {
   public func bind(_ l: [Node], _ codes: [Int], to g: GUID?) throws -> Step {
     guard !l.isEmpty, !codes.isEmpty else { return Step() }; let set = Set(codes)
     guard let g else { return try step { s in for n in l { note(n, s); try link(n, set, nil); for c in codes { n.p.binds?[UInt8(c)] = nil }; if n.insideInstance, let h = n.outer { try renew(h) } } } }
-    let to = try follows(g, "FLOAT")
+    guard let kind = modes.variable(g)?.kind, Bound.kinds(codes).contains(kind) else { throw Refusal(message: "That variable holds something else") }
+    let plain = try follows(g, kind == .bool ? "BOOLEAN" : kind == .text ? "STRING" : "FLOAT"), to = codes == Bound.style ? try styled(plain, kind) : plain
     return try recorded {
       for n in l {
-        guard case .number(let d)? = modes.worth(g, at: n) else { throw Refusal(message: "That variable holds no number") }; let v = CGFloat(d)
+        guard let worth = modes.worth(g, at: n) else { throw Refusal(message: "That variable has no value here") }; let v: CGFloat = if case .number(let d) = worth { CGFloat(d) } else { 0 }
         if codes.allSatisfy(Bound.written.contains) {
           guard n.p.type == "TEXT" else { throw Refusal(message: "Only text has that") }
-          _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.restyle(&m, nil, c == 32 ? .size(max(v, 1)) : c == 34 ? .spacing(.init(v, 1)) : .line(.init(max(v, 0.01), 1))) }; try s.write(n, m) }
+          _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.take(&m, c, worth) }; if let f = m.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try s.write(n, m) }
+        } else if case .bool(let b) = worth { if (n.p.visible ?? true) != b { _ = try change([(n, [.visible(b)])]) }
         } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } }
         _ = try step { s in note(n, s); try link(n, set, to); if modes.numbers { var b = n.p.binds ?? [:]; for c in codes { b[UInt8(c)] = g }; n.p.binds = b }; if n.insideInstance, let h = n.outer { try renew(h) } } } } }
+  /// What gives a text this value.
+  private func take(_ m: inout TextModel, _ c: Int, _ v: Modes.Value) throws {
+    let d: CGFloat = if case .number(let d) = v { CGFloat(d) } else { 0 }, t: String = if case .text(let t) = v { t } else { Modes.plain(Double(d)) }
+    switch c {
+    case 32: try restyle(&m, nil, .size(max(d, 1))); case 34: try restyle(&m, nil, .spacing(.init(d, 1))); case 36: try restyle(&m, nil, .line(.init(max(d, 0.01), 1)))
+    case 2: m.paragraphGap = max(d, 0); m.layer["paragraphSpacing"] = encoded(max(d, 0)); case 3: m.indent = d; m.layer["paragraphIndent"] = encoded(d)
+    case 11: if t != m.text { m.replace(0..<m.chars.count, with: t, style: 0) }
+    // One of the two may follow a variable without the other one letting go of its own.
+    case 28: guard !t.isEmpty else { throw Refusal(message: "This Mac doesn't have the font \(t)") }; try restyle(&m, nil, .font(t, nil)); m.unlinked.remove("FONT_STYLE")
+    case 29: let want: String = if case .number(let w) = v { Self.weight(w) } else { t }, family = m.base.family; guard let s = Fonts.nearest(family, to: want, of: family) else { throw Refusal(message: "\(family) has no \(want)") }; try restyle(&m, nil, .font(family, s)); m.unlinked.remove("FONT_FAMILY")
+    default: break } }
+  /// The usual name of a weight from 1 to 1000.
+  static func weight(_ w: Double) -> String { ["Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"][min(max(Int((w / 100).rounded()) - 1, 0), 8)] }
+  /// The style of a font keeps its link one level deeper.
+  private func styled(_ d: Data, _ k: Modes.Kind) throws -> Data {
+    try modes.full("VariableData", ["value": modes.full("VariableAnyValue", ["fontStyleValue": modes.full("VariableFontStyle", [k == .text ? "asString" : "asFloat": d])]), "dataType": enumeration("VariableDataType", "FONT_STYLE"), "resolvedDataType": enumeration("VariableResolvedDataType", "FONT_STYLE")]) }
+  /// Words typed by hand no longer follow a variable. A property of a component stays.
+  func unworded(_ f: [String: Data], _ ch: [String: Data?]) throws -> [String: Data?] { var now = f; for (k, v) in ch { now[k] = v }; return try relink(now, [11], nil, spelled: false) }
   /// What gives a layer this value.
   private func values(_ n: Node, _ codes: [Int], _ v: CGFloat) throws -> [Edit] {
     var out: [Edit] = [], z = n.p.size ?? .zero, sized = false
