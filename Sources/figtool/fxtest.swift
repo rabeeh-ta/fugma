@@ -79,14 +79,15 @@ func effectsTest(_ dir: URL, _ design: URL?) throws {
     // The start: a corner of the rectangle and the pen path, the right end of the ellipse. In and out are measured from there.
     let start = kind == "ellipse" ? CGPoint(x: 80, y: 40) : .zero, out = kind == "ellipse" ? CGPoint(x: 1, y: 0) : CGPoint(x: -0.707, y: -0.707), along = kind == "ellipse" ? [CGPoint(x: 0, y: 1), CGPoint(x: 0, y: -1)] : kind == "pen" ? [CGPoint(x: 0.99, y: 0.12), CGPoint(x: 0.35, y: 0.94)] : [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1)]
     let area = f.insetBy(dx: -20, dy: -20), im = shot(g, x.page, area, 4)!, p = pixels(im), back = Int(p[2]); func ink(_ q: CGPoint) -> Bool { let i = Int((q.x + 20) * 4), j = Int((q.y + 20) * 4); return back - Int(p[j * im.bytesPerRow + i * 4 + 2]) > 90 }
-    let to: CGFloat = side == 0 ? 0 : side == 1 ? -2.5 : 2.5; var holes = 0, seen = 0
+    // Whatever side the line was on, a brush puts it on the edge.
+    check("brush \(own) on a \(kind), \(side), is centred", n.p.strokeAlign == 0); let to: CGFloat = 0; var holes = 0, seen = 0
     if own == 3 || own == 4 { // stamps: looks for any within a step and a half of the start
       var any = 0; for j in stride(from: -9, through: 9, by: 0.5) { for i in stride(from: -9, through: 9, by: 0.5) where ink(CGPoint(x: start.x + i, y: start.y + j)) { any += 1 } }; check("brush \(own) on a \(kind), \(side), starts with a mark", any > 20) } else {
       for d in along { for l in stride(from: 0, through: 9, by: 0.5) as StrideThrough<CGFloat> { let c = CGPoint(x: start.x + d.x * l, y: start.y + d.y * l), bow = kind == "ellipse" ? l * l / 80 : 0, m = kind == "ellipse" ? out : CGPoint(x: d.y * (d.x > d.y ? 1 : -1), y: d.x * (d.x > d.y ? -1 : 1)); seen += 1
-        // Beside a corner the middle of an inner line starts a little further along.
-        if kind != "ellipse", side == 1, l < 4 { continue }; if !ink(CGPoint(x: c.x + m.x * (to - bow), y: c.y + m.y * (to - bow))) { holes += 1 } } }
+        if !ink(CGPoint(x: c.x + m.x * (to - bow), y: c.y + m.y * (to - bow))) { holes += 1 } } }
       if !ink(CGPoint(x: start.x + out.x * to, y: start.y + out.y * to)) { holes += 1 }; check("brush \(own) on a \(kind), \(side), has \(holes) holes of \(seen) at its start", holes == 0) }
     _ = s.revert(made, g.archive) } } } }
+  try lineSides(x, { Array(pixels(shot(g, x.page, CGRect(x: 1980, y: 480, width: 130, height: 130), 2)!)) }, check)
   // The effect is there.
   for (name, n, r) in all where n.p.effects?.isEmpty == false { let a = pixels(shot(g, x.page, r, 1)); let st = try s.change([(n, [.effect(.visible(0, false))])]), b = pixels(shot(g, x.page, r, 1)); check("\(name) shows", far(a, b).share > 0.004 || name.hasSuffix("clipped")); _ = s.revert(st, g.archive); check("\(name) is back after undo", far(a, pixels(shot(g, x.page, r, 1))).most == 0) }
   for (name, n, r) in all where s.rough(n)?.counts == true { let a = pixels(shot(g, x.page, r, 1)), st = try s.change([(n, [.shape(.rough(.drawn(nil))), .shape(.rough(.widths(nil))), .shape(.rough(.brush(nil))), .shape(.rough(.trim(0, 1)))])]); check("\(name) shows", far(a, pixels(shot(g, x.page, r, 1))).share > 0.004); check("\(name) is plain again", s.rough(n)?.counts != true); _ = s.revert(st, g.archive); check("\(name) is back after undo", far(a, pixels(shot(g, x.page, r, 1))).most == 0) }
@@ -104,7 +105,7 @@ func effectsTest(_ dir: URL, _ design: URL?) throws {
   let whole = CGRect(x: -20, y: -20, width: 1140, height: 1900), a = pixels(shot(g, x.page, whole, 1)); try s.export(from: g.archive, to: v); let e = try Engine(v), p = try e.scene.page(0); e.scene.shown = p; let d = far(a, pixels(shot(e, p, whole, 1))); check("the same after saving and opening (\(d.most), \(d.share))", d.share < 0.0005)
   func look(_ n: Node, _ s: Scene) -> String { "\(n.p.type ?? "") \((n.p.effects ?? []).map { f in "\(f.type) \(f.radius) \(f.extra.map { "\($0.progressive)\($0.from)\($0.to)\($0.startRadius)\($0.noise)\($0.grain)\($0.density)\($0.opacity)\($0.second)\($0.clip)\($0.depth)\($0.bend)\($0.parting)\($0.angle)\($0.light)" } ?? "")" }) \(String(describing: s.rough(n).map { "\($0.frequency ?? 0) \($0.wiggle ?? 0) \($0.smoothen ?? 0) \($0.stops ?? []) \($0.trim ?? .zero) \($0.brush ?? 0) \($0.scatter ?? .init())" })) \(n.p.copies ?? [])" }
   var mine: [String] = [], theirs: [String] = []; func walk(_ n: Node, _ s: Scene, _ o: inout [String]) { o.append(look(n, s)); for k in n.children { walk(k, s, &o) } }; walk(x.page, s, &mine); walk(p, e.scene, &theirs); check("every setting is kept", mine == theirs); e.stop(); g.stop()
-  if let design { try designTest(design, check, ms, now) }
+  if let design { try picturesHeld(dir, design, check); try designTest(design, check, ms, now) }
   print(ok, "right,", bad, "wrong"); if bad > 0 { exit(1) }
   func page(_ p: Node, _ r: CGRect) -> Node? { p.children.first { $0.p.type == "FRAME" && $0.pageFrame.origin == r.origin } }
 }

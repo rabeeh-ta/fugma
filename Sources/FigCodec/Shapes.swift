@@ -17,6 +17,7 @@ extension Node {
 extension Scene {
   // MARK: Outlines
   func outline(_ blob: Int) -> CGPath? {
+    if blob < 0 { return centres.path(blob) }
     guard let d = doc.outlineBytes(blob) else { return nil }; let p = CGMutablePath()
     return d.withUnsafeBytes { raw in var at = 0
       func pt() -> CGPoint { defer { at += 8 }; return CGPoint(x: CGFloat(raw.loadUnaligned(fromByteOffset: at, as: Float.self)), y: CGFloat(raw.loadUnaligned(fromByteOffset: at + 4, as: Float.self))) }
@@ -33,8 +34,8 @@ extension Scene {
   func boxed(_ n: Node) -> CGPath { let z = n.p.size ?? .zero; return n.p.type == "ELLIPSE" ? Painter.oval(z, n.p.arc ?? []) : Painter.box(CGRect(origin: .zero, size: z), n.p.radii ?? [0, 0, 0, 0], CGFloat(n.p.smoothing ?? 0)) }
   /// The border of a layer as an area, cut to the side it is on.
   func bordered(_ n: Node) -> CGPath? {
-    let p = n.p; guard (p.strokes ?? []).contains(where: \.visible) else { return nil }; let align = p.strokeAlign ?? 1
-    if let g = p.strokeGeo, !g.isEmpty { let s = outlines(g, p.geoScale ?? 1); guard align != 0, let f = filled(n), !f.isEmpty else { return s }
+    let p = n.p; guard (p.strokes ?? []).contains(where: \.visible) else { return nil }; let align = p.strokeSide ?? 1
+    if let g = lineGeo(n), !g.isEmpty { let s = outlines(g, p.geoScale ?? 1); guard align != 0, let f = filled(n), !f.isEmpty else { return s }
       return align == 1 ? s.intersection(f, using: .winding) : s.subtracting(f, using: .winding) }
     guard Painter.boxes.contains(p.type ?? ""), let w = p.strokeWeight, w > 0 else { return nil }
     let b = boxed(n); if p.sided == true, let s = p.sides, p.type != "ELLIPSE", s.count == 4 { let z = p.size ?? .zero; return b.subtracting(CGPath(rect: CGRect(x: s[3], y: s[0], width: max(z.width - s[1] - s[3], 0), height: max(z.height - s[0] - s[2], 0)), transform: nil), using: .winding) }
@@ -106,7 +107,7 @@ extension Scene {
   func geometry(_ d: Drawing, _ n: Node) throws -> [String: Data?] {
     func path(_ p: CGPath, _ odd: Bool, _ style: UInt32) throws -> (Data, PathRef) { let b = keep(Self.record(p, 1)); return (try rewrite("Path", Data([0]), ["windingRule": encoded(odd ? 1 : 0), "commandsBlob": encoded(b), "styleID": encoded(Int(style))]), PathRef(blob: b, evenOdd: odd)) }
     let f = try (n.p.fills ?? []).isEmpty ? [] : d.fills.filter { !$0.path.isEmpty }.map { try path($0.path, $0.evenOdd, $0.style) }, s = try (n.p.strokes ?? []).isEmpty ? [] : d.stroke.flatMap { $0.isEmpty ? nil : [try path($0, false, 0)] } ?? []
-    n.p.fillGeo = f.map(\.1); n.p.strokeGeo = s.map(\.1); n.p.geoScale = nil
+    n.p.fillGeo = f.map(\.1); n.p.strokeGeo = s.map(\.1); n.p.geoScale = nil; try centre(n)
     return ["fillGeometry": f.isEmpty ? nil : encoded(list: f.map(\.0)), "strokeGeometry": s.isEmpty ? nil : encoded(list: s.map(\.0))] }
   func redraw(shape n: Node, _ d: Drawing? = nil) throws { guard let d = try d ?? drawing(n) else { return }; let ch = try geometry(d, n), p = n.p; try patch(n.index, ch); n.p.fillGeo = p.fillGeo; n.p.strokeGeo = p.strokeGeo; n.dirty() }
 
@@ -132,7 +133,8 @@ extension Scene {
   private func reshape(_ n: Node, _ c: ShapeChange) throws {
     let own = n.isShape || Painter.boxes.contains(n.p.type ?? "")
     if n.insideInstance { throw Refusal(message: "Shapes in an instance can't be changed yet") }
-    func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try load(n.index); if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
+    func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try load(n.index); if draw { try centre(n) }; if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
+    if case .align(let v) = c, v != 0, n.p.centred { throw Refusal.centred }
     switch c { case .align, .join, .cap, .dash, .points: if isRough(n) { throw Refusal.rough }; default: break }
     // Boxes keep no outline when something about their border changes.
     let gone: [String: Data?] = n.isShape || n.p.type == "LINE" ? [:] : ["fillGeometry": nil, "strokeGeometry": nil]

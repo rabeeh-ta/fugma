@@ -40,7 +40,8 @@ extension Editor {
   /// Inside, center or outside. nil for layers that have no sides to choose from.
   func sideMenu(_ l: [Node]) -> Dropdown? {
     guard l.allSatisfy({ $0.p.type != "LINE" && ($0.isBox || $0.isShape && $0.isLoose) }) else { return nil }
-    let s = Dropdown(help: "Stroke position"); s.items = ["Inside", "Center", "Outside"]; if let i = same(l, { Int($0.p.strokeAlign ?? 1) }).flatMap({ [1, 0, 2].firstIndex(of: $0) }) { s.index = i } else { s.isMixed = true }
+    let s = Dropdown(help: "Stroke position"); s.items = ["Inside", "Center", "Outside"]; if let i = same(l, { Int($0.p.strokeSide ?? 1) }).flatMap({ [1, 0, 2].firstIndex(of: $0) }) { s.index = i } else { s.isMixed = true }
+    if l.contains(where: \.p.centred) { s.isEnabled = false; s.toolTip = Refusal.centred.message }
     s.pick = { [weak self] i in self?.change { _ in [.look(.side([1, 0, 2][i]))] } }; return s }
   /// The dashes of the stroke.
   func strokeRows(_ l: [Node]) -> [NSView] {

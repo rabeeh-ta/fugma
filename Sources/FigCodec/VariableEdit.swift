@@ -179,7 +179,7 @@ extension Modes {
   /// Where a new variable goes when nobody says: the file's own set that has the most of its kind, or its first one.
   public func home(for k: Kind) -> GUID? {
     let own = groups(items: true, empty: true).filter { !$0.library }; return own.max { a, b in a.items.filter { $0.kind == k }.count < b.items.filter { $0.kind == k }.count }.flatMap { g in g.items.contains { $0.kind == k } ? g.id : nil } ?? own.first?.id }
-  /// A name nobody in the set has yet: "group/Colour", "group/Colour 2".
+  /// A name nobody in the set has yet: "group/Color", "group/Color 2".
   public func freeName(_ base: String, in set: GUID) -> String { let l = Set(members(set).map(\.v.name)); if !l.contains(base) { return base }; var n = 2; while l.contains("\(base) \(n)") { n += 1 }; return "\(base) \(n)" }
   public func describe(_ g: GUID, _ text: String) throws -> Step { let m = try mine(g); return try work { s in try amend(m.i, Dictionary(uniqueKeysWithValues: Self.notes.map { ($0, text.isEmpty ? nil : encoded(text: text)) }), s); return [g] } }
 }

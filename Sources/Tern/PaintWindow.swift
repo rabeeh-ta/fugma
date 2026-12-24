@@ -98,6 +98,8 @@ final class PaintPicker: NSView {
   var mode: Mode { didSet { if mode != oldValue { build(); sized() } } }
   var sized: () -> Void = {}; private(set) var wanted = NSSize.zero
   private var from: any Pickable, spot: PickSpot; private let editor: Editor?, picker: ColorPicker; private weak var engine: Engine?
+  /// The layer it changes.
+  var about: Node? { spot.node }
   /// The design it was opened for is not the one on screen.
   var isStale: Bool { editor.map { $0.engine !== engine || $0.browser.showing != nil || $0.browser.player != nil } ?? false }
   private var top = NSView(), rows: NSView?, strip: StopBar?, stops: [([CGFloat], CGFloat)] = [], places: [(place: Field, colour: ColorField)] = [], line: ContrastLine?, ground: Backdrop?, asked = false, library: LibraryTab?, name: NSTextField?, makes = 0, entries: [LibraryEntry] = []
@@ -272,7 +274,7 @@ final class PaintPicker: NSView {
     guard let g = ground else { line.ratio = nil; line.kind = ""; line.why = "Looking at what lies behind"; picker.area.field = nil; return }
     let c = picker.value, f = ContrastField(hue: c.h, alpha: c.a * (n.p.opacity ?? 1), ground: g.rgb, least: r.least(kind)), own = ColourCode.rgb(c.h, c.s, c.b), rounded = own.map { ($0 * 255).rounded() / 255 }, v = Contrast(ContrastField.ratio(rounded, f.alpha, on: g.rgb), large: false)
     picker.area.field = f; line.ratio = v.shown; line.passes = f.passes(rounded); line.level = r.level(kind); line.kind = kind.title
-    line.why = "#\(ColourCode.hex(own)) on #\(ColourCode.hex(g.rgb))\(g.varies ? ", the most common colour behind it" : "")\n" + (line.passes ? "Enough" : "Press the mark for the nearest color that is enough") + ": \(line.level) for \(kind.title.lowercased()) asks for \(Field.text(f.least)) : 1" }
+    line.why = "#\(ColourCode.hex(own)) on #\(ColourCode.hex(g.rgb))\(g.varies ? ", the most common color behind it" : "")\n" + (line.passes ? "Enough" : "Press the mark for the nearest color that is enough") + ": \(line.level) for \(kind.title.lowercased()) asks for \(Field.text(f.least)) : 1" }
   private func correct() {
     guard let f = picker.area.field else { return }; let c = picker.value
     guard let q = f.nearest(c.s, c.b) else { editor?.say(Refusal(c.a < 0.999 ? "No shade of this hue stands out enough while it is this see-through" : "No shade of this hue stands out enough here")); return }

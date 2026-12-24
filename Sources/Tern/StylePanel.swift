@@ -86,7 +86,7 @@ final class StylePanel: NSStackView {
     let tag = NameTag(), out: () -> Void = { [weak self] in self?.detach(s) }; var l: [NSView] = []
     switch uses[s] ?? .none { case .none, .mixed: return nil
     case .lost: tag.source = ColourTag(id: 0, isStyle: true, name: "Missing style", worth: "It isn't kept in this file", drop: out); tag.sample = { UI.symbol("questionmark.square.dashed", 12, UI.dim)?.paint(in: $0) }
-    case .one(let t): tag.source = ColourTag(id: t.id, isStyle: true, name: t.name, worth: t.note.isEmpty ? StyleLook.words(t) : t.note, drop: out); tag.sample = { StyleLook.sample(t, $0) }; tag.menu = { [weak self, weak tag] in tag.flatMap { self?.menu(s, t, $0) } ?? [] }
+    case .one(let t): tag.source = ColourTag(id: t.id, isStyle: true, name: t.name, worth: t.note.isEmpty ? StyleLook.words(t) : t.note, drop: out); tag.sample = { StyleLook.sample(t, $0) }; tag.choices = { [weak self, weak tag] in tag.flatMap { self?.menu(s, t, $0) } ?? [] }
       if let o = desk.open, o.id == t.id, o.slot == s, t.isOwn { l = settings(s, t).filter { !($0 is TextPanel) } } }
     tag.open = { [weak self, weak tag] in if let tag { self?.choose(s, tag) } }; spot?(tag)
     return [Group.row(tag, s == .text ? nil : Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.remove(s) })] + l }

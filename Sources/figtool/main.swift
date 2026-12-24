@@ -17,6 +17,8 @@ if a.count > 4, a[2] == "tilecost" { try tileCost(URL(fileURLWithPath: a[1]), In
 if a.count > 4, a[2] == "parallel" { try parallelCheck(URL(fileURLWithPath: a[1]), Int(a[3])!, Int(a[4])!, a.count > 5 ? Int(a[5])! : 12); exit(0) }
 if a.count > 2, a[2] == "guard" { try guardSpeed(URL(fileURLWithPath: a[1]), a.count > 3 ? a[3] : nil, a.count > 4 ? a[4] : nil); exit(0) }     // see guard.swift
 if a.count > 2, a[2] == "handsteps" { try handSteps(URL(fileURLWithPath: a[1]), page: a.count > 3 ? Int(a[3])! : 0); exit(0) }     // see handsteps.swift
+if a.count > 2, a[2] == "keepertest" { try keeperTest(URL(fileURLWithPath: a[1]), page: a.count > 3 ? Int(a[3]) : nil); exit(0) }     // see keepertest.swift
+if a.count > 2, a[2] == "sumtest" { try sumTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }     // see sumtest.swift
 if a.count > 2, a[2] == "holdtest" { try holdTest(URL(fileURLWithPath: a[1]), wait: a.count > 3 && a[3] == "wait"); exit(0) }     // see holdtest.swift
 if a.count > 3, a[2] == "soak" { try soak(URL(fileURLWithPath: a[1]), Double(a[3])!, stay: a.count > 4 ? Int(a[4])! : 1, pages: a.count > 5 && a[5] != "heavy" ? a[5].split(separator: ",").compactMap { Int($0) } : nil); exit(0) }     // see soak.swift
 if a.count > 3, a[2] == "stress" { try stress(URL(fileURLWithPath: a[1]), Double(a[3])!); exit(0) }
@@ -38,6 +40,7 @@ if a.count > 2, a[2] == "variablesmore" { exit(try VariablesMore.run(URL(fileURL
 if a.count > 2, a[2] == "variablesreal" { exit(try VariablesMore.real(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
+if a.count > 2, a[2] == "closetest" { try closeTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 3, a[2] == "mcptest" { try mcpTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), app: a.count > 4 ? URL(fileURLWithPath: a[4]) : nil); exit(0) }
 if a.count > 2, a[2] == "notes" { showExtras(try Engine(URL(fileURLWithPath: a[1]))); exit(0) }
 if a.count > 2, a[2] == "effectsheet" { try effectSheet(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
@@ -55,6 +58,7 @@ if a.count > 2, a[2] == "agenttest" { try agentTest(URL(fileURLWithPath: a[1]));
 if a.count > 2, a[2] == "makingtest" { try makingTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "overridetest" { exit(try overrideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 3, a[2] == "slotbig" { try slotBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nestbig" { try nestBig(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "slottest" { exit(try slotTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

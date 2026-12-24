@@ -428,9 +428,9 @@ public final class Relook: @unchecked Sendable {
   public var changed: ([CGRect]) -> Void = { _ in }, seen: () -> Void = {}, done: () -> Void = {}
   /// How long the main thread was kept at most, and in how many turns.
   public private(set) var longest = 0.0, turns = 0, layers = 0
-  /// Asked for with `compares`: whether anything in view is drawn in another way than before. Known once `seen` is called.
-  public var compares = false; public private(set) var differs = false
-  private func compare(_ o: Node, _ f: Props) { if !differs, !o.p.looksLike(f), o.extent.applying(o.toPage).intersects(view) { differs = true } }
+  /// Asked for with `compares`: what is drawn in another way than before. Known once `seen` is called.
+  public var compares = false; public private(set) var sight = InView()
+  public var differs: Bool { sight.changed > 0 }
 
   /// `nodes`: only these and what is in them. Nil is the whole page.
   public init(_ e: Engine, _ page: Node, nodes: [Node]? = nil, view: CGRect) { self.e = e; self.page = page; self.nodes = nodes; self.view = view }
@@ -462,19 +462,19 @@ public final class Relook: @unchecked Sendable {
     var i = 0
     while i < l.count, !isStopped {
       // A handful of layers at a time, so that each turn of the main thread is short.
-      var made: [(unit: Unit, stamp: Int, new: Node)] = [], size = 0
+      var made: [(unit: Unit, stamp: Int, new: Node, eyed: InView)] = [], size = 0
       e.shared { pause in let scene = self.e.scene
         while i < l.count, size < 1200, !self.isStopped { let u = l[i]; i += 1; guard u.node.top === self.page else { continue }
           let stamp = u.node.stamp; guard let f = try? scene.layer(u.node.index) else { continue }
           if u.whole { size += Self.mirror(u.node, f) { _ = pause() }; if scene.modes.numbers { scene.modes.breathe = { _ = pause() }; if u.node.loaded || u.near { scene.modes.settle(f) }; scene.modes.breathe = nil } } else { size += 1 }
-          made.append((u, stamp, f)); _ = pause() } }
+          made.append((u, stamp, f, compares && u.near ? InView(u.node, f, deep: u.whole, in: view) { _ = pause() } : .init())); _ = pause() } }
       if made.isEmpty { continue }; var late: [Unit] = [], k = 0
       while k < made.count { DispatchQueue.main.sync { if isStopped { k = made.count; return }
         let t = DispatchTime.now().uptimeNanoseconds; var boxes: [CGRect] = []
         e.sync { let sizes = e.scene.modes.numbers
-          while k < made.count, DispatchTime.now().uptimeNanoseconds - t < 5_000_000 { let (u, stamp, f) = made[k]; k += 1; guard u.node.top === page else { continue }
+          while k < made.count, DispatchTime.now().uptimeNanoseconds - t < 5_000_000 { let (u, stamp, f, eyed) = made[k]; k += 1; guard u.node.top === page else { continue }
             if !last, u.whole, u.node.stamp != stamp || !Self.fits(u.node, f) { late.append(u); continue }; let was = sizes ? u.node.extent.applying(u.node.toPage) : .null
-            let look: ((Node, Props) -> Void)? = compares && !differs && u.near ? { self.compare($0, $1) } : nil; if u.whole { layers += Self.take(u.node, f, sizes: sizes, look) } else { look?(u.node, f.p); u.node.p = f.p; u.node.copy = nil; layers += 1 }
+            sight.add(eyed); if u.whole { layers += Self.take(u.node, f, sizes: sizes) } else { u.node.p = f.p; u.node.copy = nil; layers += 1 }
             if sizes { u.node.dirty(); var n: Node? = u.node; while let q = n { q.copy = nil; n = q.parent } } else { var n: Node? = u.node; while let q = n { q.touch(); q.copy = nil; n = q.parent } }
             boxes.append(was.union(u.node.extent.applying(u.node.toPage))) }
           boxes = e.painter.affected(boxes) }
@@ -487,12 +487,12 @@ public final class Relook: @unchecked Sendable {
     if a.count == b.count { for (x, y) in zip(a, b) where x.index == y.index { n += mirror(x, y, pause) } }; pause(); return n }
   private static func fits(_ o: Node, _ f: Node) -> Bool { !o.loaded || f.loaded && (o.children.count != f.children.count || zip(o.children, f.children).allSatisfy { $0.index != $1.index || fits($0, $1) }) }
   /// Gives the layers on screen what the new ones have. They stay the same objects, so a selection survives.
-  private static func take(_ o: Node, _ f: Node, sizes: Bool, _ compare: ((Node, Props) -> Void)? = nil) -> Int {
+  private static func take(_ o: Node, _ f: Node, sizes: Bool) -> Int {
     // What was drawn of it before goes at once, or a page would hold the old look of all its layers beside the new one.
-    compare?(o, f.p); let look = o.p.visible == false && f.p.visible == false ? nil : compare; o.p = f.p; o.touch(); o.copy = nil; if sizes { o.cachedExtent = nil }
+    o.p = f.p; o.touch(); o.copy = nil; if sizes { o.cachedExtent = nil }
     guard o.loaded else { if f.loaded { o.children = f.children } else { o.hasChildren = f.hasChildren; o.loader = f.loader }; return 1 }
     let old = o.children, new = f.children; var n = 1
-    if old.count == new.count, zip(old, new).allSatisfy({ $0.index == $1.index }) { for (a, b) in zip(old, new) { n += take(a, b, sizes: sizes, look) } }
-    else { var spare = Dictionary(grouping: old, by: \.index); o.children = new.map { x in guard let k = spare[x.index]?.popLast() else { return x }; n += take(k, x, sizes: sizes, look); return k } }
+    if old.count == new.count, zip(old, new).allSatisfy({ $0.index == $1.index }) { for (a, b) in zip(old, new) { n += take(a, b, sizes: sizes) } }
+    else { var spare = Dictionary(grouping: old, by: \.index); o.children = new.map { x in guard let k = spare[x.index]?.popLast() else { return x }; n += take(k, x, sizes: sizes); return k } }
     return n }
 }

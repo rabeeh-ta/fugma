@@ -118,13 +118,14 @@ final class Inspector {
     acts.arrangedSubviews.forEach { $0.removeFromSuperview() }; guard let n = l.last else { return }; let e = e, loose = l.allSatisfy { $0.isLoose && $0.p.type != "SECTION" }
     func put(_ icon: String, _ help: String, _ run: @escaping () -> Void) { acts.addArrangedSubview(Button("", icon: icon, .ghost, help: help, run: run)) }
     func menu(_ icon: String, _ help: String, _ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: icon, .ghost, help: help) { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; acts.addArrangedSubview(v) }
-    if loose, l.count > 1 { menu("square.on.square.intersection.dashed", "Boolean groups") { e.booleans } }
-    if loose, l.count > 1 || n.p.mask == true { put("circle.lefthalf.filled", n.p.mask == true && l.count == 1 ? "Remove mask (⌃⌘M)" : "Use as mask (⌃⌘M)") { e.useAsMask() } }
-    if l.count == 1, n.isLoose, e.hasPoints(n) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }
     if l.count == 1, n.p.type == "INSTANCE" { put("scope", "Go to main component") { e.goToMain() } }
     else if loose, l.count == 1, n.p.type == "SYMBOL" { put("plus.square.on.square", "Add variant") { e.addVariant() } }
     else if loose, l.count == 1 { put("diamond", "Create component (⌥⌘K)") { e.makeComponent() } }
     else if loose { menu("diamond", "Create component") { [MenuEntry("Create component", shortcut: "⌥⌘K") { e.makeComponent() }, MenuEntry("Create multiple components") { e.makeComponents() }, MenuEntry("Create component set") { e.combineVariants() }] } }
+    if l.count == 1 { put("link", "Copy link to selection (⌘L)") { e.copyLink() } }
+    if l.count == 1, n.isLoose, e.hasPoints(n) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }
+    if loose, l.count > 1 { menu("square.on.square.intersection.dashed", "Boolean groups") { e.booleans } }
+    if loose, l.count > 1 || n.p.mask == true { put("circle.lefthalf.filled", n.p.mask == true && l.count == 1 ? "Remove mask (⌃⌘M)" : "Use as mask (⌃⌘M)") { e.useAsMask() } }
     menu("ellipsis", "More actions") { [weak n] in n.map { e.menu($0).entries() } ?? [] } }
   /// A button of the head that only comes once more is known about the layer, before the one for everything else.
   func addAct(_ b: Button) { acts.insertArrangedSubview(b, at: max(acts.arrangedSubviews.count - 1, 0)) }

@@ -39,14 +39,29 @@ func mcpTest(_ dir: URL, _ mcp: URL, app: URL?) throws {
   let (t, wrong) = call("batch", ["edits": first, "file": file]), ids = json(t)["new_ids"] as? [Any] ?? []; check("all of it in one go", !wrong, t); check("the drawing gives its id back", ids.count == first.count && ids[6] is String, t)
   for (n, a) in single { let (t, wrong) = call(n, a.merging(["file": file]) { $1 }); check(n, !wrong, t) }
   for (w, n, a) in [("one layer alone has no gap", "space_layers", ["ids": [ids.first as? String ?? ""], "across": 5] as [String: Any]), ("gaps or tidy, not both", "space_layers", ["ids": [ids.first as? String ?? "", "0:0"], "across": 5, "tidy": true]), ("no SVG", "create_from_svg", ["svg": "hello"]), ("nothing to change", "set_page_color", [:]), ("no such layer", "set_locked", ["id": "99:99", "locked": true])] { let (t, wrong) = call(n, a.merging(["file": file]) { $1 }); check(w + " is refused", wrong && !t.isEmpty, t) }
+  // Two sets of variables, a layer that follows one, and the other in its place.
+  func good(_ w: String, _ n: String, _ a: [String: Any]) -> [String: Any] { let (t, wrong) = call(n, a.merging(["file": file]) { $1 }); check(w, !wrong, t); return json(t) }
+  func follows(_ o: [String: Any]) -> Int { (o["used_by"] as? [String: Any])?["layers"] as? Int ?? -1 }
+  func kit(_ name: String, _ ink: String, _ more: [[String: Any]]) -> [String: Any] { ["set": name, "modes": ["Light", "Dark"], "variables": [["name": "ink", "type": "COLOR", "values": ["Light": ink, "Dark": "#FFFFFF"]] as [String: Any], ["name": "space", "type": "NUMBER", "value": 8] as [String: Any]] + more] }
+  _ = good("a set of variables", "create_variables", kit("First", "#00FF00", [["name": "extra", "type": "NUMBER", "value": 1]])); _ = good("another", "create_variables", kit("Second", "#FF0000", []))
+  _ = good("a layer follows one", "use_variable", ["id": ids.first as? String ?? "", "variable": "First/ink"])
+  let all = good("how much every set is used", "get_variable_usage", [:])["sets"] as? [[String: Any]] ?? []; check("both sets, one in use", all.count == 2 && all.first { $0["name"] as? String == "First" }.map(follows) == 1 && all.first { $0["name"] as? String == "Second" }.map(follows) == 0, "\(all)")
+  let spare = good("what nothing uses", "get_variable_usage", ["set": "First", "unused": true])["variables"] as? [[String: Any]] ?? []; check("two of three", spare.compactMap { $0["name"] as? String } == ["space", "extra"], "\(spare)")
+  let who = good("who follows a variable", "get_variable_usage", ["variable": "First/ink"]); check("that layer", (who["layers"] as? [[String: Any]])?.compactMap { $0["id"] as? String } == [ids.first as? String ?? ""], "\(who)")
+  let two = good("two sets compared", "compare_variable_sets", ["from": "First", "to": "Second"]); check("one value differs, one name is missing", two["different"] as? Int == 1 && two["same"] as? Int == 1 && two["only_in_from"] as? [String] == ["extra"], "\(two)")
+  let swap = good("one for the other", "replace_variable_set", ["from": "First", "to": "Second"]); check("one layer went over", (swap["now_follow_the_new_set"] as? [String: Any])?["layers"] as? Int == 1 && (swap["still_follow_the_old_set"] as? [String: Any])?["layers"] as? Int == 0, "\(swap)")
+  check("the second is used now", follows(good("asked again", "get_variable_usage", ["set": "Second"])) == 1)
+  for (w, n, a) in [("the same set twice", "replace_variable_set", ["from": "First", "to": "First"]), ("an unknown set", "compare_variable_sets", ["from": "First", "to": "Nope"]), ("an unknown variable", "get_variable_usage", ["variable": "Nope"])] { let (t, wrong) = call(n, a.merging(["file": file]) { $1 }); check(w + " is refused", wrong && !t.isEmpty, t) }
   fm.createFile(atPath: go.path, contents: nil); for _ in 0..<100 where p.isRunning { usleep(200_000) }; check("it ended by itself", !p.isRunning)
 
-  guard fm.fileExists(atPath: v.path) else { print("FAIL nothing was saved"); exit(1) }; let page = try Engine(v).scene.page(0)
+  guard fm.fileExists(atPath: v.path) else { print("FAIL nothing was saved"); exit(1) }; let saved = try Engine(v), page = try saved.scene.page(0); defer { saved.stop() }     // layers are read from it to the end
   func find(_ n: String) -> Node? { var q = page.children, i = 0; while i < q.count { if q[i].p.name == n { return q[i] }; q += q[i].children; i += 1 }; return nil }
   check("in the file: equal gaps", [find("One"), find("Two"), find("Three")].map { $0?.pageFrame.minX ?? -1 } == [0, 74, 148])
   check("swapped", find("Two")?.p.fills?.first?.color.prefix(3) == [0, 0, 1] && find("Two")?.p.strokes?.first?.color.prefix(3) == [1, 0, 0]); check("only that one", find("One")?.p.fills?.first?.color.prefix(3) == [1, 0, 0])
   check("locked", find("Three")?.isLocked == true && find("One")?.isLocked == false); let d = find("Drawing"); check("the drawing", d?.children.count == 2 && d?.pageFrame == CGRect(x: 0, y: 200, width: 40, height: 20)); check("a later edit reached it", abs((d?.p.opacity ?? 1) - 0.5) < 0.001)
   check("the frame is smaller, what is in it stayed", find("Holder")?.p.size?.width == 100 && find("Held")?.pageFrame == CGRect(x: 150, y: 320, width: 20, height: 20)); check("the page colour is hidden", abs(page.ground[0] - 0.9) < 0.001)
+  let m = saved.scene.modes, sets = m.groups(items: true, empty: true), uses = VariableSearch(saved.scene).count(); func used(_ n: String) -> Int { sets.first { $0.name == n }.map { uses.ofSet($0.id).layers } ?? -1 }
+  check("both sets in the file, one layer on the second", used("First") == 0 && used("Second") == 1, "\(used("First")) \(used("Second"))")
   print(ok, "right,", bad, "wrong"); if bad > 0 { exit(1) }
 }
 

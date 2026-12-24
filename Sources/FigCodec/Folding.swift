@@ -56,3 +56,5 @@ extension Painter {
   /// Layers whose look depends on others: they blur what is behind them or repeat another layer. A change there has to reach them.
   var watched: [Node] { stores.glass().map(\.node) + stores.wovens().compactMap(\.node) }
 }
+/// For tests: a frame in a component whose contents a copy can replace.
+extension Node { public var isOpening: Bool { p.refs?.contains { $0.field == "SLOT_CONTENT_ID" } == true } }

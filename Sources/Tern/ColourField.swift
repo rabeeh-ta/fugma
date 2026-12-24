@@ -30,8 +30,8 @@ final class NameTag: Control, Pickable {
   /// Stands on the ground of the row around it.
   var bare = false
   /// What a right click offers.
-  var menu: (() -> [MenuEntry])?
-  override func rightMouseDown(with e: NSEvent) { if let l = menu?(), !l.isEmpty { ContextMenu.show(l, at: e, in: self) } else { super.rightMouseDown(with: e) } }
+  var choices: (() -> [MenuEntry])?
+  override func rightMouseDown(with e: NSEvent) { if let l = choices?(), !l.isEmpty { ContextMenu.show(l, at: e, in: self) } else { super.rightMouseDown(with: e) } }
   /// What the buttons beside it do, for assistive tools.
   var actions: [(String, () -> Void)] = []
   override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { PaintWindow.current?.lost(self) } }

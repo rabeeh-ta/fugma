@@ -50,10 +50,14 @@ final class ModeBoard: NSObject {
     let was = look; e.sync { let own = e.scene.modes.own(page); e.scene.modes.show(picks.filter { s, m in (own[s] ?? e.scene.modes.modes(of: s).first?.id) != m }) }
     let new = look.filter { was[$0.key] != $0.value }, names = Set(new.compactMap { s, m in sets.first { $0.id == s }.flatMap { g in g.modes.firstIndex { $0.id == m }.map { title(g, $0) } } }); ask = names.count == 1 ? (names.first!, Set(new.keys)) : nil
     update(); refresh() }
-  /// Nothing in view changed, which would look as if the button did nothing.
-  private func tell(_ a: (mode: String, sets: Set<GUID>)) {
-    guard let e = editor.engine, let page else { return }; if use == nil || stale { count(e) { [weak self] in self?.tell(a) }; return }
-    guard !look.isEmpty, let u = use, let v = editor.root else { return }; Toast.show(u.words(a.mode, a.sets, on: page.index), .info, in: v, action: ("Variables", { [weak self] in self?.openList() })) }
+  /// Where a few layers changed, that is said once for each page and mode.
+  private let told = NSMapTable<Engine, NSMutableSet>.weakToStrongObjects()
+  /// Nothing in view changed, or so little that it looks as if the button did nothing.
+  private func tell(_ a: (mode: String, sets: Set<GUID>), few: Int) {
+    guard let e = editor.engine, let page else { return }; if use == nil || stale { count(e) { [weak self] in self?.tell(a, few: few) }; return }
+    guard !look.isEmpty, let u = use, let v = editor.root else { return }
+    if few > 0 { let seen = told.object(forKey: e) ?? NSMutableSet(), key = "\(page.index) \(a.mode)"; if seen.contains(key) { return }; seen.add(key); told.setObject(seen, forKey: e) }
+    Toast.show(u.words(a.mode, a.sets, on: page.index, few: few), .info, in: v, action: ("Variables", { [weak self] in self?.openList() })) }
   private func openList() { if list == nil { variables() } }
   private func count(_ e: Engine, _ then: (() -> Void)? = nil) {
     soon?.cancel(); soon = nil; guard counting !== e || then != nil else { return }; counting = e; stale = false
@@ -88,7 +92,7 @@ final class ModeBoard: NSObject {
     guard let e = editor.engine, let page else { return }; let nodes = busy && !partial ? nil : busy ? nil : nodes; work?.stop(); partial = nodes != nil; busy = true; if !editor.complete { again = true }
     let r = Relook(e, page, nodes: nodes, view: editor.canvas.visiblePage), t = asked, c = editor.canvas, ask = ask, all = nodes == nil; var was = seenIn(c); self.ask = nil; r.compares = ask != nil; work = r
     r.changed = { [weak self, weak r] l in guard let self else { return }; if c.page === page { c.invalidate(l) } else if self.editor.browser.sessions.allSatisfy({ $0.page !== page }) { r?.stop() } }
-    r.seen = { [weak self, weak r] in guard let self else { return }; self.times.seen = Date().timeIntervalSince(t) * 1000; if c.page === page { c.drawSelection(); was = self.retell(c, was, all: all); if let ask, let r, !r.differs { self.tell(ask) } } }
+    r.seen = { [weak self, weak r] in guard let self else { return }; self.times.seen = Date().timeIntervalSince(t) * 1000; if c.page === page { c.drawSelection(); was = self.retell(c, was, all: all); if let ask, let s = r?.sight, !s.unsure, s.changed == 0 || s.isFew { self.tell(ask, few: s.changed) } } }
     r.done = { [weak self, weak r] in guard let self, let r, self.work === r else { return }; self.busy = false; self.work = nil; if c.page === page { was = self.retell(c, was, all: all) }; self.times = (self.times.seen, Date().timeIntervalSince(t) * 1000, r.longest, r.layers) }
     r.start() }
   /// What the selected layers looked like, to fill the panel again only when that is another way now. Filling takes longer than asking.

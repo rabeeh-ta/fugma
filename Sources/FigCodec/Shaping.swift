@@ -62,9 +62,9 @@ extension Scene {
       guard n.isBox else { throw Refusal(message: "Only boxes, circles and lines can have dashes for now") }; try plainScaled(n)
       let d = d.map { max($0, 0) }, on = d.contains { $0 > 0 }
       // Inside a copy an empty pattern has to be spelled out, or the component's own would show.
-      try put(n, bare.merging(["dashPattern": on ? encoded(list: d.map { encoded($0) }) : n.insideInstance || n.p.type == "INSTANCE" ? encoded(0) : nil as Data?]) { $1 }); n.p.dash = on ? d : nil; n.p.fillGeo = nil; n.p.strokeGeo = nil
+      try put(n, bare.merging(["dashPattern": on ? encoded(list: d.map { encoded($0) }) : n.insideInstance || n.p.type == "INSTANCE" ? encoded(0) : nil as Data?]) { $1 }); n.p.dash = on ? d : nil; n.p.fillGeo = nil; n.p.strokeGeo = nil; try centre(n)
     case .side(let v):
-      guard n.isBox else { throw Refusal(message: "The stroke of this shape can't be moved yet") }
+      guard n.isBox else { throw Refusal(message: "The stroke of this shape can't be moved yet") }; if v != 0, n.p.centred { throw Refusal.centred }
       try put(n, bare.merging(["strokeAlign": encoded(min(max(v, 0), 2))]) { $1 }); n.p.strokeAlign = UInt8(min(max(v, 0), 2)); n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .corners(let v):
       guard n.isSquare, v.count == 4 else { throw Refusal(message: "This layer has no corners to round one by one") }

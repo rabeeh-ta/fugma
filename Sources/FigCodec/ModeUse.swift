@@ -26,9 +26,9 @@ public struct ModeUse: Sendable {
     for i in 0..<count where owner[i] == -2 { if i % 8192 == 0 { pause() }; way.removeAll(keepingCapacity: true); var k: Int? = i; while let q = k, owner[q] == -2, way.count < 4096 { owner[q] = -1; way.append(q); k = s.parent(q) }; if let q = k, owner[q] >= 0 { for w in way { owner[w] = owner[q] } } }
     return (search, turning, homes, names, comps, owner) }
 
-  /// Said when a look at `mode` of these sets changed nothing in view.
-  public func words(_ mode: String, _ l: Set<GUID>, on page: Int) -> String {
-    let name = mode.trimmingCharacters(in: .whitespaces), a = name.first.map { "aeiouAEIOU".contains($0) } == true ? "an" : "a", p = pages[page] ?? ([], [:]), none = p.turns.isDisjoint(with: l), first = none ? "Nothing on this page has \(a) \(name) version." : "Nothing in view looks different in \(name)."
+  /// Said when a look at `mode` of these sets changed nothing in view, or only `few` layers.
+  public func words(_ mode: String, _ l: Set<GUID>, on page: Int, few: Int = 0) -> String {
+    let name = mode.trimmingCharacters(in: .whitespaces), a = name.first.map { "aeiouAEIOU".contains($0) } == true ? "an" : "a", p = pages[page] ?? ([], [:]), none = few == 0 && p.turns.isDisjoint(with: l), first = few > 0 ? "Only \(few.formatted()) \(few == 1 ? "layer in view has" : "layers in view have") \(a) \(name) version." : none ? "Nothing on this page has \(a) \(name) version." : "Nothing in view looks different in \(name)."
     let total = p.homes.values.reduce(0, +), one = p.homes.filter { (modes[$0.key]?.count ?? 0) == 1 }, n = one.values.reduce(0, +); if total == 0 { return none ? first + " The colors here don’t follow variables." : first }
     guard n * 2 > total else { return first }; let names = Set(one.keys.compactMap { modes[$0]?.first?.trimmingCharacters(in: .whitespaces) }), only = names.count == 1 && names.first!.isEmpty == false ? "one mode, \(names.first!)" : "only one mode"
     return first + (n == total ? " The colors here have \(only)." : " Most colors here have \(only).") }
