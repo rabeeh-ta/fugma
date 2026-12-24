@@ -26,7 +26,8 @@ public final class VariableSwap: @unchecked Sendable {
     var p: [GUID: Data] = [:], d = Set<GUID>(), c = Set<GUID>(), n: [(GUID, Modes.Value)] = []; let l = s.modes, a = l.modes(of: m.from), b = l.modes(of: m.to); var by: [GUID: GUID] = [:]
     for x in a { by[x.id] = b.first { Scene.alike($0.name, x.name) }?.id }; modes = by
     for (x, y) in m.pairs { if p.count % 32 == 0 { pause() }; p[x] = try l.pointer(y); guard let v = l.variable(x) else { continue }; if v.kind == .color { c.insert(x) }
-      if l.differ(x, y, by) { d.insert(x); if v.kind != .color, let w = l.plain(x), w != l.plain(y) { n.append((y, w)) } } }
+      // Layers can also have an older value stored, from before a change made here.
+      let stale = l.stale(x); if stale || l.differ(x, y, by) { d.insert(x); if v.kind != .color, let w = l.plain(x), stale || w != l.plain(y) { n.append((y, w)) } } }
     pointers = p; other = d; colours = c; numbers = n; homes = (try l.reference(m.from), try l.reference(m.to)) }
 
   /// Works everything out. Colours whose value differs are left to `apply`, which knows the modes around a layer.
@@ -67,7 +68,7 @@ public final class VariableSwap: @unchecked Sendable {
       return cuts.isEmpty ? nil : Self.splice(b, 0..<raw.count, cuts) } }
   /// The colour a link had and has, when both are known and it is one of those that changed.
   private func pair(_ d: Data?, _ w: [GUID: GUID], _ back: [GUID: GUID], _ l: Modes) throws -> (was: [CGFloat], now: [CGFloat])? {
-    guard let d, let g = try scene.read(d, { try self.scene.alias(&$0).alias }), let old = back[g], other.contains(old), case .color(let a)? = l.follow(old, w), case .color(let b)? = l.follow(g, w) else { return nil }; return (a, b) }
+    guard let d, let g = try scene.read(d, { try self.scene.alias(&$0).alias }), let old = back[g], other.contains(old), case .color(let a)? = l.follow(old, w), case .color(let b)? = l.follow(g, w) else { return nil }; var was = a; if let t = l.before(old, 0) { was[3] = t }; return (was, b) }
   private func tone(_ d: Data?) throws -> [CGFloat] { try d.map { try scene.read($0) { try $0.color() } } ?? [0, 0, 0, 1] }
   private func painted(_ d: Data, _ w: [GUID: GUID], _ back: [GUID: GUID], _ l: Modes) throws -> Data? {
     let f = try scene.fields("Paint", d); var ch: [String: Data?] = [:]

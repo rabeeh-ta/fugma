@@ -212,7 +212,9 @@ public final class Modes {
     guard !edited.isEmpty, let a = before(g, 0) else { return false }
     p.color = Self.mix(p.color, [0, 0, 0, a], now, &p.opacity); return true }
   /// The opacity a colour had when layers took it over. Nil when nothing it depends on was changed.
-  private func before(_ g: GUID, _ depth: Int) -> CGFloat? {
+  /// Whether layers may have stored something older than what this is worth, because it or something under it was changed here.
+  func stale(_ g: GUID) -> Bool { guard !edited.isEmpty else { return false }; var seen: Set<GUID> = [g], todo = [g]; while let k = todo.popLast() { if edited[k] != nil { return true }; for to in variable(k)?.values.flatMap(\.value.leads) ?? [] where seen.insert(to).inserted { todo.append(to) } }; return false }
+  func before(_ g: GUID, _ depth: Int) -> CGFloat? {
     if let e = edited[g] { return e ?? 1 }; guard depth < 16, let v = variable(g) else { return nil }; let first = v.set.flatMap { modes(of: $0).first?.id }
     switch (v.values.first { $0.mode == first } ?? v.values.first)?.value { case .link(let to)?: return before(to, depth + 1)
     case .formula(let f)?: guard let t = f.tint, case .number(let p)? = worked(t.percent, [:], depth + 1)?.value, case .link(let to) = t.color, let a = before(to, depth + 1) else { return nil }; return a * CGFloat(min(max(p / 100, 0), 1))
