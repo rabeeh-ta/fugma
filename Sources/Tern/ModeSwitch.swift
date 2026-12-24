@@ -74,8 +74,10 @@ final class ModeBoard: NSObject {
   private func seenIn(_ c: Canvas) -> [String] { c.selection.prefix(50).map { let p = $0.p; return "\(p.fills ?? []) \(p.strokes ?? []) \(p.effects ?? []) \(p.size ?? .zero) \(p.radii ?? []) \(p.opacity ?? 1) \(p.visible ?? true) \(p.gap ?? 0) \(p.text ?? "")" } }
   /// After any change, and after undo: only looks further when a mode or a variable is part of it.
   func followed(_ s: Step) {
-    guard let e = editor.engine, let page, e.scene.modes.on else { return }; asked = Date(); let r = e.sync { e.scene.modes.reach(s, on: page) }
-    switch r { case .nothing: return; case .some(let l): refresh(l); case .all: refresh() }; update(); list?.reload() }
+    guard let e = editor.engine, let page else { return }; if e.sync({ e.scene.modes.about(s) }) { list?.reload(); lookAgain(e) }; guard e.scene.modes.on else { return }; asked = Date(); let r = e.sync { e.scene.modes.reach(s, on: page) }
+    switch r { case .nothing: return; case .some(let l): refresh(l); case .all: refresh() }; update() }
+  /// Sets and modes may have come or gone, or have other names.
+  private func lookAgain(_ e: Engine) { if reading === e { reading = nil }; if known === e || editor.complete { known = nil; ready() } }
   /// A look that changes sizes must not end up in the design with the next change.
   func holds() -> Bool { guard let m = scene?.modes, m.numbers, !m.look.isEmpty else { return false }; editor.say(Refusal("This look has other sizes. Choose “As designed” first, then change the design")); return true }
 
@@ -83,12 +85,12 @@ final class ModeBoard: NSObject {
   private(set) lazy var pageRows: NSStackView = { let v = NSStackView(); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.isHidden = true; return v }()
   private var pageState = ""
   private func updatePage() {
-    guard let page, !sets.isEmpty else { pageRows.isHidden = true; pageState = ""; return }
+    guard let page, known != nil || !sets.isEmpty else { pageRows.isHidden = true; pageState = ""; return }
     // The rows stay from page to page as long as they say the same.
     let state = "\(sets.map(\.id)) \(scene?.modes.own(page) ?? [:])"; pageRows.isHidden = false; guard state != pageState else { return }; pageState = state
     pageRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
     let all = Button("Variables", icon: "list.bullet", .secondary, help: "See and change the file's variables (⇧M)") { [weak self] in self?.variables() }
-    for v in [label("Modes", 11, UI.ink, .semibold)] + rows([page]) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: pageRows.widthAnchor).isActive = true } }
+    for v in (sets.isEmpty ? [] : [label("Modes", 11, UI.ink, .semibold)] + rows([page])) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: pageRows.widthAnchor).isActive = true } }
   private func rows(_ l: [Node]) -> [NSView] {
     guard let n = l.first else { return [] }
     return sets.map { s in let isPage = n.p.type == "CANVAS", kept = isPage ? [] : l, own = isPage ? scene?.modes.own(n)[s.id] != nil : mode(s, n).own, now = isPage ? scene?.modes.own(n)[s.id] ?? s.modes.first?.id : mode(s, n).id, at = s.modes.firstIndex { $0.id == now } ?? 0
@@ -113,5 +115,7 @@ final class ModeBoard: NSObject {
     if list != nil { closeList(); return }; guard editor.ready, let e = editor.engine, let root = editor.root, editor.browser.showing == nil else { return }
     let b = editor.canvas.convert(editor.canvas.bounds, to: root), size = NSSize(width: min(780, b.width - 40), height: min(560, b.height - 40)), v = VariableList(self, e, frame: NSRect(x: (b.midX - size.width / 2).rounded(), y: (b.midY - size.height / 2).rounded(), width: size.width, height: size.height))
     v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]; root.addSubview(v); list = v; v.start() }
-  func closeList() { guard let v = list else { return }; list = nil; v.removeFromSuperview(); if editor.canvas.window != nil { editor.window.makeFirstResponder(editor.canvas) } }
+  /// Opens the list at one variable, ready to be renamed.
+  func show(variable g: GUID) { if list == nil { variables() }; list?.point(at: g) }
+  func closeList() { guard let v = list else { return }; list = nil; Popup.current?.close(); v.removeFromSuperview(); if editor.canvas.window != nil { editor.window.makeFirstResponder(editor.canvas) } }
 }
