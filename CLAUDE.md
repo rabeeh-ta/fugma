@@ -19,7 +19,7 @@ Apple silicon, macOS 15, Command Line Tools with Swift 6.1 (no Xcode needed), `b
 
 | What | Command |
 |---|---|
-| Compile errors in under a minute | `tools/check.sh` |
+| Compile errors, in a minute or two | `tools/check.sh` |
 | The app, to `build/Fugma.app` | `./build-app.sh` |
 | All tests, no window, no design file | `TERN_FONTS=<folder> tools/test.sh` |
 | One test | `TERN_FONTS=<folder> tools/test.sh canvastest` |
