@@ -217,9 +217,9 @@ extension Editor {
     set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
     panel { [self] in
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
-      guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
+      guard l.allSatisfy({ $0.p.type != "SECTION" }) else { helpers.panel(l); return }
       scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); showCombine(); modes.fill(l); wireVariables(l); showKnobs() }
+      effects(l); showCombine(); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }
