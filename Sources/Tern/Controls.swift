@@ -238,7 +238,10 @@ final class Toggle: Control {
 private final class Input: NSTextField {
   var gained: () -> Void = {}
   override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { gained() }; return ok }
-  override func mouseDown(with e: NSEvent) { if isEnabled, currentEditor() == nil { window?.makeFirstResponder(self); currentEditor()?.selectAll(nil) } else { super.mouseDown(with: e) } }
+  /// Only the first click lands here, later ones go to the editor. The window may have given it the keyboard already.
+  override func mouseDown(with e: NSEvent) { guard isEnabled else { return super.mouseDown(with: e) }; if currentEditor() == nil { window?.makeFirstResponder(self) }; currentEditor()?.selectAll(nil) }
+  /// Before anything is typed, a right click means the field, not its text.
+  override func rightMouseDown(with e: NSEvent) { if currentEditor() == nil, let f = superview as? Field, f.variable != nil { f.rightMouseDown(with: e) } else { super.rightMouseDown(with: e) } }
 }
 
 /// Text or number input with its label or icon inside. Drag the label to scrub, arrows to step, sums are evaluated.

@@ -98,7 +98,7 @@ extension Editor {
   }
   /// On an empty page, and while the frame tool is chosen.
   func showSizes() {
-    let bare = canvas.page?.children.isEmpty == true
+    let bare = canvas.page?.children.isEmpty == true; if bare, modes.pageRows.isHidden { modes.pageChanged() }     // the way to the variables
     empty.stringValue = bare ? "Nothing here yet. Press F to draw a frame, or start from a ready size." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space and drag to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
     sizes?.isHidden = !(canvas.page != nil && canvas.selected == nil && (canvas.page?.children.isEmpty == true || canvas.shape == "FRAME"))
   }

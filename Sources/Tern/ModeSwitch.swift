@@ -79,7 +79,7 @@ final class ModeBoard: NSObject {
   /// Sets and modes may have come or gone, or have other names.
   private func lookAgain(_ e: Engine) { if reading === e { reading = nil }; if known === e || editor.complete { known = nil; ready() } }
   /// A look that changes sizes must not end up in the design with the next change.
-  func holds() -> Bool { guard let m = scene?.modes, m.numbers, !m.look.isEmpty else { return false }; editor.say(Refusal("This look has other sizes. Choose “As designed” first, then change the design")); return true }
+  func holds() -> Bool { guard let m = scene?.modes, m.numbers, !m.look.isEmpty else { return false }; if let v = editor.root { Toast.show("This look has other sizes, so layers can’t be changed in it", .info, in: v, action: ("As Designed", { [weak self] in self?.show([:]) })) }; return true }
 
   // MARK: The panel at the right
   private(set) lazy var pageRows: NSStackView = { let v = NSStackView(); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.isHidden = true; return v }()
