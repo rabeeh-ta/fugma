@@ -90,7 +90,7 @@ extension Modes {
     public let name: String, group: String, short: String
     public let setName: String, library: Bool, gone: Bool
     /// "Theme Tokens", or "Theme Tokens, from a library" when that has to be said.
-    public var home: String { setName + (library ? ", from a library" : "") }
+    public var home: String { Modes.home(setName, library) }
     /// The value where it was asked for, and in words: "#22AA66 50%", "12", "Yes". Empty when it can't be worked out.
     public let value: Value?, text: String
     /// What it takes its value from, when it does: "Neutral/9", "Neutral/9 at 50%".
@@ -101,8 +101,13 @@ extension Modes {
   }
   /// `at`: with the modes in force at this layer. Without it, with the first ones. Needs the document, see `Engine.sync`.
   public func about(_ g: GUID, at n: Node? = nil) -> About? {
-    guard let v = variable(g) else { return nil }; var picks: [GUID: GUID] = [:], k = n
-    while let q = k { if let m = q.p.type == "CANVAS" ? (q.p.modes ?? [:]).merging(look, uniquingKeysWith: { $1 }) : q.p.modes { picks.merge(m) { a, _ in a } }; k = q.parent }
+    about(g, picks(at: n)) }
+  /// The modes in force at a layer.
+  func picks(at n: Node?) -> [GUID: GUID] {
+    var picks: [GUID: GUID] = [:], k = n
+    while let q = k { if let m = q.p.type == "CANVAS" ? (q.p.modes ?? [:]).merging(look, uniquingKeysWith: { $1 }) : q.p.modes { picks.merge(m) { a, _ in a } }; k = q.parent }; return picks }
+  func about(_ g: GUID, _ picks: [GUID: GUID]) -> About? {
+    guard let v = variable(g) else { return nil }
     let l = v.set.map { modes(of: $0) } ?? [], mode = v.set.flatMap { picks[$0] } ?? l.first?.id, own = (v.values.first { $0.mode == mode } ?? v.values.first { $0.mode == l.first?.id } ?? v.values.first)?.value, worth = follow(g, picks), cut = v.name.lastIndex(of: "/")
     var from: String?; if let own, !own.leads.isEmpty { from = say(own) } else if case .formula? = own { from = "Formula" }
     return About(id: g, set: v.set, kind: v.kind, name: v.name, group: cut.map { String(v.name[..<$0]) } ?? "", short: cut.map { String(v.name[v.name.index(after: $0)...]).trimmingCharacters(in: .whitespaces) } ?? v.name, setName: v.set.flatMap(name) ?? "", library: v.library, gone: v.gone, value: worth, text: worth.map(say) ?? "", source: from, mode: l.count > 1 ? l.first { $0.id == mode }?.name : nil, note: v.note) }

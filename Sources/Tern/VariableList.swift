@@ -31,9 +31,9 @@ final class VariableList: NSView {
       return QuickRow(title: self.groups[k].name, detail: self.brief(self.groups[k]), checked: k == self.at && self.query.isEmpty, dim: self.tally?.ofSet(self.groups[k].id).none ?? false) }
     l.act = { [weak self] i in if let k = self?.group(at: i) { self?.open(k) } }; l.help = { [weak self] i in guard let self, let k = self.group(at: i) else { return nil }; return self.told(self.groups[k]) }
     l.press = { [weak self] e, i in guard let self, let k = self.group(at: i) else { return }; if e.clickCount == 2 { self.renameSet(k) } else { self.open(k); self.dragSet(e, k) } }
-    l.menuAt = { [weak self] e, i in guard let self else { return }; ContextMenu.show(i.flatMap(self.group(at:)).map(self.setMenu) ?? [MenuEntry("New Set", icon: "plus") { [weak self] in self?.newSet() }] + self.fileMenu(), at: e, in: self.left.list) }
+    l.menuFor = { [weak self] i in self?.group(at: i).map { self?.setMenu($0) ?? [] } ?? [] }; l.menuAt = { [weak self] e, i in guard let self else { return }; ContextMenu.show(i.flatMap(self.group(at:)).map(self.setMenu) ?? [MenuEntry("New Set", icon: "plus") { [weak self] in self?.newSet() }] + self.fileMenu(), at: e, in: self.left.list) }
     table.press = { [weak self] e, r, c in self?.pressed(e, r, c) }; table.menuAt = { [weak self] e, r, c in guard let self else { return }; let l = self.menu(r, c); if !l.isEmpty { ContextMenu.show(l, at: e, in: self.table) } }
-    head.menuFor = { [weak self] i in self?.modeMenu(i) ?? [] }; head.rename = { [weak self] in self?.renameMode($0) }; head.add = { [weak self] in self?.newMode() }; head.drag = { [weak self] in self?.dragMode($0, $1) }; table.uses = { [weak self] in self?.told(variable: $0) }
+    head.menuFor = { [weak self] i in self?.modeMenu(i) ?? [] }; head.rename = { [weak self] in self?.renameMode($0) }; head.add = { [weak self] in self?.newMode() }; head.drag = { [weak self] in self?.dragMode($0, $1) }; head.widened = { [weak self] in guard let self else { return }; self.finish(); self.table.resize(); self.slid() }; table.open = { [weak self] i, k in self?.edit(i, k, swatch: true) }; table.menuFor = { [weak self] i, k in self?.menu(i, k) ?? [] }; table.uses = { [weak self] in self?.told(variable: $0) }
     scroll.contentView.postsBoundsChangedNotifications = true; NotificationCenter.default.addObserver(self, selector: #selector(slid), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     start0.orientation = .vertical; start0.spacing = 12; start0.isHidden = true; start0.translatesAutoresizingMaskIntoConstraints = false; addSubview(start0); NSLayoutConstraint.activate([start0.centerXAnchor.constraint(equalTo: scroll.centerXAnchor), start0.centerYAnchor.constraint(equalTo: scroll.centerYAnchor)])
     setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Variables"); hint("Reading…") }
@@ -80,11 +80,12 @@ final class VariableList: NSView {
       var section = "\u{0}", some = false
       for v in w.isEmpty ? Self.together(g.items) : g.items { let cut = v.name.lastIndex(of: "/"), path = cut.map { String(v.name[..<$0]) } ?? ""
         if !w.isEmpty { guard w.allSatisfy({ x in v.name.localizedCaseInsensitiveContains(x) || v.values.contains { $0.map { text($0).localizedCaseInsensitiveContains(x) } ?? false } }) else { continue } }
-        if !w.isEmpty, !some { some = true; rows.append(.init(title: g.name, head: true, set: k)) }
+        if !w.isEmpty, !some { some = true; rows.append(.init(title: g.home, head: true, set: k)) }
         if w.isEmpty, path != section { section = path; if !path.isEmpty { rows.append(.init(title: path.replacingOccurrences(of: "/", with: " / "), head: true, set: k, path: path)) } }
         rows.append(.init(title: w.isEmpty ? cut.map { String(v.name[v.name.index(after: $0)...]) } ?? v.name : v.name.replacingOccurrences(of: "/", with: " / "), head: false, set: k, path: path, item: v)) } }
     let columns = w.isEmpty ? set?.modes.count ?? 1 : max(1, groups.map { $0.modes.count }.max() ?? 1), blank = read && w.isEmpty && (set?.items.isEmpty ?? true)
     head.titles = w.isEmpty ? set.map { g in g.modes.indices.map { board.title(g, $0) } } ?? [] : ["Values"]; head.columns = columns; head.open = w.isEmpty && set.map { !$0.library } ?? false; table.empty = blank || !read ? "" : "Nothing with that name."
+    table.want = VariableTable.wanted(rows, words: !w.isEmpty); head.want = table.want
     table.cell = { [weak self] r, k in self?.cell(r, k) ?? .init(text: "") }; table.set(rows, columns: columns, words: w); if !keep { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
     start0.isHidden = !blank; if blank { begin() }; footer() }
   /// What a set without variables, or a design without sets, offers.
@@ -215,7 +216,7 @@ final class VariableList: NSView {
       MenuEntry("Move Up", icon: "arrow.up", shortcut: "⌥↑", enabled: neighbour(v.id, -1) != nil) { [weak self] in self?.shift(v.id, -1) }, MenuEntry("Move Down", icon: "arrow.down", shortcut: "⌥↓", enabled: neighbour(v.id, 1) != nil) { [weak self] in self?.shift(v.id, 1) }, .separator, MenuEntry("Delete", icon: "trash", shortcut: "⌫", destructive: true) { [weak self] in self?.remove(v.id) }] }
   func setMenu(_ i: Int) -> [MenuEntry] {
     guard groups.indices.contains(i) else { return [] }; let g = groups[i], new = MenuEntry("New Set", icon: "plus") { [weak self] in self?.newSet() }
-    let uses = [MenuEntry("Show Layers That Use It", icon: "viewfinder", enabled: tally.map { $0.ofSet(g.id).onPages > 0 } ?? true) { [weak self] in self?.showUses(Swift.Set(g.items.map(\.id)), g.name) }, MenuEntry(g.library ? "Use This File's Variables Instead…" : "Use Another Set Instead…", icon: "arrow.triangle.swap", enabled: groups.count > 1 && !g.items.isEmpty) { [weak self] in self?.swap(i) }, MenuEntry("Save as JSON…", icon: "square.and.arrow.up", enabled: !g.items.isEmpty) { [weak self] in self?.save([g.id], g.name) }]
+    let uses = [MenuEntry("Show Layers That Use It", icon: "viewfinder", enabled: tally.map { $0.ofSet(g.id).onPages > 0 } ?? true) { [weak self] in self?.showUses(Swift.Set(g.items.map(\.id)), g.name) }, MenuEntry(g.library ? "Use This File's Variables Instead…" : "Use Another Set Instead…", icon: "arrow.triangle.swap", enabled: groups.count > 1 && !g.items.isEmpty) { [weak self] in self?.swap(i) }, MenuEntry("Compare With Another Set…", icon: "rectangle.split.2x1", enabled: groups.count > 1 && !g.items.isEmpty) { [weak self] in self?.compare(g.id) }, MenuEntry("Save as JSON…", icon: "square.and.arrow.up", enabled: !g.items.isEmpty) { [weak self] in self?.save([g.id], g.name) }]
     guard !g.library else { return uses + [.separator, new] }; let own = groups.indices.filter { !groups[$0].library }, k = own.firstIndex(of: i) ?? 0
     func move(_ t: String, _ icon: String, _ to: Int, _ before: Int) -> MenuEntry { MenuEntry(t, icon: icon, enabled: own.indices.contains(to)) { [weak self] in guard let self else { return }; let b = own.indices.contains(before) ? self.groups[own[before]].id : nil; self.act { try $0.move(set: g.id, before: b) } } }
     return uses + [.separator, new, MenuEntry("Rename", icon: "pencil") { [weak self] in self?.renameSet(i) }, MenuEntry("Duplicate", icon: "plus.square.on.square") { [weak self] in self?.copySet(g.id) }, move("Move Up", "arrow.up", k - 1, k - 1), move("Move Down", "arrow.down", k + 1, k + 2), .separator,
@@ -281,16 +282,20 @@ final class VariableEntry: NSTextField, NSTextFieldDelegate {
 
 final class VariableHead: NSView {
   var titles: [String] = [] { didSet { needsDisplay = true } }
-  var columns = 1 { didSet { needsDisplay = true } }
-  var offset: CGFloat = 0 { didSet { if offset != oldValue { needsDisplay = true; subviews.compactMap { $0 as? VariableEntry }.forEach { $0.end() } } } }
+  var columns = 1 { didSet { needsLayout = true; needsDisplay = true } }
+  var offset: CGFloat = 0 { didSet { if offset != oldValue { needsLayout = true; needsDisplay = true; subviews.compactMap { $0 as? VariableEntry }.forEach { $0.end() } } } }
   /// Modes can be added and changed here.
   var open = false { didSet { plus.isHidden = !open } }
   var drag: (NSEvent, Int) -> Void = { _, _ in }, menuFor: (Int) -> [MenuEntry] = { _ in [] }, rename: (Int) -> Void = { _ in }, add: () -> Void = {}
   private lazy var plus = Button("", icon: "plus", .ghost, size: .compact, help: "Add a mode, such as Dark") { [weak self] in self?.add() }
   private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
   override var isFlipped: Bool { true }
-  override func layout() { super.layout(); if plus.superview == nil { addSubview(plus) }; plus.frame = NSRect(x: bounds.width - 29, y: 3, width: 22, height: 22) }
-  func rect(_ k: Int) -> NSRect { var r = VariableTable.column(k, bounds.width, columns).offsetBy(dx: -offset, dy: 0); r.size.height = bounds.height; return r }
+  override func layout() { super.layout(); if plus.superview == nil { addSubview(plus) }; plus.frame = NSRect(x: bounds.width - 29, y: 3, width: 22, height: 22); if grip.superview == nil { addSubview(grip) }; grip.frame = NSRect(x: VariableTable.first(bounds.width, columns, want) - offset - 5, y: 0, width: 8, height: bounds.height) }
+  /// Room the names would like, see `VariableTable.first`. The line behind them can be dragged.
+  var want: CGFloat = 0 { didSet { needsLayout = true; needsDisplay = true } }; var widened: () -> Void = {}; private var start: CGFloat = 0
+  private lazy var grip: Grip = { let g = Grip(across: true, "Width of the names", moved: { [weak self] d in guard let self else { return }; self.wide(self.start + d) }, reset: { [weak self] in self?.wide(nil) }); g.began = { [weak self] in guard let self else { return }; self.start = VariableTable.first(self.bounds.width, self.columns, self.want) }; g.toolTip = "Drag to make names wider. Double-click to fit"; return g }()
+  private func wide(_ w: CGFloat?) { VariableTable.dragged = w; needsLayout = true; needsDisplay = true; widened() }
+  func rect(_ k: Int) -> NSRect { var r = VariableTable.column(k, bounds.width, columns, want).offsetBy(dx: -offset, dy: 0); r.size.height = bounds.height; return r }
   private func at(_ e: NSEvent) -> Int? { guard open else { return nil }; let p = convert(e.locationInWindow, from: nil); return titles.indices.first { rect($0).contains(p) } }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) { hot = at(e) }
@@ -303,11 +308,11 @@ final class VariableHead: NSView {
   private func mark(_ k: Int) -> CGFloat { min(8 + ceil(title(titles[k]).size().width) + 4, rect(k).width - 18) }
   override func draw(_ r: NSRect) {
     UI.line.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
-    title("Name").draw(in: NSRect(x: 14 - offset, y: 7, width: VariableTable.first(bounds.width, columns) - 20, height: 15))
+    title("Name").draw(in: NSRect(x: 14 - offset, y: 7, width: VariableTable.first(bounds.width, columns, want) - 20, height: 15))
     for (k, t) in titles.enumerated() { let q = rect(k); guard q.minX < bounds.width - (open ? 34 : 0) else { break }; if hot == k { UI.raised.setFill(); NSBezierPath(roundedRect: q.insetBy(dx: 1, dy: 3), xRadius: 5, yRadius: 5).fill(); UI.symbol("chevron.down", 8, UI.dim)?.paint(in: NSRect(x: q.minX + mark(k), y: 0, width: 12, height: bounds.height)) }
       title(t).draw(in: NSRect(x: q.minX + 8, y: 7, width: max(0, q.width - 28), height: 15)) } }
   override func isAccessibilityElement() -> Bool { false }
-  override func accessibilityChildren() -> [Any]? { titles.indices.map { k in Part(self, .button, "Mode \(titles[k])", { [weak self] in self?.rect(k) ?? .zero }) { [weak self] in guard let self else { return }; MenuList.show(self.menuFor(k), from: self.rect(k), in: self) } } + (open ? [plus] : []) }
+  override func accessibilityChildren() -> [Any]? { kept(titles.indices.map { k in Part(self, .button, "Mode \(titles[k])", { [weak self] in self?.rect(k) ?? .zero }) { [weak self] in guard let self else { return }; MenuList.show(self.menuFor(k), from: self.rect(k), in: self) } }) as [Any] + (open ? [plus] : []) }
 }
 
 /// Draws only the rows in view, and asks what stands in a cell only then.
@@ -324,16 +329,25 @@ final class VariableTable: NSView {
   override var acceptsFirstResponder: Bool { true }
   override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
   override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
-  static func first(_ w: CGFloat, _ n: Int) -> CGFloat { n > 2 ? 190 : max(190, w * 0.36) }
+  /// How wide the names are: as wide as somebody made them, or as wide as they need while the values keep their room.
+  static func first(_ w: CGFloat, _ n: Int, _ want: CGFloat) -> CGFloat {
+    if let d = dragged { return min(max(d, 120), max(w * 0.7, 190)) }; let free = w - end - CGFloat(max(n, 1)) * least; return max(n > 2 ? 190 : max(190, w * 0.36), min(want, free, w * 0.6)).rounded() }
+  static var dragged: CGFloat? = Share.store.object(forKey: "variableNames") as? CGFloat { didSet { if let d = dragged { Share.store.set(d, forKey: "variableNames") } else { Share.store.removeObject(forKey: "variableNames") } } }
+  /// The room the longest names need. Only the ones with most letters are measured.
+  static func wanted(_ l: [Row], words: Bool) -> CGFloat { let f: [NSAttributedString.Key: Any] = [.font: UI.font(12, words ? .medium : .regular)]; return 90 + ceil(l.lazy.filter { !$0.head }.map(\.title).sorted { $0.count > $1.count }.prefix(8).map { NSAttributedString(string: $0, attributes: f).size().width }.max() ?? 0) }
+  var want: CGFloat = 0
   /// `w` is how much is in view. With many modes the table is wider than that.
-  static func column(_ k: Int, _ w: CGFloat, _ n: Int) -> NSRect { let a = first(w, n), s = max(least, (w - a - end) / CGFloat(max(n, 1))); return NSRect(x: a + CGFloat(k) * s, y: 0, width: s, height: tall) }
+  static func column(_ k: Int, _ w: CGFloat, _ n: Int, _ want: CGFloat) -> NSRect { let a = first(w, n, want), s = max(least, (w - a - end) / CGFloat(max(n, 1))); return NSRect(x: a + CGFloat(k) * s, y: 0, width: s, height: tall) }
   private var room: CGFloat { enclosingScrollView?.contentView.bounds.width ?? bounds.width }
-  var first: CGFloat { Self.first(room, columns) }
-  func column(_ k: Int) -> NSRect { Self.column(k, room, columns) }
-  func set(_ r: [Row], columns: Int, words: [String]) { rows = r; self.columns = columns; self.words = words; hot = nil; let c = enclosingScrollView?.contentView.bounds.size ?? .zero; setFrameSize(NSSize(width: max(c.width, column(columns - 1).maxX + (columns > 3 ? Self.end : 0)), height: max(CGFloat(r.count) * Self.tall + 6, c.height))); needsDisplay = true }
+  var first: CGFloat { Self.first(room, columns, want) }
+  func column(_ k: Int) -> NSRect { Self.column(k, room, columns, want) }
+  func set(_ r: [Row], columns: Int, words: [String]) { rows = r; self.columns = columns; self.words = words; hot = nil; resize() }
+  func resize() { let c = enclosingScrollView?.contentView.bounds.size ?? .zero; setFrameSize(NSSize(width: max(c.width, column(columns - 1).maxX + (columns > 3 ? Self.end : 0)), height: max(CGFloat(rows.count) * Self.tall + 6, c.height))); needsDisplay = true }
   private func spot(_ e: NSEvent) -> (row: Int, column: Int)? { let p = convert(e.locationInWindow, from: nil), i = Int(p.y / Self.tall); guard p.y >= 0, rows.indices.contains(i) else { return nil }; if rows[i].head || p.x < first { return (i, -1) }; let n = rows[i].item?.values.count ?? 0; return (0..<n).first { column($0).minX <= p.x && p.x < column($0).maxX }.map { (i, $0) } }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
-  override func mouseMoved(with e: NSEvent) { hot = spot(e); let r = hot.flatMap { rows[$0.row].item }; if let r, hot?.column == -1, !r.note.isEmpty { Tooltip.schedule(r.note, for: NSRect(x: 0, y: CGFloat(hot!.row) * Self.tall, width: first, height: Self.tall), in: self) } else { Tooltip.hide() } }
+  override func mouseMoved(with e: NSEvent) { hot = spot(e); let r = hot.flatMap { rows[$0.row].item }; let help = r.map { [cramped(hot!.row) ? $0.name : "", $0.note].filter { !$0.isEmpty }.joined(separator: "\n") } ?? ""; if hot?.column == -1, !help.isEmpty { Tooltip.schedule(help, for: NSRect(x: 0, y: CGFloat(hot!.row) * Self.tall, width: first, height: Self.tall), in: self) } else { Tooltip.hide() } }
+  /// A name that doesn't fit is told in full.
+  private func cramped(_ i: Int) -> Bool { 48 + (rows[i].item.flatMap { uses($0.id) }.map { $0.text.isEmpty ? 0 : 12 + CGFloat($0.text.count) * 7 } ?? 0) + NSAttributedString(string: rows[i].title, attributes: [.font: UI.font(12)]).size().width > first }
   override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { if let s = spot(e) { press(e, s.row, s.column) } else { chosen = nil; window?.makeFirstResponder(self) } }
@@ -355,10 +369,16 @@ final class VariableTable: NSView {
         if c.link { UI.symbol("link", 9, UI.accent)?.paint(in: NSRect(x: x - 2, y: q.minY, width: 14, height: Self.tall)); x += 16 }
         write(c.text, NSRect(x: x, y: y, width: q.maxX - x - 6, height: Self.tall), c.link ? UI.accent : UI.ink, mark: true) } } }
   override func isAccessibilityElement() -> Bool { true }
-  override func accessibilityRole() -> NSAccessibility.Role? { .table }
+  override func accessibilityRole() -> NSAccessibility.Role? { .list }
   override func accessibilityLabel() -> String? { "Variables" }
-  /// The rows in view, with the value of each mode.
+  /// Opens a value, and the menu of a row, without a mouse.
+  var open: (Int, Int) -> Void = { _, _ in }, menuFor: (Int, Int) -> [MenuEntry] = { _, _ in [] }
+  /// The rows in view: the name, then the value of each mode.
   override func accessibilityChildren() -> [Any]? {
-    let a = max(0, Int(visibleRect.minY / Self.tall)), b = min(rows.count, Int(visibleRect.maxY / Self.tall) + 1); guard a < b else { return [] }
-    return (a..<b).filter { !rows[$0].head }.map { i in let r = rows[i]; return Part(self, .button, r.title + ": " + (r.item?.values.indices.map { cell(r, $0).text }.joined(separator: ", ") ?? ""), { [weak self] in NSRect(x: 0, y: CGFloat(i) * Self.tall, width: self?.first ?? 0, height: Self.tall) }) { [weak self] in guard let self, self.rows.indices.contains(i), let v = self.rows[i].item else { return }; self.chosen = (v.id, -1); self.window?.makeFirstResponder(self) } } }
+    let a = max(0, Int(visibleRect.minY / Self.tall)), b = min(rows.count, Int(visibleRect.maxY / Self.tall) + 1); guard a < b else { return [] }; var out: [Part] = []
+    for i in a..<b { let r = rows[i], y = CGFloat(i) * Self.tall; func menu(_ k: Int, _ q: @escaping () -> NSRect) -> () -> Void { { [weak self] in guard let self, self.rows.indices.contains(i) else { return }; let l = self.menuFor(i, k); if !l.isEmpty { MenuList.show(l, from: q(), in: self) } } }
+      let name = { [weak self] in NSRect(x: 0, y: y, width: self?.first ?? 0, height: Self.tall) }; guard let v = r.item else { out.append(Part(self, .staticText, r.title, name, menu: menu(-1, name)) {}); continue }
+      out.append(Part(self, .button, r.title, value: v.values.indices.map { cell(r, $0).text }.joined(separator: ", "), name, menu: menu(-1, name)) { [weak self] in guard let self, self.rows.indices.contains(i) else { return }; self.chosen = (v.id, -1); self.window?.makeFirstResponder(self) })
+      for k in v.values.indices { let q = { [weak self] in self?.column(k).offsetBy(dx: 0, dy: y) ?? .zero }; out.append(Part(self, .button, "\(r.title), value \(k + 1)", value: cell(r, k).text, q, menu: menu(k, q)) { [weak self] in guard let self, self.rows.indices.contains(i) else { return }; self.chosen = (v.id, k); self.open(i, k) }) } }
+    return kept(out) }
 }

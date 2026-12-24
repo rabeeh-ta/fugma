@@ -38,10 +38,15 @@ final class FileCard: Control {
       detail = [v.contentModificationDate.map { "Edited " + f.localizedString(for: min($0, Date()), relativeTo: Date()) }, v.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: "  ·  ") }
     if left { detail = "Has changes of yours, not in the file yet"; setAccessibilityHelp(detail) }
     DispatchQueue.global(qos: .userInitiated).async {
+      if Drafts.has(u) { Self.drafted(u) { [weak self] im in self?.picture = im; self?.needsDisplay = true }; return }     // its file is still the empty page it started as
       let last = LastView.base(u).flatMap { try? Data(contentsOf: $0.appendingPathExtension("png")) }.flatMap(Self.unpacked)
       let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap(Self.unpacked)
       DispatchQueue.main.async { self.picture = im; self.needsDisplay = true } }
   }
+  /// A new design as it was left, drawn from the work that waits for it. One at a time.
+  private static let drawing = OperationQueue(); private static func drafted(_ u: URL, _ then: @escaping (NSImage?) -> Void) {
+    drawing.maxConcurrentOperationCount = 1; drawing.addOperation { let done = DispatchSemaphore(value: 0), t = Thread { autoreleasepool { let im = SavedWork.picture(of: u, CGSize(width: 536, height: 300)); DispatchQueue.main.async { then(im.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }) } }; done.signal() }
+      t.stackSize = 16 << 20; t.qualityOfService = .userInitiated; t.start(); done.wait() } }
   /// The picture, unpacked. Done away from the main thread, which would otherwise unpack a whole window while it draws the card.
   private static func unpacked(_ d: Data) -> NSImage? {
     guard let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { return NSImage(data: d) }

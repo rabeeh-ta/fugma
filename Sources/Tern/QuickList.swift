@@ -26,7 +26,7 @@ final class QuickList: NSView {
   /// Keeps the highlight when the pointer leaves. For lists driven from a search box.
   var sticky = false
   /// Takes over a press on a row, dividers included, and right clicks.
-  var press: ((NSEvent, Int) -> Void)?, menuAt: ((NSEvent, Int?) -> Void)?
+  var press: ((NSEvent, Int) -> Void)?, menuAt: ((NSEvent, Int?) -> Void)?, menuFor: ((Int) -> [MenuEntry])?
   /// A small button at the end of the highlighted row: its picture, and what it does.
   var tool: ((Int) -> String?)?, toolRun: (Int) -> Void = { _ in }
   private var copied: Int?, copiedAt = Date.distantPast
@@ -106,7 +106,8 @@ final class QuickList: NSView {
   override func isAccessibilityEnabled() -> Bool { true }
   override func accessibilityLabel() -> String? { name }
   override func accessibilityChildren() -> [Any]? {
-    rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i); return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }) { [weak self] in self?.act(i) } } }
+    kept(rows(in: visibleRect).filter { kinds[$0] == .item }.map { i in let r = make(i), at = { [weak self] in self.map { $0.kinds.indices.contains(i) ? $0.rect(i) : .zero } ?? .zero }
+      return Part(self, .button, r.title + (r.detail.isEmpty ? "" : ", " + r.detail), value: r.checked ? "Selected" : nil, at, menu: menuFor == nil ? nil : { [weak self] in guard let self, let l = self.menuFor?(i), !l.isEmpty else { return }; MenuList.show(l, from: at(), in: self) }) { [weak self] in self?.act(i) } }) }
 }
 
 /// Scroll view set up for a QuickList.

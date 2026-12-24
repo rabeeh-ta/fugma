@@ -9,7 +9,8 @@ final class TextRoom: NSStackView {
   init(on: Bool, styles: Bool, _ f: @escaping (TextChange) -> Void) {
     send = f; self.on = on; self.styles = styles; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
     func wire(_ v: Field, _ c: @escaping (CGFloat) -> TextChange) { v.commit = { if let n = Double($0) { f(c(CGFloat(n))) } }; v.scrubbed = { f(c(CGFloat($0))) }; v.isEnabled = on }
-    wire(gap) { .paragraphGap($0) }; wire(first) { .firstLine($0) }; wire(items) { .listGap($0) } }
+    wire(gap) { .paragraphGap($0) }; wire(first) { .firstLine($0) }; wire(items) { .listGap($0) }
+    if !styles { gap.codes = Bound.paragraphGap; first.codes = Bound.indent } }
   required init?(coder: NSCoder) { nil }
   func show(_ m: TextModel, _ r: Range<Int>?) {
     gap.value = Field.text(Double(m.paragraphGap)); first.value = Field.text(Double(m.indent)); items.value = Field.text(Double(m.listRoom))
