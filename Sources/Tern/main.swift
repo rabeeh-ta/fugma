@@ -168,6 +168,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self else { return e }; if let p = self.browser.player, e.window === self.window { return p.takes(e) ? nil : e }
       guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
+      if let l = self.modes.list, let v = r as? NSView, v.isDescendant(of: l) { return l.takes(e) ? nil : e }
       if e.modifierFlags.contains(.command) { return self.key(e) ? nil : e }
       if self.keeps(e.keyCode, r) || (r is FileCard) { return e }
       if e.keyCode == 53, !(r is LayerList) { self.window.makeFirstResponder(self.canvas); return nil }     // back to the design, with what was selected
@@ -526,9 +527,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       c.preview = { [weak self] x in if let q = x.usingColorSpace(.sRGB) { self?.tryOut(n, [.paint(list, .color(i, [q.redComponent, q.greenComponent, q.blueComponent])), .paint(list, .opacity(i, q.alphaComponent))]) } }
       c.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .paint(list, .opacity(i, CGFloat(v) / 100))) } }; main = c }
     main.setContentHuggingPriority(.init(1), for: .horizontal)
-    var kind: Button!; kind = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Colour, gradient or picture") { [weak self] in guard let self, let g = engine else { return }; let more = p.type == 0 && g.sync { g.scene.modes.any } ? [MenuEntry.separator, MenuEntry("Use a Variable…") { DispatchQueue.main.async { VariablePicker.show(self, colors: true, at: n, now: p.colorLink, from: kind) { v in self.apply(n, .paint(list, .follow(i, v))) } } }] : []; MenuList.show(kindMenu(n, list, i, p.type) + more, from: kind.bounds, in: kind) }
+    var kind: Button!; kind = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Colour, gradient or picture") { [weak self] in guard let self, let g = engine else { return }; let c = Array(p.color.prefix(3)) + [p.opacity]; let more = p.type == 0 && !g.sync({ g.scene.modes.any }) ? [MenuEntry.separator, MenuEntry("New Variable from This Colour", icon: "plus") { self.newVariable(c) { v in self.apply(n, .paint(list, .follow(i, v))) } }] : p.type == 0 ? [MenuEntry.separator, MenuEntry("Use a Variable…", icon: "hexagon") { DispatchQueue.main.async { VariablePicker.show(self, colors: true, at: n, now: p.colorLink, from: kind, color: c) { v in self.apply(n, .paint(list, .follow(i, v))) } } }] : []; MenuList.show(kindMenu(n, list, i, p.type) + more, from: kind.bounds, in: kind) }
     kind.widthAnchor.constraint(equalToConstant: 16).isActive = true; if p.type == 0 { for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 23).isActive = true } }; let row = NSStackView(views: p.type == 0 ? [main, kind, see, gone] : [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(p.type == 0 ? 2 : 6, after: main)
-    if let v = p.colorLink, let t = colourLink(n, v, { [weak self] g in self?.apply(n, .paint(list, .follow(i, g))) }) { return stacked([row, t]) }; return row
+    if let v = p.colorLink, let t = colourLink(n, v, color: Array(p.color.prefix(3)) + [p.opacity], { [weak self] g in self?.apply(n, .paint(list, .follow(i, g))) }) { return stacked([row, t]) }; return row
   }
   @objc func undoEdit() { if let t = texting { t.back(); return }; points?.finish(); endTrial(); undo.undo() }
   @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }

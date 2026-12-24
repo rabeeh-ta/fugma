@@ -25,6 +25,7 @@ if a.count > 3, a[2] == "comparetest" { try compareTest(URL(fileURLWithPath: a[1
 if a.count > 3, a[2] == "compare" { try compareFiles(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "linktest" { try linkTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil, a.count > 4 ? Double(a[4])! : 15); exit(0) }
 if a.count > 2, a[2] == "shapetest" { try shapeTest(URL(fileURLWithPath: a[1])); exit(0) }     // figtool folder shapetest
+if a.count > 2, a[2] == "variablestest" { exit(try VariablesCheck.run(URL(fileURLWithPath: a[1]), keep: a.contains("keep")) ? 0 : 1) }
 if a.count > 2, a[2] == "modescheck" { exit(try ModesCheck.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sizestest" { try sizesTest(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "extrastest" { try extrasTest(a.count > 3 ? URL(fileURLWithPath: a[1]) : nil, URL(fileURLWithPath: a.count > 3 ? a[3] : a[1])); exit(0) }
