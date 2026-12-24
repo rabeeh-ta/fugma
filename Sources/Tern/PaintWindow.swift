@@ -98,6 +98,8 @@ final class PaintPicker: NSView {
   var mode: Mode { didSet { if mode != oldValue { build(); sized() } } }
   var sized: () -> Void = {}; private(set) var wanted = NSSize.zero
   private var from: any Pickable, spot: PickSpot; private let editor: Editor?, picker: ColorPicker; private weak var engine: Engine?
+  /// The layer it changes.
+  var about: Node? { spot.node }
   /// The design it was opened for is not the one on screen.
   var isStale: Bool { editor.map { $0.engine !== engine || $0.browser.showing != nil || $0.browser.player != nil } ?? false }
   private var top = NSView(), rows: NSView?, strip: StopBar?, stops: [([CGFloat], CGFloat)] = [], places: [(place: Field, colour: ColorField)] = [], line: ContrastLine?, ground: Backdrop?, asked = false, library: LibraryTab?, name: NSTextField?, makes = 0, entries: [LibraryEntry] = []
