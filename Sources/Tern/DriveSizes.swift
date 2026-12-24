@@ -22,7 +22,7 @@ extension Driver {
       case .leftMouseDragged: pressed?.mouseDragged(with: e)
       case .leftMouseUp: pressed?.mouseUp(with: e); pressed = nil
       case .mouseMoved: w.contentView?.hitTest(e.locationInWindow)?.mouseMoved(with: e)
-      case .keyDown: if !e.modifierFlags.contains(.command) || NSApp.mainMenu?.performKeyEquivalent(with: e) != true { editor.window.firstResponder?.keyDown(with: e) }
+      case .keyDown: if !e.modifierFlags.contains(.command) || NSApp.mainMenu?.performKeyEquivalent(with: e) != true { let to: NSWindow = Popup.current ?? editor.window; if e.keyCode == 53, to !== editor.window, !(to.firstResponder is NSTextView) { Popup.current?.close() } else { to.firstResponder?.keyDown(with: e) } }
       case .keyUp: editor.window.firstResponder?.keyUp(with: e)
       default: break }
       // Each event ends its own undo step, as it does in a window that is shown.

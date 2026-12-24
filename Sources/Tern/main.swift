@@ -70,7 +70,7 @@ final class FileCard: Control {
     if let im = picture, im.size.width > 0, im.size.height > 0 { NSBezierPath(rect: top).addClip(); let k = max(top.width / im.size.width, top.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
       im.draw(in: NSRect(x: top.midX - s.width / 2, y: top.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue]) }
     NSGraphicsContext.restoreGraphicsState(); UI.line.setFill(); NSRect(x: 0, y: top.maxY - 1, width: bounds.width, height: 1).fill()
-    let on = window?.firstResponder === self; (on ? UI.brand : hovering ? UI.lineHover : UI.line).setStroke(); whole.lineWidth = on ? 2 : 1; whole.stroke()
+    let on = focused; (on ? UI.brand : hovering ? UI.lineHover : UI.line).setStroke(); whole.lineWidth = on ? 2 : 1; whole.stroke()
     let q = NSRect(x: 16, y: top.maxY + 18, width: 16, height: 16); UI.brand.setFill(); NSBezierPath(roundedRect: q, xRadius: 3, yRadius: 3).fill(); UI.symbol("pencil.tip", 9, UI.onAccent)?.paint(in: q)
     write(name, UI.font(11, .medium), UI.ink, in: NSRect(x: 42, y: top.maxY + 9, width: bounds.width - 58, height: 17)); write(detail, UI.font(11), UI.dim, in: NSRect(x: 42, y: top.maxY + 26, width: bounds.width - 58, height: 17)) }
   override func mouseDown(with e: NSEvent) { settle(); if press(in: bounds, { pressed = $0 }) { run() } }

@@ -43,7 +43,7 @@ After each: build, all tests, by hand, update this file.
 
 ## Branch `figma-ui`: the whole interface in Figma's look
 
-On this branch, **not merged**. Only the look and the places changed, no feature was added to or taken out of the engine. Pictured with the test driver in light and dark and in a window of 980 points, all 21 tests passed, edits, undo, save and reopen checked with the driver. ⬜ A round by hand with a real design.
+On this branch, **not merged**. Only the look and the places changed, no feature was added to or taken out of the engine. Pictured with the test driver, most parts in light and dark, and once in a window of 980 points. All 21 tests passed. Edits, undo, save and reopen checked with the driver. The words of all buttons, menus and tooltips were compared with `main`: every action still has a place. Hover, pressed and focus of the new parts pictured too. ⬜ A round by hand with a real design. ⬜ VoiceOver.
 
 | Part | State |
 |---|---|
@@ -73,7 +73,7 @@ On this branch, **not merged**. Only the look and the places changed, no feature
 | Button Variables | The bar at the far left, and Page › Variables |
 | Add a screen | Frame tool, or Actions › Add Frame |
 | Keep with the layer, in Export | The plus in Export keeps the settings. File › Export doesn't |
-| JSON files of variables | ⋯ of a collection |
+| JSON files of variables | ⋯ of a collection, the empty Variables window, and Actions › Open Variables from JSON… |
 | How often a variable is used | Tooltip of the variable |
 | Dev status | The icon `</>` in the head of a frame or section |
 | Annotations of a layer without any | The tool beside the comments, or ⇧T |
@@ -81,7 +81,9 @@ On this branch, **not merged**. Only the look and the places changed, no feature
 | Play from here | Select the frame, then Play, or press the label of the flow |
 | List of links on this screen | Actions › Interactions on This Screen… |
 
-**Still different from Figma:** gray text is a little darker, so it stays legible. No video fills, no device or background for prototypes, no "animate matching layers", no lasso, paint bucket or shape builder, no plugins or comments. Double-click on a frame's name still zooms.
+**Still different from Figma:** gray text is a little darker, so it stays legible. No video fills, no device or background for prototypes, no "animate matching layers", no lasso, paint bucket or shape builder, no plugins or comments. Double-click on a frame's name still zooms. The Styles section shows only when the file has styles, because a new style is made from a layer. The windows to open and save files are the Mac's own.
+
+**Speed:** selecting a layer in the release build, on a small file, took 8 to 17 ms for most clicks and up to 28 ms for some. The goal is 16 ms. In two builds without optimization, selecting a frame went from 9–14 ms on `main` to 17–25 ms here. ⬜ Measure on a large design, and bring it down.
 
 **Also fixed on this branch:** the code builds with Swift 6.3 as well as 6.1.
 

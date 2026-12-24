@@ -39,6 +39,9 @@ extension Driver {
     case "tab": b.activate(Int(w[1])!); return 0.02
     case "closetab": let i = Int(w[1])!; RunLoop.main.perform { b.close(i) }     // outside the main queue, so the script goes on while an alert is up
     case "quit": RunLoop.main.perform { NSApp.terminate(nil) }
+    case "pose":     // pose hover|press|focus Kind … : shows every control of these kinds that way
+      func all(_ v: NSView) -> [Control] { ((v as? Control).map { [$0] } ?? []) + v.subviews.flatMap(all) }; let kinds = w.dropFirst(2), roots = ([editor.window, NSApp.modalWindow] + Self.floats).compactMap { $0?.contentView }
+      let l = roots.flatMap(all).filter { kinds.contains(String(describing: type(of: $0))) }; for c in l { c.hovering = w[1] == "hover"; c.pressed = w[1] == "press"; c.showsFocus = w[1] == "focus" }; log += "   \(l.count) controls\n"
     case "until": // waits until the file has been read and drawn
       func check(_ n: Int) { if (editor.complete && c.idle) || b.session?.problem != nil || n > 100 { log += String(format: "   ready after %.0f ms\n", Date().timeIntervalSince(editor.started) * 1000); held = false } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { check(n + 1) } } }; held = true; check(0); return 0.02
     case "tabs": log += "   tabs: " + b.sessions.map { s in "\(s === b.session ? "*" : "")\(s.title.prefix(6))[\(s === b.session ? (editor.engine == nil ? "none" : "live") : s.engine == nil ? "asleep" : "awake")\(s.tiles != nil ? " tiles" : "")\(s.picture != nil ? " picture" : "")\((s === b.session ? editor.unsaved : s.unsaved) ? " edited" : "")\(s.problem.map { " problem: " + $0.title } ?? "")]" }.joined(separator: " ") + " undo=\(editor.undo.canUndo) memory=\(Self.memory) MB\n"
