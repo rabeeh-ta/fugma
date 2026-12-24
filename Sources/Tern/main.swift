@@ -29,12 +29,14 @@ enum Recent {
 final class FileCard: Control {
   let url: URL, run: () -> Void; private var picture: NSImage?
   private var detail = ""
-  init(_ u: URL, run: @escaping () -> Void) {
+  /// `left`: changes to it are waiting to be saved or exported.
+  init(_ u: URL, left: Bool = false, run: @escaping () -> Void) {
     url = u; self.run = run; super.init(frame: .zero); toolTip = u.path
     setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Open " + u.deletingPathExtension().lastPathComponent)
     if let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
       let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named
       detail = [v.contentModificationDate.map { "Edited " + f.localizedString(for: min($0, Date()), relativeTo: Date()) }, v.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: "  ·  ") }
+    if left { detail = "Has changes of yours, not in the file yet"; setAccessibilityHelp(detail) }
     DispatchQueue.global(qos: .userInitiated).async {
       let last = LastView.base(u).flatMap { try? Data(contentsOf: $0.appendingPathExtension("png")) }.flatMap(Self.unpacked)
       let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap(Self.unpacked)
@@ -75,9 +77,9 @@ final class StartView: NSView {
     let b = Button("Open .fig file…", icon: "folder", .primary, help: "Open a design (⌘O)") { [weak self] in self?.browse() }
     let new = Button("New design", icon: "plus", .secondary, help: "Start with an empty page (⌘N)") { [weak self] in self?.create() }
     let head = NSStackView(views: [mark, NSView(), new, b])
-    let drafts = Drafts.waiting, files = Array(Recent.all.prefix(drafts.isEmpty ? 6 : 3)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
-    func cards(_ l: [URL]) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u in FileCard(u) { [weak self] in self?.open(u) } }); row.spacing = 20; body.addArrangedSubview(row) } }
-    if !drafts.isEmpty { body.addArrangedSubview(label("Not saved yet" + (drafts.count > 3 ? ", and \(drafts.count - 3) more" : ""), 13, UI.ink, .semibold)); cards(Array(drafts.prefix(3))) }
+    let left = SavedWork.designs, drafts = Drafts.waiting, files = Array(Recent.all.prefix(drafts.isEmpty ? 6 : 3)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
+    func cards(_ l: [URL], new: Bool = false) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u in FileCard(u, left: !new && left[u.path] != nil) { [weak self] in self?.open(u) } }); row.spacing = 20; body.addArrangedSubview(row) } }
+    if !drafts.isEmpty { body.addArrangedSubview(label("Not saved yet" + (drafts.count > 3 ? ", and \(drafts.count - 3) more" : ""), 13, UI.ink, .semibold)); cards(Array(drafts.prefix(3)), new: true) }
     if files.isEmpty, drafts.isEmpty {
       let t = label("Drop a .fig file here, or start a new design", 20, UI.ink, .semibold), d = label("Your original is never changed. Edits are exported as a new file.", 13)
       let s = NSStackView(views: [t, d]); s.orientation = .vertical; s.spacing = 8; body.addArrangedSubview(s); body.alignment = .centerX
@@ -153,6 +155,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init()
     window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.minSize = NSSize(width: 980, height: 600); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
+    if Share.store === UserDefaults.standard { window.setFrameAutosaveName("Main") }     // the size and place of last time, but not from tests
     canvas.onSelect = { [weak self] n in self?.follow(n) }
     wireSelection()
     canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
@@ -617,7 +620,7 @@ final class PanelScroll: NSScrollView {
 }
 
 final class App: NSObject, NSApplicationDelegate {
-  var editor: Editor!, waiting: URL?, driver: Driver?
+  var editor: Editor!, waiting: [URL] = [], driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
     Theme.apply(); if Gallery.start() { return }
     let last = Prefs.tabs; editor = Editor(); let bar = NSMenu()
@@ -636,9 +639,11 @@ final class App: NSObject, NSApplicationDelegate {
     CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); Extras.add(to: bar, editor)
     NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     driver = Driver(editor)
-    if let u = waiting { editor.open(u) } else if let s = editor.shot { editor.capture(s) } else if Prefs.reopens { editor.browser.restore(last.files, last.at) }
+    if let s = editor.shot, waiting.isEmpty { editor.capture(s) } else {
+      // A double-clicked design comes to the front of the ones from last time.
+      if Prefs.reopens { editor.browser.restore(last.files, waiting.isEmpty ? last.at : -1) }; waiting.forEach(editor.open); waiting = [] }
   }
-  func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting = urls.first } else { urls.forEach(editor.open) } }
+  func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting += urls } else { urls.forEach(editor.open) } }
   func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }
 }
 let app = Driver.hidden ? QuietApp.shared : NSApplication.shared, delegate = App()
