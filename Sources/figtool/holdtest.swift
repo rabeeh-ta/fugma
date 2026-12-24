@@ -28,7 +28,7 @@ func holdTest(_ u: URL, wait: Bool) throws {
   /// Whether another program finds every part of a file whole.
   func whole(_ f: URL) -> Bool { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip"); p.arguments = ["-tqq", f.path]; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; do { try p.run() } catch { return false }; p.waitUntilExit(); return p.terminationStatus == 0 }
   let a = try place("before"), twice = try place("twice"), b = try place("after"); var file = u
-  if !wait { file = dir.appendingPathComponent("design.fig"); try fm.copyItem(at: u, to: file) }
+  if !wait { file = dir.appendingPathComponent("design.fig"); try fm.copyItem(at: u, to: file); try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
   var right: [String] = [], saved = ""
   if !wait { let e = try Engine(file); right = try look(e); try e.scene.export(from: e.archive, to: a); saved = try digest(a); try e.scene.export(from: e.archive, to: twice); t.check("saving twice gives the same design", try apart(a, twice).filter { $0 != "meta.json" }.isEmpty); t.check("another program finds it whole", whole(a)); let more = try Engine(a); try more.scene.export(from: more.archive, to: twice); more.stop(); t.check("also after opening and saving it again", whole(twice)); t.check("which changes nothing", try apart(a, twice).filter { $0 != "meta.json" }.isEmpty); e.stop(); print("drawn \(right.count) squares and saved, with the file there") }
   let e = try Engine(file)
