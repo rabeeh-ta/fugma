@@ -118,28 +118,41 @@ extension Scene {
       _ = try reset(n, differences(n).filter { x in all.contains { $0.path == x.path && $0.what == x.what && $0.def == x.def } }) } }
   /// The layers for some records: the ones in the window where they are there, or else ones built for this. Keep the first part until all is done.
   func reachable(_ l: [Int]) throws -> ([Node], (Int) -> Node?) {
+    // What was put into slots lies on a page out of sight.
+    var apart: [Int: Node] = [:]; func slotted(_ i: Int) throws -> Node? { guard let c = slotWay(i) else { return nil }; if apart[c[0]] == nil { apart[c[0]] = try layer(c[0]) }; var n = apart[c[0]]; for k in c.dropFirst() { n = n?.children.first { $0.index == k } }; return n }
     var pages: [Int: Node] = [:]; let want = Dictionary(grouping: l.compactMap { i in climb(i).map { (i, $0) } }, by: { $0.1.page })
     for (p, m) in want { if let shown, self.pages.indices.contains(p), shown.index == self.pages[p] { pages[p] = shown; continue }
       let page = try emptyPage(p).0; page.children = try Set(m.compactMap { $0.1.chain.reversed().dropFirst().first }).sorted().map { try layer($0) }; pages[p] = page }
-    return (Array(pages.values), { i in guard let c = self.climb(i) else { return nil }; var n = pages[c.page]; for k in c.chain.reversed().dropFirst() { n = n?.children.first { $0.index == k } }; return n }) }
+    return (Array(pages.values), { i in guard let c = self.climb(i) else { return try? slotted(i) }; var n = pages[c.page]; for k in c.chain.reversed().dropFirst() { n = n?.children.first { $0.index == k } }; return n }) }
 
   public func isVariants(_ i: Int) -> Bool { kind(i) == "FRAME" && (try? isSet(i)) == true }
 
   // MARK: Uses
-  public func componentUses() -> ComponentUses {
-    let step = 4096, parts = (total() + step - 1) / step, gate = NSLock(); var out = ComponentUses(); let copy = (try? typeID("INSTANCE")) ?? -1
-    DispatchQueue.concurrentPerform(iterations: parts) { c in var n: [GUID: Int] = [:], names = Set<GUID>()
+  /// The layers from what was put into a slot down to `i`. nil if `i` is in no slot.
+  func slotWay(_ i: Int) -> [Int]? {
+    var c = [i], k = i; while let p = parent(k), c.count < 200 { if isGone(k) { return nil }; if kindNumber(p) == canvasKind { return kind(k) == "FRAME" && (try? fields("NodeChange", doc.bytes(k))["isSlotContent"]) == Data([1]) ? c.reversed() : nil }; c.append(p); k = p }; return nil }
+  private var canvasKind: Int { (try? typeID("CANVAS")) ?? -1 }
+  /// Whether a layer is on a page people see, or in a slot. `known` remembers the outermost layers met before.
+  private func isSeen(_ i: Int, _ known: inout [Int: Bool], _ canvas: Int) -> Bool {
+    var k = i, n = 0; while let p = parent(k), n < 200 { if kindNumber(p) == canvas { if pages.contains(p) { return true }; if let b = known[k] { return b }; let b = slotWay(k) != nil; known[k] = b; return b }; k = p; n += 1 }; return false }
+  /// Goes through the whole file. Each `turn` is a short piece of work, so that whoever needs the document in between gets it.
+  public func componentUses(turn: (() -> Void) -> Void = { $0() }) -> ComponentUses {
+    var out = ComponentUses(), from = 0, more = true
+    while more { turn { let to = min(total(), from + 32768); componentUses(from..<max(from, to), &out); more = to < total(); from = to } }; return out }
+  private func componentUses(_ all: Range<Int>, _ out: inout ComponentUses) {
+    guard !all.isEmpty else { return }; let step = 2048, parts = (all.count + step - 1) / step, gate = NSLock(), copy = (try? typeID("INSTANCE")) ?? -1, canvas = canvasKind; var sum = ComponentUses()
+    DispatchQueue.concurrentPerform(iterations: parts) { c in var n: [GUID: Int] = [:], names = Set<GUID>(), known: [Int: Bool] = [:], seen = true
       func look(_ r: inout Reader) throws { try each(.NodeChange, &r) { f, r in switch f {
-        case .symbolData: try each(.SymbolData, &r) { f, r in if f == .symbolID { n[try r.guid(), default: 0] += 1 } else if f == .symbolOverrides { for _ in 0..<(try r.varuint()) { try each(.NodeChange, &r) { f, r in if f == .overriddenSymbolID { names.insert(try r.guid()) } else if f == .componentPropAssignments { try given(&r) } } } } }
+        case .symbolData: try each(.SymbolData, &r) { f, r in if f == .symbolID { let g = try r.guid(); if seen { n[g, default: 0] += 1 } else { names.insert(g) } } else if f == .symbolOverrides { for _ in 0..<(try r.varuint()) { try each(.NodeChange, &r) { f, r in if f == .overriddenSymbolID { names.insert(try r.guid()) } else if f == .componentPropAssignments { try given(&r) } } } } }
         case .componentPropAssignments: try given(&r)
         case .overriddenSymbolID: names.insert(try r.guid())
         default: break } } }
       func given(_ r: inout Reader) throws { for _ in 0..<(try r.varuint()) { try each(.ComponentPropAssignment, &r) { f, r in if f == .varValue { try each(.VariableData, &r) { f, r in if f == .value { try each(.VariableAnyValue, &r) { f, r in if f == .symbolIdValue { try each(.SymbolId, &r) { f, r in if f == .guid { names.insert(try r.guid()) } } } } } } } } } }
-      for i in c * step..<min(total(), (c + 1) * step) where kindNumber(i) == copy && !isGone(i) {
+      for i in all.lowerBound + c * step..<min(all.upperBound, all.lowerBound + (c + 1) * step) where kindNumber(i) == copy && !isGone(i) { seen = isSeen(i, &known, canvas)
         if let d = doc.edits[i] { try? d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); try look(&r) } }
         else if inFile(i) { try? doc.message.withUnsafeBytes { raw in let at = doc.nodes[i]; var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: at.upperBound, pos: at.lowerBound); try look(&r) } } }
-      gate.lock(); out.direct.merge(n, uniquingKeysWith: +); out.named.formUnion(names); gate.unlock() }
-    return out }
+      gate.lock(); sum.direct.merge(n, uniquingKeysWith: +); sum.named.formUnion(names); gate.unlock() }
+    out.direct.merge(sum.direct, uniquingKeysWith: +); out.named.formUnion(sum.named) }
   private func parts(of i: Int) -> [Int] { kind(i) == "SYMBOL" ? [i] : inside(i).filter { kind($0) == "SYMBOL" } }
   /// Copies of a component, or of all variants of a set.
   public func copies(of i: Int, _ u: ComponentUses) -> Int { parts(of: i).reduce(0) { $0 + (u.direct[guid(of: $1)] ?? 0) } }
@@ -147,16 +160,19 @@ extension Scene {
   public func isUnused(_ i: Int, _ u: ComponentUses) -> Bool { copies(of: i, u) == 0 && !parts(of: i).contains { u.named.contains(guid(of: $0)) } }
   /// The copies themselves, as records.
   public func copyRecords(of i: Int) -> [Int] {
-    let want = Set(parts(of: i).map { guid(of: $0) }), copy = (try? typeID("INSTANCE")) ?? -1
-    return (0..<total()).filter { i in guard kindNumber(i) == copy, !isGone(i), climb(i) != nil, let p = try? load(i), let g = p.swapped ?? p.symbol else { return false }; return want.contains(g) } }
+    let want = Set(parts(of: i).map { guid(of: $0) }), copy = (try? typeID("INSTANCE")) ?? -1, canvas = canvasKind; var known: [Int: Bool] = [:]
+    return (0..<total()).filter { i in guard kindNumber(i) == copy, !isGone(i), isSeen(i, &known, canvas), let p = try? load(i), let g = p.swapped ?? p.symbol else { return false }; return want.contains(g) } }
 
   /// Shows another component wherever `old` is used. Variants are matched by their values. Changes in the copies carry over to layers of the same name.
   public func replaceUses(of old: Int, with new: Int, progress: (Int) -> Bool = { _ in true }) throws -> (step: Step, done: Int, left: Int) {
     struct Stopped: Error {}; let into = parts(of: new), grid = into.map { Dictionary(Self.variant(title($0)), uniquingKeysWith: { a, _ in a }) }; guard let first = into.first, !parts(of: old).contains(first) else { throw Refusal(message: "Choose another component") }
     func match(_ i: Int) -> Int { let v = Self.variant(title(i)); guard into.count > 1, !v.isEmpty else { return first }; let score = grid.map { g in v.filter { g[$0.0] == $0.1 }.count }; return into[score.firstIndex(of: score.max()!)!] }
-    let l = copyRecords(of: old); guard !l.isEmpty else { throw Refusal(message: "This component isn't used anywhere") }; var done = 0, left = 0, n = 0
+    let l = copyRecords(of: old); guard !l.isEmpty else { throw Refusal(message: "This component isn't used anywhere") }; var done = 0, left = 0, n = 0, filled = Set<GUID>()
     do { let s = try recorded { let (homes, find) = try reachable(l); defer { withExtendedLifetime(homes) {} }
         for i in l { n += 1; if n % 8 == 0, !progress(n) { throw Stopped() }; guard let k = find(i), let was = component(of: k) else { left += 1; continue }
-          do { _ = try swap(k, to: match(was)); done += 1 } catch is Refusal { left += 1 } } }
+          do { _ = try swap(k, to: match(was)); done += 1; if self.climb(i) == nil, let c = self.slotWay(i) { filled.insert(self.guid(of: c[0])) } } catch is Refusal { left += 1 } }
+        // Copies on the page in the window show what is in their slots.
+        func look(_ n: Node) throws { for k in n.children { if k.p.type == "INSTANCE" { if k.p.assigns?.values.contains(where: { $0.guid.map(filled.contains) == true }) == true, let r = self.recorder { self.note(k, r); self.hold(k, r); try self.renew(k) } } else if k.hasChildren { try look(k) } } }
+        if !filled.isEmpty, let shown = self.shown { try look(shown) } }
       return (s, done, left) } catch is Stopped { throw CancellationError() } }
 }

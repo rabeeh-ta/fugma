@@ -6,6 +6,12 @@ public struct StyleUses { var ids: [GUID: Int] = [:], keys: [String: Int] = [:]
 
 /// The order of styles, where they are used, and putting one in place of another everywhere.
 extension Scene {
+  /// Styles the way they are ordered in the file, folder by folder.
+  func inOrder(_ l: [Library.Style], _ k: StyleKind) -> [Library.Style] {
+    let all = sharedStyles(k); var at: [String: Int] = [:], home: [String: String] = [:], first: [String: Int] = [:]
+    for (i, s) in all.enumerated() where at[s.name] == nil { at[s.name] = i; home[s.name] = s.folder; if first[s.folder] == nil { first[s.folder] = i } }
+    func place(_ s: Library.Style) -> (Int, Int) { guard let i = at[s.name] else { return (.max, .max) }; return (first[home[s.name]!]!, i) }
+    return l.map { ($0, place($0)) }.sorted { $0.1 < $1.1 }.map(\.0) }
   /// Moves a style one place up or down among those of its folder.
   public func moveStyle(_ st: SharedStyle, by d: Int) throws -> Step {
     guard st.isOwn else { throw Refusal(message: "This style comes from another file and is changed there") }
@@ -31,17 +37,20 @@ extension Scene {
   /// The bytes by which layers point at a style.
   private func needle(_ s: SharedStyle) -> Data { s.key.map { encoded(text: $0) } ?? encoded(guid: s.id) }
 
-  /// Counts the uses of these styles. Goes through the whole file on several cores, away from the main thread.
-  public func styleUses(of l: [SharedStyle]) -> StyleUses {
-    let step = 2048, parts = (total() + step - 1) / step, gate = NSLock(), home = Set(l.map(\.node)), field = try? fieldID("StyleId", "guid"); var out = StyleUses(); let want = Set(Self.styleLinks.compactMap { try? fieldID("NodeChange", $0) }); guard !want.isEmpty, field != nil else { return out }
+  /// Counts the uses of these styles, on several cores and away from the main thread. Each `turn` is a short piece of the file, so that whoever needs the document in between gets it.
+  public func styleUses(of l: [SharedStyle], turn: (() -> Void) -> Void = { $0() }) -> StyleUses {
+    var out = StyleUses(), from = 0, more = true; let home = Set(l.map(\.node))
+    while more { turn { let to = min(total(), from + 4096); styleUses(from..<max(from, to), home, &out); more = to < total(); from = to } }; return out }
+  private func styleUses(_ all: Range<Int>, _ home: Set<Int>, _ sum: inout StyleUses) {
+    guard !all.isEmpty else { return }; let step = 256, parts = (all.count + step - 1) / step, gate = NSLock(); var out = StyleUses()
     DispatchQueue.concurrentPerform(iterations: parts) { c in var ids: [GUID: Int] = [:], keys: [String: Int] = [:]
-      for i in c * step..<min(total(), (c + 1) * step) where !isGone(i) && !home.contains(i) { autoreleasepool {
+      for i in all.lowerBound + c * step..<min(all.upperBound, all.lowerBound + (c + 1) * step) where !isGone(i) && !home.contains(i) { autoreleasepool {
         guard let d = record(plain: i), d.count > 24 else { return }
         _ = try? links(d) { _, x in let f = try self.fields("StyleId", x)
           if let g = try f["guid"].map({ try self.read($0) { try $0.guid() } }) { if g != Self.noStyle { ids[g, default: 0] += 1 } } else if let a = f["assetRef"], let k = try self.fields("AssetRef", a)["key"].map({ try self.read($0) { try $0.string() } }) { keys[k, default: 0] += 1 }
           return nil } } }
       gate.lock(); out.ids.merge(ids, uniquingKeysWith: +); out.keys.merge(keys, uniquingKeysWith: +); gate.unlock() }
-    return out }
+    sum.ids.merge(out.ids, uniquingKeysWith: +); sum.keys.merge(out.keys, uniquingKeysWith: +) }
   private func record(plain i: Int) -> Data? { doc.edits[i] ?? (inFile(i) ? doc.message.withUnsafeBytes { b in let r = doc.nodes[i]; return Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: b.baseAddress! + r.lowerBound), count: r.count, deallocator: .none) } : nil) }
 
   /// Whatever used `old` uses `new` from now on. The links change here; the looks follow the way they do after a style is edited.
@@ -49,7 +58,9 @@ extension Scene {
     guard old.kind == new.kind, old.id != new.id else { throw Refusal(message: "Choose another style of the same kind") }
     let from = try link(old), to = try link(new), mark = [needle(old)]; var n = 0
     let s = try step { s in
-      for i in 0..<total() where i != old.node && !isGone(i) && holds(i, mark) { let d = doc.bytes(i)
+      let step = 1024, all = total(), parts = (all + step - 1) / step; var found = [[Int]](repeating: [], count: parts)
+      found.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b; DispatchQueue.concurrentPerform(iterations: parts) { c in b[c] = (c * step..<min(all, (c + 1) * step)).filter { $0 != old.node && !isGone($0) && holds($0, mark) } } }
+      for i in found.joined() { let d = doc.bytes(i)
         let same: (Data) throws -> Bool = { x in if x == from { return true }; return try self.styleRecord(x) == old.node }
         guard let e = try links(d, { _, x in try same(x) ? to : nil }) else { continue }; note(i, s); doc.edits[i] = e; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; n += 1 }
       guard n > 0 else { return }

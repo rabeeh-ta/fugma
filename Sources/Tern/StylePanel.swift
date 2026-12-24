@@ -9,7 +9,8 @@ final class StyleDesk {
   /// The lists as last read, so a list is there at once when it opens.
   var lists: [StyleKind: [SharedStyle]] = [:], ready = false
   /// The style whose settings are open in the panel, and the colour chosen along its gradient.
-  var open: (id: GUID, slot: StyleSlot)?, stop = 0, seen = CGRect.null; private weak var session: Session?
+  /// `alone` when the open style was opened from the list of styles, and not from a layer that uses it.
+  var open: (id: GUID, slot: StyleSlot)?, alone = false, stop = 0, seen = CGRect.null; private weak var session: Session?
   /// The longest turn and how long the last change took to reach everything, for the test driver.
   var worst = 0.0, took = 0.0, turns = 0
   private init(_ g: Engine, _ e: Editor) { engine = g; editor = e; g.sync { g.scene.onStyleWork { [weak self] in self?.wake() } } }
@@ -57,7 +58,7 @@ final class StylePanel: NSStackView {
 
   init?(_ e: Editor, _ l: [Node]) {
     guard !l.isEmpty, let d = StyleDesk.of(e) else { return nil }
-    editor = e; nodes = l; desk = d; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+    d.alone = false; editor = e; nodes = l; desk = d; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
     if d.ready { look(); build() } else { build(); d.read { [weak self] in guard let self, superview != nil else { return }; look(); build() } }
   }
   /// The settings of one style by itself.

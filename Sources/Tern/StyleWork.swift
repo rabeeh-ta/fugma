@@ -20,14 +20,14 @@ extension Editor {
   /// Goes through the file beside the window.
   private func countStyle(_ t: SharedStyle) {
     guard let g = engine, let s = browser.session else { return }
-    s.queue.async { let n = g.shared { _ in g.scene.styleUses(of: [t]).count(t) }; DispatchQueue.main.async { [weak self] in guard let self, engine === g, let root else { return }; Toast.show(n == 0 ? "Nothing uses “\(t.title)”" : "“\(t.title)” is used in \(n.formatted()) \(n == 1 ? "place" : "places")", .info, in: root) } } }
+    s.queue.async { let n = g.scene.styleUses(of: [t]) { f in g.shared { _ in f() } }.count(t); DispatchQueue.main.async { [weak self] in guard let self, engine === g, let root else { return }; Toast.show(n == 0 ? "Nothing uses “\(t.title)”" : "“\(t.title)” is used in \(n.formatted()) \(n == 1 ? "place" : "places")", .info, in: root) } } }
   func replaceStyle(_ t: SharedStyle, with n: SharedStyle) {
     guard let g = engine, let root else { return }; endTrial(); StyleDesk.of(self)?.ready(self)
     do { let r = try g.sync { try g.scene.replaceStyle(t, with: n) }; remember(r.step, "Replace Style"); agents.edits.forget(); land(r.step); Toast.show("“\(n.title)” is used in \(r.count.formatted()) \(r.count == 1 ? "layer" : "layers") now", .done, in: root) } catch { say(error as? Refusal ?? Refusal("This style couldn't be replaced")) } }
   /// Shows the settings of a style in the panel on the right, with nothing selected.
-  func edit(style t: SharedStyle, _ slot: StyleSlot) { guard let d = StyleDesk.of(self) else { return }; handover.mode.index == 0 ? () : handover.choose(0); d.open = (t.id, slot); d.stop = 0; canvas.select([]); fill(nil) }
+  func edit(style t: SharedStyle, _ slot: StyleSlot) { guard let d = StyleDesk.of(self) else { return }; handover.mode.index == 0 ? () : handover.choose(0); canvas.select([]); d.open = (t.id, slot); d.stop = 0; d.alone = true; fill(nil) }
   /// Called when nothing is selected: the style that is open, if one is.
   func loneStyle() {
-    guard let d = StyleDesk.of(self), let o = d.open, let g = engine, let t = g.sync({ g.scene.sharedStyles(o.slot.kind).first { $0.id == o.id } }) else { return }
+    guard let d = StyleDesk.of(self), d.alone, let o = d.open, let g = engine, let t = g.sync({ g.scene.sharedStyles(o.slot.kind).first { $0.id == o.id } }) else { return }
     extra.arrangedSubviews.forEach { $0.removeFromSuperview() }; let p = StylePanel(self, only: t, o.slot, d); extra.isHidden = false; extra.superview?.isHidden = false; extra.addArrangedSubview(p); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
 }

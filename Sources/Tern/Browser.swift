@@ -288,7 +288,7 @@ final class Browser: NSObject {
     let (f, prep) = fileSearch(s, g)
     s.queue.async { prep(); let c = g.sync { g.scene.heads }.isEmpty ? [] : g.scene.components(f)
       DispatchQueue.main.async { [weak self] in d.components = c; d.named = true; if self?.library.data === d { self?.library.show() } }     // no need to wait for the styles
-      let u = g.shared { _ in g.scene.componentUses() }, n = Dictionary(c.map { ($0.node, g.scene.copies(of: $0.node, u)) }, uniquingKeysWith: { a, _ in a }).filter { $0.value > 0 }, no = Set(c.map(\.node).filter { g.scene.isUnused($0, u) }); DispatchQueue.main.async { [weak self] in d.uses = u; d.counts = n; d.unused = no; if self?.library.data === d { self?.library.show() } }
+      let u = g.scene.componentUses { f in g.shared { _ in f() } }; var n: [Int: Int] = [:], no = Set<Int>(); for k in stride(from: 0, to: c.count, by: 1000) { g.shared { _ in for x in c[k..<min(c.count, k + 1000)] { let v = g.scene.copies(of: x.node, u); if v > 0 { n[x.node] = v } else if g.scene.isUnused(x.node, u) { no.insert(x.node) } } } }; let (counts, spare) = (n, no); DispatchQueue.main.async { [weak self] in d.uses = u; d.counts = counts; d.unused = spare; if self?.library.data === d { self?.library.show() } }
       g.run(urgent: true, keep: true) { let l = g.scene.library(); DispatchQueue.main.async { [weak self] in d.library = l; d.ready = true; if self?.library.data === d { self?.library.show() } } } }
   }
 
