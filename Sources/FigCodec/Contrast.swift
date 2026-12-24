@@ -41,12 +41,13 @@ extension Painter {
     data.withUnsafeBytes { p in for y in 0..<im.height { for x in 0..<im.width { let i = y * im.bytesPerRow + x * 4; tones[Int(p[i + 2]) << 16 | Int(p[i + 1]) << 8 | Int(p[i]), default: 0] += 1; n1 += 1 } } }
     var worst = 22.0, best = 0.0
     for l in inks {
+      // As the screen and the colour's code have it, in whole steps, or this and the colour window would disagree at the border.
       // Of a gradient, each of its colours.
       let kinds = l.contains { $0.type != 0 } ? l.last!.type == 0 ? [l] : l.last!.stops.map { s in var p = Paint(); p.color = s.0; p.opacity = l.last!.opacity * s.0[3]; return [p] } : [l]
       for paints in kinds {
         var all: [(Double, Int)] = tones.map { t, count in
           let under = [Double(t >> 16) / 255, Double(t >> 8 & 255) / 255, Double(t & 255) / 255]; var c = under
-          for p in paints where p.type == 0 { let a = Double(p.opacity); c = (0..<3).map { c[$0] * (1 - a) + Double(p.color[$0]) * a } }
+          for p in paints where p.type == 0 { let a = Double(p.opacity); c = (0..<3).map { c[$0] * (1 - a) + (Double(p.color[$0]) * 255).rounded() / 255 * a } }
           return (Contrast.between((0..<3).map { under[$0] * (1 - fade) + c[$0] * fade }, under), count) }
         all.sort { $0.0 < $1.0 }
         // A few stray pixels at an edge don't count.
