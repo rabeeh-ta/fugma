@@ -182,8 +182,17 @@ extension Scene {
       for d in list { if let g = d.def { defs.insert(g)
           if d.path.isEmpty { try assign(host, g, nil) } else { try relist(host.index) { a, _ in for e in a where e.path == d.path { if let x = try fields("NodeChange", e.data)["componentPropAssignments"] { try set(&a, d.path, ["componentPropAssignments": try replacing(x, g, with: nil)]); break } } } }; continue }
         let shape = d.what == "Corners" || d.what == "Stroke"; if d.what.hasPrefix("Text") { texts.insert(d.path) }
-        try relist(host.index) { a, b in try set(&a, d.path, Dictionary(uniqueKeysWithValues: d.fields.map { ($0, nil as Data?) })); if shape { try set(&b, d.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } } }
-      if let m = component(of: host) { try become(host.index, dressed(own(host.index), as: m)) }
+        // A variable tied here goes too, and the component's own tie is back.
+        let codes = d.fields.reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? []) }; var ties: [String: Data?] = [:]
+        if !codes.isEmpty, let e = try overrides(own(host.index)).first(where: { $0.path == d.path }) {
+          let from = component(of: n).flatMap { c in !n.insideInstance && (try? selves(c).contains(d.path)) == true ? c : nil } ?? (d.path == base ? n : below(n).first { ((try? spot($0))?.path ?? []) == d.path })?.index
+          ties = try untied(fields("NodeChange", e.data), codes, as: from.map { try own($0) } ?? [:]) }
+        try relist(host.index) { a, b in try set(&a, d.path, Dictionary(uniqueKeysWithValues: d.fields.map { ($0, nil as Data?) }).merging(ties) { $1 }); if shape { try set(&b, d.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } } }
+      if let m = component(of: host) {
+        // The record repeats what the copy looked like. Where the component says nothing, that would stay.
+        var f = try own(host.index); let names = try selves(m)
+        for d in list where names.contains(d.path) { for k in d.fields where !Self.placed.contains(k) { f[k] = nil }; if d.what == "Corners" || d.what == "Stroke" { f["fillGeometry"] = nil; f["strokeGeometry"] = nil } }
+        try become(host.index, dressed(f, as: m)) }
       try renew(host); if n.insideInstance, n.top !== host.top { return }
       for t in (n.p.type == "TEXT" ? (defs.isEmpty ? [n] : below(n.nearest ?? n)) : below(n)) where t.p.type == "TEXT" { guard let at = try? spot(t), texts.contains(at.path) || linked(t, "TEXT_DATA").map(defs.contains) == true else { continue }
         if try !relay(t) { try relist(host.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } } }

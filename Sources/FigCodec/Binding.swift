@@ -71,6 +71,14 @@ extension Scene {
     let now = out[m].flatMap { $0 } ?? f[m] ?? Data([0]); var l = try items("VariableDataMapEntry", fields("VariableDataMap", now)["entries"])
     for c in codes.sorted() { l.append(try rewrite("VariableDataMapEntry", Data([0]), ["variableField": encoded(c), "variableData": to])) }
     out[m] = try rewrite("VariableDataMap", now, ["entries": encoded(list: l)]); return out }
+  /// What a copy says about variables once it says nothing of its own about these numbers any more. `base` is the layer it copies.
+  func untied(_ f: [String: Data], _ codes: Set<Int>, as base: [String: Data]) throws -> [String: Data?] {
+    var out: [String: Data?] = [:]
+    for m in Self.maps { guard let d = f[m] else { continue }
+      let gone = Set(try leads(d).filter { codes.contains($0.field) }.map(\.raw)), theirs = try base[m].map { try items("VariableDataMapEntry", fields("VariableDataMap", $0)["entries"]) } ?? []
+      let l = try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).filter { !gone.contains($0) } + leads(base[m]).filter { codes.contains($0.field) }.map(\.raw)
+      out[m] = .some(l.isEmpty || Set(l) == Set(theirs) ? nil : try rewrite("VariableDataMap", d, ["entries": encoded(list: l)])) }
+    return out }
   private func link(_ n: Node, _ codes: Set<Int>, _ to: Data?) throws {
     if n.insideInstance { let ch = try relink(merged(n, drawn: false), codes, to, spelled: true); if !ch.isEmpty { try put(n, ch) }; return }
     let f = try own(n.index); guard let s = component(of: n) else { let ch = try relink(f, codes, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) }; return }
