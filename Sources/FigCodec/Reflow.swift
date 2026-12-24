@@ -32,7 +32,7 @@ final class Reflow {
     for (id, m) in texts where renewed.contains(id) { if let m, let n = l.lazy.flatMap(\.children).first(where: { ObjectIdentifier($0) == id }), n.parent.map({ !orderly($0) }) ?? true { scene.note(n, step); try scene.write(n, m) } }
     for n in l where !n.insideInstance { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) } }
     while let i = todo.indices.max(by: { todo[$0].deep < todo[$1].deep }) {
-      let n = todo.remove(at: i).node, z = n.p.size ?? .zero; solver.touched.insert(ObjectIdentifier(n))
+      let n = todo.remove(at: i).node, z = n.p.size ?? .zero; if n.isGrid { try scene.seatGrid(n, step) }; solver.touched.insert(ObjectIdentifier(n))
       let a = solver.solve(n, n.isGroup || n.hugs(0) ? nil : z.width, n.isGroup || n.hugs(1) ? nil : z.height)
       let same = abs(a.size.width - z.width) <= Self.slack && abs(a.size.height - z.height) <= Self.slack && a.shift == .zero
       // Its own size is as before, or nobody around it minds: this is as far as the change reaches.

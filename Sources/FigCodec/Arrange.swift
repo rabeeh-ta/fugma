@@ -180,21 +180,23 @@ extension Scene {
 
   func matrix(_ t: CGAffineTransform) -> Data { var w = Writer(); for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }; return w.d }
   /// Whether the layers around this one, or in it, may have to move.
-  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side): return true; case .look: return false; case .line(.ends): return true; case .line: return false; case .shape(.maskKind): return false; default: return true } }
+  private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side), .look(.sides): return true; case .look: return false; case .line(.ends): return true; case .line: return false; case .shape(.maskKind): return false; default: return true } }
   private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
       if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in a component copy can't be changed yet"); case .flow: throw Refusal.instance; case .shape: throw Refusal(message: "Shapes in a component copy can't be changed yet"); case .rename: throw Refusal(message: "Layers in a component copy keep the component's names"); default: break } }; continue }
-      for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e { try mayFlow(n, c) } }
+      var turned = false      // what follows a new direction speaks of the frame as it is by then
+      for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e, !turned { try mayFlow(n, c); switch c { case .direction, .start, .grid: turned = true; default: break } } }
     }
     return try step { s in
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } }, s); let flow = s.flow!
-      for (n, edits) in list { note(n, s); for e in edits {
+      for (n, edits) in list { note(n, s); for e in edits { let was = n.p.size ?? .zero
         switch e {
-        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
+        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren, n.p.type != "SECTION" { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
         case .flow(let c): try flowEdit(n, c, s, flow)
-        default: try edit(n, e) } } }
+        default: try edit(n, e) }
+        try loosen(n, e, from: was) } }
       let around = list.filter { !$0.node.insideInstance && ($0.edits.contains(where: matters) || $0.node.parent?.isCombined == true) }
       try refit(around.compactMap(\.node.parent) + around.map(\.node).filter { $0.arranges || $0.isCombined }, s)
     }
@@ -302,9 +304,9 @@ extension Scene {
         var g = Writer(); g.uint(Int(h.guid >> 32)); g.uint(Int(h.guid & 0xffffffff))
         // A copy with the same override key would answer to changes meant for the original.
         var ch: [String: Data?] = ["guid": g.d, "parentIndex": parentField(h.parent, h.order), "overrideKey": nil as Data?]
-        if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(nil as Data?) }
         let src = given?[i]?.0 ?? doc.bytes(i)
-        if top { ch["transform"] = .some(matrix(t(try transform(src)))) }
+        if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(try unowned(fields("NodeChange", src)["parameterConsumptionMap"])) }
+        if top { ch["transform"] = .some(matrix(t(try transform(src)))); if p.isGrid { for f in ["gridRowAnchor", "gridColumnAnchor"] { ch[f] = .some(nil as Data?) } } }
         added.append(insert(try rewrite("NodeChange", src, ch), h, s)); if top { tops.append(added.last!) }
       }
     }
@@ -378,10 +380,11 @@ extension Scene {
     unlist(l.map(\.index))
     for (k, n) in l.enumerated() {
       var ch: [String: Data?] = ["parentIndex": parentField(home, keys[k])]
+      if places[k] != nil, n.p.flow?.grid != nil { for f in Self.cellFields { ch[f] = .some(nil as Data?) }; n.p.flow = n.p.flow.map { let f = $0.copy(); f.grid = f.grid?.tracks; return f } }
       if let t = places[k] { ch["transform"] = .some(matrix(t)); if n.p.absolute == true, !parent.arranges { ch["stackPositioning"] = .some(nil as Data?) } }
       try patch(n.index, ch); if let t = places[k] { n.p.transform = t; if !parent.arranges { n.p.absolute = nil } }
       setHeadParent(n.index, home); setHeadOrder(n.index, keys[k])
-      if leaves[k] { for i in family(n.index) { note(i, s); try patch(i, ["componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?, "overrideKey": nil as Data?]) } }
+      if leaves[k] { for i in family(n.index) { note(i, s); try patch(i, ["componentPropRefs": nil as Data?, "parameterConsumptionMap": unowned(own(i)["parameterConsumptionMap"]), "overrideKey": nil as Data?]) } }
     }
     enlist(l.map(\.index))
     for q in unique(was.compactMap { $0 }) where q !== parent { q.children = q.children.filter { !mine.contains($0.index) } }

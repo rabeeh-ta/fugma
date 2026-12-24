@@ -96,7 +96,7 @@ final class Surface: NSView {
 /// One line of a dropdown, split button or context menu.
 struct MenuEntry {
   enum Kind { case item, separator, header }
-  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, run: () -> Void = {}
+  var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, run: () -> Void = {}
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
     self.title = title; self.icon = icon; self.shortcut = shortcut; self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
   private init(kind: Kind, _ title: String) { self.kind = kind; self.title = title }
@@ -171,7 +171,7 @@ final class MenuRows: NSView {
   override var acceptsFirstResponder: Bool { true }
   private func measure() {
     var y: CGFloat = 5; tops = entries.map { let t = y; y += $0.height; return t }; total = (entries.isEmpty ? 31 : y) + 5
-    iconed = entries.contains { $0.icon != nil }; marked = entries.contains { $0.checked }
+    iconed = entries.contains { $0.icon != nil || $0.swatch != nil }; marked = entries.contains { $0.checked }
     // Width from character counts first, so a very long list only measures its longest titles.
     let long = entries.sorted { $0.title.count + $0.shortcut.count > $1.title.count + $1.shortcut.count }.prefix(12)
     wanted = ceil(long.map { NSAttributedString(string: $0.title, attributes: [.font: NSFont.systemFont(ofSize: 12)]).size().width + ($0.shortcut.isEmpty ? 0 : 24 + NSAttributedString(string: $0.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11)]).size().width) }.max() ?? 0) + lead + 24
@@ -190,7 +190,7 @@ final class MenuRows: NSView {
       if i == hot { UI.tint.setFill(); NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5).fill() }
       let ink = !e.enabled ? UI.faint : e.destructive ? UI.danger : UI.ink; var x: CGFloat = 14
       if marked { if e.checked { UI.symbol("checkmark", 10, UI.accent)?.paint(in: NSRect(x: 11, y: q.minY, width: 14, height: q.height)) }; x += 18 }
-      if iconed { if let n = e.icon { UI.symbol(n, 12, !e.enabled || e.destructive ? ink : UI.dim)?.paint(in: NSRect(x: x - 2, y: q.minY, width: 18, height: q.height)) }; x += 22 }
+      if iconed { if let n = e.icon { UI.symbol(n, 12, !e.enabled || e.destructive ? ink : UI.dim)?.paint(in: NSRect(x: x - 2, y: q.minY, width: 18, height: q.height)) } else if let c = e.swatch { let b = NSRect(x: x, y: q.midY - 7, width: 14, height: 14), o = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5); Checker.draw(under: c, o, b); c.setFill(); o.fill(); UI.lineHover.setStroke(); o.stroke() }; x += 22 }
       var right = bounds.width - 14
       if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: e.enabled ? UI.dim : UI.faint]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
       NSAttributedString(string: e.title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: e.checked ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5.5, width: max(0, right - x), height: 16))

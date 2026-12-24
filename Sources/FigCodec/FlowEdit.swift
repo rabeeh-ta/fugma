@@ -10,6 +10,12 @@ public enum FlowChange {
   /// Turns auto layout on, with the direction and distances the layers already have.
   case start
   case gap(CGFloat), crossGap(CGFloat), wrap(Bool), between(Bool)
+  /// Whether borders take room, so that the layers start inside them. Whether the first layer lies on top of the next ones.
+  case borders(Bool), reversed(Bool)
+  /// Turns a frame into rows and columns, and changes how many there are. One row or column by its place: how it gets its size, and how much.
+  case grid, columns(Int), rows(Int), track(row: Bool, Int, Lattice.Kind, CGFloat), gridGap(row: CGFloat?, column: CGFloat?)
+  /// How many rows and columns a layer in a grid takes, and where in its cell it sits: 0 start, 1 middle, 2 end.
+  case span(rows: Int?, columns: Int?), cellSide(across: Int?, down: Int?)
   /// left, top, right, bottom. nil keeps a side as it is.
   case pads([CGFloat?])
   /// 0 start, 1 middle, 2 end, along the layers and across them. nil keeps it.
@@ -27,8 +33,8 @@ extension Node {
   public func sizing(_ d: Int) -> Sizing { hugs(d) ? .hug : fills(d) ? .fill : .fixed }
   /// The ways a layer can get its width (0) or height (1).
   public func sizings(_ d: Int) -> [Sizing] {
-    var o: [Sizing] = [.fixed]; if p.type == "TEXT" || p.type != "INSTANCE" && (p.stack == 1 || p.stack == 2) || hugs(d) { o.append(.hug) }
-    if let m = parent?.p.stack, m == 1 || m == 2, p.absolute != true { o.append(.fill) }; return o }
+    var o: [Sizing] = [.fixed]; if p.type == "TEXT" || p.type != "INSTANCE" && lane != nil || hugs(d) { o.append(.hug) }
+    if parent?.lane != nil, p.absolute != true { o.append(.fill) }; return o }
   /// left, top, right, bottom
   public var pads: [CGFloat] { p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0] }
   public var spreads: Bool { [3, 4].contains(p.flow?.alignMain ?? 0) }
@@ -46,7 +52,10 @@ extension Scene {
     switch c {
     case .size, .absolute: if let o = obstacle(n) { throw o }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
     case .hold, .limits: break
-    case .direction, .start: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack == 3 { throw Refusal(message: "Auto layout works on frames") }
+    case .direction, .start, .grid: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack ?? 0 > 3 { throw Refusal(message: "Auto layout works on frames") }
+    case .span, .cellSide: if let o = obstacle(n) { throw o }; guard seated(n), n.parent?.isGrid == true else { throw Refusal(message: "This layer doesn't stand in a grid") }
+    case .columns, .rows, .track, .gridGap: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.isGrid else { throw Refusal(message: "This frame has no rows and columns") }
+    case .pads where n.isGrid, .borders where n.isGrid, .reversed where n.isGrid: if n.p.type == "INSTANCE" { throw Refusal.instance }
     default: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal(message: "This frame has no auto layout") } }
   }
   /// Writes the fields of one change and reads the layer's values back.
@@ -58,15 +67,18 @@ extension Scene {
     var ch: [String: Data?] = [:]
     switch c {
     case .direction(let m):
-      if m == 0 { for k in ["stackMode", "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimarySizing", "stackCounterSizing", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackWrap", "stackCounterSpacing", "stackCounterAlignContent", "stackLayoutVersion", "stackReverseZIndex", "bordersTakeSpace"] { ch[k] = .some(nil) } }
+      if m == 0 { for k in ["stackMode", "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimarySizing", "stackCounterSizing", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackWrap", "stackCounterSpacing", "stackCounterAlignContent", "stackLayoutVersion", "stackReverseZIndex", "bordersTakeSpace"] + (n.isGrid ? Self.gridFields : []) { ch[k] = .some(nil) } }
       else {
         ch["stackMode"] = try code("StackMode", m == 1 ? "HORIZONTAL" : "VERTICAL")
         if n.p.stack != nil, n.p.stack != 0 { ch.merge(try own([n.hugs(0), n.hugs(1)], m, n)) { $1 } } else { var w = Writer(); w.uint(1); ch["stackLayoutVersion"] = w.d }
+        if n.isGrid { for k in Self.gridFields { ch[k] = .some(nil) }; ch["stackSpacing"] = number(m == 1 ? n.gridGaps.column : n.gridGaps.row) }
         if m == 2 { ch["stackWrap"] = .some(nil) } }
     case .gap(let v): ch["stackSpacing"] = number(v)
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
     case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
     case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : nil as Data?
+    case .borders(let on): ch["bordersTakeSpace"] = Data([on ? 1 : 0])
+    case .reversed(let on): ch["stackReverseZIndex"] = .some(on ? Data([1]) : nil)
     case .pads(let v): for (k, x) in zip(["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"], v) { if let x { ch[k] = number(max(0, x)) } }
     case .align(let a, let b): let names = ["MIN", "CENTER", "MAX", "BASELINE"]
       if let a { ch["stackPrimaryAlignItems"] = a == 0 ? nil as Data? : try code("StackJustify", names[a]) }; if let b { ch["stackCounterAlignItems"] = b == 0 ? nil as Data? : try code("StackAlign", names[b]) }
@@ -77,7 +89,7 @@ extension Scene {
       func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
         if z.width == none, z.height == none { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
       if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
-    case .size, .start: return }
+    case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide: return }
     try write(flow: ch, n)
   }
   /// Fields that say which sides a frame works out from its contents. The usual choices are left out of the file, except in copies, which would take the component's.
@@ -87,8 +99,8 @@ extension Scene {
   /// Gives a side of a layer a new way to get its size.
   private func size(_ n: Node, _ d: Int, _ how: Sizing, _ s: Step, _ flow: Reflow) throws {
     note(n, s); var ch: [String: Data?] = [:]
-    if let m = n.p.stack, m == 1 || m == 2 { var h = [n.hugs(0), n.hugs(1)]; if h[d] != (how == .hug) { h[d] = how == .hug; ch = try own(h, m, n); flow.look(n) } }
-    if let q = n.parent, let m = q.p.stack, m == 1 || m == 2 {
+    if let m = n.lane { var h = [n.hugs(0), n.hugs(1)]; if h[d] != (how == .hug) { h[d] = how == .hug; ch = try own(h, m, n); flow.look(n) } }
+    if let q = n.parent, let m = q.lane {
       if d == m - 1 { ch["stackChildPrimaryGrow"] = how == .fill ? number(1) : nil as Data? } else { ch["stackChildAlignSelf"] = how == .fill ? try code("StackCounterAlign", "STRETCH") : nil as Data? }
       // A layer can't fill a frame that is as large as its layers, so the frame keeps the size it has now.
       if how == .fill, q.hugs(d) { try size(q, d, .fixed, s, flow) } }
@@ -107,10 +119,14 @@ extension Scene {
     case .direction(let m):
       if m > 0, !n.arranges { try start(n, m, s, flow); return }
       // Layers that filled the width still do.
-      if m > 0, m != n.p.stack { for k in n.children { let a = (k.p.flow?.grow ?? 0) > 0, b = k.p.flow?.alignSelf == 3; guard a != b else { continue }; note(k, s)
+      if n.isGrid { for k in n.children where k.p.flow?.grid != nil { note(k, s); try write(flow: Dictionary(uniqueKeysWithValues: Self.cellFields.map { ($0, nil as Data?) }), k) } }
+      if m > 0, m != n.lane { for k in n.children { let a = (k.p.flow?.grow ?? 0) > 0, b = k.p.flow?.alignSelf == 3; guard a != b else { continue }; note(k, s)
         try write(flow: ["stackChildPrimaryGrow": b ? number(1) : nil as Data?, "stackChildAlignSelf": a ? try code("StackCounterAlign", "STRETCH") : nil as Data?], k) } }
       try setFlow(n, c); if m > 0 { flow.insist(n) }
     case .hold, .limits, .absolute: try setFlow(n, c)
+    case .grid: guard !n.isGrid else { return }; if n.isGroup { note(n, s) }; try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
+    case .columns, .rows, .track, .gridGap: try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
+    case .span, .cellSide: try setGrid(n, c, s); if let q = n.parent { try seatGrid(q, s); flow.insist(q) }
     default: try setFlow(n, c); flow.insist(n) }
   }
 
@@ -153,6 +169,7 @@ extension Scene {
 extension Scene {
   /// The place among a frame's layers nearest to a point on the page, and the line that shows it.
   public func spot(in p: Node, at page: CGPoint, moving: [Node]) -> (index: Int, line: (CGPoint, CGPoint))? {
+    if p.isGrid { return cell(in: p, at: page) }
     guard let m = p.p.stack, m == 1 || m == 2, let z = p.p.size else { return nil }
     let up = p.toPage; guard abs(up.a * up.d - up.b * up.c) > 1e-9 else { return nil }
     let across = m == 1, q = page.applying(up.inverted()), pad = p.pads, gap = min(max(p.p.gap ?? 0, 0), 40)
@@ -170,6 +187,7 @@ extension Scene {
   public func drop(_ nodes: [Node], into p: Node, at: Int, by d: CGPoint, copy: Bool) throws -> (Step, [Node]) {
     var l = tops(nodes); let from = l.map(\.pageFrame.origin)   // a copy takes a slot of its own first, so its place is counted from the original
     let s = try recorded {
+      if p.isGrid { if copy { l = try duplicate(l, by: .zero).1 }; if l.contains(where: { $0.parent !== p }) { _ = try move(l, into: p, at: p.children.count) }; _ = try step { s in watch([p], s); try place(l, in: p, from: at, s); try refit([p], s) }; return }
       var at = at
       if copy { let before = p.children.prefix(at).map(\.index); l = try duplicate(l, by: .zero).1; at = before.last.flatMap { b in p.children.firstIndex { $0.index == b } }.map { $0 + 1 } ?? 0 }
       _ = try move(l, into: p, at: at)

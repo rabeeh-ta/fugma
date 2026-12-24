@@ -245,6 +245,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     endTrial()
     guard engine != nil else { return }
     if type == "TEXT" { newText(f, parent); return }
+    if type == "SECTION" { drawSection(f, parent); return }
     if type == "STAR" || type == "REGULAR_POLYGON" { drawPoints(type == "STAR", f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
     act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: name, in: parent, frame: r) }; return (s, [n]) }; tool()
@@ -258,7 +259,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
     if points?.key(e) == true || browser.key(e) || extras.key(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
-    if !cmd, !alt, shift, c == "l" || c == "p" { tool(shape: c == "l" ? "ARROW" : "PENCIL"); return true }
+    if !cmd, !alt, shift, !e.modifierFlags.contains(.control), let t = ["l": "ARROW", "p": "PENCIL", "s": "SECTION"][c] { tool(shape: t); return true }
     if !cmd, !alt, !shift, let t = ["l": "LINE", "f": "FRAME", "r": "ROUNDED_RECTANGLE", "o": "ELLIPSE", "t": "TEXT", "p": "PEN"][c] { tool(shape: t); return true }
     if alt, !cmd, !shift {
       let ctrl = e.modifierFlags.contains(.control)
@@ -296,7 +297,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Export…", #selector(exportLayers), "s", [.command, .shift]); m.addItem(.separator())
     item("Bring to Front", #selector(toFront), "]", [.command, .option], on: own); item("Send to Back", #selector(toBack), "[", [.command, .option], on: own); m.addItem(.separator())
     item(n.p.visible == false ? "Show" : "Hide", #selector(toggleShown)); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own); componentMenu(n) { item($0, $1, $2, $3, on: $4) }
-    m.addItem(.separator()); item("Group", #selector(groupLayers), "g", on: own); item("Frame Selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Auto Layout", #selector(autoLayout), "a", [.command, .option], on: own); item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift], on: own && picked.contains { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }); shapeMenu(n) { item($0, $1, $2, $3, on: $4) }
+    m.addItem(.separator()); item("Group", #selector(groupLayers), "g", on: own); item("Frame Selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Auto Layout", #selector(autoLayout), "a", [.command, .option], on: own); if own, ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") { item("Wrap in Section", #selector(wrapInSection)); item("Mark as Ready to Build", #selector(markReady)) }; item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift], on: own && picked.contains { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }); shapeMenu(n) { item($0, $1, $2, $3, on: $4) }
     m.addItem(.separator()); item("Zoom to Layer", #selector(zoomToSelection), "2", .shift); return m
   }
   func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }
@@ -437,7 +438,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard let n else { work.keep([]); showKnobs(); showSizes(); return }
     work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); return }
-    panel { [self] in details(n); copyPanel(n); makingPanel(n); extras.panel(n); modes.fill([n]); showKnobs() }; aligns.isHidden = !canAlign(n)
+    panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); showKnobs() }; aligns.isHidden = !canAlign(n)
     kind.stringValue = n.isGroup ? "Group" : ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Component copy", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Combined shape"][n.p.type ?? ""] ?? "Layer"
     let ok = !n.insideInstance, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
@@ -465,15 +466,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       return ValueRow(names[p.type] ?? "Other", hexes.isEmpty ? (pct.isEmpty ? "100%" : pct) : hexes.joined(separator: " → ")) }
     if showText(n) {} else if let f = n.p.font, n.p.type == "TEXT" { add("Text", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
     scaler.show(); showFlow(n); showVector(n); showShape([n]); showStyles([n])
-    let canEdit = n.p.type != "SECTION"
+    let plain = n.p.type == "SECTION", canEdit = true
     func paints(_ title: String, _ list: PaintList, _ ps: [Paint], _ more: [NSView]) {
       if !canEdit { add(title, ps.reversed().map(paint) + (ps.isEmpty ? [] : more)); return }
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
       let g = Group(title, ps.enumerated().reversed().map { paintRow(n, list, $0, $1, paint($1)) } + (ps.isEmpty ? [] : more), accessory: plus); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], []) }
-    let width = canEdit && (n.isBox || n.p.type == "LINE" || n.isShape) ? widthRows([n]) : [ValueRow("Width", num(n.p.strokeWeight ?? 1))]
-    paints("Stroke", .strokes, n.p.strokes ?? [], width + (canEdit && n.p.type == "LINE" ? lineRows(n) : canEdit ? borderRows(n) : []) + (canEdit ? strokeRows([n]) : []))
-    if canEdit { effects([n]); return }
+    let width = n.isBox || n.p.type == "LINE" || n.isShape ? widthRows([n]) : [ValueRow("Width", num(n.p.strokeWeight ?? 1))]
+    paints("Stroke", .strokes, n.p.strokes ?? [], width + (plain ? [] : (n.p.type == "LINE" ? lineRows(n) : borderRows(n)) + strokeRows([n])))
+    if !plain { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
   }
@@ -519,8 +520,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       c.preview = { [weak self] x in if let q = x.usingColorSpace(.sRGB) { self?.tryOut(n, [.paint(list, .color(i, [q.redComponent, q.greenComponent, q.blueComponent])), .paint(list, .opacity(i, q.alphaComponent))]) } }
       c.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .paint(list, .opacity(i, CGFloat(v) / 100))) } }; main = c }
     main.setContentHuggingPriority(.init(1), for: .horizontal)
-    var kind: Button!; kind = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Colour, gradient or picture") { [weak self] in MenuList.show(self?.kindMenu(n, list, i, p.type) ?? [], from: kind.bounds, in: kind) }
-    kind.widthAnchor.constraint(equalToConstant: 16).isActive = true; if p.type == 0 { for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 23).isActive = true } }; let row = NSStackView(views: p.type == 0 ? [main, kind, see, gone] : [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(p.type == 0 ? 2 : 6, after: main); return row
+    var kind: Button!; kind = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Colour, gradient or picture") { [weak self] in guard let self, let g = engine else { return }; let more = p.type == 0 && g.sync { g.scene.modes.any } ? [MenuEntry.separator, MenuEntry("Use a Variable…") { DispatchQueue.main.async { VariablePicker.show(self, colors: true, at: n, now: p.colorLink, from: kind) { v in self.apply(n, .paint(list, .follow(i, v))) } } }] : []; MenuList.show(kindMenu(n, list, i, p.type) + more, from: kind.bounds, in: kind) }
+    kind.widthAnchor.constraint(equalToConstant: 16).isActive = true; if p.type == 0 { for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 23).isActive = true } }; let row = NSStackView(views: p.type == 0 ? [main, kind, see, gone] : [main, see, gone]); row.distribution = .fill; row.spacing = 2; row.setCustomSpacing(p.type == 0 ? 2 : 6, after: main)
+    if let v = p.colorLink, let t = colourLink(n, v, { [weak self] g in self?.apply(n, .paint(list, .follow(i, g))) }) { return stacked([row, t]) }; return row
   }
   @objc func undoEdit() { if let t = texting { t.back(); return }; points?.finish(); endTrial(); undo.undo() }
   @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }
@@ -641,12 +643,12 @@ final class App: NSObject, NSApplicationDelegate {
     menu(appName, [("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", .command, NSApp), ("Settings…", #selector(Browser.openSettings), ",", .command, editor.browser), ("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", .command, NSApp), ("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
     menu("File", [("New Design", #selector(Editor.newDesign), "n", .command, editor), ("Open…", #selector(Editor.browse), "o", .command, editor), ("Save", #selector(Editor.save as (Editor) -> () -> Void), "s", .command, editor), ("Place Image…", #selector(Editor.placeImages), "k", [.command, .shift], editor), ("Export .fig…", #selector(Editor.export), "e", [.command, .shift], editor), ("Export Selected Layers…", #selector(Editor.exportLayers), "s", [.command, .shift], editor)])
     menu("Edit", [("Undo", #selector(Editor.undoEdit), "z", .command, editor), ("Redo", #selector(Editor.redoEdit), "z", [.command, .shift], editor), ("Duplicate", #selector(Editor.duplicateLayer), "d", .command, editor), ("Select All", #selector(NSText.selectAll(_:)), "a", .command, nil), ("Cut", #selector(NSText.cut(_:)), "x", .command, nil), ("Copy", #selector(NSText.copy(_:)), "c", .command, nil), ("Paste", #selector(NSText.paste(_:)), "v", .command, nil), ("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], editor)])
-    menu("Arrange", [("Group", #selector(Editor.groupLayers), "g", .command, editor), ("Ungroup", #selector(Editor.ungroupLayers), "g", [.command, .shift], editor), ("Frame Selection", #selector(Editor.frameLayers), "g", [.command, .option], editor), ("Auto Layout", #selector(Editor.autoLayout), "a", [.command, .option], editor),
+    menu("Arrange", [("Group", #selector(Editor.groupLayers), "g", .command, editor), ("Ungroup", #selector(Editor.ungroupLayers), "g", [.command, .shift], editor), ("Frame Selection", #selector(Editor.frameLayers), "g", [.command, .option], editor), ("Auto Layout", #selector(Editor.autoLayout), "a", [.command, .option], editor), ("Wrap in Section", #selector(Editor.wrapInSection), "", .command, editor), ("Mark as Ready to Build", #selector(Editor.markReady), "", .command, editor),
       ("Bring to Front", #selector(Editor.toFront), "]", [.command, .option], editor), ("Bring Forward", #selector(Editor.bringForward), "]", .command, editor), ("Send Backward", #selector(Editor.sendBackward), "[", .command, editor), ("Send to Back", #selector(Editor.toBack), "[", [.command, .option], editor),
       ("Align Left", #selector(Editor.alignLeft), "", .command, editor), ("Align Centre", #selector(Editor.alignMiddleAcross), "", .command, editor), ("Align Right", #selector(Editor.alignRight), "", .command, editor), ("Align Top", #selector(Editor.alignTop), "", .command, editor), ("Align Middle", #selector(Editor.alignMiddleDown), "", .command, editor), ("Align Bottom", #selector(Editor.alignBottom), "", .command, editor),
       ("Space Evenly Across", #selector(Editor.spaceAcross), "", .command, editor), ("Space Evenly Down", #selector(Editor.spaceDown), "", .command, editor), ("Show or Hide", #selector(Editor.toggleShown), "h", [.command, .shift], editor)])
     menu("Component", [("Make Component", #selector(Editor.makeComponent), "k", [.command, .option], editor), ("Combine as Variants", #selector(Editor.combineVariants), "", .command, editor), ("Add Variant", #selector(Editor.addVariant), "", .command, editor), ("Go to Main Component", #selector(Editor.goToMain), "", .command, editor), ("Reset All Changes", #selector(Editor.resetCopies), "", .command, editor), ("Detach", #selector(Editor.detachCopies), "b", [.command, .option], editor)])
-    menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
+    menu("Page", [("New Page", #selector(Editor.newPage), "", .command, editor), ("Add Divider", #selector(Editor.newDivider), "", .command, editor), ("Rename Page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate Page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete Page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom In", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom Out", #selector(Editor.zoomOut), "-", .command, editor), ("Actual Size", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("Match System", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
     CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); Extras.add(to: bar, editor)

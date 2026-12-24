@@ -70,7 +70,7 @@ extension Editor {
       let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = t(e.color[3] * 100); f.alpha.toolTip = "Opacity"
       f.pick = { [weak self] x in self?.apply(n, .effect(.color(i, Array(x.parts.prefix(3))))) }; f.preview = { [weak self] x in self?.tryOut(n, [.effect(.color(i, x.parts))]) }
       f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .effect(.alpha(i, CGFloat(v) / 100))) } }; f.commit = { [weak self] x in self?.apply(n, .effect(.color(i, x.parts))) }
-      out += [f, Group.pair(number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }, number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number(n, "S", e.spread, -1000...1000, "Spread") { .effect(.spread(i, $0)) })]
+      out += [f] + [colourLink(n, e.colorLink) { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }].compactMap { $0 } + [Group.pair(number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }, number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number(n, "S", e.spread, -1000...1000, "Spread") { .effect(.spread(i, $0)) })]
     } else { out.append(blur) }
     return column(out)
   }
@@ -109,7 +109,11 @@ extension Editor {
     place.commit = { [weak self] t in guard let self, let v = Double(t) else { return }; var s = p.stops; s[work.stop].1 = CGFloat(v) / 100; setStops(n, list, i, s) }
     place.scrubbing = { [weak self, weak strip] v in guard let self, p.stops.indices.contains(work.stop) else { return }; var s = p.stops; s[work.stop].1 = CGFloat(v) / 100; strip?.stops = s; tryOut(n, [.paint(list, .stops(i, s))]) }
     place.scrubbed = { [weak place] in place?.commit(Field.text($0)) }
-    return column([bar, tools(kind, [flip, turn]), strip, color, Group.pair(place, less)])
+    // The variable behind the chosen colour, made again when another one is chosen.
+    let home = NSStackView(); home.orientation = .vertical; home.alignment = .leading; let tell = { [weak self, weak home] in guard let self, let home else { return }; let k = self.work.stop; home.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      if let v = colourLink(n, p.link(stop: k), { [weak self] g in self?.apply(n, .paint(list, .followStop(i, k, g))) }) { home.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: home.widthAnchor).isActive = true } }
+    tell(); let chose = strip.chosen; strip.chosen = { k in chose(k); tell() }
+    return column([bar, tools(kind, [flip, turn]), strip, color, home, Group.pair(place, less)])
   }
   private func removeStop(_ n: Node, _ list: PaintList, _ i: Int) {
     var s = paints(n, list)[i].stops; guard s.count > 2, s.indices.contains(work.stop) else { NSSound.beep(); return }; s.remove(at: work.stop); work.stop = max(0, work.stop - 1); setStops(n, list, i, s) }

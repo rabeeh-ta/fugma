@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-public enum EffectChange { case add(Int), remove(Int), clear, kind(Int, Int), visible(Int, Bool), color(Int, [CGFloat]), alpha(Int, CGFloat), offset(Int, x: CGFloat?, y: CGFloat?), radius(Int, CGFloat), spread(Int, CGFloat)
+public enum EffectChange { case add(Int), remove(Int), clear, kind(Int, Int), visible(Int, Bool), color(Int, [CGFloat]), alpha(Int, CGFloat), offset(Int, x: CGFloat?, y: CGFloat?), radius(Int, CGFloat), spread(Int, CGFloat), follow(Int, GUID?)
   /// 0 inner shadow, 1 drop shadow, 2 layer blur, 3 background blur.
   public static let names = [1: "Drop shadow", 0: "Inner shadow", 2: "Layer blur", 3: "Background blur"], order = [1, 0, 2, 3] }
 
@@ -40,6 +40,7 @@ extension Scene {
     case .alpha(let i, let a): guard shown.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; let c = shown[i].color; try set(i, ["color": f(c[0], c[1], c[2], min(max(a, 0), 1)), "colorVar": nil, "authoredColor": nil])
     case .offset(let i, let x, let y): guard shown.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; let o = shown[i].offset
       var ch: [String: Data?] = ["offset": f(x ?? o.x, y ?? o.y)]; if x != nil { ch["xVar"] = .some(nil) }; if y != nil { ch["yVar"] = .some(nil) }; try set(i, ch)
+    case .follow(let i, let g): guard shown.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; try set(i, tinted(shadow: shown[i], g, n))
     case .radius(let i, let r): try set(i, ["radius": f(max(r, 0)), "radiusVar": nil])
     case .spread(let i, let s): try set(i, ["spread": f(s), "spreadVar": nil]) }
     try put(n, some("NodeChange", ["effects": joined(raw), "styleIdForEffect": nil]))

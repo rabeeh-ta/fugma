@@ -270,8 +270,8 @@ final class Canvas: NSView {
     return grips(r).map { ($0, hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y)) }.filter { $0.1 < reach }.min { $0.1 < $1.1 }?.0
   }
   static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
-  /// Frames arranged in a grid keep their size, since Tern can't redo a grid.
-  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && n.p.stack != 3 && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  /// Frames in a grid that comes out differently here keep their size.
+  func canResize(_ n: Node) -> Bool { !n.insideInstance && engine?.scene.obstacle(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
   func canPull(_ n: Node) -> Bool { arranger.scaling ? !n.insideInstance && engine?.scene.obstacle(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
   /// The innermost frame under a point, where a new shape should go.

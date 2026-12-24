@@ -23,6 +23,7 @@ enum F: UInt8, CaseIterable {
   case stackHorizontalPadding, stackVerticalPadding, stackPaddingRight, stackPaddingBottom, stackPrimaryAlignItems, stackCounterAlignItems, stackPrimarySizing, stackCounterSizing
   case stackChildPrimaryGrow, stackChildAlignSelf, stackWrap, stackCounterSpacing, stackCounterAlignContent, minSize, maxSize, bordersTakeSpace, stackReverseZIndex, stackLayoutVersion
   case horizontalConstraint, verticalConstraint, textAutoResize, targetAspectRatio, proportionsConstrained
+  case gridRows, gridColumns, gridRowsSizing, gridColumnsSizing, gridRowGap, gridColumnGap, gridAutoTracks, gridRowAnchor, gridColumnAnchor, gridRowSpan, gridColumnSpan, gridChildVerticalAlign, gridChildHorizontalAlign
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
   case sourceNodeId, spacing, patternSpacing, patternTileType, horizontalAlignment, verticalAlignment
   case variableModeBySetMap, variableModeID, variableConsumptionMap, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString
