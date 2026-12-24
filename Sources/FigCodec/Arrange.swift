@@ -221,7 +221,7 @@ extension Scene {
   func reflow(_ s: Step) -> Reflow { if s.flow == nil { s.flow = Reflow(self, s) }; return s.flow! }
   /// Fits groups to their contents again, and removes empty ones. Layers stay where they are on the page.
   func refitGroups(_ l: [Node], _ s: Step) throws {
-    var seen = Set<ObjectIdentifier>()
+    try refitRepeats(l, s); var seen = Set<ObjectIdentifier>()
     for g in l.filter({ $0.isGroup && !$0.insideInstance && seen.insert(ObjectIdentifier($0)).inserted }).map({ ($0, $0.place.count) }).sorted(by: { $0.1 > $1.1 }).map(\.0) {
       guard let up = g.parent else { continue }
       let shown = g.children.filter { $0.p.size != nil }
@@ -452,7 +452,7 @@ extension Scene {
   }
   /// Takes groups and frames away and leaves their layers where they are. Returns the layers.
   public func ungroup(_ nodes: [Node]) throws -> (Step, [Node]) {
-    let l = tops(nodes).filter { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
+    let l = tops(nodes).filter { ($0.p.type == "FRAME" || $0.p.type == "TRANSFORM" || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
     guard !l.isEmpty else { throw Refusal(message: "Select a group or a frame to ungroup") }
     for n in l { if let o = obstacle(n) { throw o }; if n.children.contains(where: { $0.p.type == "SYMBOL" }) { throw Refusal.variants } }
     var out: [Node] = []

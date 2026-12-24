@@ -53,7 +53,7 @@ extension Editor {
 
   func effects(_ l: [Node]) {
     guard let n = l.last else { return }; let all = l.map { $0.p.effects ?? [] }
-    func look(_ e: [Effect]) -> String { e.map { "\($0.type)|\($0.offset)|\($0.radius)|\($0.spread)|\($0.visible)|\($0.color)" }.joined(separator: ";") }
+    func look(_ e: [Effect]) -> String { e.map { "\($0.type)|\($0.offset)|\($0.radius)|\($0.spread)|\($0.visible)|\($0.color)" + EffectKnobs.mark($0) }.joined(separator: ";") }
     let same = Set(all.map(look)).count == 1, list = all.last!, types = EffectChange.order
     let add = { [weak self] (t: Int) in guard let self else { return }; work.effect = same ? list.count : 0
       if same { apply(n, .effect(.add(t))) } else { change { _ in [.effect(.clear), .effect(.add(t))] } } }
@@ -63,9 +63,9 @@ extension Editor {
     rows(Group("Effects", list.enumerated().reversed().map { effect(n, $0, $1) }, accessory: plus))
   }
   private func effect(_ n: Node, _ i: Int, _ e: Effect) -> NSView {
-    let known = e.type < 4, open = work.effect == i && known, c = NSColor(e.color), t = { (v: CGFloat) in Field.text(Double(v)) }
-    let head = SampleRow(EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass"][e.type] ?? "Effect", e.type < 2 ? "\(t(e.offset.x)), \(t(e.offset.y)), \(t(e.radius))" : known ? t(e.radius) : "", open: open, dim: !e.visible, sample: { r in
-      if e.type < 2 { let p = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.draw(under: c, p, r); c.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke() } else { UI.symbol(e.type == 2 ? "drop" : e.type == 3 ? "square.on.square.dashed" : "sparkles", 12, UI.dim)?.paint(in: r) } }) { [weak self] in
+    let known = EffectChange.names[e.type] != nil, open = work.effect == i && known, c = NSColor(e.color), t = { (v: CGFloat) in Field.text(Double(v)) }
+    let head = SampleRow(EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass"][e.type] ?? "Effect", e.type < 2 ? "\(t(e.offset.x)), \(t(e.offset.y)), \(t(e.radius))" : known ? EffectKnobs.brief(e) : "", open: open, dim: !e.visible, sample: { r in
+      if e.type < 2 { let p = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.draw(under: c, p, r); c.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke() } else { UI.symbol(EffectKnobs.icon(e.type), 12, UI.dim)?.paint(in: r) } }) { [weak self] in
         guard let self else { return }; if !known { say(Refusal("This effect can be hidden or removed, but not edited yet")); return }; work.effect = open ? nil : i; rebuild() }
     let bar = tools(head, [Button("", icon: e.visible ? "eye" : "eye.slash", .ghost, help: "Show or hide") { [weak self] in self?.apply(n, .effect(.visible(i, !e.visible))) },
       Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.work.effect = nil; self?.apply(n, .effect(.remove(i))) }])
@@ -78,7 +78,7 @@ extension Editor {
       f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .effect(.alpha(i, CGFloat(v) / 100))) } }; f.commit = { [weak self] x in self?.apply(n, .effect(.color(i, x.parts))) }
       f.spot = PickSpot(role: "effect \(i)", node: n, follow: { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }); f.source = tag(e.colorLink, e.color) { [weak self] in self?.apply(n, .effect(.follow(i, nil))) }
       out += [f, Group.pair(number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }, number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), Group.pair(blur, number(n, "S", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .effect(.spread(i, $0)) })]
-    } else { out.append(blur) }
+    } else { out += EffectKnobs.rows(i, e, number: { [unowned self] c, v, r, h, s, f in self.number(n, c, v, r, h, s) { .effect(f($0)) } }, send: { [weak self] in self?.apply(n, .effect($0)) }, preview: { [weak self] in self?.tryOut(n, [.effect($0)]) }) }
     return column(out)
   }
 

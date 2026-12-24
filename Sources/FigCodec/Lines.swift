@@ -76,7 +76,7 @@ extension Scene {
   /// Writes the outline that belongs to the line as it is now.
   func redraw(line n: Node) throws {
     let w = n.p.strokeWeight ?? 1, c = caps(n.index); guard w > 0 else { try patch(n.index, ["strokeGeometry": nil as Data?]); n.p.strokeGeo = nil; return }
-    let p = Self.outline(length: n.p.size?.width ?? 0, weight: w, start: c.start, end: c.end, dash: n.p.dash ?? []), k = shared(Self.record(p, 1))
+    let p = Self.outline(length: n.p.size?.width ?? 0, weight: w, start: c.start, end: c.end, dash: n.p.dash ?? [], rough(n)), k = shared(Self.record(p, 1))
     // Points kept for different ends move with the line.
     if c.start != c.end, let v = try parts("NodeChange", doc.bytes(n.index)).first(where: { $0.name == "vectorData" })?.value {
       try patch(n.index, ["vectorData": rewrite("VectorData", Data([0]), ["vectorNetworkBlob": u(twoPoints(n)), "normalizedSize": f(n.p.size?.width ?? 1, 0), "styleOverrideTable": parts("VectorData", v).first { $0.name == "styleOverrideTable" }?.value])]) }
@@ -85,12 +85,16 @@ extension Scene {
   /// The outline Tern would give a line, to compare with the one it has.
   public static func lineOutline(_ n: Node, _ s: Scene) -> CGPath { let c = s.caps(n.index); return outline(length: n.p.size?.width ?? 0, weight: n.p.strokeWeight ?? 1, start: c.start, end: c.end, dash: n.p.dash ?? []) }
   /// The painted shape of a line that runs along x from 0. Arrow heads are close to those of other apps, not the same.
-  static func outline(length l: CGFloat, weight w: CGFloat, start: Int, end: Int, dash: [CGFloat]) -> CGPath {
+  static func outline(length l: CGFloat, weight w: CGFloat, start: Int, end: Int, dash: [CGFloat], _ rough: Rough? = nil) -> CGPath {
     let a = LineCap(rawValue: start) ?? .none, b = LineCap(rawValue: end) ?? .none
     // A filled head covers the end of the line, so the line stops inside it.
     func short(_ c: LineCap) -> CGFloat { c == .triangle ? min(w * 2, l / 2) : c == .round ? min(w / 2, l / 2) : 0 }
     let line = CGMutablePath(), x0 = short(a), x1 = l - short(b); line.move(to: CGPoint(x: x0, y: 0)); line.addLine(to: CGPoint(x: x1, y: 0))
     let on = dash.contains { $0 > 0 } ? dash.count % 2 == 1 ? dash + dash : dash : []
+    if let rough, rough.counts { let s = CGMutablePath(); s.move(to: .zero); s.addLine(to: CGPoint(x: l, y: 0)); let same = start == end && start < 3; var up = CGAffineTransform(translationX: 0, y: -w / 2)
+      let body = rough.outline(s, w, cap: same ? start == 1 ? .round : start == 2 ? .square : .butt : .butt, join: .miter, miter: 4) { on.isEmpty ? $0 : $0.copy(dashingWithPhase: 0, lengths: on) }, way = CGPoint(x: 1, y: 0)
+      let ends = same ? [] : rough.isTrimmed ? rough.heads(s, start, end, w) : [head(start, at: .zero, toward: CGPoint(x: -1, y: 0), w), head(end, at: CGPoint(x: l, y: 0), toward: way, w)].compactMap { $0 }
+      let whole = ends.reduce(body) { $0.union($1, using: .winding) }; return whole.copy(using: &up) ?? whole }
     let all = CGMutablePath(); all.addPath((on.isEmpty ? line : line.copy(dashingWithPhase: 0, lengths: on)).copy(strokingWithWidth: w, lineCap: on.isEmpty ? .butt : a == .round && b == .round ? .round : .butt, lineJoin: .miter, miterLimit: 4))
     func cap(_ c: LineCap, _ x: CGFloat, _ way: CGFloat) -> CGPath? {
       let p = CGMutablePath(); func at(_ u: CGFloat, _ v: CGFloat) -> CGPoint { CGPoint(x: x + u * w * way, y: v * w) }

@@ -4,7 +4,7 @@ import CoreGraphics
 /// How the layers of a combined shape make one. The numbers are the format's own.
 public enum Combine: Int, CaseIterable { case union = 0, intersect = 1, subtract = 2, exclude = 3
   public var title: String { switch self { case .union: "Union"; case .subtract: "Subtract"; case .intersect: "Intersect"; case .exclude: "Exclude" } } }
-public enum ShapeChange { case align(Int), join(Int), cap(Int), dash([CGFloat]), combine(Combine), count(Int), inner(CGFloat), arc([CGFloat]), mask(Bool), maskKind(Int)
+public enum ShapeChange { case align(Int), join(Int), cap(Int), dash([CGFloat]), combine(Combine), count(Int), inner(CGFloat), arc([CGFloat]), mask(Bool), maskKind(Int), rough(RoughChange)
   /// New points, in the units they come with.
   case points(Settled) }
 
@@ -39,6 +39,8 @@ extension Scene {
     guard Painter.boxes.contains(p.type ?? ""), let w = p.strokeWeight, w > 0 else { return nil }
     let b = boxed(n); if p.sided == true, let s = p.sides, p.type != "ELLIPSE", s.count == 4 { let z = p.size ?? .zero; return b.subtracting(CGPath(rect: CGRect(x: s[3], y: s[0], width: max(z.width - s[1] - s[3], 0), height: max(z.height - s[0] - s[2], 0)), transform: nil), using: .winding) }
     let d = (p.dash ?? []).contains { $0 > 0 } ? p.dash! : [], line = d.isEmpty ? b : b.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d)
+    if let r = p.rough, r.counts { let s = r.outline(b, align == 0 ? w : w * 2, unit: w, cap: p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, join: p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter, miter: 4) { d.isEmpty ? $0 : $0.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }
+      return align == 0 ? s.normalized(using: .winding) : align == 1 ? s.intersection(b, using: .winding) : s.subtracting(b, using: .winding) }
     let s = line.copy(strokingWithWidth: align == 0 ? w : w * 2, lineCap: p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, lineJoin: p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter, miterLimit: 4)
     return align == 0 ? s.normalized(using: .winding) : align == 1 ? s.intersection(b, using: .winding) : s.subtracting(b, using: .winding)
   }
@@ -93,11 +95,8 @@ extension Scene {
     if n.p.type == "VECTOR" { return try shape(n.index).map { Drawing($0, z) } }
     return Drawing(try points(of: n), z) }
 
-  /// Whether a border has a hand-drawn or brush look. Its outline can be kept and stretched, but not made again here.
-  public func isRough(_ n: Node) -> Bool {
-    guard n.p.type == "VECTOR", n.p.strokeGeo?.isEmpty == false, let f = try? fields("NodeChange", doc.bytes(n.index)) else { return false }
-    if let d = f["dynamicStrokeSettings"], let q = try? fields("DynamicStrokeSettings", d), let w = number(q["wiggle"]), w > 0 { return true }
-    guard f["strokeBrushGuid"] != nil, let g = try? fields(n.index, ["strokeBrushGuid"])["strokeBrushGuid"] else { return false }; return !"\(g)".contains("4294967295") }
+  /// Whether a border is made with a brush that isn't in this file. Its outline can be kept, but not made again.
+  public func isRough(_ n: Node) -> Bool { guard n.p.type == "VECTOR", n.p.strokeGeo?.isEmpty == false, let r = rough(n) else { return false }; return r.hasBrush && r.art == nil }
 
   // MARK: Writing
   /// Keeps bytes for the step that is being made. What is only tried out goes again when the layer is put back.
@@ -151,6 +150,7 @@ extension Scene {
       try set(["arcData": try rewrite("ArcData", Data([0]), ["startingAngle": encoded(whole ? 0 : a[0]), "endingAngle": encoded(whole ? 2 * .pi : a[1]), "innerRadius": encoded(min(max(a[2], 0), 1))]), "fillGeometry": nil, "strokeGeometry": nil])
     case .mask(let on): try set(["mask": on ? Data([1]) : nil, "maskIsOutline": on ? Data([0]) : nil, "maskType": on && (try? fieldID("NodeChange", "maskType")) != nil ? encoded(0) : nil], draw: false)
     case .maskKind(let v): try set(["maskType": encoded(v), "maskIsOutline": Data([v == 1 ? 1 : 0])], draw: false)
+    case .rough(let c): guard own || n.p.type == "LINE", n.p.type != "BOOLEAN_OPERATION" || n.isShape else { break }; try set(gone.merging(try fields(n, c)) { $1 }); if n.p.type == "LINE" { try redraw(line: n) }
     case .points(let s): guard n.p.type == "VECTOR" else { throw Refusal(message: "Only vectors have points") }
       let t = n.p.transform ?? .identity, f = try pointFields(s, t); n.p.size = s.shape.unit; n.p.transform = s.place(t)
       let ch = try geometry(s.drawing, n), p = n.p; try patch(n.index, f.merging(ch) { $1 }); n.p = p }
@@ -188,7 +188,7 @@ extension Scene {
   private func shapes(_ nodes: [Node], _ least: Int) throws -> [Node] {
     let l = tops(nodes); for n in l { if let o = obstacle(n) { throw o }; if n.parent == nil { throw Refusal.instance }; if ["SECTION", "SYMBOL", "CANVAS"].contains(n.p.type ?? "") || !family(n.index).allSatisfy({ kind($0) != "SYMBOL" }) { throw Refusal(message: "Sections and main components can't be combined") } }
     guard l.count >= least else { throw Refusal(message: least > 1 ? "Select two or more layers to combine" : "Select a layer first") }; return l }
-  private static let dress = ["fillPaints", "styleIdForFill", "strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeJoin", "strokeCap", "miterLimit", "dashPattern", "effects", "styleIdForEffect", "opacity", "blendMode"]
+  private static let dress = ["fillPaints", "styleIdForFill", "strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeJoin", "strokeCap", "miterLimit", "dashPattern", "effects", "dynamicStrokeSettings", "strokeBrushGuid", "strokeSeed", "scatterStrokeSettings", "stretchStrokeSettings", "variableWidthPoints", "pathTrim", "styleIdForEffect", "opacity", "blendMode"]
   private static let seats = ["horizontalConstraint", "verticalConstraint", "stackPositioning", "stackChildAlignSelf", "stackChildPrimaryGrow", "locked", "exportSettings", "mask", "maskIsOutline", "maskType"]
   /// A new record that looks like another layer but is of some other kind.
   private func record(_ type: String, _ name: String, like n: Node, _ keys: [String], in p: Node, above: Node?, _ more: [String: Data?], _ s: Step) throws -> Node {

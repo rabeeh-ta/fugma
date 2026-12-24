@@ -72,7 +72,7 @@ struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int:
     if let v = o.styleTable { styleTable = v }
     if let v = o.glyphs { glyphs = v } } }
 /// Everything about lines, masks and rounded shapes that is not the usual.
-struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?, sides: [CGFloat]?, dash: [CGFloat]?, arc: [CGFloat]?
+struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?, sides: [CGFloat]?, dash: [CGFloat]?, arc: [CGFloat]?, rough: Rough?
   mutating func merge(_ o: LinePart) {
     if let v = o.strokeAlign { strokeAlign = v }
     if let v = o.strokeCap { strokeCap = v }
@@ -83,6 +83,7 @@ struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: 
     if let v = o.maskType { maskType = v }
     if let v = o.maskOutline { maskOutline = v }
     if let v = o.smoothing { smoothing = v }
+    if let v = o.rough { rough = rough.map(v.over) ?? v }
     if let v = o.arc { arc = v } } }
 /// How contents are arranged.
 struct SeatPart: Part { var stack: Int?, gap: CGFloat?, flow: Flow?
@@ -137,6 +138,8 @@ public struct PropsData {
   public var sides: [CGFloat]? { @inline(__always) get { linePart?.v.sides } set { if newValue == nil, linePart == nil { return }; linePart.own().v.sides = newValue } }
   public var dash: [CGFloat]? { @inline(__always) get { linePart?.v.dash } set { if newValue == nil, linePart == nil { return }; linePart.own().v.dash = newValue } }
   public var arc: [CGFloat]? { @inline(__always) get { linePart?.v.arc } set { if newValue == nil, linePart == nil { return }; linePart.own().v.arc = newValue } }
+  /// What makes its line more than a plain one, see Rough.
+  public var rough: Rough? { @inline(__always) get { linePart?.v.rough } set { if newValue == nil, linePart == nil { return }; linePart.own().v.rough = newValue } }
   public var stack: Int? { @inline(__always) get { seatPart?.v.stack } set { if newValue == nil, seatPart == nil { return }; seatPart.own().v.stack = newValue } }
   public var gap: CGFloat? { @inline(__always) get { seatPart?.v.gap } set { if newValue == nil, seatPart == nil { return }; seatPart.own().v.gap = newValue } }
   /// How the layer arranges what is in it and how it is arranged itself. nil when the file says nothing about it.
@@ -259,7 +262,7 @@ public final class Node {
   private var base: CGRect {
     let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
     var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
-    if let list = p.copies { let s = r; for t in list.flatMap({ $0.places(p.size ?? .zero) }) { r = r.union(s.applying(t)) } }
+    if let list = p.copies { let s = r; for t in Copies.all(list, p.size ?? .zero) { r = r.union(s.applying(t)) } }
     return r
   }
   /// Shadows and blurs also spread whatever the contents paint outside the box.
@@ -276,6 +279,7 @@ public final class Node {
       return spread(r)
     }
     if !clips { for c in children where c.p.visible != false { r = r.union(c.extent.applying(c.p.transform ?? .identity)) } }
+    if let list = p.copies { let s = r; for t in Copies.all(list, p.size ?? .zero) { r = r.union(s.applying(t)) } }
     r = spread(r); cachedExtent = r; return r
   }
   private func forgetExtents() { var n: Node? = self; while let k = n { k.cachedExtent = nil; n = k.parent } }
@@ -344,6 +348,7 @@ public final class Scene {
   private var newHeads: [Head] = [], newOrder: [Int: String] = [:]
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
+  var brushes: [GUID: Rough.Brush] = [:]
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
@@ -564,6 +569,7 @@ public final class Scene {
       case .backgroundOpacity: veil *= try r.float()
       case .backgroundEnabled: if try !r.bool() { veil = 0 }
       case .transformModifiers: p.copies = try self.copies(&r)
+      case .dynamicStrokeSettings, .strokeBrushGuid, .strokeSeed, .scatterStrokeSettings, .stretchStrokeSettings, .variableWidthPoints, .pathTrim: try self.rough(n, &r, &p)
       case .arcData: p.arc = try self.arc(&r)
       case .fontName: p.font = [try r.string(), try r.string(), try r.string()]
       case .fontSize: p.fontSize = try r.float()

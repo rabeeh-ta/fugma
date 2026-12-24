@@ -47,7 +47,7 @@ extension Painter {
     if !n.clips, p.type != "BOOLEAN_OPERATION" { for k in n.children where k.p.visible != false && k.p.mask != true { r = r.union(painted(k).applying(k.p.transform ?? .identity)) } }
     let whole = r
     for e in p.effects ?? [] where e.visible {
-      if e.type == 1 { let d = e.radius + e.spread; r = r.union(whole.offsetBy(dx: e.offset.x, dy: e.offset.y).insetBy(dx: -d, dy: -d)) } else if e.type == 2 { r = r.union(whole.insetBy(dx: -e.radius, dy: -e.radius)) } }
+      if e.type == 1 { let d = e.radius + e.spread; r = r.union(whole.offsetBy(dx: e.offset.x, dy: e.offset.y).insetBy(dx: -d, dy: -d)) } else if e.type == 2 || e.type == 6 && e.extra?.clip != true { r = r.union(whole.insetBy(dx: -e.radius, dy: -e.radius)) } }
     return r
   }
   /// Makes one file. Use a painter of its own, so tiles being drawn are not disturbed.
@@ -134,12 +134,13 @@ final class VectorWalk {
     let p = n.p; guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
     let t = p.transform ?? .identity, grow = abs(t.a * t.d - t.b * t.c).squareRoot(); scales.append(scales.last! * grow); defer { scales.removeLast() }
     pen.moved(t) { mixed(p.blend, p.opacity ?? 1) {
-      let fx = (p.effects ?? []).filter(\.visible); body(n, fx)
-      for c in (p.copies ?? []).flatMap({ $0.places(p.size ?? .zero) }) { pen.moved(c) { body(n, fx) } } } }
+      let fx = (p.effects ?? []).filter(\.visible)
+      for c in Copies.all(p.copies ?? [], p.size ?? .zero) { pen.moved(c) { body(n, fx) } } } }
   }
   private func body(_ n: Node, _ fx: [Effect]) {
     if let e = fx.first(where: { $0.type == 2 && max($0.radius, $0.extra?.startRadius ?? 0) > 0 }) {
       shot("blurred layer", area(n).insetBy(dx: -e.radius, dy: -e.radius)) { s, k in if !painter.blurred(n, s, e, k, { painter.layers(n, $0, k, fx) }) { painter.layers(n, s, k, fx) } }; return }
+    if fx.contains(where: { $0.type == 6 && $0.radius > 0 }) { shot("texture", area(n)) { painter.layers(n, $0, $1, fx) }; return }
     let p = n.p, size = p.size ?? .zero, here = painter.shape(n)?.boundingBoxOfPath ?? CGRect(origin: .zero, size: size), drops = fx.filter { $0.type == 1 }
     // A soft shadow under a solid shape has no fine detail, and large ones would make the file big.
     let least = (p.fills ?? []).contains(where: \.solid) ? drops.map(\.radius).min() ?? 0 : 0
@@ -153,7 +154,7 @@ final class VectorWalk {
     else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, p.fills ?? [], size) } } }
     else if Painter.boxes.contains(p.type ?? "") { paint(painter.box(n), .winding, p.fills ?? [], size) }
     if fx.contains(where: { $0.type == 0 }) { shot("inner shadow", here) { painter.innerShadows(n, $0, fx, $1) } }
-    for e in fx { if e.type == 7 { shot("noise", here) { painter.noise(n, $0, e, $1) } } else if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, $1) } } else if e.type > 3 { different["effect", default: 0] += 1 } }
+    for e in fx { if e.type == 7 { shot("noise", here) { painter.noise(n, $0, e, $1) } } else if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, e, $1) } } else if e.type > 3 { different["effect", default: 0] += 1 } }
     if p.type != "BOOLEAN_OPERATION", n.hasChildren {
       if n.clips { pen.clipped(painter.shape(n) ?? CGPath(rect: CGRect(origin: .zero, size: size), transform: nil), painter.rule(n)) { contents(n) } } else { contents(n) } }
     if p.strokeGeo == nil, Painter.boxes.contains(p.type ?? ""), !(p.strokes ?? []).isEmpty, let b = painter.border(n) {
