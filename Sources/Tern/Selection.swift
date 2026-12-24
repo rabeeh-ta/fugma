@@ -5,7 +5,7 @@ import FigCodec
 final class Clip {
   static var current: Clip?
   static let kind = NSPasteboard.PasteboardType("local.tern.layers")
-  let ticket = UUID().uuidString, copied: Scene.Copied, box: CGRect, page: Int
+  let ticket = UUID().uuidString, copied: Scene.Copied, box: CGRect, page: Int; var home: CGRect?
   weak var engine: Engine?
   private var parcel: Result<Parcel, Error>?, packing: DispatchGroup?
   init(_ c: Scene.Copied, _ e: Engine, _ b: CGRect, page: Int) { copied = c; engine = e; box = b; self.page = page }
@@ -35,7 +35,7 @@ extension Editor {
     canvas.arranger.onDrop = { [weak self] in self?.dropPicked($0, copy: $1) }
     canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty, !self.stepSeated($0, $1) else { return }; self.shift($0, $1) }
     layers.allowsMultipleSelection = true; layers.autoresizesOutlineColumn = false
-    layers.drags = LayerDrag(self)
+    layers.drags = LayerDrag(self); wireTurning(); canvas.handles = hands.handles
   }
 
   // MARK: One action, one undo step
@@ -61,7 +61,7 @@ extension Editor {
     if let name { undo.setActionName(name) }
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
-  private func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { e.painter.affected(l.filter(attached).map { $0.extent.applying($0.toPage) }) } } ?? [] }
+  func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { e.painter.affected(l.filter(attached).map { $0.extent.applying($0.toPage) }) } } ?? [] }
   /// The layers that look different now: ones with new values, and ones that came or went.
   private func touched(_ s: Step) -> [Node] {
     engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
@@ -69,7 +69,7 @@ extension Editor {
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
-    fill(canvas.selected); canvas.invalidate(was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s)
+    fill(canvas.selected); canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s)
   }
   /// Changes only the rows that differ, so long lists stay quick and open rows stay open.
   private func updateRows(_ s: Step) {
@@ -107,7 +107,7 @@ extension Editor {
   func refresh(_ n: Node, _ r: Int) {
     if n.p.type == "INSTANCE" { layers.reloadItem(n, reloadChildren: layers.isItemExpanded(n)); return }
     if layers.view(atColumn: 0, row: r, makeIfNecessary: false) != nil { layers.reloadData(forRowIndexes: [r], columnIndexes: [0]) }
-    (layers.rowView(atRow: r, makeIfNecessary: false) as? LayerRow)?.forced = n.p.visible == false
+    (layers.rowView(atRow: r, makeIfNecessary: false) as? LayerRow).map { $0.forced = n.p.visible == false; $0.locked = n.p.pinned == true }
   }
 
   // MARK: Moving and sizing
@@ -142,11 +142,12 @@ extension Editor {
 
   // MARK: Structure
 
-  func duplicatePicked(_ by: CGPoint) { guard !picked.isEmpty else { return }; act { g in let r = try g.scene.duplicate(picked, by: by); return (r.0, r.1) } }
+  func duplicatePicked(_ by: CGPoint, chosen: Bool = true) {
+    guard let f = canvas.selectionFrame else { return }; var made = false; act { g in let r = try g.scene.duplicate(picked, by: by); made = true; return (r.0, r.1) }; if made { hands.copied(from: f, by: by, chosen: chosen) } }
   func deletePicked() { guard !picked.isEmpty else { return }; act { g in (try g.scene.delete(picked), []) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
-  @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; let r = try g.scene.group(picked, frame: false); return (r.0, [r.1]) } }
-  @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; let r = try g.scene.group(picked, frame: true); return (r.0, [r.1]) } }
+  @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
+  @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
   @objc func ungroupLayers() { act { g in let r = try g.scene.ungroup(picked); let rest = picked.filter { p in p.parent.map { q in q.children.contains { $0 === p } } ?? false && !r.1.contains { $0 === p } }; return (r.0, rest + r.1) } }
   func place(_ l: [Node], in p: Node, at: Int) { act { g in (try g.scene.move(l, into: p, at: at), l) } }
   @objc func bringForward() { orderPicked(up: true, all: false) }
@@ -179,7 +180,7 @@ extension Editor {
   private func copyPicked() -> Bool {
     guard let g = engine, let f = canvas.selectionFrame else { return false }
     do {
-      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; b.clearContents(); b.setString(c.ticket, forType: Clip.kind); Clip.current = c
+      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; if let p = picked.last?.parent, p.p.type != "CANVAS" { c.home = p.pageFrame }; b.clearContents(); b.setString(c.ticket, forType: Clip.kind); Clip.current = c
       let words = picked.compactMap(\.p.text); if words.count == picked.count { b.setString(words.joined(separator: "\n"), forType: .string) }
       return true
     } catch let r as Refusal { say(r) } catch { NSSound.beep() }
@@ -187,8 +188,8 @@ extension Editor {
   }
   @objc func paste(_ sender: Any?) {
     guard let g = engine, let page = canvas.page else { return }
-    guard let c = Clip.ready else { if pastePictures() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
-    let here = c.engine === g
+    guard let c = Clip.ready else { if pasteWords(svg: true) || pastePictures() || pasteWords() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
+    let here = c.engine === g; if pasteIntoEach(c) { return }
     act { g in
       var into = page, above: Node?
       let l = g.scene.tops(picked)
@@ -210,7 +211,7 @@ extension Editor {
     kind.stringValue = "\(l.count) layers"; let own = l.allSatisfy { !$0.insideInstance }, loose = own && l.allSatisfy { g.scene.obstacle($0) == nil && !g.scene.seated($0) }
     fields["Name"]!.isHidden = true; eye.isEnabled = true; eye.isOn = l.contains { $0.p.visible != false }
     note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of a component copy. Their place and size come from the component."; note.isHidden = loose
-    aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
+    hands.showGaps(loose); aligns.isHidden = !loose; spaces.isHidden = !loose || l.count < 3
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
     let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize)
     set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
@@ -237,7 +238,7 @@ extension Editor {
   }
   /// Turns off what the frame around a single layer decides.
   func limit(_ n: Node) {
-    fields["Name"]!.isHidden = false; spaces.isHidden = true
+    fields["Name"]!.isHidden = false; spaces.isHidden = true; hands.showGaps(false)
     guard !n.insideInstance, let g = engine else { return }
     if g.scene.obstacle(n) == nil, g.scene.seated(n) {
       for k in ["X", "Y"] { fields[k]!.isEnabled = false }; aligns.isHidden = true; note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }

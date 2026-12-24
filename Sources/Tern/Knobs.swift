@@ -48,7 +48,7 @@ extension Editor {
     return CGPoint(x: a.x + l * cos(t), y: a.y + l * sin(t)) }
   /// Handles for what is being edited: the open gradient, or else the ends of a selected line.
   func showKnobs() {
-    let k = work.knobs ?? { let k = Knobs(canvas); work.knobs = k; return k }(); k.clear()
+    hands.handles.refresh(); let k = work.knobs ?? { let k = Knobs(canvas); work.knobs = k; return k }(); k.clear()
     guard picked.count == 1, let n = canvas.selected, !n.insideInstance else { return }
     if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].type == 5 { if paints(n, o.list)[o.at].scaleMode == 0 { cropKnobs(k, n, o.list, o.at) }; return }
     if let o = work.open, paints(n, o.list).indices.contains(o.at), paints(n, o.list)[o.at].isGradient { gradientKnobs(k, n, o.list, o.at) } else if n.p.type == "LINE" { lineKnobs(k, n) } else if n.p.type == "ELLIPSE" { arcKnobs(k, n) }

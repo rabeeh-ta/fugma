@@ -76,7 +76,7 @@ extension Editor {
   func apply(flow n: Node, _ c: [FlowChange]) { act { g in (try g.scene.change([(n, c.map { .flow($0) })]), nil) } }
   /// Gives the selected frame auto layout, or puts the selected layers in a new frame that has it.
   @objc func autoLayout() {
-    act { g in guard !picked.isEmpty else { throw Refusal("Select a frame, or the layers to put in one") }; let r = try g.scene.autoLayout(picked); return (r.0, [r.1]) } }
+    act { g in guard !picked.isEmpty else { throw Refusal("Select a frame, or the layers to put in one") }; let was = picked; return try numbered("Frame", { try g.scene.autoLayout(was) }) } }
   func showFlow(_ n: Node) { let v = FlowPanel(self, n); guard !v.arrangedSubviews.isEmpty else { return }; extra.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   /// Arrow keys move a layer past its neighbours when the frame around it decides where it goes. False if it doesn't.
   func stepSeated(_ dx: CGFloat, _ dy: CGFloat) -> Bool {

@@ -68,8 +68,11 @@ final class Extras: NSObject, NSMenuItemValidation {
   }
   /// Guides that moving layers line up with. Only those in view, like everything else they line up with.
   private func edges() -> (x: [CGFloat], y: [CGFloat]) {
-    guard rulers else { return ([], []) }; let v = editor.canvas.visiblePage; var x: [CGFloat] = [], y: [CGFloat] = []
-    for l in found.lines where l.frame.map(v.intersects) ?? true { let p = l.place; if l.guide.upright { if p >= v.minX, p <= v.maxX { x.append(p) } } else if p >= v.minY, p <= v.maxY { y.append(p) } }
+    guard rulers || grids else { return ([], []) }; let v = editor.canvas.visiblePage; var x: [CGFloat] = [], y: [CGFloat] = []
+    if grids { // the columns and rows of the frames around what is moved
+      var home = Set<Int>(), k = editor.canvas.selected?.parent; while let q = k { home.insert(q.index); k = q.parent }
+      for g in found.grids where home.isEmpty || home.contains(g.layer) { let s = g.edges(); x += s.x.filter { $0 >= v.minX && $0 <= v.maxX }; y += s.y.filter { $0 >= v.minY && $0 <= v.maxY } } }
+    if rulers { for l in found.lines where l.frame.map(v.intersects) ?? true { let p = l.place; if l.guide.upright { if p >= v.minX, p <= v.maxX { x.append(p) } } else if p >= v.minY, p <= v.maxY { y.append(p) } } }
     return (x, y) }
 
   // MARK: Going to a layer

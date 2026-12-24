@@ -100,3 +100,6 @@ How many times faster than Figma this is isn't known yet: Figma hasn't been time
 | Date | Length | Checked | Passed | Problems found |
 |---|---|---|---|---|
 | 23 Dec, 09:24 to 09:36 | 3 min 21 s in 3 parts, 2 of them wasted by script mistakes | Scrolling and zooming at the spot in the recording | Movement on time; 4 of 5 scrolls showed the design 99 to 100% of the time | The fastest flick had gaps in 18 of 80 frames |
+
+## Round three: a drop-in for the designer (started 24 December, evening)
+Branches `r3-variables` (formulas, libraries, use counts), `r3-colour` (picker, paint rows), `r3-drawing` (noise, glass, gradual blur, brushes), `r3-memory` (endurance, leaks, speed guard), `r3-canvas` (gestures, keys, layer list), `r3-inside` (components, text, auto layout). Rules: `.claude/ROUND3.md`. When all are in: merge, full tests, speed guard before and after, then every CHECK.md by hand, in Fugma and in Figma.
