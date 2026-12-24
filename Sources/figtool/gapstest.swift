@@ -65,7 +65,11 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   let (ps, copy) = try s.placeCopy(of: main.index, in: p, at: CGPoint(x: 150, y: 600)); try did("a copy", ps); let inner = copy.children[1]; check("a layer in the copy follows the same ones", s.bindings(inner).count == 4)
   try did("corners in the copy", s.bind([inner], Bound.radius, to: kit.large)); check("only there", inner.p.radii?.max() == 24 && s.bindings(copy.children[1])[14] == kit.large && s.bindings(b)[14] == kit.small)
   try did("by hand in the copy", edit(copy.children[1], .radius(5))); check("lets go in the copy", s.bindings(copy.children[1]).isEmpty && s.bindings(b).count == 4)
+  func corners(_ n: Node) -> [Difference] { s.differences(n).filter { $0.what == "Corners" } }
+  try did("taking that back", s.reset(copy.children[1], corners(copy.children[1]))); check("follows the component's variable again", copy.children[1].p.radii?.max() == 8 && s.bindings(copy.children[1])[14] == kit.small && corners(copy.children[1]).isEmpty)
   try did("the copy's own corners", s.bind([copy], Bound.radius, to: kit.small)); check("on the copy itself", copy.p.radii?.max() == 8 && s.bindings(copy)[14] == kit.small && s.bindings(main)[14] == nil)
+  try did("taking those back", s.reset(copy, corners(copy).filter { $0.layer == copy.p.name })); check("no corners, no variable", (copy.p.radii?.max() ?? 0) == 0 && s.bindings(copy)[14] == nil && s.bindings(copy)[5] == s.bindings(main)[5]); try did("and tied again", s.bind([copy], Bound.radius, to: kit.small))
+  try did("a shadow on the copy", edit(copy, .effect(.add(1)))); check("only there", copy.p.effects?.count == 1); try did("taking the shadow back", s.reset(copy, s.differences(copy).filter { $0.what == "Effects" })); check("no shadow", (copy.p.effects ?? []).isEmpty && copy.p.radii?.max() == 8)
   try did("a line below the copy", edit(copy, .look(.sides([0, 0, 2, 0])))); check("on the copy only", copy.strokeSides == [0, 0, 2, 0] && main.strokeSides == [1, 1, 1, 1])
 
   // Grids
