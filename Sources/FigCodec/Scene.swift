@@ -714,6 +714,10 @@ public final class Scene {
   /// The page with no layers yet, plus its layer indices, so a window can fill in progressively.
   public func emptyPage(_ n: Int) throws -> (Node, [Int]) { (Node(try load(pages[n]), pages[n]), kids[heads[pages[n]].guid] ?? []) }
   /// Forget decoded layers from the previous page. Edits live in the document, not here.
+  /// So many layers may stay while a whole file is worked on. Beyond that, those that are done go: they take about 5 KB each, and with 400 000 no more can be made.
+  static let plenty = 120_000
+  /// During work on a whole file: what was read is let go of now and then, or it would all be held at once. Only between two pieces of work.
+  func lighten() { guard cache.count > 40_000 else { return }; Leftovers.drop((cache, tables)); cache = [:]; tables = [:] }
   public func trim() { if cache.count > 1000 { Leftovers.drop((cache, tables)) }; cache = [:]; tables = [:]; reshaped = [:]; modes.trim() }
   public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }

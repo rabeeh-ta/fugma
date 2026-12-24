@@ -8,7 +8,7 @@ final class AgentEdits {
   unowned let agents: Agents
   var editor: Editor { agents.editor }
   /// Layers on pages the person isn't looking at. Dropped when they change page.
-  private var others: [Int: Node] = [:], home: Node?
+  private var others: [Int: Node] = [:]; private weak var home: Node?
   init(_ a: Agents) { agents = a }
 
   /// A layer that changed, for bringing the window up to date. `along` are layers that moved with it, such as the frames around a text that got longer.

@@ -21,6 +21,8 @@ public final class Painter {
     if let s = CGImageSourceCreateWithData(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")! as CFData, nil) { _ = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary) }
   }
   public func trim() { stores.trim() }
+  /// For when the Mac is short of memory. Pictures and outlines are made again when they are next drawn.
+  public func ease() { stores.ease() }
 
   /// A text layer being typed in. The window draws it instead.
   public weak var hiding: Node?

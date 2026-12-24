@@ -43,7 +43,7 @@ final class Browser: NSObject {
     editor = e; super.init()
     shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.addMenu() }
     shell.tabs.move = { [weak self] in self?.moveTab($0, $1) }; shell.tabs.menuAt = { [weak self] in self?.tabMenu($0, $1) }; shell.drop = { [weak self] in $0.forEach { self?.open($0) } }
-    let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.tidy(keep: 0, after: 0) }; p.resume(); pressure = p
+    let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.short() }; p.resume(); pressure = p; Self.saver.asyncAfter(deadline: .now() + 20) { LastView.tidy() }
     let c = NotificationCenter.default
     c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(true); self?.stopPresenting() }
     c.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(false) }
@@ -106,7 +106,7 @@ final class Browser: NSObject {
   /// The page the list still shows while it waits for its turn. The list itself does not keep layers alive.
   private var listed: Node?
   private func clearEditor() {
-    let e = editor; e.engine = nil; e.canvas.engine = nil; e.canvas.reset(); e.canvas.page = nil; e.canvas.show(preview: nil); e.found = nil; e.search.value = ""; e.colours = []; e.coloursOf = nil; e.trial = nil; e.nextTry = nil; e.complete = false
+    let e = editor; e.engine = nil; e.canvas.engine = nil; e.canvas.reset(); e.canvas.page = nil; e.canvas.show(preview: nil); e.found = nil; e.search.value = ""; e.colours = []; e.coloursOf = nil; e.trial = nil; e.nextTry = nil; e.complete = false; library.data = nil; e.agents.edits.forget()
   }
   private func resume(_ s: Session) {
     let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.window.isDocumentEdited = s.unsaved; e.window.title = s.title
@@ -206,6 +206,10 @@ final class Browser: NSObject {
       default: if !list.contains(where: { $0 === session }) { show(list[0]) }; return false } }
     sessions.forEach(editor.safety.forget); sessions.map(\.url).forEach(editor.safety.dropDraft); editor.safety.finish(); Self.saver.sync {}; return true
   }
+  /// The Mac is short of memory. Everything that can be made again goes, also of the design in view; what is on screen stays there.
+  private func short() {
+    tidy(keep: 0, after: 0); editor.canvas.ease(); let l = sessions.compactMap(\.engine) + (editor.engine.map { [$0] } ?? [])
+    DispatchQueue.global(qos: .utility).async { l.forEach { $0.ease() }; malloc_zone_pressure_relief(nil, 0) } }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {
     for s in sessions where s !== session || keep == 0 { s.places.lighten() }

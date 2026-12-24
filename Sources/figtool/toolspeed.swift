@@ -24,6 +24,11 @@ func toolSpeed(_ u: URL, _ a: [String]) throws {
     var go: [Double] = [], back: [Double] = [], m = Set<String>(), z = Set<String>()
     for _ in 0..<Int(a[2])! { try autoreleasepool { let ((step, r), x) = try timed { try e.sync { try s.swap(places, what) } }; go.append(x); m.insert(s.fingerprint() + "/\(r.layers)/\(r.refused.count)/\(r.loose)"); let (_, y) = timed { e.sync { _ = s.revert(step, e.archive); s.catchUp() } }; back.append(y); z.insert(s.fingerprint()) } }
     tell("replace", go, m); tell("  undo", back, z)
+    // With a word at the end: whether going through the copies once more would have changed any of them.
+    if a.count > 3 { func run(_ again: Bool) throws -> [Int: Data] { Scene.followsAlways = again; let (step, _) = try e.sync { try s.swap(places, what) }, d = s.doc.edits; e.sync { _ = s.revert(step, e.archive); s.catchUp() }; return d }
+      let one = try run(false), two = try run(true); Scene.followsAlways = false; let off = Set(one.keys).union(two.keys).filter { one[$0] != two[$0] }.sorted()
+      var kinds: [String: Int] = [:]; for i in off { let t = s.fieldsApart(i, one[i], two[i]).replacingOccurrences(of: "[0-9]+", with: "", options: .regularExpression); kinds[t, default: 0] += 1 }
+      print("changed \(one.count), going through them again changes \(off.count):", kinds.sorted { $0.value > $1.value }.prefix(12).map { "\($0.value) x \($0.key)" }) }
   case "set":
     var best: (links: Int, page: Int, set: Node, id: UInt64)?
     for i in s.largestSets(12) { guard let c = s.climb(i) else { continue }; let p = try s.page(c.page); var n: Node? = p; for k in c.chain.reversed() where k != p.index { n = n?.children.first { $0.index == k } }

@@ -39,7 +39,7 @@ struct Window { let page: Node, ids: [Int]
       if CGRect(origin: .zero, size: k.p.size ?? .zero).contains(r) { return deepest(k, r, kids) ?? k } }; return nil }
 }
 /// The pages with most records first.
-func heaviest(_ s: Scene) -> [Int] { s.pages.indices.map { ($0, s.everything(in: s.pages[$0]).count) }.sorted { ($0.1, $1.0) > ($1.1, $0.0) }.map(\.0) }
+func heaviest(_ s: Scene, empty: Bool = true) -> [Int] { s.pages.indices.map { ($0, s.everything(in: s.pages[$0]).count) }.filter { empty || $0.1 > 8 }.sorted { ($0.1, $1.0) > ($1.1, $0.0) }.map(\.0) }
 
 func guardSpeed(_ u: URL, _ out: String?, _ before: String?) throws {
   setvbuf(stdout, nil, _IOLBF, 0)

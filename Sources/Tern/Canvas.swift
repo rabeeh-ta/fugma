@@ -171,6 +171,8 @@ final class Canvas: NSView {
     l.contents = im
     if tidy, needed.contains(k), pending[k] == nil, idle { preview.isHidden = true; refresh(); names.changed(); onSharp() }
   }
+  /// Lets go of the squares that are not in view.
+  func ease() { for k in Array(tiles.keys) where !needed.contains(k) { tiles[k]?.removeFromSuperlayer(); tiles[k] = nil; stale.remove(k) } }
   func keep() -> Kept? {
     var out: [Key: Any] = [:]; for (k, l) in tiles where rect(k).intersects(visiblePage) && !stale.contains(k) { if let c = l.contents { out[k] = c } }
     return out.isEmpty ? nil : Kept(out, self) }

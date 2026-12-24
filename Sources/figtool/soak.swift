@@ -11,15 +11,21 @@ private final class Watcher: @unchecked Sendable { private let l = NSLock(); pri
   func take() -> Int { l.lock(); defer { top = 0; l.unlock() }; return top >> 20 }
   func stop() { l.lock(); on = false; l.unlock() } }
 
+/// What the program itself still holds, in MB, without what the Mac keeps ready for it.
+func inUse() -> Double { var s = malloc_statistics_t(); malloc_zone_statistics(nil, &s); return Double(s.size_in_use) / 1048576 }
+
 func soak(_ u: URL, _ seconds: Double, stay: Int, pages which: [Int]?) throws {
   setvbuf(stdout, nil, _IOLBF, 0); let end = Date().addingTimeInterval(seconds), w = Watcher(); var rng = Steady(UInt64(getpid())), round = 0, open: [Int] = [], closed: [Int] = [], peaks: [Int] = [], kept = 0
-  func quiet() -> Int { usleep(400_000); return footprint() >> 20 }
-  print("start \(footprint() >> 20) MB"); print("round  highest  page left  file closed  steps  what was done")
+  func quiet() -> Int { usleep(400_000); malloc_zone_pressure_relief(nil, 0); return footprint() >> 20 }
+  let hold = ProcessInfo.processInfo.environment["SOAK_HOLD"]; var uses: [Double] = []
+  // With the unpacked design in a file, as in the app. Without this it counts as memory in use.
+  if let k = ProcessInfo.processInfo.environment["SOAK_KEPT"] { Kept.folder = URL(fileURLWithPath: k) }
+  print("start \(footprint() >> 20) MB"); print("round  highest  page left  file closed  in use  steps  what was done")
   var turn = 0
   while Date() < end || round == 0 {
     weak var gone: Engine?; var did: [String: Int] = [:], line = 0, last = 0, held = 0
     try autoreleasepool {
-      let e = try Engine(u), s = e.scene; gone = e; s.held = { _ in false }; let order = which ?? heaviest(s); var undo: [Step] = []; let search = e.sync { FileSearch(s) }; search.prepare()
+      let e = try Engine(u), s = e.scene; gone = e; s.held = { _ in false }; let order = which ?? heaviest(s, empty: false); var undo: [Step] = []; let search = e.sync { FileSearch(s) }; search.prepare()
       func did1(_ k: String) { did[k, default: 0] += 1 }
       for _ in 0..<stay { if Date() > end, line > 0 { break }; line += 1
         for _ in 0..<4 { try autoreleasepool {
@@ -46,14 +52,17 @@ func soak(_ u: URL, _ seconds: Double, stay: Int, pages which: [Int]?) throws {
         } }
         // The page is left, as when another one is chosen, and memory is asked back as the window does when the Mac runs short.
         held = undo.count; s.shown = nil; e.dropBackground(); e.sync { s.loosenSteps(); s.trim(); e.painter.trim() }; last = quiet(); open.append(last)
-        if line < stay, Date() < end { print(String(format: "%5d  %7d  %9d            -  %5d", round, w.take(), last, held)) } }
+        if line < stay, Date() < end { print(String(format: "%5d  %7d  %9d            -  %6.1f  %5d", round, w.take(), last, inUse(), held)) } }
+      if hold == "open" { print("holding", getpid()); sleep(60) }
       undo = []; e.stop() }
     let t = Date(); while gone != nil, Date().timeIntervalSince(t) < 3 { usleep(2000) }; if gone != nil { kept += 1 }
-    Kept.settle(); let f = quiet(), top = w.take(); closed.append(f); peaks.append(top)
-    print(String(format: "%5d  %7d  %9d  %11d  %5d  ", round, top, last, f, held) + did.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")); round += 1 }
+    Kept.settle(); let f = quiet(), top = w.take(), own = inUse(); uses.append(own); closed.append(f); peaks.append(top)
+    print(String(format: "%5d  %7d  %9d  %11d  %6.1f  %5d  ", round, top, last, f, own, held) + did.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")); round += 1 }
   w.stop(); print("rounds \(round), files not let go: \(kept), highest ever \(topFootprint()) MB")
   func half(_ l: [Int]) -> (Int, Int) { let k = max(l.count / 2, 1), a = l.prefix(k).sorted(), b = l.suffix(k).sorted(); return (a[a.count / 2], b[b.count / 2]) }
-  let (x, y) = half(Array(closed.dropFirst(min(1, closed.count - 1)))); print("closed: earlier half \(x) MB, later half \(y) MB:", y <= x + max(8, x / 10) ? "level" : "GROWING")
-  if ProcessInfo.processInfo.environment["SOAK_HOLD"] != nil { print("holding", getpid()); sleep(60) }
+  let (x, y) = half(Array(closed.dropFirst(min(1, closed.count - 1)))); print("closed: earlier half \(x) MB, later half \(y) MB")
+  // Freed memory comes back in uneven pieces, so what is still held decides.
+  let first = uses.dropFirst(min(1, uses.count - 1)).first!, final = uses.last!; print(String(format: "held after the second round %.1f MB, after the last %.1f MB: ", first, final) + (final <= first + 2 ? "level" : "GROWING"))
+  if hold == "closed" { print("holding", getpid()); sleep(60) }
   if kept > 0 { exit(1) }
 }
