@@ -37,6 +37,8 @@ After each: build, all tests, by hand, update this file.
 
 **Worth releasing soon:** 0.2 and 0.3 write a wrong checksum into the small `meta.json` inside saved files. Fugma opens them and repairs them at the next save. Whether Figma refuses them was never tested. The fix is in `main`. The owner decides about a release.
 
+With the next release, change the website too: `docs/index.html` still says that noise, glass and gradual blur aren't there yet. True for 0.3, no longer true for `main`.
+
 ## Done since 0.3
 
 ### Layout after Figma
