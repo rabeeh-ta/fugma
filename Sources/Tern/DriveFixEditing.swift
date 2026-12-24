@@ -4,6 +4,9 @@ import FigCodec
 /// Test commands for long replacements. Their names start with "ed".
 extension Driver {
   func longWork(_ w: [String]) -> Bool {
+    if w[0] == "ednumber", let g = editor.engine {   // ednumber 24 : another value for the number variable that most others are like
+      let l = g.sync { g.scene.modes.groups(items: true) }; guard let s = l.first(where: { $0.items.contains { $0.kind == .number } }), let v = s.items.first(where: { if case .number? = $0.values.first ?? nil { return $0.kind == .number }; return false }) else { log += "   no number\n"; return true }
+      let t = CACurrentMediaTime(); editor.act { e in (try e.scene.modes.assign(.number(Double(w[1])!), to: v.id, mode: s.modes[0].id), nil) }; log += String(format: "   number changed: %.1f ms on the main thread\n", (CACurrentMediaTime() - t) * 1000); return true }
     guard w[0] == "edreplace", let r = editor.replacing else { return false }
     // edreplace done | stop | leave : replaces everything beside the window and watches how long the window waits meanwhile
     Replacing.always = true; defer { Replacing.always = false }; let was = editor.revision, t = CACurrentMediaTime(); r.replaceAll(); guard editor.replacement != nil else { log += "   replaced without going beside\n"; return true }

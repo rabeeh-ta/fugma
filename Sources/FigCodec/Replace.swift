@@ -347,8 +347,9 @@ extension Scene {
         for i in order { let l = by[i]!; let (ch, k) = try recolor(i, l, SwapFinder.bytes(from), to, all); if k > 0 { try patch(i, ch); out.layers += l.count; out.hits += k; out.done += l.map(\.id) }; try tick() }
         return }
       // Mains before copies, so that a copy is arranged with the component as it will be.
-      // Texts whose lines are right already: the copy and the layer in it.
-      var fresh = Set<[Int]>()
+      // Texts whose lines are right already: the copy and the layer in it, and when they were arranged. A copy in that copy may be changed later, then they are not.
+      var fresh: [[Int]: Int] = [:], wrote: [Int: Int] = [:], clock = 0
+      func isFresh(_ k: [Int]) -> Bool { guard let at = fresh[k] else { return false }; return !k.dropFirst().contains { wrote[$0, default: 0] > at } }
       var pages: [Int: Node] = [:], changed = Set<Int>(), known: [ObjectIdentifier: [GUID: Node]] = [:]
       let real = places.filter { !$0.follows && ($0.reason == nil) }, tops = Dictionary(grouping: real + places.filter(\.follows), by: \.page)
       out.refused = places.filter { $0.reason != nil && !$0.linked }
@@ -358,7 +359,7 @@ extension Scene {
       let work = Swapping(self, what, recorder!), plan = (real.filter { !$0.inCopy } + real.filter(\.inCopy)).filter { all || !$0.linked }
       func failed(_ p: Place, _ e: Error) throws {
         if let e = e as? Refusal { lost(p, e.message) } else if let e = e as? FigError { if case .badSchema(let w) = e, w.hasPrefix("font") { lost(p, "A font isn't on this Mac") } else { lost(p, "This text can't be arranged here") } } else { throw e } }
-      func done(_ p: Place, _ t: Node, _ k: Int) { changed.insert(t.index); if p.inCopy { fresh.insert([p.host] + t.below) }; out.layers += 1; out.hits += k; out.done.append(p.id) }
+      func done(_ p: Place, _ t: Node, _ k: Int) { changed.insert(t.index); if p.inCopy { clock += 1; wrote[p.host] = clock; fresh[[p.host] + t.below] = clock }; out.layers += 1; out.hits += k; out.done.append(p.id) }
       /// One place by itself, for the ones that have to do with others.
       func alone(_ p: Place) throws {
         guard !isGone(p.host), let h = host(p) else { lost(p, "It isn't in the design any more"); return }
@@ -401,7 +402,7 @@ extension Scene {
         var end = from; while end < groups.count, ahead < size { ahead += groups[end].value.count; end += 1 }; Memo.of(self)?.fill(groups[from..<end].map(\.key))
         while from < groups.count, jobs.count < size { let g = groups[from], first = jobs.count; from += 1
           for p in g.value { guard !isGone(p.host), let h = host(p) else { continue }
-            for t in spots(in: h, p.path, p.prop, &known) where which.contains(t.index) && fresh.insert([p.host] + t.below).inserted { try Memo.of(self)?.pulse?(); jobs.append(try? work.job(t)); nodes.append(t) } }
+            for t in spots(in: h, p.path, p.prop, &known) where which.contains(t.index) { let at = [p.host] + t.below; if isFresh(at) { continue }; fresh[at] = clock; try Memo.of(self)?.pulse?(); jobs.append(try? work.job(t)); nodes.append(t) } }
           part.append((g.key, first..<jobs.count)) }
         let ready = work.arrange(jobs)
         for g in part { var write: [Int: [([GUID], [String: Data?])]] = [:]
@@ -410,7 +411,7 @@ extension Scene {
             else if (try? relay(t, into: { write[$0, default: []].append(($1, $2)) })) == true { continue }
             // Where that can't be done here, the old lines go, so that they are arranged again wherever the file is opened.
             if let at = try? spot(t) { write[at.host.index, default: []].append((at.path, ["derivedTextData": nil as Data?, "size": nil as Data?])); out.loose += 1 } }
-          for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } }; work.touched(i) } } } }
+          for (i, all) in write { try relist(i) { _, b in for (path, ch) in all { try set(&b, path, ch) } }; clock += 1; wrote[i] = clock; work.touched(i) } } } }
       try again(Dictionary(grouping: places.filter(\.follows), by: \.host).sorted { $0.key < $1.key }, changed, true)
       // Copies with the component's words, but lines of their own, because they are narrower or in another style.
       let own = try Lines(self, recorder!); try Memo.of(self)?.pulse?(); if own.isEmpty { return }

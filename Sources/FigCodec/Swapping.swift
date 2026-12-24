@@ -11,7 +11,9 @@ final class Swapping {
   private let s: Scene, what: Swap, step: Step
   /// The copy whose changes are being collected.
   private(set) var host = -1
-  private var node: Node?, waiting: [(p: Place, hits: Int, path: [GUID], over: [String: Data?], drawn: [String: Data?])] = []
+  private var node: Node?, waiting: [Written] = []
+  /// What a text in a copy will say. `given` is there when a property decides its words: they go to the nearest copy then.
+  private struct Written { let p: Place, hits: Int, path: [GUID], over: [String: Data?], drawn: [String: Data?], given: (near: Node, def: GUID, words: String, rich: Data)? }
   /// Copies written since they were looked at.
   private var written = Set<Int>()
   init(_ s: Scene, _ w: Swap, _ p: Step) { self.s = s; what = w; step = p }
@@ -42,14 +44,20 @@ final class Swapping {
       guard let l = s.relaid(m) else { return Laid(m: m, old: m.box, size: m.box, draft: nil) }
       return Laid(m: m, old: m.box, size: l.size, draft: try? s.draft(m, l, s.fontFacts(m, j.f["derivedTextData"]))) }.map { $0 ?? nil } }
 
-  /// Whether a text in a copy has to be written by itself: its words are a property's, another change to the same layer waits,
+  /// Whether a text in a copy has to be written by itself: another change to the same layer waits,
   /// or it is right in the copy, which may then get another size.
-  func alone(_ j: Job, _ r: Ready) -> Bool { j.node.parent === j.spot!.host && j.spot!.host.arranges || r.work!.changed && s.linked(j.node, "TEXT_DATA") != nil || waiting.contains { $0.path == j.spot!.path } }
+  func alone(_ j: Job, _ r: Ready) -> Bool { j.node.parent === j.spot!.host && j.spot!.host.arranges || waiting.contains { $0.path == j.spot!.path } }
   func add(_ p: Place, _ j: Job, _ r: Ready) throws {
-    host = p.host; node = j.spot!.host; s.note(j.node, step); let (over, drawn) = try s.parted(s.placed(j.node, r.work!), j.f); waiting.append((p, r.hits, j.spot!.path, over, drawn)) }
+    host = p.host; node = j.spot!.host; s.note(j.node, step); let ch = s.placed(j.node, r.work!); var (over, drawn) = try s.parted(ch, j.f), given: (Node, GUID, String, Data)?
+    if r.work!.changed, let t = ch["textData"], let t, let d = s.linked(j.node, "TEXT_DATA") { given = (j.spot!.near, d, r.m.text, t); over["textData"] = .some(nil) }
+    waiting.append(Written(p: p, hits: r.hits, path: j.spot!.path, over: over, drawn: drawn, given: given)) }
   /// Writes all changes to one copy together. Returns the places that have to be tried one by one, because the copy couldn't be written.
   func flush() throws -> [(p: Place, hits: Int)] {
     let l = waiting, i = node?.index; waiting = []; host = -1; defer { node = nil }; guard let h = node, let i, !l.isEmpty else { return [] }
-    do { try s.relist(i) { a, b in for w in l { try s.set(&a, w.path, w.over); try s.set(&b, w.path, w.drawn) } } } catch { return l.map { ($0.p, $0.hits) } }
+    let was = s.doc.edits[i]; var part: [Written] = []
+    func write() throws { if part.isEmpty { return }; try s.relist(i) { a, b in for w in part { try s.set(&a, w.path, w.over); try s.set(&b, w.path, w.drawn) } }; part = [] }
+    // Everything in the order it was asked for, so that new entries come in the same order too.
+    do { for w in l { if let g = w.given { try write(); try s.assign(g.near, g.def, .text(g.words), rich: g.rich) }; part.append(w) }; try write() }
+    catch { s.doc.edits[i] = was; s.cache[i] = nil; s.tables[i] = nil; s.reshaped[i] = nil; return l.map { ($0.p, $0.hits) } }
     written.insert(i); try s.renew(h); return [] }
 }

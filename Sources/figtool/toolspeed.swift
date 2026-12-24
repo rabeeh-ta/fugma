@@ -22,13 +22,13 @@ func toolSpeed(_ u: URL, _ a: [String]) throws {
     let places = find(page); print(page.map { "page \($0)" } ?? "all pages", places.filter { !$0.quiet }.count, "places,", places.filter { !$0.quiet && $0.inCopy }.count, "in copies,", places.filter(\.quiet).count, "that follow")
     if let page { s.shown = try s.page(page) }
     var go: [Double] = [], back: [Double] = [], m = Set<String>(), z = Set<String>()
-    for _ in 0..<Int(a[2])! { try autoreleasepool { let ((step, r), x) = try timed { try e.sync { try s.swap(places, what) } }; go.append(x); m.insert(s.fingerprint() + "/\(r.layers)/\(r.refused.count)/\(r.loose)"); let (_, y) = timed { e.sync { _ = s.revert(step, e.archive); s.catchUp() } }; back.append(y); z.insert(s.fingerprint()) } }
+    for _ in 0..<Int(a[2])! { try autoreleasepool { let ((step, r), x) = try timed { try e.sync { try s.swap(places, what) } }; go.append(x); m.insert(s.fingerprint() + "/\(r.layers)/\(r.refused.count)/\(r.loose)"); if !r.refused.isEmpty { print("  stayed:", Dictionary(grouping: r.refused, by: { $0.reason ?? "" }).map { "\($0.value.count) \($0.key)" }.sorted().prefix(5).joined(separator: "; ")) }; let (_, y) = timed { e.sync { _ = s.revert(step, e.archive); s.catchUp(); s.renewed = [] } }; back.append(y); z.insert(s.fingerprint()) } }
     tell("replace", go, m); tell("  undo", back, z)
     // The same beside the window, which asks for the document all the time. Then stopped halfway.
     for halt in [false, true] { try autoreleasepool { let w = SwapWork(e, places, what), t0 = DispatchTime.now().uptimeNanoseconds; var waits: [Double] = [], refused = true; w.start {}
-      while w.end == nil { let (_, x) = timed { e.sync {} }; waits.append(x); if s.working != nil, (try? s.change([])) != nil { refused = false }; if halt, w.progress > places.count / 3 { w.stop() }; usleep(2000) }
+      while w.end == nil { let (_, x) = timed { e.sync {} }; waits.append(x); if (e.sync { s.working != nil && (try? s.change([])) != nil }) { refused = false }; if halt, w.progress > places.count / 3 { w.stop() }; usleep(2000) }
       let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6; waits.sort(); let line = String(format: "%.0f ms, the window waited %.1f ms at most, 99 of 100 times under %.1f ms", ms, waits.last ?? 0, waits.isEmpty ? 0 : waits[waits.count * 99 / 100])
-      switch w.end! { case .done(let step, let r): print("beside:", line, s.fingerprint() + "/\(r.layers)/\(r.refused.count)/\(r.loose)", refused ? "" : "FAILED: something else could change the design"); e.sync { _ = s.revert(step, e.archive); s.catchUp() }; print("  undo:", s.fingerprint())
+      switch w.end! { case .done(let step, let r): print("  stayed:", Dictionary(grouping: r.refused, by: { $0.reason ?? "" }).map { "\($0.value.count) \($0.key)" }.sorted().prefix(5)); print("beside:", line, s.fingerprint() + "/\(r.layers)/\(r.refused.count)/\(r.loose)", refused ? "" : "FAILED: something else could change the design"); e.sync { _ = s.revert(step, e.archive); s.catchUp(); s.renewed = [] }; print("  undo:", s.fingerprint())
       case .stopped: print("stopped:", line, s.fingerprint()); case .failed(let x): print("FAILED:", x) } } }
   case "set":
     var best: (links: Int, page: Int, set: Node, id: UInt64)?

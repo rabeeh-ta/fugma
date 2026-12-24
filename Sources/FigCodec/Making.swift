@@ -144,10 +144,11 @@ extension Scene {
     let letters = try Set(words.map(key)), part = 128; var out = [Result<Data?, Error>?](repeating: nil, count: plans.count); let f = try own(main.index); _ = try load(main.index)
     if plans.count > 8 { out.withUnsafeMutableBufferPointer { o in nonisolated(unsafe) let o = o; DispatchQueue.concurrentPerform(iterations: (plans.count + part - 1) / part) { c in autoreleasepool { for k in c * part..<min(plans.count, (c + 1) * part) where plans[k].fresh == nil { let (i, z, _) = plans[k]; o[k] = Result { try rewritten(i, z, z.width == b.width && z.height == b.height ? letters : [], f) } } } } } }
     s.records.reserveCapacity(s.records.count + plans.count); s.hosts.reserveCapacity(s.hosts.count + plans.count); s.props.reserveCapacity(s.props.count + plans.count); doc.edits.reserveCapacity(doc.edits.count + plans.count)
+    var spare: [Props] = []; spare.reserveCapacity(plans.count); defer { Leftovers.drop(spare); spare = [] }
     try fitted(around, s) { for (k, (i, size, plan)) in plans.enumerated() {
       if let r = out[k], let d = try r.get() { patched.insert(i)
         if let n = seen[i] { note(n, s); hold(n, s); n.p.size = size; n.p.fillGeo = nil; n.p.strokeGeo = nil; n.dirty() } else { note(i, s) }
-        doc.edits[i] = d; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; continue }
+        doc.edits[i] = d; if let c = cache.removeValue(forKey: i) { spare.append(c) }; tables[i] = nil; reshaped[i] = nil; continue }
       note(i, s); patched.insert(i); var z = size
       if let plan {
         if !plan.strip.isEmpty { try relist(i) { _, d in d = try d.map { e in guard plan.strip.contains(where: { x in e.path == x.path || x.deep && e.path.starts(with: x.path) }) else { return e }; return Change(path: e.path, data: try rewrite("NodeChange", e.data, ["size": nil as Data?, "transform": nil as Data?, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?].merging(plan.relay.contains(e.path) ? [:] : ["derivedTextData": nil as Data?]) { $1 })) } } }
@@ -169,7 +170,8 @@ extension Scene {
     if let list = f["derivedSymbolData"] { var l = try changes(list)
       for k in l.indices { l[k].data = try rewrite("NodeChange", l[k].data, ["size": nil as Data?, "transform": nil as Data?, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?].merging(l[k].path.last.map(letters.contains) == true ? ["derivedTextData": nil as Data?] : [:]) { $1 }) }
       ch["derivedSymbolData"] = encoded(list: l.map(\.data)) }
-    return try alsoOwn(i, rewrite("NodeChange", d, ch), own, f, main: main) }
+    // Its component's own look only matters where these fields are part of one.
+    let out = try rewrite("NodeChange", d, ch); return own.contains { Self.looks.contains($0.key) && ($0.value != nil || main[$0.key] != nil) } ? try alsoOwn(i, out, own, f, main: main) : out }
   /// The three fields of a copy that tell whether it has something of its own.
   private func few(_ d: Data) throws -> [String: Data] {
     guard let def = doc.schema.index["NodeChange"] else { throw FigError.badSchema("NodeChange") }; let plan = doc.schema.plan, names = ["componentPropAssignments", "derivedSymbolData", "symbolData"], ids = names.map { doc.schema.defs[def].id($0) ?? -1 }; var out: [String: Data] = [:]
