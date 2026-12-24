@@ -13,23 +13,12 @@ extension Painter {
     }
   }
   /// Applies tint, shadows, highlights, detail, exposure, vignette, temperature, vibrance, contrast, brightness, each from -1 to 1.
-  /// The exact curves are not in the file, so these are close rather than identical. Detail and vignette are left out.
-  func adjusted(_ im: CGImage, _ v: [Float]) -> CGImage {
+  /// Detail and vignette are left out.
+  public func adjusted(_ im: CGImage, _ v: [Float]) -> CGImage {
     guard v.count == 10, let c = surface(CGRect(x: 0, y: 0, width: im.width, height: im.height)) else { return im }
     c.draw(im, in: CGRect(x: 0, y: 0, width: im.width, height: im.height))
     guard let d = c.data?.assumingMemoryBound(to: UInt8.self) else { return im }
-    let gain = powf(2, v[4]), slope = v[8] >= 0 ? 1 + v[8] : 1 + v[8] * 0.7, rich = 1 + v[7]
-    // One table per channel for everything that does not mix channels.
-    let push: [Float] = [-v[6] * 0.12 + v[0] * 0.05, -v[0] * 0.08, v[6] * 0.12 + v[0] * 0.05]
-    let curve = push.map { p in (0..<256).map { i -> Float in
-      var x = Float(i) / 255 * gain + v[9] * 0.5; x = (x - 0.5) * slope + 0.5 + p
-      let lit = min(max(x, 0), 1); x += v[2] * 0.25 * lit * lit + v[1] * 0.25 * (1 - lit) * (1 - lit); return min(max(x, 0), 1) } }
-    for y in 0..<c.height { var p = d + y * c.bytesPerRow
-      for _ in 0..<c.width { let a = Int(p[3]); if a > 0 {
-        var q = (curve[0][min(Int(p[0]) * 255 / a, 255)], curve[1][min(Int(p[1]) * 255 / a, 255)], curve[2][min(Int(p[2]) * 255 / a, 255)])
-        if rich != 1 { let l = q.0 * 0.07 + q.1 * 0.72 + q.2 * 0.21; q = (l + (q.0 - l) * rich, l + (q.1 - l) * rich, l + (q.2 - l) * rich) }
-        let f = Float(a); p[0] = UInt8(min(max(q.0, 0), 1) * f); p[1] = UInt8(min(max(q.1, 0), 1) * f); p[2] = UInt8(min(max(q.2, 0), 1) * f) }
-        p += 4 } }
+    Adjust.table(v).apply(d, width: c.width, height: c.height, row: c.bytesPerRow)
     return c.makeImage() ?? im
   }
   /// Detail to ask for. Cropped and tiled images show only part of themselves, so they need more.

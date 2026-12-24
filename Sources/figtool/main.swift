@@ -20,6 +20,9 @@ if a.count > 3, a[2] == "playtest" { try playTest(URL(fileURLWithPath: a[1]), Do
 if a.count > 5, a[2] == "under" { try under(URL(fileURLWithPath: a[1]), Int(a[3])!, Double(a[4])!, Double(a[5])!); exit(0) }
 if a.count > 3, a[2] == "texts" { try texts(URL(fileURLWithPath: a[1]), a[3...].map { Int($0)! }); exit(0) }
 if a.count > 2, a[2] == "exits" { try exits(URL(fileURLWithPath: a[1]), a.count > 3 ? Int(a[3])! : 10); exit(0) }
+if a.count > 2, a[2] == "filterchart" { try filterChart(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "finechart" { try fineChart(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "filtertest" { exit(try filterTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "newsample" { try newSample(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 3, a[2] == "comparetest" { try compareTest(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), keep: a.last == "keep"); exit(0) }
 if a.count > 3, a[2] == "compare" { try compareFiles(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }

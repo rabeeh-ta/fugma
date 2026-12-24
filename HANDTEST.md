@@ -20,24 +20,25 @@ A feature is done only when it was used with the mouse and keyboard in the real 
 | Grid layout: columns, gap, swapping cells by dragging | Works (24 Dec) | Works | Works |
 | Add a variant, change it, switch a copy to it | Works (24 Dec) | Works | Works |
 | Make a component by hand; its copy keeps its own words and grows with them | Works (24 Dec) | Works | Works |
-| Component properties | Works (24 Dec): words and yes/no | Works | Open |
+| Component properties | Works (24 Dec): words and yes/no | Works | Works |
 | Take back all changes of a copy | Works (24 Dec) | - | - |
 | Separate corners and border sides | Works (24 Dec) | Open | Open |
 | Draw a section, drag layers into it | Works (24 Dec) | Works | Works |
 | Page dividers, ready mark | Works (24 Dec) | Works | Divider works |
 | Lists, trim to capitals, letter shapes | Works (24 Dec) | Works | List works |
 | Links in text | Works (24 Dec) | Works | Works |
-| Pictures: place | Works (24 Dec) | Open | Open |
+| Pictures: place | Works (24 Dec) | Works | Works |
 | Pictures: fit, fill, crop | Works (24 Dec) | Works | Open |
+| Pictures: exposure, contrast and the other adjustments | Works (24 Dec) | Works | Same colours |
 | Noise, progressive blur, glass | Left out for now | - | - |
 | Copy and paste look, selection colours, rename many, outline view | Works (24 Dec) | Works | Open |
 | Contrast of text | Works (24 Dec) | - | - |
 | Select same | Works (24 Dec) | - | - |
 | Export a picture, keep the settings with the layer, export all | Works (24 Dec) | Open | Open |
-| Scrolling and fixed layers set by hand in the Prototype tab | Works (24 Dec) | Works | Open |
+| Scrolling and fixed layers set by hand in the Prototype tab | Works (24 Dec) | Works | Works |
 | Compare two versions, find and replace | Works (24 Dec) | - | - |
 | Several files, tabs dragged into another order, light and dark look | Works (24 Dec) | - | - |
-| Auto layout: wrap, row gap | Works (24 Dec) | Works | Open |
+| Auto layout: wrap, row gap | Works (24 Dec) | Works | Works |
 | A whole app made through the agent connection (13 screens, 5 pop-ups, 31 components), played | Works (24 Dec) | Works | Works, plays the same |
 | An agent working in an open file while a person looks on | Works (24 Dec), undone in one step | Works | - |
 

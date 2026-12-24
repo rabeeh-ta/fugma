@@ -135,3 +135,5 @@ Added 23 December 2026. Taken from what two real designs were built with, most u
 - [ ] How to allow the app in System Settings (Privacy & Security, Open Anyway): in the installation window that opens with the download, since macOS blocks the app before it opens (not on the website)
 - [ ] A short welcome in the app the first time it opens
 - [ ] Decide about a paid Apple certificate, which takes the warning away
+
+- "Sticky" layers (stay in view until their own frame has scrolled past): Figma has them, Fugma scrolls them like the rest.

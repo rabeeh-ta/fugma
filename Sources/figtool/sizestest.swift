@@ -37,9 +37,11 @@ private func sample(_ w: Int, _ h: Int, _ kind: String, clear: Bool = false) -> 
     if !clear || i > 0 { c.fill(CGRect(x: i % 2 * w / 2, y: i < 2 ? h / 2 : 0, width: w / 2, height: h / 2)) } }
   let d = NSMutableData(), o = CGImageDestinationCreateWithData(d, kind as CFString, 1, nil)!; CGImageDestinationAddImage(o, c.makeImage()!, nil); CGImageDestinationFinalize(o); return d as Data }
 /// The colour at a place of a picture, 0 to 1 from the top left, as a letter.
+private func dot(_ im: CGImage?, _ x: Double, _ y: Double) -> [UInt8] {
+  guard let im else { return [] }; var d = [UInt8](repeating: 0, count: 4); let c = CGContext(data: &d, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+  c.draw(im, in: CGRect(x: -x * Double(im.width), y: -(1 - y) * Double(im.height), width: Double(im.width), height: Double(im.height))); return d }
 private func hue(_ im: CGImage?, _ x: Double, _ y: Double) -> String {
-  guard let im else { return "?" }; var d = [UInt8](repeating: 0, count: 4); let c = CGContext(data: &d, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-  c.draw(im, in: CGRect(x: -x * Double(im.width), y: -(1 - y) * Double(im.height), width: Double(im.width), height: Double(im.height)))
+  let d = dot(im, x, y); if d.isEmpty { return "?" }
   if d[3] < 128 { return "-" }; return d[0] > 128 ? d[1] > 128 ? "Y" : "R" : d[1] > 128 ? "G" : d[2] > 128 ? "B" : "k" }
 
 /// figtool folder sizestest : what layers follow, limits, proportions, dashes, eased corners, pictures and scaling, each made, changed, taken back, exported, opened again and compared
@@ -111,7 +113,8 @@ func sizesTest(_ dir: URL) throws {
   // Out, and in again.
   try s.export(from: g.archive, to: v); let e = try Engine(v), q = try e.scene.page(0); var by: [String: Node] = [:]; func go(_ n: Node) { if let t = n.p.name { by[t] = n }; n.children.forEach(go) }; e.sync { go(q) }
   for (w, f) in todo { let name = String(w.prefix { $0 != ":" }); check("after opening again, " + w, by[name].map { n in e.sync { f(n) } } ?? false) }
-  check("pictures are in the file under their sums", try [png, jpg].allSatisfy { try e.archive.read("images/" + $0.hash) == $0.data }); check("drawn from the file", by["Four"].map { hue(e.painter.picture($0, scale: 1), 0.1, 0.1) } == "R")
+  check("pictures are in the file under their sums", try [png, jpg].allSatisfy { try e.archive.read("images/" + $0.hash) == $0.data }); // Its red is lighter by a half, which was measured elsewhere as 255, 173, 175.
+  do { let d = by["Four"].map { dot(e.painter.picture($0, scale: 1), 0.1, 0.1) } ?? []; check("drawn from the file", d.count == 4 && abs(Int(d[0]) - 255) < 4 && abs(Int(d[1]) - 173) < 8 && abs(Int(d[2]) - 175) < 8, "\(d)") }
   let a = g.painter.render(p, CGRect(x: -50, y: -50, width: 1200, height: 1700), scale: 0.5), b = e.painter.render(q, CGRect(x: -50, y: -50, width: 1200, height: 1700), scale: 0.5); check("looks the same", (farApart(a, b)?.0 ?? 1) < 0.0005, "\(String(describing: farApart(a, b)))")
   // Unsaved work keeps the pictures too.
   SavedWork.folder = dir.appendingPathComponent("work-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: SavedWork.folder) }

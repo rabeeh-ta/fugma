@@ -51,7 +51,8 @@ extension Editor {
     how.setContentHuggingPriority(.init(1), for: .horizontal); let line = NSStackView(views: [how, turn, other]); line.distribution = .fill; line.spacing = 2; line.setCustomSpacing(6, after: how); var rows: [NSView] = [bar, line]
     if p.scaleMode == 3 { rows.append(amount(icon: "square.grid.2x2", p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }) }
     if p.scaleMode == 0, picked.count == 1, !n.insideInstance { let t = label("Drag the dots on the canvas to crop", 11); rows.append(t) }
-    for (k, name) in Self.adjusting { let a = AdjustRow(name, CGFloat(p.adjust?[k] ?? 0)); a.preview = { [weak self] v in self?.tryOut(n, [edit(.adjust(k, v))]) }; a.commit = { [weak self] v in self?.apply(n, edit(.adjust(k, v))) }; rows.append(a) }
+    // Contrast is written as at most 0.3; more changes nothing.
+    for (k, name) in Self.adjusting { let full: CGFloat = k == 8 ? 0.3 : 1, a = AdjustRow(name, min(max(CGFloat(p.adjust?[k] ?? 0) / full, -1), 1)); a.preview = { [weak self] v in self?.tryOut(n, [edit(.adjust(k, v * full))]) }; a.commit = { [weak self] v in self?.apply(n, edit(.adjust(k, v * full))) }; rows.append(a) }
     let s = NSStackView(views: rows); s.orientation = .vertical; s.alignment = .leading; s.spacing = 8; for x in rows { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; for a in rows where a is AdjustRow { s.setCustomSpacing(2, after: a) }; return s
   }
   /// The corners of the whole picture, also where it reaches outside the layer, and its middle.

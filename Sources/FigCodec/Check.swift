@@ -71,7 +71,7 @@ extension Painter {
     out.append(("smooth corners take a little more off", area(0) - area(1) > 20 && area(0) - area(1) < 200 && abs(area(0) - 6057) < 12))
     px = look([half, layer(mid, "RECTANGLE", [solid([0.5, 0.5, 0.5, 1])]) { $0.blend = 3 }]); out.append(("multiply", px(40, 50)[0] == 0 && abs(px(60, 50)[0] - 128) < 3))
     let g = painter.surface(CGRect(x: 0, y: 0, width: 1, height: 1))!; g.setFillColor(painter.color([0.5, 0.5, 0.5, 1])); g.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
-    var v = [Float](repeating: 0, count: 10); v[4] = 0.5; let lit = painter.adjusted(g.makeImage()!, v).dataProvider!.data! as Data; out.append(("image exposure", lit[0] > 170 && lit[0] < 190))
+    var v = [Float](repeating: 0, count: 10); v[4] = 0.5; let lit = painter.adjusted(g.makeImage()!, v).dataProvider!.data! as Data; out.append(("image exposure", lit[0] > 217 && lit[0] < 227))
     return out
   }
 }

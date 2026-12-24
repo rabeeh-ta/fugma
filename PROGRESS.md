@@ -1,20 +1,19 @@
 # Fugma progress
 
-## Now: 24 December, 09:00
-The installed app is still the one of 24 Dec 00:49. Nothing below is in it yet.
+## Now: 24 December, version 0.2
+No new features until this version is out. Everything a designer needs for the files Fugma was made for is in, and was tried by hand: `HANDTEST.md` has the list, with what was also opened in Figma.
 
 | Part | State |
 |---|---|
-| New designs open in Figma | Checked by hand |
-| **A phone app built as a design through the agent connection** | Done: 13 screens, 5 pop-ups, components, styles, links. 7,222 changes in about 1.2 s |
-| The same file in Figma | Checked by hand: imports, looks the same, scrolling, links and pop-ups work |
-| Look, names, agent tools, windows and dialogs, prototype playing | Merged on `merge-browsing`, types clean, building |
-| Saved designs carry a real preview picture | Written, not tried yet |
-| Opening and moving speed, editing speed, right panel, missing design tools, designer time-savers | Being worked on |
+| Opening, browsing, inspecting, comparing, find and replace | Done |
+| Making and changing: shapes, text, pictures, auto layout, grids, components, styles, variables | Done |
+| Prototypes: wiring and playing | Done |
+| The agent connection (Claude, Codex), off until switched on | Done, on the same Mac. Over SSH comes later |
+| Picture adjustments (exposure, contrast and so on) | Measured against Figma: one step of 255 away on average |
+| The download, with the steps to install it in its window | `release/package.sh` |
 
-**Then:** try by mouse the dialogs (save, open, export, closing with changes), the prototype, styles, light and dark, images, variants, auto layout, image export, Compare. Full tests, install, publish, new sample file.
-
-**Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 24 December, 00:55.
+**Not in it:** noise, glass, gradual blur, "sticky" layers, live teamwork, plugins.
+**Slow spots:** on the fullest pages, changing a font takes about 10 seconds and replacing words across the whole file about 25.
 
 ## Went in on the night of 23 to 24 December
 All tested without a visible window, together with everything else. None of it was tried with a real mouse yet.
