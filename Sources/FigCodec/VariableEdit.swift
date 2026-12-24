@@ -158,6 +158,9 @@ extension Modes {
   public func duplicate(_ g: GUID) throws -> (Step, GUID) {
     let m = try mine(g); guard let set = m.v.set else { throw Refusal(message: "That variable isn't there any more") }; let names = Set(members(set).map(\.v.name)); var n = 2; while names.contains("\(m.v.name) \(n)") { n += 1 }
     let r = try add([New("\(m.v.name) \(n)", m.v.kind, modes(of: set).map { x in m.v.values.first { $0.mode == x.id }?.value }.map { $0 == .formula ? nil : $0 }, note: m.v.note)], to: set, after: g); return (r.0, r.1[0]) }
+  /// Where a new variable goes when nobody says: the file's own set that has the most of its kind, or its first one.
+  public func home(for k: Kind) -> GUID? {
+    let own = groups(items: true, empty: true).filter { !$0.library }; return own.max { a, b in a.items.filter { $0.kind == k }.count < b.items.filter { $0.kind == k }.count }.flatMap { g in g.items.contains { $0.kind == k } ? g.id : nil } ?? own.first?.id }
   /// A name nobody in the set has yet: "group/Colour", "group/Colour 2".
   public func freeName(_ base: String, in set: GUID) -> String { let l = Set(members(set).map(\.v.name)); if !l.contains(base) { return base }; var n = 2; while l.contains("\(base) \(n)") { n += 1 }; return "\(base) \(n)" }
   public func describe(_ g: GUID, _ text: String) throws -> Step { let m = try mine(g); return try work { s in try amend(m.i, ["description": text.isEmpty ? nil : encoded(text: text)], s); return [g] } }

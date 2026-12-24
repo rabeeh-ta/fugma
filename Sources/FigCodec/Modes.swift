@@ -173,6 +173,8 @@ public final class Modes {
       guard n.p.type != "CANVAS", scene.doc.edits[n.index]?.isEmpty != true, let p = try? scene.build(n.index, [], 1).p else { continue }
       if numbers { var q = p; q.size = n.p.size; q.transform = n.p.transform; if n.p.type == "TEXT" { q.glyphs = n.p.glyphs; q.decorations = n.p.decorations }; n.p = q } else { n.p = p }; n.touch() }
     for h in hosts.values { try? scene.renew(h) } }
+  /// Whether a step made or changed variables or sets of them.
+  public func about(_ s: Step) -> Bool { s.records.keys.contains { ["VARIABLE", "VARIABLE_SET"].contains(scene.kind($0)) } }
   public enum Reach { case nothing, some([Node]), all }
   /// Which layers have to be brought up to date after a step, because a mode or a variable changed. `page` is the one on screen.
   public func reach(_ s: Step, on page: Node) -> Reach {

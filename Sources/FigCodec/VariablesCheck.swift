@@ -3,7 +3,9 @@ import CoreGraphics
 
 /// Makes variables from nothing in a new design, uses them, saves, opens again, and takes everything back. For figtool.
 public enum VariablesCheck {
-  public static func run(_ dir: URL) throws -> Bool {
+  /// `keep`: also leaves a new design and one with 3,000 variables in the folder, to open in the app.
+  public static func run(_ dir: URL, keep: Bool = false) throws -> Bool {
+    if keep { let b = dir.appendingPathComponent("blank.fig"); try Blank.write(to: b); let e = try Engine(b); defer { e.stop() }; let set = try e.scene.modes.addSet("Colours", modes: ["Light", "Dark"]).1; _ = try e.scene.modes.add((0..<3000).map { .init("group \($0 / 20)/colour \($0)", .color, [.color([CGFloat($0 % 256) / 255, CGFloat($0 * 7 % 256) / 255, 0.5, 1])]) }, to: set); try e.scene.export(from: e.archive, to: dir.appendingPathComponent("many.fig"), changes: e.scene.doc.changes) }
     var good = 0, bad = 0; func check(_ w: String, _ b: Bool, _ more: @autoclosure () -> String = "") { if b { good += 1 } else { bad += 1; print("FAIL", w, more()) } }
     func refused(_ w: String, _ f: () throws -> Void) { do { try f(); check(w, false, "was not refused") } catch { check(w, error is Refusal, "\(error)") } }
     let u = dir.appendingPathComponent("vars-\(UUID().uuidString).fig"), v = dir.appendingPathComponent("vars-\(UUID().uuidString).fig"); defer { for f in [u, v] { try? FileManager.default.removeItem(at: f) } }
@@ -44,8 +46,8 @@ public enum VariablesCheck {
     // Saved and opened.
     let shown = look(m), fill = text(box); try s.export(from: g.archive, to: v, changes: s.doc.changes); do { let e = try Engine(v); defer { e.stop() }; let p = try e.scene.page(0); Relook.all(e.scene, p); check("saved and opened", look(e.scene.modes) == shown, "\(look(e.scene.modes))\nwant \(shown)"); check("the layer too", text(p.children[0]) == fill, text(p.children[0]) + " want " + fill)
       func names(_ g: GUID) throws -> [String] { try e.scene.parts("NodeChange", e.scene.doc.bytes(e.scene.byGUID[g]!)).map(\.name) }
-      check("fields of a set", try names(theme) == ["guid", "phase", "parentIndex", "type", "name", "isPublishable", "version", "userFacingVersion", "variableSetModes", "isCollectionExtendable"] || Set(names(theme)) == ["guid", "phase", "parentIndex", "type", "name", "isPublishable", "version", "userFacingVersion", "variableSetModes", "isCollectionExtendable"], "\(try names(theme))")
-      check("fields of a variable", try Set(names(b)) == ["guid", "phase", "parentIndex", "type", "name", "isPublishable", "version", "userFacingVersion", "sortPosition", "variableSetID", "variableResolvedType", "variableDataValues", "variableScopes"], "\(try names(b))")
+      let base: Set<String> = ["guid", "phase", "parentIndex", "type", "name", "isPublishable", "version", "userFacingVersion"], ofSet = try names(theme), ofOne = try names(b)
+      check("fields of a set", Set(ofSet) == base.union(["variableSetModes", "isCollectionExtendable"]), "\(ofSet)"); check("fields of a variable", Set(ofOne) == base.union(["sortPosition", "variableSetID", "variableResolvedType", "variableDataValues", "variableScopes"]), "\(ofOne)")
       check("both on the hidden page", e.scene.heads[e.scene.byGUID[b]!].parent == e.scene.heads[e.scene.byGUID[theme]!].parent && e.scene.title(e.scene.byGUID[e.scene.heads[e.scene.byGUID[b]!].parent]!) == "Internal Only Canvas") }
     // Taking away.
     did(try m.delete([more, word])); check("two gone", order() == ["base/blue", "base/red", "base/red 2", "space/gap", "accent"], "\(order())"); did(try m.delete(mode: dark, of: theme)); Relook.all(s, page); check("a mode gone", m.modes(of: theme).map(\.name) == ["Light"] && item(gap)?.values == [.number(1)]); check("the layer shows the mode that is left", shows(box, green), text(box))
