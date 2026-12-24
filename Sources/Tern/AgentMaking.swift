@@ -121,12 +121,14 @@ extension AgentEdits {
       let (p, page) = try live(g, a["page"] as? String ?? here, made); try said { try s.setPageColor(p, Array(try tint(a["color"] as? String ?? "").prefix(3))) }
       steps.append(Touch(node: p, page: page)); var o = Outcome(node: nil, page: page, steps: []); o.more = ["id": s.id(p)]; return o
 
+    case "create_variables": var o = Outcome(node: nil, page: editor.pageIndex, steps: []); o.more = try said { try createVariables(g, a) }; return o
+
     case "combine_variants":
       let l = try (a["ids"] as? [String] ?? []).map { try live(g, $0, made) }; guard let page = l.first?.1, l.allSatisfy({ $0.1 == page }), Set(l.map { ObjectIdentifier($0.0.parent ?? $0.0) }).count == 1 else { throw AgentRefusal("The components have to be next to each other, in the same parent.") }
       for (n, _) in l { mark(n, page, &dirty) }; let set = try said { try s.combine(l.map(\.0)).1 }; try s.edit(set, .rename(plain(a["name"] as? String ?? "Component")))
       mark(set, page, &dirty); steps.append(Touch(node: set, page: page, list: true, along: l.map(\.0))); return Outcome(node: set, page: page, steps: [])
 
-    case "set_text_style", "set_gradient", "set_shadow", "set_image", "set_auto_layout", "set_layout_child", "make_component", "add_link", "remove_links", "set_start", "set_scroll", "create_style", "apply_style": break
+    case "set_text_style", "set_gradient", "set_shadow", "set_image", "set_auto_layout", "set_layout_child", "make_component", "add_link", "remove_links", "set_start", "set_scroll", "create_style", "apply_style", "use_variable": break
     default: return nil }
 
     // The rest change a layer that is there.
@@ -188,6 +190,7 @@ extension AgentEdits {
       steps.append(Touch(node: n, page: page)); out.more = ["links": s.linkItems(n).count]
     case "remove_links":
       let l = s.linkItems(n); if l.isEmpty { out.notes.append("It has no links.") }; for k in l { _ = try said { try s.changeLink(n, k.id, .remove) } }; steps.append(Touch(node: n, page: page))
+    case "use_variable": try open(); try flow { try useVariable(g, n, a, sets) }
     case "set_start":
       let t = plain(a["name"] as? String ?? "").trimmingCharacters(in: .whitespaces); _ = try said { try s.changePlay(frame(n), .start(t.isEmpty ? nil : t)) }; steps.append(Touch(node: n, page: page))
     case "set_scroll":

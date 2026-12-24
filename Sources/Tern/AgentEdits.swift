@@ -14,13 +14,13 @@ final class AgentEdits {
   /// A layer that changed, for bringing the window up to date. `along` are layers that moved with it, such as the frames around a text that got longer.
   struct Touch { let node: Node, page: Int; var list = false, along: [Node] = [] }
   /// Within one call: which edit is being made, the pictures by edit, and styles made in it or looked up.
-  var at = 0, photos: [Int: Photo] = [:], styles: [Int: SharedStyle] = [:], known: [String: SharedStyle]?
+  var at = 0, photos: [Int: Photo] = [:], styles: [Int: SharedStyle] = [:], sets: [Int: JSON] = [:], known: [String: SharedStyle]?
   /// The file changed under the layers kept here, so they are read again when needed.
   func forget() { others = [:] }
 
   private static let verbs = ["reset_instance": "Reset", "detach_instance": "Detach", "set_property": "Property", "move_layer": "Move", "resize_layer": "Resize", "rotate_layer": "Rotate", "flip_layer": "Flip", "set_opacity": "Opacity", "set_visible": "Show or Hide", "rename_layer": "Rename", "set_text": "Text", "set_fill": "Fill", "set_stroke": "Stroke", "set_corner_radius": "Corner Radius", "create_layer": "Add Layer", "duplicate_layer": "Duplicate", "delete_layer": "Delete", "reorder_layer": "Reorder",
     "set_text_style": "Text", "set_gradient": "Gradient", "set_shadow": "Shadow", "set_image": "Image", "set_auto_layout": "Auto Layout", "set_layout_child": "Auto Layout", "make_component": "Create Component", "combine_variants": "Combine Variants", "create_instance": "Add Instance", "add_link": "Add Link", "remove_links": "Remove Links",
-    "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour"]
+    "set_start": "Starting Point", "set_scroll": "Scrolling", "create_style": "Create Style", "apply_style": "Apply Style", "create_section": "Add Section", "set_page_color": "Page Colour", "create_variables": "Create Variables", "use_variable": "Use Variable"]
   /// Tools whose layer later edits of a batch can point at.
   private static let makers: Set<String> = ["create_layer", "duplicate_layer", "create_section", "create_instance", "make_component", "combine_variants", "detach_instance"]
   /// Adds or renames a page. The person stays where they are.
@@ -63,7 +63,7 @@ final class AgentEdits {
     let r: Result<JSON, AgentRefusal> = try change(g) { [self] in
       guard editor.engine === g else { return .failure(AgentRefusal("The person closed that file or switched to another. Nothing was changed.")) }
       guard Access.current == .write else { return .failure(AgentRefusal(Access.current == .off ? Access.refusal : Self.readOnly)) }     // it may have changed while waiting
-      photos = pics; styles = [:]; known = nil; defer { photos = [:]; styles = [:]; known = nil }
+      photos = pics; styles = [:]; sets = [:]; known = nil; defer { photos = [:]; styles = [:]; sets = [:]; known = nil }
       return tool == "add_page" || tool == "rename_page" ? pages(a, g, tool, args) : apply(a, g, list, many: many) }
     return Wire.text(String(decoding: Wire.encode(try r.get()), as: UTF8.self))
   }
@@ -83,8 +83,8 @@ final class AgentEdits {
           if let n = o.node { if Self.makers.contains(e.0) { made[i] = (n, o.page) }; if !o.gone { touched.append((n, o.page)) } }
           var r: JSON = [:]
           if let n = o.node { r["id"] = g.scene.id(n); if o.gone { r["deleted"] = true } else { let t = n.p.transform ?? .identity, s = n.p.size ?? .zero; r["name"] = n.p.name ?? ""; r["x"] = tidy(t.tx); r["y"] = tidy(t.ty); r["width"] = tidy(s.width); r["height"] = tidy(s.height) } }
-          r.merge(o.more) { $1 }; if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
-          results.append(r); ids.append(Self.makers.contains(e.0) || e.0 == "create_style" ? r["id"] ?? NSNull() : NSNull())
+          r.merge(o.more) { $1 }; if e.0 == "create_variables" { sets[i] = o.more }; if !o.notes.isEmpty { r["note"] = o.notes.joined(separator: " ") }
+          results.append(r); ids.append(Self.makers.contains(e.0) || e.0 == "create_style" || e.0 == "create_variables" ? r["id"] ?? NSNull() : NSNull())
         } catch {
           let why = (error as? AgentRefusal)?.text ?? (error as? Refusal).map { $0.message + "." } ?? "\(appName) couldn't make this change (\(error))."
           throw AgentRefusal(many ? "Edit \(i) (\(e.0)) failed: \(why) Nothing was changed, including the edits before it." : why + " Nothing was changed.") }
@@ -94,7 +94,7 @@ final class AgentEdits {
     if let taken, !taken.isEmpty {
       if steps.contains(where: { $0.page != editor.pageIndex }) { g.scene.loosen(taken) }
       let what = many ? (list.count == 1 ? "1 Change" : "\(list.count) Changes") : Self.verbs[list[0].0] ?? "Change"
-      alone { editor.remember(taken, "\(what) by \(a.name)") }; settle(steps, dirty) }
+      alone { editor.remember(taken, "\(what) by \(a.name)") }; settle(steps, dirty); if g.sync({ g.scene.modes.about(taken) }) { editor.modes.followed(taken) } }
     let here = touched.last?.1 ?? editor.pageIndex, boxes = g.sync { touched.filter { $0.1 == here && !g.scene.isGone($0.0.index) }.map { $0.0.pageFrame } }
     let name = touched.last?.0.p.name ?? ""
     agents.show(a, many ? "Made \(list.count) changes" : (Self.verbs[list[0].0] ?? "Change") + (name.isEmpty ? "" : ": “\(name)”"), page: here, boxes)
@@ -171,7 +171,7 @@ final class AgentEdits {
     return (n, page)
   }
   /// Tools that also work on layers inside an instance.
-  static let insides: Set<String> = ["set_text_style", "set_gradient", "set_shadow", "set_image", "add_link", "remove_links", "apply_style", "set_text", "set_fill", "set_stroke", "set_opacity", "set_visible", "set_corner_radius", "set_property", "reset_instance"]
+  static let insides: Set<String> = ["set_text_style", "set_gradient", "set_shadow", "set_image", "add_link", "remove_links", "apply_style", "use_variable", "set_text", "set_fill", "set_stroke", "set_opacity", "set_visible", "set_corner_radius", "set_property", "reset_instance"]
   func hex(_ s: String) throws -> [CGFloat] {
     guard let c = ColorField.parse(s)?.usingColorSpace(.sRGB) else { throw AgentRefusal("\"\(s.prefix(30))\" is not a hex colour such as #1A73E8.") }; return [c.redComponent, c.greenComponent, c.blueComponent] }
 
