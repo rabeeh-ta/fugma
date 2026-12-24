@@ -105,7 +105,7 @@ func effectsTest(_ dir: URL, _ design: URL?) throws {
   let whole = CGRect(x: -20, y: -20, width: 1140, height: 1900), a = pixels(shot(g, x.page, whole, 1)); try s.export(from: g.archive, to: v); let e = try Engine(v), p = try e.scene.page(0); e.scene.shown = p; let d = far(a, pixels(shot(e, p, whole, 1))); check("the same after saving and opening (\(d.most), \(d.share))", d.share < 0.0005)
   func look(_ n: Node, _ s: Scene) -> String { "\(n.p.type ?? "") \((n.p.effects ?? []).map { f in "\(f.type) \(f.radius) \(f.extra.map { "\($0.progressive)\($0.from)\($0.to)\($0.startRadius)\($0.noise)\($0.grain)\($0.density)\($0.opacity)\($0.second)\($0.clip)\($0.depth)\($0.bend)\($0.parting)\($0.angle)\($0.light)" } ?? "")" }) \(String(describing: s.rough(n).map { "\($0.frequency ?? 0) \($0.wiggle ?? 0) \($0.smoothen ?? 0) \($0.stops ?? []) \($0.trim ?? .zero) \($0.brush ?? 0) \($0.scatter ?? .init())" })) \(n.p.copies ?? [])" }
   var mine: [String] = [], theirs: [String] = []; func walk(_ n: Node, _ s: Scene, _ o: inout [String]) { o.append(look(n, s)); for k in n.children { walk(k, s, &o) } }; walk(x.page, s, &mine); walk(p, e.scene, &theirs); check("every setting is kept", mine == theirs); e.stop(); g.stop()
-  if let design { try designTest(design, check, ms, now) }
+  if let design { try picturesHeld(dir, design, check); try designTest(design, check, ms, now) }
   print(ok, "right,", bad, "wrong"); if bad > 0 { exit(1) }
   func page(_ p: Node, _ r: CGRect) -> Node? { p.children.first { $0.p.type == "FRAME" && $0.pageFrame.origin == r.origin } }
 }

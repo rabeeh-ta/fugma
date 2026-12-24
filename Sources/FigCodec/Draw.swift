@@ -123,12 +123,12 @@ public final class Painter {
   /// The longer side of an image, from its head. 0 when it can't be read.
   private func side(of name: String) -> Int {
     if let n = stores.side(name) { return n }
-    let n: Int = autoreleasepool { guard let d = try? archive.view("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return 0 }
+    let n: Int = autoreleasepool { guard let d = try? archive.picture("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return 0 }
       return max(p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0) }
     stores.keep(n, name); return n
   }
   private func decode(_ r: ImageRequest) -> CGImage? {
-    guard let d = try? archive.view("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
+    guard let d = try? archive.picture("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
       var i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
     if let v = r.adjust { i = adjusted(i, v) }
     i = Backed.copy(i, space) ?? i

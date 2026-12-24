@@ -31,3 +31,13 @@ func lineSides(_ x: EffectSheet, _ see: () -> [UInt8], _ check: (String, Bool) -
     _ = try s.change([(n, [.shape(.rough(.widths(Rough.shapes[4].stops)))])]); _ = try s.change([(n, [.look(.side(side))])]); check("\(what): a changing width may have a side", !n.p.centred && n.p.strokeSide.map(Int.init) == side)
     _ = s.revert(made, g.archive) } } } }
 }
+
+/// Part of effectstest: pictures of an open design read right, also after its file was written over or cut short.
+func picturesHeld(_ dir: URL, _ design: URL, _ check: (String, Bool) -> Void) throws {
+  let u = dir.appendingPathComponent("held.fig"), fm = FileManager.default; try? fm.removeItem(at: u); defer { try? fm.removeItem(at: u) }; try fm.copyItem(at: design, to: u)
+  let e = try Engine(u), names = Array(e.archive.entries.filter { $0.key.hasPrefix("images/") && $0.value.method == 0 && $0.value.size > 0 }.keys.sorted().prefix(40)), was = names.map(bytes)
+  func bytes(_ n: String) -> Data? { (try? e.archive.view(n)).flatMap { $0 }.map { Data($0) } }
+  guard !names.isEmpty else { return }; check("pictures read alike", names.allSatisfy(e.archive.readsAlikeForTests))
+  let f = try FileHandle(forWritingTo: u); try f.write(contentsOf: Data(repeating: 7, count: 1 << 20)); check("alike after the file was written over", names.allSatisfy(e.archive.readsAlikeForTests) && names.map(bytes) == was)
+  try f.truncate(atOffset: 100); try f.close(); check("alike after it was cut short", names.allSatisfy(e.archive.readsAlikeForTests) && names.map(bytes) == was)
+}
