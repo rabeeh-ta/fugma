@@ -134,6 +134,8 @@ final class Arranger {
 
   func down(_ e: NSEvent, _ p: CGPoint, on title: Node? = nil) {
     job = nil; onClick = nil; begun = false; start = p; before = canvas.selection
+    // The release of Z goes elsewhere when the list has the keyboard, so the key itself is asked.
+    if zooming, !CGEventSource.keyState(.combinedSessionState, key: 6) { zooming = false }
     if zooming { job = .zoom; return }
     let shift = e.modifierFlags.contains(.shift), deep = e.modifierFlags.contains(.command), chosen = canvas.selection
     if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) {

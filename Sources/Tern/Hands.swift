@@ -61,7 +61,7 @@ final class Hands {
     case ([.control, .option], 17): editor.tidyPicked(); return true
     case (.shift, 7): editor.swapPaints(); return true
     case (.option, 44): editor.change { n in (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } }; return true
-    case ([.option, .shift], 0): for n in editor.picked where n.arranges { editor.apply(flow: n, [.direction(0)]) }; return true
+    case ([.option, .shift], 0): let l = editor.picked.filter(\.arranges); if !l.isEmpty { editor.act { g in (try g.scene.change(l.map { ($0, [.flow(.direction(0))]) }), nil) } }; return true
     case (.command, 123...126), ([.command, .shift], 123...126):
       let s = f.contains(.shift) ? Prefs.step : 1, k = Int(e.keyCode), w = k == 123 ? -s : k == 124 ? s : 0, h = k == 126 ? -s : k == 125 ? s : 0
       guard editor.picked.allSatisfy(editor.canvas.canResize) else { NSSound.beep(); return true }

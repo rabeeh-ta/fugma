@@ -106,6 +106,9 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
 
   if let big { let g = try Engine(big), s = g.scene; var worst = 0.0, n = 0
     for i in s.pages.indices { let (p, _) = try s.emptyPage(i); for _ in 0..<2 { let from = Date(); _ = s.numbered("Rectangle", near: p); let t = -from.timeIntervalSinceNow * 1000; if t > worst { worst = t; n = i } } }
-    print(String(format: "a name on the slowest page (%d): %.1f ms", n, worst)) }
+    print(String(format: "a name on the slowest page (%d): %.1f ms", n, worst))
+    // What the pointer costs over a selection: its frame, looked up on every move.
+    let p = try s.page(n); var deep: [Node] = []; func walk(_ k: Node, _ d: Int) { if deep.count < 200, d > 4, k.p.size != nil { deep.append(k) }; for c in k.children where deep.count < 200 { walk(c, d + 1) } }; walk(p, 0)
+    for l in [Array(deep.prefix(1)), deep] where !l.isEmpty { var w: CGFloat = 0; let from = Date(); for _ in 0..<1000 { w += l.reduce(CGRect.null) { $0.union($1.pageFrame) }.width }; print(String(format: "frame of %d layers: %.1f microseconds", l.count, -from.timeIntervalSinceNow * 1000), w > 0) } }
   print(ok, "right,", bad, "wrong"); if bad > 0 { exit(1) }
 }

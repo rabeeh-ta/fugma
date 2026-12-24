@@ -8,6 +8,8 @@ final class HandleView: NSView {
   private struct Bar { let spot: Spot, area: CGRect, across: Bool, value: CGFloat }
   private unowned let hands: Hands; private var editor: Editor { hands.editor }; private var canvas: Canvas { hands.editor.canvas }
   private var bars: [Bar] = [], dots: [CGRect] = [], layers: [Node] = [], frame_: Node?, spacing: Spacing?, over = false
+  /// The frame of the selection, kept so that a move of the pointer costs nothing.
+  private var around: CGRect?
   private var hot: Spot? { didSet { if hot != oldValue { needsDisplay = true; cursor() } } }
   private var pull: (spot: Spot, from: CGPoint, at: NSPoint, value: CGFloat, moved: Bool)?, now: CGFloat = 0, target: Int?
   private var typing: Field?, watch: NSKeyValueObservation?
@@ -22,7 +24,7 @@ final class HandleView: NSView {
   func refresh() {
     guard pull == nil else { return }; let l = editor.picked; bars = []; dots = []; layers = []; frame_ = nil; spacing = nil; close()
     defer { let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; needsDisplay = true }
-    guard let g = editor.engine, !l.isEmpty, l.count <= 200 else { return }
+    around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200 else { return }; around = canvas.selectionFrame
     if l.count > 1 { guard let q = g.scene.spacing(l) else { return }; layers = q.layers; lay(q.spacing); return }
     let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
     frame_ = n; flow(n) }
@@ -54,7 +56,7 @@ final class HandleView: NSView {
     if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) { return nil }; return spot(q) == nil ? nil : self }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) {
-    guard !bars.isEmpty, pull == nil, let f = canvas.selectionFrame else { return }; let p = convert(e.locationInWindow, from: nil), on = canvas.screen(f).insetBy(dx: -4, dy: -4).contains(p) && usable
+    guard !bars.isEmpty, pull == nil, let f = around else { return }; let p = convert(e.locationInWindow, from: nil), on = canvas.screen(f).insetBy(dx: -4, dy: -4).contains(p) && usable
     if on != over { over = on; needsDisplay = true }; hot = on ? spot(p) : nil }
   override func mouseExited(with e: NSEvent) { if pull == nil { over = false; hot = nil; needsDisplay = true } }
   private func cursor() {

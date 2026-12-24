@@ -17,7 +17,7 @@ extension Arranger {
 
   /// The pointer shows what a press would do. Changes only when it comes over something else.
   func cursor(_ p: CGPoint, _ q: NSPoint) {
-    var kind = 0; if canvas.selection.count <= 200, let f = canvas.selectionFrame, canvas.screen(f).insetBy(dx: -22, dy: -22).contains(q) {
+    var kind = 0; if canvas.selection.count <= 20, let f = canvas.selectionFrame, canvas.screen(f).insetBy(dx: -22, dy: -22).contains(q) {
       if canvas.selection.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) { kind = 1 + Int(g.x * 2) + Int(g.y * 2) * 3 } else if corner(outside: f, p) != nil, canTurn() { kind = 20 } }
     guard kind != pointing else { return }; pointing = kind; Self.cursor(kind).set() }
   private static let turning: NSCursor = {
