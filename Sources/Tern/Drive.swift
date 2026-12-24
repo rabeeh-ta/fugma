@@ -76,7 +76,7 @@ final class Driver {
     case "wait": pause = Double(w[1]) ?? 0.5
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
-    default: if points(w) || making(w, line) || arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) || commands(w, line) || sizing(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = linking(w) ?? browse(w, line) ?? styling(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) ?? extraThings(w, line) ?? windowLine(w, line) { pause = p } else { log += "?? \(line)\n" } }
+    default: if let p = windowLine(w, line) { pause = p; break }; if points(w) || making(w, line) || arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) || commands(w, line) || sizing(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = linking(w) ?? browse(w, line) ?? styling(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) ?? extraThings(w, line) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {
