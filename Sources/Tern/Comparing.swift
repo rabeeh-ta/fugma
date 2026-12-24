@@ -178,7 +178,7 @@ final class CompareMenu: NSObject, NSMenuItemValidation {
   @objc private func choose() {
     if let c = Comparison.current { c.close(); return }
     let p = NSOpenPanel(); p.allowedContentTypes = [figType]; p.prompt = "Compare"; p.message = "Choose an older version of “\(editor.browser.session?.title ?? "")”."
-    if p.runModal() == .OK, let u = p.url { Comparison.start(editor, u) }
+    if p.ask() == .OK, let u = p.url { Comparison.start(editor, u) }
   }
 }
 

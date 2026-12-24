@@ -256,7 +256,7 @@ extension Painter {
       let round = (p.radii ?? []).max() ?? 0, inside = CGRect(origin: .zero, size: size).insetBy(dx: round, dy: 0), other = CGRect(origin: .zero, size: size).insetBy(dx: 0, dy: round), seen = c.boundingBoxOfClipPath
       if inside.contains(seen) || other.contains(seen) { return }
     }
-    let spreads = Self.boxes.contains(p.type ?? "")
+    let spreads = Self.spreads(n)
     func outside() { c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
     c.saveGState(); if !list[0].behind, strength < 0.996 { outside() }
     let rest = stackedShadows(n, c, list, px, strength, { $0.spread != 0 && spreads ? grown(n, $0.spread) : whole }) { c, s in c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(s); c.fillPath(using: s === whole ? self.rule(n) : .winding) }
@@ -264,7 +264,7 @@ extension Painter {
     for e in rest {
       c.saveGState(); let open = plain; defer { plain = open }
       if !e.behind, strength < 0.996 { plain = nil; c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -4, dy: -4)); c.addPath(whole); c.clip(using: .evenOdd) }
-      let cast = e.spread != 0 && Self.boxes.contains(p.type ?? "") ? grown(n, e.spread) : whole
+      let cast = e.spread != 0 && spreads ? grown(n, e.spread) : whole
       let paint = { (c: CGContext) in c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(cast); c.fillPath(using: cast === whole ? self.rule(n) : .winding) }
       if !wideShadow(n, "drop", c, e, px, strength, cast.boundingBoxOfPath, paint) { shadowOnly(c, e, px, cast.boundingBoxOfPath, strength) { paint($0) } }
       c.restoreGState()
@@ -290,6 +290,12 @@ extension Painter {
     for e in fine { castImage(im, r, c, e, px) }
     onDevice(c) { c.draw(im, in: r) }; return true
   }
+  /// Whether a shadow's spread counts. The format gives it to rectangles and ellipses, and to frames only while they clip their contents and have a fill one can see.
+  public static func spreads(_ n: Node) -> Bool {
+    switch n.p.type ?? "" {
+    case "FRAME", "SYMBOL", "INSTANCE": return n.clips && (n.p.fills ?? []).contains { $0.visible && $0.opacity >= 0.01 }
+    case let t: return boxes.contains(t) }
+  }
   private func grown(_ n: Node, _ d: CGFloat) -> CGPath {
     let f = CGRect(origin: .zero, size: n.p.size ?? .zero).insetBy(dx: -d, dy: -d); guard !f.isNull, f.width > 0, f.height > 0 else { return CGMutablePath() }
     if n.p.type == "ELLIPSE" { return CGPath(ellipseIn: f, transform: nil) }
@@ -299,7 +305,7 @@ extension Painter {
   func innerShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
     for e in fx where e.type == 0 && visibleSize(e, px) {
       guard let s = shape(n) else { continue }
-      let hole = e.spread != 0 && Self.boxes.contains(n.p.type ?? "") ? grown(n, -e.spread) : s, pad = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread) + 10
+      let hole = e.spread != 0 && Self.spreads(n) ? grown(n, -e.spread) : s, pad = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread) + 10
       c.saveGState(); let open = plain; defer { plain = open }; clip(c, s, rule(n))
       let paint = { (c: CGContext) in c.addRect(s.boundingBox.insetBy(dx: -pad, dy: -pad)); c.addPath(hole); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath(using: .evenOdd) }
       if !wideShadow(n, "inner", c, e, px, 1, s.boundingBox.insetBy(dx: -abs(e.offset.x), dy: -abs(e.offset.y)), paint) { shadowOnly(c, e, px, s.boundingBox) { paint($0) } }

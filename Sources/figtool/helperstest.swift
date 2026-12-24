@@ -76,8 +76,9 @@ func helpersTest(_ dir: URL, _ design: URL?) throws {
     let l = p.children.filter { $0.p.visible != false }; var t = Date(); let q = s.colours(in: l, yes)!; ms("\(q.colours.count) colours in \(q.seen) layers\(q.cut ? ", cut" : "")", t)
     // A colour that is used often, in copies too, on one screen.
     let part = l.first { s.colours(in: [$0], most: 3000, yes)!.seen > 300 } ?? l[0], few = s.colours(in: [part], yes)!, k = few.colours[0]; var steps: [Step] = []
-    t = Date(); let done = try s.recolour(k, to: [0.1, 0.9, 0.3]); ms("a colour of \(k.layers) layers, \(done.stayed.count) stayed", t); steps.append(done.step); let after = s.colours(in: [part], yes)!
-    check("the old colour is gone: \(colour(after, k.rgb)?.layers ?? 0) left", (colour(after, k.rgb)?.layers ?? 0) <= done.stayed.count); check("the new one is there", (colour(after, [0.1, 0.9, 0.3])?.layers ?? 0) >= done.count)
+    t = Date(); let new: [CGFloat] = [26.0 / 255, 230.0 / 255, 77.0 / 255], done = try s.recolour(k, to: new)     // as the picker gives it: 0.9 would lie between two of 256 steps
+    ms("a colour of \(k.layers) layers, \(done.stayed.count) stayed", t); steps.append(done.step); let after = s.colours(in: [part], yes)!
+    check("the old colour is gone: \(colour(after, k.rgb)?.layers ?? 0) left", (colour(after, k.rgb)?.layers ?? 0) <= done.stayed.count); check("the new one is there", (colour(after, new)?.layers ?? 0) >= done.count)
     let own = after.colours.flatMap(\.holders).filter { !$0.insideInstance }; if own.count > 2 {
       steps.append(try s.rename([(own[1], "One"), (own[2], "Two")])); steps.append(try s.keep(exports: [ExportSpec(.png, .times(3), suffix: "@3x")], on: [own[1]])); check("settings are read back", s.exports(own[1]).first?.suffix == "@3x")
       if let w = try? s.wear(s.look(copied: own[0]), on: Array(own[1...min(own.count - 1, 20)]), g.archive) { steps.append(w.step); print("  a look on", min(own.count - 1, 20), "layers,", w.refused.count, "stayed") } }

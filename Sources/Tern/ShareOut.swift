@@ -42,7 +42,7 @@ final class ShareOut: NSObject {
       let r = NSStackView(views: [size, kind, tail, away]); r.spacing = 6; for v in [kind, tail] as [NSView] { size.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; away.isEnabled = specs.count > 1 || stored; return r }
     let own = Toggle("Keep with the \(editor.picked.count > 1 ? "layers" : "layer")", isOn: stored, help: "Saves these settings in the file"); own.changed = { [weak self] on in self?.keep(on) }
     let many = editor.picked.count, go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers…" : "Export…", icon: "square.and.arrow.up", .secondary, help: "Save as files (⇧⌘S)") { [weak self] in self?.start() }; go.isEnabled = !busy
-    let more = Button("", icon: "plus", .ghost, size: .compact, help: "Add a size or format") { [weak self] in self?.change { l in
+    let more = Button("", icon: "plus", .ghost, help: "Add a size or format") { [weak self] in self?.change { l in
       let next: CGFloat = { if case .times(let v)? = l.last?.size { return Self.sizes.first { $0 > v } ?? 1 }; return 1 }(); l.append(ExportSpec(l.last?.format ?? .png, .times(next))) } }
     let g = Group("Export", rows + [own, go], accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
   }
@@ -53,7 +53,7 @@ final class ShareOut: NSObject {
     guard !busy, l != nil || !editor.picked.isEmpty, editor.engine != nil else { NSSound.beep(); return }
     let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Export Here"; p.message = "Choose a folder for the files"
     if let d = Share.store.string(forKey: "exportFolder") { p.directoryURL = URL(fileURLWithPath: d) }
-    guard p.runModal() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(l, to: u)
+    guard p.ask() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(l, to: u)
   }
   /// Writes every file on another thread. Files that exist already are kept, and the new one gets a number.
   func run(_ given: [(node: Node, specs: [ExportSpec])]? = nil, to folder: URL) {
@@ -90,7 +90,7 @@ final class ShareOut: NSObject {
     if !different.isEmpty { t.append("These may look different: \(list(different)).") }
     if !failed.isEmpty { t.append("Not exported:\n" + failed.prefix(6).joined(separator: "\n") + (failed.count > 6 ? "\nand \(failed.count - 6) more" : "")) }
     a.informativeText = t.joined(separator: "\n\n"); a.addButton(withTitle: "OK"); if !made.isEmpty { a.addButton(withTitle: "Show in Finder") }
-    if a.runModal() == .alertSecondButtonReturn { reveal() }
+    if a.ask() == .alertSecondButtonReturn { reveal() }
   }
 }
 

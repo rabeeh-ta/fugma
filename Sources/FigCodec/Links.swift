@@ -8,6 +8,13 @@ public struct Link {
   public struct Action { public var kind: Kind, target: Int? = nil, move = "INSTANT_TRANSITION", time = 0.0, curve = "OUT_CUBIC", bezier: [CGFloat] = [], offset: CGPoint? = nil, keepsPlace = false
     public init(kind k: Kind, target t: Int? = nil) { kind = k; target = t } }
   public var event: Event, wait = 0.0, keys: [Int] = [], actions: [Action] = []
+  /// A step that should lead to a screen and can't: the screen is gone from the file, or none was ever chosen.
+  public enum Lost { case gone, unset }
+  public var lost: Lost?
+  /// Whether it does more than change how something looks.
+  public var leads: Bool { actions.contains { if case .state = $0.kind { return false }; return true } }
+  /// Done with a finger or the mouse button, so someone would try it.
+  public var pushed: Bool { [.click, .press, .down, .up, .drag].contains(event) }
 }
 /// A place where a prototype starts.
 public struct Start { public let name: String, screen: Int }
@@ -39,7 +46,8 @@ extension Scene {
 
   /// The links of a layer, with those of its component and what the copies around it change.
   /// `name` gives the id that the copies around a layer know it by.
-  func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] { try rawLinks(n, memory, name).compactMap { try link($0.f) } }
+  /// Also those that lead nowhere, which have no actions.
+  func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] { try rawLinks(n, memory, name).compactMap { try link($0.f, empty: true) } }
   /// The same, still encoded, with their ids. For changing them.
   func rawLinks(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [(id: Data?, f: [String: Data])] {
     let mine = try own(n.index); var out: [Raw] = [], other = Set<Data>()
@@ -63,9 +71,22 @@ extension Scene {
     guard let e = try f["event"].map({ try fields("PrototypeEvent", $0) }), let w = try word("InteractionType", e["interactionType"]), let on = Link.Event(rawValue: w) else { return nil }
     var l = Link(event: on); l.wait = try number(e["transitionTimeout"]); if l.wait == 0 { l.wait = try number(e["interactionDuration"]) }
     if let k = e["keyTrigger"] { l.keys = try fields("KeyTrigger", k)["keyCodes"].map { try read($0) { try $0.list { let v = try $0.varuint(); return v >> 1 ^ -(v & 1) } } } ?? [] }
-    for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if let x = try action(a) { l.actions.append(x) } }
+    for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if let x = try action(a) { l.actions.append(x) } else if l.lost != .gone, let why = try lost(a) { l.lost = why } }
     return l.actions.isEmpty && !empty ? nil : l
   }
+  /// Why a step leads nowhere. nil for one that is no link to a screen.
+  private func lost(_ a: [String: Data]) throws -> Link.Lost? {
+    guard try word("ConnectionType", a["connectionType"]) == "INTERNAL_NODE", try word("NavigationType", a["navigationType"]) != "SWAP_STATE" else { return nil }
+    return a["transitionNodeID"] == nil ? .unset : .gone }
+  /// Whether anything on a screen leads to another one. Reads the records only, builds nothing.
+  public func leadsOn(_ i: Int) -> Bool {
+    var seen = Set<Int>(), todo = [i]
+    func live(_ d: Data?) -> Bool { d != nil && ((try? list(d)) ?? []).contains { r in !gone(r) && (try? link(r.f))?.actions.contains { switch $0.kind { case .go, .over, .swap: return $0.target.map { screen(of: $0) != i } ?? false; default: return false } } == true } }
+    while let k = todo.popLast() { guard seen.insert(k).inserted, let f = try? own(k) else { continue }; if live(f["prototypeInteractions"]) { return true }
+      if kind(k) == "INSTANCE" { for e in (try? overrides(f)) ?? [] { if let g = try? fields("NodeChange", e.data), live(g["prototypeInteractions"]) { return true } }
+        if let s = (try? load(k)).flatMap({ $0.swapped ?? $0.symbol }).flatMap({ byGUID[$0] }) { todo.append(s) } }
+      todo += inside(k) }
+    return false }
   func action(_ a: [String: Data]) throws -> Link.Action? {
     let to = try a["transitionNodeID"].map { try read($0) { try $0.guid() } }.flatMap { byGUID[$0] }.flatMap { isGone($0) ? nil : $0 }; let kind: Link.Kind
     switch try word("ConnectionType", a["connectionType"]) ?? "NONE" {

@@ -69,7 +69,9 @@ final class Helpers: NSObject, NSMenuItemValidation {
 
   // MARK: Outlines
   func flipWires() { let c = editor.canvas; c.wires.toggle(); if c.wires { tell("Outlines only. ⇧O goes back") } }
-  @objc func outlines() { if open { flipWires() } }
+  /// Also while one screen is shown, or it would be stuck there.
+  private var draws: Bool { editor.ready && editor.engine != nil && editor.browser.player == nil }
+  @objc func outlines() { if draws { flipWires() } }
 
   // MARK: Renaming
   @objc func renamePicked() {
@@ -112,12 +114,12 @@ final class Helpers: NSObject, NSMenuItemValidation {
     menu("View")?.addItem(item("Outlines Only", #selector(outlines)))
   }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
-    if i.action == #selector(outlines) { i.state = editor.canvas.wires ? .on : .off; return open }
+    if i.action == #selector(outlines) { i.state = editor.canvas.wires ? .on : .off; return draws }
     if i.action == #selector(exportPage) { return open }
     return open && !editor.picked.isEmpty && (i.action != #selector(pasteLook) || Self.copied != nil) }
   /// Keys on the canvas, before the tools get them: O alone draws ellipses.
   func key(_ e: NSEvent) -> Bool {
-    guard e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift, e.charactersIgnoringModifiers?.lowercased() == "o", open else { return false }; flipWires(); return true }
+    guard e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift, e.charactersIgnoringModifiers?.lowercased() == "o", draws else { return false }; flipWires(); return true }
   /// For a right-click.
   func add(to m: NSMenu) {
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }

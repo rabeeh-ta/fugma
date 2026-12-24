@@ -6,6 +6,7 @@ import ImageIO
 /// figtool file playtest seconds [folder] : plays screens of a file the way a person would, and checks that the design is left alone
 func playTest(_ url: URL, _ seconds: Double, _ out: String?) throws {
   let g = try Engine(url), s = g.scene; var ok = 0, bad = 0, r = SystemRandomNumberGenerator(); func check(_ y: Bool, _ t: @autoclosure () -> String) { if y { ok += 1 } else { bad += 1; print("FAIL", t()) } }
+  check(Node.copiesFollowMoves(), "what is drawn doesn't follow a scroll")
   var starts: [(Int, Start)] = []; for p in s.pages.indices { for f in s.flows(p) { starts.append((p, f)) } }
   print("\(s.pages.count) pages, \(starts.count) starting points"); let before = s.doc.edits.count, end = Date().addingTimeInterval(seconds)
   var tops: [(Int, Int)] = starts.map { ($0.0, $0.1.screen) }; for p in s.pages.indices { func look(_ i: Int) { for k in s.inside(i) { if s.kind(k) == "FRAME" { tops.append((p, k)) } else if s.kind(k) == "SECTION" { look(k) } } }; look(s.pages[p]) }

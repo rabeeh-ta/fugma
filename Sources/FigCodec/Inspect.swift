@@ -115,7 +115,7 @@ extension Scene {
 
 /// Draws a layer by itself in strips, so nothing else waits long for the document.
 public final class StripPicture {
-  private let painter: Painter, node: Node, c: CGContext, box: CGRect, scale: CGFloat; private var y = 0
+  private let painter: Painter, node: Node, c: CGContext, box: CGRect, scale: CGFloat; private var y = 0, held: Painter.Decoded = [:], missing = Set<Painter.ImageRequest>()
   public let width: Int, height: Int
   /// `up` places the layer's parent, so a turned parent turns the picture as it does on the page.
   public init?(_ p: Painter, _ f: Scene.Found, scale s: CGFloat) {
@@ -125,14 +125,19 @@ public final class StripPicture {
     painter = p; node = f.node; box = b; scale = s; width = w; height = h; self.c = c
     if isPage { c.setFillColor(CGColor(gray: 0.9, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h)) }
   }
-  /// Draws the next strip. False when the picture is finished.
+  /// Decodes the images the last strip lacked. Needs no access to the document, so the person can go on meanwhile.
+  public func fetch() { guard !missing.isEmpty else { return }; held.merge(painter.decode(missing)) { $1 }; missing = [] }
+  /// Draws the next strip, or the same one again when it lacked images: call `fetch` in between. False when the picture is finished.
   public func step(_ rows: Int = 96) -> Bool {
-    let n = min(rows, height - y); guard n > 0 else { return false }
+    let n = min(rows, height - y); guard n > 0 else { return false }; let strip = CGRect(x: 0, y: height - y - n, width: width, height: n), outer = painter.job
+    painter.job = Painter.Job(held: held, hurry: true, root: node); defer { painter.job = outer }
     let kept = painter.stores.allPaths; defer { painter.stores.allPaths = kept }
-    c.saveGState(); c.clip(to: CGRect(x: 0, y: height - y - n, width: width, height: n))
+    c.saveGState(); c.clip(to: strip)
     c.translateBy(x: 0, y: CGFloat(height)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -box.minX, y: -box.minY)
     if let up = node.parent?.toPage { c.concatenate(up) }
-    painter.draw(node, c); c.restoreGState(); y += n; return y < height
+    painter.draw(node, c); c.restoreGState(); held.merge(painter.job.held) { $1 }; missing = painter.job.missing
+    if !missing.isEmpty { c.clear(strip); if node.p.type == "CANVAS" { c.setFillColor(CGColor(gray: 0.9, alpha: 1)); c.fill(strip) }; return true }
+    y += n; return y < height
   }
   public func png() -> Data? { c.makeImage().flatMap(Painter.png) }
 }

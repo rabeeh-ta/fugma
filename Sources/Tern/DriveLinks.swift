@@ -47,6 +47,6 @@ extension Driver {
       e.browser.player?.now.canvas.inOrder(); CATransaction.flush(); guard let l = e.browser.player?.layer, let q = l.presentation(), let c = CGContext(data: nil, width: Int(l.bounds.width), height: Int(l.bounds.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { log += "   not playing\n"; break }
       c.translateBy(x: 0, y: CGFloat(c.height)); c.scaleBy(x: 1, y: -1); if !l.isGeometryFlipped { c.translateBy(x: 0, y: CGFloat(c.height)); c.scaleBy(x: 1, y: -1) }; q.render(in: c)
       if let i = c.makeImage(), let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(base)_\(w[1]).png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, i, nil); CGImageDestinationFinalize(d) }
-    default: return nil }
+    default: return fixPlay(w) }
     return 0.3 }
 }

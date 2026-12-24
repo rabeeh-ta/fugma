@@ -5,13 +5,13 @@ final class ShortcutSheet: NSView {
   static let groups: [(String, [(String, String)])] = [
     ("Look around", [("Move the view", "Space drag"), ("Zoom", "Pinch  ⌘ scroll"), ("In, out, actual size", "⌘+  ⌘−  ⌘0"), ("Outlines only", "⇧O"), ("Whole page", "⇧1"), ("Selected layer", "⇧2"), ("Next, previous screen", "N  ⇧N"), ("Next, previous page", "Pg↓  Pg↑")]),
     ("Find and show", [("Find an action", "⌘K  ⌘/"), ("Search the whole file", "⌘F"), ("Find and replace", "⌥⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Play the prototype", "⇧Space"), ("Show full screen", "⌥⌘↩"), ("Switch mode, variables", "M  ⇧M"), ("Inspect or edit", "⌥⌘I"), ("Grids, rulers, notes", "⌃G  ⇧R  ⌃N"), ("Next control", "⌥⇥"), ("This sheet", "?")]),
-    ("Files", [("New design", "⌘N"), ("Open", "⌘O"), ("Save", "⌘S"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 8, last tab", "⌘1 – ⌘8  ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E"), ("Export layers", "⇧⌘S"), ("Settings", "⌘,")]),
+    ("Files", [("New design", "⌘N"), ("Open", "⌘O"), ("Save", "⌘S"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 8, last tab", "⌘1 – ⌘8  ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E"), ("Export layers", "⇧⌘S"), ("Minimise", "⌘M"), ("Settings", "⌘,")]),
     ("Select", [("Layer inside a frame", "Double-click"), ("Any layer", "⌘ click"), ("Add or remove", "⇧ click"), ("Everything beside it", "⌘A"), ("Into, out of", "↩  ⇧↩"), ("Next, previous layer", "⇥  ⇧⇥"), ("Distances", "Hold ⌥"), ("Nothing", "Esc")]),
     ("Edit", [("Undo, redo", "⌘Z  ⇧⌘Z"), ("Cut, copy, paste", "⌘X  ⌘C  ⌘V"), ("Duplicate", "⌘D"), ("Copy while dragging", "⌥ drag"), ("Copy as PNG", "⇧⌘C"), ("Copy, paste the look", "⌥⌘C  ⌥⌘V"), ("Edit text", "↩"), ("Hide or show", "⇧⌘H"), ("Make component", "⌥⌘K"), ("Detach copy", "⌥⌘B"), ("Delete", "⌫")]),
     ("Tools", [("Move, hand", "V  H"), ("Frame", "F"), ("Rectangle, ellipse", "R  O"), ("Line, arrow", "L  ⇧L"), ("Text", "T"), ("Pen, pencil", "P  ⇧P"), ("Points of a shape", "↩"), ("Scale", "K"), ("Place image", "⇧⌘K")]),
-    ("Arrange", [("Move by 1, by more", "Arrows  ⇧ arrows"), ("Forward, back", "⌘]  ⌘["), ("To front, to back", "⌥⌘]  ⌥⌘["), ("Group, ungroup", "⌘G  ⇧⌘G"), ("Frame selection", "⌥⌘G"), ("Auto layout", "⌥⌘A"), ("Flip across, down", "⇧H  ⇧V"), ("Join as one shape", "⌥⇧U"), ("Flatten", "⌘E"), ("Outline stroke", "⇧⌘O"), ("Use as mask", "⌃⌘M")]),
+    ("Arrange", [("Move by 1, more", "Arrows  ⇧ arrows"), ("Forward, back", "⌘]  ⌘["), ("To front, to back", "⌥⌘]  ⌥⌘["), ("Group, ungroup", "⌘G  ⇧⌘G"), ("Frame selection", "⌥⌘G"), ("Auto layout", "⌥⌘A"), ("Flip across, down", "⇧H  ⇧V"), ("Join as one shape", "⌥⇧U"), ("Flatten", "⌘E"), ("Outline stroke", "⇧⌘O"), ("Use as mask", "⌃⌘M")]),
     ("Align", [("Left, centre, right", "⌥A  ⌥H  ⌥D"), ("Top, middle, bottom", "⌥W  ⌥V  ⌥S"), ("Space across, down", "⌃⌥H  ⌃⌥V"), ("Rename layers", "⌘R")])]
-  private static let cols = [[0, 1], [2, 3], [4, 5], [6, 7]], wide: CGFloat = 232
+  private static let cols = [[0, 1], [2, 3], [4, 5], [6, 7]], wide: CGFloat = 236
   private static func tall(_ c: [Int]) -> CGFloat { c.reduce(0) { $0 + 30 + CGFloat(groups[$1].1.count) * 24 + 14 } }
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
@@ -26,8 +26,8 @@ final class ShortcutSheet: NSView {
           NSAttributedString(string: t, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: UI.dim]).draw(at: NSPoint(x: x, y: y + 3))
           var right = x + Self.wide - 24
           for part in s.components(separatedBy: "  ").reversed() {
-            let a = NSAttributedString(string: part, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.ink]), w = ceil(a.size().width), q = NSRect(x: right - w - 10, y: y + 2, width: w + 10, height: 18)
-            UI.raised.setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill(); a.draw(at: NSPoint(x: q.minX + 5, y: q.minY + 2)); right = q.minX - 5 }
+            let a = NSAttributedString(string: part, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UI.ink]), w = ceil(a.size().width), q = NSRect(x: right - w - 8, y: y + 2, width: w + 8, height: 18)
+            UI.raised.setFill(); NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4).fill(); a.draw(at: NSPoint(x: q.minX + 4, y: q.minY + 2)); right = q.minX - 4 }
           y += 24 }
         y += 20 }
     }

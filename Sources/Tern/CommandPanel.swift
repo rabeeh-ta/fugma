@@ -61,11 +61,13 @@ struct Command {
   static func menus(_ bar: NSMenu, focus: NSResponder?) -> [Command] {
     var out: [Command] = []
     func target(_ i: NSMenuItem, _ a: Selector) -> AnyObject? {
-      if let t = i.target { return t }; var r = focus; while let k = r { if k.responds(to: a) { return k }; r = k.nextResponder }; return nil }
+      if let t = i.target { return t }; var r = focus; while let k = r { if k.responds(to: a) { return k }; r = k.nextResponder }
+      // As in the menu bar, the window's delegate comes after the views: that is where Copy and Select All are for layers.
+      if let d = (focus as? NSView)?.window?.delegate, d.responds(to: a) { return d }; return nil }
     func go(_ m: NSMenu, _ place: String) {
       if let d = m.delegate, d.responds(to: #selector(NSMenuDelegate.menuNeedsUpdate(_:))) { d.menuNeedsUpdate?(m) }
       for i in m.items where !i.isSeparatorItem && !i.isHidden {
-        if let s = i.submenu { go(s, s.title); continue }
+        if let s = i.submenu { if s.title == "AutoFill" { continue }; go(s, s.title); continue }     // macOS adds that one, for text fields
         guard let a = i.action, !foreign.contains(NSStringFromSelector(a)), a != #selector(Editor.commandPanel) else { continue }
         let t = target(i, a); var on = t != nil
         if m.autoenablesItems { if let v = t as? NSMenuItemValidation { on = v.validateMenuItem(i) } else if let v = t as? NSUserInterfaceValidations { on = v.validateUserInterfaceItem(i) } } else { on = i.isEnabled }
@@ -146,7 +148,8 @@ extension Editor {
     own("Flip Across", "Arrange", "⇧H", "mirror horizontal", on: some) { [weak self] in self?.flip(true) }; own("Flip Down", "Arrange", "⇧V", "mirror vertical", on: some) { [weak self] in self?.flip(false) }
     own("Delete", "Edit", "⌫", "remove layer erase", on: some) { [weak self] in self?.deletePicked() }
     // Menus stay together, whoever adds to them.
-    var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }
+    var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; if let i = order.firstIndex(of: appName) { order.append(order.remove(at: i)) };     // About and Quit are not what people come for
+     let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }
     if open { for (i, p) in pages.items.enumerated() where !PageList.isDivider(p) { out.append(Command(.page(i), p, place: i == pageIndex ? "This page" : "Pages")) } }
     return out
   }

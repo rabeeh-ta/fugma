@@ -79,7 +79,13 @@ final class Canvas: NSView {
   var visiblePage: CGRect { CGRect(x: origin.x, y: origin.y, width: bounds.width / zoom, height: bounds.height / zoom) }
 
   var blank: Bool { tiles.isEmpty }
-  func show(preview im: Any?) { preview.contents = im; preview.frame = bounds; preview.isHidden = im == nil }
+  func show(preview im: Any?) { preview.contents = im; preview.frame = bounds; preview.isHidden = im == nil; previewAt = nil }
+  /// The view that the picture of last time belongs to, known once the page is there. It moves along until the page is drawn, so scrolling at once does not show grey.
+  private var previewAt: (origin: CGPoint, zoom: CGFloat, size: CGSize)?
+  private func movePreview() {
+    guard !preview.isHidden else { return }; guard let a = previewAt else { preview.isHidden = true; return }; let k = zoom / a.zoom
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    preview.frame = CGRect(x: (a.origin.x - origin.x) * zoom, y: (a.origin.y - origin.y) * zoom, width: a.size.width * k, height: a.size.height * k) }
   func reset() { generation += 1; hovered = nil; hoverLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
   func invalidate(_ r: CGRect) { invalidate([r]) }
   func invalidate(_ list: [CGRect]) {
@@ -101,6 +107,7 @@ final class Canvas: NSView {
     world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update(); covers.forEach(follow)
     if let o = only { let p = CGMutablePath(); p.addRect(bounds); p.addRect(screen(o)); curtain.path = p }
     guard page != nil, bounds.width > 1, let engine else { return }
+    if previewAt == nil, !preview.isHidden { previewAt = (origin, zoom, preview.frame.size) }
     func keys(_ l: Int, _ v: CGRect) -> [Key] {
       let s = size(l); return (Int(floor(v.minY / s))...Int(floor(v.maxY / s))).flatMap { y in (Int(floor(v.minX / s))...Int(floor(v.maxX / s))).map { Key(level: l, x: $0, y: y) } } }
     let mid = CGPoint(x: v.midX, y: v.midY), rough = level - CanvasLevel.rough, wide = level - CanvasLevel.wide, near = CGSize(width: v.width * 0.75, height: v.height * 0.75)
@@ -175,11 +182,12 @@ final class Canvas: NSView {
   }
   func fit(_ r: CGRect) {
     guard !r.isNull, r.width > 0, r.height > 0, max(abs(r.minX), abs(r.minY), abs(r.maxX), abs(r.maxY)) < 1e11, bounds.width > 100 else { return }
+    preview.isHidden = true     // another place: the picture is not of it
     zoom = min(max(min((bounds.width - 80) / r.width, (bounds.height - 80) / r.height), 0.003), 4)
     origin = CGPoint(x: r.midX - bounds.width / 2 / zoom, y: r.midY - bounds.height / 2 / zoom); moved()
   }
   func arrange() { refresh(); onView() }
-  private func moved() { if only != nil { keepInside() }; if !preview.isHidden { preview.isHidden = true }; refresh(); onView() }
+  private func moved() { if only != nil { keepInside() }; movePreview(); refresh(); onView() }
 
   override func updateTrackingAreas() {
     trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas()
