@@ -9,6 +9,8 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
   func same(_ a: [CGRect], _ b: [CGRect]) -> Bool { guard a.count == b.count else { return false }
     for (p, q) in Swift.zip(a, b) { let at: CGFloat = abs(p.minX - q.minX) + abs(p.minY - q.minY), size: CGFloat = abs(p.width - q.width) + abs(p.height - q.height); if at + size > 0.05 { return false } }; return true }
 
+  wholeTest(check)
+
   // Rows and columns
   let row = Spacing([r(0, 0, 40, 40), r(100, 5, 40, 40), r(50, 0, 40, 40)])
   check("three in a row", row?.across == true && row?.down == false && row?.gap(across: true) == 10 && row?.gap(across: false) == nil)

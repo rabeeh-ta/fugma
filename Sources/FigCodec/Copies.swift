@@ -15,7 +15,7 @@ extension Scene {
     let area = h.extent.applying(h.toPage), i = h.index; if h.loaded { old.append(h.children) }
     guard let main = component(of: h) else { return }; let count = inside(main).count; h.children = []; guard count > 0 else { renewed.append(Renewed(h.top, area)); return }
     var made: Node?; h.hasChildren = true
-    h.loader = (count, { [unowned self] k in if made == nil { made = try self.layer(i) }; guard let l = made?.loader, k < l.count else { throw FigError.truncated }; return try l.make(k) })
+    h.loader = (count, { [weak self] k in guard let self else { throw FigError.truncated }; if made == nil { made = try self.layer(i) }; guard let l = made?.loader, k < l.count else { throw FigError.truncated }; return try l.make(k) })
     renewed.append(Renewed(h.top, area)); if renewed.count > 4000 { fewer() }
   }
   /// With thousands of areas, the earlier ones become a few large ones. None may get lost, or old pictures would stay.
