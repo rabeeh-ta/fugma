@@ -23,7 +23,7 @@ extension Driver {
       guard let n = e.canvas.selected, let g = e.engine else { log += "tell: nothing\n"; break }
       let b = g.sync { g.scene.bindings(n) }.sorted { $0.key < $1.key }.map { k, v in "\(k):\(g.scene.modes.name(v) ?? "?")" }
       let t = CACurrentMediaTime(); for _ in 0..<20 { e.wireVariables([n]) }; let wired = (CACurrentMediaTime() - t) * 50, q = CACurrentMediaTime(); for _ in 0..<20 { _ = g.sync { g.scene.handoff(n) } }; let marked = (CACurrentMediaTime() - q) * 50
-      log += "tell: \(n.p.type ?? "") \(n.p.name ?? "") in \(n.parent?.p.name ?? "") \(n.parent?.p.type ?? ""), borders \(n.borders), links \(b), columns \(n.gridColumns.count) rows \(n.gridRows.count) spans \(n.spans), mark \(g.sync { g.scene.handoff(n) }), fill \(n.p.fills?.first?.colorLink.flatMap { g.scene.modes.name($0) } ?? "own"), pages \(g.scene.pages.count), \(String(format: "variables %.2f ms, mark %.2f ms", wired, marked))\n"
+      log += "tell: \(n.p.type ?? "") \(n.p.name ?? "") in \(n.parent?.p.name ?? "") \(n.parent?.p.type ?? ""), borders \(n.strokeSides), links \(b), columns \(n.gridColumns.count) rows \(n.gridRows.count) spans \(n.spans), mark \(g.sync { g.scene.handoff(n) }), fill \(n.p.fills?.first?.colorLink.flatMap { g.scene.modes.name($0) } ?? "own"), pages \(g.scene.pages.count), \(String(format: "variables %.2f ms, mark %.2f ms", wired, marked))\n"
     default: return nil }
     return 0.25 }
 }

@@ -16,6 +16,8 @@ public enum Bound {
   public static let pads = [[6], [7], [8], [9]]
   /// top, right, bottom, left
   public static let sides = [[18], [21], [19], [20]]
+  /// top left, top right, bottom right, bottom left
+  public static let corner = [[14], [15], [17], [16]]
   static let written: Set<Int> = [28, 29, 32, 34, 36]
   /// Every kind of rounding, when all corners change.
   static let corners: Set<Int> = [1, 14, 15, 16, 17]
@@ -83,6 +85,7 @@ extension Scene {
   private func freed(_ e: Edit, from was: CGSize, to now: CGSize) -> Set<Int> {
     switch e {
     case .radius: return Bound.corners
+    case .look(.corners(let v)): return Set(zip(v, Bound.corner).filter { $0.0 != nil }.flatMap(\.1)).union([1])
     case .strokeWeight: return [4, 18, 19, 20, 21]
     case .look(.sides(let v)): return Set(zip(v, Bound.sides).filter { $0.0 != nil }.flatMap(\.1)).union([4])
     case .opacity: return [31]
@@ -122,6 +125,7 @@ extension Scene {
   private func values(_ n: Node, _ codes: [Int], _ v: CGFloat) throws -> [Edit] {
     var out: [Edit] = [], z = n.p.size ?? .zero, sized = false
     for c in codes { switch c {
+      case 14...17 where !codes.contains(1) && !Set(Bound.radius).isSubset(of: codes): out.append(.look(.corners(Bound.corner.map { $0 == [c] ? v : nil })))
       case 1, 14, 15, 16, 17: if !out.contains(where: { if case .radius = $0 { true } else { false } }) { out.append(.radius(v)) }
       case 4: out.append(.strokeWeight(v))
       case 18...21: out.append(.look(.sides(Bound.sides.map { $0 == [c] ? v : nil })))

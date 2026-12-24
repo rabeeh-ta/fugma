@@ -11,7 +11,9 @@ public enum LookChange {
   case dash([CGFloat])
   /// 0 on the edge, 1 inside it, 2 outside it.
   case side(Int)
-  /// A thickness for each side: top, right, bottom, left. nil keeps a side as it is.
+  /// How round each corner is: top left, top right, bottom right, bottom left. nil keeps a corner as it is.
+  case corners([CGFloat?])
+  /// The stroke's width on each side: top, right, bottom, left. nil keeps a side as it is.
   case sides([CGFloat?])
   /// The picture in one of the paints. One past the last paint adds a new one.
   case picture(PaintList, Int, PictureChange)
@@ -26,6 +28,10 @@ extension Node {
   public var holdable: Bool { guard !insideInstance, let q = parent, ["FRAME", "SYMBOL"].contains(q.p.type ?? ""), !q.isGroup else { return false }; return !q.arranges || p.absolute == true }
   /// What the layer follows when the frame around it changes size: 0 start, 1 middle, 2 end, 3 both sides, 4 in proportion.
   public func hold(_ d: Int) -> Int { let v = (d == 0 ? p.flow?.across : p.flow?.down) ?? 0; return v == 5 ? 0 : v == 6 ? 2 : v }
+  /// Has four corners and sides that can differ.
+  public var isSquare: Bool { isBox && !["ELLIPSE", "SECTION"].contains(p.type ?? "") }
+  /// The stroke's width on each side: top, right, bottom, left.
+  public var strokeSides: [CGFloat] { if p.sided == true, let s = p.sides { return s.map { $0.isNaN ? 0 : max($0, 0) } }; let w = p.strokeWeight ?? 1; return [w, w, w, w] }
   /// A line around this layer is worked out from its box, so it can be redrawn.
   public var isBox: Bool { Painter.boxes.contains(p.type ?? "") }
 }
@@ -54,7 +60,16 @@ extension Scene {
     case .side(let v):
       guard n.isBox else { throw Refusal(message: "The stroke of this shape can't be moved yet") }
       try put(n, bare.merging(["strokeAlign": encoded(min(max(v, 0), 2))]) { $1 }); n.p.strokeAlign = UInt8(min(max(v, 0), 2)); n.p.fillGeo = nil; n.p.strokeGeo = nil
-    case .sides(let v): try setSides(n, v)
+    case .corners(let v):
+      guard n.isSquare, v.count == 4 else { throw Refusal(message: "This layer has no corners to round one by one") }
+      let was = n.p.radii ?? [0, 0, 0, 0], r = (0..<4).map { max(v[$0] ?? was[$0], 0) }; var ch = bare
+      for (k, x) in zip(["TopLeft", "TopRight", "BottomRight", "BottomLeft"], r) { ch["rectangle\(k)CornerRadius"] = .some(encoded(x)) }; ch["rectangleCornerRadiiIndependent"] = .some(Data([1]))
+      try put(n, ch); n.p.radii = r; n.p.fillGeo = nil; n.p.strokeGeo = nil
+    case .sides(let v):
+      guard n.isSquare, v.count == 4 else { throw Refusal(message: "This layer has no sides with strokes of their own") }
+      let was = n.strokeSides, w = (0..<4).map { max(v[$0] ?? was[$0], 0) }; var ch = bare
+      for (k, x) in zip(["Top", "Right", "Bottom", "Left"], w) { ch["border\(k)Weight"] = .some(encoded(x)) }; ch["borderStrokeWeightsIndependent"] = .some(Data([1]))
+      try put(n, ch); n.p.sides = w; n.p.sided = true; n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .picture(let list, let i, let what): try picture(n, list, i, what) }
   }
 

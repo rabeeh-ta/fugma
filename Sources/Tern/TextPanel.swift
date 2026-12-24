@@ -112,7 +112,7 @@ enum FontChoice {
   static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(Fonts.families.map { f in MenuEntry(f) { then(f) } }, from: r, in: v, search: true) }
   static func add(_ e: Editor, then: @escaping () -> Void) {
     let p = NSOpenPanel(); p.allowedContentTypes = [.font]; p.allowsMultipleSelection = true; p.message = "Choose font files to use in \(appName)"; p.prompt = "Add"
-    guard p.runModal() == .OK, let root = e.root else { return }
+    guard p.ask() == .OK, let root = e.root else { return }
     let got = p.urls.compactMap(Fonts.add).flatMap { $0 }
     TextPanel.reload(); Toast.show(got.isEmpty ? "That file isn't a font \(appName) can use" : "Added " + Array(Set(got)).sorted().prefix(3).joined(separator: ", "), got.isEmpty ? .problem : .done, in: root)
     if !got.isEmpty { then() }

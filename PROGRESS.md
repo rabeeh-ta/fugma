@@ -1,17 +1,18 @@
 # Fugma progress
 
-## Paused on 24 December, 07:00. Start here
-Installed app is still the one of 24 Dec 00:49. Nothing below is in it yet.
-- **Ready on `merge-browsing`, not through the full tests yet:** new designs open in Figma (checked by hand: text, shapes, component, prototype link, layout grid), pen shapes land where the pointer is, notes survive Escape, one "Add a screen" button instead of a stack.
-- **`fix-look`: finished** (5 commits, 70 gallery checks passed), not merged.
-- **Stopped halfway, saved as commits marked "Unfinished", not checked:** `fix-names`, `fix-play`, `fix-open`, `fix-editing`, `fix-agent`, and the last commit of `fix-window` (5 earlier ones are complete steps). `fix-making` has nothing yet. Read each diff before going on.
-- **When merging `fix-window`:** it adds `Sheets.swift` with `ask()`; replace the 5 `.runModal()` in `NewDesign.swift` with `.ask()`.
-- **Crash to explain:** one hidden test run at 06:50:58 (`Tern-2026-12-24-065058.ips`, trap in our code on a drawing queue).
-- **Prototypes:** Play works; many links in the design file lead to deleted screens (only dead links on 87 of 301 and 133 of 576 screens of two pages). To do: say so on a dead link and on "Links", and check a highlight that stayed on the next screen.
-- **Agent test, a phone app rebuilt as a design:** 19 screens captured as layers with links (`.claude/paused/jump`; run `capture.mjs`, then `redraw.mjs` to compare: mostly 1 to 4 % off). Next: finish the agent tools (`.claude/paused/fix/CONTRACT.md`), make the font usable, write the builder (components by equal shape, links on components), save, open in Figma.
-- **Still to try by mouse:** styles, light/dark, images, variants, auto layout, image export, Compare, settings, closing with unsaved work.
-- Then: full tests, install, publish, regenerate the sample file.
+## Now: 24 December, 09:00
+The installed app is still the one of 24 Dec 00:49. Nothing below is in it yet.
 
+| Part | State |
+|---|---|
+| New designs open in Figma | Checked by hand |
+| **A phone app built as a design through the agent connection** | Done: 13 screens, 5 pop-ups, components, styles, links. 7,222 changes in about 1.2 s |
+| The same file in Figma | Checked by hand: imports, looks the same, scrolling, links and pop-ups work |
+| Look, names, agent tools, windows and dialogs, prototype playing | Merged on `merge-browsing`, types clean, building |
+| Saved designs carry a real preview picture | Written, not tried yet |
+| Opening and moving speed, editing speed, right panel, missing design tools, designer time-savers | Being worked on |
+
+**Then:** try by mouse the dialogs (save, open, export, closing with changes), the prototype, styles, light and dark, images, variants, auto layout, image export, Compare. Full tests, install, publish, new sample file.
 
 **Main app: 47 of 53 items in the app** (full list in `BACKLOG.md`). Updated 24 December, 00:55.
 

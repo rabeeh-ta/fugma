@@ -107,7 +107,8 @@ extension Editor {
     color.preview = { [weak self, weak strip] x in let s = with(x.parts); strip?.stops = s; self?.tryOut(n, [.paint(list, .stops(i, s))]) }
     color.alpha.commit = { [weak self] t in if let v = Double(t) { self?.setStops(n, list, i, with(Array(now().prefix(3)) + [CGFloat(v) / 100])) } }
     place.commit = { [weak self] t in guard let self, let v = Double(t) else { return }; var s = p.stops; s[work.stop].1 = CGFloat(v) / 100; setStops(n, list, i, s) }
-    place.scrubbed = { place.commit(Field.text($0)) }
+    place.scrubbing = { [weak self, weak strip] v in guard let self, p.stops.indices.contains(work.stop) else { return }; var s = p.stops; s[work.stop].1 = CGFloat(v) / 100; strip?.stops = s; tryOut(n, [.paint(list, .stops(i, s))]) }
+    place.scrubbed = { [weak place] in place?.commit(Field.text($0)) }
     // The variable behind the chosen colour, made again when another one is chosen.
     let home = NSStackView(); home.orientation = .vertical; home.alignment = .leading; let tell = { [weak self, weak home] in guard let self, let home else { return }; let k = self.work.stop; home.arrangedSubviews.forEach { $0.removeFromSuperview() }
       if let v = colourLink(n, p.link(stop: k), { [weak self] g in self?.apply(n, .paint(list, .followStop(i, k, g))) }) { home.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: home.widthAnchor).isActive = true } }

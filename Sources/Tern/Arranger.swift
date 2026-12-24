@@ -128,7 +128,7 @@ final class Arranger {
   func down(_ e: NSEvent, _ p: CGPoint, on title: Node? = nil) {
     job = nil; onClick = nil; begun = false; start = p; before = canvas.selection
     let shift = e.modifierFlags.contains(.shift), deep = e.modifierFlags.contains(.command) || e.clickCount > 1, chosen = canvas.selection
-    if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canPull), let g = Canvas.grips.first(where: { hypot(p.x - f.minX - f.width * $0.x, p.y - f.minY - f.height * $0.y) * canvas.zoom < 8 }) {
+    if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) {
       job = .resize(g); base = f; return }
     if let title {     // a screen's name takes hold of the whole screen
       if !chosen.contains(where: { $0 === title }) { pick(shift ? joined(chosen, title) : [title]) } else { onClick = shift ? chosen.filter { $0 !== title } : [title] }
@@ -255,7 +255,7 @@ final class Arranger {
         let t = labels[k], w = CGFloat(s.count) * 7 + 10; k += 1; t.string = s; t.isHidden = false
         // Beside the gap when it is too small to hold the number.
         let tight = hypot(v.x - u.x, v.y - u.y) < (flat ? w : 16) + 6, m = CGPoint(x: (u.x + v.x) / 2, y: (u.y + v.y) / 2)
-        t.frame = CGRect(x: m.x - w / 2 + (tight && !flat ? w / 2 + 6 : 0), y: m.y - 8 + (tight && flat ? 15 : 0), width: w, height: 16) } }
+        t.frame = CGRect(x: (m.x - w / 2 + (tight && !flat ? w / 2 + 6 : 0)).rounded(), y: (m.y - 8 + (tight && flat ? 15 : 0)).rounded(), width: w, height: 16) } }
     for t in labels.dropFirst(k) { t.isHidden = true }
     lines.path = p
   }

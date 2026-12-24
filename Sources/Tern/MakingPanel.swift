@@ -36,14 +36,15 @@ extension Editor {
   /// What one copy is set to: its variant and its properties.
   private func settings(_ n: Node, _ g: Engine) -> [NSView] {
     let (axes, props) = g.sync { (g.scene.variantAxes(n), g.scene.properties(n)) }; var out: [NSView] = []
+    // A switch carries its own name, so long names get the whole row.
     for a in axes {
       let yes = Set(a.values.map { $0.lowercased() }); let v: NSView
       if a.values.count == 2, let on = ["true", "yes", "on"].first(where: yes.contains), yes.contains(["true": "false", "yes": "no", "on": "off"][on]!) {
-        let t = Toggle("", isOn: a.now.lowercased() == on, help: a.name); t.changed = { [weak self] x in self?.turn(n, a.name, a.values.first { ($0.lowercased() == on) == x } ?? "") }; v = t
+        let t = Toggle(a.name, isOn: a.now.lowercased() == on, help: a.name); t.changed = { [weak self] x in self?.turn(n, a.name, a.values.first { ($0.lowercased() == on) == x } ?? "") }; out.append(t); continue
       } else { let d = Dropdown(help: a.name); d.items = a.values; d.index = a.values.firstIndex(of: a.now) ?? 0; d.pick = { [weak self] in self?.turn(n, a.name, a.values[$0]) }; v = d }
       out.append(row([wide(caption(a.name), 84), v])) }
     for p in props { switch p.value {
-      case .bool(let b): let t = Toggle("", isOn: b, help: p.name); t.changed = { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .bool(x)), nil) } }; out.append(row([wide(caption(p.name), 84), t]))
+      case .bool(let b): let t = Toggle(p.name, isOn: b, help: p.name); t.changed = { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .bool(x)), nil) } }; out.append(t)
       case .text(let s): out.append(row([wide(caption(p.name), 84), line(s, help: p.name) { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .text(x)), nil) } }]))
       case .component(let i): out.append(row([wide(caption(p.name), 84), chooser(i, p.name, g) { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .component(x)), nil) } }]))
       case nil: if p.kind == .component { out.append(row([wide(caption(p.name), 84), chooser(nil, p.name, g) { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .component(x)), nil) } }])) } } }

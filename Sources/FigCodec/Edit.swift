@@ -154,7 +154,8 @@ extension Scene {
   public func restore(_ n: Node, _ s: Snapshot) { dropTrials(); doc.edits[s.home] = s.bytes; cache[s.home] = s.cached; tables[s.home] = nil; reshaped[s.home] = nil; n.p = s.shown; n.dirty(); if let h = s.host { try? renew(h) } }
 
   /// Writes a complete new .fig. Images are copied from the source archive unchanged.
-  public func export(from src: Archive, to place: URL, changes: FigDocument.Changes? = nil) throws {
+  /// `cover` is the small picture file lists show. It is used only for designs started here; other files keep theirs.
+  public func export(from src: Archive, to place: URL, changes: FigDocument.Changes? = nil, cover: Data? = nil) throws {
     let url = place.resolvingSymlinksInPath()     // the file itself, not a link to it
     // Written piece by piece beside the target, then moved into place, so a large file never sits in memory or half finished.
     let fm = FileManager.default, dirURL = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true), temp = dirURL.appendingPathComponent("export.fig")
@@ -182,7 +183,8 @@ extension Scene {
           // The first piece is as it was before the length went in; everything after it has been summed on the way.
           var top = first ?? Data(); top.replaceSubrange(top.startIndex + s.lengthAt..<top.startIndex + s.lengthAt + 4, with: n); sum.add(top); sum.add(rest)
           try file.seek(toOffset: UInt64(at)); try file.write(contentsOf: head()); try file.seek(toOffset: UInt64(written))
-        } else { let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : bare && name == "thumbnail.png" ? Blank.picture : try src.view(name) ?? Data(); size = body.count; if let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
+        } else { let drawn = own && name == "thumbnail.png" ? cover : nil
+          let body = own && name == "meta.json" ? try Blank.note(url.deletingPathExtension().lastPathComponent) : try drawn ?? (bare && name == "thumbnail.png" ? Blank.picture : src.view(name) ?? Data()); size = body.count; if drawn == nil, let s = ahead.take(name), s.count == size { sum = s } else { sum.add(body) }; try send(head()); try send(body) }
         put(&dir, 0x02014b50, 4); put(&dir, 20, 2); common(&dir); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 2); put(&dir, 0, 4); put(&dir, at, 4); dir.append(path)
         count += 1
       }

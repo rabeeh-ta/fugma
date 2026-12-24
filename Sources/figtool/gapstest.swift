@@ -14,7 +14,7 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   func box(_ n: Node) -> CGRect { CGRect(origin: CGPoint(x: n.p.transform?.tx ?? 0, y: n.p.transform?.ty ?? 0), size: n.p.size ?? .zero) }
   func same(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) + abs(a.minY - b.minY) + abs(a.width - b.width) + abs(a.height - b.height) < 0.05 }
   func tell(_ e: Engine, _ n: Node, _ deep: Int = 0) -> String { let b = box(n)
-    var o = String(repeating: " ", count: deep) + "\(n.p.type ?? "") \(n.p.name ?? "") \(b.integral) sides \(n.borders) \(n.p.sided == true) links \(e.scene.bindings(n).sorted { $0.key < $1.key }.map { "\($0.key)>\($0.value & 0xffffffff)" }) radius \(n.p.radii?.max() ?? 0) opacity \(n.p.opacity ?? 1) pads \(n.pads) gap \(n.p.gap ?? 0)"
+    var o = String(repeating: " ", count: deep) + "\(n.p.type ?? "") \(n.p.name ?? "") \(b.integral) sides \(n.strokeSides) \(n.p.sided == true) links \(e.scene.bindings(n).sorted { $0.key < $1.key }.map { "\($0.key)>\($0.value & 0xffffffff)" }) radius \(n.p.radii?.max() ?? 0) opacity \(n.p.opacity ?? 1) pads \(n.pads) gap \(n.p.gap ?? 0)"
     o += " fill \((n.p.fills ?? []).map { "\($0.color.map { ($0 * 100).rounded() }) \(($0.opacity * 100).rounded()) \($0.colorLink.map { $0 & 0xffffffff } ?? 0) \($0.stops.map { "\($0.0.map { ($0 * 100).rounded() }) \($0.1)" })" }) shadow \((n.p.effects ?? []).map { "\($0.color.map { ($0 * 100).rounded() }) \($0.colorLink.map { $0 & 0xffffffff } ?? 0)" })"
     if n.isGrid { o += " grid \(n.gridColumns.map { "\($0.kind) \($0.value)" }) \(n.gridRows.map { "\($0.kind) \($0.value)" }) \(n.gridGaps)" }; if n.parent?.isGrid == true { o += " cell \(Lattice.cells(n.parent!).first { $0.node === n }.map { "\($0.cell) \($0.stated)" } ?? "")" }
     o += " \(e.scene.handoff(n)) first on top \(n.p.flow?.reversed == true) lines count \(n.p.flow?.borders == true)"
@@ -29,9 +29,9 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   var frame: Node!, a: Node!, b: Node!, c: Node!
   try did("drawing", s.recorded { frame = try s.create("FRAME", name: "Card", in: p, frame: r(0, 0, 300, 100)); a = try s.create("ROUNDED_RECTANGLE", name: "A", in: frame, frame: r(20, 20, 40, 40)); b = try s.create("ROUNDED_RECTANGLE", name: "B", in: frame, frame: r(70, 20, 40, 40)); c = try s.create("ROUNDED_RECTANGLE", name: "C", in: frame, frame: r(120, 20, 40, 40)) })
   try did("a stroke", edit(frame, .paint(.strokes, .add), .strokeWeight(2)))
-  try did("only a line below", edit(frame, .look(.sides([0, 0, 4, 0])))); check("the sides", frame.borders == [0, 0, 4, 0])
-  try did("one side more", edit(frame, .look(.sides([nil, 6, nil, nil])))); check("others stay", frame.borders == [0, 6, 4, 0])
-  try did("one thickness again", edit(frame, .strokeWeight(3))); check("all the same", frame.borders == [3, 3, 3, 3] && frame.p.sided != true)
+  try did("only a line below", edit(frame, .look(.sides([0, 0, 4, 0])))); check("the sides", frame.strokeSides == [0, 0, 4, 0])
+  try did("one side more", edit(frame, .look(.sides([nil, 6, nil, nil])))); check("others stay", frame.strokeSides == [0, 6, 4, 0])
+  try did("one thickness again", edit(frame, .strokeWeight(3))); check("all the same", frame.strokeSides == [3, 3, 3, 3] && frame.p.sided != true)
   refused("sides on a circle") { let e = try s.create("ELLIPSE", name: "Circle", in: p, frame: r(900, 0, 10, 10)); defer { _ = try? s.remove(e) }; _ = try edit(e, .look(.sides([1, 1, 1, 1]))) }
   try did("auto layout", edit(frame, .flow(.start), .flow(.pads([10, 10, 10, 10])), .flow(.gap(10)))); check("lined up", same(box(a), r(10, 10, 40, 40)) && same(box(b), r(60, 10, 40, 40)))
   try did("borders take room", edit(frame, .flow(.borders(true)))); check("layers start inside the border", same(box(a), r(13, 13, 40, 40)))
@@ -46,6 +46,7 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   try did("for two paddings", s.bind([frame], [6, 8], to: kit.small)); check("both", frame.pads == [8, 10, 8, 10] && s.bindings(frame).count == 3)
   try did("one padding by hand", edit(frame, .flow(.pads([12, nil, nil, nil])))); check("lets go of that one only", Set(s.bindings(frame).keys) == [5, 8] && frame.pads[0] == 12)
   try did("for the corners", s.bind([a, b], Bound.radius, to: kit.small)); check("all four, on both", a.p.radii == [8, 8, 8, 8] && s.bindings(b).count == 4); try did("corners by hand", edit(a, .radius(3))); check("lets go", s.bindings(a).isEmpty && s.bindings(b).count == 4)
+  try did("one corner", s.bind([a], Bound.corner[2], to: kit.large)); check("only that one", a.p.radii == [3, 3, 24, 3] && s.bindings(a) == [17: kit.large]); try did("another corner by hand", edit(a, .look(.corners([7, nil, nil, nil])))); check("keeps the variable", a.p.radii == [7, 3, 24, 3] && s.bindings(a) == [17: kit.large]); try did("all by hand", edit(a, .radius(3))); check("let go", s.bindings(a).isEmpty)
   try did("for a width", s.bind([b], Bound.width, to: kit.large)); check("wide as that", near(b.p.size?.width, 24) && near(c.p.transform?.tx, 12 + 40 + 24 + 24 + 24)); try did("a height by hand", edit(b, .resize(CGSize(width: 24, height: 50)))); check("the width stays", s.bindings(b)[12] == kit.large); try did("a width by hand", edit(b, .resize(CGSize(width: 30, height: 50)))); check("lets go of the width", s.bindings(b)[12] == nil && s.bindings(b).count == 4)
   try did("for the opacity", s.bind([a], Bound.opacity, to: kit.faint)); check("in percent", near(a.p.opacity, 0.5)); try did("let go", s.bind([a], Bound.opacity, to: nil)); check("keeps the value", near(a.p.opacity, 0.5) && s.bindings(a).isEmpty)
   refused("a colour for a gap") { _ = try s.bind([frame], Bound.gap, to: kit.red) }; refused("a number for a colour") { _ = try edit(a, .paint(.fills, .follow(0, kit.small))) }
@@ -65,7 +66,7 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   try did("corners in the copy", s.bind([inner], Bound.radius, to: kit.large)); check("only there", inner.p.radii?.max() == 24 && s.bindings(copy.children[1])[14] == kit.large && s.bindings(b)[14] == kit.small)
   try did("by hand in the copy", edit(copy.children[1], .radius(5))); check("lets go in the copy", s.bindings(copy.children[1]).isEmpty && s.bindings(b).count == 4)
   try did("the copy's own corners", s.bind([copy], Bound.radius, to: kit.small)); check("on the copy itself", copy.p.radii?.max() == 8 && s.bindings(copy)[14] == kit.small && s.bindings(main)[14] == nil)
-  try did("a line below the copy", edit(copy, .look(.sides([0, 0, 2, 0])))); check("on the copy only", copy.borders == [0, 0, 2, 0] && main.borders == [1, 1, 1, 1])
+  try did("a line below the copy", edit(copy, .look(.sides([0, 0, 2, 0])))); check("on the copy only", copy.strokeSides == [0, 0, 2, 0] && main.strokeSides == [1, 1, 1, 1])
 
   // Grids
   var grid: Node!, cells: [Node] = []

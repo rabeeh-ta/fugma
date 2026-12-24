@@ -55,8 +55,27 @@ final class Link {
     guard let to = pick.first else { throw Trouble(text: "That file is no longer open in \(appName). Call list_open_files to see what is.") }
     guard pick.count == 1 else { throw Trouble(text: "Several files are open in \(appName). Pass one of these as file: " + files.map { "\($0.state["file_id"] ?? "") (\($0.state["name"] ?? ""))" }.joined(separator: ", ")) }
     _ = try ask(to.pid, "join", ["name": name, "session": session, "once": once])
-    return try ask(to.pid, "call", ["name": tool, "arguments": args])
+    // Pictures are only read when the person allows changes. Otherwise the app says no by itself.
+    return try ask(to.pid, "call", ["name": tool, "arguments": to.state["access"] as? String == "write" ? try Pictures.read(tool, args) : args])
   }
+}
+/// `set_image` names a file. It is read here, with the rights of the agent that asked, and only its bytes go to the app.
+enum Pictures {
+  static let most = 24 << 20
+  static func read(_ tool: String, _ args: JSON) throws -> JSON {
+    var total = 0, seen: [String: String] = [:]
+    func one(_ a: JSON, _ at: String) throws -> JSON {
+      guard let p = a["path"] as? String else { return a }; func no(_ s: String) -> Trouble { Trouble(text: at + s + " Nothing was changed.") }
+      guard a["data"] == nil else { throw no("Give path or data, not both.") }; var a = a; a["path"] = nil; if let d = seen[p] { a["data"] = d; return a }
+      let full = (p as NSString).expandingTildeInPath; guard full.hasPrefix("/") else { throw no("path must be a full path, starting with /.") }
+      var s = stat(); guard stat(full, &s) == 0 else { throw no("There is no file at \(p.prefix(300)).") }; guard s.st_mode & S_IFMT == S_IFREG else { throw no("\(p.prefix(300)) is not a file.") }
+      total += Int(s.st_size); guard total <= most else { throw no("The pictures are larger than \(most >> 20) MB together. Use several calls, or smaller pictures.") }
+      guard let d = FileManager.default.contents(atPath: full) else { throw no("\(p.prefix(300)) can't be read.") }
+      let h = [UInt8](d.prefix(12)); guard h.starts(with: [0x89, 0x50, 0x4e, 0x47]) || h.starts(with: [0xff, 0xd8, 0xff]) || h.count == 12 && h.starts(with: Array("RIFF".utf8)) && Array(h[8...]) == Array("WEBP".utf8) else { throw no("\(p.prefix(300)) is not a PNG, JPEG or WebP picture.") }
+      let t = d.base64EncodedString(); seen[p] = t; a["data"] = t; return a }
+    if tool == "set_image" { return try one(args, "") }; guard tool == "batch", let l = args["edits"] as? [JSON] else { return args }; var out = args
+    out["edits"] = try l.enumerated().map { i, e -> JSON in guard e["tool"] as? String == "set_image", let a = e["arguments"] as? JSON else { return e }; var e = e; e["arguments"] = try one(a, "Edit \(i) (set_image): "); return e }
+    return out }
 }
 let link = Link()
 func run(_ tool: String, _ args: JSON) -> JSON { do { return try link.call(tool, args) } catch { return Wire.text((error as? Trouble)?.text ?? "\(error)", error: true) } }
