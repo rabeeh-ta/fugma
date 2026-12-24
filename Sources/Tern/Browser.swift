@@ -206,6 +206,7 @@ final class Browser: NSObject {
   }
   /// Gives memory back. Unchanged files left alone for a while are put to sleep; the last one used stays awake a little longer.
   func tidy(keep: Int = 1, after: TimeInterval? = nil) {
+    for s in sessions where s !== session || keep == 0 { s.places.lighten() }
     let idle = sessions.filter { $0 !== session && $0.canSleep }.sorted { $0.lastSeen > $1.lastSeen }; var next: TimeInterval?, slept = false
     for (k, s) in idle.enumerated() {
       let limit = after ?? (k >= keep ? 0 : (s.engine?.scene.doc.message.count ?? 0) > 200 << 20 ? 20 : 60), left = limit - Date().timeIntervalSince(s.lastSeen)

@@ -42,10 +42,13 @@ final class FileCard: Control {
       let im = last ?? (try? Archive(u).read("thumbnail.png")).flatMap { $0 }.flatMap(Self.unpacked)
       DispatchQueue.main.async { self.picture = im; self.needsDisplay = true } }
   }
-  /// The same picture, unpacked. Done away from the main thread, which would otherwise unpack a whole window while it draws the card.
+  /// The picture, unpacked. Done away from the main thread, which would otherwise unpack a whole window while it draws the card.
   private static func unpacked(_ d: Data) -> NSImage? {
-    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let c = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary), let size = NSImage(data: d)?.size else { return NSImage(data: d) }
-    return NSImage(cgImage: c, size: size)
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { return NSImage(data: d) }
+    // Only as large as the card shows it on a sharp screen. A whole window takes 17 MB, and was made smaller again each time the pointer touched a card.
+    let k = min(max(536 / w, 300 / h), 1), o = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: Int((max(w, h) * k).rounded(.up))] as [CFString: Any]
+    guard let c = CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary) else { return NSImage(data: d) }
+    return NSImage(cgImage: c, size: NSSize(width: c.width, height: c.height))
   }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: 268, height: 214) }
@@ -321,13 +324,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func open(_ u: URL) { browser.open(u) }
   func load(_ i: Int, _ view: LastView? = nil) {
     guard let e = engine, let s = browser.session, i < e.scene.pages.count else { return }
+    s.places.leave(self, s, to: e.scene.pages[i])
     e.dropBackground(); s.library?.thumbs?.forget(); complete = false; s.complete = false; pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
     guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); e.scene.loosenSteps(); return try e.scene.emptyPage(i) }) else { return }
     window.makeFirstResponder(canvas)
     canvas.page = page; s.page = page; s.pageIndex = i; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
-    var left = ids.count, placed = view != nil
-    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY); canvas.arrange() } }          // an empty page has nothing to wait for
+    let known = view == nil && s.places.come(self, s, page.index)     // back on a page: where it was left
+    var left = ids.count, placed = view != nil || known
+    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil && !known { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY); canvas.arrange() } }          // an empty page has nothing to wait for
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
       // A damaged layer can lie absurdly far away. It should not decide what is shown first.
@@ -365,13 +370,14 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// The page's most used solid colours, for the colour picker. Only looks at layers already read.
   func collectColours() {
     guard let e = engine, let p = canvas.page, coloursOf !== p else { return }; coloursOf = p
-    e.run(urgent: false) {
-      var uses: [String: Int] = [:], todo = [p], seen = 0, fonts = Set<[String]>()
-      while let n = todo.popLast(), seen < 20000 { seen += 1
+    // Beside everything else, and giving way often: it comes right after a page is there, which is when the first click does too.
+    DispatchQueue.global(qos: .userInitiated).async {
+      var uses: [String: Int] = [:], fonts = Set<[String]>()
+      e.shared { pause in var todo = [p], seen = 0; while let n = todo.popLast(), seen < 20000 { seen += 1; if seen % 64 == 0 { _ = pause() }
         for x in (n.p.fills ?? []) + (n.p.strokes ?? []) where x.type == 0 && x.visible && x.color.count > 2 { uses[ColorField.hex(NSColor(srgbRed: x.color[0], green: x.color[1], blue: x.color[2], alpha: 1)), default: 0] += 1 }
         if let f = n.p.font { fonts.insert(f) }
-        if n.loaded { todo += n.children } }
-      // So the first change that makes text wrap again doesn't wait for its font file.
+        if n.loaded { todo += n.children } } }
+      // So the first change that makes text wrap again doesn't wait for its font file. Finding the fonts takes longest and needs nothing of the document.
       Fonts.prepare(fonts.filter { $0.count > 1 }.map { var t = TextStyle(); t.family = $0[0]; t.style = $0[1]; return t })
       let top = uses.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(24).map(\.key)
       DispatchQueue.main.async { if self.canvas.page === p { self.colours = top.compactMap(ColorField.parse) } } }
@@ -379,7 +385,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func sharp() {
     TextEditing.settle(canvas)
     if let t = nextTry { nextTry = nil; DispatchQueue.main.async { if self.canvas.selected === t.node { self.tryOut(t.node, t.edits) } } }
-    collectColours(); Warm.input()
+    if complete { collectColours() }; Warm.input()     // a page still being read has only some of its colours
     guard let shot else { return }
     mark("view drawn"); sharpAt = Date(); guard complete, !finishing else { return }; finishing = true
     if ProcessInfo.processInfo.environment["TERN_SELECT"] != nil, let n = canvas.page?.children.first.flatMap({ kids($0).first }) {
@@ -404,7 +410,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     }
   }
   func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.stringValue = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%" }
-  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); load(i, view) }
+  func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); browser.remember(); started = Date(); canvas.show(preview: nil); load(i, view) }
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
   // Editing
