@@ -35,12 +35,24 @@ extension Modes {
     return try full("VariableData", ["value": full("VariableAnyValue", any), "dataType": encoded(type), "resolvedDataType": encoded(n)]) }
   private func entries(_ l: [(GUID, Data)]) throws -> [Data] { try l.map { m, d in try full("VariableDataValuesEntry", ["modeID": encoded(guid: m), "variableData": d]) } }
   private func add(_ type: String, _ id: GUID, _ name: String, _ up: GUID, _ order: String, _ more: [String: Data], _ s: Step) throws -> Int {
-    let t = try scene.typeID(type), v = encoded(text: Scene.name(id))
-    return scene.insert(try full("NodeChange", ["guid": encoded(guid: id), "phase": encoded(0), "parentIndex": scene.parentField(up, order), "type": encoded(t), "name": encoded(text: name), "isPublishable": Data([1]), "version": v, "userFacingVersion": v].merging(more) { $1 }), Scene.Head(guid: id, parent: up, order: order, type: t, name: name), s) }
+    let t = try scene.typeID(type)
+    return scene.insert(try record(t, id, name, up, order, more), Scene.Head(guid: id, parent: up, order: order, type: t, name: name), s) }
+  private func record(_ t: Int, _ id: GUID, _ name: String, _ up: GUID, _ order: String, _ more: [String: Data]) throws -> Data {
+    let v = encoded(text: Scene.name(id)); return try full("NodeChange", ["guid": encoded(guid: id), "phase": encoded(0), "parentIndex": scene.parentField(up, order), "type": encoded(t), "name": encoded(text: name), "isPublishable": Data([1]), "version": v, "userFacingVersion": v].merging(more) { $1 }) }
   /// Changes fields of one of these records. Nothing on a page has to be worked out again for it.
   private func amend(_ i: Int, _ ch: [String: Data?], _ s: Step) throws { scene.note(i, s); scene.doc.edits[i] = try scene.rewrite("NodeChange", scene.doc.bytes(i), ch.filter { scene.knows("NodeChange", $0.key) }); scene.cache[i] = nil }
+  /// The same for many: the new bytes are worked out on several cores, and put in place here.
+  private func amend(_ l: [Int], _ s: Step, _ ch: @escaping (Int) throws -> [String: Data?]) throws {
+    guard l.count > 40 else { for i in l { try amend(i, ch(i), s) }; return }
+    for (i, d) in zip(l, try side(l.count) { k in try self.scene.rewrite("NodeChange", self.scene.doc.bytes(l[k]), ch(l[k]).filter { self.scene.knows("NodeChange", $0.key) }) }) { scene.note(i, s); scene.doc.edits[i] = d; scene.cache[i] = nil } }
+  /// Work that only reads, side by side. Nothing is written until all of it is done.
+  private func side(_ n: Int, _ f: @escaping (Int) throws -> Data) throws -> [Data] {
+    var out = [Result<Data, Error>?](repeating: nil, count: n); let turns = min(n, 32)
+    out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b, f = f; DispatchQueue.concurrentPerform(iterations: turns) { t in autoreleasepool { for k in n * t / turns..<n * (t + 1) / turns { b[k] = Result { try f(k) } } } } }
+    return try out.map { try $0!.get() } }
   /// Marks a record as gone. Layers may still point at it, and keep what they show, as other programs do it.
   private func drop(_ i: Int, _ s: Step) throws { if scene.knows("NodeChange", "isSoftDeleted") { try amend(i, ["isSoftDeleted": Data([1])], s) } else { scene.note(i, s); scene.unlist([i]); scene.doc.edits[i] = Data(); scene.cache[i] = nil } }
+  private func drop(_ l: [Int], _ s: Step) throws { if scene.knows("NodeChange", "isSoftDeleted") { try amend(l, s) { _ in ["isSoftDeleted": Data([1])] } } else { for i in l { try drop(i, s) } } }
   /// One step. Where a value without any choice of modes becomes another one, that is written down as for any changed value.
   private func work(_ watch: [GUID] = [], _ f: (Step) throws -> [GUID]) throws -> Step {
     let was = Dictionary(watch.compactMap { g in plain(g).map { (g, $0) } }, uniquingKeysWith: { a, _ in a })
@@ -87,7 +99,7 @@ extension Modes {
   private static func places(_ n: Int) -> [String] { ["!"] + Scene.spread("!", nil, n - 1) }
   public func rename(set g: GUID, to name: String) throws -> Step { let h = try home(g), n = try clean(name, "A set"); return try work { s in try amend(h.i, ["name": encoded(text: n)], s); return [] } }
   /// Takes a set away with everything in it.
-  public func delete(set g: GUID) throws -> Step { let h = try home(g), l = members(g); return try work { s in for m in l { try drop(m.i, s) }; try drop(h.i, s); return l.map(\.id) } }
+  public func delete(set g: GUID) throws -> Step { let h = try home(g), l = members(g); return try work { s in try drop(l.map(\.i), s); try drop(h.i, s); return l.map(\.id) } }
   /// Puts a set in front of another one, or at the end.
   public func move(set g: GUID, before other: GUID?) throws -> Step {
     let h = try home(g); let all = scene.records(of: "VARIABLE_SET").filter { !scene.isGone($0) }.sorted { scene.heads[$0].order.utf8.lexicographicallyPrecedes(scene.heads[$1].order.utf8) }
@@ -107,18 +119,18 @@ extension Modes {
     guard l.count < 40 else { throw Refusal(message: "A set can have 40 modes") }; let all = members(set), mode = encoded(guid: id)
     let s = try work { s in
       try amend(h.i, ["variableSetModes": encoded(list: l.map(\.raw) + [full("VariableSetMode", ["id": mode, "name": encoded(text: name), "sortPosition": encoded(text: Scene.between(l.last?.order ?? " ", nil))])])], s)
-      for m in all { try values(m.i, s) { v in guard let k = v.firstIndex(where: { $0.mode == first }) ?? v.indices.first else { return }; v.append((id, try scene.rewrite("VariableDataValuesEntry", v[k].raw, ["modeID": mode]))) } }; return all.map(\.id) }
+      try values(all.map(\.i), s) { v in guard let k = v.firstIndex(where: { $0.mode == first }) ?? v.indices.first else { return }; v.append((id, try self.scene.rewrite("VariableDataValuesEntry", v[k].raw, ["modeID": mode]))) }; return all.map(\.id) }
     return (s, id) }
-  /// The stored values of a variable, to change them.
-  private func values(_ i: Int, _ s: Step, _ f: (inout [(mode: GUID?, raw: Data)]) throws -> Void) throws {
-    let was = try scene.own(i)["variableDataValues"] ?? Data([0]); var l = try scene.items("VariableDataValuesEntry", scene.fields("VariableDataValues", was)["entries"]).map { (mode: guid(try scene.fields("VariableDataValuesEntry", $0)["modeID"]), raw: $0) }
-    try f(&l); try amend(i, ["variableDataValues": scene.rewrite("VariableDataValues", was, ["entries": encoded(list: l.map(\.raw))])], s) }
+  /// The stored values of variables, to change them.
+  private func values(_ l: [Int], _ s: Step, _ f: @escaping (inout [(mode: GUID?, raw: Data)]) throws -> Void) throws {
+    try amend(l, s) { [self] i in let was = try scene.own(i)["variableDataValues"] ?? Data([0]); var l = try scene.items("VariableDataValuesEntry", scene.fields("VariableDataValues", was)["entries"]).map { (mode: guid(try scene.fields("VariableDataValuesEntry", $0)["modeID"]), raw: $0) }
+    try f(&l); return ["variableDataValues": try scene.rewrite("VariableDataValues", was, ["entries": encoded(list: l.map(\.raw))])] } }
   public func rename(mode m: GUID, of set: GUID, to name: String) throws -> Step {
     let h = try home(set), name = try clean(name, "A mode"), l = try list(h.f), k = try one(l, m); guard !l.contains(where: { $0.name == name && $0.id != m }) else { throw Refusal(message: "There is a mode called “\(name)” already") }
     return try work { s in var r = l.map(\.raw); r[k] = try scene.rewrite("VariableSetMode", r[k], ["name": encoded(text: name)]); try amend(h.i, ["variableSetModes": encoded(list: r)], s); return [] } }
   public func delete(mode m: GUID, of set: GUID) throws -> Step {
     let h = try home(set), l = try list(h.f), k = try one(l, m); guard l.count > 1 else { throw Refusal(message: "A set needs at least one mode") }; let all = members(set)
-    return try work(k == 0 ? all.map(\.id) : []) { s in var r = l.map(\.raw); r.remove(at: k); try amend(h.i, ["variableSetModes": encoded(list: r)], s); for v in all { try values(v.i, s) { $0.removeAll { $0.mode == m } } }; return all.map(\.id) } }
+    return try work(k == 0 ? all.map(\.id) : []) { s in var r = l.map(\.raw); r.remove(at: k); try amend(h.i, ["variableSetModes": encoded(list: r)], s); try values(all.map(\.i), s) { $0.removeAll { $0.mode == m } }; return all.map(\.id) } }
   /// Another place among the modes. The first one is in force where nobody chose any.
   public func move(mode m: GUID, of set: GUID, to at: Int) throws -> Step {
     let h = try home(set), l = try list(h.f), k = try one(l, m); var r = l; let x = r.remove(at: k); r.insert(x, at: min(max(at, 0), r.count)); guard r.map(\.id) != l.map(\.id) else { return Step() }
@@ -127,17 +139,17 @@ extension Modes {
   // MARK: Variables
   /// Makes variables at the end of a set, or behind one of its variables. They may follow each other.
   public func add(_ new: [New], to set: GUID, after: GUID? = nil) throws -> (Step, [GUID]) {
-    _ = try home(set); let modes = modes(of: set), old = members(set); var names = Set(old.map(\.v.name)), l = new; guard !l.isEmpty else { return (Step(), []) }
+    _ = try home(set); let modes = modes(of: set), old = members(set); var names = Set(old.map(\.v.name)), l = new; guard !new.isEmpty else { return (Step(), []) }
     for k in l.indices { l[k].name = try path(l[k].name); guard names.insert(l[k].name).inserted else { throw Refusal(message: "This set already has a variable called “\(l[k].name)”") }; if l[k].id == nil { l[k].id = scene.fresh() } }
-    let at = after.flatMap { a in old.firstIndex { $0.id == a } }.map { $0 + 1 } ?? old.count, lo = at > 0 ? old[at - 1].v.order : "", hi = at < old.count ? old[at].v.order : nil, roomy = hi.map { lo.utf8.lexicographicallyPrecedes($0.utf8) } ?? true
+    let l = l, at = after.flatMap { a in old.firstIndex { $0.id == a } }.map { $0 + 1 } ?? old.count, lo = at > 0 ? old[at - 1].v.order : "", hi = at < old.count ? old[at].v.order : nil, roomy = hi.map { lo.utf8.lexicographicallyPrecedes($0.utf8) } ?? true
     let home = try full("VariableSetID", ["guid": encoded(guid: set)]), ids = l.map { $0.id! }, scopes = scene.enumeration("VariableScope", "ALL_SCOPES")
     let s = try work { s in
-      let up = try scene.attic(s), places = scene.newOrders(inRecord: up, l.count), sorts = Scene.spread(lo, roomy ? hi : nil, l.count); var made: [Int] = []
-      for (k, v) in l.enumerated() {
+      let up = try scene.attic(s), places = scene.newOrders(inRecord: up, l.count), sorts = Scene.spread(lo, roomy ? hi : nil, l.count), type = try scene.typeID("VARIABLE")
+      let bytes = try side(l.count) { [self] k in let v = l[k]
         let first = v.values.lazy.compactMap { $0 }.first ?? Self.start(v.kind), data = try modes.enumerated().map { m, x in (x.id, try stored(v.values.indices.contains(m) ? v.values[m] ?? first : first, v.kind)) }
         var f = ["sortPosition": encoded(text: sorts[k]), "variableSetID": home, "variableResolvedType": encoded(Self.number(v.kind)), "variableDataValues": try full("VariableDataValues", ["entries": encoded(list: entries(data))]), "variableScopes": encoded(1) + scopes]
-        if !v.note.isEmpty { f["description"] = encoded(text: v.note) }; made.append(try add("VARIABLE", v.id!, v.name, up, places[k], f, s)) }
-      scene.listRecords(made); wrote(ids); for v in l { for case .link(let to)? in v.values { try allow(v.id!, v.kind, to) } }; return ids }
+        if !v.note.isEmpty { f["description"] = encoded(text: v.note) }; return try record(type, v.id!, v.name, up, places[k], f) }
+      scene.listRecords(l.indices.map { k in scene.insert(bytes[k], Scene.Head(guid: l[k].id!, parent: up, order: places[k], type: type, name: l[k].name), s) }); wrote(ids); for v in l { for case .link(let to)? in v.values { try allow(v.id!, v.kind, to) } }; return ids }
     return (s, ids) }
   /// New names, by id. A group is renamed by giving all of its variables their new path.
   public func rename(_ l: [GUID: String]) throws -> Step {
@@ -145,7 +157,7 @@ extension Modes {
     for s in Set(all.compactMap(\.1.v.set)) { taken[s] = Set(members(s).filter { l[$0.id] == nil }.map(\.v.name)) }
     for (_, m, n) in all { if let s = m.v.set, !taken[s, default: []].insert(n).inserted { throw Refusal(message: "This set already has a variable called “\(n)”") } }
     return try work { s in for (_, m, n) in all where n != m.v.name { try amend(m.i, ["name": encoded(text: n)], s) }; return all.map(\.0) } }
-  public func delete(_ l: [GUID]) throws -> Step { let all = try l.map { try mine($0) }; return try work { s in for m in all { try drop(m.i, s) }; return l } }
+  public func delete(_ l: [GUID]) throws -> Step { let all = try l.map { try mine($0) }; return try work { s in try drop(all.map(\.i), s); return l } }
   /// Puts variables of one set behind another one, or in front of all of them.
   public func move(_ l: [GUID], after: GUID?) throws -> Step {
     guard let set = try l.first.flatMap({ try mine($0).v.set }) else { return Step() }; let all = members(set), gone = Set(l), rest = all.filter { !gone.contains($0.id) }, moving = all.filter { gone.contains($0.id) }

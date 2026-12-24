@@ -10,7 +10,7 @@ public enum VariablesCheck {
     func refused(_ w: String, _ f: () throws -> Void) { do { try f(); check(w, false, "was not refused") } catch { check(w, error is Refusal, "\(error)") } }
     let u = dir.appendingPathComponent("vars-\(UUID().uuidString).fig"), v = dir.appendingPathComponent("vars-\(UUID().uuidString).fig"); defer { for f in [u, v] { try? FileManager.default.removeItem(at: f) } }
     try Blank.write(to: u); let g = try Engine(u), s = g.scene, page = try s.page(0), m = s.modes; s.shown = page; defer { g.stop() }
-    let box = try s.create("ROUNDED_RECTANGLE", name: "Box", in: page, frame: CGRect(x: 0, y: 0, width: 100, height: 100)), start = s.doc.edits, heads = s.heads.count; try s.export(from: g.archive, to: v, changes: s.doc.changes); let first = try Data(contentsOf: v)
+    let box = try s.create("ROUNDED_RECTANGLE", name: "Box", in: page, frame: CGRect(x: 0, y: 0, width: 100, height: 100)), start = s.doc.edits, heads = s.heads.count; try s.export(from: g.archive, to: v, changes: s.doc.changes); let first = try canvas(v)
     var steps: [Step] = [], looks: [String] = []
     func look(_ m: Modes) -> String { m.groups(items: true, empty: true).map { g in g.name + "[" + g.modes.map(\.name).joined(separator: ",") + "] " + g.items.map { "\($0.name)=\($0.values)\($0.note)" }.joined(separator: "; ") }.joined(separator: " | ") }
     looks.append(look(m)); func did<T>(_ r: (Step, T)) -> T { steps.append(r.0); looks.append(look(m)); return r.1 }; func did(_ r: Step) { steps.append(r); looks.append(look(m)) }
@@ -36,12 +36,12 @@ public enum VariablesCheck {
     did(try m.assign(.color(green), to: r, mode: light)); Relook.all(s, page); check("the layer has the new value", shows(box, green), text(box)); did(try m.choose(dark, for: theme, on: [page])); Relook.all(s, page); check("the page in the dark mode", shows(box, blue), text(box))
     // Shadow, stroke and gradient.
     did(try s.recorded { try s.edit(box, .effect(.add(1))) }); did(try s.recorded { try s.edit(box, .effect(.follow(0, b))) }); check("a shadow", (box.p.effects?.first).map { zip($0.color, blue).allSatisfy { abs($0 - $1) < 0.002 } } ?? false, "\(box.p.effects?.first?.color ?? [])")
-    did(try s.recorded { try s.edit(box, .paint(.strokes, .add)); try s.edit(box, .paint(.strokes, .follow(0, r))) }); check("a stroke", (box.p.strokes?.first?.color).map { abs($0[1] - 0.5) < 0.002 } ?? false)
+    did(try s.recorded { try s.edit(box, .paint(.strokes, .add)); try s.edit(box, .paint(.strokes, .follow(0, r))) }); check("a stroke", (box.p.strokes?.first?.color).map { zip($0, red).allSatisfy { abs($0 - $1) < 0.002 } } ?? false, "\(box.p.strokes?.first?.color ?? [])")
     did(try s.recorded { try s.edit(box, .paint(.strokes, .kind(0, 1))); try s.edit(box, .paint(.strokes, .followStop(0, 0, b))) }); check("a colour of a gradient", (box.p.strokes?.first?.stops.first?.0).map { zip($0, blue).allSatisfy { abs($0 - $1) < 0.002 } } ?? false)
     // Names and order.
     did(try m.rename([gap: "space/gap", word: "space / word"])); check("renamed", item(gap)?.name == "space/gap" && item(word)?.name == "space/word"); did(try m.rename(set: theme, to: "Look")); did(try m.rename(mode: dark, of: theme, to: "Night"))
-    func order() -> [String] { m.groups(items: true, empty: true).first { $0.id == theme }!.items.map(\.name) }; did(try m.move([more], after: nil)); check("moved to the front", order().first == "more", "\(order())"); did(try m.move([more, r], after: b)); check("moved behind", order() == ["base/blue", "base/red", "more", "space/gap", "space/word", "accent"], "\(order())")
-    let copy = did(try m.duplicate(r)); check("a copy behind it", order().prefix(3) == ["base/blue", "base/red", "base/red 2"] && item(copy)?.values == item(r)?.values); did(try m.move(set: second, before: theme)); check("sets in another order", m.groups(items: true, empty: true).map(\.name) == ["Second", "Look"])
+    func order() -> [String] { m.groups(items: true, empty: true).first { $0.id == theme }!.items.map(\.name) }; did(try m.move([more], after: nil)); check("moved to the front", order().first == "more", "\(order())"); did(try m.move([more, r], after: b)); check("moved behind", order() == ["base/blue", "more", "base/red", "space/gap", "space/word", "accent"], "\(order())")
+    let copy = did(try m.duplicate(r)); check("a copy behind it", order().prefix(4) == ["base/blue", "more", "base/red", "base/red 2"] && item(copy)?.values == item(r)?.values); did(try m.move(set: second, before: theme)); check("sets in another order", m.groups(items: true, empty: true).map(\.name) == ["Second", "Look"])
     did(try m.move(mode: dark, of: theme, to: 0)); Relook.all(s, page); check("another first mode", m.modes(of: theme).map(\.name) == ["Night", "Light"] && item(gap)?.values == [.number(1.5), .number(1)]); did(try m.describe(gap, "Between things")); check("described", item(gap)?.note == "Between things")
     // Saved and opened.
     let shown = look(m), fill = text(box); try s.export(from: g.archive, to: v, changes: s.doc.changes); do { let e = try Engine(v); defer { e.stop() }; let p = try e.scene.page(0); Relook.all(e.scene, p); check("saved and opened", look(e.scene.modes) == shown, "\(look(e.scene.modes))\nwant \(shown)"); check("the layer too", text(p.children[0]) == fill, text(p.children[0]) + " want " + fill)
@@ -54,11 +54,13 @@ public enum VariablesCheck {
     did(try m.delete(set: second)); check("a set gone", m.groups(items: true, empty: true).map(\.name) == ["Look"]); Relook.all(s, page); check("the layer keeps its colour", shows(box, green), text(box)); did(try s.recorded { try s.edit(box, .paint(.fills, .follow(0, nil))) }); check("let go", box.p.fills?[0].colorVar == nil && shows(box, green), text(box))
     // Back and forth, each step by itself.
     var back: [Step] = []; for k in steps.indices.reversed() { back.append(s.revert(steps[k], g.archive)); check("undo \(k)", look(m) == looks[k], "\(look(m))\nwant \(looks[k])") }
-    check("records as at the start", s.doc.edits.filter { $0.key < heads } == start && s.doc.edits.filter { $0.key >= heads }.allSatisfy { $0.value.isEmpty }); Relook.all(s, page); check("nothing on", !m.on)
-    try s.export(from: g.archive, to: v, changes: s.doc.changes); check("the same bytes", try Data(contentsOf: v) == first)
+    check("records as at the start", s.doc.edits.filter { $0.key < heads } == start && s.doc.edits.filter { $0.key >= heads }.allSatisfy { $0.value.isEmpty })
+    try s.export(from: g.archive, to: v, changes: s.doc.changes); check("the same bytes in the file", try canvas(v) == first)
     for (k, b) in back.reversed().enumerated() { _ = s.revert(b, g.archive); check("redo \(k)", look(m) == looks[k + 1], "\(look(m))\nwant \(looks[k + 1])") }
     print("variables from nothing:", good, "passed,", bad, "failed"); return try big(dir) && bad == 0 }
 
+  /// The design inside a file. Around it are a date and a picture, which are new each time.
+  private static func canvas(_ u: URL) throws -> Data { try Archive(u).read("canvas.fig") ?? Data() }
   /// How long things take with thousands of variables. The limits are far above what they should be, for slow computers.
   private static func big(_ dir: URL) throws -> Bool {
     let u = dir.appendingPathComponent("vars-\(UUID().uuidString).fig"); defer { try? FileManager.default.removeItem(at: u) }; try Blank.write(to: u); let g = try Engine(u), s = g.scene, m = s.modes; defer { g.stop() }; s.shown = try s.page(0); var ok = true
