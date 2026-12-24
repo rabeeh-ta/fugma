@@ -151,6 +151,8 @@ extension Scene {
   /// Changes to a copy itself are kept twice: on its record, and in an entry addressed to its component. Both have to say the same.
   func alsoOwn(_ i: Int, _ d: Data, _ ch: [String: Data?], _ known: [String: Data]? = nil, main: [String: Data]? = nil) throws -> Data {
     guard kind(i) == "INSTANCE", ch["symbolData"] == nil, ch.keys.contains(where: { $0 != "derivedSymbolData" }) else { return d }
+    // A copy without anything of its own only needs it for a look its component has too.
+    if let known, let main, !ch.contains(where: { Self.looks.contains($0.key) && ($0.value != nil || main[$0.key] != nil) }), try overrides(known).isEmpty { return d }
     let f = try known ?? fields("NodeChange", d); guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return d }
     var list = try overrides(f); let names = try selves(s), mine = list.indices.filter { names.contains(list[$0].path) }, has = Set(try mine.flatMap { try parts("NodeChange", list[$0].data).map(\.name) })
     let main = try main ?? own(s), look = ch.filter { Self.looks.contains($0.key) && ($0.value != nil || has.contains($0.key) || main[$0.key] != nil) }

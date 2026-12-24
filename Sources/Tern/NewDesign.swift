@@ -43,6 +43,7 @@ extension Editor {
 
   @objc func save() { save(then: nil) }
   func save(then: (() -> Void)?) {
+    if isReplacing() { return }
     guard engine != nil, let s = browser.session else { return }
     guard s.own else { export(); return }; endTrial()
     guard s.exporting == 0 else { NSSound.beep(); return }

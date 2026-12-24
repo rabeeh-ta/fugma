@@ -254,7 +254,7 @@ extension TextEditing {
 extension Editor {
   /// Opens a text layer for typing. True if the click was for the text, even if a font has to be chosen first.
   func editText(_ n: Node, at p: CGPoint? = nil) -> Bool {
-    Later.now("panel"); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
+    Later.now("panel"); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }; if isReplacing() { return true }
     if let why = g.sync({ g.scene.closed(n) }) { Toast.show(why, .info, in: root); return true }
     guard let m = try? g.sync({ try g.scene.textModel(n) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }
@@ -268,7 +268,7 @@ extension Editor {
     return true
   }
   func newText(_ f: CGRect, _ parent: Node) {
-    tool(); var m = TextModel(); m.base = TextPanel.lastStyle; let l = m.base.size * 1.2
+    tool(); if isReplacing() { return }; var m = TextModel(); m.base = TextPanel.lastStyle; let l = m.base.size * 1.2
     let drawn = f.width >= 4, o = drawn ? f.origin : CGPoint(x: f.minX, y: (f.minY - l / 2).rounded())
     m.autoSize = drawn ? 2 : 1; m.box = CGSize(width: f.width, height: f.height)
     canvas.selected = nil; reveal(nil); fill(nil)

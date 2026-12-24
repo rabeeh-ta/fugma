@@ -107,7 +107,10 @@ private func hugging(_ dir: URL, _ check: (String, Bool) -> Void) throws {
   let near = (try pair(button, p), try pair(card, p), try pair(plate, p)), far = (try pair(button, q), try pair(card, q), try pair(plate, q)); let ids = [near.0, near.1, near.2, far.0, far.1, far.2].flatMap { [s.id($0.same), s.id($0.own)] }
   func now(_ s: Scene) throws -> [Node] { try ids.map { try s.lookUp($0)!.node } }; func tell(_ n: Node) -> String { "\(n.p.type ?? "") \(n.p.text ?? "") \(n.p.glyphs?.count ?? -1) \(n.p.size ?? .zero) \(n.p.transform ?? .identity)\n" + n.children.map(tell).joined() }
   func all(_ s: Scene) throws -> String { try (now(s) + [button, card, plate].map { try s.lookUp(s.id($0))!.node }).map(tell).joined() }
-  // Typing inside a copy in a copy leaves the outer one as it is. In real files it is in order, so it is put in order here first.
+  // Words typed in a copy in a copy make both wider, and everything beside them moves along.
+  check("words in a copy in a copy: the outer one is wider", wide(near.1.own) > wide(near.1.same) + 20 && tidy(near.1.own)); check("the same on another page", wide(far.1.own) > wide(far.1.same) + 20 && tidy(far.1.own))
+  do { let n = near.1.own, was = tell(n), w = wide(n), x = try say(first(n, "TEXT"), "Go"), now = tell(n); check("shorter words: narrower again", wide(n) < w - 20 && tidy(n)); check("the record says the same", try tell(s.lookUp(s.id(n))!.node) == now)
+    let b = s.revert(x, g.archive); check("undone", tell(n) == was); _ = s.revert(b, g.archive); check("done again", tell(n) == now); _ = s.revert(x, g.archive); check("and undone", tell(n) == was) }
   for w in [17, 16] { _ = try s.change([(icon, [.resize(CGSize(width: w, height: 16))])]) }
   check("hugging: in order to begin with", try now(s).allSatisfy(tidy) && tidy(card)); check("hugging: own words make a copy wider", wide(near.0.own) > wide(near.0.same) && wide(near.0.same) == wide(button))
   func each(_ w: String, _ f: () throws -> Step, _ ok: (_ was: [CGFloat], _ is: [CGFloat], _ by: CGFloat, _ outer: CGFloat, _ plate: CGFloat) -> Bool) throws {

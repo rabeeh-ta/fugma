@@ -100,7 +100,7 @@ public final class Modes {
     look = p.filter { s, m in modes(of: s).contains { $0.id == m } }
     on = !look.isEmpty || !explicit.isEmpty || !edited.isEmpty; count() }
   /// Forgets what follows from records, after a variable or a set changed.
-  private func forget() { turn += 1; variables = [:]; sets = [:]; setKeys = nil; ways = [:]; scene.varCache = [:]; numeric = nil; scene.trim() }
+  private func forget() { turn += 1; kinds = [:]; variables = [:]; sets = [:]; setKeys = nil; ways = [:]; scene.varCache = [:]; numeric = nil; scene.trim() }
   func trim() { for w in ways.values { w.done = [:] } }
 
   /// Sets with modes in which something other than a colour differs.
@@ -114,7 +114,9 @@ public final class Modes {
       for x in v.values { if case .link(let to) = x.value { o.formUnion(reach(to, depth + 1)) } }; known[g] = o; return o }
     for i in scene.records(of: "VARIABLE") where resolved(i) != .color { n += 1; if n % 32 == 0 { pause() }; out.formUnion(reach(scene.guid(of: i), 0)) }
     if turn == began { numeric = out }; return out }
-  private func resolved(_ i: Int) -> Kind {
+  private var kinds: [Int: Kind] = [:]
+  private func resolved(_ i: Int) -> Kind { if let k = kinds[i] { return k }; let k = readKind(i); kinds[i] = k; return k }
+  private func readKind(_ i: Int) -> Kind {
     guard let d = (try? scene.fields(i: i))?["variableResolvedType"], let n = try? scene.read(d, { try $0.varuint() }) else { return .color }; return n == 0 ? .bool : n == 1 ? .number : n == 4 ? .color : .text }
   private var explicit = Set<GUID>()
   /// A page or frame with modes of its own was read.
@@ -147,9 +149,9 @@ public final class Modes {
   /// After a step: whether it changed variables. Runs before copies are built again.
   func changed(_ s: Step) {
     guard s.records.keys.contains(where: { ["VARIABLE", "VARIABLE_SET", "DOCUMENT"].contains(scene.kind($0)) }) else { return }
-    // Another colour changes no other variable, and nothing about sizes.
-    let mine = s.records.keys.filter { scene.kind($0) == "VARIABLE" }, few = !s.records.keys.contains { scene.kind($0) == "VARIABLE_SET" } && mine.allSatisfy { !scene.doc.bytes($0).isEmpty && resolved($0) == .color }
-    if few { for i in mine { variables[scene.guid(of: i)] = nil }; ways = [:]; scene.varCache = [:]; scene.trim() } else { forget() }; start() }
+    // Another value changes no other variable. A colour also changes nothing about sizes.
+    let mine = s.records.keys.filter { scene.kind($0) == "VARIABLE" }, few = !s.records.keys.contains { scene.kind($0) == "VARIABLE_SET" } && mine.allSatisfy { !scene.doc.bytes($0).isEmpty }
+    if few { for i in mine { variables[scene.guid(of: i)] = nil; kinds[i] = nil }; if mine.contains(where: { resolved($0) != .color }) { turn += 1; numeric = nil }; ways = [:]; scene.varCache = [:]; scene.trim() } else { forget() }; start() }
   /// After a step: layers hold what their records say again, and take the values of their modes on top.
   func redress(_ s: Step) {
     guard on else { return }; check(); var hosts: [ObjectIdentifier: Node] = [:]

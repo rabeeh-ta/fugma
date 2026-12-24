@@ -7,6 +7,9 @@ public final class SwapWork: @unchecked Sendable {
   public static let busy = Refusal(message: "Still replacing. Wait a moment, or press Esc to stop")
   private let e: Engine, places: [Place], what: Swap, lock = NSLock(); private var halted = false, count = 0, ended: End?
   fileprivate var thread: Thread?
+  /// The steps this work is in the middle of. They need their layers until the end.
+  fileprivate var own: [Step] = []
+  func isMaking(_ s: Step) -> Bool { own.contains { $0 === s } }
   /// The document as it was before, for keeping work safe while this one is halfway.
   fileprivate var before: FigDocument.Changes?
   public init(_ e: Engine, _ l: [Place], _ w: Swap) { self.e = e; places = l; what = w }
@@ -25,7 +28,7 @@ public final class SwapWork: @unchecked Sendable {
     do { r = try e.shared { _ in defer { s.working = nil }
       let (step, out) = try s.swap(places, what, size: 96) { [self] n in
         // The next one who has the document must not find this work's notes in it.
-        let mine = s.borrow(.init()); e.breathe(); _ = s.borrow(mine)
+        let mine = s.borrow(.init()); own = [mine.recorder, mine.making].compactMap { $0 }; e.breathe(); _ = s.borrow(mine)
         lock.lock(); defer { lock.unlock() }; count = n; return !halted }
       return .done(step, out) } } catch is CancellationError { r = .stopped } catch { r = .failed(error) }
     lock.lock(); ended = r; lock.unlock()

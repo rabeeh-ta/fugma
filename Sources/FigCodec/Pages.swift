@@ -27,7 +27,7 @@ extension Scene {
   public func recorded(_ a: Archive? = nil, _ f: () throws -> Void) throws -> Step {
     try step(a) { s in let was = recorder; recorder = s; defer { recorder = was }; try f(); was?.absorb(s) } }
   /// Steps keep the layers they changed, and with them everything inside. When a page is left they keep only records.
-  public func loosenSteps() { for s in steps.allObjects { s.loosen() } }
+  public func loosenSteps() { for s in steps.allObjects where working?.isMaking(s) != true { s.loosen() } }
   public func loosen(_ s: Step) { s.loosen() }
   /// The page record above a layer, whether or not any of them are still there.
   private func home(_ i: Int) -> Int { var k = i, n = 0; while n < 512, !isPage(k), let up = byGUID[heads[k].parent] { k = up; n += 1 }; return k }

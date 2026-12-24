@@ -76,6 +76,7 @@ final class ReplacePanel: NSView {
   private func isLive(_ t: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return ticket == t }
   private func turn() -> Int { lock.lock(); defer { lock.unlock() }; ticket += 1; return ticket }
   private func look() {
+    if editor.replacement != nil { return }
     guard window != nil else { return }; if browser.session !== session || editor.engine !== engine || editor.engine == nil { close(); return }
     if browser.showing != nil || browser.player != nil { close(); return }
     if !busy, seen != editor.revision || (scope.index == 0 && page != editor.pageIndex) { search(keep: true) } }
@@ -83,7 +84,7 @@ final class ReplacePanel: NSView {
   func begin() { engine = editor.engine; session = browser.session; focus(find); search()
     keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self, e.window === self.window, Popup.current == nil, let v = self.window?.firstResponder as? NSView, v.isDescendant(of: self) else { return e }
-      if e.keyCode == 53 { self.close(); return nil }
+      if e.keyCode == 53 { if let w = self.editor.replacement { w.stop() } else { self.close() }; return nil }
       // Return in the text to find goes from place to place, like in a text editor.
       if [36, 76].contains(e.keyCode), v is NSText, v.isDescendant(of: self.find) { self.box.list.step(e.modifierFlags.contains(.shift) ? -1 : 1); if let h = self.box.list.hot { self.go(h) }; return nil }
       return e } }
@@ -144,7 +145,27 @@ final class ReplacePanel: NSView {
     var at = box.list.hot ?? 0; while at < lines.count, place(at).map({ !(places[$0].reason == nil && !places[$0].linked) }) ?? true { at += 1 }
     guard let k = place(at) else { NSSound.beep(); return }; let p = places[k]
     if run([p] + places.filter(\.quiet), "Replace") { places.remove(at: k); seen = editor.revision; list(); box.list.hot = lines.indices.contains(at) ? (place(at) != nil ? at : min(at + 1, lines.count - 1)) : nil; if let h = box.list.hot { box.list.show(h) } } }
-  func replaceAll() { if !busy, !open.isEmpty { run(places, "Replace All") } }
+  func replaceAll() { if !busy, !open.isEmpty { if !beside(places, "Replace All") { run(places, "Replace All") } } }
+  /// Many places are changed while the design can still be looked at. False when it is quick enough to wait for, or can't be done that way.
+  private func beside(_ l: [Place], _ name: String) -> Bool {
+    guard !same, seen == editor.revision, let what = swap(true), let g = editor.engine, !g.scene.stylesPending, !Driver.hidden || Replacing.always else { return false }
+    if case .color = what { return false }; let total = l.filter { $0.reason == nil && !$0.linked }.count; guard total > 400 else { return false }
+    editor.endTrial(); _ = turn(); let start = Date()
+    Replacing.start(editor, SwapWork(g, l, what), total) { [weak self, editor] end in
+      if let self { self.took = Date().timeIntervalSince(start) * 1000 }
+      switch end {
+      case .done(let step, let r): self?.last = r
+        if !step.isEmpty { editor.remember(step, name); editor.agents.edits.forget(); if let i = editor.canvas.page?.index, !g.sync({ g.scene.reach(step).pages.contains(i) }) { editor.pagesChanged() } else { editor.land(step) } }
+        Self.report(r, l.count, editor)
+      case .stopped: editor.reread(); Self.tell("Stopped. Nothing was changed.", editor)
+      case .failed(let e): editor.reread(); Self.tell((e as? Refusal)?.message ?? "This couldn't be replaced. Nothing was changed.", editor) }
+      if let self { self.seen = editor.revision; self.search() } }
+    return true }
+  private static func tell(_ s: String, _ e: Editor) { if let v = e.root { Toast.show(s, .info, in: v) } }
+  private static func report(_ r: SwapResult, _ asked: Int, _ e: Editor) {
+    guard let root = e.root else { return }; let done = "\(r.layers.formatted()) \(r.layers == 1 ? "layer" : "layers")"
+    if r.refused.isEmpty || r.layers == 0 && asked == 1 { Toast.show(r.layers == 0 ? r.refused.first?.reason ?? "Nothing changed" : "Changed \(done)", r.layers == 0 ? .info : .done, in: root) }
+    else { let by = Dictionary(grouping: r.refused, by: { $0.reason ?? "" }).sorted { $0.value.count > $1.value.count }; Toast.show("Changed \(done). \(r.refused.count.formatted()) stayed: " + (by.first.map { $0.key.prefix(1).lowercased() + $0.key.dropFirst() } ?? "") + (by.count > 1 ? ", and other reasons" : ""), .info, in: root) } }
   /// One change and one step to undo. Long ones show how far they are and can be stopped with Esc, which leaves everything as it was.
   @discardableResult private func run(_ l: [Place], _ name: String) -> Bool {
     guard !same, let what = swap(true), let g = editor.engine, let root = editor.root, seen == editor.revision else { search(); return false }
@@ -154,9 +175,7 @@ final class ReplacePanel: NSView {
       let (step, r) = try g.sync { try g.scene.swap(l, what) { n in guard Date() > next else { return true }; next = Date().addingTimeInterval(0.06); return wait.show(n, over: root) } }
       took = Date().timeIntervalSince(start) * 1000; last = r
       if !step.isEmpty { editor.remember(step, name); editor.agents.edits.forget(); editor.land(step) }; seen = editor.revision
-      let done = "\(r.layers.formatted()) \(r.layers == 1 ? "layer" : "layers")"
-      if r.refused.isEmpty || r.layers == 0 && l.count == 1 { Toast.show(r.layers == 0 ? r.refused.first?.reason ?? "Nothing changed" : "Changed \(done)", r.layers == 0 ? .info : .done, in: root) }
-      else { let by = Dictionary(grouping: r.refused, by: { $0.reason ?? "" }).sorted { $0.value.count > $1.value.count }; Toast.show("Changed \(done). \(r.refused.count.formatted()) stayed: " + (by.first.map { $0.key.prefix(1).lowercased() + $0.key.dropFirst() } ?? "") + (by.count > 1 ? ", and other reasons" : ""), .info, in: root) }
+      Self.report(r, l.count, editor)
       if name == "Replace All" { search() }; return r.layers > 0
     } catch is CancellationError { Toast.show("Stopped. Nothing was changed.", .info, in: root) } catch { Toast.show((error as? Refusal)?.message ?? "This couldn't be replaced. Nothing was changed.", .info, in: root) }
     search(); return false }
@@ -178,10 +197,12 @@ final class Waiting: NSView {
     let q = NSRect(x: 16, y: 38, width: bounds.width - 32, height: 4); UI.raised.setFill(); NSBezierPath(roundedRect: q, xRadius: 2, yRadius: 2).fill(); UI.accent.setFill(); NSBezierPath(roundedRect: NSRect(x: q.minX, y: q.minY, width: max(4, q.width * part), height: 4), xRadius: 2, yRadius: 2).fill() }
   /// False once Esc was pressed. Runs its own small loop: nothing else may touch the design until the change is whole.
   func show(_ n: Int, over v: NSView) -> Bool {
-    if superview == nil { frame.origin = NSPoint(x: (v.bounds.width - frame.width) / 2, y: (v.bounds.height - frame.height) / 2); v.addSubview(self) }
-    let k = min(n, total); text.stringValue = k == total ? "Arranging copies" : "Replacing \(k.formatted()) of \(total.formatted())"; part = Double(k) / Double(total); needsDisplay = true; displayIfNeeded(); CATransaction.flush()
+    say(n, over: v); displayIfNeeded(); CATransaction.flush()
     while let e = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: Self.mode, dequeue: true) { if e.type == .keyDown, e.keyCode == 53 { return false } }
     return true }
+  func say(_ n: Int, over v: NSView) {
+    if superview == nil { frame.origin = NSPoint(x: (v.bounds.width - frame.width) / 2, y: (v.bounds.height - frame.height) / 2); v.addSubview(self) }
+    let k = min(n, total); text.stringValue = k == total ? "Arranging copies" : "Replacing \(k.formatted()) of \(total.formatted())"; part = Double(k) / Double(total); needsDisplay = true }
   private static let mode = RunLoop.Mode("tern.replacing")
 }
 

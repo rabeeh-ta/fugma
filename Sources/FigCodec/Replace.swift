@@ -394,6 +394,9 @@ extension Scene {
         try flush() }
       // Texts that only follow: all of one copy are worked out first and written once.
       func again(_ groups: [(key: Int, value: [Place])], _ which: Set<Int>, _ all: Bool) throws { var from = 0
+        // Most places have nothing to do with the texts that changed. Their ids say so, without a look at the layers.
+        var names = Set<GUID>(), props = Set<GUID>(); for i in which { names.insert(try key(i)); for r in try load(i).refs ?? [] where r.field == "TEXT_DATA" { props.insert(r.def) } }
+        let groups = groups.compactMap { g -> (key: Int, value: [Place])? in let l = g.value.filter { p in p.prop.map(props.contains) ?? p.path.last.map(names.contains) ?? false }; return l.isEmpty ? nil : (g.key, l) }
       while from < groups.count { var part: [(host: Int, jobs: Range<Int>)] = [], jobs: [Swapping.Job?] = [], nodes: [Node] = [], ahead = 0
         var end = from; while end < groups.count, ahead < size { ahead += groups[end].value.count; end += 1 }; Memo.of(self)?.fill(groups[from..<end].map(\.key))
         while from < groups.count, jobs.count < size { let g = groups[from], first = jobs.count; from += 1

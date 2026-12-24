@@ -1,7 +1,7 @@
 import Foundation
 import FigCodec
 
-/// figtool file toolspeed font <page|full|all> <rounds> | words <page|all> <rounds> | set <rounds> | typing <component> <rounds> | scale <page> <rounds> | copies <rounds>
+/// figtool file toolspeed font <page|full|all> <rounds> | words <page|all> <rounds> | set <rounds> | typing <component> <rounds> | scale <page> <rounds> | copies <rounds> | variable <page> <rounds>
 /// How long replacing, scaling, resizing and typing in a set of variants take. Every line ends with a number for what would be written after the change
 /// and after undo, so that two versions of the code can be compared. Never prints names or texts of the design.
 private func timed<T>(_ f: () throws -> T) rethrows -> (T, Double) { let t = DispatchTime.now().uptimeNanoseconds, r = try f(); return (r, Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6) }
@@ -67,6 +67,14 @@ func toolSpeed(_ u: URL, _ a: [String]) throws {
     try run("scale a screen", Array(p.children.prefix(40).filter { s.unscalable($0) == nil })) { try s.scale([$0], by: 1.5, about: .zero).0 }
     try run("scale a layer", l) { try s.scale([$0], by: 1.5, about: $0.pageFrame.origin).0 }
     try run("resize", l.filter { ["INSTANCE", "FRAME"].contains($0.p.type ?? "") && !$0.isGroup && $0.p.stack != 3 && !s.seated($0) }) { n in let z = n.p.size!; return try s.change([(n, [.resize(CGSize(width: z.width * 1.25, height: z.height * 1.25))])]) }
+  case "variable":
+    let p = try s.page(Int(a[1])!); s.shown = p; let l = s.modes.groups(items: true).flatMap { g in g.items.compactMap { i in i.values.first.flatMap { $0 }.map { (i, g.modes[0].id, $0) } } }
+    for (name, kind) in [("a colour", Modes.Kind.color), ("a number", .number)] {
+      guard let (i, mode, was) = l.first(where: { if $0.0.kind != kind { return false }; switch $0.2 { case .color, .number: return true; default: return false } }) else { print("no variable for", name); continue }
+      var go: [Double] = [], back: [Double] = [], m = Set<String>(), z = Set<String>()
+      for _ in 0..<Int(a[2])! { let to: Modes.Value = if case .number(let d) = was { .number(d + 3) } else { .color([0.2, 0.4, 0.6, 1]) }
+        let (x, t) = try timed { try e.sync { try s.modes.assign(to, to: i.id, mode: mode) } }; go.append(t); m.insert(s.fingerprint() + "/\(s.modes.numbers)"); back.append(timed { e.sync { _ = s.revert(x, e.archive) } }.1); z.insert(s.fingerprint() + "/\(s.modes.numbers)") }
+      tell(name, go, m); tell("  undo", back, z) }
   default: print("unknown") }
 }
 private extension String { var hashed: UInt64 { utf8.reduce(14695981039346656037) { ($0 ^ UInt64($1)) &* 1099511628211 } } }

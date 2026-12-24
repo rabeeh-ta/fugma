@@ -38,7 +38,7 @@ final class ModeBoard: NSObject {
     var p = look; for s in l { p[s.id] = s.modes[to].id }; show(p) }
   /// Shows the page in these modes. The design stays as it is.
   func show(_ picks: [GUID: GUID]) {
-    guard let e = editor.engine, let page else { return }; editor.endTrial(); asked = Date()
+    guard let e = editor.engine, let page, !editor.isReplacing() else { return }; editor.endTrial(); asked = Date()
     // A mode the page has anyway is not a choice.
     e.sync { let own = e.scene.modes.own(page); e.scene.modes.show(picks.filter { s, m in (own[s] ?? e.scene.modes.modes(of: s).first?.id) != m }) }
     update(); refresh() }

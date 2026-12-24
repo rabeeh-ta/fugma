@@ -25,7 +25,7 @@ final class Safety {
     if busy.contains(s.id) { again.insert(s.id); return }; busy.insert(s.id)
     let w = works[s.id] ?? SavedWork(s.url, g.archive, saved: s.savedAs); works[s.id] = w
     queue.async { [weak self] in
-      let c = draft ?? g.sync { g.scene.doc.changes }, t = CACurrentMediaTime(), r = Result { try w.save(c, images: g.archive.added) }, ms = (CACurrentMediaTime() - t) * 1000
+      let c = draft ?? g.sync { g.scene.steady }, t = CACurrentMediaTime(), r = Result { try w.save(c, images: g.archive.added) }, ms = (CACurrentMediaTime() - t) * 1000
       DispatchQueue.main.async { guard let self else { return }
         self.busy.remove(s.id); self.saves += 1
         switch r {

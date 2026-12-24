@@ -161,7 +161,7 @@ final class Arranger {
     guard let job else { return }
     let far = hypot(p.x - start.x, p.y - start.y) * canvas.zoom >= 3
     if !begun {
-      guard far else { return }; begun = true; canvas.hover(nil); if case .marquee = job {} else { onClick = nil; guard begin(job) else { self.job = nil; return } }
+      guard far else { return }; begun = true; canvas.hover(nil); if case .marquee = job {} else { onClick = nil; guard !canvas.replacing(), begin(job) else { self.job = nil; return } }
     }
     let free = e.modifierFlags.contains(.control), shift = e.modifierFlags.contains(.shift), dx = (p.x - start.x).rounded(), dy = (p.y - start.y).rounded(), reach = 6 / canvas.zoom
     switch job {

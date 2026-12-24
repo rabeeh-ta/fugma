@@ -24,13 +24,13 @@ final class Reflow {
 
   // MARK: After it
   private func orderly(_ n: Node) -> Bool { n.arranges ? solver.trusts(n) : n.isGroup && snug.contains(ObjectIdentifier(n)) }
-  func settle(_ l: [Node]) throws {
+  func settle(_ l: [Node], inside deep: Bool = false) throws {
     var todo: [(node: Node, deep: Int)] = [], queued = Set<ObjectIdentifier>()
     func add(_ n: Node) { if queued.insert(ObjectIdentifier(n)).inserted { var d = 0, k = n.parent; while let q = k { d += 1; k = q.parent }; todo.append((n, d)) } }
     solver.touched.formUnion(renewed)
     // Outside such frames a text takes its new size at once.
     for (id, m) in texts where renewed.contains(id) { if let m, let n = l.lazy.flatMap(\.children).first(where: { ObjectIdentifier($0) == id }), n.parent.map({ !orderly($0) }) ?? true { scene.note(n, step); try scene.write(n, m) } }
-    for n in l where !n.insideInstance { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) } }
+    for n in l where deep || !n.insideInstance { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) } }
     while let i = todo.indices.max(by: { todo[$0].deep < todo[$1].deep }) {
       let n = todo.remove(at: i).node, z = n.p.size ?? .zero; solver.touched.insert(ObjectIdentifier(n))
       let a = solver.solve(n, n.isGroup || n.hugs(0) ? nil : z.width, n.isGroup || n.hugs(1) ? nil : z.height)
