@@ -8,20 +8,22 @@ final class LinkWalk {
   struct Part { var path: Range<Int>?, whole: Range<Int> }
   /// What one record holds. Used again for the next one.
   struct Found { var links: [Link] = [], parts: [Part] = [], atoms: [(at: Range<Int>, def: Int)] = [], modes: [Range<Int>] = [], style = false, symbol: GUID?
-    mutating func clear() { links.removeAll(keepingCapacity: true); parts.removeAll(keepingCapacity: true); atoms.removeAll(keepingCapacity: true); modes.removeAll(keepingCapacity: true); style = false; symbol = nil } }
-  private enum Mark: UInt8 { case none, overrides, drawn, path, style, symbol, links, modes }
+    /// Components shown in place of others.
+    var swaps: [GUID] = []
+    mutating func clear() { links.removeAll(keepingCapacity: true); parts.removeAll(keepingCapacity: true); atoms.removeAll(keepingCapacity: true); modes.removeAll(keepingCapacity: true); style = false; symbol = nil; swaps.removeAll(keepingCapacity: true) } }
+  private enum Mark: UInt8 { case none, overrides, drawn, path, style, symbol, swap, given, links, modes }
   private struct Turn { var op = Plan.Op(), into: Int32 = -1, mark = Mark.none, ok = false }
-  private let plan: Plan, table: [[Turn]], isMessage: [Bool], linkDef: Int, node: Int, modeDef: Int, atomDefs: Set<Int>, guidField: Int, refField: Int, refDef: Int, keyField: Int, keys: [UInt64: GUID]
+  private let plan: Plan, table: [[Turn]], isMessage: [Bool], linkDef: Int, node: Int, modeDef: Int, atomDefs: Set<Int>, guidField: Int, refField: Int, refDef: Int, keyField: Int, givenDef: Int, givenField: Int, keys: [UInt64: GUID]
   static func hash(_ s: String) -> UInt64 { s.utf8.reduce(14695981039346656037) { ($0 ^ UInt64($1)) &* 1099511628211 } }
   /// nil when the file has no variables.
   init?(_ s: Schema, keys k: [String: GUID]) {
     guard let v = s.index["VariableID"], let n = s.index["NodeChange"], let g = s.defs[v].id("guid") else { return nil }
-    plan = s.plan; linkDef = v; node = n; modeDef = s.index["VariableModeBySetMap"] ?? -1; guidField = g; refField = s.defs[v].id("assetRef") ?? -1; refDef = s.index["AssetRef"] ?? -1; keyField = refDef < 0 ? -1 : s.defs[refDef].id("key") ?? -1
+    plan = s.plan; givenDef = s.index["ComponentPropValue"] ?? -1; givenField = givenDef < 0 ? -1 : s.defs[givenDef].id("guidValue") ?? -1; linkDef = v; node = n; modeDef = s.index["VariableModeBySetMap"] ?? -1; guidField = g; refField = s.defs[v].id("assetRef") ?? -1; refDef = s.index["AssetRef"] ?? -1; keyField = refDef < 0 ? -1 : s.defs[refDef].id("key") ?? -1
     keys = Dictionary(k.map { (Self.hash($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }); atomDefs = Set(["Paint", "Effect"].compactMap { s.index[$0] })
     var holds = Set([v, modeDef]), more = true; while more { more = false; for (i, d) in s.defs.enumerated() where !holds.contains(i) && d.kind != .enumeration && d.fields.contains(where: { holds.contains($0.type) }) { holds.insert(i); more = true } }
     isMessage = s.defs.map { $0.kind == .message }
     table = s.defs.enumerated().map { i, d in guard d.kind != .enumeration, holds.contains(i) else { return [] }
-      func turn(_ f: Field) -> Turn { var o = s.plan.one(f.type); o.array = f.isArray; let m: Mark = switch (d.name, f.name) { case ("SymbolData", "symbolOverrides"): .overrides; case ("SymbolData", "symbolID"): .symbol; case ("NodeChange", "derivedSymbolData"): .drawn; case ("NodeChange", "guidPath"): .path; case ("NodeChange", "styleType"): .style; default: .none }
+      func turn(_ f: Field) -> Turn { var o = s.plan.one(f.type); o.array = f.isArray; let m: Mark = switch (d.name, f.name) { case ("SymbolData", "symbolOverrides"): .overrides; case ("SymbolData", "symbolID"): .symbol; case ("NodeChange", "derivedSymbolData"): .drawn; case ("NodeChange", "guidPath"): .path; case ("NodeChange", "styleType"): .style; case ("NodeChange", "overriddenSymbolID"): .swap; case ("ComponentPropAssignment", "value"): .given; default: .none }
         return Turn(op: o, into: holds.contains(f.type) ? Int32(f.type) : -1, mark: m, ok: true) }
       if d.kind == .structure { return d.fields.map(turn) }; return d.byID.map { $0.map(turn) ?? Turn() } } }
 
@@ -38,6 +40,8 @@ final class LinkWalk {
         switch f.mark { case .path: if part > 0, out.parts[Int(part) - 1].path == nil { out.parts[Int(part) - 1].path = from - base..<p - base }
         case .style: var q = from; if depth == 0, try Plan.varuint(&q, end) != 0 { out.style = true }
         case .symbol: var q = from; let a = try Plan.varuint(&q, end); out.symbol = GUID(a & 0xffffffff) << 32 | GUID(try Plan.varuint(&q, end) & 0xffffffff)
+        case .swap: var q = from; let a = try Plan.varuint(&q, end); out.swaps.append(GUID(a & 0xffffffff) << 32 | GUID(try Plan.varuint(&q, end) & 0xffffffff))
+        case .given: var q = from; while givenField >= 0 { let id = try Plan.varuint(&q, end); if id == 0 { break }; if id == givenField { let a = try Plan.varuint(&q, end); out.swaps.append(GUID(a & 0xffffffff) << 32 | GUID(try Plan.varuint(&q, end) & 0xffffffff)); break }; q = try plan.skip(plan.op(givenDef, id), q, end) }
         default: break }; return }
       p = try plan.skip(f.op, p, end); return }
     let n = f.op.array ? try Plan.varuint(&p, end) : 1; guard n <= end - p else { throw FigError.truncated }; let into = Int(f.into)
@@ -85,11 +89,12 @@ final class UseShelf: @unchecked Sendable { private let lock = NSLock(); private
 
 /// A look through all records of the file for links to variables, on several cores and without holding the document.
 public final class VariableSearch: @unchecked Sendable {
-  private let message: Data, starts: Spans, types: [Int32], extra: [Int: Int], sets: [GUID: GUID], walk: LinkWalk?, shelf: UseShelf, symbolKeys: SymbolKeys, variable: Int, set: Int, schema: Schema
+  private let message: Data, starts: Spans, types: [Int32], extra: [Int: Int], sets: [GUID: GUID], shelf: UseShelf, symbolKeys: SymbolKeys, variable: Int, set: Int, schema: Schema
   /// Which page each record is on: its number in the list, -1 for the pages out of sight.
   let page: [Int16], pages: [Int]
   /// What was changed by then.
-  let edits: [Int: Data]
+  let edits: [Int: Data], walk: LinkWalk?
+  var records: Int { starts.count }; func isVariable(_ i: Int) -> Bool { let k = type(i); return k == variable || k == set }
   /// Needs the document, see `Engine.shared`. `pause` lets others in.
   public init(_ s: Scene, _ pause: () -> Void = {}) {
     message = s.doc.message; starts = s.doc.nodes; types = s.doc.columns.type; edits = s.doc.edits; walk = LinkWalk(s.doc.schema, keys: s.varKeys); shelf = s.modes.uses; pages = s.pages; schema = s.doc.schema
@@ -102,7 +107,7 @@ public final class VariableSearch: @unchecked Sendable {
 
   private func type(_ i: Int) -> Int { i < types.count ? Int(types[i]) : extra[i] ?? -1 }
   /// Runs `f` for records side by side, each lot with its own `T`, and puts these together.
-  private func each<T>(_ l: Range<Int>, _ start: @escaping () -> T, _ f: @escaping (Int, Plan.Ptr, Range<Int>, inout T, inout LinkWalk.Found) -> Void) -> [T] {
+  func each<T>(_ l: Range<Int>, _ start: @escaping () -> T, _ f: @escaping (Int, Plan.Ptr, Range<Int>, inout T, inout LinkWalk.Found) -> Void) -> [T] {
     let lots = min(max(l.count / 512, 1), 64); var out = [T?](repeating: nil, count: lots); guard !l.isEmpty else { return [] }
     message.withUnsafeBytes { raw in guard let b = raw.bindMemory(to: UInt8.self).baseAddress else { return }
       out.withUnsafeMutableBufferPointer { o in nonisolated(unsafe) let o = o, b = b, f = f, start = start

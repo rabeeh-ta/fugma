@@ -173,7 +173,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if Share.store === UserDefaults.standard { window.setFrameAutosaveName("Main") }     // the size and place of last time, but not from tests
     canvas.onSelect = { [weak self] n in self?.follow(n) }
     wireSelection()
-    canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
+    canvas.onMove = { [weak self] in self?.browser.resting.moved() }; canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self else { return e }; if let p = self.browser.player, e.window === self.window { return p.takes(e) ? nil : e }

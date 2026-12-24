@@ -61,8 +61,8 @@ func soak(_ u: URL, _ seconds: Double, stay: Int, pages which: [Int]?) throws {
   w.stop(); print("rounds \(round), files not let go: \(kept), highest ever \(topFootprint()) MB")
   func half(_ l: [Int]) -> (Int, Int) { let k = max(l.count / 2, 1), a = l.prefix(k).sorted(), b = l.suffix(k).sorted(); return (a[a.count / 2], b[b.count / 2]) }
   let (x, y) = half(Array(closed.dropFirst(min(1, closed.count - 1)))); print("closed: earlier half \(x) MB, later half \(y) MB")
-  // Freed memory comes back in uneven pieces, so what is still held decides.
-  let first = uses.dropFirst(min(1, uses.count - 1)).first!, final = uses.last!; print(String(format: "held after the second round %.1f MB, after the last %.1f MB: ", first, final) + (final <= first + 2 ? "level" : "GROWING"))
+  // What is freed beside the work comes back a little later, so single rounds swing. Something that stays for good raises the lowest of them.
+  let all = Array(uses.dropFirst(min(1, uses.count - 1))), k = max(all.count / 2, 1), first = all.prefix(k).min()!, final = all.suffix(k).min()!; print(String(format: "least held in the earlier rounds %.1f MB, in the later ones %.1f MB: ", first, final) + (final <= first + 2 ? "level" : "GROWING"))
   if hold == "closed" { print("holding", getpid()); sleep(60) }
   if kept > 0 { exit(1) }
 }

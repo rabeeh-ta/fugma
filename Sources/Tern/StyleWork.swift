@@ -23,7 +23,7 @@ extension Editor {
     s.queue.async { let n = g.scene.styleUses(of: [t]) { f in g.shared { _ in f() } }.count(t); DispatchQueue.main.async { [weak self] in guard let self, engine === g, let root else { return }; Toast.show(n == 0 ? "Nothing uses “\(t.title)”" : "“\(t.title)” is used in \(n.formatted()) \(n == 1 ? "place" : "places")", .info, in: root) } } }
   func replaceStyle(_ t: SharedStyle, with n: SharedStyle) {
     guard let g = engine, let root else { return }; endTrial(); StyleDesk.of(self)?.ready(self)
-    do { let r = try g.sync { try g.scene.replaceStyle(t, with: n) }; remember(r.step, "Replace Style"); agents.edits.forget(); land(r.step); Toast.show("“\(n.title)” is used in \(r.count.formatted()) \(r.count == 1 ? "layer" : "layers") now", .done, in: root) } catch { say(error as? Refusal ?? Refusal("This style couldn't be replaced")) } }
+    do { let r = try g.sync { try g.scene.replaceStyle(t, with: n) }; remember(r.step, "Replace Style"); agents.edits.forget(); land(r.step); Toast.show("“\(n.title)” is used in \(r.count.formatted()) \(r.count == 1 ? "layer" : "layers") now", .done, in: root, stay: 12, action: ("Undo", { [weak self] in self?.undoEdit() })) } catch { say(error as? Refusal ?? Refusal("This style couldn't be replaced")) } }
   /// Shows the settings of a style in the panel on the right, with nothing selected.
   func edit(style t: SharedStyle, _ slot: StyleSlot) { guard let d = StyleDesk.of(self) else { return }; handover.mode.index == 0 ? () : handover.choose(0); canvas.select([]); d.open = (t.id, slot); d.stop = 0; d.alone = true; fill(nil) }
   /// Called when nothing is selected: the style that is open, if one is.

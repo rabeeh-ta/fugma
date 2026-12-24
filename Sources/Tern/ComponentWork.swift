@@ -25,10 +25,11 @@ extension Editor {
     browser.parts { [weak self] l in MenuList.show(l.filter { $0.node != from }.map { p in MenuEntry(p.name) { self?.replaceUses(of: from, with: p.node) } }, from: NSRect(x: c.midX - 120, y: c.midY + (v.isFlipped ? -160 : 160), width: 240, height: 1), in: v, search: true) } }
   func replaceUses(of from: Int, with to: Int) {
     guard let g = engine, let root else { return }; endTrial(); let start = Date(); var next = start.addingTimeInterval(0.35), wait: Waiting?; defer { wait?.removeFromSuperview() }
+    let back: (title: String, run: () -> Void) = ("Undo", { [weak self] in self?.undoEdit() })
     do {
       let r = try g.sync { let total = g.scene.copyRecords(of: from).count; return try g.scene.replaceUses(of: from, with: to) { n in guard Date() > next else { return true }; next = Date().addingTimeInterval(0.06); if wait == nil { wait = Waiting(total) }; return wait!.show(n, over: root) } }
       if !r.step.isEmpty { remember(r.step, "Replace Every Use"); agents.edits.forget(); land(r.step) }
-      Toast.show("Replaced \(r.done.formatted()) \(r.done == 1 ? "copy" : "copies")" + (r.left > 0 ? ". \(r.left.formatted()) couldn't change" : ""), r.left > 0 ? .info : .done, in: root)
+      Toast.show("Replaced \(r.done.formatted()) \(r.done == 1 ? "copy" : "copies")" + (r.left > 0 ? ". \(r.left.formatted()) couldn't change" : ""), r.left > 0 ? .info : .done, in: root, stay: 12, action: r.step.isEmpty ? nil : back)
     } catch is CancellationError { Toast.show("Stopped. Nothing was changed.", .info, in: root) } catch { say(error as? Refusal ?? Refusal("This couldn't be replaced")) } }
 
   /// Menu items that belong here, for the right-click menu.

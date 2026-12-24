@@ -147,6 +147,8 @@ final class PaintPicker: NSView {
   func back() { guard mode == .custom else { return }; let at = focus(); build(); refocus(at); picker.sync(colour); weigh(); sized() }
   /// The selected layer has a paint of this kind, so its row is only late.
   var awaits: Bool { guard let e = editor, let n = e.canvas.selected, let l = spot.paint?.list else { return false }; return !e.paints(n, l).isEmpty }
+  /// Colours of sets are other ones now, as in another mode.
+  func reread() { guard let e = editor, hasLibrary else { return }; LibraryEntry.read(e, spot.node, styles: spot.wear != nil) { [weak self] l in guard let self else { return }; entries = l; arrived = true; offer(true) } }
   func follow() { if !isGradient { picker.sync(from.chosen) } }
   func closed() { guard let e = editor, spot.paint != nil else { return }; e.work.open = nil; e.work.stop = 0; e.showKnobs() }
 
