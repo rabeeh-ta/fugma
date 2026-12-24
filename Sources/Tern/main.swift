@@ -38,7 +38,7 @@ final class FileCard: Control {
     setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Open " + u.deletingPathExtension().lastPathComponent)
     if let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
       let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named
-      detail = [v.contentModificationDate.map { "Edited " + f.localizedString(for: min($0, Date()), relativeTo: Date()) }, v.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: "  ·  ") }
+      detail = [v.contentModificationDate.map { "Edited " + f.localizedString(for: min($0, Date()), relativeTo: Date()) }, v.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: " · ") }
     if left { detail = "Has changes of yours, not in the file yet"; setAccessibilityHelp(detail) }
     DispatchQueue.global(qos: .userInitiated).async {
       if Drafts.has(u) { Self.drafted(u) { [weak self] im in self?.picture = im; self?.needsDisplay = true }; return }     // its file is still the empty page it started as
@@ -59,21 +59,20 @@ final class FileCard: Control {
     return NSImage(cgImage: c, size: NSSize(width: c.width, height: c.height))
   }
   required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: 268, height: 214) }
+  /// Its height at a width: the picture, and below it the name and when it was changed.
+  static func tall(_ w: CGFloat) -> CGFloat { (w * 0.545).rounded() + 52 }
+  override var intrinsicContentSize: NSSize { NSSize(width: 280, height: Self.tall(280)) }
   override var acceptsFirstResponder: Bool { true }
+  var name: String { url.deletingPathExtension().lastPathComponent }
   override func draw(_ r: NSRect) {
-    let whole = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
-    UI.panel.setFill(); whole.fill()
-    let top = NSRect(x: 1, y: 1, width: bounds.width - 2, height: 150)
+    let whole = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 13, yRadius: 13), top = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - 52); UI.panel.setFill(); whole.fill()
     NSGraphicsContext.saveGraphicsState(); whole.addClip(); UI.raised.setFill(); top.fill()
     if let im = picture, im.size.width > 0, im.size.height > 0 { NSBezierPath(rect: top).addClip(); let k = max(top.width / im.size.width, top.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
       im.draw(in: NSRect(x: top.midX - s.width / 2, y: top.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue]) }
-    NSGraphicsContext.restoreGraphicsState()
-    (hovering || window?.firstResponder === self ? UI.accent : UI.line).setStroke(); whole.lineWidth = focused ? 2 : hovering ? 1.5 : 1; whole.stroke()
-    let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
-    NSAttributedString(string: url.deletingPathExtension().lastPathComponent, attributes: [.font: UI.font(13, .semibold), .foregroundColor: UI.ink, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 163, width: bounds.width - 28, height: 18))
-    NSAttributedString(string: detail, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: st]).draw(in: NSRect(x: 14, y: 184, width: bounds.width - 28, height: 16))
-  }
+    NSGraphicsContext.restoreGraphicsState(); UI.line.setFill(); NSRect(x: 0, y: top.maxY - 1, width: bounds.width, height: 1).fill()
+    let on = window?.firstResponder === self; (on ? UI.brand : hovering ? UI.lineHover : UI.line).setStroke(); whole.lineWidth = on ? 2 : 1; whole.stroke()
+    let q = NSRect(x: 16, y: top.maxY + 18, width: 16, height: 16); UI.brand.setFill(); NSBezierPath(roundedRect: q, xRadius: 3, yRadius: 3).fill(); UI.symbol("pencil.tip", 9, UI.onAccent)?.paint(in: q)
+    write(name, UI.font(11, .medium), UI.ink, in: NSRect(x: 42, y: top.maxY + 9, width: bounds.width - 58, height: 17)); write(detail, UI.font(11), UI.dim, in: NSRect(x: 42, y: top.maxY + 26, width: bounds.width - 58, height: 17)) }
   override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { run() } }
   override func mouseDown(with e: NSEvent) {}
   override func rightMouseDown(with e: NSEvent) { Tooltip.hide(); ContextMenu.show(entries, at: e, in: self) }
@@ -84,49 +83,8 @@ final class FileCard: Control {
     return l }
   override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else if [51, 117].contains(e.keyCode), let forget { forget() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { run(); return true }
-  override func accessibilityPerformShowMenu() -> Bool { MenuList.show(entries, from: NSRect(x: 14, y: 163, width: 1, height: 18), in: self); return true }
+  override func accessibilityPerformShowMenu() -> Bool { MenuList.show(entries, from: NSRect(x: 16, y: bounds.height - 40, width: 1, height: 18), in: self); return true }
 }
-final class StartView: NSView {
-  var open: (URL) -> Void = { _ in }, browse: () -> Void = {}, create: () -> Void = {}
-  /// Called when the list of recent designs has changed.
-  var again: () -> Void = {}
-  private func recents(_ l: [URL], _ told: String) {
-    let was = Recent.all, again = again, host = window?.contentView; Recent.put(l); again()
-    if let v = host { Toast.show(told, .info, in: v, action: ("Undo", { Recent.put(was); again() })) } }
-  private var over = false { didSet { layer?.borderWidth = over ? 3 : 0 } }
-  override init(frame: NSRect) {
-    super.init(frame: frame); fill(UI.ground); themed { $0.layer?.borderColor = UI.accent.cgColor }; registerForDraggedTypes([.fileURL])
-    let mark = NSTextField(labelWithString: appName); mark.font = NSFont(name: "NewYork-Semibold", size: 30) ?? UI.font(30, .bold); mark.textColor = UI.accent
-    let b = Button("Open .fig file…", icon: "folder", .primary, help: "Open a design (⌘O)") { [weak self] in self?.browse() }
-    let new = Button("New design", icon: "plus", .secondary, help: "Start with an empty page (⌘N)") { [weak self] in self?.create() }
-    let head = NSStackView(views: [mark, NSView(), new, b])
-    let left = SavedWork.designs, drafts = Drafts.waiting, files = Array(Recent.all.prefix(drafts.isEmpty ? 6 : 3)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
-    func cards(_ l: [URL], new: Bool = false) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u -> FileCard in
-      let c = FileCard(u, left: !new && left[u.path] != nil) { [weak self] in self?.open(u) }; if new { return c }
-      c.forget = { [weak self] in self?.recents(Recent.all.filter { $0.path != u.path }, "Removed “\(u.deletingPathExtension().lastPathComponent)” from recents. The file is still there.") }
-      if files.count > 1 { c.forgetAll = { [weak self] in self?.recents([], "Cleared the recent designs. The files are still there.") } }
-      return c }); row.spacing = 20; body.addArrangedSubview(row) } }
-    if !drafts.isEmpty { body.addArrangedSubview(label("Not saved yet" + (drafts.count > 3 ? ", and \(drafts.count - 3) more" : ""), 13, UI.ink, .semibold)); cards(Array(drafts.prefix(3)), new: true) }
-    if files.isEmpty, drafts.isEmpty {
-      let t = label("Drop a .fig file here, or start a new design", 20, UI.ink, .semibold), d = label("Your original is never changed. Edits are exported as a new file.", 13)
-      let s = NSStackView(views: [t, d]); s.orientation = .vertical; s.spacing = 8; body.addArrangedSubview(s); body.alignment = .centerX
-    } else {
-      if !files.isEmpty { body.addArrangedSubview(label("Recent designs", 13, UI.ink, .semibold)); cards(files) }
-      body.addArrangedSubview(label("You can also drop a .fig file anywhere in this window."))
-    }
-    for v in [head, body] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-    NSLayoutConstraint.activate([head.topAnchor.constraint(equalTo: topAnchor, constant: 60), head.centerXAnchor.constraint(equalTo: centerXAnchor), head.widthAnchor.constraint(equalToConstant: 844),
-      files.isEmpty && drafts.isEmpty ? body.centerYAnchor.constraint(equalTo: centerYAnchor) : body.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 40),
-      files.isEmpty && drafts.isEmpty ? body.centerXAnchor.constraint(equalTo: centerXAnchor) : body.leadingAnchor.constraint(equalTo: head.leadingAnchor)])
-  }
-  required init?(coder: NSCoder) { nil }
-  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = !s.designs.isEmpty; return over ? .copy : [] }
-  override func draggingExited(_ s: NSDraggingInfo?) { over = false }
-  override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
-    over = false
-    let l = s.designs; l.forEach(open); return !l.isEmpty }
-}
-
 /// A value you can click to copy.
 final class ValueRow: Control {
   let name: String, value: String, tint: NSColor?, copy: String; private var copied = false
@@ -171,13 +129,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private(set) lazy var slimHead = SlimHead(self)
   private(set) lazy var inspector = Inspector(self)
   private(set) lazy var dock = ToolDock(self)
+  private(set) lazy var vectorBar = VectorBar(self)
   private(set) lazy var fileHead = FileHead(self)
   var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?, borrowed: Step?
   /// The outline on the canvas shows a size that is still being dragged in the panel.
   var sizing = false
   let work = Paintwork()
-  var points: PointEditor?, texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
+  var points: PointEditor? { didSet { vectorBar.follow(points) } }
+  var texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
   /// What the buttons in the panel open beside it, by the place it belongs to, and the one to open as soon as the panel has it.
   var asides: [String: Aside] = [:], wantsAside: String?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
@@ -214,7 +174,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onSharp = { [weak self] in self?.sharp() }
     home()
   }
-  func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; s.create = { [weak self] in self?.newDesign() }; s.again = { [weak self] in if self?.browser.session == nil { self?.home() } }; browser.show(s) }
+  func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; s.create = { [weak self] in self?.newDesign() }; s.main = { [weak self] in self?.openMain($0) }; s.again = { [weak self] in if self?.browser.session == nil { self?.home() } }; browser.show(s) }
   @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.ask() == .OK, let u = p.url { open(u) } }
 
   var leftWide: NSLayoutConstraint!, rightWide: NSLayoutConstraint!
@@ -267,7 +227,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onPoints = { [weak self] n in guard let self else { return false }; if let i = n.p.fills?.lastIndex(where: { $0.type == 5 && $0.visible && $0.scaleMode == 0 }), !n.insideInstance { self.fill(n); self.showPaint(n, .fills, i); return true }; guard self.hasPoints(n) else { return false }; self.editPoints(n); return true }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    dock.attach(root, over: canvas); slimHead.attach(root, over: canvas); canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.slimHead.covers($0) == true }
+    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
@@ -497,14 +457,14 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let isBox = Painter.boxes.contains(n.p.type ?? "") && !["SECTION", "ELLIPSE"].contains(n.p.type ?? "") || n.isShape
     for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) || (k == "Width" && n.p.type == "LINE")) && (k != "Radius" || isBox) }
     if Set(n.p.radii ?? []).count > 1 { fields["Radius"]!.value = ""; fields["Radius"]!.isMixed = true }
-    showEye(n.p.visible != false); inspector.show([n], radius: isBox)
+    showEye(n.p.visible != false); inspector.show([n], radius: isBox); onlyPoints()
     note.stringValue = "Part of an instance. Its position, size and name come from the main component."; note.isHidden = ok; limit(n)
   }
   /// Builds the lower half of the panel once the selection itself is on screen.
   func panel(_ f: @escaping () -> Void) {
     let l = picked, p = canvas.page
     Later.run("panel") { [weak self] in self?.steady("panel") { guard let self, self.ready, self.canvas.page === p, self.picked.count == l.count, zip(self.picked, l).allSatisfy({ $0 === $1 }) else { return }
-      let stack = self.extra.superview!, at = self.focused(in: stack); f(); self.sortPanel(); self.settle(); if self.focused(in: stack) == nil { self.focus(at, in: stack) }; if l.count == 1, l[0].p.type == "TEXT" { self.canvas.drawSelection() } } }
+      let stack = self.extra.superview!, at = self.focused(in: stack); f(); self.sortPanel(); self.onlyPoints(); self.settle(); if self.focused(in: stack) == nil { self.focus(at, in: stack) }; if l.count == 1, l[0].p.type == "TEXT" { self.canvas.drawSelection() } } }
   }
   /// The eye in the head of Appearance. A hidden layer has it closed.
   func showEye(_ on: Bool) { eye.isEnabled = true; eye.icon = on ? "eye" : "eye.slash"; eye.toolTip = on ? "Hide (⇧⌘H)" : "Show (⇧⌘H)" }

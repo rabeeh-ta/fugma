@@ -34,11 +34,11 @@ final class Player: NSView {
     super.init(frame: .zero); go = { [weak self] in self?.goBack() }; menu = { [weak self] in self?.chooseStart() }
     fill(UI.c(20, 20, 22)); bar.fill(UI.panel); area.fill(UI.c(20, 20, 22)); area.layer?.masksToBounds = true
     for v in [area, bar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-    let links = Button("Links", icon: "hand.point.up.left", .ghost, help: "Show what can be clicked (L)") { [weak self] in self?.flash(2) }
-    let size = Button("Actual size", .ghost, help: "Fit the window or show at 100% (F)") { [weak self] in self?.toggleSize() }; sizer = size
-    let left = NSStackView(views: [back, Button("", icon: "arrow.counterclockwise", .ghost, help: "Start again (R)") { [weak self] in self?.restart() }, title]), right = NSStackView(views: [links, size, Button("Close", .secondary, help: "Stop playing (Esc)") { [weak self] in self?.close() }])
+    var more: Button!; more = Button("", icon: "slider.horizontal.3", .ghost, help: "Options") { [weak self] in guard let self else { return }
+      MenuList.show([MenuEntry("Show hotspot hints", icon: "hand.point.up.left", shortcut: "L") { [weak self] in self?.flash(2) }, .separator, MenuEntry("Fit to window", shortcut: actual ? "F" : "", checked: !actual) { [weak self] in if self?.actual == true { self?.toggleSize() } }, MenuEntry("Actual size (100%)", shortcut: actual ? "" : "F", checked: actual) { [weak self] in if self?.actual == false { self?.toggleSize() } }], from: more.bounds, in: more) }
+    let left = NSStackView(views: [back, Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { [weak self] in self?.restart() }, title]), right = NSStackView(views: [more, Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }])
     name.font = UI.font(11, .medium); name.textColor = UI.ink; name.lineBreakMode = .byTruncatingMiddle; name.alignment = .center; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-    for v in [left, name, right] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }; left.spacing = 4; right.spacing = 6
+    for v in [left, name, right] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }; left.spacing = 4; right.spacing = 4
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), bar.heightAnchor.constraint(equalToConstant: 48),
       area.topAnchor.constraint(equalTo: bar.bottomAnchor), area.leadingAnchor.constraint(equalTo: leadingAnchor), area.trailingAnchor.constraint(equalTo: trailingAnchor), area.bottomAnchor.constraint(equalTo: bottomAnchor),
       left.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12), right.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), name.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
@@ -49,7 +49,6 @@ final class Player: NSView {
     now = try make(i)
   }
   required init?(coder: NSCoder) { nil }
-  private var sizer: Button!
   /// Called once it is in the window and has its size.
   func begin() { touch.frame = area.bounds; for s in ready { s.canvas.frame = area.bounds }; let s = now!; settle(s); s.canvas.isHidden = false; arrived(s); window?.makeFirstResponder(touch) }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); layoutSubtreeIfNeeded(); guard now != nil, area.bounds.width > 10 else { return }; refit() }
@@ -149,7 +148,7 @@ final class Player: NSView {
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
   func restart(at i: Int? = nil) { motion.settle(); if let i { first = i }; past = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
   private func chooseStart() { MenuList.show([.header("Start from")] + starts.map { s in MenuEntry(s.name, checked: s.screen == first) { [weak self] in self?.restart(at: s.screen) } }, from: title.bounds, in: title) }
-  func toggleSize() { actual.toggle(); sizer.title = actual ? "Fit window" : "Actual size"; refit() }
+  func toggleSize() { actual.toggle(); refit() }
   func close() { waits.forEach { $0.invalidate() }; waits = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says

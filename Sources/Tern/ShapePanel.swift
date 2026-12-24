@@ -64,12 +64,16 @@ extension Editor {
   var booleans: [MenuEntry] { Self.ways.map { w in MenuEntry(w.0.title, shortcut: "⌥⇧" + w.2) { [weak self] in self?.joined(w.0) } } + [.separator, MenuEntry("Flatten", shortcut: "⌘E") { [weak self] in self?.flattenShapes() }] }
   func showPointPanel() {
     guard let p = points, let h = p.host, p.node != nil else { return }; h.arrangedSubviews.forEach { $0.removeFromSuperview() }; let c = p.chosen, at = p.spotText
-    func f(_ cap: String, _ help: String, _ v: Double?, _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(cap, help: help); if let v { f.value = Field.text(v) } else { f.isMixed = !c.isEmpty }; f.isEnabled = !c.isEmpty; f.commit = { if let x = Double($0) { set(CGFloat(x)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
-    let kind = Segmented([.init("Corner", help: "Straight lines on both sides"), .init("Free", help: "Each handle on its own"), .init("Angle", help: "Handles in one line"), .init("Equal", help: "Handles in one line, same length")], index: c.isEmpty ? nil : p.kindOfChosen, help: "How the line goes through the point"); kind.isEnabled = !c.isEmpty
-    kind.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
-    let r = Set(c.map { p.shape.radius(of: $0) }), round = f("R", "Rounding of the corner", r.count == 1 ? Double(r.first!) : nil) { [weak p] in p?.radius($0) }
-    let g = Group(c.count > 1 ? "\(c.count) points" : "Point", [Group.pair(f("X", "Across", at.x) { [weak p] in p?.place(x: $0) }, f("Y", "Down", at.y) { [weak p] in p?.place(y: $0) }), kind, Group.pair(round, Button("Join", .secondary, help: "Join two ends (⌘J)") { [weak p] in p?.join() }), Group.pair(Button("Open", .secondary, help: "Open the line at this point") { [weak p] in p?.open() }, Button("Done", .secondary, help: "Leave the points (Esc)") { [weak self] in self?.leavePoints() })])
-    h.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: h.widthAnchor).isActive = true }
+    func f(_ cap: String, _ help: String, _ v: Double?, icon: String? = nil, _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(cap, icon: icon, help: help); if let v { f.value = Field.text(v) } else { f.isMixed = !c.isEmpty }; f.isEnabled = !c.isEmpty; f.commit = { if let x = Double($0) { set(CGFloat(x)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
+    let way = Segmented([.init(icon: "tern.point.corner", help: "No curve"), .init(icon: "tern.point.free", help: "No mirroring"), .init(icon: "tern.point.angle", help: "Mirror angle"), .init(icon: "tern.point.equal", help: "Mirror angle and length")], index: c.isEmpty ? nil : p.kindOfChosen, help: "Mirroring"); way.isEnabled = !c.isEmpty
+    way.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
+    let r = Set(c.map { p.shape.radius(of: $0) }), round = f("", "Corner radius", r.count == 1 ? Double(r.first!) : nil, icon: "tern.corner") { [weak p] in p?.radius($0) }
+    kind.stringValue = c.isEmpty ? "Vector" : "\(c.count) selected"; vectorBar.follow(p); h.spacing = 8; h.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 40)
+    for v in [Captioned("Position", row: Group.pair(f("X", "X position", at.x) { [weak p] in p?.place(x: $0) }, f("Y", "Y position", at.y) { [weak p] in p?.place(y: $0) })), Captioned("Mirroring", row: way), Captioned("Corner radius", row: Group.pair(round, NSView()))] { h.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: h.widthAnchor, constant: -56).isActive = true } }
+  /// While points are edited the panel has only what belongs to them, and the fill and the stroke.
+  func onlyPoints() {
+    guard points?.node != nil, points?.node === canvas.selected else { return }; for (i, g) in groups.enumerated() where i > 0 && i < groups.count - 1 && g !== extra { g.isHidden = true }
+    kind.stringValue = points!.chosen.isEmpty ? "Vector" : "\(points!.chosen.count) selected"; for v in extra.arrangedSubviews { if let g = v as? Group ?? v.subviews.lazy.compactMap({ $0 as? Group }).first, !["Fill", "Stroke"].contains(g.title) { v.isHidden = true } } }
 
   // MARK: Arc handles
   func arcKnobs(_ k: Knobs, _ n: Node) {

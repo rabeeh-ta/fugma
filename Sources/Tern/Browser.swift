@@ -6,24 +6,24 @@ final class Shell: NSView {
   var drop: ([URL]) -> Void = { _ in }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { s.designs.isEmpty ? [] : .copy }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool { let l = s.designs; drop(l); return !l.isEmpty }
-  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
+  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: HomeTab!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
   init(home run: @escaping () -> Void, renew: @escaping () -> Void) {
-    super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = Button("", icon: "house", .ghost, help: "Back to files", run: run)
+    super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = HomeTab(run)
     update = Button("Update", .primary, size: .compact, help: "Get the new version", run: renew); update.isHidden = true; ends = NSStackView(views: [update]); ends.spacing = 10
     for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     for v in [home, tabs, ends] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
     tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .init(400);     // weaker than the window's own size, so many tabs shrink instead of making the window wider
-     lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
+     lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 78)
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), tall,
       content.topAnchor.constraint(equalTo: bar.bottomAnchor), content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
-      lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.topAnchor.constraint(equalTo: bar.topAnchor), tabs.bottomAnchor.constraint(equalTo: bar.bottomAnchor), wide, ends.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), ends.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: ends.leadingAnchor, constant: -12)])
+      lead, home.topAnchor.constraint(equalTo: bar.topAnchor), home.bottomAnchor.constraint(equalTo: bar.bottomAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor), tabs.topAnchor.constraint(equalTo: bar.topAnchor), tabs.bottomAnchor.constraint(equalTo: bar.bottomAnchor), wide, ends.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), ends.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: ends.leadingAnchor, constant: -12)])
   }
   required init?(coder: NSCoder) { nil }
   func show(_ v: NSView) { guard v.superview !== content else { return }; content.subviews.forEach { $0.removeFromSuperview() }; v.frame = content.bounds; v.autoresizingMask = [.width, .height]; v.translatesAutoresizingMaskIntoConstraints = true; content.addSubview(v) }
   func fitTabs() { wide.constant = CGFloat(tabs.tabs.count) * 190 + 36 }
   func strip(_ on: Bool) { tall.constant = on ? 38 : 0; bar.isHidden = !on }
   /// Window buttons are away in full screen.
-  func buttons(_ on: Bool) { lead.constant = on ? 84 : 12 }
+  func buttons(_ on: Bool) { lead.constant = on ? 78 : 0 }
 }
 
 /// Files, pages, search, library and showing. Owns every open tab; the editor works on the active one.

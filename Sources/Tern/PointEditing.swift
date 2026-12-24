@@ -12,7 +12,7 @@ final class PointEditor: NSView {
   unowned let editor: Editor; private var canvas: Canvas { editor.canvas }
   /// The layer being changed. None before the first line of a new one is drawn.
   private(set) var node: Node?; private var home: Node, pressed: CGPoint?; weak var host: NSStackView?
-  var tool: Tool { didSet { if tool != oldValue { from = nil; pulled = .zero; pointer = nil; show(); window?.invalidateCursorRects(for: self) } } }
+  var tool: Tool { didSet { if tool != oldValue { from = nil; pulled = .zero; pointer = nil; show(); if editor.points === self { editor.vectorBar.follow(self) }; window?.invalidateCursorRects(for: self) } } }
   private(set) var shape = Shape(); private var toPage = CGAffineTransform.identity, toOwn = CGAffineTransform.identity
   private(set) var chosen = Set<Int>()
   /// Where the pen goes on from, and the handle the next line starts with.
