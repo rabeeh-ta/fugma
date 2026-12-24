@@ -8,7 +8,7 @@ final class TextPanel: NSStackView {
   static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 16; s.color = [0.1, 0.1, 0.1, 1]; return s }()
   private static var families: [String] = [], loading = false
 
-  private weak var editor: Editor?; private let node: Node?; private var model: TextModel, range: Range<Int>?
+  private(set) weak var editor: Editor?; private let node: Node?; private var model: TextModel, range: Range<Int>?
   private let family = Dropdown(help: "Font"), style = Dropdown(help: "Weight and style"), size = Field(icon: "textformat.size", range: 1...2000, help: "Font size")
   private let line = Field(icon: "arrow.up.and.down.text.horizontal", numeric: false, help: "Line height"), tracking = Field(icon: "arrow.left.and.right.text.vertical", numeric: false, help: "Letter spacing")
   private let across = Segmented([.init(icon: "text.alignleft", help: "Left"), .init(icon: "text.aligncenter", help: "Centre"), .init(icon: "text.alignright", help: "Right"), .init(icon: "text.justify", help: "Justified")], help: "Text alignment")
@@ -18,7 +18,9 @@ final class TextPanel: NSStackView {
   private var styles: [String] = []
 
   /// Set when a shared style is edited here: its changes go there.
-  private let instead: ((TextChange) -> Void)?; private var tools: TextTools?
+  private let instead: ((TextChange) -> Void)?; private var tools: TextTools?, room: TextRoom?
+  /// The layers a key works on, or nil when their text can't be changed.
+  var targets: [Node]? { guard instead == nil, model.missingFonts.isEmpty, model.untouchable == nil, crowd.allSatisfy({ $0.model.missingFonts.isEmpty && $0.model.untouchable == nil }) else { return nil }; return crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node) }
   /// Several texts are selected: every change goes to all of them.
   private var crowd: [(node: Node, model: TextModel)] = []
   init(_ e: Editor, _ n: Node?, _ m: TextModel, instead: ((TextChange) -> Void)? = nil, crowd: [(node: Node, model: TextModel)] = []) {
@@ -29,17 +31,20 @@ final class TextPanel: NSStackView {
     else if !missing.isEmpty {
       rows.append(Self.words((missing.count == 1 ? "\(missing[0]) isn't on this Mac." : missing.joined(separator: ", ") + " aren't on this Mac.") + " Add the font or choose another to edit this text."))
       let pick = Button("Choose Font", .secondary, help: "Use another font instead") { [weak self] in self?.replace() }, add = Button("Add Font File…", .secondary, help: "Use a font file you have") { [weak self] in self?.addFont() }
-      rows.append(Group.pair(add, pick)) }
+      rows.append(Group.pair(add, pick)); let first = m.used.first { $0.missing }?.family ?? ""
+      rows.append(Button("Replace in Whole File…", .secondary, help: "Use another font everywhere this one is used") { [weak e] in e?.replaceFont(first) }) }
     rows += [family, Group.pair(style, size), Group.pair(line, tracking), across, Group.pair(down, NSView()), box, color]
     if instead != nil { rows.removeAll { [across, box, color].contains($0) || $0 === down.superview } }
     let g = Group(instead == nil ? "Text" : "Type", rows); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-    if crowd.isEmpty { let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
+    if crowd.isEmpty { let t = TextTools(e, on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; addArrangedSubview(t); t.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+      let q = TextRoom(on: missing.isEmpty && why == nil, styles: instead != nil) { [weak self] in self?.change($0) }; room = q; addArrangedSubview(q); q.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
     if instead == nil { size.codes = Bound.fontSize; line.codes = Bound.line; tracking.codes = Bound.spacing }
     line.placeholder = "Auto"; line.commit = { [weak self] in self?.setLine($0) }; tracking.commit = { [weak self] in self?.setSpacing($0) }
     line.options = { [weak self] in [MenuEntry("Auto") { self?.change(.line(.init(100, 2))) }] + [100, 120, 140, 150, 160].map { v in MenuEntry("\(v)%") { self?.change(.line(.init(CGFloat(v) / 100, 0))) } } }
+    family.custom = { [weak self, weak e] in guard let self, let e else { return [] }; FontList.look(e); let l = model.looks(range); return FontList.entries(Self.families, now: l.allSatisfy { $0.family == l[0].family } ? l[0].family : nil, file: FontList.inFile(e)) { [weak self] in self?.change(.font($0, nil)) } }
     family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }
     style.pick = { [weak self] in guard let self, self.styles.indices.contains($0), let f = self.model.looks(self.range).first?.family else { return }; self.change(.font(f, self.styles[$0])) }
     across.pick = { [weak self] in self?.change(.alignH($0)) }; down.pick = { [weak self] in self?.change(.alignV($0)) }; box.pick = { [weak self] in self?.change(.autoSize([1, 2, 0][$0])) }
@@ -78,7 +83,7 @@ final class TextPanel: NSStackView {
     // The Fill section below colours the whole layer. This row is for letters of their own colour.
     let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !crowd.isEmpty || !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
     if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
-    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); if at != nil { editor?.stylePanel?.typing(m, range) }
+    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); room?.show(m, range); if at != nil { editor?.stylePanel?.typing(m, range) }
   }
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
   /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.
@@ -131,7 +136,7 @@ enum FontChoice {
     body.widthAnchor.constraint(equalToConstant: w).isActive = true; body.frame.size = body.fittingSize
     Popup.show(body, from: r, in: v, focus: pick)
   }
-  static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(Fonts.families.map { f in MenuEntry(f) { then(f) } }, from: r, in: v, search: true) }
+  static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(FontList.entries(Fonts.families, now: nil, file: [], then), from: r, in: v, search: true) }
   static func add(_ e: Editor, then: @escaping () -> Void) {
     let p = NSOpenPanel(); p.allowedContentTypes = [.font]; p.allowsMultipleSelection = true; p.message = "Choose font files to use in \(appName)"; p.prompt = "Add"
     guard p.ask() == .OK, let root = e.root else { return }

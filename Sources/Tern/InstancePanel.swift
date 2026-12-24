@@ -32,7 +32,7 @@ extension Editor {
   func takeBack(_ n: Node, _ d: [Difference]) { act { g in (try g.scene.reset(n, d), nil) } }
 
   func componentMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
-    makingMenu(n, item)
+    makingMenu(n, item); workMenu(n, item)
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let differs = g.sync { !g.scene.differences(n).isEmpty }
     item("Go to Main Component", #selector(goToMain), "", .command, true); item("Reset All Changes", #selector(resetCopies), "", .command, differs)
@@ -42,7 +42,7 @@ extension Editor {
     guard let g = engine, let n = canvas.selected, let c = n.p.type == "INSTANCE" ? n : n.nearest else { say(Refusal("Select a component copy first")); return }
     guard let i = g.sync({ g.scene.component(of: c) }) else { say(Refusal("This copy's component isn't in the file")); return }
     switch g.sync({ g.scene.mainPlace(i) }) {
-    case .page(let i): browser.visit(i)
+    case .page(let i): leave(copy: n); browser.visit(i)
     case .library: say(Refusal("The main component is in another file"))
     case .deleted: say(Refusal("The main component was deleted")) }
   }
