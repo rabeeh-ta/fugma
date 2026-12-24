@@ -129,9 +129,9 @@ extension Extras {
   private func gridGroup(_ n: Node, _ g: Engine) -> NSView {
     let (l, style) = g.sync { let r = g.scene.grids(n); return (r.list, r.style.map(g.scene.title)) }; if open.map({ !l.indices.contains($0) }) == true { open = nil }
     let plus = Button("", icon: "plus", .ghost, help: "Add layout guide") { [weak self] in guard let self else { return }; self.open = l.count; self.change(n, .add(LayoutGrid(.squares))) }
-    var look: Button!; look = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles") { [weak self] in
-      guard let self, self.editor.engine === g else { return }; let shared = g.sync { g.scene.sharedGrids() }
-      MenuList.show(shared.isEmpty ? [.header("This file has no guide styles")] : shared.map { s in MenuEntry(s.name, checked: s.name == style) { self.change(n, .follow(s.id)) } }, from: look.bounds, in: look) }
+    weak var held: Button?; let look = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles") { [weak self] in
+      guard let self, let look = held, self.editor.engine === g else { return }; let shared = g.sync { g.scene.sharedGrids() }
+      MenuList.show(shared.isEmpty ? [.header("This file has no guide styles")] : shared.map { s in MenuEntry(s.name, checked: s.name == style) { self.change(n, .follow(s.id)) } }, from: look.bounds, in: look) }; held = look
     let two = NSStackView(views: [look, plus]); two.spacing = 4; var rows = l.enumerated().map { gridRow(n, $0, $1) }
     if let style { let t = NameTag(); t.source = ColourTag(id: 0, isStyle: true, name: style, worth: "Guide style") { [weak self] in self?.change(n, .detach) }; t.sample = { UI.symbol("grid", 12, UI.dim)?.paint(in: $0) }; t.open = { _ = look.accessibilityPerformPress() }
       rows = [Group.row(t, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in guard let self else { return }; self.editor.act { g in (try g.scene.recorded { _ = try g.scene.change(grids: n, .detach); for i in l.indices.reversed() { _ = try g.scene.change(grids: n, .remove(i)) } }, nil) } })] }

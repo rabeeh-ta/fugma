@@ -262,8 +262,8 @@ extension Editor {
     stylePanel = nil; guard !handover.inspecting, let p = StylePanel(self, l) else { return }; stylePanel = p }
   /// The button for shared styles in the head of a section, before the one that adds something.
   func styling(_ s: StyleSlot, _ plus: NSView?) -> NSView {
-    var b: Button!; b = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles" + (s == .fill || s == .stroke ? " and variables" : "")) { [weak self] in guard let self, let v = window.contentView else { return }
+    weak var held: Button?; let b = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles" + (s == .fill || s == .stroke ? " and variables" : "")) { [weak self] in guard let self, let v = window.contentView else { return }
       // Colours have their styles and variables in the picker.
-      let role = s == .fill ? "fillPaints" : "strokePaints"; if s == .fill || s == .stroke, let p = PaintWindow.places(v).first(where: { $0.spot.role.hasPrefix(role) }) { PaintWindow.open(p, library: true) } else { stylePanel?.choose(s, b) } }
+      let role = s == .fill ? "fillPaints" : "strokePaints"; if s == .fill || s == .stroke, let p = PaintWindow.places(v).first(where: { $0.spot.role.hasPrefix(role) }) { PaintWindow.open(p, library: true) } else if let held { stylePanel?.choose(s, held) } }; held = b
     b.isHidden = stylePanel?.has(s) != true; let v = NSStackView(views: [b] + (plus.map { [$0] } ?? [])); v.spacing = 4; return v }
 }
