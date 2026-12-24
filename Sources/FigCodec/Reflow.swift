@@ -22,6 +22,23 @@ final class Reflow {
   /// Arranges this frame even if the file had it differently, because someone just said how.
   func insist(_ n: Node) { solver.insist(n) }
 
+  /// A layer inside a copy is about to change. The frames around it, up to the copy, are looked at while they are still in order.
+  func stir(_ n: Node) {
+    guard n.insideInstance else { return }; stirred.append(n); var k = n.parent
+    while let q = k { if q.arranges, seen.insert(ObjectIdentifier(q)).inserted { solver.vouch(q) }; if !q.insideInstance { break }; k = q.parent } }
+  private var stirred: [Node] = []
+  /// Frames inside a copy follow what changed in them. Where nothing around them arranges its layers, they end up with their own new size.
+  private func calm() throws {
+    guard !stirred.isEmpty else { return }; var tops: [Node] = [], once = Set<ObjectIdentifier>()
+    for n in stirred { solver.touched.insert(ObjectIdentifier(n)); var k = n.parent, top: Node?
+      func end() { if let t = top, once.insert(ObjectIdentifier(t)).inserted { tops.append(t) }; top = nil }
+      while let q = k, q.insideInstance { solver.touched.insert(ObjectIdentifier(q)); if q.arranges, solver.trusts(q) { top = q } else { end() }; if q.p.absolute == true { end() }; k = q.parent }
+      if let h = k, !(h.arranges && solver.trusts(h)) { end() } }
+    stirred = []; guard !tops.isEmpty else { return }
+    for t in tops { let z = t.p.size ?? .zero, a = solver.solve(t, t.hugs(0) ? nil : z.width, t.hugs(1) ? nil : z.height)
+      if abs(a.size.width - z.width) > Self.slack || abs(a.size.height - z.height) > Self.slack { try resize(t, a.size) }; for s in a.seats ?? [] { try place(s) } }
+    try finish() }
+
   // MARK: After it
   private func orderly(_ n: Node) -> Bool { n.arranges ? solver.trusts(n) : n.isGroup && snug.contains(ObjectIdentifier(n)) }
   func settle(_ l: [Node]) throws {
@@ -30,6 +47,7 @@ final class Reflow {
     solver.touched.formUnion(renewed)
     // Outside such frames a text takes its new size at once.
     for (id, m) in texts where renewed.contains(id) { if let m, let n = l.lazy.flatMap(\.children).first(where: { ObjectIdentifier($0) == id }), n.parent.map({ !orderly($0) }) ?? true { scene.note(n, step); try scene.write(n, m) } }
+    try calm()
     for n in l where !n.insideInstance { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) } }
     while let i = todo.indices.max(by: { todo[$0].deep < todo[$1].deep }) {
       let n = todo.remove(at: i).node, z = n.p.size ?? .zero; if n.isGrid { try scene.seatGrid(n, step) }; solver.touched.insert(ObjectIdentifier(n))
