@@ -26,7 +26,7 @@ extension Browser {
   @objc func newDesign() {
     let used = Set(sessions.map(\.title) + Drafts.waiting.map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
     while used.contains(name) { name = "Untitled \(n)"; n += 1 }
-    do { open(try Drafts.make(name)) } catch { NSAlert(error: error).runModal() }
+    do { open(try Drafts.make(name)) } catch { NSAlert(error: error).ask() }
   }
   /// What the plus beside the tabs offers.
   func addMenu() {
@@ -54,23 +54,23 @@ extension Editor {
     if let now = Session.stamp(s.url), let was = s.stamp, now != was {
       let a = NSAlert(); a.messageText = "“\(s.title)” was changed outside \(appName)"; a.informativeText = "Saving here replaces that version with yours."
       a.addButton(withTitle: "Save a Copy…"); a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Replace").hasDestructiveAction = true
-      switch a.runModal() { case .alertFirstButtonReturn: saveAs(s, then); return; case .alertThirdButtonReturn: guard browser.session === s else { return }; default: return } }
+      switch a.ask() { case .alertFirstButtonReturn: saveAs(s, then); return; case .alertThirdButtonReturn: guard browser.session === s else { return }; default: return } }
     write(to: s.url, saving: true, then: then)
   }
   private func saveAs(_ s: Session, _ then: (() -> Void)?) {
     let p = NSSavePanel(); p.allowedContentTypes = [figType]; p.nameFieldStringValue = s.title + ".fig"
-    guard p.runModal() == .OK, let out = p.url else { return }
+    guard p.ask() == .OK, let out = p.url else { return }
     guard browser.session === s else { NSSound.beep(); return }     // another design came to the front meanwhile
     guard free(out, for: s) else { return }
     if FileManager.default.fileExists(atPath: out.path), let z = try? Archive(out), !z.own {
-      let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” was not made in \(appName)"; a.informativeText = "\(appName) never replaces a designer’s file. Choose a different name."; a.runModal(); return }
+      let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” was not made in \(appName)"; a.informativeText = "\(appName) never replaces a designer’s file. Choose a different name."; a.ask(); return }
     write(to: out, saving: true, then: then)
   }
   /// Another open design must not lose its file.
   func free(_ out: URL, for s: Session) -> Bool {
     func path(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
     guard browser.sessions.contains(where: { $0 !== s && path($0.url) == path(out) }) else { return true }
-    let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” is open in another tab"; a.informativeText = "Close it first, or choose a different name."; a.runModal(); return false }
+    let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” is open in another tab"; a.informativeText = "Close it first, or choose a different name."; a.ask(); return false }
 
   /// The design has a file now, or a newer one.
   func saved(_ s: Session, _ out: URL, _ version: String?) {
