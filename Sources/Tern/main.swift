@@ -25,9 +25,12 @@ struct LastView: Codable { var page: Int, x, y, zoom: Double
 enum Recent {
   static var all: [URL] { (Share.store.stringArray(forKey: "recent") ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }
   static func add(_ u: URL) { guard !Drafts.has(u) else { return }; Share.store.set(Array(([u.path] + all.map(\.path).filter { $0 != u.path }).prefix(8)), forKey: "recent") }
+  static func put(_ l: [URL]) { Share.store.set(l.map(\.path), forKey: "recent") }
 }
 final class FileCard: Control {
   let url: URL, run: () -> Void; private var picture: NSImage?
+  /// Takes it off the list of recent designs. The file stays where it is.
+  var forget: (() -> Void)?, forgetAll: (() -> Void)?
   private var detail = ""
   /// `left`: changes to it are waiting to be saved or exported.
   init(_ u: URL, left: Bool = false, run: @escaping () -> Void) {
@@ -73,11 +76,23 @@ final class FileCard: Control {
   }
   override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { run() } }
   override func mouseDown(with e: NSEvent) {}
-  override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else { super.keyDown(with: e) } }
+  override func rightMouseDown(with e: NSEvent) { Tooltip.hide(); ContextMenu.show(entries, at: e, in: self) }
+  private var entries: [MenuEntry] {
+    var l = [MenuEntry("Open", icon: "folder", run: run)]
+    if let forget { let u = url; l += [MenuEntry("Show in Finder", icon: "magnifyingglass") { NSWorkspace.shared.activateFileViewerSelecting([u]) }, .separator, MenuEntry("Remove from Recents", icon: "xmark", shortcut: "⌫", run: forget)] }
+    if let forgetAll { l.append(MenuEntry("Clear All Recents", run: forgetAll)) }
+    return l }
+  override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else if [51, 117].contains(e.keyCode), let forget { forget() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { run(); return true }
+  override func accessibilityPerformShowMenu() -> Bool { MenuList.show(entries, from: NSRect(x: 14, y: 163, width: 1, height: 18), in: self); return true }
 }
 final class StartView: NSView {
   var open: (URL) -> Void = { _ in }, browse: () -> Void = {}, create: () -> Void = {}
+  /// Called when the list of recent designs has changed.
+  var again: () -> Void = {}
+  private func recents(_ l: [URL], _ told: String) {
+    let was = Recent.all, again = again, host = window?.contentView; Recent.put(l); again()
+    if let v = host { Toast.show(told, .info, in: v, action: ("Undo", { Recent.put(was); again() })) } }
   private var over = false { didSet { layer?.borderWidth = over ? 3 : 0 } }
   override init(frame: NSRect) {
     super.init(frame: frame); fill(UI.ground); themed { $0.layer?.borderColor = UI.accent.cgColor }; registerForDraggedTypes([.fileURL])
@@ -86,7 +101,11 @@ final class StartView: NSView {
     let new = Button("New design", icon: "plus", .secondary, help: "Start with an empty page (⌘N)") { [weak self] in self?.create() }
     let head = NSStackView(views: [mark, NSView(), new, b])
     let left = SavedWork.designs, drafts = Drafts.waiting, files = Array(Recent.all.prefix(drafts.isEmpty ? 6 : 3)), body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 20
-    func cards(_ l: [URL], new: Bool = false) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u in FileCard(u, left: !new && left[u.path] != nil) { [weak self] in self?.open(u) } }); row.spacing = 20; body.addArrangedSubview(row) } }
+    func cards(_ l: [URL], new: Bool = false) { for i in stride(from: 0, to: l.count, by: 3) { let row = NSStackView(views: l[i..<min(i + 3, l.count)].map { u -> FileCard in
+      let c = FileCard(u, left: !new && left[u.path] != nil) { [weak self] in self?.open(u) }; if new { return c }
+      c.forget = { [weak self] in self?.recents(Recent.all.filter { $0.path != u.path }, "Removed “\(u.deletingPathExtension().lastPathComponent)” from recents. The file is still there.") }
+      if files.count > 1 { c.forgetAll = { [weak self] in self?.recents([], "Cleared the recent designs. The files are still there.") } }
+      return c }); row.spacing = 20; body.addArrangedSubview(row) } }
     if !drafts.isEmpty { body.addArrangedSubview(label("Not saved yet" + (drafts.count > 3 ? ", and \(drafts.count - 3) more" : ""), 13, UI.ink, .semibold)); cards(Array(drafts.prefix(3)), new: true) }
     if files.isEmpty, drafts.isEmpty {
       let t = label("Drop a .fig file here, or start a new design", 20, UI.ink, .semibold), d = label("Your original is never changed. Edits are exported as a new file.", 13)
@@ -188,7 +207,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onSharp = { [weak self] in self?.sharp() }
     home()
   }
-  func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; s.create = { [weak self] in self?.newDesign() }; browser.show(s) }
+  func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; s.create = { [weak self] in self?.newDesign() }; s.again = { [weak self] in if self?.browser.session == nil { self?.home() } }; browser.show(s) }
   @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.ask() == .OK, let u = p.url { open(u) } }
 
   var leftWide: NSLayoutConstraint!, rightWide: NSLayoutConstraint!
