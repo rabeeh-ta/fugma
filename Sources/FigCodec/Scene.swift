@@ -353,7 +353,10 @@ public final class Scene {
   /// Whether the window is using layers inside a copy, so that they have to stay the same objects. Without an answer they stay.
   public var held: ((Node) -> Bool)?
   /// Copies drawn anew since somebody last asked, with where they were and are.
-  public var renewed: [(root: Node, rect: CGRect)] = []
+  public var renewed: [Renewed] = []
+  /// Doesn't keep the page: replacing builds pages of its own, and everything in them would stay until the window asks. After a few rounds
+  /// there were too many layers, and copies could no longer be built.
+  public struct Renewed { public private(set) weak var root: Node?; public var rect: CGRect; init(_ n: Node, _ r: CGRect) { root = n; rect = r } }
   /// The part of the page in view. With it, a change with very many copies does those first and leaves the others to `catchUp`.
   public var near: (() -> CGRect)?
   public internal(set) var waiting: [Node] = []
@@ -635,7 +638,7 @@ public final class Scene {
     var names: [GUID: GUID]? }
 
   /// Layers built for the page on show. Components inside components can multiply without end.
-  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { if tally.value >= Self.most { Leftovers.settle() }; guard tally.value < Self.most else { throw FigError.badSchema("too many layers") }; return try build(i, scopes, depth, stage) }
+  private func build(counted i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage?) throws -> Node { if tally.value >= Self.most { Leftovers.settle(); let n = tally.value; if n >= Self.most, n >= Memo.of(self)?.roof ?? 0 { throw FigError.badSchema("too many layers") } }; return try build(i, scopes, depth, stage) }
   /// With a `stage`, component copies show the state they are in while a prototype plays.
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage? = nil) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1; if modes.on, modes.check() { p = try load(i) }

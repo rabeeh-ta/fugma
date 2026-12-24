@@ -338,6 +338,8 @@ extension Scene {
     var out = SwapResult(), n = 0; struct Stopped: Error {}
     func lost(_ p: Place, _ why: String) { var q = p; q.reason = why; out.refused.append(q) }
     func tick() throws { n += 1; if !progress(n) { throw Stopped() } }
+    // Layers don't hold what is around them. Copies are brought up to date after the last text is written, and need their pages until then.
+    var pages: [Int: Node] = [:]; defer { withExtendedLifetime(pages) {} }
     let step: Step
     do { step = try Memo.during(self) { Memo.of(self)?.pulse = { if !progress(n) { throw Stopped() } }; return try recorded {
       if case .color(let from, let to, let all) = what {
@@ -345,7 +347,7 @@ extension Scene {
         for i in order { let l = by[i]!; let (ch, k) = try recolor(i, l, SwapFinder.bytes(from), to, all); if k > 0 { try patch(i, ch); out.layers += l.count; out.hits += k; out.done += l.map(\.id) }; try tick() }
         return }
       // Mains before copies, so that a copy is arranged with the component as it will be.
-      var pages: [Int: Node] = [:], changed = Set<Int>(), known: [ObjectIdentifier: [GUID: Node]] = [:]
+      var changed = Set<Int>(), known: [ObjectIdentifier: [GUID: Node]] = [:]
       let real = places.filter { !$0.follows && ($0.reason == nil) }, tops = Dictionary(grouping: real + places.filter(\.follows), by: \.page)
       out.refused = places.filter { $0.reason != nil && !$0.linked }
       for (p, l) in tops { let page = try emptyPage(p).0; let want = Set(l.compactMap(\.trail.first)); page.children = try want.sorted().map { try layer($0) }; pages[p] = page }
