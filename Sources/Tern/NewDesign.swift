@@ -81,12 +81,14 @@ extension Editor {
     safety.renew(s); if old.path != s.url.path { safety.dropDraft(old) }; browser.showTabs()
   }
 
-  // Ready sizes for a first screen
+  // Ready sizes for a first screen, kept behind one button
   static let sizes: [(String, String, CGSize)] = [("Phone", "iphone", CGSize(width: 402, height: 874)), ("Tablet", "ipad", CGSize(width: 834, height: 1194)), ("Laptop", "laptopcomputer", CGSize(width: 1440, height: 900)), ("Desktop", "desktopcomputer", CGSize(width: 1920, height: 1080))]
   func makeSizes() -> NSStackView {
-    let l = Self.sizes.map { n, i, z in Button("\(n)  \(Int(z.width)) × \(Int(z.height))", icon: i, .secondary, help: "Add a frame of this size") { [weak self] in self?.addScreen(n, z) } }
-    let v = NSStackView(views: [label("Start with a screen", 11, UI.ink, .semibold)] + l); v.orientation = .vertical; v.alignment = .leading; v.spacing = 8; v.edgeInsets.top = 14; v.isHidden = true
-    for b in l { b.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; return v
+    var from: () -> Void = {}; let b = Button("Add a screen", icon: "plus", .secondary, help: "Add a frame in the size of a phone, tablet or computer") { from() }
+    from = { [weak self, weak b] in guard let self, let b else { return }
+      MenuList.show(Self.sizes.map { n, i, z in MenuEntry(n, icon: i, shortcut: "\(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }, from: b.bounds, in: b) }
+    let v = NSStackView(views: [b]); v.orientation = .vertical; v.alignment = .leading; v.edgeInsets.top = 6; v.isHidden = true
+    b.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true; return v
   }
   /// Beside what is already there, or in the middle of an empty page.
   func addScreen(_ name: String, _ z: CGSize) {
@@ -97,7 +99,7 @@ extension Editor {
   /// On an empty page, and while the frame tool is chosen.
   func showSizes() {
     let bare = canvas.page?.children.isEmpty == true
-    empty.stringValue = bare ? "This page is empty.\n\nPress F to draw a frame, R for a rectangle and T for text, or paste layers from another design." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space and drag to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
+    empty.stringValue = bare ? "Nothing here yet. Press F to draw a frame, or start from a ready size." : "Select a layer to see and change it.\n\nDouble-click to reach layers inside a frame.\nHold Space and drag to move around.\nPinch or ⌘ scroll to zoom.\nPress ? for all shortcuts."
     sizes?.isHidden = !(canvas.page != nil && canvas.selected == nil && (canvas.page?.children.isEmpty == true || canvas.shape == "FRAME"))
   }
 }
