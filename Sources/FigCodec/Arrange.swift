@@ -115,7 +115,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try pinFront(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } } catch { s.flow = nil; _ = revert(s, a); throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.

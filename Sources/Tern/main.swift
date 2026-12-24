@@ -342,7 +342,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
     let known = view == nil && s.places.come(self, s, page.index)     // back on a page: where it was left
     var left = ids.count, placed = view != nil || known
-    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil && !known { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY); canvas.arrange() } }          // an empty page has nothing to wait for
+    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil && !known { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY) }; canvas.arrange() }          // an empty page has nothing to wait for
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
       // A damaged layer can lie absurdly far away. It should not decide what is shown first.

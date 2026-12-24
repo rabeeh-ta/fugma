@@ -209,7 +209,9 @@ final class LinkMode {
       } else { add(Group("Starting point", [], accessory: Button("", icon: "plus", .ghost, help: "Let a prototype start here") { [weak self] in guard let self else { return }; let k = self.editor.engine.map { g in g.sync { g.scene.flows(self.editor.pageIndex).count } } ?? 0; self.apply(n, .start("Flow \(k + 1)")) })) } }
     var rows: [NSView] = []
     if frames { let d = Dropdown(help: "Which way the contents scroll"); d.items = ["Doesn't scroll", "Scrolls across", "Scrolls down", "Scrolls both ways"]; d.index = min(max(t.scrolls, 0), 3); d.pick = { [weak self] in self?.apply(n, .scrolls($0)) }; rows.append(d) }
-    if !whole, n.parent.map({ ["FRAME", "SYMBOL", "INSTANCE"].contains($0.p.type ?? "") && !$0.isGroup }) == true { let k = Toggle("Stay in place when scrolling", isOn: t.stays == 1, help: "This layer doesn't move when the frame around it scrolls"); k.changed = { [weak self] in self?.apply(n, .stays($0 ? 1 : 0)) }; rows.append(k) }
+    if !whole, n.parent.map({ ["FRAME", "SYMBOL", "INSTANCE"].contains($0.p.type ?? "") && !$0.isGroup && (t.stays == 1 || !$0.arranges || n.p.absolute == true) }) == true { let k = Toggle("Stay in place when scrolling", isOn: t.stays == 1, help: "This layer doesn't move when the frame around it scrolls. It comes in front of the ones that do."); k.changed = { [weak self] in self?.apply(n, .stays($0 ? 1 : 0)) }; rows.append(k)
+      // On its own it does nothing: say so where it is switched on.
+      if t.stays == 1, let up = n.parent, up !== top(up), let g = editor.engine, g.sync({ g.scene.playTraits(up).scrolls }) == 0 { rows.append(words("Works once the frame right around it, “\(up.p.name ?? "Frame")”, scrolls.")) } }
     if !rows.isEmpty { add(Group("Scrolling", rows)) }
     guard whole else { return }
     let p = Dropdown(help: "Where it opens over another screen"); p.items = ["In the middle", "Top left", "Top", "Top right", "Bottom left", "Bottom", "Bottom right", "Where the link says"]; p.index = min(max(t.place, 0), 7); p.pick = { [weak self] in self?.apply(n, .place($0)) }

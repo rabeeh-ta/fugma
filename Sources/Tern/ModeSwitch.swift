@@ -89,6 +89,7 @@ final class ModeBoard: NSObject {
     // The rows stay from page to page as long as they say the same.
     let state = "\(sets.map(\.id)) \(scene?.modes.own(page) ?? [:])"; pageRows.isHidden = false; guard state != pageState else { return }; pageState = state
     pageRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    pageRows.edgeInsets.top = sets.isEmpty ? 4 : 14
     let all = Button("Variables", icon: "list.bullet", .secondary, help: "See and change the file's variables (⇧M)") { [weak self] in self?.variables() }
     for v in (sets.isEmpty ? [] : [label("Modes", 11, UI.ink, .semibold)] + rows([page])) + [all] { pageRows.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: pageRows.widthAnchor).isActive = true } }
   private func rows(_ l: [Node]) -> [NSView] {

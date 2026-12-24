@@ -80,7 +80,7 @@ extension Editor {
       case .text(let s): v = line(s, help: "What copies say unless they say otherwise") { store(.text($0)) }
       case .component(let i): v = chooser(i, "What copies show unless they say otherwise", g) { store(.component($0)) }
       case nil: v = label(p.kind == .slot ? "Slot" : "Missing", 12) }
-      let filler = NSView(); filler.setContentHuggingPriority(.init(1), for: .horizontal); let r = row([wide(name, 92), v] + (v is Toggle || v is NSTextField ? [filler] : []) + [gone(p.name) { [weak self] in self?.act { g in (try g.scene.deleteProperty(n, p.id), nil) } }]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
+      let r = row([v is Toggle || v is NSTextField ? name : wide(name, 92), v] + [gone(p.name) { [weak self] in self?.act { g in (try g.scene.deleteProperty(n, p.id), nil) } }]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
     if out.isEmpty { let t = label("Properties let each copy show other words, hide a part or swap one.", 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.setContentCompressionResistancePriority(.init(1), for: .horizontal); out.append(t) }
     out.append(Button("Add Variant", icon: "plus", .secondary, help: "Another version of this component") { [weak self] in self?.addVariant() })
     var plus: Button!; plus = Button("", icon: "plus", .ghost, help: "Add a property") { [weak self] in guard let self else { return }

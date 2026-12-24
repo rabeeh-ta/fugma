@@ -50,7 +50,17 @@ extension Scene {
     return allDefs(i).compactMap { d in
       guard let k: ComponentProperty.Kind = ["TEXT": .text, "BOOL": .bool, "INSTANCE_SWAP": .component, "SLOT": .slot][d.type] else { return nil }
       let a = n.p.assigns?[d.id], v: Value? = k == .text ? a?.text.map(Value.text) : k == .bool ? a?.bool.map(Value.bool) : a?.guid.flatMap { byGUID[$0] }.map(Value.component)
-      return ComponentProperty(id: d.id, name: d.name, kind: k, value: v ?? d.initial, changed: v != nil && v != d.initial) }
+      // Words typed straight into the copy win over the property, so the property tells what is really there.
+      let now = k == .text ? words(in: n, of: d.id).map(Value.text) ?? v : v
+      return ComponentProperty(id: d.id, name: d.name, kind: k, value: now ?? d.initial, changed: now != nil && now != d.initial) }
+  }
+  /// What the first layer that follows text property `id` says in copy `n`. Copies inside it have their own.
+  private func words(in n: Node, of id: GUID) -> String? {
+    for c in n.children {
+      if c.p.type == "TEXT", c.p.refs?.contains(where: { $0.def == id && $0.field == "TEXT_DATA" }) == true { return c.p.text }
+      if c.p.type != "INSTANCE", let t = words(in: c, of: id) { return t }
+    }
+    return nil
   }
   public func mainPlace(_ i: Int) -> MainPlace {
     if climb(i) != nil { return .page(i) }

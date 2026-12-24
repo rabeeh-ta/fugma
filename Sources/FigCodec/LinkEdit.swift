@@ -154,13 +154,25 @@ extension Scene {
     try patch(n.index, ["prototypeInteractions": field(list), "symbolData": try with(f["symbolData"], over)]) }
 
   // MARK: Frames
+  /// Stays in place while the frame around it scrolls.
+  func isPinned(_ n: Node) -> Bool { guard let d = (try? merged(n))?["scrollBehavior"] else { return false }; return (try? read(d) { try $0.varuint() }) == 1 }
+  /// Layers that stay in place are always in front of those that scroll: elsewhere they lose their hold otherwise. Runs after every change to a list of layers.
+  func pinFront(_ s: Step) throws {
+    for (q, _) in Array(s.lists.values) where ["FRAME", "SYMBOL"].contains(q.p.type ?? "") && !q.insideInstance && !q.isGroup && q.children.count > 1 {
+      let l = q.children, held = l.map { (!q.arranges || $0.p.absolute == true) && !$0.insideInstance && isPinned($0) }
+      guard let first = held.firstIndex(of: true), held[first...].contains(false) else { continue }
+      let pins = zip(l, held).filter(\.1).map(\.0), mine = Set(pins.map(\.index)), home = heads[q.index].guid, rest = (kids[home] ?? []).filter { !mine.contains($0) }
+      for (n, key) in zip(pins, orders(rest, rest.count, pins.count)) { note(n, s); try patch(n.index, ["parentIndex": parentField(home, key)]); setHeadOrder(n.index, key) }
+      unlist(pins.map(\.index)); enlist(pins.map(\.index)); arrange(q); for n in pins { n.dirty() } } }
   public func changePlay(_ n: Node, _ c: PlayChange) throws -> Step {
     try recorded { if let r = recorder { note(n, r) }
       var ch: [String: Data?] = [:]; let copy = n.insideInstance || n.p.type == "INSTANCE"
       func pick(_ k: String, _ type: String, _ i: Int) throws { let names = doc.schema.index[type].map { doc.schema.defs[$0].fields } ?? []; guard names.contains(where: { $0.id == i }) else { throw FigError.badSchema(type) }; ch[k] = .some(i == 0 && !copy ? nil : encoded(i)) }
       switch c {
       case .scrolls(let v): try pick("scrollDirection", "ScrollDirection", v)
-      case .stays(let v): try pick("scrollBehavior", "ScrollBehavior", v)
+      case .stays(let v):
+        if v == 1, let q = n.parent, q.arranges, n.p.absolute != true { throw Refusal(message: "Auto layout places this layer, so it can't stay in place on its own") }
+        try pick("scrollBehavior", "ScrollBehavior", v); if !n.insideInstance, let q = n.parent, let r = recorder { note(list: q, r) }
       case .place(let v): try pick("overlayPositionType", "OverlayPositionType", v)
       case .closesOutside(let v): try pick("overlayBackgroundInteraction", "OverlayBackgroundInteraction", v ? 1 : 0)
       case .veil(let v): ch["overlayBackgroundAppearance"] = try .some(v.map { try made("OverlayBackgroundAppearance", ["backgroundType": word("OverlayBackgroundType", "SOLID_COLOR"), "backgroundColor": encoded($0[0], $0[1], $0[2], $0[3])]) })

@@ -38,6 +38,17 @@ func linkTest(_ dir: URL, _ design: URL?, _ seconds: Double) throws {
   let second = try s.changeLink(box, nil, .add(.init(kind: .back))); check("two links in order", s.linkItems(box).map(\.id) == [id, second.id])
   func play(_ w: String, _ n: Node, _ c: PlayChange, _ f: (PlayTraits) -> Bool) throws { let was = s.doc.edits, st = try s.changePlay(n, c); check(w, f(s.playTraits(n))); _ = s.revert(st, g.archive); check("\(w), undone", s.doc.edits == was); _ = try s.changePlay(n, c) }
   for i in [1, 2, 3, 0, 2] { try play("scrolls \(i)", one, .scrolls(i)) { $0.scrolls == i } }; try play("stays", box, .stays(1)) { $0.stays == 1 }
+  // What stays in place is always in front of what scrolls.
+  func kept(_ e: [Int: Data]) -> [Int: Data] { e.filter { !$0.value.isEmpty } }     // a new layer that was undone leaves an empty record
+  do { let was = s.doc.edits, order = one.children.map(\.index); var under: Node!
+    let first = try s.recorded { under = try s.create("ROUNDED_RECTANGLE", name: "Under", in: one, frame: CGRect(x: 0, y: 0, width: 20, height: 20)) }
+    check("a new layer comes behind it", one.children.last === box && one.children.contains { $0 === under })
+    let up = try s.reorder([under], up: true, all: true); check("and can't pass it", one.children.last === box); _ = s.revert(up, g.archive)
+    let loose = try s.changePlay(box, .stays(0)); check("loose, still in its place", one.children.last === box); let back = try s.reorder([box], up: false, all: true); check("sent to the back", one.children.first === box)
+    let held = try s.changePlay(box, .stays(1)); check("held again, in front", one.children.last === box && s.playTraits(box).stays == 1); check("records agree", { let l = one.children.map(\.index), mine = Set(l); return s.everything(in: s.pages[0]).filter(mine.contains) == l }())
+    for t in [held, back, loose, first] { _ = s.revert(t, g.archive) }; check("order undone", one.children.map(\.index) == order); check("contents undone", kept(s.doc.edits) == kept(was))
+    let row = try s.recorded { under = try s.create("FRAME", name: "Row", in: one, frame: CGRect(x: 0, y: 0, width: 90, height: 40)); _ = try s.create("ROUNDED_RECTANGLE", name: "In it", in: under, frame: CGRect(x: 0, y: 0, width: 20, height: 20)); _ = try s.change([(under, [.flow(.start)])]) }
+    check("not in a row that is arranged", throwsIt { _ = try s.changePlay(under.children[0], .stays(1)) }); _ = s.revert(row, g.archive); check("row undone", kept(s.doc.edits) == kept(was) && one.children.map(\.index) == order) }
   for i in Array(0...7) + [5] { try play("place \(i)", two, .place(i)) { $0.place == i } }; try play("closes outside", two, .closesOutside(true)) { $0.closesOutside }; try play("veil", two, .veil([0, 0, 0, 0.25])) { ($0.veil?.last).map { abs($0 - 0.25) < 0.001 } ?? false }
   try play("starts", one, .start("First")) { $0.start == "First" }; try play("a second start", two, .start("Second")) { $0.start == "Second" }; try play("renamed", one, .start("Main")) { $0.start == "Main" }
   check("both starts", Set(s.flows(0).map(\.name)) == ["Main", "Second"]); try play("one start less", two, .start(nil)) { $0.start == nil }; check("one start", s.flows(0).map(\.screen) == [one.index])

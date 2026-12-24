@@ -39,7 +39,7 @@ final class Comparison: NSObject {
   }
   func close() {
     guard Comparison.current === self else { return }; Comparison.current = nil; next()
-    editor.canvas.onOverlay = was; over.finish(); panel.removeFromSuperview(); editor.pages.superview?.isHidden = editor.browser.panelsHidden
+    editor.canvas.onOverlay = was; over.finish(); panel.removeFromSuperview(); editor.pages.superview?.isHidden = editor.browser.panelsHidden; was()     // rulers and grids come back
     if editor.window.firstResponder === editor.window { editor.window.makeFirstResponder(editor.canvas) }
     let o = other; other = nil; versions = nil; list = []; o?.stop()
     queue.async { withExtendedLifetime(o) {}; DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { malloc_zone_pressure_relief(nil, 0) } }

@@ -103,6 +103,8 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   let some = Fonts.letterings(try s.textModel(text).base); check("fonts say what they have", !some.isEmpty); print("  \(some.count) kinds of letters in \(try s.textModel(text).base.family): \(some.prefix(4).map(\.name).joined(separator: ", "))")
 
   // Pages
+  let ground: [CGFloat] = [0.25, 0.5, 0.75]; try did("a page colour", s.recorded { try s.setPageColor(p, ground) }); let (pg, made) = try s.addPage("", at: 1); s.loosen(pg)
+  try check("a new page has the colour of the one before", Swift.zip(s.pageBackground(made) ?? [], ground).allSatisfy { abs($0 - $1) < 0.001 } && s.pageBackground(made) != nil); _ = s.revert(pg)
   let d = try s.addDivider(at: 1); s.loosen(d); try check("a line between pages", s.pages.count == 2 && (try s.fields(s.pages[1], ["isPageDivider"])).count == 1)
 
   // There and back, twice

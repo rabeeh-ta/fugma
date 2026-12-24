@@ -536,7 +536,7 @@ public final class Scene {
     defer { if !newer.isEmpty { p.refs = newer + (p.refs ?? []).filter { r in !newer.contains { $0.field == r.field } } } }
     try each(.NodeChange, &r) { n, r in switch n {
       case .guid: p.guid = try r.guid()
-      case .type: p.type = self.typeNames[try r.varuint()]
+      case .type: p.type = self.typeNames[try r.varuint()]; if p.background != nil, p.type != "CANVAS" { p.background = nil }     // records written here name the colour first
       case .name: p.name = try r.string()
       case .visible: p.visible = try r.bool()
       case .opacity: p.opacity = try r.float()
@@ -557,7 +557,7 @@ public final class Scene {
       case .cornerSmoothing: p.smoothing = Float(try r.float())
       case .maskType: p.maskType = UInt8(truncatingIfNeeded: try r.varuint())
       case .maskIsOutline: p.maskOutline = try r.bool()
-      case .backgroundColor: if p.type == "CANVAS" { p.background = try r.color() }
+      case .backgroundColor: if p.type == "CANVAS" || p.type == nil { p.background = try r.color() }
       case .transformModifiers: p.copies = try self.copies(&r)
       case .arcData: p.arc = try self.arc(&r)
       case .fontName: p.font = [try r.string(), try r.string(), try r.string()]

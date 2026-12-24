@@ -60,7 +60,7 @@ extension Editor {
     unsaved = exported || g.scene.doc.hasChanges; window.isDocumentEdited = unsaved
     if listed { listPages(ses, g) }; showStatus()
     guard let here, let at = all.firstIndex(of: here) else { open(page: min(pageIndex, all.count - 1), g, s, nil); return }
-    if let b = back.first, let i = all.firstIndex(of: b) { if i != at { open(page: i, g, s, nil) }; return }
+    if let b = back.first(where: { !PageList.isDivider(g.scene.title($0)) }), let i = all.firstIndex(of: b) { if i != at { open(page: i, g, s, nil) }; return }
     if touched.contains(here) || touched.isEmpty { refresh(s, g, at, touched.isEmpty); return }
     if let t = touched.compactMap({ all.firstIndex(of: $0) }).min() { open(page: t, g, s, g.sync { g.scene.trail(s, on: all[t]) }) }
   }

@@ -47,7 +47,7 @@ final class PageList: NSView {
   private func show() {
     let t = query.trimmingCharacters(in: .whitespaces); shown = items.indices.filter { t.isEmpty || items[$0].localizedCaseInsensitiveContains(t) }
     box.list.set(shown.map { Self.isDivider(items[$0]) ? .divider : .item }); fold(); arrows()
-    rowsTall = min(max(box.list.total, 28), min(Prefs.size("pagesHeight") ?? usual, max(84, (superview?.bounds.height ?? 0) < 300 ? usual : superview!.bounds.height - 240))); tall.constant = rowsTall; box.isHidden = folded; box.needsLayout = true; layoutSubtreeIfNeeded(); center()
+    rowsTall = min(max(box.list.total, 28) + 6, min(Prefs.size("pagesHeight") ?? usual, max(84, (superview?.bounds.height ?? 0) < 300 ? usual : superview!.bounds.height - 240))); tall.constant = rowsTall; box.isHidden = folded; box.needsLayout = true; layoutSubtreeIfNeeded(); center()
   }
   /// Types a new name in the row itself.
   func edit(_ p: Int) {

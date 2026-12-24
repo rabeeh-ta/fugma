@@ -168,7 +168,9 @@ public final class Stage {
   public func offset(_ n: Node) -> CGPoint { slid[ObjectIdentifier(n)].flatMap { $0.node.node === n ? $0.at : nil } ?? .zero }
   private var still: [ObjectIdentifier: (node: Weak, yes: Bool)] = [:]
   /// Stays in place while the frame around it scrolls.
-  public func fixed(_ n: Node) -> Bool { let id = ObjectIdentifier(n); if let s = still[id], s.node.node === n { return s.yes }; let y = trait(n, "scrollBehavior") == 1; still[id] = (Weak(n), y); return y }
+  public func fixed(_ n: Node) -> Bool { let id = ObjectIdentifier(n); if let s = still[id], s.node.node === n { return s.yes }; let y = trait(n, "scrollBehavior") == 1 && inFront(n); still[id] = (Weak(n), y); return y }
+  /// Only layers in front of everything that scrolls can stay.
+  private func inFront(_ n: Node) -> Bool { guard let l = n.parent?.children, let i = l.firstIndex(where: { $0 === n }) else { return true }; return i + 1 >= l.count || fixed(l[i + 1]) }
   /// Moves the contents of a frame. Returns what has to be drawn again, or nil if it is at the end already.
   public func scroll(_ n: Node, to: CGPoint) -> CGRect? {
     guard let r = room(n) else { return nil }; let was = offset(n), now = CGPoint(x: min(max(to.x, 0), r.width), y: min(max(to.y, 0), r.height)); guard now != was else { return nil }
