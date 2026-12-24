@@ -252,7 +252,16 @@ final class Field: Control, NSTextFieldDelegate {
   /// The selected layers differ. Shows "Mixed"; leaving it untouched changes nothing.
   var isMixed = false { didSet { if isMixed, !editing { input.stringValue = "" }; hint() } }
   /// Presets behind a small arrow at the end of the field.
-  var options: (() -> [MenuEntry])? { didSet { tail.constant = options == nil ? -8 : -22; needsDisplay = true } }
+  var options: (() -> [MenuEntry])? { didSet { room(); needsDisplay = true } }
+  /// Which numbers of a layer this shows, see `Bound`, and the variable behind them. nil where none can be used.
+  var codes: [Int] = [], plainHelp: String?
+  var variable: FieldVariable? { didSet {
+    if plainHelp == nil { plainHelp = toolTip }; let h = variable?.name.map { "\(plainHelp ?? ""). Follows \($0)" } ?? plainHelp; if h != toolTip { toolTip = h }; room(); needsDisplay = true } }
+  override var hovering: Bool { didSet { if hovering != oldValue, variable != nil { room() } } }
+  private var tailed: Bool { options != nil || variable?.name != nil || variable != nil && (hovering || open) && isEnabled }
+  private func room() { let w: CGFloat = tailed ? -22 : -8; if tail.constant != w { tail.constant = w } }
+  override func rightMouseDown(with e: NSEvent) { if variable != nil, isEnabled { show() } else { super.rightMouseDown(with: e) } }
+  override func accessibilityPerformShowMenu() -> Bool { show(); return isEnabled }
   /// Gets the keyboard after Return or Escape. Set it to the canvas so shortcuts keep working.
   static weak var returnFocus: NSView?
   /// The keyboard goes to the text inside, never to the box around it.
@@ -284,16 +293,21 @@ final class Field: Control, NSTextFieldDelegate {
     box(pressed ? UI.fieldDown : live ? UI.pair(UI.popover, UI.field) : hovering ? UI.fieldHover : UI.field, hovering || pressed ? UI.lineHover : UI.line, focus: live)
     if let n = icon { symbol(n, 12, pressed ? UI.accent : UI.dim)?.paint(in: NSRect(x: 7, y: 0, width: 16, height: bounds.height)) }
     if options != nil { if open || (hovering && isEnabled) { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol("chevron.down", 9, UI.dim)?.paint(in: arrow) }
+    else if tailed { if open || hovering { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol(variable?.name == nil ? "hexagon" : "hexagon.fill", 10, variable?.name == nil ? UI.dim : UI.accent)?.paint(in: arrow) }
+    // The name of the variable stands after the number, as far as there is room.
+    if !editing, let n = variable?.name { let x = input.frame.minX + width(input.stringValue, UI.font()) + 8, end = bounds.width - 24 - (suffix.isEmpty ? 0 : 14); if end - x > 16 { write(FieldVariable.short(n), UI.font(11), UI.accent, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
   }
   /// The whole label can be dragged, however long its word is.
   private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0
   private var grip: NSRect { NSRect(x: 0, y: 0, width: lead, height: bounds.height) }
-  private var arrow: NSRect { NSRect(x: bounds.width - 22, y: 0, width: options == nil ? 0 : 20, height: bounds.height) }
+  private var arrow: NSRect { NSRect(x: bounds.width - 22, y: 0, width: tailed ? 20 : 0, height: bounds.height) }
   override func resetCursorRects() { if isEnabled, numeric { addCursorRect(grip, cursor: .resizeLeftRight) }; if options != nil { addCursorRect(arrow, cursor: .arrow) } }
   override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return bounds.contains(q) && (grip.contains(q) || arrow.contains(q)) ? self : super.hitTest(p) }
   static func text(_ v: Double) -> String { let r = (v * 100).rounded() / 100; return r == r.rounded() && abs(r) < 1e15 ? String(Int(r)) : String(r) }
   private func clamp(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
-  private func show() { guard isEnabled, let o = options else { return }; if editing { window?.makeFirstResponder(nil) }; open = true; openMenu = MenuList.show(o(), from: bounds, in: self) { [weak self] in self?.open = false } }
+  private func show() { guard isEnabled, options != nil || variable != nil else { return }; if editing { window?.makeFirstResponder(nil) }
+    if options == nil, let v = variable, v.name == nil { v.choose(self); return }
+    let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more, from: bounds, in: self) { [weak self] in self?.open = false } }
   override func mouseDown(with e: NSEvent) {
     guard isEnabled else { return }
     let p = convert(e.locationInWindow, from: nil); if arrow.contains(p) { show(); return }

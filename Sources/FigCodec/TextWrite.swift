@@ -14,6 +14,8 @@ public enum TextChange {
   /// Cutting off with dots, and after how many lines. Zero lines is where the box ends.
   case truncate(Bool), maxLines(Int)
   case alignH(Int), alignV(Int), autoSize(Int)
+  /// Another shape of letters the font has, by its tag, on or off. Leaving out the room above capitals and below the last line.
+  case feature(String, Bool), trim(Bool)
 }
 
 private func uint(_ v: Int) -> Data { var w = Writer(); w.uint(v); return w.d }
@@ -51,7 +53,12 @@ extension Scene {
       s.color = c + (c.count < 4 ? [1] : [])
       return (["fillPaints": many([try solid(c)]), "styleIdForFill": nil as Data?], [])
     case .textCase(let v): s.textCase = v; s.features["smcp"] = nil; s.features["c2sc"] = nil; return (["textCase": uint(v)], [])
-    case .alignH, .alignV, .autoSize, .list, .indent, .link, .truncate, .maxLines: return ([:], []) }
+    case .feature(let tag, let on):
+      let usual = Lettering(tag: tag, name: "").isUsual; s.features[tag] = on == usual ? nil : on ? 1 : 0
+      func list(_ v: Int) -> Data { many(s.features.filter { $0.value == v && !["smcp", "c2sc"].contains($0.key) }.keys.sorted().compactMap { let c = code("OpenTypeFeature", $0.uppercased()); return c > 0 || $0 == "pcap" ? uint(c) : nil }) }
+      var f: [String: Data?] = ["toggledOnOTFeatures": list(1), "toggledOffOTFeatures": list(0)]; if on, let k = ["liga": "fontVariantCommonLigatures", "calt": "fontVariantContextualLigatures"][tag] { f[k] = Data([1]) }
+      return (f.filter { has("NodeChange", $0.key) }, [])
+    case .alignH, .alignV, .autoSize, .list, .indent, .link, .truncate, .maxLines, .trim: return ([:], []) }
   }
   private func solid(_ c: [CGFloat]) throws -> Data { try rewrite("Paint", Data([0]), ["type": Data([0]), "color": floats(c[0], c[1], c[2], 1), "opacity": float(c.count > 3 ? c[3] : 1), "visible": Data([1]), "blendMode": Data([1])]) }
   /// Drops links to variables for fields that now have a value of their own.
@@ -78,6 +85,9 @@ extension Scene {
     case .alignH(let v): m.alignH = v; m.layer["textAlignHorizontal"] = uint(v); return
     case .alignV(let v): m.alignV = v; m.layer["textAlignVertical"] = uint(v); return
     case .autoSize(let v): m.autoSize = v; m.layer["textAutoResize"] = uint(v); return
+    case .trim(let on):
+      if m.sharesStyle { for (k, v) in m.shared { m.layer[k] = v }; m.layer["styleIdForText"] = .some(nil); m.sharesStyle = false }
+      m.snug = on; m.layer["leadingTrim"] = uint(on ? 1 : 0); return
     default: break }
     var isColor = false; if case .color = c { isColor = true }
     if let r, !r.isEmpty, r != 0..<m.chars.count {

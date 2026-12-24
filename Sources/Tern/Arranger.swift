@@ -191,7 +191,6 @@ final class Arranger {
   private func begin(_ j: Job) -> Bool {
     guard !canvas.inspecting, let g = canvas.engine, let f = canvas.selectionFrame else { return false }; base = f
     let l = g.scene.tops(canvas.selection)     // everything above a selected layer is built
-    if l.contains(where: { $0.p.type == "SECTION" }) { return false }
     if let o = l.lazy.compactMap({ g.scene.obstacle($0) }).first { onRefuse(o); return false }
     moved = l; if case .resize = j {} else if l.contains(where: { g.scene.seated($0) }) { snapper = nil; return true }
     snapper = l.first?.parent.map { snaps($0, without: l) }; return true

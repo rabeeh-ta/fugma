@@ -7,12 +7,12 @@ extension Node {
   /// Whether the layer works out its own size along a direction (0 across, 1 down) from its contents.
   func hugs(_ d: Int) -> Bool {
     if p.type == "TEXT" { let a = p.flow?.autoSize ?? 0; return a == 1 || a == 2 && d == 1 }
-    guard let m = p.stack, m == 1 || m == 2 else { return false }
+    guard let m = lane else { return false }
     // The format leaves out hugging along the direction of the layers, and a fixed size across it.
     return d == m - 1 ? (p.flow?.sizeMain ?? 1) != 0 : (p.flow?.sizeCross ?? 0) != 0 }
   /// Whether the frame around this layer decides its size along a direction. A layer that is as large as its contents stays that way.
   func fills(_ d: Int) -> Bool {
-    guard let m = parent?.p.stack, m == 1 || m == 2, p.absolute != true, !hugs(d) else { return false }
+    guard let m = parent?.lane, p.absolute != true, !hugs(d) else { return false }
     return d == m - 1 ? (p.flow?.grow ?? 0) > 0 : p.flow?.alignSelf == 3 }
 }
 private extension CGSize {
@@ -64,7 +64,7 @@ public final class Solver {
     return [w * k, w * k, w * k, w * k] }
   /// The room its padding and lines need along a direction.
   static func least(_ n: Node, _ d: Int) -> CGFloat {
-    guard let m = n.p.stack, m == 1 || m == 2 else { return 0 }; let p = n.p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0], e = edges(n); return p[d] + p[d + 2] + e[d] + e[d + 2] }
+    guard n.lane != nil else { return 0 }; let p = n.p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0], e = edges(n); return p[d] + p[d + 2] + e[d] + e[d + 2] }
   static func limits(_ n: Node, _ d: Int) -> ClosedRange<CGFloat> {
     let lo = max(0, n.p.flow?.least?[d] ?? 0), hi = n.p.flow?.most?[d] ?? 0; return lo...max(lo, hi > 0 ? hi : .infinity) }
   /// The same for a layer that fills: it never gets smaller than its own padding, or than one pixel.
@@ -73,11 +73,11 @@ public final class Solver {
 
   // MARK: Turned layers take the room of the box around them
   private static func turn(_ n: Node) -> CGAffineTransform? { guard let t = n.p.transform, abs(t.b) > 1e-6 || abs(t.c) > 1e-6 || t.a < 0 || t.d < 0 else { return nil }; return CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0) }
-  private static func box(_ n: Node, _ z: CGSize) -> CGRect {
+  static func box(_ n: Node, _ z: CGSize) -> CGRect {
     var r = CGRect(origin: .zero, size: z)
     if n.p.type == "LINE", n.parent?.p.flow?.borders == true { let w = n.p.strokeWeight ?? 0; r = CGRect(x: 0, y: -w, width: z.width, height: w) }     // a line has no height of its own
     return turn(n).map { r.applying($0) } ?? r }
-  private static func quarter(_ n: Node) -> Bool { turn(n).map { abs($0.a) < 1e-6 && abs($0.d) < 1e-6 } ?? false }
+  static func quarter(_ n: Node) -> Bool { turn(n).map { abs($0.a) < 1e-6 && abs($0.d) < 1e-6 } ?? false }
 
   // MARK: Solving
   func solve(_ n: Node, _ w: CGFloat? = nil, _ h: CGFloat? = nil) -> Answer {
@@ -96,9 +96,9 @@ public final class Solver {
       let z = a == 0 ? now : measure(n, w ?? (a == 1 ? nil : now.width)) ?? now
       return Answer(size: CGSize(width: w ?? z.width, height: h ?? z.height), seats: nil) }
     let m = n.p.stack ?? 0
-    if m == 1 || m == 2 {
+    if m == 1 || m == 2 || m == 3 {
       if !enters(n) || careful && !trusts(n) { return Answer(size: CGSize(width: w ?? now.width, height: h ?? now.height), seats: nil) }
-      return stack(n, w, h) }
+      return m == 3 ? grid(n, w, h) : stack(n, w, h) }
     var z = CGSize(width: w ?? now.width, height: h ?? now.height)
     if m == 0, let r = n.p.flow?.ratio, r.width > 0, r.height > 0 { if w != nil, h == nil { z.height = z.width * r.height / r.width } else if h != nil, w == nil { z.width = z.height * r.width / r.height } }
     guard n.hasChildren, m == 0, n.p.type != "BOOLEAN_OPERATION", enters(n), dirty || !near(z.width, now.width) || !near(z.height, now.height) else { return Answer(size: z, seats: nil) }
@@ -138,7 +138,7 @@ public final class Solver {
     var g: [CGFloat?] = [nil, nil]; g[k.side ? 1 - d : d] = m; g[k.side ? d : 1 - d] = c; (k.w, k.h) = (g[0], g[1])
     k.size = solve(k.node, k.w, k.h).size; k.box = Self.box(k.node, k.size) }
   /// The size a filling layer would have if its contents decided along `e`. nil when its own size is the best answer.
-  private func natural(_ n: Node, _ e: Int, _ other: CGFloat) -> CGFloat? {
+  func natural(_ n: Node, _ e: Int, _ other: CGFloat) -> CGFloat? {
     let m = n.p.stack ?? 0; if spilling.contains(ObjectIdentifier(n)) { return nil }
     if n.p.type == "TEXT" { return e == 1 ? measure(n, other)?.height : nil }
     if m == 0 { return Self.reach(n, e).lowerBound }
@@ -205,7 +205,7 @@ public final class Solver {
     return a == 1 ? free / 2 : a == 2 ? free : a == 3 && own != 3 ? line - base(k) : 0 }
   private func seat(_ k: Kid, _ o: CGPoint) -> Seat { let t = k.node.p.transform ?? .identity; return Seat(node: k.node, size: k.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: o.x - k.box.minX, ty: o.y - k.box.minY), w: k.w, h: k.h) }
   /// Layers placed by hand follow the frame's sides, as in an ordinary frame.
-  private func held(_ n: Node, _ a: CGSize, _ b: CGSize) -> [Seat] { loose(n, n.children.filter { $0.p.absolute == true }, from: a, to: b) }
+  func held(_ n: Node, _ a: CGSize, _ b: CGSize) -> [Seat] { loose(n, n.children.filter { $0.p.absolute == true }, from: a, to: b) }
   /// How far down the first line of text sits.
   private func base(_ k: Kid) -> CGFloat { line(k.node) ?? k.box.height }
   private func line(_ n: Node) -> CGFloat? {
@@ -251,7 +251,7 @@ public final class Solver {
   public static func agrees(_ n: Node) -> Bool { off(n) == nil }
   /// What Tern would place differently in one frame, taking the sizes of its contents from the file.
   public static func off(_ n: Node, _ c: CGFloat = close) -> String? {
-    if let m = n.p.stack, m > 2 { return "grid" }     // not a kind Tern can arrange
+    if let m = n.p.stack, m > 3 || m == 3 && (n.gridColumns.isEmpty || n.gridRows.isEmpty) { return "grid" }     // not a kind Tern can arrange
     let s = Solver(); s.careful = false; s.touched = [ObjectIdentifier(n)]; let z = n.p.size ?? .zero
     let a = s.solve(n, n.fills(0) || !n.hugs(0) ? z.width : nil, n.fills(1) || !n.hugs(1) ? z.height : nil)
     return s.differs(n, a, c) }

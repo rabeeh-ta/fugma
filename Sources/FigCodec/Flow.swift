@@ -18,22 +18,24 @@ public final class Flow {
   /// Text only. 0 fixed, 1 grows both ways, 2 grows down.
   public internal(set) var autoSize: Int?
   public internal(set) var ratio: CGSize?, locked: Bool?
+  /// Rows and columns, and which of them a layer stands in. See `Lattice`.
+  public internal(set) var grid: Lattice?
   public init() {}
   func copy() -> Flow {
     let f = Flow(); f.pads = pads; f.alignMain = alignMain; f.alignCross = alignCross; f.sizeMain = sizeMain; f.sizeCross = sizeCross; f.wrap = wrap; f.crossGap = crossGap; f.spread = spread; f.borders = borders; f.reversed = reversed
-    f.grow = grow; f.alignSelf = alignSelf; f.least = least; f.most = most; f.across = across; f.down = down; f.autoSize = autoSize; f.ratio = ratio; f.locked = locked; f.version = version; return f }
+    f.grow = grow; f.alignSelf = alignSelf; f.least = least; f.most = most; f.across = across; f.down = down; f.autoSize = autoSize; f.ratio = ratio; f.locked = locked; f.version = version; f.grid = grid; return f }
   /// These values on top of `o`.
   func over(_ o: Flow) -> Flow {
     let f = Flow(); f.pads = zip(pads, o.pads).map { $0 ?? $1 }
     f.alignMain = alignMain ?? o.alignMain; f.alignCross = alignCross ?? o.alignCross; f.sizeMain = sizeMain ?? o.sizeMain; f.sizeCross = sizeCross ?? o.sizeCross; f.wrap = wrap ?? o.wrap; f.crossGap = crossGap ?? o.crossGap
     f.spread = spread ?? o.spread; f.borders = borders ?? o.borders; f.reversed = reversed ?? o.reversed; f.grow = grow ?? o.grow; f.alignSelf = alignSelf ?? o.alignSelf; f.least = least ?? o.least; f.most = most ?? o.most
-    f.across = across ?? o.across; f.down = down ?? o.down; f.autoSize = autoSize ?? o.autoSize; f.ratio = ratio ?? o.ratio; f.locked = locked ?? o.locked; f.version = version ?? o.version; return f }
+    f.across = across ?? o.across; f.down = down ?? o.down; f.autoSize = autoSize ?? o.autoSize; f.ratio = ratio ?? o.ratio; f.locked = locked ?? o.locked; f.version = version ?? o.version; f.grid = grid.map { $0.over(o.grid) } ?? o.grid; return f }
   /// What a copy of a component takes over from it. How the component itself was placed is not part of that.
-  func inherited() -> Flow { let f = copy(); f.grow = nil; f.alignSelf = nil; f.across = nil; f.down = nil; return f }
+  func inherited() -> Flow { let f = copy(); f.grow = nil; f.alignSelf = nil; f.across = nil; f.down = nil; f.grid = grid?.tracks; return f }
   /// How a copy sits in the frame around it. That is its own, the rest of its record only repeats the component.
-  func placed() -> Flow { let f = Flow(); f.grow = grow; f.alignSelf = alignSelf; f.across = across; f.down = down; f.least = least; f.most = most; f.ratio = ratio; f.locked = locked; return f }
+  func placed() -> Flow { let f = Flow(); f.grow = grow; f.alignSelf = alignSelf; f.across = across; f.down = down; f.least = least; f.most = most; f.ratio = ratio; f.locked = locked; f.grid = grid?.seat; return f }
   func enlarged(_ k: CGFloat) -> Flow {
-    let f = copy(); f.pads = pads.map { $0.map { $0 * k } }; f.crossGap = crossGap.map { $0 * k }
+    let f = copy(); f.pads = pads.map { $0.map { $0 * k } }; f.crossGap = crossGap.map { $0 * k }; f.grid = grid?.enlarged(k)
     f.least = least.map { CGSize(width: $0.width * k, height: $0.height * k) }; f.most = most.map { CGSize(width: $0.width * k, height: $0.height * k) }; return f }
 }
 extension Node {
@@ -43,7 +45,7 @@ extension Node {
 extension Scene {
   /// Reads one field if it is about arranging. Called for every field that has no other meaning.
   @inline(__always) func flow(_ n: F, _ r: inout Reader, _ p: inout PropsData) throws {
-    guard n.rawValue >= F.stackHorizontalPadding.rawValue, n.rawValue <= F.proportionsConstrained.rawValue else { return }
+    guard n.rawValue >= F.stackHorizontalPadding.rawValue, n.rawValue <= F.gridChildHorizontalAlign.rawValue else { return }
     let f = p.flow ?? Flow(); p.flow = f      // still ours alone while a record is being read
     func pair(_ r: inout Reader) throws -> CGSize { var z = CGSize.zero; try each(.OptionalVector, &r) { n, r in if n == .value { let v = try r.point(); z = CGSize(width: v.x, height: v.y) } }; return z }
     switch n {
@@ -70,6 +72,6 @@ extension Scene {
     case .textAutoResize: f.autoSize = try r.varuint()
     case .targetAspectRatio: f.ratio = try pair(&r)
     case .proportionsConstrained: f.locked = try r.bool()
-    default: break }
+    default: try gridded(n, &r, f) }
   }
 }

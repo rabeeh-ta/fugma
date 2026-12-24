@@ -118,6 +118,7 @@ extension Editor {
   func shift(_ dx: CGFloat, _ dy: CGFloat) { act { g in (try g.scene.change(g.scene.tops(picked).map { ($0, [moved($0, dx, dy)]) }), nil) } }
   func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
   func fitPicked(from a: CGRect, to b: CGRect) {
+    if picked.count == 1, let n = picked.first, n.p.type == "SECTION" { act { g in (try g.scene.reshape(section: n, to: b), nil) }; return }
     act { g in (try g.scene.change(g.scene.tops(picked).map { n in let f = n.pageFrame, q = Arranger.fit(f, from: a, to: b), s = n.p.size ?? .zero
       return (n, (g.scene.seated(n) ? [] : [moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }), nil) }
   }
@@ -218,7 +219,7 @@ extension Editor {
       extra.arrangedSubviews.forEach { $0.removeFromSuperview() }
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { return }
       scaler.show(); showShape(l); showStyles(l); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); showCombine(); modes.fill(l); showKnobs() }
+      effects(l); showCombine(); modes.fill(l); wireVariables(l); showKnobs() }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" })" }.joined(separator: "|") }

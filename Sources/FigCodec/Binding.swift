@@ -1,0 +1,179 @@
+import Foundation
+import CoreGraphics
+
+/// Letting a variable decide a number or a colour of a layer, seeing which one does, and letting go of it.
+extension Modes {
+  /// What a variable is worth where a layer is: with the modes its page, its frames and the layer itself chose.
+  public func worth(_ g: GUID, at n: Node) -> Value? {
+    var picks: [GUID: GUID] = [:], k: Node? = n; while let q = k { if let m = q.p.modes { picks.merge(m) { a, _ in a } }; k = q.parent }
+    return follow(g, picks) }
+}
+
+/// The numbers the format gives to what a variable can decide.
+public enum Bound {
+  public static let radius = [14, 15, 16, 17], gap = [5], strokeWidth = [4], width = [12], height = [13], opacity = [31], fontSize = [32], spacing = [34], line = [36], crossGap = [23], rowGap = [41], columnGap = [42]
+  /// left, top, right, bottom
+  public static let pads = [[6], [7], [8], [9]]
+  /// top, right, bottom, left
+  public static let sides = [[18], [21], [19], [20]]
+  /// top left, top right, bottom right, bottom left
+  public static let corner = [[14], [15], [17], [16]]
+  static let written: Set<Int> = [28, 29, 32, 34, 36]
+  /// Every kind of rounding, when all corners change.
+  static let corners: Set<Int> = [1, 14, 15, 16, 17]
+  /// A copy's own size is its own. Everything else follows its component until the copy says otherwise.
+  static let placed: Set<Int> = [12, 13, 24, 25, 26, 27]
+  /// Which of them a field has the last word about.
+  static let fields: [String: Set<Int>] = ["cornerRadius": corners, "rectangleTopLeftCornerRadius": [1, 14], "rectangleTopRightCornerRadius": [1, 15], "rectangleBottomLeftCornerRadius": [1, 16], "rectangleBottomRightCornerRadius": [1, 17], "opacity": [31], "visible": [10], "strokeWeight": [4],
+    "borderTopWeight": [18], "borderBottomWeight": [19], "borderLeftWeight": [20], "borderRightWeight": [21], "stackSpacing": [5], "stackHorizontalPadding": [6], "stackVerticalPadding": [7], "stackPaddingRight": [8], "stackPaddingBottom": [9], "stackCounterSpacing": [23],
+    "minSize": [24, 26], "maxSize": [25, 27], "fontName": [28, 29], "fontSize": [32], "letterSpacing": [34], "lineHeight": [36], "gridRowGap": [41], "gridColumnGap": [42]]
+}
+
+extension Scene {
+  private static let maps = ["variableConsumptionMap", "parameterConsumptionMap"]
+  /// The entries of one map that lead to a variable. `to` is nil when that variable is not in this file.
+  private func leads(_ d: Data?) throws -> [(field: Int, to: GUID?, raw: Data)] {
+    guard let d else { return [] }
+    return try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).compactMap { e in
+      let f = try fields("VariableDataMapEntry", e); guard let k = f["variableField"], let v = f["variableData"], let any = try fields("VariableData", v)["value"], let a = try fields("VariableAnyValue", any)["alias"] else { return nil }
+      return (try read(k) { try $0.varuint() }, try read(a) { try self.link(&$0) }, e) } }
+  private func links(_ f: [String: Data]) throws -> [Int: GUID?] { var o: [Int: GUID?] = [:]; for m in Self.maps where f[m] != nil { for l in try leads(f[m]) { o.updateValue(l.to, forKey: l.field) } }; return o }
+  /// Which variables decide the numbers of a layer. A copy follows its component, except where it has a value of its own.
+  public func bindings(_ n: Node) -> [Int: GUID] {
+    func over(_ o: inout [Int: GUID?], _ f: [String: Data]) throws { for k in f.keys { for c in Bound.fields[k] ?? [] { o[c] = nil } }; for (k, v) in try links(f) { o.updateValue(v, forKey: k) } }
+    func all() throws -> [Int: GUID?] {
+      let own = try own(n.index); var o = try links(own)
+      if let s = component(of: n) {
+        let mine = o.filter { Bound.placed.contains($0.key) }; o = try links(self.own(s)).filter { !Bound.placed.contains($0.key) }; let names = try selves(s)
+        for e in try overrides(own) where names.contains(e.path) { try over(&o, fields("NodeChange", e.data)) }; o.merge(mine) { $1 } }
+      guard n.insideInstance else { return o }
+      var path = [try key(n.index)], k = n.nearest
+      while let c = k { for e in try overrides(self.own(c.index)) where e.path == path { try over(&o, fields("NodeChange", e.data)) }; path.insert(try key(c.index), at: 0); k = c.insideInstance ? c.nearest : nil }
+      return o }
+    return ((try? all()) ?? [:]).compactMapValues { $0 } }
+
+  // MARK: Writing
+  /// How records speak of a variable: by key when it came from a library, by id when it was made in this file.
+  private func variableID(_ g: GUID) throws -> Data {
+    guard let i = byGUID[g], !doc.bytes(i).isEmpty else { throw Refusal(message: "That variable isn't there any more") }; let f = try own(i)
+    if let k = f["key"], f["sourceLibraryKey"] != nil, let s = try? read(k, { try $0.string() }), varKeys[s] == g { return try rewrite("VariableID", Data([0]), ["assetRef": rewrite("AssetRef", Data([0]), ["key": k, "version": f["version"] ?? encodedWord("")])]) }
+    return try rewrite("VariableID", Data([0]), ["guid": encoded(guid: g)]) }
+  private func encodedWord(_ s: String) -> Data { var w = Writer(); w.string(s); return w.d }
+  func follows(_ g: GUID, _ kind: String) throws -> Data {
+    try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["alias": variableID(g)]), "dataType": enumeration("VariableDataType", "ALIAS"), "resolvedDataType": enumeration("VariableResolvedDataType", kind)]) }
+  /// Takes links away for these numbers and, with `to`, puts new ones in their place.
+  private func relink(_ f: [String: Data], _ codes: Set<Int>, _ to: Data?, spelled: Bool) throws -> [String: Data?] {
+    var out: [String: Data?] = [:], home: String?
+    for m in Self.maps { guard let d = f[m], knows("NodeChange", m) else { continue }; let all = try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]), mine = try leads(d), gone = Set(mine.filter { codes.contains($0.field) }.map(\.raw))
+      if !mine.isEmpty { home = m }; guard !gone.isEmpty else { continue }; let stay = all.filter { !gone.contains($0) }
+      out[m] = .some(stay.isEmpty && !spelled ? nil : try rewrite("VariableDataMap", d, ["entries": encoded(list: stay)])) }
+    guard let to else { return out }; let m = home ?? (knows("NodeChange", Self.maps[1]) ? Self.maps[1] : Self.maps[0]); guard knows("NodeChange", m) else { throw Refusal(message: "This file is too old for variables") }
+    let now = out[m].flatMap { $0 } ?? f[m] ?? Data([0]); var l = try items("VariableDataMapEntry", fields("VariableDataMap", now)["entries"])
+    for c in codes.sorted() { l.append(try rewrite("VariableDataMapEntry", Data([0]), ["variableField": encoded(c), "variableData": to])) }
+    out[m] = try rewrite("VariableDataMap", now, ["entries": encoded(list: l)]); return out }
+  private func link(_ n: Node, _ codes: Set<Int>, _ to: Data?) throws {
+    if n.insideInstance { let ch = try relink(merged(n, drawn: false), codes, to, spelled: true); if !ch.isEmpty { try put(n, ch) }; return }
+    let f = try own(n.index); guard let s = component(of: n) else { let ch = try relink(f, codes, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) }; return }
+    // A copy keeps its size on itself, and the rest in what it says about its component.
+    let mine = codes.intersection(Bound.placed), rest = codes.subtracting(mine)
+    if !mine.isEmpty { let ch = try relink(f, mine, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) } }
+    guard !rest.isEmpty else { return }; let names = try selves(s), was = try overrides(own(n.index)).filter { names.contains($0.path) }, first = try was.first { try fields("NodeChange", $0.data)["overrideLevel"] == nil }
+    let ch = try relink(first.map { try fields("NodeChange", $0.data) } ?? [:], rest, to, spelled: false); guard !ch.isEmpty else { return }
+    try relist(n.index) { l, _ in try set(&l, first?.path ?? [key(s)], ch) } }
+
+  /// Numbers a change gives a value of its own, so no variable decides them any more.
+  private func freed(_ e: Edit, from was: CGSize, to now: CGSize) -> Set<Int> {
+    switch e {
+    case .radius: return Bound.corners
+    case .look(.corners(let v)): return Set(zip(v, Bound.corner).filter { $0.0 != nil }.flatMap(\.1)).union([1])
+    case .strokeWeight: return [4, 18, 19, 20, 21]
+    case .look(.sides(let v)): return Set(zip(v, Bound.sides).filter { $0.0 != nil }.flatMap(\.1)).union([4])
+    case .opacity: return [31]
+    case .visible: return [10]
+    case .resize: return Set((abs(was.width - now.width) > 0.005 ? [12] : []) + (abs(was.height - now.height) > 0.005 ? [13] : []))
+    case .flow(let c): switch c {
+      case .gap, .between: return [5]
+      case .crossGap: return [23]
+      case .pads(let v): return Set(zip(v, Bound.pads).filter { $0.0 != nil }.flatMap(\.1))
+      case .size(let d, let how): return how == .fixed ? [] : [12 + d]
+      case .limits(let d, let least, let most): return Set((least != nil ? [24 + 2 * d] : []) + (most != nil ? [25 + 2 * d] : []))
+      case .direction(0): return [5, 6, 7, 8, 9, 23, 41, 42]
+      case .gridGap(let r, let c): return Set((r != nil ? [41] : []) + (c != nil ? [42] : []))
+      default: return [] }
+    default: return [] } }
+  /// After a change by hand: the layer lets go of the variables behind what was changed.
+  func loosen(_ n: Node, _ e: Edit, from was: CGSize) throws {
+    let codes = freed(e, from: was, to: n.p.size ?? .zero); guard !codes.isEmpty else { return }
+    let f = try own(n.insideInstance ? (n.outer?.index ?? n.index) : n.index); guard n.insideInstance || component(of: n) != nil || Self.maps.contains(where: { f[$0] != nil }) else { return }
+    if n.insideInstance || component(of: n) != nil { guard bindings(n).keys.contains(where: codes.contains) else { return } }
+    try link(n, codes, nil); if n.p.binds != nil { for c in codes { n.p.binds?[UInt8(c)] = nil } } }
+
+  /// Lets a variable decide numbers of these layers, see `Bound`, and gives them its value. nil lets go: they keep the value they have.
+  public func bind(_ l: [Node], _ codes: [Int], to g: GUID?) throws -> Step {
+    guard !l.isEmpty, !codes.isEmpty else { return Step() }; let set = Set(codes)
+    guard let g else { return try step { s in for n in l { note(n, s); try link(n, set, nil); for c in codes { n.p.binds?[UInt8(c)] = nil }; if n.insideInstance, let h = n.outer { try renew(h) } } } }
+    let to = try follows(g, "FLOAT")
+    return try recorded {
+      for n in l {
+        guard case .number(let d)? = modes.worth(g, at: n) else { throw Refusal(message: "That variable holds no number") }; let v = CGFloat(d)
+        if codes.allSatisfy(Bound.written.contains) {
+          guard n.p.type == "TEXT" else { throw Refusal(message: "Only text has that") }
+          _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.restyle(&m, nil, c == 32 ? .size(max(v, 1)) : c == 34 ? .spacing(.init(v, 1)) : .line(.init(max(v, 0.01), 1))) }; try s.write(n, m) }
+        } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } }
+        _ = try step { s in note(n, s); try link(n, set, to); if modes.numbers { var b = n.p.binds ?? [:]; for c in codes { b[UInt8(c)] = g }; n.p.binds = b }; if n.insideInstance, let h = n.outer { try renew(h) } } } } }
+  /// What gives a layer this value.
+  private func values(_ n: Node, _ codes: [Int], _ v: CGFloat) throws -> [Edit] {
+    var out: [Edit] = [], z = n.p.size ?? .zero, sized = false
+    for c in codes { switch c {
+      case 14...17 where !codes.contains(1) && !Set(Bound.radius).isSubset(of: codes): out.append(.look(.corners(Bound.corner.map { $0 == [c] ? v : nil })))
+      case 1, 14, 15, 16, 17: if !out.contains(where: { if case .radius = $0 { true } else { false } }) { out.append(.radius(v)) }
+      case 4: out.append(.strokeWeight(v))
+      case 18...21: out.append(.look(.sides(Bound.sides.map { $0 == [c] ? v : nil })))
+      case 5: out.append(.flow(.gap(v)))
+      case 6...9: out.append(.flow(.pads((6...9).map { $0 == c ? v : nil })))
+      case 23: out.append(.flow(.crossGap(v)))
+      case 41: out.append(.flow(.gridGap(row: v, column: nil)))
+      case 42: out.append(.flow(.gridGap(row: nil, column: v)))
+      case 12, 13: let d = c - 12; if n.sizing(d) != .fixed, !n.insideInstance { out.append(.flow(.size(d, .fixed))) }; if d == 0 { z.width = v } else { z.height = v }; sized = true
+      case 24...27: out.append(.flow(.limits((c - 24) / 2, least: c % 2 == 0 ? v : nil, most: c % 2 == 0 ? nil : v)))
+      case 31: out.append(.opacity(v / 100))
+      default: throw Refusal(message: "A variable can't decide that yet") } }
+    return sized ? out + [.resize(z)] : out }
+
+  // MARK: Colours
+  private func tone(_ g: GUID, _ n: Node) throws -> [CGFloat] { guard case .color(let c)? = modes.worth(g, at: n) else { throw Refusal(message: "That variable holds no colour") }; return c.count > 3 ? c : c + [1] }
+  /// The fields of a solid paint that follows a variable. Its see-through part goes in the paint's opacity, as real files have it.
+  func tinted(_ g: GUID?, _ shown: Paint, _ n: Node) throws -> [String: Data?] {
+    guard shown.type == 0 else { throw Refusal(message: "Only a plain colour can follow a variable") }; let c = try g.map { try tone($0, n) } ?? shown.color
+    return ["color": encoded(c[0], c[1], c[2], g == nil ? shown.color[3] : 1), "opacity": encoded(g == nil ? shown.opacity : c[3]), "colorVar": try g.map { try follows($0, "COLOR") }, "authoredColor": nil] }
+  /// The same for one colour along a gradient.
+  func tinted(stop k: Int, _ g: GUID?, _ raw: Data, _ shown: Paint, _ n: Node) throws -> [String: Data?] {
+    guard shown.stops.indices.contains(k) else { throw Refusal(message: "That colour isn't there any more") }; var stops = shown.stops
+    if let g { stops[k].0 = try tone(g, n) }
+    let old = try fields("Paint", raw)["stopsVar"].map { try items("ColorStopVar", $0) } ?? [], same = old.count == stops.count
+    let list = try stops.enumerated().map { i, s in let c = s.0.count > 3 ? s.0 : s.0 + [1]; var ch: [String: Data?] = ["color": encoded(c[0], c[1], c[2], c[3]), "position": encoded(s.1)]
+      if i == k || !same { ch["colorVar"] = i == k && g != nil ? try follows(g!, "COLOR") : try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["colorValue": encoded(c[0], c[1], c[2], c[3])]), "dataType": enumeration("VariableDataType", "COLOR"), "resolvedDataType": enumeration("VariableResolvedDataType", "COLOR")]); ch["authoredColor"] = .some(nil) }
+      return try rewrite("ColorStopVar", same ? old[i] : Data([0]), ch.filter { knows("ColorStopVar", $0.key) }) }
+    return ["stops": encoded(stops.count) + stops.reduce(into: Data()) { let c = $1.0.count > 3 ? $1.0 : $1.0 + [1]; $0.append(encoded(c[0], c[1], c[2], c[3], $1.1)) }, "stopsVar": encoded(list: list), "authoredStops": nil, "gradientVar": nil] }
+  /// And for a shadow, whose colour keeps its see-through part to itself.
+  func tinted(shadow e: Effect, _ g: GUID?, _ n: Node) throws -> [String: Data?] {
+    guard e.type < 2 else { throw Refusal(message: "Only a shadow has a colour") }; let c = try g.map { try tone($0, n) } ?? e.color
+    return ["color": encoded(c[0], c[1], c[2], c[3]), "colorVar": try g.map { try follows($0, "COLOR") }, "authoredColor": nil] }
+}
+extension Effect { /// The variable its colour follows.
+  public var colorLink: GUID? { vars?.first { $0.0 == 10 }?.1 } }
+extension Paint { /// The variable a colour along the gradient follows.
+  public func link(stop k: Int) -> GUID? { stopVars?.first { $0.0 == k }?.1 }
+  public var colorLink: GUID? { colorVar } }
+extension Scene {
+  /// What decides a layer without the properties of the component it was in. Links to variables stay: they mean the same everywhere in the file.
+  func unowned(_ d: Data?) throws -> Data? {
+    guard let d else { return nil }; let all = try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"])
+    let stay = try all.filter { e in try fields("VariableDataMapEntry", e)["variableData"].flatMap { try fields("VariableData", $0)["value"] }.map { try fields("VariableAnyValue", $0)["propRefValue"] == nil } ?? true }
+    return stay.count == all.count ? d : stay.isEmpty ? nil : try rewrite("VariableDataMap", d, ["entries": encoded(list: stay)]) }
+  /// The links to variables that are in force on a copy, its own and its component's, for when it stops being a copy.
+  func standing(_ n: Node, as main: Int) throws -> Data? {
+    let now = bindings(n); guard !now.isEmpty, knows("NodeChange", Self.maps[1]) else { return nil }; var out: [Data] = [], seen = Set<Int>()
+    for i in [n.index, main] { let f = try own(i); for m in Self.maps.reversed() { for l in try leads(f[m]) where l.to != nil && now[l.field] == l.to && seen.insert(l.field).inserted { out.append(l.raw) } } }
+    return out.isEmpty ? nil : try rewrite("VariableDataMap", Data([0]), ["entries": encoded(list: out)]) }
+}

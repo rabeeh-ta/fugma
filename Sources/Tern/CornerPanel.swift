@@ -17,17 +17,19 @@ extension Editor {
     guard apart else { return [Group.pair(smooth, each)] }
     let f = [("arrow.up.left", "Top left corner"), ("arrow.up.right", "Top right corner"), ("arrow.down.right", "Bottom right corner"), ("arrow.down.left", "Bottom left corner")].enumerated().map { i, k in
       amount(icon: k.0, shared(l, i, radii), 0...1e5, k.1) { v in .look(.corners((0..<4).map { $0 == i ? v : nil })) } }
+    for (k, x) in f.enumerated() { x.codes = Bound.corner[k] }
     return [Group.pair(smooth, each), Group.pair(f[0], f[1]), Group.pair(f[3], f[2])] }
 
   /// The width of the stroke, for the whole outline or for each side.
   func widthRows(_ l: [Node]) -> [NSView] {
-    let w = Set(l.flatMap(\.strokeSides)), all = amount("W", w.count == 1 ? w.first : nil, 0...1000, "Stroke width") { .strokeWeight($0) }
+    let w = Set(l.flatMap(\.strokeSides)), all = amount("W", w.count == 1 ? w.first : nil, 0...1000, "Stroke width") { .strokeWeight($0) }; all.codes = Bound.strokeWidth
     guard l.allSatisfy(\.isSquare) else { return [all] }
     let on = Set(l.map { $0.p.sided == true }), each = Toggle("Separate", isOn: on.count == 1 ? on.first : nil, help: "A width for each side")
     each.changed = { [weak self] on in self?.change { n in [on ? .look(.sides([nil, nil, nil, nil])) : .strokeWeight(n.strokeSides.max() ?? 1)] } }
     guard on.contains(true) else { return [Group.pair(all, each)] }
     let f = [("arrow.up.to.line", "Stroke at the top"), ("arrow.right.to.line", "Stroke at the right"), ("arrow.down.to.line", "Stroke at the bottom"), ("arrow.left.to.line", "Stroke at the left")].enumerated().map { i, k in
       amount(icon: k.0, shared(l, i, \.strokeSides), 0...1000, k.1) { v in .look(.sides((0..<4).map { $0 == i ? v : nil })) } }
+    for (k, x) in f.enumerated() { x.codes = Bound.sides[k] }
     return [Group.pair(all, each), Group.pair(f[3], f[1]), Group.pair(f[0], f[2])] }
 
   /// Shows a number of the main fields while its label is dragged. A new size shows as an outline, as it does when an edge is dragged on the canvas.
