@@ -7,22 +7,22 @@ extension Scene {
   /// With `fold`, layers inside are forgotten until something draws them, which keeps a component with hundreds of copies quick to change.
   func renew(_ h: Node, fold: Bool = false) throws {
     func box() -> CGRect { h.extent.applying(h.toPage) }
-    let was = box(); if !fold { tables[h.index] = nil }; let f = try layer(h.index); if !fold { tables[h.index] = nil }; if fold { if h.loaded { Leftovers.drop(h.children) }; h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append((h.top, was.union(box())))
+    let was = box(); if !fold { tables[h.index] = nil }; let f = try layer(h.index); if !fold { tables[h.index] = nil }; if fold { if h.loaded { Leftovers.drop(h.children) }; h.children = []; h.p = f.p; h.hasChildren = f.hasChildren; h.cachedExtent = nil; h.loader = f.loader } else { adopt(h, f) }; h.dirty(); renewed.append(Renewed(h.top, was.union(box())))
     if renewed.count > 4000 { fewer() }
   }
   /// The same for a copy that itself looks as before, and only has something in it that changed: its contents are built when somebody looks.
   func empty(_ h: Node, _ old: inout [[Node]]) {
     let area = h.extent.applying(h.toPage), i = h.index; if h.loaded { old.append(h.children) }
-    guard let main = component(of: h) else { return }; let count = inside(main).count; h.children = []; guard count > 0 else { renewed.append((h.top, area)); return }
+    guard let main = component(of: h) else { return }; let count = inside(main).count; h.children = []; guard count > 0 else { renewed.append(Renewed(h.top, area)); return }
     var made: Node?; h.hasChildren = true
     h.loader = (count, { [unowned self] k in if made == nil { made = try self.layer(i) }; guard let l = made?.loader, k < l.count else { throw FigError.truncated }; return try l.make(k) })
-    renewed.append((h.top, area)); if renewed.count > 4000 { fewer() }
+    renewed.append(Renewed(h.top, area)); if renewed.count > 4000 { fewer() }
   }
   /// With thousands of areas, the earlier ones become a few large ones. None may get lost, or old pictures would stay.
   private func fewer() {
-    var out: [(root: Node, rect: CGRect)] = []
+    var out: [Renewed] = []
     for part in stride(from: 0, to: 2000, by: 100) { let from = out.count
-      for r in renewed[part..<part + 100] where !r.rect.isNull { if out.count > from, out[out.count - 1].root === r.root { out[out.count - 1].rect = out[out.count - 1].rect.union(r.rect) } else { out.append(r) } } }
+      for r in renewed[part..<part + 100] where !r.rect.isNull && r.root != nil { if out.count > from, out[out.count - 1].root === r.root { out[out.count - 1].rect = out[out.count - 1].rect.union(r.rect) } else { out.append(r) } } }
     renewed.replaceSubrange(0..<2000, with: out)
   }
   private func adopt(_ o: Node, _ f: Node) {

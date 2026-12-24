@@ -86,10 +86,44 @@ func replaceTest(_ dir: URL) throws {
     t.check("property: the copy shows its own words", try words(own[0]) == "Keep me" && words(own[1]) == "Buy tag")
     try r.run("property", buy); t.check("property: the copy still does", try words(own[0]) == "Keep me" && words(own[1]) == "Sell tag" && words(tag) == "Sell tag"); t.check("property: its first words follow", try e.scene.defaultWords(tag) == "Sell tag")
     try r.run("property of one copy", .text("Keep", with: "Hold", matchCase: true, wholeWord: false)); t.check("property: only that copy", try words(own[0]) == "Hold me" && words(own[1]) == "Sell tag"); e.stop() }
+  try repeated(dir, t, many: false); try repeated(dir, t, many: true)
   e.stop(); for f in [u, out, u2] { try? fm.removeItem(at: f) }; print(t.ok, "passed,", t.bad, "failed"); if t.bad > 0 { exit(1) }
 }
 
-/// figtool file replacememory [text|colour|font] [noreopen] : the same on a real design, only in memory. Prints numbers, never words from the file.
+/// Replaces, takes it back, looks again and replaces again. Every time has to give the same as the first, and must leave no layers behind.
+private func threeTimes(_ r: Round, _ name: String, _ s: Swap, page: Int? = nil, rounds: Int = 3) throws {
+  let g = r.g, clean = g.scene.doc.edits, start = g.sync { g.scene.made }; var first: (edits: [Int: Data], print: String, layers: Int, refused: Int, loose: Int)?, ok = (found: true, same: true, back: true, redo: true), most = 0, trails: [[Int]]?, left: [Int] = []
+  for _ in 0..<rounds { try autoreleasepool {
+    let l = r.find(s, page: page).l; if let trails { ok.found = ok.found && trails == l.map(\.trail) } else { trails = l.map(\.trail) }
+    let (step, x) = try g.sync { try g.scene.swap(l, s) { _ in most = max(most, g.scene.made); return true } }, edits = g.scene.doc.edits, print = g.scene.fingerprint()
+    if let f = first { ok.same = ok.same && f.edits == edits && f.print == print && (f.layers, f.refused, f.loose) == (x.layers, x.refused.count, x.loose) } else { first = (edits, print, x.layers, x.refused.count, x.loose) }
+    let back = g.sync { g.scene.revert(step, g.archive) }; ok.back = ok.back && g.scene.doc.edits == clean
+    let redo = g.sync { g.scene.revert(back, g.archive) }; ok.redo = ok.redo && g.scene.doc.edits == edits && g.scene.fingerprint() == print
+    _ = g.sync { g.scene.revert(redo, g.archive) }; ok.back = ok.back && g.scene.doc.edits == clean }
+    left.append(g.sync { g.scene.made }) }
+  r.t.check("\(name), again: something was changed", first!.layers > 0); r.t.check("\(name), again: the same places are found", ok.found); r.t.check("\(name), again: the same records every time", ok.same)
+  r.t.check("\(name), again: undone every time", ok.back); r.t.check("\(name), again: done again every time", ok.redo); r.t.check("\(name), again: no layers stay behind", left.allSatisfy { $0 <= start + 1000 })
+  print("   \(name), \(rounds) times: \(first!.layers) changed, \(first!.refused) refused, layers in memory \(start) before, \(most) at most, \(left.map(String.init).joined(separator: ", ")) after each") }
+
+/// A component, copies with words of their own, and copies in copies. `many`: with so many layers that they can't all be in memory three times.
+private func repeated(_ dir: URL, _ t: Arranging.Tally, many: Bool) throws {
+  let u = dir.appendingPathComponent("Again.fig"); try Blank.write(to: u); defer { try? FileManager.default.removeItem(at: u) }
+  do { let g = try Engine(u), s = g.scene, p = try s.page(0); defer { g.stop() }
+    func words(_ x: String, _ n: Node, _ at: CGPoint) throws { var m = TextModel(); m.base.family = "Helvetica"; m.base.style = "Regular"; m.base.size = 16; m.autoSize = 1; m.replace(0..<0, with: x, style: 0); _ = try s.createText(m, in: n, at: at) }
+    func say(_ c: Node, _ x: String) throws { let n = c.children.first { $0.p.type == "TEXT" }!; _ = try s.changeText(n) { s in var m = try s.textModel(n); m.replace(0..<m.chars.count, with: x, style: m.ids.first ?? 0); try s.write(n, m) } }
+    let main = try s.create("SYMBOL", name: "Button", in: p, frame: CGRect(x: 0, y: 0, width: 300, height: 60)); try words("Buy now", main, CGPoint(x: 10, y: 10))
+    if many { for k in 0..<400 { _ = try s.create("ROUNDED_RECTANGLE", name: "Dot", in: main, frame: CGRect(x: k % 100 * 3, y: 40 + k / 100 * 3, width: 2, height: 2)) } }
+    let card = try s.create("SYMBOL", name: "Card", in: p, frame: CGRect(x: 0, y: 100, width: 400, height: 200)); try words("Buy a card", card, CGPoint(x: 10, y: 150)); let inner = try s.placeCopy(of: main.index, in: card, at: CGPoint(x: 20, y: 120)).1; try say(inner, "Buy inside")
+    for k in 0..<(many ? 400 : 3) { let c = try s.placeCopy(of: main.index, in: p, at: CGPoint(x: 600, y: 100 * k)).1; if k > 0 { try say(c, "Buy number \(k)") } }
+    for k in 0..<3 { let c = try s.placeCopy(of: card.index, in: p, at: CGPoint(x: 1200, y: 300 * k)).1; if k > 0 { try say(c, "Buy card \(k)") }; if k > 1 { try say(c.children.first { $0.p.type == "INSTANCE" }!, "Buy deep") } }
+    try s.export(from: g.archive, to: u) }
+  let e = try Engine(u), r = Round(e, t), kind = many ? "many layers" : "copies in copies"; defer { e.stop() }
+  // With this, the window has most of the layers there may be.
+  let window = try (0..<(many ? 2 : 1)).map { _ in try e.scene.page(0) }; if many { for p in window { var todo = [p]; while let n = todo.popLast() { todo += n.children } }; e.scene.shown = window[0] }; defer { withExtendedLifetime(window) {} }
+  try threeTimes(r, "\(kind): words", .text("Buy", with: "Sell", matchCase: true, wholeWord: false)); try threeTimes(r, "\(kind): fonts", .font("Helvetica", with: "Courier", linked: false))
+}
+
+/// figtool file replacememory [text|colour|font|again [words] [all] [whole]] [noreopen] : the same on a real design, only in memory. Prints numbers, never words from the file.
 func replaceMemory(_ u: URL, _ args: [String]) throws {
   setvbuf(stdout, nil, _IOLBF, 0); let t = Arranging.Tally(), e = try Engine(u), t0 = Date(), r = Round(e, t), clean = e.scene.doc.edits, again = !args.contains("noreopen"); print(String(format: "read for search in %.0f ms, %d records", Date().timeIntervalSince(t0) * 1000, e.scene.heads.count))
   r.every = max(1, e.scene.heads.count / 100_000)
@@ -102,5 +136,10 @@ func replaceMemory(_ u: URL, _ args: [String]) throws {
   if wants("linked") { try r.run("white with links", .color([1, 1, 1], with: [0.2, 0.4, 0.6], linked: true), reopen: again); r.clear(clean) }
   if wants("font") { let t1 = Date(), l = e.sync { SwapFinder(e.scene, r.search) }.families(only: nil); print(String(format: "%d families in %.0f ms", l.count, Date().timeIntervalSince(t1) * 1000))
     for (k, f) in l.prefix(3).enumerated() where f.name != "Helvetica" { try r.run("family \(k + 1)", .font(f.name, with: "Helvetica", linked: k == 0), reopen: again && k == 0); r.clear(clean) } }
+  // The page with the most text, or every page: `figtool file replacememory again [words] [all] [whole]`.
+  if args.contains("again") { let l = e.sync { SwapFinder(e.scene, r.search) }.families(only: nil), f = Swap.font(l.first { $0.name != "Helvetica" }!.name, with: "Helvetica", linked: true), page = Dictionary(grouping: r.find(f).l.filter { !$0.quiet }, by: \.page).max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }!.key
+    // Drawn once as the window does, or with `whole` read down to the last layer.
+    let p = try e.scene.page(page); e.scene.shown = p; if args.contains("whole") { var todo = [p]; while let n = todo.popLast() { todo += n.children } } else { let b = Painter.bounds(p); _ = Painter(e.scene, e.archive).render(p, b, scale: 1600 / max(b.width, b.height)) }
+    if args.contains("words") { try threeTimes(r, "words", .text("e", with: "a", matchCase: true, wholeWord: false), page: args.contains("all") ? nil : page) } else { try threeTimes(r, "font", f, page: args.contains("all") ? nil : page) } }
   e.stop(); print("ok", t.ok, "failed", t.bad); if t.bad > 0 { exit(1) }
 }

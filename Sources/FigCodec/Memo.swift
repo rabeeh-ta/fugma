@@ -8,7 +8,9 @@ final class Memo {
   var over: [(from: Data, l: [Change])] = [], drawn: [(from: Data, l: [Change])] = []
   /// Called now and then during long work. Throwing ends the work and takes it back.
   var pulse: (() throws -> Void)?
-  private init(_ s: Scene) { scene = s }
+  /// Long work builds layers beside the ones in the window. It may have as many as a page can, however many the window has.
+  let roof: Int
+  private init(_ s: Scene) { scene = s; roof = s.made + Scene.most }
   static func of(_ s: Scene) -> Memo? { guard let m = Thread.current.threadDictionary[name] as? Memo, m.scene === s else { return nil }; return m }
   static func during<T>(_ s: Scene, _ f: () throws -> T) rethrows -> T {
     let d = Thread.current.threadDictionary, was = d[name]; d[name] = Memo(s); defer { d[name] = was }; return try s.shelved(f) }
