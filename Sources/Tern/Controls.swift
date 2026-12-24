@@ -252,7 +252,7 @@ final class Field: Control, NSTextFieldDelegate {
   func controlTextDidChange(_ n: Notification) { typed?(input.stringValue) }
   private let input = Input(), tag2: NSTextField, unit: NSTextField; private var tail: NSLayoutConstraint!
   private var editing = false { didSet { needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
-  private var original = "", cancelled = false
+  private var original = "", cancelled = false, stepped = false
   var value: String { get { input.stringValue } set { if !editing { isMixed = false; input.stringValue = newValue } } }
   init(_ caption: String = "", icon: String? = nil, numeric: Bool = true, suffix: String = "", range: ClosedRange<Double> = -1e6...1e6, help: String) {
     self.caption = caption; self.icon = icon; self.numeric = numeric; self.suffix = suffix; self.range = range
@@ -276,7 +276,9 @@ final class Field: Control, NSTextFieldDelegate {
     if let n = icon { symbol(n, 12, pressed ? UI.accent : UI.dim)?.paint(in: NSRect(x: 7, y: 0, width: 16, height: bounds.height)) }
     if options != nil { if open || (hovering && isEnabled) { (open ? UI.raisedDown : UI.raisedHover).setFill(); NSBezierPath(roundedRect: arrow.insetBy(dx: 2, dy: 4), xRadius: 4, yRadius: 4).fill() }; symbol("chevron.down", 9, UI.dim)?.paint(in: arrow) }
   }
-  private var grip: NSRect { NSRect(x: 0, y: 0, width: numeric && leads ? 24 : 0, height: bounds.height) }
+  /// The whole label can be dragged, however long its word is.
+  private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0
+  private var grip: NSRect { NSRect(x: 0, y: 0, width: lead, height: bounds.height) }
   private var arrow: NSRect { NSRect(x: bounds.width - 22, y: 0, width: options == nil ? 0 : 20, height: bounds.height) }
   override func resetCursorRects() { if isEnabled, numeric { addCursorRect(grip, cursor: .resizeLeftRight) }; if options != nil { addCursorRect(arrow, cursor: .arrow) } }
   override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return bounds.contains(q) && (grip.contains(q) || arrow.contains(q)) ? self : super.hitTest(p) }
@@ -290,18 +292,25 @@ final class Field: Control, NSTextFieldDelegate {
     guard numeric, grip.contains(p), let start = Double(input.stringValue) else { window?.makeFirstResponder(input); return }
     window?.makeFirstResponder(nil); pressed = true; defer { pressed = false }
     let x0 = e.locationInWindow.x; var v = start, moved = false
-    while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-      let step: Double = n.modifierFlags.contains(.shift) ? Prefs.step : 1
+    while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
+      if n.type == .keyDown { if n.keyCode == 53 { input.stringValue = Self.text(start); if moved { scrubbing?(start) }; return }; continue }     // Escape puts it back
+      NSCursor.resizeLeftRight.set(); let step: Double = n.modifierFlags.contains(.shift) ? Prefs.step : 1
       let was = v; v = clamp(start + Double(((n.locationInWindow.x - x0) / 2).rounded()) * step); input.stringValue = Self.text(v); if v != was { moved = true; scrubbing?(v) }
       if n.type == .leftMouseUp { if v != start { scrubbed(v) } else if !moved { window?.makeFirstResponder(input) }; return } }
   }
   override func mouseUp(with e: NSEvent) { if open { super.mouseUp(with: e) } }
+  /// What people type or paste around a number: 1,440 or 24 px or 3 × 8.
+  private static func plain(_ s: String) -> String {
+    var t = s.lowercased().filter { !$0.isWhitespace }
+    if t.range(of: "^-?[1-9][0-9]{0,2}(,[0-9]{3})+(\\.[0-9]+)?$", options: .regularExpression) != nil { t = t.replacingOccurrences(of: ",", with: "") }
+    for (a, b) in [("px", ""), ("pt", ""), ("ms", ""), ("%", ""), ("°", ""), ("×", "*"), ("x", "*"), ("÷", "/"), ("−", "-"), (",", ".")] { t = t.replacingOccurrences(of: a, with: b) }
+    return t }
   /// + - * / and brackets, parsed here so stray input can never crash the app.
   static func evaluate(_ s: String) -> Double? {
-    let c = Array(s.replacingOccurrences(of: ",", with: ".").filter { !$0.isWhitespace && $0 != "%" }); var i = 0, depth = 0
+    let c = Array(plain(s)); var i = 0, depth = 0
     func atom() -> Double? {
       depth += 1; defer { depth -= 1 }; guard i < c.count, depth < 50 else { return nil }
-      if c[i] == "-" { i += 1; return atom().map { -$0 } }
+      if c[i] == "-" { i += 1; return atom().map { -$0 } }; if c[i] == "+" { i += 1; return atom() }
       if c[i] == "(" { i += 1; guard let v = sum(), i < c.count, c[i] == ")" else { return nil }; i += 1; return v }
       let s = i; while i < c.count, c[i].isNumber || c[i] == "." { i += 1 }; return Double(String(c[s..<i]))
     }
@@ -310,13 +319,15 @@ final class Field: Control, NSTextFieldDelegate {
     guard let v = sum(), i == c.count, v.isFinite else { return nil }; return v
   }
   func controlTextDidBeginEditing(_ n: Notification) { begin() }
-  private func begin() { if !editing { original = input.stringValue; editing = true; cancelled = false } }
+  private func begin() { if !editing { original = input.stringValue; editing = true; cancelled = false; stepped = false } }
   func controlTextDidEndEditing(_ n: Notification) {
-    let was = editing; editing = false; guard was, !cancelled else { if was { let t = input.stringValue != original; input.stringValue = original; if t { typed?(original) } }; return }
+    let was = editing, sent = Double(original); editing = false; var kept = false
+    defer { if stepped, !kept, let o = sent { scrubbing?(o) }; stepped = false }     // nothing changed after all, so the design goes back
+    guard was, !cancelled else { if was { let t = input.stringValue != original; input.stringValue = original; if t { typed?(original) } }; return }
     guard input.stringValue != original else { return }
     if numeric { guard let v = Self.evaluate(input.stringValue) else { input.stringValue = original; if !isMixed { NSSound.beep() }; return }
       input.stringValue = Self.text(clamp(v)) }
-    if input.stringValue != original { isMixed = false; commit(input.stringValue) }
+    if input.stringValue != original { isMixed = false; kept = true; commit(input.stringValue) }
   }
   private func leave() { let w = window; w?.makeFirstResponder(nil); if let c = Self.returnFocus, c.window === w { w?.makeFirstResponder(c) } }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
@@ -326,7 +337,9 @@ final class Field: Control, NSTextFieldDelegate {
     if options != nil, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 125, e.modifierFlags.contains(.option) { show(); return true }
     guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), let v = Self.evaluate(t.string) else { return false }
     begin(); let up = s == #selector(moveUp(_:)) || s == #selector(moveUpAndModifySelection(_:)), big = s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:))
-    t.string = Self.text(clamp(v + (up ? 1 : -1) * (big ? Prefs.step : 1))); t.selectAll(nil); return true
+    let to = clamp(v + (up ? 1 : -1) * (big ? Prefs.step : 1)); t.string = Self.text(to); t.selectAll(nil)
+    if let f = scrubbing, Double(original) != nil { stepped = true; f(to) }     // the design follows; it is recorded once, when the field is left
+    return true
   }
 }
 
