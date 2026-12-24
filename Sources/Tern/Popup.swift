@@ -43,12 +43,16 @@ final class Popup: NSPanel {
     var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48; let q = r.intersection(screen); return q.isEmpty ? r : q
   }
   func inside(_ o: NSPoint) -> NSPoint { let r = room; return NSPoint(x: max(r.minX, min(o.x, r.maxX - frame.width)), y: min(r.maxY - frame.height, max(o.y, r.minY))) }
-  private func place(_ size: NSSize, _ side: Side) {
-    let r = room; var o: NSPoint
+  private func place(_ whole: NSSize, _ side: Side) {
+    let r = room; var o: NSPoint, size = whole; let menu = contentView?.subviews.first as? MenuList
     switch side {
-    case .below: o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < r.minY, anchor.maxY + 4 + size.height <= r.maxY { o.y = anchor.maxY + 4 }
+    case .below:
+      // A list too long for either side takes the roomier one and scrolls, so it never covers its control or leaves the window.
+      let under = anchor.minY - 4 - r.minY, over = r.maxY - anchor.maxY - 4
+      if let menu, size.height > max(under, over) { size.height = menu.cut(max(under, over, 120)) }
+      o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < r.minY, anchor.maxY + 4 + size.height <= r.maxY { o.y = anchor.maxY + 4 }
     case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 } }
-    setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true)
+    setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true); if size != whole { menu?.showHot() }
   }
   override func close() {
     guard Popup.current === self else { super.close(); return }
@@ -110,7 +114,7 @@ final class MenuList: NSView, NSTextFieldDelegate {
   init(_ entries: [MenuEntry], search: Bool = false, minWidth: CGFloat = 160, maxHeight: CGFloat = 420) {
     all = entries; input = search ? NSTextField() : nil; super.init(frame: .zero)
     rows.entries = entries; rows.hot = entries.firstIndex { $0.checked && $0.usable }
-    let top: CGFloat = search ? 41 : 0, w = min(max(minWidth, rows.wanted), 340), h = min(maxHeight, top + rows.total)
+    let w = min(max(minWidth, rows.wanted), 340), h = cut(maxHeight)
     frame = NSRect(x: 0, y: 0, width: w, height: h)
     scroll.frame = NSRect(x: 1, y: top, width: w - 2, height: h - top - 1); scroll.autoresizingMask = [.width, .height]; scroll.drawsBackground = false; scroll.hasVerticalScroller = h < top + rows.total; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
     rows.frame = NSRect(x: 0, y: 0, width: w - 2, height: rows.total); rows.autoresizingMask = [.width]; scroll.documentView = rows; addSubview(scroll)
@@ -122,6 +126,10 @@ final class MenuList: NSView, NSTextFieldDelegate {
     showHot()
   }
   required init?(coder: NSCoder) { nil }
+  private var top: CGFloat { input == nil ? 0 : 41 }
+  /// The height for so much room. A longer list ends halfway through a row, which shows that it goes on.
+  func cut(_ most: CGFloat) -> CGFloat { top + rows.total <= most ? top + rows.total : top + rows.half(most - top) }
+  override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); if s.height < top + rows.total { scroll.hasVerticalScroller = true } }
   func showHot() { if let h = rows.hot { rows.scrollToVisible(rows.rect(h).insetBy(dx: 0, dy: -6)) } }
   override func draw(_ r: NSRect) {
     guard input != nil else { return }
@@ -170,6 +178,7 @@ final class MenuRows: NSView {
   }
   private var lead: CGFloat { 14 + (marked ? 18 : 0) + (iconed ? 22 : 0) }
   func rect(_ i: Int) -> NSRect { NSRect(x: 5, y: tops[i], width: bounds.width - 10, height: entries[i].height) }
+  func half(_ h: CGFloat) -> CGFloat { entries.indices.last { entries[$0].kind == .item && tops[$0] + 13 <= h }.map { tops[$0] + 13 } ?? h }
   func row(at p: NSPoint) -> Int? { guard p.x >= 0, p.x <= bounds.width else { return nil }; return entries.indices.first { p.y >= tops[$0] && p.y < tops[$0] + entries[$0].height && entries[$0].usable } }
   override func draw(_ r: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail
