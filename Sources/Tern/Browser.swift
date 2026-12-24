@@ -6,16 +6,17 @@ final class Shell: NSView {
   var drop: ([URL]) -> Void = { _ in }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { s.designs.isEmpty ? [] : .copy }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool { let l = s.designs; drop(l); return !l.isEmpty }
-  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!, gear: Button!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
-  init(home run: @escaping () -> Void, settings: @escaping () -> Void) {
+  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: Button!, gear: Button!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
+  init(home run: @escaping () -> Void, settings: @escaping () -> Void, renew: @escaping () -> Void) {
     super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = Button("", icon: "square.grid.2x2", .ghost, help: "All designs", run: run); gear = Button("", icon: "gearshape", .ghost, help: "Settings (⌘,)", run: settings)
+    update = Button("Update", .primary, size: .compact, help: "Get the new version", run: renew); update.isHidden = true; ends = NSStackView(views: [update, gear]); ends.spacing = 10
     for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-    for v in [home, tabs, gear] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
+    for v in [home, tabs, ends] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
     tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .init(400);     // weaker than the window's own size, so many tabs shrink instead of making the window wider
      lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 84)
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), tall,
       content.topAnchor.constraint(equalTo: bar.bottomAnchor), content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
-      lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.centerYAnchor.constraint(equalTo: bar.centerYAnchor), wide, gear.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), gear.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: gear.leadingAnchor, constant: -12)])
+      lead, home.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor, constant: 8), tabs.centerYAnchor.constraint(equalTo: bar.centerYAnchor), wide, ends.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), ends.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: ends.leadingAnchor, constant: -12)])
   }
   required init?(coder: NSCoder) { nil }
   func show(_ v: NSView) { guard v.superview !== content else { return }; content.subviews.forEach { $0.removeFromSuperview() }; v.frame = content.bounds; v.autoresizingMask = [.width, .height]; v.translatesAutoresizingMaskIntoConstraints = true; content.addSubview(v) }
@@ -29,7 +30,7 @@ final class Shell: NSView {
 final class Browser: NSObject {
   unowned let editor: Editor
   private(set) var sessions: [Session] = [], session: Session?
-  private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, settings: { [weak self] in self?.openSettings() })
+  private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, settings: { [weak self] in self?.openSettings() }, renew: { [weak self] in self?.editor.updates.press() })
   private var closed: [URL] = [], sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
   let library = LibraryView(), mode = Segmented([.init("Layers"), .init("Components"), .init("Styles")], index: 0, help: "What the panel lists"); private var layerViews: [NSView] = []
   weak var player: Player?
@@ -76,8 +77,9 @@ final class Browser: NSObject {
   func restore(_ l: [URL], _ at: Int) {
     let there = l.enumerated().filter { FileManager.default.fileExists(atPath: $0.element.path) }; guard sessions.isEmpty, !there.isEmpty else { return }
     sessions = there.map { Session($0.element) }; if let i = there.firstIndex(where: { $0.offset == at }) { activate(i) } else { showTabs() } }
-  @objc func openSettings() {
-    guard showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { Popup.current?.close(); return }
+  @objc func openSettings() { settingsSheet() }
+  func settingsSheet(updating: Bool = false) {
+    guard showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { if updating { return }; Popup.current?.close(); return }
     let s = SettingsSheet(editor), g = shell.gear!; g.pressed = true; Popup.show(TitledPanel("Settings", s), from: NSRect(x: g.bounds.maxX - s.frame.width, y: 0, width: s.frame.width, height: g.bounds.height), in: g, focus: s) { [weak g] in g?.pressed = false } }
 
   func open(_ u: URL) {

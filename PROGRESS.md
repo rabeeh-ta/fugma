@@ -1,5 +1,8 @@
 # Fugma progress
 
+## Version 0.3
+Hold the scroll wheel to move the board. The app looks for updates once a day (or on request), checks the download and its key, and replaces itself on restart (`Updates.swift`). Every build is signed with one key, made once by `release/make-key.sh`; the private copy stays outside the project. A release needs the tag `vX.Y`, the file `Fugma.dmg`, and the same version in `build-app.sh`.
+
 ## Now: 24 December, version 0.2
 No new features until this version is out. Everything a designer needs for the files Fugma was made for is in, and was tried by hand: `HANDTEST.md` has the list, with what was also opened in Figma.
 

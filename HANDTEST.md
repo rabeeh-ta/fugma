@@ -45,3 +45,10 @@ A feature is done only when it was used with the mouse and keyboard in the real 
 **Last run, all in one (24 Dec):** a small app of two screens designed from an empty file by hand, with five variables in light and dark, a component and its copy, auto layout and links both ways. Saved as Habits, played, opened in Figma: same look, all variables, links work there too. Opened again in Fugma: the same.
 
 **Found and fixed along the way:** an empty page kept the rulers and colour of the page before; rulers were gone after closing a comparison; a divider opened like a page; a new page had another colour; layers that stay in place lost that in Figma unless they were in front; a copy's property showed the component's words instead of its own; Tab stayed in the same field after a change; a copy's own link lost against its component's; ⇧A, ⌘B, ⌘I and ⌘U on a selected layer did nothing; a double-click on a name in the layer list didn't rename; a copied screen landed on top of the original; a copy kept its old width after taking changes back; several texts together had no text settings; a new page had another grey than the first; adding a divider opened it.
+
+## Version 0.3, by hand on 24 December
+- [x] Holding the scroll wheel moves the board as far as the mouse, and leaves the selection alone (a real middle-button drag).
+- [x] A newer version shows an Update button by itself. A damaged download and one signed with another key are refused, and nothing changes.
+- [x] Updating with unsaved changes asks first. Keep for Next Time, Cancel then Restart, and Save all keep the change, and the design opens again.
+- [x] Settings: Check now says when this version is the latest.
+- [ ] Updating from a real GitHub release (0.2 can't: it has no updater, so 0.3 to 0.4 will be the first).

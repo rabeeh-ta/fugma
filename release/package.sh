@@ -4,6 +4,8 @@ set -eu
 cd "${0:A:h}/.."
 app="${1:-build/Fugma.app}"
 codesign --verify --strict "$app"
+# Never hand out a build without the one key: installed copies would refuse it as an update.
+codesign -d -r- "$app" 2>/dev/null | grep -q "certificate leaf" || { print -u2 "$app isn't signed with the Fugma key. See release/make-key.sh."; exit 1 }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 swift release/window.swift "$work"

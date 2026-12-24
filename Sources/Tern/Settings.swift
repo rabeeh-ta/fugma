@@ -43,8 +43,16 @@ final class SettingsSheet: NSView {
         NSWorkspace.shared.setDefaultApplication(at: mine, toOpen: type) { err in DispatchQueue.main.async { if err == nil { b.title = "Done"; b.isEnabled = false } else if let v = e?.window.contentView { Popup.current?.close(); Toast.show("macOS didn’t allow that. In Finder, choose Get Info on a .fig file and set Open with.", .problem, in: v) } } } }
       row("Double-clicked .fig files", b) }
     row("Shortcuts", Button("Show all", .secondary, help: "Every shortcut (?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
-    let v = NSTextField(labelWithString: "\(appName) \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")"); v.font = UI.font(11); v.textColor = UI.dim; v.sizeToFit(); v.frame.origin = NSPoint(x: 16, y: y + 4); addSubview(v)
-    frame.size.height = y + 30
+    rule()
+    let auto = Segmented([.init("Every day"), .init("Only when I ask")], index: Updates.automatic ? 0 : 1, help: "How often \(appName) looks for a newer version"); auto.pick = { Updates.automatic = $0 == 0 }
+    row("Look for updates", auto)
+    let u = e.updates, ask = Button("Check now", .secondary, help: "Look for a newer version") { [weak u] in u?.press() }, v = NSTextField(labelWithString: ""); v.font = UI.font(11); v.textColor = UI.dim; v.lineBreakMode = .byTruncatingTail
+    addSubview(v); addSubview(ask); let top = y
+    let show = { [weak u, weak v, weak ask] in guard let u, let v, let ask else { return }; let b = u.button
+      v.stringValue = u.line; ask.title = b?.title ?? "Check now"; ask.toolTip = b?.help ?? "Look for a newer version"; ask.isEnabled = b?.on ?? (u.state != .looking)
+      let w = ask.intrinsicContentSize.width; ask.frame = NSRect(x: Self.wide - 16 - w, y: top, width: w, height: 28); v.sizeToFit(); v.frame = NSRect(x: 16, y: top + (28 - v.frame.height) / 2, width: Self.wide - 48 - w, height: v.frame.height) }
+    show(); u.changed = show
+    frame.size.height = y + 42
   }
   required init?(coder: NSCoder) { nil }
   private func rule() { lines.append(y + 2); y += 14 }

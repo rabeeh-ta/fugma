@@ -316,8 +316,14 @@ final class Canvas: NSView {
     if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
     arranger.down(e, p, on: title)
   }
+  private func pan(_ e: NSEvent) { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved() }
+  // Holding the scroll wheel moves the view, whatever tool is chosen. Selection and typing stay as they are.
+  private var wheeling = false
+  override func otherMouseDown(with e: NSEvent) { guard e.buttonNumber == 2, !panning, !wheeling else { super.otherMouseDown(with: e); return }; wheeling = true; hover(nil); NSCursor.closedHand.push() }
+  override func otherMouseDragged(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseDragged(with: e); return }; NSCursor.closedHand.set(); pan(e) }
+  override func otherMouseUp(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseUp(with: e); return }; wheeling = false; NSCursor.pop(); window?.invalidateCursorRects(for: self) }
   override func mouseDragged(with e: NSEvent) {
-    if panning { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved(); return }
+    if panning { pan(e); return }
     if let w = drawing {
       let p = arranger.corner(pagePoint(e), free: e.modifierFlags.contains(.control) || e.modifierFlags.contains(.shift))
       if ruling { rule = (w.start, e.modifierFlags.contains(.shift) ? Editor.straight(w.start, p) : p); drawSelection(); return }

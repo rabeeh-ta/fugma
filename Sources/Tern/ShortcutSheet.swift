@@ -3,7 +3,7 @@ import AppKit
 /// Every shortcut on one sheet.
 final class ShortcutSheet: NSView {
   static let groups: [(String, [(String, String)])] = [
-    ("Look around", [("Move the view", "Space drag"), ("Zoom", "Pinch  ⌘ scroll"), ("In, out, actual size", "⌘+  ⌘−  ⌘0"), ("Outlines only", "⇧O"), ("Whole page", "⇧1"), ("Selected layer", "⇧2"), ("Next, previous screen", "N  ⇧N"), ("Next, previous page", "Pg↓  Pg↑")]),
+    ("Look around", [("Move the view", "Space drag"), ("Also move the view", "Hold scroll wheel"), ("Zoom", "Pinch  ⌘ scroll"), ("In, out, actual size", "⌘+  ⌘−  ⌘0"), ("Outlines only", "⇧O"), ("Whole page", "⇧1"), ("Selected layer", "⇧2"), ("Next, previous screen", "N  ⇧N"), ("Next, previous page", "Pg↓  Pg↑")]),
     ("Find and show", [("Find an action", "⌘K  ⌘/"), ("Search the whole file", "⌘F"), ("Find and replace", "⌥⌘F"), ("Go to page or screen", "⌘P"), ("Hide or show panels", "⌘\\"), ("Play the prototype", "⇧Space"), ("Show full screen", "⌥⌘↩"), ("Switch mode, variables", "M  ⇧M"), ("Inspect or edit", "⌥⌘I"), ("Grids, rulers, notes", "⌃G  ⇧R  ⌃N"), ("Next control", "⌥⇥"), ("This sheet", "?")]),
     ("Files", [("New design", "⌘N"), ("Open", "⌘O"), ("Save", "⌘S"), ("Next, previous tab", "⌃⇥  ⌃⇧⇥"), ("Tab 1 to 8, last tab", "⌘1 – ⌘8  ⌘9"), ("Close tab", "⌘W"), ("Reopen closed tab", "⇧⌘T"), ("Export .fig", "⇧⌘E"), ("Export layers", "⇧⌘S"), ("Minimise", "⌘M"), ("Settings", "⌘,")]),
     ("Select", [("Layer inside a frame", "Double-click"), ("Any layer", "⌘ click"), ("Add or remove", "⇧ click"), ("Everything beside it", "⌘A"), ("Into, out of", "↩  ⇧↩"), ("Next, previous layer", "⇥  ⇧⇥"), ("Distances", "Hold ⌥"), ("Nothing", "Esc")]),
