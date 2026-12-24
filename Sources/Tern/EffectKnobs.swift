@@ -35,7 +35,7 @@ enum EffectKnobs {
       if x.noise == 2 { out.append(colour(x.second, "Second colour") { .set(i, .second($0)) }) }
       return out + [size]
     default:
-      let light = Group.pair(number("L", x.angle, -180...180, "Where the light comes from. 0 is above", "°") { .set(i, .angle($0)) }, part("I", x.light, "Strength of the light") { .light($0) })
+      let light = Group.pair(number("L", x.angle, -180...180, "Where the light comes from. 0 is the right, 90 is above", "°") { .set(i, .angle($0)) }, part("I", x.light, "Strength of the light") { .light($0) })
       let edge = Group.pair(number("D", x.depth, 0...1000, "Depth: how wide the edge of the glass is", "") { .set(i, .depth($0)) }, part("R", x.bend, "Refraction: how much the edge bends what is behind") { .bend($0) })
       let rest = Group.pair(part("C", x.parting, "Dispersion: how far colours part at the edge") { .parting($0) }, number("F", e.radius, 0...1000, "Frost: blur of what is behind", "") { .radius(i, $0) })
       return [light, edge, rest] }

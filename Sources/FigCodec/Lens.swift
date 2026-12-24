@@ -6,10 +6,11 @@ import CoreGraphics
 ///  - the edge of glass is `depth` wide; things behind shift inwards by 1.15 times `depth` times `bend` at the very edge, and by less further in, with the power 3.3.
 ///    Red shifts a tenth more and blue a tenth less when `parting` is 1. Frost blurs a little less than an even blur of that size, and clear glass still softens by half a unit.
 ///    All of these were fitted to pictures of the format's own app;
-///  - light lies as a thin line on the edge that faces it, and weaker on the opposite edge;
+///  - light lies as a line about one unit wide on the edge that faces it, and half as strong on the opposite edge. At 0 degrees it comes from the right, at 45 from the top right.
+///    Read from the same pictures, but only roughly;
 ///  - texture moves every point along the diagonal, by the height of the noise pattern times the radius. How far was measured too.
 struct Lens {
-  static let line: CGFloat = 1, opposite: CGFloat = 1, most: CGFloat = 1.15, parts: CGFloat = 0.1
+  static let line: CGFloat = 1.25, opposite: CGFloat = 0.5, most: CGFloat = 1.15, parts: CGFloat = 0.1
   /// How strongly the edge bends, from the middle of the glass outwards.
   static let curve: [Float] = (0...512).map { pow(Float($0) / 512, 3.3) }
   static func frost(_ r: CGFloat) -> CGFloat { hypot(r * 0.42, 0.5) }
@@ -22,14 +23,17 @@ struct Lens {
 /// How far pixels are from an outline, and which way is in.
 private struct Rim {
   var w = 0, h = 0, v: [SIMD3<Float>] = []
-  private struct Side { let a: SIMD2<Float>, d: SIMD2<Float>, l: Float, n: SIMD2<Float> }
+  private struct Side { let a: SIMD2<Float>, d: SIMD2<Float>, l: Float, n: SIMD2<Float>; var from: SIMD2<Float>, to: SIMD2<Float> }
   /// nil when no part of the outline is within `width` of `r`. `back` turns device pixels into the layer's units.
   init?(_ s: CGPath, _ rule: CGPathFillRule, _ width: CGFloat, _ r: CGRect, _ back: CGAffineTransform) {
     let near = r.applying(back).insetBy(dx: -width - 1, dy: -width - 1); var sides: [Side] = []
-    for run in Way.flat(s) { guard run.count > 1 else { continue }
+    func unit(_ v: SIMD2<Float>) -> SIMD2<Float> { v / max((v * v).sum().squareRoot(), 1e-9) }
+    // A round outline comes as many short sides. Where two meet almost straight, the way in turns evenly from one to the next.
+    func join(_ i: Int, _ j: Int) { let a = sides[i], b = sides[j], g = a.a + a.d * a.l - b.a; if (g * g).sum() < 1e-6, (a.n * b.n).sum() > 0.85 { let m = unit(a.n + b.n); sides[i].to = m; sides[j].from = m } }
+    for run in Way.flat(s) { guard run.count > 1 else { continue }; let first = sides.count; defer { if sides.count > first + 1 { join(sides.count - 1, first) } }
       for (p, q) in zip(run, run.dropFirst()) where near.intersects(CGRect(x: min(p.x, q.x), y: min(p.y, q.y), width: max(abs(p.x - q.x), 1e-6), height: max(abs(p.y - q.y), 1e-6))) {
         let l = hypot(q.x - p.x, q.y - p.y); guard l > 1e-6 else { continue }; let n = CGPoint(x: -(q.y - p.y) / l, y: (q.x - p.x) / l), m = Curve.mix(p, q, 0.5), e = min(0.05, l / 4), inside = s.contains(CGPoint(x: m.x + n.x * e, y: m.y + n.y * e), using: rule), k: CGFloat = inside ? 1 : -1
-        sides.append(Side(a: SIMD2(Float(p.x), Float(p.y)), d: SIMD2(Float((q.x - p.x) / l), Float((q.y - p.y) / l)), l: Float(l), n: SIMD2(Float(n.x * k), Float(n.y * k)))) } }
+        sides.append(Side(a: SIMD2(Float(p.x), Float(p.y)), d: SIMD2(Float((q.x - p.x) / l), Float((q.y - p.y) / l)), l: Float(l), n: SIMD2(Float(n.x * k), Float(n.y * k)), from: SIMD2(Float(n.x * k), Float(n.y * k)), to: SIMD2(Float(n.x * k), Float(n.y * k)))); if sides.count > first + 1 { join(sides.count - 2, sides.count - 1) } } }
     guard !sides.isEmpty else { return nil }
     w = Int(r.width); h = Int(r.height); v = Array(repeating: SIMD3(.infinity, 0, 0), count: w * h); let most = Float(width), block = 16, grow = Float(max(hypot(back.a, back.b), hypot(back.c, back.d))), half = Float(block) * 0.7072 * grow; var any = false
     func spot(_ x: CGFloat, _ y: CGFloat) -> SIMD2<Float> { let q = CGPoint(x: r.minX + x, y: r.maxY - y).applying(back); return SIMD2(Float(q.x), Float(q.y)) }
@@ -38,7 +42,7 @@ private struct Rim {
     for by in stride(from: 0, to: h, by: block) { for bx in stride(from: 0, to: w, by: block) {
       let mid = spot(CGFloat(bx + block / 2), CGFloat(by + block / 2)), d = sides.map { gap($0, mid).0.squareRoot() }, least = d.min()!; if least - half > most { continue }; let few = zip(sides, d).filter { $0.1 <= least + 2 * half }.map(\.0); any = true
       for y in by..<min(by + block, h) { for x in bx..<min(bx + block, w) { let p = spot(CGFloat(x) + 0.5, CGFloat(y) + 0.5); var best = Float.infinity, way = SIMD2<Float>(0, 0)
-        for s in few { let (d, g, t) = gap(s, p); if d < best { best = d; way = t > 0 && t < s.l || d < 0.01 ? s.n : (g * s.n).sum() < 0 ? -g / d.squareRoot() : g / d.squareRoot() } }
+        for s in few { let (d, g, t) = gap(s, p); if d < best { best = d; way = t > 0 && t < s.l || d < 0.01 ? unit(s.from + (s.to - s.from) * (t / s.l)) : (g * s.n).sum() < 0 ? -g / d.squareRoot() : g / d.squareRoot() } }
         best = best.squareRoot(); if best <= most { v[y * w + x] = SIMD3(best, way.x, way.y) } } } } }
     if !any { return nil }
   }
@@ -67,9 +71,9 @@ extension Painter {
   func shine(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
     let x = e.extra ?? EffectExtra(), wide = Lens.line; guard x.light > 0.001, wide * px > 0.3, let s = shape(n) else { return }
     let r = visible(c, s.boundingBox), m = c.ctm; guard !r.isNull, r.width >= 1, r.height >= 1, let rim = Rim(s, rule(n), wide, r, m.inverted()), let to = surface(r), let b = to.data else { return }
-    let t = x.angle * .pi / 180, lx = Float(sin(t)), ly = Float(-cos(t)), most = Float(min(max(x.light, 0), 1)) * 255, w = Int(r.width), wideF = Float(wide)
+    let t = x.angle * .pi / 180, lx = Float(cos(t)), ly = Float(-sin(t)), most = Float(min(max(x.light, 0), 1)) * 1.4, w = Int(r.width), wideF = Float(wide)
     for y in 0..<Int(r.height) { let row = (b + y * to.bytesPerRow).assumingMemoryBound(to: UInt32.self); for i in 0..<w { let v = rim.at(i, y); guard v.x < wideF else { continue }
-      let to = -(v.y * lx + v.z * ly), lit = to > 0 ? to * to : to * to * Float(Lens.opposite), a = UInt32(max(min(lit * (1 - v.x / wideF) * most, 255), 0)); row[i] = a << 24 | a << 16 | a << 8 | a } }
+      let to = -(v.y * lx + v.z * ly), lit = to > 0 ? to : -to * Float(Lens.opposite), a = UInt32(max(min(lit * most, 1), 0) * min((wideF - v.x) * 2, 1) * 255); row[i] = a << 24 | a << 16 | a << 8 | a } }
     guard let im = to.makeImage() else { return }; c.saveGState(); defer { c.restoreGState() }; let open = plain; defer { plain = open }; plain = nil; c.addPath(s); c.clip(using: rule(n)); onDevice(c) { c.draw(im, in: r) }
   }
 
@@ -83,17 +87,17 @@ extension Painter {
     guard let from = surface(q) else { return false }; from.saveGState(); from.concatenate(c.ctm); directly(from) { body(from) }; from.restoreGState(); if job.cancelled { return true }
     var im: CGImage?, at = r
     // Grains finer than the screen leave a soft edge.
-    if fine { Self.blur(from, far * 0.2); im = from.makeImage(); at = q } else {
+    if fine, x.clip { im = from.makeImage(); at = q } else if fine { Self.blur(from, far * 0.2); im = from.makeImage(); at = q } else {
       guard let to = surface(r), let a = from.data, let b = to.data else { return false }; let back = c.ctm.inverted(), m = c.ctm, w = to.width, h = to.height, fw = from.width, fh = from.height
       let z = n.p.size ?? .zero, reach = Double(e.radius), mx = Double(m.a + m.c) * reach, my = Double(m.b + m.d) * reach, sx = Double(back.a / gx), sy = Double(back.b / gy), out = Int(edge)
       Grain.field { f in for y in 0..<h { let row = (b + y * to.bytesPerRow).assumingMemoryBound(to: UInt32.self), p = CGPoint(x: r.minX + 0.5, y: r.maxY - CGFloat(y) - 0.5).applying(back), px = Double((p.x - z.width / 2) / gx), py = Double((p.y - z.height / 2) / gy)
         for i in 0..<w { let k = Double(Grain.at(f, px + sx * Double(i), py + sy * Double(i))), u = i + out + Int((mx * k).rounded()), v = y + out - Int((my * k).rounded())
           if u >= 0, v >= 0, u < fw, v < fh { row[i] = (a + v * from.bytesPerRow).assumingMemoryBound(to: UInt32.self)[u] }
-          // Kept inside its shape, a layer has no holes at the edge: what would come from outside stays as it is.
-          if x.clip { let own = (a + (y + out) * from.bytesPerRow).assumingMemoryBound(to: UInt32.self)[i + out]; if own >> 24 > row[i] >> 24 { row[i] = own } } } } }
+          // Kept inside its shape, a layer has the edge it always had: only points that are painted as much as before change.
+          if x.clip { let own = (a + (y + out) * from.bytesPerRow).assumingMemoryBound(to: UInt32.self)[i + out]; if own >> 24 != row[i] >> 24 { row[i] = own } } } } }
       im = to.makeImage() }
     guard let im else { return false }; c.saveGState(); defer { c.restoreGState() }; let open = plain; defer { plain = open }; plain = nil
-    if x.clip, let s = shape(n) { c.addPath(s); c.clip(using: rule(n)) }; onDevice(c) { c.draw(im, in: at) }; return true
+    onDevice(c) { c.draw(im, in: at) }; return true
   }
 
   // MARK: Blurs that grow
