@@ -179,6 +179,8 @@ extension Scene {
 
   /// Where a record is on its page, from the records alone, so it works for pages nobody has opened. nil when it can't be seen.
   /// `seen` is what the frames around it let through.
+  /// The same for what else is marked on a page.
+  func spotOnPage(_ i: Int) -> (page: Int, toPage: CGAffineTransform, size: CGSize, seen: CGRect)? { place(i) }
   private func place(_ i: Int) -> (page: Int, toPage: CGAffineTransform, size: CGSize, seen: CGRect)? {
     guard let (chain, page) = climb(i), let own = try? load(i), own.visible != false else { return nil }
     var t = own.transform ?? .identity, seen = CGRect.infinite

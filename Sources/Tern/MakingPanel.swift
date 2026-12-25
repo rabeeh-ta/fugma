@@ -95,7 +95,7 @@ extension Editor {
       case .text(let s): v = line(s, help: "What instances say unless they say otherwise") { store(.text($0)) }
       case .component(let i): v = chooser(i, "What instances show unless they say otherwise", g) { store(.component($0)) }
       case nil: v = label(p.kind == .slot ? "Slot" : "Missing", 12) }
-      let r = row([v is Toggle || v is NSTextField ? name : wide(name, 92), v] + [rowMenu(p.name, first: p.id == props.first?.id, last: p.id == props.last?.id, up: step { try $0.moveProperty(n, p.id, by: -1) }, down: step { try $0.moveProperty(n, p.id, by: 1) }, gone: step { try $0.deleteProperty(n, p.id) })]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
+      let r = row([v is Toggle || v is NSTextField ? name : wide(name, 92), v] + (p.kind == .slot ? [slotOpener(n, p)] : []) + [rowMenu(p.name, first: p.id == props.first?.id, last: p.id == props.last?.id, up: step { try $0.moveProperty(n, p.id, by: -1) }, down: step { try $0.moveProperty(n, p.id, by: 1) }, gone: step { try $0.deleteProperty(n, p.id) })]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
     if out.isEmpty { let t = label("Properties let each instance show other words, hide a part or swap one.", 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.setContentCompressionResistancePriority(.init(1), for: .horizontal); out.append(t) }
     out.append(Button("Add variant", icon: "plus", .secondary, help: "Another version of this component") { [weak self] in self?.addVariant() })
     var plus: Button!; plus = Button("", icon: "plus", .ghost, help: "Add a property") { [weak self] in guard let self else { return }

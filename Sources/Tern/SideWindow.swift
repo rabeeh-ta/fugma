@@ -12,6 +12,8 @@ struct Aside {
   /// A button before the one that closes it, such as a plus.
   var more: (() -> Button)?
   var closed: () -> Void = {}
+  /// Wider than usual, and at the right of this panel. It doesn't belong to a layer then, so it stays when others are selected.
+  var wide = SideWindow.wide; weak var beside: NSView?; var stays: Bool { beside != nil }
   init(_ key: String, _ title: String, from: NSView?, tabs: [(name: String, rows: () -> [NSView])]) { self.key = key; self.title = title; self.from = from; self.tabs = tabs }
   init(_ key: String, _ title: String, from: NSView?, rows: @escaping () -> [NSView]) { self.init(key, title, from: from, tabs: [(title, rows)]) }
 }
@@ -36,9 +38,9 @@ final class SideWindow: NSPanel {
   static func open(_ a: Aside, _ e: Editor) {
     guard let w = a.from?.window else { return }; current?.close(); Popup.closeAll(); PaintWindow.current?.close(); Tooltip.hide(); let s = SideWindow(a, e, w); current = s; s.show() }
   private init(_ a: Aside, _ e: Editor, _ w: NSWindow) {
-    aside = a; editor = e; host = w; engine = e.engine.map(ObjectIdentifier.init); page = SidePage(); super.init(contentRect: NSRect(x: 0, y: 0, width: Self.wide, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    aside = a; editor = e; host = w; engine = e.engine.map(ObjectIdentifier.init); page = SidePage(a.wide); super.init(contentRect: NSRect(x: 0, y: 0, width: a.wide, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = true
-    let s = Surface(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 100)); page.frame = s.bounds; page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = s; setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
+    let s = Surface(frame: NSRect(x: 0, y: 0, width: a.wide, height: 100)); page.frame = s.bounds; page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = s; setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     page.close = { [weak self] in self?.close() }; page.turn = { [weak self] n in guard let self else { return }; Self.at[aside.key] = n; fill(); fit() }; fill() }
   private func fill() {
     setAccessibilityLabel(aside.title); let i = aside.tabs.firstIndex { $0.name == Self.at[aside.key] } ?? 0
@@ -47,7 +49,7 @@ final class SideWindow: NSPanel {
     guard let w = host, let v = aside.from else { return }; mark(v, true); let r = w.convertToScreen(v.convert(aside.spot ?? v.bounds, to: nil)), z = page.wanted
     // Beside the panel the button is in, with the top where the button is.
     let edge = v.enclosingScrollView.map { w.convertToScreen($0.convert($0.bounds, to: nil)).minX } ?? r.minX
-    home = NSPoint(x: edge - 16 - z.width, y: r.maxY + 8); place(home, z); if !Popup.silent { w.addChildWindow(self, ordered: .above); orderFront(nil) }
+    home = NSPoint(x: aside.beside.map { w.convertToScreen($0.convert($0.bounds, to: nil)).maxX + 8 } ?? edge - 16 - z.width, y: r.maxY + 8); place(home, z); if !Popup.silent { w.addChildWindow(self, ordered: .above); orderFront(nil) }
     // Opened from the keyboard, the keyboard goes on in here.
     if NSApp.currentEvent?.type == .keyDown { makeKey(); if let f = stops().first(where: { !($0 is Button) }) ?? stops().first { makeFirstResponder(f) } }
     let c = NotificationCenter.default
@@ -61,16 +63,18 @@ final class SideWindow: NSPanel {
   private func mark(_ v: NSView?, _ on: Bool) { (v as? Button)?.chosen = on; (v as? SampleRow)?.glows = on; (v as? LinkRow)?.glows = on }
   /// Some effects have handles on the canvas while their settings are open.
   private func handles() { if aside.key.hasPrefix("effect ") { editor?.showKnobs() } }
-  private var isStale: Bool { guard let e = editor else { return true }; return e.engine.map(ObjectIdentifier.init) != engine || e.browser.showing != nil || e.browser.player != nil }
+  private var isStale: Bool { guard let e = editor else { return true }; if aside.stays, aside.beside?.isHiddenOrHasHiddenAncestor != false || aside.beside?.window == nil { return true }; return e.engine.map(ObjectIdentifier.init) != engine || e.browser.showing != nil || e.browser.player != nil }
   /// `top` is the left end of the upper edge.
   private func place(_ top: NSPoint, _ z: NSSize) { let r = Popup.room(host, frame), h = min(z.height, r.height), x = max(r.minX, min(top.x, r.maxX - z.width)), y = min(r.maxY - h, max(top.y - h, r.minY)); setFrame(NSRect(x: x, y: y, width: z.width, height: h), display: true); invalidateShadow() }
   private func fit() { place(home, page.wanted) }
   /// Something in it has another height now, without new rows.
   func grow() { page.measure(); if page.wanted.height != frame.height { fit() } }
 
+  /// Its rows are made anew.
+  func again() { page.keep { fill() }; if page.wanted.height != frame.height { fit() } }
   /// The panel was made anew: the same place gets its new rows, and without one the window goes.
   func renew(_ l: [String: Aside]) {
-    guard let a = l[aside.key], a.from != nil else { close(); return }; mark(aside.from, false); aside = a; mark(a.from, true)
+    guard !aside.stays else { return }; guard let a = l[aside.key], a.from != nil else { close(); return }; mark(aside.from, false); aside = a; mark(a.from, true)
     page.keep { fill() }; if page.wanted.height != frame.height { fit() } }
 
   override func close() {
@@ -85,25 +89,25 @@ final class SideWindow: NSPanel {
 
 /// What is in the window.
 final class SidePage: NSView {
-  var close: () -> Void = {}, turn: (String) -> Void = { _ in }; private(set) var wanted = NSSize(width: SideWindow.wide, height: 100)
+  var close: () -> Void = {}, turn: (String) -> Void = { _ in }; private(set) var wanted = NSSize(width: SideWindow.wide, height: 100); private let wide: CGFloat
   private var top = NSView(), rows: NSStackView?; private let scroll = PanelScroll(), body = Flipped()
   static let head: CGFloat = 40, edge: CGFloat = 16
   private final class Flipped: NSView { override var isFlipped: Bool { true } }
   override var isFlipped: Bool { true }
-  init() { super.init(frame: .zero); scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; addSubview(scroll); setAccessibilityElement(false) }
+  init(_ w: CGFloat = SideWindow.wide) { wide = w; super.init(frame: .zero); scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.documentView = body; addSubview(scroll); setAccessibilityElement(false) }
   required init?(coder: NSCoder) { nil }
 
   func fill(_ title: String, _ tabs: [String], _ at: Int, _ more: Button?, _ l: [NSView]) {
-    top.removeFromSuperview(); top = Flipped(frame: NSRect(x: 0, y: 0, width: SideWindow.wide, height: Self.head)); addSubview(top); var right = SideWindow.wide - 32
+    top.removeFromSuperview(); top = Flipped(frame: NSRect(x: 0, y: 0, width: wide, height: Self.head)); addSubview(top); var right = wide - 32
     func put(_ v: NSView, _ x: CGFloat, _ w: CGFloat, _ h: CGFloat) { v.frame = NSRect(x: x, y: ((Self.head - h) / 2).rounded(), width: w, height: h); top.addSubview(v) }
     put(Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }, right, 24, 24); if let m = more { right -= 26; put(m, right, 24, 24) }
     if tabs.count > 1 { let t = Segmented(tabs.map { .init($0) }, index: at, help: title); t.tabs = true; t.pick = { [weak self] in self?.turn(tabs[$0]) }; put(t, 8, t.intrinsicContentSize.width, 24) }
     else { let t = NSTextField(labelWithString: title); t.font = UI.font(11, .semibold); t.textColor = UI.ink; t.lineBreakMode = .byTruncatingTail; put(t, Self.edge, right - Self.edge - 8, 16) }
-    rows?.removeFromSuperview(); let s = NSStackView(views: l), inner = SideWindow.wide - Self.edge * 2; s.orientation = .vertical; s.alignment = .centerX; s.spacing = 8; body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false
-    for v in l { v.fix(v is SideLine || v is TextPanel || v is ActionHead ? SideWindow.wide - 2 : inner) }
-    NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: SideWindow.wide - 2)]); rows = s; measure(); needsDisplay = true }
+    rows?.removeFromSuperview(); let s = NSStackView(views: l), inner = wide - Self.edge * 2; s.orientation = .vertical; s.alignment = .centerX; s.spacing = 8; body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false
+    for v in l { v.fix(v is SideLine || v is TextPanel || v is ActionHead ? wide - 2 : inner) }
+    NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: wide - 2)]); rows = s; measure(); needsDisplay = true }
   func measure() {
-    guard let s = rows else { return }; let h = 12 + s.fittingSize.height + 16; body.frame = NSRect(x: 0, y: 0, width: SideWindow.wide - 2, height: h); wanted = NSSize(width: SideWindow.wide, height: Self.head + h + 1); lay() }
+    guard let s = rows else { return }; let h = 12 + s.fittingSize.height + 16; body.frame = NSRect(x: 0, y: 0, width: wide - 2, height: h); wanted = NSSize(width: wide, height: Self.head + h + 1); lay() }
   /// Keeps the place that was scrolled to and the field that has the keyboard while the rows are made anew.
   func keep(_ f: () -> Void) {
     let y = scroll.contentView.bounds.minY, way = focus(); f(); body.scroll(NSPoint(x: 0, y: min(y, max(body.frame.height - scroll.frame.height, 0))))

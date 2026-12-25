@@ -20,7 +20,7 @@ extension Scene {
     guard let m = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL") else { return nil }; if let p = m.parent, isVariantSet(p) { return p }; return m }
   private func mains(in home: Int) -> [Int] { kind(home) == "SYMBOL" ? [home] : inside(home).filter { kind($0) == "SYMBOL" } }
   /// The ids by which layers know property `id`.
-  private func names(of id: GUID, _ home: Int) -> Set<GUID> { kind(home) == "SYMBOL" ? [id] : Set(mains(in: home).flatMap { defs($0).filter { $0.up == id }.map(\.id) }) }
+  func names(of id: GUID, _ home: Int) -> Set<GUID> { kind(home) == "SYMBOL" ? [id] : Set(mains(in: home).flatMap { defs($0).filter { $0.up == id }.map(\.id) }) }
   /// Layers of a component that follow any property, with what they follow.
   private func followers(_ home: Int) -> [(index: Int, refs: [PropRef])] { mains(in: home).flatMap(family).compactMap { i in guard let r = (try? load(i))?.refs, !r.isEmpty else { return nil }; return (i, r) } }
 

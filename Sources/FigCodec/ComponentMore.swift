@@ -31,6 +31,7 @@ extension Scene {
     for i in 0..<total() where out.count < want.count && !isGone(i) { let k = kind(i); guard k == "SYMBOL" || k == "FRAME" else { continue }
       if let key = partKey(i), want.contains(key), out[key] == nil { out[key] = i } }
     return out }
+  func partKey(of i: Int) -> String? { partKey(i) }
   private func partKey(_ i: Int) -> String? {
     if inFile(i), doc.edits[i] == nil { var k: String?; try? doc.visit(i) { f, r in if f.name == "componentKey" || (f.name == "key" && k == nil) { let s = try r.string(); if !s.isEmpty { k = s } } }; return k }
     guard let f = try? own(i), let d = f["componentKey"] ?? f["key"] else { return nil }; return (try? read(d) { try $0.string() }).flatMap { $0.isEmpty ? nil : $0 } }

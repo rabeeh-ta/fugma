@@ -14,7 +14,7 @@ extension Editor {
     inspector.again()
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let (d, main) = g.sync { (g.scene.differences(n), g.scene.component(of: n).map(g.scene.componentName)) }
-    if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "Missing component", (g.sync { g.scene.canRestore(n) } ? [Button("Restore component", icon: "arrow.uturn.backward", .secondary, help: "Bring the deleted main component back") { [weak self] in self?.restoreMain() }] : []) + settings(n, g), accessory: main == nil ? nil : swapButton(n))) }
+    if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "Missing component", (g.sync { g.scene.canRestore(n) } ? [Button("Restore component", icon: "arrow.uturn.backward", .secondary, help: "Bring the deleted main component back") { [weak self] in self?.restoreMain() }] : []) + settings(n, g) + limitRows(n), accessory: main == nil ? nil : swapButton(n))) }
     if let s = slotPanel(n) { inspector.add(s) }
     guard !d.isEmpty else { return }; let whole = n.insideInstance && n.p.type != "INSTANCE", most = 20
     inspector.resets { [weak self] in

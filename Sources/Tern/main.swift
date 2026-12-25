@@ -127,6 +127,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var shareOut = ShareOut(self)
   lazy var scaler = Scaler(self)
   lazy var hands = Hands(self)
+  private(set) var slotMarks: SlotMarks?
   private(set) lazy var rail = Rail(self); private(set) lazy var fonts = FontWatch(self); var fontWindow: MissingFonts?
   private(set) lazy var slimHead = SlimHead(self)
   private(set) lazy var inspector = Inspector(self)
@@ -192,6 +193,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     finder.isHidden = true; hands.kind = nil; search.value = ""; find(""); window.makeFirstResponder(canvas) }
   func layout() {
     if let r = root { browser.show(r); ready = true; return }
+    slotMarks = SlotMarks(self)
     // Pages and layers
     let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 32; layers.indentationPerLevel = 24; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")

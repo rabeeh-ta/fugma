@@ -239,8 +239,10 @@ final class Canvas: NSView {
     let c = marking(selection, dark: dark).cgColor, h = marking(hovered.map { [$0] } ?? [], dark: dark).withAlphaComponent(dark ? 0.9 : 0.65).cgColor; guard outline.strokeColor != c || hoverLine.strokeColor != h else { return }
     CATransaction.begin(); CATransaction.setDisableActions(true); outline.strokeColor = c; handle.strokeColor = c; hoverLine.strokeColor = h; badge.backgroundColor = marking(selection, dark: false).cgColor; CATransaction.commit() }
   func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
+  /// Another layer came under the pointer, or none.
+  var onHover: () -> Void = {}
   func hover(_ n: Node?) {
-    let new = n !== hovered; hovered = n; if new { names.update() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    let new = n !== hovered; hovered = n; if new { names.update(); onHover() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     tone(dark: names.darkPage); hoverLine.path = !Prefs.highlights ? nil : n.flatMap { n in selection.contains { $0 === n } ? nil : edge(n) }
   }
   /// Whether something that floats over the canvas is under a point of the window. Tracking goes on beneath it.
