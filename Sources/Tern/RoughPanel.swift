@@ -14,11 +14,11 @@ extension Editor {
   /// Everything about a stroke that isn't its color, position and weight, for the window beside the panel.
   func strokeSettings(_ l: [Node]) -> [NSView] {
     guard l.count == 1, let n = l.first, canRough(n), let g = engine else { return strokeRows(l) + (l.count == 1 ? joinRows(l[0]) + endSetting(l[0]) : []) }
-    let (now, brushes) = g.sync { (g.scene.rough(n), g.scene.allBrushes()) }, r = now ?? Rough(), kind = r.hasBrush ? 1 : r.isDrawn ? 2 : 0
+    let (now, brushes) = g.sync { (g.scene.rough(n), g.scene.brushChoices()) }, r = now ?? Rough(), kind = r.hasBrush ? 1 : r.isDrawn ? 2 : 0
     func send(_ l: [RoughChange]) { act { g in (try g.scene.change([(n, l.map { .shape(.rough($0)) })]), nil) } }
     func use(_ id: GUID?, _ own: Int? = nil) { act { g in (try g.scene.paint([n], brush: id, own: own), nil) } }
     let way = Segmented([.init("Basic", help: "A plain line"), .init("Brush", help: "A line made with a brush"), .init("Dynamic", help: "A line drawn by hand")], index: kind, help: "Look of the line")
-    way.pick = { k in guard k != kind else { return }; switch k { case 1: brushes.isEmpty ? use(nil, 0) : use(brushes[0].id); case 2: send([.drawn((frequency: 1.5, wiggle: 0.2, smoothen: 1))]); default: send([.drawn(nil), .widths(nil), .brush(nil)]) } }
+    way.pick = { k in guard k != kind else { return }; switch k { case 1: if let b = brushes.first { use(b.id, b.own) }; case 2: send([.drawn((frequency: 1.5, wiggle: 0.2, smoothen: 1))]); default: send([.drawn(nil), .widths(nil), .brush(nil)]) } }
     var out: [NSView] = n.isWords ? [] : [way]   // text takes a width profile, but no brush
     switch kind {
     case 2: let f = r.frequency ?? 1, w = r.wiggle ?? 0, s = r.smoothen ?? 0
@@ -26,9 +26,8 @@ extension Editor {
         Setting("Wiggle", sized(n, "", w * 100, 0...2000, "How far the line strays", "%") { .drawn((frequency: f, wiggle: $0 / 100, smoothen: s)) }),
         Setting("Smoothen", sized(n, "", s * 100, 0...100, "How round the bends are", "%") { .drawn((frequency: f, wiggle: w, smoothen: $0 / 100)) }),
         Setting("Drawing", Button("Shuffle", .secondary, help: "Draw it again, a little different") { send([.again]) })]
-    case 1: let b = Dropdown(help: "Brush"), names = Set(brushes.map(\.name)), own = Scene.ownBrushes.enumerated().filter { !names.contains($0.element) }, at = brushes.firstIndex { $0.id == r.brush }
-      b.items = brushes.map(\.name) + own.map(\.element) + (at == nil ? ["Brush from another file"] : []); b.index = at ?? brushes.count + own.count; b.pick = { k in if k < brushes.count { use(brushes[k].id) } else if k < brushes.count + own.count { use(nil, own[k - brushes.count].offset) } }
-      tries(b, [n]) { g, k in k < brushes.count ? try g.scene.paint([n], brush: brushes[k].id, own: nil) : k < brushes.count + own.count ? try g.scene.paint([n], brush: nil, own: own[k - brushes.count].offset) : nil }; out.append(Setting("Brush", b, wide: 136))
+    case 1: let at = brushes.firstIndex { $0.id != nil && $0.id == r.brush }, b = brushList(brushes, at: at) { use(brushes[$0].id, brushes[$0].own) }
+      tries(b, [n]) { g, k in brushes.indices.contains(k) ? try g.scene.paint([n], brush: brushes[k].id, own: brushes[k].own) : nil }; out.append(Setting("Brush", b, wide: 136))
       if at.map({ brushes[$0].scatters }) == true { let s = r.scatter ?? .init(); func with(_ f: @escaping (inout Rough.Scatter, CGFloat) -> Void) -> (CGFloat) -> RoughChange { { v in var t = s; f(&t, v); return .scatter(t) } }
         out += [Setting("Gap", sized(n, "", s.gap * 100, 25...2000, "Distance between marks", "%", with { $0.gap = $1 / 100 })), Setting("Wiggle", sized(n, "", s.wiggle * 100, 0...2000, "How far marks stray", "%", with { $0.wiggle = $1 / 100 })), Setting("Size jitter", sized(n, "", s.sizes * 100, 0...300, "How differently large marks are", "%", with { $0.sizes = $1 / 100 })),
           Setting("Rotation", sized(n, "", s.rotation, -180...180, "Turn of every mark", "°", with { $0.rotation = $1 })), Setting("Angular jitter", sized(n, "", s.turn, -180...180, "How differently marks are turned", "°", with { $0.turn = $1 })), Setting("Drawing", Button("Shuffle", .secondary, help: "Draw it again, a little different") { send([.again]) })]

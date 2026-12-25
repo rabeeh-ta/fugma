@@ -73,11 +73,10 @@ extension Scene {
   private func encode(_ s: Rough.Scatter) throws -> Data { try rewrite("ScatterStrokeSettings", Data([0]), ["gap": encoded(max(s.gap, 0.25)), "wiggle": encoded(max(s.wiggle, 0)), "angularJitter": encoded(min(max(s.turn, -180), 180)), "rotation": encoded(min(max(s.rotation, -180), 180)), "sizeJitter": encoded(min(max(s.sizes, 0), 3))]) }
 
   /// Simple brushes of our own for files that have none. They are kept in the file the way its own brushes are.
-  public static let ownBrushes = ["Pencil", "Marker", "Leaf", "Dots", "Chalk"]
+  public static let ownBrushes = OwnBrush.all.map(\.name)
   public func addBrush(_ k: Int, _ s: Step) throws -> GUID {
     guard Self.ownBrushes.indices.contains(k) else { throw Refusal(message: "This file is too old for brushes") }; let name = Self.ownBrushes[k]; if let b = allBrushes().first(where: { $0.name == name }) { return b.id }
-    var t: Rough.Scatter?; if k > 2 { t = Rough.Scatter(); t!.gap = k == 3 ? 1.4 : 0.3; t!.turn = k == 3 ? 0 : 180; t!.wiggle = k == 3 ? 0 : 0.08; t!.sizes = k == 3 ? 0 : 0.4 }
-    return try addBrush(name, Self.drawBrush(k), scatter: t, s) }
+    return try addBrush(name, OwnBrush.all[k].path(k), scatter: OwnBrush.all[k].scatter, s) }
   /// Keeps a brush in the file. Its shape starts at 0, 0. With `scatter` it is repeated along the line, otherwise stretched along it.
   func addBrush(_ name: String, _ p: CGPath, scatter: Rough.Scatter?, _ s: Step) throws -> GUID {
     guard let type = try? typeID("BRUSH"), knows("NodeChange", "brushType") else { throw Refusal(message: "This file is too old for brushes") }
@@ -89,17 +88,6 @@ extension Scene {
     let net = Network(p).data, points = addBlob(encoded(net.count) + net, s); ch["vectorData"] = try rewrite("VectorData", Data([0]), ["vectorNetworkBlob": encoded(points), "normalizedSize": encoded(box.width, box.height)])
     if let t = scatter { ch["scatterStrokeSettings"] = try encode(t) }
     let i = insert(try rewrite("NodeChange", Data([0]), ch.filter { knows("NodeChange", $0.key) }), Head(guid: id, parent: heads[home].guid, order: key, type: type, name: name), s); listRecords([i]); return id }
-  /// Made from numbers here, not taken from anywhere.
-  private static func drawBrush(_ k: Int) -> CGPath {
-    let p = CGMutablePath(); var dice = Dice(UInt64(k + 11))
-    func strip(_ n: Int, _ half: (CGFloat) -> CGFloat, _ rough: CGFloat) { func edge(_ s: CGFloat) -> [CGPoint] { (0...n).map { i in let t = CGFloat(i) / CGFloat(n); return CGPoint(x: t * 256, y: 8 + s * max(half(t) * (1 + dice.next() * rough), 0)) } }; p.addLines(between: edge(-1) + edge(1).reversed()); p.closeSubpath() }
-    switch k {
-    case 0: strip(96, { min($0 * 12, (1 - $0) * 8, 1) * 6 }, 0.3)
-    case 1: strip(48, { 7 + min($0, 1 - $0) }, 0.06)
-    case 2: strip(64, { 8 * sin(.pi * $0) }, 0)
-    case 3: p.addEllipse(in: CGRect(x: 0, y: 0, width: 16, height: 16))
-    default: for _ in 0..<26 { let a = dice.next() * .pi, r = abs(dice.next()).squareRoot() * 7, s = 0.5 + abs(dice.next()) * 1.4; let c = CGPoint(x: 8 + cos(a) * r, y: 8 + sin(a) * r); p.addLines(between: (0..<5).map { j in let b = CGFloat(j) * 2 * .pi / 5 + a; return CGPoint(x: c.x + cos(b) * s, y: c.y + sin(b) * s * 0.8) }); p.closeSubpath() } }
-    let b = p.boundingBoxOfPath; var t = CGAffineTransform(translationX: -b.minX, y: -b.minY); return p.copy(using: &t) ?? p }
   /// Gives lines a brush. One of our own is put in the file first when it isn't there yet.
   public func paint(_ l: [Node], brush: GUID?, own: Int? = nil) throws -> Step { try recorded { let g = try own.map { k -> GUID in var id: GUID = 0; _ = try step { s in id = try addBrush(k, s) }; return id } ?? brush; _ = try change(l.map { ($0, [.shape(.rough(.brush(g)))]) }) } }
 }

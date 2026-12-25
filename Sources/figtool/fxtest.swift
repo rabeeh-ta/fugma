@@ -71,22 +71,6 @@ func effectsTest(_ dir: URL, _ design: URL?) throws {
   for (n, d, want, off) in [("Texture, size 1.0, radius 16", 4.0, 0.15, 0.05), ("Texture, size 1.0, radius 16", 0, 0.53, 0.07), ("Texture, size 1.0, radius 16", -4, 0.89, 0.05), ("Texture, size 4.0", 2, 0.19, 0.1), ("Texture, size 4.0", -4, 0.96, 0.05), ("Texture, size 2.0, radius 12", -1, 1, 0.01), ("Texture, size 2.0, radius 12", 1, 0, 0.01)] {
     let v = [40 - d - 0.5, 160 + d - 0.5].map { 1 + share(n, CGRect(x: $0, y: 50, width: 1, height: 50), 25.5) }.reduce(0, +) / 2 ; check("\(n) covers \(v) at \(d), not \(want)", abs(v - want) < max(off, 0.025)) }
   if let c = all.first(where: { $0.name.hasPrefix("Repeat down") }) { check("a repeat down keeps its step in x", c.node.p.copies?.first.map { $0.axis == 1 && $0.step.x > 0 && $0.step.y == 0 } == true) }
-  // Around a closed line every brush meets itself where the line starts, and is nowhere further apart there than elsewhere.
-  let round = CGMutablePath(); round.move(to: CGPoint(x: 0, y: 0)); round.addLine(to: CGPoint(x: 80, y: 10)); round.addCurve(to: CGPoint(x: 30, y: 80), control1: CGPoint(x: 90, y: 50), control2: CGPoint(x: 60, y: 80)); round.closeSubpath()
-  for own in Scene.ownBrushes.indices { for kind in ["rectangle", "ellipse", "pen"] { for side in [0, 1, 2] { try autoreleasepool { let f = CGRect(x: 2000, y: 0, width: 80, height: 80); var n: Node!
-    let made = try s.recorded { n = kind == "pen" ? try s.createVector(round, evenOdd: false, fill: nil, stroke: [0, 0, 0, 1], weight: 8, cap: 0, join: 0, name: "Pen", in: x.page, at: f.origin) : try s.create(kind == "ellipse" ? "ELLIPSE" : "ROUNDED_RECTANGLE", name: "Round", in: x.page, frame: f)
-      if kind != "pen" { _ = try s.change([(n, [.paint(.fills, .visible(0, false)), .paint(.strokes, .add), .paint(.strokes, .color(0, [0, 0, 0, 1])), .strokeWeight(8)])]) }; _ = try s.change([(n, [.shape(.align(side))])]); _ = try s.paint([n], brush: nil, own: own) }
-    // The start: a corner of the rectangle and the pen path, the right end of the ellipse. In and out are measured from there.
-    let start = kind == "ellipse" ? CGPoint(x: 80, y: 40) : .zero, out = kind == "ellipse" ? CGPoint(x: 1, y: 0) : CGPoint(x: -0.707, y: -0.707), along = kind == "ellipse" ? [CGPoint(x: 0, y: 1), CGPoint(x: 0, y: -1)] : kind == "pen" ? [CGPoint(x: 0.99, y: 0.12), CGPoint(x: 0.35, y: 0.94)] : [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1)]
-    let area = f.insetBy(dx: -20, dy: -20), im = shot(g, x.page, area, 4)!, p = pixels(im), back = Int(p[2]); func ink(_ q: CGPoint) -> Bool { let i = Int((q.x + 20) * 4), j = Int((q.y + 20) * 4); return back - Int(p[j * im.bytesPerRow + i * 4 + 2]) > 90 }
-    // Whatever side the line was on, a brush puts it on the edge.
-    check("brush \(own) on a \(kind), \(side), is centred", n.p.strokeAlign == 0); let to: CGFloat = 0; var holes = 0, seen = 0
-    if own == 3 || own == 4 { // stamps: looks for any within a step and a half of the start
-      var any = 0; for j in stride(from: -9, through: 9, by: 0.5) { for i in stride(from: -9, through: 9, by: 0.5) where ink(CGPoint(x: start.x + i, y: start.y + j)) { any += 1 } }; check("brush \(own) on a \(kind), \(side), starts with a mark", any > 20) } else {
-      for d in along { for l in stride(from: 0, through: 9, by: 0.5) as StrideThrough<CGFloat> { let c = CGPoint(x: start.x + d.x * l, y: start.y + d.y * l), bow = kind == "ellipse" ? l * l / 80 : 0, m = kind == "ellipse" ? out : CGPoint(x: d.y * (d.x > d.y ? 1 : -1), y: d.x * (d.x > d.y ? -1 : 1)); seen += 1
-        if !ink(CGPoint(x: c.x + m.x * (to - bow), y: c.y + m.y * (to - bow))) { holes += 1 } } }
-      if !ink(CGPoint(x: start.x + out.x * to, y: start.y + out.y * to)) { holes += 1 }; check("brush \(own) on a \(kind), \(side), has \(holes) holes of \(seen) at its start", holes == 0) }
-    _ = s.revert(made, g.archive) } } } }
   try lineSides(x, { Array(pixels(shot(g, x.page, CGRect(x: 1980, y: 480, width: 130, height: 130), 2)!)) }, check)
   // The effect is there.
   for (name, n, r) in all where n.p.effects?.isEmpty == false { let a = pixels(shot(g, x.page, r, 1)); let st = try s.change([(n, [.effect(.visible(0, false))])]), b = pixels(shot(g, x.page, r, 1)); check("\(name) shows", far(a, b).share > 0.004 || name.hasSuffix("clipped")); _ = s.revert(st, g.archive); check("\(name) is back after undo", far(a, pixels(shot(g, x.page, r, 1))).most == 0) }

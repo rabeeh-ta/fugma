@@ -47,7 +47,7 @@ final class Popup: NSPanel {
   static func room(_ host: NSWindow?, _ anchor: NSRect) -> NSRect {
     let screen = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main)?.visibleFrame ?? anchor
     // A menu of a floating window belongs to the app window that one floats over.
-    guard var h = host else { return screen }; while let up = h.parent { h = up }
+    guard var h = host else { return screen }; while let up = h.parent ?? (silent && h is NSPanel ? Desk.front?.window : nil), up !== h { h = up }     // in hidden test runs no window is attached to another
     var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48 * UI.scale; let q = r.intersection(screen); return q.isEmpty ? r : q
   }
   /// Another size with the upper left corner where it is.
@@ -116,6 +116,8 @@ struct MenuEntry {
   var closes: (() -> [MenuEntry]?)?
   /// Shows on the canvas what choosing it would do, when the pointer or the arrow keys rest on it. `MenuRows.untry` takes it back.
   var tries: (() -> Void)?
+  /// A drawing at the end of the row, such as the stroke of a brush. The row is a little higher then. `Self.artSize` is the room it has.
+  var art: CGPath?; static let artSize = CGSize(width: 104, height: 24)
   /// Runs on Delete while the list is open: it takes something away from where the list was opened.
   var erases = false
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
@@ -124,7 +126,7 @@ struct MenuEntry {
   static let separator = MenuEntry(kind: .separator, "")
   static func header(_ t: String) -> MenuEntry { MenuEntry(kind: .header, t) }
   var usable: Bool { kind == .item && enabled }
-  var height: CGFloat { kind == .separator ? 17 : 24 }
+  var height: CGFloat { kind == .separator ? 17 : art == nil ? 24 : 32 }
 }
 
 /// Filters over a long list: their names, what each lets through (nil is everything, in its groups), and who hears about a choice.
@@ -218,7 +220,11 @@ final class MenuRows: NSView {
     iconed = entries.contains { $0.icon != nil || $0.swatch != nil }; marked = entries.contains { $0.checked }
     // Width from character counts first, so a very long list only measures its longest titles.
     let long = entries.sorted { $0.title.count + $0.shortcut.count > $1.title.count + $1.shortcut.count }.prefix(12)
-    wanted = ceil(long.map { NSAttributedString(string: $0.title, attributes: [.font: UI.font(11)]).size().width + ($0.more.isEmpty ? 0 : 24) + ($0.closes == nil ? 0 : 24) + ($0.shortcut.isEmpty ? 0 : 24 + NSAttributedString(string: $0.shortcut, attributes: [.font: UI.font(11)]).size().width) }.max() ?? 0) + lead + 18
+    func wide(_ t: String) -> CGFloat { NSAttributedString(string: t, attributes: [.font: UI.font(11)]).size().width }
+    func room(_ e: MenuEntry) -> CGFloat {
+      var w = wide(e.title); if !e.more.isEmpty { w += 24 }; if e.closes != nil { w += 24 }; if e.art != nil { w += MenuEntry.artSize.width + 12 }
+      if !e.shortcut.isEmpty { w += 24 + wide(e.shortcut) }; return w }
+    wanted = ceil(long.map(room).max() ?? 0) + lead + 18
   }
   private var lead: CGFloat { 16 + (marked ? 16 : 0) + (iconed ? 24 : 0) }
   func rect(_ i: Int) -> NSRect { NSRect(x: 7, y: tops[i], width: bounds.width - 14, height: entries[i].height) }
@@ -241,9 +247,10 @@ final class MenuRows: NSView {
       if e.closes != nil { if i == hot { UI.symbol("xmark", 9, ink)?.paint(in: starred(i)) }; right -= 20 }
       if !e.more.isEmpty { UI.symbol("chevron.right", 9, ink)?.paint(in: NSRect(x: bounds.width - 31, y: q.minY, width: 24, height: q.height)); right -= 20 }
       if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: UI.font(11), .foregroundColor: quiet]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
+      if let a = e.art, let c = NSGraphicsContext.current?.cgContext { let z = MenuEntry.artSize; right -= z.width - 4; c.saveGState(); c.translateBy(x: right, y: q.midY - z.height / 2); c.addPath(a); c.setFillColor(ink.cgColor); c.fillPath(); c.restoreGState(); right -= 16 }
       let font = e.face.map { FontList.face($0, e.checked) } ?? UI.font(11)
       if e.face != nil { let s = NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink]), l = CTLineCreateWithAttributedString(s), c = NSGraphicsContext.current!.cgContext; c.saveGState(); c.clip(to: CGRect(x: x, y: q.minY, width: max(0, right - x), height: q.height)); c.textMatrix = CGAffineTransform(scaleX: 1, y: -1); c.textPosition = CGPoint(x: x, y: q.midY + 4.5); CTLineDraw(l, c); c.restoreGState(); continue }
-      NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + 5, width: max(0, right - x), height: 15))
+      NSAttributedString(string: e.title, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: cut]).draw(in: NSRect(x: x, y: q.minY + (q.height - 14) / 2, width: max(0, right - x), height: 15))
     }
   }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
