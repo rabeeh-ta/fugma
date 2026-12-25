@@ -42,9 +42,11 @@ extension Scene {
   }
 
   /// Multiplies the lengths in records. Outlines used more than once are made only once. Used by several threads at a time.
-  private final class Growth: @unchecked Sendable {
-    let s: Scene, k: CGFloat, step: Step; private var outlines: [Int: Int] = [:]; private let lock = NSLock(), drops: Set<Int>, says: [Int: String], within: Set<GUID>
-    init(_ s: Scene, _ k: CGFloat, _ p: Step, within w: Set<GUID>) { self.s = s; self.k = k; step = p; within = w
+  final class Growth: @unchecked Sendable {
+    let s: Scene, k: CGFloat, step: Step?; private var outlines: [Int: Int] = [:]; let drops: Set<Int>; private let lock = NSLock(), says: [Int: String], within: Set<GUID>
+    /// Whether a length that was decided by a style or a variable stops following it.
+    var links = true
+    init(_ s: Scene, _ k: CGFloat, _ p: Step?, within w: Set<GUID> = []) { self.s = s; self.k = k; step = p; within = w
       let e = s.doc.schema.index["VariableField"].map { s.doc.schema.defs[$0].fields } ?? []
       drops = Set(e.filter { f in ["CORNER_RADIUS", "PARAGRAPH_SPACING", "PARAGRAPH_INDENT", "STROKE_WEIGHT", "WIDTH", "HEIGHT", "FONT_SIZE", "LETTER_SPACING", "LINE_HEIGHT"].contains(f.name) || f.name.hasSuffix("_CORNER_RADIUS") || ["STACK_", "BORDER_", "MIN_", "MAX_"].contains { f.name.hasPrefix($0) } }.map(\.id))
       says = Dictionary(e.filter { [drops] in drops.contains($0.id) }.map { ($0.id, Self.field($0.name)) }, uniquingKeysWith: { a, _ in a }) }
@@ -76,12 +78,12 @@ extension Scene {
     private func scaled(_ type: String, _ list: Data, _ lengths: [String: [String]]) throws -> Data? {
       var hit = false
       let l = try s.items(type, list).map { d in var c: [String: Data?] = [:]
-        for (n, v) in try s.fields(type, d) { guard let vars = lengths[n] else { continue }; let x = type == "Effect" && (n == "offset" || n == "noiseSize") ? try point(v) : try float(v); if x != v { c[n] = x; for q in vars { c[q] = .some(nil) } } }
+        for (n, v) in try s.fields(type, d) { guard let vars = lengths[n] else { continue }; let x = type == "Effect" && (n == "offset" || n == "noiseSize") ? try point(v) : try float(v); if x != v { c[n] = x; if links { for q in vars { c[q] = .some(nil) } } } }
         if c.isEmpty { return d }; hit = true; return try s.rewrite(type, d, c) }
       return hit ? encoded(list: l) : nil }
     /// The same for a list that a shared style may decide. The link stays when nothing in the style changes either.
     private func scaled(_ n: String, _ v: Data, _ style: String, _ type: String, _ lengths: [String: [String]], _ f: [String: Data], _ ch: inout [String: Data?]) throws {
-      let new = try scaled(type, v, lengths); if let new { ch[n] = new }
+      let new = try scaled(type, v, lengths); if let new { ch[n] = new }; guard links else { return }
       if new == nil, let g = try f[style].flatMap({ try s.read($0) { try self.s.style(&$0) } }), let i = s.byGUID[g], let own = try s.fields("NodeChange", s.doc.bytes(i))[n], try scaled(type, own, lengths) == nil { return }
       if new != nil || f[style] != nil { ch[style] = .some(nil) } }
 
@@ -90,7 +92,7 @@ extension Scene {
       guard k != 1 else { return [:] }
       var f = f, ch: [String: Data?] = [:]
       // Shared styles hold sizes of their own, so the layer takes over what it had from them.
-      if f["styleIdForText"] != nil { let own = try s.settled(f); if try own.contains(where: { n, v in try length(n, v).map { $0 != v } ?? false }) { for (n, v) in own where f[n] != v { f[n] = v; ch[n] = v }; ch["styleIdForText"] = .some(nil) } }
+      if links, f["styleIdForText"] != nil { let own = try s.settled(f); if try own.contains(where: { n, v in try length(n, v).map { $0 != v } ?? false }) { for (n, v) in own where f[n] != v { f[n] = v; ch[n] = v }; ch["styleIdForText"] = .some(nil) } }
       for (n, v) in f { switch n {
         case _ where Self.plain.contains(n) || Self.measured.contains(n): if let x = try length(n, v) { ch[n] = x }
         case "size": ch[n] = try point(v)
@@ -115,7 +117,7 @@ extension Scene {
         case "symbolData": let old = try s.fields("SymbolData", v)["uniformScaleFactor"].map { try s.read($0) { try $0.float() } } ?? 1; ch[n] = try s.rewrite("SymbolData", v, ["uniformScaleFactor": encoded(old * k)])
         case "derivedSymbolData": ch[n] = try table(v)
         default: break } }
-      for n in ["variableConsumptionMap", "parameterConsumptionMap"] { guard let v = f[n] else { continue }
+      for n in ["variableConsumptionMap", "parameterConsumptionMap"] where links { guard let v = f[n] else { continue }
         let all = try s.items("VariableDataMapEntry", s.fields("VariableDataMap", v)["entries"])
         // Where an entry doesn't say the value itself, it may have been a length, so the link goes.
         func stays(_ id: Int) -> Bool { guard drops.contains(id) else { return true }; guard let q = says[id], let was = f[q] else { return false }; guard let new = ch[q] else { return true }; return new == was }
@@ -142,7 +144,7 @@ extension Scene {
       return encoded(list: out) }
     private func outline(_ b: Int) -> Int? {
       lock.lock(); let known = outlines[b]; lock.unlock(); if let known { return known }; guard let g = s.outline(b, k, k) else { return nil }
-      lock.lock(); defer { lock.unlock() }; if let n = outlines[b] { return n }; let n = s.addBlob(g, step); outlines[b] = n; return n }
+      lock.lock(); defer { lock.unlock() }; if let n = outlines[b] { return n }; guard let step else { return nil }; let n = s.addBlob(g, step); outlines[b] = n; return n }
     private func letters(_ f: [String: Data]) throws -> [String: Data?] {
       var ch: [String: Data?] = [:]
       for (n, v) in f { switch n {

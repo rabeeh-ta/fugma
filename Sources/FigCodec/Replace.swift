@@ -273,7 +273,7 @@ public final class SwapFinder: @unchecked Sendable {
       let nodes: [Node?] = r.path.isEmpty && r.prop == nil ? [nil] : find(r, &copy).map { $0 }
       // A text that a property fills has its words there, not in the change to the text itself.
       if r.prop == nil, let t = nodes.first ?? nil, let d = scene.linked(t, "TEXT_DATA"), let near = t.nearest, let a = try? scene.assigned(near, d), (try? scene.words(a)) ?? nil != nil { continue }
-      guard let node = nodes.first, let m = try? node.map({ try scene.textModel(scene.merged($0, drawn: false)) }) ?? scene.textModel(r.host) else { continue }
+      guard let node = nodes.first, let m = try? node.map({ try scene.textModel(scene.worded($0, drawn: false)) }) ?? scene.textModel(r.host) else { continue }
       p.trail = up + (node?.below ?? []); p.text = m.text; p.name = scene.title(node?.index ?? r.host); p.isText = true
       switch what {
       case .text(let s, _, let c, let w):

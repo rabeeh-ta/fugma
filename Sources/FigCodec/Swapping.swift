@@ -7,7 +7,7 @@ final class Swapping {
   /// How many texts are worked out together. Few enough that stopping is quick and little memory is held.
   static let step = 384
   /// A text to work out: its fields as they are, and the records they came from.
-  struct Job { let node: Node, f: [String: Data], stamp: [(i: Int, edit: Data?)], spot: Spot? }
+  struct Job { let node: Node, f: [String: Data], stamp: [(i: Int, edit: Data?)], spot: Spot?, k: CGFloat }
   struct Ready { let hits: Int, m: TextModel, why: String?, work: TextWork? }
   struct Laid { let m: TextModel, old: CGSize, size: CGSize, draft: Draft? }
   private let s: Scene, what: Swap, step: Step
@@ -19,10 +19,10 @@ final class Swapping {
   init(_ s: Scene, _ w: Swap, _ p: Step) { self.s = s; what = w; step = p }
 
   func job(_ n: Node) throws -> Job {
-    let f = try s.merged(n); var from = [n.index], spot: Spot?
-    if n.insideInstance { spot = try s.spot(n); try s.plainSize(n); var k = n.nearest; while let c = k { from.append(c.index); k = c.insideInstance ? c.nearest : nil } }
+    let f = try s.worded(n); var from = [n.index], spot: Spot?
+    if n.insideInstance { spot = try s.spot(n); var k = n.nearest; while let c = k { from.append(c.index); k = c.insideInstance ? c.nearest : nil } }
     if let g = try f["styleIdForText"].flatMap({ try s.read($0) { try self.s.style(&$0) } }), let i = s.byGUID[g] { from.append(i) }
-    return Job(node: n, f: f, stamp: from.map { ($0, s.doc.edits[$0]) }, spot: spot) }
+    return Job(node: n, f: f, stamp: from.map { ($0, s.doc.edits[$0]) }, spot: spot, k: n.grown) }
   /// Whether the records a job came from are still the same.
   func holds(_ j: Job) -> Bool { j.stamp.allSatisfy { !written.contains($0.i) && s.doc.edits[$0.i] == $0.edit } }
   func touched(_ i: Int) { written.insert(i) }
@@ -36,11 +36,11 @@ final class Swapping {
     each(jobs) { [s, what] j in Result {
       var m = try s.textModel(j.f, colours: false); let was = m, k = try s.swapped(&m, what); guard k > 0, !m.same(as: was) else { return nil }
       if let why = s.stuck(nil, m, m.missingFonts) { return Ready(hits: k, m: m, why: why, work: nil) }
-      guard let l = s.laid(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
-      return Ready(hits: k, m: m, why: nil, work: try s.work(m, l, j.f, was)) } } }
+      let big = m.enlarged(by: j.k); guard let l = s.laid(big) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
+      return Ready(hits: k, m: m, why: nil, work: try s.work(m, l, j.f, was, drawn: big)) } } }
   /// The same texts as they are, with their lines arranged again. No draft means that this can't be done here.
   func arrange(_ jobs: [Job?]) -> [Laid?] {
-    each(jobs) { [s] j -> Laid? in guard let m = try? s.textModel(j.f, colours: false) else { return nil }
+    each(jobs) { [s] j -> Laid? in guard let m = try? s.textModel(j.f, colours: false).enlarged(by: j.k) else { return nil }
       guard let l = s.relaid(m) else { return Laid(m: m, old: m.box, size: m.box, draft: nil) }
       return Laid(m: m, old: m.box, size: l.size, draft: try? s.draft(m, l, s.fontFacts(m, j.f["derivedTextData"]))) }.map { $0 ?? nil } }
 
@@ -48,7 +48,7 @@ final class Swapping {
   /// or it is right in the copy, which may then get another size.
   func alone(_ j: Job, _ r: Ready) -> Bool { j.node.parent === j.spot!.host && j.spot!.host.arranges || r.work!.changed && s.linked(j.node, "TEXT_DATA") != nil || waiting.contains { $0.path == j.spot!.path } }
   func add(_ p: Place, _ j: Job, _ r: Ready) throws {
-    host = p.host; node = j.spot!.host; s.note(j.node, step); let (over, drawn) = try s.parted(s.placed(j.node, r.work!), j.f); waiting.append((p, r.hits, j.spot!.path, over, drawn)) }
+    host = p.host; node = j.spot!.host; s.note(j.node, step); let (over, drawn) = try s.parted(s.placed(j.node, r.work!), j.f); try s.wordsOnly(j.node, over); waiting.append((p, r.hits, j.spot!.path, over, drawn)) }
   /// Writes all changes to one copy together. Returns the places that have to be tried one by one, because the copy couldn't be written.
   func flush() throws -> [(p: Place, hits: Int)] {
     let l = waiting, i = node?.index; waiting = []; host = -1; defer { node = nil }; guard let h = node, let i, !l.isEmpty else { return [] }

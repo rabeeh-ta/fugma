@@ -102,12 +102,14 @@ extension Scene {
     return f
   }
   /// A copy's record with the look of component `s`, and then the copy's own changes to itself.
-  func dressed(_ f: [String: Data], as s: Int, new: Bool = false) throws -> [String: Data] {
+  func dressed(_ f: [String: Data], as s: Int, new: Bool = false, follows: Bool = true) throws -> [String: Data] {
     var out = f.filter { Self.placed.contains($0.key) }
     for (k, v) in try own(s) where !Self.placed.contains(k) && !Self.mainOnly.contains(k) { out[k] = v }
     if let a = number(f["size"]), let b = number(out["size"]), a != b { out["fillGeometry"] = nil; out["strokeGeometry"] = nil }
     let names = try selves(s)
     for e in try overrides(f) where names.contains(e.path) { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "size", "name", "visible"].contains(k) { out[k] = v } }
+    // Up to here in the component's measure. A scaled copy's record has the lengths it is drawn with.
+    let k = try factor(f); if abs(k - 1) > 1e-6 { out = out.filter { Self.placed.contains($0.key) }.merging(try grow(out.filter { !Self.placed.contains($0.key) }, by: k, follows: follows)) { $1 } }
     guard !new else { return out }
     // The same exceptions as when drawing: values that follow a variable, and ones only the record has.
     func vars(_ d: Data?) -> [GUID]? { let l = try? items("Paint", d).map { d in try read(d) { try self.paint(&$0) }.colorVar }; guard let l, !l.isEmpty, !l.contains(nil) else { return nil }; return l.compactMap { $0 } }
@@ -158,6 +160,8 @@ extension Scene {
     var same = ch.filter { has.contains($0.key) && !Self.looks.contains($0.key) }
     for (k, v) in look { same[k] = try v ?? (k.hasPrefix("styleId") && main[k] != nil ? try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) : nil) }
     guard !same.isEmpty else { return d }
+    // The record says how large something is drawn, and the entry how large it is in the component.
+    let k = try factor(f); if abs(k - 1) > 1e-6 { for (n, v) in try grow(same.compactMapValues { $0 }, by: 1 / k, size: true) { same[n] = v } }
     let path = try mine.first { try fields("NodeChange", list[$0].data)["overrideLevel"] == nil }.map { list[$0].path } ?? [key(s)]
     try set(&list, path, same)
     return try rewrite("NodeChange", d, ["symbolData": try with(raw, list)])
@@ -208,7 +212,7 @@ extension Scene {
   /// Why a layer inside a copy can't be changed, or nil.
   public func closed(_ n: Node, text: Bool = true) -> String? {
     guard n.insideInstance else { return nil }
-    do { if !canTake([n]) { _ = try spot(n) }; if text { try plainSize(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
+    do { if !canTake([n]) { _ = try spot(n) }; if text, n.isScaled { _ = try worded(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
   }
   /// One edit without asking whether the frame around the layer allows it. Copies of a component still follow.
   public func direct(_ n: Node, _ e: Edit) throws -> Step { n.insideInstance ? try change([(n, [e])]) : try step { s in note(n, s); _ = try edit(n, e) } }

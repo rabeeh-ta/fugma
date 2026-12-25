@@ -148,7 +148,7 @@ extension Scene {
       let p = try load(i), k = p.factor ?? 1; guard let z = p.size else { continue }
       let across = abs(z.width - a.width * k) < 0.05, down = abs(z.height - a.height * k) < 0.05, size = CGSize(width: across ? b.width * k : z.width, height: down ? b.height * k : z.height)
       var plan: Fresh?
-      if arranged, abs(k - 1) < 1e-6 { let f = try own(i), over = try overrides(f); if !(across && down) || !over.isEmpty || f["componentPropAssignments"] != nil {
+      if arranged { let f = try own(i), over = try overrides(f); if !(across && down) || !over.isEmpty || f["componentPropAssignments"] != nil {
         let own = try plain && whole.words.allSatisfy { w in try over.contains { e in try e.path == w.path && parts("NodeChange", e.data).contains { $0.name == "textData" } } || w.def.map { try given($0, to: [], by: f, over) } == true }
         plan = try own && !whole.words.contains { try inherits($0.path, f, texts[$0.path] ?? -1, words, sizes) } ? Fresh() : try fresh(i, f, over, sizes, words, ways)
         // Nothing got another size, so only copies whose own words took theirs from the component need a look.

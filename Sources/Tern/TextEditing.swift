@@ -20,7 +20,7 @@ final class TextEditing: NSView, NSTextInputClient {
   /// Where the pointer was pressed for a new text.
   private let pressed: CGPoint?
   init?(_ e: Editor, _ n: Node?, in p: Node, _ m: TextModel, first: TextModel, at base: CGAffineTransform, mates: [Mate] = []) {
-    guard let l = TextLayout(m) else { return nil }
+    guard let l = TextLayout(m.enlarged(by: n?.grown ?? 1)) else { return nil }
     pressed = e.canvas.landed; editor = e; node = n; parent = p; model = m; self.first = first; self.base = base; self.mates = mates; size0 = n?.p.size ?? l.size; layout = l
     super.init(frame: e.canvas.bounds); autoresizingMask = [.width, .height]; wantsLayer = true
     setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Text")
@@ -108,7 +108,7 @@ final class TextEditing: NSView, NSTextInputClient {
   var drawn: CGSize { layout.size }
   /// The design around the text was laid out anew, so it may stand elsewhere.
   func settled() { guard !over else { return }; if let z = node?.p.size, editor.canvas.selection.count == 1 { editor.fields["Width"]?.value = Field.text(Double(z.width)); editor.fields["Height"]?.value = Field.text(Double(z.height)) }; needsDisplay = true; window?.invalidateCursorRects(for: self); inputContext?.invalidateCharacterCoordinates() }
-  private func arrange() { if let l = TextLayout(model) { layout = l; live?.follow(l.size, from: size0) }; if model.used != ready { ready = model.used; Fonts.prepare(ready) } }
+  private func arrange() { if let l = TextLayout(model.enlarged(by: node?.grown ?? 1)) { layout = l; live?.follow(l.size, from: size0) }; if model.used != ready { ready = model.used; Fonts.prepare(ready) } }
   private var ready: [TextStyle] = []
   private func put(_ s: String, in r: Range<Int>, _ kind: String) {
     note(kind); let id = model.ids.isEmpty ? 0 : !r.isEmpty ? model.ids[r.lowerBound] : model.ids[max(0, r.lowerBound - 1)], n = model.chars.count
@@ -119,6 +119,7 @@ final class TextEditing: NSView, NSTextInputClient {
   func forward() { guard let m = future.popLast() else { NSSound.beep(); return }; past.append(moment); go(m) }
   /// Changes the look of the selected letters, or of all of the text when only the caret shows. `live` draws a colour that is still being picked.
   func change(_ c: TextChange, live: Bool = false) {
+    if editor.tooSoon(c, [node].compactMap { $0 } + mates.map(\.node), quiet: live) { tell(); return }
     guard let g = editor.engine else { return }
     if live { if before == nil { before = model }; model = before! } else { if let b = before { model = b; before = nil }; note("") }
     let r = selection.isEmpty && !c.isParagraph ? nil : selection

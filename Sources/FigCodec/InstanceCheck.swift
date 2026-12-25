@@ -14,7 +14,7 @@ public enum InstanceCheck {
       if k.p.type == "INSTANCE", !k.insideInstance { hosts.append(k) }
       if k.insideInstance, (try? scene.spot(k)) != nil {
         let d = min((try? scene.spot(k).path.count) ?? 0, 4), type = k.p.type ?? "", tied = scene.linked(k, "TEXT_DATA") != nil
-        if type == "TEXT", let t = k.p.text, !t.isEmpty, let m = try? scene.textModel(k), m.missingFonts.isEmpty, !m.hasLists, !m.trims, (try? scene.plainSize(k)) != nil { let q = "text \(tied ? "property" : "own") \(d)"; if kinds[q] == nil { kinds[q] = k } }
+        if type == "TEXT", let t = k.p.text, !t.isEmpty, let m = try? scene.textModel(k), m.missingFonts.isEmpty, !m.hasLists, !m.trims { let q = "text \(tied ? "property" : "own") \(d)"; if kinds[q] == nil { kinds[q] = k } }
         else if Painter.boxes.contains(type), !(k.p.fills ?? []).isEmpty { let q = "\(type) \(d)\((k.outer?.p.factor ?? 1) != 1 ? " scaled" : "")"; if kinds[q] == nil { kinds[q] = k } }
         else if type == "VECTOR" { let q = "VECTOR \(d)"; if kinds[q] == nil { kinds[q] = k } } }
       for c in k.children { walk(c, deep + 1) } }

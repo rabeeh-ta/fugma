@@ -31,7 +31,7 @@ extension Scene {
   func rawEffects(_ n: Node) throws -> [Data] { let l = try list(merged(n)["effects"], "Effect"), shown = n.p.effects ?? []; return l.count == shown.count ? l : try shown.map(plain) }
   private func room(_ t: Int, _ l: [Effect]) throws { if !EffectChange.fits(t, l) { throw Refusal(message: EffectChange.most[t] == 1 ? "A layer can have one \((EffectChange.names[t] ?? "effect").lowercased())" : "A layer can have up to \(EffectChange.most[t]!) effects of the kind \((EffectChange.names[t] ?? "effect").lowercased())") } }
   func change(_ n: Node, _ e: EffectChange) throws {
-    if n.insideInstance || n.p.type == "INSTANCE" { var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
+    if n.insideInstance { var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
     var raw = try rawEffects(n); let shown = n.p.effects ?? []
     func set(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; raw[i] = try rewrite("Effect", raw[i], some("Effect", ch)) }
     switch e {

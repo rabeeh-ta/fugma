@@ -301,12 +301,12 @@ public final class Modes {
       let k = grown(n); if let z = n.p.size { m.box = CGSize(width: z.width / k, height: z.height / k) }; models[ObjectIdentifier(n)] = m; return m }
     // In a copy that shows its component larger, text is set at the size it has there.
     func grown(_ n: Node) -> CGFloat { var k: CGFloat = 1, u = n.parent; while let q = u { if q.p.type == "INSTANCE" { k *= q.p.factor ?? 1 }; u = q.parent }; return k == 0 ? 1 : k }
-    func measured(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; let k = grown(n); if let w { m.box.width = w / k }; return TextLayout(m).map { CGSize(width: $0.size.width * k, height: $0.size.height * k) } }
+    func measured(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; let k = grown(n); if let w { m.box.width = w / k }; return TextLayout(m.enlarged(by: k))?.size }
     func letters(_ n: Node, width: CGFloat? = nil) {
-      guard var m = model(n) else { return }; let k = grown(n); if let width { m.box.width = width / k }
+      guard var m = model(n) else { return }; let k = grown(n); if let width { m.box.width = width / k }; m = m.enlarged(by: k)
       guard let l = TextLayout(m), let d = try? scene.derived(m, l, nil) else { return }; var lines: [Decoration] = []
       guard let g = try? scene.read(d, { try self.scene.glyphs(.DerivedTextData, &$0) { lines = $0 } }) else { return }
-      var q = PropsData(); q.glyphs = g; q.decorations = lines; q.size = m.autoSize == 1 ? l.size : m.autoSize == 2 ? CGSize(width: m.box.width, height: l.size.height) : m.box; if k != 1 { q.enlarge(k) }
+      var q = PropsData(); q.glyphs = g; q.decorations = lines; q.size = m.autoSize == 1 ? l.size : m.autoSize == 2 ? CGSize(width: m.box.width, height: l.size.height) : m.box
       n.p.text = m.text; n.p.glyphs = q.glyphs; n.p.decorations = q.decorations; n.p.size = q.size }
     func go(_ n: Node) {
       count += 1; if count % 32 == 0 { breathe?() }

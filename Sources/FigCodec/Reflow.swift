@@ -184,7 +184,7 @@ extension Scene {
       var ch: [String: Data?] = ["size": sz.d, "transform": matrix(n.p.transform ?? .identity)]
       for (f, l) in [("fillGeometry", n.p.fillGeo), ("strokeGeometry", n.p.strokeGeo)] {
         guard let l, !Painter.boxes.contains(n.p.type ?? ""), n.p.type != "TEXT" else { if n.p.type != "TEXT" { ch[f] = .some(nil) }; continue }
-        var w = Writer(); w.uint(l.count); for r in l { var v = Writer(); v.uint(r.blob); w.d.append(try rewrite("Path", Data([0]), ["commandsBlob": v.d, "windingRule": Data([r.evenOdd ? 1 : 0])])) }; ch[f] = w.d }
+        var w = Writer(); w.uint(l.count); for r in l { var v = Writer(); v.uint(try atDrawnSize(r.blob, n)); w.d.append(try rewrite("Path", Data([0]), ["commandsBlob": v.d, "windingRule": Data([r.evenOdd ? 1 : 0])])) }; ch[f] = w.d }
       if let i = at[g.d] { all[i] = try rewrite("NodeChange", all[i], ch) }
       else { ch["guidPath"] = try rewrite("GUIDPath", Data([0]), ["guids": g.d]); at[g.d] = all.count; all.append(try rewrite("NodeChange", Data([0]), ch.filter { $0.value != nil })) }
     }

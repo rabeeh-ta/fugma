@@ -93,6 +93,9 @@ final class TextPanel: NSStackView {
   func typing(_ m: TextModel, _ r: Range<Int>, _ n: Node?, _ others: [(node: Node, model: TextModel)]) {
     if !crowd.isEmpty { for i in crowd.indices { if crowd[i].node === n { crowd[i].model = m } else if let o = others.first(where: { $0.node === crowd[i].node }) { crowd[i].model = o.model } }; busy = n }; show(m, r) }
   private weak var busy: Node?
+  /// In a scaled instance the size of the letters is shown as they are drawn.
+  private var drawn: CGFloat { (busy ?? node ?? crowd.first?.node)?.grown ?? 1 }
+  private func shown(_ m: TextStyle.Measure) -> TextStyle.Measure { m.units == 1 ? .init(m.value * drawn, 1) : m }
   func show(_ m: TextModel, _ r: Range<Int>?) {
     model = m; range = r?.isEmpty == true ? nil : r
     var all = m.looks(range); let s = all[0]; if !crowd.isEmpty { var seen = Set(all.indices.map { all[$0] }.map { "\($0)" }); for x in crowd where range == nil || x.node !== busy { for k in x.model.looks(nil) where seen.insert("\(k)").inserted { all.append(k) } } }
@@ -105,7 +108,7 @@ final class TextPanel: NSStackView {
     if one(\.fontName) { style.index = styles.firstIndex { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } } ?? 0 } else { style.isMixed = true }
     if !crowd.isEmpty { style.isEnabled = style.isEnabled && one(\.family) }     // a weight belongs to one font
     func set(_ f: Field, _ v: String, _ same: Bool) { if same { f.value = v } else { f.isMixed = true } }
-    set(size, Field.text(Double(s.size)), one(\.size)); set(line, Self.lineText(s.line), one(\.line)); set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
+    set(size, Field.text(Double(s.size * drawn)), one(\.size)); set(line, Self.lineText(shown(s.line)), one(\.line)); set(tracking, Field.text(Double(shown(s.spacing).value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
     across.index = m.alignH < 3 ? m.alignH : nil; down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
     func differ(_ f: (TextModel) -> Int) -> Bool { crowd.contains { f($0.model) != f(m) } }
     if differ(\.alignH) { across.index = nil }; if differ(\.alignV) { down.index = nil }; if differ(\.autoSize) { box.index = nil }
@@ -126,7 +129,7 @@ final class TextPanel: NSStackView {
   }
   /// Shows a font, a weight or a size on the canvas while the pointer rests on it in a list: of the letters selected while typing, or of the selected texts in view.
   private func tryOut(_ c: TextChange) {
-    guard let e = editor, instead == nil else { return }; if let t = e.texting { t.change(c, live: true); return }
+    guard let e = editor, instead == nil else { return }; if let t = e.texting { t.change(c, live: true); return }; if e.tooSoon(c, crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node), quiet: true) { return }
     let view = e.canvas.visiblePage, l = Array((crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node)).filter { $0.pageFrame.intersects(view) }.prefix(40)); guard !l.isEmpty else { return }
     // What is around a text moves with it.
     func outer(_ n: Node) -> Node { var k = n; while let p = k.parent, p.arranges || p.isGroup { k = p }; return k }
@@ -134,6 +137,7 @@ final class TextPanel: NSStackView {
   func change(_ c: TextChange) {
     guard let e = editor else { return }; if let instead { instead(c); return }
     if let t = e.texting { t.change(c); return }
+    if e.tooSoon(c, crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node)) { show(model, range); return }
     if !crowd.isEmpty { many { _ in c }; return }
     guard let n = node, e.canvas.selected === n else { return }
     e.changeText(n) { s in var m = try s.textModel(n); try s.restyle(&m, nil, c); try s.write(n, m) }

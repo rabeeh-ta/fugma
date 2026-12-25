@@ -164,17 +164,18 @@ extension Scene {
   public func write(_ n: Node, _ m: TextModel) throws {
     guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }
     if let r = recorder { note(n, r) }
-    guard let l = laid(m) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
-    let f = try merged(n); try write(n, m, f, work(m, l, f, try textModel(f)))
+    let big = m.enlarged(by: n.grown); guard let l = laid(big) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
+    let f = try worded(n); try write(n, m, f, work(m, l, f, try textModel(f), drawn: big))
   }
   /// What a changed text comes to, without changing anything. `f` is the layer as it is. Can run on any thread while nothing changes.
-  func work(_ m: TextModel, _ l: TextLayout, _ f: [String: Data], _ was: TextModel) throws -> TextWork {
+  /// `drawn` is the text as large as it is drawn, which `l` was made from, where that is not `m` itself.
+  func work(_ m: TextModel, _ l: TextLayout, _ f: [String: Data], _ was: TextModel, drawn: TextModel? = nil) throws -> TextWork {
     let changed = was.chars != m.chars; var ch = m.layer
     if changed || was.ids != m.ids || was.raw != m.raw || was.paras != m.paras { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
     for (k, v) in try unlink(f, m.unlinked) { ch[k] = v }; if changed { for (k, v) in try unworded(f, ch) { ch[k] = v } }
     if l.isRTL, has("NodeChange", "hasHadRTLText") { ch["hasHadRTLText"] = Data([1]) }
     if f["strokeGeometry"] != nil { ch["strokeGeometry"] = .some(nil) }; if f["fillGeometry"] != nil { ch["fillGeometry"] = .some(nil) }
-    return TextWork(ch: ch, draft: try draft(m, l, fontFacts(m, f["derivedTextData"])), size: l.size, changed: changed, was: changed ? was.text : "", name: changed && (f["autoRename"].map { $0 != Data([0]) } ?? false) ? Self.name(m.text) : nil, autoSize: m.autoSize, alignH: m.alignH)
+    return TextWork(ch: ch, draft: try draft(drawn ?? m, l, fontFacts(drawn ?? m, f["derivedTextData"])), size: l.size, changed: changed, was: changed ? was.text : "", name: changed && (f["autoRename"].map { $0 != Data([0]) } ?? false) ? Self.name(m.text) : nil, autoSize: m.autoSize, alignH: m.alignH)
   }
   /// Everything there is to write for a layer after `work`.
   func write(_ n: Node, _ m: @autoclosure () -> TextModel, _ f: @autoclosure () throws -> [String: Data], _ w: TextWork) throws {
@@ -194,7 +195,7 @@ extension Scene {
   }
   /// The same for a layer in a component copy: words and styles go in the copy's changes, or in the property that decides them. What is worked out goes beside.
   private func writeInside(_ n: Node, _ m: TextModel, _ f: [String: Data], _ ch: [String: Data?], _ changed: Bool) throws {
-    making?.flow?.stir(n); let s = try spot(n); try plainSize(n); var (over, drawn) = try parted(ch, f)
+    making?.flow?.stir(n); let s = try spot(n); var (over, drawn) = try parted(ch, f); try wordsOnly(n, over)
     if let t = ch["textData"], let t, changed, let d = linked(n, "TEXT_DATA") { try assign(s.near, d, .text(m.text), rich: t); over["textData"] = .some(nil) }
     try relist(s.host.index) { a, b in try set(&a, s.path, over); try set(&b, s.path, drawn) }
     try renew(s.host)
@@ -208,25 +209,23 @@ extension Scene {
     if let st = over["styleIdForText"], st == nil, f["styleIdForText"] != nil { over["styleIdForText"] = maker("StyleId")([("guid", encoded(guid: Self.noStyle))]) }
     return (over, ch.filter { worked.contains($0.key) })
   }
-  /// In a scaled copy, sizes are written one way and drawn another. Text there is left alone for now.
-  func plainSize(_ n: Node) throws { var k: Node? = n.nearest; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Text in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
   /// Arranges the letters of a layer in a copy again, for the words and styles it has now. False if a font isn't there.
   /// `into` takes what would be written, so that many texts of one copy can be written together.
   @discardableResult func relay(_ n: Node, into: ((Int, [GUID], [String: Data?]) -> Void)? = nil) throws -> Bool {
-    let f = try merged(n), m = try textModel(f); guard let l = relaid(m) else { return false }
-    if n.insideInstance { making?.flow?.stir(n) }; let s = try spot(n); try plainSize(n); let ch = moved(n, m.box, l.size, m, finished(try draft(m, l, fontFacts(m, f["derivedTextData"]))))
+    let f = try worded(n), m = try textModel(f).enlarged(by: n.grown); guard let l = relaid(m) else { return false }
+    if n.insideInstance { making?.flow?.stir(n) }; let s = try spot(n); let ch = moved(n, m.box, l.size, m, finished(try draft(m, l, fontFacts(m, f["derivedTextData"]))))
     if let into { into(s.host.index, s.path, ch); return true }
     try relist(s.host.index) { _, b in try set(&b, s.path, ch) }; return true
   }
   /// The lines of a text that is arranged again as it is, or nil if that can't be done here.
   func relaid(_ m: TextModel) -> TextLayout? { guard m.missingFonts.isEmpty, !m.hasLists, !m.trims else { return nil }; return laid(m) }
   func moved(_ n: Node, _ old: CGSize, _ new: CGSize, _ m: TextModel, _ letters: Data) -> [String: Data?] {
-    var ch: [String: Data?] = ["derivedTextData": letters]; guard new != old else { return ch }; ch["size"] = floats(new.width, new.height)
+    var ch: [String: Data?] = ["derivedTextData": letters]; guard abs(new.width - old.width) > 1e-4 || abs(new.height - old.height) > 1e-4 else { return ch }; ch["size"] = floats(new.width, new.height)
     let by = shift(m, from: old, to: new, in: n.parent); if by != .zero, var t = n.p.transform { let q = by.applying(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0)); t.tx += q.x; t.ty += q.y; ch["transform"] = floats(t.a, t.c, t.tx, t.b, t.d, t.ty) }
     return ch }
   /// Text without styles, one line entry per paragraph.
   func plainWords(_ s: String) throws -> Data { var m = TextModel(); m.replace(0..<0, with: s, style: 0); return try textData(m, Data([0]), TextModel()) }
-  public func textModel(_ n: Node) throws -> TextModel { try textModel(merged(n)) }
+  public func textModel(_ n: Node) throws -> TextModel { try textModel(worded(n)) }
   /// A layer named after its text: one line, single spaces.
   static func name(_ s: String) -> String { let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return t.isEmpty ? "Text" : t }
   func refresh(_ n: Node) throws { var p = try load(n.index); if let f = styled(p.fillStyle) { p.fills = f }; if let f = styled(p.strokeStyle) { p.strokes = f }; n.p = p; n.dirty() }
