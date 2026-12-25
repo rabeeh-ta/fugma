@@ -12,6 +12,10 @@ import FigCodec
 ///   dev opened, copied    the page that would have opened, and what is on the test clipboard
 ///   dev name n            presses the nth name of a variable in the code
 ///   dev side              what the window beside the panel says
+///   dev focus words       gives the keyboard to the first control of the window beside the panel, or else of the main one, called so
+///   dev at                which control has the keyboard
+///   dev press key         a key for the window beside the panel, or else the main one
+///   dev type words        types them into the field that has the keyboard, without leaving it; dev links says which links the layer has
 ///   dev code, menu        the first box of code, and what the open menu offers
 extension Driver {
   func devLine(_ w: [String], _ line: String) -> Double {
@@ -38,6 +42,14 @@ extension Driver {
     case "name": // dev name n : presses the nth name of a variable in the code
       func boxes(_ v: NSView) -> [CodeBox] { (v as? CodeBox).map { [$0] } ?? v.subviews.flatMap(boxes) }; var k = Int(w[2]) ?? 0, hit = false
       for b in boxes(e.handover.panel) { guard let t: NSTextView = find(b), let s = t.textStorage else { continue }; s.enumerateAttribute(.link, in: NSRange(location: 0, length: s.length)) { v, r, _ in if let v { say("name \((s.string as NSString).substring(with: r))"); if k == 0, !hit { hit = true; _ = b.textView(t, clickedOnLink: v, at: r.location) }; k -= 1 } } }; if !hit { say("no such name") }
+    case "focus", "at":
+      let w1: NSWindow = SideWindow.current ?? e.window; if w[1] == "focus" { if let v = w1.stops().first(where: { ($0.accessibilityLabel() ?? "").contains(rest) || ($0.toolTip ?? "").contains(rest) }) { w1.makeKey(); w1.makeFirstResponder(v); v.scrollToVisible(v.bounds.insetBy(dx: 0, dy: -40)) } else { say("nothing called \(rest) takes the keyboard") } }
+      let v = w1.firstResponder as? NSView; say("keyboard at: \(v.map { "\(type(of: $0)) \([$0.accessibilityLabel(), $0.toolTip].compactMap { $0 }.first { !$0.isEmpty } ?? "")" } ?? "the window") of \(w1.stops().count)")
+    case "press": // a hidden window doesn't get Tab from the system, so what Tab does is called instead
+      if w[2] == "tab" { (SideWindow.current ?? e.window).selectNextKeyView(nil); return 0.3 }
+      guard let w1 = SideWindow.current else { key(w[2], []); return 0.3 }; if let c = Self.codes[w[2]], let k = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w1.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { w1.sendEvent(k) }
+    case "type": if let t = e.window.firstResponder as? NSTextView { t.insertText(rest, replacementRange: t.selectedRange()) } else { say("nothing to type in") }
+    case "links": if let g = e.engine, let n = e.canvas.selected { say("links: " + g.sync { g.scene.devLinks(n).map(\.url) }.joined(separator: ", ")) }
     case "side": func words(_ v: NSView) -> [String] { (v as? ValueRow).map { ["\($0.name)=\($0.value)"] } ?? (v as? VariableRow).map { ["*" + ($0.accessibilityLabel() ?? "")] } ?? (v as? CodeBox).map { ["{" + $0.text + "}"] } ?? (v as? Dropdown).map { ["<\($0.items.indices.contains($0.index) ? $0.items[$0.index] : "")>"] } ?? (v as? NSTextField).map { [$0.stringValue] } ?? v.subviews.flatMap(words) }
       say("side: " + (SideWindow.current.map { "\($0.aside.title): " + words($0.page).joined(separator: "; ") } ?? "none"))
     default: say("?? dev \(line)") }

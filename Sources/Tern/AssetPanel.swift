@@ -17,7 +17,9 @@ final class AssetList {
     let icons = Prefs.icons; editor.helpers.beside("assets", after: 0.1, { g, pause in g.scene.assets(in: l, g.archive, icons: icons, pause) }) { [weak self] s in
       guard let self, self.home.inspecting, self.editor.picked.elementsEqual(l, by: ===) else { return }; self.survey = s; self.show() } }
   private func show() {
-    guard let s = survey else { return }; let at = editor.focused(in: home.panel); box?.removeFromSuperview(); box = nil; guard !s.list.isEmpty || s.cut else { return }; let n = s.list.count, l = s.list.prefix(all ? Self.most : Self.few), rows = l.map { AssetRow($0, editor) }; var out: [NSView] = rows
+    guard let s = survey else { return }
+    // Only when the keyboard is in this list. Giving it back to a field elsewhere would end what is being typed there.
+    let at = (editor.window.firstResponder as? NSView).flatMap { v in box.map { v.isDescendant(of: $0) } } == true ? editor.focused(in: home.panel) : nil; box?.removeFromSuperview(); box = nil; guard !s.list.isEmpty || s.cut else { return }; let n = s.list.count, l = s.list.prefix(all ? Self.most : Self.few), rows = l.map { AssetRow($0, editor) }; var out: [NSView] = rows
     if n > Self.few { out.append(Button(all ? "Show fewer" : n > Self.most ? "Show the first \(Self.most) of \(n.formatted())" : "Show all \(n)", .ghost, size: .compact, help: "Pictures and icons in the selection") { [weak self] in guard let self else { return }; self.all.toggle(); self.show() }) }
     if s.cut { let t = label("Only the first 20,000 layers are looked at.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 208; out.append(t) }
     let g = Group("Assets", out); g.stretch { $0 is AssetRow }; g.spacing = 4; g.setCustomSpacing(6, after: g.arrangedSubviews[0]); box = g; home.add(g); draw(rows); editor.focus(at, in: home.panel) }

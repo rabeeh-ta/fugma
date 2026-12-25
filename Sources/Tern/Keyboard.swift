@@ -58,6 +58,7 @@ extension Editor {
     case is Segmented: return [48, 123, 124].contains(k)
     case is TabStrip: return [48, 51, 117, 123, 124].contains(k)
     case is Dropdown, is ZoomButton, is FileName, is SplitButton, is Swatch, is AgentChips: return [36, 48, 49, 76, 125, 126].contains(k)
+    case is DevLinkRow: return [36, 48, 49, 51, 76, 117, 125].contains(k)     // Delete takes the link away, not the layer
     case is Control: return [36, 48, 49, 76].contains(k)
     default: return false }
   }

@@ -24,7 +24,7 @@ extension Handover {
   private func leftEmpty(_ f: Field, _ n: Node, _ alone: Bool) {
     linkWatch.map(NotificationCenter.default.removeObserver); linkWatch = NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: nil, queue: .main) { [weak self, weak f] m in
       guard let f, let t = m.object as? NSView, t.isDescendant(of: f) else { return }; DispatchQueue.main.async { [weak self, weak f] in
-        guard let self, let f, f.window != nil, linkFor === n, f.value.trimmingCharacters(in: .whitespaces).isEmpty else { return }; linkFor = nil; f.isHidden = true; if alone { f.superview?.isHidden = true } } } }
+        guard let self, let f, f.window != nil, linkFor === n, f.subviews.lazy.compactMap({ $0 as? NSTextField }).allSatisfy({ $0.currentEditor() == nil }), f.value.trimmingCharacters(in: .whitespaces).isEmpty else { return }; linkFor = nil; f.isHidden = true; if alone { f.superview?.isHidden = true } } } }
   static let linkHelp = "Paste a link and press Return"
   /// The links of a layer and of the component it comes from. nil without any.
   func linkGroup(_ n: Node) -> Group? {
@@ -57,6 +57,7 @@ final class DevLinkRow: Control {
     if !from.isEmpty { write(from, UI.font(), UI.dim, in: NSRect(x: 24, y: 20, width: w, height: 16)) } }
   override func resetCursorRects() { if link.page != nil { addCursorRect(NSRect(x: 0, y: 0, width: bounds.width - 28, height: bounds.height), cursor: .pointingHand) } }
   override func mouseDown(with e: NSEvent) { guard link.page != nil else { return }; settle(); if press(in: bounds, { pressed = $0 }) { open() } }
-  override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { open() } else if [51, 117].contains(e.keyCode), let away { away() } else { super.keyDown(with: e) } }
+  /// Return and Space open the link, the arrow down opens its menu, Delete takes it away.
+  override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { open() } else if e.keyCode == 125 { _ = more.accessibilityPerformPress() } else if [51, 117].contains(e.keyCode), let away { away() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { guard link.page != nil else { return false }; open(); return true }
 }
