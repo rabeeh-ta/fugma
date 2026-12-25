@@ -22,7 +22,7 @@ extension Editor {
   func shapeMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     let own = picked.allSatisfy { $0.isLoose }; if picked.count > 1 { for w in Self.ways { item(w.0.title, w.1, "", .command, own) } }
     if pickedHavePoints { item("Edit object", #selector(editPicked), "", .command, own) }
-    item("Flatten", #selector(flattenShapes), "e", .command, own); if picked.contains(where: { $0.p.strokes?.isEmpty == false }) { item("Outline stroke", #selector(outlineBorders), "o", [.command, .option], own) }
+    item("Flatten", #selector(flattenShapes), "e", .command, own); if picked.contains(where: { $0.p.strokes?.isEmpty == false || $0.p.type == "TEXT" }) { item("Outline stroke", #selector(outlineBorders), "o", [.command, .option], own) }
     vectorMenu(n, own, item)
     item(picked.count == 1 && n.p.mask == true ? "Remove mask" : "Use as mask", #selector(useAsMask), "m", [.command, .control], own) }
   /// ⌥⇧ and a letter. Not in the menu bar, since these write characters while typing.

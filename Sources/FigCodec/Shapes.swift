@@ -71,6 +71,7 @@ extension Scene {
     if let f = filled(n), !f.isEmpty, paint || (line == nil && !n.hasChildren) { out = f }
     if let line { out = out.isEmpty ? line : out.union(line, using: .winding) }
     for k in n.children where k.p.visible != false { var t = k.p.transform ?? .identity; if let s = covered(k).copy(using: &t) { out = out.isEmpty ? s : out.union(s, using: .winding) } }
+    if let l = p.copies, !out.isEmpty { let one = out; out = CGMutablePath(); for var t in Copies.all(l, p.size ?? .zero) { if let s = one.copy(using: &t) { out = out.isEmpty ? s : out.union(s, using: .winding) } } }
     return out }
   /// One area made of the layers in a combined shape, the lowest first.
   public func combined(_ n: Node, _ how: Combine? = nil) -> CGPath {
@@ -239,25 +240,39 @@ extension Scene {
   public func flatten(_ nodes: [Node]) throws -> (Step, Node) {
     let l = try shapes(nodes, 1), top = l.last!, p = top.parent!; if let o = obstacle(into: p) { throw o }; var made: Node!
     if l.count == 1, top.p.type == "VECTOR" { throw Refusal(message: "This is a single vector already") }; if l.contains(where: isRough) { throw Refusal.rough }
+    // Layers with other fills than the one on top keep theirs, for their regions: https://help.figma.com/hc/en-us/articles/32588834922391
+    let parts = try l.flatMap { n -> [FilledPart] in let own = try filledParts(n, n.toPage); return own.count > 1 && own.allSatisfy { $0.fill.looks(like: own[0].fill) } ? [FilledPart(shape: try points(of: n), toPage: n.toPage, size: own[0].size, fill: own[0].fill)] : own }
     let s = try step { s in try fitted(p, s) {
       let base = l.count == 1 ? top.p.transform ?? .identity : .identity, down = (l.count == 1 ? top.toPage : p.toPage).inverted(); var all = try points(of: top); all.net = Network(); all.table = []
       let like = top.hasChildren && !top.isCombined || top.p.type == "INSTANCE" ? Self.first(top) ?? top : top; if like !== top { all.look = try points(of: like).look }
-      for n in l { var q = try points(of: n); let shift = UInt32(all.table.map(\.id).max() ?? 0)
-        q.net.transform(n.toPage.concatenating(down))
-        if l.count > 1 { let own = q.look.radius != all.look.radius || q.look.cap != all.look.cap; if own { try restyle(&q, Array(q.net.points.indices), radius: q.look.radius, cap: q.look.cap) } }
+      let main = try fillData(merged(like)); var own: [(id: UInt32, fill: FillData, part: Int)] = []
+      for (k, part) in parts.enumerated() { var q = part.shape; let shift = UInt32(all.table.map(\.id).max() ?? 0)
+        q.net.transform(part.toPage.concatenating(down))
+        if parts.count > 1 { let own = q.look.radius != all.look.radius || q.look.cap != all.look.cap; if own { try restyle(&q, Array(q.net.points.indices), radius: q.look.radius, cap: q.look.cap) } }
         for i in q.net.points.indices where q.net.points[i].style > 0 { q.net.points[i].style += shift }; for i in q.net.pieces.indices where q.net.pieces[i].style > 0 { q.net.pieces[i].style += shift }; for i in q.net.areas.indices where q.net.areas[i].style > 0 { q.net.areas[i].style += shift }
-        all.net.add(q.net); all.table += try q.table.map { ($0.id + shift, try rewrite("NodeChange", $0.data, ["styleID": encoded(Int($0.id + shift))])) } }
+        all.table += try q.table.map { ($0.id + shift, try rewrite("NodeChange", $0.data, ["styleID": encoded(Int($0.id + shift))])) }
+        // Regions that had a fill of their own before have it still. A layer without a fill has nothing but its lines here.
+        for (id, d) in q.table { let f = try fields("NodeChange", d); if f["fillPaints"] != nil { own.append((id + shift, try fillData(f), k)) } }
+        if !part.fill.looks(like: main) { if !part.fill.shows { q.net.areas.removeAll { $0.style == 0 } } else {
+          let id = (all.table.map(\.id).max() ?? 0) + 1; all.table.append((id, try rewrite("NodeChange", Data([0]), ["styleID": encoded(Int(id)), "styleIdForFill": try part.fill.style ?? nobody(), "fillPaints": part.fill.paints]))); own.append((id, part.fill, k)); for i in q.net.areas.indices where q.net.areas[i].style == 0 { q.net.areas[i].style = id } } }
+        all.net.add(q.net) }
       guard !all.net.pieces.isEmpty else { throw Refusal(message: "There is nothing to flatten here") }
-      let q = Settled(all), more = try pointFields(q, base).merging(["cornerRadius": all.look.radius > 0 ? encoded(all.look.radius) : nil, "strokeWeight": encoded(all.look.weight)]) { $1 }
-      made = try record("VECTOR", l.count == 1 ? top.p.name ?? "Vector" : "Vector", like: like, Self.dress + (l.count == 1 ? Self.seats : []), in: p, above: top, more, s); try redraw(shape: made, q.drawing)
+      // Gradients are measured by the box of the layer, which is another one now.
+      var q = Settled(all), fill = main.paints; let box = CGRect(origin: q.origin, size: q.shape.unit), up = down.inverted(); func way(_ k: Int) -> CGAffineTransform { Self.way(from: box, up.concatenating(parts[k].toPage.inverted()), to: parts[k].size) }
+      for o in own where o.fill.style == nil && o.fill.shown.contains(where: \.isGradient) { if let i = all.table.firstIndex(where: { $0.id == o.id }) { all.table[i].data = try rewrite("NodeChange", all.table[i].data, ["fillPaints": moved(o.fill.paints, way(o.part))]) } }
+      if main.style == nil, main.shown.contains(where: \.isGradient), let k = parts.lastIndex(where: { $0.fill.looks(like: main) }) { fill = try moved(fill, way(k)) }
+      if own.contains(where: { $0.fill.shown.contains(where: \.isGradient) }) { q = Settled(all) }
+      let more = try pointFields(q, base).merging(["cornerRadius": all.look.radius > 0 ? encoded(all.look.radius) : nil, "strokeWeight": encoded(all.look.weight), "fillPaints": fill, "styleIdForFill": main.style]) { $1 }
+      made = try record("VECTOR", l.count == 1 ? top.p.name ?? "Vector" : "Vector", like: like, Self.dress + (l.count == 1 ? Self.seats : []), in: p, above: top, more, s); setRegions(made, q.shape); try redraw(shape: made, q.drawing)
       let old = l.compactMap(\.parent); try drop(l, s); try refitGroups(old, s); try recombine(around: old, s) } }
     return (s, made) }
   /// The first thing in a group that has a look of its own.
-  private static func first(_ n: Node) -> Node? { for k in n.children where k.p.visible != false { if !k.hasChildren || k.isCombined { if !(k.p.fills ?? []).isEmpty || !(k.p.strokes ?? []).isEmpty { return k } } else if let f = first(k) { return f } }; return nil }
-  /// Turns borders into shapes that are filled the way the borders were. A layer that is filled too stays below, without its border.
+  static func first(_ n: Node) -> Node? { for k in n.children where k.p.visible != false { if !k.hasChildren || k.isCombined { if !(k.p.fills ?? []).isEmpty || !(k.p.strokes ?? []).isEmpty { return k } } else if let f = first(k) { return f } }; return nil }
+  /// Turns borders into shapes that are filled the way the borders were, and a text into its letters. A layer that is filled too stays below, without its border.
   public func outlineStroke(_ nodes: [Node]) throws -> (Step, [Node]) {
-    let l = try shapes(nodes, 1).filter { bordered($0) != nil }; guard !l.isEmpty else { throw Refusal(message: "Select a layer with a border") }; if l.contains(where: isRough) { throw Refusal.rough }; var out: [Node] = []
+    let l = try shapes(nodes, 1).filter { $0.p.type == "TEXT" || bordered($0) != nil }; guard !l.isEmpty else { throw Refusal(message: "Select a layer with a border") }; if l.contains(where: isRough) { throw Refusal.rough }; var out: [Node] = []
     let s = try step { s in for n in l { let p = n.parent!; try fitted(p, s) {
+      if n.p.type == "TEXT" { out.append(try letterShapes(n, s)); return }
       let stays = n.p.allFills.contains { $0.visible } && n.p.fillGeo?.isEmpty != true && n.p.type != "LINE" || n.hasChildren
       var q = Shape(); q.net = Network(bordered(n)!.normalized(using: .winding)); guard !q.net.areas.isEmpty else { return }; q.net.areas[0].evenOdd = false; let r = Settled(q), f = try fields("NodeChange", doc.bytes(n.index))
       let made = try record("VECTOR", n.p.name ?? "Vector", like: n, ["opacity", "blendMode"] + (stays ? [] : Self.seats), in: p, above: n, pointFields(r, n.p.transform ?? .identity).merging(["fillPaints": f["strokePaints"], "styleIdForFill": f["styleIdForStrokeFill"]]) { $1 }, s); try redraw(shape: made, r.drawing); out.append(made)

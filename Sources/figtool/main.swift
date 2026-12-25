@@ -150,6 +150,7 @@ if a.count > 2, a[2] == "outlinetest" { exit(try outlineTest(URL(fileURLWithPath
 if a.count > 2, a[2] == "manyvectorstest" { exit(try manyVectorsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "regionstest" { exit(try regionsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "erasetest" { exit(try eraseTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "glyphshapestest" { exit(try glyphShapesTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "buildtest" { exit(try buildTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "parttest" { exit(try partTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
