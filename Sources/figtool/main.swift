@@ -96,6 +96,7 @@ if a.count > 2, a[2] == "droppertest" { exit(try dropperTest(URL(fileURLWithPath
 if a.count > 2, a[2] == "croptest" { exit(try cropTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "endstest" { exit(try endsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "effectmore" { exit(try effectMore(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "inserttest" { exit(try insertTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "svgtest" { exit(try svgTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "svgshots" { try svgShots(URL(fileURLWithPath: a[1])); exit(0) }     // see svgtest.swift
@@ -181,6 +182,7 @@ if a.count > 2, try looks(doc, scene, zip, Array(a[2...])) { exit(0) }   // scre
 if a.count > 2, a[2] == "roughtest" { try NetworkCheck.rough(scene, zip); exit(0) }
 if a.count > 2, a[2] == "vectorsurvey" { if a.count > 3 { for i in a[3...] { try NetworkCheck.show(scene, zip, Int(i)!) } } else { try NetworkCheck.survey(scene, zip) }; exit(0) }   // figtool file vectorsurvey : every vector read, written again and drawn, compared with the file
 if a.count > 2, a[2] == "insidesurvey" { try insideSurvey(scene); exit(0) }
+if a.count > 2, a[2] == "partsurvey" { try partSurvey(scene); exit(0) }
 if a.count > 2, a[2] == "used" { try used(doc, scene); exit(0) }
 if a.count > 2, a[2] == "varuse" { try variableUse(doc, scene); exit(0) }
 if a.count > 2, a[2] == "formulas" { try formulaSurvey(doc, scene); exit(0) }

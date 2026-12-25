@@ -168,6 +168,7 @@ extension NSMenu {
     items.map { i in
       if i.isSeparatorItem { return .separator }
       let f = i.keyEquivalentModifierMask, named = ["\u{8}": "⌫", "\u{7f}": "⌫"], k = i.keyEquivalent.isEmpty ? "" : (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + (named[i.keyEquivalent] ?? i.keyEquivalent.uppercased())
+      if let s = i.submenu, s.items.isEmpty, let d = s.delegate { var e = MenuEntry(i.title, enabled: i.isEnabled); e.more = [MenuEntry("", enabled: false)]; e.later = { d.menuNeedsUpdate?(s); return s.entries() }; return e }
       if let s = i.submenu { var e = MenuEntry(i.title, enabled: i.isEnabled); e.more = s.entries(); return e }
       return MenuEntry(i.title, shortcut: MenuBar.keys[i.title] ?? k, checked: i.state == .on, enabled: i.isEnabled, destructive: i.title == "Delete") { if let a = i.action { NSApp.sendAction(a, to: i.target, from: i) } } }
   }

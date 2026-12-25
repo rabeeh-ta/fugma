@@ -83,12 +83,15 @@ final class CommandPanel: NSView, NSTextFieldDelegate {
   static let wide: CGFloat = 520
   let input = NSTextField(), box = QuickScroll(); private let all: [Command], recent: [String]; private(set) var shown: [Command?] = []; private var heads: [Int: String] = [:]
   var run: (Command) -> Void = { _ in }
+  /// Beside the actions, the components of the file. `tabs` switches between the two.
+  let tabs = Segmented([.init("All", help: "All actions"), .init("Assets", help: "Assets (⇧I)")], help: "What to look through"); private(set) var assets: AssetPicks?
   override var isFlipped: Bool { true }
   init(_ l: [Command], recent: [String], height: CGFloat) {
-    all = l; self.recent = recent; super.init(frame: NSRect(x: 0, y: 0, width: Self.wide, height: height)); let ask = "Type what you want to do, or a page"
+    all = l; self.recent = recent; super.init(frame: NSRect(x: 0, y: 0, width: Self.wide, height: height))
     input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(13); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
-    input.placeholderAttributedString = NSAttributedString(string: ask, attributes: [.font: UI.font(13), .foregroundColor: UI.dim]); input.setAccessibilityLabel(ask); input.cell?.setAccessibilityLabel(ask)
-    input.frame = NSRect(x: 42, y: 13, width: Self.wide - 56, height: 22); addSubview(input); box.frame = NSRect(x: 1, y: 49, width: Self.wide - 2, height: height - 51); addSubview(box)
+    ask(Self.words)
+    input.frame = NSRect(x: 42, y: 13, width: Self.wide - 56, height: 22); addSubview(input); box.frame = NSRect(x: 1, y: 85, width: Self.wide - 2, height: height - 87); addSubview(box)
+    tabs.tabs = true; tabs.frame = NSRect(x: 12, y: 57, width: tabs.intrinsicContentSize.width, height: UI.height); tabs.pick = { [weak self] in self?.turn($0) }; addSubview(tabs)
     let b = box.list; b.sticky = true; b.rowHeight = 30; b.name = "Actions"; b.make = { [weak self] in self?.row($0) ?? QuickRow() }; b.act = { [weak self] in self?.act($0) }
     filter() }
   required init?(coder: NSCoder) { nil }
@@ -98,8 +101,18 @@ final class CommandPanel: NSView, NSTextFieldDelegate {
     // Under its own heading a row needs no menu name.
     let place = heads.isEmpty || heads.filter { $0.key < i }.max { $0.key < $1.key }?.value == "Recent" ? c.place : ""
     return QuickRow(title: c.title, detail: [place, KeyMap.label(c.keys)].filter { !$0.isEmpty }.joined(separator: "   "), icon: c.checked ? "checkmark" : { if case .page = c.kind { return "doc" }; return "" }(), dim: !c.on, words: FileSearch.split(input.stringValue)) }
+  /// Goes to one of the two parts. What was typed stays.
+  func turn(_ i: Int) {
+    guard let e = editor else { return }; tabs.index = i; if i == 1, assets == nil { let v = AssetPicks(e, box.frame); assets = v; addSubview(v); v.look.frame = NSRect(x: Self.wide - 12 - UI.height, y: 57, width: UI.height, height: UI.height); addSubview(v.look)
+      v.choose = { [weak self, weak e] c, instead in guard self != nil else { return }; Popup.current?.close(); Later.run("command") { e?.chosen(c, instead: instead) } } }
+    box.isHidden = i == 1; assets?.isHidden = i != 1; assets?.look.isHidden = i != 1; ask(i == 1 ? "Search components" : Self.words); filter(); window?.makeFirstResponder(input); input.currentEditor()?.selectedRange = NSRange(location: (input.stringValue as NSString).length, length: 0) }
+  /// The window these belong to. Only needed for the components.
+  weak var editor: Editor?
+  static let words = "Type what you want to do, or a page"
+  private func ask(_ t: String) { input.placeholderAttributedString = NSAttributedString(string: t, attributes: [.font: UI.font(13), .foregroundColor: UI.dim]); input.setAccessibilityLabel(t); input.cell?.setAccessibilityLabel(t) }
   private func act(_ i: Int) { guard shown.indices.contains(i), let c = shown[i] else { return }; if c.on { run(c) } else { NSSound.beep() } }
   func filter() {
+    if tabs.index == 1, let assets { assets.search(input.stringValue); return }
     let q = Fuzzy.Query(input.stringValue); shown = []; heads = [:]; var kinds: [QuickRow.Kind] = []
     func head(_ t: String) { heads[shown.count] = t; shown.append(nil); kinds.append(.header) }
     func add(_ l: [Command]) { shown += l.map { $0 }; kinds += l.map { _ in .item } }
@@ -114,6 +127,9 @@ final class CommandPanel: NSView, NSTextFieldDelegate {
   }
   func controlTextDidChange(_ n: Notification) { filter() }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
+    // Control and Tab go to the other part, as between tabs elsewhere.
+    if s == #selector(NSWindow.selectNextKeyView(_:)) || s == #selector(NSWindow.selectPreviousKeyView(_:)) { turn(tabs.index == 1 ? 0 : 1); return true }
+    if tabs.index == 1, assets?.press(s) == true { return true }
     switch s {
     case #selector(moveUp(_:)), #selector(insertBacktab(_:)): box.list.step(-1)
     case #selector(moveDown(_:)), #selector(insertTab(_:)): box.list.step(1)
@@ -145,6 +161,7 @@ extension Editor {
     own("Move Tool", "Tools", "V", "select pointer") { [weak self] in self?.tool() }; own("Hand Tool", "Tools", "H", "pan") { [weak self] in self?.tool(hand: true) }
     // What has no button of its own on the screen.
     own("Layers Panel", "Panels", "", "pages file left") { [weak self] in self?.browser.lookFile() }; own("Assets Panel", "Panels", "", "components library left") { [weak self] in self?.browser.lookAssets() }; own("Styles Panel", "Panels", "", "colors text effects variables library left") { [weak self] in self?.browser.lookStyles() }
+    own("Quick insert", "Tools", "⇧I", "component instance asset add place swap") { [weak self] in self?.quickInsert() }
     own("Adjust ruler guides", "View", "", "add remove place lines page keyboard", on: canvas.page != nil) { [weak self] in self?.adjustGuides() }
     own("Check designs", "Object", "", "lint hard coded values variables styles contrast consistency", on: !picked.isEmpty) { [weak self] in self?.checkDesigns() }
     own("Multi-edit text", "Text", "↩", "several texts bulk words", on: manyTexts != nil) { [weak self] in self?.editTexts() }
@@ -165,11 +182,12 @@ extension Editor {
     if open { for (i, p) in pages.items.enumerated() where !PageList.isDivider(p) { out.append(Command(.page(i), p, place: i == pageIndex ? "This page" : "Pages")) } }
     return out
   }
-  @objc func commandPanel() {
+  @objc func commandPanel() { actions(assets: false) }
+  func actions(assets: Bool) {
     if Popup.current?.stage?.subviews.first is CommandPanel { Popup.current?.close(); return }
     let root = browser.shell.content; guard browser.showing == nil, browser.player == nil, root.window != nil else { NSSound.beep(); return }
     let f = window.firstResponder, focus = (f === window || f == nil) ? canvas : f, b = root.bounds
-    let v = CommandPanel(allCommands(focus: focus), recent: Self.recentActions, height: min(440, b.height - 110)); v.run = { [weak self] in self?.run($0) }
+    let v = CommandPanel(allCommands(focus: focus), recent: Self.recentActions, height: min(440, b.height - 110)); v.run = { [weak self] in self?.run($0) }; v.editor = self; if assets { v.turn(1) }
     Popup.show(v, from: NSRect(x: b.midX - CommandPanel.wide / 2, y: root.isFlipped ? 60 : b.height - 60, width: CommandPanel.wide, height: 0), in: root, focus: v.input)
   }
   func run(_ c: Command) {

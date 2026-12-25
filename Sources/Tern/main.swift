@@ -334,6 +334,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     item("Show/Hide", #selector(toggleShown), "h", [.command, .shift]); item("Lock/Unlock", #selector(toggleLocked), "l", [.command, .shift], on: own); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own); componentMenu(n) { item($0, $1, $2, $3, on: $4) }
     m.addItem(.separator()); item("Group selection", #selector(groupLayers), "g", on: own); item("Frame selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Add auto layout", #selector(autoLayout), on: own); if own, ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") { item("Wrap in new section", #selector(wrapInSection)); item("Mark as ready for dev", #selector(markReady)) }; if own, picked.contains(where: { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }) { item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift]) }; shapeMenu(n) { item($0, $1, $2, $3, on: $4) }
     m.addItem(.separator()); if let u = underItem() { m.addItem(u) }; m.addItem(pageItem())
+    if let w = swapItem(n) { m.addItem(w) }
     for (t, a) in [("Flip horizontal", #selector(flipAcross)), ("Flip vertical", #selector(flipDown))] { item(t, a, on: own) }; return MenuBar.only(m, MenuPlan.layer)
   }
   func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }

@@ -149,7 +149,8 @@ extension Editor {
   func quarter() { change { [self] n in let t = n.p.transform ?? .identity; return [.transform(turned(t, n.p.size ?? .zero, -90))] } }
   func cornersDiffer(_ l: [Node]) -> Bool { l.contains { Set($0.p.radii ?? []).count > 1 } }
   /// Takes everything that belongs to the last selection out of the panel.
-  func clearPanel() { asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  /// Everything that is built anew each time the selection or what it shows changes.
+  func clearPanel() { inspector.above.arrangedSubviews.forEach { $0.removeFromSuperview() }; asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Image", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Annotations", "Variables"]
   /// Brings the sections into the order they always have, however they came in.
   func sortPanel() {

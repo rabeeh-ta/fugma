@@ -118,6 +118,8 @@ struct MenuEntry {
   var tries: (() -> Void)?
   /// A drawing at the end of the row, such as the stroke of a brush. The row is a little higher then. `Self.artSize` is the room it has.
   var art: CGPath?; static let artSize = CGSize(width: 104, height: 24)
+  /// Looks up `more` when the list beside it opens, for a list that takes a while to find.
+  var later: (() -> [MenuEntry])?
   /// Runs on Delete while the list is open: it takes something away from where the list was opened.
   var erases = false
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
@@ -277,7 +279,7 @@ final class MenuRows: NSView {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in guard let self, self.hot == i, self.window?.isVisible == true else { return }; self.shut(); if let i, self.entries.indices.contains(i), !self.entries[i].more.isEmpty { self.show(i, first: false) } } }
   private func shut() { opened = nil; if let p = beside { beside = nil; p.close() } }
   private func show(_ i: Int, first: Bool) {
-    if opened == i, beside != nil { return }; shut(); guard entries.indices.contains(i), entries[i].enabled, Popup.current === window || window == nil else { return }; hot = i; let m = MenuList(entries[i].more, minWidth: 160)
+    if opened == i, beside != nil { return }; shut(); guard entries.indices.contains(i), entries[i].enabled, Popup.current === window || window == nil else { return }; hot = i; let m = MenuList(entries[i].later?() ?? entries[i].more, minWidth: 160)
     if first { m.rows.hot = nil; m.rows.step(1) }; opened = i; beside = Popup.show(m, from: rect(i), in: self, side: .right, focus: m.rows) { [weak self] in self?.opened = nil }; if beside == nil { opened = nil } }
   func step(_ d: Int) {
     let ok = entries.indices.filter { entries[$0].usable }; guard !ok.isEmpty else { return }

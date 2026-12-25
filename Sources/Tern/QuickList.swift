@@ -127,6 +127,8 @@ final class QuickList: NSView {
   }
   /// Up and down among pictures go to the one above or below.
   private func jump(_ d: Int) -> Int { guard let h = hot, isTile(h) else { return d }; let k = h + d * across; return kinds.indices.contains(k) && isTile(k) && columns[k] == columns[h] && (min(h, k)...max(h, k)).allSatisfy(isTile) ? d * across : d }
+  /// One row up or down, also among pictures.
+  func go(_ d: Int) { step(jump(d)) }
   func choose() { if let i = hot { act(i) } }
   override func keyDown(with e: NSEvent) {
     switch e.keyCode { case 125: step(jump(1)); case 126: step(jump(-1)); case 124 where hot.map(isTile) == true: step(1); case 123 where hot.map(isTile) == true: step(-1); case 36, 49, 76: choose(); default: super.keyDown(with: e) } }
