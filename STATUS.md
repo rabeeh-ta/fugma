@@ -99,7 +99,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Components | Names inside instances, related components in Swap instance, Restore component, Wrap in new slot, Convert to slot (⇧⌘S). Another variant keeps a change only where both variants agreed; a set takes the variant with the same values |
 | Names | Rename layers with Match, Rename to, Current name, numbers and regular expressions |
 | Selecting | Select all with same properties, Select matching layers in other frames. Copy link to page |
-| Single fills, strokes, effects, guides | A press left of a row highlights it, ⇧ and ⌘ take several. ⌘C, ⌘X, ⌘V on any layers, ⌘D, Delete, Esc. The handle at the left edge moves fills, strokes and effects. As many effects of a kind as Figma allows, the rest gray in the list |
+| Single fills, strokes, effects, guides | A press left of a row highlights it, ⇧ and ⌘ take several. ⌘C, ⌘X, ⌘V on any layers, ⌘D, Delete, Esc. The handle at the left edge moves fills, strokes and effects. ⬜ Moving a noise or texture above or below a layer blur changes the list, not yet the picture. As many effects of a kind as Figma allows, the rest gray in the list |
 | Auto gap | Between, Evenly, Around, in the menu beside the alignment box; also in code |
 | Strokes | Dash cap, Reverse triangle, miter angle. Dashes start and end with half a dash on every side and are stretched to fit, compared with real files by their pixels |
 | Shadows | Show behind transparent areas |
