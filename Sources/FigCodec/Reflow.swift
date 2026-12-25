@@ -13,6 +13,7 @@ final class Reflow {
     scene = s; step = p
     solver.measure = { [unowned self] n, w in self.measure(n, w) }
     solver.enter = { [unowned s] n in !s.showsSlot(n) }
+    solver.guides = { [unowned s] n in s.grids(n).list }
   }
 
   // MARK: Before the change
@@ -127,7 +128,7 @@ extension Scene {
   /// For layers whose values differ from the record, such as those inside component copies: what counts is what the nodes say now.
   /// `measure` gives the size of a text at a width, `touched` are layers whose contents changed. Only layers that end up elsewhere are listed.
   public func layout(_ frame: Node, width: CGFloat?, height: CGFloat?, touched: [Node] = [], careful: Bool = true, measure: @escaping (Node, CGFloat?) -> CGSize? = { _, _ in nil }) -> (size: CGSize, layers: [Solver.Seat]) {
-    let s = Solver(); s.careful = careful; s.measure = measure; s.enter = { [unowned self] n in !showsSlot(n) }
+    let s = Solver(); s.careful = careful; s.measure = measure; s.enter = { [unowned self] n in !showsSlot(n) }; s.guides = { [unowned self] n in grids(n).list }
     for n in touched + [frame] { var k: Node? = n; while let q = k { if careful, q.arranges { s.vouch(q) }; s.touched.insert(ObjectIdentifier(q)); if q === frame { break }; k = q.parent } }
     let a = s.solve(frame, width, height); var out: [Solver.Seat] = []
     func go(_ l: [Solver.Seat]) { for q in l { let z = q.node.p.size ?? .zero, t = q.node.p.transform ?? .identity

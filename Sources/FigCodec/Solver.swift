@@ -47,9 +47,12 @@ public final class Solver {
   public static let close: CGFloat = 0.05
   /// Whether a layer's contents may be placed.
   public var enter: (Node) -> Bool = { _ in true }
+  /// The layout guides of a frame. Its layers follow the column or row they stand in when those stretch with the frame.
+  public var guides: (Node) -> [LayoutGrid] = { _ in [] }
+  private var guided: [ObjectIdentifier: [LayoutGrid]] = [:]
   public init() {}
   /// Forgets what was worked out, but not which frames were in order.
-  func forget() { memo = [:]; touched = [] }
+  func forget() { memo = [:]; touched = []; guided = [:] }
   func insist(_ n: Node) { trust[ObjectIdentifier(n)] = true; strangers.removeAll { $0 === n } }
   func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 0.005 }
 
@@ -122,17 +125,32 @@ public final class Solver {
   // MARK: Ordinary frames: layers follow the sides they are held to
   /// Where layers go when the box they are in changes size.
   private func loose(_ n: Node, _ l: [Node], from a: CGSize, to b: CGSize) -> [Seat] {
-    l.compactMap { k in guard let z = k.p.size else { return nil }
+    let tracks = l.isEmpty ? [nil, nil] : (0...1).map { near(a[$0], b[$0]) ? nil : stretching(n, $0, a[$0], b[$0]) }
+    return l.compactMap { k in guard let z = k.p.size else { return nil }
       let t = k.p.transform ?? .identity; var want: [CGFloat?] = [nil, nil], at = Self.box(k, z).offsetBy(dx: t.tx, dy: t.ty)
       let was = at, side = Self.quarter(k)
       for d in 0...1 where !near(a[d], b[d]) {
-        let c = d == 0 ? k.p.flow?.across ?? 0 : k.p.flow?.down ?? 0, lo = d == 0 ? was.minX : was.minY, len = was.size[d]; var o = lo, s = len
-        switch c { case 1: o = lo + (b[d] - a[d]) / 2; case 2, 6: o = lo + b[d] - a[d]; case 3: s = max(0, len + b[d] - a[d]); case 4: let q = a[d] > 0 ? b[d] / a[d] : 1; o = lo * q; s = len * q; default: break }
+        let c = d == 0 ? k.p.flow?.across ?? 0 : k.p.flow?.down ?? 0, lo = d == 0 ? was.minX : was.minY, len = was.size[d]; var s = len
+        // The sides it is held to: those of the frame, or of the guide's columns or rows it stands in.
+        let (p, q) = tracks[d].map { Self.held(lo, lo + len, $0) } ?? (0...a[d], 0...b[d]), old = p.upperBound - p.lowerBound, new = q.upperBound - q.lowerBound; var o = lo - p.lowerBound
+        switch c { case 1: o += (new - old) / 2; case 2, 6: o += new - old; case 3: s = max(0, len + new - old); case 4: let q = old > 0 ? new / old : 1; o *= q; s = len * q; default: break }; o += q.lowerBound
         if !near(s, len), Self.turn(k) == nil || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
         at.origin[d] = o }
       let got = solve(k, want[0], want[1]); let box = Self.box(k, got.size)
       return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX + got.shift.x, ty: at.minY - box.minY + got.shift.y), w: want[0], h: want[1]) }
   }
+
+  /// The columns or rows of a guide that stretches, before and after the frame gets another size. nil when it has none.
+  private func stretching(_ n: Node, _ d: Int, _ a: CGFloat, _ b: CGFloat) -> [(ClosedRange<CGFloat>, ClosedRange<CGFloat>)]? {
+    guard ["FRAME", "SYMBOL", "INSTANCE"].contains(n.p.type ?? "") else { return nil }; let id = ObjectIdentifier(n), l = guided[id] ?? guides(n); guided[id] = l
+    guard let g = l.first(where: { $0.fit == .stretch && $0.shape == (d == 0 ? .columns : .rows) }) else { return nil }; let x = g.strips(a), y = g.strips(b); guard !x.isEmpty, x.count == y.count else { return nil }
+    return zip(x, y).map { ($0.at...($0.at + $0.size), $1.at...($1.at + $1.size)) } }
+  /// From the track nearest to a layer's start to the one nearest to its end, before and after.
+  static func held(_ lo: CGFloat, _ hi: CGFloat, _ l: [(ClosedRange<CGFloat>, ClosedRange<CGFloat>)]) -> (ClosedRange<CGFloat>, ClosedRange<CGFloat>) {
+    func far(_ v: CGFloat, _ r: ClosedRange<CGFloat>) -> CGFloat { max(r.lowerBound - v, v - r.upperBound, 0) }
+    // Where two tracks touch, a layer starts in the second and ends in the first.
+    var i = 0, j = 0; for k in l.indices { if far(lo, l[k].0) <= far(lo, l[i].0) + 0.005 { i = k }; if far(hi, l[k].0) < far(hi, l[j].0) - 0.005 { j = k } }; if j < i { j = i }
+    return (l[i].0.lowerBound...l[j].0.upperBound, l[i].1.lowerBound...max(l[j].1.upperBound, l[i].1.lowerBound)) }
 
   // MARK: Frames that arrange their layers
   private struct Kid { let node: Node, fillMain: Bool, fillCross: Bool, side: Bool; var size = CGSize.zero, box = CGRect.zero, w: CGFloat?, h: CGFloat? }

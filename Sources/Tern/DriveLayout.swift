@@ -28,6 +28,8 @@ extension Driver {
       for t in [NSEvent.EventType.mouseMoved, .leftMouseDown, .leftMouseUp].prefix(w.contains("over") ? 1 : 3) { if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: 0, windowNumber: k.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { switch t { case .mouseMoved: v.mouseMoved(with: e); case .leftMouseDown: v.mouseDown(with: e); default: v.mouseUp(with: e) } } } } else { log += "NOT FOUND cells\n" }
     case "panel": let l: [Field] = shown { _ in true }; log += "   " + l.map { "\($0.toolTip ?? "")=\($0.isMixed ? "Mixed" : $0.value)" }.joined(separator: "; ") + "\n"
       let b: [GridBox] = shown { _ in true }; if let b = b.first { log += "   size \(b.accessibilityValue() ?? "")\n" }
+    case "hold": if let n = c.selected { editor.apply(flow: n, [.hold(across: Int(w[2]), down: Int(w[3]))]) }      // lay hold 2 0 : held to the right and the top
+    case "columns": if let n = c.selected { var q = LayoutGrid(.columns); q.count = Int(w[2])!; q.gutter = CGFloat(Double(w[3])!); q.offset = CGFloat(Double(w[4])!); editor.act { g in (try g.scene.change(grids: n, .add(q)), nil) } }      // lay columns 4 20 0 : a layout guide that stretches
     case "room": log += "   \(c.arranger.full.text)\n"
     case "label": let l = (c.layer?.sublayers ?? []).compactMap { $0 as? CATextLayer }.first { !$0.isHidden && ($0.string as? String)?.contains("×") == true }; log += "   label \(l?.string as? String ?? "none")\n"
     default: log += "NOT FOUND lay \(w.dropFirst().joined(separator: " "))\n" } }
