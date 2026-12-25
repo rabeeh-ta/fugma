@@ -75,15 +75,19 @@ extension Scene {
   /// Simple brushes of our own for files that have none. They are kept in the file the way its own brushes are.
   public static let ownBrushes = ["Pencil", "Marker", "Leaf", "Dots", "Chalk"]
   public func addBrush(_ k: Int, _ s: Step) throws -> GUID {
-    guard let type = try? typeID("BRUSH"), knows("NodeChange", "brushType"), Self.ownBrushes.indices.contains(k) else { throw Refusal(message: "This file is too old for brushes") }
-    let name = Self.ownBrushes[k]; if let b = allBrushes().first(where: { $0.name == name }) { return b.id }
+    guard Self.ownBrushes.indices.contains(k) else { throw Refusal(message: "This file is too old for brushes") }; let name = Self.ownBrushes[k]; if let b = allBrushes().first(where: { $0.name == name }) { return b.id }
+    var t: Rough.Scatter?; if k > 2 { t = Rough.Scatter(); t!.gap = k == 3 ? 1.4 : 0.3; t!.turn = k == 3 ? 0 : 180; t!.wiggle = k == 3 ? 0 : 0.08; t!.sizes = k == 3 ? 0 : 0.4 }
+    return try addBrush(name, Self.drawBrush(k), scatter: t, s) }
+  /// Keeps a brush in the file. Its shape starts at 0, 0. With `scatter` it is repeated along the line, otherwise stretched along it.
+  func addBrush(_ name: String, _ p: CGPath, scatter: Rough.Scatter?, _ s: Step) throws -> GUID {
+    guard let type = try? typeID("BRUSH"), knows("NodeChange", "brushType") else { throw Refusal(message: "This file is too old for brushes") }
     guard let home = heads.indices.first(where: { kind($0) == "CANVAS" && (try? fields("NodeChange", doc.bytes($0))["internalOnly"]).flatMap { $0 } == Data([1]) }) else { throw Refusal(message: "This file has no place for brushes") }
-    let p = Self.drawBrush(k), scatters = k > 2, box = p.boundingBoxOfPath, id = fresh(), key = newOrders(inRecord: heads[home].guid, 1)[0], blob = addBlob(Self.record(p, 1), s)
+    let box = p.boundingBoxOfPath, id = fresh(), key = newOrders(inRecord: heads[home].guid, 1)[0], blob = addBlob(Self.record(p, 1), s)
     let black = try rewrite("Paint", Data([0]), ["type": encoded(0), "color": encoded(0, 0, 0, 1), "opacity": encoded(1 as CGFloat), "visible": Data([1]), "blendMode": encoded(1)])
     var ch: [String: Data?] = ["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(heads[home].guid, key), "type": encoded(type), "name": encoded(text: name), "visible": Data([1]), "opacity": encoded(1 as CGFloat), "size": encoded(box.width, box.height), "transform": matrix(.identity), "strokeWeight": encoded(1 as CGFloat), "fillPaints": encoded(list: [black]),
-      "fillGeometry": encoded(list: [try rewrite("Path", Data([0]), ["windingRule": encoded(0), "commandsBlob": encoded(blob), "styleID": encoded(0)])]), "brushType": encoded(scatters ? 1 : 0)]
+      "fillGeometry": encoded(list: [try rewrite("Path", Data([0]), ["windingRule": encoded(0), "commandsBlob": encoded(blob), "styleID": encoded(0)])]), "brushType": encoded(scatter == nil ? 0 : 1)]
     let net = Network(p).data, points = addBlob(encoded(net.count) + net, s); ch["vectorData"] = try rewrite("VectorData", Data([0]), ["vectorNetworkBlob": encoded(points), "normalizedSize": encoded(box.width, box.height)])
-    if scatters { var t = Rough.Scatter(); t.gap = k == 3 ? 1.4 : 0.3; t.turn = k == 3 ? 0 : 180; t.wiggle = k == 3 ? 0 : 0.08; t.sizes = k == 3 ? 0 : 0.4; ch["scatterStrokeSettings"] = try encode(t) }
+    if let t = scatter { ch["scatterStrokeSettings"] = try encode(t) }
     let i = insert(try rewrite("NodeChange", Data([0]), ch.filter { knows("NodeChange", $0.key) }), Head(guid: id, parent: heads[home].guid, order: key, type: type, name: name), s); listRecords([i]); return id }
   /// Made from numbers here, not taken from anywhere.
   private static func drawBrush(_ k: Int) -> CGPath {

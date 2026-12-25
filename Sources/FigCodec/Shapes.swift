@@ -209,10 +209,10 @@ extension Scene {
   private func shapes(_ nodes: [Node], _ least: Int) throws -> [Node] {
     let l = tops(nodes); for n in l { if let o = obstacle(n) { throw o }; if n.parent == nil { throw Refusal.instance }; if ["SECTION", "SYMBOL", "CANVAS"].contains(n.p.type ?? "") || !family(n.index).allSatisfy({ kind($0) != "SYMBOL" }) { throw Refusal(message: "Sections and main components can't be combined") } }
     guard l.count >= least else { throw Refusal(message: least > 1 ? "Select two or more layers to combine" : "Select a layer first") }; return l }
-  private static let dress = ["fillPaints", "styleIdForFill", "strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeJoin", "strokeCap", "miterLimit", "dashPattern", "effects", "dynamicStrokeSettings", "strokeBrushGuid", "strokeSeed", "scatterStrokeSettings", "stretchStrokeSettings", "variableWidthPoints", "pathTrim", "styleIdForEffect", "opacity", "blendMode"]
-  private static let seats = ["horizontalConstraint", "verticalConstraint", "stackPositioning", "stackChildAlignSelf", "stackChildPrimaryGrow", "locked", "exportSettings", "mask", "maskIsOutline", "maskType"]
+  static let dress = ["fillPaints", "styleIdForFill", "strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeJoin", "strokeCap", "miterLimit", "dashPattern", "effects", "dynamicStrokeSettings", "strokeBrushGuid", "strokeSeed", "scatterStrokeSettings", "stretchStrokeSettings", "variableWidthPoints", "pathTrim", "styleIdForEffect", "opacity", "blendMode"]
+  static let seats = ["horizontalConstraint", "verticalConstraint", "stackPositioning", "stackChildAlignSelf", "stackChildPrimaryGrow", "locked", "exportSettings", "mask", "maskIsOutline", "maskType"]
   /// A new record that looks like another layer but is of some other kind.
-  private func record(_ type: String, _ name: String, like n: Node, _ keys: [String], in p: Node, above: Node?, _ more: [String: Data?], _ s: Step) throws -> Node {
+  func record(_ type: String, _ name: String, like n: Node, _ keys: [String], in p: Node, above: Node?, _ more: [String: Data?], _ s: Step) throws -> Node {
     let home = holder(p), key = newOrders(in: p, above: above, 1)[0], id = fresh(), t = try typeID(type); var nm = Writer(); nm.string(name)
     var ch: [String: Data?] = ["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(home, key), "type": encoded(t), "name": nm.d, "visible": Data([1]), "opacity": encoded(1 as CGFloat), "strokeWeight": encoded(1 as CGFloat), "strokeAlign": encoded(1), "strokeJoin": encoded(0)]
     let f = try fields("NodeChange", doc.bytes(n.index)); for k in keys { if let v = f[k] { ch[k] = v } }

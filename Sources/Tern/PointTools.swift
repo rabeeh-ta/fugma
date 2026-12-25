@@ -22,7 +22,7 @@ extension PointEditor {
   /// Shows what a press would do with the keys that are held: what would bend, which other shape would open, and how far away the place is.
   func retarget() {
     guard superview != nil else { return }; var found: Aim?, other: Node?, far: (from: CGRect, to: CGPoint)?
-    if grab == nil, let v = spotted, !canvas.hand, !canvas.space { let p = onPage(v)
+    if grab == nil, let v = spotted, !canvas.hand, !canvas.space { let p = onPage(v); if samples { other = stroked(at: p, wait: false) }
       if bends { if handle(at: p) == nil { found = bendable(at: p); if found == nil, keys.contains(.command), tool != .pen || from == nil { other = neighbor(at: p, wait: false) } } }
       else if keys.contains(.option), boxSpot(at: p) == nil { far = span(to: p) } }; boxCursor(); showBox()
     aimed = found; if canvas.hovered !== other { canvas.hover(other) }

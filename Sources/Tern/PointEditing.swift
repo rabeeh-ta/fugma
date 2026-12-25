@@ -13,7 +13,7 @@ final class PointEditor: NSView {
   enum Grab { case points, handle(Handle), handles, box, pull(Int, Handle?), draw, lasso, curl(Int), bow(Int, Float), boxed }
   unowned let editor: Editor; var canvas: Canvas { editor.canvas }
   /// The layer being changed. None before the first line of a new one is drawn.
-  private(set) var node: Node?; private var home: Node, pressed: CGPoint?; weak var host: NSStackView?
+  private(set) var node: Node?; private(set) var home: Node, pressed: CGPoint?; weak var host: NSStackView?
   private(set) var tool: Tool { didSet { if tool != oldValue { from = nil; pulled = .zero; pointer = nil; target = nil; show(); retarget(); if editor.points === self { editor.vectorBar.follow(self) }; window?.invalidateCursorRects(for: self) } } }
   /// Another tool. What is half done with the old one is finished or put back first, since it would end with the wrong one.
   func take(_ t: Tool) { guard t != tool else { return }; finish(); cancel(); tool = t }
@@ -28,7 +28,7 @@ final class PointEditor: NSView {
   private var pressedOn: (shape: Shape, chosen: Set<Int>, picks: [Handle], from: Int?, pulled: V)?
   /// The line of the pencil, in parts that are free or straight; what the lasso has gone around; the sides of a point that handles are pulled out to.
   private var runs: [(points: [CGPoint], straight: Bool)] = []; var lasso: Lasso?, sides: [(piece: Int, starts: Bool, side: Float)] = []
-  var keys: NSEvent.ModifierFlags = [] { didSet { if keys.contains(.command) != oldValue.contains(.command), tool != .pencil { if editor.points === self { editor.vectorBar.follow(self) }; window?.invalidateCursorRects(for: self) } } }
+  var keys: NSEvent.ModifierFlags = [] { didSet { if keys.contains(.command) != oldValue.contains(.command) { if editor.points === self { editor.vectorBar.follow(self) }; window?.invalidateCursorRects(for: self) } } }
   /// Where the pointer is, in the view, and the keys that are held with it.
   var spotted: CGPoint?, aimed: Aim?, used = false; private var last: CGPoint?, watch: Any?
   private var xs: [(Float, CGPoint)] = [], ys: [(Float, CGPoint)] = []; var guides: [(CGPoint, CGPoint)] = []
@@ -63,7 +63,7 @@ final class PointEditor: NSView {
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   /// Keys with Command would go to the menus, where Undo or Delete would work on what is just being changed. They wait until the button is let go.
   override func performKeyEquivalent(with e: NSEvent) -> Bool { grab != nil || super.performKeyEquivalent(with: e) }
-  override func resetCursorRects() { if canvas.hand { addCursorRect(bounds, cursor: .openHand) } else if bends { addCursorRect(bounds, cursor: Self.bending) } else if tool != .move { addCursorRect(bounds, cursor: .crosshair) } }
+  override func resetCursorRects() { if canvas.hand { addCursorRect(bounds, cursor: .openHand) } else if bends { addCursorRect(bounds, cursor: Self.bending) } else if samples { addCursorRect(bounds, cursor: Self.dropper) } else if tool != .move { addCursorRect(bounds, cursor: .crosshair) } }
 
   // MARK: Reading
 
@@ -172,7 +172,8 @@ final class PointEditor: NSView {
   func aim(_ p: CGPoint, _ f: NSEvent.ModifierFlags) -> CGPoint { if f.contains(.shift), let k = from { guides = []; return Editor.straight(page(shape.net.points[k].at), p) }; return snap(p, f) }
 
   func down(_ p: CGPoint, _ f: NSEvent.ModifierFlags, _ clicks: Int = 1) {
-    if grab != nil { up(last ?? p, keys) }; finish(); settle(at: p); start = p; last = p; spotted = inView(p); keys = f; base = shape; before = chosen; pressedOn = (shape, chosen, picks, from, pulled); moved = false; onClick = nil; free = []; sides = []; guides = []; Self.slowest = 0; Self.steps = 0; defer { retarget() }
+    if grab != nil { up(last ?? p, keys) }; if tool == .pencil, f.contains(.command) { finish(); keys = f; sample(at: p); return }
+    finish(); settle(at: p); start = p; last = p; spotted = inView(p); keys = f; base = shape; before = chosen; pressedOn = (shape, chosen, picks, from, pulled); moved = false; onClick = nil; free = []; sides = []; guides = []; Self.slowest = 0; Self.steps = 0; defer { retarget() }
     // The second press of a double-click that has just opened this shape still belongs to the first.
     let first = !used; used = true; if first, clicks > 1, f.contains(.command) { return }
     if let b = boxSpot(at: p) { take(b); return }
@@ -312,14 +313,10 @@ final class PointEditor: NSView {
     guard let g = editor.engine else { return }; let keep = put; put = nil; busy = true; defer { busy = false; ready = nil; load(); tell() }
     if let p = keep, let n = node { g.sync { g.scene.restore(n, p) } }
     let old = node, home = home; var made: Node?
-    var look = Self.last[tool == .pencil]?.look ?? PenLook(tool == .pencil ? 3 : 1), ink: [CGFloat] = [0, 0, 0, 1]; if tool == .pencil { ink = g.sync { g.scene.ink(on: home) } }; if look.color == nil { look.color = ink }
+    let pencil = tool == .pencil, look = PenStroke.look(pencil: pencil), ink = ink(g)
     editor.act { _ in if let n = old { let r = try g.scene.setPoints(n, m); made = r.1; return (r.0, [r.1]) }
-      return try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(m, in: home, pen: look) }; made = n; return (s, [n]) } }
-    if let made { if old == nil { Self.last[tool == .pencil] = Last(node: made, start: ink) }; node = made } }
-  /// The last line of the pencil, and that of the pen. Its stroke, with whatever was changed since, is how the next one starts.
-  private struct Last { weak var node: Node?; let start: [CGFloat]; private var kept = PenLook(1); init(node n: Node, start: [CGFloat]) { node = n; self.start = start; kept = PenLook(of: n, start: start) }
-    var look: PenLook { node.map { PenLook(of: $0, start: start) } ?? kept } }
-  private static var last: [Bool: Last] = [:]
+      return try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try g.scene.draw(m, in: home, look: look, ink: ink) }; made = n; return (s, [n]) } }
+    if let made { if old == nil { PenStroke.drew(made, g, ink: ink, pencil: pencil) }; node = made } }
   private func deleteAll() { guard let n = node, let g = editor.engine else { return }; unpaint(); busy = true; node = nil; editor.act { _ in (try g.scene.delete([n]), []) }; busy = false; if !tool.draws { editor.leavePoints() } else { load() } }
   /// Puts back what a drag that goes nowhere had changed.
   func cancel() {
@@ -361,6 +358,7 @@ final class PointEditor: NSView {
     switch e.keyCode {
     case 53, 36:
       if tool == .pen, from != nil { from = nil; pulled = .zero; if shape.net.pieces.isEmpty { shape = base; load() }; let n = node; if n == nil { load() }; show(); return true }
+      if tool.draws, e.keyCode == 53, editor.closeFloat() { return true }
       if tool.draws { let n = node; editor.tool(); if n == nil { editor.leavePoints() }; return true }
       if e.keyCode == 53 { if editor.closeFloat() { return true }; if tool != .move { editor.tool(); return true }; if !chosen.isEmpty { choose([]); return true } }; editor.leavePoints(); return true
     case 51, 117: remove(mend: shift); return true
@@ -378,11 +376,11 @@ extension Editor {
   func editPoints(_ n: Node) {
     endTrial(); guard let g = engine, let p = n.parent else { return }; if n.insideInstance { say(Refusal("Shapes in an instance can't be changed yet")); return }
     if let o = g.scene.obstacle(n) ?? (g.scene.isRough(n) ? .rough : nil) { say(o); return }; leavePoints(); canvas.select([n]); canvas.texting = true; points = PointEditor(self, n, in: p, .move); tool(); fill(n) }
-  func leavePoints() { guard let p = points else { return }; points = nil; p.close(); canvas.texting = false; if canvas.shape == "PEN" || canvas.shape == "PENCIL" { tool() }; fill(canvas.selected) }
+  func leavePoints() { guard let p = points else { return }; PenStroke.keep(); points = nil; p.close(); canvas.texting = false; if canvas.shape == "PEN" || canvas.shape == "PENCIL" { tool() }; fill(canvas.selected) }
   /// The pen and the pencil work in the shape that is open, or start a new one.
   func toolChanged(_ s: String?, hand: Bool) {
     let t: PointEditor.Tool? = s == "PEN" ? .pen : s == "PENCIL" ? .pencil : nil
     if let t { guard let page = canvas.page else { return }
-      if let p = points { p.take(t) } else { let c = canvas.selected.flatMap { n in n.hasChildren && ["FRAME", "SECTION"].contains(n.p.type ?? "") && engine?.scene.obstacle(into: n) == nil ? n : n.parent } ?? page, home = !c.insideInstance && ["FRAME", "SECTION", "CANVAS", "SYMBOL"].contains(c.p.type ?? "") && !c.arranges ? c : page; canvas.select([]); canvas.texting = true; points = PointEditor(self, nil, in: home, t); fill(nil) }
+      if let p = points { p.take(t); if p.node == nil { penChanged() } } else { let c = canvas.selected.flatMap { n in n.hasChildren && ["FRAME", "SECTION"].contains(n.p.type ?? "") && engine?.scene.obstacle(into: n) == nil ? n : n.parent } ?? page, home = !c.insideInstance && ["FRAME", "SECTION", "CANVAS", "SYMBOL"].contains(c.p.type ?? "") && !c.arranges ? c : page; canvas.select([]); canvas.texting = true; points = PointEditor(self, nil, in: home, t); fill(nil) }
     } else if let p = points, !hand { if s != nil || p.node == nil { leavePoints() } else { p.take(.move) } } }
 }

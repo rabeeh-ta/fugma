@@ -1,0 +1,54 @@
+import Foundation
+import CoreGraphics
+
+/// The stroke the pen and the pencil draw with: its color and weight, its ends and joins, its dashes, and whether it is made with a brush or drawn by hand.
+/// It doesn't belong to any file, so it can be kept in the settings. A brush is remembered by its name too, since another file may have one like it.
+public struct PenLook: Equatable, Codable {
+  /// Without a color each line picks its own: black, or white on something dark.
+  public var weight: CGFloat, color: [CGFloat]?, opacity: CGFloat = 1, cap = 0, join = 0, miter: CGFloat = 4, dash: [CGFloat] = []
+  /// How far apart the bends of a line drawn by hand are, how far it strays, and how round they are.
+  public var drawn: [CGFloat]?
+  public var brush: String?, brushID: GUID?, backward = false
+  /// How the marks of a brush lie: gap, wiggle, turn, rotation and sizes.
+  public var marks: [CGFloat]?
+  /// Widths along the line: where, and how much to both sides.
+  public var stops: [[CGFloat]] = []
+  public init(_ weight: CGFloat) { self.weight = weight }
+  /// What the two tools start with before anything was chosen.
+  public static var pen: PenLook { PenLook(1) }
+  public static var pencil: PenLook { var l = PenLook(3); l.cap = 1; l.join = 2; return l }
+  /// `start` is the color the line began with. As long as nobody changed it, the next line picks its own again.
+  public init(of n: Node, start: [CGFloat]?) {
+    weight = n.p.sided == true ? n.strokeSides.max() ?? 1 : n.p.strokeWeight ?? 1; guard let p = n.p.strokes?.last(where: \.visible) ?? n.p.strokes?.last else { return }
+    // A gradient gives its first color, since the next line gets a plain one.
+    opacity = p.opacity; guard let c = p.type == 0 ? p.color : p.stops.first?.0, c.count > 2 else { return }
+    if let start, !Swift.zip(c.prefix(3), start.prefix(3)).contains(where: { abs($0 - $1) > 0.002 }) { return }; color = Array(c.prefix(3)) + [1] }
+  public var isPlain: Bool { drawn == nil && brush == nil }
+}
+
+extension Scene {
+  /// The stroke of a layer, as the next line would get it.
+  public func penLook(_ n: Node, start: [CGFloat]? = nil) -> PenLook {
+    var l = PenLook(of: n, start: start); let k = look(n); l.cap = n.p.dashCap; if n.p.type == "LINE" { l.cap = 0 }; l.join = k.join; l.miter = k.miter; l.dash = n.p.dash ?? []; if !l.dash.contains(where: { $0 > 0 }) { l.dash = [] }
+    if n.p.type == "VECTOR", let q = try? shape(n.index) { let e = Set(q.net.ends.map(q.cap(of:))); if e.count == 1, let c = e.first { l.cap = c } }
+    guard let r = rough(n) else { return l }
+    if r.hasBrush, let id = r.brush, let b = allBrushes().first(where: { $0.id == id }) { l.brush = b.name; l.brushID = id; l.backward = r.backward == true; if b.scatters, let s = r.scatter { l.marks = [s.gap, s.wiggle, s.turn, s.rotation, s.sizes] } }
+    else if r.isDrawn { l.drawn = [r.frequency ?? 1, r.wiggle ?? 0, r.smoothen ?? 0] } else if let s = r.stops, !s.isEmpty { l.stops = s.map { [$0.at, $0.up, $0.down] } }
+    return l }
+  /// The brush meant by a look, in this file: the same one, or one of that name.
+  public func brush(for l: PenLook) -> (id: GUID?, own: Int?)? {
+    guard let name = l.brush else { return nil }; let all = allBrushes(); if let b = all.first(where: { $0.id == l.brushID && $0.name == name }) ?? all.first(where: { $0.name == name }) { return (b.id, nil) }
+    return Self.ownBrushes.firstIndex(of: name).map { (nil, $0) } }
+  /// Draws a new vector with the pen or the pencil. The points are in the coordinates of `parent`; `ink` is the color where none was chosen.
+  public func draw(_ q: Settled, in parent: Node, look l: PenLook, ink: [CGFloat]) throws -> Node {
+    // Settled points lie at 0, 0; where they were drawn is kept beside them.
+    var s = q.shape, pen = l; s.net.transform(CGAffineTransform(translationX: q.origin.x, y: q.origin.y)); if pen.color == nil { pen.color = ink }; s.look.weight = l.weight; s.look.join = l.join; s.look.miter = l.miter; s.look.cap = 0; let plain = [0, 1, 2].contains(l.cap); if plain { s.look.cap = l.cap }
+    // Set before the points, so that the outline is made only once.
+    let n = try create(Settled(s), in: parent, pen: pen); if l.join == 0, l.miter != 4 { try edit(n, .shape(.miter(Miter.angle(l.miter)))) }; if !plain { try edit(n, .shape(.cap(l.cap))) }
+    if let d = l.drawn, d.count == 3 { try edit(n, .shape(.rough(.drawn((frequency: d[0], wiggle: d[1], smoothen: d[2]))))) }
+    else if let b = brush(for: l) {
+      _ = try paint([n], brush: b.id, own: b.own); if l.backward { try edit(n, .shape(.rough(.backward(true)))) }
+      if let m = l.marks, m.count == 5, rough(n)?.scatter != nil { var t = Rough.Scatter(); t.gap = m[0]; t.wiggle = m[1]; t.turn = m[2]; t.rotation = m[3]; t.sizes = m[4]; try edit(n, .shape(.rough(.scatter(t)))) } }
+    else { if !l.dash.isEmpty { try edit(n, .look(.dash(l.dash))) }; if !l.stops.isEmpty, l.stops.allSatisfy({ $0.count == 3 }), !s.net.forks { try edit(n, .shape(.rough(.widths(l.stops.map { .init(at: $0[0], up: $0[1], down: $0[2]) })))) } }
+    return n }
+}

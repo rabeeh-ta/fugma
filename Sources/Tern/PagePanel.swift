@@ -3,7 +3,7 @@ import FigCodec
 
 /// The right panel with nothing selected: the color of the page and the file's own styles. The page's exports follow, see `ShareOut`. With the frame tool in hand it lists ready sizes instead.
 final class PagePanel: NSStackView {
-  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var styles: Group?, shown = "", seen: [Int] = [], asked: ObjectIdentifier?; private(set) var board: StyleBoard?, plus: Button?
+  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var pen: Group?, styles: Group?, shown = "", seen: [Int] = [], asked: ObjectIdentifier?; private(set) var board: StyleBoard?, plus: Button?
   init(_ e: Editor) {
     editor = e; page = Group("Page", [e.hands.pageRow], accessory: e.modes.pageButton)
     presets = Group("Frame", Editor.sizes.map { n, _, z in SizeRow(n, z) { [weak e] in e?.addScreen(n, z) } }); presets.spacing = 0
@@ -13,19 +13,21 @@ final class PagePanel: NSStackView {
   private func put(_ v: NSView, _ at: Int) { insertArrangedSubview(v, at: at); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
   /// Called whenever nothing is selected.
   func show() {
-    editor.hands.showPage(); let drawing = editor.canvas.page != nil && editor.canvas.shape == "FRAME"; presets.isHidden = !drawing; page.isHidden = drawing; vars.isHidden = drawing
+    editor.hands.showPage(); pen?.removeFromSuperview(); pen = nil; let rows = editor.penRows(), sizes = editor.canvas.page != nil && editor.canvas.shape == "FRAME", drawing = sizes || !rows.isEmpty; presets.isHidden = !sizes
+    if !rows.isEmpty { let g = Group("Stroke", rows); pen = g; put(g, 0) }
+    page.isHidden = drawing; vars.isHidden = drawing
     guard let g = editor.engine, let d = StyleDesk.of(editor) else { styles?.isHidden = true; return }
     if !d.ready, asked != ObjectIdentifier(g) { asked = ObjectIdentifier(g); if editor.complete { d.read { [weak self] in if let self, editor.engine === g { list(d) } } } else { asked = nil } }; list(d) }
   /// The section is there without any style too: that is where the first one is made.
   private func list(_ d: StyleDesk) {
     // Hundreds of styles are only gone through when they are others than before.
     let now = [ObjectIdentifier(d).hashValue, d.stamp]; if seen != now || styles == nil { seen = now; rows(d) }
-    styles?.isHidden = !presets.isHidden; board?.open = d.alone ? d.open?.id : nil }
+    styles?.isHidden = !presets.isHidden || pen != nil; board?.open = d.alone ? d.open?.id : nil }
   private func rows(_ d: StyleDesk) {
     let l = StyleBoard.lines(d), state = l.map(\.mark).joined(separator: "\n")
     if state != shown || styles == nil { shown = state; let had = board.map { $0.window?.firstResponder === $0 } == true
       styles?.removeFromSuperview(); board = l.isEmpty ? nil : StyleBoard(l, editor, d); var add: Button!; add = Button("", icon: "plus", .ghost, help: "Create style") { [weak self] in if let self, let b = plus { MenuList.show(editor.newStyles(b), from: b.bounds, in: b) } }; plus = add
-      let g = Group("Styles", board.map { [$0] } ?? [], accessory: add); styles = g; put(g, 3); if had { if let board { board.focus() } else { editor.window.makeFirstResponder(editor.canvas) } }; board?.name() } }
+      let g = Group("Styles", board.map { [$0] } ?? [], accessory: add); styles = g; put(g, (arrangedSubviews.firstIndex(of: vars) ?? 2) + 1); if had { if let board { board.focus() } else { editor.window.makeFirstResponder(editor.canvas) } }; board?.name() } }
   /// Where the row of a style is, for the window that opens beside it.
   func place(_ id: GUID) -> (NSView, NSRect)? { guard let b = board, let r = b.rect(id) else { return nil }; return (b, r) }
 }

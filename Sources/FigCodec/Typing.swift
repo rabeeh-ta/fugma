@@ -40,13 +40,3 @@ extension Scene {
   /// Black, or white on something dark: what a new text and a line of the pencil start with.
   public func ink(on n: Node) -> [CGFloat] { let c = backdrop(n) ?? [1, 1, 1]; return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] < 0.5 ? [1, 1, 1, 1] : [0, 0, 0, 1] }
 }
-
-/// How the pen or the pencil draws: what its last line looks like now is what the next one starts with.
-public struct PenLook: Equatable {
-  public var weight: CGFloat, color: [CGFloat]?, opacity: CGFloat = 1
-  public init(_ weight: CGFloat) { self.weight = weight }
-  /// `start` is the color the line began with. As long as nobody changed it, the next line picks its own again.
-  public init(of n: Node, start: [CGFloat]) {
-    weight = n.p.strokeWeight ?? 1; guard let p = n.p.strokes?.last, p.type == 0 else { return }
-    opacity = p.opacity; if Swift.zip(p.color.prefix(3), start.prefix(3)).contains(where: { abs($0 - $1) > 0.002 }) { color = p.color } }
-}
