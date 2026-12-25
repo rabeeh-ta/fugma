@@ -307,7 +307,8 @@ final class Player: NSView {
     case 49 where e.modifierFlags.contains(.shift): scroll(now, to: now.canvas.origin.y - now.canvas.visiblePage.height * 0.85)
     case 125, 49, 121: scroll(now, to: now.canvas.origin.y + now.canvas.visiblePage.height * (e.keyCode == 125 ? 0.15 : 0.85))
     case 126, 116: scroll(now, to: now.canvas.origin.y - now.canvas.visiblePage.height * (e.keyCode == 126 ? 0.15 : 0.85))
-    default: switch e.charactersIgnoringModifiers?.lowercased() { case "r": restart(); case "f": fullScreen(); case "z": nextScale(); case "l": flash(2); default: return false } }
+    // The letters are ours only by themselves, so that Cmd+Z is no Z.
+    default: guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }; switch e.charactersIgnoringModifiers?.lowercased() { case "r": restart(); case "f": fullScreen(); case "z": nextScale(); case "l": flash(2); default: return false } }
     return true }
   /// Every key pressed in the window while a prototype plays comes here first: nothing may reach the design behind it.
   func takes(_ e: NSEvent) -> Bool {
