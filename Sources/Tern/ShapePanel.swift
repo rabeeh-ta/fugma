@@ -68,14 +68,18 @@ extension Editor {
   /// Making one shape of several, for the button in the head of the panel.
   var booleans: [MenuEntry] { Self.ways.map { w in MenuEntry(w.0.title, shortcut: "⌥⇧" + w.2) { [weak self] in self?.joined(w.0) } } + [.separator, MenuEntry("Flatten", shortcut: "⌘E") { [weak self] in self?.flattenShapes() }] }
   func showPointPanel() {
-    guard let p = points, let h = p.host, p.node != nil else { return }; h.arrangedSubviews.forEach { $0.removeFromSuperview() }; let c = p.chosenSpots, at = p.spotText
-    func f(_ cap: String, _ help: String, _ v: Double?, icon: String? = nil, _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(cap, icon: icon, help: help); if let v { f.value = Field.text(v) } else { f.isMixed = !c.isEmpty }; f.isEnabled = !c.isEmpty; f.commit = { if let x = Double($0) { set(CGFloat(x)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
-    let way = Segmented([.init(icon: "tern.point.corner", help: "No curve"), .init(icon: "tern.point.free", help: "No mirroring"), .init(icon: "tern.point.angle", help: "Mirror angle"), .init(icon: "tern.point.equal", help: "Mirror angle and length")], index: c.isEmpty ? nil : p.kindOfChosen, help: "Mirroring"); way.isEnabled = !c.isEmpty
-    way.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
-    let r = p.radii, round = f("", "Corner radius", r.count == 1 ? Double(r.first!) : nil, icon: "tern.corner") { [weak p] in p?.radius($0) }
-    kind.stringValue = c.isEmpty ? p.title : "\(c.count) selected"; vectorBar.follow(p); h.spacing = 8; h.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 40)
-    let x = f("X", "X position", at.x) { [weak p] in p?.place(x: $0) }, y = f("Y", "Y position", at.y) { [weak p] in p?.place(y: $0) }; x.each = { [weak p] in p?.place(each: $0, across: true) }; y.each = { [weak p] in p?.place(each: $0, across: false) }
-    for v in (p.tool == .erase ? [p.eraserRows()] : []) + [Captioned("Position", row: Group.pair(x, y)), Captioned("Mirroring", row: way), Captioned("Corner radius", row: Group.pair(round, NSView()))] { h.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: h.widthAnchor, constant: -56).isActive = true } }
+    guard let p = points, let h = p.host, p.node != nil else { return }; let c = p.chosenSpots, at = p.spotText, some = !c.isEmpty, r = p.radii; kind.stringValue = some ? "\(c.count) selected" : p.title; vectorBar.follow(p)
+    // Built once. After that only what the rows say changes, since this follows every press and every change.
+    let brush = RubberWork.brush, key = "\(ObjectIdentifier(h))" + (p.tool == .erase ? " eraser \(brush.weight) \(brush.square)" : ""), l = p.rows?.key == key ? p.rows! : pointRows(p, h, key); p.rows = l
+    func put(_ f: Field, _ v: Double?) { f.value = v.map { Field.text($0) } ?? ""; f.isMixed = some && v == nil; f.isEnabled = some }
+    put(l.x, at.x); put(l.y, at.y); put(l.round, r.count == 1 ? Double(r.first!) : nil); l.way.index = some ? p.kindOfChosen : nil; l.way.isEnabled = some }
+  private func pointRows(_ p: PointEditor, _ h: NSStackView, _ key: String) -> PointRows {
+    h.arrangedSubviews.forEach { $0.removeFromSuperview() }; func f(_ cap: String, _ help: String, icon: String? = nil, _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(cap, icon: icon, help: help); f.commit = { if let x = Double($0) { set(CGFloat(x)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
+    let way = Segmented([.init(icon: "tern.point.corner", help: "No curve"), .init(icon: "tern.point.free", help: "No mirroring"), .init(icon: "tern.point.angle", help: "Mirror angle"), .init(icon: "tern.point.equal", help: "Mirror angle and length")], index: nil, help: "Mirroring"); way.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
+    let round = f("", "Corner radius", icon: "tern.corner") { [weak p] in p?.radius($0) }; h.spacing = 8; h.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 40)
+    let x = f("X", "X position") { [weak p] in p?.place(x: $0) }, y = f("Y", "Y position") { [weak p] in p?.place(y: $0) }; x.each = { [weak p] in p?.place(each: $0, across: true) }; y.each = { [weak p] in p?.place(each: $0, across: false) }
+    for v in (p.tool == .erase ? [p.eraserRows()] : []) + [Captioned("Position", row: Group.pair(x, y)), Captioned("Mirroring", row: way), Captioned("Corner radius", row: Group.pair(round, NSView()))] { h.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: h.widthAnchor, constant: -56).isActive = true }
+    return PointRows(key: key, x: x, y: y, round: round, way: way) }
   /// While points are edited the panel has only what belongs to them, and the fill and the stroke.
   func onlyPoints() {
     guard let p = points, !p.nodes.isEmpty, p.nodes.contains(where: { $0 === canvas.selected }) else { return }; for (i, g) in groups.enumerated() where i > 0 && i < groups.count - 1 && g !== extra { g.isHidden = true }

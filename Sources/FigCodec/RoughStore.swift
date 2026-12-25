@@ -93,5 +93,5 @@ extension Scene {
 }
 extension Network {
   /// Whether more than two lines meet anywhere.
-  var forks: Bool { var n = [Int: Int](); for p in pieces { n[Int(p.a), default: 0] += 1; n[Int(p.b), default: 0] += 1 }; return n.values.contains { $0 > 2 } }
+  public var forks: Bool { var n = [Int: Int](); for p in pieces { n[Int(p.a), default: 0] += 1; n[Int(p.b), default: 0] += 1 }; return n.values.contains { $0 > 2 } }
 }

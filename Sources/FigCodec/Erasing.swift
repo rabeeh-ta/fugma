@@ -88,7 +88,7 @@ extension Network {
     var n = self; for i in n.pieces.indices where !n.pieces[i].isStraight { let s = n.pieces[i], a = n.points[s.a].at, v = n.points[s.b].at - a, l = simd_length(v); guard l > 0 else { continue }
       func off(_ p: SIMD2<Float>) -> Bool { let q = p - a, t = simd_dot(q, v) / (l * l); return t < -0.01 || t > 1.01 || abs(q.x * v.y - q.y * v.x) / l > Float(d) }; if !off(a + s.out), !off(a + v + s.into) { n.pieces[i].out = .zero; n.pieces[i].into = .zero } }; return n }
   /// Without points that no line needs any more.
-  private func tidied(_ new: Set<Int>) -> (net: Network, new: Set<Int>) {
+  func tidied(_ new: Set<Int>) -> (net: Network, new: Set<Int>) {
     var used = [Bool](repeating: false, count: points.count), at = [Int](repeating: 0, count: points.count), n = Network(); for s in pieces { used[s.a] = true; used[s.b] = true }
     for i in points.indices where used[i] { at[i] = n.points.count; n.points.append(points[i]) }; n.pieces = pieces.map { var s = $0; s.a = at[s.a]; s.b = at[s.b]; return s }; n.areas = areas; return (n, Set(new.filter { used[$0] }.map { at[$0] })) }
 }
@@ -107,7 +107,7 @@ private extension CGMutablePath {
 }
 
 extension Shape {
-  /// Marks new points until they get a style of their own.
+  /// Marks new points until they get a style of their own. The numbers from here on are never used in a file; the radius of each stands in `look`.
   static let fresh: UInt32 = 0xFFFF_FFF0
   /// The shape without what lies under an area, in its own units. Touches nothing of the file, so it can run beside the main thread. nil when nothing lies there.
   public func erased(_ e: CGPath, closing: Bool, slack: CGFloat) -> Shape? {
@@ -118,7 +118,7 @@ extension Shape {
 extension Shape { public var stylesForTests: Int { table.count } }
 extension Scene {
   /// Gives the points an eraser made their style, and drops the styles of what it took away.
-  public func settle(_ q: inout Shape) throws { defer { q.tidyTable() }; let l = q.net.points.indices.filter { q.net.points[$0].style == Shape.fresh }; guard !l.isEmpty else { return }; q.look.radii[Shape.fresh] = nil; for i in l { q.net.points[i].style = 0 }; try restyle(&q, l, radius: 0) }
+  public func settle(_ q: inout Shape) throws { defer { q.tidyTable() }; for m in Set(q.net.points.map(\.style)).filter({ $0 >= Shape.fresh }).sorted() { let l = q.net.points.indices.filter { q.net.points[$0].style == m }, r = q.look.radii.removeValue(forKey: m) ?? 0; for i in l { q.net.points[i].style = 0 }; try restyle(&q, l, radius: r) } }
   /// Takes what lies under the brush out of these layers, as one step. A layer nothing is left of goes. nil when the brush met none of them.
   public func erase(_ l: [Node], along way: [CGPoint], _ b: Eraser) throws -> (Step, [Node])? {
     var made: [(node: Node, made: Settled)] = [], gone: [Node] = []

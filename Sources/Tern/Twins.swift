@@ -43,7 +43,7 @@ extension Editor {
     let r = g.sync { g.scene.reach(s) }, all = g.scene.pages; if r.listed { listPages(ses, g) }; styleStep(s); defer { showStatus() }
     // Its page is gone: the one that took its place, as in the tab where it was deleted.
     guard let at = all.firstIndex(of: page.index) else { let i = min(pageIndex, all.count - 1), real = all.indices.filter { !PageList.isDivider(g.scene.title(all[$0])) }; open(page: real.first { $0 >= i } ?? real.last ?? i, g, nil); return }
-    highlight(nil); agents.edits.forget(); if canvas.shape != nil { canvas.shape = nil }; leaveCrop(); ses.search = nil; ses.searchAt = -1
+    highlight(nil); agents.edits.forget(); if canvas.shape != nil, points == nil { canvas.shape = nil }; leaveCrop(); ses.search = nil; ses.searchAt = -1
     // Still being read: start again, now that the file says something else.
     guard complete else { load(at, LastView(page: at, x: canvas.origin.x, y: canvas.origin.y, zoom: canvas.zoom)); return }
     let paths = picked.map(\.path), was = page.p
@@ -61,7 +61,7 @@ extension Editor {
       let v = layers.enclosingScrollView?.contentView.bounds.origin; found = nil; search.value = ""; quiet = true; layers.reloadData()
       for p in open.prefix(400) { if let n = g.peek({ Session.find(p, in: page, $0) }), Session.path(n) == p { layers.expandItem(n) } }
       quiet = false; if let v, let c = layers.enclosingScrollView { c.contentView.scroll(to: v); c.reflectScrolledClipView(c.contentView) } }
-    let l = g.sync { paths.compactMap { p in Session.find(p, in: page).flatMap { $0.path == p ? $0 : nil } } }
+    dropPoints(); let l = g.sync { paths.compactMap { p in Session.find(p, in: page).flatMap { $0.path == p ? $0 : nil } } }
     if !d.gone.isEmpty || l.count != paths.count || !more.isEmpty { canvas.select(l); if let n = canvas.selected, layers.item(atRow: layers.selectedRow) as? Node !== n { reveal(n) }; fill(canvas.selected) }
     let dirty = d.old + d.new + more; if ground || !dirty.isEmpty { canvas.invalidate(ground ? [.infinite] : dirty) }; if d.order { showCount() }; if linker.on { linker.arrows.place() }; modes.followed(s) }
 

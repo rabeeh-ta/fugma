@@ -57,7 +57,8 @@ extension CGPath {
   /// A place well inside, on the fill.
   func inside(_ rule: CGPathFillRule = .winding) -> CGPoint? {
     let b = boundingBoxOfPath; guard !b.isNull, b.width > 0, b.height > 0 else { return nil }; var best: (p: CGPoint, wide: Int)?
-    for f in [0.5, 0.31, 0.69, 0.13, 0.87, 0.04, 0.96] as [CGFloat] { let y = b.minY + b.height * f; var from: Int?
+    // Not at halves or quarters, where edges like to be.
+    for f in [0.4973, 0.3119, 0.6883, 0.1307, 0.8691, 0.0413, 0.9587] as [CGFloat] { let y = b.minY + b.height * f; var from: Int?
       for i in 0...96 { let on = i < 96 && contains(CGPoint(x: b.minX + b.width * (CGFloat(i) + 0.5) / 96, y: y), using: rule); if on, from == nil { from = i }; if !on, let s = from { from = nil; if i - s > best?.wide ?? 0 { best = (CGPoint(x: b.minX + b.width * CGFloat(i + s) / 192, y: y), i - s) } } }
       if let w = best?.wide, w > 24 { break } }
     return best?.p }

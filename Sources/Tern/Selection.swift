@@ -103,7 +103,7 @@ extension Editor {
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); titled()
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
-    fill(canvas.selected); canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s); layers.pointing.soon(canvas: true)
+    if points?.spares != true { fill(canvas.selected) }; canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s); layers.pointing.soon(canvas: true)
   }
   /// Changes only the rows that differ, so long lists stay quick and open rows stay open.
   private func updateRows(_ s: Step) {

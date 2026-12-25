@@ -27,11 +27,16 @@ final class OpenShape {
   var changed: Bool { shape.net != saved }
 }
 
+/// The rows in the panel for the chosen points.
+struct PointRows { let key: String, x: Field, y: Field, round: Field, way: Segmented }
+
 /// Several shapes can be open at once: https://help.figma.com/hc/en-us/articles/360039957634
 /// The tools work on the one under the pointer. What is done to chosen points is done to those of all of them.
 extension PointEditor {
   var part: OpenShape { parts[active] }
   var nodes: [Node] { parts.compactMap(\.node) }
+  /// Whether all of it is still what the page shows. The same file in another tab may have changed it, and then the layers here are others.
+  var isHere: Bool { guard let page = canvas.page, let g = editor.engine else { return false }; return g.sync { (nodes + (home === page ? [] : [home])).allSatisfy { n in var k = n; while k !== page { guard let p = k.parent, p.children.contains(where: { $0 === k }) else { return false }; k = p }; return true } } }
   var node: Node? { get { part.node } set { part.node = newValue } }
   var shape: Shape { get { part.shape } _modify { yield &part.shape } }
   var base: Shape { get { part.base } _modify { yield &part.base } }

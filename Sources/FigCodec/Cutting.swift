@@ -92,8 +92,9 @@ private extension Double { var clamped: Bool { self >= 0 && self <= 1 } }
 
 extension Scene {
   /// The same layer with some of its points only: a new vector with its look, right above another. `base` leads from the points to the parent.
-  private func piece(_ q: Shape, like n: Node, _ base: CGAffineTransform, above: Node, _ s: Step) throws -> Node {
-    var q = q; try restyle(&q, []); let r = Settled(q), p = above.parent!
+  private func piece(_ q: Shape, like n: Node, _ base: CGAffineTransform, above: Node, _ s: Step) throws -> Node { var q = q; try restyle(&q, []); return try piece(Settled(q), like: n, base, above: above, s) }
+  func piece(_ r: Settled, like n: Node, _ base: CGAffineTransform, above: Node, _ s: Step) throws -> Node {
+    let p = above.parent!
     let made = try record("VECTOR", n.p.name ?? "Vector", like: n, Self.dress + Self.seats + ["cornerRadius", "cornerSmoothing", "handleMirroring"], in: p, above: above, pointFields(r, base), s); try redraw(shape: made, r.drawing); return made }
 
   /// Cuts a shape along a straight line on the page. A part that comes loose becomes a layer of its own above it. nil when the line runs through nothing.
