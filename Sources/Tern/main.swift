@@ -183,6 +183,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] raw in
       guard let self, Desk.front === self else { return raw }; if let p = self.browser.player, raw.window === self.window { return p.takes(raw) ? nil : raw }
+      if SketchOpening.takes(raw) { return nil }
       if self.sizeKey(raw) { return nil }; guard let e = raw.window === self.window ? self.heard(raw) : raw else { return nil }
       if self.ready, e.window === self.window, let l = self.focusBoard.view, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing) { return l.takes(e) ? nil : e }
       if e.keyCode == 97, self.ready, e.window === self.window, Popup.current == nil, e.modifierFlags.intersection([.command, .option, .control]).isEmpty { self.hop(e.modifierFlags.contains(.shift) ? -1 : 1); return nil }

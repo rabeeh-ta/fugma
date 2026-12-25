@@ -17,7 +17,7 @@ final class SketchOpening {
   static private(set) var said = "nothing"
   let from: URL
   private weak var browser: Browser?
-  private var to: URL?, view: Waiting?, watch: Timer?, keys: Any?, begun = Date()
+  private var to: URL?, view: Waiting?, watch: Timer?, begun = Date()
   /// Shared with the thread that works.
   private let lock = NSLock(); private var done = 0.0, off = false
   private(set) var ended = false
@@ -45,13 +45,14 @@ final class SketchOpening {
   private func look() {
     guard let b = browser, b.editor.window.isVisible || Driver.hidden, Desk.editors.contains(where: { $0 === b.editor }) else { stop(); return }; guard -begun.timeIntervalSinceNow > 0.3 else { return }
     let host = b.shell; lock.lock(); let v = done; lock.unlock()
-    if view == nil { let w = Waiting(100); w.stop = { [weak self] in self?.stop() }; view = w
-      keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in guard let self, e.keyCode == 53, let w = self.view?.window, (e.window ?? w) === w, self.free else { return e }; self.stop(); return nil } }
+    if view == nil { let w = Waiting(100); w.stop = { [weak self] in self?.stop() }; view = w }
     guard let w = view else { return }; if w.superview !== host { w.frame.origin = NSPoint(x: ((host.bounds.width - w.frame.width) / 2).rounded(), y: ((host.bounds.height - w.frame.height) / 2).rounded()); w.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]; host.addSubview(w) }
     let more = Self.line.count - 1; w.tell("Opening “\(name)”" + (more > 0 ? ", \(more) more to come" : ""), v) }
+  /// Esc stops it wherever the focus is. The editor asks this before it does anything of its own with the key.
+  static func takes(_ e: NSEvent) -> Bool { guard e.keyCode == 53, let s = line.first, let w = s.view?.window, (e.window ?? w) === w, s.free else { return false }; s.stop(); return true }
   /// Esc belongs to a menu, a dialog or a text first.
   private var free: Bool { Popup.current == nil && Dialog.current == nil && NSApp.modalWindow == nil && !(view?.window?.firstResponder is NSText) && browser?.editor.texting == nil }
-  private func away() { watch?.invalidate(); watch = nil; if let k = keys { NSEvent.removeMonitor(k) }; keys = nil; view?.removeFromSuperview(); view = nil }
+  private func away() { watch?.invalidate(); watch = nil; view?.removeFromSuperview(); view = nil }
 
   private func finish(_ r: Result<SketchResult, Error>) {
     guard !ended else { return }; ended = true; let quit = stopped; away(); defer { Self.line.removeAll { $0 === self }; Self.line.first?.begin() }
