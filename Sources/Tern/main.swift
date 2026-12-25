@@ -124,7 +124,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var browser = Browser(self)
   lazy var handover = Handover(self)
   lazy var statusTags = StatusTags(self)
-  lazy var kindMenu = KindMenu(kind) { [weak self] in self?.sizeEntries() ?? [] }
+  lazy var kindMenu = KindMenu(kind) { [weak self] in self?.kindEntries() ?? [] }
   lazy var readyBoard = ReadyBoard(self)
   lazy var linker = LinkMode(self)
   lazy var modes = ModeBoard(self)
@@ -133,8 +133,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var scaler = Scaler(self)
   lazy var tracks = TrackDesk(self)
   lazy var hands = Hands(self)
-  private(set) var slotMarks: SlotMarks?
-  private(set) lazy var rail = Rail(self); private(set) lazy var fonts = FontWatch(self); var fontWindow: MissingFonts?
+  private(set) var slotMarks: SlotMarks?, slotPlus: SlotPlus?
+  private(set) lazy var rail = Rail(self); private(set) lazy var fonts = FontWatch(self); var fontWindow: MissingFonts?, checkWindow: CheckWindow?
   private(set) lazy var slimHead = SlimHead(self)
   private(set) lazy var inspector = Inspector(self)
   private(set) lazy var dock = ToolDock(self)
@@ -205,7 +205,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     finder.isHidden = true; hands.kind = nil; search.value = ""; find(""); window.makeFirstResponder(canvas) }
   func layout() {
     if let r = root { browser.show(r); ready = true; return }
-    slotMarks = SlotMarks(self)
+    slotMarks = SlotMarks(self); slotPlus = SlotPlus(self)
     // Pages and layers
     let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 32; layers.indentationPerLevel = 24; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
@@ -668,6 +668,8 @@ extension Editor: NSMenuItemValidation {
 }
 
 final class LayerList: NSOutlineView {
+  /// Lights up the rows of these layers, as if the pointer was on them.
+  func glow(_ l: [Node]) { let on = Set(l.map(ObjectIdentifier.init)); enumerateAvailableRowViews { w, r in (w as? LayerRow)?.hover = (item(atRow: r) as? Node).map { on.contains(ObjectIdentifier($0)) } ?? false } }
   private(set) lazy var pointing = RowPointing(self)
   override func updateTrackingAreas() { super.updateTrackingAreas(); pointing.track() }
   override func didAdd(_ v: NSTableRowView, forRow r: Int) { super.didAdd(v, forRow: r); (v as? LayerRow)?.hover = false; pointing.soon() }

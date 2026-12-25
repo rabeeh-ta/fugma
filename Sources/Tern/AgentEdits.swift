@@ -200,7 +200,7 @@ final class AgentEdits {
       try reflow { try s.change([(n, [.move(CGPoint(x: num("x") ?? t.tx, y: num("y") ?? t.ty))])]) }
     case "resize_layer":
       guard num("width") != nil || num("height") != nil else { throw AgentRefusal("Give width, height or both.") }
-      guard editor.canvas.canResize(n) else { throw AgentRefusal(n.p.stack == 3 ? "Frames that use a grid can't be resized yet." : n.p.resizeToFit == true ? "Groups can't be resized yet." : ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "ELLIPSE"].contains(type) ? "Rotated or flipped layers can't be resized yet." : "\(AgentReads.type(type)) layers can't be resized yet.") }
+      guard editor.canvas.canResize(n) else { throw AgentRefusal(s.hindrance(n).map { $0.message + "." } ?? (n.p.stack == 3 ? "This grid has settings that can't be changed here yet, so it can't be resized." : "\(AgentReads.type(type)) layers can't be resized.")) }
       try reflow { try s.change([(n, [.resize(CGSize(width: num("width") ?? size.width, height: num("height") ?? size.height))])]) }
     case "rotate_layer": try make(.transform(editor.turned(t, size, (num("degrees") ?? 0) - CGFloat(angle(t)))))
     case "flip_layer": let h = a["direction"] as? String == "horizontal"; try make(.transform(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? size.width : 0, ty: h ? 0 : size.height).concatenating(t)))

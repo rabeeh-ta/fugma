@@ -27,7 +27,7 @@ final class Canvas: NSView {
   private func isLive(_ t: Int) -> Bool { liveLock.lock(); defer { liveLock.unlock() }; return live.contains(t) }
   private let world = CALayer(), outline = CAShapeLayer(), handle = CAShapeLayer(), preview = CALayer()
   private let pixels = CAShapeLayer(), hoverLine = CAShapeLayer(), twinLine = CAShapeLayer(), badge = CATextLayer()
-  private(set) var hovered: Node?
+  private(set) var hovered: Node?; private var glowing: [Node] = []
   private let gaps = CAShapeLayer(), gapText = [CATextLayer(), CATextLayer()]
   private(set) var distances: [Int] = []
   var menuFor: (Node) -> NSMenu? = { _ in nil }, emptyMenu: () -> NSMenu? = { nil }, onOverlay: () -> Void = {}
@@ -101,7 +101,7 @@ final class Canvas: NSView {
     guard !preview.isHidden else { return }; guard let a = previewAt else { preview.isHidden = true; return }; let k = zoom / a.zoom
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     preview.frame = CGRect(x: (a.origin.x - origin.x) * zoom, y: (a.origin.y - origin.y) * zoom, width: a.size.width * k, height: a.size.height * k) }
-  func reset() { generation += 1; hovered = nil; hoverLine.path = nil; twins = []; twinsOf = []; twinLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
+  func reset() { generation += 1; hovered = nil; glowing = []; hoverLine.path = nil; twins = []; twinsOf = []; twinLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
   func invalidate(_ r: CGRect) { invalidate([r]) }
   func invalidate(_ list: [CGRect]) {
     for k in Set(tiles.keys).union(pending.keys) where list.contains(where: rect(k).intersects) { stale.insert(k); pending[k] = nil }
@@ -240,10 +240,14 @@ final class Canvas: NSView {
     let c = marking(selection, dark: dark).cgColor, h = marking(hovered.map { [$0] } ?? [], dark: dark).withAlphaComponent(dark ? 0.9 : 0.65).cgColor; guard outline.strokeColor != c || hoverLine.strokeColor != h else { return }
     CATransaction.begin(); CATransaction.setDisableActions(true); outline.strokeColor = c; handle.strokeColor = c; hoverLine.strokeColor = h; badge.backgroundColor = marking(selection, dark: false).cgColor; CATransaction.commit() }
   func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
+  /// Outlines several layers at once, as when a list says which ones it means.
+  func glow(_ l: [Node]) {
+    let v = visiblePage; glowing = []; if hovered != nil { hover(nil) }; glowing = l; let p = CGMutablePath(); for n in l.prefix(5000) where n.pageFrame.intersects(v) { p.addPath(edge(n)) }
+    CATransaction.begin(); CATransaction.setDisableActions(true); hoverLine.path = p.isEmpty ? nil : p; CATransaction.commit() }
   /// Another layer came under the pointer, or none.
   var onHover: () -> Void = {}
   func hover(_ n: Node?) {
-    let new = n !== hovered; hovered = n; if new { names.update(); onHover() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    let new = n !== hovered; hovered = n; glowing = []; if new { names.update(); onHover() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     tone(dark: names.darkPage); hoverLine.path = !Prefs.highlights ? nil : n.flatMap { n in selection.contains { $0 === n } ? nil : edge(n) }
   }
   /// Whether something that floats over the canvas is under a point of the window. Tracking goes on beneath it.
@@ -260,13 +264,15 @@ final class Canvas: NSView {
     guard !hand, !space, shape == nil, only == nil, let g = engine else { return }
     let p = pagePoint(at), deep = keys.contains(.command); if (knobs as? Knobs)?.point(p) == true { if hovered != nil { hover(nil) }; onLink(nil); measure(false); NSCursor.arrow.set(); return }; var n = names.hit(convert(at, from: nil))
     if n == nil { guard let found = g.glance({ aimed(p, deep: deep, $0) }) else { return }; n = found }
-    if n !== hovered { hover(n) }; arranger.cursor(p, convert(at, from: nil))
+    if n !== hovered { hover(n) }; arranger.cursor(p, convert(at, from: nil)); onAim(convert(at, from: nil))
     if texting { onTypedAt(at) } else { let l = deep || arranger.isDragging || onHandle(p) ? nil : link(at: p); onLink(l); if l != nil { NSCursor.pointingHand.set() } }
     measure(keys.contains(.option))
   }
   /// The pointer moved while a drawing tool is in hand, or left.
+  /// The pointer moved without a drawing tool, or left. What it is on is known by then.
+  var onAim: (NSPoint?) -> Void = { _ in }
   var onToolAt: (NSPoint?) -> Void = { _ in }, onToolView: () -> Void = {}
-  override func mouseExited(with e: NSEvent) { onToolAt(nil); (knobs as? Knobs)?.point(nil); hover(nil); onLink(nil); measure(false) }
+  override func mouseExited(with e: NSEvent) { onToolAt(nil); onAim(nil); (knobs as? Knobs)?.point(nil); hover(nil); onLink(nil); measure(false) }
   /// Whether a press here takes hold of the selection's edge.
   private func onHandle(_ p: CGPoint) -> Bool { selection.count == 1 && canResize(selection[0]) && grip(at: p) != nil }
   override func flagsChanged(with e: NSEvent) { let on = e.modifierFlags.contains(.shift); if on != shifted { shifted = on; showTwins() }; if arranger.isDragging { arranger.again(e.modifierFlags) } else { measure(e.modifierFlags.contains(.option)) }; super.flagsChanged(with: e) }
@@ -335,7 +341,7 @@ final class Canvas: NSView {
     defer { byKey.place() }
     defer { if let t = tracks, !t.isHidden { t.needsDisplay = true } }
     defer { arranger.pivot.place(); onOverlay(); if shape != nil { onToolView() }; ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
-    if hovered != nil { hover(hovered) }; if shifted || twinLine.path != nil { showTwins() }
+    if hovered != nil { hover(hovered) } else if !glowing.isEmpty { glow(glowing) }; if shifted || twinLine.path != nil { showTwins() }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }

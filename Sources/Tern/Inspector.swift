@@ -72,7 +72,7 @@ final class Inspector {
   /// The part that is there at once. `words` names the kind of layer, `radius` says whether there are corners.
   func show(_ l: [Node], radius: Bool) {
     let same = l.count == nodes.count && zip(l, nodes).allSatisfy { $0 === $1 }; nodes = l; let boxes = l.allSatisfy { ["FRAME", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup && !$0.insideInstance }
-    let section = l.contains { $0.p.type == "SECTION" }; e.kindMenu.opens = !e.resizable.isEmpty
+    let section = l.contains { $0.p.type == "SECTION" }; e.kindMenu.opens = !e.holders.isEmpty || !e.resizable.isEmpty
     clip.isHidden = !boxes; if boxes { let on = Set(l.map { $0.p.noClip != true }); clip.isOn = on.count == 1 ? on.first : nil }
     lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT", "LINE", "SECTION", "SLICE"].contains($0.p.type ?? "") && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
     snug.isHidden = !boxes || !l.contains { $0.hasChildren }; flowMenu.isHidden = l.count != 1 || !boxes; if let n = l.first, boxes, l.count == 1 { let on = (n.p.stack ?? 0) > 0; flowMenu.icon = on ? "minus" : "plus.rectangle.on.rectangle"; flowMenu.toolTip = on ? "Remove auto layout" : "Use auto layout (⇧A)" }

@@ -70,7 +70,7 @@ extension Scene {
     if let g = f["guid"].flatMap({ try? read($0) { try $0.guid() } }) { return g == Self.noStyle ? nil : byGUID[g] }
     guard let a = f["assetRef"], let k = (try? fields("AssetRef", a))?["key"] else { return nil }; _ = findStyles(); return styles.byKey[text(k)]
   }
-  private func use(_ link: Data?) -> StyleUse {
+  func use(_ link: Data?) -> StyleUse {
     guard let link, link != Data([0]) else { return .none }
     guard let i = styleRecord(link) else { return (try? fields("StyleId", link))?["guid"] == encoded(guid: Self.noStyle) ? .none : .lost }
     return style(at: i).map { .one($0) } ?? .none

@@ -146,6 +146,7 @@ extension Editor {
     // What has no button of its own on the screen.
     own("Layers Panel", "Panels", "", "pages file left") { [weak self] in self?.browser.lookFile() }; own("Assets Panel", "Panels", "", "components library left") { [weak self] in self?.browser.lookAssets() }; own("Styles Panel", "Panels", "", "colors text effects variables library left") { [weak self] in self?.browser.lookStyles() }
     own("Adjust ruler guides", "View", "", "add remove place lines page keyboard", on: canvas.page != nil) { [weak self] in self?.adjustGuides() }
+    own("Check designs", "Object", "", "lint hard coded values variables styles contrast consistency", on: !picked.isEmpty) { [weak self] in self?.checkDesigns() }
     own("Multi-edit text", "Text", "↩", "several texts bulk words", on: manyTexts != nil) { [weak self] in self?.editTexts() }
     own("Move to page…", "Object", "", "send layers other page", on: canSend) { [weak self] in self?.choosePage() }
     own("Crop image", "Object", "", "picture trim aspect ratio", on: canCropPicked) { [weak self] in self?.cropPicked() }

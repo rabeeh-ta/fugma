@@ -47,6 +47,9 @@ extension Editor {
     // Still being read: start again, now that the file says something else.
     guard complete else { load(at, LastView(page: at, x: canvas.origin.x, y: canvas.origin.y, zoom: canvas.zoom)); return }
     let paths = picked.map(\.path), was = page.p
+    // Which rows are open is asked before anything changes: asking the list for its rows afterwards would make it look for layers that are gone.
+    var unfolded: [(top: ObjectIdentifier, path: [Int])] = []; func gather(_ n: Node, _ top: ObjectIdentifier) { guard layers.isItemExpanded(n) else { return }; unfolded.append((top, Session.path(n))); n.ready?.forEach { gather($0, top) } }
+    if found == nil { page.ready?.forEach { gather($0, ObjectIdentifier($0)) } }
     func box(_ n: Node) -> CGRect { g.painter.affected(n.extent.applying(n.p.transform ?? .identity)) }
     guard let d = try? g.sync({ () -> (gone: [Node], old: [CGRect], new: [CGRect], order: Bool) in
       let before = page.children, boxes = Dictionary(before.map { ($0.index, box($0)) }, uniquingKeysWith: { a, _ in a }); g.scene.loosenSteps(on: page); let r = try g.scene.renew(page, after: s)
@@ -54,7 +57,7 @@ extension Editor {
     let more = fresher(), ground = !page.p.looksLike(was)
     if d.order || !d.gone.isEmpty {
       // Rows that were open stay open, also in layers that were read again.
-      let gone = Set(d.gone.map(ObjectIdentifier.init)), open = gone.isEmpty ? [] : (0..<layers.numberOfRows).compactMap { layers.item(atRow: $0) as? Node }.filter { layers.isItemExpanded($0) && gone.contains(ObjectIdentifier($0.top(below: page))) }.map(Session.path)
+      let gone = Set(d.gone.map(ObjectIdentifier.init)), open = unfolded.filter { gone.contains($0.top) }.map(\.path)
       let v = layers.enclosingScrollView?.contentView.bounds.origin; found = nil; search.value = ""; quiet = true; layers.reloadData()
       for p in open.prefix(400) { if let n = g.peek({ Session.find(p, in: page, $0) }), Session.path(n) == p { layers.expandItem(n) } }
       quiet = false; if let v, let c = layers.enclosingScrollView { c.contentView.scroll(to: v); c.reflectScrolledClipView(c.contentView) } }
@@ -65,11 +68,6 @@ extension Editor {
   /// Whether the file is saved, and what it is called, is the same in all its tabs.
   func alike() { guard !told, engine != nil, let s = browser.session, s.file.twinned else { return }; s.file.unsaved = unsaved; s.file.exported = exported
     for t in twins { t.told = true; t.exported = exported; t.unsaved = unsaved; t.told = false; t.titled() } }
-}
-
-extension Node {
-  /// The layer directly on the page that this one is in, or itself.
-  fileprivate func top(below page: Node) -> Node { var k = self; while let p = k.parent, p !== page { k = p }; return k }
 }
 
 extension Browser {

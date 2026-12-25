@@ -142,7 +142,7 @@ final class Arranger {
       else if !free, snapper != nil || own != nil { let (q, g) = (snapper ?? Snapper()).resize(r, from: f, grip, reach: reach, whole: landsWhole, own: keys.contains(.option) ? nil : own, still: keys.contains(.command)); r = q; show(g) } else { show([]) }
       if keys.contains(.option) { r = held(fromMiddle(r, f), f, CGPoint(x: 0.5, y: 0.5)); show([]) } else { r = held(r, f, grip) }
       let (fuller, other) = roomy(r, bare, from: f, grip, keys); r = fuller; if other { tried = nil }
-      canvas.ghost = r; if scaling { let w = Self.scale(f, r); lift.grow(w?.k ?? 1, w?.about ?? .zero, into: cutting(moved.first?.parent)) } else if r != tried || staying != keys.contains(.command) { tried = r; staying = keys.contains(.command); onTry(base, r) }
+      canvas.ghost = r; if scaling { let w = Self.scale(f, r); lift.grow(w?.k ?? 1, w?.about ?? .zero, into: cutting(moved.first?.parent)); onScaling(w?.k ?? 1, w?.about ?? .zero) } else if r != tried || staying != keys.contains(.command) { tried = r; staying = keys.contains(.command); onTry(base, r) }
     }
     canvas.drawSelection()
   }
@@ -196,8 +196,10 @@ final class Arranger {
   }
   /// The layers go along with the box while it is dragged. What was tried last, and the size of the only layer before.
   private(set) lazy var lift = Lift(canvas)
+  /// How large a picture of the layers has become with the scale tool, and around which point. 1: it is over.
+  var onScaling: (CGFloat, CGPoint) -> Void = { _, _ in }
   var onCarry: (CGPoint, Node?) -> Void = { _, _ in }, onTry: (CGRect, CGRect) -> Void = { _, _ in }, onStopTry: () -> Void = {}; private var tried: CGRect?; private(set) var first: CGSize?
-  private func finish() { full.clear(); if begun { lift.land(); if case .move = job { onCarry(.zero, nil) } }; leaning = nil; own = nil; tried = nil; staying = false; turnedBy = 0; drop = nil; moved = []; vetted = [:]; beside = nil; last = nil; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
+  private func finish() { full.clear(); if begun { lift.land(); if case .move = job { onCarry(.zero, nil) } else if scaling, case .resize = job { onScaling(1, .zero) } }; leaning = nil; own = nil; tried = nil; staying = false; turnedBy = 0; drop = nil; moved = []; vetted = [:]; beside = nil; last = nil; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
   func clear() { snapper = nil; show([]) }
   /// The slanted box as it is being dragged.
   private(set) var leaning: Slant?; var onLean: (Slant, Slant?, Bool) -> Void = { _, _, _ in }

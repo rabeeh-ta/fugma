@@ -19,14 +19,16 @@ extension Scene {
     let r = l.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.p.transform ?? .identity)) }
     guard r.width.isFinite, r.height.isFinite, r.minX.isFinite, r.minY.isFinite else { throw Refusal(message: "These layers have no size") }
     return try section(l, in: p, r.insetBy(dx: -80, dy: -80)) }
+  /// The look sections have in files made elsewhere.
+  func sectionLook() throws -> [String: Data] {
+    func paint(_ v: CGFloat, _ o: CGFloat) throws -> Data { encoded(1) + (try rewrite("Paint", Data([0]), ["type": Data([0]), "color": encoded(v, v, v, 1), "opacity": encoded(o), "visible": Data([1]), "blendMode": Data([1])])) }
+    var ch: [String: Data] = ["fillPaints": try paint(0.9411764740943909, 1), "strokePaints": try paint(0, 0.10000000149011612), "cornerRadius": encoded(2.0 as CGFloat)]
+    for k in ["TopLeft", "TopRight", "BottomLeft", "BottomRight"] { ch["rectangle\(k)CornerRadius"] = encoded(2.0 as CGFloat) }; return ch }
   private func section(_ l: [Node], in p: Node, _ f: CGRect) throws -> (Step, Node) {
     var made: Node!
     let s = try recorded {
       made = try create("SECTION", name: freeSection(p), in: p, frame: f)
-      // The look sections have in files made elsewhere.
-      func paint(_ v: CGFloat, _ o: CGFloat) throws -> Data { encoded(1) + (try rewrite("Paint", Data([0]), ["type": Data([0]), "color": encoded(v, v, v, 1), "opacity": encoded(o), "visible": Data([1]), "blendMode": Data([1])])) }
-      var ch: [String: Data?] = ["fillPaints": try paint(0.9411764740943909, 1), "strokePaints": try paint(0, 0.10000000149011612), "cornerRadius": encoded(2.0 as CGFloat), "frameMaskDisabled": Data([1]), "stackPrimarySizing": encoded(0)]
-      for k in ["TopLeft", "TopRight", "BottomLeft", "BottomRight"] { ch["rectangle\(k)CornerRadius"] = .some(encoded(2.0 as CGFloat)) }
+      var ch: [String: Data?] = try sectionLook().mapValues { .some($0) }; ch["frameMaskDisabled"] = Data([1]); ch["stackPrimarySizing"] = encoded(0)
       try patch(made.index, ch); made.p = try load(made.index); made.dirty()
       if !l.isEmpty { _ = try move(l, into: made, at: 0) } }
     return (s, made) }

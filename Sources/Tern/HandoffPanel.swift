@@ -37,7 +37,7 @@ final class StatusCard: NSView {
     note.setAccessibilityLabel("Note for developers"); note.left = { Popup.current?.close() }; note.commit = { [weak e] s in e?.act(on: [n]) { g in (try g.scene.mark(n, note: s), nil) } }
     // Closing first writes down what was typed. It comes back when the mark does.
     func to(_ h: Scene.Handoff, _ t: String) -> Button { Button(t, .secondary) { [weak e] in Popup.current?.close(); e?.mark([n], h) } }
-    let s = NSStackView(views: [title, note] + (can ? [m.status == .done ? to(.ready, "Mark as ready for dev") : to(.done, "Mark as completed")] : []) + [to(.none, "Remove status")])
+    let s = NSStackView(views: [title, note] + (can ? [m.status == .done ? to(.ready, "Mark as ready for dev") : to(.done, "Mark as completed")] : []) + [to(.none, "Remove status")] + (n.p.type == "SECTION" ? [Button("Check designs", .secondary) { [weak e] in Popup.current?.close(); e?.pick([n]); e?.checkDesigns() }] : []))
     s.orientation = .vertical; s.alignment = .leading; s.spacing = 8; s.setCustomSpacing(12, after: note); s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
     for v in s.arrangedSubviews { v.widthAnchor.constraint(equalToConstant: 208).isActive = true }; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), s.topAnchor.constraint(equalTo: topAnchor, constant: 12)])
     s.layoutSubtreeIfNeeded(); note.setFrameSize(NSSize(width: 208, height: note.frame.height)); fit(s); note.grew = { [weak self, weak s] in if let self, let s { fit(s) } } }

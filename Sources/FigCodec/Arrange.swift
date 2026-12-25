@@ -64,6 +64,8 @@ public final class Step {
   public internal(set) var hosts: [ObjectIdentifier: Node] = [:]
   /// Groups that fitted their contents before the change. Others were sized some other way and are left alone.
   fileprivate var snug = Set<ObjectIdentifier>()
+  /// A layer that has just become a group is to be fitted to its contents, though it wasn't before.
+  func hug(_ g: Node) { snug.insert(ObjectIdentifier(g)) }
   /// Layers whose own values changed.
   public var changed: [Node] { props.values.map(\.node) }
   /// Layers whose contents changed, with what they held before.

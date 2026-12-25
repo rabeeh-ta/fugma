@@ -25,6 +25,7 @@ extension Editor {
     if l.contains(where: { $0.isLoose && ($0.p.stack ?? 0) != 0 && $0.p.type != "INSTANCE" }) { item("Remove auto layout", #selector(removeLayout), "", .command, true) }
     if l.contains(where: { $0.isLoose && $0.p.type != "INSTANCE" && $0.hasChildren && !$0.isGroup }) { item("Remove all auto layout", #selector(removeAllLayout), "", .command, true) }
     if g.sync({ g.scene.canSuggest(l) }) { item("Suggest auto layout", #selector(suggestLayout), "", .command, true) }
+    item("Check designs", #selector(checkDesigns), "", .command, true)
     let (wrap, slot) = g.sync { (g.scene.canWrapInSlot(l), l.count == 1 && g.scene.canBeSlot(n)) }
     if wrap { item("Wrap in new slot", #selector(wrapInSlot), "", .command, true) }; if slot { item("Convert to slot", #selector(convertToSlot), "s", [.command, .shift], true) } }
   @objc func removeLayout() { let l = picked.filter { $0.isLoose && ($0.p.stack ?? 0) != 0 && $0.p.type != "INSTANCE" }; guard !l.isEmpty else { say(Refusal("There is no auto layout here")); return }; act { g in (try g.scene.change(l.map { ($0, [.flow(.direction(0))]) }), nil) } }

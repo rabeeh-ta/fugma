@@ -85,7 +85,13 @@ final class Scaler {
   var anchor = (x: 0, y: 0)
   var on: Bool { editor.canvas.arranger.scaling }
   init(_ e: Editor) { editor = e
-    e.canvas.arranger.onScale = { [weak self] a, b in if let w = Arranger.scale(a, b) { self?.run(w.k, w.about) } } }
+    e.canvas.arranger.onScale = { [weak self] a, b in if let w = Arranger.scale(a, b) { self?.run(w.k, w.about) } }
+    e.canvas.arranger.onScaling = { [weak self] k, about in self?.follow(k, about) } }
+  /// The numbers of the panel while layers are scaled by hand.
+  private func follow(_ k: CGFloat, _ about: CGPoint) {
+    editor.numbers(times: k, about: about); guard let f = shown else { return }; f.times?.value = Field.text(Double(k)); f.wide?.value = Field.text(Double(f.size.width * k)); f.high?.value = Field.text(Double(f.size.height * k)) }
+  struct Shown { weak var times: Field?, wide: Field?, high: Field?; let size: CGSize }
+  var shown: Shown?
   /// Chosen like any other tool. Nothing else about the canvas changes.
   func use(_ v: Bool) {
     if v { editor.tool() }; guard on != v else { return }; editor.canvas.arranger.scaling = v; if v { editor.dock.show("SCALE") }

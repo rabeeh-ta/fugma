@@ -22,14 +22,16 @@ extension Editor {
 
   /// Puts an instance in the slot. The components its maker prefers come first.
   func addInstances(to n: Node) -> Button {
-    var b: Button!; b = Button("Add instances", icon: "plus", .secondary, help: "Put an instance in this slot") { [weak self] in
-      guard let self, let g = engine else { return }; let at = g.sync { g.scene.slotSource(n) }
+    var b: Button!; b = Button("Add instances", icon: "plus", .secondary, help: "Put an instance in this slot") { [weak self] in self?.offerInstances(for: n, from: b.bounds, in: b) { _ in } }
+    return b }
+  /// The list opens under `b`. `then` hears when it is open, and with nil when it has closed.
+  func offerInstances(for n: Node, from r: NSRect, in b: NSView, _ then: @escaping (MenuList?) -> Void) {
+      guard let g = engine else { return }; let at = g.sync { g.scene.slotSource(n) }
       browser.parts(for: at) { [weak self, weak b] l, first in guard let self, let b, b.window != nil, engine === g else { return }
         guard !l.isEmpty else { say(Refusal("There are no components in this file yet")); return }
         func one(_ c: Library.Component) -> MenuEntry { MenuEntry(c.name) { [weak self] in self?.put(c.variants > 0 ? c.picture : c.node, into: n) } }
         let few = first.compactMap { i -> MenuEntry? in if let c = l.first(where: { $0.node == i }) { return one(c) }; let name = g.sync { g.scene.title(i) }; return MenuEntry(name) { [weak self] in self?.put(i, into: n) } }
-        MenuList.show(few.isEmpty ? l.map(one) : [.header("Preferred")] + few + [.header("All components")] + l.map(one), from: b.bounds, in: b, search: true) } }
-    return b }
+        then(MenuList.show(few.isEmpty ? l.map(one) : [.header("Preferred")] + few + [.header("All components")] + l.map(one), from: r, in: b, search: true) { then(nil) }) } }
   /// The slot stays selected, so that more can follow.
   private func put(_ c: Int, into n: Node) { act(on: n.children) { g in (try g.scene.placeCopy(of: c, in: n, at: .zero).0, [n]) } }
 
@@ -88,18 +90,23 @@ final class LimitRow: NSView {
     UI.symbol(LimitSign.icon(met), 12, LimitSign.color(met))?.paint(in: NSRect(x: -4, y: 0, width: 24, height: 24)); let s = NSAttributedString(string: words, attributes: [.font: UI.font(11), .foregroundColor: UI.ink]); s.draw(at: NSPoint(x: 24, y: (24 - s.size().height) / 2)) }
 }
 
-/// Pink lines around slots: those of the component or instance under the pointer, and empty ones whose maker wants them always seen.
+/// Pink lines around slots: those of the component or instance under the pointer or selected, and empty ones whose maker wants them always seen.
 final class SlotMarks {
   private unowned let editor: Editor; private var canvas: Canvas { editor.canvas }; private let line = CAShapeLayer(), queue = DispatchQueue(label: "fugma.slots", qos: .utility)
   static let tint = NSColor(srgbRed: 0.93, green: 0.2, blue: 0.65, alpha: 1)
-  private var near: [SlotBox] = [], always: [SlotBox] = [], ids: Set<GUID>?, stamp = -1, turn = 0; private weak var engine: Engine?, page: Node?, over: Node?
+  private var near: [SlotBox] = [], chosen: [SlotBox] = [], held: (node: ObjectIdentifier, revision: Int, place: CGAffineTransform)?, always: [SlotBox] = [], ids: Set<GUID>?, stamp = -1, turn = 0; private weak var engine: Engine?, page: Node?, over: Node?
   /// How many are drawn. For test scripts.
-  var count: (near: Int, always: Int) { (near.count, always.count) }
+  var count: (near: Int, always: Int, chosen: Int) { (near.count, always.count, chosen.count) }
   init(_ e: Editor) {
     editor = e; line.fillColor = nil; line.strokeColor = Self.tint.cgColor; line.lineWidth = 1; line.actions = ["path": NSNull(), "hidden": NSNull()]; canvas.layer?.addSublayer(line)
-    let was = canvas.onOverlay, seen = canvas.onHover; canvas.onOverlay = { [weak self] in was(); self?.read(); self?.draw() }; canvas.onHover = { [weak self] in seen(); self?.look(); self?.draw() } }
+    let was = canvas.onOverlay, seen = canvas.onHover; canvas.onOverlay = { [weak self] in was(); self?.read(); self?.pick(); self?.draw() }; canvas.onHover = { [weak self] in seen(); self?.look(); self?.draw() } }
   /// The slots of what the pointer is on. A drawing in progress isn't waited for.
   private func look() { guard let n = canvas.hovered, let g = editor.engine else { near = []; return }; if let l = g.brief(0.002, { g.scene.slotBoxes(around: n) }) { near = l } }
+  /// "A pink border will appear around a slot when you select or hover over its top level component." While it is dragged there is none.
+  private func pick() {
+    guard let g = editor.engine, !canvas.arranger.isDragging, canvas.selection.count == 1, let n = canvas.selected, n.p.type == "INSTANCE" || n.p.type == "SYMBOL" else { chosen = []; held = nil; return }
+    if let h = held, h.node == ObjectIdentifier(n), h.revision == editor.revision, h.place == n.toPage { return }
+    guard let l = g.brief(0.002, { g.scene.slotBoxes(around: n) }) else { return }; held = (ObjectIdentifier(n), editor.revision, n.toPage); chosen = l }
   /// Looks aside for empty slots that are always shown, after the page or something on it changed. Most files have none.
   private func read() {
     guard let g = editor.engine, let p = canvas.page else { always = []; near = []; return }; if engine !== g { engine = g; ids = nil; always = []; near = []; stamp = -1 }
@@ -107,8 +114,8 @@ final class SlotMarks {
     queue.async { [weak self] in let l = g.shared { pause -> (Set<GUID>, [SlotBox]) in let k = known ?? g.scene.slotsAlwaysShown { _ = pause() }; return (k, g.scene.emptySlots(on: i, k) { _ = pause() }) }
       DispatchQueue.main.async { guard let self, self.turn == at, self.engine === g else { return }; self.ids = l.0; self.always = l.1; self.draw() } } }
   private func draw() {
-    guard !near.isEmpty || !always.isEmpty, canvas.engine != nil else { if line.path != nil { line.path = nil }; return }; let p = CGMutablePath(), seen = canvas.bounds.insetBy(dx: -2, dy: -2)
+    guard !near.isEmpty || !always.isEmpty || !chosen.isEmpty, canvas.engine != nil else { if line.path != nil { line.path = nil }; return }; let p = CGMutablePath(), seen = canvas.bounds.insetBy(dx: -2, dy: -2)
     func spot(_ q: CGPoint, _ b: SlotBox) -> CGPoint { canvas.screen(CGRect(origin: q.applying(b.toPage), size: .zero)).origin }
-    for b in near + always { let l = [CGPoint.zero, CGPoint(x: b.size.width, y: 0), CGPoint(x: b.size.width, y: b.size.height), CGPoint(x: 0, y: b.size.height)].map { spot($0, b) }; let r = CGRect(x: l.map(\.x).min()!, y: l.map(\.y).min()!, width: l.map(\.x).max()! - l.map(\.x).min()!, height: l.map(\.y).max()! - l.map(\.y).min()!); guard r.intersects(seen) else { continue }; p.addLines(between: l); p.closeSubpath() }
+    for b in near + chosen.filter({ !near.contains($0) }) + always { let l = [CGPoint.zero, CGPoint(x: b.size.width, y: 0), CGPoint(x: b.size.width, y: b.size.height), CGPoint(x: 0, y: b.size.height)].map { spot($0, b) }; let r = CGRect(x: l.map(\.x).min()!, y: l.map(\.y).min()!, width: l.map(\.x).max()! - l.map(\.x).min()!, height: l.map(\.y).max()! - l.map(\.y).min()!); guard r.intersects(seen) else { continue }; p.addLines(between: l); p.closeSubpath() }
     CATransaction.begin(); CATransaction.setDisableActions(true); line.path = p; CATransaction.commit() }
 }

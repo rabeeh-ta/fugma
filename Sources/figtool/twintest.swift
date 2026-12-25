@@ -10,7 +10,7 @@ func twinTest(_ dir: URL) throws -> Bool {
   let one = try s.page(0), two = try s.page(0); s.shown = one; check("two views, two pages", one !== two && one.index == two.index)
   func look(_ n: Node, _ d: Int = 0) -> [String] {
     let p = n.p, t = p.transform ?? .identity; func f(_ v: CGFloat) -> String { String(format: "%.2f", v) }
-    let me = "\(String(repeating: " ", count: d))\(n.index) \(p.name ?? "") \(p.type ?? "") \(f(t.a)) \(f(t.b)) \(f(t.tx)) \(f(t.ty)) \(p.size.map { "\(f($0.width))x\(f($0.height))" } ?? "") \(p.visible ?? true) \(p.opacity ?? 1) \((p.fills ?? []).map { "\($0.type) \($0.color) \($0.opacity) \($0.visible)" }) \(p.radii ?? []) \(p.type == "TEXT" ? (try? s.textModel(n).text) ?? "" : "")"
+    let me = "\(String(repeating: " ", count: d))\(n.index) \(p.name ?? "") \(p.type ?? "") \(f(t.a)) \(f(t.b)) \(f(t.tx)) \(f(t.ty)) \(p.size.map { "\(f($0.width))x\(f($0.height))" } ?? "") \(p.visible ?? true) \(f(p.opacity ?? 1)) \((p.fills ?? []).map { "\($0.type) \($0.color) \($0.opacity) \($0.visible)" }) \(p.radii ?? []) \(p.type == "TEXT" ? (try? s.textModel(n).text) ?? "" : "")"
     return [me] + n.children.flatMap { look($0, d + 1) } }
   /// `a` is where the change was made, `b` follows.
   func follow(_ w: String, _ st: Step, in b: Node) throws {

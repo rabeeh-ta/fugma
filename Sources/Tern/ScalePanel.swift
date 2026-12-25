@@ -43,6 +43,6 @@ extension Scaler {
       let v = Field(letter, range: 0.01...1_000_000, help: help); v.value = Field.text(Double(now)); v.isEnabled = now > 0
       let set = { (t: Double) in if t > 0, now > 0, Field.text(t) != Field.text(Double(now)) { go(CGFloat(t) / now) } }; v.commit = { if let t = Double($0) { set(t) } }; v.scrubbed = set; return v }
     let pad = AnchorBox(anchor.x, anchor.y); pad.pick = { [weak self] x, y in self?.anchor = (x, y) }
-    let sides = NSStackView(views: [side("W", "Scale to width", f.width), side("H", "Scale to height", f.height)]); sides.orientation = .vertical; sides.spacing = 8; for v in sides.arrangedSubviews { v.widthAnchor.constraint(equalTo: sides.widthAnchor).isActive = true }
+    let wide = side("W", "Scale to width", f.width), high = side("H", "Scale to height", f.height); shown = Shown(times: times, wide: wide, high: high, size: f.size); let sides = NSStackView(views: [wide, high]); sides.orientation = .vertical; sides.spacing = 8; for v in sides.arrangedSubviews { v.widthAnchor.constraint(equalTo: sides.widthAnchor).isActive = true }
     let g = Group("Scale", [times, Group.pair(sides, pad)]); editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: editor.extra.widthAnchor).isActive = true }
 }

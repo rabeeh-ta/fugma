@@ -11,7 +11,8 @@ import FigCodec
 extension Driver {
   func tokensLine(_ w: [String], _ line: String) -> Double? {
     if w[0] == "vfield" { return field(w) }
-    if w[0] == "slotmarks" { let c = editor.slotMarks?.count; log += "   slots around the pointer \(c?.near ?? 0), always shown \(c?.always ?? 0)\n"; return 0.1 }
+    if let t = slotLine(w) { return t }
+    if w[0] == "slotmarks" { let c = editor.slotMarks?.count; log += "   slots around the pointer \(c?.near ?? 0), always shown \(c?.always ?? 0), of the selected \(c?.chosen ?? 0)\n"; return 0.1 }
     guard ["vexport", "vexports", "vimport", "vdrop", "vaim", "vscope"].contains(w[0]) else { return parts(w, line) ?? styleList(w, line) }
     defer { if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) } }
     guard let l = editor.modes.list else { log += "FAILED: the list is closed\n"; return 0.1 }; let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TERN_DRIVE"] ?? "").deletingLastPathComponent()
