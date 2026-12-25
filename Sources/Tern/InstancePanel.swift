@@ -11,6 +11,7 @@ extension Editor {
   private var copies: [Node] { picked.filter { $0.p.type == "INSTANCE" } }
 
   func copyPanel(_ n: Node) {
+    inspector.again()
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let (d, main) = g.sync { (g.scene.differences(n), g.scene.component(of: n).map(g.scene.componentName)) }
     if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "Missing component", (g.sync { g.scene.canRestore(n) } ? [Button("Restore component", icon: "arrow.uturn.backward", .secondary, help: "Bring the deleted main component back") { [weak self] in self?.restoreMain() }] : []) + settings(n, g), accessory: main == nil ? nil : swapButton(n))) }

@@ -88,6 +88,8 @@ final class Inspector {
   func limit(_ rows: [NSView]) { limits.fill(rows) }
   /// Nothing of the layers that were selected is kept.
   func clear() { nodes = []; flow = nil; for s in [holds, lead, limits, rest, corners] { s.fill([]) }; above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  /// Before the groups of a component or an instance are made anew, as after every change. Without this the old ones stayed beside them.
+  func again() { above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   func add(_ g: NSView) { above.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: above.widthAnchor).isActive = true }
 
   private func blends() {
