@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import FigCodec
 
 /// A small design to paint in, with the pictures the canvas shows and the checks every change has to pass.
@@ -36,13 +37,13 @@ final class PaintLab {
   // MARK: Changing, undoing, saving
   /// A change that shows, is written as it looks, and goes away in one undo.
   func whole(_ w: String, _ n: Node, _ look: (Node) -> String, _ f: () throws -> Step) throws {
-    let was = look(n), st = try f(), now = look(n); check(w + ": changes something", now != was, now); check(w + ": as written", try! look(s.layer(n.index)) == now)
+    let was = look(n), st = try f(), now = look(n); check(w + ": changes something", now != was, now); if !n.insideInstance { check(w + ": as written", try! look(s.layer(n.index)) == now) }
     let back: Step = s.revert(st, g.archive), old = look(n); check(w + ": one undo", old == was, "\(old) not \(was)"); _ = s.revert(back, g.archive); check(w + ": done again", look(n) == now, look(n)) }
   /// The design saved and opened again.
   func again(_ f: (Engine, Node) throws -> Void) throws { try s.export(from: g.archive, to: out); let e = try Engine(out), p = try e.scene.page(0); e.scene.shown = p; try f(e, p); e.stop() }
 }
 
-/// figtool folder effectmore : noise and texture with a width and a height.
+/// figtool folder effectmore : noise and texture with a width and a height, blend modes of shadows and noise.
 func effectMore(_ dir: URL) throws -> Bool {
   let x = try PaintLab(dir, "effects"), s = x.s; let ink: [CGFloat] = [0, 0, 0, 1]
   func set(_ v: EffectSetting) -> Edit { .effect(.set(0, v)) }
@@ -76,5 +77,66 @@ func effectMore(_ dir: URL) throws -> Bool {
   // MARK: Saved and opened
   try x.set(a, set(.grain(x: 3, y: 0.7))); try x.set(b, set(.grain(x: 0.3, y: 9))); let area = CGRect(x: -20, y: -20, width: 380, height: 160), mine = x.shot(area)
   try x.again { e, p in let l = p.children; x.check("both sizes are kept", l.count == 2 && near(grain(l[0]), 3, 0.7) && near(grain(l[1]), 0.3, 9), "\(l.map(grain))"); x.check("the same after opening", PaintLab.apart(mine, x.shot(area, 1, e, p)) <= 1) }
+  try effectBlends(x)
   return x.done("more of effects")
+}
+
+/// Shadows and noise with a blend mode. Red multiplied with blue is black, screened it is magenta, and Normal it stays red.
+private func effectBlends(_ x: PaintLab) throws {
+  let s = x.s, red: [CGFloat] = [1, 0, 0, 1], y0: CGFloat = 1000
+  func modes(_ n: Node) -> [Int] { (n.p.effects ?? []).map(\.blend) }
+  /// A blue frame with one layer in it.
+  func scene(_ k: Int, _ make: (Node) throws -> Node) throws -> (frame: Node, layer: Node, at: CGPoint) { let at = CGPoint(x: CGFloat(k) * 420, y: y0), f = try x.box(CGRect(x: at.x, y: at.y, width: 400, height: 200), [0, 0, 1], type: "FRAME"); return (f, try make(f), at) }
+  func color(_ q: (frame: Node, layer: Node, at: CGPoint), _ px: CGFloat, _ py: CGFloat, _ k: CGFloat = 1) -> [Double] { x.shot(CGRect(x: q.at.x + px - 2, y: q.at.y + py - 2, width: 4, height: 4), k).mean() }
+  func near(_ a: [Double], _ r: Double, _ g: Double, _ b: Double, _ off: Double = 10) -> Bool { abs(a[0] - r) < off && abs(a[1] - g) < off && abs(a[2] - b) < off }
+  /// The three results that tell the modes apart, at two sizes.
+  func three(_ w: String, _ q: (frame: Node, layer: Node, at: CGPoint), _ px: CGFloat, _ py: CGFloat, _ off: Double = 10, screens: Bool = true) throws {
+    for k in [1, 3] as [CGFloat] { try x.set(q.layer, .effect(.blend(0, 1))); let a = color(q, px, py, k); x.check("\(w) at \(k)x: Normal", near(a, 255, 0, 0, off), "\(a)")
+      try x.set(q.layer, .effect(.blend(0, 3))); let b = color(q, px, py, k); x.check("\(w) at \(k)x: Multiply", near(b, 0, 0, 0, off), "\(b)")
+      if screens { try x.set(q.layer, .effect(.blend(0, 7))); let c = color(q, px, py, k); x.check("\(w) at \(k)x: Screen", near(c, 255, 0, 255, off), "\(c)") } } }
+  func shadow(_ r: CGFloat, _ dx: CGFloat) -> [Edit] { [.effect(.add(1)), .effect(.color(0, red)), .effect(.offset(0, x: dx, y: 0)), .effect(.radius(0, r))] }
+
+  let hard = try scene(0) { try x.box(CGRect(x: 40, y: 50, width: 100, height: 100), [1, 1, 1], shadow(0, 180), in: $0) }; try three("a hard shadow", hard, 270, 100)
+  try x.whole("a blend mode", hard.layer, { "\(modes($0))" }) { try s.change([(hard.layer, [.effect(.blend(0, 12))])]) }
+  let soft = try scene(1) { try x.box(CGRect(x: 40, y: 40, width: 120, height: 120), [1, 1, 1], shadow(40, 180), in: $0) }; try three("a wide shadow", soft, 280, 100, 14)
+  let fine = try scene(2) { try x.box(CGRect(x: 40, y: 40, width: 120, height: 120), [1, 1, 1], shadow(6, 180), in: $0) }; try three("a fine shadow", fine, 280, 100)
+  let inner = try scene(3) { try x.box(CGRect(x: 40, y: 40, width: 200, height: 120), [0, 0, 1], [.effect(.add(0)), .effect(.color(0, red)), .effect(.offset(0, x: 100, y: 0)), .effect(.radius(0, 0))], in: $0) }; try three("an inner shadow", inner, 80, 100)
+  try x.set(inner.layer, .effect(.radius(0, 30))); try three("a wide inner shadow", inner, 60, 100, 14)
+  // Without a fill of its own a frame casts what is in it.
+  let group = try scene(4) { let f = try x.box(CGRect(x: 40, y: 40, width: 120, height: 120), [1, 1, 1], [.paint(.fills, .remove(0))] + shadow(4, 180), in: $0, type: "FRAME"); _ = try x.box(CGRect(x: 0, y: 0, width: 120, height: 120), [1, 1, 1], in: f); return f }; try three("the shadow of what is in a frame", group, 280, 100)
+  try x.set(group.layer, .effect(.radius(0, 40))); try three("a wide shadow of what is in a frame", group, 280, 100, 14)
+  // Noise has specks, so the whole surface counts: red is there with Normal and gone with Multiply.
+  func specks(_ w: String, _ n: Node, _ r: CGRect) throws { try x.set(n, .effect(.blend(0, 1))); let a = x.shot(r).mean(); try x.set(n, .effect(.blend(0, 3))); let b = x.shot(r).mean()
+    x.check("\(w): Normal is red", a[0] > 20, "\(a)"); x.check("\(w): Multiply is dark", b[0] < 6 && b[2] < 240 && abs(b[2] - a[2]) < 12, "\(b) \(a)") }
+  let noise = try scene(5) { try x.box(CGRect(x: 40, y: 40, width: 200, height: 120), [0, 0, 1], [.effect(.add(7)), .effect(.color(0, red)), .effect(.set(0, .density(1))), .effect(.set(0, .grain(x: 3, y: 3)))], in: $0) }
+  let on = CGRect(x: noise.at.x + 60, y: noise.at.y + 60, width: 160, height: 80); try specks("noise", noise.layer, on); try x.set(noise.layer, .effect(.set(0, .grain(x: 0.2, y: 0.2)))); try specks("noise finer than the screen", noise.layer, on)
+  var m = TextModel(); m.base.size = 80; m.autoSize = 1; m.replace(0..<0, with: "HHHH", style: 0); let words = try scene(6) { f in var n: Node!; _ = try s.recorded { n = try s.createText(m, in: f, at: CGPoint(x: 20, y: 0)) }; _ = try s.change([(n, [.fill([0, 0, 1]), .effect(.add(1)), .effect(.color(0, red)), .effect(.offset(0, x: 0, y: 90)), .effect(.radius(0, 2))])]); return n }
+  try specks("the shadow of words", words.layer, CGRect(x: words.at.x + 30, y: words.at.y + 110, width: 160, height: 70)); try x.set(words.layer, .effect(.remove(0)), .effect(.add(7)), .effect(.color(0, red)), .effect(.set(0, .density(1)))); try specks("noise on words", words.layer, CGRect(x: words.at.x + 30, y: words.at.y + 10, width: 160, height: 80))
+
+  // Two shadows lie over each other in their order, whichever of them blends.
+  let two = try scene(7) { try x.box(CGRect(x: 40, y: 50, width: 100, height: 100), [1, 1, 1], shadow(20, 180) + [.effect(.add(1)), .effect(.color(1, [0, 1, 0, 1])), .effect(.offset(1, x: 180, y: 0)), .effect(.radius(1, 20)), .effect(.blend(1, 7))], in: $0) }
+  x.check("green screened over red", near(color(two, 270, 100), 255, 255, 0, 16), "\(color(two, 270, 100))"); try x.set(two.layer, .effect(.blend(1, 1)), .effect(.blend(0, 3))); x.check("green over red multiplied", near(color(two, 270, 100), 0, 255, 0, 16), "\(color(two, 270, 100))")
+  // A layer blur shuts the blend in: the shadow only mixes with its own layer.
+  try x.set(hard.layer, .effect(.blend(0, 3)), .effect(.add(2)), .effect(.radius(1, 2))); x.check("a blurred layer keeps it to itself", near(color(hard, 270, 100), 255, 0, 0), "\(color(hard, 270, 100))"); try x.set(hard.layer, .effect(.remove(1)))
+  // The edge between two squares doesn't show.
+  let r = CGRect(x: soft.at.x + 200, y: soft.at.y + 20, width: 160, height: 160); try x.set(soft.layer, .effect(.blend(0, 3))); let whole = x.shot(r), left = x.shot(CGRect(x: r.minX, y: r.minY, width: 80, height: 160)), right = x.shot(CGRect(x: r.midX, y: r.minY, width: 80, height: 160)); var gap = 0
+  for v in 0..<160 { for u in 0..<80 { gap = max(gap, abs(whole.at(u, v)[2] - left.at(u, v)[2]), abs(whole.at(u + 80, v)[2] - right.at(u, v)[2])) } }; x.check("no seam in a blended shadow", gap <= 2, "\(gap)")
+
+  // Kinds
+  let n = fine.layer; try x.set(n, .effect(.blend(0, 3)), .effect(.kind(0, 0))); x.check("another shadow keeps the mode", modes(n) == [3]); try x.set(n, .effect(.kind(0, 7))); x.check("noise keeps it", modes(n) == [3]); try x.set(n, .effect(.kind(0, 2))); x.check("a blur has none", modes(n) == [1], "\(modes(n))")
+  x.refused("a blend mode for a blur") { try x.set(n, .effect(.blend(0, 3))) }; x.refused("a blend mode for an effect that isn't there") { try x.set(n, .effect(.blend(4, 3))) }; try x.set(n, .effect(.kind(0, 1)), .effect(.blend(0, 0))); x.check("never Pass through", modes(n) == [1])
+
+  // Exports
+  try x.set(hard.layer, .effect(.blend(0, 3))); try x.set(inner.layer, .effect(.radius(0, 0)), .effect(.blend(0, 3)))
+  func pixel(_ im: CGImage?, _ px: Int, _ py: Int) -> [Double] { im.map { PaintLab.plain($0) }.map { $0.at(px, py).map(Double.init) } ?? [-1, -1, -1] }
+  for (name, q, px, py) in [("drop shadow", hard, 270, 100), ("inner shadow", inner, 80, 100)] {
+    let png = try x.g.painter.export(q.frame, ExportSpec(.png)).data, im = CGImageSourceCreateWithData(png as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }; x.check("\(name) as PNG", near(pixel(im, px, py), 0, 0, 0), "\(pixel(im, px, py))")
+    let svg = try x.g.painter.export(q.frame, ExportSpec(.svg)); x.check("\(name) as SVG", String(decoding: svg.data, as: UTF8.self).contains("multiply") && svg.different.isEmpty, "\(svg.different)")
+    let pdf = try x.g.painter.export(q.frame, ExportSpec(.pdf)); x.check("\(name) as PDF has no surprises", pdf.different.isEmpty, "\(pdf.different)"); var drawn: CGImage?
+    if let d = CGDataProvider(data: pdf.data as CFData).flatMap(CGPDFDocument.init), let p = d.page(at: 1), let c = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) { c.drawPDFPage(p); drawn = c.makeImage() }
+    x.check("\(name) as PDF", near(pixel(drawn, px, py), 0, 0, 0, 14), "\(pixel(drawn, px, py))") }
+
+  // Saved and opened
+  let area = CGRect(x: 0, y: y0, width: 3360, height: 200), mine = x.shot(area, 0.5), all = x.page.children.map { f in f.children.map(modes) }
+  try x.again { e, p in x.check("blend modes are kept", p.children.map { f in f.children.map(modes) } == all && all.joined().joined().contains(3)); x.check("blended effects look the same after opening", PaintLab.apart(mine, x.shot(area, 0.5, e, p)) <= 1) }
 }

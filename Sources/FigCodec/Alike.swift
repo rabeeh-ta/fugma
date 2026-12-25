@@ -31,7 +31,7 @@ extension Scene {
     case .stroke: return n.isGroup ? nil : mark(p.strokes)
     case .text: guard p.type == "TEXT", let f = p.font else { return nil }; return f.prefix(2).joined(separator: "|") + "|\(p.fontSize ?? 0)"
     case .font: return p.type == "TEXT" ? p.font?.first : nil
-    case .effect: let l = (p.effects ?? []).filter(\.visible); return l.isEmpty ? nil : l.map { "\($0.type) \($0.offset) \($0.radius) \($0.spread) \($0.type < 2 ? $0.color.map { Int(($0 * 255).rounded()) } : [])" }.joined(separator: "|")
+    case .effect: let l = (p.effects ?? []).filter(\.visible); return l.isEmpty ? nil : l.map { "\($0.type) \($0.offset) \($0.radius) \($0.spread) \($0.type < 2 ? $0.color.map { Int(($0 * 255).rounded()) } : [])" + ($0.mixes ? " \($0.blend)" : "") }.joined(separator: "|")
     case .component: return component(of: n).map(String.init) }
   }
   /// The rest of how a text is set, which takes longer to read.

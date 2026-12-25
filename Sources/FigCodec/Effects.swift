@@ -206,6 +206,7 @@ extension Painter {
     c.saveGState(); c.setAlpha(most); c.concatenate(grid.inverted()); c.interpolationQuality = .low; c.draw(im, in: r); c.restoreGState(); return rest
   }
   func dropShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
+    if apart(n, c, fx, 1, { self.dropShadows(n, $0, $1, px) }) { return }
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) && $0.color[3] > 0.001 }; guard !list.isEmpty else { return }
     let p = n.p, size = p.size ?? .zero, fills = paints(n).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
     // A picture with see-through parts, or text, casts the shadow of what it shows.
@@ -259,12 +260,12 @@ extension Painter {
     // Behind a see-through layer inside this one, only part of this one exists: such a shadow is not kept.
     let partial = job.stop != nil && job.around.contains { $0 === n }
     if !partial, !ready(n) { return true }
-    let fine = partial ? list : list.filter { !wideShadow(n, "contents", c, $0, px, 1, n.extent) { body($0) } }
+    let fine = partial ? list : list.filter { e in !blending(e, n, c) { wideShadow(n, "contents", $0, e, px, 1, n.extent) { body($0) } } }
     if job.cancelled { return true }; if fine.isEmpty { body(c); return true }
     let far = fine.map(\.reach).max()! * px, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(n.extent.applying(c.ctm).integral)
     guard !r.isEmpty, let s = surface(r) else { return false }
     s.concatenate(c.ctm); directly(s) { body(s) }; guard !job.cancelled, let im = s.makeImage() else { return true }
-    for e in fine { castImage(im, r, c, e, px) }
+    for e in fine { blending(e, n, c) { castImage(im, r, $0, e, px) } }
     onDevice(c) { c.draw(im, in: r) }; return true
   }
   /// Whether a shadow's spread counts. The format gives it to rectangles and ellipses, and to frames only while they clip their contents and have a fill one can see.
@@ -280,6 +281,7 @@ extension Painter {
   }
   /// The shape is a hole in a large sheet, and the sheet casts its shadow inward.
   func innerShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
+    if apart(n, c, fx, 0, { self.innerShadows(n, $0, $1, px) }) { return }
     for e in fx where e.type == 0 && visibleSize(e, px) {
       guard let s = shape(n) else { continue }
       let hole = e.spread != 0 && Self.spreads(n) ? grown(n, -e.spread) : s, pad = e.radius * 2 + abs(e.offset.x) + abs(e.offset.y) + abs(e.spread) + 10

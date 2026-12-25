@@ -6,7 +6,9 @@ public typealias GUID = UInt64
 public struct Paint { public init() {}; public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
   public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]?, pattern: Pattern?, stopVars: [(Int, GUID)]? }
 public struct Effect { public init() {}; public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
-  public var spread: CGFloat = 0, behind = false, extra: EffectExtra?, vars: [(UInt8, GUID)]? }
+  public var spread: CGFloat = 0, behind = false, extra: EffectExtra?, vars: [(UInt8, GUID)]?
+  /// How it mixes with what is behind it, numbered as in `Blend`.
+  public var blend = 1 }
 public struct PathRef { public var blob = -1, evenOdd = false }
 public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0, emoji: [Int] = [] }
 public struct PropRef { var def: GUID = 0, field = "" }
@@ -514,6 +516,7 @@ public final class Scene {
     try each(.Effect, &r) { n, r in switch n {
       case .type: e.type = try r.varuint(); case .color: e.color = try r.color(); case .offset: e.offset = try r.point()
       case .radius: e.radius = try r.float(); case .visible: e.visible = try r.bool()
+      case .blendMode: e.blend = max(try r.varuint(), 1)
       case .colorVar: if let g = try self.alias(&r).alias { e.vars = (e.vars ?? []) + [(10, g)] }
       case .radiusVar, .spreadVar, .xVar, .yVar: if self.modes.numbers, let g = try self.alias(&r).alias { e.vars = (e.vars ?? []) + [(n == .radiusVar ? 9 : n == .spreadVar ? 11 : n == .xVar ? 12 : 13, g)] }
       case .spread: e.spread = try r.float(); case .showShadowBehindNode: e.behind = try r.bool()

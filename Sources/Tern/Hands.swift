@@ -31,7 +31,8 @@ final class Hands {
     defer { let end = CACurrentMediaTime(); rest = end - now > 0.012 ? end + min((end - now) * 2, 0.25) : 0 }
     let was = all ? [] : editor.areas(around); g.sync { if let h = held { _ = g.scene.revert(h.step, g.archive) }; held = (try? f(g)).map { ($0, around, all) } }
     c.invalidate((all ? [.infinite] : was + editor.areas(around)) + editor.fresher()); c.drawSelection(); editor.numbers(except: k) }
-  func again() { if let w = waiting { waiting = nil; DispatchQueue.main.async(execute: w) } }
+  /// The drawing is done, so what waited gets its turn. It may be taken back before that turn comes.
+  func again() { guard waiting != nil else { return }; DispatchQueue.main.async { [weak self] in guard let self, let w = waiting else { return }; waiting = nil; w() } }
   /// Takes back what was only tried.
   func stop() {
     waiting = nil; guard let h = held, let g = editor.engine else { held = nil; return }; held = nil

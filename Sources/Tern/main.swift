@@ -410,7 +410,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func sharp() {
     TextEditing.settle(canvas)
-    if let t = nextTry { nextTry = nil; DispatchQueue.main.async { if self.canvas.selected === t.node { self.tryOut(t.node, t.edits) } } }
+    // It may be taken back before its turn comes.
+    if nextTry != nil { DispatchQueue.main.async { if let t = self.nextTry { self.nextTry = nil; if self.canvas.selected === t.node { self.tryOut(t.node, t.edits) } } } }
     hands.again(); if complete { collectColours() }; Warm.input()     // a page still being read has only some of its colours
     guard let shot else { return }
     mark("view drawn"); sharpAt = Date(); guard complete, !finishing else { return }; finishing = true

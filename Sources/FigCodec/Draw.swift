@@ -256,7 +256,7 @@ public final class Painter {
     let over = {
       if fx.isEmpty { return }
       self.timed("inner") { self.innerShadows(n, c, fx, px) }
-      for e in fx { if e.type == 7 { self.noise(n, c, e, px) } else if e.type == 8 { self.shine(n, c, e, px) } else if e.type == 4 || e.type == 5 || e.type == 9 { self.skipped["effect type \(e.type)", default: 0] += 1 } }
+      for e in fx { if e.type == 7 { self.blending(e, n, c) { self.noise(n, $0, e, px) } } else if e.type == 8 { self.shine(n, c, e, px) } else if e.type == 4 || e.type == 5 || e.type == 9 { self.skipped["effect type \(e.type)", default: 0] += 1 } }
     }
     if isWords { words(n, c, size, over) } else { over() }
     contents(n, c, px)

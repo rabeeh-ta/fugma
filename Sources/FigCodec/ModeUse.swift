@@ -66,7 +66,7 @@ extension Props {
     func paints(_ a: [Paint]?, _ b: [Paint]?) -> Bool { let a = a ?? [], b = b ?? []; return a.count == b.count && zip(a, b).allSatisfy { x, y in 
       if x.visible != y.visible { return false }; if !x.visible { return true }; guard x.color == y.color, x.opacity == y.opacity, x.stops.count == y.stops.count else { return false }
       return zip(x.stops, y.stops).allSatisfy { p, q in p.0 == q.0 && p.1 == q.1 } } }
-    func effects(_ a: [Effect]?, _ b: [Effect]?) -> Bool { let a = a ?? [], b = b ?? []; return a.count == b.count && zip(a, b).allSatisfy { x, y in x.visible == y.visible && x.color == y.color && x.radius == y.radius && x.offset == y.offset && x.spread == y.spread } }
+    func effects(_ a: [Effect]?, _ b: [Effect]?) -> Bool { let a = a ?? [], b = b ?? []; return a.count == b.count && zip(a, b).allSatisfy { x, y in x.visible == y.visible && x.color == y.color && x.radius == y.radius && x.offset == y.offset && x.spread == y.spread && x.blend == y.blend } }
     let t = self.styleTable ?? [:], u = o.styleTable ?? [:]
     guard (visible ?? true) == (o.visible ?? true), (opacity ?? 1) == (o.opacity ?? 1), size == o.size, transform == o.transform, strokeWeight == o.strokeWeight, self.radii == o.radii else { return false }
     guard self.text == o.text, self.fontSize == o.fontSize, self.glyphs?.count == o.glyphs?.count, paints(fills, o.fills), paints(strokes, o.strokes), effects(self.effects, o.effects), paints(self.lineLook?.paints, o.lineLook?.paints), t.count == u.count else { return false }

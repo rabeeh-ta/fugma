@@ -164,8 +164,8 @@ extension Editor {
   /// The panel is complete: the open window follows it.
   func settle() { SideWindow.current?.renew(asides) }
   /// A button that opens a window beside the panel.
-  func opener(_ icon: String, _ help: String, _ key: String, _ title: String, tabs: [(name: String, rows: () -> [NSView])]) -> Button {
+  func opener(_ icon: String, _ help: String, _ key: String, _ title: String, more: (() -> Button)? = nil, tabs: [(name: String, rows: () -> [NSView])]) -> Button {
     var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard let self, let a = asides[key] else { return }; SideWindow.toggle(a, self) }; b.chosen = SideWindow.current?.aside.key == key
-    offer(Aside(key, title, from: b, tabs: tabs)); return b }
-  func opener(_ icon: String, _ help: String, _ key: String, _ title: String, rows: @escaping () -> [NSView]) -> Button { opener(icon, help, key, title, tabs: [(title, rows)]) }
+    var a = Aside(key, title, from: b, tabs: tabs); a.more = more; offer(a); return b }
+  func opener(_ icon: String, _ help: String, _ key: String, _ title: String, more: (() -> Button)? = nil, rows: @escaping () -> [NSView]) -> Button { opener(icon, help, key, title, more: more, tabs: [(title, rows)]) }
 }

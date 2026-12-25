@@ -52,12 +52,14 @@ extension Editor {
     let f = Field(caption, suffix: suffix, range: range, help: help); f.value = Field.text(Double(v))
     f.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, e(CGFloat(v))) } }; f.scrubbing = { [weak self] v in self?.tryOut(n, [e(CGFloat(v))]) }; f.scrubbed = { [weak self] v in self?.apply(n, e(CGFloat(v))) }; return f }
   func rebuild() { fill(canvas.selected) }
+  /// The layers a row about paints or effects speaks for: all that are selected.
+  func meant(_ n: Node) -> [Node] { picked.count > 1 && picked.contains { $0 === n } ? picked : [n] }
 
   // MARK: Effects
 
   func effects(_ l: [Node]) {
     guard let n = l.last else { return }; let all = l.map { $0.p.effects ?? [] }
-    func look(_ e: [Effect]) -> String { e.map { "\($0.type)|\($0.offset)|\($0.radius)|\($0.spread)|\($0.visible)|\($0.color)" + EffectKnobs.mark($0) }.joined(separator: ";") }
+    func look(_ e: [Effect]) -> String { e.map { "\($0.type)|\($0.offset)|\($0.radius)|\($0.spread)|\($0.visible)|\($0.color)|\($0.blend)" + EffectKnobs.mark($0) }.joined(separator: ";") }
     let same = Set(all.map(look)).count == 1, list = all.last!, types = EffectChange.order
     let plus = Button("", icon: "plus", .ghost, help: same ? "Add an effect" : "Replace with one effect") { [weak self] in guard let self else { return }; let t = types.first { !same || EffectChange.fits($0, list) } ?? 1
       if same { apply(n, .effect(.add(t))) } else { change { _ in [.effect(.clear), .effect(.add(t))] } } }
@@ -71,7 +73,8 @@ extension Editor {
     if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }
       // Kinds this layer has as many of as it can are gray.
       let rest = (n.p.effects ?? []).enumerated().filter { $0.offset != i }.map(\.element); kind.custom = { [weak kind] in guard let kind else { return [] }; return zip(kind.entries, order).map { e, t in var e = e; e.enabled = EffectChange.fits(t, rest); return e } } } else { kind.items = [title]; kind.isEnabled = false }
-    let open = opener(EffectKnobs.icon(e.type), "Effect settings", "effect \(i)", title) { [weak self] in self?.effectRows(n, i, e) ?? [] }; open.isEnabled = known; kind.alphaValue = e.visible && known ? 1 : 0.5
+    let mix = { [weak self] in BlendMenu.button(i, e, tries: { c in guard let self, let g = self.engine else { return }; let l = self.meant(n); self.hands.attempt(l) { _ in try g.scene.change(l.map { ($0, [.effect(c)]) }) } }, untry: { self?.hands.stop() }, send: { self?.apply(n, .effect($0)) }) }
+    let open = opener(EffectKnobs.icon(e.type), "Effect settings", "effect \(i)", title, more: mix() == nil ? nil : { mix()! }) { [weak self] in self?.effectRows(n, i, e) ?? [] }; open.isEnabled = known; kind.alphaValue = e.visible && known ? 1 : 0.5
     let see = Button("", icon: e.visible ? "eye" : "eye.slash", .ghost, help: e.visible ? "Hide" : "Show") { [weak self] in self?.apply(n, .effect(.visible(i, !e.visible))) }
     let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.apply(n, .effect(.remove(i))) }
     for b in [open, see, gone] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; kind.setContentHuggingPriority(.init(1), for: .horizontal)

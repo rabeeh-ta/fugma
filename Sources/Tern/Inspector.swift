@@ -91,11 +91,8 @@ final class Inspector {
   func add(_ g: NSView) { above.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: above.widthAnchor).isActive = true }
 
   private func blends() {
-    let l = nodes, now = Set(l.map { $0.p.blend ?? 0 }), group = l.contains { $0.hasChildren }; var out: [MenuEntry] = []
-    func entry(_ i: Int, _ t: String) -> MenuEntry { MenuEntry(t, checked: now == [i]) { [weak self] in self?.e.change { _ in [.look(.blend(i))] } } }
-    if group || now.contains(0) { out.append(entry(0, "Pass through")) }
-    for (k, g) in Blend.groups.enumerated() { if k > 0 { out.append(.separator) }; out += g.map { entry($0.id, $0.name) } }
-    MenuList.show(out, from: blend.bounds, in: blend) }
+    let e = self.e, l = nodes, now = Set(l.map { $0.p.blend ?? 0 }), group = l.contains { $0.hasChildren }
+    MenuList.show(BlendMenu.entries(now, pass: group || now.contains(0), tries: { i in e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.look(.blend(i))]) }) } }, pick: { i in e.change { _ in [.look(.blend(i))] } }), from: blend.bounds, in: blend) { [weak e] in e?.hands.stop() } }
 
   // MARK: Constraints
   /// The layers that are held: those in a group stand for it.

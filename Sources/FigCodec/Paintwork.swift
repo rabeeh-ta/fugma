@@ -1,7 +1,10 @@
 import Foundation
 import CoreGraphics
 
-public enum EffectChange { case add(Int), remove(Int), clear, kind(Int, Int), visible(Int, Bool), color(Int, [CGFloat]), alpha(Int, CGFloat), offset(Int, x: CGFloat?, y: CGFloat?), radius(Int, CGFloat), spread(Int, CGFloat), follow(Int, GUID?), set(Int, EffectSetting), behind(Int, Bool), insert(Int, [Data]), move([Int], Int)
+public enum EffectChange {
+  /// How a shadow or noise mixes with what is behind it, numbered as in `Blend`.
+  case blend(Int, Int)
+  case add(Int), remove(Int), clear, kind(Int, Int), visible(Int, Bool), color(Int, [CGFloat]), alpha(Int, CGFloat), offset(Int, x: CGFloat?, y: CGFloat?), radius(Int, CGFloat), spread(Int, CGFloat), follow(Int, GUID?), set(Int, EffectSetting), behind(Int, Bool), insert(Int, [Data]), move([Int], Int)
   /// 0 inner shadow, 1 drop shadow, 2 layer blur, 3 background blur.
   public static let names = [1: "Drop shadow", 0: "Inner shadow", 2: "Layer blur", 3: "Background blur", 6: "Texture", 7: "Noise", 8: "Glass"], order = [1, 0, 2, 3, 6, 7, 8] }
 
@@ -21,7 +24,7 @@ extension Scene {
 
   private func plain(_ e: Effect) throws -> Data {
     let c = e.color
-    return try rewrite("Effect", Data([0]), some("Effect", ["type": u(e.type), "offset": f(e.offset.x, e.offset.y), "radius": f(e.radius), "visible": Data([e.visible ? 1 : 0]), "blendMode": u(1), "spread": f(e.spread), "showShadowBehindNode": Data([e.behind ? 1 : 0]), "color": f(c[0], c[1], c[2], c.count > 3 ? c[3] : 1)]).merging(some("Effect", settings(e))) { $1 }) }
+    return try rewrite("Effect", Data([0]), some("Effect", ["type": u(e.type), "offset": f(e.offset.x, e.offset.y), "radius": f(e.radius), "visible": Data([e.visible ? 1 : 0]), "blendMode": u(max(e.blend, 1)), "spread": f(e.spread), "showShadowBehindNode": Data([e.behind ? 1 : 0]), "color": f(c[0], c[1], c[2], c.count > 3 ? c[3] : 1)]).merging(some("Effect", settings(e))) { $1 }) }
   /// A component copy may show the effects of its main component without having any of its own.
   func rawEffects(_ n: Node) throws -> [Data] { let l = try list(merged(n)["effects"], "Effect"), shown = n.p.effects ?? []; return l.count == shown.count ? l : try shown.map(plain) }
   private func room(_ t: Int, _ l: [Effect]) throws { if !EffectChange.fits(t, l) { throw Refusal(message: EffectChange.most[t] == 1 ? "A layer can have one \((EffectChange.names[t] ?? "effect").lowercased())" : "A layer can have up to \(EffectChange.most[t]!) effects of the kind \((EffectChange.names[t] ?? "effect").lowercased())") } }
@@ -39,7 +42,10 @@ extension Scene {
     case .remove(let i): guard raw.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; raw.remove(at: i)
     case .clear: raw = []
     case .kind(let i, let t): if shown.indices.contains(i), shown[i].type != t { try room(t, shown) }; var ch: [String: Data?] = ["type": u(t)]; if var x = Self.fresh(t) { if shown.indices.contains(i) { x.visible = shown[i].visible }; ch = ["radius": f(x.radius), "color": f(x.color[0], x.color[1], x.color[2], x.color[3]), "colorVar": nil, "authoredColor": nil, "blurOpType": nil].merging(settings(x)) { $1 }; ch["type"] = u(t) }
+      if !EffectChange.canBlend(t), shown.indices.contains(i), shown[i].blend > 1 { ch["blendMode"] = u(1) }
       try set(i, ch)
+    case .blend(let i, let m): guard shown.indices.contains(i), EffectChange.canBlend(shown[i].type) else { throw Refusal(message: "Only shadows and noise can have a blend mode") }
+      try set(i, ["blendMode": u(min(max(m, 1), 18))])
     case .set(let i, let s): guard shown.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; try set(i, fields(s, shown[i]))
     case .behind(let i, let v): try set(i, some("Effect", ["showShadowBehindNode": Data([v ? 1 : 0])]))
     case .visible(let i, let v): try set(i, ["visible": Data([v ? 1 : 0])])

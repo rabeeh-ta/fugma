@@ -193,20 +193,21 @@ final class VectorWalk {
     if let e = fx.first(where: { $0.type == 2 && max($0.radius, $0.extra?.startRadius ?? 0) > 0 }) {
       shot("blurred layer", area(n).insetBy(dx: -e.radius, dy: -e.radius)) { s, k in if !painter.blurred(n, s, e, k, { painter.layers(n, $0, k, fx) }) { painter.layers(n, s, k, fx) } }; return }
     if fx.contains(where: { $0.type == 6 && $0.radius > 0 }) { shot("texture", area(n)) { painter.layers(n, $0, $1, fx) }; return }
-    let p = n.p, size = p.size ?? .zero, here = painter.shape(n)?.boundingBoxOfPath ?? CGRect(origin: .zero, size: size), drops = fx.filter { $0.type == 1 }
+    let p = n.p, size = p.size ?? .zero, here = painter.shape(n)?.boundingBoxOfPath ?? CGRect(origin: .zero, size: size), drops = fx.filter { $0.type == 1 }, inside = fx.filter { $0.type > 3 }
     // A soft shadow under a solid shape has no fine detail, and large ones would make the file big.
     let least = painter.paints(n).contains(where: \.solid) ? drops.map(\.radius).min() ?? 0 : 0
-    if !drops.isEmpty { shot("shadow", area(n), soft: least) { s, k in
+    // Shadows that blend differently from Normal are pictures of their own.
+    for drops in drops.contains(where: \.mixes) ? drops.map({ [$0] }) : drops.isEmpty ? [] : [drops] { let fx = drops.map(\.unmixed); mixed(drops[0].mixes ? drops[0].blend : 1, 1) { shot("shadow", area(n), soft: least) { s, k in
       if n.hasChildren, !painter.paints(n).contains(where: { $0.visible && $0.opacity > 0 }) {
-        let r = area(n).applying(s.ctm).integral; guard let b = painter.surface(r) else { return }; b.concatenate(s.ctm); painter.layers(n, b, k, fx.filter { $0.type > 3 })
+        let r = area(n).applying(s.ctm).integral; guard let b = painter.surface(r) else { return }; b.concatenate(s.ctm); painter.layers(n, b, k, inside)
         if let im = b.makeImage() { for e in drops { painter.castImage(im, r, s, e, k) } }
-      } else { painter.dropShadows(n, s, fx, k) } } }
+      } else { painter.dropShadows(n, s, fx, k) } } } }
     if n !== root, let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { shot("blurred background", here) { painter.backdrop(n, $0, e, $1) } }
     if p.type == "TEXT" || p.type == "TEXT_PATH" { words(n, size) }
     else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, painter.paints(n), size) } } }
     else if Painter.boxes.contains(p.type ?? "") { paint(painter.box(n), .winding, painter.paints(n), size) }
-    if fx.contains(where: { $0.type == 0 }) { shot("inner shadow", here) { painter.innerShadows(n, $0, fx, $1) } }
-    for e in fx { if e.type == 7 { shot("noise", here) { painter.noise(n, $0, e, $1) } } else if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, e, $1) } } else if e.type > 3 { different["effect", default: 0] += 1 } }
+    let inner = fx.filter { $0.type == 0 }; for l in inner.contains(where: \.mixes) ? inner.map({ [$0] }) : inner.isEmpty ? [] : [inner] { mixed(l[0].mixes ? l[0].blend : 1, 1) { shot("inner shadow", here) { painter.innerShadows(n, $0, l.map(\.unmixed), $1) } } }
+    for e in fx { if e.type == 7 { mixed(e.mixes ? e.blend : 1, 1) { shot("noise", here) { painter.noise(n, $0, e, $1) } } } else if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, e, $1) } } else if e.type > 3 { different["effect", default: 0] += 1 } }
     if p.type != "BOOLEAN_OPERATION", n.hasChildren {
       if n.clips { pen.clipped(painter.shape(n) ?? CGPath(rect: CGRect(origin: .zero, size: size), transform: nil), painter.rule(n)) { contents(n) } } else { contents(n) } }
     if p.strokeGeo == nil, Painter.boxes.contains(p.type ?? ""), !(p.strokes ?? []).isEmpty, let b = painter.border(n) {
