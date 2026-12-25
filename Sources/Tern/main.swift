@@ -459,7 +459,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     hands.stop()
     texting?.finish(); nextTry = nil
     guard let t = trial, let g = engine else { trial = nil; return }; trial = nil
-    let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) }; if let b = borrowed { _ = g.scene.revert(b, g.archive) } }; borrowed = nil; canvas.invalidate(before + all.map { area($0.node) } + fresher())
+    let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) }; if let b = borrowed { _ = g.scene.revert(b, g.archive) } }; borrowed = nil; canvas.invalidate(before + all.map { area($0.node) } + fresher()); safety.settled()
   }
   func apply(_ n: Node, _ e: Edit) {
     endTrial()

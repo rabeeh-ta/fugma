@@ -58,7 +58,8 @@ import CryptoKit
 extension Scene {
   /// Two numbers for everything that would be written: changed records, where they hang, and new outlines. If only the first is equal,
   /// the files say the same and number their outlines differently; if both are, they are equal.
-  public func fingerprint() -> String {
+  /// `written`: leaves out records that were made and taken back, of which nothing is written.
+  public func fingerprint(written: Bool = false) -> String {
     var h = SHA256(); func put(_ v: Int) { withUnsafeBytes(of: v.littleEndian) { h.update(bufferPointer: $0) } }
     /// Outlines by what they are, not by their number, which depends on the order they were made in.
     let plan = doc.schema.plan, defs = doc.schema.defs
@@ -71,10 +72,10 @@ extension Scene {
         let n = try r.varuint(); put(n); for _ in 0..<n { try walk(f.type, &r) } }
       if defs[t].kind == .structure { for f in defs[t].fields { try field(f) }; return }
       while true { let id = try r.varuint(); put(id); if id == 0 { return }; try field(doc.schema.field(t, id)) } }
-    let c = doc.changes, node = doc.schema.index["NodeChange"]!; put(c.added)
-    for i in c.edits.keys.sorted() { let d = c.edits[i]!, q = heads[i]; put(i); if !d.isEmpty { try? read(d) { try walk(node, &$0) } }; put(Int(truncatingIfNeeded: q.parent)); h.update(data: Data(q.order.utf8)) }
+    let c = doc.changes, node = doc.schema.index["NodeChange"]!, l = c.edits.keys.sorted().filter { !written || $0 < doc.nodes.count || !c.edits[$0]!.isEmpty }; if !written { put(c.added) }
+    for i in l { let d = c.edits[i]!, q = heads[i]; put(i); if !d.isEmpty { try? read(d) { try walk(node, &$0) } }; put(Int(truncatingIfNeeded: q.parent)); h.update(data: Data(q.order.utf8)) }
     let same = h.finalize().prefix(5).map { String(format: "%02x", $0) }.joined()
-    h = SHA256(); for i in c.edits.keys.sorted() { let d = c.edits[i]!; put(i); put(d.count); h.update(data: d) }; put(c.blobs.count); for b in c.blobs { put(b.count); h.update(data: b) }
+    h = SHA256(); for i in l { let d = c.edits[i]!; put(i); put(d.count); h.update(data: d) }; put(c.blobs.count); for b in c.blobs { put(b.count); h.update(data: b) }
     return same + ":" + h.finalize().prefix(3).map { String(format: "%02x", $0) }.joined() }
   /// A number for what the changed records say, whatever the order of their fields, leaving out links to shared styles and variables.
   public func gist() -> String {

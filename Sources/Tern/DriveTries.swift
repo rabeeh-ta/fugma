@@ -6,7 +6,7 @@ extension Driver {
   private func menu() -> MenuRows? { func find(_ v: NSView) -> MenuRows? { v as? MenuRows ?? v.subviews.lazy.compactMap(find).first }; return Popup.current?.contentView.flatMap(find) }
   private func event(_ t: NSEvent.EventType, _ v: MenuRows, _ i: Int) -> NSEvent? { let r = v.rect(i); return NSEvent.mouseEvent(with: t, location: v.convert(NSPoint(x: r.midX, y: r.midY), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
   /// Everything that would be written now, in a few letters. The same for the same changes.
-  private func fingerprint() -> String { editor.engine.map { g in g.sync { g.scene.fingerprint() } } ?? "-" }
+  private func fingerprint() -> String { editor.engine.map { g in g.sync { g.scene.fingerprint(written: true) } } ?? "-" }
   func triesLine(_ w: [String], _ line: String) -> Double {
     let rest = w.dropFirst().joined(separator: " ")
     switch w[0] {
@@ -30,6 +30,17 @@ extension Driver {
       case "shift": if let e = NSEvent.mouseEvent(with: .leftMouseDown, location: f.convert(NSPoint(x: 20, y: f.bounds.midY), to: nil), modifierFlags: .shift, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: f.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { all(f).compactMap { $0 as? NSTextField }.first(where: \.isEditable)?.mouseDown(with: e) }
       case "drop": f.variable?.drop()
       default: log += "   \(q[0]): shows \(f.value), follows \(f.variable?.name ?? "nothing"), can follow \(f.variable != nil)\n" }; return 0.6
+    case "menustep":     // menustep down : an arrow key in the open list
+      if let m = menu(), let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: m.window?.windowNumber ?? 0, context: nil, characters: rest == "up" ? "\u{F700}" : "\u{F701}", charactersIgnoringModifiers: rest == "up" ? "\u{F700}" : "\u{F701}", isARepeat: false, keyCode: rest == "up" ? 126 : 125) { m.keyDown(with: e); log += "   lit: \(m.hot.map { m.entries[$0].title } ?? "none")\n" }; return 0.4
+    case "worksave": editor.safety.changed(); return 0.6     // the copy of unsaved work is written now, whatever is being tried
+    case "workmark":     // workmark a : what would come back after a crash
+      do {
+        guard let s = editor.browser.session, let l = try? FileManager.default.contentsOfDirectory(at: SavedWork.folder, includingPropertiesForKeys: nil).filter({ $0.pathExtension == "work" }), l.count == 1 else { log += "NO SINGLE COPY\n"; return 0.02 }
+        let real = SavedWork.folder, dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { SavedWork.folder = real; try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.copyItem(at: l[0], to: dir.appendingPathComponent(l[0].lastPathComponent)); SavedWork.folder = dir; let a = try Archive(s.url)
+        guard let f = SavedWork.find(s.url, a).first, let c = try a.view("canvas.fig") else { log += "NOTHING TO BRING BACK\n"; return 0.02 }
+        let q = try Scene(FigDocument(canvas: c)); try q.restore(f, a); log += "work \(rest): \(q.fingerprint(written: true))\n"
+      } catch { log += "work \(rest): \(error)\n" }; return 0.02
     case "filemark": log += "file \(rest): \(fingerprint()), undo \(editor.undo.canUndo ? editor.undo.undoMenuItemTitle : "none"), trying \(editor.hands.isTrying || editor.trial != nil)\n"; return 0.02
     default:     // fx : the effects of the selected layers
       for n in editor.canvas.selection { log += "   \(n.p.name ?? "") blend \(n.p.blend ?? 0) effects: " + (n.p.effects ?? []).map { e in "\(EffectChange.names[e.type] ?? "?") \(Blend.name(e.blend)) x \(e.offset.x) y \(e.offset.y) blur \(e.radius) spread \(e.spread)" + (e.extra.map { " size \($0.grain.x) x \($0.grain.y)" } ?? "") + ((e.vars ?? []).isEmpty ? "" : " follows \(e.vars!.map(\.0))") }.joined(separator: "; ") + "\n" }; return 0.02 }

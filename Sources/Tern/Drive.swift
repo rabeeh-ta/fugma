@@ -86,7 +86,7 @@ final class Driver {
     case "memory": memoryLine(w.count > 1 ? w[1] : nil)
     case "dev": pause = devLine(w, String(line.dropFirst(4)))
     case "limits": limitLine(w)
-    case "menuover", "partover", "menupick", "numbervars", "varfield", "menuleave", "menuall", "filemark", "fx": pause = triesLine(w, line)
+    case "menuover", "partover", "menupick", "numbervars", "varfield", "menuleave", "menuall", "menustep", "filemark", "worksave", "workmark", "fx": pause = triesLine(w, line)
     case "linksee", "linkset", "linkcard", "leaving", "answer": linkLine(w)
     case "pintab", "unpintab", "tablist", "tabcross", "tabcard", "tabsee": pause = tabLine(w)
     default: if let p = updating(w) ?? windowLine(w, line) { pause = p; break }; if rightPanel(w, line) || points(w) || handles(w) || pageLine(w) || plusLine(w) || spellLine(w) || emojiLine(w) || pivotLine(w) || making(w, line) || arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) || commands(w, line) || sizing(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = linking(w) ?? browse(w, line) ?? styling(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) ?? extraThings(w, line) { pause = p } else if let p = gaps(w, line) ?? variablesLine(w, line) { pause = p } else if let p = helping(w, line) { pause = p } else { log += "?? \(line)\n" } }
