@@ -332,6 +332,7 @@ extension Scene {
         // A copy with the same override key would answer to changes meant for the original.
         var ch: [String: Data?] = ["guid": g.d, "parentIndex": parentField(h.parent, h.order), "overrideKey": nil as Data?]
         let src = given?[i]?.0 ?? doc.bytes(i)
+        ch["sectionStatusInfo"] = .some(nil as Data?)     // a copy isn't marked: the page's list doesn't have it either
         if leaving { ch["componentPropRefs"] = .some(nil as Data?); ch["parameterConsumptionMap"] = .some(try unowned(fields("NodeChange", src)["parameterConsumptionMap"])) }
         if top { ch["transform"] = .some(matrix(t(try transform(src)))); if p.isGrid { for f in ["gridRowAnchor", "gridColumnAnchor"] { ch[f] = .some(nil as Data?) } } }
         added.append(insert(try ownSlots(rewrite("NodeChange", src, ch), s), h, s)); if top { tops.append(added.last!) }

@@ -13,6 +13,8 @@ final class NoteField: NSView, NSTextViewDelegate {
   private(set) var text: NSTextView?; private let old: String, blank: String; private var over = false, tall: NSLayoutConstraint!
   private static let font = UI.font(11)
   var commit: (String) -> Void = { _ in }
+  /// For a field in a small window of its own: what Escape and ⌘Return do. What was typed goes out at once then, and again when it is changed once more.
+  var left: (() -> Void)?; private var sent: String?
   /// It got another height while someone writes.
   var grew: (() -> Void)?
   override var isFlipped: Bool { true }
@@ -45,14 +47,14 @@ final class NoteField: NSView, NSTextViewDelegate {
     window?.makeFirstResponder(text) }
   func textDidChange(_ n: Notification) { let h = tall.constant; fit(); needsDisplay = true; if tall.constant != h { if let grew { grew() } else { (window as? SideWindow)?.grow() } } }
   func textDidBeginEditing(_ n: Notification) { edge(true) }
-  func textDidEndEditing(_ n: Notification) { edge(false); let s = words; guard !over, s != old else { return }; over = true; DispatchQueue.main.async { self.commit(s) } }
+  func textDidEndEditing(_ n: Notification) { edge(false); let s = words; if left != nil { if s != sent ?? old { sent = s; commit(s) }; return }; guard !over, s != old else { return }; over = true; DispatchQueue.main.async { self.commit(s) } }
   private func edge(_ on: Bool) { layer?.borderWidth = on ? 1.5 : 1; layer?.borderColor = effectiveAppearance.resolve(on ? UI.accent : UI.line).cgColor }
   func textView(_ t: NSTextView, doCommandBy s: Selector) -> Bool {
     if s == #selector(NSResponder.cancelOperation(_:)) { leave(); return true }
     if s == #selector(NSResponder.insertTab(_:)) { window?.selectNextKeyView(nil); return true }
     if s == #selector(NSResponder.insertNewline(_:)), NSApp.currentEvent?.modifierFlags.contains(.command) == true { leave(); return true }
     return false }
-  private func leave() { if let c = Field.returnFocus, c.window === window { window?.makeFirstResponder(c) } else { window?.makeFirstResponder(nil) } }
+  private func leave() { if let left { left() } else if let c = Field.returnFocus, c.window === window { window?.makeFirstResponder(c) } else { window?.makeFirstResponder(nil) } }
 }
 
 /// What is written beside a layer, to read. The values are the ones the layer has now.

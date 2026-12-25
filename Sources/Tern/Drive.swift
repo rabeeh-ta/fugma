@@ -77,6 +77,7 @@ final class Driver {
     case _ where vector(w): break
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
+    case "dev": pause = devLine(w, String(line.dropFirst(4)))
     case "limits": limitLine(w)
     case "linksee", "linkset", "linkcard", "leaving", "answer": linkLine(w)
     case "pintab", "unpintab", "tablist", "tabcross", "tabcard", "tabsee": pause = tabLine(w)

@@ -31,6 +31,8 @@ enum Prefs {
   static var pixelLook: Int { get { max(Share.store.integer(forKey: "pixelLook"), 1) } set { Share.store.set(newValue, forKey: "pixelLook") } }
   static var wiresHidden: Bool { get { Share.store.bool(forKey: "wiresHidden") } set { Share.store.set(newValue, forKey: "wiresHidden") } }
   static var wiresBoxes: Bool { get { Share.store.bool(forKey: "wiresBoxes") } set { Share.store.set(newValue, forKey: "wiresBoxes") } }
+  /// When inspecting, a small drawing is one thing, not the shapes it is made of.
+  static var icons: Bool { get { on("icons") } set { Share.store.set(newValue, forKey: "icons") } }
   /// How far an arrow key goes with Shift held.
   static var step: Double { get { let v = Share.store.double(forKey: "bigStep"); return v > 0 ? v : 10 } set { Share.store.set(newValue, forKey: "bigStep") } }
   /// Dragging lands on whole points.

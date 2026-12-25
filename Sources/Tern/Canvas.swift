@@ -390,6 +390,7 @@ final class Canvas: NSView {
       // What lies under a slice stays within reach: only its edge takes a click.
       if n.isSlice { let r = 5 / zoom; return box.insetBy(dx: -r, dy: -r).contains(q) && !box.insetBy(dx: r, dy: r).contains(q) ? n : nil }
       if n.clips && !inside { return nil }
+      if inspecting, Prefs.icons, Asset.isIcon(n, kids) { return inside ? n : nil }
       if deep || n.isOpen {
         for k in n.stacked(kids(n)).reversed() { if let h = go(k, q) { return h } } }
       return inside ? n : nil

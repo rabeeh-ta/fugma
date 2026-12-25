@@ -27,6 +27,8 @@ public struct Specs {
   /// Variables used for sizes, spacing and corners: field name to variable.
   public var bound: [String: Token] = [:]
   public var grow = false, stretch = false, parentStack = 0
+  /// What the code counts in. nil: what the language usually does.
+  var unit: Unit?
 
   public static func weight(_ face: String) -> Int {
     let f = face.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")

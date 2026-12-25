@@ -94,7 +94,7 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   refused("a section around half a frame") { _ = try s.wrapInSection([cells[0]]) }; refused("a section in a frame") { _ = try s.createSection(in: grid, frame: r(0, 0, 10, 10)) }
   try did("its colour", edit(sec, .paint(.fills, .color(0, [0.9, 1, 0.9])))); try did("its name", edit(sec, .rename("Flows"))); check("both changed", sec.p.name == "Flows" && near(sec.p.fills?[0].color[0], 0.9))
   let (s2, two) = try s.createSection(in: p, frame: r(-50, 250, 600, 200)); try did("drawing a section", s2); check("takes what lies in it", text.parent === two && !two.children.contains { $0 === copy } && two.p.name == "Section 1")
-  try did("ready to build", s.mark([sec, grid], .ready)); check("both marked", s.handoff(sec) == .ready && s.handoff(grid) == .ready && s.handoff(two) == .none); try did("done", s.mark([grid], .done)); try did("no mark", s.mark([sec], .none)); check("one left", s.handoff(sec) == .none && s.handoff(grid) == .done); refused("marking a box") { _ = try s.mark([cells[0]], .ready) }
+  try did("ready to build", s.mark([sec, grid], .ready)); check("the section is marked, not what is in it", s.handoff(sec) == .ready && s.handoff(grid) == .none && s.handoff(two) == .none); try did("no mark", s.mark([sec], .none)); try did("done", s.mark([grid], .done)); check("one left", s.handoff(sec) == .none && s.handoff(grid) == .done); refused("marking a box") { _ = try s.mark([cells[0]], .ready) }
 
   // Letters
   func features() throws -> [String: Int] { try s.textModel(text).base.features }

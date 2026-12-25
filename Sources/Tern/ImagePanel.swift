@@ -4,12 +4,12 @@ import ImageIO
 
 /// Small pictures of image fills for the panel, read away from the main thread and kept.
 enum FillThumbs {
-  private static let kept: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 200; return c }(); private static var asked = Set<String>()
+  private static let kept: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 200; return c }(); private static var asked: [String: [() -> Void]] = [:]
   static func get(_ hash: String, _ a: Archive, _ then: @escaping () -> Void) -> NSImage? {
-    if let i = kept.object(forKey: hash as NSString) { return i }; guard asked.insert(hash).inserted else { return nil }
+    if let i = kept.object(forKey: hash as NSString) { return i }; if asked[hash] != nil { asked[hash]!.append(then); return nil }; asked[hash] = [then]
     DispatchQueue.global(qos: .userInitiated).async {
       let im = (try? a.view("images/" + hash)).flatMap { $0 }.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) }
-      DispatchQueue.main.async { asked.remove(hash); if let im { kept.setObject(NSImage(cgImage: im, size: NSSize(width: im.width, height: im.height)), forKey: hash as NSString); then() } } }
+      DispatchQueue.main.async { let l = asked.removeValue(forKey: hash) ?? []; if let im { kept.setObject(NSImage(cgImage: im, size: NSSize(width: im.width, height: im.height)), forKey: hash as NSString); l.forEach { $0() } } } }
     return nil }
 }
 
@@ -60,9 +60,10 @@ final class PictureView: Control {
 
 extension Editor {
   static let modes = [(2, "Fill"), (1, "Fit"), (0, "Crop"), (3, "Tile")], adjusting = [(4, "Exposure"), (8, "Contrast"), (7, "Saturation"), (6, "Temperature"), (0, "Tint"), (2, "Highlights"), (1, "Shadows")]
-  func pictureSample(_ p: Paint, _ r: NSRect, _ ready: @escaping () -> Void) {
-    let o = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4); UI.raised.setFill(); o.fill(); if p.type == 8 { UI.symbol("square.grid.3x3.fill", 11, UI.dim)?.paint(in: r) }
-    if let h = p.image, let a = engine?.archive, let im = FillThumbs.get(h, a, ready) { NSGraphicsContext.saveGraphicsState(); o.addClip(); let k = max(r.width / im.size.width, r.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
+  func pictureSample(_ p: Paint, _ r: NSRect, _ ready: @escaping () -> Void) { pictureSample(p.image, pattern: p.type == 8, r, ready) }
+  func pictureSample(_ hash: String?, pattern: Bool = false, _ r: NSRect, _ ready: @escaping () -> Void) {
+    let o = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4); UI.raised.setFill(); o.fill(); if pattern { UI.symbol("square.grid.3x3.fill", 11, UI.dim)?.paint(in: r) }
+    if let h = hash, let a = engine?.archive, let im = FillThumbs.get(h, a, ready) { NSGraphicsContext.saveGraphicsState(); o.addClip(); let k = max(r.width / im.size.width, r.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
       im.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); NSGraphicsContext.restoreGraphicsState() }
     UI.lineHover.setStroke(); o.lineWidth = 1; o.stroke() }
   /// How a picture sits in the layer and how it is adjusted, for the picker.

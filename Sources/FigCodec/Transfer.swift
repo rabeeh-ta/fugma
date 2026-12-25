@@ -153,7 +153,7 @@ extension Scene {
     let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self)
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records {
-      let own = try rewrite("NodeChange", steady(r.bytes, r.head), ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?])
+      let own = try rewrite("NodeChange", steady(r.bytes, r.head), ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?, "sectionStatusInfo": nil as Data?])
       out.layers.append(.init(bytes: try p.pack(own), head: r.head)) }
     var sets = Set<Int>(), k = 0
     while k < p.symbols.count {

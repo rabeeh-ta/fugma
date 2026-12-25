@@ -19,6 +19,9 @@ final class Handover: NSObject {
   /// 0 to change layers, 1 to inspect, 2 for the prototype.
   private(set) var mode = 0 { didSet { tabs.isHidden = mode == 1; title.isHidden = mode != 1; head.edgeInsets.left = mode == 1 ? 16 : 8; tabs.index = mode == 2 ? 1 : 0; ways.index = mode == 1 ? 1 : 0 } }
   let head = NSStackView(), panel = NSStackView()
+  private(set) lazy var assets = AssetList(self)
+  /// The layer a link is being written for.
+  weak var linkFor: Node?
   var inspecting: Bool { mode == 1 }
   var linking: Bool { mode == 2 }
   private var language: Specs.Code { get { Specs.Code(rawValue: Share.store.string(forKey: "code") ?? "") ?? .css } set { Share.store.set(newValue.rawValue, forKey: "code") } }
@@ -36,7 +39,7 @@ final class Handover: NSObject {
     e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); (panel.enclosingScrollView?.documentView)?.scroll(.zero)
   }
   @objc func toggle() { guard editor.ready else { return }; choose(inspecting ? 0 : 1) }
-  func clear() { panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; specs = nil; code = nil }
+  func clear() { assets.clear(); panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; specs = nil; code = nil }
 
   /// Shows the selected layers when inspecting. False when the panel is for editing.
   func fill(_ n: Node?) -> Bool {
@@ -53,6 +56,7 @@ final class Handover: NSObject {
     clear()
     guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its code, size, spacing and colors.\n\nPoint at another layer to measure the distance to it. Double-click or ⌘ click to reach layers inside.")])); return }
     if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s); editor.extras.inspect(n, add) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
+    assets.fill(editor.picked)
   }
   func add(_ v: NSView) { panel.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true }
   private func add(_ t: String, _ rows: [NSView], _ accessory: NSView? = nil) {
@@ -63,6 +67,8 @@ final class Handover: NSObject {
   private func num(_ v: CGFloat) -> String { Specs.num(v) }
   private func colour(_ c: [CGFloat], _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a) }
 
+  private func options() -> Button? {
+    guard let n = editor.canvas.selected else { return nil }; weak var b: Button?; let v = Button("", icon: "ellipsis", .ghost, help: "Layer options") { [weak self] in if let self, let b { MenuList.show(self.editor.layerOptions(n), from: b.bounds, in: b) } }; b = v; return v }
   private func many(_ l: [Node], _ g: Engine) {
     let f = l.reduce(CGRect.null) { $0.union($1.pageFrame) }
     add(NameHead("\(l.count) selected", nil, nil)); add("Layout", [ValueRow("Width", num(f.width)), ValueRow("Height", num(f.height)), ValueRow("X on page", num(f.minX)), ValueRow("Y on page", num(f.minY))])
@@ -83,7 +89,9 @@ final class Handover: NSObject {
 
   private func one(_ s: Specs) {
     let kinds = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
-    let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type)))
+    let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type), more: options()))
+    if let n = editor.canvas.selected, let v = editor.markLines(n) { add(v) }
+    if let n = editor.canvas.selected, let v = linkGroup(n) { add(v) }
     let how = WordMenu(listing ? "List" : "Code", bold: true, help: "Show code or a list of values") { [weak self] in ["Code", "List"].enumerated().map { i, t in MenuEntry(t, checked: (i == 1) == self?.listing) { self?.listing = i == 1; self?.again() } } }
     if !listing {
       let word = WordMenu(language.rawValue, help: "Language") { [weak self] in Specs.Code.allCases.map { c in MenuEntry(c == .compose ? "Android (Compose)" : c == .swiftUI ? "iOS (SwiftUI)" : c.rawValue, checked: c == self?.language) { self?.language = c; self?.again() } } }, box = NSStackView(); box.orientation = .vertical; box.spacing = 8; box.alignment = .leading; hold = box
@@ -202,13 +210,15 @@ final class CodeBox: NSView {
 
 /// The name of what is selected, and what kind of layer it is.
 final class NameHead: NSView {
-  private let name: String, kind: String?, icon: String?
-  init(_ n: String, _ k: String?, _ i: String?) { name = n; kind = k; icon = i; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityValue(k.map { "\(n), \($0)" } ?? n) }
+  private let name: String, kind: String?, icon: String?, end: CGFloat
+  init(_ n: String, _ k: String?, _ i: String?, more: Button? = nil) { name = n; kind = k; icon = i; end = more == nil ? 32 : 56; super.init(frame: .zero)
+    if let m = more { m.translatesAutoresizingMaskIntoConstraints = false; addSubview(m); NSLayoutConstraint.activate([m.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8), m.topAnchor.constraint(equalTo: topAnchor, constant: 11), m.widthAnchor.constraint(equalToConstant: 24), m.heightAnchor.constraint(equalToConstant: 24)]) }
+    setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityValue(k.map { "\(n), \($0)" } ?? n) }
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: kind == nil ? 48 : 68) }
   override func draw(_ r: NSRect) {
-    let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; NSAttributedString(string: name, attributes: [.font: UI.font(13, .semibold), .foregroundColor: UI.ink, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: 14, width: bounds.width - 32, height: 18)); guard let kind else { return }
+    let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; NSAttributedString(string: name, attributes: [.font: UI.font(13, .semibold), .foregroundColor: UI.ink, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: 14, width: bounds.width - end - 8, height: 18)); guard let kind else { return }
     if let icon { UI.symbol(icon, 12, UI.dim)?.paint(in: NSRect(x: 12, y: 34, width: 24, height: 24)) }; NSAttributedString(string: kind, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: icon == nil ? 16 : 38, y: 39, width: bounds.width - 54, height: 15)) }
 }
 

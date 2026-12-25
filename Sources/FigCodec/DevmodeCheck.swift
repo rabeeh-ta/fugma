@@ -1,0 +1,19 @@
+import Foundation
+
+/// Checks of what can't be reached from outside: fields that another program wrote beside ours.
+extension Scene {
+  /// Other programs' notes on the same layer, and links that Figma itself writes down.
+  public func checkDevLinks(on n: Node, _ a: Archive) throws -> [(String, Bool)] {
+    var out: [(String, Bool)] = []; func written(_ id: String, _ key: String, _ v: String) throws -> Data { try rewrite("PluginData", Data([0]), ["pluginID": encoded(text: id), "key": encoded(text: key), "value": encoded(text: v)]) }
+    let theirs = [try written("1234567890", "dev resources", "[]"), try written("fugma", "something else", "x")], was = devLinks(n); func notes() throws -> [Data] { try items("PluginData", own(n.index)["pluginData"]) }
+    let first = try step { s in note(n, s); try patch(n.index, ["pluginData": encoded(list: [theirs[0]] + notes() + [theirs[1]])]) }; out.append(("notes of others are no links", devLinks(n) == was))
+    let more = try add(devLink: "https://example.com/beside", to: n), now = try notes(); out.append(("theirs stay as they are, where they were", Array(now.prefix(2)) == theirs && now.count == 3))
+    for l in devLinks(n) where l.home == .here { _ = try remove(devLink: l.url, from: n) }; try out.append(("and when the last link is gone", notes() == theirs)); _ = more
+    // Damaged and hostile values are read without harm.
+    for v in ["", "{", "[1,2]", "[{\"url\":5}]", "{\"url\":\"https://a.b\"}", "[{\"url\":\"\"}]"] { let s = try step { s in note(n, s); try patch(n.index, ["pluginData": encoded(list: [written("fugma", "dev resources", v)])]) }; out.append(("nothing from \(v)", devLinks(n).filter { $0.home == .here }.isEmpty)); _ = revert(s, a) }
+    let bad = try step { s in note(n, s); try patch(n.index, ["pluginData": encoded(list: [written("fugma", "dev resources", "[{\"url\":\"javascript:alert(1)\",\"name\":\"Click\"}]")])]) }; out.append(("shown, but leads nowhere", devLinks(n).first.map { $0.title == "Click" && $0.page == nil } == true)); _ = revert(bad, a)
+    if knows("NodeChange", "developerRelatedLinks") {
+      let d = try rewrite("DeveloperRelatedLink", Data([0]), ["linkName": encoded(text: "Theirs"), "linkUrl": encoded(text: "https://example.com/theirs")]), s = try step { s in note(n, s); try patch(n.index, ["developerRelatedLinks": encoded(list: [d])]) }
+      out.append(("a link of the file's own kind", devLinks(n).first.map { $0.title == "Theirs" && $0.fixed && $0.page != nil } == true)); let k = try add(devLink: "https://example.com/ours", to: n); try out.append(("it stays beside ours", own(n.index)["developerRelatedLinks"] == encoded(list: [d]) && devLinks(n).filter { $0.home == .here }.count == 2)); _ = revert(k, a); _ = revert(s, a) }
+    _ = revert(first, a); return out }
+}

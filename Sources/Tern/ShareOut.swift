@@ -80,9 +80,24 @@ final class ShareOut: NSObject {
   /// `l`: these layers, each with its own settings, instead of the selected ones.
   func start(_ l: [(node: Node, specs: [ExportSpec])]?) {
     guard !busy, l != nil || !target.isEmpty, editor.engine != nil else { NSSound.beep(); return }
+    if let u = folder() { run(l, to: u) } }
+  /// Asks where the files go. nil when the person thinks better of it.
+  private func folder() -> URL? {
     let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Export Here"; p.message = "Choose a folder for the files"
     if let d = Share.store.string(forKey: "exportFolder") { p.directoryURL = URL(fileURLWithPath: d) }
-    guard p.ask() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(l, to: u)
+    guard p.ask() == .OK, let u = p.url else { return nil }; Share.store.set(u.path, forKey: "exportFolder"); return u }
+  /// A picture as it was added to the design, untouched. `name` is that of the layer, which may be empty or lead into folders.
+  func start(source hash: String, name: String) { guard !busy, editor.engine != nil else { NSSound.beep(); return }; if let u = folder() { run(source: hash, name: name, to: u) } }
+  func run(source hash: String, name: String, to folder: URL) {
+    guard !busy, let g = editor.engine, let host = editor.root else { return }; busy = true; report = ""
+    DispatchQueue.global(qos: .userInitiated).async { [self] in var made: [URL] = [], failed: [String] = []
+      do {
+        guard let d = try g.archive.read("images/" + hash), !d.isEmpty else { throw Refusal("The picture isn’t in this file") }
+        let (folders, first) = ExportSpec.path(name), into = folders.reduce(folder) { $0.appendingPathComponent($1) }, end = fileEnding(of: d).map { "." + $0 } ?? ""; var at = into.appendingPathComponent(first + end), i = 2
+        while FileManager.default.fileExists(atPath: at.path) { at = into.appendingPathComponent(first + " \(i)" + end); i += 1 }
+        if !folders.isEmpty { try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true) }; try d.write(to: at, options: .atomic); made.append(at)
+      } catch { failed.append("\(name): " + ((error as? Refusal)?.message ?? error.localizedDescription)) }
+      DispatchQueue.main.async { [self] in busy = false; RunLoop.main.perform { self.done(made, [:], [:], failed, host) } } }
   }
   /// Writes every file on another thread. Files that exist already are kept, and the new one gets a number.
   func run(_ given: [(node: Node, specs: [ExportSpec])]? = nil, to folder: URL) {

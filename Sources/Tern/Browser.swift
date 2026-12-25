@@ -353,6 +353,7 @@ final class Browser: NSObject {
   @objc func validateMenuItem(_ i: NSMenuItem) -> Bool {
     guard let a = i.action else { return true }; if player != nil, !Self.whilePlaying.contains(a), a != #selector(pickTab(_:)) { return false }
     switch a {
+    case #selector(Editor.flipIcons): i.state = Prefs.icons ? .on : .off; return editor.ready
     case #selector(pickTab(_:)): return i.tag == 9 ? !sessions.isEmpty : sessions.indices.contains(i.tag - 1)
     case #selector(nextTab), #selector(previousTab): return sessions.count > 1 || session == nil && !sessions.isEmpty
     case #selector(reopenTab): return !closed.isEmpty

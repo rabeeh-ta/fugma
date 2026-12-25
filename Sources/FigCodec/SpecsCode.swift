@@ -10,7 +10,11 @@ extension Specs {
   public static func num(_ v: CGFloat) -> String { let r = (Double(v) * 100).rounded() / 100; return !r.isFinite ? "0" : r == r.rounded() && abs(r) < 1e15 ? String(Int(r)) : String(r) }
   public static func hex(_ c: [CGFloat]) -> String { "#" + c.prefix(3).map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined() }
   private func n(_ v: CGFloat) -> String { Self.num(v) }
-  private func px(_ v: CGFloat) -> String { abs(v) < 0.005 ? "0" : n(v) + "px" }
+  /// A length in CSS, and one that is written even when it is next to nothing.
+  private func px(_ v: CGFloat) -> String { abs(v) < 0.005 ? "0" : exact(v) }
+  private func exact(_ v: CGFloat) -> String { Self.measure(v, unit ?? Unit("px")) + (unit?.name ?? "px") }
+  /// A length in SwiftUI and Compose, without its unit.
+  private func l(_ v: CGFloat) -> String { Self.measure(v, unit ?? Unit("px")) }
   private func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\u{2028}", with: "\\n").replacingOccurrences(of: "\r", with: "") + "\"" }
   private func note(_ s: String) -> String { s.replacingOccurrences(of: "*/", with: "* /").replacingOccurrences(of: "\n", with: " ") }
   private func sum(_ v: [CGFloat]) -> Bool { v.contains { abs($0) > 0.005 } }
@@ -63,7 +67,7 @@ extension Specs {
     if let w = words {
       if !fills.isEmpty { if fills.count == 1, fills[0].kind == 0 { add("color", css(fills[0])) } else { add("background", cssFills(fills)); add("-webkit-background-clip", "text"); add("color", "transparent") } }
       add("font-family", quoted(w.family)); add("font-size", cssLength(w.size, "FONT_SIZE")); add("font-weight", "\(w.weight)"); if w.italic { add("font-style", "italic") }
-      if let l = w.lineHeight { add("line-height", px(l)) }; if abs(w.tracking) > 0.004 { add("letter-spacing", n(w.tracking) + "px") }
+      if let l = w.lineHeight { add("line-height", px(l)) }; if abs(w.tracking) > 0.004 { add("letter-spacing", exact(w.tracking)) }
       if w.align != "LEFT" { add("text-align", ["CENTER": "center", "RIGHT": "right", "JUSTIFIED": "justify"][w.align] ?? "left") }
       if let t = ["UPPER": "uppercase", "LOWER": "lowercase", "TITLE": "capitalize"][w.casing] { add("text-transform", t) } else if w.casing.hasPrefix("SMALL_CAPS") { add("font-variant-caps", w.casing.hasSuffix("FORCED") ? "all-small-caps" : "small-caps") }
       if let t = ["UNDERLINE": "underline", "STRIKETHROUGH": "line-through"][w.decoration] { add("text-decoration", t) }
@@ -73,7 +77,7 @@ extension Specs {
       let c = s.kind == 0 ? css(s) : s.stops.first.map { css($0.0, $0.0[3]) } ?? "currentColor", kind = dash.isEmpty ? "solid" : "dashed", w = strokeWidths
       if s.kind != 0 { o.append("/* The border is a gradient or an image; this is its first color. */") }
       if strokeAlign == "INSIDE" || !oneWidth { add("box-sizing", "border-box"); if oneWidth { add("border", "\(px(w[0])) \(kind) \(c)") } else { add("border-style", kind); add("border-color", c); add("border-width", w.map(px).joined(separator: " ")) } }
-      else { add("outline", "\(px(w[0])) \(kind) \(c)"); if strokeAlign == "CENTER" { add("outline-offset", n(-w[0] / 2) + "px") } } }
+      else { add("outline", "\(px(w[0])) \(kind) \(c)"); if strokeAlign == "CENTER" { add("outline-offset", exact(-w[0] / 2)) } } }
     let sh = shades.filter { $0.type < 2 }.reversed().map { s in (s.type == 0 && words == nil ? "inset " : "") + [px(s.offset.x), px(s.offset.y), px(s.radius)].joined(separator: " ") + (words == nil && s.spread != 0 ? " " + px(s.spread) : "") + " " + (s.token.map { "var(\(Self.cssName($0.name)), \(css(s.color, s.color[3])))" } ?? css(s.color, s.color[3])) }
     if !sh.isEmpty { add(words == nil ? "box-shadow" : "text-shadow", sh.joined(separator: ", ")) }
     if let b = shades.first(where: { $0.type == 2 }) { add("filter", "blur(\(px(b.radius / 2)))") }; if let b = shades.first(where: { $0.type == 3 }) { add("backdrop-filter", "blur(\(px(b.radius / 2)))") }
@@ -95,12 +99,12 @@ extension Specs {
     switch t.kind {
     case 1: return "LinearGradient(gradient: \(g), startPoint: \(p(t.from)), endPoint: \(p(t.to)))"
     case 3: return "AngularGradient(gradient: \(g), center: \(p(t.from)), angle: .degrees(\(n(deg))))"
-    case 2, 4: return "RadialGradient(gradient: \(g), center: \(p(t.from)), startRadius: 0, endRadius: \(n(long)))"
+    case 2, 4: return "RadialGradient(gradient: \(g), center: \(p(t.from)), startRadius: 0, endRadius: \(l(long)))"
     default: return "Image(\"image\").resizable()" + (t.scaleMode == 1 ? ".scaledToFit()" : t.scaleMode == 2 ? ".scaledToFill()" : "") } }
   private var swiftShape: String {
     if isOval { return "Ellipse()" }; if !sum(radii) { return "Rectangle()" }
-    if Set(radii.map(n)).count == 1 { return "RoundedRectangle(cornerRadius: \(n(radii[0])))" }
-    return "UnevenRoundedRectangle(topLeadingRadius: \(n(radii[0])), bottomLeadingRadius: \(n(radii[3])), bottomTrailingRadius: \(n(radii[2])), topTrailingRadius: \(n(radii[1])))" }
+    if Set(radii.map(n)).count == 1 { return "RoundedRectangle(cornerRadius: \(l(radii[0])))" }
+    return "UnevenRoundedRectangle(topLeadingRadius: \(l(radii[0])), bottomLeadingRadius: \(l(radii[3])), bottomTrailingRadius: \(l(radii[2])), topTrailingRadius: \(l(radii[1])))" }
   private var swiftUI: String {
     var o: [String] = ["// \(note(name))"], m: [String] = []
     func used(_ t: Tint) { if let k = t.token { o.append("// \(note(k.name)): \(Self.hex(t.color))") } }
@@ -109,35 +113,35 @@ extension Specs {
       if let s = w.style { o.append("// Text style: \(note(s.name))") }
       o.append("Text(\(quoted(String(w.text.prefix(2000)))))")
       let weights = [100: "ultraLight", 200: "thin", 300: "light", 400: "regular", 500: "medium", 600: "semibold", 700: "bold", 800: "heavy", 900: "black"]
-      m.append(".font(.custom(\(quoted(w.family)), size: \(n(w.size))).weight(.\(weights[w.weight / 100 * 100] ?? "regular"))\(w.italic ? ".italic()" : ""))")
-      if abs(w.tracking) > 0.004 { m.append(".tracking(\(n(w.tracking)))") }
-      if let l = w.lineHeight, abs(l - w.size * 1.2) > 0.5 { m.append(".lineSpacing(\(n(max(0, l - w.size * 1.2)))) // line height \(n(l))") }
+      m.append(".font(.custom(\(quoted(w.family)), size: \(l(w.size))).weight(.\(weights[w.weight / 100 * 100] ?? "regular"))\(w.italic ? ".italic()" : ""))")
+      if abs(w.tracking) > 0.004 { m.append(".tracking(\(l(w.tracking)))") }
+      if let l = w.lineHeight, abs(l - w.size * 1.2) > 0.5 { m.append(".lineSpacing(\(self.l(max(0, l - w.size * 1.2)))) // line height \(self.l(l))") }
       if let t = ["UPPER": ".textCase(.uppercase)", "LOWER": ".textCase(.lowercase)"][w.casing] { m.append(t) }; if w.decoration == "UNDERLINE" { m.append(".underline()") } else if w.decoration == "STRIKETHROUGH" { m.append(".strikethrough()") }
       if ["CENTER", "RIGHT"].contains(w.align) { m.append(".multilineTextAlignment(.\(w.align == "CENTER" ? "center" : "trailing"))") }; if w.maxLines > 0 { m.append(".lineLimit(\(w.maxLines))") }
       if let f = fills.last { m.append(".foregroundStyle(\(f.kind > 4 ? "Color.primary" : swift(f)))") }
-      if w.fixed { m.append(".frame(width: \(n(size.width)), alignment: .\(["CENTER": "center", "RIGHT": "trailing"][w.align] ?? "leading"))") }
+      if w.fixed { m.append(".frame(width: \(l(size.width)), alignment: .\(["CENTER": "center", "RIGHT": "trailing"][w.align] ?? "leading"))") }
     } else {
       let holds = stack != nil || children > 0 || component != nil
       if let s = stack, s.axis < 3 {
         let spread = s.main.hasPrefix("SPACE"), side = s.axis == 1 ? ["MIN": "top", "CENTER": "center", "MAX": "bottom", "BASELINE": "firstTextBaseline"] : ["MIN": "leading", "CENTER": "center", "MAX": "trailing"]
-        o.append("\(s.axis == 1 ? "HStack" : "VStack")(alignment: .\(side[s.cross] ?? "center"), spacing: \(spread ? "0" : n(s.gap))) {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")\(!spread ? "" : s.main == "SPACE_AROUND" || s.main == "SPACE_EVENLY_CSS" ? ", with Spacer() between them and at both ends" : ", with Spacer() between them")"); o.append("}")
-        let p = s.padding.map(n); if sum(s.padding) { m.append(Set(p).count == 1 ? ".padding(\(p[0]))" : p[0] == p[2] && p[1] == p[3] ? ".padding(.horizontal, \(p[1]))\n  .padding(.vertical, \(p[0]))" : ".padding(EdgeInsets(top: \(p[0]), leading: \(p[3]), bottom: \(p[2]), trailing: \(p[1])))") }
+        o.append("\(s.axis == 1 ? "HStack" : "VStack")(alignment: .\(side[s.cross] ?? "center"), spacing: \(spread ? "0" : l(s.gap))) {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")\(!spread ? "" : s.main == "SPACE_AROUND" || s.main == "SPACE_EVENLY_CSS" ? ", with Spacer() between them and at both ends" : ", with Spacer() between them")"); o.append("}")
+        let p = s.padding.map(l); if sum(s.padding) { m.append(Set(p).count == 1 ? ".padding(\(p[0]))" : p[0] == p[2] && p[1] == p[3] ? ".padding(.horizontal, \(p[1]))\n  .padding(.vertical, \(p[0]))" : ".padding(EdgeInsets(top: \(p[0]), leading: \(p[3]), bottom: \(p[2]), trailing: \(p[1])))") }
       } else if holds { o.append("ZStack(alignment: .topLeading) {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")"); o.append("}") }
       else if isShape { o.append("Image(\"\(note(name).replacingOccurrences(of: "\"", with: ""))\") // export this shape as SVG or PDF") } else { o.append(swiftShape) }
       if !holds, !isShape, let f = fills.last { m.append(f.kind > 4 ? ".fill(.clear) // the fill is an image" : ".fill(\(swift(f)))") }
       let hugs = stack.map { $0.axis == 2 ? ($0.hugsCross, $0.hugsMain) : ($0.hugsMain, $0.hugsCross) } ?? (false, false), row = parentStack == 1, wide = parentStack > 0 && (row ? grow : stretch), tall = parentStack > 0 && (row ? stretch : grow)
       func along(_ on: Bool, _ v: String) -> String? { on ? nil : v }
-      let fixed = [along(wide || hugs.0, "width: \(n(size.width))"), along(tall || hugs.1, "height: \(n(size.height))")].compactMap { $0 }, free = [wide ? "maxWidth: .infinity" : nil, tall ? "maxHeight: .infinity" : nil].compactMap { $0 }
+      let fixed = [along(wide || hugs.0, "width: \(l(size.width))"), along(tall || hugs.1, "height: \(l(size.height))")].compactMap { $0 }, free = [wide ? "maxWidth: .infinity" : nil, tall ? "maxHeight: .infinity" : nil].compactMap { $0 }
       if !fixed.isEmpty { m.append(".frame(\(fixed.joined(separator: ", ")))") }; if !free.isEmpty { m.append(".frame(\(free.joined(separator: ", ")))") }
       if holds { for f in fills.reversed() { m.append(".background(\(swift(f)))") }; if clips || (sum(radii) && !fills.isEmpty) { m.append(".clipShape(\(swiftShape))") } }
     }
     if hasBorder, words == nil, !isShape, let s = strokes.last {
-      let w = strokeWidths.max() ?? 1, d = dash.isEmpty ? "lineWidth: \(n(w))" : "style: StrokeStyle(lineWidth: \(n(w)), dash: [\(dash.map(n).joined(separator: ", "))])", c = s.kind > 4 ? "Color.primary" : swift(s)
+      let w = strokeWidths.max() ?? 1, d = dash.isEmpty ? "lineWidth: \(l(w))" : "style: StrokeStyle(lineWidth: \(l(w)), dash: [\(dash.map(l).joined(separator: ", "))])", c = s.kind > 4 ? "Color.primary" : swift(s)
       let line = strokeAlign == "CENTER" ? ".stroke(\(c), \(d))" : ".strokeBorder(\(c), \(d))"
-      m.append(".overlay(\(swiftShape)\(line)\(strokeAlign == "OUTSIDE" ? ".padding(-\(n(w)))" : ""))\(oneWidth ? "" : " // only some sides have a border: top, right, bottom, left \(strokeWidths.map(n).joined(separator: ", "))")") }
-    for s in shades where s.type == 1 { m.append(".shadow(color: \(swift(s.color, s.color[3])), radius: \(n(s.radius / 2)), x: \(n(s.offset.x)), y: \(n(s.offset.y)))\(s.spread != 0 ? " // the design also spreads it by \(n(s.spread))" : "")") }
-    for s in shades where s.type == 0 { m.append("// Inner shadow: \(Self.hex(s.color)) \(n(s.color[3] * 100))%, x \(n(s.offset.x)), y \(n(s.offset.y)), blur \(n(s.radius)). Add it to the fill with .shadow(.inner(…))") }
-    if let b = shades.first(where: { $0.type == 2 }) { m.append(".blur(radius: \(n(b.radius / 2)))") }; if shades.contains(where: { $0.type == 3 }) { m.append("// Blurs what is behind it: use .background(.ultraThinMaterial)") }
+      m.append(".overlay(\(swiftShape)\(line)\(strokeAlign == "OUTSIDE" ? ".padding(-\(l(w)))" : ""))\(oneWidth ? "" : " // only some sides have a border: top, right, bottom, left \(strokeWidths.map(l).joined(separator: ", "))")") }
+    for s in shades where s.type == 1 { m.append(".shadow(color: \(swift(s.color, s.color[3])), radius: \(l(s.radius / 2)), x: \(l(s.offset.x)), y: \(l(s.offset.y)))\(s.spread != 0 ? " // the design also spreads it by \(l(s.spread))" : "")") }
+    for s in shades where s.type == 0 { m.append("// Inner shadow: \(Self.hex(s.color)) \(n(s.color[3] * 100))%, x \(l(s.offset.x)), y \(l(s.offset.y)), blur \(l(s.radius)). Add it to the fill with .shadow(.inner(…))") }
+    if let b = shades.first(where: { $0.type == 2 }) { m.append(".blur(radius: \(l(b.radius / 2)))") }; if shades.contains(where: { $0.type == 3 }) { m.append("// Blurs what is behind it: use .background(.ultraThinMaterial)") }
     if opacity < 0.995 { m.append(".opacity(\(n(opacity)))") }; if turn != 0 { m.append(".rotationEffect(.degrees(\(n(CGFloat(-turn)))))") }
     return (o + m.map { "  " + $0 }).joined(separator: "\n")
   }
@@ -149,10 +153,11 @@ extension Specs {
     if t.kind == 1 { return abs(dx) < 0.5 && dy > 0 ? "Brush.verticalGradient(\(stops))" : abs(dy) < 0.5 && dx > 0 ? "Brush.horizontalGradient(\(stops))" : "Brush.linearGradient(\(stops))" }
     return t.kind == 3 ? "Brush.sweepGradient(\(stops))" : "Brush.radialGradient(\(stops))" }
   private var kotlinShape: String { isOval ? "CircleShape" : !sum(radii) ? "RectangleShape" : Set(radii.map(n)).count == 1 ? "RoundedCornerShape(\(dp(radii[0])))" : "RoundedCornerShape(topStart = \(dp(radii[0])), topEnd = \(dp(radii[1])), bottomEnd = \(dp(radii[2])), bottomStart = \(dp(radii[3])))" }
-  private func dp(_ v: CGFloat) -> String { v < 0 ? "(\(n(v))).dp" : "\(n(v)).dp" }
-  private func sp(_ v: CGFloat) -> String { v < 0 ? "(\(n(v))).sp" : "\(n(v)).sp" }
+  private var plain: Bool { unit?.name == "px" }
+  private func dp(_ v: CGFloat) -> String { (v < 0 ? "(\(l(v)))" : l(v)) + (plain ? ".px" : ".dp") }
+  private func sp(_ v: CGFloat) -> String { (v < 0 ? "(\(l(v)))" : l(v)) + (plain ? ".px" : ".sp") }
   private var compose: String {
-    var o: [String] = ["// \(note(name))"], m: [String] = []; for t in fills + strokes { if let k = t.token { o.append("// \(note(k.name)): \(Self.hex(t.color))") } }
+    var o: [String] = ["// \(note(name))"] + (plain ? ["// Compose has no .px of its own: turn these into dp and sp with LocalDensity"] : []), m: [String] = []; for t in fills + strokes { if let k = t.token { o.append("// \(note(k.name)): \(Self.hex(t.color))") } }
     // A comment inside a chain has to end its line, so it goes last.
     let row = parentStack == 1, wide = parentStack > 0 && (row ? grow : stretch), tall = parentStack > 0 && (row ? stretch : grow), hugs = stack.map { $0.axis == 2 ? ($0.hugsCross, $0.hugsMain) : ($0.hugsMain, $0.hugsCross) } ?? (words.map { !$0.fixed } ?? false, words != nil), shape = kotlinShape
     if parentStack == 0, parent != nil { m.append(".offset(x = \(dp(place.x)), y = \(dp(place.y)))") }
@@ -170,7 +175,7 @@ extension Specs {
     if let s = stack, sum(s.padding) { let p = s.padding.map(dp); m.append(Set(p).count == 1 ? ".padding(\(p[0]))" : p[0] == p[2] && p[1] == p[3] ? ".padding(horizontal = \(p[1]), vertical = \(p[0]))" : ".padding(start = \(p[3]), top = \(p[0]), end = \(p[1]), bottom = \(p[2]))") }
     let chain = m.isEmpty ? "Modifier" : "Modifier\n" + m.map { "    " + $0 }.joined(separator: "\n")
     for t in fills + strokes where t.kind == 1 { let x = (t.to.x - t.from.x) * size.width, y = (t.to.y - t.from.y) * size.height; if !(abs(x) < 0.5 && y > 0 || abs(y) < 0.5 && x > 0) { o.append("// Gradient angle: \(n(atan2(y, x) * 180 / .pi + 90)) degrees. Set start and end to match") } }
-    if hasBorder, !oneWidth { o.append("// Only some sides have a border: top, right, bottom, left \(strokeWidths.map(n).joined(separator: ", "))") }
+    if hasBorder, !oneWidth { o.append("// Only some sides have a border: top, right, bottom, left \(strokeWidths.map(l).joined(separator: ", "))") }
     if fills.contains(where: { $0.kind > 4 }) { o.append("// The fill is an image: put an Image(painterResource(…)) inside") }; if shades.contains(where: { $0.type == 3 }) { o.append("// Blurs what is behind it, which Compose has no simple modifier for") }
     if let w = words {
       if let s = w.style { o.append("// Text style: \(note(s.name))") }

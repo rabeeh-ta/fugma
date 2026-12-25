@@ -12,7 +12,9 @@ final class ScreenNames {
   private struct Key: Hashable { let name: String; var width: Int; let on, dark, firm, plate, part: Bool, scale: Int }
   private final class Tag: CALayer { var key: Key?, node: Node?, reach: CGFloat = 0 }
   let root = CALayer()
-  var hidden = false { didSet { root.isHidden = hidden } }
+  var hidden = false { didSet { root.isHidden = hidden; placed() } }
+  /// The names stand somewhere else, and there may be other ones.
+  var placed: () -> Void = {}, renewed: () -> Void = {}
   /// The page itself is dark, whatever the theme of the app is.
   private(set) var darkPage = false
   private var items: [Item] = [], tags: [ObjectIdentifier: Tag] = [:], spare: [Tag] = [], pictures: [Key: CGImage] = [:], long: [String: CGFloat] = [:], asked = Set<Key>(), waiting = false
@@ -21,7 +23,7 @@ final class ScreenNames {
   private let still: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull(), "sublayers": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull(), "transform": NSNull(), "zPosition": NSNull(), "contentsScale": NSNull()]
   init(_ c: Canvas) { canvas = c; root.actions = still; root.anchorPoint = .zero }
 
-  func clear() { items = []; for t in tags.values { t.removeFromSuperlayer() }; tags = [:] }
+  func clear() { items = []; for t in tags.values { t.removeFromSuperlayer() }; tags = [:]; placed() }
   /// Reads names and places again, soon. Many calls in a row are one reading.
   func changed() {
     guard !waiting else { return }; waiting = true
@@ -49,7 +51,7 @@ final class ScreenNames {
     let l = light(p, over: 0.9); add(p.ready ?? [], 0, l, top: nil); darkPage = l < 0.5; c.tone(dark: darkPage)
     // Whoever comes first gets the room: outer sections, inner sections, screens.
     func rank(_ i: Item) -> Int { i.section ? i.deep : 9 }
-    items = out.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element); update()
+    items = out.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element); update(); renewed()
   }
   /// Runs on every frame while the canvas moves.
   func update() {
@@ -78,6 +80,7 @@ final class ScreenNames {
       t.reach = within ? 0 : x + room; let up: CGFloat = on ? 2 : bleed > 0 ? 1 : 0; if t.zPosition != up { t.zPosition = up }
     }
     for (id, t) in tags where !keep.contains(id) { t.removeFromSuperlayer(); t.contents = nil; t.node = nil; t.key = nil; tags[id] = nil; if spare.count < 60 { spare.append(t) } }
+    placed()
   }
   /// How wide the name of a selected screen can be before it reaches the next screen or that one's name. With many selected, every name keeps to its own screen.
   private func free(_ i: Item, _ z: CGFloat, _ few: Bool) -> CGFloat {
