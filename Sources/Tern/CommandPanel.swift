@@ -58,7 +58,7 @@ struct Command {
   private static let foreign: Set<String> = ["startDictation:", "orderFrontCharacterPalette:"]
 
   /// The menus, checked the way the menu bar checks them. `focus` is what has the keyboard now, for Cut, Copy and Paste.
-  static func menus(_ bar: NSMenu, focus: NSResponder?) -> [Command] {
+  static func menus(_ bar: NSMenu, focus: NSResponder?, bars: (NSMenuItem) -> Bool = { _ in false }) -> [Command] {
     var out: [Command] = []
     func target(_ i: NSMenuItem, _ a: Selector) -> AnyObject? {
       if let t = i.target { return t }; var r = focus; while let k = r { if k.responds(to: a) { return k }; r = k.nextResponder }
@@ -72,7 +72,7 @@ struct Command {
         let t = target(i, a); var on = t != nil
         if m.autoenablesItems { if let v = t as? NSMenuItemValidation { on = v.validateMenuItem(i) } else if let v = t as? NSUserInterfaceValidations { on = v.validateUserInterfaceItem(i) } } else { on = i.isEnabled }
         let n = NSStringFromSelector(a), key = n + (i.tag == 0 ? "" : "#\(i.tag)") + ((i.representedObject as? String).map { "@" + $0 } ?? "")
-        out.append(Command(.menu(i, t ?? NSNull()), i.title.replacingOccurrences(of: "…", with: ""), place: place, keys: keys(i), on: on, checked: i.state == .on, id: key, also: also[n.replacingOccurrences(of: ":", with: "")] ?? "")) } }
+        out.append(Command(.menu(i, t ?? NSNull()), i.title.replacingOccurrences(of: "…", with: ""), place: place, keys: keys(i), on: on && !bars(i), checked: i.state == .on, id: key, also: also[n.replacingOccurrences(of: ":", with: "")] ?? "")) } }
     for i in bar.items { if let m = i.submenu { go(m, m.title) } }
     return out
   }
@@ -138,7 +138,7 @@ extension Editor {
   }
   /// What can be done now: menus, tools and views that only have a key, and pages.
   func allCommands(focus: NSResponder?) -> [Command] {
-    guard let bar = NSApp.mainMenu else { return [] }; var out = Command.menus(bar, focus: focus)
+    guard let bar = NSApp.mainMenu else { return [] }; var out = Command.menus(bar, focus: focus, bars: focusBoard.bars)
     let open = engine != nil && browser.player == nil, some = open && canvas.selected != nil
     func own(_ t: String, _ place: String, _ keys: String, _ also: String, on: Bool = true, _ f: @escaping () -> Void) { out.append(Command(.run(f), t, place: place, keys: keys, on: open && on && (focusBoard.view == nil || place == "Preferences"), id: "own " + t, also: also)) }
     for (t, type, k, also) in [("Frame Tool", "FRAME", "F", "draw screen artboard"), ("Rectangle Tool", "ROUNDED_RECTANGLE", "R", "draw box square"), ("Ellipse Tool", "ELLIPSE", "O", "draw circle"), ("Line Tool", "LINE", "L", "draw"), ("Arrow Tool", "ARROW", "⇧L", "draw"), ("Text Tool", "TEXT", "T", "add type write")] { own(t, "Tools", k, also) { [weak self] in self?.tool(shape: type) } }

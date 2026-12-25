@@ -180,7 +180,7 @@ extension Handover {
   func pairLine(_ n: Node) -> NSView? {
     guard let g = editor.engine, let o = g.sync({ g.scene.origin(of: n) }) else { return nil }; let e = editor
     let b = Button("Compare with main component", .secondary, help: o.detached ? "See what changed since it was detached" : "See what this instance changes") { [weak n] in if let n { e.comparePair(n) } }; var l: [NSView] = [b]
-    if o.detached { weak var d: Button?; let m = Button("", icon: "ellipsis", .ghost, help: "More") { [weak n] in guard let d else { return }; MenuList.show([MenuEntry("Clear detachment history") { if let n { e.act { g in (try g.scene.forgetOrigin(n), nil) } } }], from: d.bounds, in: d) }; d = m; l.append(m) }
+    if o.detached { weak var d: Button?; let m = Button("", icon: "ellipsis", .ghost, help: "More") { [weak n] in guard let d else { return }; MenuList.show([MenuEntry("Clear detachment history") { if let n { e.focusBoard.writes { e.act { g in (try g.scene.forgetOrigin(n), nil) } } } }], from: d.bounds, in: d) }; d = m; l.append(m) }
     b.setContentHuggingPriority(.init(1), for: .horizontal); return line(l) }
   /// With two of them selected.
   func pairLine(_ l: [Node]) -> NSView? {

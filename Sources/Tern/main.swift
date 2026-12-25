@@ -658,7 +658,7 @@ extension Editor: NSMenuItemValidation {
     // What needs a design, or something selected in it, is off without one.
     if !ready || engine == nil { return Self.always.contains(a) }
     // Alone in the focus view a design is only looked at.
-    if focusBoard.view != nil, !Self.reading.contains(a), Self.onLayers.contains(a) || Self.making.contains(a) { return false }
+    if focusBoard.bars(i) || focusBoard.view != nil && Self.onLayers.contains(a) && !Self.reading.contains(a) { return false }
     return canvas.selected != nil || !Self.onLayers.contains(a)
   }
   /// Whether a key is one for layers, so that a window in front can keep it away from them.

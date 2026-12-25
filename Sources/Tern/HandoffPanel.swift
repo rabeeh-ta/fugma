@@ -16,7 +16,7 @@ extension Editor {
   func pressMark(_ n: Node, _ from: NSView) {
     guard let g = engine else { return }; let (m, can) = g.sync { (g.scene.handoffMark(n), g.scene.canMark(n)) }
     if m.status == .none { mark([n], .ready) } else { StatusCard.open(n, m, can, from, self) } }
-  func mark(_ l: [Node], _ h: Scene.Handoff) { act(on: l) { g in (try g.scene.mark(l, h), nil) } }
+  func mark(_ l: [Node], _ h: Scene.Handoff) { focusBoard.writes { act(on: l) { g in (try g.scene.mark(l, h), nil) } } }
   @objc func markReady() {
     guard let g = engine, !picked.isEmpty else { say(Refusal("Select a frame or section first")); return }; let all = g.sync { picked.allSatisfy { g.scene.handoff($0) == .ready } }, was = Self.refusals; mark(picked, all ? .none : .ready)
     if Self.refusals == was, let r = root { Toast.show(all ? "No longer marked as ready for dev" : "Marked as ready for dev", .done, in: r) } }
@@ -34,7 +34,7 @@ final class StatusCard: NSView {
   static func open(_ n: Node, _ m: Scene.HandoffMark, _ can: Bool, _ from: NSView, _ e: Editor) { let c = StatusCard(n, m, can, e); Popup.show(c, from: from.bounds, in: from) }
   private init(_ n: Node, _ m: Scene.HandoffMark, _ can: Bool, _ e: Editor) {
     note = NoteField(m.note, blank: "Add a note"); super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 100)); let title = label(Editor.words(m.status), 11, UI.ink, .semibold); setAccessibilityElement(false)
-    note.setAccessibilityLabel("Note for developers"); note.left = { Popup.current?.close() }; note.commit = { [weak e] s in e?.act(on: [n]) { g in (try g.scene.mark(n, note: s), nil) } }
+    note.setAccessibilityLabel("Note for developers"); note.left = { Popup.current?.close() }; note.commit = { [weak e] s in e?.focusBoard.writes { e?.act(on: [n]) { g in (try g.scene.mark(n, note: s), nil) } } }
     // Closing first writes down what was typed. It comes back when the mark does.
     func to(_ h: Scene.Handoff, _ t: String) -> Button { Button(t, .secondary) { [weak e] in Popup.current?.close(); e?.mark([n], h) } }
     // Not in the focus view itself.

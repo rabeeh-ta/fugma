@@ -52,6 +52,8 @@ extension Editor {
   /// Runs a change, records it, and shows it. `f` returns the layers to select afterwards, or nil to keep the selection.
   /// `sizes`: whether it can write down sizes of layers. A look with other sizes only stands in the way of those.
   func act(sizes: Bool = true, filling: Bool = true, on more: [Node] = [], _ f: (Engine) throws -> (Step, [Node]?)) {
+    // However it was asked for: alone in the focus view a design isn't changed.
+    if focusBoard.refuses { Self.refusals += 1; say(Refusal("A design can’t be changed in the focus view")); return }
     endTrial(); guard let g = engine, !sizes || !modes.holds() else { Self.refusals += 1; return }
     let old = picked, was = areas(old)
     do {

@@ -29,10 +29,10 @@ extension Handover {
   /// The links of a layer and of the component it comes from. nil without any.
   func linkGroup(_ n: Node) -> Group? {
     guard let g = editor.engine else { return nil }; if linkFor !== n { linkFor = nil }; let l = g.sync { g.scene.devLinks(n) }, writing = linkFor === n; guard !l.isEmpty || writing else { return nil }; let e = editor
-    var rows: [NSView] = l.map { k in DevLinkRow(k, open: { [weak e] in e?.openPage(k.url) }, away: k.home == .here && !k.fixed && !n.insideInstance ? { [weak e] in e?.act { g in (try g.scene.remove(devLink: k.url, from: n), nil) } } : nil) }
+    var rows: [NSView] = l.map { k in DevLinkRow(k, open: { [weak e] in e?.openPage(k.url) }, away: k.home == .here && !k.fixed && !n.insideInstance ? { [weak e] in e?.focusBoard.writes { e?.act { g in (try g.scene.remove(devLink: k.url, from: n), nil) } } } : nil) }
     if writing { let f = Field(icon: "link", numeric: false, help: Self.linkHelp); f.placeholder = "Paste a link"; f.commit = { [weak self, weak e] t in
       // Leaving it empty puts the field away.
-      let s = t.trimmingCharacters(in: .whitespacesAndNewlines), k = Editor.refusals; if !s.isEmpty { e?.act { g in (try g.scene.add(devLink: s, to: n), nil) } }; guard k == Editor.refusals else { return }; self?.linkFor = nil; DispatchQueue.main.async { if let self, self.inspecting, self.editor.canvas.selected === n { self.show(n) } } }; rows.append(f); leftEmpty(f, n, l.isEmpty) }
+      let s = t.trimmingCharacters(in: .whitespacesAndNewlines), k = Editor.refusals; if !s.isEmpty { e?.focusBoard.writes { e?.act { g in (try g.scene.add(devLink: s, to: n), nil) } } }; guard k == Editor.refusals else { return }; self?.linkFor = nil; DispatchQueue.main.async { if let self, self.inspecting, self.editor.canvas.selected === n { self.show(n) } } }; rows.append(f); leftEmpty(f, n, l.isEmpty) }
     let plus = Button("", icon: "plus", .ghost, help: "Add a dev resource link") { [weak self] in self?.beginLink(n) }; if let r = g.sync({ g.scene.devLinkRefusal(n) }) { plus.isEnabled = false; plus.toolTip = r.message }
     let box = Group("Dev resources", rows, accessory: plus); box.spacing = 4; box.stretch { $0 is DevLinkRow }; box.stretch(less: 8) { $0 is Field }; return box }
 }

@@ -124,6 +124,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
     if let m = menu("View") { for i in [item("Show pixel preview", #selector(flipPixelLook)), item("Pixel preview at 1x", #selector(pixelsOnce)), item("Pixel preview at 2x", #selector(pixelsTwice)), item("Pixel grid", #selector(flipPixels)), item("Show outlines", #selector(outlines)), item("Include hidden layers", #selector(flipWiresHidden)), item("Include object bounds", #selector(flipWiresBoxes))] { m.addItem(i) } }
   }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
+    if editor.focusBoard.bars(i) { return false }
     if i.action == #selector(outlines) { i.state = editor.canvas.wires ? .on : .off; return draws }
     if i.action == #selector(flipPixels) { i.state = Prefs.pixelGrid ? .on : .off; return draws }
     if let on = [#selector(flipPixelLook): editor.canvas.dots > 0, #selector(pixelsOnce): editor.canvas.dots == 1, #selector(pixelsTwice): editor.canvas.dots == 2][i.action ?? #selector(outlines)] { i.state = on ? .on : .off; return draws }

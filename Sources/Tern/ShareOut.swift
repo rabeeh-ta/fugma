@@ -27,7 +27,7 @@ final class ShareOut: NSObject {
   private static let sizes: [CGFloat] = [0.5, 0.75, 1, 1.5, 2, 3, 4]
   private func change(_ f: (inout [ExportSpec]) -> Void) { f(&specs); if stored { write(specs) } else { last = specs; show() } }
   /// Settings that stay with the layers are part of the design: one step to undo, and other programs find them in the file.
-  private func write(_ l: [ExportSpec]) { editor.act { g in (try g.scene.keep(exports: l, on: target), nil) }; fill() }
+  private func write(_ l: [ExportSpec]) { editor.focusBoard.writes { editor.act { g in (try g.scene.keep(exports: l, on: target), nil) } }; fill() }
   func keep(_ on: Bool) { write(on ? specs : []) }
   func set(_ l: [ExportSpec]) { change { $0 = l } }
   /// What the controls depend on. Moving through layers with the same settings leaves them as they are.
@@ -74,7 +74,7 @@ final class ShareOut: NSObject {
     guard let g = editor.engine, g.scene.canHideFill, !l.isEmpty, l.allSatisfy({ ["FRAME", "SYMBOL", "INSTANCE"].contains($0.p.type ?? "") && !$0.isGroup }), l.contains(where: { $0.p.fills?.isEmpty == false }) else { return [] }
     let t = Toggle("Show in exports", isOn: true, help: "Whether files made from this layer have its fill"); func read() -> Bool? { let k = Set(l.map { g.scene.hidesFill($0) }); return k.count == 1 ? !k.first! : nil }
     if let k = g.brief(0.003, { [read()] }) { t.isOn = k[0] } else { Later.run("exportfill", of: editor) { [weak t] in t?.isOn = g.sync { read() } } }
-    t.changed = { [weak editor] on in editor?.act { g in (try g.scene.show(fills: on, inExportsOf: l), nil) } }; return [t] }
+    t.changed = { [weak editor] on in editor?.focusBoard.writes { editor?.act { g in (try g.scene.show(fills: on, inExportsOf: l), nil) } } }; return [t] }
 
   @objc func start() { start(nil) }
   /// `l`: these layers, each with its own settings, instead of the selected ones.

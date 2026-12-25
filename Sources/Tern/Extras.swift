@@ -137,10 +137,10 @@ final class Extras: NSObject, NSMenuItemValidation {
   // MARK: Changes, each one undo step
   func change(_ n: Node, _ c: NoteChange, file preset: String? = nil) {
     if !notes, case .add = c { set(.notes, true) }
-    editor.act { g in
+    editor.focusBoard.writes { editor.act { g in
       guard let preset else { return (try g.scene.change(notes: n, c), nil) }
       return (try g.scene.recorded { let id = try g.scene.adopt(category: preset)
-        switch c { case .add(var v): v.category = id; _ = try g.scene.change(notes: n, .add(v)); case .set(let i, var v): v.category = id; _ = try g.scene.change(notes: n, .set(i, v)); case .remove: _ = try g.scene.change(notes: n, c) } }, nil) } }
+        switch c { case .add(var v): v.category = id; _ = try g.scene.change(notes: n, .add(v)); case .set(let i, var v): v.category = id; _ = try g.scene.change(notes: n, .set(i, v)); case .remove: _ = try g.scene.change(notes: n, c) } }, nil) } } }
   func change(_ n: Node, _ c: GridChange) { if !grids { set(.grids, true) }; editor.act { g in (try g.scene.change(grids: n, c), nil) } }
   /// How many guides a page or a frame has. The next one gets this number.
   func guides(of owner: Int) -> Int { guard let g = editor.engine else { return 0 }; return g.sync { (try? g.scene.guideCount(owner)) ?? 0 } }

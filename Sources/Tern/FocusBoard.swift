@@ -51,6 +51,14 @@ final class FocusBoard {
   func back(_ s: Session) {
     guard let f = s.focus, view == nil else { return }; guard editor.handover.inspecting else { s.focus = nil; return }; guard let g = editor.engine, editor.canvas.page != nil, editor.pageIndex == f.page else { return }; s.focus = nil; show(f, g); arrive() }
 
+  // MARK: What may be written
+  /// Whether a menu item is off while the view is open.
+  func bars(_ i: NSMenuItem) -> Bool { view != nil && i.action.map { Editor.making.contains(NSStringFromSelector($0)) } == true }
+  /// Everything that would change the design is refused while the view is open. What developers write about it, and how it is exported, goes through `writes`.
+  var refuses: Bool { view != nil && !writing }
+  private var writing = false
+  func writes(_ f: () -> Void) { let was = writing; writing = true; f(); writing = was }
+
   // MARK: For the panel
   /// The layers as they are with what is tried, and where to read them. The same ones when nothing is.
   func tried(_ l: [Node], _ g: Engine) -> (Engine, [Node]) { view?.tried(l) ?? (g, l) }
@@ -69,6 +77,8 @@ extension Editor {
     sift(m); m.addItem(.separator()); let i = m.addItem(withTitle: "Inspect on page", action: #selector(inspectOnPage), keyEquivalent: ""); i.target = self; return m }
   @objc func inspectOnPage() { focusBoard.close(.page) }
   /// What makes or changes layers and isn't in the list of what needs a selection.
-  static let making: Set<Selector> = [#selector(paste(_:)), #selector(pasteHere), #selector(autoLayout), #selector(flipAcross), #selector(flipDown), #selector(wrapInSection)]
+  static let making: Set<String> = ["paste:", "pasteHere", "pasteLook", "selectAll:", "flip", "autoLayout", "flipAcross", "flipDown", "wrapInSection", "fitFrames", "renamePicked", "resetSlot", "linkBox", "placeImages",
+    "combineUnion", "combineSubtract", "combineIntersect", "combineExclude", "flattenShapes", "outlineBorders", "useAsMask", "editPicked", "simplifyVector", "offsetVector", "splitVector", "stretchBrush", "scatterBrush", "repeatAround", "repeatAcross", "repeatDown",
+    "newPage", "newDivider", "renameThisPage", "copyThisPage", "removeThisPage"]
   static let reading: Set<Selector> = [#selector(copyText), #selector(copy(_:)), #selector(copyPicture), #selector(copySVG), #selector(copyCSS), #selector(copyIOS), #selector(copyAndroid), #selector(copyLink), #selector(exportLayers), #selector(zoomToSelection)]
 }
