@@ -1,4 +1,5 @@
 import AppKit
+import FigCodec
 import UniformTypeIdentifiers
 
 /// What the person chose. Read where it is used, so a change counts at once.
@@ -50,6 +51,9 @@ enum Prefs {
   /// The pinned ones among the open files, and the files closed last, newest at the end.
   static var pins: [String] { get { Share.store.stringArray(forKey: "tabPins") ?? [] } set { Share.store.set(newValue, forKey: "tabPins") } }
   static var closed: [URL] { get { (Share.store.stringArray(forKey: "closedTabs") ?? []).map { URL(fileURLWithPath: $0) } } set { Share.store.set(newValue.suffix(20).map(\.path), forKey: "closedTabs") } }
+  /// The groups of tabs, each with the files in it.
+  struct KeptGroup: Codable { var group: TabGroup, files: [String] }
+  static var groups: [KeptGroup] { get { (Share.store.data(forKey: "tabGroups")).flatMap { try? JSONDecoder().decode([KeptGroup].self, from: $0) } ?? [] } set { Share.store.set(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue), forKey: "tabGroups") } }
   /// A size the person dragged to, or nil for the usual one.
   static func size(_ k: String) -> CGFloat? { let v = Share.store.double(forKey: k); return v > 0 ? v : nil }
   static func keep(_ k: String, _ v: CGFloat?) { if let v { Share.store.set(Double(v), forKey: k) } else { Share.store.removeObject(forKey: k) } }

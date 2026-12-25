@@ -147,6 +147,7 @@ private func effectBlends(_ x: PaintLab) throws {
 /// Numbers of effects that follow variables: their value, the modes, by hand again, larger, saved, and in a style.
 private func effectNumbers(_ x: PaintLab) throws {
   let s = x.s, m = s.modes; func did<T>(_ r: (Step, T)) -> T { r.1 }
+  EffectNumber.everywhere = true; defer { EffectNumber.everywhere = false }
   let set = did(try m.addSet("Kit", modes: ["Light", "Dark"])), way = m.modes(of: set), v = did(try m.add([.init("small", .number, [.number(6), .number(18)]), .init("large", .number, [.number(24), .number(3)]), .init("under", .number, [.number(-5), .number(500)]), .init("red", .color, [.color([1, 0, 0, 1])])], to: set)), small = v[0], large = v[1], under = v[2]
   let home = try x.box(CGRect(x: 0, y: 2000, width: 600, height: 300), [1, 1, 1], type: "FRAME")
   func look(_ n: Node) -> String { (n.p.effects ?? []).map { e in "\(e.type) \(e.offset) \(e.radius) \(e.spread) " + (e.extra.map { "\($0.startRadius) \($0.depth) \($0.angle) \($0.grain) \($0.density)" } ?? "") + " \((e.vars ?? []).map(\.0).sorted())" }.joined(separator: ";") }
@@ -174,6 +175,11 @@ private func effectNumbers(_ x: PaintLab) throws {
 
   // Limits and refusals
   try x.set(drop, .effect(.bind(0, .blur, under))); x.check("no blur below nothing", drop.p.effects![0].radius == 0); try x.set(drop, .effect(.bind(0, .y, under))); x.check("a shadow can go up", drop.p.effects![0].offset.y == -5)
+  // What Figma names, and nothing else.
+  EffectNumber.everywhere = false
+  for (w, n, q) in [("the depth of glass", glass, EffectNumber.depth), ("the frost of glass", glass, .blur), ("the angle of glass", glass, .angle), ("the size of noise", noise, .wide), ("the start of a blur", blur, .start), ("the spread of a blur", blur, .spread)] { x.refused(w) { try x.set(n, .effect(.bind(0, q, small))) } }
+  for (n, q) in [(drop, EffectNumber.x), (drop, .y), (drop, .blur), (drop, .spread), (blur, .blur)] { x.check("\(q) can follow", n.p.effects![0].canFollow(q)) }
+  EffectNumber.everywhere = true
   x.refused("a color for a number") { try x.set(drop, .effect(.bind(0, .blur, v[3]))) }; x.refused("a number for an effect that isn't there") { try x.set(drop, .effect(.bind(7, .blur, small))) }; x.refused("parts of a whole, until their scale is known") { try x.set(glass, .effect(.bind(0, .bend, small))) }; x.refused("the depth of a shadow") { try x.set(drop, .effect(.bind(0, .depth, small))) }
   try x.set(drop, .effect(.bind(0, .blur, small)), .effect(.bind(0, .x, large))); try x.set(drop, .effect(.color(0, [1, 0, 0, 1])), .effect(.visible(0, true)), .effect(.blend(0, 3))); x.check("other changes keep the links", drop.p.effects![0].link(.blur) == small && drop.p.effects![0].link(.x) == large)
   try x.set(drop, .effect(.kind(0, 0))); x.check("an inner shadow keeps them", drop.p.effects![0].link(.blur) == small); let gone = try s.change([(drop, [.effect(.kind(0, 8))])]); x.check("glass starts without", (drop.p.effects![0].vars ?? []).isEmpty, look(drop)); _ = s.revert(gone, x.g.archive); x.check("and undo brings them back", drop.p.effects![0].link(.blur) == small)

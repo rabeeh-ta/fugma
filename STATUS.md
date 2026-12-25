@@ -111,6 +111,13 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Shadows | Show behind transparent areas |
 | Text | Lists that begin at the typed number, arrows and signs from typed letters, smart quotes, a box for links (⇧⌘U), an address pasted over words links them, a press on another text goes on there, a picture pasted while typing, font filters. New text and pencil lines are white on dark |
 | Type settings | A sample at the top shows what the row or button under the pointer does. Small caps, superscript and subscript (made from smaller letters where the font has none), hanging quotes and hanging lists. ⌘B and ⌘I over a text style keep the style. Strokes on text: side, joins, dashes. They also open for several texts at once and show Mixed where these differ |
+| SVG files | Come in through Place image, drop and paste, also together with pictures, as a tree of layers: groups, clip paths, masks, repeated parts, style rules, pictures inside, shadows and blurs. A message names what was left out. Placing 2,000 shapes makes the app wait up to a second (test build) |
+| Noise and texture | Their size has an X and a Y |
+| Blend mode of an effect | Shadows and noise have one each, also in styles |
+| Variables on effects | X, Y, blur and spread of shadows, and the blur of layers and backgrounds, as Figma lists them. Links a file has on other numbers are kept; those that are percentages are not followed yet |
+| Trying from menus | Blend mode, stroke position and style, ends, joins, brush, width profile, mask and effect show on the canvas while the pointer or the arrow keys are on them |
+| Cropping while resizing | ⌘ while dragging a corner or side of a picture crops it instead of stretching it |
+| Ends of lines | Each open end of a vector has its own look, in the Stroke section or for one chosen point. Arrowheads no longer sit where lines meet |
 | Line under letters | Solid, dotted or wavy; thickness and distance in pixels or percent; its own color; gaps where letters cross it. The gaps match files made by Figma to a few hundredths of a pixel. What dots and waves look like in Figma was not compared |
 | Where lines end | Wrap style Auto, Balance or Pretty, also in text styles, for the whole text. A paragraph with its own wrap style needs a sample file |
 | Right to left | A button appears for texts with Arabic, Hebrew and the like, and two entries in the Text menu. It turns one paragraph or all |
@@ -125,6 +132,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Duplicating a page | “Copy of …”. Main components on it become new components, and their copies on the new page belong to those, also in slots |
 | Memory usage | View > Memory usage: a bar at the bottom of the left sidebar, a window with the pages by size, and a size beside every layer when switched on. 100% is the memory of this Mac |
 | Tabs | Pin, drag into order, a card with a picture when resting on a tab, a list of open and recently closed ones with a search |
+| Tab groups | Add to Tab Group in the menu of a tab, a name and one of seven colors, a click folds, drag tabs in and out or the whole group; Rename, Change color, Ungroup, Delete. Kept after a restart |
 | Contrast | Enhanced contrast in Preferences, on by itself with the Mac's Increase contrast |
 | Beside a frame | A plus at the left and right of a top frame when the pointer is there: a copy with the gap of its row, frames in the way move on. ⌥ gives an empty frame |
 | Pixel preview | ⌃P, the zoom menu and View: the canvas as an image of 1x or 2x shows it, with sharp pixels when zoomed in |

@@ -42,7 +42,7 @@ final class TextPanel: NSStackView {
     way = Button("", icon: "tern.reads.left", .ghost, help: "Text direction") { [weak self] in guard let self else { return }; change(.side(model.side(editor?.texting?.selection ?? range) == 2 ? 1 : 2)) }
     let two = Group.pair(style, size); plainRows = [family, two, Captioned("Line height", "Letter spacing", row: Group.pair(line, tracking))]; let turns = readsBack && instead == nil; way.isEnabled = missing.isEmpty && why == nil
     gear = Button("", icon: "slider.horizontal.3", .ghost, help: "Type settings") { [weak e] in if let e, let a = e.asides["type"] { SideWindow.toggle(a, e) } }
-    rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear))] + (turns ? [Captioned("Text direction", row: Group.row(NSView(), way))] : []) + [color] : [])
+    rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear))] + (turns ? [Captioned("Text direction", row: Group.pair(Button.cells([way]), NSView()))] : []) + [color] : [])
     let g = Group("Typography", rows, accessory: instead == nil ? e.styling(.text, nil) : nil); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
     do { let on = missing.isEmpty && why == nil, t = TextTools(e, on: on, styles: instead != nil) { [weak self] in self?.change($0) }, q = TextRoom(on: on, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; room = q; gear.isEnabled = on; t.again = { [weak self] in if let self { show(model, range) } } }
     below.orientation = .vertical; below.spacing = 0; addArrangedSubview(below); below.widthAnchor.constraint(equalTo: widthAnchor).isActive = true; wear()

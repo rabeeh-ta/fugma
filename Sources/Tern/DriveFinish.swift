@@ -28,6 +28,8 @@ extension Driver {
     case "keyat":     // keyat 42 cmd : the key at that place, whatever is written on it
       func code(_ s: String) -> KeyPress.Mods { ["cmd": .command, "shift": .shift, "alt": .option, "ctrl": .control][s] ?? [] }; let m = w.dropFirst(2).reduce(KeyPress.Mods()) { $0.union(code($1)) }, k = UInt16(w[1])!, t = (m.contains(.shift) ? KeyMap.turner.board.shifted[k] : KeyMap.turner.board.plain[k]) ?? ""
       if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: KeyMap.flags(m), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: t, charactersIgnoringModifiers: t, isARepeat: false, keyCode: k) { send(e) }
+    case "over":      // whether a menu or a small window is open
+      log += "   open over the app: \(Popup.current.map { $0.contentView?.subviews.first.map { "\(type(of: $0))" } ?? "a window" } ?? "nothing")\n"
     case "tips":
       var n = 0; func go(_ v: NSView) { if v.isHidden { return }; if let b = v as? Button { n += 1; if b.title.isEmpty, b.toolTip?.isEmpty != false { log += "FAILED: a button without a tooltip, icon \(b.icon ?? "none")\n" } }; v.subviews.forEach(go) }
       if let v = editor.window.contentView { go(v) }; log += "tips: \(n) buttons\n"

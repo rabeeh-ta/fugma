@@ -43,7 +43,7 @@ enum KeyMap {
   /// Does what the menu bar has for a turned press. Its items show other keys, so they don't answer by themselves.
   static func runs(_ e: NSEvent) -> Bool {
     let m = mods(e.modifierFlags), s = (KeyTurner.writes(KeyPress(e.keyCode, m.subtracting(.shift)))); guard !m.isDisjoint(with: [.command, .control]), let i = items.first(where: { $0.key.lowercased() == s && mods($0.mods).union($0.key != $0.key.lowercased() ? .shift : []) == m })?.item else { return false }
-    i.menu?.update(); guard i.isEnabled, !i.isHidden, let a = i.action else { return false }; return NSApp.sendAction(a, to: i.target, from: i) }
+    i.menu?.update(); guard i.isEnabled, !i.isHidden || i.allowsKeyEquivalentWhenHidden, let a = i.action else { return false }; return NSApp.sendAction(a, to: i.target, from: i) }
   /// A shortcut as people read it on this keyboard.
   static func label(_ s: String) -> String { turner.idle ? s : turner.label(s) }
 }

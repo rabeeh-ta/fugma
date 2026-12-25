@@ -5,9 +5,9 @@ import FigCodec
 extension Browser {
   /// A pinned tab stands behind the other pinned ones; let go, it is the first of the rest.
   func pin(_ s: Session, _ on: Bool) {
-    guard s.pinned != on, sessions.contains(where: { $0 === s }) else { return }; s.pinned = on; order(sessions.filter { $0 !== s && $0.pinned } + [s] + sessions.filter { $0 !== s && !$0.pinned }) }
+    guard s.pinned != on, sessions.contains(where: { $0 === s }) else { return }; arrange { $0.pin(s.id, on) } }
   /// Closes one after the other. It ends where someone decides to keep a file open.
-  func shut(_ l: [Session]) { for x in l { if let k = sessions.firstIndex(where: { $0 === x }), !close(k) { return } } }
+  func shut(_ l: [Session]) { for x in l.filter({ $0 !== session }) + l.filter({ $0 === session }) { if let k = sessions.firstIndex(where: { $0 === x }), !close(k) { return } } }
 
   /// The file as it was last seen: from this run, or as it was put away the last time.
   func picture(_ i: Int, _ done: @escaping (Any?) -> Void) {

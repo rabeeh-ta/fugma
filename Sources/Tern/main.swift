@@ -686,7 +686,7 @@ final class App: NSObject, NSApplicationDelegate {
   var editor: Editor!, waiting: [URL] = [], driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
     Theme.apply(); if Gallery.start() { return }
-    let last = Prefs.tabs; editor = Editor(); let bar = NSMenu()
+    let last = Prefs.tabs, pins = Prefs.pins, groups = Prefs.groups; editor = Editor(); let bar = NSMenu()
     func menu(_ t: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags, AnyObject?)]) { let m = NSMenu(title: t); for i in items { let x = m.addItem(withTitle: i.0, action: i.1, keyEquivalent: i.2); x.keyEquivalentModifierMask = i.3; x.target = i.4 }; let h = NSMenuItem(); h.submenu = m; bar.addItem(h) }
     menu(appName, [("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", .command, NSApp), ("Check for Updates…", #selector(Editor.lookForUpdates), "", .command, editor), ("Settings…", #selector(Browser.openSettings), ",", .command, editor.browser), ("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", .command, NSApp), ("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
     menu("File", [("New design file", #selector(Editor.newDesign), "n", .command, editor), ("Open…", #selector(Editor.browse), "o", .command, editor), ("Save", #selector(Editor.save as (Editor) -> () -> Void), "s", .command, editor), ("Place image…", #selector(Editor.placeImages), "k", [.command, .shift], editor), ("Export .fig…", #selector(Editor.export), "", .command, editor), ("Export selected…", #selector(Editor.exportLayers), "e", [.command, .shift], editor)])
@@ -704,7 +704,7 @@ final class App: NSObject, NSApplicationDelegate {
     editor.updates.start(); driver = Driver(editor)
     if let s = editor.shot, waiting.isEmpty { editor.capture(s) } else {
       // A double-clicked design comes to the front of the ones from last time.
-      let again = Updates.reopens(); if Prefs.reopens || again { editor.browser.restore(last.files, waiting.isEmpty ? last.at : -1) }; waiting.forEach(editor.open); waiting = [] }
+      let again = Updates.reopens(); if Prefs.reopens || again { editor.browser.restore(last.files, waiting.isEmpty ? last.at : -1, pins: pins, groups) }; waiting.forEach(editor.open); waiting = [] }
   }
   func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting += urls } else { urls.forEach(editor.open) } }
   func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }

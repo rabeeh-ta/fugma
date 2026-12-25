@@ -13,7 +13,9 @@ public enum EffectNumber: UInt8, CaseIterable, Sendable {
     switch f { case .radiusVar: .blur; case .spreadVar: .spread; case .xVar: .x; case .yVar: .y; case .refractionRadiusVar: .depth; case .specularAngleVar: .angle; case .specularIntensityVar: .light; case .chromaticAberrationVar: .parting
     case .refractionIntensityVar: .bend; case .startRadiusVar: .start; case .noiseSizeXVar: .wide; case .noiseSizeYVar: .high; case .densityVar: .density; case .effectOpacityVar: .strength; default: nil } }
   /// Parts of a whole are kept from 0 to 1 and shown in percent. Whether a variable for one holds 50 or 0.5 isn't known yet, so a link that is there is kept as it is, and none is made.
-  public var canFollow: Bool { ![.light, .parting, .bend, .density, .strength].contains(self) }
+  public var isKnown: Bool { ![.light, .parting, .bend, .density, .strength].contains(self) }
+  /// For the tests: makes links Figma's pages don't name, to see that those a file has are followed.
+  nonisolated(unsafe) public static var everywhere = false
   /// Whether it grows with the layer. An angle doesn't.
   var grows: Bool { self != .angle }
   /// For `Field.codes`, away from the numbers of a layer, see `Bound`.
@@ -24,10 +26,12 @@ public enum EffectNumber: UInt8, CaseIterable, Sendable {
   func put(_ v: CGFloat, in e: inout Effect) {
     switch self { case .blur: e.radius = v; return; case .spread: e.spread = v; return; case .x: e.offset.x = v; return; case .y: e.offset.y = v; return; default: break }
     // Copies of a layer share the rest, so it is changed in a record of its own.
-    guard canFollow, let x = e.extra?.copy() else { return }; e.extra = x
+    guard isKnown, let x = e.extra?.copy() else { return }; e.extra = x
     switch self { case .start: x.startRadius = v; case .depth: x.depth = v; case .angle: x.angle = v; case .wide: x.grain.x = v; case .high: x.grain.y = v; default: break } }
 }
 extension Effect {
+  /// Whether a variable can be chosen for a number of it. Figma names X, Y, blur and spread, for shadows and blurs. What a file links beyond that is kept and followed.
+  public func canFollow(_ q: EffectNumber) -> Bool { q.isKnown && (EffectNumber.everywhere || type < 2 && [.x, .y, .blur, .spread].contains(q) || (type == 2 || type == 3) && q == .blur) }
   /// The variable that decides a number of it.
   public func link(_ n: EffectNumber) -> GUID? { vars?.first { $0.0 == n.rawValue }?.1 }
 }
@@ -35,7 +39,7 @@ extension Scene {
   /// What letting a variable decide a number of an effect writes: its value here, and the link beside it. nil lets go and keeps the value.
   func bound(_ e: Effect, _ q: EffectNumber, _ g: GUID?, _ n: Node) throws -> [String: Data?] {
     guard let g else { return [q.link: nil] }
-    guard q.canFollow else { throw Refusal(message: "A variable can't decide this yet") }; guard knows("Effect", q.link) else { throw Refusal(message: "This file is too old for a variable here") }
+    guard e.canFollow(q) else { throw Refusal(message: "A variable can't decide this yet") }; guard knows("Effect", q.link) else { throw Refusal(message: "This file is too old for a variable here") }
     guard modes.variable(g)?.kind == .number else { throw Refusal(message: "That variable holds something else") }; guard case .number(let d)? = modes.worth(g, at: n) else { throw Refusal(message: "That variable has no value here") }
     let v = q.kept(CGFloat(d)); var ch: [String: Data?]
     switch q {

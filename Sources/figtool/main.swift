@@ -82,6 +82,7 @@ if a.count > 2, a[2] == "findtest" { exit(try findTest(URL(fileURLWithPath: a[1]
 if a.count > 2, a[2] == "smarttest" { exit(try smartTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "stretchtest" { exit(try stretchTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "keytest" { exit(keyTest() ? 0 : 1) }
+if a.count > 2, a[2] == "tabtest" { exit(tabtest() ? 0 : 1) }
 if a.count > 2, a[2] == "undertest" { exit(try underTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "growtest" { exit(try growTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "pagecopytest" { exit(try pageCopyTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

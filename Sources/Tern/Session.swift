@@ -20,7 +20,7 @@ final class Session {
   /// What the canvas showed, for an instant return. Tiles are handed over first and turned into one picture in the background.
   var tiles: Canvas.Kept?, picture: Any?      // a surface, or an image where that failed
   /// Stands at the left of the strip as an icon.
-  var pinned = false
+  var pinned = false, group: String?
   /// Where to go once the page is there.
   var linked: GUID?, goal: [Int]?, goalFits = true, whole: CGRect?
   let places = Places()
