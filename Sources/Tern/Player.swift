@@ -29,19 +29,21 @@ final class Player: NSView {
   var uiHidden = false, keysOff = false, hintsOff = false, sideShown = false
   /// Where the prototype begins: under the bar or at the top, beside the list of flows or at the left edge.
   private var edges: (under: NSLayoutConstraint, top: NSLayoutConstraint, beside: NSLayoutConstraint, left: NSLayoutConstraint)!
-  private(set) var actual = false; var onClose: () -> Void = {}, starts: [Start]
+  /// How large the screens are shown, and which ways are recommended. See `PlayScale.swift`.
+  var scale = PlayScale.actual, good: [PlayScale] = []; private let full: Button
+  var onClose: () -> Void = {}, starts: [Start]
   /// What happened, for tests.
   private(set) var story = "", stateTimes: [Double] = [], switchTimes: [Double] = []
 
   init(_ g: Engine, page p: Int, screen i: Int, starts s: [Start]) throws {
-    engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, restart: () -> Void = {}, list: () -> Void = {}, pick: (Int) -> Void = { _ in }
-    back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; again = Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { restart() }; lister = Button("", icon: "sidebar.squares.leading", .ghost, help: "Show sidebar") { list() }; side = PlaySide(s) { pick($0) }
-    super.init(frame: .zero); go = { [weak self] in self?.goBack() }; restart = { [weak self] in self?.restart() }; list = { [weak self] in self?.toggleSide() }; pick = { [weak self] in self?.restart(at: $0) }
+    engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, restart: () -> Void = {}, list: () -> Void = {}, whole: () -> Void = {}, pick: (Int) -> Void = { _ in }
+    back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; again = Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { restart() }; lister = Button("", icon: "sidebar.squares.leading", .ghost, help: "Show sidebar") { list() }; side = PlaySide(s) { pick($0) }; full = Button("", icon: "arrow.up.left.and.arrow.down.right", .ghost, help: "Full screen (F)") { whole() }
+    super.init(frame: .zero); go = { [weak self] in self?.goBack() }; restart = { [weak self] in self?.restart() }; list = { [weak self] in self?.toggleSide() }; whole = { [weak self] in self?.fullScreen() }; pick = { [weak self] in self?.restart(at: $0) }
     fill(UI.c(20, 20, 22)); bar.fill(UI.panel); area.fill(UI.c(20, 20, 22)); area.layer?.masksToBounds = true
     for v in [area, side, bar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     var more: Button!; more = Button("", icon: "slider.horizontal.3", .ghost, help: "Options") { [weak self] in guard let self else { return }
       options(from: more) }
-    let left = NSStackView(views: [lister, back, again]), right = NSStackView(views: [more, Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }])
+    let left = NSStackView(views: [lister, back, again]), right = NSStackView(views: [more, full, Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }])
     name.font = UI.font(11, .medium); name.textColor = UI.ink; name.lineBreakMode = .byTruncatingMiddle; name.alignment = .center; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     for v in [left, name, right] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }; left.spacing = 4; right.spacing = 4
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), bar.heightAnchor.constraint(equalToConstant: 48),
@@ -54,7 +56,7 @@ final class Player: NSView {
     touch.player = self; touch.autoresizingMask = [.width, .height]; touch.wantsLayer = true; area.addSubview(touch)
     for l in [looks, dead, leading] { l.fillColor = nil; l.strokeColor = UI.accent.cgColor; l.lineWidth = 1; hints.addSublayer(l) }
     leading.fillColor = UI.accent.withAlphaComponent(0.22).cgColor; dead.strokeColor = UI.danger.cgColor; dead.lineDashPattern = [4, 3]; hints.opacity = 0; touch.layer?.addSublayer(hints)
-    now = try make(i)
+    now = try make(i); (scale, good) = PlayScale.first(g.sync { g.scene.playSetting(p) }, screen: now.stage.size)
   }
   required init?(coder: NSCoder) { nil }
   /// Called once it is in the window and has its size.
@@ -65,9 +67,9 @@ final class Player: NSView {
     NSLayoutConstraint.deactivate([edges.under, edges.top, edges.beside, edges.left]); NSLayoutConstraint.activate([uiHidden ? edges.top : edges.under, s ? edges.beside : edges.left]) }
   /// The bar or the list came or went.
   func arrange() { motion.settle(); frame(); layoutSubtreeIfNeeded(); if window?.firstResponder.map({ ($0 as? NSView)?.isHiddenOrHasHiddenAncestor == true }) ?? false { window?.makeFirstResponder(touch) }; refit() }
-  func toggleKeys() { keysOff.toggle(); back.toolTip = keysOff ? "Back" : "Back (←)"; again.toolTip = keysOff ? "Restart" : "Restart (R)" }
+  func toggleKeys() { keysOff.toggle(); back.toolTip = keysOff ? "Back" : "Back (←)"; again.toolTip = keysOff ? "Restart" : "Restart (R)"; full.toolTip = keysOff ? "Full screen" : "Full screen (F)" }
   /// Another size of the window or the screen: what was at the top stays there.
-  private func refit() { for s in ready { let y = s.canvas.origin.y; settle(s); scroll(s, to: y) }; unlight() }
+  func refit() { for s in ready { let y = s.canvas.origin.y; settle(s); scroll(s, to: y) }; unlight() }
 
   // MARK: Screens
   private func make(_ i: Int) throws -> Screen {
@@ -85,8 +87,7 @@ final class Player: NSView {
     return try? make(i) }
   private func settle(_ s: Screen) {
     let b = area.bounds.size, z = s.stage.size, c = s.canvas; guard z.width > 0, z.height > 0 else { return }
-    var k = min(1, b.width / z.width); if !actual, z.width < 700, z.height / z.width < 2.6 { k = min(k, b.height / z.height) }; if actual { k = 1 }
-    c.zoom = k; let v = CGSize(width: b.width / k, height: b.height / k)
+    let k = scale.zoom(z, in: b); c.zoom = k; let v = CGSize(width: b.width / k, height: b.height / k)
     c.origin = CGPoint(x: z.width <= v.width + 0.5 ? z.width / 2 - v.width / 2 : 0, y: z.height <= v.height + 0.5 ? z.height / 2 - v.height / 2 : 0); let stay = carry(s); if !stay.isEmpty { c.invalidate(stay) }; c.arrange() }
   private func tall(_ s: Screen) -> Bool { s.stage.size.height * s.canvas.zoom > area.bounds.height + 0.5 }
   private func view(_ s: Screen) -> CGRect { s.canvas.visiblePage.intersection(CGRect(origin: .zero, size: s.stage.size)) }
@@ -124,6 +125,7 @@ final class Player: NSView {
   private func greet(_ s: Screen) {
     if let t = asked { asked = nil; flash(t) } else if !greeted, !s.spots.contains(where: { $0.links.contains(where: \.leads) }) { say(s.spots.contains { $0.lost != nil } ? "The links on this screen lead to screens that aren't in this file" : "Nothing on this screen leads to another one"); s.told = true }
     greeted = true }
+  func tell(_ s: String) { story += s + "\n" }
   /// A few words at the bottom of the prototype.
   func say(_ t: String) { story += "said \(t)\n"; Toast.show(t, .info, in: self) }
   private func say(_ l: Link.Lost) { say(l == .gone ? "The screen this led to isn't in this file" : "This link has no screen to go to") }
@@ -165,7 +167,6 @@ final class Player: NSView {
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false, asLeft: true) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
   func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
-  func toggleSize() { actual.toggle(); refit() }
   func close() { (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says
@@ -306,7 +307,7 @@ final class Player: NSView {
     case 49 where e.modifierFlags.contains(.shift): scroll(now, to: now.canvas.origin.y - now.canvas.visiblePage.height * 0.85)
     case 125, 49, 121: scroll(now, to: now.canvas.origin.y + now.canvas.visiblePage.height * (e.keyCode == 125 ? 0.15 : 0.85))
     case 126, 116: scroll(now, to: now.canvas.origin.y - now.canvas.visiblePage.height * (e.keyCode == 126 ? 0.15 : 0.85))
-    default: switch e.charactersIgnoringModifiers?.lowercased() { case "r": restart(); case "f": toggleSize(); case "l": flash(2); default: return false } }
+    default: switch e.charactersIgnoringModifiers?.lowercased() { case "r": restart(); case "f": fullScreen(); case "z": nextScale(); case "l": flash(2); default: return false } }
     return true }
   /// Every key pressed in the window while a prototype plays comes here first: nothing may reach the design behind it.
   func takes(_ e: NSEvent) -> Bool {

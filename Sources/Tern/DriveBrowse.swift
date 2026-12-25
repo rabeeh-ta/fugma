@@ -74,7 +74,7 @@ extension Driver {
     case "playwheel": b.player?.wheel(CGPoint(x: Double(w[1])!, y: Double(w[2])!), CGPoint(x: 0, y: Double(w[3])!))
     case "playback": b.player?.goBack()
     case "playtiles": log += "   squares: \(b.player?.now.canvas.held ?? "")\n"
-    case "playsize": b.player?.toggleSize()
+    case "playsize": b.player?.nextScale()
     case "playflash": b.player?.flash(2)
     case "playclose": b.player?.close()
     case "playstate": if let p = b.player { log += "   on #\(p.now.stage.index), kept \(p.kept), spots \(p.now.spots.count), sharp \(p.isReady) \(p.now.canvas.coverage), states \(p.stateTimes.map { String(format: "%.1f", $0) }), switches \(p.switchTimes.map { String(format: "%.1f", $0) })\n\(p.story)" } else { log += "   not playing\n" }

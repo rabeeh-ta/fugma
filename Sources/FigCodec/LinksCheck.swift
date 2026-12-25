@@ -23,6 +23,9 @@ extension Scene {
   public func pad(_ l: [Int]) throws -> Data {
     func word(_ t: String, _ n: String) -> Data { encoded(doc.schema.defs[doc.schema.index[t]!].fields.first { $0.name == n }!.id) }
     return try rewrite("PrototypeEvent", Data([0]), ["interactionType": word("InteractionType", "ON_KEY_DOWN"), "keyTrigger": rewrite("KeyTrigger", Data([0]), ["keyCodes": encoded(list: l.map { encoded($0 << 1) }), "triggerDevice": word("TriggerDevice", "XBOX_ONE")])]) }
+  /// The device a designer chose for the prototypes of the first page.
+  public func plant(device t: String, _ z: CGSize) throws -> Step {
+    let k = doc.schema.defs[doc.schema.index["PrototypeDeviceType"]!].fields.first { $0.name == t }!.id; return try recorded { let i = pages[0]; if let r = recorder { note(i, r) }; try patch(i, ["prototypeDevice": rewrite("PrototypeDevice", Data([0]), ["type": encoded(k), "size": encoded(z.width, z.height)])]) } }
   /// A trigger that waits for a video: for a second of it, or for its end.
   public func video(_ at: Double?) throws -> Data {
     func word(_ n: String) -> Data { encoded(doc.schema.defs[doc.schema.index["InteractionType"]!].fields.first { $0.name == n }!.id) }

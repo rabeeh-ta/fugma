@@ -172,5 +172,11 @@ func connectTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     let flow = try s.changeLinks([LinkSeat(home, nil)]) { _, _ in [.add(.init(kind: .go, target: start.index))] }; check("a frame that a section leads on from", s.linkItems(home).count == 1); _ = flow
     _ = try s.changePlay(start, .start("Flow 1")); let (h, q) = try again(g, "sections"); defer { h.stop() }; check("after opening", h.scene.linkItems(layer(q, "Start/To the shop")!)[0].goals.first?.target.map(h.scene.title) == "Shop" && h.scene.opens(layer(q, "Shop")!.index, seen: []).map(h.scene.title) == "Shelf"); try keep(g, "sections")
   }
+  // MARK: How a page is played
+  do {
+    let (g, p) = try fresh("setting"), s = g.scene; defer { g.stop() }; check("no frames, no shape", !s.playSetting(0).wide && s.playSetting(0).device == .none); let a = try s.create("FRAME", name: "A", in: p, frame: CGRect(x: 0, y: 0, width: 1920, height: 1080)); _ = try s.create("FRAME", name: "B", in: p, frame: CGRect(x: 0, y: 2000, width: 1280, height: 720)); check("all slides", s.playSetting(0).wide)
+    _ = try s.change([(a, [.resize(CGSize(width: 1920, height: 1200))])]); check("one that isn't", !s.playSetting(0).wide)
+    for (t, d) in [("PRESENTATION", PlaySetting.Device.presentation), ("CUSTOM", .custom), ("PRESET", .preset)] { let r = try s.plant(device: t, CGSize(width: 390, height: 844)); check("device \(t)", s.playSetting(0).device == d && s.playSetting(0).size == CGSize(width: 390, height: 844)); _ = s.revert(r, g.archive) }; check("device gone again", s.playSetting(0).device == .none)
+  }
   print("\(ok) passed, \(bad) failed"); return bad == 0
 }

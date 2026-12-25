@@ -46,8 +46,7 @@ final class PlaySide: NSView {
 extension Player {
   func options(from b: Button) {
     func key(_ s: String) -> String { keysOff ? "" : s }
-    var l = [MenuEntry("Show hotspot hints", icon: "hand.point.up.left", shortcut: key("L")) { [weak self] in self?.flash(2) }, .separator,
-      MenuEntry("Fit to window", shortcut: key(actual ? "F" : ""), checked: !actual) { [weak self] in if self?.actual == true { self?.toggleSize() } }, MenuEntry("Actual size (100%)", shortcut: key(actual ? "" : "F"), checked: actual) { [weak self] in if self?.actual == false { self?.toggleSize() } }, .separator]
+    var l = [MenuEntry("Show hotspot hints", icon: "hand.point.up.left", shortcut: key("L")) { [weak self] in self?.flash(2) }, .separator] + scales(key)
     if !starts.isEmpty { l.append(MenuEntry("Show sidebar", checked: sideShown) { [weak self] in self?.toggleSide() }) }
     l += [MenuEntry("Enable \(appName) shortcuts", checked: !keysOff) { [weak self] in self?.toggleKeys() }, MenuEntry("Show hints on click", checked: !hintsOff) { [weak self] in self?.hintsOff.toggle() }, .separator, MenuEntry("Hide UI", shortcut: key("⌘\\")) { [weak self] in self?.toggleUI() }]
     MenuList.show(l, from: b.bounds, in: b) }
