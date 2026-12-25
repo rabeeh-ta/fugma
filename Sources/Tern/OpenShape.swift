@@ -81,5 +81,7 @@ extension Editor {
   func closed(_ n: Node) -> Refusal? {
     guard let g = engine, n.parent != nil else { return Refusal("Select a vector layer") }; if n.insideInstance { return Refusal("Shapes in an instance can't be changed yet") }; return g.scene.obstacle(n) ?? (g.scene.isRough(n) ? .rough : nil) }
   /// Whether Return opens the points of everything that is selected.
-  var pickedHavePoints: Bool { !picked.isEmpty && picked.allSatisfy(hasPoints) }
+  /// The layers whose points are edited. With Multi-edit variants those of one variant: the others change along.
+  var pointed: [Node] { let l = canvas.lead; return l.isEmpty ? picked : l }
+  var pickedHavePoints: Bool { let l = pointed; return !l.isEmpty && l.allSatisfy(hasPoints) }
 }

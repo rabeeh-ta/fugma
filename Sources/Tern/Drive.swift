@@ -86,7 +86,7 @@ final class Driver {
     case "keycursor": keyCursorLine()
     case "smart": smartLine()
     case "memory": memoryLine(w.count > 1 ? w[1] : nil)
-    case "qi", "tree", "swapin", "putin": pause = partsLine(w, line) ?? pause
+    case "qi", "tree", "swapin", "putin", "multi": pause = partsLine(w, line) ?? pause
     case "dev": pause = devLine(w, String(line.dropFirst(4)))
     case "limits": limitLine(w)
     case "dropmove", "droppress", "dropsee", "droptake", "dropspeed", "dropmake", "dropstart", "dropout": pause = dropLine(w)

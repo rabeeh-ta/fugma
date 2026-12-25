@@ -59,7 +59,7 @@ final class Arranger {
     if let f = canvas.gripFrame, !shift || canvas.gripped.count == 1 || !canvas.marks.isEmpty, canvas.gripped.allSatisfy(canvas.canPull), let g = canvas.grip(at: p, squares: title != nil || e.clickCount == 2) {
       if let s = canvas.slant { job = .lean(g, s) } else { job = .resize(g) }; base = f; return }
     if let title {     // a screen's name takes hold of the whole screen
-      if !chosen.contains(where: { $0 === title }) { pick(shift ? joined(chosen, title) : [title]) } else { onClick = shift ? chosen.filter { $0 !== title } : [title] }
+      if !chosen.contains(where: { $0 === title }) { pick(shift ? joined(chosen, title) : [title]) } else { onClick = shift ? without(chosen, title) : [title] }
       job = .move; return }
     if !shift, let f = canvas.selectionFrame, corner(outside: f, p) != nil, canTurn() { job = .turn; base = f; about = pivot.spot ?? CGPoint(x: f.midX, y: f.midY); return }
     var n = canvas.press(p, deep: deep, deeper: e.clickCount == 2 && !shift)
@@ -72,7 +72,7 @@ final class Arranger {
       // A matching layer is taken at once, however deep it is.
       if title == nil, !deep, !has, let t = twins.last(where: { $0.pageFrame.contains(p) }) { pick(chosen + [t]); job = .move; return }
       guard let n else { job = canvas.page.map { .marquee($0, deep: deep) }; return }
-      if has { onClick = chosen.filter { $0 !== n } }
+      if has { onClick = without(chosen, n) }
       else if plain(n), !deep { onClick = joined(chosen, n); job = .marquee(n, deep: false); return }
       else { pick(joined(chosen, n)) }
       job = .move; return
@@ -88,13 +88,16 @@ final class Arranger {
   private func plain(_ n: Node) -> Bool { n.hasChildren && (n.p.type == "SECTION" || (n.p.type == "FRAME" && !n.isGroup && ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? ""))) }
   /// Adds a layer, leaving out ones it contains or is part of.
   private func joined(_ l: [Node], _ n: Node) -> [Node] { l.filter { !$0.isInside(n) && !n.isInside($0) } + [n] }
+  /// Leaves a layer out, and with Multi-edit variants the ones that match it.
+  private func without(_ l: [Node], _ n: Node) -> [Node] { let m = mates(n); return l.filter { k in !m.contains { $0 === k } } }
+  var mates: (Node) -> [Node] = { [$0] }, onLead: (CGPoint) -> Void = { _ in }, keeps: () -> Bool = { false }
   private func pick(_ l: [Node], tell: Bool = true) { canvas.select(l); if tell { canvas.onSelect(canvas.selected) } }
 
   // Without the mouse, see KeyCursor.
   /// Takes what a click at this place would. `add` puts it with the others, or takes it out again.
   func take(_ p: CGPoint, add: Bool) {
     let n = canvas.press(p, deep: false, deeper: false), l = canvas.selection; guard add else { pick(n.map { [$0] } ?? []); return }
-    if let n { pick(l.contains { $0 === n } ? l.filter { $0 !== n } : joined(l, n)) } }
+    if let n { pick(l.contains { $0 === n } ? without(l, n) : joined(l, n)) } }
   /// A selection box from one point to another, as if it were dragged.
   func box(_ a: CGPoint, _ b: CGPoint) {
     if !begun { guard let p = canvas.page else { return }; twins = []; onClick = nil; before = canvas.selection; job = .marquee(p, deep: false); begun = true }; start = a; dragged(b, []) }
@@ -128,7 +131,7 @@ final class Arranger {
     case .move:
       var r = base.offsetBy(dx: dx, dy: dy); let lock = shift ? abs(dx) >= abs(dy) : nil as Bool?
       if lock == true { r.origin.y = base.minY } else if lock == false { r.origin.x = base.minX }
-      drop = aim(p, moved, by: CGPoint(x: dx, y: dy), free: free, keep: canvas.space, any: keys.contains(.command)); show(drop); line(up: drop)
+      drop = aim(p, moved, by: CGPoint(x: dx, y: dy), free: free, keep: canvas.space || keeps(), any: keys.contains(.command)); show(drop); line(up: drop)
       if drop?.seated != true, !free, let s = snapper { let (q, g) = s.move(r, from: base, reach: reach, across: lock != false, down: lock != true, whole: landsWhole); r = q; show(g) } else { show([]) }
       let by = CGPoint(x: r.minX - base.minX, y: r.minY - base.minY); drop?.by = by; canvas.ghost = r; onCarry(by, drop?.into)
       // Cut off by the frame they would go into, but not while a line shows their place in auto layout.
@@ -147,19 +150,20 @@ final class Arranger {
     canvas.drawSelection()
   }
   /// The frame that cuts off what is in it, on the page.
-  private func cutting(_ h: Node?) -> CGRect? { h.flatMap { $0.clips && !$0.isGroup ? $0.pageFrame : nil } }
+  private func cutting(_ h: Node?) -> CGRect? { !canvas.lead.isEmpty ? nil : h.flatMap { $0.clips && !$0.isGroup ? $0.pageFrame : nil } }
   /// How much larger one box is than another, and the point that stays. nil where nothing changes.
   static func scale(_ a: CGRect, _ b: CGRect) -> (k: CGFloat, about: CGPoint)? {
     guard a.width > 0 || a.height > 0 else { return nil }; let k = a.width >= a.height ? b.width / a.width : b.height / a.height; guard abs(k - 1) > 1e-6 else { return nil }
     return (k, CGPoint(x: (b.minX - k * a.minX) / (1 - k), y: (b.minY - k * a.minY) / (1 - k))) }
   private func begin(_ j: Job) -> Bool {
+    if case .move = j { onLead(start) }
     defer { if case .resize = j, !scaling, let g = canvas.engine { full.remember(moved); full.begin(moved, base, g) } }
     guard !canvas.inspecting, let g = canvas.engine, let whole = canvas.selectionFrame else { return false }; base = whole; if case .resize = j { base = canvas.gripFrame ?? whole }; first = one?.p.size
     if canvas.selection.contains(where: \.isLocked) { onRefuse(Refusal("This layer is locked. Unlock it with ⇧⌘L")); return false }
     let l = g.scene.tops(canvas.selection)     // everything above a selected layer is built
     if let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { onRefuse(o); return false }
-    if case .lean = j { moved = l; if scaling { lift.begin(l) }; return true }
-    moved = l; if case .move = j { lift.begin(l) } else if case .resize = j, scaling { lift.begin(l) }; vetted = [:]; beside = l.first?.parent; if case .resize = j {} else if l.contains(where: { g.scene.seated($0) }) { snapper = nil; return true }
+    let lead = canvas.lead; if case .lean = j { moved = l; if scaling { lift.begin(l) }; return true }
+    moved = lead.isEmpty ? l : g.scene.tops(lead); if case .move = j { lift.begin(l) } else if case .resize = j, scaling { lift.begin(moved) }; vetted = [:]; beside = l.first?.parent; if case .resize = j {} else if l.contains(where: { g.scene.seated($0) }) { snapper = nil; return true }
     snapper = beside.map { snaps($0, without: l) }; if case .resize = j, l.count == 1 { own = g.scene.ownSnaps(l[0]) }; return true
   }
   /// Lines up with the layers of the frame the moving ones would go into.

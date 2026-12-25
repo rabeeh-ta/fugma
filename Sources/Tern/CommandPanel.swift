@@ -162,6 +162,7 @@ extension Editor {
     // What has no button of its own on the screen.
     own("Layers Panel", "Panels", "", "pages file left") { [weak self] in self?.browser.lookFile() }; own("Assets Panel", "Panels", "", "components library left") { [weak self] in self?.browser.lookAssets() }; own("Styles Panel", "Panels", "", "colors text effects variables library left") { [weak self] in self?.browser.lookStyles() }
     own("Quick insert", "Tools", "⇧I", "component instance asset add place swap") { [weak self] in self?.quickInsert() }
+    own("Multi-edit variants", "Object", "Q", "component set variants together bulk", on: multi.isOn || multi.canStart) { [weak self] in self?.multi.toggle() }
     own("Adjust ruler guides", "View", "", "add remove place lines page keyboard", on: canvas.page != nil) { [weak self] in self?.adjustGuides() }
     own("Check designs", "Object", "", "lint hard coded values variables styles contrast consistency", on: !picked.isEmpty) { [weak self] in self?.checkDesigns() }
     own("Multi-edit text", "Text", "↩", "several texts bulk words", on: manyTexts != nil) { [weak self] in self?.editTexts() }

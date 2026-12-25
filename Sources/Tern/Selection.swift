@@ -32,7 +32,11 @@ final class Clip {
 extension Refusal { init(_ m: String) { self.init(message: m) } }
 
 extension Editor {
-  var picked: [Node] { canvas.selection }
+  var picked: [Node] { multi.part ?? canvas.selection }
+  /// What the commands for one selection take when every variant has its own: the layers of the variant that was clicked last.
+  var led: [Node] { let l = canvas.lead; return multi.part ?? (l.isEmpty ? canvas.selection : l) }
+  /// The box around what a command works on.
+  var pickedFrame: CGRect? { let l = led; return l.isEmpty ? nil : l.reduce(CGRect.null) { $0.union($1.pageFrame) } }
   func say(_ r: Refusal) { if let v = root { Toast.show(r.message, .info, in: v) } else { NSSound.beep() } }
 
   func wireSelection() {
@@ -51,13 +55,14 @@ extension Editor {
 
   /// Runs a change, records it, and shows it. `f` returns the layers to select afterwards, or nil to keep the selection.
   /// `sizes`: whether it can write down sizes of layers. A look with other sizes only stands in the way of those.
-  func act(sizes: Bool = true, filling: Bool = true, on more: [Node] = [], _ f: (Engine) throws -> (Step, [Node]?)) {
+  /// `repeating`: with Multi-edit variants, what is new in one variant comes into the others.
+  func act(sizes: Bool = true, filling: Bool = true, on more: [Node] = [], repeating: Bool = true, _ f: (Engine) throws -> (Step, [Node]?)) {
     // However it was asked for: alone in the focus view a design isn't changed.
     if focusBoard.refuses { Self.refusals += 1; say(Refusal("A design can’t be changed in the focus view")); return }
     endTrial(); guard let g = engine, !sizes || !modes.holds() else { Self.refusals += 1; return }
     let old = picked, was = areas(old)
     do {
-      let (s, new) = try g.sync { watch(g); return try fillSlots(fill(filling ? old + more : [], g, f), g) }; guard !s.isEmpty else { Self.refusals += 1; return }
+      let (s, new) = try g.sync { watch(g); return try multi.whole(g, repeating) { try fillSlots(fill(filling ? old + more : [], g, f), g) } }; guard !s.isEmpty else { Self.refusals += 1; return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s); slotWarning(s)
     } catch let r as Refusal { Self.refusals += 1; say(r) } catch { Self.refusals += 1; if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
   }
@@ -138,7 +143,7 @@ extension Editor {
     let f = fitting(a, b); act { g in (try f(g), nil) } }
   /// What the layers become when the box around them, or around the marked ones, goes from `a` to `b`.
   func fitting(_ a: CGRect, _ b: CGRect) -> (Engine) throws -> Step {
-    let l = picked, still = canvas.arranger.staying, hold = hands.handles, fills = canvas.arranger.full.ways, cells = canvas.arranger.full.cells
+    let l = picked, still = canvas.arranger.staying, hold = hands.handles, fills = canvas.arranger.full.ways, cells = canvas.arranger.full.cells; if !canvas.lead.isEmpty { let all = multi.parts; return { [unowned self] g in let sets = multi.boxes(all, a, b); return try g.scene.recorded { for m in sets { _ = try fit(g, g.scene.tops(m.layers), still) { Arranger.fit($0, from: m.from, to: m.to) } } } } }
     if l.count == 1, l[0].p.type == "SECTION" { return { g in try g.scene.reshape(section: l[0], to: b) } }
     if !hold.marks.isEmpty { return { g in try hold.fitted(g, a, b, still: still) } }
     return filling(fills, cells) { [unowned self] g in try fit(g, g.scene.tops(l), still) { Arranger.fit($0, from: a, to: b) } } }
@@ -151,10 +156,10 @@ extension Editor {
   /// Lines layers up with the box around all of them, or a single one with its parent.
   func alignPicked(_ h: Int, _ v: Int, own: Bool = false) {
     if own, picked.count > 1 { alignHome(h, v); return }
-    act { g in
+    actEach { [self] g in
       let l = g.scene.tops(picked); guard let first = l.first else { throw Refusal("Select a layer first") }
       if l.count == 1, ["CANVAS", "SECTION"].contains(first.parent?.p.type ?? "CANVAS") { throw Refusal("Select two or more layers to align them") }
-      let box = l.count == 1 ? CGRect(origin: .zero, size: first.parent!.p.size ?? .zero).applying(first.parent!.toPage) : canvas.selectionFrame!
+      let box = l.count == 1 ? CGRect(origin: .zero, size: first.parent!.p.size ?? .zero).applying(first.parent!.toPage) : pickedFrame!
       return (try g.scene.change(l.map { n in let f = n.pageFrame
         return (n, [moved(n, h < 0 ? 0 : box.minX + (box.width - f.width) * CGFloat(h) / 2 - f.minX, v < 0 ? 0 : box.minY + (box.height - f.height) * CGFloat(v) / 2 - f.minY)]) }), nil) }
   }
@@ -170,7 +175,7 @@ extension Editor {
         return l.map { ($0, [moved($0, dx, dy)]) } }), nil) } }
   /// Makes the gaps between layers equal. The outer two stay where they are.
   func distribute(across: Bool) {
-    act { g in
+    actEach { [self] g in
       let l = g.scene.tops(picked).map { ($0, $0.pageFrame) }.sorted { across ? $0.1.midX < $1.1.midX : $0.1.midY < $1.1.midY }; guard l.count > 2 else { throw Refusal("Select three or more layers to space them evenly") }
       let lo = l.map { across ? $0.1.minX : $0.1.minY }.min()!, hi = l.map { across ? $0.1.maxX : $0.1.maxY }.max()!, sum = l.reduce(0) { $0 + (across ? $1.1.width : $1.1.height) }, gap = (hi - lo - sum) / CGFloat(l.count - 1)
       var at = lo; return (try g.scene.change(l.map { n, f in defer { at += (across ? f.width : f.height) + gap }; return (n, [across ? moved(n, at - f.minX, 0) : moved(n, 0, at - f.minY)]) }), nil) }
@@ -180,15 +185,15 @@ extension Editor {
 
   func duplicatePicked(_ by: CGPoint, chosen: Bool = true, turn: (angle: CGFloat, about: CGPoint)? = nil) {
     guard let f = canvas.selectionFrame, let s = engine?.scene else { return }; var made = false; let was = s.tops(picked).map(CopyTrail.Place.init)
-    act { g in var l: [Node] = []; let r = try g.scene.recorded { l = try g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
+    act(repeating: false) { g in var l: [Node] = []; let r = try g.scene.recorded { l = try g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
     if made { hands.copied(from: f, by: by, chosen: chosen, was: was) } }
   func deletePicked() { if tracks.removePicked() { return }
     guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }; act { g in (try g.scene.delete(picked), []) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
-  @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
-  @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
+  @objc func groupLayers() { actEach { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
+  @objc func frameLayers() { actEach { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
   @objc func ungroupLayers() { act { g in let r = try g.scene.ungroup(picked); let rest = picked.filter { p in p.parent.map { q in q.children.contains { $0 === p } } ?? false && !r.1.contains { $0 === p } }; return (r.0, rest + r.1) } }
-  func place(_ l: [Node], in p: Node, at: Int) { act { g in (try g.scene.place(l, into: p, at: at), l) } }
+  func place(_ l: [Node], in p: Node, at: Int) { if multi.place(l, in: p, at: at) { return }; act { g in (try g.scene.place(l, into: p, at: at), l) } }
   @objc func bringForward() { orderPicked(up: true, all: false) }
   @objc func sendBackward() { orderPicked(up: false, all: false) }
   @objc func alignLeft() { alignPicked(0, -1) }
@@ -218,7 +223,7 @@ extension Editor {
     if copyPicked() { deletePicked() }
   }
   private func copyPicked() -> Bool {
-    guard let g = engine, let f = canvas.selectionFrame else { return false }
+    guard let g = engine, let f = canvas.selectionFrame else { return false }; let picked = led
     do {
       let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; if let p = picked.last?.parent, p.p.type != "CANVAS" { c.home = p.pageFrame }; b.clearContents(); b.setString(c.ticket, forType: Clip.kind); Clip.current = c
       let words = picked.compactMap(\.p.text); if words.count == picked.count { b.setString(words.joined(separator: "\n"), forType: .string) }
@@ -234,7 +239,7 @@ extension Editor {
     let here = c.engine === g, was = Self.refusals; if pasteIntoEach(c) { return }
     act { g in
       var into = page, above: Node?
-      let l = g.scene.tops(picked)
+      let l = g.scene.tops(led)
       if l.count == 1, let n = l.first, g.scene.holds(n), !n.isGroup, !(here && c.copied.isFrom(n)) { into = n } else if let n = l.last, let p = n.parent { into = p; above = n }
       // Frames that arrange their own layers can't take another, so go up to the first place that can.
       while g.scene.obstacle(into: into) != nil, let p = into.parent { above = into; into = p }
@@ -281,7 +286,7 @@ extension Editor {
       clearPanel(); showStyles(l)
       guard l.allSatisfy({ $0.p.type != "SECTION" && !$0.isSlice }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }
       showTexts(l); inspector.arrange(l, size: textPanel?.box); scaler.show(); if points != nil { pointRows(l[0]) }; manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs()
+      effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs(); multi.panel()
       if manyTexts != nil { let b = Button("", icon: "tern.manytexts", .ghost, help: "Multi-edit text (↩)") { [weak self] in self?.editTexts() }; b.identifier = .init("manytexts"); inspector.addAct(b) } }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {

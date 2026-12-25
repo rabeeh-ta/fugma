@@ -77,7 +77,7 @@ extension Editor {
   @objc func quickInsert() { actions(assets: true) }
   /// What choosing in the Assets part does.
   func chosen(_ c: Library.Component, instead: Bool) {
-    guard let page = canvas.page, engine != nil else { return }; browser.library.used(c.node); LastParts.used(c.node, engine); let l = picked, view = canvas.visiblePage; window.makeFirstResponder(canvas)
+    guard let page = canvas.page, engine != nil else { return }; browser.library.used(c.node); LastParts.used(c.node, engine); let l = instead ? picked : led, view = canvas.visiblePage; window.makeFirstResponder(canvas)
     if instead { guard !l.isEmpty else { say(Refusal("Select the layer or instance you want to swap")); return }; act { g in let (s, n) = try g.scene.putInstead(l, c.node); return (s, n) }; return }
     var made: Node?
     act { g in

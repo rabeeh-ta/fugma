@@ -38,12 +38,27 @@ extension Scene {
   func manner(_ n: Node) -> String { guard let m = try? textModel(n) else { return "" }; if m.sharesStyle, let d = m.sharedID { return d.base64EncodedString() }; return "\(m.base.family) \(m.base.style) \(m.base.size)" }
 
   /// Layers of the other variants: ones with the same key, or else the same name in the same place.
-  private func inVariants(_ n: Node, _ v: Node, _ set: Node) -> [Node] {
-    var way: [Node] = [], k: Node? = n, out: [Node] = []; while let q = k, q !== v { way.insert(q, at: 0); k = q.parent }
-    for o in set.children where o !== v && o.p.type == "SYMBOL" { var at: Node? = o
-      for (i, w) in way.enumerated() { guard let p = at else { break }; let home = i == 0 ? v : way[i - 1], same = home.children.filter { $0.p.name == w.p.name && $0.p.type == w.p.type }, nth = same.firstIndex { $0 === w } ?? 0
-        let key = try? self.key(w.index), like = p.children.filter { $0.p.name == w.p.name && $0.p.type == w.p.type }
-        at = p.children.first { (try? self.key($0.index)) == key && $0.p.type == w.p.type } ?? (like.indices.contains(nth) ? like[nth] : like.last) }
-      if let at { out.append(at) } }
-    return out }
+  private func inVariants(_ n: Node, _ v: Node, _ set: Node) -> [Node] { set.children.compactMap { o in o !== v && o.p.type == "SYMBOL" ? counterpart(of: n, from: v, in: o) : nil } }
+  /// The layer of variant `o` that stands for a layer of variant `v`.
+  func counterpart(of n: Node, from v: Node, in o: Node) -> Node? {
+    var way: [Node] = [], k: Node? = n, at: Node? = o; while let q = k, q !== v { way.insert(q, at: 0); k = q.parent }
+    for (i, w) in way.enumerated() { guard let p = at else { break }; at = pair(w, of: v, in: p, of: o, last: i == way.count - 1) }
+    return at }
+  /// The child of `p` that belongs to `w`: the same key, or the same name and the same place among those. No layer stands for two.
+  private func pair(_ w: Node, of v: Node, in p: Node, of o: Node, last: Bool) -> Node? {
+    guard let home = w.parent else { return nil }; let ours = home.children, theirs = p.children
+    func key(_ n: Node) -> GUID { n.p.overrideKey ?? guid(of: n.index) }
+    guard let at = ours.firstIndex(where: { $0 === w }) else { return nil }; var spots: [GUID: Int] = [:]; for i in theirs.indices { let k = key(theirs[i]); if spots[k] == nil { spots[k] = i } }
+    func keyed(_ i: Int) -> Int? { spots[key(ours[i])].flatMap { theirs[$0].p.type == ours[i].p.type ? $0 : nil } }
+    if let i = keyed(at) { return theirs[i] }
+    let pairs = ours.indices.map(keyed), taken = Set(pairs.compactMap { $0 }), free = ours.indices.filter { pairs[$0] == nil }, open = theirs.indices.filter { !taken.contains($0) }
+    func named(_ i: Int) -> Int? {
+      let name = ours[i].p.name, type = ours[i].p.type; func like(_ n: Node) -> Bool { n.p.type == type && n.p.name == name }
+      var nth = 0; for j in free { if j == i { break }; if like(ours[j]) { nth += 1 } }; for j in open where like(theirs[j]) { if nth == 0 { return j }; nth -= 1 }; return nil }
+    if let i = named(at) { return theirs[i] }; guard last, namesItself(w) else { return nil }
+    // A text that is called what it says has no name to go by: the nearest one with the same look counts.
+    let done = Set(free.compactMap(named)), look = manner(w), a = free.filter { named($0) == nil && namesItself(ours[$0]) && manner(ours[$0]) == look }, b = open.filter { !done.contains($0) && theirs[$0].p.type == "TEXT" && namesItself(theirs[$0]) && manner(theirs[$0]) == look }
+    func spot(_ n: Node, _ top: Node) -> CGPoint { CGPoint(x: n.pageFrame.minX - top.pageFrame.minX, y: n.pageFrame.minY - top.pageFrame.minY) }
+    var left = a.flatMap { i in b.map { j in (i, j, far(theirs[j], o, spot(ours[i], v))) } }.sorted { $0.2 < $1.2 }
+    while let m = left.first { if m.0 == at { return theirs[m.1] }; left.removeAll { $0.0 == m.0 || $0.1 == m.1 } }; return nil }
 }

@@ -36,8 +36,8 @@ extension Editor {
     layers.pointing.onAim = { [weak self] new, old in guard let c = self?.canvas, new != nil || c.hovered === old else { return }; c.hover(new) }; layers.pointing.onCanvas = { [weak self] in self?.canvas.aimAgain() }
     canvas.onJump = { [weak self] in self?.leaving() }; canvas.onSide = { [weak self] in self?.travel($0) }
     canvas.arranger.onTurn = { [weak self] a, c, done in guard let self else { return }; let l = picked; guard let a else { hands.stop(); canvas.drawSelection(); return }
-      let go = { (g: Engine) throws -> Step in try g.scene.change(g.scene.turned(l, by: a, about: c)) }
-      if done { act { g in (try go(g), nil) }; canvas.arranger.pivot.keep(c) } else { hands.attempt(l, go); fields["Rotation"]!.value = l.count == 1 ? Field.text(angle(l[0].p.transform ?? .identity)) : "" } } }
+      let sets = multi.turns(l, about: c), go = { (g: Engine) throws -> Step in try g.scene.change(sets.flatMap { g.scene.turned($0.layers, by: a, about: $0.about) }) }
+      if done { act { g in (try go(g), nil) }; canvas.arranger.pivot.keep(c) } else { hands.attempt(l, go); let all = Set(l.map { Field.text(angle($0.p.transform ?? .identity)) }); fields["Rotation"]!.value = all.count == 1 ? all.first! : "" } } }
 
   /// Turns what is selected about its middle, by degrees as the Rotation field counts them.
   func turn(by d: CGFloat) {
@@ -46,7 +46,7 @@ extension Editor {
     turn(l, clockwise: -d * .pi / 180, f) }
   /// Several layers turn as one, about the middle of the box around them, or about the point someone put elsewhere.
   func turn(_ l: [Node], clockwise a: CGFloat, _ f: CGRect) {
-    let c = canvas.arranger.pivot.spot ?? CGPoint(x: f.midX, y: f.midY); act { g in (try g.scene.change(g.scene.turned(l, by: a, about: c)), nil) }; canvas.arranger.pivot.keep(c) }
+    let c = canvas.arranger.pivot.spot ?? CGPoint(x: f.midX, y: f.midY); let sets = multi.turns(l, about: c); act { g in (try g.scene.change(sets.flatMap { g.scene.turned($0.layers, by: a, about: $0.about) }), nil) }; canvas.arranger.pivot.keep(c) }
 
   /// The picture and the word for a kind of layer in lists.
   static func look(_ n: Node) -> (String, String) {

@@ -108,8 +108,8 @@ final class Hands {
     f.commit = { [weak self] t in if let v = Double(t) { self?.editor.space(CGFloat(v), across: across) } }; f.scrubbing = { [weak self] v in self?.editor.space(CGFloat(v), across: across, live: true) }; f.scrubbed = { [weak self] v in self?.editor.space(CGFloat(v), across: across) }; return f }
   /// The gaps between the selected layers, as numbers. Called with every new selection.
   func showGaps(_ loose: Bool) {
-    guard loose, editor.picked.count > 1, let g = editor.engine else { gapRow.isHidden = true; return }
-    let q = g.scene.spacing(editor.picked)?.spacing; gapRow.isHidden = q == nil; guard let q else { return }
+    guard loose, editor.led.count > 1, let g = editor.engine else { gapRow.isHidden = true; return }
+    let q = g.scene.spacing(editor.led)?.spacing; gapRow.isHidden = q == nil; guard let q else { return }
     for (f, across, on) in [(gapX, true, q.across), (gapY, false, q.down)] { f.isHidden = !on; if on { if let v = q.gap(across: across) { f.value = Field.text(Double(v)) } else { f.value = ""; f.isMixed = true } } } }
 
   /// The colour behind the page, when nothing is selected.
@@ -134,11 +134,12 @@ extension Editor {
   /// Selects layers from anywhere, and shows them in the list and the panel.
   func pick(_ l: [Node]) { canvas.select(l); reveal(canvas.selected); fill(canvas.selected) }
   func space(_ v: CGFloat, across: Bool, live: Bool = false) {
+    if multi.space(v, across: across, live: live) { return }
     let l = picked, go = { (g: Engine) throws -> Step in guard let q = g.scene.spacing(l) else { throw Refusal("These layers don't stand in rows or columns. Tidy up first") }
       return try g.scene.settle(q.layers, from: q.spacing.boxes, to: q.spacing.spaced(across: across ? v : nil, down: across ? nil : v)) }
     if live { hands.attempt(l, go) } else { act { g in (try go(g), nil) } } }
   @objc func tidyPicked() {
-    act { g in let l = g.scene.tops(picked); guard l.count > 1 else { throw Refusal("Select two or more layers to tidy up") }
+    actEach { [self] g in let l = g.scene.tops(picked); guard l.count > 1 else { throw Refusal("Select two or more layers to tidy up") }
       if let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; guard !l.contains(where: { g.scene.seated($0) }) else { throw Refusal("The frame around these layers sets their places") }
       let b = l.map(\.pageFrame); return (try g.scene.settle(l, from: b, to: Spacing.tidied(b)), nil) } }
   /// Everything beside the selected layers that isn't selected.
@@ -148,8 +149,8 @@ extension Editor {
   @objc func foldAll() { layers.collapseItem(nil, collapseChildren: true) }
   /// Pastes where the selected layers are, in front of them or in their place.
   func pasteOver(instead: Bool) {
-    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }
-    act { g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
+    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
+    actEach { [self] g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
       if instead, let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; if let o = g.scene.obstacle(into: p) { throw o }
       let b = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, t = CGAffineTransform(translationX: b.minX - c.box.minX, y: b.minY - c.box.minY); var made: [Node] = []
       let s = try g.scene.recorded { made = try c.paste(g, into: p, above: n) { $0.concatenating(t) }.1; if instead { _ = try g.scene.delete(l) } }

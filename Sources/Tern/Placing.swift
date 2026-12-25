@@ -28,7 +28,7 @@ extension Editor {
   /// Another picture for one of the paints.
   func choosePicture(_ n: Node, _ list: PaintList, _ i: Int) { if let u = ask(many: false).first { let l = picked.contains { $0 === n } ? picked : [n]; work.open = (list, i); fill(l, list, i, from: .file(u)) } }
   /// Layers become pictures, twice as fine as the design, in the same places.
-  func rasterize() {
+  func rasterize() { if multi.stops() { return };
     guard let g = engine, let root, !picked.isEmpty else { NSSound.beep(); return }; let l = g.sync { g.scene.tops(picked) }, page = canvas.page; if l.contains(where: \.insideInstance) { Toast.show("Layers in an instance can't be rasterized", .info, in: root); return }
     DispatchQueue.global(qos: .userInitiated).async { let p = Painter(g.scene, g.archive); let r = Result { try l.map { n in let x = try g.shared { _ in try p.raster(n, scale: 2) }; return (node: n, photo: x.photo, frame: x.frame) } }
       DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; switch r { case .success(let all): self.act { g in try g.scene.rasterize(all, g.archive) as (Step, [Node]?) }; case .failure(let e): self.say(e as? Refusal ?? Refusal("That couldn't be drawn")) } } } }

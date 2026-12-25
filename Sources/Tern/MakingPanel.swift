@@ -5,12 +5,12 @@ import FigCodec
 extension Editor {
   /// Copies out of view follow their component a few at a time, between other things.
   func keepUp() { DispatchQueue.main.async { [weak self] in guard let self, let g = self.engine else { return }; if g.sync({ !g.scene.waiting.isEmpty }) { g.sync { _ = g.scene.catchUp(for: 0.005) }; self.canvas.invalidate(self.fresher()) } } }
-  @objc func makeComponent() { let l = picked; act { g in let (s, n) = try g.scene.makeComponent(l); return (s, [n]) } }
-  @objc func combineVariants() { let l = picked, plain = l.contains { $0.p.type != "SYMBOL" }; act { g in let (s, n) = try plain ? g.scene.makeSet(l) : g.scene.combine(l); return (s, [n]) } }
+  @objc func makeComponent() { if multi.stops() { return }; let l = picked; act { g in let (s, n) = try g.scene.makeComponent(l); return (s, [n]) } }
+  @objc func combineVariants() { if multi.stops() { return }; let l = picked, plain = l.contains { $0.p.type != "SYMBOL" }; act { g in let (s, n) = try plain ? g.scene.makeSet(l) : g.scene.combine(l); return (s, [n]) } }
   @objc func addVariant() { guard let n = canvas.selected else { say(Refusal("Select a component first")); return }; act { g in let (s, v) = try g.scene.addVariant(n); return (s, [v]) } }
   func canRename(_ n: Node) -> Bool { n.isLoose || engine.map { g in g.sync { g.scene.canRename(n) } } == true }
   /// A new name from the panel. A variant's name sets its values.
-  func rename(_ n: Node, _ name: String) { act(on: [n]) { g in (try g.scene.renameVariant(n, name) ?? g.scene.change([(n, [.rename(name)])]), nil) } }
+  func rename(_ n: Node, _ name: String) { let l = multi.mates(n); act(on: l) { g in (try g.scene.renameVariant(n, name) ?? g.scene.change(l.map { ($0, [.rename(name)]) }), nil) } }
 
   func makingMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     guard !n.insideInstance, let g = engine else { return }; let all = picked, mains = all.allSatisfy { $0.p.type == "SYMBOL" }, set = g.sync { g.scene.isVariantSet(n) }
@@ -30,8 +30,8 @@ extension Editor {
     if wrap { item("Wrap in new slot", #selector(wrapInSlot), "", .command, true) }; if slot { item("Convert to slot", #selector(convertToSlot), "s", [.command, .shift], true) } }
   @objc func removeLayout() { let l = picked.filter { $0.isLoose && ($0.p.stack ?? 0) != 0 && $0.p.type != "INSTANCE" }; guard !l.isEmpty else { say(Refusal("There is no auto layout here")); return }; act { g in (try g.scene.change(l.map { ($0, [.flow(.direction(0))]) }), nil) } }
   @objc func removeAllLayout() { let l = picked; act { g in (try g.scene.unarrange(l), nil) } }
-  @objc func wrapInSlot() { let l = picked; act { g in let (s, n) = try g.scene.wrapInSlot(l); return (s, [n]) } }
-  @objc func convertToSlot() { guard let n = canvas.selected, picked.count == 1 else { return }; act { g in guard g.scene.canBeSlot(n) else { throw Refusal("Select a frame inside a main component") }; return (try g.scene.makeProperty(n, .slot).0, nil) } }
+  @objc func wrapInSlot() { if multi.stops() { return }; let l = picked; act { g in let (s, n) = try g.scene.wrapInSlot(l); return (s, [n]) } }
+  @objc func convertToSlot() { if multi.stops() { return }; guard let n = canvas.selected, picked.count == 1 else { return }; act { g in guard g.scene.canBeSlot(n) else { throw Refusal("Select a frame inside a main component") }; return (try g.scene.makeProperty(n, .slot).0, nil) } }
   // MARK: Panel
   func makingPanel(_ n: Node) {
     guard let g = engine, !n.insideInstance else { return }
@@ -47,7 +47,7 @@ extension Editor {
   /// What one copy is set to: its variant and its properties.
   func settings(_ n: Node, _ g: Engine, deep: Bool = true) -> [NSView] {
     let (part, axes, props) = g.sync { (g.scene.component(of: n), g.scene.variantAxes(n), g.scene.properties(n)) }
-    var out = settings(axes, props, part, g, turn: { [weak self] in self?.turn(n, $0, $1) }) { [weak self] id, v in self?.act { g in (try g.scene.setProperty(n, id, v), nil) } }
+    var out = settings(axes, props, part, g, turn: { [weak self] in self?.turn(n, $0, $1) }) { [weak self] id, v in self?.act { [weak self] g in (try self?.multi.set(n, id, v, g) ?? Step(), nil) } }
     // Copies inside that show their properties here, each under its own name.
     if deep { for k in g.sync({ g.scene.exposed(n) }) { let r = settings(k, g, deep: false); if !r.isEmpty { let t = label(k.p.name ?? "", 12, UI.part, .medium); t.lineBreakMode = .byTruncatingTail; out.append(t); out += r } } }
     return out
@@ -69,7 +69,7 @@ extension Editor {
       case nil: if p.kind == .component { out.append(row([wide(caption(p.name), 84), chooser(nil, p.name, g, for: part.map { ($0, p.id) }) { set(p.id, .component($0)) }])) } } }
     return out
   }
-  private func turn(_ n: Node, _ axis: String, _ value: String) { act { g in guard let i = g.scene.variant(n, axis, value) else { throw Refusal("No variant has \(axis) set to \(value)") }; return (try g.scene.swap(n, to: i), nil) } }
+  private func turn(_ n: Node, _ axis: String, _ value: String) { let l = multi.mates(n); act { g in guard let i = g.scene.variant(n, axis, value) else { throw Refusal("No variant has \(axis) set to \(value)") }; return (try g.scene.swap(l.filter { $0.p.type == "INSTANCE" }, to: i), nil) } }
   /// A button with a component's name, which opens a list of all components.
   private func chooser(_ now: Int?, _ help: String, _ g: Engine, for part: (part: Int, def: GUID)? = nil, _ pick: @escaping (Int) -> Void) -> NSView {
     let name = now.map { i in g.sync { g.scene.componentName(i) } } ?? "None"; var b: Button!

@@ -12,7 +12,7 @@ extension Editor {
     i.submenu = m; i.isEnabled = canSend; return i }
   /// The same from Actions, where there is no menu to open to the side.
   func choosePage() {
-    guard canSend else { NSSound.beep(); return }; let f = canvas.selectionFrame.map(canvas.screen) ?? canvas.bounds, q = CGPoint(x: min(max(f.midX, 40), canvas.bounds.maxX - 240), y: min(max(f.midY, 40), canvas.bounds.maxY - 240))
+    guard canSend else { NSSound.beep(); return }; if multi.stops() { return }; let f = canvas.selectionFrame.map(canvas.screen) ?? canvas.bounds, q = CGPoint(x: min(max(f.midX, 40), canvas.bounds.maxX - 240), y: min(max(f.midY, 40), canvas.bounds.maxY - 240))
     MenuList.show(otherPages.map { p in MenuEntry(String(p.name.prefix(60)), checked: p.here, enabled: !p.here) { [weak self] in self?.send(to: p.at) } }, from: NSRect(origin: q, size: CGSize(width: 1, height: 1)), in: canvas) }
   @objc func sendPicked(_ i: NSMenuItem) { send(to: i.tag) }
   func send(to at: Int) {

@@ -96,5 +96,5 @@ extension Editor {
     if trial?.node !== l[0] || trials.count != l.count - 1 { endTrial(bar: true); trial = (l[0], g.sync { g.scene.state(l[0]) }); trials = g.sync { l.dropFirst().map { ($0, g.scene.state($0)) } } }
     guard let t = trial else { return }; let all = [t] + trials, before = all.map { area($0.node) }; for (n, was) in all where !s.contains(where: { $0.0 === n }) { g.sync { g.scene.restore(n, was) } }
     g.preview(s.map { n, m in (n, m, all.first { $0.node === n }?.old.place ?? .identity) }); canvas.invalidate(before + all.map { area($0.node) }) }
-  @objc func splitVector() { leavePoints(); let l = picked; act { g in let r = try g.scene.split(l); return (r.0, r.1) } }
+  @objc func splitVector() { leavePoints(); if multi.stops() { return }; let l = picked; act { g in let r = try g.scene.split(l); return (r.0, r.1) } }
 }

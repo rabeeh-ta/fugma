@@ -3,7 +3,7 @@ import FigCodec
 
 /// Layers shown several times, around a middle or in a line.
 extension Editor {
-  private func repeated(_ f: (inout Copies) -> Void) { var c = Copies(); f(&c); act { g in let r = try g.scene.repeated(picked, c); return (r.0, [r.1]) } }
+  private func repeated(_ f: (inout Copies) -> Void) { if multi.stops() { return }; var c = Copies(); f(&c); act { g in let r = try g.scene.repeated(picked, c); return (r.0, [r.1]) } }
   @objc func repeatAround() { repeated { $0.radial = true; $0.count = 6 } }
   @objc func repeatAcross() { repeated { $0.count = 3 } }
   @objc func repeatDown() { repeated { $0.count = 3; $0.axis = 1 } }

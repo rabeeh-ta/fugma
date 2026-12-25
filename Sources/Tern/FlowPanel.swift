@@ -20,7 +20,7 @@ final class FlowPanel {
   private func flowRow(_ m: Int) -> NSView {
     let way = Segmented([.init(icon: "tern.flow.free", help: "Freeform"), .init(icon: "tern.flow.down", help: "Vertical"), .init(icon: "tern.flow.right", help: "Horizontal"), .init(icon: "square.grid.2x2", help: "Grid")], index: [0, 2, 1, 3][m], help: "Flow"), wrap = m < 3 && node.p.flow?.wrap == true
     way.pick = { [weak self] i in guard let self else { return }; let to = [0, 2, 1, 3][i]
-      if m == 0 { let n = node; editor.act { g in (try g.scene.recorded { _ = try g.scene.autoLayout([n]); if to == 3 { _ = try g.scene.change([(n, [.flow(.grid)])]) } else if n.p.stack != to { _ = try g.scene.change([(n, [.flow(.direction(to))])]) } }, nil) } }
+      if m == 0 { let e = editor, all = e.multi.mates(node); e.act { g in (try g.scene.recorded { for n in all { _ = try g.scene.autoLayout([n]); if to == 3 { _ = try g.scene.change([(n, [.flow(.grid)])]) } else if n.p.stack != to { _ = try g.scene.change([(n, [.flow(.direction(to))])]) } } }, nil) } }
       else if to == 3 { set(.grid) } else if to == 0 { set(.direction(0)) } else { set(.direction(to)) } }
     let line = Button("", icon: "arrow.turn.down.left", .ghost, help: "Wrap") { [weak self] in self?.set(.wrap(!wrap)) }; line.chosen = wrap
     return Captioned("Flow", row: Group.row(way, m == 1 || m == 2 ? line : nil)) }
@@ -56,19 +56,19 @@ final class FlowPanel {
 }
 
 extension Editor {
-  func apply(flow n: Node, _ c: [FlowChange]) { act { g in (try g.scene.change([(n, c.map { .flow($0) })]), nil) } }
+  func apply(flow n: Node, _ c: [FlowChange]) { act { g in (try g.scene.change(multi.mates(n).map { ($0, c.map { .flow($0) }) }), nil) } }
   /// Gives the selected frame auto layout, or puts the selected layers in a new frame that has it.
   @objc func autoLayout() {
-    act { g in guard !picked.isEmpty else { throw Refusal("Select a frame, or the layers to put in one") }; let was = picked; return try numbered("Frame", { try g.scene.autoLayout(was) }) } }
+    actEach { [self] g in guard !picked.isEmpty else { throw Refusal("Select a frame, or the layers to put in one") }; let was = picked; return try numbered("Frame", { try g.scene.autoLayout(was) }) } }
   /// Arrow keys move a layer past its neighbours when the frame around it decides where it goes. False if it doesn't.
   func stepSeated(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
-    guard let g = engine else { return false }; let l = g.sync { g.scene.tops(picked) }
+    guard let g = engine else { return false }; if multi.step(dx, dy) { return true }; let l = g.sync { g.scene.tops(picked) }
     guard let p = l.first?.parent, l.allSatisfy({ $0.parent === p && g.scene.seated($0) }) else { return false }
     if p.isGrid { act { g in (try g.scene.nudge(l, Int(dx.sign == .minus ? -1 : dx == 0 ? 0 : 1), Int(dy.sign == .minus ? -1 : dy == 0 ? 0 : 1)), nil) }; return true }
     let d = p.p.stack == 2 ? dy : dx; if d != 0 { act { g in (try g.scene.reorder(l, up: d > 0, all: false), nil) } }
     return true
   }
-  func dropPicked(_ d: Arranger.Drop, copy: Bool) { let f = canvas.selectionFrame, was = engine?.scene.tops(picked).map(CopyTrail.Place.init) ?? []; var made = false; act { g in let r = try g.scene.drop(picked, into: d.into, at: d.at, by: d.by, copy: copy, free: d.free); made = true; return (r.0, r.1) }
+  func dropPicked(_ d: Arranger.Drop, copy: Bool) { if multi.drop(d, copy: copy) { return }; let f = canvas.selectionFrame, was = engine?.scene.tops(picked).map(CopyTrail.Place.init) ?? []; var made = false; act { g in let r = try g.scene.drop(picked, into: d.into, at: d.at, by: d.by, copy: copy, free: d.free); made = true; return (r.0, r.1) }
     if copy, made, !d.seated, let f { hands.copied(from: f, by: d.by, chosen: true, was: was) } }
   /// Says so when text kept its lines although the space for it changed.
   func warn(_ s: Step) { if let n = s.kept.first, let v = root { Toast.show(s.kept.count == 1 ? "“\((n.p.name ?? "Text").prefix(30))” kept its size, because its font isn't on this Mac" : "\(s.kept.count) texts kept their size, because their fonts aren't on this Mac", .info, in: v) } }

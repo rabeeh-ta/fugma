@@ -7,6 +7,10 @@ extension Scene {
   public func setPoints(_ l: [(node: Node, made: Settled)], without gone: [Node] = []) throws -> (Step, [Node]) {
     if gone.isEmpty, l.count == 1 { let r = try setPoints(l[0].node, l[0].made); return (r.0, [r.1]) }
     var out: [Node] = []; let s = try recorded { for (n, q) in l { out.append(try setPoints(n, q).1) }; if !gone.isEmpty { _ = try delete(gone) } }; return (s, out) }
+  /// The same with Multi-edit variants: shapes in the other variants of `set` that had the same points get the new ones too.
+  public func setPoints(_ l: [(node: Node, made: Settled)], without gone: [Node], inVariantsOf set: Node?) throws -> (Step, [Node]) {
+    guard let set else { return try setPoints(l, without: gone) }
+    var out: [Node] = []; let s = try recorded { for (n, q) in l { out.append(variant(around: n, in: set) == nil ? try setPoints(n, q).1 : try setPoints(n, q, inVariantsOf: set).1) }; if !gone.isEmpty { _ = try delete(gone) } }; return (s, out) }
 
   /// Makes several outlines simpler, or moves them, each by itself. Those of which nothing would be left stay as they are; when that goes for all of them it is refused.
   public func remake(_ l: [Node], _ m: Remake) throws -> (Step, [Node]) {

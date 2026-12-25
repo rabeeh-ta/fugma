@@ -27,6 +27,9 @@ extension Driver {
     case "putin":         // putin <place> <name> : lets go of what is selected on a row of the layers list. The list itself waits for a real pointer
       guard w.count > 2, let g = e.engine, let p = c.page, let n = Self.named(w.dropFirst(2).joined(separator: " "), in: p, e) else { log += "   no such layer\n"; break }
       if let r = g.sync({ g.scene.obstacle(into: n) ?? g.scene.unwelcome(e.picked, in: n) }) { log += "   refused: \(r.message)\n"; e.say(r) } else { e.place(e.picked, in: n, at: Int(w[1]) ?? 0) }
+    case "multi":         // whether the variants are edited together, and what is selected in which of them
+      func t(_ n: Node) -> String { "\(n.p.name ?? "") of \((n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"))?.p.name ?? "the page")" }
+      log += "   multi: \(e.multi.isOn ? "on" : "off"), \(e.multi.outlined) outlined, \(e.picked.count) selected\(c.selected.map { ", last " + t($0) } ?? ""), lead \(c.lead.map { $0.p.name ?? "" })\n"
     default: log += "?? \(line)\n" }
     return 0.3 }
   static func named(_ t: String, in p: Node, _ e: Editor) -> Node? { for k in e.kids(p) { if k.p.name == t { return k }; if let n = named(t, in: k, e) { return n } }; return nil }

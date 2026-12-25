@@ -351,7 +351,7 @@ final class Canvas: NSView {
     let f = ghost ?? whole
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
     tone(dark: names.darkPage); let lines = CGMutablePath(); lines.addRect(r)
-    if selection.count > 1 { let some = marked; for n in selection { if !Scene.straight(n.toPage) { lines.addPath(edge(n)); continue }; lines.addRect(screen(some.isEmpty || some.contains { $0 === n } ? Arranger.fit(n.pageFrame, from: whole, to: f) : n.pageFrame)) }; if !some.isEmpty, ghost == nil, let all = selectionFrame { lines.addRect(screen(all)) } }
+    if selection.count > 1 { let some = marked; for n in selection { if !Scene.straight(n.toPage) { lines.addPath(edge(n)); continue }; lines.addRect(screen(some.isEmpty || some.contains { $0 === n } ? Arranger.fit(n.pageFrame, from: whole, to: f) : along(n, whole, f))) }; if !some.isEmpty, ghost == nil, let all = selectionFrame { lines.addRect(screen(all)) } }
     outline.path = lines
     label(f.width, f.height, r)
     let knobs = CGMutablePath()
@@ -432,6 +432,7 @@ final class Canvas: NSView {
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
     if !e.modifierFlags.contains(.shift) { arrows?.mode?.letGo() }
     let p = pagePoint(e)
+    if e.clickCount == 2, shape == nil { onTwice(p) }
     if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = shape == "SECTION" ? container(p) : taker(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount == 2 { selected = title; onSelect(title); onName(title); return }     // twice on a name changes it
@@ -502,10 +503,17 @@ final class Canvas: NSView {
   /// The box around everything selected, on the page.
   /// Layers of an evenly spaced selection that are changed alone, see HandleView. The squares for resizing stand around them.
   var marks: [Node] = []
-  var marked: [Node] { arranger.scaling ? [] : marks }
+  var marked: [Node] { let l = lead; return !l.isEmpty ? l : arranger.scaling ? [] : marks }
+  /// With Multi-edit variants, the selected layers of the variant that was clicked last, see MultiEdit. The squares stand around them, and the others do the same.
+  var lead: [Node] { leading(selection) }; var leading: ([Node]) -> [Node] = { _ in [] }
+  /// The box around everything selected in the other variants too, and where one of those layers goes while the lead is dragged.
+  var wholeFrame: CGRect? { selection.isEmpty ? nil : selection.reduce(CGRect.null) { $0.union($1.pageFrame) } }
+  var along: (Node, CGRect, CGRect) -> CGRect = { n, _, _ in n.pageFrame }
+  /// Pressed twice, before anything else is done with it.
+  var onTwice: (CGPoint) -> Void = { _ in }
   var gripFrame: CGRect? { marked.isEmpty ? selectionFrame : marked.reduce(CGRect.null) { $0.union($1.pageFrame) } }
   var gripped: [Node] { marked.isEmpty ? selection : marked }
-  var selectionFrame: CGRect? { selection.isEmpty ? nil : selection.reduce(CGRect.null) { $0.union($1.pageFrame) } }
+  var selectionFrame: CGRect? { let l = lead; return l.isEmpty ? wholeFrame : l.reduce(CGRect.null) { $0.union($1.pageFrame) } }
   override func scrollWheel(with e: NSEvent) {
     if e.modifierFlags.contains(.command) { setZoom(zoom * exp(e.scrollingDeltaY * 0.01), at: convert(e.locationInWindow, from: nil)); return }
     // A wheel with steps can zoom. A trackpad always moves the view.
@@ -527,7 +535,7 @@ final class Canvas: NSView {
     case 123, 124, 125, 126:
       onNudge(e.keyCode == 123 ? -step : e.keyCode == 124 ? step : 0, e.keyCode == 126 ? -step : e.keyCode == 125 ? step : 0)
     case 18 where e.modifierFlags.contains(.shift): if let p = page { fit(Painter.bounds(p)) }
-    case 19 where e.modifierFlags.contains(.shift): if let f = selectionFrame { fit(f) }
+    case 19 where e.modifierFlags.contains(.shift): if let f = wholeFrame { fit(f) }
     default: super.keyDown(with: e) }
   }
   /// The space bar was let go, for whoever takes the presses instead of the canvas.

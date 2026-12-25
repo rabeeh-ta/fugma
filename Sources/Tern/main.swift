@@ -121,6 +121,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   weak var focusHome: NSView?; var seenLooks: [Bool]?
   /// Who works with the file from outside, beside the main button.
   lazy var agentChips = AgentChips(self)
+  private(set) lazy var multi = MultiEdit(self)
   lazy var browser = Browser(self)
   lazy var handover = Handover(self)
   lazy var statusTags = StatusTags(self)
@@ -252,7 +253,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onEdge = { [weak self] n, d, fill in self?.sizeByEdge(n, d, fill) }
     canvas.onName = { [weak self] in self?.nameTyping.begin($0) }
     canvas.onLink = { [weak self] in self?.pointed($0) }; canvas.onFollow = { [weak self] in self?.follow($0) }; canvas.onTypedAt = { [weak self] in self?.texting?.pointed($0) }
-    canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
+    canvas.onText = { [weak self] n, p in guard let self else { return false }; return multi.isOn && manyTexts != nil ? editTexts(from: n, at: p) : editText(n, at: p) }; multi.wire()
     _ = statusTags; readyBoard.install(in: file, pages: pages, layers: layerHead)
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
     dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if !pages.chosen.isEmpty { pages.chosen = []; return true }; if work.rows != nil { highlight(nil); return true }; if pagePanel?.guides.on == true { pagePanel?.guides.close(); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil); self?.pages.chosen = [] }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.cropping?.bar.covers($0) == true || self?.slimHead.covers($0) == true }
@@ -306,7 +307,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     case 51, 117: if !linker.removeChosen() { deleteLayer() }; return true
     case 36 where !shift && !cmd && manyTexts != nil: editTexts(); return true
     case 36 where !shift && n.p.type == "TEXT": _ = editText(n); return true
-    case 36 where !shift && !cmd && pickedHavePoints: editPoints(picked); return true
+    case 36 where !shift && !cmd && pickedHavePoints: editPoints(pointed); return true
     case 36: let to = shift ? n.parent : kids(n).last; if let to, to.p.type != "CANVAS" { canvas.selected = to; reveal(to); fill(to) }; return true
     case 48: if let s = n.parent.map({ kids($0) }), let i = s.firstIndex(where: { $0 === n }) { let to = s[(i + (shift ? 1 : s.count - 1)) % s.count]; canvas.selected = to; reveal(to); fill(to) }; return true
     case 30 where cmd: orderPicked(up: true, all: alt); return true
@@ -345,7 +346,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toBack() { orderPicked(up: false, all: true) }
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
   @objc func deleteLayer() { if linker.removeChosen() { return }; if picked.isEmpty, !pages.chosen.isEmpty { removePages(pages.chosen.sorted()) } else { deletePicked() } }
-  @objc func zoomToSelection() { if let f = front.selectionFrame { front.fit(f) } }
+  @objc func zoomToSelection() { if let f = front.wholeFrame { front.fit(f) } }
   @objc func duplicateLayer() { if duplicateRows() || hands.handles.copyMarked() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
   private func besideScreens() -> CGPoint {
@@ -483,16 +484,17 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     endTrial()
     // The rows for fills and strokes speak for everything selected.
     var all = false; switch e { case .paint, .effect, .line, .look: all = true; default: break }; if all { all = picked.count > 1 && picked.contains { $0 === n } }
-    act(on: [n]) { g in (try g.scene.change((all ? picked : [n]).map { ($0, [e]) }), nil) }
+    let l = all ? picked : multi.mates(n); act(on: l) { g in (try g.scene.change(l.map { ($0, [e]) }), nil) }
   }
   func fill(_ n: Node?) {
+    multi.widen()
     endTrial(bar: true); tuning?.follow(n); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }; if let c = cropping, !c.follow(n) { leaveCrop(); return }
     Later.cancel("panel", of: self); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }; if n == nil { asides = [:] } else if SideWindow.current?.aside.key.hasPrefix("export") == false, asides.isEmpty { settle() }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
     guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }
     work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); onlyPoints(); return }
-    panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs() }; lineUp(canAlign(n))
+    panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs(); multi.panel() }; lineUp(canAlign(n))
     kind.stringValue = kindName(n)
     let ok = n.isLoose, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
@@ -560,8 +562,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func flip(_ h: Bool) {
     // Several layers flip as one picture, about the middle of the box around them.
-    guard let f = canvas.selectionFrame else { return }; let many = picked.count > 1
-    act { g in (try g.scene.change(g.scene.tops(picked).map { n in let s = n.p.size ?? .zero, up = n.parent?.toPage ?? .identity
+    guard canvas.selectionFrame != nil else { return }
+    actEach { [self] g in let f = pickedFrame ?? .zero, many = picked.count > 1; return (try g.scene.change(g.scene.tops(picked).map { n in let s = n.p.size ?? .zero, up = n.parent?.toPage ?? .identity
       let own = CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? s.width : 0, ty: h ? 0 : s.height).concatenating(n.p.transform ?? .identity)
       let all = n.toPage.concatenating(CGAffineTransform(a: h ? -1 : 1, b: 0, c: 0, d: h ? 1 : -1, tx: h ? f.midX * 2 : 0, ty: h ? 0 : f.midY * 2)).concatenating(up.inverted())
       return (n, [.transform(many ? all : own)]) }), nil) }

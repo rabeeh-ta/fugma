@@ -28,14 +28,14 @@ final class HandleView: NSView {
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-  private var usable: Bool { canvas.shape == nil && !canvas.hand && !canvas.space && canvas.only == nil && !canvas.texting && canvas.ghost == nil && !canvas.inspecting && editor.points == nil && !canvas.arranger.scaling }
+  private var usable: Bool { canvas.shape == nil && !canvas.hand && !canvas.space && canvas.only == nil && !canvas.texting && canvas.ghost == nil && !canvas.inspecting && editor.points == nil && !canvas.arranger.scaling && canvas.lead.isEmpty }
 
   /// Looks again at what is selected. Cheap for one layer, and nothing at all for thousands.
   func refresh() {
     guard pull == nil else { return }; let l = editor.picked; bars = []; dots = []; layers = []; frame_ = nil; spacing = nil; close()
     let ids = l.count > 200 ? [] : l.map(ObjectIdentifier.init).sorted { $0.hashValue < $1.hashValue }, had = !marks.isEmpty; if ids != chosen || next != nil { chosen = ids; if had || next != nil { marks = next ?? [] }; next = nil }
     defer { if !marks.isEmpty, spacing == nil { marks = [] }; if had || !marks.isEmpty { canvas.drawSelection() }; let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; if !none, let p = pointer { look(p) }; needsDisplay = true }
-    around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200 else { return }; around = canvas.selectionFrame
+    around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200, canvas.lead.isEmpty else { return }; around = canvas.selectionFrame
     if l.count > 1 { guard let q = g.scene.spacing(l), q.spacing.isEven else { return }; layers = q.layers; lay(q.spacing); return }
     let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2 || n.isGrid, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
     frame_ = n; flow(n) }

@@ -99,7 +99,7 @@ final class Scaler {
     editor.canvas.drawSelection(); if !editor.picked.isEmpty { editor.fill(editor.canvas.selected) } }
   func run(_ k: CGFloat, _ about: CGPoint) {
     // The layers are read anew, so rows that were open are opened again.
-    let open = editor.picked.map { editor.layers.isItemExpanded($0) }; editor.act { g in let r = try g.scene.scale(editor.picked, by: k, about: about); return (r.0, r.1) }
+    let open = editor.picked.map { editor.layers.isItemExpanded($0) }; let sets = editor.multi.turns(editor.picked, about: about); editor.act { g in var out: [Node] = []; let s = try g.scene.recorded { for m in sets { out += try g.scene.scale(m.layers, by: k, about: m.about).1 } }; return (s, out) }
     if editor.picked.count == open.count { for (n, o) in zip(editor.picked, open) where o { editor.layers.expandItem(n) } } }
   func canScale(_ n: Node) -> Bool { n.isLoose && editor.engine?.scene.unscalable(n) == nil }
 }

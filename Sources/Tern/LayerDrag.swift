@@ -28,7 +28,7 @@ final class LayerDrag {
     let shift = e.modifierFlags.contains(.shift), cmd = e.modifierFlags.contains(.command), was = list.selectedRowIndexes; var later: IndexSet?
     if e.clickCount == 2 { list.selectRowIndexes([r], byExtendingSelection: false); if !edit(n, r, at: list.convert(e.locationInWindow, from: nil)) { editor.canvas.fit(n.pageFrame) }; return }
     if shift, let a = anchor.map({ list.row(forItem: $0) }), a >= 0 { list.selectRowIndexes(IndexSet(integersIn: min(a, r)...max(a, r)), byExtendingSelection: false) }
-    else if shift || cmd { var s = was; if s.contains(r) { s.remove(r) } else { s.insert(r) }; anchor = n; list.selectRowIndexes(s, byExtendingSelection: false) }
+    else if shift || cmd { var s = was; if s.contains(r) { for m in editor.multi.mates(n) { let k = list.row(forItem: m); if k >= 0 { s.remove(k) } } } else { s.insert(r) }; anchor = n; list.selectRowIndexes(s, byExtendingSelection: false) }
     else { anchor = n; if was.contains(r) { later = [r] } else { list.selectRowIndexes([r], byExtendingSelection: false) } }
     // Follow the pointer until release.
     let from = e.locationInWindow; var dragging = false, where_ = from, hover: (row: Int, since: Date)?

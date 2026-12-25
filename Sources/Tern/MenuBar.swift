@@ -106,6 +106,7 @@ extension Editor {
     case (.shift, "t"): if let n = canvas.selected, picked.count == 1 { extras.write(n, new: true) } else { say(Refusal("Select one layer to annotate")) }; return true
     case (.shift, "g"): extras.flipGrids(); return true
     case (.shift, "i"): quickInsert(); return true
+    case ([], "q"): if points == nil { multi.toggle() }; return true
     case ([.command, .shift], "o") where Prefs.oldOutlines: if picked.isEmpty { return false }; outlineBorders(); return true
     default: return false } }
 }
