@@ -330,6 +330,7 @@ extension Scene {
       let was = try own(n.index), f = try fields(n.index, ["layoutGrids", "styleIdForGrid"]), style = source(f); var l = try items("LayoutGrid", was["layoutGrids"]), ch: [String: Data?] = [:]
       // Changing a shared grid on one frame gives that frame its own.
       func free() throws { if let i = style { let o = try items("LayoutGrid", own(i)["layoutGrids"]); if !o.isEmpty { l = o } }; if was["styleIdForGrid"] != nil { ch["styleIdForGrid"] = .some(nil) }; if was["inheritGridStyleID"] != nil { ch["inheritGridStyleID"] = .some(nil) } }
+      if case .detach = c, style == nil, was["styleIdForGrid"] == nil, was["inheritGridStyleID"] == nil { return }     // nothing to let go of
       switch c {
       case .set: try free(); let old = l; try turn(&l, c); if l == old, style == nil { return }
       case .add, .remove, .detach, .insert, .move: try free(); try turn(&l, c)

@@ -19,6 +19,8 @@ final class StyleBoard: Control {
   static let tall: CGFloat = 28, step: CGFloat = 16
   static func lines(_ d: StyleDesk) -> [Line] { StyleKind.all.flatMap { k -> [Line] in let l = (d.lists[k] ?? []).filter(\.isOwn); return l.isEmpty ? [] : [.head(k)] + SharedStyle.rows(l, shut: d.shut[k] ?? []).map { .row(k, $0) } } }
 
+  /// Where each row is.
+  private let places: [StyleKind: [StylePick: Int]]
   private let lines: [Line], desk: StyleDesk; private weak var editor: Editor?; private var wants = false
   private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
   private var held: (row: Int, from: NSPoint, many: Bool)?
@@ -27,7 +29,7 @@ final class StyleBoard: Control {
   private var geared: Int?
   private var entry: VariableEntry?
   var open: GUID? { didSet { if open != oldValue { needsDisplay = true } } }
-  init(_ l: [Line], _ e: Editor, _ d: StyleDesk) { lines = l; editor = e; desk = d; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.list); setAccessibilityLabel("Styles") }
+  init(_ l: [Line], _ e: Editor, _ d: StyleDesk) { var at: [StyleKind: [StylePick: Int]] = [:]; for (i, x) in l.enumerated() { if case .row(let k, let r) = x { at[k, default: [:]][r.pick] = i } }; places = at; lines = l; editor = e; desk = d; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.list); setAccessibilityLabel("Styles") }
   required init?(coder: NSCoder) { nil }
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: CGFloat(lines.count) * Self.tall) }
   override var clipsToBounds: Bool { get { false } set {} }
@@ -37,25 +39,25 @@ final class StyleBoard: Control {
   private func box(_ i: Int) -> NSRect { NSRect(x: -8, y: CGFloat(i) * Self.tall, width: bounds.width + 16, height: Self.tall) }
   private func row(_ i: Int?) -> (kind: StyleKind, row: StyleRow)? { if let i, lines.indices.contains(i), case .row(let k, let r) = lines[i] { return (k, r) }; return nil }
   private func style(_ i: Int?) -> SharedStyle? { if case .style(let s, _)? = row(i)?.row { return s }; return nil }
-  private func index(_ k: StyleKind, _ p: StylePick) -> Int? { lines.firstIndex { if case .row(k, let r) = $0 { return r.pick == p }; return false } }
+  private func index(_ k: StyleKind, _ p: StylePick) -> Int? { places[k]?[p] }
   private func at(_ p: NSPoint) -> Int? { let i = Int((p.y / Self.tall).rounded(.down)); return p.y >= 0 && lines.indices.contains(i) ? i : nil }
   func rect(_ id: GUID) -> NSRect? { lines.firstIndex { if case .row(_, .style(let s, _)) = $0 { return s.id == id }; return false }.map(box) }
   /// The folder something is in.
   private func home(_ r: StyleRow) -> [String] { switch r { case .folder(let p, _, _): return Array(p.dropLast()); case .style(let s, _): return s.folders } }
   /// What is chosen and still there.
   private var choice: StyleChoice? { desk.chosen.flatMap { c in let l = c.picks.filter { index(c.kind, $0) != nil }; return l.isEmpty ? nil : StyleChoice(kind: c.kind, picks: l, last: c.last) } }
-  private func lit(_ i: Int, _ c: StyleChoice?) -> Bool { guard let c, let r = row(i), r.kind == c.kind else { return false }
-    return c.picks.contains { p in if p == r.row.pick { return true }; if case .folder(let f) = p { return home(r.row).starts(with: f) }; return false } }
-
-  /// Chosen itself, and not only inside a chosen folder.
-  private func picked(_ i: Int) -> Bool { guard let c = choice, let r = row(i) else { return false }; return r.kind == c.kind && c.picks.contains(r.row.pick) }
+  /// The rows that are chosen, and those that lie in a chosen folder.
+  private func marks(_ c: StyleChoice?) -> (own: Set<Int>, inside: Set<Int>) {
+    guard let c else { return ([], []) }; let own = Set(c.picks.compactMap { index(c.kind, $0) }); var inside = Set<Int>()
+    for p in c.picks { if case .folder(let f) = p, var i = index(c.kind, p) { i += 1; while let r = row(i), r.kind == c.kind, home(r.row).starts(with: f) { inside.insert(i); i += 1 } } }; return (own, inside) }
+  private func picked(_ i: Int) -> Bool { marks(choice).own.contains(i) }
 
   override func draw(_ r: NSRect) {
-    let c = choice, f = UI.font()
+    let c = choice, m = marks(c), f = UI.font()
     for (i, l) in lines.enumerated() { let b = box(i), y = b.minY, h = b.height; guard b.maxY > r.minY, y < r.maxY else { continue }
       guard case .row(_, let x) = l else { if case .head(let k) = l { write(k.title + " styles", UI.font(11), UI.dim, in: NSRect(x: 0, y: y, width: bounds.width, height: h)) }; continue }
-      let on = lit(i, c), s = style(i), mine = on || s != nil && s?.id == open || drop?.over == i, lights = mine || i == hot, left = CGFloat(x.deep) * Self.step, tool = s != nil && (i == hot || s?.id == open), free = bounds.width - (tool ? 20 : 0)
-      if lights { let p = NSBezierPath(roundedRect: b.insetBy(dx: 0, dy: 2), xRadius: UI.radius, yRadius: UI.radius); (!mine ? UI.field : on && !picked(i) && s?.id != open ? UI.tint.withAlphaComponent(0.5) : UI.tint).setFill(); p.fill(); if drop?.over == i || focused && !wants && c?.last == x.pick { UI.brand.setStroke(); p.stroke() } }
+      let on = m.own.contains(i) || m.inside.contains(i), s = style(i), mine = on || s != nil && s?.id == open || drop?.over == i, lights = mine || i == hot, left = CGFloat(x.deep) * Self.step, tool = s != nil && (i == hot || s?.id == open), free = bounds.width - (tool ? 20 : 0)
+      if lights { let p = NSBezierPath(roundedRect: b.insetBy(dx: 0, dy: 2), xRadius: UI.radius, yRadius: UI.radius); (!mine ? UI.field : on && !m.own.contains(i) && s?.id != open ? UI.tint.withAlphaComponent(0.5) : UI.tint).setFill(); p.fill(); if drop?.over == i || focused && !wants && c?.last == x.pick { UI.brand.setStroke(); p.stroke() } }
       switch x {
       case .folder(let p, _, let open): symbol(open ? "chevron.down" : "chevron.right", 8, UI.dim)?.paint(in: NSRect(x: left, y: y, width: 16, height: h)); write(p.last ?? "", f, UI.ink, in: NSRect(x: left + 24, y: y, width: free - left - 24, height: h))
       case .style(let s, _): StyleLook.sample(s, NSRect(x: left, y: y + (h - 16) / 2, width: 16, height: 16)); let w = min(width(s.title, f), free - left - 24); write(s.title, f, UI.ink, in: NSRect(x: left + 24, y: y, width: w + 1, height: h))
@@ -77,7 +79,7 @@ final class StyleBoard: Control {
     if e.clickCount == 2 { if let s = style(i) { edit(s) } else if case .folder(let f, _, _) = r.row { fold(r.kind, f) }; return }
     let f = e.modifierFlags.intersection([.shift, .command]), many = f.isEmpty && picked(i); if !many { choose(i, f) }; held = (i, p, many) }
   override func mouseDragged(with e: NSEvent) {
-    guard let h = held, let k = row(h.row)?.kind, let c = choice, c.kind == k, lit(h.row, c) else { return }; let p = convert(e.locationInWindow, from: nil); guard drop != nil || abs(p.y - h.from.y) > 3 else { return }
+    guard let h = held, let k = row(h.row)?.kind, let c = choice, c.kind == k, marks(c).own.contains(h.row) else { return }; let p = convert(e.locationInWindow, from: nil); guard drop != nil || abs(p.y - h.from.y) > 3 else { return }
     autoscroll(with: e); hot = nil; NSCursor.closedHand.set(); drop = spot(p, k, c) }
   override func mouseUp(with e: NSEvent) {
     if let i = geared { geared = nil; if gear(i).contains(convert(e.locationInWindow, from: nil)), let s = style(i) { edit(s) }; return }
@@ -160,11 +162,12 @@ final class StyleBoard: Control {
     case .style(let s, _): return Part(self, .button, s.name + ", " + StyleLook.words(s), { [weak self] in self?.box(i) ?? .zero }) { [weak self] in self?.edit(s) } } }) }
 
   // For the test driver
+  func chooseAll() { guard let (k, r) = lines.indices.lazy.compactMap({ self.row($0) }).first else { return }; focus(); desk.chosen = StyleChoice(kind: k, picks: lines.indices.compactMap { i in row(i).flatMap { $0.kind == k ? $0.row.pick : nil } }, last: r.pick); needsDisplay = true }
   var count: Int { lines.filter { if case .row = $0 { return true }; return false }.count }
   /// The middle of the n-th row, folders counted and heads not, or of its button. `part` is how far down in the row.
   func point(_ n: Int, part: CGFloat = 0.5, gear g: Bool = false) -> NSPoint? { let l = lines.indices.filter { row($0) != nil }; guard l.indices.contains(n) else { return nil }; let b = box(l[n]); return convert(NSPoint(x: g ? gear(l[n]).midX : 60, y: b.minY + b.height * part), to: nil) }
   func chevron(_ n: Int) -> NSPoint? { let l = lines.indices.filter { row($0) != nil }; guard l.indices.contains(n) else { return nil }; return convert(NSPoint(x: CGFloat(row(l[n])!.row.deep) * Self.step + 8, y: box(l[n]).midY), to: nil) }
-  var report: String { let c = choice; return lines.enumerated().map { i, l in switch l { case .head(let k): return "[\(k.title)]"; case .row(_, let r): let t = { if case .folder(let p, let n, let o) = r { return "\(o ? "v" : ">") \(p.last ?? "") (\(n))" }; return style(i)?.title ?? "" }(); return String(repeating: "  ", count: r.deep) + t + (picked(i) ? " *" : lit(i, c) ? " +" : "") } }.joined(separator: " | ") }
+  var report: String { let m = marks(choice); return lines.enumerated().map { i, l in switch l { case .head(let k): return "[\(k.title)]"; case .row(_, let r): let t = { if case .folder(let p, let n, let o) = r { return "\(o ? "v" : ">") \(p.last ?? "") (\(n))" }; return style(i)?.title ?? "" }(); return String(repeating: "  ", count: r.deep) + t + (m.own.contains(i) ? " *" : m.inside.contains(i) ? " +" : "") } }.joined(separator: " | ") }
 }
 
 private extension StyleRow {
