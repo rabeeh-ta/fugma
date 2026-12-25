@@ -4,8 +4,8 @@ import FigCodec
 extension Driver {
   /// Test commands for shared styles and text tools. Styles go by their number in the file, never by name.
   func styling(_ w: [String], _ line: String) -> Double? {
-    func slot(_ s: String) -> StyleSlot { ["text": .text, "fill": .fill, "stroke": .stroke, "effect": .effect][s] ?? .fill }
-    func see() { let p = editor.stylePanel, d = StyleDesk.of(editor); log += "   styles: \(p?.report ?? "no panel") | \(d.map { d in [StyleKind.fill, .text, .effect].map { "\(d.lists[$0]?.count ?? 0)" }.joined(separator: "/") } ?? "") undo \(editor.undo.canUndo)\n" }
+    func slot(_ s: String) -> StyleSlot { ["text": .text, "fill": .fill, "stroke": .stroke, "effect": .effect, "grid": .grid][s] ?? .fill }
+    func see() { let p = editor.stylePanel, d = StyleDesk.of(editor); log += "   styles: \(p?.report ?? "no panel") | \(d.map { d in [StyleKind.fill, .text, .effect, .grid].map { "\(d.lists[$0]?.count ?? 0)" }.joined(separator: "/") } ?? "") undo \(editor.undo.canUndo)\n" }
     switch w[0] {
     // A hidden window gets no keys, so typing goes straight to the text.
     case "textedit": if let n = editor.canvas.selected { _ = editor.editText(n) }; return 0.3
@@ -21,11 +21,11 @@ extension Driver {
     switch w[0] {
     case "styles": see()
     case "stylemake": p.make(slot(w[1]), w.dropFirst(2).joined(separator: " "))
-    case "stylepick": p.choose(slot(w[1]), p)
+    case "stylepick": p.choose(slot(w[1]), p.window == nil ? editor.extra.arrangedSubviews.last ?? p : p)
     case "stylefind": StylePicker.current?.type(w.dropFirst().joined(separator: " ")); log += "   listed \(StylePicker.current?.count ?? -1)\n"
     case "styleuse": guard let d = StyleDesk.of(editor), let s = d.lists.values.joined().first(where: { $0.node == Int(w[2]) }) else { log += "NO SUCH STYLE\n"; return 0.05 }; p.use(slot(w[1]), s)
     case "styledetach": p.detach(slot(w[1]))
-    case "styleopen": if let t = p.used(slot(w[1])) { StyleDesk.of(editor)?.open = (t.id, slot(w[1])); editor.rebuild() }
+    case "styleopen": if let t = p.used(slot(w[1])) { StyleDesk.of(editor)?.open = (t.id, slot(w[1])); editor.wantsAside = "style"; editor.rebuild() }
     case "stylecolor": if let t = p.used(slot(w[1])) { p.change(t, .paint(.color(0, w.dropFirst(2).prefix(3).map { CGFloat(Double($0) ?? 0) }))) }
     case "stylesize": if let t = p.used(.text) { p.change(t, .text(.size(CGFloat(Double(w[1]) ?? 12)))) }
     case "styleblur": if let t = p.used(.effect) { p.change(t, .effect(.radius(0, CGFloat(Double(w[1]) ?? 0)))) }

@@ -13,12 +13,16 @@ final class NoteField: NSView, NSTextViewDelegate {
   private(set) var text: NSTextView?; private let old: String, blank: String; private var over = false, tall: NSLayoutConstraint!
   private static let font = UI.font(11)
   var commit: (String) -> Void = { _ in }
+  /// It got another height while someone writes.
+  var grew: (() -> Void)?
   override var isFlipped: Bool { true }
   init(_ s: String, blank b: String = "Add annotation") {
     old = s; blank = b; super.init(frame: NSRect(x: 0, y: 0, width: 236, height: 40)); wantsLayer = true; layer?.cornerRadius = UI.radius; layer?.borderWidth = 1; fill(UI.field); themed { v in v.layer?.borderColor = UI.line.cgColor; v.needsDisplay = true }
     tall = heightAnchor.constraint(equalToConstant: 40); tall.isActive = true; fit(); toolTip = "Click to write"; setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Annotation"); setAccessibilityValue(s) }
   required init?(coder: NSCoder) { nil }
   private var words: String { text?.string ?? old }
+  /// What it says now, also while it is being written.
+  var written: String { words }
   private func look(_ s: String, _ c: NSColor) -> NSAttributedString { NSAttributedString(string: s, attributes: [.font: Self.font, .foregroundColor: c]) }
   private func fit() {
     guard bounds.width > 30 else { return }; var h: CGFloat = 0
@@ -37,9 +41,9 @@ final class NoteField: NSView, NSTextViewDelegate {
   func edit() {
     if text == nil {
       let t = NSTextView(usingTextLayoutManager: false); t.string = old; t.font = Self.font; t.textColor = UI.ink; t.insertionPointColor = UI.ink; t.drawsBackground = false; t.isRichText = false; t.allowsUndo = true; t.delegate = self; t.isVerticallyResizable = false
-      t.textContainerInset = NSSize(width: 4, height: 6); t.textContainer?.widthTracksTextView = true; t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isContinuousSpellCheckingEnabled = false; t.isAutomaticSpellingCorrectionEnabled = false; t.isAutomaticTextReplacementEnabled = false; t.isAutomaticTextCompletionEnabled = false; t.setAccessibilityLabel("Annotation"); t.frame = bounds; t.autoresizingMask = [.width, .height]; text = t; addSubview(t); setAccessibilityElement(false); needsDisplay = true }
+      t.textContainerInset = NSSize(width: 4, height: 6); t.textContainer?.widthTracksTextView = true; t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isContinuousSpellCheckingEnabled = false; t.isAutomaticSpellingCorrectionEnabled = false; t.isAutomaticTextReplacementEnabled = false; t.isAutomaticTextCompletionEnabled = false; t.setAccessibilityLabel(accessibilityLabel() ?? "Annotation"); t.frame = bounds; t.autoresizingMask = [.width, .height]; text = t; addSubview(t); setAccessibilityElement(false); needsDisplay = true }
     window?.makeFirstResponder(text) }
-  func textDidChange(_ n: Notification) { fit(); needsDisplay = true }
+  func textDidChange(_ n: Notification) { let h = tall.constant; fit(); needsDisplay = true; if tall.constant != h { if let grew { grew() } else { (window as? SideWindow)?.grow() } } }
   func textDidBeginEditing(_ n: Notification) { edge(true) }
   func textDidEndEditing(_ n: Notification) { edge(false); let s = words; guard !over, s != old else { return }; over = true; DispatchQueue.main.async { self.commit(s) } }
   private func edge(_ on: Bool) { layer?.borderWidth = on ? 1.5 : 1; layer?.borderColor = effectiveAppearance.resolve(on ? UI.accent : UI.line).cgColor }
@@ -129,15 +133,9 @@ extension Extras {
     let many = g.isAuto ? "Auto" : "\(g.count)", side = g.shape == .columns ? ["left", "center", "", "right"] : ["top", "center", "", "bottom"]
     return g.fit == .stretch ? "\(many), gap \(n(g.gutter))" + (g.offset == 0 ? "" : ", margin \(n(g.offset))") : "\(many) × \(n(g.size)), \(side[g.fit.rawValue])" }
   private func gridGroup(_ n: Node, _ g: Engine) -> NSView {
-    let (l, style) = g.sync { let r = g.scene.grids(n); return (r.list, r.style.map(g.scene.title)) }
+    let l = g.sync { g.scene.grids(n).list }
     let plus = Button("", icon: "plus", .ghost, help: "Add layout guide") { [weak self] in self?.change(n, .add(LayoutGrid(.squares))) }
-    weak var held: Button?; let look = Button("", icon: "circle.grid.2x2", .ghost, help: "Styles") { [weak self] in
-      guard let self, let look = held, self.editor.engine === g else { return }; let shared = g.sync { g.scene.sharedGrids() }
-      MenuList.show(shared.isEmpty ? [.header("This file has no guide styles")] : shared.map { s in MenuEntry(s.name, checked: s.name == style) { self.change(n, .follow(s.id)) } }, from: look.bounds, in: look) }; held = look
-    let two = NSStackView(views: [look, plus]); two.spacing = 4; var rows = l.enumerated().map { gridRow(n, $0, $1) }
-    if let style { let t = NameTag(); t.source = ColourTag(id: 0, isStyle: true, name: style, worth: "Guide style") { [weak self] in self?.change(n, .detach) }; t.sample = { UI.symbol("grid", 12, UI.dim)?.paint(in: $0) }; t.open = { _ = look.accessibilityPerformPress() }
-      rows = [Group.row(t, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in guard let self else { return }; self.editor.act { g in (try g.scene.recorded { _ = try g.scene.change(grids: n, .detach); for i in l.indices.reversed() { _ = try g.scene.change(grids: n, .remove(i)) } }, nil) } })] }
-    return Group("Layout guide", rows, accessory: two) }
+    return Group("Layout guide", editor.stylePanel?.rows(.grid) ?? l.enumerated().map { gridRow(n, $0, $1) }, accessory: editor.styling(.grid, plus)) }
   private func gridRow(_ n: Node, _ i: Int, _ g: LayoutGrid) -> NSView {
     let c = NSColor(g.color), key = "guide \(i)"
     let head = SampleRow(Self.names[g.shape.rawValue], g.shape == .squares ? Self.words(g) + " px" : g.isAuto ? "Auto" : "\(g.count)", open: false, dim: !g.shown, folds: false, sample: { r in
@@ -150,20 +148,23 @@ extension Extras {
     let row = PanelRow(views: [head, Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: g.shown ? "Hide" : "Show") { [weak self] in var w = g; w.shown.toggle(); self?.change(n, .set(i, w)) }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change(n, .remove(i)) }])
     head.setContentHuggingPriority(.init(1), for: .horizontal); for b in row.arrangedSubviews.dropFirst() { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; row.distribution = .fill; row.spacing = 4; return row.seat(.guide, i, editor) }
   /// The settings of one guide, for the window beside the panel.
-  private func gridSettings(_ n: Node, _ i: Int, _ g: LayoutGrid) -> [NSView] {
-    let c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); change(n, .set(i, w)) }
+  private func gridSettings(_ n: Node, _ i: Int, _ g: LayoutGrid) -> [NSView] { Self.gridRows(g) { [weak self] in self?.change(n, .set(i, $0)) } }
+  /// The same for a guide wherever it is kept. `beside` stands behind the type.
+  static func gridRows(_ g: LayoutGrid, beside: [NSView] = [], _ send: @escaping (LayoutGrid) -> Void) -> [NSView] {
+    let c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); send(w) }
     func row(_ t: String, _ v: NSView) -> Setting { Setting(t, v, wide: v is ColorField ? 144 : 128) }
     func number(_ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ f: @escaping (inout LayoutGrid, CGFloat) -> Void) -> Field {
       let x = Field("", range: range, help: help); x.value = Field.text(Double(v)); x.commit = { s in if let v = Double(s) { set { f(&$0, CGFloat(v)) } } }; x.scrubbed = { v in set { f(&$0, CGFloat(v)) } }; return x }
     let shape = Dropdown(help: "Guide type"); shape.items = Self.names; shape.index = g.shape.rawValue; shape.pick = { k in set { let was = $0.shape; $0.shape = LayoutGrid.Shape(rawValue: k)!; if k == 0 { $0.fit = .start } else if was == .squares { $0.fit = .stretch }; if k > 0, $0.isAuto { $0.count = 5 } } }
+    let first: NSView = beside.isEmpty ? row("Type", shape) : { let s = NSStackView(views: [shape] + beside); shape.setContentHuggingPriority(.init(1), for: .horizontal); s.distribution = .fill; s.spacing = 4; return s }()
     let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(g.color[3] * 100)); f.alpha.toolTip = "Opacity"
     f.pick = { x in set { $0.color = Array(x.parts.prefix(3)) + [g.color[3]] } }; f.commit = { x in set { $0.color = x.parts } }; f.preview = { _ in }; f.alpha.commit = { s in if let v = Double(s) { set { $0.color[3] = CGFloat(v) / 100 } } }
-    if g.shape == .squares { return [row("Type", shape), row("Size", number(g.size, 1...10_000, "Size of a square") { $0.size = $1 }), row("Color", f)] }
+    if g.shape == .squares { return [first, row("Size", number(g.size, 1...10_000, "Size of a square") { $0.size = $1 }), row("Color", f)] }
     let across = g.shape == .columns, count = number(CGFloat(g.count), 1...1000, "How many") { $0.count = Int($1) }; if g.isAuto { count.value = ""; count.placeholder = "Auto" }
     let fit = Dropdown(help: across ? "Where the columns are" : "Where the rows are"), order: [LayoutGrid.Fit] = [.stretch, .start, .center, .end]; fit.items = across ? ["Stretch", "Left", "Center", "Right"] : ["Stretch", "Top", "Center", "Bottom"]; fit.index = order.firstIndex(of: g.fit) ?? 0; fit.pick = { k in set { $0.fit = order[k] } }
     let gap = row("Gutter", number(g.gutter, 0...10_000, across ? "Space between columns" : "Space between rows") { $0.gutter = $1 }), size = row(across ? "Width" : "Height", number(g.size, 1...10_000, across ? "Width of a column" : "Height of a row") { $0.size = $1 })
     let edge = row(g.fit == .stretch ? "Margin" : "Offset", number(g.offset, -10_000...10_000, g.fit == .stretch ? "Space at both ends" : "Distance from the side") { $0.offset = $1 })
-    return [row("Type", shape), row("Count", count), row("Color", f), row("Position", fit)] + (g.fit == .stretch ? [edge, gap] : g.fit == .center ? [size, gap] : [size, edge, gap]) }
+    return [first, row("Count", count), row("Color", f), row("Position", fit)] + (g.fit == .stretch ? [edge, gap] : g.fit == .center ? [size, gap] : [size, edge, gap]) }
 }
 
 /// A name with its colour.

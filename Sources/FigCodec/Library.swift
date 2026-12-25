@@ -5,7 +5,8 @@ import CoreGraphics
 public struct Library: Sendable {
   public struct Component: Sendable { public let node: Int, name: String, page: Int, place: String, variants: Int, picture: Int }
   public enum Value: Sendable { case color([CGFloat], CGFloat), gradient([[CGFloat]]), text(family: String, style: String, size: CGFloat, line: String), effect(String), number(Double), string(String), bool(Bool), image }
-  public struct Style: Sendable { public let name: String, value: Value }
+  /// `id` is only there for shared styles.
+  public struct Style: Sendable { public let name: String, value: Value; public var id: GUID = 0 }
   public struct Variables: Sendable { public let name: String, mode: String, modes: Int; public var items: [Style] }
   public var components: [Component] = [], colors: [Style] = [], texts: [Style] = [], effects: [Style] = [], grids: [Style] = [], variables: [Variables] = []
   public init() {}
@@ -47,14 +48,14 @@ extension Scene {
       if let t = tall { line = t.1 == 1 ? num(t.0) : t.1 == 2 ? (t.0 == 100 ? "" : num(t.0) + "%") : t.1 == 0 ? num(t.0 * 100) + "%" : "" }
       switch kind {
       case 1: guard let f = p.fills?.last(where: \.visible) ?? p.fills?.last else { continue }
-        out.colors.append(.init(name: name, value: f.type == 0 ? .color(f.color, f.opacity) : f.type == 5 ? .image : .gradient(f.stops.map(\.0))))
-      case 3: out.texts.append(.init(name: name, value: .text(family: p.font?[0] ?? "", style: p.font?[1] ?? "", size: p.fontSize ?? 12, line: line)))
+        out.colors.append(.init(name: name, value: f.type == 0 ? .color(f.color, f.opacity) : f.type == 5 ? .image : .gradient(f.stops.map(\.0)), id: all[i].guid))
+      case 3: out.texts.append(.init(name: name, value: .text(family: p.font?[0] ?? "", style: p.font?[1] ?? "", size: p.fontSize ?? 12, line: line), id: all[i].guid))
       case 4: let e = p.effects ?? [], names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
-        out.effects.append(.init(name: name, value: .effect(e.map { x in (names[x.type] ?? "Effect") + " " + (x.type < 2 ? "\(num(x.offset.x)) \(num(x.offset.y)) \(num(x.radius))" : num(x.radius)) }.joined(separator: ", "))))
+        out.effects.append(.init(name: name, value: .effect(e.map { x in (names[x.type] ?? "Effect") + " " + (x.type < 2 ? "\(num(x.offset.x)) \(num(x.offset.y)) \(num(x.radius))" : num(x.radius)) }.joined(separator: ", ")), id: all[i].guid))
       default: break }
     }
     out.grids = sharedGrids().filter { seen.insert("5|\($0.name)").inserted }.map { g in
-      let l = byGUID[g.id].map { gridsOf($0) } ?? []; return .init(name: g.name, value: .string(l.map { x in x.shape == .squares ? "Squares \(num(x.size))" : (x.shape == .columns ? "Columns" : "Rows") + (x.isAuto ? "" : " \(x.count)") }.joined(separator: ", "))) }
+      let l = byGUID[g.id].map { gridsOf($0) } ?? []; return .init(name: g.name, value: .string(l.map { x in x.shape == .squares ? "Squares \(num(x.size))" : (x.shape == .columns ? "Columns" : "Rows") + (x.isAuto ? "" : " \(x.count)") }.joined(separator: ", ")), id: g.id) }
     func byName(_ a: Library.Style, _ b: Library.Style) -> Bool { a.name.localizedStandardCompare(b.name) == .orderedAscending }
     out.colors.sort(by: byName); out.texts.sort(by: byName); out.effects.sort(by: byName)
     out.colors = inOrder(out.colors, .fill); out.texts = inOrder(out.texts, .text); out.effects = inOrder(out.effects, .effect)

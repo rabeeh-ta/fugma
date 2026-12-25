@@ -146,11 +146,13 @@ extension Scene {
   /// The grids of a frame, and the shared grid they come from if there is one. Layers in copies show what the copy makes of them.
   public func grids(_ n: Node) -> (list: [LayoutGrid], style: Int?) {
     guard let f = try? shown(n, ["layoutGrids", "styleIdForGrid"]) else { return ([], nil) }; return resolved(f) }
+  /// The style the guides come from. Not one that was deleted: its frames keep what they have.
+  private func source(_ f: [String: Any]) -> Int? { link(f["styleIdForGrid"]).flatMap { i in let d = try? fields(i, ["isSoftDeleted", "isSoftDeletedStyle"]); return d?.values.contains { $0 as? Bool == true } == true ? nil : i } }
   private func resolved(_ f: [String: Any]) -> (list: [LayoutGrid], style: Int?) {
-    if let s = link(f["styleIdForGrid"]) { let l = gridList((try? fields(s, ["layoutGrids"])) ?? [:]); return (l.isEmpty ? gridList(f) : l, s) }
+    if let s = source(f) { let l = gridList((try? fields(s, ["layoutGrids"])) ?? [:]); return (l.isEmpty ? gridList(f) : l, s) }
     return (gridList(f), nil) }
   /// Grids shared by the whole file.
-  public func sharedGrids() -> [(id: GUID, name: String)] { styleRecords().filter { (try? fields($0, ["styleType"]))?["styleType"] as? String == "GRID" }.map { (guid(of: $0), title($0)) } }
+  public func sharedGrids() -> [(id: GUID, name: String)] { sharedStyles(.grid).map { ($0.id, $0.name) } }
   public func notes(_ i: Int) -> [LayerNote] {
     ((try? fields(i, ["annotations"]))?["annotations"] as? [[String: Any]] ?? []).map { v in
       let a = v["label"] as? String ?? "", b = v["labelV2"] as? String ?? ""
@@ -302,30 +304,37 @@ extension Scene {
     put("color", was?.color == g.color, g.color.reduce(into: Data()) { $0.append(encoded($1)) })
     return try rewrite("LayoutGrid", old ?? Data([0]), ch)
   }
-  private func plainMessage(_ type: String, _ d: Data) throws -> [String: Any] {
+  func plainMessage(_ type: String, _ d: Data) throws -> [String: Any] {
     guard let def = doc.schema.index[type] else { throw FigError.badSchema(type) }; var out: [String: Any] = [:]
     try read(d) { r in while true { let id = try r.varuint(); if id == 0 { return }; let f = try doc.schema.field(def, id); out[f.name] = try value(f, &r) } }
     return out }
 
+  /// A change to a list of guides, of a frame or of a style.
+  func turn(_ l: inout [Data], _ c: GridChange) throws {
+    switch c {
+    case .add(let g): l.append(try written(g, over: nil))
+    case .set(let i, let g): try at(i, l); l[i] = try written(g, over: l[i])
+    case .remove(let i): try at(i, l); l.remove(at: i)
+    case .insert(let i, let d): l.insert(contentsOf: d, at: min(max(i, 0), l.count))
+    case .move(let k, let to): l.shift(k, to: to)
+    case .detach, .follow: break } }
   /// Why the grids of a layer can't be changed, or nil.
   public func gridRefusal(_ n: Node) -> String? {
     if n.insideInstance || n.p.type == "INSTANCE" { return "This is an instance. Change the guides on the component itself" }
     return ["FRAME", "SYMBOL"].contains(n.p.type ?? "") && !n.isGroup ? nil : "Only frames can have a layout guide" }
-  public func change(grids n: Node, _ c: GridChange) throws -> Step {
+  public func change(grids n: Node, _ c: GridChange) throws -> Step { try step { s in try regrid(n, c, s) } }
+  /// The same as part of a step.
+  func regrid(_ n: Node, _ c: GridChange, _ s: Step) throws {
     if let r = gridRefusal(n) { throw Refusal(message: r) }
-    return try step { s in
-      let was = try own(n.index), f = try fields(n.index, ["layoutGrids", "styleIdForGrid"]), style = link(f["styleIdForGrid"]); var l = try items("LayoutGrid", was["layoutGrids"]), ch: [String: Data?] = [:]
+    do {
+      let was = try own(n.index), f = try fields(n.index, ["layoutGrids", "styleIdForGrid"]), style = source(f); var l = try items("LayoutGrid", was["layoutGrids"]), ch: [String: Data?] = [:]
       // Changing a shared grid on one frame gives that frame its own.
       func free() throws { if let i = style { let o = try items("LayoutGrid", own(i)["layoutGrids"]); if !o.isEmpty { l = o } }; if was["styleIdForGrid"] != nil { ch["styleIdForGrid"] = .some(nil) }; if was["inheritGridStyleID"] != nil { ch["inheritGridStyleID"] = .some(nil) } }
       switch c {
-      case .add(let g): try free(); l.append(try written(g, over: nil))
-      case .set(let i, let g): try free(); try at(i, l); let d = try written(g, over: l[i]); if d == l[i], style == nil { return }; l[i] = d
-      case .remove(let i): try free(); try at(i, l); l.remove(at: i)
-      case .detach: try free()
-      case .insert(let i, let d): try free(); l.insert(contentsOf: d, at: min(max(i, 0), l.count))
-      case .move(let k, let to): try free(); l.shift(k, to: to)
+      case .set: try free(); let old = l; try turn(&l, c); if l == old, style == nil { return }
+      case .add, .remove, .detach, .insert, .move: try free(); try turn(&l, c)
       case .follow(let g): guard let i = position(g), kind(i) != "CANVAS" else { throw Refusal(message: "That guide style isn't there any more") }
-        l = try items("LayoutGrid", own(i)["layoutGrids"]); ch["styleIdForGrid"] = try rewrite("StyleId", Data([0]), ["guid": encoded(guid: g)]) }
+        l = try items("LayoutGrid", own(i)["layoutGrids"]); if let st = self.style(at: i) { ch["styleIdForGrid"] = try link(st) as Data } else { ch["styleIdForGrid"] = try rewrite("StyleId", Data([0]), ["guid": encoded(guid: g)]) }; if was["inheritGridStyleID"] != nil { ch["inheritGridStyleID"] = .some(nil) } }
       ch["layoutGrids"] = .some(l.isEmpty ? nil : encoded(list: l)); note(n, s); try patch(n.index, ch) }
   }
   public func guideCount(_ i: Int) throws -> Int { try items("Guide", own(i)["guides"]).count }

@@ -52,6 +52,7 @@ extension Editor {
   }
   /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
   func remember(_ s: Step, _ name: String? = nil) {
+    styleStep(s)
     undo.registerUndo(withTarget: self) { me in
       guard let g = me.engine else { return }
       if s.isLoose { if let back = me.replay(s) { me.remember(back, name) }; return }

@@ -160,6 +160,8 @@ final class PaintPicker: NSView {
   func take(_ v: any Pickable) {
     let was = spot.node; from = v; spot = v.spot; enter(); asked = false; if was !== spot.node { ground = nil }
     if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; if !entries.isEmpty { offer() }; picker.sync(colour); weigh(); sized() }
+  /// What a new color style is for. The words stay while the page for a variable takes the place.
+  private var note: NoteField?, reason = ""
   func back() { guard mode == .custom else { return }; let at = focus(); build(); refocus(at); picker.sync(colour); weigh(); sized() }
   /// The selected layer has a paint of this kind, so its row is only late.
   var awaits: Bool { guard let e = editor, let n = e.canvas.selected, let l = spot.paint?.list else { return false }; return !e.paints(n, l).isEmpty }
@@ -182,7 +184,7 @@ final class PaintPicker: NSView {
     if mode != .make, hasLibrary { put(Button("", icon: "plus", .ghost, help: "Create style or variable") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 60, 24) }
     put(Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.window?.close() }, Self.wide - 32, 24)
     if mode != .custom || !isGradient { unmix() }
-    if picker.superview === body, mode != .custom || isGradient { picker.removeFromSuperview() }; body.subviews.filter { $0 !== picker }.forEach { $0.removeFromSuperview() }; rows = nil; strip = nil; places = []; line = nil; library = nil; name = nil
+    if picker.superview === body, mode != .custom || isGradient { picker.removeFromSuperview() }; body.subviews.filter { $0 !== picker }.forEach { $0.removeFromSuperview() }; rows = nil; strip = nil; places = []; line = nil; library = nil; name = nil; note = nil; if mode != .make { reason = "" }
     var y: CGFloat = 0
     switch mode {
     case .library: let l = LibraryTab(editor!, now: follows, spot) { [weak self] in self?.use($0) }; library = l; offer(true); l.frame = NSRect(x: 0, y: 0, width: Self.wide - 2, height: 430); body.addSubview(l); y = 430
@@ -320,18 +322,20 @@ final class PaintPicker: NSView {
   private func use(_ x: LibraryEntry) { if let s = x.style { spot.wear?(s) } else if isGradient, let at = spot.paint?.at { apply(.followStop(at, editor?.work.stop ?? 0, x.id)) } else if let p = paint, p.type != 0, let n = spot.node, let l = spot.paint { editor?.apply(n, [.paint(l.list, .kind(l.at, 0)), .paint(l.list, .follow(l.at, x.id))]) } else { spot.follow?(x.id) } }
   private func maker() -> CGFloat {
     let both = spot.wear != nil && spot.follow != nil && (paint == nil || paint!.type == 0 || isGradient); var l: [NSView] = []; if !both { makes = spot.wear == nil ? 1 : 0 }
-    if both { let t = Segmented([.init("Style"), .init("Variable")], index: makes, help: "What to make"); t.pick = { [weak self] i in guard let self, let old = name?.stringValue else { return }; makes = i; build(); name?.stringValue = old; sized() }; l.append(t) }
+    if both { let t = Segmented([.init("Style"), .init("Variable")], index: makes, help: "What to make"); t.pick = { [weak self] i in guard let self, let old = name?.stringValue else { return }; reason = note?.written ?? reason; makes = i; build(); name?.stringValue = old; sized() }; l.append(t) }
     let f = Field("", numeric: false, help: "Name, or Folder / Name"); f.placeholder = "Folder / Name"; name = f.subviews.compactMap { $0 as? NSTextField }.first(where: \.isEditable); l.append(Setting("Name", f, wide: 144))
+    if makes == 0 { let n = NoteField(reason, blank: "What’s it for?"); n.setAccessibilityLabel("What this style is for"); note = n; l.append(Setting("Description", n, wide: 144)) }
     let c = colour, p = paint, whole = makes == 0, source = NameTag(); source.isEnabled = false; source.alphaValue = 1; source.source = ColourTag(id: 0, name: whole && isGradient ? "Gradient" : whole && p?.type == 5 ? "Image" : whole && p?.type == 8 ? "Pattern" : ColourCode.text(c.parts, c.alphaComponent, .hex))
     source.toolTip = "Its value"; source.sample = { r in if whole, let p, p.isGradient { Editor.paintSample(p, r) } else { let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.split(c, o, r); UI.lineHover.setStroke(); o.stroke() } }; l.append(Setting(whole ? "Color" : "Value", source, wide: 144))
     let go = Button(whole ? "Create style" : "Create variable", .primary) { [weak self] in self?.create() }, gap = NSView(); l.append(Self.bar([gap, go], wide: gap, 8))
     if whole, let e = editor, let at = spot.paint, e.paints(spot.node!, at.list).count > 1 { let t = NSTextField(wrappingLabelWithString: "The style takes all \(e.paints(spot.node!, at.list).count) \(at.list == .fills ? "fills" : "strokes") of this layer."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 208; l.insert(t, at: l.count - 1) }
     let s = Self.column(l, 8); body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 15), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: 208)])
+    note?.grew = { [weak self, weak s] in guard let self, let s else { return }; let y = s.fittingSize.height + 28; body.frame.size.height = y; wanted.height = Self.head + y + 1; sized() }
     DispatchQueue.main.async { [weak self] in if let n = self?.name { self?.window?.makeFirstResponder(n) } }
     return s.fittingSize.height + 28 }
   private func create() {
     let t = (name?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { NSSound.beep(); if let n = name { window?.makeFirstResponder(n) }; return }; guard let e = editor else { return }
-    if makes == 0, let n = spot.node, let p = spot.paint { mode = .custom; let rest = e.picked.filter { $0 !== n }, slot: StyleSlot = p.list == .fills ? .fill : .stroke; e.styled { g in (try g.scene.recorded { let (_, new) = try g.scene.newStyle(t, from: n, slot); if !rest.isEmpty { _ = try g.scene.wear(rest, slot, new) } }, nil) }; StyleDesk.of(e)?.read {} }
+    if makes == 0, let n = spot.node, let p = spot.paint { let words = note?.written ?? ""; mode = .custom; let rest = e.picked.filter { $0 !== n }, slot: StyleSlot = p.list == .fills ? .fill : .stroke; e.styled { g in var d = try g.scene.draft(slot, from: n); d.name = t; d.note = words; return (try g.scene.newStyle(d, for: [n] + rest, slot).0, nil) }; StyleDesk.of(e)?.read {} }
     else { let c = colour.parts, l = e.picked, at = spot.paint, k = e.work.stop, grad = isGradient, follow = spot.follow; mode = .custom
       if let at { e.makeVariable(t, c) { g in l.map { ($0, [.paint(at.list, grad ? .followStop(at.at, k, g) : .follow(at.at, g))]) } } } else { e.makeVariable(t, c, { _ in [] }) { follow?($0) } } } }
 }

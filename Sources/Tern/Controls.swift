@@ -284,6 +284,8 @@ final class Field: Control, NSTextFieldDelegate {
   var typed: ((String) -> Void)?
   /// The label was pressed without a drag.
   var tapped: (() -> Void)?
+  /// Return does this instead of leaving the field.
+  var entered: (() -> Void)?
   /// Changes each of several different numbers in the same way.
   var each: ((@escaping (Double) -> Double) -> Void)?
   var placeholder = "" { didSet { hint() } }
@@ -455,6 +457,7 @@ final class Field: Control, NSTextFieldDelegate {
   private func leave() { let w = window; w?.makeFirstResponder(nil); if let c = Self.returnFocus, c.window === w { w?.makeFirstResponder(c) } }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
     if s == #selector(cancelOperation(_:)) { begin(); cancelled = true; let w = window as? SideWindow; leave(); w?.light(); return true }
+    if s == #selector(insertNewline(_:)), let go = entered { go(); return true }
     if s == #selector(insertNewline(_:)) { begin(); leave(); return true }
     if s == #selector(insertTab(_:)) || s == #selector(insertBacktab(_:)) { window?.leave(input, s == #selector(insertTab(_:)) ? 1 : -1); return true }
     if s == #selector(insertTabIgnoringFieldEditor(_:)) { window?.walk(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }

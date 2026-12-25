@@ -2,25 +2,25 @@ import Foundation
 import CoreGraphics
 
 /// What a shared style holds.
-public enum StyleKind: Int, Sendable { case fill = 1, text = 3, effect = 4 }
+public enum StyleKind: Int, Sendable { case fill = 1, text = 3, effect = 4, grid = 6 }
 /// The places on a layer where a shared style can go.
-public enum StyleSlot: Int, CaseIterable, Sendable { case text, fill, stroke, effect
-  public var kind: StyleKind { self == .text ? .text : self == .effect ? .effect : .fill }
-  var link: String { ["styleIdForText", "styleIdForFill", "styleIdForStrokeFill", "styleIdForEffect"][rawValue] }
-  var values: String { ["", "fillPaints", "strokePaints", "effects"][rawValue] } }
+public enum StyleSlot: Int, CaseIterable, Sendable { case text, fill, stroke, effect, grid
+  public var kind: StyleKind { self == .text ? .text : self == .effect ? .effect : self == .grid ? .grid : .fill }
+  var link: String { ["styleIdForText", "styleIdForFill", "styleIdForStrokeFill", "styleIdForEffect", "styleIdForGrid"][rawValue] }
+  var values: String { ["", "fillPaints", "strokePaints", "effects", "layoutGrids"][rawValue] } }
 /// A style kept with the file and used by any number of layers. It is a record of its own on a page that files keep out of sight.
 public struct SharedStyle {
   public let node: Int, id: GUID, kind: StyleKind, name: String, note: String
   /// A style that came along from another file has a key. It can be used here, but only changed there.
   let key: String?, version: String, order: String
   public var isOwn: Bool { key == nil }
-  public var paints: [Paint] = [], effects: [Effect] = [], text = TextStyle()
+  public var paints: [Paint] = [], effects: [Effect] = [], text = TextStyle(), grids: [LayoutGrid] = []
   /// "Folder/Sub/Name" is shown as a name in a folder.
   public var title: String { name.split(separator: "/").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? name }
   public var folder: String { name.split(separator: "/").dropLast().map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " / ") }
 }
 public enum StyleUse { case none, one(SharedStyle), lost }
-public enum StyleChange { case name(String), note(String), paint(PaintChange), text(TextChange), effect(EffectChange)
+public enum StyleChange { case name(String), note(String), paint(PaintChange), text(TextChange), effect(EffectChange), grid(GridChange)
   /// Takes over what a layer has now.
   case like(Node, StyleSlot) }
 
@@ -41,7 +41,7 @@ extension Scene {
   /// Reads which records are styles. Only looks at what lies on the pages out of sight.
   func findStyles() -> [Int] {
     if let f = styles.first { return f }
-    let c = doc.columns, n = doc.nodes.count, can = Set(typeNames.filter { ["TEXT", "ROUNDED_RECTANGLE", "RECTANGLE"].contains($0.value) }.map { Int32(truncatingIfNeeded: $0.key) }), canvas = typeNames.first { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) }
+    let c = doc.columns, n = doc.nodes.count, can = Set(typeNames.filter { ["TEXT", "ROUNDED_RECTANGLE", "RECTANGLE", "FRAME"].contains($0.value) }.map { Int32(truncatingIfNeeded: $0.key) }), canvas = typeNames.first { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) }
     let seen = Set(pages), away = Set((0..<n).lazy.filter { c.type[$0] == canvas && !seen.contains($0) }.map { c.guid[$0] }); var out: [Int] = []
     for i in 0..<n where can.contains(c.type[i]) && away.contains(c.parent[i]) {
       var kind = 0, key = ""; try? doc.visit(i) { f, r in if f.name == "styleType" { kind = try r.varuint() } else if f.name == "key" { key = try r.string() } }
@@ -55,13 +55,13 @@ extension Scene {
   func style(at i: Int) -> SharedStyle? {
     guard doc.edits[i]?.isEmpty != true, let f = try? own(i), let t = f["styleType"].flatMap({ try? read($0) { try $0.varuint() } }), let k = StyleKind(rawValue: t), f["isSoftDeleted"] != Data([1]), f["isSoftDeletedStyle"] != Data([1]), let p = try? load(i) else { return nil }
     let key = text(f["key"]); var s = SharedStyle(node: i, id: guid(of: i), kind: k, name: p.name ?? "", note: text(f["styleDescription"] ?? f["description"]), key: key.isEmpty ? nil : key, version: text(f["version"]), order: text(f["sortPosition"]))
-    switch k { case .fill: s.paints = p.fills ?? []; case .effect: s.effects = p.effects ?? []
+    switch k { case .fill: s.paints = p.fills ?? []; case .effect: s.effects = p.effects ?? []; case .grid: s.grids = gridsOf(i)
     case .text: let own = f.filter { Self.textFields.contains($0.key) }; try? apply(own, to: &s.text) }
     return s
   }
   /// All styles of a kind: those of this file first, in their own order.
   public func sharedStyles(_ k: StyleKind) -> [SharedStyle] {
-    let new = heads.count > doc.nodes.count ? (doc.nodes.count..<heads.count).filter { doc.edits[$0]?.isEmpty == false && ["TEXT", "ROUNDED_RECTANGLE"].contains(kind($0)) && byGUID[heads[$0].parent].map { [self] p in kind(p) == "CANVAS" && !pages.contains(p) } == true } : []
+    let new = heads.count > doc.nodes.count ? (doc.nodes.count..<heads.count).filter { doc.edits[$0]?.isEmpty == false && ["TEXT", "ROUNDED_RECTANGLE", "FRAME"].contains(kind($0)) && byGUID[heads[$0].parent].map { [self] p in kind(p) == "CANVAS" && !pages.contains(p) } == true } : []
     return (findStyles() + new).compactMap(style).filter { $0.kind == k }.sorted { a, b in
       a.isOwn != b.isOwn ? a.isOwn : a.isOwn && a.order != b.order ? a.order.utf8.lexicographicallyPrecedes(b.order.utf8) : a.name.localizedStandardCompare(b.name) == .orderedAscending } }
   /// The record a link to a style points at.
@@ -89,7 +89,7 @@ extension Scene {
   /// Which places on a layer can have a style, or nil if its style can't be changed.
   public func slots(_ n: Node) -> [StyleSlot] {
     guard !["CANVAS", "SECTION"].contains(n.p.type ?? "") else { return [] }
-    return n.p.type == "TEXT" ? [.text, .fill, .stroke, .effect] : n.p.type == "LINE" ? [.stroke, .effect] : [.fill, .stroke, .effect] }
+    return n.p.type == "TEXT" ? [.text, .fill, .stroke, .effect] : n.p.type == "LINE" ? [.stroke, .effect] : gridRefusal(n) == nil ? [.fill, .stroke, .effect, .grid] : [.fill, .stroke, .effect] }
 
   // MARK: Using and leaving a style
   /// Fields of a text style with nothing left out, so that what a layer had before does not show through.
@@ -150,7 +150,8 @@ extension Scene {
     var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
   func wear(_ n: Node, _ slot: StyleSlot, _ st: SharedStyle, _ s: Step) throws {
     guard slot.kind == st.kind else { throw Refusal(message: "That style is for something else") }
-    guard slot == .text else { try steadySize(n, slot); return try place(n, [slot.link: link(st), slot.values: own(st.node)[st.kind == .effect ? "effects" : "fillPaints"] ?? Data([0])], s) }
+    if slot == .grid { return try regrid(n, .follow(st.id), s) }
+    guard slot == .text else { try steadySize(n, slot); return try place(n, [slot.link: link(st), slot.values: own(st.node)[st.kind.field] ?? Data([0])], s) }
     guard n.p.type == "TEXT" else { throw Refusal(message: "Text styles work on text") }
     var m = try textModel(n); try wear(&m, nil, st); try fit(n, m, s)
   }
@@ -164,39 +165,36 @@ extension Scene {
   public func wear(_ l: [Node], _ slot: StyleSlot, _ st: SharedStyle) throws -> Step { try step { s in for n in l { try wear(n, slot, st, s) } } }
   /// Layers stop following their style and keep how they look.
   public func leave(_ l: [Node], _ slot: StyleSlot) throws -> Step {
-    try step { s in for n in l {
+    try step { s in for n in l { if slot == .grid { try regrid(n, .detach, s); continue }
       let f = try merged(n); guard case .some = f[slot.link] else { continue }; let st = styleRecord(f[slot.link])
       let none: Data? = try n.insideInstance ? nobody() : nil
       if slot == .text { var m = try textModel(n); if m.sharesStyle { try leave(&m); try fit(n, m, s) } else { try place(n, [slot.link: none], s) }; continue }
-      let field = slot.kind == .effect ? "effects" : "fillPaints", kept: Data? = try st.flatMap { try own($0)[field] }
+      let field = slot.kind.field, kept: Data? = try st.flatMap { try own($0)[field] }
       try place(n, [slot.link: none, slot.values: kept ?? f[slot.values] ?? Data([0])], s) } } }
   func nobody() throws -> Data { try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) }
 
   // MARK: Making, changing and deleting styles
   /// Makes a style from what a layer has, and gives it to that layer.
-  public func newStyle(_ name: String, from n: Node, _ slot: StyleSlot) throws -> (Step, SharedStyle) {
-    var made = 0; if slot != .text, try items(slot.kind == .effect ? "Effect" : "Paint", merged(n)[slot.values]).isEmpty { throw Refusal(message: slot == .effect ? "This layer has no effects to make a style from" : "This layer has no \(slot == .fill ? "fill" : "stroke") to make a style from") }
-    let s = try step { s in
-      let home = try attic(s), id = fresh(), key = newOrders(inRecord: home, 1)[0], last = sharedStyles(slot.kind).filter(\.isOwn).map(\.order).max { $0.utf8.lexicographicallyPrecedes($1.utf8) } ?? ""
-      let type = slot == .text ? "TEXT" : "ROUNDED_RECTANGLE", one = Data([1]), mark = "\(id >> 32):\(id & 0xffffffff)"
-      var f: [String: Data?] = ["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(home, key), "type": encoded(try typeID(type)), "name": words(name), "isPublishable": one, "styleType": encoded(slot.kind.rawValue), "version": words(mark), "userFacingVersion": words(mark),
-        "sortPosition": words(Self.between(last, nil)), "visible": one, "opacity": encoded(1.0 as CGFloat), "size": encoded(100.0 as CGFloat, 100.0 as CGFloat), "transform": matrix(.identity), "strokeWeight": encoded(slot == .text ? 0.0 as CGFloat : 1.0 as CGFloat),
+  public func newStyle(_ name: String, from n: Node, _ slot: StyleSlot) throws -> (Step, SharedStyle) { var d = try draft(slot, from: n); d.name = name; return try newStyle(d, for: [n], slot) }
+  /// The record of a new style, at the end of those of its kind. `f` is what it holds.
+  func record(style k: StyleKind, _ name: String, _ note: String, _ v: [String: Data?], _ s: Step) throws -> Int {
+      let home = try attic(s), id = fresh(), key = newOrders(inRecord: home, 1)[0], last = sharedStyles(k).filter(\.isOwn).map(\.order).max { $0.utf8.lexicographicallyPrecedes($1.utf8) } ?? ""
+      let type = k == .text ? "TEXT" : k == .grid ? "FRAME" : "ROUNDED_RECTANGLE", one = Data([1]), mark = "\(id >> 32):\(id & 0xffffffff)"
+      var f: [String: Data?] = ["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(home, key), "type": encoded(try typeID(type)), "name": words(name), "isPublishable": one, "styleType": encoded(k.rawValue), "version": words(mark), "userFacingVersion": words(mark),
+        "sortPosition": words(Self.between(last, nil)), "visible": one, "opacity": encoded(1.0 as CGFloat), "size": encoded(100.0 as CGFloat, 100.0 as CGFloat), "transform": matrix(.identity), "strokeWeight": encoded(k == .text ? 0.0 as CGFloat : 1.0 as CGFloat),
         "strokeAlign": encoded(code("StrokeAlign", "INSIDE")), "strokeJoin": encoded(code("StrokeJoin", "MITER"))]
+      if !note.isEmpty { f[knows("styleDescription") ? "styleDescription" : "description"] = words(note) }; if k == .grid { f["frameMaskDisabled"] = Data([0]) }
       func solid(_ v: CGFloat) throws -> Data { try encoded(list: [rewrite("Paint", Data([0]), ["type": Data([0]), "color": encoded(v, v, v, 1.0 as CGFloat), "opacity": encoded(1.0 as CGFloat), "visible": one, "blendMode": one])]) }
-      if slot == .text { f.merge(try sample(of: n)) { $1 }; f["fillPaints"] = try solid(0) }
-      else {
-        let v = try merged(n); let grey = try solid(0.77); f["fillPaints"] = slot == .effect ? grey : v[slot.values] ?? Data([0]); if slot == .effect { f["effects"] = v["effects"] ?? Data([0]) }
+      if k != .fill { f["fillPaints"] = try solid(k == .text ? 0 : k == .grid ? 1 : 0.77) }; f.merge(v) { $1 }
+      if k != .text {
         let box = addBlob(Self.record(CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 100), transform: nil), 1), s); f["fillGeometry"] = encoded(list: [try rewrite("Path", Data([0]), ["windingRule": Data([0]), "commandsBlob": encoded(box), "styleID": encoded(0)])]) }
-      made = insert(try rewrite("NodeChange", Data([0]), f.filter { knows($0.key) }), Head(guid: id, parent: home, order: key, type: try typeID(type), name: name), s); listRecords([made])
-      guard let st = style(at: made) else { throw Refusal(message: "The style couldn't be made") }
-      if slot == .text { var m = try textModel(n); try wear(&m, nil, st); try fit(n, m, s) } else { try place(n, [slot.link: link(st)], s) }
-    }
-    return (s, style(at: made)!)
-  }
+      let made = insert(try rewrite("NodeChange", Data([0]), f.filter { knows($0.key) }), Head(guid: id, parent: home, order: key, type: try typeID(type), name: name), s); listRecords([made]); return made }
   private func code(_ type: String, _ name: String) -> Int { doc.schema.index[type].flatMap { doc.schema.defs[$0].fields.first { $0.name == name }?.id } ?? 0 }
   /// The fields of a text style: how the layer's text is set, on two letters of its own.
-  private func sample(of n: Node) throws -> [String: Data?] {
-    let v = try merged(n), set = try settled(v); var m = TextModel(); try apply(set, to: &m.base); m.autoSize = 1; m.replace(0..<0, with: "Ag", style: 0)
+  func sample(of n: Node) throws -> [String: Data?] { let v = try merged(n); return try sample(settled(v), v) }
+  /// The same for these values. `v` has what else a text says about how it is laid out.
+  func sample(_ set: [String: Data], _ v: [String: Data]) throws -> [String: Data?] {
+    var m = TextModel(); try apply(set, to: &m.base); m.autoSize = 1; m.replace(0..<0, with: "Ag", style: 0)
     var f: [String: Data?] = set.filter { !["textDecoration", "textCase"].contains($0.key) || $0.value != Data([0]) }.mapValues { .some($0) }; f["textTracking"] = v["textTracking"]; f["autoRename"] = Data([0]); f["textAutoResize"] = encoded(1)
     for (k, d) in [("textUserLayoutVersion", encoded(5)), ("textExplicitLayoutVersion", encoded(1)), ("textBidiVersion", encoded(1))] { f[k] = v[k] ?? d }
     f["textAlignVertical"] = encoded(0); f["textData"] = try textData(m, Data([0]), TextModel())
@@ -214,11 +212,12 @@ extension Scene {
       case .note(let t): try patch(st.node, [knows("styleDescription") ? "styleDescription" : "description": words(t)]); same = true
       case .paint(let p): try edit(n, .paint(.fills, p))
       case .effect(let e): try edit(n, .effect(e))
+      case .grid(let c): var l = try items("LayoutGrid", own(st.node)["layoutGrids"]); try turn(&l, c); try patch(st.node, ["layoutGrids": encoded(list: l)])
       case .text(let t): var m = try textModel(st.node); try restyle(&m, nil, t); if let f = m.missingFonts.first { throw Refusal(message: "\(f) isn't on this Mac") }; try write(n, m)
       case .like(let k, let slot):
         guard slot.kind == st.kind else { throw Refusal(message: "That style is for something else") }
         if slot == .text { var ch = try sample(of: k).filter { $0.key != "textData" }; for f in Self.textFields where ch[f] == nil { ch[f] = .some(nil) }; try patch(st.node, ch.filter { knows($0.key) }) }
-        else { try patch(st.node, [slot.kind == .effect ? "effects" : "fillPaints": merged(k)[slot.values] ?? Data([0])]) } }
+        else { try patch(st.node, [slot.kind.field: merged(k)[slot.values] ?? Data([0])]) } }
       guard !same, doc.bytes(st.node) != was else { return }
       let r = StyleSpread(st.id, st.kind); (recorder ?? s).spreads.append(r); r.step = recorder ?? s; styles.spreads.append(r)
       if case .like(let k, let slot) = c { try wear(k, slot, style(at: st.node)!, s) }

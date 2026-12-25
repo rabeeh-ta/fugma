@@ -8,7 +8,7 @@ import FigCodec
 ///   vscope n CODE…                   where the variable in a row is offered; nothing means nowhere
 extension Driver {
   func tokensLine(_ w: [String], _ line: String) -> Double? {
-    guard ["vexport", "vexports", "vimport", "vdrop", "vaim", "vscope"].contains(w[0]) else { return nil }
+    guard ["vexport", "vexports", "vimport", "vdrop", "vaim", "vscope"].contains(w[0]) else { return styleList(w, line) }
     defer { if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) } }
     guard let l = editor.modes.list else { log += "FAILED: the list is closed\n"; return 0.1 }; let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TERN_DRIVE"] ?? "").deletingLastPathComponent()
     func file(_ s: String) -> URL { dir.appendingPathComponent(s) }

@@ -65,6 +65,8 @@ final class SideWindow: NSPanel {
   /// `top` is the left end of the upper edge.
   private func place(_ top: NSPoint, _ z: NSSize) { let r = Popup.room(host, frame), h = min(z.height, r.height), x = max(r.minX, min(top.x, r.maxX - z.width)), y = min(r.maxY - h, max(top.y - h, r.minY)); setFrame(NSRect(x: x, y: y, width: z.width, height: h), display: true); invalidateShadow() }
   private func fit() { place(home, page.wanted) }
+  /// Something in it has another height now, without new rows.
+  func grow() { page.measure(); if page.wanted.height != frame.height { fit() } }
 
   /// The panel was made anew: the same place gets its new rows, and without one the window goes.
   func renew(_ l: [String: Aside]) {
@@ -99,8 +101,9 @@ final class SidePage: NSView {
     else { let t = NSTextField(labelWithString: title); t.font = UI.font(11, .semibold); t.textColor = UI.ink; t.lineBreakMode = .byTruncatingTail; put(t, Self.edge, right - Self.edge - 8, 16) }
     rows?.removeFromSuperview(); let s = NSStackView(views: l), inner = SideWindow.wide - Self.edge * 2; s.orientation = .vertical; s.alignment = .centerX; s.spacing = 8; body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false
     for v in l { v.fix(v is SideLine || v is TextPanel ? SideWindow.wide - 2 : inner) }
-    NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: SideWindow.wide - 2)]); rows = s
-    let h = 12 + s.fittingSize.height + 16; body.frame = NSRect(x: 0, y: 0, width: SideWindow.wide - 2, height: h); wanted = NSSize(width: SideWindow.wide, height: Self.head + h + 1); lay(); needsDisplay = true }
+    NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: SideWindow.wide - 2)]); rows = s; measure(); needsDisplay = true }
+  func measure() {
+    guard let s = rows else { return }; let h = 12 + s.fittingSize.height + 16; body.frame = NSRect(x: 0, y: 0, width: SideWindow.wide - 2, height: h); wanted = NSSize(width: SideWindow.wide, height: Self.head + h + 1); lay() }
   /// Keeps the place that was scrolled to and the field that has the keyboard while the rows are made anew.
   func keep(_ f: () -> Void) {
     let y = scroll.contentView.bounds.minY, way = focus(); f(); body.scroll(NSPoint(x: 0, y: min(y, max(body.frame.height - scroll.frame.height, 0))))

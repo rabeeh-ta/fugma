@@ -3,7 +3,7 @@ import FigCodec
 
 /// The right panel with nothing selected: the color of the page and the file's own styles. The page's exports follow, see `ShareOut`. With the frame tool in hand it lists ready sizes instead.
 final class PagePanel: NSStackView {
-  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var styles: Group?, board: StyleBoard?, shown = "", asked: ObjectIdentifier?
+  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var styles: Group?, shown = "", seen: [Int] = [], asked: ObjectIdentifier?; private(set) var board: StyleBoard?, plus: Button?
   init(_ e: Editor) {
     editor = e; page = Group("Page", [e.hands.pageRow], accessory: e.modes.pageButton)
     presets = Group("Frame", Editor.sizes.map { n, _, z in SizeRow(n, z) { [weak e] in e?.addScreen(n, z) } }); presets.spacing = 0
@@ -15,13 +15,17 @@ final class PagePanel: NSStackView {
   func show() {
     editor.hands.showPage(); let drawing = editor.canvas.page != nil && editor.canvas.shape == "FRAME"; presets.isHidden = !drawing; page.isHidden = drawing; vars.isHidden = drawing
     guard let g = editor.engine, let d = StyleDesk.of(editor) else { styles?.isHidden = true; return }
-    if !d.ready, asked != ObjectIdentifier(g) { asked = ObjectIdentifier(g); if editor.complete { d.read { [weak self] in if let self, editor.engine === g { list(d) } } } else { asked = nil } }; list(d); styles?.isHidden = drawing || styles?.isHidden == true }
+    if !d.ready, asked != ObjectIdentifier(g) { asked = ObjectIdentifier(g); if editor.complete { d.read { [weak self] in if let self, editor.engine === g { list(d) } } } else { asked = nil } }; list(d) }
+  /// The section is there without any style too: that is where the first one is made.
   private func list(_ d: StyleDesk) {
-    let kinds: [(StyleKind, String)] = [(.text, "Text styles"), (.fill, "Color styles"), (.effect, "Effect styles")]; var l: [StyleBoard.Line] = []
-    for (k, t) in kinds { let own = (d.lists[k] ?? []).filter(\.isOwn); if own.isEmpty { continue }; l.append(.head(t)); var folder = ""; for s in own { if s.folder != folder { folder = s.folder; if !folder.isEmpty { l.append(.folder(folder)) } }; l.append(.style(s)) } }
-    let state = l.map(\.mark).joined(separator: "\n"); if state == shown, styles != nil { styles!.isHidden = l.isEmpty; board?.open = d.alone ? d.open?.id : nil; return }; shown = state
-    styles?.removeFromSuperview(); styles = nil; board = nil; guard !l.isEmpty else { return }
-    let b = StyleBoard(l, editor), g = Group("Styles", [b]); board = b; styles = g; put(g, 3); g.isHidden = !presets.isHidden; b.open = d.alone ? d.open?.id : nil }
+    // Hundreds of styles are only gone through when they are others than before.
+    let now = [ObjectIdentifier(d).hashValue, d.stamp]; if seen != now || styles == nil { seen = now; rows(d) }
+    styles?.isHidden = !presets.isHidden; board?.open = d.alone ? d.open?.id : nil }
+  private func rows(_ d: StyleDesk) {
+    let l = StyleBoard.lines(d), state = l.map(\.mark).joined(separator: "\n")
+    if state != shown || styles == nil { shown = state; let had = board.map { $0.window?.firstResponder === $0 } == true
+      styles?.removeFromSuperview(); board = l.isEmpty ? nil : StyleBoard(l, editor, d); var add: Button!; add = Button("", icon: "plus", .ghost, help: "Create style") { [weak self] in if let self, let b = plus { MenuList.show(editor.newStyles(b), from: b.bounds, in: b) } }; plus = add
+      let g = Group("Styles", board.map { [$0] } ?? [], accessory: add); styles = g; put(g, 3); if had { if let board { board.focus() } else { editor.window.makeFirstResponder(editor.canvas) } }; board?.name() } }
   /// Where the row of a style is, for the window that opens beside it.
   func place(_ id: GUID) -> (NSView, NSRect)? { guard let b = board, let r = b.rect(id) else { return nil }; return (b, r) }
 }
@@ -39,44 +43,4 @@ final class SizeRow: Control {
   override func mouseDown(with e: NSEvent) { if press(in: bounds, { pressed = $0 }) { run() } }
   override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { run(); return true }
-}
-
-/// The file's own styles in one drawing, so a file with hundreds of them is as quick as one with five. A click opens a style's settings, a right click what else can be done.
-final class StyleBoard: Control {
-  enum Line { case head(String), folder(String), style(SharedStyle)
-    var tall: CGFloat { switch self { case .head: return 28; default: return 28 } }
-    var mark: String { switch self { case .head(let t): return "h " + t; case .folder(let t): return "f " + t; case .style(let s): return "s \(s.id) \(s.name) \(StyleLook.words(s)) \(s.note)" } } }
-  private let lines: [Line]; private weak var editor: Editor?; private var tops: [CGFloat] = [0]
-  private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
-  var open: GUID? { didSet { if open != oldValue { needsDisplay = true } } }
-  init(_ l: [Line], _ e: Editor) { lines = l; editor = e; for x in l { tops.append(tops.last! + x.tall) }; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.list); setAccessibilityLabel("Styles") }
-  required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: tops.last!) }
-  override var acceptsFirstResponder: Bool { takesFocus }
-  private func row(_ i: Int) -> NSRect { NSRect(x: -8, y: tops[i], width: bounds.width + 16, height: tops[i + 1] - tops[i]) }
-  func rect(_ id: GUID) -> NSRect? { lines.firstIndex { if case .style(let s) = $0 { return s.id == id }; return false }.map(row) }
-  private func style(_ i: Int?) -> SharedStyle? { if let i, lines.indices.contains(i), case .style(let s) = lines[i] { return s }; return nil }
-  private func at(_ e: NSEvent) -> Int? { let y = convert(e.locationInWindow, from: nil).y; return lines.indices.first { y >= tops[$0] && y < tops[$0 + 1] } }
-  override func draw(_ r: NSRect) {
-    for (i, l) in lines.enumerated() where tops[i + 1] > r.minY && tops[i] < r.maxY { let y = tops[i], h = tops[i + 1] - y
-      switch l {
-      case .head(let t): write(t, UI.font(11), UI.dim, in: NSRect(x: 0, y: y, width: bounds.width, height: h))
-      case .folder(let t): write(t, UI.font(11, .semibold), UI.ink, in: NSRect(x: 0, y: y, width: bounds.width, height: h))
-      case .style(let s): let lit = i == hot || s.id == open
-        if lit { let p = NSBezierPath(roundedRect: NSRect(x: -8, y: y + 2, width: bounds.width + 16, height: h - 4), xRadius: UI.radius, yRadius: UI.radius); (s.id == open ? UI.tint : UI.field).setFill(); p.fill(); if focused, i == hot { UI.brand.setStroke(); p.stroke() } }
-        StyleLook.sample(s, NSRect(x: 0, y: y + (h - 16) / 2, width: 16, height: 16)); let f = UI.font(), w = min(width(s.title, f), bounds.width - 24 - (lit ? 20 : 0)); write(s.title, f, UI.ink, in: NSRect(x: 24, y: y, width: w + 1, height: h))
-        if s.kind == .text, bounds.width - 24 - w > 60 { let z = s.text, n = Field.text(Double(z.size)) + (z.line.units == 1 ? "/" + Field.text(Double(z.line.value)) : ""); write("· " + n, UI.font(11), UI.dim, in: NSRect(x: 24 + w + 5, y: y, width: bounds.width - 24 - w - 5 - (lit ? 20 : 0), height: h)) }
-        if lit { symbol("slider.horizontal.3", 12, UI.ink)?.paint(in: NSRect(x: bounds.width - 18, y: y, width: 24, height: h)) } } } }
-  override var clipsToBounds: Bool { get { false } set {} }
-  override func mouseMoved(with e: NSEvent) { guard !isCovered else { hot = nil; return }; let i = at(e); hot = style(i) == nil ? nil : i; let t = style(hot).map { $0.note.isEmpty ? StyleLook.words($0) : $0.note }; if t != toolTip { toolTip = t; Tooltip.hide(); if let h = hot, let t { Tooltip.schedule(t, for: row(h), in: self) } } }
-  override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
-  override func mouseExited(with e: NSEvent) { hot = nil; toolTip = nil; super.mouseExited(with: e) }
-  override func mouseDown(with e: NSEvent) { guard let i = at(e), let s = style(i) else { return }; if press(in: row(i), { _ in }) { edit(s) } }
-  override func rightMouseDown(with e: NSEvent) { guard let s = style(at(e)), let l = editor?.entries(s, self, NSRect(origin: convert(e.locationInWindow, from: nil), size: NSSize(width: 1, height: 1))) else { return }; Tooltip.hide(); ContextMenu.show(l, at: e, in: self) }
-  private func edit(_ s: SharedStyle) { Tooltip.hide(); if open == s.id { SideWindow.current?.close() } else { editor?.edit(style: s, s.kind == .text ? .text : s.kind == .effect ? .effect : .fill) } }
-  override func keyDown(with e: NSEvent) {
-    func step(_ d: Int) { var i = (hot ?? (d > 0 ? -1 : lines.count)) + d; while lines.indices.contains(i), style(i) == nil { i += d }; if lines.indices.contains(i) { hot = i; scrollToVisible(row(i)) } }
-    switch e.keyCode { case 125: step(1); case 126: step(-1); case 36, 49, 76: if let s = style(hot) { edit(s) }; default: super.keyDown(with: e) } }
-  override func accessibilityPerformPress() -> Bool { guard let s = style(hot) else { return false }; edit(s); return true }
-  override func accessibilityChildren() -> [Any]? { kept(lines.indices.compactMap { i in style(i).map { s in Part(self, .button, s.name + ", " + StyleLook.words(s), { [weak self] in self?.row(i) ?? .zero }) { [weak self] in self?.edit(s) } } }) }
 }

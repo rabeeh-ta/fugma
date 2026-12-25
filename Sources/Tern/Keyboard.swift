@@ -54,6 +54,7 @@ extension Editor {
     case is LayerList: return [48, 123, 124, 125, 126].contains(k)
     case is SpacingMap: return [36, 48, 49, 76, 123, 124, 125, 126].contains(k)
     case is QuickList: return [36, 48, 49, 76, 125, 126].contains(k)
+    case is StyleBoard: return [36, 48, 49, 51, 53, 76, 117, 123, 124, 125, 126].contains(k)
     case is Segmented: return [48, 123, 124].contains(k)
     case is TabStrip: return [48, 51, 117, 123, 124].contains(k)
     case is Dropdown, is ZoomButton, is FileName, is SplitButton, is Swatch, is AgentChips: return [36, 48, 49, 76, 125, 126].contains(k)

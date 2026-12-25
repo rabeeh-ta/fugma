@@ -67,6 +67,7 @@ final class LibraryView: NSView {
     l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c, _, _): return "Go to \(c.name). Drag it onto the page for an instance, or with Option onto an instance to swap it"; case .folder(_, _, _, _, let open): return open ? "Close this folder" : "Open this folder"; case .value(let s, _): return i >= self.styleEnd && i < self.gridEnd ? "Use these guides on the selected frame" : "Copy \(self.words(s.value))"; case .head: return nil } }
     l.press = { [weak self, weak l] e, i in guard let self, let l, self.lines.indices.contains(i) else { return }; if case .part(let c, _, _) = self.lines[i] { self.press(e, c, i, l) { self.act(i) } } else { self.act(i) } }
     l.menuAt = { [weak self, weak l] e, i in guard let self, let l, let i, self.lines.indices.contains(i) else { return }
+      if case .value(let s, _) = self.lines[i], i >= self.styleEnd, i < self.gridEnd { self.editor?()?.styleMenu(s, .grid, e, l) {}; return }
       if case .value(let s, _) = self.lines[i] { let k: StyleKind; switch s.value { case .text: k = .text; case .effect: k = .effect; case .color, .gradient, .image: k = .fill; default: return }; if i < self.styleEnd { self.editor?()?.styleMenu(s, k, e, l) {} }; return }
       guard case .part(let c, _, _) = self.lines[i] else { return }; let e2 = self.editor?(), copy = e2?.picked.contains { $0.p.type == "INSTANCE" } == true
       ContextMenu.show([MenuEntry("Insert a Copy") { [weak self] in self?.insert(c.node) }, MenuEntry("Swap Selected Copy", enabled: copy) { [weak self] in self?.used(c.node); e2?.swapPicked(c.node) }, MenuEntry("Go to main component") { [weak self] in self?.go(c.node) }, .separator, MenuEntry("Replace every use…") { e2?.replaceUses(of: c.node) }, .separator, MenuEntry("Show Unused Only", checked: self.unusedOnly) { [weak self] in self?.unusedOnly.toggle(); self?.show() }], at: e, in: l) }
@@ -99,7 +100,7 @@ final class LibraryView: NSView {
   }
   private func act(_ i: Int) {
     guard lines.indices.contains(i) else { return }
-    switch lines[i] { case .part(let c, _, _): go(c.node); case .folder(let p, _, _, _, let on): if on { opened.remove(p) } else { opened.insert(p) }; show(); case .value(let s, _) where i >= styleEnd && i < gridEnd && editor?()?.canTakeGrid == true: editor?()?.follow(grid: s.name)
+    switch lines[i] { case .part(let c, _, _): go(c.node); case .folder(let p, _, _, _, let on): if on { opened.remove(p) } else { opened.insert(p) }; show(); case .value(let s, _) where i >= styleEnd && i < gridEnd && editor?()?.canTakeGrid == true: editor?()?.follow(grid: s.id)
     case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
   }
   func show() {

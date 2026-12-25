@@ -106,7 +106,7 @@ extension Scene {
           let i = r.todo[r.at]; if let k = locate(i, r), !warmed(k, r, end) { r.last = "reading"; break }
           r.last = "record \(i)"; let n = shown.flatMap { _ in locate(i, r) }, seen = n.map { $0.top === shown } ?? false, old = seen ? n.map { ($0.parent ?? $0, box($0)) } : nil
           r.at += 1; if let old { rects.append(box(old.0)) }
-          if (try? bring(i, t, r, s)) == true { r.count += 1; if r.kind != .fill, mainOf(i) != nil { r.parts.append(i) } }
+          if (try? bring(i, t, r, s)) == true { r.count += 1; if r.kind != .fill, r.kind != .grid, mainOf(i) != nil { r.parts.append(i) } }
           if let old { rects.append(old.1); rects.append(box(old.0)) }
           if r.at == r.inParts, !r.parts.isEmpty { break }
         } while r.at < r.todo.count && CFAbsoluteTimeGetCurrent() < end }
@@ -191,10 +191,10 @@ final class StyleTurn {
   private var links: [Data: Bool] = [:]
   init(_ s: Scene, _ r: StyleSpread) throws {
     guard let i = s.byGUID[r.id] else { throw FigError.badSchema("style") }; scene = s; node = i; kind = r.kind; let f = try s.own(i); mark = encoded(guid: r.id)
-    let only = r.kind == .fill ? "fillPaints" : "effects"; values = r.kind == .text ? f.filter { Scene.textFields.contains($0.key) } : f.filter { $0.key == only }; track = f["textTracking"]
+    let only = r.kind.field; values = r.kind == .text ? f.filter { Scene.textFields.contains($0.key) } : f.filter { $0.key == only }; track = f["textTracking"]
   }
   private func mine(_ d: Data?) -> Bool { guard let d else { return false }; if let k = links[d] { return k }; let k = scene.styleRecord(d) == node; links[d] = k; return k }
-  func uses(_ f: [String: Data]) -> Bool { switch kind { case .text: return mine(f["styleIdForText"]); case .effect: return mine(f["styleIdForEffect"]); case .fill: return mine(f["styleIdForFill"]) || mine(f["styleIdForStrokeFill"]) } }
+  func uses(_ f: [String: Data]) -> Bool { switch kind { case .text: return mine(f["styleIdForText"]); case .effect: return mine(f["styleIdForEffect"]); case .grid: return mine(f["styleIdForGrid"]); case .fill: return mine(f["styleIdForFill"]) || mine(f["styleIdForStrokeFill"]) } }
   /// The record with the new values, or nil if nothing in it follows the style. `whole` also works out the lines of a text, for records no layer is at hand for.
   func turned(_ d: Data, whole: Bool, _ i: Int) throws -> Data? {
     guard d.range(of: mark) != nil else { return nil }
@@ -212,6 +212,7 @@ final class StyleTurn {
     switch kind {
     case .fill: let v = values["fillPaints"] ?? Data([0]); if mine(f["styleIdForFill"]) { set("fillPaints", v) }; if mine(f["styleIdForStrokeFill"]) { set("strokePaints", v) }
     case .effect: if mine(f["styleIdForEffect"]) { set("effects", values["effects"] ?? Data([0])) }
+    case .grid: if mine(f["styleIdForGrid"]) { set("layoutGrids", values["layoutGrids"] ?? Data([0])) }
     case .text: if mine(f["styleIdForText"]), f["isOverrideOverTextStyle"] != Data([1]) { for k in Scene.textFields { set(k, values[k]) }; set("textTracking", track) }
       // Bold letters over the style get the bold of its new font.
       else if mine(f["styleIdForText"]) { let e = scene.emphasis(f); if !e.isPlain { for (k, v) in try scene.emphasized(e, over: values) { set(k, v) } } } }
@@ -228,7 +229,7 @@ final class StyleSearch: @unchecked Sendable {
   private let message: Data, area: Range<Int>, starts: [UInt32], edits: [Int: Data], marks: [Data]; private weak var spread: StyleSpread?
   init(_ s: Scene, _ r: StyleSpread) {
     message = s.doc.message; area = s.doc.nodeSection; starts = s.doc.nodes.starts; edits = s.doc.edits; spread = r
-    let names = r.kind == .text ? ["styleIdForText"] : r.kind == .effect ? ["styleIdForEffect"] : ["styleIdForFill", "styleIdForStrokeFill"], g = (try? s.fieldID("StyleId", "guid")) ?? 1
+    let names = r.kind == .text ? ["styleIdForText"] : r.kind == .effect ? ["styleIdForEffect"] : r.kind == .grid ? ["styleIdForGrid"] : ["styleIdForFill", "styleIdForStrokeFill"], g = (try? s.fieldID("StyleId", "guid")) ?? 1
     marks = names.compactMap { try? s.fieldID("NodeChange", $0) }.map { encoded($0) + encoded(g) + encoded(guid: r.id) } }
   func run() {
     let parts = 8, step = area.count / parts + 1, lock = NSLock(); var hits = Set<Int>(), all: [[Int]] = Array(repeating: [], count: parts)
