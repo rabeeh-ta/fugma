@@ -157,6 +157,15 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Variables | Several at once with ⇧ and ⌘, groups, duplicate, copy and paste, Tab, scopes for several, `=` in number fields, text variables for visibility |
 | Styles | Duplicate, groups |
 | Dev Mode | Copy as code, annotations by category |
+| Ready for dev | A row above the pages in Dev Mode with a counter; a view of all screens with a status, as cards with pictures, to filter and sort |
+| Categories of annotations | A window for name, color, adding and deleting. A new one can only be written where the file has one already: how Figma writes the first one needs a sample file |
+| Code | UIKit and Android XML beside CSS, SwiftUI and Compose |
+| Component playground | From Inspect: a component's properties, variants, copies inside and variable modes to try in a window, without changing the design |
+| Copying styles | ⌘C, ⌘X and ⌘V with styles chosen in the list, also into another file, with the variables that file has |
+| Variables on layout guides | Shown, followed, exchanged and taken off, on frames and in guide styles. A new link needs a sample file |
+| Timing and easing variables | Shown with icons of their own, read-only; kept when copied |
+| Slots | Limits with a warning, layers that fill, a line on empty slots, Add instances. The limits and switches can't be changed yet |
+| Assets | A click opens a window with a large preview, the description, and variants, properties and modes to try before Insert instance |
 
 **Speed:** selecting a layer in the release build, on a small file, took 8 to 17 ms for most clicks and up to 28 ms for some. The goal is 16 ms. In two builds without optimization, selecting a frame went from 9–14 ms on `main` to 17–25 ms here. ⬜ Measure on a large design, and bring it down.
 

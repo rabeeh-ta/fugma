@@ -7,7 +7,7 @@ if [ "$1" != --one ]; then
   F="$PWD/.build/release/figtool"; W=$(mktemp -d); export F W TERN_SETTINGS=local.tern.test
 fi
 [ -n "$TERN_FONTS" ] || echo "TERN_FONTS is not set: tests that measure text can fail."
-ALL="canvastest makingtest gapstest effectstest variablestest variablesmore insidetest helperstest sizestest shapetest extrastest newtest agenttest offertest modeusetest slottest nesttest overridetest ownwords landtest movetest parttest detailtest rowtest limittest lettertest pagetest boldtest fonttest scripttest pulltest sendtest hangtest manytexttest besidetest pixeltest ownsnaptest slicetest tokentest stylemore devtest findtest smarttest growtest undertest keytest tabtest effectmore endstest svgtest stretchtest pagecopytest vectortest pointworktest penlooktest outlinetest prototest linktest emojitest sumtest"
+ALL="canvastest makingtest gapstest effectstest variablestest variablesmore insidetest helperstest sizestest shapetest extrastest newtest agenttest offertest modeusetest slottest nesttest overridetest ownwords landtest movetest parttest detailtest rowtest limittest lettertest pagetest boldtest fonttest scripttest pulltest sendtest hangtest manytexttest besidetest pixeltest ownsnaptest slicetest tokentest stylemore stylecopy guidelinks motionvars slotrules parttrial devtest findtest smarttest growtest undertest keytest tabtest effectmore endstest svgtest stretchtest pagecopytest vectortest pointworktest penlooktest outlinetest prototest linktest emojitest sumtest"
 one() {
   mkdir "$W/$1"; perl -e "alarm 180; exec @ARGV" "$F" "$W/$1" "$1" > "$W/$1.out" 2>&1; c=$?; echo $c > "$W/$1.code"
   echo "$1 exit $c | $(grep -vE '^ *$' "$W/$1.out" | tail -1 | cut -c1-120)"

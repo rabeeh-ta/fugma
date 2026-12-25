@@ -206,7 +206,7 @@ extension Scene {
   }
   /// Records of styles by themselves, with what they need. Their links to variables stay, so that a file with the same ones can go on using them.
   func parcel(styles l: [Data], _ a: Archive) throws -> Parcel {
-    let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self); p.links = true; out.records = try l.map(p.pack)
+    let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self); p.links = true; out.records = try l.map { try p.pack($0) }
     for g in p.tied { if let v = modes.variable(g), !v.gone { out.ends[g] = (Modes.End(key: modes.key(g), set: v.set.flatMap(modes.name) ?? "", name: v.name, kind: v.kind), modes.follow(g, [:])) } }
     for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }
     for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
@@ -214,7 +214,7 @@ extension Scene {
   /// Those records as this file would write them, with their pictures. `twins`: which variable here stands for one of theirs. Only while a step is recorded.
   func unpacked(styles c: Parcel, twins: [GUID: GUID], _ a: Archive) throws -> [Data] {
     guard let s = recorder else { throw Refusal(message: "That couldn't be read") }; let u = Unpacker(c, self, s); u.links = true; u.twins = twins
-    let l = try c.records.map(u.unpack); for (n, d) in c.images { addImage(n, d, s, a) }; return l }
+    let l = try c.records.map { try u.unpack($0) }; for (n, d) in c.images { addImage(n, d, s, a) }; return l }
   func isSet(_ i: Int) throws -> Bool {
     guard let f = doc.schema.defs[doc.schema.index["NodeChange"]!].fields.first(where: { $0.name == "isStateGroup" }) else { return false }
     let d = doc.bytes(i), def = doc.schema.index["NodeChange"]!
