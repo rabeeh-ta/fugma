@@ -68,7 +68,7 @@ extension Scene {
     let x = q.column + dx, y = q.row + dy; guard p.gridColumns.indices.contains(x), y >= 0, y <= p.gridRows.count else { return Step() }
     return try step { s in watch([p], s); try place([n], in: p, from: y * wide + x, s); try refit([p], s) } }
   /// Another order for the layers that stand in cells. The others keep their place in the list.
-  private func relist(_ p: Node, _ l: [Node], _ s: Step) throws {
+  func relist(_ p: Node, _ l: [Node], _ s: Step) throws {
     var next = l.makeIterator(); let all = p.children.map { k in k.flows ? next.next() ?? k : k }; guard !Swift.zip(all, p.children).allSatisfy({ $0 === $1 }) else { return }; try put(all, in: p, at: 0, s) }
   /// Layers of a frame that had no order so far go row by row, as they are read.
   func read(inOrder n: Node, _ s: Step) throws {

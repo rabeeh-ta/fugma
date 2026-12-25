@@ -133,6 +133,13 @@ extension Scene {
     case .span(let r, let c):
       guard let q = n.parent, q.isGrid else { throw Refusal(message: "Only layers in a grid can take several cells") }; note(q, s); let now = Lattice.cells(q).first { $0.node === n }?.cell ?? Cell(row: 0, column: 0)
       var ch: [String: Data?] = [:]; if let r { ch["gridRowSpan"] = r > 1 ? encoded(min(r, 200)) : nil as Data? }; if let c { let v = min(max(c, 1), q.gridColumns.count - (q.gridFlows ? 0 : now.column)); ch["gridColumnSpan"] = v > 1 ? encoded(v) : nil as Data? }; try write(flow: ch, n); try clear(around: n, in: q, s)
+    case .reach(let r, let c):
+      guard let q = n.parent, q.isGrid else { throw Refusal(message: "Only layers in a grid can take several cells") }; let all = Lattice.cells(q); guard let now = all.first(where: { $0.node === n })?.cell else { return }; note(q, s)
+      let right = now.column + now.columns, low = now.row + now.rows, x = c.map { right - min(max($0, 1), right) } ?? now.column, y = r.map { low - min(max($0, 1), low) } ?? now.row, wide = right - x, tall = low - y
+      try write(flow: ["gridRowSpan": tall > 1 ? encoded(tall) : nil as Data?, "gridColumnSpan": wide > 1 ? encoded(wide) : nil as Data?], n)
+      // In the order of the list it goes before whoever stands from there on; with places of their own they make room.
+      if q.gridFlows { var l = q.children.filter { $0.flows && $0 !== n }; let at = max(q.gridColumns.count, 1), first = Set(all.filter { $0.node !== n && $0.cell.row * at + $0.cell.column >= y * at + x }.map { ObjectIdentifier($0.node) }); l.insert(n, at: l.firstIndex { first.contains(ObjectIdentifier($0)) } ?? l.count); try relist(q, l, s) }
+      else { let a = q.gridRows, b = q.gridColumns; if a.indices.contains(y), b.indices.contains(x) { try write(flow: ["gridRowAnchor": encoded(guid: a[y].id), "gridColumnAnchor": encoded(guid: b[x].id)], n) }; try clear(around: n, in: q, s) }
     case .cellSide(let a, let d): var ch: [String: Data?] = [:]; let names = ["MIN", "CENTER", "MAX"]; if let a { ch["gridChildHorizontalAlign"] = enumeration("GridChildAlign", names[min(max(a, 0), 2)]) }; if let d { ch["gridChildVerticalAlign"] = enumeration("GridChildAlign", names[min(max(d, 0), 2)]) }; try write(flow: ch, n)
     default: _ = g } }
   /// The cell under a point, with a line at its side.

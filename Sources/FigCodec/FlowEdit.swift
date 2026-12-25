@@ -25,6 +25,8 @@ public enum FlowChange {
   case grid, columns(Int), rows(Int), track(row: Bool, Int, Lattice.Kind, CGFloat), gridGap(row: CGFloat?, column: CGFloat?)
   /// How many rows and columns a layer in a grid takes, and where in its cell it sits: 0 start, 1 middle, 2 end.
   case span(rows: Int?, columns: Int?), cellSide(across: Int?, down: Int?)
+  /// The same number of cells, but reaching back from the last row and column it takes now, which it keeps.
+  case reach(rows: Int?, columns: Int?)
   /// left, top, right, bottom. nil keeps a side as it is.
   case pads([CGFloat?])
   /// 0 start, 1 middle, 2 end, along the layers and across them. nil keeps it.
@@ -71,7 +73,7 @@ extension Scene {
     case .hold, .limits: break
     case .newer: if n.p.type == "INSTANCE" { throw Refusal(message: "The layout version of an instance comes from its main component") }; guard canSwitchLayout(n) else { throw Refusal(message: "This frame has no auto layout") }
     case .direction, .start, .grid: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack ?? 0 > 3 { throw Refusal(message: "Auto layout works on frames") }
-    case .span, .cellSide: if let o = obstacle(n) { throw o }; guard seated(n), n.parent?.isGrid == true else { throw Refusal(message: "This layer doesn't stand in a grid") }
+    case .span, .cellSide, .reach: if let o = obstacle(n) { throw o }; guard seated(n), n.parent?.isGrid == true else { throw Refusal(message: "This layer doesn't stand in a grid") }
     case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.isGrid else { throw Refusal(message: "This frame has no rows and columns") }
     case .pads where n.isGrid, .borders where n.isGrid, .reversed where n.isGrid: if n.p.type == "INSTANCE" { throw Refusal.instance }
     default: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal(message: "This frame has no auto layout") } }
@@ -111,7 +113,7 @@ extension Scene {
       func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
         if z.width == none, z.height == none { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
       if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
-    case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide, .autoRows, .flowing, .tracks: return }
+    case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide, .reach, .autoRows, .flowing, .tracks: return }
     try write(flow: ch, n); if n.insideInstance { shown(n, c) }
   }
   /// The same on the layer itself, for one in a copy, which has no record of its own to read back.
@@ -160,7 +162,7 @@ extension Scene {
     case .hold, .limits, .absolute, .newer: try setFlow(n, c)
     case .grid: guard !n.isGrid else { return }; if n.isGroup { note(n, s) }; try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
     case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
-    case .span, .cellSide: try setGrid(n, c, s); if let q = n.parent { try seatGrid(q, s); flow.insist(q) }
+    case .span, .cellSide, .reach: try setGrid(n, c, s); if let q = n.parent { try seatGrid(q, s); flow.insist(q) }
     default: try setFlow(n, c); flow.insist(n) }
   }
 
