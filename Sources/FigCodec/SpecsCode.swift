@@ -3,26 +3,26 @@ import CoreGraphics
 
 /// Code for one layer, ready to paste. Where a platform has no exact match the code says so in a comment.
 extension Specs {
-  public enum Code: String, CaseIterable { case css = "CSS", swiftUI = "SwiftUI", compose = "Compose" }
-  public func code(_ c: Code) -> String { switch c { case .css: return css; case .swiftUI: return swiftUI; case .compose: return compose } }
+  public enum Code: String, CaseIterable { case css = "CSS", swiftUI = "SwiftUI", uiKit = "UIKit", compose = "Compose", xml = "XML" }
+  public func code(_ c: Code) -> String { switch c { case .css: return css; case .swiftUI: return swiftUI; case .compose: return compose; case .uiKit: return uiKit; case .xml: return xml } }
 
   /// 12, 12.5 or 12.35.
   public static func num(_ v: CGFloat) -> String { let r = (Double(v) * 100).rounded() / 100; return !r.isFinite ? "0" : r == r.rounded() && abs(r) < 1e15 ? String(Int(r)) : String(r) }
   public static func hex(_ c: [CGFloat]) -> String { "#" + c.prefix(3).map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined() }
-  private func n(_ v: CGFloat) -> String { Self.num(v) }
+  func n(_ v: CGFloat) -> String { Self.num(v) }
   /// A length in CSS, and one that is written even when it is next to nothing.
   private func px(_ v: CGFloat) -> String { abs(v) < 0.005 ? "0" : exact(v) }
   private func exact(_ v: CGFloat) -> String { Self.measure(v, unit ?? Unit("px")) + (unit?.name ?? "px") }
   /// A length in SwiftUI and Compose, without its unit.
-  private func l(_ v: CGFloat) -> String { Self.measure(v, unit ?? Unit("px")) }
-  private func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\u{2028}", with: "\\n").replacingOccurrences(of: "\r", with: "") + "\"" }
-  private func note(_ s: String) -> String { s.replacingOccurrences(of: "*/", with: "* /").replacingOccurrences(of: "\n", with: " ") }
-  private func sum(_ v: [CGFloat]) -> Bool { v.contains { abs($0) > 0.005 } }
-  private var isOval: Bool { type == "ELLIPSE" }
-  private var isShape: Bool { ["VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION", "LINE"].contains(type) }
-  private static let pads = ["STACK_PADDING_TOP", "STACK_PADDING_RIGHT", "STACK_PADDING_BOTTOM", "STACK_PADDING_LEFT"]
-  private var hasBorder: Bool { !strokes.isEmpty && strokeWidths.contains { $0 > 0 } }
-  private var oneWidth: Bool { Set(strokeWidths.map(n)).count == 1 }
+  func l(_ v: CGFloat) -> String { Self.measure(v, unit ?? Unit("px")) }
+  func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\u{2028}", with: "\\n").replacingOccurrences(of: "\r", with: "") + "\"" }
+  func note(_ s: String) -> String { s.replacingOccurrences(of: "*/", with: "* /").replacingOccurrences(of: "\n", with: " ") }
+  func sum(_ v: [CGFloat]) -> Bool { v.contains { abs($0) > 0.005 } }
+  var isOval: Bool { type == "ELLIPSE" }
+  var isShape: Bool { ["VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION", "LINE"].contains(type) }
+  static let pads = ["STACK_PADDING_TOP", "STACK_PADDING_RIGHT", "STACK_PADDING_BOTTOM", "STACK_PADDING_LEFT"]
+  var hasBorder: Bool { !strokes.isEmpty && strokeWidths.contains { $0 > 0 } }
+  var oneWidth: Bool { Set(strokeWidths.map(n)).count == 1 }
 
   // MARK: CSS
   /// "🔵 Blue 0000FF" is --Blue-0000FF: what CSS can't have becomes a dash, capitals stay.

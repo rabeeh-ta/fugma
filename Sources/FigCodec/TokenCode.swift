@@ -7,7 +7,7 @@ extension Specs.Token {
     let own = code["WEB"].flatMap { $0.isEmpty ? nil : $0 }; if let own, !own.hasPrefix("--") { return own }; return "var(" + (own ?? Specs.cssName(name)) + (fallback.map { ", " + $0 } ?? "") + ")" }
   /// The part of the code that stands for it.
   func called(_ c: Specs.Code) -> [String] {
-    let own = code[c == .css ? "WEB" : c == .swiftUI ? "iOS" : "ANDROID"].flatMap { $0.isEmpty ? nil : $0 }; switch c { case .css: return [own ?? Specs.cssName(name)]; default: return (own.map { [$0] } ?? []) + [name.replacingOccurrences(of: "*/", with: "* /").replacingOccurrences(of: "\n", with: " ")] } }
+    let own = code[c == .css ? "WEB" : c == .swiftUI || c == .uiKit ? "iOS" : "ANDROID"].flatMap { $0.isEmpty ? nil : $0 }; switch c { case .css: return [own ?? Specs.cssName(name)]; default: return (own.map { [$0] } ?? []) + [Specs.remark(name, c)] } }
 }
 extension Specs {
   /// Every variable the code of this layer names, and the words it is named with.

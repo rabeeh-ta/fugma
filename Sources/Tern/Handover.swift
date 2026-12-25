@@ -203,11 +203,17 @@ final class CodeBox: NSView {
   private func paint() {
     let st = NSMutableParagraphStyle(); st.headIndent = title == nil ? 0 : 12; st.lineBreakMode = .byWordWrapping; st.minimumLineHeight = 16; st.maximumLineHeight = 16; let s = String(text.prefix(6000)), all = NSMutableAttributedString(string: s, attributes: [.font: Self.mono, .foregroundColor: UI.ink, .paragraphStyle: st])
     if title != nil, let r = try? NSRegularExpression(pattern: "\"[^\"\\n]*\"|#[0-9A-Fa-f]{3,8}\\b|(?<![\\w-])-?[0-9]+(?:\\.[0-9]+)?(?:px|rem|deg|%|f|\\.dp|\\.sp|\\.px)?") { for m in r.matches(in: s, range: NSRange(location: 0, length: (s as NSString).length)) { all.addAttribute(.foregroundColor, value: UI.codeValue, range: m.range) } }
-    if title != nil, let r = try? NSRegularExpression(pattern: "/\\*.*?\\*/|//[^\\n]*") { for m in r.matches(in: s, range: NSRange(location: 0, length: (s as NSString).length)) { all.addAttribute(.foregroundColor, value: UI.dim, range: m.range) } }
+    if title != nil, let r = try? NSRegularExpression(pattern: "/\\*.*?\\*/|<!--.*?-->|(?<!:)//[^\\n]*") { for m in r.matches(in: s, range: NSRange(location: 0, length: (s as NSString).length)) { all.addAttribute(.foregroundColor, value: UI.dim, range: m.range) } }
     Self.mark(all, names); view.textStorage?.setAttributedString(all) }
   override func setFrameSize(_ z: NSSize) { let old = frame.width; super.setFrameSize(z); if old != z.width { measure() } }
   private func measure() {
-    let w = bounds.width - side - 8; guard w > 20, let c = view.textContainer, let m = view.layoutManager else { return }; c.containerSize = NSSize(width: w, height: 1e6); c.widthTracksTextView = false; m.ensureLayout(for: c); let h = ceil(m.usedRect(for: c).height); view.frame = NSRect(x: side, y: top + 8, width: w, height: h); if h != tall { tall = h; invalidateIntrinsicContentSize() }; needsDisplay = true }
+    let w = bounds.width - side - 8; guard w > 20, let c = view.textContainer, let m = view.layoutManager else { return }; fold(w); c.containerSize = NSSize(width: w, height: 1e6); c.widthTracksTextView = false; m.ensureLayout(for: c); let h = ceil(m.usedRect(for: c).height); view.frame = NSRect(x: side, y: top + 8, width: w, height: h); if h != tall { tall = h; invalidateIntrinsicContentSize() }; needsDisplay = true }
+  /// A line that begins with spaces and a long word would leave the row with the spaces empty: it is broken inside the word instead.
+  private func fold(_ w: CGFloat) {
+    guard title != nil, let t = view.textStorage else { return }; let s = t.string as NSString, one = (" " as NSString).size(withAttributes: [.font: Self.mono]).width; var i = 0; t.beginEditing()
+    while i < s.length { let l = s.lineRange(for: NSRange(location: i, length: 0)), line = s.substring(with: l), lead = line.prefix { $0 == " " }.count; i = max(NSMaxRange(l), i + 1); guard lead > 0 else { continue }
+      let word = line.dropFirst(lead).prefix { !$0.isWhitespace }.count, st = NSMutableParagraphStyle(), long = CGFloat(lead + word) * one > w; st.minimumLineHeight = 16; st.maximumLineHeight = 16; st.headIndent = min(CGFloat(lead) * one + 12, w / 2); st.lineBreakMode = long ? .byCharWrapping : .byWordWrapping; t.addAttribute(.paragraphStyle, value: st, range: l) }
+    t.endEditing() }
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: top + tall + 16) }
   override func draw(_ r: NSRect) {
     UI.field.setFill(); NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius).fill(); guard let title else { return }

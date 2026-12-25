@@ -11,8 +11,8 @@ extension Specs {
     public var scales: Bool { name != "px" } }
 }
 extension Specs.Code {
-  /// The units a language has, the usual one first. Compose writes text in sp and everything else in dp.
-  public var units: [String] { switch self { case .css: ["px", "rem"]; case .swiftUI: ["pt", "px"]; case .compose: ["dp", "px"] } }
+  /// The units a language has, the usual one first. Android writes text in sp and everything else in dp.
+  public var units: [String] { switch self { case .css: ["px", "rem"]; case .swiftUI, .uiKit: ["pt", "px"]; case .compose, .xml: ["dp", "px"] } }
 }
 extension Specs {
   /// Code in units of someone's choice.

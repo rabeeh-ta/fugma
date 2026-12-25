@@ -16,7 +16,7 @@ extension Handover {
   static func brief(_ v: CGFloat) -> String { Specs.num(v / unit(language).per) }
   static var unitName: String { let u = unit(language); return u.name == "rem" || u.per != 1 ? " " + u.name : "" }
 
-  static func title(_ c: Specs.Code) -> String { c == .compose ? "Android (Compose)" : c == .swiftUI ? "iOS (SwiftUI)" : c.rawValue }
+  static func title(_ c: Specs.Code) -> String { c == .compose || c == .xml ? "Android (\(c.rawValue))" : c == .swiftUI || c == .uiKit ? "iOS (\(c.rawValue))" : c.rawValue }
   static func title(unit u: String) -> String { u == "dp" ? "dp, and sp for text" : u }
   /// Languages, and under them the units of the one that is chosen.
   func languages() -> [MenuEntry] {

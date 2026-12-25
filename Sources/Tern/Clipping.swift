@@ -9,8 +9,8 @@ extension Editor {
     DispatchQueue.global(qos: .userInitiated).async { let d = g.sync { try? g.painter.export(n, ExportSpec(.svg, .times(1))) }
       DispatchQueue.main.async { guard let d, let t = String(data: d.data, encoding: .utf8) else { NSSound.beep(); return }; Share.copy(t); if let r { Toast.show("Copied as SVG", .done, in: r) } } } }
   @objc func copyCSS() { copy(code: .css, "CSS") }
-  @objc func copyIOS() { copy(code: .swiftUI, "iOS code") }
-  @objc func copyAndroid() { copy(code: .compose, "Android code") }
+  @objc func copyIOS() { copy(code: Handover.language == .uiKit ? .uiKit : .swiftUI, "iOS code") }
+  @objc func copyAndroid() { copy(code: Handover.language == .xml ? .xml : .compose, "Android code") }
   private func copy(code: Specs.Code, _ name: String) {
     guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let t = g.sync { picked.compactMap { try? g.scene.specs($0).code(code, in: Handover.unit(code)) } }.joined(separator: "\n\n")
     if t.isEmpty { NSSound.beep() } else { Share.copy(t); if let r = root { Toast.show("Copied as \(name)", .done, in: r) } } }
