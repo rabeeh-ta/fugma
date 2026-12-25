@@ -104,7 +104,8 @@ extension Editor {
   // MARK: Lines
 
   func lineRows(_ n: Node) -> [NSView] {
-    guard let g = engine else { return [] }; let c = g.sync { g.scene.caps(n.index) }; return [endPair(n, c.start, c.end, meant(n)) { .line(.caps(start: $0, end: $1)) }] }
+    // The ends of a line belong to the component.
+    guard let g = engine, !n.insideInstance else { return [] }; let c = g.sync { g.scene.caps(n.index) }; return [endPair(n, c.start, c.end, meant(n)) { .line(.caps(start: $0, end: $1)) }] }
 }
 
 /// The colours along a gradient. Press between two to add one, drag to move, pull one away or press Delete to remove it.

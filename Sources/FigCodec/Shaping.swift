@@ -58,7 +58,7 @@ extension Scene {
       guard n.isBox, n.p.type != "ELLIPSE" else { throw Refusal(message: "This layer has no corners to smooth") }
       let v = min(max(v, 0), 1); try put(n, bare.merging(["cornerSmoothing": encoded(v)]) { $1 }); n.p.smoothing = Float(v); n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .dash(let d):
-      if n.p.type == "LINE" { if n.insideInstance { throw Refusal(message: "Lines in an instance can't be changed yet") }; return try change(n, LineChange.dash(d)) }
+      if n.p.type == "LINE" { if n.insideInstance { try plainScaled(n); return try change(lineInside: n, .dash(d)) }; return try change(n, LineChange.dash(d)) }
       guard n.isBox || n.isWords else { throw Refusal(message: "Only boxes, circles, lines and text can have dashes for now") }; try plainScaled(n)
       let d = d.map { max($0, 0) }, on = d.contains { $0 > 0 }
       // Inside a copy an empty pattern has to be spelled out, or the component's own would show.

@@ -98,6 +98,7 @@ if a.count > 2, a[2] == "endstest" { exit(try endsTest(URL(fileURLWithPath: a[1]
 if a.count > 2, a[2] == "effectmore" { exit(try effectMore(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "inserttest" { exit(try insertTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "settest" { exit(try setTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "insidelines" { exit(try insideLines(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "svgtest" { exit(try svgTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "svgshots" { try svgShots(URL(fileURLWithPath: a[1])); exit(0) }     // see svgtest.swift

@@ -75,7 +75,11 @@ extension Scene {
     doc.edits[i] = d; cache[i] = fresh; tables[i] = nil; reshaped[i] = nil
   }
   @discardableResult public func edit(_ n: Node, _ e: Edit) throws -> Snapshot {
-    if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in an instance can't be changed yet"); default: break } }
+    if n.insideInstance, n.p.type == "LINE" {
+      switch e { case .resize: throw Refusal.instance
+      case .line(let c): if let r = recorder { note(n, r) }; let old = state(n); try change(lineInside: n, c); return old
+      case .strokeWeight(let v): if let r = recorder { note(n, r) }; let old = state(n); try change(lineInside: n, weight: v); return old
+      default: break } }
     if n.isSlice { switch e { case .fill, .paint, .effect, .radius: throw Refusal(message: "A slice has no color, stroke or effects of its own"); default: break } }
     if let r = recorder { note(n, r) }
     let old = state(n)

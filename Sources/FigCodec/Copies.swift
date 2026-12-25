@@ -86,6 +86,7 @@ extension Scene {
       var all = copies(of: q.mains, on: r); if !seen.isEmpty { all.removeAll { seen.contains($0.index) } }; let many = all.count > 40, tied = many ? remembered() : [], pulse = Memo.of(self)?.pulse
       s.hosts.reserveCapacity(s.hosts.count + all.count); for h in all { hold(h, s); if roots.count > 1, h.loaded { seen.insert(h.index) } }
       if s.aside, r !== shown { try rearrange(all, q, s); continue }
+      try reline(all, s)
       if all.count > 300, r === shown, texts.isEmpty, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
       for (k, h) in all.enumerated() {
         if keys != nil, k % 256 == 0 { Memo.of(self)?.fill(all[k..<min(all.count, k + 256)].map(\.index)) }

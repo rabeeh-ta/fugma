@@ -68,7 +68,7 @@ extension Scene {
   }
   static let kinds: [(String, Set<String>)] = [("Text", ["textData"]), ("Name", ["name"]),
     ("Text style", ["fontName", "fontSize", "lineHeight", "letterSpacing", "textTracking", "textCase", "textDecoration", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize", "paragraphSpacing", "paragraphIndent", "listSpacing", "hangingPunctuation", "hangingList", "fontVersion", "fontVariations", "textTruncation", "maxLines"]),
-    ("Fill", ["fillPaints", "styleIdForFill"]), ("Stroke", ["strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "dashPattern", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight"]),
+    ("Fill", ["fillPaints", "styleIdForFill"]), ("Stroke", ["strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeCap", "dashPattern", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight"]),
     ("Corners", ["cornerRadius", "rectangleCornerRadiiIndependent", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "cornerSmoothing"]),
     ("Effects", ["effects", "styleIdForEffect"]), ("Opacity", ["opacity"]), ("Visibility", ["visible"]), ("Blend", ["blendMode"]), ("Component", ["overriddenSymbolID"]),
     ("Spacing", ["stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackMode", "stackPrimaryAlignItems", "stackCounterAlignItems"]),

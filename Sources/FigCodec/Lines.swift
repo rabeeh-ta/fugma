@@ -74,7 +74,7 @@ extension Scene {
     i(2); i(1); i(0); i(1); g(0); g(y); i(2); g(w); g(y); i(0); i(0); g(0); g(0); i(1); g(0); g(0); return shared(u(d.count) + d)
   }
   /// The same bytes are added to the file only once, however often a line changes back and forth.
-  private func shared(_ d: Data) -> Int { if let n = lineBlobs[d], doc.blobRecord(n) == d { return n }; let n = (making ?? recorder).map { addBlob(d, $0) } ?? doc.addBlob(record: d); lineBlobs[d] = n; return n }
+  func shared(_ d: Data) -> Int { if let n = lineBlobs[d], doc.blobRecord(n) == d { return n }; let n = (making ?? recorder).map { addBlob(d, $0) } ?? doc.addBlob(record: d); lineBlobs[d] = n; return n }
 
   /// Writes the outline that belongs to the line as it is now.
   func redraw(line n: Node) throws {
