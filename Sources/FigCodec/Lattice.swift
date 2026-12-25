@@ -9,16 +9,18 @@ public final class Lattice {
   public struct Track: Equatable { public var id: GUID, order: String, kind = Kind.flex, value: CGFloat = 1 }
   struct Size { var kind = Kind.flex, value: CGFloat = 1 }
   var rowList: [(id: GUID, order: String)]?, columnList: [(id: GUID, order: String)]?, rowSizes: [GUID: Size]?, columnSizes: [GUID: Size]?, rowGap: CGFloat?, columnGap: CGFloat?, grows: Bool?
+  /// Layers have no cells of their own: they stand in the order of the list.
+  var flows: Bool?
   // As a layer in one. Sides: 0 by itself, 1 start, 2 middle, 3 end.
   var row: GUID?, column: GUID?, rowSpan: Int?, columnSpan: Int?, down: Int?, across: Int?
   init() {}
   private func with(_ f: (Lattice) -> Void) -> Lattice {
-    let g = Lattice(); g.rowList = rowList; g.columnList = columnList; g.rowSizes = rowSizes; g.columnSizes = columnSizes; g.rowGap = rowGap; g.columnGap = columnGap; g.grows = grows
+    let g = Lattice(); g.rowList = rowList; g.columnList = columnList; g.rowSizes = rowSizes; g.columnSizes = columnSizes; g.rowGap = rowGap; g.columnGap = columnGap; g.grows = grows; g.flows = flows
     g.row = row; g.column = column; g.rowSpan = rowSpan; g.columnSpan = columnSpan; g.down = down; g.across = across; f(g); return g }
   func copy() -> Lattice { with { _ in } }
   func over(_ o: Lattice?) -> Lattice {
     guard let o else { return self }
-    return with { g in g.rowList = g.rowList ?? o.rowList; g.columnList = g.columnList ?? o.columnList; g.rowSizes = g.rowSizes ?? o.rowSizes; g.columnSizes = g.columnSizes ?? o.columnSizes; g.rowGap = g.rowGap ?? o.rowGap; g.columnGap = g.columnGap ?? o.columnGap; g.grows = g.grows ?? o.grows
+    return with { g in g.rowList = g.rowList ?? o.rowList; g.columnList = g.columnList ?? o.columnList; g.rowSizes = g.rowSizes ?? o.rowSizes; g.columnSizes = g.columnSizes ?? o.columnSizes; g.rowGap = g.rowGap ?? o.rowGap; g.columnGap = g.columnGap ?? o.columnGap; g.grows = g.grows ?? o.grows; g.flows = g.flows ?? o.flows
       g.row = g.row ?? o.row; g.column = g.column ?? o.column; g.rowSpan = g.rowSpan ?? o.rowSpan; g.columnSpan = g.columnSpan ?? o.columnSpan; g.down = g.down ?? o.down; g.across = g.across ?? o.across } }
   /// What a copy of a component takes over, and what is its own.
   var tracks: Lattice { with { $0.row = nil; $0.column = nil; $0.rowSpan = nil; $0.columnSpan = nil; $0.down = nil; $0.across = nil } }
@@ -38,6 +40,10 @@ extension Node {
   public var gridColumns: [Lattice.Track] { p.flow?.grid?.columns ?? [] }
   /// Between rows, between columns.
   public var gridGaps: (row: CGFloat, column: CGFloat) { (p.flow?.grid?.rowGap ?? 0, p.flow?.grid?.columnGap ?? 0) }
+  /// Rows come and go with the layers.
+  public var gridAutoRows: Bool { p.flow?.grid?.grows == true }
+  /// Layers stand in the order of the list, each in the next free cell.
+  public var gridFlows: Bool { p.flow?.grid?.flows == true }
   /// How many rows and columns a layer takes.
   public var spans: (rows: Int, columns: Int) { (max(1, p.flow?.grid?.rowSpan ?? 1), max(1, p.flow?.grid?.columnSpan ?? 1)) }
   /// Where a layer sits in its cell: 0 start, 1 middle, 2 end.
@@ -81,6 +87,7 @@ extension Scene {
     case .gridRowGap: g.rowGap = try r.float()
     case .gridColumnGap: g.columnGap = try r.float()
     case .gridAutoTracks: g.grows = try r.varuint() == 1
+    case .gridReflowEnabled: g.flows = try r.bool()
     case .gridRowAnchor: g.row = try r.guid()
     case .gridColumnAnchor: g.column = try r.guid()
     case .gridRowSpan: g.rowSpan = try r.varuint()

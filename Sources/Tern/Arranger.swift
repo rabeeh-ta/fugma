@@ -15,6 +15,8 @@ final class Arranger {
   private(set) var staying = false
   var from: CGPoint { start }
   private(set) lazy var pivot = Pivot(canvas)
+  /// A side in auto layout catches at the size of all the room there is.
+  private(set) lazy var full = FillSnap(canvas)
   /// The point of the page the layers are being turned about.
   private(set) var about = CGPoint.zero
   /// Turns what is selected by an angle, about a point. nil takes it back; true at the end.
@@ -135,9 +137,11 @@ final class Arranger {
       let f = base; var r = f
       if grip.x == 0 { let m = min(dx, f.width - 1); r.origin.x += m; r.size.width -= m } else if grip.x == 1 { r.size.width = max(1, f.width + dx) }
       if grip.y == 0 { let m = min(dy, f.height - 1); r.origin.y += m; r.size.height -= m } else if grip.y == 1 { r.size.height = max(1, f.height + dy) }
+      let bare = r
       if let q = even(r, f, grip, shift) { r = q; show([]) }
       else if !free, snapper != nil || own != nil { let (q, g) = (snapper ?? Snapper()).resize(r, from: f, grip, reach: reach, whole: landsWhole, own: keys.contains(.option) ? nil : own, still: keys.contains(.command)); r = q; show(g) } else { show([]) }
       if keys.contains(.option) { r = held(fromMiddle(r, f), f, CGPoint(x: 0.5, y: 0.5)); show([]) } else { r = held(r, f, grip) }
+      let (fuller, other) = roomy(r, bare, from: f, grip, keys); r = fuller; if other { tried = nil }
       canvas.ghost = r; if scaling { let w = Self.scale(f, r); lift.grow(w?.k ?? 1, w?.about ?? .zero, into: cutting(moved.first?.parent)) } else if r != tried || staying != keys.contains(.command) { tried = r; staying = keys.contains(.command); onTry(base, r) }
     }
     canvas.drawSelection()
@@ -149,6 +153,7 @@ final class Arranger {
     guard a.width > 0 || a.height > 0 else { return nil }; let k = a.width >= a.height ? b.width / a.width : b.height / a.height; guard abs(k - 1) > 1e-6 else { return nil }
     return (k, CGPoint(x: (b.minX - k * a.minX) / (1 - k), y: (b.minY - k * a.minY) / (1 - k))) }
   private func begin(_ j: Job) -> Bool {
+    defer { if case .resize = j, !scaling, let g = canvas.engine { full.remember(moved); full.begin(moved, base, g) } }
     guard !canvas.inspecting, let g = canvas.engine, let whole = canvas.selectionFrame else { return false }; base = whole; if case .resize = j { base = canvas.gripFrame ?? whole }; first = one?.p.size
     if canvas.selection.contains(where: \.isLocked) { onRefuse(Refusal("This layer is locked. Unlock it with ⇧⌘L")); return false }
     let l = g.scene.tops(canvas.selection)     // everything above a selected layer is built
@@ -192,7 +197,7 @@ final class Arranger {
   /// The layers go along with the box while it is dragged. What was tried last, and the size of the only layer before.
   private(set) lazy var lift = Lift(canvas)
   var onCarry: (CGPoint, Node?) -> Void = { _, _ in }, onTry: (CGRect, CGRect) -> Void = { _, _ in }, onStopTry: () -> Void = {}; private var tried: CGRect?; private(set) var first: CGSize?
-  private func finish() { if begun { lift.land(); if case .move = job { onCarry(.zero, nil) } }; leaning = nil; own = nil; tried = nil; staying = false; turnedBy = 0; drop = nil; moved = []; vetted = [:]; beside = nil; last = nil; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
+  private func finish() { full.clear(); if begun { lift.land(); if case .move = job { onCarry(.zero, nil) } }; leaning = nil; own = nil; tried = nil; staying = false; turnedBy = 0; drop = nil; moved = []; vetted = [:]; beside = nil; last = nil; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
   func clear() { snapper = nil; show([]) }
   /// The slanted box as it is being dragged.
   private(set) var leaning: Slant?; var onLean: (Slant, Slant?, Bool) -> Void = { _, _, _ in }

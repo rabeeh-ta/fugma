@@ -134,10 +134,10 @@ extension Editor {
     let f = fitting(a, b); act { g in (try f(g), nil) } }
   /// What the layers become when the box around them, or around the marked ones, goes from `a` to `b`.
   func fitting(_ a: CGRect, _ b: CGRect) -> (Engine) throws -> Step {
-    let l = picked, still = canvas.arranger.staying, hold = hands.handles
+    let l = picked, still = canvas.arranger.staying, hold = hands.handles, fills = canvas.arranger.full.ways
     if l.count == 1, l[0].p.type == "SECTION" { return { g in try g.scene.reshape(section: l[0], to: b) } }
     if !hold.marks.isEmpty { return { g in try hold.fitted(g, a, b, still: still) } }
-    return { [unowned self] g in try fit(g, g.scene.tops(l), still) { Arranger.fit($0, from: a, to: b) } } }
+    return filling(fills) { [unowned self] g in try fit(g, g.scene.tops(l), still) { Arranger.fit($0, from: a, to: b) } } }
   func fit(_ g: Engine, _ l: [Node], _ still: Bool, _ to: (CGRect) -> CGRect) throws -> Step {
     func plan(_ n: Node) -> (node: Node, edits: [Edit]) { let f = n.pageFrame, q = to(f), s = n.p.size ?? .zero, t = n.toPage
       if !Scene.straight(t) { let r = Scene.stretched(t, s, from: f, to: q); return (n, (g.scene.seated(n) ? [] : [self.moved(n, r.at.tx - t.tx, r.at.ty - t.ty)]) + [.resize(r.size)]) }

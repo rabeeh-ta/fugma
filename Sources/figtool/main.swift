@@ -98,6 +98,7 @@ if a.count > 2, a[2] == "effectmore" { exit(try effectMore(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "svgtest" { exit(try svgTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "svgshots" { try svgShots(URL(fileURLWithPath: a[1])); exit(0) }     // see svgtest.swift
+if a.count > 2, a[2] == "filltest" { exit(try fillTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "vectortest" { exit(try vectorTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "tokentest" { exit(try tokenTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "stylecopy" { exit(try StyleCopyChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
@@ -284,6 +285,7 @@ if a[2] == "guid" { for g in a[3...] { let q = g.split(separator: ":").map { UIn
 if a[2] == "all" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["pluginData", "editInfo"]), "\n") }; exit(0) }
 if a[2] == "dashes" { dashSurvey(scene, zip); exit(0) }
 if a[2] == "values" { fieldValues(scene, Array(a[3...])); exit(0) }
+if a[2] == "layoutfacts" { layoutFacts(scene); exit(0) }
 if a[2] == "dump" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["fillGeometry", "strokeGeometry", "derivedTextData", "pluginData", "derivedSymbolData", "editInfo"]), "\n") }; exit(0) }
 t = Date(); let page = try scene.page(Int(a[2])!); print("build page:", ms(t), "top-level:", page.children.count)
 let painter = Painter(scene, zip)
