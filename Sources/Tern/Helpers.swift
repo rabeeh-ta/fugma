@@ -54,7 +54,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
     guard open, editor.complete, !editor.picked.isEmpty, let page = editor.canvas.page else { NSSound.beep(); return }; let l = editor.picked, most = 20_000
     beside("same", { g, pause in g.scene.alike(l, a, on: page, most: most, pause) }) { [weak self] found in
       guard let self, self.editor.picked.elementsEqual(l, by: ===) else { return }; let what = a.title.lowercased()
-      if found.isEmpty { self.tell(a == .component ? "Select an instance first" : "This layer has no \(what)"); return }
+      if found.isEmpty { self.tell(a == .component ? "Select an instance first" : a == .all ? "This layer has nothing to compare" : "This layer has no \(what)"); return }
       if found.count <= l.count { self.tell("Nothing else on this page has the same \(what)"); return }
       self.pick(found); self.tell(found.count >= most ? "The first \(most.formatted()) layers with the same \(what)" : "\(found.count.formatted()) layers with the same \(what)", .done) }
   }
@@ -68,7 +68,12 @@ final class Helpers: NSObject, NSMenuItemValidation {
   }
 
   // MARK: Outlines
-  func flipWires() { let c = editor.canvas; c.wires.toggle(); if c.wires { tell("Outlines only. ⇧O goes back") } }
+  func flipWires() { let c = editor.canvas; c.wires.toggle(); if c.wires { tell("Outlines only. \(Self.outlineKeys) goes back") } }
+  static var outlineKeys: String { Prefs.oldOutlines ? "⇧O" : "⇧⌘O" }
+  /// What outlines show besides what can be seen. Choosing one doesn't switch outlines on.
+  @objc func flipWiresHidden() { Prefs.wiresHidden.toggle(); if editor.canvas.wires { editor.canvas.invalidate(.infinite) } }
+  @objc func flipWiresBoxes() { Prefs.wiresBoxes.toggle(); if editor.canvas.wires { editor.canvas.invalidate(.infinite) } }
+  @objc func flipPixels() { guard draws else { return }; Prefs.pixelGrid.toggle(); editor.canvas.refresh() }
   /// Also while one screen is shown, or it would be stuck there.
   private var draws: Bool { editor.ready && editor.engine != nil && editor.browser.player == nil }
   @objc func outlines() { if draws { flipWires() } }
@@ -76,11 +81,11 @@ final class Helpers: NSObject, NSMenuItemValidation {
   // MARK: Renaming
   @objc func renamePicked() {
     guard open, let g = editor.engine, !editor.picked.isEmpty else { NSSound.beep(); return }; Popup.current?.close(); editor.endTrial()
-    let l = g.sync { g.scene.listed(editor.picked.filter { $0.isLoose }) }; guard !l.isEmpty else { editor.say(Refusal("Layers in an instance keep the component's names")); return }
+    let l = g.sync { g.scene.listed(editor.picked.filter(g.scene.canRename)) }; guard !l.isEmpty else { editor.say(Refusal("These layers can't have other names")); return }
     if editor.picked.count == 1, let n = editor.picked.first, editor.layers.drags?.rename(n) == true { return }
     editor.renaming?.close(); guard let root = editor.root else { return }
-    let c = editor.canvas.convert(editor.canvas.bounds, to: root), h = min(520, c.height - 24), v = RenamePanel(editor, l, height: h); editor.renaming = v
-    v.frame.origin = NSPoint(x: c.maxX - RenamePanel.wide - 12, y: root.isFlipped ? c.minY + 12 : c.maxY - 12 - h); v.autoresizingMask = root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
+    let c = editor.canvas.convert(editor.canvas.bounds, to: root), v = RenamePanel(editor, l), z = RenamePanel.size; editor.renaming = v
+    v.frame.origin = NSPoint(x: max((c.midX - z.width / 2).rounded(), 0), y: (c.midY - z.height / 2).rounded()); v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
     root.addSubview(v); v.begin()
   }
 
@@ -106,20 +111,24 @@ final class Helpers: NSObject, NSMenuItemValidation {
       for a in Alike.allCases { let i = item("Same " + a.title.lowercased(), #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
       for (k, i) in [item("Copy properties", #selector(copyLook), "c", [.command, .option]), item("Paste properties", #selector(pasteLook), "v", [.command, .option]), item("Rename…", #selector(renamePicked), "r"), h].enumerated() { m.insertItem(i, at: at + k) } }
     if let m = menu("File") { m.insertItem(item("Export…", #selector(exportPage)), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
-    menu("View")?.addItem(item("Show outlines", #selector(outlines)))
+    if let m = menu("View") { for i in [item("Pixel grid", #selector(flipPixels)), item("Show outlines", #selector(outlines)), item("Include hidden layers", #selector(flipWiresHidden)), item("Include object bounds", #selector(flipWiresBoxes))] { m.addItem(i) } }
   }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
     if i.action == #selector(outlines) { i.state = editor.canvas.wires ? .on : .off; return draws }
+    if i.action == #selector(flipPixels) { i.state = Prefs.pixelGrid ? .on : .off; return draws }
+    if i.action == #selector(flipWiresHidden) { i.state = Prefs.wiresHidden ? .on : .off; return draws }; if i.action == #selector(flipWiresBoxes) { i.state = Prefs.wiresBoxes ? .on : .off; return draws }
     if i.action == #selector(exportPage) { return open }
     return open && !editor.picked.isEmpty && (i.action != #selector(pasteLook) || Self.copied != nil) }
   /// Keys on the canvas, before the tools get them: O alone draws ellipses.
   func key(_ e: NSEvent) -> Bool {
-    guard e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift, e.charactersIgnoringModifiers?.lowercased() == "o", draws else { return false }; flipWires(); return true }
+    let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers?.lowercased() ?? ""; guard draws else { return false }
+    if e.keyCode == 39 || c == "'" || c == "\"", f == .shift || f == .command { flipPixels(); return true }
+    guard c == "o", f == (Prefs.oldOutlines ? .shift : [.command, .shift]) else { return false }; flipWires(); return true }
   /// For a right-click.
   func add(to m: NSMenu) {
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
     item("Copy properties", #selector(copyLook), "c", [.command, .option]); item("Paste properties", #selector(pasteLook), "v", [.command, .option], on: Self.copied != nil); item("Select matching…", #selector(chooseSame))
-    item("Rename", #selector(renamePicked), "r", on: editor.picked.contains { $0.isLoose }); m.addItem(.separator()) }
+    item("Rename", #selector(renamePicked), "r", on: editor.picked.contains(where: editor.canRename)); m.addItem(.separator()) }
 }
 
 extension Editor {

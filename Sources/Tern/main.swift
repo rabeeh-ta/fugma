@@ -158,7 +158,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if Share.store === UserDefaults.standard { window.setFrameAutosaveName("Main") }     // the size and place of last time, but not from tests
     canvas.onSelect = { [weak self] n in self?.follow(n) }
     wireSelection()
-    canvas.onMove = { [weak self] in self?.browser.resting.moved() }; canvas.onView = { [weak self] in self?.showStatus(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
+    canvas.onMove = { [weak self] in self?.browser.resting.moved() }; canvas.onView = { [weak self] in self?.showStatus(); self?.nameTyping.follow(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self else { return e }; if let p = self.browser.player, e.window === self.window { return p.takes(e) ? nil : e }
@@ -224,6 +224,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
     canvas.onLine = { [weak self] in self?.drawLine($0, $1, $2, $3) }
     canvas.onPoints = { [weak self] n in guard let self else { return false }; if let i = n.p.fills?.lastIndex(where: { $0.type == 5 && $0.visible && $0.scaleMode == 0 }), !n.insideInstance { self.fill(n); self.showPaint(n, .fills, i); return true }; guard self.hasPoints(n) else { return false }; self.editPoints(n); return true }
+    canvas.onEdge = { [weak self] n, d, fill in self?.sizeByEdge(n, d, fill) }
+    canvas.onName = { [weak self] in self?.nameTyping.begin($0) }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
     dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in self?.closeFloat() == true }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
@@ -308,7 +310,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
   @objc func deleteLayer() { deletePicked() }
   @objc func zoomToSelection() { if let f = canvas.selectionFrame { canvas.fit(f) } }
-  @objc func duplicateLayer() { let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil) }
+  @objc func duplicateLayer() { let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
   private func besideScreens() -> CGPoint {
     guard let p = canvas.page, !picked.isEmpty, picked.allSatisfy({ $0.parent === p && ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains($0.p.type ?? "") }) else { return .zero }
@@ -454,10 +456,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let ok = n.isLoose, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
     let isBox = Painter.boxes.contains(n.p.type ?? "") && !["SECTION", "ELLIPSE"].contains(n.p.type ?? "") || n.isShape
-    for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) || (k == "Width" && n.p.type == "LINE")) && (k != "Radius" || isBox) }
+    for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k) || k == "Name" && canRename(n)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) || (k == "Width" && n.p.type == "LINE")) && (k != "Radius" || isBox) }
     if Set(n.p.radii ?? []).count > 1 { fields["Radius"]!.value = ""; fields["Radius"]!.isMixed = true }
     showEye(n.p.visible != false); inspector.show([n], radius: isBox); onlyPoints()
-    note.stringValue = "Part of an instance. Its position, size and name come from the main component."; note.isHidden = ok; limit(n)
+    note.stringValue = "Part of an instance. Its position and size come from the main component."; note.isHidden = ok; limit(n)
   }
   /// Builds the lower half of the panel once the selection itself is on screen.
   func panel(_ f: @escaping () -> Void) {

@@ -105,6 +105,8 @@ final class LinkArrows: NSView {
   func down(_ p: CGPoint) { if onHandle(p), let n = canvas.selected { drag = (n, page(p), false); place() } else if let s = flow(at: p) { mode?.play(from: s) } else if let a = arrow(at: p) { mode?.choose(a.node, a.id) } }
   func pull(_ p: CGPoint) { drag?.at = page(p); drag?.moved = true; place() }
   func up(_ p: CGPoint) { guard let d = drag else { return }; drag = nil; place(); if d.moved { mode?.connect(d.node, to: page(p)) } }
+  /// A light tap from the trackpad, once a connection is made.
+  static func tap() { if Prefs.taps { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
   /// Escape during a drag calls it off.
   func stop() -> Bool { guard drag != nil else { return false }; drag = nil; place(); return true }
   private func pulling() {

@@ -88,5 +88,5 @@ extension Editor {
     canvas.select([n]); swapPicked(c) }
   func swapPicked(_ c: Int) {
     let l = picked.filter { $0.p.type == "INSTANCE" }; guard !l.isEmpty else { say(Refusal("Select an instance first")); return }
-    act { g in let to = g.scene.kind(c) == "SYMBOL" ? c : g.scene.inside(c).first { g.scene.kind($0) == "SYMBOL" } ?? c; return (try g.scene.recorded { for n in l { _ = try g.scene.swap(n, to: to) } }, nil) } }
+    act { g in (try g.scene.swap(l, to: c), nil) } }
 }

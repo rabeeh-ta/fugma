@@ -38,7 +38,9 @@ final class Hands {
   func distance() -> CGPoint? {
     guard trailOf != nil, trailOf === editor.engine, let f = editor.canvas.selectionFrame, let s = editor.engine?.scene, !editor.picked.contains(where: { s.seated($0) }) else { return nil }
     return trail.next(editor.picked, at: f) }
-  func copied(from f: CGRect, by d: CGPoint, chosen: Bool) { trail.made(from: f, editor.picked, by: d, chosen: chosen); trailOf = editor.engine }
+  func copied(from f: CGRect, by d: CGPoint, chosen: Bool, was: [CopyTrail.Place]) { trail.made(from: f, editor.picked, by: d, chosen: chosen, was: was); trailOf = editor.engine }
+  /// How much ⌘D turns the next copy against the last one, when that was turned after copying.
+  func turning() -> (angle: CGFloat, about: CGPoint)? { trailOf === editor.engine && !editor.picked.contains { editor.engine?.scene.seated($0) == true } ? trail.turn(editor.picked) : nil }
 
   // MARK: Keys
 
@@ -69,11 +71,14 @@ final class Hands {
     case (.shift, 7): editor.swapPaints(); return true
     case (.shift, 44): editor.change { n in (n.p.strokes ?? []).indices.reversed().map { .paint(.strokes, .remove($0)) } }; return true
     case (.option, 44): editor.change { n in (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } }; return true
-    case ([.option, .shift], 0): let l = editor.picked.filter(\.arranges); if !l.isEmpty { editor.act { g in (try g.scene.change(l.map { ($0, [.flow(.direction(0))]) }), nil) } }; return true
+    case ([.option, .shift], 0): if editor.picked.contains(where: \.arranges) { editor.removeLayout() }; return true
+    case ([.command, .shift], 1) where editor.canvas.selected.map { n in editor.engine.map { g in g.sync { g.scene.canBeSlot(n) } } == true } == true: editor.convertToSlot(); return true
     case (.command, 123...126), ([.command, .shift], 123...126):
-      let s = f.contains(.shift) ? Prefs.step : 1, k = Int(e.keyCode), w = k == 123 ? -s : k == 124 ? s : 0, h = k == 126 ? -s : k == 125 ? s : 0
+      let s = f.contains(.shift) ? Prefs.step : Prefs.small, k = Int(e.keyCode), w = k == 123 ? -s : k == 124 ? s : 0, h = k == 126 ? -s : k == 125 ? s : 0
       guard editor.picked.allSatisfy(editor.canvas.canResize) else { NSSound.beep(); return true }
       editor.change { n in let z = n.p.size ?? .zero; return [.resize(CGSize(width: max(1, z.width + w), height: max(1, z.height + h)))] }; return true
+    case ([.command, .option], 125), ([.command, .option], 126), ([.command, .option, .shift], 125), ([.command, .option, .shift], 126): editor.turn(by: (e.keyCode == 126 ? 1 : -1) * (f.contains(.shift) ? 15 : 1)); return true
+    case ([.command, .option], 123), ([.command, .option], 124), ([.command, .option, .shift], 123), ([.command, .option, .shift], 124): return true
     default: return false } }
   /// 5 is 50%, 0 is 100%, and two digits in quick succession are one number. Both together are one step to undo.
   private func opacity(_ d: Int, _ at: Double) {

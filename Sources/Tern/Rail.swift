@@ -13,7 +13,7 @@ final class RailItem: Control {
     let t = NSRect(x: (bounds.width - 32) / 2, y: 0, width: 32, height: 32), p = NSBezierPath(roundedRect: t, xRadius: UI.radius, yRadius: UI.radius)
     if chosen { (pressed || hovering ? UI.tintDown : UI.tint).setFill(); p.fill() } else if pressed || hovering { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); p.fill() }
     if focused { let o = NSBezierPath(roundedRect: t.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius); UI.brand.setStroke(); o.stroke() }
-    symbol(icon, 13, chosen ? UI.accent : UI.ink)?.paint(in: t); write(title, UI.font(9), UI.ink, in: NSRect(x: 0, y: 34, width: bounds.width, height: 13), .center) }
+    symbol(icon, 13, chosen ? UI.accent : UI.ink)?.paint(in: t); if Prefs.labels { write(title, UI.font(9), UI.ink, in: NSRect(x: 0, y: 34, width: bounds.width, height: 13), .center) } }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); if press(in: bounds, { pressed = $0 }) { run(self) } }
   override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode), isEnabled { run(self) } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { guard isEnabled else { return false }; run(self); return true }
@@ -55,7 +55,7 @@ final class Rail: NSView {
   private var line: CGFloat = 0
   override func layout() {
     super.layout(); let w = bounds.width - 1; mark.frame = NSRect(x: (w - 32) / 2, y: 8, width: 32, height: 32); var y: CGFloat = 60
-    for (i, v) in items.enumerated() where !v.isHidden { if i == 3 { line = y; y += 13 }; v.frame = NSRect(x: 0, y: y, width: w, height: 48); y += 56 }; needsDisplay = true }
+    for (i, v) in items.enumerated() where !v.isHidden { if i == 3 { line = y; y += 13 }; v.frame = NSRect(x: 0, y: y, width: w, height: Prefs.labels ? 48 : 32); y += Prefs.labels ? 56 : 40 }; needsDisplay = true }
   override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill(); for y in [48, line] { NSRect(x: (bounds.width - 1 - 24) / 2, y: y, width: 24, height: 1).fill() } }
 }
 
@@ -66,7 +66,7 @@ extension Editor {
     guard let bar = NSApp.mainMenu else { return [] }
     func more(_ t: String, _ m: NSMenu, _ extra: [MenuEntry] = []) -> MenuEntry { if let d = m.delegate, d.responds(to: #selector(NSMenuDelegate.menuNeedsUpdate(_:))) { d.menuNeedsUpdate?(m) }; func fresh(_ m: NSMenu) { m.update(); m.items.forEach { $0.submenu.map(fresh) } }; fresh(m); var e = MenuEntry(t); e.more = m.entries() + extra; return e }
     let tops = bar.items.dropFirst().compactMap(\.submenu), help = tops.first { $0.title == "Help" }
-    var settings = MenuEntry("Preferences"); settings.more = Theme.allCases.map { t in MenuEntry(t == .light ? "Light theme" : t == .dark ? "Dark theme" : "System theme", checked: Theme.current == t) { Theme.current = t } } + [.separator, MenuEntry("Settings…", shortcut: "⌘,") { [weak self] in self?.browser.openSettings() }]
+    var settings = MenuEntry("Preferences"); settings.more = Theme.allCases.map { t in MenuEntry(t == .light ? "Light theme" : t == .dark ? "Dark theme" : "System theme", checked: Theme.current == t) { Theme.current = t } } + [.separator] + preferences() + [.separator, MenuEntry("Settings…", shortcut: "⌘,") { [weak self] in self?.browser.openSettings() }]
     return [MenuEntry("Back to files") { [weak self] in self?.browser.goHome() }, .separator, MenuEntry("Actions…", icon: "magnifyingglass", shortcut: "⌘K") { [weak self] in self?.commandPanel() }, .separator]
       + tops.filter { $0 !== help && $0.title != "Window" && $0.numberOfItems > 0 }.map { more($0.title, $0) } + [.separator, settings] + (help.map { [more("Help", $0, [.separator, MenuEntry("Check for Updates…") { [weak self] in self?.lookForUpdates() }])] } ?? []) }
 }

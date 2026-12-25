@@ -5,8 +5,8 @@ import CoreGraphics
 extension Node {
   /// From the layer directly on the page down to this one.
   private var line: [Node] { var out: [Node] = [], n: Node? = self; while let k = n, k.p.type != "CANVAS" { out.append(k); n = k.parent }; return out.reversed() }
-  /// Sections, and frames on the page or in a section, are always open: a press reaches what is in them.
-  private var isOpen: Bool { p.type == "SECTION" || parent?.p.type == "SECTION" || (parent?.p.type == "CANVAS" && p.type == "FRAME") }
+  /// Sections, and frames on the page or in a section, are always open: a press reaches what is in them. A group never is: the first press takes all of it.
+  public var isOpen: Bool { p.type == "SECTION" || p.type == "FRAME" && !isGroup && ["CANVAS", "SECTION"].contains(parent?.p.type ?? "") }
   /// Deep enough that a press beside it means its neighbours rather than the group around them.
   public var isNested: Bool { guard let q = parent, q.p.type != "CANVAS" else { return false }; return !q.isOpen }
   /// The layer a press on `self`, the innermost one there, picks. Whatever holds a selected layer is open too. `deeper`: a second press goes one level in.

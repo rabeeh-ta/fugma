@@ -19,8 +19,11 @@ extension Editor {
 
   /// A link that opens this design and shows the layer. It works on this Mac, as the design is a file on it.
   @objc func copyLink() {
-    guard let g = engine, let u = url else { NSSound.beep(); return }; var n = canvas.selected; while let k = n, k.insideInstance { n = k.parent }
-    guard let l = LayerLink(file: u.standardizedFileURL.path, layer: (n ?? canvas.page).map { g.scene.guid(of: $0.index) }).url else { NSSound.beep(); return }
+    var n = canvas.selected; while let k = n, k.insideInstance { n = k.parent }; link(to: (n ?? canvas.page)?.index) }
+  /// To a page, whichever one is open.
+  func linkPage(_ i: Int) { link(to: engine.flatMap { g in g.sync { g.scene.pages.indices.contains(i) ? g.scene.pages[i] : nil } }) }
+  private func link(to i: Int?) {
+    guard let g = engine, let u = url, let l = LayerLink(file: u.standardizedFileURL.path, layer: i.map { k in g.sync { g.scene.guid(of: k) } }).url else { NSSound.beep(); return }
     Share.copy(l.absoluteString); if let r = root { Toast.show("Copied a link that works on this Mac", .done, in: r) } }
   func go(link l: LayerLink) {
     let name = (l.file as NSString).lastPathComponent, all = browser.sessions

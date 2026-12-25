@@ -4,11 +4,13 @@ import FigCodec
 /// Nine places to put the layers of a frame. Arrow keys move through them, X spreads the layers out or packs them, and so does a double click.
 final class AlignPad: Control {
   /// 1 across, 2 down. `x` and `y` are 0 start, 1 middle, 2 end; nil is a value this can't show, such as lined up by letters.
-  let lane: Int, spread: Bool, x: Int?, y: Int?; var pick: (Int, Int) -> Void = { _, _ in }, flip: () -> Void = {}
+  let lane: Int, spread: Bool, x: Int?, y: Int?; var pick: (Int?, Int?) -> Void = { _, _ in }, flip: () -> Void = {}
+  /// Lines the layers up by their letters, or no longer. Only for frames that run across.
+  var letters: (() -> Void)?
   private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
   init(lane: Int, spread: Bool, x: Int?, y: Int?) {
     self.lane = lane; self.spread = spread; self.x = x; self.y = y; super.init(frame: .zero)
-    toolTip = "Alignment. Arrow keys move, X switches the gap to Auto"; setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Auto layout alignment"); setAccessibilityValue(name) }
+    toolTip = "Alignment. Arrow keys move, W A S D go to an edge, B lines up text, X switches the gap to Auto"; setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Auto layout alignment"); setAccessibilityValue(name) }
   required init?(coder: NSCoder) { nil }
   private static let names = [["Align top left", "Align top center", "Align top right"], ["Align left", "Align center", "Align right"], ["Align bottom left", "Align bottom center", "Align bottom right"]]
   private var name: String { spread ? "Spread out" : x.flatMap { x in y.map { Self.names[$0][x] } } ?? "Other" }
@@ -38,7 +40,10 @@ final class AlignPad: Control {
     switch e.keyCode {
     case 123 where plain: choose(q * 3 + max(p - 1, 0)); case 124 where plain: choose(q * 3 + min(p + 1, 2)); case 126 where plain: choose(max(q - 1, 0) * 3 + p); case 125 where plain: choose(min(q + 1, 2) * 3 + p)
     case 53: if let c = Field.returnFocus { window?.makeFirstResponder(c) }
-    default: if plain, e.charactersIgnoringModifiers?.lowercased() == "x" { flip() } else if e.keyCode == 48 { super.keyDown(with: e) } else { Field.returnFocus?.keyDown(with: e) } } }
+    default: let k = plain ? e.charactersIgnoringModifiers?.lowercased() ?? "" : ""
+      // To an edge, whatever the other direction is set to.
+      if k == "w" || k == "s" { let to = k == "w" ? 0 : 2; if y != to { pick(nil, to) } } else if k == "a" || k == "d" { let to = k == "a" ? 0 : 2; if x != to { pick(to, nil) } }
+      else if k == "b" { letters?() } else if k == "x" { flip() } else if e.keyCode == 48 { super.keyDown(with: e) } else { Field.returnFocus?.keyDown(with: e) } } }
   override func accessibilityChildren() -> [Any]? { kept((0..<9).map { i in Part(self, .radioButton, Self.names[i / 3][i % 3], value: on(i) ? 1 : 0, on: isEnabled, { [weak self] in self?.cell(i) ?? .zero }) { [weak self] in self?.choose(i) } }) }
 }
 
@@ -87,6 +92,10 @@ extension FlowPanel {
 
 /// Fixed, Hug and Fill in the width and height fields themselves, smallest and largest sizes under them, and a button for layers their frame should not arrange.
 extension Editor {
+  /// Two presses on a side of the box: the layer takes the size of its contents that way, or with Option all the room there is.
+  func sizeByEdge(_ n: Node, _ d: Int, _ fill: Bool) {
+    let how = fill ? Sizing.fill : .hug; guard n.sizings(d).contains(how), n.sizing(d) != how else { return }
+    act { g in (try g.scene.change([(n, [.flow(.size(d, how))])]), nil) } }
   static let sizing: [Sizing: String] = [.fixed: "Fixed", .hug: "Hug", .fill: "Fill"]
   /// Limits someone asked for, before they have a number: 24 and 25 for the width, 26 and 27 for the height.
   private static var asked: (layer: Int, codes: Set<Int>) = (-1, [])

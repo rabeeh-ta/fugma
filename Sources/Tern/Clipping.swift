@@ -56,8 +56,9 @@ private final class ZoomSheet: NSView {
     let zoom = { [weak e] (z: CGFloat) in guard let c = e?.canvas else { return }; c.setZoom(z, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
     f.commit = { t in if let v = Double(t) { zoom(CGFloat(v) / 100) }; Popup.current?.close() }; put(f, 28)
     let rows: [(String, String, () -> Void)] = [("Zoom in", "+", { [weak e] in e?.zoomIn() }), ("Zoom out", "−", { [weak e] in e?.zoomOut() }), ("Zoom to fit", "⇧1", { [weak e] in e?.fitPage() }), ("Zoom to selection", "⇧2", { [weak e] in e?.zoomToSelection() }), ("50%", "", { zoom(0.5) }), ("100%", "⇧0", { zoom(1) }), ("200%", "", { zoom(2) })]
-    let list = MenuRows(), view: [(String, String, Bool, () -> Void)] = [("Layout guides", "⌃G", e.extras.grids, { [weak e] in e?.extras.flipGrids() }), ("Rulers", "⇧R", e.extras.rulers, { [weak e] in e?.extras.flipRulers() }), ("Outlines", "⇧O", e.canvas.wires, { [weak e] in e?.helpers.outlines() }), ("Annotations", "⌃N", e.extras.notes, { [weak e] in e?.extras.flipNotes() }), ("Snap to whole points", "", Prefs.whole, { [weak e] in e?.flipWhole() })]
-    list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } } + [.separator] + view.map { t, k, on, run in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } } + [.separator, MenuEntry("Hide panels", shortcut: "⌘\\") { [weak e] in Popup.current?.close(); e?.browser.togglePanels() }]; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
+    let list = MenuRows(), view: [(String, String, Bool, () -> Void)] = [("Pixel grid", "⇧'", Prefs.pixelGrid, { [weak e] in e?.helpers.flipPixels() }), ("Snap to pixel grid", "⇧⌘'", Prefs.whole, { [weak e] in e?.flipWhole() }), ("Layout guides", "⇧G", e.extras.grids, { [weak e] in e?.extras.flipGrids() }), ("Rulers", "⇧R", e.extras.rulers, { [weak e] in e?.extras.flipRulers() }), ("Annotations", "⌃N", e.extras.notes, { [weak e] in e?.extras.flipNotes() })]
+    var wires = MenuEntry("Outlines"); wires.more = [("Show outlines", Helpers.outlineKeys, e.canvas.wires, { [weak e] in e?.helpers.outlines() }), ("Include hidden layers", "", Prefs.wiresHidden, { [weak e] in e?.helpers.flipWiresHidden() }), ("Include object bounds", "", Prefs.wiresBoxes, { [weak e] in e?.helpers.flipWiresBoxes() })].map { (t: String, k: String, on: Bool, run: @escaping () -> Void) in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } }
+    list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } } + [.separator] + view.map { t, k, on, run in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } } + [wires] + [.separator, MenuEntry("Hide panels", shortcut: "⌘\\") { [weak e] in Popup.current?.close(); e?.browser.togglePanels() }]; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
   required init?(coder: NSCoder) { nil }
 }
 
@@ -69,7 +70,7 @@ extension Editor {
   func wireSums() {
     for (k, f) in fields where f.numeric { let r = f.range; f.each = { [weak self] g in self?.change { [weak self] n in guard let self else { return [] }; return edits(k, CGFloat(min(max(g(amount(of: k, n)), r.lowerBound), r.upperBound)), n) } } }
     status.run = { [weak self] in self?.zoomMenu() } }
-  @objc func flipWhole() { Prefs.whole.toggle(); if let r = root { Toast.show(Prefs.whole ? "Dragging lands on whole points" : "Dragging can stop between points", .info, in: r) } }
+  @objc func flipWhole() { Prefs.whole.toggle(); if let r = root { Toast.show(Prefs.whole ? "Snap to pixel grid is on" : "Snap to pixel grid is off", .info, in: r) } }
   /// The commands of this file and `Hands` in the menu bar.
   func handMenus(_ bar: NSMenu) {
     func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }

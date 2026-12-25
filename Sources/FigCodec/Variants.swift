@@ -135,6 +135,8 @@ extension Scene {
     guard let k = g.axes.firstIndex(where: { $0.name == axis }), let r = g.variants.firstIndex(where: { $0.index == i }) else { throw Refusal(message: "This set has no property called “\(axis)”") }
     g.variants[r].values[k] = v; if !g.axes[k].values.contains(v) { g.axes[k].values.append(v) }; g.axes[k].values.removeAll { x in !g.variants.contains { $0.values[k] == x } } }
   public func addAxis(_ n: Node, _ name: String? = nil) throws -> Step {
+    // The first one turns a single component into a set.
+    if n.p.type == "SYMBOL", n.parent.map(isVariantSet) != true { return try gather([n]).0 }
     let used = try names(among(n).index); var free = name ?? ""; if name == nil { var k = 1; repeat { free = "Property \(k)"; k += 1 } while used.contains(free) }; let new = try named(free, "A property")
     if used.contains(new) { throw Refusal(message: "There is a property called “\(new)” already") }
     return try rework(n) { g in g.axes.append((new, ["Default"])); for i in g.variants.indices { g.variants[i].values.append("Default") }; return [:] } }

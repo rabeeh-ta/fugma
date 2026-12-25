@@ -73,7 +73,7 @@ final class LinkMode {
     switch kind { case .state: a.move = "SMART_ANIMATE"; a.time = 0.3; a.bezier = Pace.curves["OUT_CUBIC"]!; if PlayMotion.smart.contains(last.move) { a.time = last.time; a.curve = last.curve; a.bezier = last.bezier }
     case .scroll: a.move = "SCROLL_ANIMATE"; a.time = 0.3; a.bezier = Pace.curves["OUT_CUBIC"]!
     default: a.move = last.move == "SCROLL_ANIMATE" ? a.move : last.move; a.time = last.time; a.curve = last.curve; a.bezier = last.bezier }
-    _ = g; change(n, nil, .add(a)) }
+    _ = g; change(n, nil, .add(a)); LinkArrows.tap() }
   /// What a drag would lead to: another screen, another state of the same component, or a layer on the same screen.
   func aim(_ n: Node, _ p: CGPoint) -> (Node, Link.Kind)? {
     let mine = top(n); guard let t = tops().last(where: { $0.pageFrame.contains(p) }) else { return nil }

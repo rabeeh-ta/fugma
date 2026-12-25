@@ -12,6 +12,37 @@ extension Scene {
         if go(k, q) || takes { return true } }
       return false }
     _ = go(page, p); return best }
+  /// Where dragged layers would belong. `line` shows a place among layers that are arranged; `free` puts them in such a frame without being arranged.
+  public struct Destination { public let into: Node, at: Int, line: (CGPoint, CGPoint)?, free: Bool }
+  /// The frame, component or section a layer stands in. Groups and combined shapes don't count: they only follow what is in them.
+  public func room(_ n: Node) -> Node? { var k = n.parent; while let q = k, q.isGroup || q.isCombined { k = q.parent }; return k }
+  /// Whether all of these may go into `p`.
+  public func welcomes(_ l: [Node], in p: Node) -> Bool { l.allSatisfy { n in room(n) === p || n !== p && !p.isInside(n) && (try? canLeave(n, for: p)) != nil } }
+  /// The frame under the pointer that dragged layers go into. nil leaves each of them in the parent it has, and they only change their place.
+  /// A frame takes what is smaller than itself. Something larger, or just as large, goes to what lies behind it. Groups take nothing this way, only in the list of layers.
+  /// `free` (Control): not arranged by the frame. `keep` (Space): no other parent. `any` (Command): a frame that arranges its layers takes one of any size.
+  public func destination(_ p: CGPoint, _ moving: [Node], in page: Node, free: Bool = false, keep: Bool = false, any: Bool = false, _ welcome: ((Node) -> Bool)? = nil) -> Destination? {
+    guard let first = moving.first, !isGone(first.index) else { return nil }
+    let standing = moving.contains { seated($0) }, homes = moving.map { room($0) }, home = homes[0].flatMap { h in homes.allSatisfy { $0 === h } ? h : nil }, ok = welcome ?? { self.welcomes(moving, in: $0) }
+    func arranged(_ f: Node) -> Destination? { obstacle(into: f) == nil ? spot(in: f, at: p, moving: moving).map { Destination(into: f, at: $0.index, line: $0.line, free: false) } : nil }
+    if keep { return standing && !free ? home.flatMap { $0.arranges ? arranged($0) : nil } : nil }
+    let z = moving.reduce(CGSize.zero) { CGSize(width: max($0.width, $1.p.size?.width ?? 0), height: max($0.height, $1.p.size?.height ?? 0)) }, mine = Set(moving.map(ObjectIdentifier.init)), areas = moving.contains { $0.p.type == "SECTION" }
+    /// Among layers that are arranged, one that is hardly larger is a neighbour to move past.
+    func larger(_ k: Node, _ s: CGSize) -> Bool { s.width >= z.width && s.height >= z.height && s != z && (!standing || k.parent !== home || s.width * s.height > z.width * z.height * 1.2) }
+    var best = page
+    func go(_ n: Node, _ p: CGPoint) -> Bool {
+      for k in n.stacked(n.children).reversed() where k.p.visible != false && k.p.pinned != true && ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
+        guard let t = k.p.transform, let s = k.p.size, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); guard CGRect(origin: .zero, size: s).contains(q) else { continue }
+        // Of a copy only its slots take anything, whatever their size.
+        let takes = k === home || (k.insideInstance || k.p.type == "INSTANCE" ? canFill(k) : !k.isGroup && (!areas || k.p.type == "SECTION") && (larger(k, s) || any && k.arranges) && !isVariantSet(k))
+        if takes { best = k }; if go(k, q) || takes { return true } }
+      return false }
+    _ = go(page, p); let here = homes.allSatisfy { $0 === best }
+    if best.arranges {
+      if here, !standing { return nil }     // what ignores auto layout already goes on doing so
+      guard free else { return arranged(best) }; return obstacle(into: best) == nil ? Destination(into: best, at: best.children.count, line: nil, free: true) : nil }
+    if here && !standing || !standing && !ok(best) || !canFill(best) && obstacle(into: best) != nil { return nil }
+    return Destination(into: best, at: best.children.count, line: nil, free: false) }
   /// Why nothing new can go into a layer that `landing` found, or nil.
   public func refusal(into n: Node) -> Refusal? {
     if n.insideInstance, n.slotted < 0, let c = n.nearest, abs((c.p.factor ?? 1) - 1) > 1e-4 { return Refusal(message: "Slots in a scaled copy can't be filled yet") }

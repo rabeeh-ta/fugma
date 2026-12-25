@@ -107,6 +107,8 @@ final class ScreenNames {
   /// The screen whose name is under a point of the canvas view.
   /// The layers whose names are shown, or would be at another zoom.
   var layers: [Node] { items.map(\.node) }
+  /// Where the name of a layer stands in the canvas view.
+  func place(of n: Node) -> CGRect? { tags[ObjectIdentifier(n)]?.frame.offsetBy(dx: root.position.x, dy: root.position.y) }
   func hit(_ p: CGPoint) -> Node? {
     guard !hidden else { return nil }; let q = CGPoint(x: p.x - root.position.x, y: p.y - root.position.y)
     return tags.values.filter { let f = $0.frame.insetBy(dx: -2, dy: -3); return $0.contents != nil && f.contains(q) && q.x <= $0.reach }.max { $0.zPosition < $1.zPosition }?.node

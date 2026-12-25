@@ -123,14 +123,26 @@ extension Scene {
 
 /// What a second ⌘D repeats: how far the last copy was moved from what it was made of.
 public struct CopyTrail {
-  private var from = CGPoint.zero, copies: Set<Int> = [], given: CGPoint?
+  /// Where a layer stood, turned or not.
+  public struct Place { let at: CGAffineTransform, size: CGSize; public init(_ n: Node) { at = n.toPage; size = n.p.size ?? .zero }
+    var middle: CGPoint { CGPoint(x: size.width / 2, y: size.height / 2).applying(at) }; var angle: CGFloat { atan2(at.b, at.a) }; var mirrored: Bool { at.a * at.d - at.b * at.c < 0 } }
+  private var from = CGPoint.zero, copies: Set<Int> = [], given: CGPoint?, was: [Place] = []
   public init() {}
-  /// `chosen`: whether somebody decided how far, by dragging or by repeating. Otherwise only a copy that is moved afterwards counts.
-  public mutating func made(from f: CGRect, _ l: [Node], by d: CGPoint, chosen: Bool) { from = f.origin; copies = Set(l.map(\.index)); given = chosen ? nil : d }
+  /// `chosen`: whether somebody decided how far, by dragging or by repeating. Otherwise only a copy that is moved or turned afterwards counts. `was`: the layers the copies were made of.
+  public mutating func made(from f: CGRect, _ l: [Node], by d: CGPoint, chosen: Bool, was: [Place] = []) { from = f.origin; copies = Set(l.map(\.index)); given = chosen ? nil : d; self.was = was }
+  private func mine(_ l: [Node]) -> Bool { !copies.isEmpty && l.count == copies.count && copies.isSuperset(of: l.map(\.index)) }
   /// How far the next copy goes. nil when these layers are not the last copy, or when it still stands where it was put.
   public func next(_ l: [Node], at f: CGRect) -> CGPoint? {
-    guard !copies.isEmpty, l.count == copies.count, copies.isSuperset(of: l.map(\.index)) else { return nil }
-    let d = CGPoint(x: f.minX - from.x, y: f.minY - from.y); if let g = given, abs(d.x - g.x) < 0.005, abs(d.y - g.y) < 0.005 { return nil }; return d }
+    guard mine(l) else { return nil }
+    let d = turn(l) == nil ? CGPoint(x: f.minX - from.x, y: f.minY - from.y) : way(l); if turn(l) == nil, let g = given, abs(d.x - g.x) < 0.005, abs(d.y - g.y) < 0.005 { return nil }; return d }
+  private static func middle(_ l: [Place]) -> CGPoint { let n = CGFloat(max(l.count, 1)); return l.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.middle.x / n, y: $0.y + $1.middle.y / n) } }
+  /// From middle to middle: the box around a turned layer has another size, so its corner says nothing.
+  private func way(_ l: [Node]) -> CGPoint { let a = Self.middle(was), b = Self.middle(l.map(Place.init)); return CGPoint(x: b.x - a.x, y: b.y - a.y) }
+  /// How much further the next copy is turned, in radians, and about which point before it goes on its way. nil when the last one wasn't turned.
+  public func turn(_ l: [Node]) -> (angle: CGFloat, about: CGPoint)? {
+    guard mine(l), was.count == l.count else { return nil }; let now = l.map(Place.init); var a: CGFloat?
+    for (p, q) in zip(was, now) { guard p.mirrored == q.mirrored else { return nil }; let d = remainder(q.angle - p.angle, 2 * .pi); if let a, abs(remainder(a - d, 2 * .pi)) > 1e-4 { return nil }; a = d }
+    return a.flatMap { abs($0) > 1e-4 ? ($0, Self.middle(now)) : nil } }
 }
 
 /// Digits typed for a value in percent: 5 is 50, 0 is 100, and two in quick succession are one number.

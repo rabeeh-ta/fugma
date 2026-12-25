@@ -115,7 +115,7 @@ final class PointEditor: NSView {
   /// A place that lines up with other points, or else on whole numbers. Close up the steps get finer.
   private func snap(_ p: CGPoint, _ f: NSEvent.ModifierFlags) -> CGPoint {
     guides = []; if f.contains(.control) { return p }; let r = 6 / canvas.zoom, grid: CGFloat = canvas.zoom >= 16 ? 0.1 : canvas.zoom >= 6 ? 0.5 : 1; var q = CGPoint(x: (p.x / grid).rounded() * grid, y: (p.y / grid).rounded() * grid)
-    if let x = near(xs, p.x, r) { q.x = x.x }; if let y = near(ys, p.y, r) { q.y = y.y }
+    guard Prefs.snapsPoints else { return q }; if let x = near(xs, p.x, r) { q.x = x.x }; if let y = near(ys, p.y, r) { q.y = y.y }
     if let x = near(xs, p.x, r) { guides.append((x, q)) }; if let y = near(ys, p.y, r) { guides.append((y, q)) }; return q }
 
   // MARK: Pointer
@@ -297,7 +297,7 @@ final class PointEditor: NSView {
       if tool != .move { let n = node; editor.tool(); if n == nil { editor.leavePoints() }; return true }
       if e.keyCode == 53, editor.closeFloat() { return true }; if e.keyCode == 53, !chosen.isEmpty { choose([]); return true }; editor.leavePoints(); return true
     case 51, 117: remove(mend: shift); return true
-    case 123...126 where !chosen.isEmpty && !cmd: let s: CGFloat = shift ? Prefs.step : 1, d = CGPoint(x: e.keyCode == 123 ? -s : e.keyCode == 124 ? s : 0, y: e.keyCode == 126 ? -s : e.keyCode == 125 ? s : 0), v = own(d) - own(.zero); run { n in for i in self.chosen { n.points[i].at += v } }; return true
+    case 123...126 where !chosen.isEmpty && !cmd: let s: CGFloat = shift ? Prefs.step : Prefs.small, d = CGPoint(x: e.keyCode == 123 ? -s : e.keyCode == 124 ? s : 0, y: e.keyCode == 126 ? -s : e.keyCode == 125 ? s : 0), v = own(d) - own(.zero); run { n in for i in self.chosen { n.points[i].at += v } }; return true
     default: break }
     if cmd, c == "a" { choose(Set(shape.net.points.indices)); return true }; if cmd, c == "j" { join(); return true }
     if !cmd, !alt, !shift, c == "v" { editor.tool(); return true }

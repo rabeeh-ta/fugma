@@ -15,6 +15,23 @@ extension Scene {
         for k in n.children { try setTransform(k, (k.p.transform ?? .identity).concatenating(.init(translationX: -d.x, y: -d.y)), s) } }
       try refit(up, s) } }
 
+  /// Whether a frame can take the size of what is in it.
+  public func canFit(_ n: Node) -> Bool { ["FRAME", "SYMBOL"].contains(n.p.type ?? "") && !n.isGroup && !n.insideInstance && n.hasChildren }
+  /// Gives frames the box around what is in them, which stays where it is on the page. A frame with auto layout hugs its contents from now on.
+  public func fit(_ l: [Node]) throws -> Step {
+    let l = l.filter(canFit); guard !l.isEmpty else { throw Refusal(message: "Select a frame with layers in it") }
+    return try recorded { for n in l { if (n.p.stack ?? 0) != 0 { _ = try change([(n, [.flow(.size(0, .hug)), .flow(.size(1, .hug))])]) } else { _ = try fit(n) } } } }
+  private func fit(_ n: Node) throws -> Step {
+    if let o = obstacle(n) { throw o }; let all = n.children.filter { $0.p.size != nil }, seen = all.filter { $0.p.visible != false }
+    let b = (seen.isEmpty ? all : seen).reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size!).applying($1.p.transform ?? .identity)) }; guard !b.isNull else { throw Refusal(message: "Select a frame with layers in it") }
+    let z = CGSize(width: max(b.width, 0.01), height: max(b.height, 0.01)), up = [n.parent].compactMap { $0 }, back = CGAffineTransform(translationX: -b.minX, y: -b.minY)
+    return try step { s in
+      watch(up + [n], s); note(n, s); try pin(n, z, s); try setSize(n, z, s)
+      if abs(b.minX) > 0.001 || abs(b.minY) > 0.001 {
+        if !seated(n) { try setTransform(n, back.inverted().concatenating(n.p.transform ?? .identity), s) }
+        for k in n.children { try setTransform(k, (k.p.transform ?? .identity).concatenating(back), s) } }
+      try refit(up, s) } }
+
   /// Fills become strokes and strokes fills: colours, gradients and pictures, with the variables and styles they follow.
   public func swapPaints(_ l: [Node]) throws -> Step {
     let l = l.filter { !["CANVAS", "SECTION", "LINE"].contains($0.p.type ?? "") && !$0.isGroup }; guard !l.isEmpty else { throw Refusal(message: "These layers have no fill and stroke to swap") }

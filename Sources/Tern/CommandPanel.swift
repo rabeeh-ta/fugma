@@ -149,6 +149,7 @@ extension Editor {
     own("Open Variables from JSON…", "Variables", "", "import design tokens collection") { [weak self] in guard let self else { return }; if modes.list == nil { modes.variables() }; modes.list?.bring(nil) }
     own("Interactions on This Screen…", "Prototype", "", "links list prototype", on: linker.on && some) { [weak self] in self?.linker.listInside() }
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
+    for p in preferences() where p.usable && p.title != "Snap to pixel grid" { own(p.title, "Preferences", p.shortcut, "setting " + (p.checked ? "on" : "off"), p.run) }
     // Menus stay together, whoever adds to them.
     var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; for t in ["Agent Access", appName] { if let i = order.firstIndex(of: t) { order.append(order.remove(at: i)) } };     // About and Quit are not what people come for
      let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }

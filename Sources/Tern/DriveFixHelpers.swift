@@ -6,7 +6,7 @@ import FigCodec
 ///   same fill|stroke|text|font|effect|component
 ///   colours                what the list in the panel shows, and how long gathering took
 ///   recolour n RRGGBB
-///   renamer base|find|with|first text, renamer way 0|1, renamer down, renamer go
+///   renamer match|to|first text, renamer code 0|1|2, renamer go
 ///   keepexports on|off, exportpage folder, contrast, wires
 extension Driver {
   func helping(_ w: [String], _ line: String) -> Double? {
@@ -22,7 +22,7 @@ extension Driver {
     case "recolour": if let x = ColorField.parse(w[2]) { h.colours.change(Int(w[1])!, x); log += String(format: "   took %.0f ms\n", h.times["recolour"] ?? -1); NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: false) }; return 1
     case "renamer":
       guard let r = editor.renaming else { log += "   no rename panel\n"; break }
-      switch w[1] { case "base": r.base.value = rest(2); case "find": r.find.value = rest(2); case "with": r.with.value = rest(2); case "first": r.first.value = rest(2); case "way": r.way.index = Int(w[2]); r.way.pick(Int(w[2])!); case "down": r.order.index = 1
+      switch w[1] { case "match": r.match.value = rest(2); case "to": r.to.value = rest(2); case "first": r.first.value = rest(2); case "code": r.to.insert([Renaming.current, Renaming.up, Renaming.down][Int(w[2])!])
         case "go": log += "   \(r.note.stringValue)\n"; r.apply(); return 0.6
         default: break }; r.work(); log += "   \(r.note.stringValue), inside the window: \(editor.window.contentView!.bounds.contains(r.convert(r.bounds, to: nil)))\n"
     case "called": log += "   " + c.selection.map { $0.p.name ?? "" }.joined(separator: ", ") + "\n"      // only for designs made for tests

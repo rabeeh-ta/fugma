@@ -22,7 +22,7 @@ final class Inspector {
   let above = NSStackView(), head = NSStackView(), acts = NSStackView()
   private(set) var position: Group!, layout: Group!, appearance: Group!
   private let holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
-  private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, bind: Button!
+  private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, snug: Button!, bind: Button!
   private var round: Captioned!, flow: FlowPanel?, nodes: [Node] = []
   /// Open for the next selection too, as long as it applies.
   private var holding = false
@@ -37,7 +37,7 @@ final class Inspector {
     let name = e.fields["Name"]!; name.isHidden = true
     for (v, less) in [(top, 0), (name, Group.icons)] as [(NSView, CGFloat)] { head.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: head.widthAnchor, constant: -Group.left - Group.right - less).isActive = true }
     // Position
-    func sides(_ l: [(String, String, Int, Int)]) -> IconBar { IconBar(l.map { i in button(i.0, i.1) { [weak e] in e?.alignPicked(i.2, i.3) } }) }
+    func sides(_ l: [(String, String, Int, Int)]) -> IconBar { IconBar(l.map { i in button(i.0, i.1) { [weak e] in e?.alignPicked(i.2, i.3, own: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) } }) }
     let bars = Group.pair(sides([("align.horizontal.left", "Align left (⌥A)", 0, -1), ("align.horizontal.center", "Align horizontal centers (⌥H)", 1, -1), ("align.horizontal.right", "Align right (⌥D)", 2, -1)]),
       sides([("align.vertical.top", "Align top (⌥W)", -1, 0), ("align.vertical.center", "Align vertical centers (⌥V)", -1, 1), ("align.vertical.bottom", "Align bottom (⌥S)", -1, 2)]))
     spread = button("distribute.horizontal.center", "Tidy up and distribute") { [weak self] in guard let self else { return }; let e = self.e
@@ -48,10 +48,11 @@ final class Inspector {
     let place = Captioned("Position", row: Group.row(Group.pair(f["X"]!, f["Y"]!), slot(hold)))
     position = Group("Position", [lines, e.hands.gapRow, place, holds, Captioned("Rotation", row: Group.row(Group.pair(f["Rotation"]!, turn), nil))], accessory: e.placed)
     // Layout
+    snug = button("arrow.down.right.and.arrow.up.left", "Resize to fit (⌥⇧⌘R)") { [weak e] in e?.fitFrames() }
     flowMenu = button("plus.rectangle.on.rectangle", "Use auto layout (⇧A)") { [weak self] in guard let self else { return }; if let n = self.flow?.node, (n.p.stack ?? 0) > 0 { self.e.apply(flow: n, [.direction(0)]) } else { self.e.autoLayout() } }
     lock = button("tern.ratio", "Lock aspect ratio") { [weak self] in guard let self else { return }; let on = !self.nodes.allSatisfy { $0.proportions != nil }; self.e.change { _ in [.look(.locked(on))] } }
     clip.changed = { [weak self] on in guard let self else { return }; let l = self.nodes; self.e.act { g in (try g.scene.recorded { for n in l { try g.scene.setClip(n, on) } }, nil) } }
-    layout = Group("Layout", [lead, Captioned("Dimensions", row: Group.row(Group.pair(f["Width"]!, f["Height"]!), slot(lock))), limits, rest, clip], accessory: flowMenu)
+    layout = Group("Layout", [lead, Captioned("Dimensions", row: Group.row(Group.pair(f["Width"]!, f["Height"]!), slot(lock))), limits, rest, clip], accessory: { let s = NSStackView(views: [snug, flowMenu]); s.spacing = 4; return s }())
     // Appearance
     e.eye = button("eye", "Show or hide (⇧⌘H)") { [weak e] in e?.toggleShown() }
     blend = button("drop", "Blend mode") { [weak self] in self?.blends() }; bind = button("diamond", "Apply component property") {}; bind.isHidden = true
@@ -74,7 +75,7 @@ final class Inspector {
     let section = l.contains { $0.p.type == "SECTION" }
     clip.isHidden = !boxes; if boxes { let on = Set(l.map { $0.p.noClip != true }); clip.isOn = on.count == 1 ? on.first : nil }
     lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT", "LINE", "SECTION"].contains($0.p.type ?? "") && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
-    flowMenu.isHidden = l.count != 1 || !boxes; if let n = l.first, boxes, l.count == 1 { let on = (n.p.stack ?? 0) > 0; flowMenu.icon = on ? "minus" : "plus.rectangle.on.rectangle"; flowMenu.toolTip = on ? "Remove auto layout" : "Use auto layout (⇧A)" }
+    snug.isHidden = !boxes || !l.contains { $0.hasChildren }; flowMenu.isHidden = l.count != 1 || !boxes; if let n = l.first, boxes, l.count == 1 { let on = (n.p.stack ?? 0) > 0; flowMenu.icon = on ? "minus" : "plus.rectangle.on.rectangle"; flowMenu.toolTip = on ? "Remove auto layout" : "Use auto layout (⇧A)" }
     e.fields["Radius"]!.isHidden = !radius; round.words[1].isHidden = !radius; apart.isHidden = !radius || !l.allSatisfy(\.isSquare)
     let mix = Set(l.map { $0.p.blend ?? 0 }); blend.isHidden = section; blend.chosen = mix.contains { $0 > 1 }; blend.toolTip = "Blend mode" + (mix.count == 1 ? ": " + (mix.first! == 0 ? "Pass through" : Blend.name(mix.first!)) : "")
     appearance.isHidden = false; if !same { buttons(l); above.arrangedSubviews.forEach { $0.removeFromSuperview() }; bind.isHidden = true }

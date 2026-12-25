@@ -13,7 +13,7 @@ extension Editor {
   func copyPanel(_ n: Node) {
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let (d, main) = g.sync { (g.scene.differences(n), g.scene.component(of: n).map(g.scene.componentName)) }
-    if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "Missing component", settings(n, g))) }
+    if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "Missing component", (g.sync { g.scene.canRestore(n) } ? [Button("Restore component", icon: "arrow.uturn.backward", .secondary, help: "Bring the deleted main component back") { [weak self] in self?.restoreMain() }] : []) + settings(n, g), accessory: main == nil ? nil : swapButton(n))) }
     if let s = slotPanel(n) { inspector.add(s) }
     guard !d.isEmpty else { return }; let whole = n.insideInstance && n.p.type != "INSTANCE", most = 20
     inspector.resets { [weak self] in
@@ -23,12 +23,25 @@ extension Editor {
   func takeBack(_ n: Node, _ d: [Difference]) { act(filling: false) { g in (try g.scene.reset(n, d), nil) } }
 
   func componentMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
-    makingMenu(n, item); workMenu(n, item); slotMenu(n, item)
+    makingMenu(n, item); workMenu(n, item); slotMenu(n, item); partMenu(n, item)
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let differs = g.sync { !g.scene.differences(n).isEmpty }
-    item("Go to main component", #selector(goToMain), "", .command, true); item("Reset all changes", #selector(resetCopies), "", .command, differs)
+    if n.p.type == "INSTANCE" || n.nearest != nil, picked.count == 1, g.sync({ g.scene.canRestore(n) }) { item("Restore main component", #selector(restoreMain), "", .command, true) } else { item("Go to main component", #selector(goToMain), "", .command, true) }; item("Reset all changes", #selector(resetCopies), "", .command, differs)
     item("Detach instance", #selector(detachCopies), "b", [.command, .option], n.p.type == "INSTANCE" && n.isLoose)
   }
+  @objc func restoreMain() {
+    guard let n = canvas.selected, n.p.type == "INSTANCE" else { say(Refusal("Select an instance first")); return }; var back: Int?
+    act { g in let r = try g.scene.restore(mainOf: n); back = r.index; return (r.step, nil) }; if let i = back { leave(copy: n); browser.visit(i) } }
+  /// The components beside the one a copy shows, and all the others behind a search.
+  func swapEntries(_ n: Node) -> [MenuEntry] {
+    guard let g = engine, let now = g.sync({ g.scene.component(of: n) }) else { return [] }; let l = g.sync { g.scene.related(now).map { ($0, g.scene.title($0)) } }
+    return l.map { i, t in MenuEntry(t) { [weak self] in guard let self else { return }; let l = self.picked.filter { $0.p.type == "INSTANCE" }; self.act { g in (try g.scene.swap(l, to: i), nil) } } } }
+  func swapButton(_ n: Node) -> Button {
+    var b: Button!; b = Button("", icon: "arrow.triangle.2.circlepath", .ghost, help: "Swap instance") { [weak self, weak b] in guard let self else { return }; let near = self.swapEntries(n)
+      self.browser.parts { [weak self, weak b] l in guard let self, let b, b.window != nil else { return }
+        let all = l.map { c in MenuEntry(c.name) { [weak self] in guard let self else { return }; let l = self.picked.filter { $0.p.type == "INSTANCE" }; self.act { g in (try g.scene.swap(l, to: c.node), nil) } } }
+        MenuList.show((near.isEmpty ? [] : [.header("Related components")] + near + [.header("All components")]) + all, from: b.bounds, in: b, search: true) } }
+    return b }
   @objc func goToMain() {
     guard let g = engine, let n = canvas.selected, let c = n.p.type == "INSTANCE" ? n : n.nearest else { say(Refusal("Select an instance first")); return }
     guard let i = g.sync({ g.scene.component(of: c) }) else { say(Refusal("The main component isn't in this file")); return }

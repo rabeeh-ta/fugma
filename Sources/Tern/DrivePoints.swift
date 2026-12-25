@@ -11,7 +11,7 @@ extension Driver {
     case "shapetool": editor.tool(shape: w.count > 1 ? w[1] : nil)
     case "editpoints": if let n = editor.canvas.selected { editor.editPoints(n) }
     case "pkey": let c = Self.codes[w[1]] ?? (0xFFFF, w[1]); if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { editor.canvas.keyDown(with: e) }
-    case "press": guard let p = editor.points else { log += "no points open\n"; return true }; p.down(at(0), f, w.contains("twice") ? 2 : 1); p.up(at(0), f)
+    case "press": guard let p = editor.points else { return false }; p.down(at(0), f, w.contains("twice") ? 2 : 1); p.up(at(0), f)
     case "pull", "pullpoint": guard let p = editor.points else { log += "no points open\n"; return true }     // pull x y x y [steps]: press, move and let go; pullpoint i dx dy [steps]
       if w[0] == "pullpoint" { let q = p.page(p.shape.net.points[Int(v[0])].at); v.replaceSubrange(0..<3, with: [q.x, q.y, q.x + v[1], q.y + v[2]]) }
       let a = at(0), b = at(2), n = v.count > 4 ? Int(v[4]) : 12; held = true; p.down(a, f); var i = 0

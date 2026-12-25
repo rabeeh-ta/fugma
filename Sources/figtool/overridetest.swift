@@ -24,7 +24,8 @@ func overrideTest(_ dir: URL) throws -> Bool {
   var m = TextModel(); m.base.size = 14; m.autoSize = 1; m.replace(0..<0, with: "Words", style: 0); let text = try made { try s.createText(m, in: frame, at: CGPoint(x: 90, y: 20)) }; _ = try s.change([(text, [.rename("Label")])])
   let main = try s.makeComponent([frame]).1, pair: Node = try s.addVariant(main).1
   let other: Node = pair.p.type == "SYMBOL" ? pair : pair.children.first { $0.p.type == "SYMBOL" && $0 !== main }!
-  func same(_ a: Node, _ n: String) -> Node { a.children.first { $0.p.name == n }! }; _ = try s.change([(same(other, "Box"), [.opacity(0.9), .strokeWeight(2)])])
+  func same(_ a: Node, _ n: String) -> Node { a.children.first { $0.p.name == n }! }; // Something nothing below tries: what two variants don't agree on doesn't carry over (parttest looks at that).
+  _ = try s.change([(same(other, "Box"), [.look(.blend(3))])])
   var ends: [(Int, [[String: String]])] = []
   for (k, x) in list.enumerated() {
     let a = try s.placeCopy(of: main.index, in: p, at: CGPoint(x: 400 + 250 * CGFloat(k % 5), y: 300 * CGFloat(k / 5))).1, part = x.text ? "Label" : "Box", n = same(a, part), was = look(n)

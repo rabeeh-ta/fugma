@@ -3,10 +3,34 @@ import UniformTypeIdentifiers
 
 /// What the person chose. Read where it is used, so a change counts at once.
 enum Prefs {
+  private static func on(_ k: String) -> Bool { Share.store.object(forKey: k) as? Bool ?? true }
+  /// How far an arrow key goes.
+  static var small: Double { get { let v = Share.store.double(forKey: "smallStep"); return v > 0 ? v : 1 } set { Share.store.set(newValue, forKey: "smallStep") } }
+  /// Points line up with other points, and layers with other layers.
+  static var snapsPoints: Bool { get { on("snapsPoints") } set { Share.store.set(newValue, forKey: "snapsPoints") } }
+  static var snapsLayers: Bool { get { on("snapsLayers") } set { Share.store.set(newValue, forKey: "snapsLayers") } }
+  /// Lines between the pixels, close up.
+  static var pixelGrid: Bool { get { on("pixelGrid") } set { Share.store.set(newValue, forKey: "pixelGrid") } }
+  /// A layer under the pointer gets an outline.
+  static var highlights: Bool { get { on("highlights") } set { Share.store.set(newValue, forKey: "highlights") } }
+  static var labels: Bool { get { on("labels") } set { Share.store.set(newValue, forKey: "labels") } }
+  /// Control and a click open the menu, as everywhere on the Mac.
+  static var controlClicks: Bool { get { on("controlClicks") } set { Share.store.set(newValue, forKey: "controlClicks") } }
+  /// A light tap from the trackpad when a connection lands.
+  static var taps: Bool { get { on("taps") } set { Share.store.set(newValue, forKey: "taps") } }
+  /// ⇧O for outlines and ⇧⌘O for outlining a stroke, as it was before.
+  static var oldOutlines: Bool { get { Share.store.bool(forKey: "oldOutlines") } set { Share.store.set(newValue, forKey: "oldOutlines") } }
+  /// What outlines show besides what can be seen.
+  static var wiresHidden: Bool { get { Share.store.bool(forKey: "wiresHidden") } set { Share.store.set(newValue, forKey: "wiresHidden") } }
+  static var wiresBoxes: Bool { get { Share.store.bool(forKey: "wiresBoxes") } set { Share.store.set(newValue, forKey: "wiresBoxes") } }
   /// How far an arrow key goes with Shift held.
-  static var step: Double { get { let v = Share.store.double(forKey: "bigStep"); return v >= 1 ? v : 10 } set { Share.store.set(newValue, forKey: "bigStep") } }
+  static var step: Double { get { let v = Share.store.double(forKey: "bigStep"); return v > 0 ? v : 10 } set { Share.store.set(newValue, forKey: "bigStep") } }
   /// Dragging lands on whole points.
   static var whole: Bool { get { !Share.store.bool(forKey: "betweenPoints") } set { Share.store.set(!newValue, forKey: "betweenPoints") } }
+  /// A mouse wheel zooms instead of moving the view.
+  static var wheelZooms: Bool { get { Share.store.bool(forKey: "wheelZooms") } set { Share.store.set(newValue, forKey: "wheelZooms") } }
+  /// Dragging with the right button moves the view.
+  static var rightPans: Bool { get { Share.store.bool(forKey: "rightPans") } set { Share.store.set(newValue, forKey: "rightPans") } }
   /// Open the designs of last time at the start.
   static var reopens: Bool { get { Share.store.bool(forKey: "reopens") } set { Share.store.set(newValue, forKey: "reopens") } }
   /// The open files, in order, and which one was in front.
@@ -31,9 +55,6 @@ final class SettingsSheet: NSView {
     row("Look", look)
     let start = Segmented([.init("All designs"), .init("Last open ones")], index: Prefs.reopens ? 1 : 0, help: "What shows when \(appName) starts"); start.pick = { Prefs.reopens = $0 == 1 }
     row("When \(appName) starts", start)
-    let step = Field(numeric: true, range: 1...1000, help: "How far an arrow key goes with Shift held"); step.value = Field.text(Prefs.step)
-    step.commit = { [weak step] in if let v = Double($0), v >= 1 { Prefs.step = v }; step?.value = Field.text(Prefs.step) }; step.scrubbed = { Prefs.step = max(1, $0) }
-    row("Shift and an arrow key move by", step, width: 72)
     rule()
     let agents = Segmented(Access.allCases.map { .init($0.title) }, index: Access.allCases.firstIndex(of: Access.current), help: "What Claude and Codex may do"); agents.pick = { [weak e] in e?.agents.set(Access.allCases[$0]) }
     row("Claude and Codex", agents, note: "They can join the design that is open on this Mac.")
@@ -124,4 +145,32 @@ extension Driver {
       held = true; check(0)
     default: return nil }
     return 0.3 }
+}
+
+extension Editor {
+  /// The switches of the Preferences menu, also found in Actions.
+  func preferences() -> [MenuEntry] {
+    func flip(_ t: String, _ on: Bool, _ k: String = "", _ f: @escaping () -> Void) -> MenuEntry { MenuEntry(t, shortcut: k, checked: on, run: f) }
+    return [flip("Snap to geometry", Prefs.snapsPoints) { Prefs.snapsPoints.toggle() }, flip("Snap to objects", Prefs.snapsLayers) { Prefs.snapsLayers.toggle() }, flip("Snap to pixel grid", Prefs.whole, "⇧⌘'") { [weak self] in self?.flipWhole() }, .separator,
+      flip("Highlight layers on hover", Prefs.highlights) { [weak self] in Prefs.highlights.toggle(); self?.canvas.hover(nil) }, flip("Ctrl+click opens right click menus", Prefs.controlClicks) { Prefs.controlClicks.toggle() },
+      flip("Use scroll wheel zoom", Prefs.wheelZooms) { Prefs.wheelZooms.toggle() }, flip("Right-click and drag to pan", Prefs.rightPans) { Prefs.rightPans.toggle() }, flip("Trackpad haptic feedback", Prefs.taps) { Prefs.taps.toggle() },
+      flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
+  /// The small words over the fields and under the buttons at the left.
+  @objc func flipLabels() { Prefs.labels.toggle(); func go(_ v: NSView) { if let c = v as? Captioned { c.showWords() } else { (v as? Rail)?.needsLayout = true; (v as? RailItem)?.needsDisplay = true }; v.subviews.forEach(go) }; if let r = window.contentView { go(r) } }
+  @objc func fitFrames() { act { g in (try g.scene.fit(g.scene.tops(picked)), nil) } }
+  func nudgeWindow() {
+    guard let r = window.contentView else { return }; Popup.current?.close(); let s = NudgeSheet(), v = TitledPanel("Nudge amount", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
+    Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s.small) }
+}
+
+/// How far the arrow keys go, in points.
+private final class NudgeSheet: NSView {
+  let small = Field(range: 0.01...1000, help: "Small nudge"), big = Field(range: 0.01...1000, help: "Big nudge")
+  override var isFlipped: Bool { true }
+  init() {
+    super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 88)); setAccessibilityRole(.group); setAccessibilityLabel("Nudge amount"); var y: CGFloat = 12
+    for (t, f, v, put) in [("Small nudge", small, Prefs.small, { Prefs.small = $0 }), ("Big nudge", big, Prefs.step, { Prefs.step = $0 })] as [(String, Field, Double, (Double) -> Void)] {
+      let l = NSTextField(labelWithString: t); l.font = UI.font(11); l.textColor = UI.ink; l.sizeToFit(); l.frame.origin = NSPoint(x: 14, y: y + (24 - l.frame.height) / 2); addSubview(l)
+      f.translatesAutoresizingMaskIntoConstraints = true; f.frame = NSRect(x: 128, y: y, width: 98, height: 24); f.value = Field.text(v); f.commit = { if let d = Double($0), d > 0 { put(d) } }; f.scrubbed = { if $0 > 0 { put($0) } }; addSubview(f); y += 34 } }
+  required init?(coder: NSCoder) { nil }
 }

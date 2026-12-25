@@ -174,6 +174,8 @@ private enum Checks {
     func type(_ s: String) { w.makeFirstResponder(nil); f.window?.makeFirstResponder(f.subviews.first { ($0 as? NSTextField)?.isEditable == true }); (w.firstResponder as? NSTextView)?.string = s; w.makeFirstResponder(nil) }
     type("(2+3)*4"); check("sums are worked out", got == ["20"] && f.value == "20"); type("oops"); check("bad text is put back", got.count == 1 && f.value == "20"); type("900"); check("values stay in range", got.last == "100")
     for (t, v) in [("1,440", 1440.0), ("24 px", 24), ("3 × 8", 24), ("3x8", 24), ("+5", 5), ("45°", 45), ("0,5", 0.5), ("−4", -4)] { check("\(t) is understood", Field.evaluate(t) == v) }; check("a word is not a number", Field.evaluate("px") == nil && Field.evaluate("3x") == nil)
+    for (t, v) in [("2^3", 8.0), ("2^3^2", 512), ("-2^2", -4), ("2^-1", 0.5), ("3*2^2", 12), ("x+1", 11), ("(x/2)+6", 11), ("2x", 20), ("x x x", 100), ("3x8", 24), ("3(2)", .nan)] { check("\(t) with 10", v.isNaN ? Field.evaluate(t, x: 10) == nil : Field.evaluate(t, x: 10) == v) }
+    check("a sum about what stands there", Field.sum("^2", mixed: false) == "x^2" && Field.sum("Mixed+100", mixed: true) == "x+100" && Field.sum("+5", mixed: false) == nil && Field.sum("12", mixed: true) == nil && Field.sum("*", mixed: true) == nil)
     f.isMixed = true; type(""); check("mixed field left alone commits nothing", got.count == 2 && f.isMixed); type("7"); check("typing in a mixed field commits", got.last == "7" && !f.isMixed)
     var dropped: [Double] = []; f.scrubbed = { dropped.append($0) }; f.scrubbing = { _ in steps += 1 }; click(f, NSPoint(x: 8, y: 14), to: NSPoint(x: 48, y: 14)); check("scrubbing previews, then ends once", dropped == [27] && steps >= 1)
 

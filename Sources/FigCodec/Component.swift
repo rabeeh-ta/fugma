@@ -66,7 +66,7 @@ extension Scene {
     if climb(i) != nil { return .page(i) }
     var k: Int? = i; while let c = k { if let f = try? fields(c, ["ancestorPathBeforeDeletion"]), f["ancestorPathBeforeDeletion"] != nil { return .deleted }; k = parent(c) }; return .library
   }
-  private static let kinds: [(String, Set<String>)] = [("Text", ["textData"]),
+  static let kinds: [(String, Set<String>)] = [("Text", ["textData"]), ("Name", ["name"]),
     ("Text style", ["fontName", "fontSize", "lineHeight", "letterSpacing", "textTracking", "textCase", "textDecoration", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize", "paragraphSpacing", "paragraphIndent", "fontVersion", "fontVariations", "textTruncation", "maxLines"]),
     ("Fill", ["fillPaints", "styleIdForFill"]), ("Stroke", ["strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "dashPattern", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight"]),
     ("Corners", ["cornerRadius", "rectangleCornerRadiiIndependent", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "cornerSmoothing"]),
@@ -96,7 +96,8 @@ extension Scene {
       guard mine || here || (copy && e.path.count > base.count && Array(e.path.prefix(base.count)) == base) else { continue }
       guard let name = mine || here ? n.p.name ?? "" : try named(e.path.dropFirst(base.count), e.path) else { continue }
       let has = try fields("NodeChange", e.data)
-      for (what, set) in Self.kinds { let s = set.intersection(has.keys); if !s.isEmpty { if let i = out.firstIndex(where: { $0.path == e.path && $0.what == what }) { out[i] = Difference(layer: name, what: what, path: e.path, fields: out[i].fields.union(s), def: nil) } else { out.append(Difference(layer: name, what: what, path: e.path, fields: s, def: nil)) } } }
+      // A copy's own name is no change, and one that came with another component belongs to that.
+      for (what, set) in Self.kinds where what != "Name" || !(mine || has["overriddenSymbolID"] != nil) { let s = set.intersection(has.keys); if !s.isEmpty { if let i = out.firstIndex(where: { $0.path == e.path && $0.what == what }) { out[i] = Difference(layer: name, what: what, path: e.path, fields: out[i].fields.union(s), def: nil) } else { out.append(Difference(layer: name, what: what, path: e.path, fields: s, def: nil)) } } }
       try props(has["componentPropAssignments"], e.path, name, here && copy ? n : nil)
     }
     // Words and visibility can be decided by a property of the copy around the layer.
@@ -156,7 +157,13 @@ extension Scene {
       kept.append(try rewrite("ComponentPropAssignment", raw, ["defID": encoded(guid: b.id)])) }
     let props: Data? = kept.isEmpty ? nil : encoded(list: kept), me = encoded(guid: guid(of: to)), selfOld = n.insideInstance ? [] : try selves(old); var letters: [[GUID]: Data] = [:]
     if n.insideInstance, let d = linked(n, "OVERRIDDEN_SYMBOL_ID"), let near = n.nearest { try assign(near, d, .component(to)) }
+    // Variants of one set: what they didn't agree on to begin with doesn't carry over.
+    let sisters = parent(old) != nil && parent(old) == parent(to) && isVariants(parent(old)!), twins = sisters ? (Dictionary(try family(old).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a }), Dictionary(try family(to).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a })) : ([:], [:])
     try relist(host.index) { a, b in
+      if sisters { for i in a.indices { let own = selfOld.contains(a[i].path) || n.insideInstance && a[i].path == base, k = a[i].path.count == base.count + 1 && Array(a[i].path.prefix(base.count)) == base ? a[i].path.last : nil
+          guard let x = own ? old : k.flatMap({ twins.0[$0] }), let y = own ? to : k.flatMap({ map[$0] }).flatMap({ twins.1[$0] }) else { continue }; let off = try disagreed(try fields("NodeChange", a[i].data), x, y).subtracting(own ? ["overriddenSymbolID"] : [])
+          if !off.isEmpty { a[i].data = try rewrite("NodeChange", a[i].data, Dictionary(uniqueKeysWithValues: off.map { ($0, nil as Data?) })) } }
+        a.removeAll { e in (try? parts("NodeChange", e.data).allSatisfy { ["guidPath", "overrideLevel"].contains($0.name) }) == true } }
       for i in a.indices {
         if selfOld.contains(a[i].path) { a[i] = Change(path: [try key(to)], data: try rewrite("NodeChange", a[i].data, ["guidPath": try pathField([key(to)]), "name": nil as Data?].merging(follows ? ["size": nil as Data?] : [:]) { $1 })) }
         else if a[i].path.count > base.count, Array(a[i].path.prefix(base.count)) == base, let m = map[a[i].path[base.count]], m != a[i].path[base.count] { a[i].path[base.count] = m; a[i].data = try rewrite("NodeChange", a[i].data, ["guidPath": try pathField(a[i].path)]) } }

@@ -32,7 +32,7 @@ public enum MenuPlan {
     "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", ["Copy as CSS", "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
     "Select layer", "", "Bring to front", "Send to back", "",
     "Group selection", "Frame selection", "Ungroup", "Rename", "Flatten", "Outline stroke", "Use as mask", "Remove mask", "",
-    "Add auto layout", "Create component", "Detach instance", "Reset all changes", .more("Main component", ["Go to main component", "Push changes to main component", "Add variant"]), "",
+    "Add auto layout", "Remove auto layout", .more("More layout options", ["Remove all auto layout"]), "Create component", "Wrap in new slot", "Convert to slot", "Detach instance", "Reset all changes", .more("Swap instance", ["Related components"]), .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "",
     "Show/Hide", "Lock/Unlock", "", "Flip horizontal", "Flip vertical"]
 
   /// The menus of the app. What only this app has comes last in the menu it fits.
@@ -42,11 +42,11 @@ public enum MenuPlan {
     ("Edit", ["Undo", "Redo", "", "Cut", "Copy", "Paste", .more("Copy as", ["Copy text", "Copy as CSS", "Copy as SVG", "Copy as PNG", "Copy link to selection"]), "Paste here", "Paste over selection", "Paste to replace", "Duplicate", "Delete", "",
       "Search the Whole File…", "Find and Replace…", "", "Copy properties", "Paste properties", "", "Pick color", "", "Select all", "Select none", "Select inverse", "Select all with", "Select matching layers", "Select layer…", "",
       "Variables…", "Change variable mode"]),
-    ("View", ["Snap to pixel grid", "Layout guides", "Rulers", "Show outlines", "Annotations", "", "Show/Hide UI", "Minimize UI", "", "Zoom in", "Zoom out", "Zoom to 100%", "Zoom to fit", "Zoom to selection", "",
+    ("View", ["Pixel grid", "Snap to pixel grid", "Layout guides", "Rulers", .more("Outlines", ["Show outlines", "Include hidden layers", "Include object bounds"]), "Annotations", "Additional labels", "", "Show/Hide UI", "Minimize UI", "", "Zoom in", "Zoom out", "Zoom to 100%", "Zoom to fit", "Zoom to selection", "",
       "Previous page", "Next page", "Previous frame", "Next frame", "", "Inspect", "Play Prototype", "Show Full Screen", "",
       .more("Theme", ["Light", "Dark", "System theme"]), "", "Go to Page or Screen…", "Back to the Last View", "Forward Again", "All annotations"]),
-    ("Object", ["Group selection", "Frame selection", "Ungroup", "Wrap in new section", "Use as mask", "", "Add auto layout", "", "Create component", "Create multiple components", "Reset all changes", "Detach instance",
-      .more("Main component", ["Go to main component", "Push changes to main component", "Return to instance"]), "Combine as variants", "Add variant", "", "Bring to front", "Bring forward", "Send backward", "Send to back", "",
+    ("Object", ["Group selection", "Frame selection", "Ungroup", "Wrap in new section", "Use as mask", "", "Add auto layout", "Remove auto layout", "Remove all auto layout", "Resize to fit", "", "Create component", "Create multiple components", "Reset all changes", "Detach instance",
+      .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Return to instance"]), "Wrap in new slot", "Convert to slot", "Combine as variants", "Add variant", "", "Bring to front", "Bring forward", "Send backward", "Send to back", "",
       "Flip horizontal", "Flip vertical", "", "Rotate 180°", "Rotate 90° left", "Rotate 90° right", "", "Flatten", "Outline stroke", .more("Boolean groups", ["Union", "Subtract", "Intersect", "Exclude"]), "",
       "Show/Hide selection", "Lock/Unlock selection", "", "Collapse layers", "Rename…", "Remove fill", "Remove stroke", "Swap fill and stroke", "",
       "Mark as ready for dev", "Replace every use…", "Reset slot", .more("Repeat", ["Radial repeat", "Linear repeat, horizontal", "Linear repeat, vertical"])]),

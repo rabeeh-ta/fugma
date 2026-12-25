@@ -19,7 +19,7 @@ Always in this order. Don't count on GitHub to find a mistake first: it often ha
 
 1. `tools/check.sh` finds compile errors.
 2. `./build-app.sh` builds the app. Open `build/Fugma.app` and try the change by hand.
-3. `TERN_FONTS=<folder> tools/test.sh` must end with `ALL 21 PASSED`. The fonts are named in `CLAUDE.md`.
+3. `TERN_FONTS=<folder> tools/test.sh` must end with `ALL 23 PASSED`. The fonts are named in `CLAUDE.md`.
 4. Update this file, commit, push `main`.
 
 After a push GitHub builds it once more. A red X that says "The job was not acquired by Runner" means no Mac was free, not that the code is wrong: open Actions and press Re-run jobs. On 24 December this happened to the handover version twice, so it has **not been built on GitHub yet**. It was built on a Mac and passed all 21 tests.
@@ -43,7 +43,7 @@ After each: build, all tests, by hand, update this file.
 
 ## Branch `figma-ui`: the whole interface in Figma's look
 
-On this branch, **not merged**. Only the look and the places changed, no feature was added to or taken out of the engine. Pictured with the test driver, most parts in light and dark, and once in a window of 980 points. All 21 tests passed. Edits, undo, save and reopen checked with the driver. The words of all buttons, menus and tooltips were compared with `main`: every action still has a place. Hover, pressed and focus of the new parts pictured too. The label of a flow has a hover, but no pressed state, and the keyboard can't reach it. ⬜ A round by hand with a real design. ⬜ Typing with a real keyboard in Actions, the settings windows and the dialogs: tried only with the driver. ⬜ VoiceOver.
+On this branch, **not merged**. First only the look and the places changed; since 25 December it also gets features Figma has and Fugma lacked, listed under **New on this branch**. No feature was taken out. The new look was pictured with the test driver, most parts in light and dark, and once in a window of 980 points. All 21 tests passed. Edits, undo, save and reopen checked with the driver. The words of all buttons, menus and tooltips were compared with `main`: every action still has a place. Hover, pressed and focus of the new parts pictured too. The label of a flow has a hover, but no pressed state, and the keyboard can't reach it. ⬜ A round by hand with a real design. ⬜ Typing with a real keyboard in Actions, the settings windows and the dialogs: tried only with the driver. ⬜ VoiceOver.
 
 | Part | State |
 |---|---|
@@ -81,7 +81,24 @@ On this branch, **not merged**. Only the look and the places changed, no feature
 | Play from here | Select the frame, then Play, or press the label of the flow |
 | List of links on this screen | Actions › Interactions on This Screen… |
 
-**Still different from Figma:** gray text is a little darker, so it stays legible. No video fills, no device or background for prototypes, no "animate matching layers", no lasso, paint bucket or shape builder, no plugins or comments. Double-click on a frame's name still zooms. The Styles section shows only when the file has styles, because a new style is made from a layer. The windows to open and save files are the Mac's own.
+**Still different from Figma:** gray text is a little darker, so it stays legible. No video fills, no device or background for prototypes, no "animate matching layers", no lasso, paint bucket or shape builder, no plugins or comments. The Styles section shows only when the file has styles, because a new style is made from a layer. The windows to open and save files are the Mac's own.
+
+**New on this branch, as Figma has it.** All 🧪: tests and the driver, not tried by hand. The rules come from Figma's help pages; where those say nothing, the guess is in the list to compare at the end.
+
+| Area | What |
+|---|---|
+| Dragging | A layer goes into the frame under the pointer, unless the frame is smaller. Space keeps it where it was, ⌃ puts it into auto layout without being arranged, ⌘ takes any frame. Groups follow what is in them |
+| View | Arrows move the view 50 points, ⇧ 200, with nothing selected. The right button and the wheel can be set to pan and zoom. Pixel grid from 400% (⇧'). Outlines (⇧⌘O) with hidden layers and object bounds |
+| Guides | Drag, copy with ⌥, ⌃ for free places, arrow keys, right-click menus on rulers and guides, distances with ⌥ |
+| Frames | A click makes a frame of the last size. Double-click on a name on the canvas renames it. Resize to fit (⌥⇧⌘R) |
+| Fields | Sums with `^`, `x` and brackets, `Mixed+100`, dragging with ⌥ at four speeds |
+| Copies | ⌘D goes on in the same steps, turning too. ⌥⌘↑ and ↓ turn by 1°, with ⇧ by 15° |
+| Edges | The whole edge of a selection can be dragged. Two clicks on it hug the contents, with ⌥ fill the container |
+| Auto layout | W, A, S, D and B in the alignment box. Remove all auto layout |
+| Preferences | Nudge amount, snapping to pixels, points and layers, highlight on hover, additional labels, haptic tap |
+| Components | Names inside instances, related components in Swap instance, Restore component, Wrap in new slot, Convert to slot (⇧⌘S). Another variant keeps a change only where both variants agreed; a set takes the variant with the same values |
+| Names | Rename layers with Match, Rename to, Current name, numbers and regular expressions |
+| Selecting | Select all with same properties. Copy link to page |
 
 **Speed:** selecting a layer in the release build, on a small file, took 8 to 17 ms for most clicks and up to 28 ms for some. The goal is 16 ms. In two builds without optimization, selecting a frame went from 9–14 ms on `main` to 17–25 ms here. ⬜ Measure on a large design, and bring it down.
 

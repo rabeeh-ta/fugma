@@ -41,7 +41,7 @@ final class Driver {
     worst = 0; work = 0; last = Date(); used = Stalls.used
     switch w[0] {
     case "click": let p = at(w[1], w[2]), f = flags(Array(w.dropFirst(3))); mouse(.mouseMoved, p, f); mouse(.leftMouseDown, p, f); mouse(.leftMouseUp, p, f)
-    case "double": let p = at(w[1], w[2]); for n in 1...2 { mouse(.leftMouseDown, p, [], n); mouse(.leftMouseUp, p, [], n) }
+    case "double": let p = at(w[1], w[2]), f = flags(Array(w.dropFirst(3))); for n in 1...2 { mouse(.leftMouseDown, p, f, n); mouse(.leftMouseUp, p, f, n) }
     case "drag":
       let a = at(w[1], w[2]), b = at(w[3], w[4]), f = flags(Array(w.dropFirst(5))); mouse(.leftMouseDown, a, f)
       for i in 1...12 { let k = Double(i) / 12; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), f) }; mouse(.leftMouseUp, b, f)

@@ -18,6 +18,10 @@ final class Arranger {
   /// Turns what is selected by an angle, about the middle of a box. nil takes it back; true at the end.
   var onTurn: (CGFloat?, CGRect, Bool) -> Void = { _, _, _ in }
   private var snapper: Snapper?, drop: Drop?, moved: [Node] = []
+  /// The frame whose layers the moving ones line up with, and which frames were asked whether they take them.
+  private weak var beside: Node?; var vetted: [ObjectIdentifier: Bool] = [:]
+  /// The pointer during a drag, for keys that change what happens without moving it.
+  private var last: CGPoint?
   var onDrop: (Drop, Bool) -> Void = { _, _ in }
   private let lines = CAShapeLayer(), slot = CAShapeLayer(), band = CAShapeLayer(); private var labels: [CATextLayer] = []
   private(set) var shown: [Snapper.Guide] = []
@@ -43,7 +47,7 @@ final class Arranger {
     if zooming, !CGEventSource.keyState(.combinedSessionState, key: 6) { zooming = false }
     if zooming { job = .zoom; return }
     let shift = e.modifierFlags.contains(.shift), deep = e.modifierFlags.contains(.command), chosen = canvas.selection
-    if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) {
+    if let f = canvas.selectionFrame, !shift || chosen.count == 1, chosen.allSatisfy(canvas.canPull), let g = canvas.grip(at: p, squares: title != nil || e.clickCount == 2) {
       job = .resize(g); base = f; return }
     if let title {     // a screen's name takes hold of the whole screen
       if !chosen.contains(where: { $0 === title }) { pick(shift ? joined(chosen, title) : [title]) } else { onClick = shift ? chosen.filter { $0 !== title } : [title] }
@@ -73,18 +77,22 @@ final class Arranger {
   private func joined(_ l: [Node], _ n: Node) -> [Node] { l.filter { !$0.isInside(n) && !n.isInside($0) } + [n] }
   private func pick(_ l: [Node], tell: Bool = true) { canvas.select(l); if tell { canvas.onSelect(canvas.selected) } }
 
-  func dragged(_ e: NSEvent, _ p: CGPoint) {
-    guard let job else { return }
+  func dragged(_ e: NSEvent, _ p: CGPoint) { dragged(p, e.modifierFlags) }
+  /// A key was pressed or let go in the middle of a drag.
+  func again(_ f: NSEvent.ModifierFlags) { if begun, let last { dragged(last, f) } }
+  var isDragging: Bool { begun }
+  private func dragged(_ p: CGPoint, _ keys: NSEvent.ModifierFlags) {
+    guard let job else { return }; last = p
     let far = hypot(p.x - start.x, p.y - start.y) * canvas.zoom >= 3
     if !begun {
       guard far else { return }; begun = true; canvas.hover(nil); if case .zoom = job {} else if case .marquee = job {} else { onClick = nil; guard begin(job) else { self.job = nil; return } }
     }
-    let free = e.modifierFlags.contains(.control), shift = e.modifierFlags.contains(.shift), dx = whole(p.x - start.x), dy = whole(p.y - start.y), reach = 6 / canvas.zoom
+    let free = keys.contains(.control), shift = keys.contains(.shift), dx = whole(p.x - start.x), dy = whole(p.y - start.y), reach = 6 / canvas.zoom
     switch job {
     case .turn: turn(p, shift); return
     case .zoom: band.path = CGPath(rect: canvas.screen(CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y))), transform: nil); return
     case .marquee(let home, let deep):
-      let r = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y)), add = e.modifierFlags.contains(.shift)
+      let r = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y)), add = keys.contains(.shift)
       band.path = CGPath(rect: canvas.screen(r), transform: nil)
       let got = canvas.engine?.peek { inside(home, r, deep, $0) } ?? [], l = add ? before.filter { b in !got.contains { $0 === b || $0.isInside(b) || b.isInside($0) } } + got : got
       if l.count != canvas.selection.count || !zip(l, canvas.selection).allSatisfy({ $0 === $1 }) { canvas.select(l) }
@@ -92,16 +100,16 @@ final class Arranger {
     case .move:
       var r = base.offsetBy(dx: dx, dy: dy); let lock = shift ? abs(dx) >= abs(dy) : nil as Bool?
       if lock == true { r.origin.y = base.minY } else if lock == false { r.origin.x = base.minX }
-      drop = lock == nil ? aim(p, moved, by: CGPoint(x: dx, y: dy), free: free) : nil
-      if let d = drop { show([]); show(d) } else if !free, let s = snapper { show(nil as Drop?); let (q, g) = s.move(r, from: base, reach: reach, across: lock != false, down: lock != true, whole: Prefs.whole); r = q; show(g) } else { show([]); show(nil as Drop?) }
-      canvas.ghost = r
+      drop = aim(p, moved, by: CGPoint(x: dx, y: dy), free: free, keep: canvas.space, any: keys.contains(.command)); show(drop); line(up: drop)
+      if drop?.seated != true, !free, let s = snapper { let (q, g) = s.move(r, from: base, reach: reach, across: lock != false, down: lock != true, whole: landsWhole); r = q; show(g) } else { show([]) }
+      drop?.by = CGPoint(x: r.minX - base.minX, y: r.minY - base.minY); canvas.ghost = r
     case .resize(let grip):
       let f = base; var r = f
       if grip.x == 0 { let m = min(dx, f.width - 1); r.origin.x += m; r.size.width -= m } else if grip.x == 1 { r.size.width = max(1, f.width + dx) }
       if grip.y == 0 { let m = min(dy, f.height - 1); r.origin.y += m; r.size.height -= m } else if grip.y == 1 { r.size.height = max(1, f.height + dy) }
       if let q = even(r, f, grip, shift) { r = q; show([]) }
-      else if !free, let s = snapper { let (q, g) = s.resize(r, from: f, grip, reach: reach, whole: Prefs.whole); r = q; show(g) } else { show([]) }
-      if e.modifierFlags.contains(.option) { r = held(fromMiddle(r, f), f, CGPoint(x: 0.5, y: 0.5)); show([]) } else { r = held(r, f, grip) }
+      else if !free, let s = snapper { let (q, g) = s.resize(r, from: f, grip, reach: reach, whole: landsWhole); r = q; show(g) } else { show([]) }
+      if keys.contains(.option) { r = held(fromMiddle(r, f), f, CGPoint(x: 0.5, y: 0.5)); show([]) } else { r = held(r, f, grip) }
       canvas.ghost = r
     }
     canvas.drawSelection()
@@ -111,14 +119,18 @@ final class Arranger {
     if canvas.selection.contains(where: \.isLocked) { onRefuse(Refusal("This layer is locked. Unlock it with ⇧⌘L")); return false }
     let l = g.scene.tops(canvas.selection)     // everything above a selected layer is built
     if let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { onRefuse(o); return false }
-    moved = l; if case .resize = j {} else if l.contains(where: { g.scene.seated($0) }) { snapper = nil; return true }
-    snapper = l.first?.parent.map { snaps($0, without: l) }; return true
+    moved = l; vetted = [:]; beside = l.first?.parent; if case .resize = j {} else if l.contains(where: { g.scene.seated($0) }) { snapper = nil; return true }
+    snapper = beside.map { snaps($0, without: l) }; return true
   }
+  /// Lines up with the layers of the frame the moving ones would go into.
+  private func line(up d: Drop?) {
+    let home = moved.first?.parent, to = d?.into ?? home; guard to !== beside || snapper == nil, let g = canvas.engine else { return }; beside = to
+    snapper = d?.seated == true || d == nil && moved.contains { g.scene.seated($0) } ? nil : to.map { snaps($0, without: moved) } }
   private func snaps(_ parent: Node, without l: [Node]) -> Snapper {
     // Only what can be seen: lining up with something off screen would look like a fault.
     let skip = Set(l.map(ObjectIdentifier.init)), view = canvas.visiblePage, top = parent.p.type == "CANVAS", t = parent.toPage
-    let near = canvas.engine?.peek { $0(parent).filter { $0.p.visible != false && $0.p.size != nil && !skip.contains(ObjectIdentifier($0)) }.map { CGRect(origin: .zero, size: $0.p.size!).applying(($0.p.transform ?? .identity).concatenating(t)) } } ?? []
-    var s = Snapper(near.filter(view.intersects), inside: top || parent.isGroup ? nil : parent.pageFrame); if let g = canvas.guideEdges() { s.add(guides: g) }; return s
+    let near = !Prefs.snapsLayers ? [] : canvas.engine?.peek { $0(parent).filter { $0.p.visible != false && $0.p.size != nil && !skip.contains(ObjectIdentifier($0)) }.map { CGRect(origin: .zero, size: $0.p.size!).applying(($0.p.transform ?? .identity).concatenating(t)) } } ?? []
+    var s = Snapper(near.filter(view.intersects), inside: top || parent.isGroup || !Prefs.snapsLayers ? nil : parent.pageFrame); if let g = canvas.guideEdges() { s.add(guides: g) }; return s
   }
   /// Layers a selection box picks. A screen or section counts when all of it is inside; otherwise its layers do.
   private func inside(_ home: Node, _ r: CGRect, _ deep: Bool, _ kids: (Node) -> [Node]) -> [Node] {
@@ -141,24 +153,26 @@ final class Arranger {
     if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, e.modifierFlags.contains(.option)) } }
     if case .resize = job, g != base { staying = e.modifierFlags.contains(.command); scaling ? onScale(base, g) : onResize(base, g); staying = false }
   }
-  private func finish() { turnedBy = 0; drop = nil; moved = []; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
+  private func finish() { turnedBy = 0; drop = nil; moved = []; vetted = [:]; beside = nil; last = nil; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
   func clear() { snapper = nil; show([]) }
   /// Escape during a drag puts everything back.
   func cancel() -> Bool {
     guard begun, let j = job else { return false }; if case .marquee = j { pick(before) }; if case .turn = j { onTurn(nil, base, true) }; finish(); return true }
 
-  /// Whole points, unless that is switched off.
-  private func whole(_ v: CGFloat) -> CGFloat { Prefs.whole ? v.rounded() : (v * 100).rounded() / 100 }
+  /// Whole points, unless that is switched off. Frames, sections and components always land on them.
+  private var landsWhole: Bool { Prefs.whole || ["FRAME", "SECTION"].contains(canvas.shape ?? "") || moved.contains { ["FRAME", "SECTION", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup } }
+  private func whole(_ v: CGFloat) -> CGFloat { landsWhole ? v.rounded() : (v * 100).rounded() / 100 }
   // Drawing a new shape
   func startDrawing(_ p: CGPoint, in home: Node, free: Bool) -> CGPoint { snapper = snaps(home, without: []); let q = corner(p, free: free); show([]); return q }
   func corner(_ p: CGPoint, free: Bool) -> CGPoint {
     let r = CGPoint(x: whole(p.x), y: whole(p.y))
     guard !free, let s = snapper else { show([]); return r }
-    let (q, g, x, y) = s.point(p, reach: 6 / canvas.zoom, whole: Prefs.whole); show(g); return CGPoint(x: x ? q.x : r.x, y: y ? q.y : r.y)
+    let (q, g, x, y) = s.point(p, reach: 6 / canvas.zoom, whole: landsWhole); show(g); return CGPoint(x: x ? q.x : r.x, y: y ? q.y : r.y)
   }
 
   private func show(_ d: Drop?) {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    canvas.receive(d.flatMap { d in d.into.p.type == "CANVAS" || moved.allSatisfy { canvas.engine?.scene.room($0) === d.into } ? nil : d.into })
     guard let d, let l = d.line else { slot.path = nil; return }
     func at(_ q: CGPoint) -> CGPoint { canvas.screen(CGRect(origin: q, size: .zero)).origin }
     let p = CGMutablePath(); p.move(to: at(l.0)); p.addLine(to: at(l.1)); slot.path = p

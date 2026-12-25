@@ -57,7 +57,7 @@ final class HandleView: NSView {
   private func look(_ p: NSPoint) { let on = inside(p); if on != over { over = on; needsDisplay = true }; hot = on ? spot(p) : nil }
   /// What is under a point, worked out from the point alone: the selection can change while the pointer stands still.
   private func spot(_ p: NSPoint) -> Spot? {
-    guard inside(p) else { return nil }; if canvas.grip(at: CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom)) != nil { return nil }
+    guard inside(p) else { return nil }; if canvas.grip(at: CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom), squares: true) != nil { return nil }
     if let i = dots.indices.first(where: { i in dot(i).map { hypot($0.x - p.x, $0.y - p.y) < 8 } ?? false }) { return .dot(i) }
     return bars.compactMap { b in grip(b).flatMap { $0.insetBy(dx: b.across ? -5 : -3, dy: b.across ? -3 : -5).contains(p) ? (b.spot, hypot($0.midX - p.x, $0.midY - p.y)) : nil } }.min { $0.1 < $1.1 }?.0 }
   override func hitTest(_ p: NSPoint) -> NSView? {
@@ -83,7 +83,7 @@ final class HandleView: NSView {
       NSCursor.closedHand.set(); let near = s.boxes.indices.min { hypot(s.boxes[$0].midX - p.x, s.boxes[$0].midY - p.y) < hypot(s.boxes[$1].midX - p.x, s.boxes[$1].midY - p.y) }
       if near != target { target = near; if let t = near { hands.attempt(layers, order(i, t)) } }; dots = target.map { s.moved(i, to: $0) } ?? s.boxes; needsDisplay = true; return }
     guard let b = bars.first(where: { $0.spot == d.spot }) else { return }; var by = b.across ? p.x - d.from.x : p.y - d.from.y; if d.spot == .pad(2) || d.spot == .pad(3) { by = -by }
-    let step: CGFloat = e.modifierFlags.contains(.shift) ? max(CGFloat(Prefs.step), 1) : 1; var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) }
+    let step = CGFloat(e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small); var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) }
     guard v != now else { return }; now = v; hands.attempt(frame_.map { [$0] } ?? layers, change(d.spot, v, e.modifierFlags)); follow() }
   override func mouseUp(with e: NSEvent) {
     guard let d = pull else { return }; pull = nil; let t = target; target = nil

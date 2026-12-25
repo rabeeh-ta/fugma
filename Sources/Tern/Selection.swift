@@ -126,7 +126,8 @@ extension Editor {
       return (try g.scene.recorded { for n in l { if g.scene.canStay(n) { _ = try g.scene.resizeAlone(n, to: Arranger.fit(n.pageFrame, from: a, to: b)) } else { _ = try g.scene.change([plan(g, n)]) } } }, nil) }
   }
   /// Lines layers up with the box around all of them, or a single one with its parent.
-  func alignPicked(_ h: Int, _ v: Int) {
+  func alignPicked(_ h: Int, _ v: Int, own: Bool = false) {
+    if own, picked.count > 1 { alignHome(h, v); return }
     act { g in
       let l = g.scene.tops(picked); guard let first = l.first else { throw Refusal("Select a layer first") }
       if l.count == 1, ["CANVAS", "SECTION"].contains(first.parent?.p.type ?? "CANVAS") { throw Refusal("Select two or more layers to align them") }
@@ -134,6 +135,16 @@ extension Editor {
       return (try g.scene.change(l.map { n in let f = n.pageFrame
         return (n, [moved(n, h < 0 ? 0 : box.minX + (box.width - f.width) * CGFloat(h) / 2 - f.minX, v < 0 ? 0 : box.minY + (box.height - f.height) * CGFloat(v) / 2 - f.minY)]) }), nil) }
   }
+  /// Every layer with the frame it is in, those of one frame together: the distances between them stay.
+  private func alignHome(_ h: Int, _ v: Int) {
+    act { g in
+      var homes: [(home: Node, l: [Node])] = []
+      for n in g.scene.tops(picked) where !g.scene.seated(n) { guard let p = g.scene.room(n), !["CANVAS", "SECTION"].contains(p.p.type ?? "CANVAS") else { continue }; if let i = homes.firstIndex(where: { $0.home === p }) { homes[i].l.append(n) } else { homes.append((p, [n])) } }
+      guard !homes.isEmpty else { throw Refusal("Select layers inside a frame to align them with it") }
+      return (try g.scene.change(homes.flatMap { p, l in
+        let box = CGRect(origin: .zero, size: p.p.size ?? .zero).applying(p.toPage), f = l.reduce(CGRect.null) { $0.union($1.pageFrame) }
+        let dx = h < 0 ? 0 : box.minX + (box.width - f.width) * CGFloat(h) / 2 - f.minX, dy = v < 0 ? 0 : box.minY + (box.height - f.height) * CGFloat(v) / 2 - f.minY
+        return l.map { ($0, [moved($0, dx, dy)]) } }), nil) } }
   /// Makes the gaps between layers equal. The outer two stay where they are.
   func distribute(across: Bool) {
     act { g in
@@ -144,8 +155,10 @@ extension Editor {
 
   // MARK: Structure
 
-  func duplicatePicked(_ by: CGPoint, chosen: Bool = true) {
-    guard let f = canvas.selectionFrame else { return }; var made = false; act { g in let r = try g.scene.duplicate(picked, by: by); made = true; return (r.0, r.1) }; if made { hands.copied(from: f, by: by, chosen: chosen) } }
+  func duplicatePicked(_ by: CGPoint, chosen: Bool = true, turn: (angle: CGFloat, about: CGPoint)? = nil) {
+    guard let f = canvas.selectionFrame, let s = engine?.scene else { return }; var made = false; let was = s.tops(picked).map(CopyTrail.Place.init)
+    act { g in var l: [Node] = []; let r = try g.scene.recorded { l = try g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
+    if made { hands.copied(from: f, by: by, chosen: chosen, was: was) } }
   func deletePicked() { guard !picked.isEmpty else { return }; act { g in (try g.scene.delete(picked), []) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
   @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }

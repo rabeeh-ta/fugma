@@ -326,6 +326,7 @@ extension Scene {
         l = try items("LayoutGrid", own(i)["layoutGrids"]); ch["styleIdForGrid"] = try rewrite("StyleId", Data([0]), ["guid": encoded(guid: g)]) }
       ch["layoutGrids"] = .some(l.isEmpty ? nil : encoded(list: l)); note(n, s); try patch(n.index, ch) }
   }
+  public func guideCount(_ i: Int) throws -> Int { try items("Guide", own(i)["guides"]).count }
   public func change(guides i: Int, _ c: GuideChange) throws -> Step {
     guard !isGone(i) else { throw Refusal(message: "That isn't there any more") }
     return try step { s in

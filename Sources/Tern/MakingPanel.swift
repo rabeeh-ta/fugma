@@ -8,6 +8,7 @@ extension Editor {
   @objc func makeComponent() { let l = picked; act { g in let (s, n) = try g.scene.makeComponent(l); return (s, [n]) } }
   @objc func combineVariants() { let l = picked, plain = l.contains { $0.p.type != "SYMBOL" }; act { g in let (s, n) = try plain ? g.scene.makeSet(l) : g.scene.combine(l); return (s, [n]) } }
   @objc func addVariant() { guard let n = canvas.selected else { say(Refusal("Select a component first")); return }; act { g in let (s, v) = try g.scene.addVariant(n); return (s, [v]) } }
+  func canRename(_ n: Node) -> Bool { n.isLoose || engine.map { g in g.sync { g.scene.canRename(n) } } == true }
   /// A new name from the panel. A variant's name sets its values.
   func rename(_ n: Node, _ name: String) { act(on: [n]) { g in (try g.scene.renameVariant(n, name) ?? g.scene.change([(n, [.rename(name)])]), nil) } }
 
@@ -18,6 +19,17 @@ extension Editor {
     if all.count == 1, mains || set { item("Add variant", #selector(addVariant), "", .command, true) }
   }
 
+  /// Slots, and taking auto layout away, for the right-click menu.
+  func partMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
+    guard let g = engine else { return }; let l = picked
+    if l.contains(where: { $0.isLoose && ($0.p.stack ?? 0) != 0 && $0.p.type != "INSTANCE" }) { item("Remove auto layout", #selector(removeLayout), "", .command, true) }
+    if l.contains(where: { $0.isLoose && $0.p.type != "INSTANCE" && $0.hasChildren && !$0.isGroup }) { item("Remove all auto layout", #selector(removeAllLayout), "", .command, true) }
+    let (wrap, slot) = g.sync { (g.scene.canWrapInSlot(l), l.count == 1 && g.scene.canBeSlot(n)) }
+    if wrap { item("Wrap in new slot", #selector(wrapInSlot), "", .command, true) }; if slot { item("Convert to slot", #selector(convertToSlot), "s", [.command, .shift], true) } }
+  @objc func removeLayout() { let l = picked.filter { $0.isLoose && ($0.p.stack ?? 0) != 0 && $0.p.type != "INSTANCE" }; guard !l.isEmpty else { say(Refusal("There is no auto layout here")); return }; act { g in (try g.scene.change(l.map { ($0, [.flow(.direction(0))]) }), nil) } }
+  @objc func removeAllLayout() { let l = picked; act { g in (try g.scene.unarrange(l), nil) } }
+  @objc func wrapInSlot() { let l = picked; act { g in let (s, n) = try g.scene.wrapInSlot(l); return (s, [n]) } }
+  @objc func convertToSlot() { guard let n = canvas.selected, picked.count == 1 else { return }; act { g in guard g.scene.canBeSlot(n) else { throw Refusal("Select a frame inside a main component") }; return (try g.scene.makeProperty(n, .slot).0, nil) } }
   // MARK: Panel
   func makingPanel(_ n: Node) {
     guard let g = engine, !n.insideInstance else { return }
@@ -56,7 +68,7 @@ extension Editor {
     let name = now.map { i in g.sync { g.scene.componentName(i) } } ?? "None"; var b: Button!
     b = Button(name, icon: "square.on.square.dashed", .secondary, help: help) { [weak self] in guard let self else { return }
       self.browser.parts(for: part) { [weak b] l, first in guard let b, b.window != nil else { return }; let home = now.map { i in g.sync { g.scene.parent(i) } }
-        func one(_ c: Library.Component) -> MenuEntry { MenuEntry(c.name, checked: c.node == now || c.node == home) { let i = c.variants > 0 ? c.picture : c.node; if c.node != now { pick(i) } } }
+        func one(_ c: Library.Component) -> MenuEntry { MenuEntry(c.name, checked: c.node == now || c.node == home) { let i = c.variants > 0 ? g.sync { g.scene.counterpart(now, in: c.node) } : c.node; if c.node != now, i != now { pick(i) } } }
         // The ones the component's maker chose come first.
         let few = first.compactMap { i -> MenuEntry? in if let c = l.first(where: { $0.node == i }) { return one(c) }; let name = g.sync { g.scene.title(i) }; return MenuEntry(name, checked: i == now) { if i != now { pick(i) } } }
         MenuList.show(few.isEmpty ? l.map(one) : [.header("Preferred")] + few + [.header("All components")] + l.map(one), from: b.bounds, in: b, search: true) } }
@@ -90,7 +102,8 @@ extension Editor {
       func add(_ name: String, _ v: Scene.Value) { self.act { g in (try g.scene.addProperty(n, name, v).0, nil) } }
       var l = [MenuEntry("Boolean", icon: "switch.2") { add("Show", .bool(true)) }, MenuEntry("Text", icon: "character") { add("Text", .text("Text")) }, MenuEntry("Instance swap", icon: "square.on.square.dashed") { [weak self] in guard let self else { return }; self.browser.parts { l in guard let v = self.root else { return }
         MenuList.show(l.map { c in MenuEntry(c.name) { add("Component", .component(c.variants > 0 ? c.picture : c.node)) } }, from: v.convert(plus.bounds, from: plus), in: v, search: true) } }]
-      if !axes.isEmpty { l += [.separator, MenuEntry("Variant", icon: "square.grid.2x2") { [weak self] in self?.act { g in (try g.scene.addAxis(n), nil) } }] }
+      if g.sync({ g.scene.canHaveSlots }) { l.append(MenuEntry("Slot", icon: "square.dashed") { [weak self] in self?.act { g in (try g.scene.addProperty(n, "Slot", nil, slot: true).0, nil) } }) }
+      do { l += [.separator, MenuEntry("Variant", icon: "square.grid.2x2") { [weak self] in self?.act { g in (try g.scene.addAxis(n), nil) } }] }
       MenuList.show(l, from: plus.bounds, in: plus) }
     return Group("Properties", out, accessory: plus)
   }

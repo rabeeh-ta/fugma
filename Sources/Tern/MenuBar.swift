@@ -5,7 +5,7 @@ import FigCodec
 enum MenuBar {
   /// Keys the menu bar can't take, since they would write characters while typing. Shown beside the words elsewhere.
   static let keys = ["Delete": "⌫", "Select none": "Esc", "Bring to front": "]", "Send to back": "[", "Add auto layout": "⇧A", "Flip horizontal": "⇧H", "Flip vertical": "⇧V", "Swap fill and stroke": "⇧X", "Remove fill": "⌥/", "Remove stroke": "⇧/", "Pick color": "I", "Zoom to fit": "⇧1", "Zoom to selection": "⇧2",
-    "Next frame": "N", "Previous frame": "⇧N", "Next page": "Pg↓", "Previous page": "Pg↑", "Collapse layers": "⌥L", "Show outlines": "⇧O", "Rulers": "⇧R", "Play Prototype": "⇧Space", "Tidy up": "⌃⌥T", "Distribute horizontal spacing": "⌃⌥H", "Distribute vertical spacing": "⌃⌥V", "Union": "⌥⇧U", "Subtract": "⌥⇧S", "Intersect": "⌥⇧I", "Exclude": "⌥⇧E",
+    "Next frame": "N", "Previous frame": "⇧N", "Next page": "Pg↓", "Previous page": "Pg↑", "Collapse layers": "⌥L", "Show outlines": Helpers.outlineKeys, "Pixel grid": "⇧'", "Rulers": "⇧R", "Layout guides": "⇧G", "Play Prototype": "⇧Space", "Tidy up": "⌃⌥T", "Distribute horizontal spacing": "⌃⌥H", "Distribute vertical spacing": "⌃⌥V", "Union": "⌥⇧U", "Subtract": "⌥⇧S", "Intersect": "⌥⇧I", "Exclude": "⌥⇧E",
     "Align left": "⌥A", "Align horizontal centers": "⌥H", "Align right": "⌥D", "Align top": "⌥W", "Align vertical centers": "⌥V", "Align bottom": "⌥S", "Edit object": "↩"]
   /// Where what the plan doesn't name goes.
   private static let homes = ["Component": "Object", "Shape": "Object", "Go": "View", "Page": "File"]
@@ -42,7 +42,7 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
     let e = editor
     return [item("Copy text", #selector(Editor.copyText), on: e), item("Copy as PNG", #selector(Editor.copyPicture), "c", [.command, .shift], on: e), item("Paste here", #selector(Editor.pasteHere), on: e), item("Delete", #selector(remove)), item("Pick color", #selector(pickColour), "c", .control), item("Select none", #selector(none)), item("Select layer…", #selector(Editor.chooseUnder), on: e),
       item("Zoom to fit", #selector(Editor.fitPage), on: e), item("Zoom to selection", #selector(Editor.zoomToSelection), on: e), item("Create multiple components", #selector(Editor.makeComponents), on: e), item("Reset slot", #selector(Editor.resetSlot), on: e),
-      item("Flip horizontal", #selector(across)), item("Flip vertical", #selector(down)), item("Rotate 180°", #selector(turn(_:)), tag: 180), item("Rotate 90° left", #selector(turn(_:)), tag: -90), item("Rotate 90° right", #selector(turn(_:)), tag: 90), item("Remove fill", #selector(noFill)), item("Remove stroke", #selector(noStroke)),
+      item("Flip horizontal", #selector(across)), item("Flip vertical", #selector(down)), item("Resize to fit", #selector(Editor.fitFrames), "r", [.command, .option, .shift], on: e), item("Additional labels", #selector(Editor.flipLabels), on: e), item("Rotate 180°", #selector(turn(_:)), tag: 180), item("Rotate 90° left", #selector(turn(_:)), tag: -90), item("Rotate 90° right", #selector(turn(_:)), tag: 90), item("Remove fill", #selector(noFill)), item("Remove stroke", #selector(noStroke)),
       item("Bold", #selector(bold), "b"), item("Italic", #selector(italic), "i"), item("Underline", #selector(line(_:)), "u", tag: 1), item("Strikethrough", #selector(line(_:)), "x", [.command, .shift], tag: 2), item("Bulleted list", #selector(list(_:)), "8", [.command, .shift], tag: 2), item("Numbered list", #selector(list(_:)), "7", [.command, .shift], tag: 1),
       item("Text align left", #selector(alignText(_:)), "l", [.command, .option], tag: 0), item("Text align center", #selector(alignText(_:)), "t", [.command, .option], tag: 1), item("Text align right", #selector(alignText(_:)), "r", [.command, .option], tag: 2), item("Text align justified", #selector(alignText(_:)), "j", [.command, .option], tag: 3),
       item("Text align top", #selector(alignText(_:)), tag: 10), item("Text align middle", #selector(alignText(_:)), tag: 11), item("Text align bottom", #selector(alignText(_:)), tag: 12),
@@ -100,6 +100,6 @@ extension Editor {
     case ([], "i"), (.control, "c"): menuDeeds.pickColour(); return true
     case (.shift, "t"): if let n = canvas.selected, picked.count == 1 { extras.write(n, new: true) } else { say(Refusal("Select one layer to annotate")) }; return true
     case (.shift, "g"): extras.flipGrids(); return true
-    case ([.command, .shift], "o"): if picked.isEmpty { return false }; outlineBorders(); return true     // where it was before
+    case ([.command, .shift], "o") where Prefs.oldOutlines: if picked.isEmpty { return false }; outlineBorders(); return true
     default: return false } }
 }

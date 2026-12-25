@@ -7,7 +7,7 @@ public final class Engine: @unchecked Sendable {
   public let archive: Archive, scene: Scene, painter: Painter
   /// Protects the scene and its layers. Whoever holds it must never wait for the main thread, nor for a drawing thread.
   public let access = NSRecursiveLock()
-  private struct Square { let rank: Int, page: Node, region: CGRect, scale: CGFloat, held: Painter.Decoded, live: () -> Bool, done: (Tile) -> Void; var wires = false }
+  private struct Square { let rank: Int, page: Node, region: CGRect, scale: CGFloat, held: Painter.Decoded, live: () -> Bool, done: (Tile) -> Void; var wires: Wires = [] }
   // All guarded by `lock`.
   private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [(job: () -> Void, keep: Bool)] = [], squares: [Square] = [], stopped = false, spent = 0.0, turns = 0, builder = false
   private let gate = NSCondition(); private var waiting = 0
@@ -121,7 +121,7 @@ public final class Engine: @unchecked Sendable {
   public enum Tile { case draft(CGImage), final(CGImage), cancelled }
   /// Draws one tile. Images still to be decoded are left out of a draft, and the final tile follows when they are ready.
   /// `live` and `done` run on a drawing thread and must not wait for the main thread.
-  public func tile(_ page: Node, _ region: CGRect, scale: CGFloat, rank: Int = 0, wires: Bool = false, live: @escaping () -> Bool, done: @escaping (Tile) -> Void) {
+  public func tile(_ page: Node, _ region: CGRect, scale: CGFloat, rank: Int = 0, wires: Wires = [], live: @escaping () -> Bool, done: @escaping (Tile) -> Void) {
     add(Square(rank: rank, page: page, region: region, scale: scale, held: [:], live: live, done: done, wires: wires)) }
   private func draw(_ q: Square, _ painter: Painter) {
     // Asking takes a lock, so not for every layer.

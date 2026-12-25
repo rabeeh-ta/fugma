@@ -38,6 +38,12 @@ extension Editor {
       let go = { (g: Engine) throws -> Step in try g.scene.change(g.scene.turned(l, by: a, about: CGPoint(x: f.midX, y: f.midY))) }
       if done { act { g in (try go(g), nil) } } else { hands.attempt(l, go); fields["Rotation"]!.value = l.count == 1 ? Field.text(angle(l[0].p.transform ?? .identity)) : "" } } }
 
+  /// Turns what is selected about its middle, by degrees as the Rotation field counts them.
+  func turn(by d: CGFloat) {
+    let l = picked; guard let f = canvas.selectionFrame, l.count > 1 ? canvas.arranger.canTurn() : fields["Rotation"]!.isEnabled else { NSSound.beep(); return }
+    if l.count == 1, let n = l.first { let v = CGFloat(angle(n.p.transform ?? .identity)) + d; change { [self] n in edits("Rotation", v, n) }; return }
+    act { g in (try g.scene.change(g.scene.turned(l, by: -d * .pi / 180, about: CGPoint(x: f.midX, y: f.midY))), nil) } }
+
   /// The picture and the word for a kind of layer in lists.
   static func look(_ n: Node) -> (String, String) {
     if n.p.mask == true { return ("circle.lefthalf.filled", "Mask") }; if n.isGroup { return ("tern.layer.group", "Group") }

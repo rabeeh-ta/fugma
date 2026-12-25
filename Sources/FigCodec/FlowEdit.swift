@@ -216,15 +216,17 @@ extension Scene {
     let at = k == 0 ? lo(l[0].r) - gap / 2 : k == l.count ? hi(l[k - 1].r) + gap / 2 : (hi(l[k - 1].r) + lo(l[k].r)) / 2
     return (k == l.count ? l[k - 1].i + 1 : l[k].i, line(at, across ? box.minY : box.minX, across ? box.maxY : box.maxX))
   }
-  /// Puts dragged layers, or copies of them, in a frame. In one that doesn't arrange its layers they land where they were let go.
-  public func drop(_ nodes: [Node], into p: Node, at: Int, by d: CGPoint, copy: Bool) throws -> (Step, [Node]) {
+  /// Puts dragged layers, or copies of them, in a frame. In one that doesn't arrange its layers, or with `free`, they land where they were let go. What stands in it already keeps its group and its order.
+  public func drop(_ nodes: [Node], into p: Node, at: Int, by d: CGPoint, copy: Bool, free: Bool = false) throws -> (Step, [Node]) {
     var l = tops(nodes); let from = l.map(\.pageFrame.origin)   // a copy takes a slot of its own first, so its place is counted from the original
     let s = try recorded {
-      if p.isGrid { if copy { l = try duplicate(l, by: .zero).1 }; if l.contains(where: { $0.parent !== p }) { _ = try move(l, into: p, at: p.children.count) }; _ = try step { s in watch([p], s); try place(l, in: p, from: at, s); try refit([p], s) }; return }
+      if p.isGrid, !free { if copy { l = try duplicate(l, by: .zero).1 }; if l.contains(where: { $0.parent !== p }) { _ = try move(l, into: p, at: p.children.count) }; _ = try step { s in watch([p], s); try place(l, in: p, from: at, s); try refit([p], s) }; return }
       var at = at
       if copy { let before = p.children.prefix(at).map(\.index); l = try duplicate(l, by: .zero).1; at = before.last.flatMap { b in p.children.firstIndex { $0.index == b } }.map { $0 + 1 } ?? 0 }
-      _ = try move(l, into: p, at: at)
-      if !p.arranges { var up = p.toPage; up.tx = 0; up.ty = 0; let back = up.inverted(); _ = try change(zip(l, from).map { n, o in let t = n.p.transform ?? .identity, f = n.pageFrame.origin, v = CGPoint(x: o.x + d.x - f.x, y: o.y + d.y - f.y).applying(back); return (n, [.move(CGPoint(x: t.tx + v.x, y: t.ty + v.y))]) }) }
+      let hand = free || !p.arranges, new = hand ? l.filter { room($0) !== p } : l; if hand { at = p.children.count }
+      if !new.isEmpty { _ = try move(new, into: p, at: at) }
+      if free, p.arranges { let l = l.filter { $0.parent === p && $0.p.absolute != true }; if !l.isEmpty { _ = try change(l.map { ($0, [.flow(.absolute(true))]) }) } }
+      if hand { var up = p.toPage; up.tx = 0; up.ty = 0; let back = up.inverted(); _ = try change(zip(l, from).map { n, o in let t = n.p.transform ?? .identity, f = n.pageFrame.origin, v = CGPoint(x: o.x + d.x - f.x, y: o.y + d.y - f.y).applying(back); return (n, [.move(CGPoint(x: t.tx + v.x, y: t.ty + v.y))]) }) }
     }
     return (s, l)
   }

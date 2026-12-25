@@ -10,6 +10,8 @@ final class ExtrasView: NSView {
   private struct Held { let line: PageExtras.Line?, upright: Bool; var at: CGFloat, owner: Int?, frame: CGRect?, away = false, moved = false, waiting = false }
   private var held: Held?, start = NSPoint.zero
   private(set) var picked: (owner: Int, at: Int)?
+  /// The guide a copy is taken from.
+  private var source: PageExtras.Line?
   private var marks: [(rect: NSRect, mark: PageExtras.Mark)] = [], bubbles: [CALayer] = [], colours: [GUID: NSColor] = [:], coloursOf = -1, lit = false
   override var isFlipped: Bool { true }
 
@@ -26,8 +28,10 @@ final class ExtrasView: NSView {
 
   // MARK: Showing
   /// The page was read again: what was let go of is in it by now.
-  func settle() { if held?.waiting == true { held = nil } }
-  func drop() { held = nil; picked = nil }
+  func settle() { if held?.waiting == true { held = nil }; if let s = stepped, extras.found.lines.contains(where: { $0.owner == s.owner && $0.at == s.at && abs($0.guide.at - s.to) < 0.001 }) { stepped = nil } }
+  /// Where the arrows have moved a guide to, until the page was read again: a held key is faster than that.
+  private var stepped: (owner: Int, at: Int, to: CGFloat)?
+  func drop() { held = nil; picked = nil; stepped = nil }
   func show() {
     let c = canvas, on = extras.rulers, t = Self.thick
     for r in [top, side] { r.isHidden = !on }
@@ -104,32 +108,49 @@ final class ExtrasView: NSView {
     if picked != nil, NSApp.currentEvent?.type == .leftMouseDown { picked = nil; extras.redraw() }
     return nil }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); press(convert(e.locationInWindow, from: nil)) }
-  override func mouseDragged(with e: NSEvent) { drag(convert(e.locationInWindow, from: nil), free: e.modifierFlags.contains(.command)) }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if e.modifierFlags.contains(.control), Prefs.controlClicks, choose(e) { return }; press(convert(e.locationInWindow, from: nil), copy: e.modifierFlags.contains(.option)) }
+  override func mouseDragged(with e: NSEvent) { drag(convert(e.locationInWindow, from: nil), free: e.modifierFlags.contains(.command), measure: e.modifierFlags.contains(.option)) }
   override func mouseUp(with e: NSEvent) { release(convert(e.locationInWindow, from: nil)) }
-  func press(_ p: NSPoint) {
-    start = p; pointer = p; held = nil; picked = nil
+  /// `copy`: a guide that is there stays, and a new one is taken from it.
+  func press(_ p: NSPoint, copy: Bool = false) {
+    start = p; pointer = p; held = nil; picked = nil; source = nil
     if extras.rulers, inTop(p) != inSide(p) { if usable { held = Held(line: nil, upright: inSide(p), at: 0, owner: nil, frame: nil, away: true) } }
     else if extras.notes, let i = marks.firstIndex(where: { $0.rect.contains(p) }) { show(note: i); return }
-    else if usable, let l = guide(at: p) { held = Held(line: l, upright: l.guide.upright, at: l.place, owner: l.owner, frame: l.frame) }
+    else if usable, let l = guide(at: p) { held = Held(line: copy ? nil : l, upright: l.guide.upright, at: l.place, owner: l.owner, frame: l.frame); if copy { source = l } }
     extras.redraw() }
   /// A new guide belongs to the screen it is dropped on, or to the page where there is none or while ⌘ is held. One that is there stays with its owner.
-  func drag(_ p: NSPoint, free: Bool = false) {
+  func drag(_ p: NSPoint, free: Bool = false, measure: Bool = false) {
     guard var h = held, !h.waiting else { return }; if !h.moved, hypot(p.x - start.x, p.y - start.y) < 3 { return }
     pointer = p; h.moved = true; h.away = !bounds.contains(p) || (h.upright ? inSide(p) : inTop(p)); let c = canvas, q = CGPoint(x: c.origin.x + p.x / c.zoom, y: c.origin.y + p.y / c.zoom)
     if h.line == nil { let s = free ? nil : screen(q); h.owner = s?.index ?? c.page?.index; h.frame = s?.pageFrame }
     let from = h.frame.map { h.upright ? $0.minX : $0.minY } ?? 0, long = h.frame.map { h.upright ? $0.width : $0.height }; var v = ((h.upright ? q.x : q.y) - from).rounded(); if let long { v = min(max(v, 0), long) }
-    h.at = v + from; held = h; (h.upright ? NSCursor.resizeLeftRight : .resizeUpDown).set(); extras.redraw() }
+    h.at = v + from; held = h; canvas.measure(guide: measure && !h.away ? h.at : nil, upright: h.upright, at: q); (h.upright ? NSCursor.resizeLeftRight : .resizeUpDown).set(); extras.redraw() }
   func release(_ p: NSPoint) {
-    guard var h = held, !h.waiting else { return }; held = nil; NSCursor.arrow.set(); defer { extras.redraw() }; let c = canvas, v = h.at - (h.frame.map { h.upright ? $0.minX : $0.minY } ?? 0)
-    if !h.moved { if let l = h.line { c.selected = nil; c.onSelect(nil); picked = (l.owner, l.at) }; return }     // only pressed: now Delete removes it
+    guard var h = held, !h.waiting else { return }; held = nil; NSCursor.arrow.set(); canvas.measure(guide: nil, upright: false, at: .zero); defer { extras.redraw() }; let c = canvas, v = h.at - (h.frame.map { h.upright ? $0.minX : $0.minY } ?? 0)
+    if !h.moved { if let l = h.line ?? source { pick(l.owner, l.at) }; return }     // only pressed: now the arrows move it and Delete removes it
     if h.away { if let l = h.line { extras.change(l.owner, .remove(l.at)) }; return }
     guard let o = h.owner else { return }; let was = extras.editor.revision
-    if let l = h.line { if v != l.guide.at { extras.change(o, .move(l.at, v)) } } else { extras.change(o, .add(Guide(upright: h.upright, at: v))) }
+    if let l = h.line { if v != l.guide.at { extras.change(o, .move(l.at, v)) }; pick(o, l.at) }
+    else { let k = extras.guides(of: o); extras.change(o, .add(Guide(upright: h.upright, at: v))); if extras.editor.revision != was { pick(o, k) } }     // a new one is selected
     // It stays where it was let go until the page has been read again.
     if extras.editor.revision != was { h.waiting = true; held = h } }
+  private func pick(_ owner: Int, _ at: Int) { if canvas.selected != nil { canvas.selected = nil; canvas.onSelect(nil) }; picked = (owner, at) }
+  /// The arrows move the selected guide along its own direction. In a frame it stays inside.
+  func nudge(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
+    guard let p = picked, usable else { return false }; guard let l = extras.found.lines.first(where: { $0.owner == p.owner && $0.at == p.at }) else { return true }
+    let d = l.guide.upright ? dx : dy; guard d != 0 else { return true }; let now = stepped.flatMap { $0.owner == p.owner && $0.at == p.at ? $0.to : nil } ?? l.guide.at; var v = now + d; if let f = l.frame { v = min(max(v, 0), l.guide.upright ? f.width : f.height) }
+    if v != now { stepped = (p.owner, p.at, v); extras.change(p.owner, .move(p.at, v)) }; return true }
+  /// Not through `menu(for:)`: without an answer from here the canvas would open its own over it.
+  override func rightMouseDown(with e: NSEvent) { if !choose(e) { super.rightMouseDown(with: e) } }
+  private func choose(_ e: NSEvent) -> Bool {
+    let p = convert(e.locationInWindow, from: nil); guard usable else { return false }
+    if inTop(p) != inSide(p) {
+      let up = inSide(p), l = extras.found.lines.filter { $0.guide.upright == up }
+      ContextMenu.show([MenuEntry("Hide rulers", shortcut: "⇧R") { [weak self] in self?.extras.flipRulers() }, MenuEntry(up ? "Remove all vertical guides" : "Remove all horizontal guides", enabled: !l.isEmpty) { [weak self] in self?.picked = nil; self?.extras.remove(l) }], at: e, in: self); return true }
+    if let l = guide(at: p) { pick(l.owner, l.at); extras.redraw(); ContextMenu.show([MenuEntry("Remove guide", shortcut: "⌫") { [weak self] in _ = self?.deletePicked() }], at: e, in: self); return true }
+    return false }
   /// Escape during a drag puts the guide back.
-  func stop() -> Bool { guard let h = held, !h.waiting else { if picked != nil { picked = nil; extras.redraw(); return true }; return false }; held = nil; NSCursor.arrow.set(); extras.redraw(); return true }
+  func stop() -> Bool { canvas.measure(guide: nil, upright: false, at: .zero); guard let h = held, !h.waiting else { if picked != nil { picked = nil; extras.redraw(); return true }; return false }; held = nil; NSCursor.arrow.set(); extras.redraw(); return true }
   func deletePicked() -> Bool { guard let p = picked else { return false }; picked = nil; extras.change(p.owner, .remove(p.at)); return true }
   /// The screen under a point of the page: a frame that lies on the page or in a section.
   private func screen(_ q: CGPoint) -> Node? {

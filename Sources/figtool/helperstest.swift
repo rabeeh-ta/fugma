@@ -44,6 +44,8 @@ func helpersTest(_ dir: URL, _ design: URL?) throws {
   // Alike
   check("same fill", Set((s.alike([a], .fill, on: p, yes) ?? []).map { $0.p.name ?? "" }).isSuperset(of: ["A", "B", "C", "Dot", "In"])); check("not another fill", !(s.alike([a], .fill, on: p, yes) ?? []).contains { $0 === frame || $0 === one })
   check("same font", s.alike([one], .font, on: p, yes)?.count == 5); check("same text style", s.alike([one], .text, on: p, yes)?.count == 2); check("same component", s.alike([copy], .component, on: p, yes)?.contains { $0 === other } == true)
+  let d1 = try s.duplicate([a], by: CGPoint(x: 0, y: 900)).1[0], d2 = try s.duplicate([a], by: CGPoint(x: 0, y: 1000)).1[0]; _ = try s.change([(d2, [.strokeWeight(7), .paint(.strokes, .add)])]); let whole = s.alike([a], .all, on: p, yes) ?? []
+  check("same properties", whole.contains { $0 === d1 } && !whole.contains { $0 === d2 }); check("a text is like another text", (s.alike([one], .all, on: p, yes) ?? []).allSatisfy { $0.p.type == "TEXT" }); _ = try s.delete([d1, d2])
   check("no effect, no result", s.alike([frame], .effect, on: p, yes)?.isEmpty == true); check("can be ended", s.alike([a], .fill, on: p, { false }) == nil || p.children.count < 32); check("a limit", s.alike([a], .fill, on: p, most: 2, yes)?.count == 2)
 
   // Colours
@@ -53,9 +55,14 @@ func helpersTest(_ dir: URL, _ design: URL?) throws {
   let later = s.colours(in: all, yes)!; check("red is gone", colour(later, red) == nil && colour(later, [0, 1, 1])?.layers == 10); check("opacity stays", a.p.opacity == 0.5); check("the style is let go of", a.p.fillStyle == nil && s.sharedStyles(.fill).first.map { hex($0.paints.first?.color) } == [255, 0, 0])
 
   // Names
-  var plan = Renaming(); plan.base = "Item"; plan.first = "09"; check("numbers", plan.names(["a", "b", "c"]) == ["Item 09", "Item 10", "Item 11"]); plan.down = true; check("down", plan.names(["a", "b"]) == ["Item 10", "Item 09"]); plan.base = "n#-x"; plan.down = false; plan.first = "1"; check("a place for the number", plan.names(["a", "b"]) == ["n1-x", "n2-x"])
-  plan.base = ""; check("only numbers", plan.names(["a", "b"]) == ["a 1", "b 2"]); plan.way = .replace; plan.find = "OLD"; plan.with = "new"; check("find and replace", plan.names(["Old one", "none", "cold"]) == ["new one", "none", "cnew"]); plan.matchCase = true; check("capitals", plan.names(["Old", "OLD"]) == ["Old", "new"]); plan.with = ""; check("never empty", plan.names(["OLD"]) == ["OLD"])
-  check("order of the list", s.listed([a, c, b]).map { $0.p.name ?? "" } == ["C", "B", "A"]); try did("new names", s.rename([(a, "Item 1"), (b, "Item 2"), (inside(copy, "In")!, "Never")])); check("named", a.p.name == "Item 1" && b.p.name == "Item 2" && inside(copy, "In") != nil)
+  func names(_ match: String, _ to: String, _ l: [String], first: Int = 1) -> [String] { var r = Renaming(); r.match = match; r.to = to; r.first = first; return r.names(l) }
+  check("one name for all", names("", "Icon", ["a", "b"]) == ["Icon", "Icon"]); check("nothing asked", names("", "", ["a"]) == ["a"]); check("a prefix", names("", "Icon_$&", ["Home", "User"]) == ["Icon_Home", "Icon_User"])
+  check("numbers", names("", "Item $n", ["a", "b", "c"], first: 9) == ["Item 9", "Item 10", "Item 11"]); check("three digits", names("", "$nnn", ["a", "b"]) == ["001", "002"] && names("", "x$nn-", ["a", "b"], first: 9) == ["x09-", "x10-"]); check("down", names("", "$NNN", ["a", "b", "c"]) == ["003", "002", "001"] && names("", "$N", ["a", "b"], first: 5) == ["6", "5"])
+  check("a part of the name", names("Icon/", "Image/", ["Icon/Home", "Other"]) == ["Image/Home", "Other"]); check("parts in brackets", names("([a-zA-Z]+)_(\\d+)", "$2_$1", ["Icon_003", "none"]) == ["003_Icon", "none"]); check("before and after", names("b", "[$`|$'|$&]", ["abc"]) == ["a[a|c|b]c"])
+  check("every place", names(" ", "-", ["a b c"]) == ["a-b-c"]); check("the whole name once", names(".*", "X", ["abc"]) == ["X"]); check("capitals count", names("OLD", "new", ["Old", "OLD"]) == ["Old", "new"]); check("never empty", names("OLD", "", ["OLD", "OLD x"]) == ["OLD", " x"])
+  check("a dollar sign", names("", "$$5 $x $3", ["a"]) == ["$5 $x $3"]); check("twelve, or one and a 2", names("(a)", "$12", ["a"]) == ["a2"]); check("no expression", { var r = Renaming(); r.match = "("; r.to = "x"; return !r.isValid && r.names(["(a"]) == ["(a"] }()); check("a slow one gives up", names("(a+)+$", "x", [String(repeating: "a", count: 60) + "b"]).count == 1)
+  check("which numbers", { var r = Renaming(); r.to = "$n $NN"; let both = r.counts; r.to = "$$n"; return both == (true, true) && r.counts == (false, false) }())
+  check("order of the list", s.listed([a, c, b]).map { $0.p.name ?? "" } == ["C", "B", "A"]); try did("new names", s.rename([(a, "Item 1"), (b, "Item 2"), (inside(copy, "In")!, "Mine")])); check("named", a.p.name == "Item 1" && b.p.name == "Item 2" && inside(copy, "Mine") != nil)
 
   // Export settings
   let l = [ExportSpec(.png, .times(2), suffix: "@2x"), ExportSpec(.svg), ExportSpec(.jpg, .width(300), suffix: "-wide"), ExportSpec(.pdf)]
@@ -69,7 +76,7 @@ func helpersTest(_ dir: URL, _ design: URL?) throws {
   _ = try s.change([(frame, [.fill([118 / 255, 118 / 255, 118 / 255])])]); check("nothing to read", Painter(s, g.archive).contrast(two, yes)?.shown == 1); check("not for shapes", Painter(s, g.archive).contrast(a, yes) == nil)
 
   // Outlines are drawn, and look different
-  check("outlines", { let q = CGRect(x: 0, y: 0, width: 600, height: 400), k = Painter(s, g.archive), i = k.draft(p, q, scale: 1, wires: true)?.image.dataProvider?.data, j = k.draft(p, q, scale: 1)?.image.dataProvider?.data; return i != nil && i != j }())
+  check("outlines", { let q = CGRect(x: 0, y: 0, width: 600, height: 400), k = Painter(s, g.archive), i = k.draft(p, q, scale: 1, wires: .on)?.image.dataProvider?.data, j = k.draft(p, q, scale: 1)?.image.dataProvider?.data; return i != nil && i != j }())
 
   let last = try now(g); try s.export(from: g.archive, to: v); let e = try Engine(v); check("all of it is in the file", try now(e) == last); e.stop(); g.stop()
   if let design {

@@ -36,6 +36,7 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
   check("a grid changes two places", { let m = grid.moved(0, to: 4); return m[0] == nine[4] && m[4] == nine[0] && m[1] == nine[1] }())
   check("odd numbers", Spacing([.null, r(0, 0, 1, 1)]) == nil)
 
+  try copiesTurn(dir, check)
   // Digits
   var d = DigitTyping(); func t(_ n: Int, _ at: Double) -> String { let x = d.type(n, at: at); return "\(x.value)\(x.again ? " again" : "")" }
   check("5 is half", t(5, 1) == "50"); check("then 5 at once", t(5, 1.3) == "55 again"); check("a third starts over", t(2, 1.5) == "20"); check("later is a new one", t(3, 9) == "30")
@@ -114,4 +115,20 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
     let p = try s.page(n); var deep: [Node] = []; func walk(_ k: Node, _ d: Int) { if deep.count < 200, d > 4, k.p.size != nil { deep.append(k) }; for c in k.children where deep.count < 200 { walk(c, d + 1) } }; walk(p, 0)
     for l in [Array(deep.prefix(1)), deep] where !l.isEmpty { var w: CGFloat = 0; let from = Date(); for _ in 0..<1000 { w += l.reduce(CGRect.null) { $0.union($1.pageFrame) }.width }; print(String(format: "frame of %d layers: %.1f microseconds", l.count, -from.timeIntervalSinceNow * 1000), w > 0) } }
   print(ok, "right,", bad, "wrong"); if bad > 0 { exit(1) }
+}
+
+/// A copy that is turned: the next ones turn as much again and go as far, from middle to middle.
+private func copiesTurn(_ dir: URL, _ check: (String, Bool) -> Void) throws {
+  let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("turning.fig"); defer { try? fm.removeItem(at: u) }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); defer { g.stop() }; s.shown = p
+  func turn(_ n: Node) -> CGFloat { let t = n.toPage; return atan2(t.b, t.a) * 180 / .pi }; func mid(_ n: Node) -> CGPoint { CGPoint(x: n.p.size!.width / 2, y: n.p.size!.height / 2).applying(n.toPage) }
+  func again(_ t: CopyTrail, _ l: [Node]) throws -> (CGPoint, [Node], CGFloat) {
+    let f = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, d = t.next(l, at: f) ?? .zero, k = t.turn(l); var c: [Node] = []
+    _ = try s.recorded { c = try s.duplicate(l, by: d).1; if let k { _ = try s.change(s.turned(c, by: k.angle, about: CGPoint(x: k.about.x + d.x, y: k.about.y + d.y))) } }; return (d, c, k?.angle ?? 0) }
+  for (w, shift) in [("in place", CGPoint.zero), ("moved too", CGPoint(x: 80, y: 10))] {
+    var n: Node!; _ = try s.recorded { n = try s.create("ROUNDED_RECTANGLE", name: "Leaf", in: p, frame: CGRect(x: 100, y: 100, width: 100, height: 20)) }
+    let was = [CopyTrail.Place(n)], (_, l) = try s.duplicate([n], by: .zero); var t = CopyTrail(); t.made(from: n.pageFrame, l, by: .zero, chosen: false, was: was); check("\(w): nothing to repeat yet", t.next(l, at: l[0].pageFrame) == nil)
+    let c = mid(l[0]); _ = try s.recorded { _ = try s.change(s.turned(l, by: .pi / 6, about: c)); if shift != .zero { _ = try s.change([(l[0], [s.shifted(l[0], shift)])]) } }
+    let (d, third, a) = try again(t, l); check("\(w): turned as much again", abs(a - .pi / 6) < 1e-6 && abs(turn(third[0]) - 60) < 0.01); check("\(w): as far again", abs(d.x - shift.x) < 0.01 && abs(d.y - shift.y) < 0.01 && abs(mid(third[0]).x - mid(l[0]).x - shift.x) < 0.01 && abs(mid(third[0]).y - mid(l[0]).y - shift.y) < 0.01)
+    var t2 = CopyTrail(); t2.made(from: l[0].pageFrame, third, by: d, chosen: true, was: l.map(CopyTrail.Place.init)); let (_, fourth, _) = try again(t2, third); check("\(w): and the one after", abs(turn(fourth[0]) - 90) < 0.01 && abs(mid(fourth[0]).x - mid(third[0]).x - shift.x) < 0.01) }
 }

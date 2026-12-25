@@ -103,7 +103,7 @@ final class Browser: NSObject {
     player?.close(); guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
-    s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
+    s.frameSize = c.frameSize; s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
     if s.complete { let l = editor.layers; s.open = (0..<l.numberOfRows).compactMap { l.item(atRow: $0) as? Node }.filter { l.isItemExpanded($0) }.map(Session.path); s.listTop = l.enclosingScrollView?.contentView.bounds.minY ?? 0 }
     if c.idle, s.complete, let k = c.keep() { s.tiles = k; s.picture = nil
       Self.saver.async { let im: Any? = k.picture().map { TileSurface.make($0) ?? $0 }; DispatchQueue.main.async { if s.tiles === k { s.tiles = nil; s.picture = im } } } }
@@ -118,7 +118,7 @@ final class Browser: NSObject {
     let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.window.isDocumentEdited = s.unsaved; e.window.title = s.title
     e.pages.items = s.pages; e.pages.index = s.pageIndex; library.pages = s.pages
     if let p = s.problem { problem(p); return }
-    e.layout(); defer { e.modes.switched() }
+    e.canvas.frameSize = s.frameSize; e.layout(); defer { e.modes.switched() }
     if let p = s.page, let g = s.engine {
       let c = e.canvas; e.engine = g; c.engine = g; e.pageIndex = s.pageIndex; e.complete = s.complete; e.colours = s.colours; e.coloursOf = s.coloursOf
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }

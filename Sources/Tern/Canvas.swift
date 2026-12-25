@@ -25,7 +25,7 @@ final class Canvas: NSView {
   private let liveLock = NSLock(); private var live = Set<Int>()
   private func isLive(_ t: Int) -> Bool { liveLock.lock(); defer { liveLock.unlock() }; return live.contains(t) }
   private let world = CALayer(), outline = CAShapeLayer(), handle = CAShapeLayer(), preview = CALayer()
-  private let hoverLine = CAShapeLayer(), badge = CATextLayer()
+  private let pixels = CAShapeLayer(), hoverLine = CAShapeLayer(), badge = CATextLayer()
   private(set) var hovered: Node?
   private let gaps = CAShapeLayer(), gapText = [CATextLayer(), CATextLayer()]
   private(set) var distances: [Int] = []
@@ -51,14 +51,16 @@ final class Canvas: NSView {
   var inspecting = false
   /// Only the outlines of layers. What was drawn the other way stays until its square is drawn again.
   var wires = false { didSet { if wires != oldValue { invalidate(.infinite) } } }
+  var wireLook: Wires { wires ? [.on, Prefs.wiresHidden ? .hidden : [], Prefs.wiresBoxes ? .boxes : []] : [] }
   let tile = CanvasLevel.tile; var budget = 120
 
   override init(frame: NSRect) {
     super.init(frame: frame); fill(Look.ground); layer!.masksToBounds = true
-    for l in [preview, world, names.root, curtain, hoverLine, outline, handle, badge, gaps] + gapText as [CALayer] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
+    for l in [preview, world, pixels, names.root, curtain, hoverLine, outline, handle, badge, gaps] + gapText as [CALayer] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
     curtain.fillRule = .evenOdd; curtain.fillColor = NSColor(white: 0.08, alpha: 1).cgColor; curtain.isHidden = true
     outline.fillColor = nil; outline.strokeColor = Look.mark.cgColor; outline.lineWidth = 1.5
     handle.fillColor = NSColor.white.cgColor; handle.strokeColor = Look.mark.cgColor
+    pixels.fillColor = nil; pixels.strokeColor = NSColor(white: 0.5, alpha: 0.28).cgColor
     hoverLine.fillColor = nil; hoverLine.strokeColor = Look.mark.withAlphaComponent(0.65).cgColor; hoverLine.lineWidth = 1
     badge.font = UI.font(11, .semibold); badge.fontSize = 11; badge.alignmentMode = .center; badge.cornerRadius = 4; badge.backgroundColor = Look.mark.cgColor; badge.foregroundColor = NSColor.white.cgColor; badge.contentsScale = 2; badge.isHidden = true
   }
@@ -100,13 +102,23 @@ final class Canvas: NSView {
   private func size(_ level: Int) -> CGFloat { CanvasLevel.size(level) }
   private func rect(_ k: Key) -> CGRect { let s = size(k.level); return CGRect(x: CGFloat(k.x) * s, y: CGFloat(k.y) * s, width: s, height: s) }
 
+  /// The lines between the pixels, from 400% on.
+  static let pixelsFrom: CGFloat = 4
+  func drawPixels(_ back: CGFloat) {
+    guard Prefs.pixelGrid, zoom >= Self.pixelsFrom - 0.001, only == nil, page != nil else { if pixels.path != nil { pixels.path = nil }; return }
+    let v = visiblePage, p = CGMutablePath(); func at(_ d: CGFloat) -> CGFloat { ((d * zoom) * back).rounded(.down) / back + 0.5 / back }
+    for x in Int(floor(v.minX))...Int(ceil(v.maxX)) { let q = at(CGFloat(x) - origin.x); p.move(to: CGPoint(x: q, y: 0)); p.addLine(to: CGPoint(x: q, y: bounds.height)) }
+    for y in Int(floor(v.minY))...Int(ceil(v.maxY)) { let q = at(CGFloat(y) - origin.y); p.move(to: CGPoint(x: 0, y: q)); p.addLine(to: CGPoint(x: bounds.width, y: q)) }
+    pixels.lineWidth = 1 / back; pixels.path = p }
+  var pixelLines: Int { var n = 0; pixels.path?.applyWithBlock { if $0.pointee.type == .moveToPoint { n += 1 } }; return n }
+
   /// The view or something in it changed.
   var onMove: () -> Void = {}
   func refresh() {
     onMove(); CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
     let back = window?.backingScaleFactor ?? 2, level = CanvasLevel.level(zoom * back), s = size(level), v = visiblePage
     world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
-    world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update(); covers.forEach(follow)
+    world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update(); covers.forEach(follow); drawPixels(back)
     if let o = only { let p = CGMutablePath(); p.addRect(bounds); p.addRect(screen(o)); curtain.path = p }
     guard page != nil, bounds.width > 1, let engine else { return }
     if previewAt == nil, !preview.isHidden { previewAt = (origin, zoom, preview.frame.size) }
@@ -133,7 +145,7 @@ final class Canvas: NSView {
       pending[k] = t; ranks[k] = rank; stale.remove(k); liveLock.lock(); live.insert(t); liveLock.unlock()
       let r = rect(k), page = self.page!
       // Drop work the user has already scrolled past, and results replaced by a newer edit.
-      engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, rank: rank, wires: wires, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
+      engine.tile(page, r.insetBy(dx: -r.width / tile, dy: -r.width / tile), scale: tile / r.width, rank: rank, wires: wireLook, live: { [weak self] in self?.isLive(t) ?? false }) { [weak self] out in
         let shown: Any? = { switch out { case .draft(let im), .final(let im): return TileSurface.make(im) ?? im; case .cancelled: return nil } }()
         DispatchQueue.main.async {
           guard let self, self.generation == gen, self.pending[k] == t else { return }
@@ -181,7 +193,7 @@ final class Canvas: NSView {
   func keep() -> Kept? {
     var out: [Key: Any] = [:]; for (k, l) in tiles where rect(k).intersects(visiblePage) && !stale.contains(k) { if let c = l.contents { out[k] = c } }
     return out.isEmpty ? nil : Kept(out, self) }
-  func restore(_ k: Kept) { if k.wires != wires { return }; for (key, im) in k.tiles { place(key, im, tidy: false) } }
+  func restore(_ k: Kept) { if k.wires != wireLook { return }; for (key, im) in k.tiles { place(key, im, tidy: false) } }
   var previewShown: Bool { !preview.isHidden && preview.contents != nil }
   func setZoom(_ z: CGFloat, at p: CGPoint) {
     let q = CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom)
@@ -213,7 +225,7 @@ final class Canvas: NSView {
   func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
   func hover(_ n: Node?) {
     let new = n !== hovered; hovered = n; if new { names.update() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    tone(dark: names.darkPage); hoverLine.path = n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
+    tone(dark: names.darkPage); hoverLine.path = !Prefs.highlights ? nil : n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
   }
   /// Whether something that floats over the canvas is under a point of the window. Tracking goes on beneath it.
   var covered: (NSPoint) -> Bool = { _ in false }
@@ -231,7 +243,11 @@ final class Canvas: NSView {
     measure(keys.contains(.option))
   }
   override func mouseExited(with e: NSEvent) { hover(nil); measure(false) }
-  override func flagsChanged(with e: NSEvent) { measure(e.modifierFlags.contains(.option)); super.flagsChanged(with: e) }
+  override func flagsChanged(with e: NSEvent) { if arranger.isDragging { arranger.again(e.modifierFlags) } else { measure(e.modifierFlags.contains(.option)) }; super.flagsChanged(with: e) }
+  /// Types a new name where the name stands.
+  var onName: (Node) -> Void = { _ in }
+  /// Outlines the frame that takes what is being dragged.
+  func receive(_ n: Node?) { hoverLine.path = n.map { CGPath(rect: screen($0.pageFrame), transform: nil) } }
   /// Horizontal and vertical distance between the selected layer and the one under the pointer.
   func measure(_ held: Bool) {
     let on = held || inspecting
@@ -256,7 +272,25 @@ final class Canvas: NSView {
     }
     gaps.path = p; gaps.fillColor = nil; gaps.strokeColor = tint; gaps.lineWidth = 1
   }
+  /// With a frame selected: how far a guide on its way is from that frame, and inside it from what stands to both sides of it.
+  func measure(guide v: CGFloat?, upright: Bool, at p: CGPoint) {
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }; distances = []; gapText.forEach { $0.isHidden = true }; gaps.path = nil
+    guard let v, selection.count == 1, let n = selected, n.isOpen || n.p.type == "SYMBOL" && n.parent?.p.type == "CANVAS", let g = engine else { return }
+    func lo(_ r: CGRect) -> CGFloat { upright ? r.minX : r.minY }; func hi(_ r: CGRect) -> CGFloat { upright ? r.maxX : r.maxY }; let f = n.pageFrame, cross = upright ? p.y : p.x
+    func between(_ r: CGRect) -> Bool { upright ? r.minY <= cross && r.maxY >= cross : r.minX <= cross && r.maxX >= cross }
+    var ends: [CGFloat] = []
+    if v < lo(f) { ends = [lo(f)] } else if v > hi(f) { ends = [hi(f)] }
+    else { let l = (g.peek { $0(n) } ?? []).filter { $0.p.visible != false }.map(\.pageFrame).filter(between), e = [lo(f), hi(f)] + l.flatMap { [lo($0), hi($0)] }; ends = [e.filter { $0 <= v }.max(), e.filter { $0 >= v }.min()].compactMap { $0 } }
+    let path = CGMutablePath(), mid = between(f) ? cross : upright ? f.midY : f.midX; var k = 0
+    for e in ends where abs(e - v) >= 0.5 {
+      let a = screen(CGRect(x: upright ? v : mid, y: upright ? mid : v, width: 0, height: 0)).origin, b = screen(CGRect(x: upright ? e : mid, y: upright ? mid : e, width: 0, height: 0)).origin, d = Int(abs(e - v).rounded()); path.move(to: a); path.addLine(to: b); distances.append(d); label(k, "\(d)", at: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)); k += 1 }
+    gaps.path = path; gaps.fillColor = nil; gaps.strokeColor = Arranger.tint; gaps.lineWidth = 1 }
+  private func label(_ k: Int, _ s: String, at p: CGPoint) {
+    guard gapText.indices.contains(k) else { return }; let t = gapText[k], w = CGFloat(s.count) * 7 + 10
+    t.string = s; t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = Arranger.tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
+    t.frame = CGRect(x: (p.x - w / 2).rounded(), y: (p.y - 8).rounded(), width: w, height: 16) }
   override func menu(for e: NSEvent) -> NSMenu? {
+    if e.type == .leftMouseDown, !Prefs.controlClicks { return nil }
     guard shape == nil, !hand, only == nil else { return nil }
     let p = pagePoint(e); if let n = names.hit(convert(e.locationInWindow, from: nil)) { if !selection.contains(where: { $0 === n }) { selected = n; onSelect(n) } } else if !selection.contains(where: { $0.pageFrame.contains(p) }) { selected = hit(p, deep: e.modifierFlags.contains(.command)); onSelect(selected) }
     if let m = selected.map(menuFor) ?? emptyMenu() { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
@@ -294,11 +328,20 @@ final class Canvas: NSView {
     return Self.grips.filter { ($0.x != 0.5 || r.width > 30) && ($0.y != 0.5 || r.height > 30) }
   }
   /// The square under a point of the page. Inside something small only a press right on it counts, or it could never be moved.
-  func grip(at p: CGPoint) -> CGPoint? {
+  func grip(at p: CGPoint, squares: Bool = false) -> CGPoint? {
     guard let f = selectionFrame else { return nil }; let r = screen(f), q = screen(CGRect(origin: p, size: .zero)).origin
     let reach: CGFloat = min(r.width, r.height) < 24 && r.contains(q) ? 3.5 : 8
-    return grips(r).map { ($0, hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y)) }.filter { $0.1 < reach }.min { $0.1 < $1.1 }?.0
+    return grips(r).map { ($0, hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y)) }.filter { $0.1 < reach }.min { $0.1 < $1.1 }?.0 ?? (squares ? nil : side(r, q))
   }
+  /// The side of the box under a point: a little outside it, and less inside something small.
+  private func side(_ r: CGRect, _ q: CGPoint) -> CGPoint? {
+    guard r.width > 10 || r.height > 10, r.insetBy(dx: -4, dy: -4).contains(q) else { return nil }
+    func near(_ v: CGFloat, _ low: CGFloat, _ high: CGFloat) -> (CGFloat, CGFloat)? { let inner = min(4, (high - low) / 8), a = v - low, b = high - v; return [(0, a), (1, b)].filter { $0.1 >= -4 && $0.1 <= inner }.map { ($0.0, abs($0.1)) }.min { $0.1 < $1.1 } }
+    let x = near(q.x, r.minX, r.maxX), y = near(q.y, r.minY, r.maxY); if let x, x.1 <= y?.1 ?? .infinity { return CGPoint(x: x.0, y: 0.5) }; return y.map { CGPoint(x: 0.5, y: $0.0) }
+  }
+  /// The side that was pressed while its layer was selected already. A second press on it sets how the layer takes its size.
+  private var edged: (side: CGPoint, layer: Node)?
+  var onEdge: (Node, Int, Bool) -> Void = { _, _, _ in }
   static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Frames in a grid that comes out differently here keep their size.
   func canResize(_ n: Node) -> Bool { n.isLoose && engine?.scene.hindrance(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
@@ -319,7 +362,7 @@ final class Canvas: NSView {
       // A line has no height, so a press close to it counts.
       let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = (n.p.type == "LINE" ? box.insetBy(dx: -near, dy: -near) : box).contains(q)
       if n.clips && !inside { return nil }
-      if deep || n.p.type == "SECTION" || (n.parent?.p.type == "CANVAS" && n.p.type == "FRAME") || n.parent?.p.type == "SECTION" {
+      if deep || n.isOpen {
         for k in n.stacked(kids(n)).reversed() { if let h = go(k, q) { return h } } }
       return inside ? n : nil
     }
@@ -335,7 +378,10 @@ final class Canvas: NSView {
     let p = pagePoint(e)
     if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = shape == "SECTION" ? container(p) : taker(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
-    let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount > 1 { selected = title; onSelect(title); fit(title.pageFrame); return }     // twice on a name goes there
+    let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount == 2 { selected = title; onSelect(title); onName(title); return }     // twice on a name changes it
+    let side = title == nil && !arranger.scaling && selection.count == 1 && canResize(selection[0]) ? grip(at: p).flatMap { ($0.x == 0.5) != ($0.y == 0.5) ? $0 : nil } : nil
+    if e.clickCount == 2, let side, let was = edged, was.side == side, was.layer === selection[0] { edged = nil; onEdge(was.layer, side.y == 0.5 ? 0 : 1, e.modifierFlags.contains(.option)); return }
+    if e.clickCount == 1 { edged = side.map { ($0, selection[0]) } }
     if title == nil, e.clickCount == 2, let n = press(p, deep: e.modifierFlags.contains(.command), deeper: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
     if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
     arranger.down(e, p, on: title)
@@ -346,6 +392,14 @@ final class Canvas: NSView {
   override func otherMouseDown(with e: NSEvent) { if e.buttonNumber == 3 || e.buttonNumber == 4 { onSide(e.buttonNumber == 3 ? -1 : 1); return }; guard e.buttonNumber == 2, !panning, !wheeling else { super.otherMouseDown(with: e); return }; wheeling = true; hover(nil); NSCursor.closedHand.push() }
   override func otherMouseDragged(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseDragged(with: e); return }; NSCursor.closedHand.set(); pan(e) }
   override func otherMouseUp(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseUp(with: e); return }; wheeling = false; NSCursor.pop(); window?.invalidateCursorRects(for: self) }
+  // With that setting the right button moves the view, and opens the menu when it is let go in the same place.
+  private var right: (at: NSPoint, moved: Bool)?
+  override func rightMouseDown(with e: NSEvent) { guard Prefs.rightPans, only == nil else { super.rightMouseDown(with: e); return }; window?.makeFirstResponder(self); right = (e.locationInWindow, false) }
+  override func rightMouseDragged(with e: NSEvent) {
+    guard let r = right else { super.rightMouseDragged(with: e); return }; let p = e.locationInWindow
+    if !r.moved { guard hypot(p.x - r.at.x, p.y - r.at.y) >= 4 else { return }; right?.moved = true; hover(nil); NSCursor.closedHand.push(); origin.x -= (p.x - r.at.x) / zoom; origin.y += (p.y - r.at.y) / zoom; moved(); return }
+    NSCursor.closedHand.set(); pan(e) }
+  override func rightMouseUp(with e: NSEvent) { guard let r = right else { super.rightMouseUp(with: e); return }; right = nil; if r.moved { NSCursor.pop(); window?.invalidateCursorRects(for: self) } else { _ = menu(for: e) } }
   override func mouseDragged(with e: NSEvent) {
     if panning { pan(e); return }
     if space, let w = drawing { drawing = (CGPoint(x: w.start.x + (e.deltaX / zoom).rounded(), y: w.start.y + (e.deltaY / zoom).rounded()), w.parent) }     // Space moves what is being drawn
@@ -363,11 +417,15 @@ final class Canvas: NSView {
     if let w = drawing, ruling { let to = rule.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) * zoom > 2 ? $0.1 : nil } ?? nil; drawing = nil; rule = nil; arranger.clear(); onLine(shape == "ARROW", w.start, to ?? CGPoint(x: w.start.x + 100, y: w.start.y), w.parent); return }
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil; arranger.clear()
+      let top = type == "FRAME" && ["CANVAS", "SECTION"].contains(w.parent.p.type ?? "")
+      if top, g.width < 1, g.height < 1, let z = frameSize { g.size = z }     // a click makes a frame like the last one
       if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
-      onDraw(type, g, w.parent); return
+      if top { frameSize = g.size }; onDraw(type, g, w.parent); return
     }
     arranger.up(e)
   }
+  /// The size of the last frame made on this file's pages since it was opened.
+  var frameSize: CGSize?
   /// The last place something was asked to go to.
   private(set) var landed: CGPoint?
   var onPoints: (Node) -> Bool = { _ in false }, onNudge: (CGFloat, CGFloat) -> Void = { _, _ in }
@@ -375,31 +433,35 @@ final class Canvas: NSView {
   var selectionFrame: CGRect? { selection.isEmpty ? nil : selection.reduce(CGRect.null) { $0.union($1.pageFrame) } }
   override func scrollWheel(with e: NSEvent) {
     if e.modifierFlags.contains(.command) { setZoom(zoom * exp(e.scrollingDeltaY * 0.01), at: convert(e.locationInWindow, from: nil)); return }
+    // A wheel with steps can zoom. A trackpad always moves the view.
+    if Prefs.wheelZooms, !e.hasPreciseScrollingDeltas, e.scrollingDeltaY != 0 { setZoom(zoom * exp(max(-3, min(3, e.scrollingDeltaY)) * 0.1), at: convert(e.locationInWindow, from: nil)); return }
     let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 12
     origin.x -= e.scrollingDeltaX * k / zoom; origin.y -= e.scrollingDeltaY * k / zoom; moved()
   }
   override func magnify(with e: NSEvent) { setZoom(zoom * (1 + e.magnification), at: convert(e.locationInWindow, from: nil)) }
   override func keyDown(with e: NSEvent) {
-    let step: CGFloat = e.modifierFlags.contains(.shift) ? Prefs.step : 1
+    let step: CGFloat = e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small
     if onKey(e) { return }
     switch e.keyCode {
-    case 49: if !space { space = true; NSCursor.openHand.set() }
+    case 49: if !space { space = true; if arranger.isDragging { arranger.again(e.modifierFlags) } else { NSCursor.openHand.set() } }
     case 9 where !e.modifierFlags.contains(.command): onTool(false)
     case 4 where !e.modifierFlags.contains(.command): onTool(true)
     case 53: if (knobs as? Knobs)?.stop() == true || arrows?.stop() == true || arranger.cancel() || shape == nil && onEscape() { return }; if shape != nil { onShape(nil) } else { selected = nil; onSelect(nil) }
+    case 123...126 where selection.isEmpty || shape != nil || hand:      // nothing to move, or a tool is on: the view goes that way
+      let d: CGFloat = e.modifierFlags.contains(.shift) ? 200 : 50; origin.x += (e.keyCode == 123 ? -d : e.keyCode == 124 ? d : 0) / zoom; origin.y += (e.keyCode == 126 ? -d : e.keyCode == 125 ? d : 0) / zoom; moved()
     case 123, 124, 125, 126:
       onNudge(e.keyCode == 123 ? -step : e.keyCode == 124 ? step : 0, e.keyCode == 126 ? -step : e.keyCode == 125 ? step : 0)
     case 18 where e.modifierFlags.contains(.shift): if let p = page { fit(Painter.bounds(p)) }
     case 19 where e.modifierFlags.contains(.shift): if let f = selectionFrame { fit(f) }
     default: super.keyDown(with: e) }
   }
-  override func keyUp(with e: NSEvent) { if e.keyCode == 6 { arranger.zooming = false };  if e.keyCode == 49 { space = false; NSCursor.arrow.set() } else { super.keyUp(with: e) } }
+  override func keyUp(with e: NSEvent) { if e.keyCode == 6 { arranger.zooming = false };  if e.keyCode == 49 { space = false; if arranger.isDragging { arranger.again(e.modifierFlags) } else { NSCursor.arrow.set() } } else { super.keyUp(with: e) } }
 }
 
 extension Canvas {
   /// What the canvas shows, without the layers that show it. Pictures never change, so this can be read on any thread.
-  final class Kept: @unchecked Sendable { let tiles: [Key: Any], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat, wires: Bool
-    init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.window?.backingScaleFactor ?? 2; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile; wires = c.wires }
+  final class Kept: @unchecked Sendable { let tiles: [Key: Any], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat, wires: Wires
+    init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.window?.backingScaleFactor ?? 2; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile; wires = c.wireLook }
     func picture() -> CGImage? {
       guard let g = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
       g.setFillColor(ground); g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height)); g.scaleBy(x: scale, y: scale); g.interpolationQuality = .medium

@@ -32,7 +32,7 @@ extension Scene {
   /// What this layer could follow, and what it does follow.
   public func linkFields(_ n: Node) -> [(field: LinkField, now: GUID?)] {
     guard !n.insideInstance, n.p.type != "SYMBOL", let h = mainHome(n), h !== n, let m = n.ancestor("SYMBOL") else { return [] }
-    var l: [LinkField] = [.visible]; switch n.p.type { case "TEXT": l.append(.text); case "INSTANCE": l.append(.component); case "FRAME" where !n.isGroup: l.append(.slot); default: break }
+    var l: [LinkField] = [.visible]; switch n.p.type { case "TEXT": l.append(.text); case "INSTANCE": l.append(.component); case "FRAME" where !n.isGroup && n.p.stack != 3: l.append(.slot); default: break }
     let has = (try? load(n.index))?.refs ?? [], mine = defs(m.index); return l.map { f in (f, has.first { $0.field == f.rawValue }.flatMap { r in mine.first { $0.id == r.def }.map { $0.up ?? $0.id } }) }
   }
 
@@ -61,6 +61,7 @@ extension Scene {
   private func home(_ n: Node) throws -> Node { guard let h = mainHome(n) else { throw Refusal(message: "Properties belong to a main component") }; return h }
   private func def(_ id: GUID, _ h: Int) throws -> Def { guard let d = defs(h).first(where: { $0.id == id && !$0.gone }) else { throw Refusal(message: "That property isn't there any more") }; return d }
 
+  public var canHaveSlots: Bool { knows("ComponentPropDef", "slotPropConfig") }
   public func addProperty(_ n: Node, _ name: String, _ v: Value?, slot: Bool = false) throws -> (Step, GUID) {
     let h = try home(n), k: ComponentProperty.Kind; switch v { case .text: k = .text; case .bool: k = .bool; case .component: k = .component; case nil: guard slot else { throw Refusal(message: "Choose a value first") }; k = .slot }
     let t = free(try said(name), h.index); var id: GUID = 0; let s = try step { s in id = try add(t, k, v, h.index, s) }; return (s, id)

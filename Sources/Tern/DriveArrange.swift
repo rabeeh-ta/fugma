@@ -20,6 +20,8 @@ extension Driver {
       for i in 1...12 { let k = Double(i) / 12; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), f) }
     case "move": mouse(.leftMouseDragged, at(w[1], w[2]), flags(Array(w.dropFirst(3))))
     case "wave": for i in 0..<120 { mouse(.leftMouseDragged, at("\(560 + i * 3)", "\(200 + (i * 7) % 300)"), []) }      // a long drag, for its smoothness
+    case "keydown", "keyup":      // keydown space : a key held in the middle of a drag, until keyup
+      guard w.count > 1, let k = Self.codes[w[1]], let e = NSEvent.keyEvent(with: w[0] == "keydown" ? .keyDown : .keyUp, location: .zero, modifierFlags: flags(Array(w.dropFirst(2))), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: k.1, charactersIgnoringModifiers: k.1, isARepeat: false, keyCode: k.0) else { log += "NOT FOUND key\n"; break }; send(e)
     case "release": mouse(.leftMouseUp, at(w[1], w[2]), flags(Array(w.dropFirst(3))))
     case "row": let p = row(Int(w[1])!, 0.5, 120), f = flags(Array(w.dropFirst(2))); l.scrollRowToVisible(Int(w[1])!); mouse(.leftMouseDown, p, f); mouse(.leftMouseUp, p, f)
     case "rowdrag":     // rowdrag from to part x : part 0 is the top edge of the row, 1 the bottom

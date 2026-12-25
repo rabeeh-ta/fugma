@@ -37,7 +37,7 @@ final class FlowPanel {
   private func pad(_ across: Bool) -> AlignPad {
     let f = node.p.flow, main = min(f?.alignMain ?? 0, 2), side = f?.alignCross ?? 0, cross = side < 3 ? side : nil, even = node.spreads
     let pad = AlignPad(lane: across ? 1 : 2, spread: even, x: across ? main : cross, y: across ? cross : main)
-    pad.pick = { [weak self] x, y in self?.set(.align(main: even ? nil : across ? x : y, cross: across ? y : x)) }; pad.flip = { [weak self] in self?.set(.between(!even)) }; return pad }
+    pad.pick = { [weak self] x, y in self?.set(.align(main: even ? nil : across ? x : y, cross: across ? y : x)) }; pad.flip = { [weak self] in self?.set(.between(!even)) }; if across { pad.letters = { [weak self] in self?.set(.align(main: nil, cross: side == 3 ? 0 : 3)) } }; return pad }
 
   func number(_ icon: String, _ help: String, _ v: CGFloat, low: Double = 0, _ codes: [Int] = [], _ change: @escaping (CGFloat) -> FlowChange) -> Field {
     let f = Field(icon: icon, range: low...100_000, help: help); f.value = num(v); f.codes = codes
@@ -65,33 +65,18 @@ extension Editor {
     let d = p.p.stack == 2 ? dy : dx; if d != 0 { act { g in (try g.scene.reorder(l, up: d > 0, all: false), nil) } }
     return true
   }
-  func dropPicked(_ d: Arranger.Drop, copy: Bool) { act { g in let r = try g.scene.drop(picked, into: d.into, at: d.at, by: d.by, copy: copy); return (r.0, r.1) } }
+  func dropPicked(_ d: Arranger.Drop, copy: Bool) { let f = canvas.selectionFrame, was = engine?.scene.tops(picked).map(CopyTrail.Place.init) ?? []; var made = false; act { g in let r = try g.scene.drop(picked, into: d.into, at: d.at, by: d.by, copy: copy, free: d.free); made = true; return (r.0, r.1) }
+    if copy, made, !d.seated, let f { hands.copied(from: f, by: d.by, chosen: true, was: was) } }
   /// Says so when text kept its lines although the space for it changed.
   func warn(_ s: Step) { if let n = s.kept.first, let v = root { Toast.show(s.kept.count == 1 ? "“\((n.p.name ?? "Text").prefix(30))” kept its size, because its font isn't on this Mac" : "\(s.kept.count) texts kept their size, because their fonts aren't on this Mac", .info, in: v) } }
 }
 
 extension Arranger {
   /// Where dragged layers would go: a place among the layers of a frame that arranges them, or by hand in another frame.
-  struct Drop { let into: Node, at: Int, by: CGPoint; var line: (CGPoint, CGPoint)?; var seated: Bool { line != nil } }
-  /// Looks for the frame under the pointer. nil keeps the layers in the frame they are in.
-  func aim(_ p: CGPoint, _ moving: [Node], by d: CGPoint, free: Bool) -> Drop? {
-    guard let g = canvas.engine, let page = canvas.page, let first = moving.first, let home = first.parent, !g.scene.isGone(first.index) else { return nil }
-    return g.sync {
-      let seated = moving.contains { g.scene.seated($0) }; if free, !seated { return nil }
-      let z = moving.reduce(CGSize.zero) { CGSize(width: max($0.width, $1.p.size?.width ?? 0), height: max($0.height, $1.p.size?.height ?? 0)) }, mine = Set(moving.map(ObjectIdentifier.init))
-      var best = page
-      func go(_ n: Node, _ p: CGPoint) { for k in n.stacked(n.children).reversed() where k.p.visible != false && ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
-        guard let t = k.p.transform, let s = k.p.size, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); guard CGRect(origin: .zero, size: s).contains(q) else { continue }
-        // A neighbour of the same size is something to move past, not to go into.
-        // Of a copy only its slots take anything, whatever their size.
-        if k.insideInstance || k.p.type == "INSTANCE" { if g.scene.canFill(k) { best = k } } else if k === home || !k.isGroup && s.width >= z.width && s.height >= z.height && s.width * s.height > z.width * z.height * 1.2 { best = k }
-        go(k, q); return } }
-      go(page, p)
-      if best.arranges { guard g.scene.obstacle(into: best) == nil, let s = g.scene.spot(in: best, at: p, moving: moving) else { return nil }; return Drop(into: best, at: s.index, by: d, line: s.line) }
-      if g.scene.canFill(best) { return best === home && !seated ? nil : Drop(into: best, at: best.children.count, by: d, line: nil) }
-      // Sections and the page pass layers to each other as they are dragged over the edge. A frame only takes what a frame let go.
-      if !seated { let to = g.scene.ground(best); guard ["CANVAS", "SECTION"].contains(home.p.type ?? ""), to !== home, moving.allSatisfy({ $0.parent === home }) else { return nil }; return Drop(into: to, at: to.children.count, by: d, line: nil) }
-      return g.scene.obstacle(into: best) == nil ? Drop(into: best, at: best.children.count, by: d, line: nil) : nil
-    }
-  }
+  struct Drop { let into: Node, at: Int; var by: CGPoint; let line: (CGPoint, CGPoint)?, free: Bool; var seated: Bool { line != nil } }
+  /// Looks for the frame under the pointer. nil keeps the layers in the frames they are in.
+  func aim(_ p: CGPoint, _ moving: [Node], by d: CGPoint, free: Bool, keep: Bool, any: Bool) -> Drop? {
+    guard let g = canvas.engine, let page = canvas.page else { return nil }
+    return g.sync { g.scene.destination(p, moving, in: page, free: free, keep: keep, any: any) { k in
+      if let v = self.vetted[ObjectIdentifier(k)] { return v }; let v = g.scene.welcomes(moving, in: k); self.vetted[ObjectIdentifier(k)] = v; return v } }.map { Drop(into: $0.into, at: $0.at, by: d, line: $0.line, free: $0.free) } }
 }

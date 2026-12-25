@@ -2,8 +2,8 @@ import Foundation
 import CoreGraphics
 
 /// What two layers can have in common.
-public enum Alike: Int, CaseIterable, Sendable { case fill, stroke, text, font, effect, component
-  public var title: String { ["Fill", "Stroke", "Text Style", "Font", "Effect", "Component"][rawValue] } }
+public enum Alike: Int, CaseIterable, Sendable { case all, fill, stroke, effect, text, font, component
+  public var title: String { ["Properties", "Fill", "Stroke", "Effect", "Text properties", "Font", "Instance"][rawValue] } }
 
 extension Scene {
   /// Goes through layers and everything in them, building what isn't there yet. `f` says whether to look inside a layer.
@@ -25,6 +25,8 @@ extension Scene {
   func mark(_ n: Node, _ a: Alike) -> String? {
     let p = n.p; if ["CANVAS", "SECTION"].contains(p.type ?? ""), a != .fill { return nil }
     switch a {
+    // Fill, stroke, effect and how a text is set, all at once.
+    case .all: let l = [Alike.fill, .stroke, .effect, .text].map { mark(n, $0) }; return l.allSatisfy { $0 == nil } ? nil : (p.type == "TEXT" ? "text " : "") + l.map { $0 ?? "-" }.joined(separator: " / ") + (l[1] == nil ? "" : " \(n.strokeSides) \(p.strokeAlign ?? 0)")
     case .fill: return p.type == "LINE" || p.type == "CANVAS" || n.isGroup ? nil : mark(p.fills)
     case .stroke: return n.isGroup ? nil : mark(p.strokes)
     case .text: guard p.type == "TEXT", let f = p.font else { return nil }; return f.prefix(2).joined(separator: "|") + "|\(p.fontSize ?? 0)"
@@ -40,10 +42,10 @@ extension Scene {
   /// Every layer on the page that has the same fill, font and so on as one of `l`, up to `most`. Hidden and locked layers, and what is in them, are left out. nil if `pause` ended it.
   public func alike(_ l: [Node], _ a: Alike, on page: Node, most: Int = 20_000, _ pause: @escaping () -> Bool) -> [Node]? {
     var want: [String: Set<String>] = [:], ended = false, out: [Node] = []
-    for n in l { if let m = mark(n, a) { want[m, default: []].insert(a == .text ? setting(n) : "") } }; guard !want.isEmpty else { return [] }
+    for n in l { if let m = mark(n, a) { want[m, default: []].insert(a == .text || a == .all && n.p.type == "TEXT" ? setting(n) : "") } }; guard !want.isEmpty else { return [] }
     walk(page.children, { if !pause() { ended = true }; return !ended }) { n in
       guard n.p.visible != false, out.count < most, !locked(n) else { return false }
-      if let m = mark(n, a), let w = want[m], a != .text || w.contains(setting(n)) { out.append(n) }
+      if let m = mark(n, a), let w = want[m], !(a == .text || a == .all && n.p.type == "TEXT") || w.contains(setting(n)) { out.append(n) }
       return true }
     return ended ? nil : out
   }

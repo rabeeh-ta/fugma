@@ -103,7 +103,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   /// Under the items of the View menu.
   static func add(to bar: NSMenu, _ e: Editor) {
     guard let m = bar.items.first(where: { $0.submenu?.title == "View" })?.submenu else { return }; let x = e.extras; m.addItem(.separator())
-    for (t, a, k) in [("Annotations", #selector(Extras.flipNotes), ""), ("All annotations", #selector(Extras.flipList), ""), ("Layout guides", #selector(Extras.flipGrids), "g"), ("Rulers", #selector(Extras.flipRulers), "")] {
+    for (t, a, k) in [("Annotations", #selector(Extras.flipNotes), ""), ("All annotations", #selector(Extras.flipList), ""), ("Layout guides", #selector(Extras.flipGrids), ""), ("Rulers", #selector(Extras.flipRulers), "")] {
       let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = .control; i.target = x; m.addItem(i) } }
   @objc func flipNotes() { flip(.notes) }
   @objc func flipGrids() { flip(.grids) }
@@ -119,6 +119,7 @@ final class Extras: NSObject, NSMenuItemValidation {
     if f == .control, c == "g" { flip(.grids); return true }
     if f == .control, c == "n" { flip(.notes); return true }
     if f.isEmpty, let v = view { if e.keyCode == 53, v.stop() { return true }; if [51, 117].contains(e.keyCode), v.deletePicked() { return true } }
+    if f.isEmpty || f == .shift, (123...126).contains(e.keyCode), let v = view { let s: CGFloat = CGFloat(f == .shift ? Prefs.step : Prefs.small); if v.nudge(e.keyCode == 123 ? -s : e.keyCode == 124 ? s : 0, e.keyCode == 126 ? -s : e.keyCode == 125 ? s : 0) { return true } }
     return false }
 
   // MARK: Changes, each one undo step
@@ -129,6 +130,10 @@ final class Extras: NSObject, NSMenuItemValidation {
       return (try g.scene.recorded { let id = try g.scene.adopt(category: preset)
         switch c { case .add(var v): v.category = id; _ = try g.scene.change(notes: n, .add(v)); case .set(let i, var v): v.category = id; _ = try g.scene.change(notes: n, .set(i, v)); case .remove: _ = try g.scene.change(notes: n, c) } }, nil) } }
   func change(_ n: Node, _ c: GridChange) { if !grids { set(.grids, true) }; editor.act { g in (try g.scene.change(grids: n, c), nil) } }
+  /// How many guides a page or a frame has. The next one gets this number.
+  func guides(of owner: Int) -> Int { guard let g = editor.engine else { return 0 }; return g.sync { (try? g.scene.guideCount(owner)) ?? 0 } }
+  /// Takes several away in one step, the last ones first, so the numbers of the others still hold.
+  func remove(_ l: [PageExtras.Line]) { editor.act { g in (try g.scene.recorded { for x in l.sorted(by: { ($0.owner, $0.at) > ($1.owner, $1.at) }) { _ = try g.scene.change(guides: x.owner, .remove(x.at)) } }, nil) } }
   func change(_ owner: Int, _ c: GuideChange) { editor.act { g in (try g.scene.change(guides: owner, c), nil) } }
 }
 extension PageExtras.Line {

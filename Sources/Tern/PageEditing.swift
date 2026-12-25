@@ -5,7 +5,7 @@ import FigCodec
 extension Editor {
   func wirePages() {
     pages.add = { [weak self] in self?.newPage() }; pages.rename = { [weak self] in self?.renamePage($0, $1) }
-    pages.copy = { [weak self] in self?.copyPage($0) }; pages.divide = { [weak self] in self?.divide($0) }; pages.remove = { [weak self] in self?.removePage($0) }; pages.move = { [weak self] in self?.movePage($0, $1) }
+    pages.link = { [weak self] in self?.linkPage($0) }; pages.copy = { [weak self] in self?.copyPage($0) }; pages.divide = { [weak self] in self?.divide($0) }; pages.remove = { [weak self] in self?.removePage($0) }; pages.move = { [weak self] in self?.movePage($0, $1) }
   }
   private func record(_ i: Int) -> Int? { engine.flatMap { $0.scene.pages.indices.contains(i) ? $0.scene.pages[i] : nil } }
   /// One change to the pages, as one undo step.
@@ -109,7 +109,7 @@ extension PageList {
   func menu(_ e: NSEvent, _ p: Int?) {
     if let p, Self.isDivider(items[p]) { ContextMenu.show([MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) }, .separator, MenuEntry("Remove Divider", icon: "trash", destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self); return }
     guard let p else { ContextMenu.show([MenuEntry("Add new page") { [weak self] in self?.add() }], at: e, in: self); return }
-    ContextMenu.show([MenuEntry("Duplicate page") { [weak self] in self?.copy(p) }, MenuEntry("Rename page") { [weak self] in self?.edit(p) }, MenuEntry("Delete page", enabled: items.count > 1) { [weak self] in self?.remove(p) }], at: e, in: self)
+    ContextMenu.show([MenuEntry("Copy link to page") { [weak self] in self?.link(p) }, .separator, MenuEntry("Duplicate page") { [weak self] in self?.copy(p) }, MenuEntry("Rename page") { [weak self] in self?.edit(p) }, MenuEntry("Delete page", enabled: items.count > 1) { [weak self] in self?.remove(p) }], at: e, in: self)
   }
   /// Follows the pointer from a press on a row until it is let go.
   func press(_ e: NSEvent, _ row: Int, _ list: QuickList, _ shown: [Int], filtered: Bool) {
