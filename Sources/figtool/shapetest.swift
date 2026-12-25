@@ -68,5 +68,5 @@ func shapeTest(_ dir: URL) throws {
   try NetworkCheck.survey(e.scene, e.archive, quiet: true) { check("outline fits the points", $0 < 0.02, "\($0) \($1)"); if $0 >= 0.02, let i = Int($1.dropFirst().prefix { $0 != " " }) { try? NetworkCheck.show(e.scene, e.archive, i) } }
   // Everything back, one step at a time
   for st in steps.reversed() { _ = s.revert(st, g.archive) }; check("all undone", page.children.isEmpty && !s.doc.hasChanges, "\(page.children.count) layers left"); _ = now
-  e.stop(); g.stop(); print(ok, "passed,", bad, "failed")
+  e.stop(); g.stop(); print(ok, "passed,", bad, "failed"); if bad > 0 { exit(1) }
 }

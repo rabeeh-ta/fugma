@@ -62,6 +62,8 @@ if a.count > 2, a[2] == "overridetest" { exit(try overrideTest(URL(fileURLWithPa
 if a.count > 3, a[2] == "slotbig" { try slotBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "landtest" { exit(try landTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "movetest" { exit(try moveTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "detailtest" { exit(try detailTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "parttest" { exit(try partTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
@@ -226,6 +228,8 @@ if a[2] == "vars" {   // how stored paint colours compare with their resolved va
 if a[2] == "guid" { for g in a[3...] { let q = g.split(separator: ":").map { UInt64($0)! }, id = q[0] << 32 | q[1]
   if let i = scene.heads.firstIndex(where: { $0.guid == id }) { print(try scene.dump(node: i, skip: ["editInfo", "pluginData"]), "\n") } else { print(g, "not found") } }; exit(0) }
 if a[2] == "all" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["pluginData", "editInfo"]), "\n") }; exit(0) }
+if a[2] == "dashes" { dashSurvey(scene, zip); exit(0) }
+if a[2] == "values" { fieldValues(scene, Array(a[3...])); exit(0) }
 if a[2] == "dump" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["fillGeometry", "strokeGeometry", "derivedTextData", "pluginData", "derivedSymbolData", "editInfo"]), "\n") }; exit(0) }
 t = Date(); let page = try scene.page(Int(a[2])!); print("build page:", ms(t), "top-level:", page.children.count)
 let painter = Painter(scene, zip)

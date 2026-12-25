@@ -9,8 +9,27 @@ public struct ExportSpec: Equatable, Sendable {
     public var vector: Bool { self == .svg || self == .pdf } }
   public enum Size: Equatable, Sendable { case times(CGFloat), width(CGFloat), height(CGFloat) }
   public var format = Format.png, size = Size.times(1), suffix = "", alone = true, box = false, quality: CGFloat = 0.9
+  /// Pictures keep hard pixels (false), or are smoothed with care (true). nil: the file says nothing.
+  public var smooth: Bool? = true
+  /// SVG only: every layer carries its name.
+  public var ids = false
   public init(_ f: Format = .png, _ s: Size = .times(1), suffix: String = "") { format = f; size = s; self.suffix = suffix }
-  func scale(_ r: CGRect) -> CGFloat { switch size { case .times(let v): return v; case .width(let v): return v / max(r.width, 0.01); case .height(let v): return v / max(r.height, 0.01) } }
+  /// SVG and PDF files always come in the size of the design.
+  func scale(_ r: CGRect) -> CGFloat { if format.vector { return 1 }; switch size { case .times(let v): return v; case .width(let v): return v / max(r.width, 0.01); case .height(let v): return v / max(r.height, 0.01) } }
+}
+extension ExportSpec.Size {
+  /// "2x", "512w" or "512h", as they are typed. A number alone is a scale.
+  public init?(_ s: String) {
+    var t = s.lowercased().filter { !$0.isWhitespace }.replacingOccurrences(of: ",", with: "."); var kind: Character = "x"; if let c = t.last, "xwh".contains(c) { kind = c; t.removeLast() }
+    guard !t.isEmpty, t.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), let v = Double(t), v.isFinite, v > 0, v < 1e5 else { return nil }; self = kind == "w" ? .width(v) : kind == "h" ? .height(v) : .times(v) }
+  public var word: String { func n(_ v: CGFloat) -> String { let r = (v * 100).rounded() / 100; return r == r.rounded() ? "\(Int(r))" : "\(r)" }; switch self { case .times(let v): return n(v) + "x"; case .width(let v): return n(v) + "w"; case .height(let v): return n(v) + "h" } }
+}
+extension ExportSpec {
+  /// Where a layer's file goes: a slash in its name makes folders. Nothing in a name can lead out of the chosen folder.
+  public static func path(_ name: String, _ tail: String = "") -> (folders: [String], file: String) {
+    func plain(_ s: some StringProtocol, _ most: Int) -> String { String(s.map { "/:\\\n\r\0".contains($0) ? "-" : $0 }.prefix(most)) }
+    var l = name.split(separator: "/").map { plain($0, 120).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "." && $0 != ".." }.map { $0.hasPrefix(".") ? "Layer" + $0 : $0 }
+    let last = l.popLast() ?? "Layer"; return (l, last + plain(tail, 60)) }
 }
 public struct ExportProblem: Error { public let message: String }
 public struct Exported { public let data: Data, size: CGSize
@@ -31,16 +50,17 @@ extension ExportSpec {
     guard let f = kinds[d["imageType"] as? String ?? "PNG"] else { return nil }
     var s = ExportSpec(f); s.suffix = d["suffix"] as? String ?? ""; s.alone = d["contentsOnly"] as? Bool ?? true; s.box = d["useAbsoluteBounds"] as? Bool ?? false
     func number(_ v: Any?) -> CGFloat? { (v as? NSNumber).map { CGFloat($0.doubleValue) } ?? (v as? CGFloat) }
-    if let q = number(d["quality"]), q > 0, q <= 1 { s.quality = q }
+    if let q = number(d["quality"]), q > 0, q <= 1 { s.quality = q }; s.smooth = d["useBicubicSampler"] as? Bool; s.ids = d["svgIDMode"] as? String == "ALWAYS"
     if let c = d["constraint"] as? [String: Any], let v = number(c["value"]), v > 0 { let t = c["type"] as? String ?? ""; s.size = t.hasSuffix("WIDTH") ? .width(v) : t.hasSuffix("HEIGHT") ? .height(v) : .times(v) }
     self = s
   }
 }
 
 extension Painter {
+  func ground(of page: Node) -> [CGFloat] { page.ground }
   /// The box a file made from this layer covers, in the layer's own coordinates: the layer, and what it paints outside itself.
-  func painted(_ n: Node) -> CGRect {
-    let p = n.p; var r = CGRect(origin: .zero, size: p.size ?? .zero)
+  func painted(_ n: Node, from start: CGRect? = nil) -> CGRect {
+    let p = n.p; var r = start ?? CGRect(origin: .zero, size: p.size ?? .zero)
     if (p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
       if let g = scene.lineGeo(n) { for q in g where p.strokeSide != 1 { if let b = path(n, q)?.boundingBoxOfPath, !b.isNull { r = r.union(b) } } }
       else if Self.boxes.contains(p.type ?? ""), p.strokeSide != 1, let b = border(n) { r = r.union(b.path.boundingBoxOfPath) } }
@@ -50,14 +70,25 @@ extension Painter {
       if e.type == 1 { let d = e.radius + e.spread; r = r.union(whole.offsetBy(dx: e.offset.x, dy: e.offset.y).insetBy(dx: -d, dy: -d)) } else if e.type == 2 || e.type == 6 && e.extra?.clip != true { r = r.union(whole.insetBy(dx: -e.radius, dy: -e.radius)) } }
     return r
   }
+  /// The letters, lines and emoji of a text, without the empty room of its box. nil when nothing is drawn.
+  private func written(_ n: Node) -> CGRect? {
+    guard let g = n.p.glyphs else { return CGRect(origin: .zero, size: n.p.size ?? .zero) }; let l = letters(n); var r = l.isEmpty ? CGRect.null : l.boundingBoxOfPath
+    for e in g where !e.emoji.isEmpty { r = r.union(CGRect(x: e.position.x, y: e.position.y - e.size, width: e.size * 1.2, height: e.size * 1.2)) }; return r.isNull ? nil : r }
+  /// What a file made from this layer covers, on the page.
+  private func covers(_ n: Node, _ s: ExportSpec) -> CGRect {
+    if n.p.type == "CANVAS" { return n.children.filter { $0.p.visible != false }.reduce(CGRect.null) { $0.union(painted($1).applying($1.p.transform ?? .identity)) } }
+    if s.box { return n.pageFrame }
+    // Whole pixels, or the letters would come out soft.
+    if n.p.type == "TEXT" || n.p.type == "TEXT_PATH" { return written(n).map { painted(n, from: $0).applying(n.toPage).integral } ?? .null }
+    return painted(n).applying(n.toPage) }
   /// Makes one file. Use a painter of its own, so tiles being drawn are not disturbed.
   public func export(_ n: Node, _ s: ExportSpec, pause: (() -> Bool)? = nil) throws -> Exported {
-    let up = n.parent?.toPage ?? .identity, region = s.box ? n.pageFrame : painted(n).applying(n.toPage), k = s.scale(region)
+    let up = n.parent?.toPage ?? .identity, region = covers(n, s), k = s.scale(region); bare = scene.hidesFill(n) ? n : nil; taking = s.smooth ?? true ? .smooth : .hard; defer { bare = nil; taking = nil }
     guard region.width > 0, region.height > 0, region.width.isFinite, region.height.isFinite else { throw ExportProblem(message: "This layer has no size") }
-    if s.format.vector { return try vector(n, up, region, k, s.format, pause) }
+    if s.format.vector { return try vector(n, up, region, k, s, pause) }
     guard region.width * k * region.height * k < 100_000_000, max(region.width, region.height) * k < 20_000 else { throw ExportProblem(message: "Too large as a picture at this size") }
     var im: CGImage?
-    if s.alone { im = sheet(n, up, region, k, pause) } else { var top = n; while let u = top.parent { top = u }; im = render(top, region, scale: k, pause: pause) }
+    if s.alone, n.p.type != "CANVAS" { im = sheet(n, up, region, k, pause) } else { var top = n; while let u = top.parent { top = u }; im = render(top, region, scale: k, pause: pause) }
     guard var im else { throw ExportProblem(message: "It couldn’t be drawn") }
     if s.format == .jpg {   // there is nothing see-through in a JPG
       guard let c = CGContext(data: nil, width: im.width, height: im.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { throw ExportProblem(message: "There isn’t enough memory") }
@@ -65,6 +96,16 @@ extension Painter {
     guard let d = Self.file(im, s.format == .jpg ? "public.jpeg" : "public.png", s.quality) else { throw ExportProblem(message: "It couldn’t be written") }
     return Exported(data: d, size: CGSize(width: im.width, height: im.height), pictures: [:], different: [:])
   }
+  /// How the file will look, no larger than `most`. For the panel, so it never costs what the file itself does.
+  public func preview(_ n: Node, _ s: ExportSpec, in most: CGSize, pause: (() -> Bool)? = nil) -> CGImage? {
+    let r = covers(n, s); guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { return nil }; let k = min(most.width / r.width, most.height / r.height)
+    bare = scene.hidesFill(n) ? n : nil; taking = s.smooth ?? true ? .smooth : .hard; defer { bare = nil; taking = nil }
+    if s.alone || s.format == .pdf, n.p.type != "CANVAS" { return sheet(n, n.parent?.toPage ?? .identity, r, k, pause) }; var top = n; while let u = top.parent { top = u }; return render(top, r, scale: k, pause: pause) }
+  /// A layer as a picture, and the part of the page it covers.
+  public func raster(_ n: Node, scale k: CGFloat, pause: (() -> Bool)? = nil) throws -> (photo: Photo, frame: CGRect) {
+    let r = painted(n).applying(n.toPage).integral; guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { throw Refusal(message: "This layer has no size") }
+    let s = min(k, CGFloat(Photo.largest) / max(r.width, r.height)); guard let im = sheet(n, n.parent?.toPage ?? .identity, r, s, pause), let d = Self.file(im, "public.png") else { throw Refusal(message: "It couldn’t be drawn") }
+    return (try Photo(d, name: n.p.name ?? "Image"), r) }
   static func file(_ im: CGImage, _ type: String, _ quality: CGFloat = 0.9) -> Data? {
     let d = NSMutableData(); guard let w = CGImageDestinationCreateWithData(d, type as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(w, im, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary); return CGImageDestinationFinalize(w) ? d as Data : nil
@@ -83,17 +124,22 @@ extension Painter {
       guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
       c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: k, y: -k); c.translateBy(x: -r.minX, y: -r.minY); c.concatenate(up); draw(n, c); return c.makeImage() }
   }
-  private func vector(_ n: Node, _ up: CGAffineTransform, _ r: CGRect, _ k: CGFloat, _ f: ExportSpec.Format, _ pause: (() -> Bool)?) throws -> Exported {
-    let size = CGSize(width: r.width * k, height: r.height * k), at = up.concatenating(CGAffineTransform(translationX: -r.minX, y: -r.minY)).concatenating(CGAffineTransform(scaleX: k, y: k))
-    let made: Exported? = complete(n, pause) {
-      guard let pen: Pen = f == .svg ? SVGPen(size) : PDFPen(size) else { return nil }
-      let w = VectorWalk(self, pen, n, k); pen.moved(at) { w.layer(n) }; if let q = pen as? PDFPen, q.faded > 0 { w.pictures["gradient fade"] = q.faded }; return Exported(data: pen.finish(), size: size, pictures: w.pictures, different: w.different) }
+  private func vector(_ n: Node, _ up: CGAffineTransform, _ r: CGRect, _ k: CGFloat, _ s: ExportSpec, _ pause: (() -> Bool)?) throws -> Exported {
+    // With the layers that overlap, or a whole page: everything on the page that reaches into the box.
+    var top = n; while let u = top.parent { top = u }; let all = n.p.type == "CANVAS" || !s.alone && s.format == .svg && top.p.type == "CANVAS"
+    let size = CGSize(width: r.width * k, height: r.height * k), at = (all ? .identity : up).concatenating(CGAffineTransform(translationX: -r.minX, y: -r.minY)).concatenating(CGAffineTransform(scaleX: k, y: k))
+    let made: Exported? = complete(all ? top : n, pause) {
+      let svg = s.format == .svg ? SVGPen(size) : nil; svg?.ids = s.ids; guard let pen: Pen = svg ?? PDFPen(size) else { return nil }
+      let w = VectorWalk(self, pen, all ? top : n, k); pen.moved(at) { if all { w.page(top, r) } else { w.layer(n) } }
+      if let q = pen as? PDFPen, q.faded > 0 { w.pictures["gradient fade"] = q.faded }; return Exported(data: pen.finish(), size: size, pictures: w.pictures, different: w.different) }
     guard let made else { throw ExportProblem(message: "It couldn’t be drawn") }; return made
   }
 }
 
 /// Where vector drawing goes. Coordinates run down, as in a design.
 protocol Pen: AnyObject {
+  /// What is drawn in `f` belongs to a layer of this name.
+  func named(_ s: String, _ f: () -> Void)
   func moved(_ t: CGAffineTransform, _ f: () -> Void)
   func together(_ opacity: CGFloat, _ blend: Int, _ f: () -> Void)
   func clipped(_ p: CGPath, _ rule: CGPathFillRule, _ f: () -> Void)
@@ -129,7 +175,12 @@ final class VectorWalk {
     pen.together(o, b, f)
   }
 
-  func layer(_ n: Node) {
+  /// The page's color and the layers that reach into `r`.
+  func page(_ top: Node, _ r: CGRect) {
+    if painter.bare !== top { pen.fill(CGPath(rect: r, transform: nil), .winding, painter.ground(of: top), 1) }
+    pen.clipped(CGPath(rect: r, transform: nil), .winding) { for k in top.stacked(top.children) where k.p.visible != false && painter.painted(k).applying(k.p.transform ?? .identity).intersects(r) { layer(k) } } }
+  func layer(_ n: Node) { pen.named(n.p.name ?? "") { whole(n) } }
+  private func whole(_ n: Node) {
     if painter.job.cancelled { return }; if let pause = painter.job.pause, !pause() { painter.job.cancelled = true; return }
     let p = n.p; guard p.visible != false, (p.opacity ?? 1) > 0, p.type != "VARIABLE", p.type != "VARIABLE_SET" else { return }
     let t = p.transform ?? .identity, grow = abs(t.a * t.d - t.b * t.c).squareRoot(); scales.append(scales.last! * grow); defer { scales.removeLast() }
@@ -143,16 +194,16 @@ final class VectorWalk {
     if fx.contains(where: { $0.type == 6 && $0.radius > 0 }) { shot("texture", area(n)) { painter.layers(n, $0, $1, fx) }; return }
     let p = n.p, size = p.size ?? .zero, here = painter.shape(n)?.boundingBoxOfPath ?? CGRect(origin: .zero, size: size), drops = fx.filter { $0.type == 1 }
     // A soft shadow under a solid shape has no fine detail, and large ones would make the file big.
-    let least = (p.fills ?? []).contains(where: \.solid) ? drops.map(\.radius).min() ?? 0 : 0
+    let least = painter.paints(n).contains(where: \.solid) ? drops.map(\.radius).min() ?? 0 : 0
     if !drops.isEmpty { shot("shadow", area(n), soft: least) { s, k in
-      if n.hasChildren, !(p.fills ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
+      if n.hasChildren, !painter.paints(n).contains(where: { $0.visible && $0.opacity > 0 }) {
         let r = area(n).applying(s.ctm).integral; guard let b = painter.surface(r) else { return }; b.concatenate(s.ctm); painter.layers(n, b, k, fx.filter { $0.type > 3 })
         if let im = b.makeImage() { for e in drops { painter.castImage(im, r, s, e, k) } }
       } else { painter.dropShadows(n, s, fx, k) } } }
     if n !== root, let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { shot("blurred background", here) { painter.backdrop(n, $0, e, $1) } }
     if p.type == "TEXT" || p.type == "TEXT_PATH" { words(n, size) }
-    else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, p.fills ?? [], size) } } }
-    else if Painter.boxes.contains(p.type ?? "") { paint(painter.box(n), .winding, p.fills ?? [], size) }
+    else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, painter.paints(n), size) } } }
+    else if Painter.boxes.contains(p.type ?? "") { paint(painter.box(n), .winding, painter.paints(n), size) }
     if fx.contains(where: { $0.type == 0 }) { shot("inner shadow", here) { painter.innerShadows(n, $0, fx, $1) } }
     for e in fx { if e.type == 7 { shot("noise", here) { painter.noise(n, $0, e, $1) } } else if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, e, $1) } } else if e.type > 3 { different["effect", default: 0] += 1 } }
     if p.type != "BOOLEAN_OPERATION", n.hasChildren {
@@ -189,7 +240,7 @@ final class VectorWalk {
       case 0: pen.fill(s, rule, p.color, p.opacity)
       case 1, 2: if sound, !p.stops.isEmpty { pen.blend(s, rule, p, p.transform.inverted().concatenating(CGAffineTransform(scaleX: w, y: h))) }
       case 3, 4: if sound { whole(p.type == 3 ? "angular gradient" : "diamond gradient") }
-      case 5:
+      case 5, 7:
         if p.scaleMode == 3 { return whole("repeated image") }
         guard let id = p.image, let im = painter.image(id, max(w, h) * detail * scales.last! * (p.scaleMode == 0 ? 1.5 : 1), p.adjust) else { return }
         pen.clipped(s, rule) {
@@ -202,6 +253,7 @@ final class VectorWalk {
 }
 
 final class PDFPen: Pen {
+  func named(_ s: String, _ f: () -> Void) { f() }
   private let data = NSMutableData(), c: CGContext, space = CGColorSpace(name: CGColorSpace.sRGB)!; let unknown: Set<Int> = [4, 8]
   init?(_ s: CGSize) { var box = CGRect(origin: .zero, size: s); guard let d = CGDataConsumer(data: data), let c = CGContext(consumer: d, mediaBox: &box, nil) else { return nil }
     self.c = c; c.beginPDFPage(nil); c.translateBy(x: 0, y: s.height); c.scaleBy(x: 1, y: -1) }
@@ -239,6 +291,11 @@ final class SVGPen: Pen {
   private var out: [String] = [], defs: [String] = [], clips: [String: String] = [:], images: [ObjectIdentifier: (String, CGImage)] = [:], count = 0; private let size: CGSize; let unknown: Set<Int> = [4]
   private static let names: [Int: String] = [2: "darken", 3: "multiply", 5: "color-burn", 6: "lighten", 7: "screen", 8: "plus-lighter", 9: "color-dodge", 10: "overlay", 11: "soft-light", 12: "hard-light", 13: "difference", 14: "exclusion", 15: "hue", 16: "saturation", 17: "color", 18: "luminosity"]
   init?(_ s: CGSize) { size = s }
+  /// Layers carry their names, each only once.
+  var ids = false; private var taken: [String: Int] = [:]
+  func named(_ s: String, _ f: () -> Void) {
+    guard ids else { return f() }; let plain = s.unicodeScalars.filter { $0.value >= 32 && !(0xFFFE...0xFFFF).contains($0.value) }.reduce(into: "") { $0.unicodeScalars.append($1) }, n = (taken[plain] ?? 0) + 1; taken[plain] = n
+    var word = plain + (n > 1 ? "_\(n)" : ""); for (a, b) in [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")] { word = word.replacingOccurrences(of: a, with: b) }; inside("id=\"\(word)\"", f) }
   private func num(_ v: CGFloat, _ places: Int = 3) -> String {
     guard v.isFinite else { return "0" }; let k = pow(10, CGFloat(places)), r = (v * k).rounded() / k; if r == r.rounded(), abs(r) < 1e15 { return "\(Int(r))" }
     var s = String(format: "%.\(places)f", r); while s.hasSuffix("0") { s.removeLast() }; return s }

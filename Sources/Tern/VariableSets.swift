@@ -85,14 +85,25 @@ extension VariableList {
     func gap(_ p: NSPoint) -> Int { (0..<n).first { p.x < h.rect($0).midX } ?? n }
     guard let p = pull(e, in: h, { p in let i = gap(p); return NSRect(x: (i < n ? h.rect(i).minX : h.rect(n - 1).maxX) - 1, y: 3, width: 2, height: h.bounds.height - 6) }) else { return }; let i = gap(p), to = i > k ? i - 1 : i; if to != k { act { try $0.move(mode: g.modes[k].id, of: g.id, to: to) } } }
   /// Between two rows, or into another group, which changes the start of its name.
-  func dragItem(_ e: NSEvent, _ i: Int) {
-    guard query.isEmpty, e.type == .leftMouseDown, let g = set, !g.library, table.rows.indices.contains(i), let v = table.rows[i].item else { return }; let rows = table.rows, t = VariableTable.tall
+  /// Everything that is chosen moves along. False when it hardly moved.
+  @discardableResult func dragItem(_ e: NSEvent, _ i: Int) -> Bool {
+    guard query.isEmpty, e.type == .leftMouseDown, let g = set, !g.library, table.rows.indices.contains(i), let v = table.rows[i].item else { return false }; let rows = table.rows, t = VariableTable.tall, chosen = table.several, ids = chosen.contains(v.id) ? chosen : [v.id], gone = Swift.Set(ids)
     func gap(_ p: NSPoint) -> Int { let n = min(max(Int((p.y / t).rounded()), 0), rows.count); return n == 0 && rows.first?.head == true ? 1 : n }
-    guard let p = pull(e, in: table, { p in NSRect(x: 8, y: CGFloat(gap(p)) * t - 1, width: self.table.first - 12, height: 2) }) else { return }; let at = gap(p); guard at != i, at != i + 1 else { return }
-    let up = at > 0 ? rows[at - 1] : nil, path = up?.path ?? rows.first?.path ?? "", short = v.name.split(separator: "/").last.map(String.init) ?? v.name, name = path.isEmpty ? short : path + "/" + short
-    let order = g.items.map(\.id).filter { $0 != v.id }, after: GUID?
-    if let u = up?.item { after = u.id } else { let first = g.items.first { x in x.id != v.id && (x.name.lastIndex(of: "/").map { String(x.name[..<$0]) } ?? "") == path }?.id; after = first.flatMap { f in order.firstIndex(of: f) }.flatMap { $0 > 0 ? order[$0 - 1] : nil } }
-    board.editor.act(sizes: false) { e in let m = e.scene.modes; return (try e.scene.recorded { if name != v.name { _ = try m.rename([v.id: name]) }; _ = try m.move([v.id], after: after) }, nil) } }
+    guard let p = pull(e, in: table, { p in NSRect(x: 8, y: CGFloat(gap(p)) * t - 1, width: self.table.first - 12, height: 2) }) else { return false }; let at = gap(p); if ids.count == 1, at == i || at == i + 1 { return true }
+    let path = (at > 0 ? rows[at - 1] : rows.first)?.path ?? ""; var k = at - 1; while k >= 0, let x = rows[k].item, gone.contains(x.id) { k -= 1 }
+    let order = g.items.map(\.id).filter { !gone.contains($0) }, after: GUID?
+    if k >= 0, let u = rows[k].item { after = u.id } else { let first = g.items.first { x in !gone.contains(x.id) && Modes.split(x.name).up == path }?.id; after = first.flatMap { f in order.firstIndex(of: f) }.flatMap { $0 > 0 ? order[$0 - 1] : nil } }
+    let names = Dictionary(uniqueKeysWithValues: g.items.filter { gone.contains($0.id) }.compactMap { x -> (GUID, String)? in let n = Modes.split(x.name), to = path.isEmpty ? n.last : path + "/" + n.last; return to == x.name ? nil : (x.id, to) })
+    board.editor.act(sizes: false) { e in let m = e.scene.modes; return (try e.scene.recorded { if !names.isEmpty { _ = try m.rename(names) }; _ = try m.move(ids, after: after) }, nil) }; return true }
+  /// A group between two others, or into one, which changes the start of the names in it.
+  func dragGroup(_ e: NSEvent, _ from: String) {
+    guard query.isEmpty, e.type == .leftMouseDown, let g = set, !g.library else { return }; let l = setList, all = paths.filter { !$0.path.isEmpty }; guard let last = all.last else { return }
+    func spot(_ p: NSPoint) -> (into: String, before: String?, line: NSRect) {
+      for x in all { let r = l.rect(x.row); if p.y >= r.maxY { continue }; let deep = CGFloat(x.path.filter { $0 == "/" }.count) * 16; if p.y < r.minY + r.height / 4 { return (Modes.split(x.path).up, x.path, NSRect(x: 8 + deep, y: r.minY - 1, width: l.bounds.width - 16 - deep, height: 2)) }
+        if p.y < r.maxY - r.height / 4 { return (x.path, nil, r.insetBy(dx: 8, dy: 2)) } }
+      return ("", nil, NSRect(x: 8, y: l.rect(last.row).maxY - 1, width: l.bounds.width - 16, height: 2)) }
+    guard let p = pull(e, in: l, { spot($0).line }) else { return }; let to = spot(p); guard to.into != from, !to.into.hasPrefix(from + "/"), to.before != from else { return }
+    act { [weak self] m in let r = try m.move(group: from, into: to.into, before: to.before, in: g.id); self?.goTo(group: r.1); return r.0 } }
 
   // MARK: Details
   func details(_ v: Modes.Item, from r: NSRect, in host: NSView) {
@@ -102,7 +113,8 @@ Popup.show(DetailsPanel(self, v, d, g), from: r, in: host) }
 
 /// Where something will land.
 final class VariableDropLine: NSView {
-  override func draw(_ r: NSRect) { UI.accent.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 1, yRadius: 1).fill() }
+  /// A line between two things, or a frame around the one it will go into.
+  override func draw(_ r: NSRect) { if bounds.height > 4 { UI.accent.setStroke(); let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: UI.radius, yRadius: UI.radius); p.lineWidth = 1.5; p.stroke(); return }; UI.accent.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 1, yRadius: 1).fill() }
   override func hitTest(_ p: NSPoint) -> NSView? { nil }
 }
 
@@ -147,15 +159,21 @@ final class DetailsPanel: NSView {
     case .bool(let b): let s = Segmented([.init("False"), .init("True")], index: b ? 1 : 0, help: "Value"); s.pick = { put(.bool($0 == 1)) }; return s
     case .link, .formula: let b = Button(list.text(v), .secondary, help: "Choose another variable") { [weak list] in Popup.current?.close(); if let i = list?.table.rows.firstIndex(where: { $0.item?.id == id }) { list?.edit(i, k) } }; b.setContentCompressionResistancePriority(.init(1), for: .horizontal); return b } }
   private func scope() -> [NSView] {
-    let places = Modes.places(for: item.kind), own = !set.library, id = item.id; var rows: [(Toggle, String)] = []; let all = Toggle("Show in all supported properties", isOn: now.isEverywhere); all.isEnabled = own; var out: [NSView] = [all, SideLine()]
-    let paint: () -> Void = { [weak self, weak all] in guard let self else { return }; all?.isOn = now.isEverywhere; for (t, c) in rows { let up = places.first { $0.code == c }?.within; t.isOn = self.now.isEverywhere || self.now.scopes.contains(c) || up.map(self.now.scopes.contains) ?? false } }
-    let store: () -> Void = { [weak self] in guard let self else { return }; let l = now.scopes; list?.act { try $0.offer([id], in: l) }; paint() }
-    all.changed = { [weak self] on in self?.now.scopes = on ? [Modes.everywhere] : []; store() }
-    for p in places { let t = Toggle(p.title, isOn: false); t.isEnabled = own; rows.append((t, p.code)); if p.within == nil { out.append(t) } else { let gap = NSView(); gap.widthAnchor.constraint(equalToConstant: 16).isActive = true; let s = NSStackView(views: [gap, t]); s.spacing = 8; s.distribution = .fill; out.append(s) }
-      t.changed = { [weak self] on in guard let self else { return }; var s = Set(self.now.isEverywhere ? places.filter { $0.within == nil }.map(\.code) : self.now.scopes); let kids = places.filter { $0.within == p.code }.map(\.code)
-        if on { s.insert(p.code); s.subtract(kids) } else { s.remove(p.code); if let up = p.within, s.remove(up) != nil { s.formUnion(places.filter { $0.within == up && $0.code != p.code }.map(\.code)) } }
-        if let up = p.within, case let k = places.filter({ $0.within == up }).map(\.code), s.isSuperset(of: k) { s.subtract(k); s.insert(up) }; let tops = places.filter { $0.within == nil }.map(\.code); self.now.scopes = s.isSuperset(of: tops) ? [Modes.everywhere] : places.map(\.code).filter(s.contains); store() } }
-    paint(); return out }
+    let id = item.id, k = item.kind
+    return ScopeBoxes.make(k, own: !set.library, state: { [weak self] l in guard let self else { return false }; return l.isEmpty ? now.isEverywhere : l.reduce(Bool??.none) { a, c in let b = Modes.isOn(c, self.now.scopes); return a == nil || a! == b ? .some(b) : .some(nil) } ?? false }) { [weak self] l, on in
+      guard let self else { return }; now.scopes = l.isEmpty ? (on ? [Modes.everywhere] : []) : l.reduce(now.scopes) { Modes.turned($1, on, $0, k) }; let s = now.scopes; list?.act { try $0.offer([id], in: s) } } }
+}
+
+/// The boxes for where variables are offered. No codes mean everywhere at once, several stand for the words over a few boxes.
+enum ScopeBoxes {
+  static func make(_ k: Modes.Kind, own: Bool, state: @escaping ([String]) -> Bool?, turn: @escaping ([String], Bool) -> Void) -> [NSView] {
+    final class Paint { var l: [() -> Void] = []; func run() { l.forEach { $0() } } }; let paint = Paint(), places = Modes.places(for: k)
+    func box(_ t: String, _ codes: [String], inset: Bool = false) -> NSView {
+      let b = Toggle(t, isOn: false); b.isEnabled = own; paint.l.append { [weak b] in b?.isOn = state(codes) }; b.changed = { on in turn(codes, on); paint.run() }; guard inset else { return b }
+      let gap = NSView(); gap.widthAnchor.constraint(equalToConstant: 16).isActive = true; let s = NSStackView(views: [gap, b]); s.spacing = 8; s.distribution = .fill; return s }
+    var out: [NSView] = [box("Show in all supported properties", []), SideLine()], told = ""
+    for p in places { if let u = p.under, u != told { told = u; out.append(box(u, places.filter { $0.under == u }.map(\.code))) }; out.append(box(p.title, [p.code], inset: p.within != nil || p.under != nil)) }
+    paint.run(); return out }
 }
 
 /// Which set layers should follow instead, what goes with what, and the button that does it.
@@ -192,22 +210,34 @@ final class SwapPanel: NSView {
   private func reset() { busy = false; run.isEnabled = true; look.isEnabled = true; pick.isEnabled = true; scope.isEnabled = true; tell() }
 }
 
-/// Words, fonts and visibility that follow a variable: rows in the panel at the right, only in files that have such variables.
+/// Words, fonts and visibility that follow a variable. They are chosen where the panel has them: a right click on the eye, a button beside the name of a text, and the lists of fonts and weights.
 final class VariableTies {
-  struct Tie: Sendable { let id: GUID, name: String, set: String, library: Bool, kind: Modes.Kind, text: String, uses: Set<String> }
+  /// `flag`: every value says whether something shows.
+  struct Tie: Sendable { let id: GUID, name: String, set: String, library: Bool, kind: Modes.Kind, text: String, uses: Set<String>, flag: Bool }
   private unowned let board: ModeBoard; var list: [Tie] = []
   init(_ b: ModeBoard) { board = b }
-  private static let rows: [(title: String, use: String?, codes: [Int], text: Bool)] = [("Visible", nil, Bound.visible, false), ("Text", "TEXT_CONTENT", Bound.words, true), ("Font", "FONT_FAMILY", Bound.family, true), ("Weight", "FONT_STYLE", Bound.style, true)]
+  private static let uses = ["TEXT_CONTENT", "FONT_FAMILY", "FONT_STYLE"]
   /// Everything but colours, with the uses of this panel it is offered for. Needs the document.
   static func read(_ s: Scene, _ pause: () -> Void) -> [Tie] {
-    let m = s.modes; return m.groups(items: true, pause).flatMap { g in g.items.filter { $0.kind != .color }.map { v in Tie(id: v.id, name: v.name, set: g.name, library: g.library, kind: v.kind, text: m.plain(v.id).map(m.say) ?? "", uses: Set(rows.compactMap(\.use).filter { m.offered(v.id, for: $0) })) } } }
+    let m = s.modes; return m.groups(items: true, pause).flatMap { g in g.items.filter { $0.kind != .color }.map { v in
+      let flag = v.kind == .bool || v.kind == .text && !v.values.isEmpty && Swift.zip(v.values, g.modes).allSatisfy { x, q in (x?.leads.isEmpty == false ? m.shown(v.id, set: g.id, mode: q.id) : x)?.shows != nil }
+      return Tie(id: v.id, name: v.name, set: g.name, library: g.library, kind: v.kind, text: m.plain(v.id).map(m.say) ?? "", uses: Set(uses.filter { m.offered(v.id, for: $0) }), flag: flag) } } }
   func fill(_ l: [Node]) {
-    guard let e = board.editor.engine, let n = l.first, l.count <= 200, !list.isEmpty, n.p.type != "CANVAS" else { return }; let texts = l.allSatisfy { $0.p.type == "TEXT" }, now = e.sync { l.prefix(20).map(e.scene.bindings) }; var out: [NSView] = []
-    for r in Self.rows where !r.text || texts { let kinds = Bound.kinds(r.codes), fit = list.filter { t in kinds.contains(t.kind) && (r.use.map(t.uses.contains) ?? true) }, tied = now.map { $0[r.codes[0]] }, same = tied.allSatisfy { $0 == tied[0] }; guard tied.contains(where: { $0 != nil }) || fit.contains(where: { $0.kind == .bool || $0.kind == .text }) else { continue }
-      let name = label(r.title, 11, UI.dim), of = tied[0].flatMap { t in list.first { $0.id == t } }, shown = !same ? "Mixed" : tied[0] == nil ? "None" : Modes.brief(of?.name ?? "Missing variable"); weak var place: Button?
-      let b = Button(shown, icon: tied[0] == nil && same ? nil : "link", .secondary, help: tied[0] == nil ? "Let a variable decide this" : "Follows \(of?.name ?? "a variable that is missing")") { [weak self] in guard let self, let b = place else { return }; var m = [MenuEntry("None", checked: same && tied[0] == nil) { [weak self] in self?.bind(l, r.codes, nil) }, .separator], last = ""
-        for t in fit.filter({ !$0.library }) + fit.filter(\.library) { let h = t.set + (t.library ? ", from a library" : ""); if h != last { m.append(.header(h)); last = h }; m.append(MenuEntry(t.name, shortcut: String(t.text.prefix(20)), checked: same && t.id == tied[0]) { [weak self] in self?.bind(l, r.codes, t.id) }) }; MenuList.show(m, from: b.bounds, in: b, search: m.count > 12) }
-      place = b; b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); let s = NSStackView(views: [name, NSView(), b]); s.spacing = 8; out.append(s) }
-    guard !out.isEmpty else { return }; let g = Group("Variables", out); board.editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: board.editor.extra.widthAnchor).isActive = true }
+    let ed = board.editor; ed.eye.other = nil; ed.eye.chosen = false; ed.textPanel?.tie(nil, nil)
+    guard let e = ed.engine, let n = l.first, l.count <= 200, n.p.type != "CANVAS" else { return }; let now = e.sync { l.prefix(20).map(e.scene.bindings) }
+    /// What can go in one place: the entries for it, and the name of what is there.
+    func place(_ codes: [Int], _ fits: @escaping (Tie) -> Bool) -> (name: String?, entries: () -> [MenuEntry])? {
+      let tied = now.map { $0[codes[0]] }, at = tied[0], same = tied.allSatisfy { $0 == at }, fit = list.filter { fits($0) || $0.id == at }; guard !fit.isEmpty || at != nil else { return nil }
+      let name = same ? at.map { t in list.first { $0.id == t }?.name ?? "Missing variable" } : "different variables"
+      return (name, { [weak self] in var m: [MenuEntry] = [], last = ""
+        for t in fit.filter({ !$0.library }) + fit.filter(\.library) { let h = t.set + (t.library ? ", from a library" : ""); if h != last { m.append(.header(h)); last = h }; m.append(MenuEntry(t.name, shortcut: String(t.text.prefix(20)), checked: same && t.id == at) { [weak self] in self?.bind(l, codes, t.id) }) }
+        if tied.contains(where: { $0 != nil }) { m += (m.isEmpty ? [] : [.separator]) + [.detach { [weak self] in self?.bind(l, codes, nil) }] }; return m }) }
+    if let p = place(Bound.visible, \.flag) { ed.eye.other = p.entries; ed.eye.chosen = p.name != nil; if let n = p.name { ed.eye.toolTip = (ed.eye.toolTip ?? "") + "\nFollows " + n } else { ed.eye.toolTip = (ed.eye.toolTip ?? "") + "\nRight-click to apply a variable" } }
+    guard l.allSatisfy({ $0.p.type == "TEXT" }) else { return }
+    if let p = place(Bound.words, { ($0.kind == .text || $0.kind == .number) && $0.uses.contains("TEXT_CONTENT") }) { weak var b: Button?
+      let v = Button("", icon: p.name == nil ? "hexagon" : "hexagon.fill", .ghost, help: p.name.map { "Text follows " + $0 } ?? "Apply variable") { if let b { let m = p.entries(); MenuList.show(m, from: b.bounds, in: b, search: m.count > 12) } }; b = v; v.chosen = p.name != nil; v.identifier = .init("variable text"); ed.inspector.addAct(v) }
+    func lead(_ p: (name: String?, entries: () -> [MenuEntry])?) -> (name: String?, entries: () -> [MenuEntry])? {
+      p.map { p in (p.name, { var a = MenuEntry("Apply variable", icon: "hexagon"); let l = p.entries(); a.more = l.filter { !$0.erases }; if a.more.last?.kind == .separator { a.more.removeLast() }; return [a] + l.filter(\.erases) + [.separator] }) } }
+    ed.textPanel?.tie(lead(place(Bound.family) { $0.kind == .text && $0.uses.contains("FONT_FAMILY") }), lead(place(Bound.style) { ($0.kind == .text || $0.kind == .number) && $0.uses.contains("FONT_STYLE") })) }
   private func bind(_ l: [Node], _ codes: [Int], _ g: GUID?) { board.editor.act { e in (try e.scene.bind(l, codes, to: g), nil) }; board.editor.fill(board.editor.canvas.selected) }
 }

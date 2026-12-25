@@ -72,8 +72,9 @@ struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int:
     if let v = o.styleTable { styleTable = v }
     if let v = o.glyphs { glyphs = v } } }
 /// Everything about lines, masks and rounded shapes that is not the usual.
-struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?, sides: [CGFloat]?, dash: [CGFloat]?, arc: [CGFloat]?, rough: Rough?
+struct LinePart: Part { var strokeAlign: UInt8?, strokeCap: UInt8?, strokeJoin: UInt8?, sided: Bool?, maskType: UInt8?, maskOutline: Bool?, smoothing: Float?, sides: [CGFloat]?, dash: [CGFloat]?, arc: [CGFloat]?, rough: Rough?, miter: CGFloat?
   mutating func merge(_ o: LinePart) {
+    if let v = o.miter { miter = v }
     if let v = o.strokeAlign { strokeAlign = v }
     if let v = o.strokeCap { strokeCap = v }
     if let v = o.strokeJoin { strokeJoin = v }
@@ -130,6 +131,8 @@ public struct PropsData {
   public var strokeAlign: UInt8? { @inline(__always) get { linePart?.v.strokeAlign } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeAlign = newValue } }
   public var strokeCap: UInt8? { @inline(__always) get { linePart?.v.strokeCap } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeCap = newValue } }
   public var strokeJoin: UInt8? { @inline(__always) get { linePart?.v.strokeJoin } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeJoin = newValue } }
+  /// How far a pointed corner may reach, in strokes. 4 unless the layer says otherwise.
+  public var miter: CGFloat? { @inline(__always) get { linePart?.v.miter } set { if newValue == nil, linePart == nil { return }; linePart.own().v.miter = newValue } }
   public var sided: Bool? { @inline(__always) get { linePart?.v.sided } set { if newValue == nil, linePart == nil { return }; linePart.own().v.sided = newValue } }
   public var maskType: UInt8? { @inline(__always) get { linePart?.v.maskType } set { if newValue == nil, linePart == nil { return }; linePart.own().v.maskType = newValue } }
   public var maskOutline: Bool? { @inline(__always) get { linePart?.v.maskOutline } set { if newValue == nil, linePart == nil { return }; linePart.own().v.maskOutline = newValue } }
@@ -566,6 +569,7 @@ public final class Scene {
       case .strokeAlign: p.strokeAlign = UInt8(truncatingIfNeeded: try r.varuint())
       case .strokeCap: p.strokeCap = UInt8(truncatingIfNeeded: try r.varuint())
       case .strokeJoin: p.strokeJoin = UInt8(truncatingIfNeeded: try r.varuint())
+      case .miterLimit: p.miter = try r.float()
       case .dashPattern: p.dash = try r.list { try $0.float() }
       case .borderStrokeWeightsIndependent: p.sided = try r.bool()
       case .borderTopWeight, .borderRightWeight, .borderBottomWeight, .borderLeftWeight:
@@ -770,3 +774,6 @@ final class Tally: @unchecked Sendable {
   func add(_ d: Int) { os_unfair_lock_lock(lock); n += d; os_unfair_lock_unlock(lock) }
   var value: Int { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; return n }
 }
+
+extension Paint { /// A picture, or a video, which shows as one.
+  var pictured: Bool { type == 5 || type == 7 } }

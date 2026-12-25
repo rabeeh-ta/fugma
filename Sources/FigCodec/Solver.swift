@@ -158,7 +158,7 @@ public final class Solver {
     var main = fixed(d), cross = fixed(1 - d)
     if kids.isEmpty {     // nothing to go by
       let s = CGSize(width: w ?? now.width, height: h ?? now.height); return Answer(size: s, seats: held(n, now, s)) }
-    let even = f?.alignMain == 3 || f?.alignMain == 4, new = (f?.version ?? 0) > 0, gap = n.p.gap ?? 0, room = main.map { $0 - both[d] }
+    let even = n.spreads, new = (f?.version ?? 0) > 0, gap = n.p.gap ?? 0, room = main.map { $0 - both[d] }
     if f?.wrap == true, d == 0 { return wrapped(n, kids, main, cross, now) }
 
     func arrange(_ cross: CGFloat?) {
@@ -194,8 +194,8 @@ public final class Solver {
       cross = Self.clamp((kids.map(needs).max() ?? 0) + both[1 - d], Self.limits(n, 1 - d)); if kids.contains(where: \.fillCross) { arrange(cross) } }
     let sum = kids.reduce(0) { $0 + $1.box.size[d] }
     if main == nil { main = Self.clamp(sum + both[d] + (even ? 0 : gap) * CGFloat(kids.count - 1), Self.limits(n, d)) }
-    let free = main! - both[d] - sum, step = even ? (kids.count > 1 ? max(new || f?.alignMain == 4 ? 0 : -.infinity, free / CGFloat(kids.count - 1)) : 0) : gap, spare = free - step * CGFloat(kids.count - 1)
-    var at = lead[d] + (even ? (kids.count == 1 && f?.alignMain == 3 && !new ? spare / 2 : 0) : f?.alignMain == 1 ? spare / 2 : f?.alignMain == 2 ? spare : 0); let inner = cross! - both[1 - d]
+    let free = main! - both[d] - sum, auto = Self.shares(f?.alignMain, free, kids.count, new), step = auto?.step ?? gap, spare = free - step * CGFloat(kids.count - 1)
+    var at = lead[d] + (auto != nil ? auto!.edge : f?.alignMain == 1 ? spare / 2 : f?.alignMain == 2 ? spare : 0); let inner = cross! - both[1 - d]
     let line = f?.alignCross == 3 && d == 0 ? kids.map { base($0) }.max() ?? 0 : 0
     var seats: [Seat] = []
     for k in kids {
@@ -216,8 +216,17 @@ public final class Solver {
     if n.p.type == "TEXT" { return n.p.glyphs?.first?.position.y.rounded() }
     for k in n.children where k.flows { if let b = line(k) { return b + (k.p.transform?.ty ?? 0) } }; return nil }
 
+  /// How an automatic gap shares out what is free: the room in front of the first layer, and between two. It never pushes layers over each other. nil: the gap is a number.
+  static func shares(_ how: Int?, _ free: CGFloat, _ count: Int, _ new: Bool) -> (edge: CGFloat, step: CGFloat)? {
+    let n = CGFloat(count)
+    switch how {
+    case 5: let v = max(0, free) / n; return (v / 2, v)
+    case 6: let v = max(0, free) / (n + 1); return (v, v)
+    case 3, 4: return count > 1 ? (0, max(new || how == 4 ? 0 : -.infinity, free / (n - 1))) : (how == 3 && !new ? free / 2 : 0, 0)
+    default: return nil } }
+
   private func wrapped(_ n: Node, _ list: [Kid], _ w: CGFloat?, _ h: CGFloat?, _ now: CGSize) -> Answer {
-    var kids = list; let f = n.p.flow, pad = Self.pads(n), gap = n.p.gap ?? 0, even = f?.alignMain == 3 || f?.alignMain == 4, new = (f?.version ?? 0) > 0
+    var kids = list; let f = n.p.flow, pad = Self.pads(n), gap = n.p.gap ?? 0, even = n.spreads, new = (f?.version ?? 0) > 0
     let limit = w ?? (Self.limits(n, 0).upperBound), room = limit - pad[0] - pad[2], least = even ? 0 : gap
     for i in kids.indices { size(&kids[i], main: 0, nil, nil) }
     // A filling layer is as wide as it must be when lines are made, then takes what is left on its line.
@@ -236,8 +245,8 @@ public final class Solver {
     var y = pad[1] + (f?.spread == 1 ? 0 : f?.alignCross == 1 ? spare / 2 : f?.alignCross == 2 ? spare : 0), seats: [Seat] = []
     for (r, t) in zip(rows, tall) {
       for i in r where kids[i].fillCross { size(&kids[i], main: 0, kids[i].fillMain ? kids[i].box.width : nil, Self.clamp(t, Self.limits(kids[i].node, 1))) }
-      let left = wide - pad[0] - pad[2] - r.reduce(0) { $0 + kids[$1].box.width }, step = even ? (r.count > 1 ? max(0, left / CGFloat(r.count - 1)) : 0) : gap, slack = left - step * CGFloat(r.count - 1)
-      var x = pad[0] + (even ? (r.count == 1 && f?.alignMain == 3 && !new ? slack / 2 : 0) : f?.alignMain == 1 ? slack / 2 : f?.alignMain == 2 ? slack : 0); let line = f?.alignCross == 3 ? r.map { base(kids[$0]) }.max() ?? 0 : 0
+      let left = wide - pad[0] - pad[2] - r.reduce(0) { $0 + kids[$1].box.width }, auto = Self.shares(f?.alignMain, left, r.count, new || r.count > 1), step = auto?.step ?? gap, slack = left - step * CGFloat(r.count - 1)
+      var x = pad[0] + (auto != nil ? auto!.edge : f?.alignMain == 1 ? slack / 2 : f?.alignMain == 2 ? slack : 0); let line = f?.alignCross == 3 ? r.map { base(kids[$0]) }.max() ?? 0 : 0
       for i in r { seats.append(seat(kids[i], CGPoint(x: x, y: y + cross0(kids[i], t - kids[i].box.height, f?.alignCross ?? 0, line)))); x += kids[i].box.width + step }
       y += t + apart }
     let z = CGSize(width: wide, height: high); return Answer(size: z, seats: seats + held(n, now, z))

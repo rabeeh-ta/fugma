@@ -20,7 +20,7 @@ public enum Bound {
   public static let corner = [[14], [15], [17], [16]]
   static let written: Set<Int> = [2, 3, 11, 28, 29, 32, 34, 36]
   /// What kinds of variables can decide these.
-  public static func kinds(_ codes: [Int]) -> [Modes.Kind] { codes == [10] ? [.bool] : codes == [11] ? [.text, .number] : codes == [28] ? [.text] : codes == [29] ? [.text, .number] : [.number] }
+  public static func kinds(_ codes: [Int]) -> [Modes.Kind] { codes == [10] ? [.bool, .text] : codes == [11] ? [.text, .number] : codes == [28] ? [.text] : codes == [29] ? [.text, .number] : [.number] }
   /// Every kind of rounding, when all corners change.
   static let corners: Set<Int> = [1, 14, 15, 16, 17]
   /// A copy's own size is its own. Everything else follows its component until the copy says otherwise.
@@ -133,7 +133,7 @@ extension Scene {
         if codes.allSatisfy(Bound.written.contains) {
           guard n.p.type == "TEXT" else { throw Refusal(message: "Only text has that") }
           _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.take(&m, c, worth) }; if let f = m.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try s.write(n, m) }
-        } else if case .bool(let b) = worth { if (n.p.visible ?? true) != b { _ = try change([(n, [.visible(b)])]) }
+        } else if codes == Bound.visible { if let b = worth.shows, (n.p.visible ?? true) != b { _ = try change([(n, [.visible(b)])]) }
         } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } }
         _ = try step { s in note(n, s); try link(n, set, to); if modes.numbers { var b = n.p.binds ?? [:]; for c in codes { b[UInt8(c)] = g }; n.p.binds = b }; if n.insideInstance, let h = n.outer { try renew(h) } } } } }
   /// What gives a text this value.

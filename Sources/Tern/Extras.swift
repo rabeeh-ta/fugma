@@ -22,6 +22,16 @@ final class Extras: NSObject, NSMenuItemValidation {
   static var busy: Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
   func took(_ from: Double, _ busy: Double) { let t = (CACurrentMediaTime() - from) * 1000; if t > worst.whole { worst = (t, Self.busy - busy) }; if drawTimes.count > 20_000 { drawTimes.removeFirst(10_000) }; drawTimes.append(t) }
 
+  /// Only the notes of one category, for each open file until it is closed. nil shows all.
+  private let sieves = NSMapTable<Engine, NSNumber>.weakToStrongObjects(); private(set) var kinds: [NoteCategory] = []
+  var only: GUID? { editor.engine.flatMap { sieves.object(forKey: $0)?.uint64Value } }
+  func show(only g: GUID?) { guard let e = editor.engine else { return }; sieves.setObject(g.map(NSNumber.init(value:)), forKey: e); if !notes { set(.notes, true) }; changed() }
+  private static func sieved(_ l: [LayerNote], _ g: GUID?) -> [LayerNote] { g == nil ? l : l.filter { $0.category == g } }
+  /// All categories, and each one that notes of this file can have.
+  func sieveMenu() -> [MenuEntry] {
+    guard let g = editor.engine else { return [] }; let now = only, l = g.sync { g.scene.noteCategories() }.filter { $0.id != nil }
+    return [MenuEntry("All categories", checked: now == nil) { [weak self] in self?.show(only: nil) }] + l.map { k in var m = MenuEntry(k.name, checked: k.id == now) { [weak self] in self?.show(only: k.id) }; m.swatch = k.shade; return m } }
+
   init(_ e: Editor) {
     editor = e; let s = Share.store; notes = s.bool(forKey: "showsNotes"); grids = s.bool(forKey: "showsGrids"); rulers = s.bool(forKey: "showsRulers"); super.init()
     let was = e.canvas.onOverlay; e.canvas.onOverlay = { [weak self] in was(); if let self, self.on { self.follow() } }
@@ -43,9 +53,9 @@ final class Extras: NSObject, NSMenuItemValidation {
   private func pass(_ g: Engine) -> ExtraIndex { if let p = passed, passedFor === g { return p }; let i = ExtraIndex(g.scene); passed = i; passedFor = g; return i }     // only on `queue`
   private func read() {
     ticket += 1; let t = ticket; guard let g = editor.engine, let p = editor.canvas.page else { found = PageExtras(); turn += 1; return }
-    let i = p.index, n = notes, r = grids, l = rulers
+    let i = p.index, n = notes, r = grids, l = rulers, only = only
     queue.async { [weak self] in
-      guard let self else { return }; let from = CACurrentMediaTime(), x = self.pass(g); let out = g.shared { pause in g.scene.extras(page: i, x, notes: n, grids: r, guides: l) { _ = pause() } }, took = (CACurrentMediaTime() - from) * 1000
+      guard let self else { return }; let from = CACurrentMediaTime(), x = self.pass(g); var out = g.shared { pause in g.scene.extras(page: i, x, notes: n, grids: r, guides: l) { _ = pause() } }; if only != nil { out.marks = out.marks.compactMap { m in let k = Self.sieved(m.notes, only); return k.isEmpty ? nil : .init(layer: m.layer, box: m.box, notes: k) } }; let took = (CACurrentMediaTime() - from) * 1000
       DispatchQueue.main.async {
         guard self.ticket == t, self.page === p else { return }; self.readTime = took; self.found = out; self.sheet.found = out.grids; self.turn += 1; self.view?.settle()
         if let a = self.asked, a.contains("notes") ? out.marks.isEmpty : out.grids.isEmpty, let v = self.editor.root { Toast.show(a, .info, in: v) }; self.asked = nil; self.follow() } }
@@ -94,9 +104,9 @@ final class Extras: NSObject, NSMenuItemValidation {
     editor.leftSide.isHidden = true; l.close = { [weak self] in self?.toggleList() }; l.go = { [weak self] n in self?.editor.browser.visit(n.layer) }; root.layoutSubtreeIfNeeded(); if !notes { set(.notes, true) }; readList()
   }
   private func readList() {
-    guard let l = list else { return }; guard let g = editor.engine else { toggleList(); return }
+    guard let l = list else { return }; guard let g = editor.engine else { toggleList(); return }; let only = only
     queue.async { [weak self] in guard let self else { return }; let x = self.pass(g); let (all, kinds, pages) = g.shared { pause in (g.scene.allNotes(x) { _ = pause() }, g.scene.noteCategories(), g.scene.pages.map(g.scene.title)) }
-      DispatchQueue.main.async { if self.list === l, self.editor.engine === g { l.show(all, kinds, pages) } } }
+      DispatchQueue.main.async { if self.list === l, self.editor.engine === g { l.show(only == nil ? all : all.compactMap { y in let k = Self.sieved(y.notes, only); return k.isEmpty ? nil : NotedLayer(layer: y.layer, page: y.page, title: y.title, notes: k) }, kinds, pages, only: only.flatMap { o in kinds.first { $0.id == o }?.name }) } } }
   }
 
   // MARK: Menu and keys

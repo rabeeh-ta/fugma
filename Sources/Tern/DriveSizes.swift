@@ -13,6 +13,11 @@ extension Driver {
         if e.type == .leftMouseDown { floating = over }
         if let w = over, let k = NSEvent.mouseEvent(with: e.type, location: w.convertPoint(fromScreen: at), modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: e.type == .mouseMoved ? 0 : e.clickCount, pressure: 1) { hand(k, w); return } }
       hand(e, editor.window) } }
+  /// Copy, Cut, Paste and Select all go to whatever has the keyboard. Menus only find that in a window that is shown.
+  private func loose(_ e: NSEvent, _ w: NSWindow) -> Bool {
+    let f = e.modifierFlags.intersection([.command, .shift, .option, .control]); func find(_ m: NSMenu) -> NSMenuItem? { for i in m.items { if i.target == nil, i.submenu == nil, i.action != nil, i.keyEquivalent == e.charactersIgnoringModifiers, i.keyEquivalentModifierMask == f { return i }; if let s = i.submenu, let r = find(s) { return r } }; return nil }
+    guard let i = NSApp.mainMenu.flatMap(find), let a = i.action else { return false }; if !(w.firstResponder is NSTextView), !editor.validateMenuItem(i) { log += "   not possible now: \(i.title)\n"; return true }
+    return w.firstResponder?.tryToPerform(a, with: i) == true || w.tryToPerform(a, with: i) || editor.responds(to: a) && editor.perform(a, with: i) != nil }
   static var floats: [NSWindow] { ([Popup.current, PaintWindow.current?.side, PaintWindow.current, SideWindow.current] as [NSWindow?]).compactMap { $0 } }
   private func hand(_ e: NSEvent, _ w: NSWindow) {
       switch e.type {
@@ -22,7 +27,7 @@ extension Driver {
       case .leftMouseDragged: pressed?.mouseDragged(with: e)
       case .leftMouseUp: pressed?.mouseUp(with: e); pressed = nil
       case .mouseMoved: w.contentView?.hitTest(e.locationInWindow)?.mouseMoved(with: e)
-      case .keyDown: if !e.modifierFlags.contains(.command) || NSApp.mainMenu?.performKeyEquivalent(with: e) != true { let to: NSWindow = Popup.current ?? editor.window; if e.keyCode == 53, to !== editor.window, !(to.firstResponder is NSTextView) { Popup.current?.close() } else { to.firstResponder?.keyDown(with: e) } }
+      case .keyDown: let to: NSWindow = Popup.current ?? editor.window; if !e.modifierFlags.contains(.command) || !to.performKeyEquivalent(with: e) && !loose(e, to) && NSApp.mainMenu?.performKeyEquivalent(with: e) != true { if e.keyCode == 53, to !== editor.window, !(to.firstResponder is NSTextView) { Popup.current?.close() } else { to.firstResponder?.keyDown(with: e) } }
       case .keyUp: editor.window.firstResponder?.keyUp(with: e)
       default: break }
       // Each event ends its own undo step, as it does in a window that is shown.

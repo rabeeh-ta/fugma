@@ -20,7 +20,7 @@ final class TextTools {
     open = Button("", icon: "arrow.up.right", .ghost, help: "Open the link") { [weak self] in guard let t = self?.link.value, let u = URL(string: t.contains(":") ? t : "https://" + t), ["http", "https", "mailto"].contains(u.scheme?.lowercased() ?? "") else { NSSound.beep(); return }; NSWorkspace.shared.open(u) }
     shapes = Button("OpenType features", icon: "textformat.alt", .secondary, help: "Ligatures, stylistic sets and other letters this font has") { [weak self] in self?.shapeMenu() }
     along.pick = { f(.alignH($0)) }; list.pick = { f(.list([0, 2, 1][$0])) }; lines.pick = { f(.decoration($0)) }; letters.pick = { f(.textCase($0)) }; cut.pick = { f(.truncate($0 == 1)) }; trim.pick = { f(.trim($0 == 1)) }; most.commit = { if let v = Double($0) { f(.maxLines(Int(v))) } }; most.scrubbed = { f(.maxLines(Int($0))) }
-    link.placeholder = "Add a link"; link.commit = { let t = $0.trimmingCharacters(in: .whitespaces); f(.link(t.isEmpty ? nil : t.contains(":") || t.hasPrefix("#") || t.hasPrefix("/") ? t : "https://" + t)) }
+    link.placeholder = "Add a link"; link.commit = { f(.link(typed: $0)) }
     for v in [along, list, lines, letters, link, cut, most, trim, shapes!, out!, deeper!] as [Control] { v.isEnabled = on } }
 
   /// The rows in the panel itself, for a shared style.

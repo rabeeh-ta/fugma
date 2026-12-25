@@ -85,9 +85,9 @@ final class StartView: NSView {
   override func draw(_ r: NSRect) { UI.panel.setFill(); bounds.fill(); UI.line.setFill(); NSRect(x: Self.side, y: 0, width: 1, height: bounds.height).fill() }
   
   override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
-  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = !s.designs.isEmpty; frameLine.layer?.borderColor = effectiveAppearance.resolve(UI.brand).cgColor; return over ? .copy : [] }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { over = !s.openable.isEmpty; frameLine.layer?.borderColor = effectiveAppearance.resolve(UI.brand).cgColor; return over ? .copy : [] }
   override func draggingExited(_ s: NSDraggingInfo?) { over = false }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
     over = false
-    let l = s.designs; l.forEach(open); return !l.isEmpty }
+    let l = s.openable; l.forEach(open); return !l.isEmpty }
 }

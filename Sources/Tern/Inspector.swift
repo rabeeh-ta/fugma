@@ -126,6 +126,7 @@ final class Inspector {
     if l.count == 1, n.isLoose, e.hasPoints(n) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }
     if loose, l.count > 1 { menu("square.on.square.intersection.dashed", "Boolean groups") { e.booleans } }
     if loose, l.count > 1 || n.p.mask == true { put("circle.lefthalf.filled", n.p.mask == true && l.count == 1 ? "Remove mask (⌃⌘M)" : "Use as mask (⌃⌘M)") { e.useAsMask() } }
+    e.seekTwins(l)
     menu("ellipsis", "More actions") { [weak n] in n.map { e.menu($0).entries() } ?? [] } }
   /// A button of the head that only comes once more is known about the layer, before the one for everything else.
   func addAct(_ b: Button) { if let i = b.identifier { acts.arrangedSubviews.filter { $0.identifier == i }.forEach { $0.removeFromSuperview() } }; acts.insertArrangedSubview(b, at: max(acts.arrangedSubviews.count - 1, 0)) }

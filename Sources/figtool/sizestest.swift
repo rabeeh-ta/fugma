@@ -96,7 +96,10 @@ func sizesTest(_ dir: URL) throws {
   check("cropped and lighter", { let q = pic.p.fills?.first; return q?.scaleMode == 0 && q?.adjust?[4] == 0.5 && q?.adjust?[8] == 0 }())
   let (_, cut) = try s.place([Photo(png.data, name: "Cut")], at: CGPoint(x: 500, y: 600), in: p, g.archive); _ = try s.change([(cut[0], [.look(.picture(.fills, 0, .crop(CGAffineTransform(a: 0.5, b: 0, c: 0, d: 0.5, tx: 0.5, ty: 0.5)))), .look(.picture(.fills, 0, .adjust(4, 0.5)))])])
   both("cropped and lighter", cut[0]) { let q = $0.p.fills?.first; return q?.scaleMode == 0 && q?.image == png.hash && q?.adjust?[4] == 0.5 && abs((q?.transform.a ?? 0) - 0.5) < 1e-6 }
-  _ = try s.fill([pic, box], with: jpg, .fills, at: 0, g.archive); both("another picture", pic) { $0.p.fills?.count == 1 && $0.p.fills?[0].image == jpg.hash && $0.p.fills?[0].scaleMode == 2 }; both("a picture instead of a colour", box) { $0.p.fills?.map(\.type) == [5] }
+  _ = try s.fill([pic, box], with: jpg, .fills, at: 0, g.archive); func part(_ n: Node) -> [Double] { n.p.fills?.first.map { [$0.transform.a, $0.transform.d, $0.transform.tx, $0.transform.ty].map { (Double($0) * 1000).rounded() / 1000 } } ?? [] }
+  // The crop stays. This picture is half as wide for its height, so the same width of it is half as high a part.
+  check("another picture, cropped as the one before", pic.p.fills?.first?.scaleMode == 0 && part(pic) == [0.5, 0.25, 0.5, 0.625] && pic.p.fills?.first?.adjust?[4] == 0.5, "\(part(pic))"); try now(.crop(CGAffineTransform(a: 0.5, b: 0, c: 0, d: 0.25, tx: 0, ty: 0)))
+  both("another picture", pic) { $0.p.fills?.count == 1 && $0.p.fills?[0].image == jpg.hash && $0.p.fills?[0].scaleMode == 0 }; both("a picture instead of a colour", box) { $0.p.fills?.map(\.type) == [5] }
   let (_, held) = try s.place([Photo(png.data, name: "Seated")], at: CGPoint(x: 450, y: 30), in: row, g.archive); check("takes its place in a frame that arranges", held[0].parent === row && s.seated(held[0]))
   // Scaling, against the same thing drawn twice as large.
   let card = try make("FRAME", "Card", p, r(0, 1000, 300, 200)), inner = try make("FRAME", "Inner", card, r(20, 20, 200, 120)); _ = try s.change([(card, [.paint(.strokes, .add), .strokeWeight(3), .radius(12), .effect(.add(1))]), (inner, [.look(.smoothing(1)), .radius(8)])])
@@ -120,7 +123,7 @@ func sizesTest(_ dir: URL) throws {
   // Unsaved work keeps the pictures too.
   SavedWork.folder = dir.appendingPathComponent("work-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: SavedWork.folder) }
   let w = SavedWork(u, g.archive, saved: nil); _ = try w.save(s.doc.changes, images: g.archive.added); try w.keep(); let z = try Engine(u); if let f = SavedWork.find(u, z.archive).first { try z.scene.restore(f, z.archive); check("pictures of unsaved work are back", z.archive.added == g.archive.added && !z.archive.added.isEmpty) } else { check("unsaved work found", false) }
-  z.stop(); e.stop(); g.stop(); print(ok, "passed,", bad, "failed")
+  z.stop(); e.stop(); g.stop(); print(ok, "passed,", bad, "failed"); if bad > 0 { exit(1) }
 }
 
 /// figtool file scaletest page [layers] : scales layers of a real design, compares them with the same layers drawn larger, and takes it back. Numbers only.

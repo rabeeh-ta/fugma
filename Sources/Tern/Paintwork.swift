@@ -6,10 +6,12 @@ final class Paintwork {
   var open: (list: PaintList, at: Int)?, stop = 0, knobs: Knobs?
   /// The effect whose settings are in the window beside the panel.
   var effect: Int? { SideWindow.current.flatMap { $0.aside.key.hasPrefix("effect ") ? Int($0.aside.key.dropFirst(7)) : nil } }
+  /// What is highlighted, see PanelRow.
+  var rows: RowPick?
   weak var bar: StopBar?; var showStop: (() -> Void)?
   private var of: [Int] = []
   /// Closes everything when other layers are selected.
-  func keep(_ l: [Node]) { let k = l.map(\.index); if k != of { of = k; open = nil; stop = 0 }; showStop = nil; PaintWindow.current?.check() }
+  func keep(_ l: [Node]) { let k = l.map(\.index); if k != of { of = k; open = nil; stop = 0; rows = nil }; showStop = nil; PaintWindow.current?.check() }
 }
 
 /// A row that opens to show its settings: a sample of what it is, its name and a short summary.
@@ -57,7 +59,7 @@ extension Editor {
     guard let n = l.last else { return }; let all = l.map { $0.p.effects ?? [] }
     func look(_ e: [Effect]) -> String { e.map { "\($0.type)|\($0.offset)|\($0.radius)|\($0.spread)|\($0.visible)|\($0.color)" + EffectKnobs.mark($0) }.joined(separator: ";") }
     let same = Set(all.map(look)).count == 1, list = all.last!, types = EffectChange.order
-    let plus = Button("", icon: "plus", .ghost, help: same ? "Add an effect" : "Replace with one effect") { [weak self] in guard let self else { return }; let t = types.first ?? 1
+    let plus = Button("", icon: "plus", .ghost, help: same ? "Add an effect" : "Replace with one effect") { [weak self] in guard let self else { return }; let t = types.first { !same || EffectChange.fits($0, list) } ?? 1
       if same { apply(n, .effect(.add(t))) } else { change { _ in [.effect(.clear), .effect(.add(t))] } } }
     guard same else {
       let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows(Group("Effects", [t], accessory: styling(.effect, plus))); return }
@@ -65,13 +67,15 @@ extension Editor {
     rows(Group("Effects", list.enumerated().reversed().map { effect(n, $0, $1) }, accessory: styling(.effect, plus)))
   }
   private func effect(_ n: Node, _ i: Int, _ e: Effect) -> NSView {
-    let known = EffectChange.names[e.type] != nil, title = EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass"][e.type] ?? "Effect", order = EffectChange.order, kind = Dropdown(help: "Effect type")
-    if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) } } else { kind.items = [title]; kind.isEnabled = false }
+    let known = EffectChange.names[e.type] != nil, title = EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass", 9: "Shader"][e.type] ?? "Effect", order = EffectChange.order, kind = Dropdown(help: "Effect type")
+    if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }
+      // Kinds this layer has as many of as it can are gray.
+      let rest = (n.p.effects ?? []).enumerated().filter { $0.offset != i }.map(\.element); kind.custom = { [weak kind] in guard let kind else { return [] }; return zip(kind.entries, order).map { e, t in var e = e; e.enabled = EffectChange.fits(t, rest); return e } } } else { kind.items = [title]; kind.isEnabled = false }
     let open = opener(EffectKnobs.icon(e.type), "Effect settings", "effect \(i)", title) { [weak self] in self?.effectRows(n, i, e) ?? [] }; open.isEnabled = known; kind.alphaValue = e.visible && known ? 1 : 0.5
     let see = Button("", icon: e.visible ? "eye" : "eye.slash", .ghost, help: e.visible ? "Hide" : "Show") { [weak self] in self?.apply(n, .effect(.visible(i, !e.visible))) }
     let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.apply(n, .effect(.remove(i))) }
     for b in [open, see, gone] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; kind.setContentHuggingPriority(.init(1), for: .horizontal)
-    let s = NSStackView(views: [open, kind, see, gone]); s.distribution = .fill; s.spacing = 4; return s }
+    let s = PanelRow(views: [open, kind, see, gone]).seat(.effect, i, self); s.distribution = .fill; s.spacing = 4; return s }
   /// The settings of one effect, for the window beside the panel.
   private func effectRows(_ n: Node, _ i: Int, _ e: Effect) -> [NSView] {
     guard e.type < 2 else { return EffectKnobs.rows(i, e, number: { [unowned self] c, v, r, h, s, f in self.number(n, c, v, r, h, s) { .effect(f($0)) } }, send: { [weak self] in self?.apply(n, .effect($0)) }, preview: { [weak self] in self?.tryOut(n, [.effect($0)]) }) }
@@ -81,7 +85,8 @@ extension Editor {
     f.spot = PickSpot(role: "effect \(i)", node: n, follow: { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }); f.source = tag(e.colorLink, e.color) { [weak self] in self?.apply(n, .effect(.follow(i, nil))) }
     func row(_ t: String, _ v: NSView) -> Setting { Setting(t, v, wide: v is ColorField ? 144 : 128) }
     return [row("Position", number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }), row("", number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), row("Blur", number(n, "", e.radius, 0...1000, "Blur") { .effect(.radius(i, $0)) }),
-      row("Spread", number(n, "", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .effect(.spread(i, $0)) }), row("Color", f)] }
+      row("Spread", number(n, "", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .effect(.spread(i, $0)) }), row("Color", f)] + (e.type == 1 ? [Self.behind(e.behind) { [weak self] v in self?.apply(n, .effect(.behind(i, v))) }] : []) }
+  static func behind(_ on: Bool, _ f: @escaping (Bool) -> Void) -> Toggle { let t = Toggle("Show behind transparent areas", isOn: on, help: "Shows the shadow through parts of the layer that are see-through"); t.changed = f; return t }
 
   // MARK: Gradients
 

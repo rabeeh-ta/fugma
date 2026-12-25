@@ -52,6 +52,7 @@ extension Painter {
     let p = n.p, b = box(n), align = p.strokeSide ?? 1, f = CGRect(origin: .zero, size: p.size ?? .zero)
     if p.sided == true, let s = p.sides, p.type != "ELLIPSE" {
       let w = s.map { $0.isNaN ? 0 : max($0, 0) }; guard w.contains(where: { $0 > 0 }) else { return nil }
+      if let l = Self.dashedSides(p) { return (l, align == 1, align == 2) }
       func grown(_ k: CGFloat) -> CGPath {   // positive grows, negative shrinks
         let q = CGRect(x: f.minX - w[3] * k, y: f.minY - w[0] * k, width: max(f.width + (w[1] + w[3]) * k, 0), height: max(f.height + (w[0] + w[2]) * k, 0))
         let r = p.radii ?? [0, 0, 0, 0], near = [max(w[0], w[3]), max(w[0], w[1]), max(w[2], w[1]), max(w[2], w[3])]
@@ -61,17 +62,23 @@ extension Painter {
     }
     guard let w = p.strokeWeight, w > 0 else { return nil }
     let cap: CGLineCap = p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, join: CGLineJoin = p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter
-    var line = b; if let d = p.dash, d.contains(where: { $0 > 0 }), b.reach / d.reduce(0, +) < 50_000 { line = b.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }
+    var line = b; if let d = p.dash, d.contains(where: { $0 > 0 }), b.reach / d.reduce(0, +) < 50_000 { line = Network.dashed(b, d.count % 2 == 1 ? d + d : d) }
     if let r = p.rough, r.counts { let d = (p.dash ?? []).contains { $0 > 0 } ? p.dash! : []
-      return (r.outline(b, align == 0 ? w : w * 2, unit: w, cap: cap, join: join, miter: 4) { d.isEmpty ? $0 : $0.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }, align == 1, align == 2) }
-    return (line.copy(strokingWithWidth: align == 0 ? w : w * 2, lineCap: cap, lineJoin: join, miterLimit: 4), align == 1, align == 2)
+      return (r.outline(b, align == 0 ? w : w * 2, unit: w, cap: cap, join: join, miter: p.miter ?? 4) { d.isEmpty ? $0 : Network.dashed($0, d.count % 2 == 1 ? d + d : d) }, align == 1, align == 2) }
+    return (line.copy(strokingWithWidth: align == 0 ? w : w * 2, lineCap: cap, lineJoin: join, miterLimit: p.miter ?? 4), align == 1, align == 2)
   }
+  /// Borders on single sides of a box with square corners, when they are dashed: each side is a line of its own. nil for all others.
+  static func dashedSides(_ p: Props) -> CGPath? {
+    guard p.isDashed, p.sided == true, let s = p.sides, s.count == 4, p.type != "ELLIPSE", !(p.radii ?? []).contains(where: { $0 > 0 }), let d = p.dash, let z = p.size else { return nil }
+    let out = CGMutablePath(), k: CGFloat = p.strokeSide ?? 1 == 0 ? 1 : 2, on = d.count % 2 == 1 ? d + d : d, q = [CGPoint.zero, CGPoint(x: z.width, y: 0), CGPoint(x: z.width, y: z.height), CGPoint(x: 0, y: z.height)]
+    for i in 0..<4 where s[i] > 0 && max(z.width, z.height) / on.reduce(0, +) < 50_000 { let l = CGMutablePath(); l.move(to: q[i]); l.addLine(to: q[(i + 1) % 4]); out.addPath(Network.dashed(l, on).copy(strokingWithWidth: s[i] * k, lineCap: p.dashCap == 1 ? .round : p.dashCap == 2 ? .square : .butt, lineJoin: .miter, miterLimit: 4)) }
+    return out }
   func drawBorder(_ n: Node, _ c: CGContext) {
     guard !(n.p.strokes ?? []).isEmpty, let b = border(n) else { return }
     c.saveGState(); defer { c.restoreGState() }
     let open = plain; defer { plain = open }; if b.inside { clip(c, box(n), .winding) }
     if b.outside { let m = CGMutablePath(); m.addRect(b.path.boundingBox.insetBy(dx: -8, dy: -8)); m.addPath(box(n)); clip(c, m, .evenOdd) }
-    fill(c, b.path, n.p.sided == true && n.p.type != "ELLIPSE", n.p.strokes ?? [], n.p.size ?? .zero)
+    fill(c, b.path, n.p.sided == true && n.p.type != "ELLIPSE" && (!n.p.isDashed || Self.dashedSides(n.p) == nil), n.p.strokes ?? [], n.p.size ?? .zero)
   }
 }
 

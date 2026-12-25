@@ -19,7 +19,7 @@ Always in this order. Don't count on GitHub to find a mistake first: it often ha
 
 1. `tools/check.sh` finds compile errors.
 2. `./build-app.sh` builds the app. Open `build/Fugma.app` and try the change by hand.
-3. `TERN_FONTS=<folder> tools/test.sh` must end with `ALL 23 PASSED`. The fonts are named in `CLAUDE.md`.
+3. `TERN_FONTS=<folder> tools/test.sh` must end with `ALL 25 PASSED`. The fonts are named in `CLAUDE.md`.
 4. Update this file, commit, push `main`.
 
 After a push GitHub builds it once more. A red X that says "The job was not acquired by Runner" means no Mac was free, not that the code is wrong: open Actions and press Re-run jobs. On 24 December this happened to the handover version twice, so it has **not been built on GitHub yet**. It was built on a Mac and passed all 21 tests.
@@ -98,11 +98,26 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Preferences | Nudge amount, snapping to pixels, points and layers, highlight on hover, additional labels, haptic tap |
 | Components | Names inside instances, related components in Swap instance, Restore component, Wrap in new slot, Convert to slot (⇧⌘S). Another variant keeps a change only where both variants agreed; a set takes the variant with the same values |
 | Names | Rename layers with Match, Rename to, Current name, numbers and regular expressions |
-| Selecting | Select all with same properties. Copy link to page |
+| Selecting | Select all with same properties, Select matching layers in other frames. Copy link to page |
+| Single fills, strokes, effects, guides | A press left of a row highlights it, ⇧ and ⌘ take several. ⌘C, ⌘X, ⌘V on any layers, ⌘D, Delete, Esc. The handle at the left edge moves fills, strokes and effects. As many effects of a kind as Figma allows, the rest gray in the list |
+| Auto gap | Between, Evenly, Around, in the menu beside the alignment box; also in code |
+| Strokes | Dash cap, Reverse triangle, miter angle. Dashes start and end with half a dash on every side and are stretched to fit, compared with real files by their pixels |
+| Shadows | Show behind transparent areas |
+| Text | Lists that begin at the typed number, arrows and signs from typed letters, smart quotes, a box for links (⇧⌘U), an address pasted over words links them, a press on another text goes on there, a picture pasted while typing, font filters. New text and pencil lines are white on dark |
+| Pictures | A file dropped on a fill or on the picture in the picker takes its place and keeps the crop. Rasterize selection. Pictures opened as files |
+| Export | Image resampling, Ignore overlapping layers, Include bounding box, sizes as `512w` and `512h` |
+| Variables | Several at once with ⇧ and ⌘, groups, duplicate, copy and paste, Tab, scopes for several, `=` in number fields, text variables for visibility |
+| Styles | Duplicate, groups |
+| Dev Mode | Copy as code, annotations by category |
 
 **Speed:** selecting a layer in the release build, on a small file, took 8 to 17 ms for most clicks and up to 28 ms for some. The goal is 16 ms. In two builds without optimization, selecting a frame went from 9–14 ms on `main` to 17–25 ms here. ⬜ Measure on a large design, and bring it down.
 
-**Also fixed on this branch:** the code builds with Swift 6.3 as well as 6.1.
+**Also fixed on this branch:**
+- The code builds with Swift 6.3 as well as 6.1.
+- Six tests (`sizestest`, `shapetest`, `extrastest`, `helperstest`, `newtest`, `makingtest`) ended as passed even when a check in them failed. They fail now.
+- Lines kept their old picture on the canvas after a change of their dash cap, until something else changed.
+- A text layer renamed by hand kept taking the name of its words.
+- Dashed borders of boxes were one run of dashes around all sides, and dashed borders on single sides were drawn solid.
 
 ## Which version has what
 

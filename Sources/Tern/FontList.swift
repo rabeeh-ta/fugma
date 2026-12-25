@@ -18,6 +18,11 @@ enum FontList {
     let a = part("Starred", all.filter(stars.contains)), b = part("In this file", file.filter(have.contains))
     return a + b + (a.isEmpty && b.isEmpty ? all.map(one) : part("All fonts", all)) }
 
+  /// The filters over the list. The one used last stays until the app quits.
+  private static var last = 0
+  static func sieve(_ file: [String]) -> MenuSieve {
+    let used = Set(file); return MenuSieve(names: ["All fonts", "In this file", "Installed by you", "Variable fonts"], now: last, lets: [nil, { used.contains($0) }, { Fonts.kinds.own.contains($0) }, { Fonts.kinds.variable.contains($0) }]) { last = $0 } }
+
   // Letters of a font, ready to draw. A list draws only the rows in view.
   private static var faces: [String: NSFont] = [:]
   static func face(_ family: String, _ bold: Bool) -> NSFont {

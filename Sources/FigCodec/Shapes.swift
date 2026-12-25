@@ -4,7 +4,13 @@ import CoreGraphics
 /// How the layers of a combined shape make one. The numbers are the format's own.
 public enum Combine: Int, CaseIterable { case union = 0, intersect = 1, subtract = 2, exclude = 3
   public var title: String { switch self { case .union: "Union"; case .subtract: "Subtract"; case .intersect: "Intersect"; case .exclude: "Exclude" } } }
-public enum ShapeChange { case align(Int), join(Int), cap(Int), dash([CGFloat]), combine(Combine), count(Int), inner(CGFloat), arc([CGFloat]), mask(Bool), maskKind(Int), rough(RoughChange)
+/// A pointed corner sharper than this angle is cut off. The file keeps how far a point may reach instead.
+public enum Miter {
+  public static func limit(_ angle: CGFloat) -> CGFloat { 1 / sin(min(max(angle, 1), 180) * .pi / 360) }
+  public static func angle(_ limit: CGFloat) -> CGFloat { 2 * asin(min(1 / max(limit, 1), 1)) * 180 / .pi }
+}
+
+public enum ShapeChange { case align(Int), join(Int), miter(CGFloat), cap(Int), dashCap(Int), dash([CGFloat]), combine(Combine), count(Int), inner(CGFloat), arc([CGFloat]), mask(Bool), maskKind(Int), rough(RoughChange)
   /// New points, in the units they come with.
   case points(Settled) }
 
@@ -38,11 +44,12 @@ extension Scene {
     if let g = lineGeo(n), !g.isEmpty { let s = outlines(g, p.geoScale ?? 1); guard align != 0, let f = filled(n), !f.isEmpty else { return s }
       return align == 1 ? s.intersection(f, using: .winding) : s.subtracting(f, using: .winding) }
     guard Painter.boxes.contains(p.type ?? ""), let w = p.strokeWeight, w > 0 else { return nil }
-    let b = boxed(n); if p.sided == true, let s = p.sides, p.type != "ELLIPSE", s.count == 4 { let z = p.size ?? .zero; return b.subtracting(CGPath(rect: CGRect(x: s[3], y: s[0], width: max(z.width - s[1] - s[3], 0), height: max(z.height - s[0] - s[2], 0)), transform: nil), using: .winding) }
-    let d = (p.dash ?? []).contains { $0 > 0 } ? p.dash! : [], line = d.isEmpty ? b : b.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d)
-    if let r = p.rough, r.counts { let s = r.outline(b, align == 0 ? w : w * 2, unit: w, cap: p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, join: p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter, miter: 4) { d.isEmpty ? $0 : $0.copy(dashingWithPhase: 0, lengths: d.count % 2 == 1 ? d + d : d) }
+    let b = boxed(n); if let l = Painter.dashedSides(p) { return align == 0 ? l.normalized(using: .winding) : align == 1 ? l.intersection(b, using: .winding) : l.subtracting(b, using: .winding) }
+    if p.sided == true, let s = p.sides, p.type != "ELLIPSE", s.count == 4 { let z = p.size ?? .zero; return b.subtracting(CGPath(rect: CGRect(x: s[3], y: s[0], width: max(z.width - s[1] - s[3], 0), height: max(z.height - s[0] - s[2], 0)), transform: nil), using: .winding) }
+    let d = (p.dash ?? []).contains { $0 > 0 } ? p.dash! : [], line = d.isEmpty ? b : Network.dashed(b, d.count % 2 == 1 ? d + d : d)
+    if let r = p.rough, r.counts { let s = r.outline(b, align == 0 ? w : w * 2, unit: w, cap: p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, join: p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter, miter: p.miter ?? 4) { d.isEmpty ? $0 : Network.dashed($0, d.count % 2 == 1 ? d + d : d) }
       return align == 0 ? s.normalized(using: .winding) : align == 1 ? s.intersection(b, using: .winding) : s.subtracting(b, using: .winding) }
-    let s = line.copy(strokingWithWidth: align == 0 ? w : w * 2, lineCap: p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, lineJoin: p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter, miterLimit: 4)
+    let s = line.copy(strokingWithWidth: align == 0 ? w : w * 2, lineCap: p.strokeCap == 1 ? .round : p.strokeCap == 2 ? .square : .butt, lineJoin: p.strokeJoin == 2 ? .round : p.strokeJoin == 1 ? .bevel : .miter, miterLimit: p.miter ?? 4)
     return align == 0 ? s.normalized(using: .winding) : align == 1 ? s.intersection(b, using: .winding) : s.subtracting(b, using: .winding)
   }
   /// What the fill of a layer covers, whether or not it has a fill.
@@ -79,7 +86,7 @@ extension Scene {
     case "VECTOR": if var v = try shape(n.index) { let k = v.scale(z); v.net.transform(CGAffineTransform(scaleX: k.width, y: k.height)); v.unit = z; v.net.nameAreas(); return v }; s.net = Network(outlines(n.p.fillGeo ?? []))
     case "STAR", "REGULAR_POLYGON": let q = points(n)!; s.net = Network(around: z, count: q.count, inner: n.p.type == "STAR" ? q.inner : nil)
     case "LINE": s.net.points = [.init(at: .zero), .init(at: SIMD2(Float(z.width), 0))]; s.net.pieces = [.init(a: 0, b: 1)]
-      let c = caps(n.index); s.look.cap = c.start == c.end ? c.start : 0; if c.start != c.end { try restyle(&s, [0], cap: c.start); try restyle(&s, [1], cap: c.end) }
+      let c = caps(n.index), own = s.look.cap; if c.start != own { try restyle(&s, [0], cap: c.start) }; if c.end != own { try restyle(&s, [1], cap: c.end) }
     case "BOOLEAN_OPERATION": s.net = Network(combined(n))
     case "TEXT": s.net = Network(covered(n)); s.look.radius = 0
     default:
@@ -135,13 +142,19 @@ extension Scene {
     if n.insideInstance { throw Refusal(message: "Shapes in an instance can't be changed yet") }
     func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try load(n.index); if draw { try centre(n) }; if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
     if case .align(let v) = c, v != 0, n.p.centred { throw Refusal.centred }
-    switch c { case .align, .join, .cap, .dash, .points: if isRough(n) { throw Refusal.rough }; default: break }
+    switch c { case .align, .join, .miter, .cap, .dashCap, .dash, .points: if isRough(n) { throw Refusal.rough }; default: break }
     // Boxes keep no outline when something about their border changes.
     let gone: [String: Data?] = n.isShape || n.p.type == "LINE" ? [:] : ["fillGeometry": nil, "strokeGeometry": nil]
     switch c {
     case .align(let v): guard own else { break }; try set(gone.merging(["strokeAlign": encoded(v)]) { $1 })
     case .join(let v): guard own else { break }; try set(gone.merging(["strokeJoin": encoded(v)]) { $1 })
-    case .cap(let v): guard own else { break }; try set(gone.merging(["strokeCap": encoded(v)]) { $1 })
+    case .miter(let v): guard own else { break }; try set(gone.merging(["miterLimit": encoded(Miter.limit(v))]) { $1 })
+    // Dashes end in the cap of the layer. Ends of an open line that differ from it are kept with their points.
+    case .cap(let v): if n.p.type == "LINE" { try change(n, LineChange.caps(start: v, end: v)); return }; guard own else { break }
+      let layer = n.p.isDashed ? n.p.dashCap : v; try ends(n) { p, q in q.cap(of: p) != v || layer != v ? v : nil }
+      try set(gone.merging(["strokeCap": encoded(layer)]) { $1 })
+    case .dashCap(let v): if n.p.type == "LINE" { try change(n, LineChange.dashCap(v)); return }; guard own else { break }
+      try ends(n) { p, q in let c = q.cap(of: p); return c != v || q.look.caps[q.net.points[p].style] != nil ? c : nil }; try set(gone.merging(["strokeCap": encoded(v)]) { $1 })
     case .dash(let d): if n.p.type == "LINE" { try change(n, LineChange.dash(d)); return }; guard own else { break }; try set(gone.merging(["dashPattern": d.isEmpty ? nil : encoded(d.count) + d.reduce(into: Data()) { $0.append(encoded($1)) }]) { $1 })
     case .combine(let v): guard n.isCombined else { break }; if Combine.allCases.contains(where: { $0.title == n.p.name }) { try edit(n, .rename(v.title)) }; try set(["booleanOperation": encoded(v.rawValue)])
     case .count(let v): guard points(n) != nil else { break }; try set(["count": encoded(min(max(v, 3), 60))])
@@ -158,6 +171,11 @@ extension Scene {
       let ch = try geometry(s.drawing, n), p = n.p; try patch(n.index, f.merging(ch) { $1 }); n.p = p }
     n.dirty()
   }
+  /// Gives the ends of the open lines of a vector a cap of their own, where `f` names one.
+  private func ends(_ n: Node, _ f: (Int, Shape) -> Int?) throws {
+    guard n.p.type == "VECTOR", try shape(n.index) != nil else { return }; let was = try points(of: n); var q = was
+    for r in was.net.runs() where !r.closed { for p in Set([r.corners.first, r.corners.last].compactMap { $0 }) { if let c = f(p, was) { try restyle(&q, [p], cap: c) } } }
+    if q.net.points.map(\.style) != was.net.points.map(\.style) { try reshape(n, .points(Settled(q))) } }
   private func resize(shape n: Node, _ z: CGSize) throws {
     let was = n.p.size ?? .zero; guard was.width > 0 || was.height > 0 else { return }
     if n.isCombined { let k = CGSize(width: was.width > 0 ? z.width / was.width : 1, height: was.height > 0 ? z.height / was.height : 1); for c in n.children { try scale(c, k) } }
@@ -251,9 +269,9 @@ extension Scene {
     let n = try create(star ? "STAR" : "REGULAR_POLYGON", name: star ? "Star" : "Polygon", in: parent, frame: f)
     try patch(n.index, ["count": encoded(count ?? (star ? 5 : 3)), "starInnerScale": star ? encoded(0.382 as CGFloat) : nil, "vectorOperationVersion": nil]); try redraw(shape: n); return n }
   /// A new vector. The points are in the coordinates of `parent`.
-  public func create(_ q: Settled, in parent: Node, filled: Bool = false) throws -> Node { let s = q.shape
-    let n = try create("VECTOR", name: "Vector", in: parent, frame: CGRect(x: 0, y: 0, width: 1, height: 1)), f = try fields("NodeChange", doc.bytes(n.index)), color = try rewrite("Paint", Data([0]), ["type": encoded(0), "color": encoded(0.1, 0.1, 0.1, 1), "opacity": encoded(1 as CGFloat), "visible": Data([1]), "blendMode": encoded(1)])
-    try patch(n.index, ["strokePaints": encoded(list: [color]), "strokeAlign": encoded(0), "strokeCap": s.look.cap == 0 ? nil : encoded(s.look.cap), "strokeJoin": encoded(s.look.join), "fillPaints": filled ? f["fillPaints"] : nil]); n.p = try load(n.index)
+  public func create(_ q: Settled, in parent: Node, filled: Bool = false, pen: PenLook = PenLook(1)) throws -> Node { let s = q.shape, c = pen.color ?? [0, 0, 0, 1]
+    let n = try create("VECTOR", name: "Vector", in: parent, frame: CGRect(x: 0, y: 0, width: 1, height: 1)), f = try fields("NodeChange", doc.bytes(n.index)), color = try rewrite("Paint", Data([0]), ["type": encoded(0), "color": encoded(c[0], c[1], c[2], 1), "opacity": encoded(pen.opacity), "visible": Data([1]), "blendMode": encoded(1)])
+    try patch(n.index, ["strokePaints": encoded(list: [color]), "strokeWeight": encoded(pen.weight), "strokeAlign": encoded(0), "strokeCap": s.look.cap == 0 ? nil : encoded(s.look.cap), "strokeJoin": encoded(s.look.join), "fillPaints": filled ? f["fillPaints"] : nil]); n.p = try load(n.index)
     try edit(n, .shape(.points(q))); return n }
   /// Gives a layer new points. A box, an ellipse or a star becomes a vector in the same place, which is then the one to go on with.
   public func setPoints(_ n: Node, _ q: Settled) throws -> (Step, Node) {

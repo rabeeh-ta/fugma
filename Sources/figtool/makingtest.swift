@@ -90,7 +90,7 @@ func makingTest(_ dir: URL, _ design: URL?) throws {
   try crowded(dir, check)
   try many(dir, check)
   if let design { try makingIn(design, v, check) }
-  print(ok, "passed,", bad, "failed")
+  print(ok, "passed,", bad, "failed"); if bad > 0 { exit(1) }
 }
 /// Components as large as what they hold: copies with the same words grow along, copies with their own are arranged from those, ones of a fixed size follow the component.
 /// On the page of the components and on another one, alone and inside other components, after undo and after export.

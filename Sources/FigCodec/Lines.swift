@@ -1,10 +1,10 @@
 import Foundation
 import CoreGraphics
 
-public enum LineChange { case caps(start: Int?, end: Int?), dash([CGFloat]), ends(CGPoint, CGPoint) }
+public enum LineChange { case caps(start: Int?, end: Int?), dash([CGFloat]), dashCap(Int), ends(CGPoint, CGPoint) }
 /// How a line ends. The numbers are the format's own.
-public enum LineCap: Int, CaseIterable { case none = 0, round = 1, square = 2, arrow = 3, triangle = 4, circle = 14, diamond = 5
-  public var title: String { switch self { case .none: "None"; case .round: "Round"; case .square: "Square"; case .arrow: "Arrow"; case .triangle: "Triangle"; case .circle: "Circle"; case .diamond: "Diamond" } }
+public enum LineCap: Int, CaseIterable { case none = 0, round = 1, square = 2, arrow = 3, triangle = 4, reverse = 6, circle = 14, diamond = 5
+  public var title: String { switch self { case .none: "None"; case .round: "Round"; case .square: "Square"; case .arrow: "Line arrow"; case .triangle: "Triangle arrow"; case .reverse: "Reverse triangle"; case .circle: "Circle arrow"; case .diamond: "Diamond arrow" } }
 }
 
 extension FigDocument {
@@ -21,7 +21,7 @@ extension Scene {
 
   /// Draws a line from one point of `parent` to another.
   public func createLine(in parent: Node, from a: CGPoint, to b: CGPoint, start: LineCap = .none, end: LineCap = .none) throws -> Node {
-    let color = try rewrite("Paint", Data([0]), ["type": u(0), "color": f(0.1, 0.1, 0.1, 1), "opacity": f(1), "visible": Data([1]), "blendMode": u(1)])
+    let color = try rewrite("Paint", Data([0]), ["type": u(0), "color": f(0, 0, 0, 1), "opacity": f(1), "visible": Data([1]), "blendMode": u(1)])
     let n = try create("LINE", name: end == .arrow || start == .arrow ? "Arrow" : "Line", in: parent, frame: CGRect(origin: a, size: CGSize(width: 1, height: 0)))
     try patch(n.index, ["fillPaints": nil as Data?, "strokePaints": u(1) + color, "strokeAlign": u(0), "strokeWeight": f(1)]); n.p = try load(n.index)
     try change(n, .ends(a, b)); if start != .none || end != .none { try change(n, .caps(start: start.rawValue, end: end.rawValue)) }
@@ -54,16 +54,19 @@ extension Scene {
     guard n.p.type == "LINE" else { throw Refusal(message: "Only lines have ends") }
     switch c {
     case .dash(let d): try patch(n.index, ["dashPattern": d.isEmpty ? nil as Data? : u(d.count) + d.reduce(into: Data()) { $0.append(f($1)) }]); n.p.dash = d.isEmpty ? nil : d
+    case .dashCap(let v): try ends(n, caps(n.index), v)
     case .ends(let a, let b):
       let l = max(hypot(b.x - a.x, b.y - a.y), 0.01), k = CGPoint(x: (b.x - a.x) / l, y: (b.y - a.y) / l), flip: CGFloat = (n.p.transform.map { $0.a * $0.d - $0.b * $0.c } ?? 1) < 0 ? -1 : 1
       let t = CGAffineTransform(a: k.x, b: k.y, c: -k.y * flip, d: k.x * flip, tx: a.x, ty: a.y)
       try patch(n.index, ["transform": matrix(t), "size": f(l, 0)]); n.p.transform = t; n.p.size = CGSize(width: l, height: 0)
-    case .caps(let s, let e):
-      let was = caps(n.index), a = s ?? was.start, b = e ?? was.end; var ch: [String: Data?] = ["strokeCap": u(a == b ? a : 0), "vectorData": nil]
-      if a != b { ch["vectorData"] = .some(try rewrite("VectorData", Data([0]), ["vectorNetworkBlob": u(try twoPoints(n)), "normalizedSize": f(n.p.size?.width ?? 1, 0), "styleOverrideTable": u(2) + rewrite("NodeChange", Data([0]), ["styleID": u(1), "strokeCap": u(a)]) + rewrite("NodeChange", Data([0]), ["styleID": u(2), "strokeCap": u(b)])])) }
-      try patch(n.index, ch); n.p.strokeCap = UInt8(a == b ? a : 0) }
+    case .caps(let s, let e): let was = caps(n.index), a = s ?? was.start, b = e ?? was.end; try ends(n, (a, b), n.p.isDashed ? n.p.dashCap : a == b ? a : 0) }
     try redraw(line: n)
   }
+  /// `cap` stays on the layer and is what each dash ends in. Ends that differ from it are kept with the two points.
+  private func ends(_ n: Node, _ e: (start: Int, end: Int), _ cap: Int) throws {
+    let a = e.start, b = e.end; var ch: [String: Data?] = ["strokeCap": u(cap), "vectorData": nil]
+    if a != cap || b != cap { ch["vectorData"] = .some(try rewrite("VectorData", Data([0]), ["vectorNetworkBlob": u(try twoPoints(n)), "normalizedSize": f(n.p.size?.width ?? 1, 0), "styleOverrideTable": u(2) + rewrite("NodeChange", Data([0]), ["styleID": u(1), "strokeCap": u(a)]) + rewrite("NodeChange", Data([0]), ["styleID": u(2), "strokeCap": u(b)])])) }
+    try patch(n.index, ch); n.p.strokeCap = UInt8(cap) }
   /// A network of two points with a straight line between them, each point with a style of its own.
   private func twoPoints(_ n: Node) throws -> Int {
     let w = n.p.size?.width ?? 1, y = -(n.p.strokeWeight ?? 1) / 2
@@ -76,16 +79,16 @@ extension Scene {
   /// Writes the outline that belongs to the line as it is now.
   func redraw(line n: Node) throws {
     let w = n.p.strokeWeight ?? 1, c = caps(n.index); guard w > 0 else { try patch(n.index, ["strokeGeometry": nil as Data?]); n.p.strokeGeo = nil; return }
-    let p = Self.outline(length: n.p.size?.width ?? 0, weight: w, start: c.start, end: c.end, dash: n.p.dash ?? [], rough(n)), k = shared(Self.record(p, 1))
-    // Points kept for different ends move with the line.
-    if c.start != c.end, let v = try parts("NodeChange", doc.bytes(n.index)).first(where: { $0.name == "vectorData" })?.value {
+    let p = Self.outline(length: n.p.size?.width ?? 0, weight: w, start: c.start, end: c.end, dash: n.p.dash ?? [], cap: n.p.dashCap, rough(n)), k = shared(Self.record(p, 1))
+    // Points kept for ends of their own move with the line.
+    if c.start != Int(n.p.strokeCap ?? 0) || c.end != Int(n.p.strokeCap ?? 0), let v = try parts("NodeChange", doc.bytes(n.index)).first(where: { $0.name == "vectorData" })?.value {
       try patch(n.index, ["vectorData": rewrite("VectorData", Data([0]), ["vectorNetworkBlob": u(twoPoints(n)), "normalizedSize": f(n.p.size?.width ?? 1, 0), "styleOverrideTable": parts("VectorData", v).first { $0.name == "styleOverrideTable" }?.value])]) }
     try patch(n.index, ["strokeGeometry": u(1) + rewrite("Path", Data([0]), ["windingRule": u(0), "commandsBlob": u(k), "styleID": u(0)])]); var g = PathRef(); g.blob = k; n.p.strokeGeo = [g]; n.p.geoScale = nil
   }
   /// The outline Tern would give a line, to compare with the one it has.
-  public static func lineOutline(_ n: Node, _ s: Scene) -> CGPath { let c = s.caps(n.index); return outline(length: n.p.size?.width ?? 0, weight: n.p.strokeWeight ?? 1, start: c.start, end: c.end, dash: n.p.dash ?? []) }
+  public static func lineOutline(_ n: Node, _ s: Scene) -> CGPath { let c = s.caps(n.index); return outline(length: n.p.size?.width ?? 0, weight: n.p.strokeWeight ?? 1, start: c.start, end: c.end, dash: n.p.dash ?? [], cap: n.p.dashCap) }
   /// The painted shape of a line that runs along x from 0. Arrow heads are close to those of other apps, not the same.
-  static func outline(length l: CGFloat, weight w: CGFloat, start: Int, end: Int, dash: [CGFloat], _ rough: Rough? = nil) -> CGPath {
+  static func outline(length l: CGFloat, weight w: CGFloat, start: Int, end: Int, dash: [CGFloat], cap dashCap: Int = 0, _ rough: Rough? = nil) -> CGPath {
     let a = LineCap(rawValue: start) ?? .none, b = LineCap(rawValue: end) ?? .none
     // A filled head covers the end of the line, so the line stops inside it.
     func short(_ c: LineCap) -> CGFloat { c == .triangle ? min(w * 2, l / 2) : c == .round ? min(w / 2, l / 2) : 0 }
@@ -95,7 +98,12 @@ extension Scene {
       let body = rough.outline(s, w, cap: same ? start == 1 ? .round : start == 2 ? .square : .butt : .butt, join: .miter, miter: 4) { on.isEmpty ? $0 : $0.copy(dashingWithPhase: 0, lengths: on) }, way = CGPoint(x: 1, y: 0)
       let ends = same ? [] : rough.isTrimmed ? rough.heads(s, start, end, w) : [head(start, at: .zero, toward: CGPoint(x: -1, y: 0), w), head(end, at: CGPoint(x: l, y: 0), toward: way, w)].compactMap { $0 }
       let whole = ends.reduce(body) { $0.union($1, using: .winding) }; return whole.copy(using: &up) ?? whole }
-    let all = CGMutablePath(); all.addPath((on.isEmpty ? line : line.copy(dashingWithPhase: 0, lengths: on)).copy(strokingWithWidth: w, lineCap: on.isEmpty ? .butt : a == .round && b == .round ? .round : .butt, lineJoin: .miter, miterLimit: 4))
+    let all = CGMutablePath()
+    if on.isEmpty { all.addPath(line.copy(strokingWithWidth: w, lineCap: .butt, lineJoin: .miter, miterLimit: 4)) } else {
+      var bits: [(CGFloat, CGFloat)] = []; Network.dashed(line, on).applyWithBlock { e in if e.pointee.type == .moveToPoint { bits.append((e.pointee.points[0].x, e.pointee.points[0].x)) } else if e.pointee.type == .addLineToPoint, !bits.isEmpty { bits[bits.count - 1].1 = e.pointee.points[0].x } }
+      for (i, q) in bits.enumerated() { all.addRect(CGRect(x: q.0, y: -w / 2, width: q.1 - q.0, height: w))
+        if i > 0, let h = Scene.head(dashCap, at: CGPoint(x: q.0, y: 0), toward: CGPoint(x: -1, y: 0), w) { all.addPath(h) }
+        if i < bits.count - 1, let h = Scene.head(dashCap, at: CGPoint(x: q.1, y: 0), toward: CGPoint(x: 1, y: 0), w) { all.addPath(h) } } }
     func cap(_ c: LineCap, _ x: CGFloat, _ way: CGFloat) -> CGPath? {
       let p = CGMutablePath(); func at(_ u: CGFloat, _ v: CGFloat) -> CGPoint { CGPoint(x: x + u * w * way, y: v * w) }
       switch c {
@@ -105,6 +113,7 @@ extension Scene {
       case .square: return nil
       case .arrow: p.move(to: at(-3.5, -3.5)); p.addLine(to: at(0, 0)); p.addLine(to: at(-3.5, 3.5)); return p.copy(strokingWithWidth: w, lineCap: .butt, lineJoin: .miter, miterLimit: 4)
       case .triangle: p.addLines(between: [at(0, 0), at(-5, -2.9), at(-5, 2.9)]); p.closeSubpath()
+      case .reverse: p.addLines(between: [at(-5, 0), at(0, -2.9), at(0, 2.9)]); p.closeSubpath()
       case .circle: p.addEllipse(in: CGRect(x: x - w * 2, y: -w * 2, width: w * 4, height: w * 4))
       case .diamond: p.addLines(between: [at(2.5, 0), at(0, -2.5), at(-2.5, 0), at(0, 2.5)]); p.closeSubpath() }
       return p }
@@ -113,4 +122,7 @@ extension Scene {
     let whole = heads.reduce(all as CGPath) { $0.union($1, using: .winding) }; return whole.copy(using: &up) ?? whole
   }
 }
-extension Painter { public func storedOutline(_ n: Node) -> CGPath? { n.p.strokeGeo?.first.flatMap { path(n, $0) } } }
+extension Painter { public func storedOutline(_ n: Node) -> CGPath? { n.p.strokeGeo?.first.flatMap { path(n, $0) } }
+  /// The border as the file keeps it, and as it would be drawn anew.
+  public func borders(_ n: Node) -> (stored: CGPath, own: CGPath)? {
+    guard let g = n.p.strokeGeo, !g.isEmpty, let own = n.p.type == "LINE" ? Scene.lineOutline(n, scene) : n.isShape ? (try? scene.points(of: n)).flatMap({ Drawing($0, n.p.size ?? .zero).stroke }) : border(n)?.path else { return nil }; return (scene.outlines(g, n.p.geoScale ?? 1), own) } }

@@ -4,10 +4,13 @@ import FigCodec
 /// The variable behind a number in the panel: its name, and how to choose another or let go.
 struct FieldVariable { var name: String?, about: Modes.About? = nil, choose: (NSView) -> Void, drop: () -> Void
   func entries(_ from: @escaping () -> NSView?) -> [MenuEntry] {
-    [MenuEntry("Apply variable…", icon: "hexagon") { if let v = from() { DispatchQueue.main.async { choose(v) } } }] + (name.map { _ in [MenuEntry("Detach variable", icon: "xmark", run: drop)] } ?? []) }
+    [MenuEntry("Apply variable…", icon: "hexagon") { if let v = from() { DispatchQueue.main.async { choose(v) } } }] + (name.map { _ in [.detach(drop)] } ?? []) }
   /// The last part of a name like "space/large".
   static func short(_ s: String) -> String { s.split(separator: "/").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? s }
 }
+
+extension MenuEntry {
+  static func detach(_ f: @escaping () -> Void) -> MenuEntry { var m = MenuEntry("Detach variable", icon: "xmark", shortcut: "⌫", run: f); m.erases = true; return m } }
 
 /// The list of variables that can go in one place, read away from the main thread when it is opened.
 enum VariablePicker {

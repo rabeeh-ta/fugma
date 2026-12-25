@@ -15,7 +15,7 @@ enum Outside {
 }
 
 extension Editor {
-  var canPaste: Bool { Clip.ready != nil || Outside.has(Share.board) || hasWords }
+  var canPaste: Bool { Clip.ready != nil || RowClip.ready != nil || Outside.has(Share.board) || hasWords }
   /// Makes pictures ready and hands them over, unless another design was opened meanwhile. Those that can't be read are named once.
   func read(_ l: [Outside], _ then: @escaping ([Photo]) -> Void) {
     guard !l.isEmpty, let g = engine else { return }; let page = canvas.page
@@ -29,6 +29,11 @@ extension Editor {
   private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds; p.allowsMultipleSelection = many; return p.ask() == .OK ? p.urls : [] }
   /// Another picture for one of the paints.
   func choosePicture(_ n: Node, _ list: PaintList, _ i: Int) { if let u = ask(many: false).first { let l = picked.contains { $0 === n } ? picked : [n]; work.open = (list, i); fill(l, list, i, from: .file(u)) } }
+  /// Layers become pictures, twice as fine as the design, in the same places.
+  func rasterize() {
+    guard let g = engine, let root, !picked.isEmpty else { NSSound.beep(); return }; let l = g.sync { g.scene.tops(picked) }, page = canvas.page; if l.contains(where: \.insideInstance) { Toast.show("Layers in an instance can't be rasterized", .info, in: root); return }
+    DispatchQueue.global(qos: .userInitiated).async { let p = Painter(g.scene, g.archive); let r = Result { try l.map { n in let x = try g.shared { _ in try p.raster(n, scale: 2) }; return (node: n, photo: x.photo, frame: x.frame) } }
+      DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; switch r { case .success(let all): self.act { g in try g.scene.rasterize(all, g.archive) as (Step, [Node]?) }; case .failure(let e): self.say(e as? Refusal ?? Refusal("That couldn't be drawn")) } } } }
   @objc func placeImages() { let l = ask(many: true); if !l.isEmpty { placeInView(l.map { .file($0) }) } }
   /// In the middle of the selected frame, or of what is in view.
   func placeInView(_ l: [Outside]) {

@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 /// Font, size, spacing, alignment and colour of a text layer, or of the letters selected while typing.
 final class TextPanel: NSStackView {
   /// New text starts out like the last new text.
-  static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 16; s.color = [0.1, 0.1, 0.1, 1]; return s }()
+  static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 16; s.color = [0, 0, 0, 1]; return s }()
+  /// Someone chose a color for the last new text. Until then a new one is black, or white on something dark.
+  static var inked = false
   private static var families: [String] = [], loading = false
 
   private(set) weak var editor: Editor?; private let node: Node?; private(set) var model: TextModel, range: Range<Int>?
@@ -26,6 +28,8 @@ final class TextPanel: NSStackView {
   var targets: [Node]? { guard instead == nil, model.missingFonts.isEmpty, model.untouchable == nil, crowd.allSatisfy({ $0.model.missingFonts.isEmpty && $0.model.untouchable == nil }) else { return nil }; return crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node) }
   /// Several texts are selected: every change goes to all of them.
   private var crowd: [(node: Node, model: TextModel)] = []
+  /// The variables for the font and its weight, first in their lists.
+  func tie(_ f: (name: String?, entries: () -> [MenuEntry])?, _ s: (name: String?, entries: () -> [MenuEntry])?) { family.ahead = f?.entries; style.ahead = s?.entries; if family.follows != f?.name { family.follows = f?.name }; if style.follows != s?.name { style.follows = s?.name } }
   init(_ e: Editor, _ n: Node?, _ m: TextModel, instead: ((TextChange) -> Void)? = nil, crowd: [(node: Node, model: TextModel)] = []) {
     self.instead = instead; self.crowd = crowd; editor = e; node = n; model = m; super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
     var rows: [NSView] = []
@@ -49,6 +53,7 @@ final class TextPanel: NSStackView {
     line.placeholder = "Auto"; line.commit = { [weak self] in self?.setLine($0) }; tracking.commit = { [weak self] in self?.setSpacing($0) }
     line.options = { [weak self] in [MenuEntry("Auto") { self?.change(.line(.init(100, 2))) }] + [100, 120, 140, 150, 160].map { v in MenuEntry("\(v)%") { self?.change(.line(.init(CGFloat(v) / 100, 0))) } } }
     family.custom = { [weak self, weak e] in guard let self, let e else { return [] }; FontList.look(e); let l = model.looks(range); return FontList.entries(Self.families, now: l.allSatisfy { $0.family == l[0].family } ? l[0].family : nil, file: FontList.inFile(e)) { [weak self] in self?.change(.font($0, nil)) } }
+    family.sieve = { [weak e] in FontList.sieve(e.map(FontList.inFile) ?? []) }
     family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }
     style.pick = { [weak self] in guard let self, self.styles.indices.contains($0), let f = self.model.looks(self.range).first?.family else { return }; self.change(.font(f, self.styles[$0])) }
     across.pick = { [weak self] in self?.change(.alignH($0)) }; down.pick = { [weak self] in self?.change(.alignV($0)) }; box.pick = { [weak self] in self?.change(.autoSize([1, 2, 0][$0])) }
@@ -74,7 +79,7 @@ final class TextPanel: NSStackView {
   /// The list of fonts takes a moment to read, so it is read once, away from the main thread.
   static func warm(_ done: @escaping () -> Void) {
     guard families.isEmpty, !loading else { return }; loading = true
-    DispatchQueue.global(qos: .userInitiated).async { let f = Fonts.families; DispatchQueue.main.async { families = f; loading = false; done() } }
+    DispatchQueue.global(qos: .userInitiated).async { let f = Fonts.families; defer { _ = Fonts.kinds }; DispatchQueue.main.async { families = f; loading = false; done() } }
   }
   static func reload() { families = [] }
 
@@ -150,7 +155,7 @@ enum FontChoice {
     body.widthAnchor.constraint(equalToConstant: w).isActive = true; body.frame.size = body.fittingSize
     Popup.show(body, from: r, in: v, focus: pick)
   }
-  static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(FontList.entries(Fonts.families, now: nil, file: [], then), from: r, in: v, search: true) }
+  static func list(from r: NSRect, in v: NSView, _ then: @escaping (String) -> Void) { MenuList.show(FontList.entries(Fonts.families, now: nil, file: [], then), from: r, in: v, search: true, sieve: FontList.sieve([])) }
   static func add(_ e: Editor, then: @escaping () -> Void) {
     let p = NSOpenPanel(); p.allowedContentTypes = [.font]; p.allowsMultipleSelection = true; p.message = "Choose font files to use in \(appName)"; p.prompt = "Add"
     guard p.ask() == .OK, let root = e.root else { return }

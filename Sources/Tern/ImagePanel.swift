@@ -40,6 +40,11 @@ final class PictureView: Control {
   private unowned let editor: Editor; private let paint: Paint, run: () -> Void
   init(_ e: Editor, _ p: Paint, _ f: @escaping () -> Void) { editor = e; paint = p; run = f; super.init(frame: .zero); toolTip = nil; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Replace image") }
   required init?(coder: NSCoder) { nil }
+  /// A picture dropped on it takes its place.
+  var take: ((Outside) -> Void)? { didSet { registerForDraggedTypes([.fileURL, .png, .tiff]) } }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { guard take != nil, Outside.on(s.draggingPasteboard).count == 1 else { return [] }; hovering = true; return .copy }
+  override func draggingExited(_ s: NSDraggingInfo?) { hovering = false }
+  override func performDragOperation(_ s: NSDraggingInfo) -> Bool { hovering = false; guard let o = Outside.on(s.draggingPasteboard).first else { return false }; take?(o); return true }
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 156) }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
@@ -64,7 +69,7 @@ extension Editor {
   func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> [NSView] {
     func edit(_ c: PictureChange) -> Edit { .look(.picture(list, i, c)) }
     let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in self?.apply(n, edit(.mode(Self.modes[k].0))) }
-    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, gap = NSView(), show = PictureView(self, p) { [weak self] in self?.choosePicture(n, list, i) }
+    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, gap = NSView(), show = PictureView(self, p) { [weak self] in self?.choosePicture(n, list, i) }; show.take = { [weak self] o in guard let self else { return }; work.open = (list, i); fill(picked.contains { $0 === n } ? picked : [n], list, i, from: o) }
     gap.setContentHuggingPriority(.init(1), for: .horizontal); how.widthAnchor.constraint(equalToConstant: 96).isActive = true; let line = NSStackView(views: [how, gap, turn]); line.distribution = .fill; line.spacing = 0; var rows: [NSView] = [line, show]
     if p.scaleMode == 3 { rows.append(Setting("Scale", amount(icon: nil, p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }, wide: 120)) }
     if p.scaleMode == 0, picked.count == 1, !n.insideInstance { let t = label("Drag the dots on the canvas to crop", 11); rows.append(t) }

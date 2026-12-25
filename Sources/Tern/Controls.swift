@@ -63,6 +63,10 @@ final class Button: Control {
   var title: String { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
   var icon: String? { didSet { needsDisplay = true } }
   let style: Style, size: Size; private let run: () -> Void
+  /// What a right click offers.
+  var other: (() -> [MenuEntry])?
+  override func rightMouseDown(with e: NSEvent) { guard isEnabled, let l = other?(), !l.isEmpty else { return super.rightMouseDown(with: e) }; MenuList.show(l, from: bounds, in: self, search: l.count > 12) }
+  override func accessibilityPerformShowMenu() -> Bool { guard isEnabled, let l = other?(), !l.isEmpty else { return super.accessibilityPerformShowMenu() }; MenuList.show(l, from: bounds, in: self, search: l.count > 12); return true }
   /// The active tool, or the on state of a toggle.
   var chosen = false { didSet { needsDisplay = true; if toggles { setAccessibilityValue(chosen ? 1 : 0) } } }
   /// Flips `chosen` on each press, before `run`.
@@ -249,7 +253,7 @@ private final class Input: NSTextField {
   var gained: () -> Void = {}
   override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { gained() }; return ok }
   /// Only the first click lands here, later ones go to the editor. The window may have given it the keyboard already.
-  override func mouseDown(with e: NSEvent) { guard isEnabled else { return super.mouseDown(with: e) }; if currentEditor() == nil { window?.makeFirstResponder(self) }; currentEditor()?.selectAll(nil) }
+  override func mouseDown(with e: NSEvent) { guard isEnabled else { return super.mouseDown(with: e) }; if currentEditor() == nil, e.modifierFlags.contains(.shift), let f = superview as? Field, !f.codes.isEmpty { f.follow(); return }; if currentEditor() == nil { window?.makeFirstResponder(self) }; currentEditor()?.selectAll(nil) }
   override func resetCursorRects() { if let f = superview as? Field, f.pulls { addCursorRect(bounds, cursor: .resizeLeftRight) } else { super.resetCursorRects() } }
   /// Before anything is typed, a right click means the field, not its text.
   override func rightMouseDown(with e: NSEvent) { if currentEditor() == nil, let f = superview as? Field, f.variable != nil { f.rightMouseDown(with: e) } else { super.rightMouseDown(with: e) } }
@@ -305,7 +309,15 @@ final class Field: Control, NSTextFieldDelegate {
   /// The keyboard goes to the text inside, never to the box around it.
   override var acceptsFirstResponder: Bool { false }
   override var focused: Bool { showsFocus || editing }
-  func controlTextDidChange(_ n: Notification) { typed?(input.stringValue) }
+  func controlTextDidChange(_ n: Notification) {
+    // "=" opens the list of variables, and Delete lets go of the one that decides this number.
+    if editing, !codes.isEmpty, input.stringValue == "=" { giveUp { [weak self] in self?.follow() }; return }
+    if editing, let v = variable, v.name != nil, input.stringValue.isEmpty { giveUp { v.drop() }; return }
+    typed?(input.stringValue) }
+  /// Ends typing without a change, once the letter that asked for it is through.
+  private func giveUp(_ then: @escaping () -> Void) { DispatchQueue.main.async { [weak self] in guard let self, editing else { return }; cancelled = true; leave(); then() } }
+  /// The list of variables for this number.
+  fileprivate func follow() { if let v = variable { v.choose(self) } else if let host = (window?.parent ?? window)?.contentView { Toast.show("This file has no number variables", .info, in: host) } }
   private let input = Input(), tag2: NSTextField, unit: NSTextField; private var tail: NSLayoutConstraint!
   private var editing = false { didSet { cover(); needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
   private var original = "", cancelled = false, stepped = false
@@ -360,7 +372,8 @@ final class Field: Control, NSTextFieldDelegate {
     let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more + number, from: bounds, in: self) { [weak self] in self?.open = false } }
   override func mouseDown(with e: NSEvent) {
     guard isEnabled else { return }
-    let p = convert(e.locationInWindow, from: nil); if arrow.contains(p) { if options == nil, let v = variable, v.name != nil { v.drop() } else { show() }; return }
+    let p = convert(e.locationInWindow, from: nil); if e.modifierFlags.contains(.shift), !codes.isEmpty, !editing, !grip.contains(p) { follow(); return }
+    if arrow.contains(p) { if options == nil, let v = variable, v.name != nil { v.drop() } else { show() }; return }
     if named, chip.contains(p) { show(); return }
     if grip.contains(p), editing { window?.makeFirstResponder(nil) }
     let hold = e.modifierFlags.contains(.option); if hold, editing { window?.makeFirstResponder(nil) }
@@ -435,7 +448,7 @@ final class Field: Control, NSTextFieldDelegate {
   }
   private func leave() { let w = window; w?.makeFirstResponder(nil); if let c = Self.returnFocus, c.window === w { w?.makeFirstResponder(c) } }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
-    if s == #selector(cancelOperation(_:)) { begin(); cancelled = true; leave(); return true }
+    if s == #selector(cancelOperation(_:)) { begin(); cancelled = true; let w = window as? SideWindow; leave(); w?.light(); return true }
     if s == #selector(insertNewline(_:)) { begin(); leave(); return true }
     if s == #selector(insertTab(_:)) || s == #selector(insertBacktab(_:)) { window?.leave(input, s == #selector(insertTab(_:)) ? 1 : -1); return true }
     if s == #selector(insertTabIgnoringFieldEditor(_:)) { window?.walk(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }
@@ -464,7 +477,7 @@ final class Dropdown: Control {
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     box(pressed ? UI.fieldDown : .clear, hovering || pressed ? UI.lineHover : UI.line, focus: focused); var x: CGFloat = 8
-    if let n = icon { symbol(n, 12, UI.ink)?.paint(in: NSRect(x: 0, y: 0, width: 24, height: bounds.height)); x = 24 }
+    if let n = follows == nil ? icon : "hexagon.fill" { symbol(n, follows == nil ? 12 : 10, follows == nil ? UI.ink : UI.accent)?.paint(in: NSRect(x: 0, y: 0, width: 24, height: bounds.height)); x = 24 }
     write(shown, UI.font(), isMixed ? UI.dim : UI.ink, in: NSRect(x: x, y: 0, width: bounds.width - x - 24, height: bounds.height))
     symbol("chevron.down", 7, UI.dim)?.paint(in: NSRect(x: bounds.width - 22, y: 0, width: 20, height: bounds.height))
   }
@@ -475,7 +488,12 @@ final class Dropdown: Control {
   private func choose(_ i: Int) { guard i != index || isMixed else { return }; index = i; pick(i) }
   /// Makes the entries when the list opens, instead of the plain ones.
   var custom: (() -> [MenuEntry])?
-  private func show() { guard isEnabled, !items.isEmpty else { return }; pressed = true; let l = custom?() ?? entries; openMenu = MenuList.show(l, from: bounds, in: self, search: l.count > searchAbove) { [weak self] in self?.pressed = false; self?.hovering = false } }
+  /// Filters over a list with a search box.
+  var sieve: (() -> MenuSieve)?
+  /// Entries before all others, such as those for variables, and the variable that decides what is chosen here.
+  var ahead: (() -> [MenuEntry])?
+  var follows: String? { didSet { needsDisplay = true; toolTip = follows.map { (accessibilityLabel() ?? "") + "\nFollows " + $0 } ?? accessibilityLabel() } }
+  private func show() { guard isEnabled, !items.isEmpty else { return }; pressed = true; let l = (ahead?() ?? []) + (custom?() ?? entries); openMenu = MenuList.show(l, from: bounds, in: self, search: l.count > searchAbove, sieve: l.count > searchAbove ? sieve?() : nil) { [weak self] in self?.pressed = false; self?.hovering = false } }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); show() }
   override func keyDown(with e: NSEvent) { if [36, 49, 125, 126].contains(e.keyCode) { show() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { show(); return isEnabled }
@@ -495,7 +513,16 @@ final class Group: NSStackView {
     setAccessibilityRole(.group); setAccessibilityLabel(title)
   }
   required init?(coder: NSCoder) { nil }
-  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 0, y: isFlipped ? 0 : bounds.height - 1, width: bounds.width, height: 1).fill() }
+  override func draw(_ r: NSRect) { UI.line.setFill(); NSRect(x: 0, y: isFlipped ? 0 : bounds.height - 1, width: bounds.width, height: 1).fill(); hand?.draw() }
+  /// Groups with rows that can be highlighted and moved.
+  private lazy var hand: RowHand? = arrangedSubviews.contains { $0 is PanelRow } ? RowHand(self) : nil
+  private var watch: NSTrackingArea?
+  override func updateTrackingAreas() { super.updateTrackingAreas(); if let w = watch { removeTrackingArea(w); watch = nil }; if hand != nil { let w = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self); addTrackingArea(w); watch = w } }
+  override func mouseMoved(with e: NSEvent) { hand?.hover(convert(e.locationInWindow, from: nil)) }
+  override func mouseExited(with e: NSEvent) { hand?.hover(nil) }
+  override func mouseDown(with e: NSEvent) { if hand?.down(convert(e.locationInWindow, from: nil), e.modifierFlags) != true { super.mouseDown(with: e) } }
+  override func mouseDragged(with e: NSEvent) { hand?.drag(convert(e.locationInWindow, from: nil)) }
+  override func mouseUp(with e: NSEvent) { hand?.up() }
   /// Whether something in this row belongs into the column of icons.
   static func ends(_ v: NSView) -> Bool {
     if let b = v as? Button { return b.title.isEmpty }; if v is IconSlot || v is Shelf { return true }; if let c = v as? Captioned { return ends(c.row) }

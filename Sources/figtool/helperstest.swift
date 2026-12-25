@@ -1,4 +1,6 @@
 import Foundation
+import CoreGraphics
+import ImageIO
 import FigCodec
 
 /// figtool folder helperstest [design.fig] : copying a look, selecting what is alike, colours of a selection, renaming, export settings and contrast, each undone, done again, exported and opened again.
@@ -69,6 +71,31 @@ func helpersTest(_ dir: URL, _ design: URL?) throws {
   try did("export settings", s.keep(exports: l, on: [a, copy])); check("read back", s.exports(a) == l && s.exports(copy) == l); check("the same again changes nothing", try s.keep(exports: l, on: [a]).isEmpty)
   try did("one less", s.keep(exports: [l[0], l[2]], on: [a])); check("two left", s.exports(a) == [l[0], l[2]]); try did("none on a copy", s.keep(exports: [], on: [copy])); check("none", s.exports(copy).isEmpty); check("found on the page", s.exportable(on: p, yes)?.map(\.specs.count) == [2])
 
+  // Sizes as they are typed, and names that make folders
+  for (t, z) in [("2", ExportSpec.Size.times(2)), ("2x", .times(2)), (" 1.5X ", .times(1.5)), ("0,5", .times(0.5)), ("512w", .width(512)), ("64H", .height(64))] { check("size \(t)", ExportSpec.Size(t) == z) }
+  for t in ["", "x", "0", "-1", "0x", "abc", "2xx", "w512", "1e3", "inf", "2 2w w"] { check("no size: \(t)", ExportSpec.Size(t) == nil) }
+  check("sizes in words", ExportSpec.Size.times(1).word == "1x" && ExportSpec.Size.times(0.75).word == "0.75x" && ExportSpec.Size.width(512).word == "512w" && ExportSpec.Size.height(20).word == "20h")
+  func way(_ n: String, _ t: String = "") -> String { let p = ExportSpec.path(n, t); return (p.folders + [p.file]).joined(separator: "|") }
+  check("folders from a name", way("button/pill/default", "@2x") == "button|pill|default@2x" && way(" a / b ") == "a|b" && way("a//b/") == "a|b"); check("never out of the folder", way("../../x") == "x" && way("/etc/x") == "etc|x" && way("..") == "Layer" && way("") == "Layer" && way(".git/hooks") == "Layer.git|hooks" && way("a:b\\c", "/x") == "a-b-c-x")
+
+  // Exports: what is around a layer, empty room of a text, its own fill, the whole page
+  do {
+    func made(_ n: Node, _ e: ExportSpec) throws -> Exported { try Painter(s, g.archive).export(n, e) }
+    func dot(_ e: Exported, _ x: Int, _ y: Int) -> [UInt8] { guard let src = CGImageSourceCreateWithData(e.data as CFData, nil), let im = CGImageSourceCreateImageAtIndex(src, 0, nil), let c = CGContext(data: nil, width: im.width, height: im.height, bitsPerComponent: 8, bytesPerRow: im.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+      c.draw(im, in: CGRect(x: 0, y: 0, width: im.width, height: im.height)); let b = c.data!.assumingMemoryBound(to: UInt8.self); return (0..<4).map { b[(y * im.width + x) * 4 + $0] } }
+    var spec = ExportSpec(.png), big = ExportSpec(.png); big.box = true
+    let whole = try made(two, big).size, tight = try made(two, spec).size; check("a text without its empty room: \(tight) in \(whole)", tight.width <= whole.width && tight.height < whole.height && tight.height > 4)
+    spec.format = .svg; big.format = .svg; check("in an SVG too", try made(two, spec).size.height < made(two, big).size.height)
+    check("an SVG and a PDF only come as large as they are", try made(a, ExportSpec(.svg, .times(3))).size == made(a, ExportSpec(.svg)).size && made(a, ExportSpec(.pdf, .width(999))).size == made(a, ExportSpec(.pdf)).size); check("a width", try made(a, ExportSpec(.png, .width(77))).size.width == 77)
+    var ids = ExportSpec(.svg); ids.ids = true; let named = String(decoding: try made(frame, ids).data, as: UTF8.self), bare = String(decoding: try made(frame, ExportSpec(.svg)).data, as: UTF8.self); check("names in the SVG", named.contains("id=\"\(frame.p.name!)\"") && !bare.contains("id=\"\(frame.p.name!)\"")); check("still one whole document", XMLParser(data: Data(named.utf8)).parse())
+    let q = try made(frame, ExportSpec(.png)), before = dot(q, Int(q.size.width) - 2, Int(q.size.height) - 2); let hid = try s.show(fills: false, inExportsOf: [frame]), redo = { check("fill left out", !hid.isEmpty && s.hidesFill(frame)); let k = s.revert(hid, g.archive); check("can be undone", !s.hidesFill(frame)); return k }(); _ = s.revert(redo, g.archive); check("kept in the file", s.hidesFill(frame)); let r = try made(frame, ExportSpec(.png)), after = dot(r, Int(r.size.width) - 2, Int(r.size.height) - 2); check("its own fill is gone \(before) \(after)", before.last == 255 && after.last == 0 && r.size == q.size)
+    check("on the canvas it stays", { let f = frame.pageFrame, im = Painter(s, g.archive).draft(p, CGRect(x: f.maxX - 4, y: f.maxY - 4, width: 2, height: 2), scale: 1)?.image; return im != nil }()); check("and back", try !s.show(fills: true, inExportsOf: [frame]).isEmpty); let again = try made(frame, ExportSpec(.png)); check("shown again", !s.hidesFill(frame) && dot(again, Int(q.size.width) - 2, Int(q.size.height) - 2) == before)
+    var over = ExportSpec(.png); over.alone = false; check("with the others the page is behind it", try dot(made(two, over), 0, 0).last == 255); over.format = .svg; check("others in an SVG", try made(two, over).data.count > made(two, ExportSpec(.svg)).data.count)
+    try did("settings of the page", s.keep(exports: [ExportSpec(.png, .height(200), suffix: "-all")], on: [p])); check("the page keeps them", s.exports(p) == [ExportSpec(.png, .height(200), suffix: "-all")]); let all = p.children.filter { $0.p.visible != false }.map(\.pageFrame).reduce(CGRect.null) { $0.union($1) }, sheet = try made(p, ExportSpec(.png)); check("the whole page \(sheet.size) \(all.size)", sheet.size.width >= all.width - 1 && sheet.size.width < all.width + 60); check("as SVG", XMLParser(data: try made(p, ExportSpec(.svg)).data).parse())
+    var set = ExportSpec(.svg, .times(1)); set.alone = false; set.box = true; set.ids = true; try did("all the switches", s.keep(exports: [set], on: [two])); check("switches are read back", s.exports(two) == [set]); set.alone = true; set.smooth = false; set.format = .jpg; try did("changed", s.keep(exports: [set], on: [two])); check("changed ones too", s.exports(two) == [set])
+    check("a small picture for the panel", { let i = Painter(s, g.archive).preview(p, ExportSpec(.png, .times(4)), in: CGSize(width: 100, height: 100)); return i != nil && max(i!.width, i!.height) <= 101 }())
+  }
+
   // Contrast
   check("black on white", abs(Contrast.between([0, 0, 0], [1, 1, 1]) - 21) < 0.001); check("a known grey", Contrast(Contrast.between([118.0 / 255, 118.0 / 255, 118.0 / 255], [1, 1, 1]), large: false).shown == 4.54)
   _ = try s.change([(two, [.opacity(1), .fill([118 / 255, 118 / 255, 118 / 255]), .effect(.clear)])]); let t1 = Painter(s, g.archive).contrast(two, yes); check("grey text on the white frame: \(t1?.shown ?? 0)", t1?.shown == 4.54 && t1?.large == true && t1?.aaa == true)
@@ -93,5 +120,5 @@ func helpersTest(_ dir: URL, _ design: URL?) throws {
     t = Date(); check("the same fill somewhere", s.alike([own.first ?? part], .fill, on: p, yes) != nil); ms("the same fill on the page", t)
     let r = try s.reopened(); print("  \(r.same) of \(count) records byte for byte the same, \(r.changed) changed, \(r.tidied) tidied"); check("no other record differs", r.wrong.isEmpty && r.same + r.changed + r.tidied == count)
     for x in steps.reversed() { _ = s.revert(x, g.archive) }; let u = try s.reopened(); check("undone, all \(count) are the same", u.same == count && u.wrong.isEmpty); g.stop() }
-  print(ok, "passed,", bad, "failed")
+  print(ok, "passed,", bad, "failed"); if bad > 0 { exit(1) }
 }

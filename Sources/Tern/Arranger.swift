@@ -41,8 +41,10 @@ final class Arranger {
     if a == b { return r }; let kx = a.width > 0 ? b.width / a.width : 1, ky = a.height > 0 ? b.height / a.height : 1
     return CGRect(x: b.minX + (r.minX - a.minX) * kx, y: b.minY + (r.minY - a.minY) * ky, width: r.width * kx, height: r.height * ky) }
 
+  /// With Shift, what matches the selection: a box takes only these.
+  private var twins: [Node] = []
   func down(_ e: NSEvent, _ p: CGPoint, on title: Node? = nil) {
-    job = nil; onClick = nil; begun = false; start = p; before = canvas.selection
+    twins = e.modifierFlags.contains(.shift) ? canvas.twins : []; job = nil; onClick = nil; begun = false; start = p; before = canvas.selection
     // The release of Z goes elsewhere when the list has the keyboard, so the key itself is asked.
     if zooming, !CGEventSource.keyState(.combinedSessionState, key: 6) { zooming = false }
     if zooming { job = .zoom; return }
@@ -58,6 +60,8 @@ final class Arranger {
     if shift, !deep, let home = chosen.last?.parent, home !== canvas.page, var k = canvas.hit(p, deep: true) { while let up = k.parent, up !== home { k = up }; if k.parent === home { n = k } }
     let has = n.map { n in chosen.contains { $0 === n } } ?? false
     if shift {
+      // A matching layer is taken at once, however deep it is.
+      if title == nil, !deep, !has, let t = twins.last(where: { $0.pageFrame.contains(p) }) { pick(chosen + [t]); job = .move; return }
       guard let n else { job = canvas.page.map { .marquee($0, deep: deep) }; return }
       if has { onClick = chosen.filter { $0 !== n } }
       else if plain(n), !deep { onClick = joined(chosen, n); job = .marquee(n, deep: false); return }
@@ -94,7 +98,7 @@ final class Arranger {
     case .marquee(let home, let deep):
       let r = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y)), add = keys.contains(.shift)
       band.path = CGPath(rect: canvas.screen(r), transform: nil)
-      let got = canvas.engine?.peek { inside(home, r, deep, $0) } ?? [], l = add ? before.filter { b in !got.contains { $0 === b || $0.isInside(b) || b.isInside($0) } } + got : got
+      let got = add && !twins.isEmpty ? twins.filter { $0.pageFrame.intersects(r) } : canvas.engine?.peek { inside(home, r, deep, $0) } ?? [], l = add ? before.filter { b in !got.contains { $0 === b || $0.isInside(b) || b.isInside($0) } } + got : got
       if l.count != canvas.selection.count || !zip(l, canvas.selection).allSatisfy({ $0 === $1 }) { canvas.select(l) }
       return
     case .move:

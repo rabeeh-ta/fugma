@@ -174,7 +174,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     home()
   }
   func home() { ready = false; let s = StartView(frame: .zero); s.open = { [weak self] in self?.open($0) }; s.browse = { [weak self] in self?.browse() }; s.create = { [weak self] in self?.newDesign() }; s.main = { [weak self] in self?.openMain($0) }; s.again = { [weak self] in if self?.browser.session == nil { self?.home() } }; browser.show(s) }
-  @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType]; if p.ask() == .OK, let u = p.url { open(u) } }
+  @objc func browse() { let p = NSOpenPanel(); p.allowedContentTypes = [figType, .png, .jpeg]; if p.ask() == .OK, let u = p.url { open(u) } }
 
   var leftWide: NSLayoutConstraint!, rightWide: NSLayoutConstraint!
   /// The panel beside the bar at the far left, the line above the layers, and what narrows them down.
@@ -228,7 +228,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onName = { [weak self] in self?.nameTyping.begin($0) }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in self?.closeFloat() == true }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
+    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if work.rows != nil { highlight(nil); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil) }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
@@ -290,11 +290,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func fitPage() { if let p = canvas.page { canvas.fit(Painter.bounds(p)) } }
   // Getting things out
   func menu(_ n: Node) -> NSMenu {
+    highlight(nil)
     let m = NSMenu(); m.autoenablesItems = false; let own = n.isLoose
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
     if n.p.text != nil { item("Copy text", #selector(copyText)) }
     item("Copy", #selector(copy(_:)), "c", on: own); item("Cut", #selector(cut(_:)), "x", on: own); item("Paste", #selector(paste(_:)), "v", on: canPaste); handMenu(m, own); m.addItem(.separator()); helpers.add(to: m)
-    item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Copy as SVG", #selector(copySVG)); item("Copy as CSS", #selector(copyCSS)); item("Copy link to selection", #selector(copyLink), "l"); item("Export…", #selector(exportLayers), "s", [.command, .shift]); m.addItem(.separator())
+    item("Copy as PNG", #selector(copyPicture), "c", [.command, .shift]); item("Copy as SVG", #selector(copySVG)); item("CSS", #selector(copyCSS)); item("iOS", #selector(copyIOS)); item("Android", #selector(copyAndroid)); item("Copy link to selection", #selector(copyLink), "l"); item("Export…", #selector(exportLayers), "s", [.command, .shift]); m.addItem(.separator())
     item("Bring to front", #selector(toFront), "]", [.command, .option], on: own); item("Send to back", #selector(toBack), "[", [.command, .option], on: own); m.addItem(.separator())
     item("Show/Hide", #selector(toggleShown), "h", [.command, .shift]); item("Lock/Unlock", #selector(toggleLocked), "l", [.command, .shift], on: own); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own); componentMenu(n) { item($0, $1, $2, $3, on: $4) }
     m.addItem(.separator()); item("Group selection", #selector(groupLayers), "g", on: own); item("Frame selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Add auto layout", #selector(autoLayout), on: own); if own, ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") { item("Wrap in new section", #selector(wrapInSection)); item("Mark as ready for dev", #selector(markReady)) }; if own, picked.contains(where: { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }) { item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift]) }; shapeMenu(n) { item($0, $1, $2, $3, on: $4) }
@@ -310,7 +311,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
   @objc func deleteLayer() { deletePicked() }
   @objc func zoomToSelection() { if let f = canvas.selectionFrame { canvas.fit(f) } }
-  @objc func duplicateLayer() { let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
+  @objc func duplicateLayer() { if duplicateRows() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
   private func besideScreens() -> CGPoint {
     guard let p = canvas.page, !picked.isEmpty, picked.allSatisfy({ $0.parent === p && ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains($0.p.type ?? "") }) else { return .zero }
@@ -327,7 +328,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func showCount() { count.stringValue = found.map { $0.count == 1 ? "1 match" : "\($0.count) matches" } ?? "\(canvas.page?.children.count ?? 0)"; if ready { showSizes() } }
   func canAlign(_ n: Node) -> Bool { n.isLoose && n.parent != nil && !["CANVAS", "SECTION"].contains(n.parent!.p.type ?? "") }
 
-  func open(_ u: URL) { if let l = LayerLink(u) { go(link: l) } else if u.isFileURL { browser.open(u) } }
+  func open(_ u: URL) { if let l = LayerLink(u) { go(link: l) } else if u.isFileURL { if Drafts.isPicture(u) { browser.open(picture: u) } else { browser.open(u) } } }
   func load(_ i: Int, _ view: LastView? = nil) {
     guard let e = engine, let s = browser.session, i < e.scene.pages.count else { return }
     s.places.leave(self, s, to: e.scene.pages[i])
@@ -338,7 +339,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
     let known = view == nil && s.places.come(self, s, page.index)     // back on a page: where it was left
     var left = ids.count, placed = view != nil || known
-    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil && !known { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY) }; canvas.arrange() }          // an empty page has nothing to wait for
+    if ids.isEmpty { complete = true; s.complete = true; showStatus(); showCount(); if view == nil && !known { canvas.zoom = 1; canvas.origin = CGPoint(x: -canvas.bounds.midX, y: -canvas.bounds.midY) }; canvas.arrange(); browser.arrive(s) }          // an empty page has nothing to wait for
     // Fit using layer sizes alone, before any layer contents are built.
     e.run(urgent: true) {
       // A damaged layer can lie absurdly far away. It should not decide what is shown first.
@@ -476,7 +477,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     func paint(_ p: Paint) -> NSView {
       let pct = p.opacity < 0.995 ? "  \(num(p.opacity * 100))%" : ""
       if p.type == 0 { let c = NSColor(srgbRed: p.color[0], green: p.color[1], blue: p.color[2], alpha: 1), h = "#" + ColorField.hex(c); return ValueRow(p.visible ? "Solid" : "Hidden", h + pct, tint: c.withAlphaComponent(p.opacity), copy: h) }
-      let names = [1: "Linear gradient", 2: "Radial gradient", 3: "Angular gradient", 4: "Diamond gradient", 5: "Image", 7: "Video", 8: "Pattern"]
+      let names = [1: "Linear gradient", 2: "Radial gradient", 3: "Angular gradient", 4: "Diamond gradient", 5: "Image", 7: "Video", 8: "Pattern", 10: "Shader"]
       let hexes = p.stops.map { "#" + ColorField.hex(NSColor(srgbRed: $0.0[0], green: $0.0[1], blue: $0.0[2], alpha: 1)) }
       return ValueRow(names[p.type] ?? "Other", hexes.isEmpty ? (pct.isEmpty ? "100%" : pct) : hexes.joined(separator: " → ")) }
     showStyles([n]); let words = showText(n); inspector.arrange([n], size: words ? textPanel?.box : nil); if words {} else if let f = n.p.font, n.p.type == "TEXT" { add("Typography", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
@@ -486,7 +487,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       if !canEdit { add(title, ps.reversed().map(paint) + (ps.isEmpty ? [] : more)); return }
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
       let g = Group(title, (styleRow([n], list) ?? ps.enumerated().reversed().map { paintRow(n, list, $0, $1) }) + (ps.isEmpty ? [] : more), accessory: styling(list == .fills ? .fill : .stroke, plus)); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
-    if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], []) }
+    if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], canEdit ? shareOut.fillSwitch([n]) : []) }
     paints("Stroke", .strokes, n.p.strokes ?? [], n.p.strokes?.isEmpty != false ? [] : n.isBox || n.p.type == "LINE" || n.isShape ? strokeGroup([n], plain ? [] : endRows(n)) : [ValueRow("Weight", num(n.p.strokeWeight ?? 1))])
     if !plain { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
@@ -612,8 +613,13 @@ extension Editor: NSMenuItemValidation {
     if !ready || engine == nil { return Self.always.contains(a) }
     return canvas.selected != nil || !Self.onLayers.contains(a)
   }
+  /// Whether a key is one for layers, so that a window in front can keep it away from them.
+  func isForLayers(_ e: NSEvent) -> Bool {
+    func look(_ m: NSMenu) -> Bool { m.items.contains { i in if let s = i.submenu { return look(s) }; guard !i.keyEquivalent.isEmpty, let a = i.action, Self.onLayers.contains(a) || a == #selector(paste(_:)) || a == #selector(selectAll(_:)) else { return false }
+      let c = i.keyEquivalent, up = c != c.lowercased() ? i.keyEquivalentModifierMask.union(.shift) : i.keyEquivalentModifierMask; return c.lowercased() == e.charactersIgnoringModifiers?.lowercased() && up == e.modifierFlags.intersection([.command, .option, .control, .shift]) } }
+    return NSApp.mainMenu.map(look) ?? false }
   private static let always: Set<Selector> = [#selector(newDesign), #selector(browse), #selector(commandPanel), #selector(light), #selector(dark), #selector(system)]
-  private static let onLayers: Set<Selector> = [#selector(copyText), #selector(zoomToSelection), #selector(makeComponents), #selector(swapPaints), #selector(pasteOnTop), #selector(pasteInstead), #selector(copySVG), #selector(copyCSS), #selector(tidyPicked), #selector(toggleLocked), #selector(selectOthers), #selector(copy(_:)), #selector(cut(_:)), #selector(exportLayers), #selector(duplicateLayer), #selector(copyPicture), #selector(groupLayers), #selector(ungroupLayers), #selector(frameLayers), #selector(toFront), #selector(toBack), #selector(bringForward), #selector(sendBackward), #selector(toggleShown), #selector(deleteLayer),
+  private static let onLayers: Set<Selector> = [#selector(copyText), #selector(zoomToSelection), #selector(makeComponents), #selector(swapPaints), #selector(pasteOnTop), #selector(pasteInstead), #selector(copySVG), #selector(copyCSS), #selector(copyIOS), #selector(copyAndroid), #selector(tidyPicked), #selector(toggleLocked), #selector(selectOthers), #selector(copy(_:)), #selector(cut(_:)), #selector(exportLayers), #selector(duplicateLayer), #selector(copyPicture), #selector(groupLayers), #selector(ungroupLayers), #selector(frameLayers), #selector(toFront), #selector(toBack), #selector(bringForward), #selector(sendBackward), #selector(toggleShown), #selector(deleteLayer),
     #selector(alignLeft), #selector(alignMiddleAcross), #selector(alignRight), #selector(alignTop), #selector(alignMiddleDown), #selector(alignBottom), #selector(spaceAcross), #selector(spaceDown), #selector(makeComponent), #selector(combineVariants), #selector(addVariant), #selector(goToMain), #selector(pushToMain), #selector(selectMatching), #selector(replaceEveryUse), #selector(resetCopies), #selector(detachCopies)]
 }
 

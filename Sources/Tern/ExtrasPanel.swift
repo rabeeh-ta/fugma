@@ -147,7 +147,8 @@ extension Extras {
       UI.lineHover.setStroke(); q.stroke() }) {}
     head.toolTip = "Layout guide settings"; head.glows = SideWindow.current?.aside.key == key; head.run = { [weak self] in guard let e = self?.editor, let a = e.asides[key] else { return }; SideWindow.toggle(a, e) }
     editor.offer(Aside(key, "Layout guide", from: head) { [weak self] in self?.gridSettings(n, i, g) ?? [] })
-    return tools(head, [Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: g.shown ? "Hide" : "Show") { [weak self] in var w = g; w.shown.toggle(); self?.change(n, .set(i, w)) }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change(n, .remove(i)) }]) }
+    let row = PanelRow(views: [head, Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: g.shown ? "Hide" : "Show") { [weak self] in var w = g; w.shown.toggle(); self?.change(n, .set(i, w)) }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change(n, .remove(i)) }])
+    head.setContentHuggingPriority(.init(1), for: .horizontal); for b in row.arrangedSubviews.dropFirst() { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; row.distribution = .fill; row.spacing = 4; return row.seat(.guide, i, editor) }
   /// The settings of one guide, for the window beside the panel.
   private func gridSettings(_ n: Node, _ i: Int, _ g: LayoutGrid) -> [NSView] {
     let c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); change(n, .set(i, w)) }
@@ -193,11 +194,11 @@ final class NotesPanel: NSView {
   required init?(coder: NSCoder) { nil }
   override func layout() { super.layout(); let w = bounds.width; title.frame = NSRect(x: 12, y: 14, width: w - 54, height: 17); shut.frame = NSRect(x: w - 34, y: 11, width: 22, height: 22); total.frame = NSRect(x: 12, y: 34, width: w - 24, height: 15); box.frame = NSRect(x: 0, y: 60, width: w, height: max(0, bounds.height - 60)) }
   override func mouseDown(with e: NSEvent) {}
-  func show(_ l: [NotedLayer], _ kinds: [NoteCategory], _ pages: [String]) {
+  func show(_ l: [NotedLayer], _ kinds: [NoteCategory], _ pages: [String], only: String? = nil) {
     lines = []; colours = [:]; for k in kinds { if let i = k.id { colours[i] = k.shade } }; var k: [QuickRow.Kind] = [], n = 0
     for p in Set(l.map(\.page)).sorted() { let here = l.filter { $0.page == p }, all = here.flatMap { y in y.notes.map { (y, $0) } }; n += all.count; lines.append(.head(pages.indices.contains(p) ? pages[p] : "", all.count)); k.append(.header); for (y, v) in all { lines.append(.item(y, v)); k.append(.item) } }
     if picked.map({ $0 >= lines.count }) == true { picked = nil }
-    total.stringValue = n == 0 ? "" : "\(n.formatted()) \(n == 1 ? "note" : "notes") on \(Set(l.map(\.page)).count == 1 ? "one page" : "\(Set(l.map(\.page)).count) pages")"; box.list.empty = "There are no annotations in this file."; box.list.set(k) }
+    total.stringValue = n == 0 ? "" : "\(n.formatted()) \(n == 1 ? "note" : "notes") on \(Set(l.map(\.page)).count == 1 ? "one page" : "\(Set(l.map(\.page)).count) pages")"; if let only { total.stringValue = n == 0 ? only : only + " · " + total.stringValue }; box.list.empty = only.map { "There are no annotations in “\($0)”." } ?? "There are no annotations in this file."; box.list.set(k) }
   /// For tests: how much is listed, no words.
   var report: String { "\(total.stringValue) | rows \(lines.count)" }
   func item(_ n: Int) { let r = lines.indices.filter { if case .item = lines[$0] { return true }; return false }; if r.indices.contains(n) { box.list.act(r[n]) } }

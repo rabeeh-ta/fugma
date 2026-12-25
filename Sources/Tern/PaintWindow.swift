@@ -237,7 +237,7 @@ final class PaintPicker: NSView {
     guard let p = paint, let n = spot.node, let list = spot.paint?.list, let at = spot.paint?.at, let e = editor else { return out }
     func rows(_ l: [NSView]) { out.append(Self.inset(Self.column(l), top: 12, bottom: 4)) }
     switch p.part { case .colour: break; case .gradient: out += gradient(p, n, list, at, e); case .picture: rows(e.pictureSettings(n, list, at, p)); case .pattern: rows(pattern(p, at))
-    case .kept: let t = NSTextField(wrappingLabelWithString: p.type == 7 ? "Fugma shows the first picture of a video, but can't play or change it." : "Fugma keeps this kind of paint as it is, but can't change it."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 208; rows([t]) }
+    case .kept: let t = NSTextField(wrappingLabelWithString: p.type == 7 ? "Fugma shows the first picture of a video, but can't play or change it." : p.type == 10 ? "This is a shader. Fugma keeps it as it is, but can't show or change it." : "Fugma keeps this kind of paint as it is, but can't change it."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 208; rows([t]) }
     return out }
   /// How well the color stands out, over the area.
   private func contrast() -> NSView {

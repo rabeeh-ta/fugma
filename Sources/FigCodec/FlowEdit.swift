@@ -3,13 +3,16 @@ import CoreGraphics
 
 /// How a layer gets its width or height: a set number, from its contents, or from the frame around it.
 public enum Sizing: Equatable { case fixed, hug, fill }
+/// Between: nothing at the edges. Around: half a gap at each edge. Evenly: as much at the edges as between the layers.
+public enum AutoGap: CaseIterable, Sendable { case between, evenly, around
+  public var title: String { switch self { case .between: "Between"; case .evenly: "Evenly"; case .around: "Around" } } }
 /// One change to how a frame arranges its layers, or how a layer sits in such a frame.
 public enum FlowChange {
   /// 0 lets layers be placed by hand again. 1 across, 2 down.
   case direction(Int)
   /// Turns auto layout on, with the direction and distances the layers already have.
   case start
-  case gap(CGFloat), crossGap(CGFloat), wrap(Bool), between(Bool)
+  case gap(CGFloat), crossGap(CGFloat), wrap(Bool), between(Bool), auto(AutoGap)
   /// Whether borders take room, so that the layers start inside them. Whether the first layer lies on top of the next ones.
   case borders(Bool), reversed(Bool)
   /// Whether wrapped lines share out the free room, instead of standing the gap apart.
@@ -39,7 +42,9 @@ extension Node {
     if parent?.lane != nil, p.absolute != true { o.append(.fill) }; return o }
   /// left, top, right, bottom
   public var pads: [CGFloat] { p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0] }
-  public var spreads: Bool { [3, 4].contains(p.flow?.alignMain ?? 0) }
+  public var spreads: Bool { autoGap != nil }
+  /// How a gap that is "Auto" shares out the free room, or nil where the gap is a number.
+  public var autoGap: AutoGap? { switch p.flow?.alignMain { case 3, 4: .between; case 5: .around; case 6: .evenly; default: nil } }
 }
 
 extension Scene {
@@ -55,7 +60,7 @@ extension Scene {
     guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal.instance }; if n.insideInstance, !canTake([n]) { _ = try spot(n) }
     var k: Node? = n.p.type == "INSTANCE" ? n : n.nearest; while let q = k { if abs((q.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Spacing in a scaled instance can't be changed yet") }; k = q.insideInstance ? q.nearest : nil } }
   func mayFlow(_ n: Node, _ c: FlowChange) throws {
-    if n.insideInstance || n.p.type == "INSTANCE" { switch c { case .gap, .pads, .align, .between: return try maySpace(n); default: break } }
+    if n.insideInstance || n.p.type == "INSTANCE" { switch c { case .gap, .pads, .align, .between, .auto: return try maySpace(n); default: break } }
     if n.insideInstance { throw Refusal.instance }
     switch c {
     case .size, .absolute: if let o = obstacle(n) { throw o }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
@@ -87,6 +92,7 @@ extension Scene {
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
     case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
     case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : copy ? try code("StackJustify", "MIN") : nil as Data?
+    case .auto(let g): ch["stackPrimaryAlignItems"] = try code("StackJustify", g == .between ? "SPACE_EVENLY" : g == .around ? "SPACE_AROUND" : "SPACE_EVENLY_CSS")
     case .borders(let on): ch["bordersTakeSpace"] = Data([on ? 1 : 0])
     case .reversed(let on): ch["stackReverseZIndex"] = .some(on ? Data([1]) : nil)
     case .lines(let on): ch["stackCounterAlignContent"] = on ? try code("StackCounterAlignContent", "SPACE_BETWEEN") : nil as Data?
@@ -109,6 +115,7 @@ extension Scene {
     switch c {
     case .gap(let v): n.p.gap = v
     case .between(let on): f.alignMain = on ? 3 : 0
+    case .auto(let g): f.alignMain = g == .between ? 3 : g == .around ? 5 : 6
     case .align(let a, let b): if let a { f.alignMain = a }; if let b { f.alignCross = b }
     case .pads(let v): for (i, x) in v.enumerated() { if let x { f.pads[i] = max(0, x) } }
     default: return }

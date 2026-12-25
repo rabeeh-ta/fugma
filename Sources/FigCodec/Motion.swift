@@ -91,7 +91,7 @@ public final class Mover {
   private func sameLetters(_ a: Props, _ b: Props) -> Bool { let x = a.glyphs ?? [], y = b.glyphs ?? []; return x.count == y.count && zip(x, y).allSatisfy { $0.blob == $1.blob && near($0.position.x, $1.position.x) && near($0.position.y, $1.position.y) && near($0.size, $1.size) && $0.emoji == $1.emoji } && (a.decorations ?? []).count == (b.decorations ?? []).count && (a.styleTable?.count ?? 0) == 0 && (b.styleTable?.count ?? 0) == 0 }
   /// The outline alone, whatever its colour.
   private func sameShape(_ a: Props, _ b: Props) -> Bool {
-    guard a.type == b.type, near(a.size, b.size), same(a.radii, b.radii), near(a.strokeWeight ?? 0, b.strokeWeight ?? 0), a.strokeSide == b.strokeSide, a.strokeCap == b.strokeCap, a.strokeJoin == b.strokeJoin, a.sided == b.sided, same(a.sides, b.sides), same(a.dash, b.dash), same(a.arc, b.arc), a.smoothing == b.smoothing, near(a.geoScale ?? 1, b.geoScale ?? 1) else { return false }
+    guard a.type == b.type, near(a.size, b.size), same(a.radii, b.radii), near(a.strokeWeight ?? 0, b.strokeWeight ?? 0), a.strokeSide == b.strokeSide, a.strokeCap == b.strokeCap, a.strokeJoin == b.strokeJoin, a.miter == b.miter, a.sided == b.sided, same(a.sides, b.sides), same(a.dash, b.dash), same(a.arc, b.arc), a.smoothing == b.smoothing, near(a.geoScale ?? 1, b.geoScale ?? 1) else { return false }
     if a.type == "TEXT" { return sameLetters(a, b) }
     return Painter.boxes.contains(a.type ?? "") && a.type != "ELLIPSE" || same(a.fillGeo, b.fillGeo) && same(a.strokeGeo, b.strokeGeo) }
   /// The layer itself, apart from its place, its fading and what is in it.

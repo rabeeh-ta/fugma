@@ -112,6 +112,8 @@ final class Surface: NSView {
 struct MenuEntry {
   enum Kind { case item, separator, header }
   var kind = Kind.item, title = "", icon: String?, shortcut = "", checked = false, enabled = true, destructive = false, swatch: NSColor?, face: String?, star = false, starred: ((Bool) -> Void)?, help: String?, more: [MenuEntry] = [], run: () -> Void = {}
+  /// Runs on Delete while the list is open: it takes something away from where the list was opened.
+  var erases = false
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
     self.title = title; self.icon = icon; self.shortcut = shortcut; self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
   private init(kind: Kind, _ title: String) { self.kind = kind; self.title = title }
@@ -121,6 +123,9 @@ struct MenuEntry {
   var height: CGFloat { kind == .separator ? 17 : 24 }
 }
 
+/// Filters over a long list: their names, what each lets through (nil is everything, in its groups), and who hears about a choice.
+struct MenuSieve { let names: [String]; var now: Int; let lets: [((String) -> Bool)?], pick: (Int) -> Void }
+
 /// The list inside every menu. Arrows, Home, End, Return, Escape and type to select, or a search box for long lists.
 final class MenuList: NSView, NSTextFieldDelegate {
   let rows = MenuRows(), all: [MenuEntry], input: NSTextField?
@@ -128,8 +133,9 @@ final class MenuList: NSView, NSTextFieldDelegate {
   var isDark: Bool { input == nil }
   private let scroll = PanelScroll()
   override var isFlipped: Bool { true }
-  init(_ entries: [MenuEntry], search: Bool = false, minWidth: CGFloat = 160, maxHeight: CGFloat? = nil) {
-    all = entries; input = search ? NSTextField() : nil; super.init(frame: .zero); let maxHeight = maxHeight ?? (search ? 440 : 720)
+  private var sieve: MenuSieve?
+  init(_ entries: [MenuEntry], search: Bool = false, minWidth: CGFloat = 160, maxHeight: CGFloat? = nil, sieve: MenuSieve? = nil) {
+    self.sieve = search ? sieve : nil; all = entries; input = search ? NSTextField() : nil; super.init(frame: .zero); let maxHeight = maxHeight ?? (search ? 440 : 720)
     if !search { appearance = NSAppearance(named: .darkAqua) }; rows.dark = !search
     rows.entries = entries; rows.hot = entries.firstIndex { $0.checked && $0.usable }
     let w = min(max(minWidth, rows.wanted), 340), h = cut(maxHeight)
@@ -141,10 +147,12 @@ final class MenuList: NSView, NSTextFieldDelegate {
       f.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [.font: UI.font(11), .foregroundColor: UI.dim]); f.setAccessibilityLabel("Search"); f.cell?.setAccessibilityLabel("Search")
       f.frame = NSRect(x: 34, y: 12, width: w - 46, height: 16); f.autoresizingMask = [.width]; addSubview(f)
     }
+    if let s = self.sieve { let d = Dropdown(help: "Filter fonts"); d.items = s.names; d.index = s.now; d.translatesAutoresizingMaskIntoConstraints = true; d.frame = NSRect(x: 8, y: 48, width: w - 16, height: UI.height); d.autoresizingMask = [.width]; addSubview(d)
+      d.pick = { [weak self] k in guard let self else { return }; self.sieve?.now = k; s.pick(k); filter(input?.stringValue ?? "") }; if s.now != 0 { filter("") } }
     showHot()
   }
   required init?(coder: NSCoder) { nil }
-  private var top: CGFloat { input == nil ? 0 : 41 }
+  private var top: CGFloat { input == nil ? 0 : sieve == nil ? 41 : 81 }
   /// The height for so much room. A longer list ends halfway through a row, which shows that it goes on.
   func cut(_ most: CGFloat) -> CGFloat { top + rows.total <= most ? top + rows.total : top + rows.half(most - top) }
   override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); if s.height < top + rows.total { scroll.hasVerticalScroller = true } }
@@ -152,12 +160,12 @@ final class MenuList: NSView, NSTextFieldDelegate {
   override func draw(_ r: NSRect) {
     guard input != nil else { return }
     if let m = UI.symbol("magnifyingglass", 11, UI.dim) { m.paint(in: NSRect(x: 12, y: 8, width: 24, height: 24)) }
-    UI.line.setFill(); NSRect(x: 1, y: 40, width: bounds.width - 2, height: 1).fill()
+    UI.line.setFill(); for y in stride(from: CGFloat(40), to: top, by: 40) { NSRect(x: 1, y: y, width: bounds.width - 2, height: 1).fill() }
   }
   func filter(_ q: String) {
     let t = q.trimmingCharacters(in: .whitespaces)
-    var once = Set<String>(); rows.entries = t.isEmpty ? all : all.filter { $0.kind == .item && $0.title.localizedStandardContains(t) && ($0.face == nil || once.insert($0.title).inserted) }
-    rows.hot = t.isEmpty ? all.firstIndex { $0.checked && $0.usable } : rows.entries.firstIndex { $0.usable }
+    var once = Set<String>(), lets = sieve.flatMap { $0.lets[$0.now] }; rows.entries = t.isEmpty && lets == nil ? all : all.filter { $0.kind == .item && (t.isEmpty || $0.title.localizedStandardContains(t)) && lets?($0.title) != false && ($0.face == nil || once.insert($0.title).inserted) }
+    rows.hot = t.isEmpty ? rows.entries.firstIndex { $0.checked && $0.usable } : rows.entries.firstIndex { $0.usable }
     rows.frame.size.height = max(rows.total, scroll.contentSize.height); rows.scroll(.zero); showHot()
   }
   func controlTextDidChange(_ n: Notification) { filter(input?.stringValue ?? "") }
@@ -176,8 +184,8 @@ final class MenuList: NSView, NSTextFieldDelegate {
     let q = rows.convert(w.convertPoint(fromScreen: p), from: nil), i = scroll.frame.contains(convert(w.convertPoint(fromScreen: p), from: nil)) ? rows.row(at: q) : nil
     rows.hot = i; if release, let i { rows.choose(i) }
   }
-  @discardableResult static func show(_ entries: [MenuEntry], from rect: NSRect, in view: NSView, search: Bool = false, onClose: @escaping () -> Void = {}) -> MenuList? {
-    let m = MenuList(entries, search: search, minWidth: max(160, rect.width)); return Popup.show(m, from: rect, in: view, focus: m.input ?? m.rows, onClose: onClose) == nil ? nil : m }
+  @discardableResult static func show(_ entries: [MenuEntry], from rect: NSRect, in view: NSView, search: Bool = false, sieve: MenuSieve? = nil, onClose: @escaping () -> Void = {}) -> MenuList? {
+    let m = MenuList(entries, search: search, minWidth: max(160, rect.width), sieve: sieve); return Popup.show(m, from: rect, in: view, focus: m.input ?? m.rows, onClose: onClose) == nil ? nil : m }
 }
 
 final class MenuRows: NSView {
@@ -261,6 +269,7 @@ final class MenuRows: NSView {
     case 124 where hot.map { !entries[$0].more.isEmpty } == true: choose(hot)
     case 123 where (window as? Popup)?.isBeside == true: Popup.current?.close()
     case 53, 48: Popup.current?.close()
+    case 51 where entries.contains(where: { $0.erases && $0.usable }), 117 where entries.contains(where: { $0.erases && $0.usable }): choose(entries.firstIndex { $0.erases && $0.usable })
     default:
       guard let t = e.characters, let u = t.unicodeScalars.first, u.value > 32, u.value < 0xF700, !e.modifierFlags.contains(.command) else { super.keyDown(with: e); return }
       typed = Date().timeIntervalSince(typedAt) < 0.8 ? typed + t : t; typedAt = Date()

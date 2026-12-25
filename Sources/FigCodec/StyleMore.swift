@@ -22,6 +22,18 @@ extension Scene {
     let key: String = d < 0 ? Self.between(near ?? "", o.order.isEmpty ? nil : o.order) : Self.between(o.order, near)
     return try step { s in note(st.node, s); try patch(st.node, ["sortPosition": encoded(text: key)]) } }
 
+  /// The same style again right below it, under a free name.
+  public func duplicate(style st: SharedStyle) throws -> (Step, SharedStyle) {
+    guard st.isOwn else { throw Refusal(message: "This style comes from another file and is changed there") }
+    let all = sharedStyles(st.kind).filter(\.isOwn), names = Set(all.map(\.name)); guard let k = all.firstIndex(where: { $0.id == st.id }) else { throw Refusal(message: "That style isn't there any more") }
+    var n = 2; while names.contains("\(st.name) \(n)") { n += 1 }; let name = "\(st.name) \(n)", next = all.indices.contains(k + 1) ? all[k + 1].order : nil, id = fresh(), mark = "\(id >> 32):\(id & 0xffffffff)"; var made = 0
+    let s = try step { s in
+      let home = heads[st.node].parent, key = newOrders(inRecord: home, 1)[0]; var f: [String: Data?] = try own(st.node).mapValues { .some($0) }
+      for k in ["key", "sourceLibraryKey", "publishID", "publishedVersion", "sharedStyleReference", "sharedStyleMasterData"] { f[k] = .some(nil) }
+      f["guid"] = encoded(guid: id); f["parentIndex"] = parentField(home, key); f["name"] = encoded(text: name); f["version"] = encoded(text: mark); f["userFacingVersion"] = encoded(text: mark); f["sortPosition"] = encoded(text: Self.between(st.order, next.flatMap { st.order.utf8.lexicographicallyPrecedes($0.utf8) ? $0 : nil }))
+      made = insert(try rewrite("NodeChange", Data([0]), f.filter { knows("NodeChange", $0.key) && $0.value != nil }), Head(guid: id, parent: home, order: key, type: heads[st.node].type, name: name), s); listRecords([made]) }
+    guard let new = sharedStyles(st.kind).first(where: { $0.node == made }) else { throw Refusal(message: "The style couldn't be copied") }; return (s, new) }
+
   private static let styleLinks = ["styleIdForText", "styleIdForFill", "styleIdForStrokeFill", "styleIdForEffect", "styleIdForGrid"]
   /// Calls `f` with every link to a style in one layer's record: its own, those of its letters, and those a copy sets on layers inside it.
   private func links(_ d: Data, _ f: (String, Data) throws -> Data?) throws -> Data? {

@@ -55,6 +55,8 @@ public struct Formula: Equatable, Sendable {
 
 extension Modes.Value {
   /// The variables it takes its value from, directly.
+  /// Whether a layer that follows this shows: yes or no, or the words "true" and "false". Other words decide nothing.
+  public var shows: Bool? { switch self { case .bool(let b): return b; case .text(let s): switch s.trimmingCharacters(in: .whitespaces).lowercased() { case "true": return true; case "false": return false; default: return nil }; default: return nil } }
   public var leads: [GUID] { switch self { case .link(let g): [g]; case .formula(let f): f.args.flatMap(\.leads); default: [] } }
 }
 

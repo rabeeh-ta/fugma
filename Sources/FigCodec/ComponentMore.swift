@@ -57,19 +57,6 @@ extension Scene {
     guard isVariantSet(n), let g = try? grid(n.index) else { return [] }; let by = Dictionary(grouping: g.variants, by: \.values).filter { $0.value.count > 1 }, l = Set(by.values.flatMap { $0.map(\.index) })
     return n.children.filter { l.contains($0.index) } }
 
-  // MARK: The same layers in every variant
-  /// Layers of the other variants that stand for these: ones with the same key, or else the same name in the same place. The layers themselves come first.
-  public func matching(_ l: [Node]) -> [Node] {
-    var out = l, seen = Set(l.map(ObjectIdentifier.init)); func add(_ n: Node) { if seen.insert(ObjectIdentifier(n)).inserted { out.append(n) } }
-    for n in l where !n.insideInstance { guard let v = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), let set = v.parent, isVariantSet(set) else { continue }
-      var way: [Node] = [], k: Node? = n; while let q = k, q !== v { way.insert(q, at: 0); k = q.parent }
-      for o in set.children where o !== v && o.p.type == "SYMBOL" { var at: Node? = o
-        for (i, w) in way.enumerated() { guard let p = at else { break }; let home = i == 0 ? v : way[i - 1], same = home.children.filter { $0.p.name == w.p.name && $0.p.type == w.p.type }, nth = same.firstIndex { $0 === w } ?? 0
-          let key = try? self.key(w.index), like = p.children.filter { $0.p.name == w.p.name && $0.p.type == w.p.type }
-          at = p.children.first { (try? self.key($0.index)) == key && $0.p.type == w.p.type } ?? (like.indices.contains(nth) ? like[nth] : like.last) }
-        if let at { add(at) } } }
-    return out }
-
   // MARK: Notes
   /// What people are told about a component, and where to read more.
   public func about(_ n: Node) -> (note: String, link: String)? {

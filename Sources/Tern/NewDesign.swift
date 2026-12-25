@@ -14,6 +14,8 @@ enum Drafts {
     let fm = FileManager.default, l = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }.filter { $0.pathExtension == "fig" }.map(\.standardizedFileURL)
     guard !l.isEmpty else { return [] }; let open = SavedWork.designs
     return l.compactMap { u in open[u.path].map { (u, $0) } }.sorted { $0.1 > $1.1 }.map(\.0) }
+  /// Pictures that open as a new design.
+  static func isPicture(_ u: URL) -> Bool { ["png", "jpg", "jpeg"].contains(u.pathExtension.lowercased()) }
   /// Every new design has a folder to itself, which goes with it.
   static func drop(_ u: URL) { guard has(u) else { return }; let dir = u.standardizedFileURL.deletingLastPathComponent(); guard dir.path != folder.path else { return }; try? FileManager.default.removeItem(at: dir) }
 }
@@ -23,6 +25,14 @@ extension Session {
 }
 
 extension Browser {
+  /// A new design named after the picture, with the picture in it.
+  func open(picture u: URL) {
+    do { let d = try Drafts.make(u.deletingPathExtension().lastPathComponent); open(d); session?.arriving = u } catch { NSAlert(error: error).ask() } }
+  /// The new design is ready for its picture. It lies at 0, 0 in its own size.
+  func arrive(_ s: Session) {
+    guard s === session, let u = s.arriving, let home = editor.canvas.page else { return }; s.arriving = nil
+    editor.read([.file(u)]) { [weak self] l in guard let e = self?.editor, let p = l.first else { return }
+      let c = CGPoint(x: p.size.width / 2, y: p.size.height / 2); e.land(in: home, at: c) { g in let r = try g.scene.place([p], at: c, in: home, g.archive); return (r.0, r.1) }; if let f = e.canvas.selectionFrame { e.canvas.fit(f) } } }
   @objc func newDesign() {
     let used = Set(sessions.map(\.title) + Drafts.waiting.map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
     while used.contains(name) { name = "Untitled \(n)"; n += 1 }

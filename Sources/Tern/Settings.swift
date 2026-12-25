@@ -18,6 +18,8 @@ enum Prefs {
   static var controlClicks: Bool { get { on("controlClicks") } set { Share.store.set(newValue, forKey: "controlClicks") } }
   /// A light tap from the trackpad when a connection lands.
   static var taps: Bool { get { on("taps") } set { Share.store.set(newValue, forKey: "taps") } }
+  /// Arrows, signs and curly quotation marks from the letters typed.
+  static var smart: Bool { get { Share.store.bool(forKey: "smartSigns") } set { Share.store.set(newValue, forKey: "smartSigns") } }
   /// ⇧O for outlines and ⇧⌘O for outlining a stroke, as it was before.
   static var oldOutlines: Bool { get { Share.store.bool(forKey: "oldOutlines") } set { Share.store.set(newValue, forKey: "oldOutlines") } }
   /// What outlines show besides what can be seen.
@@ -154,7 +156,7 @@ extension Editor {
     return [flip("Snap to geometry", Prefs.snapsPoints) { Prefs.snapsPoints.toggle() }, flip("Snap to objects", Prefs.snapsLayers) { Prefs.snapsLayers.toggle() }, flip("Snap to pixel grid", Prefs.whole, "⇧⌘'") { [weak self] in self?.flipWhole() }, .separator,
       flip("Highlight layers on hover", Prefs.highlights) { [weak self] in Prefs.highlights.toggle(); self?.canvas.hover(nil) }, flip("Ctrl+click opens right click menus", Prefs.controlClicks) { Prefs.controlClicks.toggle() },
       flip("Use scroll wheel zoom", Prefs.wheelZooms) { Prefs.wheelZooms.toggle() }, flip("Right-click and drag to pan", Prefs.rightPans) { Prefs.rightPans.toggle() }, flip("Trackpad haptic feedback", Prefs.taps) { Prefs.taps.toggle() },
-      flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
+      flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
   /// The small words over the fields and under the buttons at the left.
   @objc func flipLabels() { Prefs.labels.toggle(); func go(_ v: NSView) { if let c = v as? Captioned { c.showWords() } else { (v as? Rail)?.needsLayout = true; (v as? RailItem)?.needsDisplay = true }; v.subviews.forEach(go) }; if let r = window.contentView { go(r) } }
   @objc func fitFrames() { act { g in (try g.scene.fit(g.scene.tops(picked)), nil) } }

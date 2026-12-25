@@ -42,6 +42,11 @@ extension TextModel {
       let n = p.first || at[p.level] == nil ? 1 + p.start : at[p.level]! + 1; at[p.level] = n
       return Self.count(n, p.level) + "." }
   }
+  /// The numbers and dots in front of the paragraphs, for tests.
+  public var marks: [String] { markers() }
+  /// What typing these letters and a space begins: 1 a numbered list, 2 one with dots.
+  public static func listStart(_ s: String) -> (kind: Int, from: Int)? {
+    if s == "-" || s == "*" { return (2, 1) }; guard let e = s.last, e == "." || e == ")", s.count < 7, s.dropLast().allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(s.dropLast()) else { return nil }; return (1, n) }
   /// 1, 2, 3, then a, b, c, then i, ii, iii.
   static func count(_ n: Int, _ level: Int) -> String {
     guard n > 0 else { return String(n) }
@@ -74,10 +79,12 @@ extension Scene {
   }
 
   // MARK: Changes that leave a shared style in place
+  public func adornment(_ m: inout TextModel, _ r: Range<Int>?, _ c: TextChange) throws -> Bool { try adorn(&m, r, c) }
   /// Lists, lines under or through letters, links and cutting off. nil when the change is not one of those.
   func adorn(_ m: inout TextModel, _ r: Range<Int>?, _ c: TextChange) throws -> Bool {
     switch c {
     case .list(let k): for i in m.paragraphs(r) { m.paras[i].kind = k; m.paras[i].level = k == 0 ? 0 : max(1, m.paras[i].level); m.paras[i].start = 0; m.paras[i].raw = nil }; m.number()
+    case .listFrom(let n): for i in m.paragraphs(r).prefix(1) where m.paras[i].kind == 1 { m.paras[i].start = n - 1; m.paras[i].raw = nil }; m.number()
     case .indent(let by):
       for i in m.paragraphs(r) where m.paras[i].kind != 0 { let l = m.paras[i].level + by; if l < 1 { m.paras[i].kind = 0 }; m.paras[i].level = min(max(l, 0), 5); m.paras[i].raw = nil }; m.number()
     case .link(let to):

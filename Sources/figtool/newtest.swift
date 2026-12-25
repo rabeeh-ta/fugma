@@ -43,7 +43,7 @@ func newTest(_ dir: URL) throws {
   // Someone else replaced the file: that is not ours to build on.
   try Blank.write(to: u); check("a foreign version is noticed", SavedWork.find(u, try Archive(u)).allSatisfy { !$0.follows && !$0.fits }); clear()
   let s2 = try g.scene.recorded { _ = try g.scene.remove(frame) }; check("removed", try !names(g).contains("Phone")); _ = g.scene.revert(s2, g.archive); check("removal undone", try names(g) == after); _ = s1
-  g.stop(); try? fm.removeItem(at: u); try? fm.removeItem(at: v); print(ok, "passed,", bad, "failed")
+  g.stop(); try? fm.removeItem(at: u); try? fm.removeItem(at: v); print(ok, "passed,", bad, "failed"); if bad > 0 { exit(1) }
 }
 /// figtool out.fig newsample : a small design made from nothing, to try in other programs
 func newSample(_ u: URL) throws {

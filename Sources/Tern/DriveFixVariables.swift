@@ -34,9 +34,10 @@ extension Driver {
     case "vmenu": menu(l.menu(k, Int(w[2])!))
     case "vmodemenu": menu(l.modeMenu(k))
     case "vsetmenu": menu(l.setMenu(k))
-    case "vkey": let f: NSEvent.ModifierFlags = w.contains("alt") ? .option : w.contains("cmd") ? .command : w.contains("shift") ? .shift : []; let c = ["2": "d", "3": "f", "46": "m"][w[1]] ?? ""
+    case "vkey": let f: NSEvent.ModifierFlags = w.contains("alt") ? .option : w.contains("cmd") ? .command : w.contains("shift") ? .shift : []; let c = ["2": "d", "3": "f", "46": "m", "0": "a", "8": "c", "7": "x", "9": "v", "5": "g"][w[1]] ?? ""
       if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: UInt16(k)) { log += "   key taken \(l.takes(e))\n" }
     case "vtable":
+      log += "   chosen: \(l.table.several.count), group \(l.folder.isEmpty ? "none" : l.folder), typing \(l.window?.firstResponder is NSText)\n   rows: \(l.table.rows.map { ($0.head ? "# " : "") + $0.title }.joined(separator: " | "))\n"
       let sets = l.groups.map { "\($0.name) (\($0.items.count))" }.joined(separator: ", "); log += "   \(l.state)\n   sets: \(sets); modes: \(l.head.titles.joined(separator: ", "))\n"
       for r in l.table.rows.prefix(k == 0 ? 14 : k) {
         guard let v = r.item else { log += "     # \(r.title)\n"; continue }; let cells = v.values.indices.map { c -> String in let x = l.table.cell(r, c); return (x.link ? "@" : "") + x.text }

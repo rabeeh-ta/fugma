@@ -18,7 +18,11 @@ extension Scene {
     // Some versions of the format write this pair without field numbers.
     let limit = c.kind == .structure ? c.fields.reduce(into: Data()) { $0.append(parts[$1.name] ?? Data([0])) } : try rewrite(c.name, Data([0]), parts.mapValues { .some($0) })
     var ch: [String: Data?] = ["suffix": plain(e.suffix), "imageType": try choice(try type(def, "imageType").name, [e.format == .jpg ? "JPEG" : e.format.rawValue]), "constraint": limit]
-    if old == nil { ch["contentsOnly"] = Data([e.alone ? 1 : 0]); ch["useAbsoluteBounds"] = Data([e.box ? 1 : 0]) }
+    let was = try old.flatMap { try export($0, def) }; if was?.alone != e.alone { ch["contentsOnly"] = Data([e.alone ? 1 : 0]) }; if was?.box != e.box { ch["useAbsoluteBounds"] = Data([e.box ? 1 : 0]) }
+    if was == nil { ch["colorProfile"] = try? choice(try type(def, "colorProfile").name, ["DOCUMENT"]) }
+    if e.format == .svg, was?.format != .svg { ch["svgOutlineText"] = Data([1]); ch["svgForceStrokeMasks"] = Data([0]); ch["svgIDMode"] = try? choice(try type(def, "svgIDMode").name, [e.ids ? "ALWAYS" : "IF_NEEDED"]) }
+    if was == nil || was?.smooth != e.smooth { ch["useBicubicSampler"] = e.smooth.map { Data([$0 ? 1 : 0]) } }
+    if was?.ids ?? false != e.ids { ch["svgIDMode"] = try choice(try type(def, "svgIDMode").name, [e.ids ? "ALWAYS" : "IF_NEEDED"]) }
     return try rewrite(def, old ?? Data([0]), ch.filter { (try? fieldID(def, $0.key)) != nil })
   }
   /// Keeps export settings with layers, as other programs that read the file expect them. Settings that didn't change keep their bytes, and kinds Fugma can't make stay.
@@ -26,7 +30,6 @@ extension Scene {
     try step { s in
       let def = try type("NodeChange", "exportSettings").name
       for n in nodes {
-        guard n.p.type != "CANVAS" else { throw Refusal(message: "Choose a layer to export") }
         let raw = try items(def, (n.insideInstance ? merged(n) : own(n.index))["exportSettings"]); var known: [(ExportSpec, Data)] = [], other: [Data] = []
         for d in raw { if let e = try export(d, def) { known.append((e, d)) } else { other.append(d) } }
         let was = known.map(\.0); if was == l { continue }
@@ -39,6 +42,12 @@ extension Scene {
   }
   private func export(_ d: Data, _ def: String) throws -> ExportSpec? { 
     guard let i = doc.schema.index[def] else { return nil }; return try read(d) { r in try self.value(Field(name: def, type: i, isArray: false, id: 0), &r) as? [String: Any] }.flatMap { ExportSpec(raw: $0) } }
+  /// Whether the layer's own fill stays out of files made from it.
+  public func hidesFill(_ n: Node) -> Bool { (try? shown(n, ["exportBackgroundDisabled"]))?["exportBackgroundDisabled"] as? Bool == true }
+  public var canHideFill: Bool { knows("NodeChange", "exportBackgroundDisabled") }
+  /// Shows the fills of frames in files made from them, or not. On the canvas nothing changes.
+  public func show(fills on: Bool, inExportsOf l: [Node]) throws -> Step {
+    try step { s in for n in l where hidesFill(n) == on { note(n, s); try put(n, ["exportBackgroundDisabled": on && !n.insideInstance && n.p.type != "INSTANCE" ? nil : Data([on ? 0 : 1])]) } } }
   /// Every layer on a page that has export settings of its own, in the order they lie. Call through `Engine.shared`. nil if `pause` ended it.
   public func exportable(on page: Node, _ pause: @escaping () -> Bool) -> [(node: Node, specs: [ExportSpec])]? {
     var out: [(Node, [ExportSpec])] = [], ended = false

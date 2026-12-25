@@ -54,7 +54,9 @@ final class SideWindow: NSPanel {
     watch = [c.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] _ in self?.fit() },
       // The start page, the player and other files take the place of the design, and this goes with it.
       c.addObserver(forName: NSWindow.didUpdateNotification, object: w, queue: .main) { [weak self] _ in guard let self, isStale else { return }; DispatchQueue.main.async { [weak self] in self?.close() } }]
-    NSAccessibility.post(element: self, notification: .created); handles() }
+    NSAccessibility.post(element: self, notification: .created); handles(); light() }
+  /// The row it belongs to takes the keys for copying, duplicating and deleting.
+  func light() { editor?.highlight(aside.key) }
   /// The button or row it was opened from shows it.
   private func mark(_ v: NSView?, _ on: Bool) { (v as? Button)?.chosen = on; (v as? SampleRow)?.glows = on; (v as? LinkRow)?.glows = on }
   /// Some effects have handles on the canvas while their settings are open.
@@ -73,8 +75,8 @@ final class SideWindow: NSPanel {
     guard SideWindow.current === self else { super.close(); return }
     makeFirstResponder(nil); SideWindow.current = nil; watch.forEach(NotificationCenter.default.removeObserver); watch = []; if PaintWindow.current?.host === self { PaintWindow.current?.close() }
     mark(aside.from, false); let h = host, key = isKeyWindow; h?.removeChildWindow(self); super.close(); if key, NSApp.isActive { h?.makeKey() }; handles(); aside.closed() }
-  override func cancelOperation(_ s: Any?) { close() }
-  override func keyDown(with e: NSEvent) { if e.keyCode == 53 { close() } else { super.keyDown(with: e) } }
+  override func cancelOperation(_ s: Any?) { close(); light() }
+  override func keyDown(with e: NSEvent) { if e.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: e) } }
   func hold(_ p: NSPoint?) { drag = p }
   func pull(_ p: NSPoint) { guard let d = drag else { return }; place(NSPoint(x: frame.minX + p.x - d.x, y: frame.maxY + p.y - d.y), frame.size); home = NSPoint(x: frame.minX, y: frame.maxY) }
 }

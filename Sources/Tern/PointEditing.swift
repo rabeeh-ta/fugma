@@ -255,9 +255,14 @@ final class PointEditor: NSView {
     guard let g = editor.engine else { return }; let keep = put; put = nil; busy = true; defer { busy = false; ready = nil; load(); tell() }
     if let p = keep, let n = node { g.sync { g.scene.restore(n, p) } }
     let old = node, home = home; var made: Node?
+    var look = Self.last[tool == .pencil]?.look ?? PenLook(tool == .pencil ? 3 : 1), ink: [CGFloat] = [0, 0, 0, 1]; if tool == .pencil { ink = g.sync { g.scene.ink(on: home) } }; if look.color == nil { look.color = ink }
     editor.act { _ in if let n = old { let r = try g.scene.setPoints(n, m); made = r.1; return (r.0, [r.1]) }
-      return try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(m, in: home) }; made = n; return (s, [n]) } }
-    if let made { node = made } }
+      return try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(m, in: home, pen: look) }; made = n; return (s, [n]) } }
+    if let made { if old == nil { Self.last[tool == .pencil] = Last(node: made, start: ink) }; node = made } }
+  /// The last line of the pencil, and that of the pen. Its stroke, with whatever was changed since, is how the next one starts.
+  private struct Last { weak var node: Node?; let start: [CGFloat]; private var kept = PenLook(1); init(node n: Node, start: [CGFloat]) { node = n; self.start = start; kept = PenLook(of: n, start: start) }
+    var look: PenLook { node.map { PenLook(of: $0, start: start) } ?? kept } }
+  private static var last: [Bool: Last] = [:]
   private func deleteAll() { guard let n = node, let g = editor.engine else { return }; unpaint(); busy = true; node = nil; editor.act { _ in (try g.scene.delete([n]), []) }; busy = false; if tool == .move { editor.leavePoints() } else { load() } }
   /// Puts back what a drag that goes nowhere had changed.
   func cancel() { late = nil; if grab != nil || put != nil { grab = nil; shape = base; live = nil; still.path = nil; band.path = nil; guides = []; unpaint(); show() } }

@@ -56,6 +56,7 @@ extension Editor {
       let on = d?.first ?? 0, off = (d?.count ?? 0) > 1 ? d![1] : on
       let a = amount(icon: nil, d == nil ? nil : on, 0...1000, "Length of a dash. 0 is a solid line") { .look(.dash($0 > 0 ? [$0, off > 0 ? off : $0] : [])) }
       let b = amount(icon: nil, d == nil ? nil : off, 0...1000, "Gap between dashes") { .look(.dash($0 > 0 ? [on > 0 ? on : $0, $0] : [])) }; out += [Setting("Dash", a, wide: 128), Setting("Gap", b, wide: 128)] }
+    let cap = Dropdown(help: "Dash cap"); cap.items = ["None", "Round", "Square"]; if let c = same(l, { $0.p.dashCap }) { cap.index = c } else { cap.isMixed = true }; cap.pick = { [weak self] v in self?.change { _ in [.shape(.dashCap(v))] } }; out.append(Setting("Dash cap", cap, wide: 128))
     return out
   }
 }

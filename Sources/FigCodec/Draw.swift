@@ -6,6 +6,8 @@ public final class Painter {
   let scene: Scene, archive: Archive
   let stores: Stores; var images: NSCache<NSString, CGImage> { stores.images }      // safe to use from any thread
   var job = Job(); let desk = Desk(); var plain: Plain?
+  /// While a file is made: the layer that leaves out its own fills, and how pictures are taken.
+  var bare: Node?, taking: Taking?
   /// How strong the canvas paints by itself just now, and the colours used, see Tint.
   var veil: CGFloat = 1, dots: [UInt32: CGImage] = [:]
   public var skipped: [String: Int] = [:], drawn = 0
@@ -82,8 +84,13 @@ public final class Painter {
     var l: [Node] = [], up = n.parent; while let k = up { l.append(k); up = k.parent }; return l
   }
 
+  /// How a file takes its pictures: smoothed, or pixel by pixel.
+  enum Taking { case smooth, hard }
+  /// A layer's paints. The one a file is made from can leave out its own.
+  func paints(_ n: Node) -> [Paint] { n === bare ? [] : n.p.fills ?? [] }
+
   func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
-    var side = pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048
+    var side = taking == .hard ? 16384 : taking != nil && pixels > 2048 ? pixels <= 4096 ? 4096 : pixels <= 8192 ? 8192 : 16384 : pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048
     if side > 128, let own = stores.side(name), own > 0, own < side { side = Self.sides.first { $0 >= own } ?? side }     // see `decoded`
     let r = ImageRequest(name: name, side: side, adjust: adjust)
     if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
@@ -145,7 +152,7 @@ public final class Painter {
   func fill(_ c: CGContext, _ shape: CGPath, _ evenOdd: Bool, _ paints: [Paint], _ size: CGSize) {
     if measuring { let t = DispatchTime.now().uptimeNanoseconds; defer { if DispatchTime.now().uptimeNanoseconds - t > 1_000_000 { var n = 0; shape.applyWithBlock { _ in n += 1 }; costs["outline of \(n) parts, \(shape.boundingBox.applying(c.ctm).integral.size)", default: 0] += Double(DispatchTime.now().uptimeNanoseconds - t) / 1e9 } }
       timed("fill \(paints.first?.type ?? -1)") { measuring = false; fill(c, shape, evenOdd, paints, size); measuring = true }; return }
-    if job.hurry, !job.missing.isEmpty, !paints.contains(where: { $0.type == 5 }) { return }   // this picture will be drawn again
+    if job.hurry, !job.missing.isEmpty, !paints.contains(where: \.pictured) { return }   // this picture will be drawn again
     for p in paints where p.visible && p.opacity > 0 {
       c.saveGState(); defer { c.restoreGState() }
       if let b = Self.blends[p.blend] { c.setBlendMode(b) }
@@ -161,10 +168,10 @@ public final class Painter {
         if p.type == 1 { c.drawLinearGradient(g, start: CGPoint(x: 0, y: 0.5), end: CGPoint(x: 1, y: 0.5), options: o) }
         else if p.type == 3 { turning(g, c) } else if p.type == 4 { diamond(g, c) }
         else { c.drawRadialGradient(g, startCenter: m, startRadius: 0, endCenter: m, endRadius: 0.5, options: o) }
-      case 5:
+      case 5, 7:     // of a video, its still picture
         guard let id = p.image else { continue }
         guard let im = image(id, imagePixels(p, size, c), p.adjust) else { continue }
-        c.setAlpha(p.opacity); c.interpolationQuality = .medium
+        c.setAlpha(p.opacity); c.interpolationQuality = taking == .hard ? .none : taking == .smooth ? .high : .medium
         let iw = CGFloat(im.width), ih = CGFloat(im.height)
         var r = CGRect(x: 0, y: 0, width: w, height: h)
         if p.scaleMode == 0, abs(p.transform.a * p.transform.d - p.transform.b * p.transform.c) > 1e-9 {
@@ -228,8 +235,8 @@ public final class Painter {
   /// The outlines a layer fills. A box without one is filled as a box.
   func fills(_ n: Node, _ c: CGContext) {
     let size = n.p.size ?? .zero
-    if let list = fillGeometry(n) { for g in list { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, n.p.fills ?? [], size) } } }
-    else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, n.p.fills ?? [], size) }
+    if let list = fillGeometry(n) { for g in list { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, paints(n), size) } } }
+    else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, paints(n), size) }
   }
   /// Everything inside a layer, from the back: shadows, what shows through it, fills, contents, border.
   func layers(_ n: Node, _ c: CGContext, _ scale: CGFloat, _ fx: [Effect]) {
@@ -277,7 +284,7 @@ public final class Painter {
   }
   func text(_ n: Node, _ c: CGContext, _ size: CGSize) {
     if measuring { timed("text") { measuring = false; text(n, c, size); measuring = true }; return }
-    if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: { $0.type == 5 }), n.p.styleTable == nil { return }
+    if job.hurry, !job.missing.isEmpty, !(n.p.fills ?? []).contains(where: \.pictured), n.p.styleTable == nil { return }
     // Below about 3 device pixels letters are unreadable: draw one soft bar per line instead.
     let m = c.ctm, k = sqrt(abs(m.a * m.d - m.b * m.c))
     if let gs = n.p.glyphs, let big = gs.map(\.size).max(), big * k < 3 {
@@ -341,7 +348,7 @@ public final class Painter {
     // A pause can let another picture be drawn in the middle of this one.
     let outer = job; job = j; defer { job = outer }
     let era = stores.era; if desk.era != era { desk.era = era; desk.strokes = [:]; desk.paths = [:] }     // only filled by painters that draw copies
-    let ground = color(page.ground); job.root = page; job.ground = ground
+    let ground = page === bare ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0) : color(page.ground); job.root = page; job.ground = ground
     c.saveGState(); defer { c.restoreGState() }
     c.setFillColor(ground); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -region.minX, y: -region.minY)

@@ -7,6 +7,7 @@ extension Driver {
     func rest(_ n: Int) -> String { w.dropFirst(n).joined(separator: " ") }
     let panel = Popup.current?.contentView?.subviews.first as? CommandPanel, r = editor.replacing
     switch w[0] {
+    case "command": let t = String(line.dropFirst(8)); if let c = editor.allCommands(focus: editor.window.firstResponder).first(where: { $0.title == t }), c.on { switch c.kind { case .run(let f): f(); log += "ran \(t)\n"; case .menu(let i, let to): NSApp.sendAction(i.action!, to: to, from: i); log += "ran \(t)\n"; default: log += "NO COMMAND \(t)\n" } } else { log += "NO COMMAND \(t)\n" }
     case "commands":   // opens the panel and says how long until it is drawn
       let t0 = CACurrentMediaTime(), n = editor.allCommands(focus: editor.canvas).count; log += String(format: "   %d actions read in %.1f ms\n", n, (CACurrentMediaTime() - t0) * 1000)
       let t = CACurrentMediaTime(); editor.commandPanel(); let made = CACurrentMediaTime(); Popup.current?.displayIfNeeded(); CATransaction.flush(); log += String(format: "   panel: made in %.1f ms, drawn after %.1f ms\n", (made - t) * 1000, (CACurrentMediaTime() - t) * 1000)

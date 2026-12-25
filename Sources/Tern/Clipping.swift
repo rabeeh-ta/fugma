@@ -8,9 +8,12 @@ extension Editor {
     // A large screen can take a while to describe, so it is done beside the window.
     DispatchQueue.global(qos: .userInitiated).async { let d = g.sync { try? g.painter.export(n, ExportSpec(.svg, .times(1))) }
       DispatchQueue.main.async { guard let d, let t = String(data: d.data, encoding: .utf8) else { NSSound.beep(); return }; Share.copy(t); if let r { Toast.show("Copied as SVG", .done, in: r) } } } }
-  @objc func copyCSS() {
-    guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let t = g.sync { picked.compactMap { try? g.scene.specs($0).code(.css) } }.joined(separator: "\n\n")
-    if t.isEmpty { NSSound.beep() } else { Share.copy(t); if let r = root { Toast.show("Copied as CSS", .done, in: r) } } }
+  @objc func copyCSS() { copy(code: .css, "CSS") }
+  @objc func copyIOS() { copy(code: .swiftUI, "iOS code") }
+  @objc func copyAndroid() { copy(code: .compose, "Android code") }
+  private func copy(code: Specs.Code, _ name: String) {
+    guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let t = g.sync { picked.compactMap { try? g.scene.specs($0).code(code) } }.joined(separator: "\n\n")
+    if t.isEmpty { NSSound.beep() } else { Share.copy(t); if let r = root { Toast.show("Copied as \(name)", .done, in: r) } } }
   var hasWords: Bool { Share.board.availableType(from: [.string]) != nil }
   /// Words from elsewhere become a text layer, and SVG code becomes shapes. False when there is nothing to use.
   func pasteWords(svg only: Bool = false, at spot: CGPoint? = nil) -> Bool {
@@ -57,8 +60,9 @@ private final class ZoomSheet: NSView {
     f.commit = { t in if let v = Double(t) { zoom(CGFloat(v) / 100) }; Popup.current?.close() }; put(f, 28)
     let rows: [(String, String, () -> Void)] = [("Zoom in", "+", { [weak e] in e?.zoomIn() }), ("Zoom out", "−", { [weak e] in e?.zoomOut() }), ("Zoom to fit", "⇧1", { [weak e] in e?.fitPage() }), ("Zoom to selection", "⇧2", { [weak e] in e?.zoomToSelection() }), ("50%", "", { zoom(0.5) }), ("100%", "⇧0", { zoom(1) }), ("200%", "", { zoom(2) })]
     let list = MenuRows(), view: [(String, String, Bool, () -> Void)] = [("Pixel grid", "⇧'", Prefs.pixelGrid, { [weak e] in e?.helpers.flipPixels() }), ("Snap to pixel grid", "⇧⌘'", Prefs.whole, { [weak e] in e?.flipWhole() }), ("Layout guides", "⇧G", e.extras.grids, { [weak e] in e?.extras.flipGrids() }), ("Rulers", "⇧R", e.extras.rulers, { [weak e] in e?.extras.flipRulers() }), ("Annotations", "⌃N", e.extras.notes, { [weak e] in e?.extras.flipNotes() })]
+    var notes = MenuEntry("Annotations by category"); if e.handover.inspecting { notes.more = e.extras.sieveMenu().map { m in var m = m; let f = m.run; m.run = { Popup.current?.close(); f() }; return m } }
     var wires = MenuEntry("Outlines"); wires.more = [("Show outlines", Helpers.outlineKeys, e.canvas.wires, { [weak e] in e?.helpers.outlines() }), ("Include hidden layers", "", Prefs.wiresHidden, { [weak e] in e?.helpers.flipWiresHidden() }), ("Include object bounds", "", Prefs.wiresBoxes, { [weak e] in e?.helpers.flipWiresBoxes() })].map { (t: String, k: String, on: Bool, run: @escaping () -> Void) in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } }
-    list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } } + [.separator] + view.map { t, k, on, run in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } } + [wires] + [.separator, MenuEntry("Hide panels", shortcut: "⌘\\") { [weak e] in Popup.current?.close(); e?.browser.togglePanels() }]; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
+    list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } } + [.separator] + view.map { t, k, on, run in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } } + [wires] + (e.handover.inspecting ? [notes] : []) + [.separator, MenuEntry("Hide panels", shortcut: "⌘\\") { [weak e] in Popup.current?.close(); e?.browser.togglePanels() }]; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
   required init?(coder: NSCoder) { nil }
 }
 
@@ -75,7 +79,7 @@ extension Editor {
   func handMenus(_ bar: NSMenu) {
     func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }
     func item(_ m: NSMenu?, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; m?.addItem(i) }
-    let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste over selection", #selector(pasteOnTop), "v", [.command, .shift]); item(e, "Paste to replace", #selector(pasteInstead), "r", [.command, .shift]); item(e, "Copy as SVG", #selector(copySVG)); item(e, "Copy as CSS", #selector(copyCSS)); item(e, "Copy link to selection", #selector(copyLink), "l"); item(e, "Swap fill and stroke", #selector(swapPaints)); item(e, "Select inverse", #selector(selectOthers), "a", [.command, .shift])
+    let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste over selection", #selector(pasteOnTop), "v", [.command, .shift]); item(e, "Paste to replace", #selector(pasteInstead), "r", [.command, .shift]); item(e, "Copy as SVG", #selector(copySVG)); item(e, "CSS", #selector(copyCSS)); item(e, "iOS", #selector(copyIOS)); item(e, "Android", #selector(copyAndroid)); item(e, "Copy link to selection", #selector(copyLink), "l"); item(e, "Swap fill and stroke", #selector(swapPaints)); item(e, "Select inverse", #selector(selectOthers), "a", [.command, .shift])
     item(r, "Tidy up", #selector(tidyPicked)); item(r, "Lock/Unlock selection", #selector(toggleLocked), "l", [.command, .shift]); item(menu("View"), "Snap to pixel grid", #selector(flipWhole), "'", [.command, .shift]); item(menu("View"), "Collapse layers", #selector(foldAll))
     let go = menu("Go"); go?.addItem(.separator()); item(go, "Back to the Last View", #selector(viewBack), "\u{F702}", [.command, .control]); item(go, "Forward Again", #selector(viewForward), "\u{F703}", [.command, .control]) }
 }

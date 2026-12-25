@@ -11,7 +11,7 @@ extension Editor {
     let own = t.isOwn, slot: StyleSlot = t.kind == .text ? .text : t.kind == .effect ? .effect : .fill, fit = !picked.isEmpty && engine.map { g in picked.allSatisfy { g.scene.slots($0).contains(slot) } } == true
     func read() { StyleDesk.of(self)?.read {}; browser.refreshLibrary() }
     return [MenuEntry("Use on Selected Layers", enabled: fit) { [weak self] in guard let self else { return }; let l = picked; styled { g in (try g.scene.wear(l, slot, t), nil) } }, .separator,
-      MenuEntry("Edit Style", enabled: own) { [weak self] in self?.edit(style: t, slot) },
+      MenuEntry("Edit Style", enabled: own) { [weak self] in self?.edit(style: t, slot) }, MenuEntry("Duplicate Style", enabled: own) { [weak self] in self?.styled { g in (try g.scene.duplicate(style: t).0, nil) }; read() },
       MenuEntry("Move Up", enabled: own) { [weak self] in self?.styled { g in (try g.scene.moveStyle(t, by: -1), nil) }; read() }, MenuEntry("Move Down", enabled: own) { [weak self] in self?.styled { g in (try g.scene.moveStyle(t, by: 1), nil) }; read() }, .separator,
       MenuEntry("Count Uses") { [weak self] in self?.countStyle(t) },
       MenuEntry("Replace Everywhere…") { [weak self, weak v] in guard let self, let v else { return }; let l = (StyleDesk.of(self)?.lists[t.kind] ?? []).filter { $0.id != t.id }

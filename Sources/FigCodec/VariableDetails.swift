@@ -7,12 +7,14 @@ extension Modes {
   static let notes = ["description", "symbolDescription"]
   /// A place where a variable can be offered.
   public struct Use: Sendable { public let code: String, title: String, kinds: [Kind]; /// The wider one that has it too.
-    public let within: String? }
+    public let within: String?
+    /// The words over a few boxes that belong together but have no code of their own.
+    public var under: String? = nil }
   public static let everywhere = "ALL_SCOPES"
   public static let places: [Use] = [
     .init(code: "ALL_FILLS", title: "Fill", kinds: [.color], within: nil), .init(code: "FRAME_FILL", title: "Frame fill", kinds: [.color], within: "ALL_FILLS"), .init(code: "SHAPE_FILL", title: "Shape fill", kinds: [.color], within: "ALL_FILLS"), .init(code: "TEXT_FILL", title: "Text fill", kinds: [.color], within: "ALL_FILLS"),
     .init(code: "STROKE", title: "Stroke", kinds: [.color], within: nil), .init(code: "EFFECT_COLOR", title: "Effects", kinds: [.color], within: nil),
-    .init(code: "CORNER_RADIUS", title: "Corner radius", kinds: [.number], within: nil), .init(code: "WIDTH_HEIGHT", title: "Width and height", kinds: [.number], within: nil), .init(code: "GAP", title: "Gap and padding", kinds: [.number], within: nil), .init(code: "STROKE_FLOAT", title: "Stroke", kinds: [.number], within: nil), .init(code: "OPACITY", title: "Opacity", kinds: [.number], within: nil), .init(code: "EFFECT_FLOAT", title: "Effects", kinds: [.number], within: nil),
+    .init(code: "CORNER_RADIUS", title: "Corner radius", kinds: [.number], within: nil), .init(code: "WIDTH_HEIGHT", title: "Width and height", kinds: [.number], within: nil), .init(code: "GAP", title: "Gap and padding", kinds: [.number], within: nil), .init(code: "STROKE_FLOAT", title: "Stroke", kinds: [.number], within: nil), .init(code: "COLOR_OPACITY", title: "Of a color variable", kinds: [.number], within: nil, under: "Opacity"), .init(code: "OPACITY", title: "Of a layer", kinds: [.number], within: nil, under: "Opacity"), .init(code: "EFFECT_FLOAT", title: "Effects", kinds: [.number], within: nil),
     .init(code: "FONT_SIZE", title: "Font size", kinds: [.number], within: nil), .init(code: "LINE_HEIGHT", title: "Line height", kinds: [.number], within: nil), .init(code: "LETTER_SPACING", title: "Letter spacing", kinds: [.number], within: nil), .init(code: "PARAGRAPH_SPACING", title: "Paragraph spacing", kinds: [.number], within: nil), .init(code: "PARAGRAPH_INDENT", title: "Paragraph indent", kinds: [.number], within: nil),
     .init(code: "TEXT_CONTENT", title: "Text content", kinds: [.text, .number], within: nil), .init(code: "FONT_FAMILY", title: "Font family", kinds: [.text], within: nil), .init(code: "FONT_STYLE", title: "Font weight or style", kinds: [.text, .number], within: nil)]
   /// The places a kind can be offered in. Switches only have one use, so there is nothing to choose.
@@ -44,7 +46,7 @@ extension Modes {
     if l.contains(Self.everywhere) || l.contains(use) { return true }; return Self.places.first { $0.code == use }?.within.map(l.contains) ?? false }
   /// Where these are offered. An empty list: nowhere, they are only there for others to follow.
   public func offer(_ l: [GUID], in use: [String]) throws -> Step {
-    let all = try l.map { try mine($0) }; for m in all where !use.contains(Self.everywhere) { for u in use { guard Self.places(for: m.v.kind).contains(where: { $0.code == u }) else { throw Refusal(message: "“\(m.v.name)” can't be used for that") } } }
+    let all = try l.map { try mine($0) }; for m in all where !use.contains(Self.everywhere) { let had = try scopes(scene.own(m.i)["variableScopes"]) ?? []; for u in use { guard Self.places(for: m.v.kind).contains(where: { $0.code == u }) || had.contains(u) else { throw Refusal(message: "“\(m.v.name)” can't be used for that") } } }
     guard scene.knows("NodeChange", "variableScopes") else { throw Refusal(message: "This file is too old for that") }; return try work { s in for m in all { try amend(m.i, ["variableScopes": scoped(use)], s) }; return l } }
   /// What it is called in code on one platform. Empty takes the name away.
   public func code(_ g: GUID, _ platform: String, _ text: String) throws -> Step {

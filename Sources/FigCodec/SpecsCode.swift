@@ -52,7 +52,7 @@ extension Specs {
     if !(parentStack > 0 && wide), !hugs.0 { add("width", cssLength(size.width, "WIDTH")) }; if !(parentStack > 0 && tall), !hugs.1 { add("height", cssLength(size.height, "HEIGHT")) }
     if let s = stack {
       add("display", s.axis == 3 ? "grid" : "flex"); if s.axis == 2 { add("flex-direction", "column") }; if s.wraps { add("flex-wrap", "wrap") }
-      let ends = ["MIN": "flex-start", "CENTER": "center", "MAX": "flex-end", "SPACE_BETWEEN": "space-between", "SPACE_EVENLY": "space-between", "BASELINE": "baseline"]
+      let ends = ["MIN": "flex-start", "CENTER": "center", "MAX": "flex-end", "SPACE_BETWEEN": "space-between", "SPACE_EVENLY": "space-between", "SPACE_AROUND": "space-around", "SPACE_EVENLY_CSS": "space-evenly", "BASELINE": "baseline"]
       if s.axis < 3 { if s.main != "MIN" { add("justify-content", ends[s.main] ?? "flex-start") }; add("align-items", ends[s.cross] ?? "flex-start") }
       if s.axis < 3, s.main.hasPrefix("SPACE") {} else if s.wraps || s.axis == 3, n(s.crossGap) != n(s.gap) { add("gap", "\(px(s.axis == 1 || s.axis == 3 ? s.crossGap : s.gap)) \(px(s.axis == 1 || s.axis == 3 ? s.gap : s.crossGap))") } else if s.gap != 0 { add("gap", cssLength(s.gap, "STACK_SPACING")) }
       if sum(s.padding) {
@@ -120,7 +120,7 @@ extension Specs {
       let holds = stack != nil || children > 0 || component != nil
       if let s = stack, s.axis < 3 {
         let spread = s.main.hasPrefix("SPACE"), side = s.axis == 1 ? ["MIN": "top", "CENTER": "center", "MAX": "bottom", "BASELINE": "firstTextBaseline"] : ["MIN": "leading", "CENTER": "center", "MAX": "trailing"]
-        o.append("\(s.axis == 1 ? "HStack" : "VStack")(alignment: .\(side[s.cross] ?? "center"), spacing: \(spread ? "0" : n(s.gap))) {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")\(spread ? ", with Spacer() between them" : "")"); o.append("}")
+        o.append("\(s.axis == 1 ? "HStack" : "VStack")(alignment: .\(side[s.cross] ?? "center"), spacing: \(spread ? "0" : n(s.gap))) {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")\(!spread ? "" : s.main == "SPACE_AROUND" || s.main == "SPACE_EVENLY_CSS" ? ", with Spacer() between them and at both ends" : ", with Spacer() between them")"); o.append("}")
         let p = s.padding.map(n); if sum(s.padding) { m.append(Set(p).count == 1 ? ".padding(\(p[0]))" : p[0] == p[2] && p[1] == p[3] ? ".padding(.horizontal, \(p[1]))\n  .padding(.vertical, \(p[0]))" : ".padding(EdgeInsets(top: \(p[0]), leading: \(p[3]), bottom: \(p[2]), trailing: \(p[1])))") }
       } else if holds { o.append("ZStack(alignment: .topLeading) {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")"); o.append("}") }
       else if isShape { o.append("Image(\"\(note(name).replacingOccurrences(of: "\"", with: ""))\") // export this shape as SVG or PDF") } else { o.append(swiftShape) }
@@ -183,7 +183,7 @@ extension Specs {
     } else if let s = stack, s.axis < 3 {
       let down = s.axis == 2, spread = s.main.hasPrefix("SPACE"), ends = down ? ["MIN": "Top", "CENTER": "CenterVertically", "MAX": "Bottom"] : ["MIN": "Start", "CENTER": "CenterHorizontally", "MAX": "End"], across = down ? ["MIN": "Start", "CENTER": "CenterHorizontally", "MAX": "End"] : ["MIN": "Top", "CENTER": "CenterVertically", "MAX": "Bottom"]
       o.append((down ? "Column" : "Row") + "("); o.append("  modifier = \(chain.replacingOccurrences(of: "\n", with: "\n  ")),")
-      o.append("  \(down ? "vertical" : "horizontal")Arrangement = " + (spread ? "Arrangement.SpaceBetween," : "Arrangement.spacedBy(\(dp(s.gap))\(s.main == "MIN" ? "" : ", Alignment.\(ends[s.main] ?? "Start")")),")); o.append("  \(down ? "horizontal" : "vertical")Alignment = Alignment.\(across[s.cross] ?? (down ? "Start" : "Top")),"); o.append(") {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")"); o.append("}")
+      o.append("  \(down ? "vertical" : "horizontal")Arrangement = " + (spread ? "Arrangement.\(s.main == "SPACE_AROUND" ? "SpaceAround" : s.main == "SPACE_EVENLY_CSS" ? "SpaceEvenly" : "SpaceBetween")," : "Arrangement.spacedBy(\(dp(s.gap))\(s.main == "MIN" ? "" : ", Alignment.\(ends[s.main] ?? "Start")")),")); o.append("  \(down ? "horizontal" : "vertical")Alignment = Alignment.\(across[s.cross] ?? (down ? "Start" : "Top")),"); o.append(") {"); o.append("  // \(children) layer\(children == 1 ? "" : "s")"); o.append("}")
     } else if isShape { o.append("Image("); o.append("  painter = painterResource(R.drawable.shape), // export this shape as SVG"); o.append("  contentDescription = null,"); o.append("  modifier = \(chain.replacingOccurrences(of: "\n", with: "\n  ")),"); o.append(")") }
     else { o.append("Box("); o.append("  modifier = \(chain.replacingOccurrences(of: "\n", with: "\n  "))"); o.append(")" + (children > 0 ? " {\n  // \(children) layer\(children == 1 ? "" : "s")\n}" : "")) }
     return o.joined(separator: "\n")

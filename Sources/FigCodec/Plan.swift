@@ -14,7 +14,7 @@ enum F: UInt8, CaseIterable {
   case truncationStartIndex, emojiCodePoints
   case glyphs, position, firstCharacter, rotation, characters, characterStyleIDs, styleOverrideTable
   case stackPositioning, rectangleCornerRadiiIndependent
-  case strokeAlign, strokeCap, strokeJoin, dashPattern, borderTopWeight, borderRightWeight, borderBottomWeight, borderLeftWeight, borderStrokeWeightsIndependent
+  case strokeAlign, strokeCap, strokeJoin, miterLimit, dashPattern, borderTopWeight, borderRightWeight, borderBottomWeight, borderLeftWeight, borderStrokeWeightsIndependent
   case cornerSmoothing, maskType, maskIsOutline, backgroundColor, arcData, startingAngle, endingAngle, innerRadius, decorations, rects
   case spread, showShadowBehindNode, blurOpType, startOffset, endOffset, startRadius, noiseSize, noiseType, density, secondaryColor, paintFilter
   case parameterConsumptionMap, variableField, propRefValue, defId, uniformScaleFactor, slotContentIdValue

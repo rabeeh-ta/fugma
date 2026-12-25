@@ -34,7 +34,7 @@ public struct LayoutGrid: Equatable {
     if let c = v["color"] as? [String: Any] { color = ["r", "g", "b", "a"].map { CGFloat(c[$0] as? Double ?? 0) } }
   }
 }
-public enum GridChange { case add(LayoutGrid), set(Int, LayoutGrid), remove(Int), follow(GUID), detach }
+public enum GridChange { case add(LayoutGrid), set(Int, LayoutGrid), remove(Int), follow(GUID), detach, insert(Int, [Data]), move([Int], Int) }
 
 /// A line across a page or a frame. An upright one says how far it is from the left, a flat one how far from the top.
 public struct Guide: Equatable { public var upright: Bool, at: CGFloat; public init(upright: Bool, at: CGFloat) { self.upright = upright; self.at = at } }
@@ -128,11 +128,11 @@ public struct PageExtras {
   public struct Line { public let owner: Int, at: Int, guide: Guide
     /// The frame it belongs to. nil for a guide of the page itself.
     public let frame: CGRect? }
-  public struct Mark { public let layer: Int, box: CGRect, notes: [LayerNote] }
+  public struct Mark { public let layer: Int, box: CGRect, notes: [LayerNote]; public init(layer: Int, box: CGRect, notes: [LayerNote]) { self.layer = layer; self.box = box; self.notes = notes } }
   public var grids: [Grid] = [], lines: [Line] = [], marks: [Mark] = []
   public init() {}
 }
-public struct NotedLayer { public let layer: Int, page: Int, title: String, notes: [LayerNote] }
+public struct NotedLayer { public let layer: Int, page: Int, title: String, notes: [LayerNote]; public init(layer: Int, page: Int, title: String, notes: [LayerNote]) { self.layer = layer; self.page = page; self.title = title; self.notes = notes } }
 
 extension Scene {
   // MARK: Reading
@@ -322,6 +322,8 @@ extension Scene {
       case .set(let i, let g): try free(); try at(i, l); let d = try written(g, over: l[i]); if d == l[i], style == nil { return }; l[i] = d
       case .remove(let i): try free(); try at(i, l); l.remove(at: i)
       case .detach: try free()
+      case .insert(let i, let d): try free(); l.insert(contentsOf: d, at: min(max(i, 0), l.count))
+      case .move(let k, let to): try free(); l.shift(k, to: to)
       case .follow(let g): guard let i = position(g), kind(i) != "CANVAS" else { throw Refusal(message: "That guide style isn't there any more") }
         l = try items("LayoutGrid", own(i)["layoutGrids"]); ch["styleIdForGrid"] = try rewrite("StyleId", Data([0]), ["guid": encoded(guid: g)]) }
       ch["layoutGrids"] = .some(l.isEmpty ? nil : encoded(list: l)); note(n, s); try patch(n.index, ch) }

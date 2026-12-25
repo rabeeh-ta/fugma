@@ -19,7 +19,7 @@ public enum Fonts {
     try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
     if !fm.fileExists(atPath: to.path) { guard (try? fm.copyItem(at: u, to: to)) != nil else { return nil } }
     _ = loaded; CTFontManagerRegisterFontsForURL(to as CFURL, .process, nil)
-    lock.lock(); members = [:]; names = nil; found = [:]; made = [:]; near = [:]; lock.unlock()
+    lock.lock(); members = [:]; names = nil; sorts = nil; found = [:]; made = [:]; near = [:]; lock.unlock()
     return Array(Set(d.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String })).sorted()
   }
   /// Every family, in alphabetical order. The first call takes a moment, so ask for it away from the main thread.
@@ -29,6 +29,15 @@ public enum Fonts {
     let n = (CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     names = n; return n
   }
+  /// Families that didn't come with the Mac, and those with at least one variable axis. Read once, which takes a moment.
+  public static var kinds: (own: Set<String>, variable: Set<String>) {
+    _ = families; lock.lock(); defer { lock.unlock() }; if let k = sorts { return k }; var own = Set<String>(), moving = Set<String>()
+    for d in CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionCreateFromAvailableFonts(nil)) as? [CTFontDescriptor] ?? [] {
+      guard let f = CTFontDescriptorCopyAttribute(d, kCTFontFamilyNameAttribute) as? String, !f.hasPrefix(".") else { continue }
+      if let u = CTFontDescriptorCopyAttribute(d, kCTFontURLAttribute) as? URL, !u.path.hasPrefix("/System/") { own.insert(f) }
+      if !moving.contains(f), let a = CTFontDescriptorCopyAttribute(d, kCTFontVariationAxesAttribute) as? [Any], !a.isEmpty { moving.insert(f) } }
+    sorts = (own, moving); return sorts! }
+  private static var sorts: (own: Set<String>, variable: Set<String>)?
   private static func faces(_ family: String) -> [(style: Style, face: CTFontDescriptor)] {
     _ = loaded; lock.lock(); defer { lock.unlock() }
     if let m = members[family] { return m }

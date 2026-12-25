@@ -249,7 +249,7 @@ public final class Modes {
     func open() -> Flow { if let f = flow { return f }; let f = p.flow?.copy() ?? Flow(); flow = f; return f }
     for (f, g) in binds.sorted(by: { $0.key < $1.key }) { guard let v = fresh(g, w) else { continue }
       if Self.wordy.contains(f) { if p.type == "TEXT" { words[f] = v }; continue }
-      if case .bool(let b) = v { if f == 10, (p.visible ?? true) != b { p.visible = b; moved = true }; continue }
+      if f == 10 { if let b = v.shows, (p.visible ?? true) != b { p.visible = b; moved = true }; continue }
       guard case .number(let d) = v else { continue }; let x = CGFloat(d) * k
       func pad(_ n: Int) { if open().pads[n] != x { open().pads[n] = x; moved = true } }
       func corner(_ n: Int) { var r = p.radii ?? [0, 0, 0, 0]; if r[n] != x { r[n] = x; p.radii = r } }

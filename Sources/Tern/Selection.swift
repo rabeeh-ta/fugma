@@ -66,6 +66,7 @@ extension Editor {
   private func touched(_ s: Step) -> [Node] {
     engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
   private func show(_ s: Step, _ was: [CGRect], select l: [Node]) {
+    highlight(nil)
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
@@ -159,7 +160,7 @@ extension Editor {
     guard let f = canvas.selectionFrame, let s = engine?.scene else { return }; var made = false; let was = s.tops(picked).map(CopyTrail.Place.init)
     act { g in var l: [Node] = []; let r = try g.scene.recorded { l = try g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
     if made { hands.copied(from: f, by: by, chosen: chosen, was: was) } }
-  func deletePicked() { guard !picked.isEmpty else { return }; act { g in (try g.scene.delete(picked), []) } }
+  func deletePicked() { guard !picked.isEmpty, !removeRows() else { return }; act { g in (try g.scene.delete(picked), []) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
   @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
   @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
@@ -185,9 +186,9 @@ extension Editor {
 
   // MARK: Copy and paste
 
-  @objc func copy(_ sender: Any?) { _ = copyPicked() }
+  @objc func copy(_ sender: Any?) { if !copyRows() { _ = copyPicked() } }
   @objc func cut(_ sender: Any?) {
-    guard !picked.isEmpty, let g = engine else { return }
+    guard !picked.isEmpty, let g = engine else { return }; if copyRows() { _ = removeRows(); return }
     // Check first, so a refused cut leaves the clipboard alone.
     do { let l = g.sync { g.scene.tops(picked) }; for n in l { if let o = g.scene.hindrance(n) { throw o } } } catch { if let r = error as? Refusal { say(r) }; return }
     if copyPicked() { deletePicked() }
@@ -202,7 +203,7 @@ extension Editor {
     return false
   }
   @objc func paste(_ sender: Any?) {
-    guard let g = engine, let page = canvas.page else { return }
+    if pasteRows() { return }; guard let g = engine, let page = canvas.page else { return }
     guard let c = Clip.ready else { if pasteWords(svg: true) || pastePictures() || pasteWords() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
     let here = c.engine === g; if pasteIntoEach(c) { return }
     act { g in
@@ -249,6 +250,7 @@ extension Editor {
     if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
       rows += strokeGroup(l)
     }
+    if list == .fills { rows += shareOut.fillSwitch(l) }
     let g = Group(title, rows, accessory: styling(list == .fills ? .fill : .stroke, plus)); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true
   }
   /// Turns off what the frame around a single layer decides.

@@ -8,6 +8,9 @@ extension Rough { public var centred: Bool { hasBrush || isDrawn } }
 
 extension Props {
   public var centred: Bool { self[dynamicMember: \.rough]?.centred == true }
+  public var isDashed: Bool { (self[dynamicMember: \.dash] ?? []).contains { $0 > 0 } }
+  /// What each dash ends in: 0 nothing, 1 round, 2 square.
+  public var dashCap: Int { let c = Int(self[dynamicMember: \.strokeCap] ?? 0); return c < 3 ? c : 0 }
   /// Where the line is drawn: 0 on the edge, 1 inside, 2 outside. nil when nothing says so.
   public var strokeSide: UInt8? { centred ? 0 : self[dynamicMember: \.strokeAlign] }
 }

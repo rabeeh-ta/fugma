@@ -5,56 +5,81 @@ import FigCodec
 final class ShareOut: NSObject {
   unowned let editor: Editor
   let panel = NSStackView()
-  private(set) var specs: [ExportSpec] = [ExportSpec(.png, .times(2))], stored = false, busy = false, report = ""
+  private(set) var specs: [ExportSpec] = [ExportSpec(.png)], stored = false, busy = false, report = ""
   private var stop = false, shown = ""
   init(_ e: Editor) { editor = e; super.init(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 0; panel.isHidden = true }
 
   /// Shows the settings of the selected layers a moment after they are selected, so selecting never waits for it.
   func fill() {
     Later.run("export") { [weak self] in self?.editor.steady("export") { guard let self else { return }
-      let e = self.editor; guard e.ready, !e.handover.linking, e.points == nil, let g = e.engine, let n = e.canvas.selected else { self.panel.isHidden = true; e.asides = e.asides.filter { !$0.key.hasPrefix("export") }; if SideWindow.current?.aside.key.hasPrefix("export") == true { e.settle() }; return }
+      let e = self.editor; guard e.ready, !e.handover.linking, e.points == nil, let g = e.engine, let n = self.target.first else { self.panel.isHidden = true; e.asides = e.asides.filter { !$0.key.hasPrefix("export") }; if SideWindow.current?.aside.key.hasPrefix("export") == true { e.settle() }; return }
       let l = g.sync { g.scene.exports(n) }; self.stored = !l.isEmpty
-      if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } } }
+      if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } else { self.preview?.renew() } } }
   }
+  /// What the section is about: the selected layers, or with nothing selected the page, unless it is empty.
+  private var target: [Node] { if editor.canvas.selected != nil { return editor.picked }; guard editor.canvas.shape != "FRAME", editor.complete, let p = editor.canvas.page, p.hasChildren else { return [] }; return [p] }
+  private var preview: ExportPreview?
   /// What was used last, for layers without settings of their own.
   private var last: [ExportSpec] {
-    get { let l = (Share.store.stringArray(forKey: "exports") ?? []).compactMap { s -> ExportSpec? in let p = s.split(separator: " ", maxSplits: 2); guard p.count > 1, let f = ExportSpec.Format(rawValue: String(p[0])), let v = Double(p[1]), v > 0 else { return nil }; return ExportSpec(f, .times(v), suffix: p.count > 2 ? String(p[2]) : "") }; return l.isEmpty ? [ExportSpec(.png, .times(2))] : l }
-    set { Share.store.set(newValue.compactMap { s in if case .times(let v) = s.size { return "\(s.format.rawValue) \(v)" + (s.suffix.isEmpty ? "" : " " + s.suffix) }; return nil }, forKey: "exports") }
+    get { let l = (Share.store.stringArray(forKey: "exports") ?? []).compactMap { s -> ExportSpec? in let p = s.split(separator: " ", maxSplits: 2); guard p.count > 1, let f = ExportSpec.Format(rawValue: String(p[0])), let v = ExportSpec.Size(String(p[1])) else { return nil }; return ExportSpec(f, v, suffix: p.count > 2 ? String(p[2]) : "") }; return l.isEmpty ? [ExportSpec(.png)] : l }
+    set { Share.store.set(newValue.map { s in "\(s.format.rawValue) \(s.size.word)" + (s.suffix.isEmpty ? "" : " " + s.suffix) }, forKey: "exports") }
   }
   private static let sizes: [CGFloat] = [0.5, 0.75, 1, 1.5, 2, 3, 4]
-  private func name(_ s: ExportSpec.Size) -> String { switch s { case .times(let v): return Specs.num(v) + "x"; case .width(let v): return Specs.num(v) + " wide"; case .height(let v): return Specs.num(v) + " high" } }
   private func change(_ f: (inout [ExportSpec]) -> Void) { f(&specs); if stored { write(specs) } else { last = specs; show() } }
   /// Settings that stay with the layers are part of the design: one step to undo, and other programs find them in the file.
-  private func write(_ l: [ExportSpec]) { editor.act { g in (try g.scene.keep(exports: l, on: editor.picked), nil) }; fill() }
+  private func write(_ l: [ExportSpec]) { editor.act { g in (try g.scene.keep(exports: l, on: target), nil) }; fill() }
   func keep(_ on: Bool) { write(on ? specs : []) }
   func set(_ l: [ExportSpec]) { change { $0 = l } }
   /// What the controls depend on. Moving through layers with the same settings leaves them as they are.
-  private var state: String { "\(specs) \(busy) \(stored) \(editor.picked.count) \(editor.canvas.selected?.p.name ?? "")" }
+  private var state: String { "\(specs) \(busy) \(stored) \(target.count) \(target.first?.p.name ?? "") \(target.allSatisfy { ExportSpec.isText($0) }) \(target.first.map { ObjectIdentifier($0).hashValue } ?? 0)" }
   private func show() {
     let at = editor.focused(in: panel); defer { editor.focus(at, in: panel) }; shown = state
     panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; panel.isHidden = false
-    editor.asides = editor.asides.filter { !$0.key.hasPrefix("export") }; let many = editor.picked.count
-    let more = Button("", icon: "plus", .ghost, help: "Add export settings") { [weak self] in guard let self else { return }; if !stored { write(specs); return }; change { l in
+    editor.asides = editor.asides.filter { !$0.key.hasPrefix("export") }; let many = target.count
+    let more = Button("", icon: "plus", .ghost, help: "Add export settings") { [weak self] in guard let self else { return }; if !stored { write([ExportSpec(.png)]); return }; change { l in
       let next: CGFloat = { if case .times(let v)? = l.last?.size { return Self.sizes.first { $0 > v } ?? 1 }; return 1 }(); l.append(ExportSpec(l.last?.format ?? .png, .times(next))) } }
     // Without settings of its own a layer only has the plus. File › Export selection makes files without keeping any.
     let rows: [NSView] = !stored ? [] : specs.enumerated().map { i, s in
-      let size = Dropdown(help: "Size"), kind = Dropdown(help: "File format"), away = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change { $0.remove(at: i) } }
-      var all = Self.sizes.map(ExportSpec.Size.times); if !all.contains(s.size) { all.append(s.size) }
-      size.items = all.map(name); size.index = all.firstIndex(of: s.size) ?? 0; size.pick = { [weak self] k in self?.change { $0[i].size = all[k] } }
+      let size = Field("", numeric: false, help: "Scale, or a width such as 512w or a height such as 512h"), kind = Dropdown(help: "File format"), away = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change { $0.remove(at: i) } }
+      func pick(_ z: ExportSpec.Size) { if z != s.size { change { if $0.indices.contains(i) { $0[i].size = z } } } }
+      // SVG and PDF only come in the size of the design. A size from before stays, for when the format changes back.
+      size.value = s.format.vector ? "1x" : s.size.word; size.isEnabled = !s.format.vector
+      size.commit = { [weak size] t in if let z = ExportSpec.Size(t) { size?.value = z.word; pick(z) } else { size?.value = s.size.word } }
+      if !s.format.vector { size.options = { (Self.sizes.map(ExportSpec.Size.times) + [.width(512), .height(512)]).map { z in MenuEntry(z.word, checked: z == s.size) { pick(z) } } } }
       kind.items = ExportSpec.Format.allCases.map(\.rawValue); kind.index = ExportSpec.Format.allCases.firstIndex(of: s.format) ?? 0; kind.pick = { [weak self] k in self?.change { $0[i].format = ExportSpec.Format.allCases[k] } }
+      let words = target.allSatisfy { ExportSpec.isText($0) }, page = target.first?.p.type == "CANVAS"
       let set = editor.opener("ellipsis", "Export settings", "export \(i)", "Export") { [weak self] in
-        let tail = Field("", numeric: false, help: "Added to the file name"); tail.placeholder = "None"; tail.value = s.suffix; tail.commit = { t in if t != s.suffix { self?.change { if $0.indices.contains(i) { $0[i].suffix = t } } } }; return [Setting("Suffix", tail, wide: 128)] }
+        func now(_ f: @escaping (inout ExportSpec) -> Void) { self?.change { if $0.indices.contains(i) { f(&$0[i]) } } }
+        let tail = Field("", numeric: false, help: "Added to the file name"); tail.placeholder = "None"; tail.value = s.suffix; tail.commit = { t in if t != s.suffix { now { $0.suffix = t } } }; var l: [NSView] = [Setting("Suffix", tail, wide: 128)]
+        func tick(_ t: String, _ on: Bool, _ help: String, _ f: @escaping (inout ExportSpec, Bool) -> Void) { let b = Toggle(t, isOn: on, help: help); b.changed = { v in now { f(&$0, v) } }; l.append(b) }
+        if s.format != .svg { let how = Dropdown(help: "How pictures are made larger or smaller"); how.items = ["Detailed", "Basic"]; how.index = s.smooth ?? true ? 0 : 1; how.pick = { k in now { $0.smooth = k == 0 } }; l.append(Setting("Image resampling", how, wide: 96)) }
+        if s.format != .pdf, !page { tick("Ignore overlapping layers", s.alone, "Leaves out other layers that overlap this one") { $0.alone = $1 } }
+        if s.format != .pdf, words { tick("Include bounding box", s.box, "As large as the box of the text, not only its letters") { $0.box = $1 } }
+        if s.format == .svg { tick("Include “id” attribute", s.ids, "Every part carries the name of its layer") { $0.ids = $1 } }
+        return l }
       for b in [set, away] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; let two = Group.pair(size, kind); two.setContentHuggingPriority(.init(1), for: .horizontal)
       let r = NSStackView(views: [two, set, away]); r.distribution = .fill; r.spacing = 4; return r }
-    let own = editor.canvas.selected?.p.name ?? "layer", go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers" : "Export " + (own.count > 22 ? own.prefix(21) + "…" : own), .secondary, help: "Save as files (⇧⌘E)") { [weak self] in self?.start() }; go.isEnabled = !busy
-    let g = Group("Export", rows + (stored || busy ? [go] : []), accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
+    let own = target.first?.p.name ?? "layer", go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers" : "Export " + (own.count > 22 ? own.prefix(21) + "…" : own), .secondary, help: "Save as files (⇧⌘E)") { [weak self] in self?.start() }; go.isEnabled = !busy
+    let g = Group("Export", rows + (stored || busy ? [go] : []) + looks(), accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
     if SideWindow.current?.aside.key.hasPrefix("export") == true { editor.settle() }
   }
+
+  /// The row that shows how the file will look. Only for one layer, and it stays open or closed until it is clicked again.
+  private func looks() -> [NSView] {
+    preview = nil; guard stored, target.count == 1, let n = target.first, let s = specs.first else { return [] }; let open = Share.store.bool(forKey: "exportPreview")
+    let b = Button("Preview", icon: open ? "chevron.down" : "chevron.right", .ghost, help: open ? "Hide how the file will look" : "See how the file will look") { [weak self] in Share.store.set(!open, forKey: "exportPreview"); self?.show() }
+    b.setAccessibilityExpanded(open); let row = NSStackView(views: [b, NSView()]); row.spacing = 0; guard open else { return [row] }; let v = ExportPreview(editor, n, s); preview = v; v.renew(); return [row, v] }
+  /// "Show in exports" under the fills of frames: files made from them can leave the fills out.
+  func fillSwitch(_ l: [Node]) -> [NSView] {
+    guard let g = editor.engine, g.scene.canHideFill, !l.isEmpty, l.allSatisfy({ ["FRAME", "SYMBOL", "INSTANCE"].contains($0.p.type ?? "") && !$0.isGroup }), l.contains(where: { $0.p.fills?.isEmpty == false }) else { return [] }
+    let t = Toggle("Show in exports", isOn: true, help: "Whether files made from this layer have its fill"); func read() -> Bool? { let k = Set(l.map { g.scene.hidesFill($0) }); return k.count == 1 ? !k.first! : nil }
+    if let k = g.brief(0.003, { [read()] }) { t.isOn = k[0] } else { Later.run("exportfill") { [weak t] in t?.isOn = g.sync { read() } } }
+    t.changed = { [weak editor] on in editor?.act { g in (try g.scene.show(fills: on, inExportsOf: l), nil) } }; return [t] }
 
   @objc func start() { start(nil) }
   /// `l`: these layers, each with its own settings, instead of the selected ones.
   func start(_ l: [(node: Node, specs: [ExportSpec])]?) {
-    guard !busy, l != nil || !editor.picked.isEmpty, editor.engine != nil else { NSSound.beep(); return }
+    guard !busy, l != nil || !target.isEmpty, editor.engine != nil else { NSSound.beep(); return }
     let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Export Here"; p.message = "Choose a folder for the files"
     if let d = Share.store.string(forKey: "exportFolder") { p.directoryURL = URL(fileURLWithPath: d) }
     guard p.ask() == .OK, let u = p.url else { return }; Share.store.set(u.path, forKey: "exportFolder"); run(l, to: u)
@@ -63,7 +88,7 @@ final class ShareOut: NSObject {
   func run(_ given: [(node: Node, specs: [ExportSpec])]? = nil, to folder: URL) {
     guard !busy, let g = editor.engine, let host = editor.root else { return }
     // Layers that have settings of their own are made with those.
-    let main = editor.canvas.selected, l = given ?? g.sync { editor.picked.map { n in let own = n === main ? [] : g.scene.exports(n); return (node: n, specs: own.isEmpty ? specs : own) } }; guard !l.isEmpty else { return }
+    let main = target.first, l = given ?? g.sync { target.map { n in let own = n === main ? [] : g.scene.exports(n); return (node: n, specs: own.isEmpty ? specs : own) } }; guard !l.isEmpty else { return }
     busy = true; stop = false; report = ""; if given == nil { show() }
     DispatchQueue.global(qos: .userInitiated).async { [self] in
       // Its own painter: tiles on the canvas keep being drawn meanwhile.
@@ -72,13 +97,14 @@ final class ShareOut: NSObject {
         let raw = g.sync { n.p.name ?? "" }
         do {
           let e = try g.shared { pause in try p.export(n, s) { _ = pause(); return !self.stop } }
-          var tail = s.suffix; if tail.isEmpty, several[s.format]! > 1 { switch s.size { case .times(let v): tail = v == 1 ? "" : "@\(Specs.num(v))x"; default: tail = "@" + name(s.size).replacingOccurrences(of: " ", with: "") } }
-          let base = String((raw + tail).map { "/:\\\n\r\0".contains($0) ? "-" : $0 }.prefix(120)).trimmingCharacters(in: .whitespaces); var stem = base.isEmpty || base.hasPrefix(".") ? "Layer" + base : base, i = 2; let first = stem
-          func at(_ s: String, _ f: ExportSpec) -> URL { folder.appendingPathComponent(s + "." + f.format.ending) }
-          while used.contains((stem + s.format.ending).lowercased()) || FileManager.default.fileExists(atPath: at(stem, s).path) { stem = first + " \(i)"; i += 1 }
-          used.insert((stem + s.format.ending).lowercased()); try e.data.write(to: at(stem, s), options: .atomic); made.append(at(stem, s))
+          var tail = s.suffix; if tail.isEmpty, !s.format.vector, several[s.format]! > 1 { if s.size != .times(1) { tail = "@" + s.size.word } }
+          let (folders, first) = ExportSpec.path(raw, tail), into = folders.reduce(folder) { $0.appendingPathComponent($1) }; var stem = first, i = 2
+          func at(_ s: String, _ f: ExportSpec) -> URL { into.appendingPathComponent(s + "." + f.format.ending) }
+          while used.contains(at(stem, s).path.lowercased()) || FileManager.default.fileExists(atPath: at(stem, s).path) { stem = first + " \(i)"; i += 1 }
+          if !folders.isEmpty { try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true) }
+          used.insert(at(stem, s).path.lowercased()); try e.data.write(to: at(stem, s), options: .atomic); made.append(at(stem, s))
           pictures.merge(e.pictures) { $0 + $1 }; different.merge(e.different) { $0 + $1 }
-        } catch { failed.append("\(raw), \(name(s.size)) \(s.format.rawValue): " + ((error as? ExportProblem)?.message ?? error.localizedDescription)) } } } }
+        } catch { failed.append("\(raw), \(s.format.vector ? "1x" : s.size.word) \(s.format.rawValue): " + ((error as? ExportProblem)?.message ?? error.localizedDescription)) } } } }
       DispatchQueue.main.async { [self] in busy = false; if !panel.isHidden { show() }
         // Not from inside the main queue: the canvas needs it while the message is up.
         RunLoop.main.perform { self.done(made, pictures, different, failed, host) } } }
@@ -96,6 +122,29 @@ final class ShareOut: NSObject {
     a.informativeText = t.joined(separator: "\n\n"); a.addButton(withTitle: "OK"); if !made.isEmpty { a.addButton(withTitle: "Show in Finder") }
     if a.ask() == .alertSecondButtonReturn { reveal() }
   }
+}
+
+extension ExportSpec { static func isText(_ n: Node) -> Bool { n.p.type == "TEXT" || n.p.type == "TEXT_PATH" } }
+
+/// How a file will look, as wide as the panel. Drawn in the background with a painter of its own.
+final class ExportPreview: NSView {
+  private unowned let editor: Editor; private let node: Node, spec: ExportSpec; private var picture: CGImage?, turn = 0; private lazy var tall = heightAnchor.constraint(equalToConstant: 120)
+  private final class Turn: @unchecked Sendable { var over = false }; private var running: Turn?
+  init(_ e: Editor, _ n: Node, _ s: ExportSpec) { editor = e; node = n; spec = s; super.init(frame: .zero); tall.isActive = true; setAccessibilityElement(true); setAccessibilityRole(.image); setAccessibilityLabel("Preview of the export") }
+  required init?(coder: NSCoder) { nil }
+  deinit { running?.over = true }
+  override var isFlipped: Bool { true }
+  static let most: CGFloat = 208
+  func renew() {
+    guard let g = editor.engine else { return }; running?.over = true; let t = Turn(), n = node, s = spec, k = window?.backingScaleFactor ?? 2; running = t
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      let im = g.shared { pause in Painter(g.scene, g.archive).preview(n, s, in: CGSize(width: Self.most * k, height: Self.most * k)) { _ = pause(); return !t.over } }
+      DispatchQueue.main.async { guard let self, !t.over else { return }; self.picture = im; self.tall.constant = im.map { max(($0.height > 0 ? CGFloat($0.height) / k : 0).rounded(), 24) } ?? 24; self.needsDisplay = true } } }
+  override func draw(_ r: NSRect) {
+    let p = NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius); guard let im = picture, let c = NSGraphicsContext.current?.cgContext else { UI.field.setFill(); p.fill(); return }
+    if spec.format == .jpg { NSColor.white.setFill(); p.fill() } else { Checker.draw(under: .clear, p, bounds) }
+    let m = CGFloat(im.width) / max(CGFloat(im.height), 1), w = min(bounds.width, bounds.height * m), q = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - w / m) / 2).rounded(), width: w, height: w / m)
+    c.saveGState(); p.addClip(); c.translateBy(x: 0, y: q.minY + q.maxY); c.scaleBy(x: 1, y: -1); c.interpolationQuality = .high; c.draw(im, in: q); c.restoreGState(); UI.line.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() }
 }
 
 extension NSMenu {

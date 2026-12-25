@@ -19,21 +19,21 @@ extension Editor {
   func paintRow(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> NSView {
     let see = Button("", icon: p.visible ? "eye" : "eye.slash", .ghost, help: p.visible ? "Hide" : "Show") { [weak self] in self?.apply(n, .paint(list, .visible(i, !p.visible))) }
     let gone = Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.apply(n, .paint(list, .remove(i))) }
-    let place = spot(n, list, i); let row: NSStackView
+    let place = spot(n, list, i); let row: PanelRow
     if p.type == 0 {
       let c = ColorField(); c.set(NSColor(p.color).withAlphaComponent(1), enabled: true); c.alpha.value = Field.text(Double(p.opacity) * 100); c.spot = place
       c.commit = { [weak self] in self?.recolour(n, list, i, $0) }; c.pick = { [weak self] in self?.apply(n, .paint(list, .color(i, Array($0.parts.prefix(3))))) }; c.preview = { [weak self] in self?.attempt(n, list, i, $0) }
       c.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .paint(list, .opacity(i, CGFloat(v) / 100))) } }
       c.source = tag(p.colorLink, Array(p.color.prefix(3)) + [p.opacity]) { [weak self] in self?.apply(n, .paint(list, .follow(i, nil))) }
       c.extras = [(see, !p.visible), (gone, false)]; c.name.actions = [(p.visible ? "Hide" : "Show", { [weak self] in self?.apply(n, .paint(list, .visible(i, !p.visible))) }), ("Remove", { [weak self] in self?.apply(n, .paint(list, .remove(i))) })]
-      c.setContentHuggingPriority(.init(1), for: .horizontal); row = NSStackView(views: [c, see, gone])
+      c.setContentHuggingPriority(.init(1), for: .horizontal); row = PanelRow(views: [c, see, gone])
     } else {
-      let head = SampleRow(p.isGradient ? Self.kinds[p.type] : [5: "Image", 7: "Video", 8: "Pattern"][p.type] ?? "Other", p.type == 5 ? Self.modes.first { $0.0 == p.scaleMode }?.1 ?? "" : "", open: false, dim: !p.visible, folds: false, sample: { _ in }) {}
+      let head = SampleRow(p.isGradient ? Self.kinds[p.type] : [5: "Image", 7: "Video", 8: "Pattern", 10: "Shader"][p.type] ?? "Other", p.type == 5 ? Self.modes.first { $0.0 == p.scaleMode }?.1 ?? "" : "", open: false, dim: !p.visible, folds: false, sample: { _ in }) {}
       head.sample = { [weak self, weak head] r in if p.isGradient { Self.paintSample(p, r) } else { self?.pictureSample(p, r) { head?.needsDisplay = true } } }
       head.spot = place; head.run = { [weak head] in if let head { PaintWindow.open(head) } }; head.setContentHuggingPriority(.init(1), for: .horizontal)
       let fade = amount("", p.opacity * 100, 0...100, "Opacity", suffix: "%") { .paint(list, .opacity(i, $0 / 100)) }; fade.widthAnchor.constraint(equalToConstant: 54).isActive = true
-      row = NSStackView(views: [head, fade, see, gone]); row.setCustomSpacing(1, after: head) }
-    row.distribution = .fill; row.spacing = 4; for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; return row }
+      row = PanelRow(views: [head, fade, see, gone]); row.setCustomSpacing(1, after: head) }
+    row.distribution = .fill; row.spacing = 4; for b in [see, gone] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; return row.seat(list == .fills ? .fill : .stroke, i, self) }
 
   /// One row in place of the paints, when all of `l` wear the same style. nil when they don't.
   func styleRow(_ l: [Node], _ list: PaintList) -> [NSView]? {

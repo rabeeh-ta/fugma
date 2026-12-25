@@ -10,7 +10,9 @@ public enum PaintChange { case add, remove(Int), color(Int, [CGFloat]), opacity(
   /// Lets a variable decide a colour, or one of the colours along a gradient. nil lets go of it.
   case follow(Int, GUID?), followStop(Int, Int, GUID?)
   /// How it mixes with what is under it, see `Blend`, and the settings of a repeated layer.
-  case blend(Int, Int), pattern(Int, PatternChange) }
+  case blend(Int, Int), pattern(Int, PatternChange)
+  /// Paints as they are written in the file, put in at a place, and paints moved to before another one.
+  case insert(Int, [Data]), move([Int], Int) }
 public struct Snapshot { let bytes: Data?; let cached: Props?; let shown: Props; let home: Int; let host: Node? }
 
 struct Writer {
@@ -76,7 +78,7 @@ extension Scene {
     if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in an instance can't be changed yet"); default: break } }
     if let r = recorder { note(n, r) }
     let old = state(n)
-    if try shaped(n, e) { return old }
+    if try shaped(n, e) { n.dirty(); return old }     // or the canvas keeps the picture it has
     var w = Writer()
     switch e {
     case .move(let o):
@@ -92,7 +94,10 @@ extension Scene {
     case .line(let c): try change(n, c)
     case .opacity(let v): w.float(min(max(v, 0), 1)); try put(n, ["opacity": w.d]); n.p.opacity = min(max(v, 0), 1)
     case .visible(let v): w.d.append(v ? 1 : 0); try put(n, ["visible": w.d]); n.p.visible = v
-    case .rename(let s): w.string(s); try put(n, ["name": w.d]); n.p.name = s
+    case .rename(let s): w.string(s); var ch = ["name": w.d]
+      // A text with a name of its own isn't named after its words any more.
+      if n.p.type == "TEXT", !n.insideInstance, let a = try own(n.index)["autoRename"], a != Data([0]) { ch["autoRename"] = Data([0]) }
+      try put(n, ch); n.p.name = s
     case .transform(let t):
       for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }
       try put(n, ["transform": w.d]); n.p.transform = t
@@ -111,9 +116,11 @@ extension Scene {
       func edit(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw FigError.truncated }; raw[i] = try rewrite("Paint", raw[i], ch) }
       switch change {
       case .add:
-        var c = Writer(), o = Writer(); for v: CGFloat in list == .fills ? [0.85, 0.85, 0.85, 1] : [0.1, 0.1, 0.1, 1] { c.float(v) }; o.float(1)
+        var c = Writer(), o = Writer(); for v: CGFloat in list == .fills ? [0.85, 0.85, 0.85, 1] : [0, 0, 0, 1] { c.float(v) }; o.float(1)
         raw.append(try rewrite("Paint", Data([0]), ["type": Data([0]), "color": c.d, "opacity": o.d, "visible": Data([1]), "blendMode": Data([1])]))
       case .remove(let i): guard raw.indices.contains(i) else { throw FigError.truncated }; raw.remove(at: i)
+      case .insert(let i, let l): raw.insert(contentsOf: l, at: min(max(i, 0), raw.count))
+      case .move(let l, let to): raw.shift(l, to: to)
       case .color(let i, let v): var c = Writer(); for x in [v[0], v[1], v[2], 1] { c.float(x) }; try edit(i, ["color": c.d, "colorVar": nil as Data?, "authoredColor": nil as Data?])
       case .opacity(let i, let v): var o = Writer(); o.float(min(max(v, 0), 1)); try edit(i, ["opacity": o.d, "authoredColor": nil as Data?])
       case .visible(let i, let v): try edit(i, ["visible": Data([v ? 1 : 0])])

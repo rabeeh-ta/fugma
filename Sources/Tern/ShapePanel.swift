@@ -55,7 +55,10 @@ extension Editor {
   func joinRows(_ n: Node) -> [NSView] {
     guard n.isLoose, n.isShape || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
     let join = Segmented([.init(icon: "tern.join.miter", help: "Miter"), .init(icon: "tern.join.bevel", help: "Bevel"), .init(icon: "tern.join.round", help: "Round")], index: (0...2).contains(look.join) ? look.join : nil, help: "Join"); join.pick = { [weak self] v in self?.apply(n, .shape(.join(v))) }
-    return [Setting("Join", join, wide: 88)] }
+    var l: [NSView] = [Setting("Join", join, wide: 88)]; guard look.join == 0 else { return l }
+    let angle = Miter.angle(look.miter), f = Field("", suffix: "°", range: 1...180, help: "Corners sharper than this are cut off"); f.value = Field.text(Double(angle))
+    func set(_ v: CGFloat) { if Field.text(Double(v)) != Field.text(Double(angle)) { apply(n, .shape(.miter(v))) } }; f.commit = { if let v = Double($0) { set(CGFloat(v)) } }; f.scrubbed = { set(CGFloat($0)) }
+    f.scrubbing = { [weak self] v in self?.tryOut(n, [.shape(.miter(CGFloat(v)))]) }; l.append(Setting("Miter angle", f, wide: 88)); return l }
   /// How the ends of an open line look, under its position and weight.
   func endRows(_ n: Node) -> [NSView] {
     if n.p.type == "LINE" { return lineRows(n) }; guard n.p.type == "VECTOR", n.isLoose, let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }

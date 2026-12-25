@@ -73,6 +73,8 @@ extension Scene {
     return ["type": encoded(5), "image": image, "imageThumbnail": nil, "animatedImage": nil, "animationFrame": encoded(0), "imageShouldColorManage": Data([0]), "originalImageWidth": encoded(Int(p.size.width)), "originalImageHeight": encoded(Int(p.size.height)),
       "thumbHash": encoded(0), "thumbHashBase64": nil, "altText": Data([0]), "imageVar": nil, "video": nil, "color": nil, "colorVar": nil, "authoredColor": nil, "stops": nil, "stopsVar": nil, "authoredStops": nil, "gradientVar": nil, "interpolationColorSpace": nil, "interpolationHueMethod": nil]
   }
+  /// Keeps a part of a picture inside it, where it fits.
+  private func held(_ v: CGFloat, _ part: CGFloat) -> CGFloat { part <= 1 ? min(max(v, 0), 1 - part) : v }
   func picture(_ n: Node, _ list: PaintList, _ i: Int, _ c: PictureChange) throws {
     var raw = try rawPaints(n, list); let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []
     guard raw.indices.contains(i) || { if case .use = c { return i == raw.count }; return false }() else { throw Refusal(message: "That picture isn't there any more") }
@@ -80,8 +82,9 @@ extension Scene {
     if case .use(let p) = c {
       ch = try record(p); let old = shown.indices.contains(i) ? shown[i] : nil
       if old?.type != 5 { ch.merge(["imageScaleMode": encoded(2), "transform": matrix(.identity), "scale": encoded(0.5), "rotation": encoded(0), "paintFilter": nil, "filterColorAdjust": nil]) { $1 } }
-      // Another picture is cropped to its own middle; the old crop was made for the old one.
-      else if old?.scaleMode == 0 { ch["imageScaleMode"] = encoded(2); ch["transform"] = matrix(.identity) }
+      // A crop stays where it was. In a picture of another shape it takes as much of the width, or less where that would reach past its edge, so that nothing is stretched.
+      else if let old, old.scaleMode == 0 { let t = old.transform, was = pictureSize(raw[i], old), k = was.width > 0 && was.height > 0 ? (p.size.width / p.size.height) / (was.width / was.height) : 1
+        if abs(k - 1) > 0.001 { if abs(t.b) + abs(t.c) > 1e-6 { ch["imageScaleMode"] = encoded(2); ch["transform"] = matrix(.identity) } else { let m = t.d * k > 1 && t.d <= 1 ? 1 / (t.d * k) : 1, a = t.a * m, d = t.d * k * m; ch["transform"] = matrix(CGAffineTransform(a: a, b: 0, c: 0, d: d, tx: held(t.tx + (t.a - a) / 2, a), ty: held(t.ty + (t.d - d) / 2, d))) } } }
       if i == raw.count { ch.merge(["opacity": encoded(1 as CGFloat), "visible": Data([1]), "blendMode": encoded(1)]) { $1 }; raw.append(Data([0])) }
     } else {
       guard shown.indices.contains(i), shown[i].type == 5 else { throw Refusal(message: "That picture isn't there any more") }; let p = shown[i], box = n.p.size ?? .zero, size = pictureSize(raw[i], p)
@@ -114,6 +117,18 @@ extension Scene {
     try recorded(a) { addImage("images/" + p.hash, p.data, recorder!, a)
       _ = try change(l.map { n in let c = ((list == .fills ? n.p.fills : n.p.strokes) ?? []).count; return (n, [.look(.picture(list, min(i ?? c, c), .use(p)))]) }) } }
   /// Places pictures side by side at their own size, the first with its middle at `at` on the page.
+  /// Puts pictures in the place of layers, in the same order and in one step. Each has the name of its layer.
+  public func rasterize(_ l: [(node: Node, photo: Photo, frame: CGRect)], _ a: Archive) throws -> (Step, [Node]) {
+    guard l.allSatisfy({ !$0.node.insideInstance }) else { throw Refusal(message: "Layers in an instance can't be rasterized") }; var made: [Node] = []
+    let s = try recorded(a) { for x in l { guard let p = x.node.parent, let i = p.children.firstIndex(where: { $0 === x.node }) else { continue }
+      addImage("images/" + x.photo.hash, x.photo.data, recorder!, a); let loose = x.node.p.absolute == true
+      var top = p; while let q = top.parent { top = q }
+      // On the page first: a frame that arranges its layers takes a new one only at the end.
+      let n = try create("ROUNDED_RECTANGLE", name: x.node.p.name ?? "Image", in: top, frame: x.frame); note(n, recorder!); try edit(n, .look(.picture(.fills, 0, .use(x.photo))))
+      _ = try move([n], into: p, at: i + 1); if loose { _ = try change([(n, [.flow(.absolute(true))])]) }
+      if loose || (p.p.stack ?? 0) == 0 { _ = try change([(n, [.transform(CGAffineTransform(translationX: x.frame.minX, y: x.frame.minY).concatenating(p.p.type == "CANVAS" ? .identity : p.toPage.inverted()))])]) }
+      _ = try delete([x.node]); made.append(n) } }
+    return (s, made) }
   public func place(_ l: [Photo], at c: CGPoint, in parent: Node, _ a: Archive) throws -> (Step, [Node]) {
     if let o = obstacle(into: parent) { throw o }; var made: [Node] = []
     let s = try recorded(a) { try fitted(parent, recorder!) {

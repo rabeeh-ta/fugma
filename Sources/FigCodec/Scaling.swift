@@ -103,7 +103,7 @@ extension Scene {
         case "guides": ch[n] = try each("Guide", v) { $0 == "offset" ? try float($1) : nil }
         // Tiles and patterns have a size of their own; other pictures follow the layer.
         case "fillPaints", "strokePaints": let l = try s.items("Paint", v), new = try l.map { d in let p = try s.fields("Paint", d); func code(_ k: String) throws -> Int { try p[k].map { try s.read($0) { try $0.varuint() } } ?? 0 }; let type = try code("type")
-            return try type == 5 && code("imageScaleMode") == 3 || type == 8 ? try s.rewrite("Paint", d, ["scale": encoded((try p["scale"].map { try s.read($0) { try $0.float() } } ?? Paint().scale) * k)]) : d }
+            return try (type == 5 || type == 7) && code("imageScaleMode") == 3 || type == 8 ? try s.rewrite("Paint", d, ["scale": encoded((try p["scale"].map { try s.read($0) { try $0.float() } } ?? Paint().scale) * k)]) : d }
           if new != l { ch[n] = encoded(list: new); ch[n == "fillPaints" ? "styleIdForFill" : "styleIdForStrokeFill"] = .some(nil) }
         case "fillGeometry", "strokeGeometry": ch[n] = try outlines(v)
         case "textData": let t = try s.fields("TextData", v); var c: [String: Data?] = [:]

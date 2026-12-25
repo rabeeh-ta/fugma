@@ -89,7 +89,7 @@ extension Painter {
     guard let root = job.root, let s = shape(n) else { return }
     let sigma = e.type == 8 ? Lens.frost(e.radius) : max(e.radius, e.extra?.progressive == true ? e.extra!.startRadius : 0) / 2, glass = e.type == 8 ? Lens(e, px) : nil
     // Nothing shows through a solid fill.
-    guard sigma > 0 || glass != nil, !(n.p.fills ?? []).contains(where: \.solid) else { return }
+    guard sigma > 0 || glass != nil, !paints(n).contains(where: \.solid) else { return }
     var outer = CGAffineTransform.identity, found = false; let above = around(n)
     for k in [n] + above { outer = outer.concatenating(k.p.transform ?? .identity); if k === root { found = true; break } }
     guard found, abs(outer.a * outer.d - outer.b * outer.c) > 1e-9 else { return }
@@ -207,9 +207,9 @@ extension Painter {
   }
   func dropShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) && $0.color[3] > 0.001 }; guard !list.isEmpty else { return }
-    let p = n.p, size = p.size ?? .zero, fills = (p.fills ?? []).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
+    let p = n.p, size = p.size ?? .zero, fills = paints(n).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
     // A picture with see-through parts, or text, casts the shadow of what it shows.
-    let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.type == 5 && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
+    let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.pictured && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
     if cutOut || p.type == "TEXT" || p.type == "TEXT_PATH" {
       let words = p.type == "TEXT" || p.type == "TEXT_PATH"
       let list = list.filter { !wideShadow(n, "cast", c, $0, px, 1, n.extent) { s in if words { self.text(n, s, size) } else { self.fills(n, s) } } }; guard !list.isEmpty else { return }
@@ -255,7 +255,7 @@ extension Painter {
   /// A layer without a fill of its own casts the shadow of its contents.
   func contentsWithShadow(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat, _ body: (CGContext) -> Void) -> Bool {
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) }
-    guard !list.isEmpty, n.hasChildren, !(n.p.fills ?? []).contains(where: { $0.visible && $0.opacity > 0 }) else { return false }
+    guard !list.isEmpty, n.hasChildren, !paints(n).contains(where: { $0.visible && $0.opacity > 0 }) else { return false }
     // Behind a see-through layer inside this one, only part of this one exists: such a shadow is not kept.
     let partial = job.stop != nil && job.around.contains { $0 === n }
     if !partial, !ready(n) { return true }

@@ -1,20 +1,19 @@
 import AppKit
 import FigCodec
 
-/// The right panel with nothing selected: the color of the page, the file's own styles and the page's exports. With the frame tool in hand it lists ready sizes instead.
+/// The right panel with nothing selected: the color of the page and the file's own styles. The page's exports follow, see `ShareOut`. With the frame tool in hand it lists ready sizes instead.
 final class PagePanel: NSStackView {
-  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group, out: Group; private var styles: Group?, board: StyleBoard?, shown = "", asked: ObjectIdentifier?
+  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var styles: Group?, board: StyleBoard?, shown = "", asked: ObjectIdentifier?
   init(_ e: Editor) {
     editor = e; page = Group("Page", [e.hands.pageRow], accessory: e.modes.pageButton)
     presets = Group("Frame", Editor.sizes.map { n, _, z in SizeRow(n, z) { [weak e] in e?.addScreen(n, z) } }); presets.spacing = 0
     vars = Group("Variables", [], accessory: Button("", icon: "slider.horizontal.3", .ghost, help: "Open variables") { [weak e] in e?.modes.variables() })
-    out = Group("Export", [], accessory: Button("", icon: "plus", .ghost, help: "Export every layer on this page that has export settings") { [weak e] in e?.helpers.exportPage() })
-    super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0; for v in [page, presets, vars, out] { put(v, arrangedSubviews.count) } }
+    super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0; for v in [page, presets, vars] { put(v, arrangedSubviews.count) } }
   required init?(coder: NSCoder) { nil }
   private func put(_ v: NSView, _ at: Int) { insertArrangedSubview(v, at: at); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
   /// Called whenever nothing is selected.
   func show() {
-    editor.hands.showPage(); let drawing = editor.canvas.page != nil && editor.canvas.shape == "FRAME"; presets.isHidden = !drawing; page.isHidden = drawing; out.isHidden = drawing; vars.isHidden = drawing
+    editor.hands.showPage(); let drawing = editor.canvas.page != nil && editor.canvas.shape == "FRAME"; presets.isHidden = !drawing; page.isHidden = drawing; vars.isHidden = drawing
     guard let g = editor.engine, let d = StyleDesk.of(editor) else { styles?.isHidden = true; return }
     if !d.ready, asked != ObjectIdentifier(g) { asked = ObjectIdentifier(g); if editor.complete { d.read { [weak self] in if let self, editor.engine === g { list(d) } } } else { asked = nil } }; list(d); styles?.isHidden = drawing || styles?.isHidden == true }
   private func list(_ d: StyleDesk) {

@@ -143,7 +143,9 @@ final class ExtrasView: NSView {
   /// Not through `menu(for:)`: without an answer from here the canvas would open its own over it.
   override func rightMouseDown(with e: NSEvent) { if !choose(e) { super.rightMouseDown(with: e) } }
   private func choose(_ e: NSEvent) -> Bool {
-    let p = convert(e.locationInWindow, from: nil); guard usable else { return false }
+    let p = convert(e.locationInWindow, from: nil)
+    if extras.notes, marks.contains(where: { $0.rect.contains(p) }) { var by = MenuEntry("Filter by"); by.more = extras.sieveMenu(); ContextMenu.show([by], at: e, in: self); return true }
+    guard usable else { return false }
     if inTop(p) != inSide(p) {
       let up = inSide(p), l = extras.found.lines.filter { $0.guide.upright == up }
       ContextMenu.show([MenuEntry("Hide rulers", shortcut: "⇧R") { [weak self] in self?.extras.flipRulers() }, MenuEntry(up ? "Remove all vertical guides" : "Remove all horizontal guides", enabled: !l.isEmpty) { [weak self] in self?.picked = nil; self?.extras.remove(l) }], at: e, in: self); return true }

@@ -84,5 +84,5 @@ func extrasTest(_ source: URL?, _ dir: URL) throws {
     check("\(differ) layers differ, all others are the same to the byte", differ == touched.count && f.scene.total() == s.total()); check("notes reopened", f.scene.allNotes(ExtraIndex(f.scene)) {}.map(\.notes) == s.allNotes(x) {}.map(\.notes)); f.stop()
     for t in steps.reversed() { _ = s.revert(t, e.archive) }; check("all undone", !s.doc.hasChanges); e.stop()
   }
-  for f in [u, start, out] { try? fm.removeItem(at: f) }; print(ok, "passed,", bad, "failed")
+  for f in [u, start, out] { try? fm.removeItem(at: f) }; print(ok, "passed,", bad, "failed"); if bad > 0 { exit(1) }
 }

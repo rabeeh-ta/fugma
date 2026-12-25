@@ -99,7 +99,7 @@ final class Handover: NSObject {
     layout += s.beside.map { b in ValueRow("\(b.side)", "\(num(b.gap))  to  \(b.name.prefix(40))", copy: num(b.gap)) }
     add(CodeGroup(how, nil, layout))
     if let k = s.stack {
-      let way = ["", "Horizontal", "Vertical", "Grid"][k.axis], ends = ["MIN": "Start", "CENTER": "Center", "MAX": "End", "BASELINE": "Baseline", "SPACE_BETWEEN": "Space between", "SPACE_EVENLY": "Space evenly"]
+      let way = ["", "Horizontal", "Vertical", "Grid"][k.axis], ends = ["MIN": "Start", "CENTER": "Center", "MAX": "End", "BASELINE": "Baseline", "SPACE_BETWEEN": "Space between", "SPACE_EVENLY": "Space between", "SPACE_AROUND": "Space around", "SPACE_EVENLY_CSS": "Space evenly"]
       var r: [NSView] = [ValueRow("Flow", way + (k.wraps ? ", wraps" : ""))]; if k.main.hasPrefix("SPACE") { r.append(ValueRow("Gap", "Auto")) } else { r += bound(s, k.axis == 3 ? "Column gap" : "Gap", k.gap, "STACK_SPACING", "GRID_COLUMN_GAP") }
       if k.wraps || k.axis == 3 { r += bound(s, k.axis == 3 ? "Row gap" : "Gap between rows", k.crossGap, "STACK_COUNTER_SPACING", "GRID_ROW_GAP") }
       if k.axis < 3 { r.append(ValueRow("Align", "\(ends[k.main] ?? k.main), \((ends[k.cross] ?? k.cross).lowercased())")) }

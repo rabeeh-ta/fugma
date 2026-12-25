@@ -14,8 +14,19 @@ extension Editor {
   @objc func makeComponents() { let l = picked; act { g in try g.scene.makeComponents(l) } }
   @objc func pushToMain() { guard let n = canvas.selected else { say(Refusal("Select an instance first")); return }; act { g in (try g.scene.push(n), nil) } }
   @objc func selectMatching() {
-    guard let g = engine, !picked.isEmpty else { return }; let l = g.sync { g.scene.matching(picked) }; guard l.count > picked.count else { say(Refusal("No other variant has a layer like this")); return }
+    guard let g = engine, !picked.isEmpty else { return }; let l = g.sync { g.scene.matching(picked) }; guard l.count > picked.count else { say(Refusal("No other frame has a layer like this")); return }
     canvas.select(l); l.forEach(reveal) }
+  /// Looks for matching layers beside the window. They get a button in the panel, light blue outlines while Shift is held, and Shift with a click or a box takes only them.
+  func seekTwins(_ l: [Node]) {
+    Self.seeks += 1; let ticket = Self.seeks, c = canvas, known = c.twins + c.twinsOf; guard let g = engine, l.count <= 50, !l.isEmpty, l.allSatisfy({ $0.parent.map { !["CANVAS", "SECTION"].contains($0.p.type ?? "") } ?? false }) else { c.setTwins([], of: []); return }
+    // More of the same: what is known stays until the new answer is there.
+    if l.allSatisfy({ n in known.contains { $0 === n } }) { c.setTwins(known.filter { k in !l.contains { $0 === k } }, of: l) } else { c.setTwins([], of: []) }
+    Self.seeker.asyncAfter(deadline: .now() + 0.12) { [weak self] in guard Self.seeks == ticket else { return }
+      let all = g.shared { pause in g.scene.matching(l) { _ = pause() } }
+      DispatchQueue.main.async { guard let self, Self.seeks == ticket, self.engine === g, self.canvas === c else { return }; let t = Array(all.dropFirst(l.count)); c.setTwins(t, of: l); guard !t.isEmpty else { return }
+        let b = Button("", icon: "tern.matching", .ghost, help: "Select matching layers (⌥⌘A)") { [weak self] in self?.selectMatching() }; b.identifier = .init("matching"); self.inspector.addAct(b) } } }
+  private static var seeks = 0
+  private static let seeker = DispatchQueue(label: "fugma.matching", qos: .utility)
   @objc func replaceEveryUse() {
     guard let g = engine, let n = canvas.selected else { return }; let from: Int? = g.sync { if n.p.type == "SYMBOL" || g.scene.isVariantSet(n) { return n.index }; return g.scene.component(of: n).map { i in g.scene.parent(i).flatMap { g.scene.isVariants($0) ? $0 : nil } ?? i } }
     guard let from else { say(Refusal("Select a component or an instance first")); return }; replaceUses(of: from) }
@@ -36,7 +47,7 @@ extension Editor {
   func workMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     guard let g = engine else { return }; let all = picked, mains = all.allSatisfy { $0.p.type == "SYMBOL" }, set = g.sync { g.scene.isVariantSet(n) }
     if n.isLoose, all.count > 1, !mains, all.allSatisfy({ $0.isLoose && $0.p.type != "SECTION" }) { item("Create multiple components", #selector(makeComponents), "", .command, true); item("Combine as variants", #selector(combineVariants), "", .command, true) }
-    if let v = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), !n.insideInstance, let p = v.parent, g.sync({ g.scene.isVariantSet(p) }) { item("Select matching layers", #selector(selectMatching), "", .command, true) }
+    if g.sync({ g.scene.canMatch(all) }) { item("Select matching layers", #selector(selectMatching), "", .command, true) }
     if n.p.type == "SYMBOL" || set || n.p.type == "INSTANCE" && n.isLoose { item("Replace every use…", #selector(replaceEveryUse), "", .command, true) }
     if n.p.type == "INSTANCE", n.isLoose { item("Push changes to main component", #selector(pushToMain), "", .command, true) }
     if n.p.type == "SYMBOL" || set, cameFrom != nil { item("Return to instance", #selector(backToCopy), "", .command, true) } }

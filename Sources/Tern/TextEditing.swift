@@ -40,7 +40,7 @@ final class TextEditing: NSView, NSTextInputClient {
     let e = editor, c = e.canvas; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
     e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
     if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
-    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed) } else { e.fill(c.selected) }
+    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); if model.base.color != first.base.color { TextPanel.inked = true }; e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed) } else { e.fill(c.selected) }
     e.safety.changed()
     // The drawn letters stay until the canvas has caught up, so nothing flickers.
     if c.idle { removeFromSuperview() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.removeFromSuperview() } }
@@ -85,6 +85,7 @@ final class TextEditing: NSView, NSTextInputClient {
   // MARK: Changes
   /// Remembers the text before a change. Letters typed in one go are taken back together.
   private func note(_ kind: String) {
+    fresh = nil
     editor.safety.typing()
     let now = Date(); if kind != lastKind || kind.isEmpty || now.timeIntervalSince(lastTime) > 1.2 { past.append(Moment(model: model, from: from, to: to)); if past.count > 500 { past.removeFirst() } }
     lastKind = kind; lastTime = now; future = []
@@ -95,7 +96,7 @@ final class TextEditing: NSView, NSTextInputClient {
     note(kind); let id = model.ids.isEmpty ? 0 : !r.isEmpty ? model.ids[r.lowerBound] : model.ids[max(0, r.lowerBound - 1)], n = model.chars.count
     model.replace(r, with: s, style: id); arrange(); let end = r.upperBound + model.chars.count - n; from = end; to = end; goal = nil; moved()
   }
-  private func go(_ m: Moment) { model = m.model; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
+  private func go(_ m: Moment) { fresh = nil; model = m.model; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
   func back() { guard let m = past.popLast() else { NSSound.beep(); return }; future.append(Moment(model: model, from: from, to: to)); go(m) }
   func forward() { guard let m = future.popLast() else { NSSound.beep(); return }; past.append(Moment(model: model, from: from, to: to)); go(m) }
   /// Changes the look of the selected letters, or of all of the text when only the caret shows. `live` draws a colour that is still being picked.
@@ -109,7 +110,10 @@ final class TextEditing: NSView, NSTextInputClient {
   // MARK: Mouse
   override func mouseDown(with e: NSEvent) {
     let p = spot(e), c = editor.canvas, near = 6 / max(c.zoom, 0.001)
-    guard box.insetBy(dx: -near, dy: -near).contains(p) else { finish(); c.mouseDown(with: e); return }
+    guard box.insetBy(dx: -near, dy: -near).contains(p) else { finish()
+      // A plain click on another text goes on typing there.
+      let q = c.pagePoint(e); if e.clickCount == 1, e.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty, let n = c.hit(q, deep: true), n.p.type == "TEXT", n !== node { c.selected = n; c.onSelect(n); if c.onText(n, q) { return } }
+      c.mouseDown(with: e); return }
     window?.makeFirstResponder(self); unmarkText(); lastKind = ""; goal = nil
     let i = layout.position(at: p), unit = e.clickCount
     if unit == 1 { to = i; if !e.modifierFlags.contains(.shift) { from = i }; moved() } else { let w = around(i, unit); from = w.lowerBound; to = w.upperBound; moved() }
@@ -123,7 +127,7 @@ final class TextEditing: NSView, NSTextInputClient {
   override func rightMouseDown(with e: NSEvent) {
     guard box.contains(spot(e)) else { finish(); editor.canvas.rightMouseDown(with: e); return }
     let some = !selection.isEmpty
-    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select all", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
+    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil || editor.canPaste) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select all", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
   }
   /// The word or paragraph around a place.
   private func around(_ i: Int, _ clicks: Int) -> Range<Int> {
@@ -153,10 +157,18 @@ final class TextEditing: NSView, NSTextInputClient {
   @objc func copy(_ x: Any?) { guard !selection.isEmpty else { return }; Self.board.clearContents(); Self.board.setString(picked, forType: .string) }
   @objc func cut(_ x: Any?) { guard !selection.isEmpty else { return }; copy(x); put("", in: selection, "") }
   @objc func paste(_ x: Any?) {
-    guard let s = Self.board.string(forType: .string) else { return }
+    // A picture or layers can't stand between letters: typing ends, and they land as always.
+    guard let s = Self.board.string(forType: .string) else { if editor.canPaste { let e = editor; finish(); e.paste(x) }; return }
+    if x as? NSString != "plain", TextModel.isAddress(s) {
+      let to = s.trimmingCharacters(in: .whitespacesAndNewlines); if !selection.isEmpty { change(.link(to)); return }
+      // The same address once more turns the one just pasted into a link.
+      if let r = fresh, r.upperBound == self.to, r.upperBound <= model.chars.count, String(String.UnicodeScalarView(model.chars[r])) == to { from = r.lowerBound; self.to = r.upperBound; change(.link(to)); from = self.to; moved(); return }
+      let a = self.to; put(to, in: selection, ""); fresh = a..<self.to; return }
     let t = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
     put(String(String.UnicodeScalarView(t.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.value >= 32 && $0.value != 127 })), in: selection, "")
   }
+  /// The address that was pasted last, while it is untouched.
+  private var fresh: Range<Int>?
   /// One letter as people see it may be several characters: accents, flags, families.
   private func beside(_ i: Int, _ way: Int) -> Int {
     let c = model.chars; if way > 0 ? i >= c.count : i <= 0 { return i }
@@ -213,6 +225,8 @@ final class TextEditing: NSView, NSTextInputClient {
     let t = plain(s).replacingOccurrences(of: "\r", with: "\n"), at = target(r); guard !t.unicodeScalars.contains(where: { $0.value < 32 && $0 != "\n" && $0 != "\t" || (0xF700...0xF8FF).contains($0.value) }) else { return }
     if t == " ", marked == nil, startList() { return }
     let was = marked != nil; marked = nil; put(t, in: at, was ? "compose" : t == " " || !selection.isEmpty ? "" : "type"); if t == " " { lastKind = "type" }
+    // Undo gives back the letters as they were typed.
+    if !was, Prefs.smart, t.unicodeScalars.count == 1, let s = model.smart(before: to) { put(s.sign, in: s.range, "") }
   }
   func setMarkedText(_ s: Any, selectedRange q: NSRange, replacementRange r: NSRange) {
     let t = plain(s), at = target(r); put(t, in: at, "compose"); let n = t.unicodeScalars.count
@@ -226,12 +240,16 @@ final class TextEditing: NSView, NSTextInputClient {
   func attributedSubstring(forProposedRange r: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
     let s = NSAttributedString(string: model.text), q = NSIntersectionRange(r, NSRange(location: 0, length: s.length)); guard q.length > 0 else { return nil }; actualRange?.pointee = q; return s.attributedSubstring(from: q) }
   func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+  /// Where the selected letters are, for a window about them.
+  var chosenBox: NSRect { (selection.isEmpty ? [layout.caret(to)] : layout.boxes(selection)).reduce(CGRect.null) { $0.union($1) }.applying(onView) }
+  /// With only the caret in a link, all of that link.
+  func pickLink() { if selection.isEmpty, let r = model.linked(at: to) { from = r.lowerBound; to = r.upperBound; moved() } }
   func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { window?.convertToScreen(convert(layout.caret(narrow(r.location)).applying(onView), to: nil)) ?? .zero }
   func characterIndex(for p: NSPoint) -> Int { guard let w = window else { return NSNotFound }; return wide(layout.position(at: convert(w.convertPoint(fromScreen: p), from: nil).applying(onView.inverted()))) }
 }
 
 extension TextChange { /// For whole paragraphs: with only a caret it is about the one the caret is in.
-  var isParagraph: Bool { switch self { case .list, .indent: return true; default: return false } } }
+  var isParagraph: Bool { switch self { case .list, .listFrom, .indent: return true; default: return false } } }
 extension TextEditing {
   /// Any other change to the text or the selected letters, as one step back.
   func alter(_ f: (Scene, inout TextModel, Range<Int>?) throws -> Void) {
@@ -241,16 +259,16 @@ extension TextEditing {
   private func toggle(_ line: Int) { change(.decoration(model.looks(selection.isEmpty ? nil : selection).allSatisfy { $0.decoration == line } ? 0 : line)) }
   private func shortcut(_ e: NSEvent) -> Bool {
     func list(_ k: Int) { change(.list(model.list(selection) == k ? 0 : k)) }
-    switch e.keyCode { case 7: toggle(2); case 26: list(1); case 28: list(2); default: return false }; return true }   // X, 7 and 8
+    switch e.keyCode { case 7: toggle(2); case 26: list(1); case 28: list(2); case 9: paste("plain" as NSString); case 32: editor.linkBox(); default: return false }; return true }   // X, 7, 8, V and U
   /// Return on an empty item, or Backspace before its first letter, ends the list there.
   private func leaveList(anywhere: Bool) -> Bool {
     guard selection.isEmpty, model.list(selection) != 0 else { return false }; let p = around(to, 3)
     guard anywhere ? p.isEmpty : to == p.lowerBound else { return false }; change(anywhere ? .indent(-1) : .list(0)); return true }
-  /// "- " or "1. " at the start of a paragraph begins a list.
+  /// "- ", "1. " or "1) " at the start of a paragraph begins a list. A numbered one starts with the number that was typed.
   private func startList() -> Bool {
-    guard selection.isEmpty, model.list(selection) == 0 else { return false }; let p = around(to, 3), n = to - p.lowerBound; guard n > 0, n < 3 else { return false }
-    let s = String(String.UnicodeScalarView(model.chars[p.lowerBound..<to])), k = s == "-" || s == "*" ? 2 : s == "1." ? 1 : 0; guard k > 0 else { return false }
-    put("", in: p.lowerBound..<to, ""); change(.list(k)); return true }
+    guard selection.isEmpty, model.list(selection) == 0 else { return false }; let p = around(to, 3); guard to > p.lowerBound, to - p.lowerBound < 7 else { return false }
+    let s = String(String.UnicodeScalarView(model.chars[p.lowerBound..<to])); guard let l = TextModel.listStart(s) else { return false }
+    put("", in: p.lowerBound..<to, ""); change(.list(l.kind)); if l.from != 1 { change(.listFrom(l.from)) }; return true }
 }
 
 extension Editor {
@@ -270,7 +288,7 @@ extension Editor {
     return true
   }
   func newText(_ f: CGRect, _ parent: Node) {
-    tool(); var m = TextModel(); m.base = TextPanel.lastStyle; let l = m.base.size * 1.2
+    tool(); var m = TextModel(); m.base = TextPanel.lastStyle; if !TextPanel.inked, let g = engine { m.base.color = g.sync { g.scene.ink(on: parent) } }; let l = m.base.size * 1.2
     let drawn = f.width >= 4, o = drawn ? f.origin : CGPoint(x: f.minX, y: (f.minY - l / 2).rounded())
     m.autoSize = drawn ? 2 : 1; m.box = CGSize(width: f.width, height: f.height)
     canvas.selected = nil; reveal(nil); fill(nil)

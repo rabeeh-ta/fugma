@@ -11,6 +11,8 @@ public enum TextChange {
   case size(CGFloat), line(TextStyle.Measure), spacing(TextStyle.Measure), decoration(Int), color([CGFloat]), textCase(Int)
   /// 0 plain, 1 numbered, 2 bullets. How many levels deeper. A web address, or nil for no link.
   case list(Int), indent(Int), link(String?)
+  /// The number a list begins with.
+  case listFrom(Int)
   /// Cutting off with dots, and after how many lines. Zero lines is where the box ends.
   case truncate(Bool), maxLines(Int)
   case alignH(Int), alignV(Int), autoSize(Int)
@@ -60,7 +62,7 @@ extension Scene {
       func list(_ v: Int) -> Data { many(s.features.filter { $0.value == v && !["smcp", "c2sc"].contains($0.key) }.keys.sorted().compactMap { let c = code("OpenTypeFeature", $0.uppercased()); return c > 0 || $0 == "pcap" ? uint(c) : nil }) }
       var f: [String: Data?] = ["toggledOnOTFeatures": list(1), "toggledOffOTFeatures": list(0)]; if on, let k = ["liga": "fontVariantCommonLigatures", "calt": "fontVariantContextualLigatures"][tag] { f[k] = Data([1]) }
       return (f.filter { has("NodeChange", $0.key) }, [])
-    case .alignH, .alignV, .autoSize, .list, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap: return ([:], [])
+    case .alignH, .alignV, .autoSize, .list, .listFrom, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap: return ([:], [])
     case .axis(let tag, let v): return (try turned(&s, tag, v), ["FONT_VARIATIONS"]) }
   }
   private func solid(_ c: [CGFloat]) throws -> Data { try rewrite("Paint", Data([0]), ["type": Data([0]), "color": floats(c[0], c[1], c[2], 1), "opacity": float(c.count > 3 ? c[3] : 1), "visible": Data([1]), "blendMode": Data([1])]) }

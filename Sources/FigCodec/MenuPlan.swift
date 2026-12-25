@@ -29,7 +29,7 @@ public enum MenuPlan {
 
   /// A right click on a layer.
   public static let layer: [MenuSlot] = [
-    "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", ["Copy as CSS", "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
+    "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", [.more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
     "Select layer", "", "Bring to front", "Send to back", "",
     "Group selection", "Frame selection", "Ungroup", "Rename", "Flatten", "Outline stroke", "Use as mask", "Remove mask", "",
     "Add auto layout", "Remove auto layout", .more("More layout options", ["Remove all auto layout"]), "Create component", "Wrap in new slot", "Convert to slot", "Detach instance", "Reset all changes", .more("Swap instance", ["Related components"]), .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "",
@@ -39,7 +39,7 @@ public enum MenuPlan {
   public static let bar: [(title: String, slots: [MenuSlot])] = [
     ("File", ["New design file", "Open…", "", "Place image…", "", "Save", "Export selected…", "Export…", "Export .fig…", "", "Close Tab", "Reopen Closed Tab", "", "Compare with…",
       .more("Page", ["Add new page", "Add page divider", "", "Rename page", "Duplicate page", "Delete page"])]),
-    ("Edit", ["Undo", "Redo", "", "Cut", "Copy", "Paste", .more("Copy as", ["Copy text", "Copy as CSS", "Copy as SVG", "Copy as PNG", "Copy link to selection"]), "Paste here", "Paste over selection", "Paste to replace", "Duplicate", "Delete", "",
+    ("Edit", ["Undo", "Redo", "", "Cut", "Copy", "Paste", .more("Copy as", ["Copy text", .more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection"]), "Paste here", "Paste over selection", "Paste to replace", "Duplicate", "Delete", "",
       "Search the Whole File…", "Find and Replace…", "", "Copy properties", "Paste properties", "", "Pick color", "", "Select all", "Select none", "Select inverse", "Select all with", "Select matching layers", "Select layer…", "",
       "Variables…", "Change variable mode"]),
     ("View", ["Pixel grid", "Snap to pixel grid", "Layout guides", "Rulers", .more("Outlines", ["Show outlines", "Include hidden layers", "Include object bounds"]), "Annotations", "Additional labels", "", "Show/Hide UI", "Minimize UI", "", "Zoom in", "Zoom out", "Zoom to 100%", "Zoom to fit", "Zoom to selection", "",
@@ -50,7 +50,7 @@ public enum MenuPlan {
       "Flip horizontal", "Flip vertical", "", "Rotate 180°", "Rotate 90° left", "Rotate 90° right", "", "Flatten", "Outline stroke", .more("Boolean groups", ["Union", "Subtract", "Intersect", "Exclude"]), "",
       "Show/Hide selection", "Lock/Unlock selection", "", "Collapse layers", "Rename…", "Remove fill", "Remove stroke", "Swap fill and stroke", "",
       "Mark as ready for dev", "Replace every use…", "Reset slot", .more("Repeat", ["Radial repeat", "Linear repeat, horizontal", "Linear repeat, vertical"])]),
-    ("Text", ["Bold", "Italic", "Underline", "Strikethrough", "", "Bulleted list", "Numbered list", "", .more("Alignment", ["Text align left", "Text align center", "Text align right", "Text align justified", "", "Text align top", "Text align middle", "Text align bottom"]),
+    ("Text", ["Bold", "Italic", "Underline", "Strikethrough", "Create link", "", "Bulleted list", "Numbered list", "", .more("Alignment", ["Text align left", "Text align center", "Text align right", "Text align justified", "", "Text align top", "Text align middle", "Text align bottom"]),
       .more("Case", ["Original case", "Uppercase", "Lowercase", "Title case"])]),
     ("Arrange", ["Align left", "Align horizontal centers", "Align right", "Align top", "Align vertical centers", "Align bottom", "", "Tidy up", "", "Distribute horizontal spacing", "Distribute vertical spacing"]),
     ("Vector", ["Edit object"]),

@@ -11,6 +11,8 @@ final class Session {
   var url: URL; var title: String { url.deletingPathExtension().lastPathComponent }
   var engine: Engine?, page: Node?, pageIndex = 0, pages: [String] = [], complete = false, reading = false, seen = false
   var origin = CGPoint.zero, zoom: CGFloat = 1, frameSize: CGSize?
+  /// The picture this design was opened with, until it is placed.
+  var arriving: URL?
   var selected: [Node] = [], undo = UndoManager(), unsaved = false, exported = false, revision = 0, exporting = 0
   var colours: [NSColor] = [], coloursOf: Node?
   /// Paths of layer indices, which survive a sleep: the selected layer and the open rows of the list.

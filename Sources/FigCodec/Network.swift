@@ -88,7 +88,7 @@ extension Network {
       while i < l.count, pieces[l[i]].a == at || pieces[l[i]].b == at { at = pieces[l[i]].other(at); c.append(at); run.append(l[i]); i += 1 }; out.append((run, c, false)) }
     return out }
   /// Runs of pieces that belong together: from each end or crossing to the next, and then the closed ones.
-  func runs(_ only: Set<Int>? = nil) -> [(pieces: [Int], corners: [Int], closed: Bool)] {
+  public func runs(_ only: Set<Int>? = nil) -> [(pieces: [Int], corners: [Int], closed: Bool)] {
     var next = [Int32](repeating: 0, count: points.count + 1); for s in pieces { next[s.a + 1] += 1; next[s.b + 1] += 1 }
     for i in points.indices { next[i + 1] += next[i] }; var fill = next, list = [Int32](repeating: 0, count: pieces.count * 2)
     for (i, s) in pieces.enumerated() { list[Int(fill[s.a])] = Int32(i); fill[s.a] += 1; list[Int(fill[s.b])] = Int32(i); fill[s.b] += 1 }
@@ -138,8 +138,10 @@ extension Network {
     let sum = dash.reduce(0, +), out = CGMutablePath(); guard sum > 0, dash.enumerated().contains(where: { $0.offset % 2 == 1 && $0.element > 0 }) else { return path }
     typealias Bit = (kind: CGPathElementType, p: [CGPoint]); var at = CGPoint.zero, begin = at, joined = false, held: [Bit] = [], hold = false
     func put(_ b: Bit) { switch b.kind { case .moveToPoint: out.move(to: b.p[0]); case .addLineToPoint: out.addLine(to: b.p[0]); case .addCurveToPoint: out.addCurve(to: b.p[2], control1: b.p[0], control2: b.p[1]); case .addQuadCurveToPoint: out.addQuadCurve(to: b.p[1], control: b.p[0]); default: break } }
-    func one(_ c: Curve) { let l = c.length; guard l > 1e-6 else { return }; let k = l / ((l / sum).rounded(.up) == 1 ? 1 : (l / sum).rounded()) / sum, p = CGMutablePath(); p.move(to: c.a); if c.straight { p.addLine(to: c.b) } else { p.addCurve(to: c.b, control1: c.c, control2: c.d) }
-      var part = 0; p.copy(dashingWithPhase: dash[0] / 2 * k, lengths: dash.map { $0 * k }).applyWithBlock { e in let e = e.pointee, n = e.type == .addCurveToPoint ? 3 : e.type == .addQuadCurveToPoint ? 2 : e.type == .closeSubpath ? 0 : 1, b: Bit = (e.type, (0..<n).map { e.points[$0] })
+    func one(_ c: Curve) { let l = c.length; guard l > 1e-6 else { return }; let k = l / ((l / sum).rounded(.up) == 1 ? 1 : (l / sum).rounded()) / sum, p = CGMutablePath(); p.move(to: c.a)
+      // One that is no longer than a dash is one.
+      let solid = l <= dash[0]; if c.straight { p.addLine(to: c.b) } else { p.addCurve(to: c.b, control1: c.c, control2: c.d) }
+      var part = 0; (solid ? p : p.copy(dashingWithPhase: dash[0] / 2 * k, lengths: dash.map { $0 * k })).applyWithBlock { e in let e = e.pointee, n = e.type == .addCurveToPoint ? 3 : e.type == .addQuadCurveToPoint ? 2 : e.type == .closeSubpath ? 0 : 1, b: Bit = (e.type, (0..<n).map { e.points[$0] })
         if e.type == .moveToPoint { part += 1 }; if hold, part == 1 { held.append(b); return }; if part == 1, e.type == .moveToPoint, joined { return }; put(b) }
       hold = false; joined = true }
     // Of a closed line the first half dash waits for the last one.
@@ -169,14 +171,15 @@ extension Network {
     let join: CGLineJoin = look.join == 2 ? .round : look.join == 1 ? .bevel : .miter
     var by: [Int32: CGMutablePath] = [:], heads: [CGPath] = []
     let rough = look.rough.flatMap { $0.counts ? $0 : nil }
-    for r in list { let p = CGMutablePath(); draw(r.pieces, r.corners, closed: r.closed, k, look, into: p); var c = 0
+    for r in list { let p = CGMutablePath(); draw(r.pieces, r.corners, closed: r.closed, k, look, into: p); var c = r.closed && !dash.isEmpty && look.cap < 3 ? look.cap : 0
       if !r.closed, let a = r.corners.first, let b = r.corners.last { let x = look.caps[points[a].style] ?? look.cap, y = look.caps[points[b].style] ?? look.cap
         // Points can have ends of their own. The dashes between them keep those of the line.
-        if rough == nil, !dash.isEmpty, look.cap == 1 || look.cap == 2, x != look.cap || y != look.cap {
-          let l = Way.all(Self.dashed(p, dash)); for (i, q) in l.enumerated() { let n = q.p.count, line = CGMutablePath(); line.addLines(between: q.p); heads.append(line.copy(strokingWithWidth: w, lineCap: .butt, lineJoin: join, miterLimit: look.miter)); let s = q.p[0], t = q.p[1], u = q.p[n - 2], e = q.p[n - 1], c = max(hypot(t.x - s.x, t.y - s.y), 1e-9), d = max(hypot(e.x - u.x, e.y - u.y), 1e-9)
-            heads += [Scene.head(i == 0 ? x : look.cap, at: s, toward: CGPoint(x: (s.x - t.x) / c, y: (s.y - t.y) / c), look.weight), Scene.head(i == l.count - 1 ? y : look.cap, at: e, toward: CGPoint(x: (e.x - u.x) / d, y: (e.y - u.y) / d), look.weight)].compactMap { $0 } }
+        let own = look.cap < 3 ? look.cap : 0; if rough == nil, !dash.isEmpty, own != 0, x != own || y != own {
+          let l = Way.all(Self.dashed(p, dash)); let mid = CGMutablePath(); for q in l.dropFirst().dropLast() { mid.addLines(between: q.p) }; if !mid.isEmpty { heads.append(mid.copy(strokingWithWidth: w, lineCap: cap(own), lineJoin: join, miterLimit: look.miter)) }
+          for (i, q) in l.enumerated() where i == 0 || i == l.count - 1 { let n = q.p.count, line = CGMutablePath(); line.addLines(between: q.p); heads.append(line.copy(strokingWithWidth: w, lineCap: .butt, lineJoin: join, miterLimit: look.miter)); let s = q.p[0], t = q.p[1], u = q.p[n - 2], e = q.p[n - 1], c = max(hypot(t.x - s.x, t.y - s.y), 1e-9), d = max(hypot(e.x - u.x, e.y - u.y), 1e-9)
+            heads += [Scene.head(i == 0 ? x : own, at: s, toward: CGPoint(x: (s.x - t.x) / c, y: (s.y - t.y) / c), look.weight), Scene.head(i == l.count - 1 ? y : own, at: e, toward: CGPoint(x: (e.x - u.x) / d, y: (e.y - u.y) / d), look.weight)].compactMap { $0 } }
           continue }
-        if x == y, x < 3 { c = x } else if rough?.hasWidths == true { c = 0 } else if let rough, rough.isTrimmed { heads += rough.heads(p, x, y, look.weight) } else {
+        if x == y, x < 3, dash.isEmpty || x == own { c = x } else if rough?.hasWidths == true { c = 0 } else if let rough, rough.isTrimmed { heads += rough.heads(p, x, y, look.weight) } else {
         let f = curve(r.pieces[0], k, from: a), l = curve(r.pieces.last!, k, from: r.corners[r.corners.count - 2]), u = f.leaves, v = l.arrives
         if let h = Scene.head(x, at: f.a, toward: CGPoint(x: -u.x, y: -u.y), look.weight) { heads.append(h) }; if let h = Scene.head(y, at: l.b, toward: v, look.weight) { heads.append(h) } } }
       let key = Int32(c); if by[key] == nil { by[key] = CGMutablePath() }; by[key]!.addPath(p) }
@@ -194,7 +197,8 @@ extension Scene {
     case 1: p.addEllipse(in: CGRect(x: -w / 2, y: -w / 2, width: w, height: w))
     case 2: p.addRect(CGRect(x: 0, y: -w / 2, width: w / 2, height: w))
     case 3: p.move(to: at(-3.5, -3.5)); p.addLine(to: .zero); p.addLine(to: at(-3.5, 3.5)); out = p.copy(strokingWithWidth: w, lineCap: .butt, lineJoin: .miter, miterLimit: 4)
-    case 4, 6: p.addLines(between: [.zero, at(-5, -2.9), at(-5, 2.9)]); p.closeSubpath()
+    case 4: p.addLines(between: [.zero, at(-5, -2.9), at(-5, 2.9)]); p.closeSubpath()
+    case 6: p.addLines(between: [at(-5, 0), at(0, -2.9), at(0, 2.9)]); p.closeSubpath()
     case 14: p.addEllipse(in: CGRect(x: -w * 2, y: -w * 2, width: w * 4, height: w * 4))
     case 5: p.addLines(between: [at(2.5, 0), at(0, -2.5), at(-2.5, 0), at(0, 2.5)]); p.closeSubpath()
     default: return nil }
