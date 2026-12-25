@@ -85,7 +85,7 @@ extension Scene {
   /// Whether there is a frame, or a few layers, that could be arranged.
   public func canSuggest(_ nodes: [Node]) -> Bool {
     let l = tops(nodes); guard !l.isEmpty, !(l.count == 1 && l[0].isGroup && !l[0].insideInstance) else { return !l.isEmpty }; guard l.allSatisfy({ !$0.insideInstance && !["SECTION", "CANVAS"].contains($0.p.type ?? "") }) else { return false }
-    func any(_ n: Node) -> Bool { guard n.p.type != "INSTANCE" else { return false }; return !drawing(n) && plainFrame(n) && n.children.contains(where: \.flows) || n.children.contains(where: any) }
+    func any(_ n: Node) -> Bool { guard n.p.type != "INSTANCE" else { return false }; return plainFrame(n) && n.children.contains(where: \.flows) && !drawing(n) || n.children.contains(where: any) }
     return l.count > 1 || any(l[0]) }
   /// Turns auto layout on for these frames and what is in them, with as many new frames as that needs. Several layers get a frame around them first.
   /// Returns what is selected afterwards, and the frames that were made.

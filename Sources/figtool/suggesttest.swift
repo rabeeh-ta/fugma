@@ -63,6 +63,21 @@ func suggestTest(_ dir: URL) throws -> Bool {
   check("the component too", s.canSuggest([main])); try b.whole("a component") { try s.suggestLayout([main]).0 }; check("its copy follows", copy.way == 1 && b.tidy(copy), b.look(copy)); b.refused("a copy") { _ = try s.suggestLayout([copy]) }
   b.refused("an empty frame") { _ = try s.suggestLayout([try b.box("Empty", 10, 10, x: 3000, "FRAME")]) }; b.refused("a shape") { _ = try s.suggestLayout([g1]) }
 
+  // A component that needs new frames, with copies that have something of their own: words, a hidden layer, another size
+  func type(_ n: Node, _ t: String) throws { _ = try s.changeText(n) { s in var m = try s.textModel(n); m.replace(0..<m.chars.count, with: t, style: m.ids.first ?? 0); try s.write(n, m) } }
+  func find(_ n: Node, _ t: String) -> Node? { n.p.name == t ? n : n.children.lazy.compactMap { find($0, t) }.first }
+  let i1 = try b.box("Icon", 24, 24, x: 16, y: 2016), i2 = try b.box("Close", 24, 24, x: 260, y: 2016), i3 = try b.box("Back", 268, 80, x: 16, y: 2056), i4 = try b.box("Round", 48, 48, x: 32, y: 2072), i5 = try text("Heading", 92, 2075.5, 16), i6 = try text("Some more words", 92, 2099.5), kind = try b.box("Tile", 300, 152, y: 2000, "FRAME"); try put([i1, i2, i3, i4, i5, i6], kind)
+  let (_, tile) = try s.makeComponent([kind]), bare = try s.duplicate([tile], by: CGPoint(x: 400, y: 0)).1[0], own = try s.duplicate([tile], by: CGPoint(x: 800, y: 0)).1[0], wideOne = try s.duplicate([tile], by: CGPoint(x: 1200, y: 0)).1[0]
+  try type(find(own, "Heading")!, "Other"); _ = try s.change([(find(own, "Round")!, [.visible(false)])]); _ = try s.change([(wideOne, [.resize(CGSize(width: 380, height: 152))])])
+  let parts = ["Icon", "Close", "Back", "Round", "Heading", "Some more words"]; func spots(_ n: Node) -> [CGRect] { parts.map { find(n, $0)?.pageFrame ?? .null } }; func alike(_ a: [CGRect], _ c: [CGRect]) -> Bool { Swift.zip(a, c).allSatisfy(same) }; let before = spots(bare)
+  _ = try did("a component with copies", [tile], new: 3)
+  check("a copy without changes looks the same", alike(spots(bare), before) && bare.way == 2, "\(spots(bare))\n\(before)\n" + b.look(bare)); check("its own words and what it hides are kept", find(own, "Heading")?.p.text == "Other" && find(own, "Round")?.p.visible == false && find(own, "Some more words")?.p.text == "Some more words", b.look(own))
+  check("the larger copy keeps its size and follows", wideOne.p.size?.width == 380 && same(find(wideOne, "Close")!.pageFrame, r(1540, 2016, 24, 24)) && same(find(wideOne, "Back")!.pageFrame, r(1216, 2056, 348, 80)), b.look(wideOne)); check("copies in order", [bare, own, wideOne].allSatisfy(b.tidy), [bare, own, wideOne].map { b.look($0) }.joined())
+
+  // Two that lie over each other: refused, and nothing is left of the frame that was made for them
+  let y1 = try b.box("Y1", 60, 60, x: 3000, y: 1400), y2 = try b.box("Y2", 60, 60, x: 3030, y: 1430), page = b.look(b.p), order = b.p.children.map(\.index), count = b.p.children.count
+  b.refused("two over each other") { _ = try s.suggestLayout([y1, y2]) }; check("they stay where they were", y1.parent === b.p && y2.parent === b.p && b.look(b.p) == page && b.p.children.map(\.index) == order && b.p.children.count == count, b.diff(b.look(b.p), page)); try b.saved("after a refusal"); try b.again { _, q in check("no frame in the file", q.children.count == count, "\(q.children.count) \(count)") }
+
   // Layers without a frame
   let l1 = try b.box("L1", 40, 40, x: 600, y: 1400), l2 = try b.box("L2", 40, 40, x: 650, y: 1400), l3 = try b.box("L3", 90, 20, x: 600, y: 1460); let m = try did("layers", [l1, l2, l3], new: 2); check("a frame around them", l3.parent!.parent === b.p && l3.parent!.way == 2 && l1.parent!.parent === l3.parent && m.contains { $0 === l3.parent }, b.look(l3.parent!))
   return b.end("suggested layout") }
@@ -82,4 +97,7 @@ func suggestBig(_ from: URL) throws {
       if let n = far.first?.0 { for (w, m) in [("it", n), ("its frame", n.parent ?? n)] { print("    \(w): \(m.p.type ?? "") \(m.sizing(0))/\(m.sizing(1)) stack \(m.p.stack ?? 0) pads \(m.pads) gap \(m.p.gap ?? 0) cross \(m.p.flow?.alignCross ?? 0) free \(m.p.absolute == true) least \(String(describing: m.p.flow?.least)) size \(Int(m.p.size?.width ?? 0))x\(Int(m.p.size?.height ?? 0)): " + m.children.prefix(8).map { k in "\(k.p.type?.prefix(5) ?? "") \(Int(k.p.transform?.tx ?? 0)),\(Int(k.p.transform?.ty ?? 0)) \(Int(k.p.size?.width ?? 0))x\(Int(k.p.size?.height ?? 0)) \(k.sizing(0))/\(k.sizing(1))\(k.p.absolute == true ? " free" : "")\(k.p.visible == false ? " hidden" : "")" }.joined(separator: "; ")) } }
       let bad = deep(f).filter { !wrong.contains($0.index) && !Solver.agrees($0) }; if let n = bad.first { print("  frame \(tried): not in order: stack \(n.p.stack ?? 0) new \(m.contains { $0 === n }) inside a copy \(n.insideInstance) ") }
       off += bad.count; _ = s.revert(st, g.archive); if l.map(\.pageFrame) == was { undone += 1 } } }
+  // How long the right-click menu asks whether there is something to suggest, on the frames with the most layers.
+  var ask = 0.0, most = 0; for k in s.pages.indices { let p = try s.page(k); s.shown = p; func many(_ n: Node) -> Int { n.children.reduce(1) { $0 + many($1) } }; for f in p.children { let c = many(f); let t = Date(); _ = s.canSuggest([f]); let v = Date().timeIntervalSince(t) * 1000; if v > ask { ask = v; most = c } } }
+  print(String(format: "asking takes at most %.1f ms, for a frame with %d layers", ask, most))
   print("\(tried) frames: \(right) where nothing moved, \(news) new frames, \(off) not in order, \(nothing) with nothing to arrange, \(refused) refused, \(undone) undone, the slowest \(slow) ms") }
