@@ -18,7 +18,7 @@ public struct VariableStory: Sendable {
 extension Modes {
   /// `mode`: another one than is in force at `n`. Needs the document.
   public func story(_ g: GUID, mode: GUID? = nil, at n: Node? = nil) -> VariableStory? {
-    var way = picks(at: n); guard let v = variable(g), !v.gone else { return nil }; let l = v.set.map { modes(of: $0) } ?? []; if let s = v.set, let m = mode, l.contains(where: { $0.id == m }) { way[s] = m }
+    var way = picks(at: n); guard isVariable(g), let v = variable(g), !v.gone else { return nil }; let l = v.set.map { modes(of: $0) } ?? []; if let s = v.set, let m = mode, l.contains(where: { $0.id == m }) { way[s] = m }
     func now(_ v: Variable) -> (GUID?, Value?) { let l = v.set.map { modes(of: $0) } ?? [], m = v.set.flatMap { way[$0] }.flatMap { m in l.contains { $0.id == m } ? m : nil } ?? l.first?.id; return (m, (v.values.first { $0.mode == m } ?? v.values.first { $0.mode == l.first?.id } ?? v.values.first)?.value) }
     let (m, first) = now(v); var chain: [VariableStory.Hop] = [], next = first, seen: Set<GUID> = [g]
     while case .link(let to)? = next, seen.insert(to).inserted, chain.count < 32 { guard let x = variable(to), !x.gone else { chain.append(.init(id: to, name: "Missing variable", mode: nil)); break }

@@ -86,6 +86,8 @@ final class FileCard: Control {
 }
 /// A value you can click to copy.
 final class ValueRow: Control {
+  /// Runs when it is pressed, after the value was copied. With `opens` nothing is copied.
+  var then: (() -> Void)?, opens = false
   let name: String, value: String, tint: NSColor?, copy: String; private var copied = false
   init(_ name: String, _ value: String, tint: NSColor? = nil, copy: String? = nil) { self.name = name; self.value = value; self.tint = tint; self.copy = copy ?? value; super.init(frame: .zero); toolTip = "Click to copy"; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("\(name) \(value), copy") }
   required init?(coder: NSCoder) { nil }
@@ -102,7 +104,7 @@ final class ValueRow: Control {
   override var acceptsFirstResponder: Bool { takesFocus }
   override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { press() } else { super.keyDown(with: e) } }
   override func mouseDown(with e: NSEvent) { press() }
-  private func press() { Share.copy(copy); copied = true; needsDisplay = true
+  private func press() { defer { then?() }; if opens { return }; Share.copy(copy); copied = true; needsDisplay = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.copied = false; self?.needsDisplay = true } }
   override func accessibilityPerformPress() -> Bool { press(); return true }
 }

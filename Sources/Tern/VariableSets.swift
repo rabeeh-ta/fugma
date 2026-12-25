@@ -108,6 +108,7 @@ extension VariableList {
 
   // MARK: Details
   func details(_ v: Modes.Item, from r: NSRect, in host: NSView) {
+    if fixed { board.editor.handover.tell(variable: v.id, from: host, spot: r); return }
     guard let e = engine, let d = e.sync({ e.scene.modes.details(v.id) }), let g = groups.first(where: { $0.items.contains { $0.id == v.id } }) else { return }
 Popup.show(DetailsPanel(self, v, d, g), from: r, in: host) }
 }

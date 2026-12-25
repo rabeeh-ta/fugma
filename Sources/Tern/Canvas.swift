@@ -287,6 +287,7 @@ final class Canvas: NSView {
       let t = gapText[k], w = CGFloat("\(d)".count) * 7 + 10; k += 1
       t.string = "\(d)"; t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
       t.frame = CGRect(x: ((s.x + e.x) / 2 - w / 2).rounded(), y: ((s.y + e.y) / 2 - 8).rounded(), width: w, height: 16)
+      if inspecting { let told = Handover.length(CGFloat(d)), wide = CGFloat(told.count) * 7 + 10; t.string = told; t.frame = CGRect(x: ((s.x + e.x) / 2 - wide / 2).rounded(), y: t.frame.minY, width: wide, height: 16) }
     }
     let inside = b.contains(a) || a.contains(b), midY = inside ? a.intersection(b).midY : max(a.minY, b.minY) < min(a.maxY, b.maxY) ? (max(a.minY, b.minY) + min(a.maxY, b.maxY)) / 2 : a.midY
     let midX = inside ? a.intersection(b).midX : max(a.minX, b.minX) < min(a.maxX, b.maxX) ? (max(a.minX, b.minX) + min(a.maxX, b.maxX)) / 2 : a.midX

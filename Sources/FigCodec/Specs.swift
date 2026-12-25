@@ -4,7 +4,9 @@ import CoreGraphics
 /// Everything a developer needs to rebuild one layer, already worked out: styles and variables have names, and layers inside
 /// component copies include what the copy changes. Plain values, so it can be read on any thread.
 public struct Specs {
-  public struct Token { public let name: String, id: GUID }
+  public struct Token { public let name: String, id: GUID
+    /// What it is called in code, by platform, and what kind of variable it is. Styles have neither.
+    public var code: [String: String] = [:], kind: Modes.Kind? }
   public struct Tint { public var kind = 0, color: [CGFloat] = [0, 0, 0, 1], opacity: CGFloat = 1, token: Token?, stops: [([CGFloat], CGFloat)] = [], scaleMode = 2
     /// Where a gradient starts and ends, as parts of the layer's width and height.
     public var from = CGPoint(x: 0.5, y: 0), to = CGPoint(x: 0.5, y: 1) }
@@ -39,7 +41,7 @@ public struct Specs {
 
 extension Scene {
   private static let specFields: Set<String> = ["strokeAlign", "textAlignHorizontal", "textCase", "textDecoration", "lineHeight", "letterSpacing", "maxLines", "textAutoResize", "fontName", "fontSize", "styleIdForText", "styleIdForEffect", "blendMode", "effects",
-    "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackPrimarySizing", "stackCounterSizing", "stackWrap", "stackCounterSpacing", "gridRowGap", "gridColumnGap", "stackChildPrimaryGrow", "stackChildAlignSelf", "variableConsumptionMap"]
+    "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackPrimarySizing", "stackCounterSizing", "stackWrap", "stackCounterSpacing", "gridRowGap", "gridColumnGap", "stackChildPrimaryGrow", "stackChildAlignSelf"]
 
   /// The named fields of a layer as it is shown, including what every component copy around it changes.
   func shown(_ n: Node, _ wanted: Set<String>) throws -> [String: Any] {
@@ -75,7 +77,7 @@ extension Scene {
     return out
   }
 
-  public func token(_ g: GUID?) -> Specs.Token? { g.flatMap { g in position(g).map { Specs.Token(name: title($0), id: g) } } }
+  public func token(_ g: GUID?) -> Specs.Token? { g.flatMap { g in position(g).map { i in var t = Specs.Token(name: title(i), id: g); if modes.isVariable(g), let v = modes.variable(g) { t.kind = v.kind; t.code = modes.details(g)?.code ?? [:] }; return t } } }
   /// A style or a variable, named by its id or by its key in a library.
   private func token(link v: Any?) -> Specs.Token? {
     let o = v as? [String: Any]; if let s = o?["guid"] as? String { return token(Self.guid(s)) }
@@ -121,8 +123,8 @@ extension Scene {
       let v = kept.count == own.count ? ((((kept[i]["colorVar"] as? [String: Any])?["value"] as? [String: Any])?["alias"]) as Any?) : nil
       o.shades.append(Specs.Shade(type: e.type, offset: e.offset, radius: e.radius, spread: e.spread, color: e.color, token: token(link: v))) }
     o.effectStyle = token(link: raw["styleIdForEffect"])
-    for e in (raw["variableConsumptionMap"] as? [String: Any])?["entries"] as? [[String: Any]] ?? [] {
-      if let k = e["variableField"] as? String, let v = token(link: ((e["variableData"] as? [String: Any])?["value"] as? [String: Any])?["alias"]) { o.bound[k] = v } }
+    // Asked of what the panel shows too: the file writes them down in two ways, and a copy may have let go of one.
+    let names = fieldNames("VariableField"); for (k, g) in bindings(n) { if let f = names[k], let v = token(g) { o.bound[f] = v } }
 
     if p.type == "TEXT" {
       var s = Specs.Words(); s.text = p.text ?? ""; s.style = token(link: raw["styleIdForText"])

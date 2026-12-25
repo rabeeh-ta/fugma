@@ -81,5 +81,5 @@ extension Editor {
 }
 extension Group {
   /// Rows that bring their own buttons at the end are as wide as the group.
-  func stretch(_ which: (NSView) -> Bool) { for c in constraints where c.firstAttribute == .width && c.secondItem === self { if let v = c.firstItem as? NSView, which(v) { c.constant = -Self.left - Self.right } } }
+  func stretch(less: CGFloat = 0, _ which: (NSView) -> Bool) { for c in constraints where c.firstAttribute == .width && c.secondItem === self { if let v = c.firstItem as? NSView, which(v) { c.constant = -Self.left - Self.right - less } } }
 }

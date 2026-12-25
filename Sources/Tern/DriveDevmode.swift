@@ -10,6 +10,8 @@ import FigCodec
 ///   dev hover n, get n    puts the pointer on one, or presses its button
 ///   dev source n folder   downloads the picture as it was added; dev wrote folder says what came
 ///   dev opened, copied    the page that would have opened, and what is on the test clipboard
+///   dev name n            presses the nth name of a variable in the code
+///   dev side              what the window beside the panel says
 ///   dev code, menu        the first box of code, and what the open menu offers
 extension Driver {
   func devLine(_ w: [String], _ line: String) -> Double {
@@ -33,6 +35,11 @@ extension Driver {
     case "copied": say("copied: \(Share.board.string(forType: .string)?.replacingOccurrences(of: "\n", with: " / ") ?? "nothing")")
     case "code": say("code: " + (e.handover.code?.text ?? "none").replacingOccurrences(of: "\n", with: " / "))
     case "menu": say("menu: " + (Popup.current?.contentView.map { v in func all(_ v: NSView) -> [String] { v.accessibilityChildren()?.compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() } ?? v.subviews.flatMap(all) }; return all(v).joined(separator: "; ") } ?? "none"))
+    case "name": // dev name n : presses the nth name of a variable in the code
+      func boxes(_ v: NSView) -> [CodeBox] { (v as? CodeBox).map { [$0] } ?? v.subviews.flatMap(boxes) }; var k = Int(w[2]) ?? 0, hit = false
+      for b in boxes(e.handover.panel) { guard let t: NSTextView = find(b), let s = t.textStorage else { continue }; s.enumerateAttribute(.link, in: NSRange(location: 0, length: s.length)) { v, r, _ in if let v { say("name \((s.string as NSString).substring(with: r))"); if k == 0, !hit { hit = true; _ = b.textView(t, clickedOnLink: v, at: r.location) }; k -= 1 } } }; if !hit { say("no such name") }
+    case "side": func words(_ v: NSView) -> [String] { (v as? ValueRow).map { ["\($0.name)=\($0.value)"] } ?? (v as? VariableRow).map { ["*" + ($0.accessibilityLabel() ?? "")] } ?? (v as? CodeBox).map { ["{" + $0.text + "}"] } ?? (v as? Dropdown).map { ["<\($0.items.indices.contains($0.index) ? $0.items[$0.index] : "")>"] } ?? (v as? NSTextField).map { [$0.stringValue] } ?? v.subviews.flatMap(words) }
+      say("side: " + (SideWindow.current.map { "\($0.aside.title): " + words($0.page).joined(separator: "; ") } ?? "none"))
     default: say("?? dev \(line)") }
     return 0.3 }
 }

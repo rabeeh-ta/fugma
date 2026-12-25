@@ -20,6 +20,11 @@ extension Handover {
   func beginLink(_ n: Node) {
     linkFor = n; show(n); panel.layoutSubtreeIfNeeded(); func find(_ v: NSView) -> Field? { (v as? Field).flatMap { $0.toolTip == Self.linkHelp ? $0 : nil } ?? v.subviews.lazy.compactMap(find).first }
     if let f = find(panel), let t = f.subviews.compactMap({ $0 as? NSTextField }).first(where: \.isEditable) { f.scrollToVisible(f.bounds); editor.window.makeFirstResponder(t) } }
+  /// Escape, or going elsewhere without a link, puts the field away.
+  private func leftEmpty(_ f: Field, _ n: Node, _ alone: Bool) {
+    linkWatch.map(NotificationCenter.default.removeObserver); linkWatch = NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: nil, queue: .main) { [weak self, weak f] m in
+      guard let f, let t = m.object as? NSView, t.isDescendant(of: f) else { return }; DispatchQueue.main.async { [weak self, weak f] in
+        guard let self, let f, f.window != nil, linkFor === n, f.value.trimmingCharacters(in: .whitespaces).isEmpty else { return }; linkFor = nil; f.isHidden = true; if alone { f.superview?.isHidden = true } } } }
   static let linkHelp = "Paste a link and press Return"
   /// The links of a layer and of the component it comes from. nil without any.
   func linkGroup(_ n: Node) -> Group? {
@@ -27,9 +32,9 @@ extension Handover {
     var rows: [NSView] = l.map { k in DevLinkRow(k, open: { [weak e] in e?.openPage(k.url) }, away: k.home == .here && !k.fixed && !n.insideInstance ? { [weak e] in e?.act { g in (try g.scene.remove(devLink: k.url, from: n), nil) } } : nil) }
     if writing { let f = Field(icon: "link", numeric: false, help: Self.linkHelp); f.placeholder = "Paste a link"; f.commit = { [weak self, weak e] t in
       // Leaving it empty puts the field away.
-      let s = t.trimmingCharacters(in: .whitespacesAndNewlines), k = Editor.refusals; if !s.isEmpty { e?.act { g in (try g.scene.add(devLink: s, to: n), nil) } }; guard k == Editor.refusals else { return }; self?.linkFor = nil; DispatchQueue.main.async { if let self, self.inspecting, self.editor.canvas.selected === n { self.show(n) } } }; rows.append(f) }
+      let s = t.trimmingCharacters(in: .whitespacesAndNewlines), k = Editor.refusals; if !s.isEmpty { e?.act { g in (try g.scene.add(devLink: s, to: n), nil) } }; guard k == Editor.refusals else { return }; self?.linkFor = nil; DispatchQueue.main.async { if let self, self.inspecting, self.editor.canvas.selected === n { self.show(n) } } }; rows.append(f); leftEmpty(f, n, l.isEmpty) }
     let plus = Button("", icon: "plus", .ghost, help: "Add a dev resource link") { [weak self] in self?.beginLink(n) }; if let r = g.sync({ g.scene.devLinkRefusal(n) }) { plus.isEnabled = false; plus.toolTip = r.message }
-    let box = Group("Dev resources", rows, accessory: plus); box.spacing = 4; box.stretch { $0 is DevLinkRow }; return box }
+    let box = Group("Dev resources", rows, accessory: plus); box.spacing = 4; box.stretch { $0 is DevLinkRow }; box.stretch(less: 8) { $0 is Field }; return box }
 }
 /// One link. A press opens it; the button at its end has the rest.
 final class DevLinkRow: Control {

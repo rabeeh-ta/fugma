@@ -12,7 +12,7 @@ extension Editor {
   @objc func copyIOS() { copy(code: .swiftUI, "iOS code") }
   @objc func copyAndroid() { copy(code: .compose, "Android code") }
   private func copy(code: Specs.Code, _ name: String) {
-    guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let t = g.sync { picked.compactMap { try? g.scene.specs($0).code(code) } }.joined(separator: "\n\n")
+    guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let t = g.sync { picked.compactMap { try? g.scene.specs($0).code(code, in: Handover.unit(code)) } }.joined(separator: "\n\n")
     if t.isEmpty { NSSound.beep() } else { Share.copy(t); if let r = root { Toast.show("Copied as \(name)", .done, in: r) } } }
   var hasWords: Bool { Share.board.availableType(from: [.string]) != nil }
   /// Words from elsewhere become a text layer, and SVG code becomes shapes. False when there is nothing to use.

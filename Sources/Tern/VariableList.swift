@@ -43,6 +43,7 @@ final class VariableList: NSView {
     l.press = { [weak self] e, i in guard let self else { return }; let x = left.list.convert(e.locationInWindow, from: nil).x; guard let k = group(at: i) else { if let p = path(at: i), set?.library == false { if e.clickCount == 2 { renameGroup(p, i) } else { choose(p); dragGroup(e, p) } } else { left.list.act(i) }; return }; if x > left.list.bounds.width - 36 { left.list.toolRun(i); return }; if e.clickCount == 2 { renameSet(k) } else { open(k); dragSet(e, k) } }
     let some: (Int) -> [MenuEntry]? = { [weak self] i in guard let self else { return nil }; if let k = group(at: i) { return setMenu(k) }; guard let p = path(at: i), let g = set, !g.library else { return nil }; return groupMenu(p, g, g.items.filter { $0.name.hasPrefix(p + "/") }.count) { [weak self] in self?.renameGroup(p, i) } }
     l.menuFor = { some($0) ?? [] }; l.menuAt = { [weak self] e, i in guard let self else { return }; ContextMenu.show(i.flatMap(some) ?? [MenuEntry("Create collection", icon: "plus") { [weak self] in self?.newSet() }, .separator] + self.fileMenu(), at: e, in: self.left.list) }
+    if fixed { more.isEnabled = false; more.alphaValue = 0; l.tool = { _ in nil }; l.menuFor = { _ in [] }; l.menuAt = { _, _ in } }
     table.press = { [weak self] e, r, c in self?.pressed(e, r, c) }; table.menuAt = { [weak self] e, r, c in guard let self else { return }; let l = self.menu(r, c); if !l.isEmpty { ContextMenu.show(l, at: e, in: self.table) } }
     head.menuFor = { [weak self] i in self?.modeMenu(i) ?? [] }; head.rename = { [weak self] in self?.renameMode($0) }; head.add = { [weak self] in self?.newMode() }; head.drag = { [weak self] in self?.dragMode($0, $1) }; head.widened = { [weak self] in guard let self else { return }; self.finish(); self.table.resize(); self.slid() }; table.open = { [weak self] i, k in self?.edit(i, k, swatch: true) }; table.menuFor = { [weak self] i, k in self?.menu(i, k) ?? [] }; table.uses = { [weak self] in self?.told(variable: $0) }
     scroll.contentView.postsBoundsChangedNotifications = true; NotificationCenter.default.addObserver(self, selector: #selector(slid), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
@@ -75,14 +76,14 @@ final class VariableList: NSView {
   func reload() { if loading { stale = true } else { load() } }
   /// Read away from the main thread, a few at a time.
   private func load() {
-    guard let e = engine else { return }; loading = true
+    guard let e = engine else { return }; loading = true; let fixed = self.fixed
     let t = Thread { let from = CACurrentMediaTime()
       let (l, names, ends) = e.shared { pause -> ([Modes.Group], [GUID: String], [GUID: [NSColor?]]) in
         let m = e.scene.modes, l = m.groups(items: true, empty: true) { _ = pause() }; var names: [GUID: String] = [:], ends: [GUID: [NSColor?]] = [:], n = 0
         for g in l { for v in g.items where v.values.contains(where: { $0?.leads.isEmpty == false }) {
           n += 1; if n % 32 == 0 { _ = pause() }; for case let x? in v.values { for to in x.leads where names[to] == nil { names[to] = m.name(to) } }
           if v.kind == .color { ends[v.id] = g.modes.map { if case .color(let c)? = m.shown(v.id, set: g.id, mode: $0.id) { NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: c[3]) } else { nil } } } } }
-        return (l, names, ends) }
+        return (fixed ? l.map(\.locked) : l, names, ends) }
       let took = (CACurrentMediaTime() - from) * 1000
       DispatchQueue.main.async { [weak self] in guard let self else { return }; let from = CACurrentMediaTime(); self.loading = false; self.names = names; self.ends = ends; let was = self.wanted ?? (self.groups.indices.contains(self.at) ? self.groups[self.at].id : nil), first = !self.read; self.read = true; self.wanted = nil; self.groups = l; self.at = l.firstIndex { $0.id == was } ?? l.firstIndex { !$0.library && $0.modes.count > 1 } ?? l.firstIndex { !$0.library } ?? l.firstIndex { $0.modes.count > 1 } ?? 0
         self.listSets(); self.show(keep: !first); self.took = (took, (CACurrentMediaTime() - from) * 1000); if self.stale { self.stale = false; self.load() } else { if let f = self.then { self.then = nil; f() }; self.count() } } }
@@ -123,8 +124,11 @@ final class VariableList: NSView {
     table.cell = { [weak self] r, k in self?.cell(r, k) ?? .init(text: "") }; table.set(rows, columns: columns, words: w); if !keep { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
     start0.isHidden = !blank; if blank { begin() }; footer() }
   /// What a set without variables, or a design without sets, offers.
+  /// Without collections there is no field and no table to hold the keyboard, and Escape still has to close the window.
+  override var acceptsFirstResponder: Bool { read && groups.isEmpty }
   private func begin() {
-    start0.arrangedSubviews.forEach { $0.removeFromSuperview() }; let lib = set?.library ?? false
+    if groups.isEmpty, let w = window, (w.firstResponder as? NSView)?.isDescendant(of: self) != true { w.makeFirstResponder(self) }
+    start0.arrangedSubviews.forEach { $0.removeFromSuperview() }; if fixed { start0.addArrangedSubview(label(groups.isEmpty ? "This file has no variables" : "This collection is empty", 11, UI.dim)); return }; let lib = set?.library ?? false
     let art = NSImageView(); art.image = UI.symbol("tern.variable", 44, UI.faint); art.imageScaling = .scaleProportionallyUpOrDown; art.setAccessibilityElement(false); art.widthAnchor.constraint(equalToConstant: 72).isActive = true; art.heightAnchor.constraint(equalToConstant: 72).isActive = true
     let d = label(lib ? "This collection comes from a library and is empty." : "Create reusable numbers, text, and colors that can be used across your design and prototypes.", 11, UI.ink); d.maximumNumberOfLines = 3; d.lineBreakMode = .byWordWrapping; d.alignment = .center; d.preferredMaxLayoutWidth = 230
     for v in [art, d] as [NSView] { start0.addArrangedSubview(v) }; if !lib { start0.addArrangedSubview(adder("Create variable")) }; if read, groups.isEmpty { start0.addArrangedSubview(Button("Open JSON…", .ghost, help: "Open design tokens as collections") { [weak self] in self?.bring(nil) }) } }
@@ -150,18 +154,20 @@ final class VariableList: NSView {
   var chosen: VariableTable.Row? { table.chosen.flatMap { c in table.rows.first { $0.item?.id == c.item } } }
   /// The button that makes variables, and what is known about the chosen one.
   func footer() {
-    guard read else { return }; let r = chosen, lib = r.map { groups[$0.set].library } ?? set?.library ?? false, now = "\(r?.item?.id ?? 0) \(r?.item?.note ?? "") \(lib) \(groups.isEmpty) \(r?.item?.name ?? "")"; guard now != shownFoot else { return }; hint(""); shownFoot = now; foot.subviews.forEach { $0.removeFromSuperview() }
+    guard read else { return }; if fixed { if shownFoot != "fixed" { hint("Press a name or a value to copy it"); shownFoot = "fixed" }; return }; let r = chosen, lib = r.map { groups[$0.set].library } ?? set?.library ?? false, now = "\(r?.item?.id ?? 0) \(r?.item?.note ?? "") \(lib) \(groups.isEmpty) \(r?.item?.name ?? "")"; guard now != shownFoot else { return }; hint(""); shownFoot = now; foot.subviews.forEach { $0.removeFromSuperview() }
     let v: NSView = lib ? label("From a library. Values changed here stay in this file.", 11, UI.dim) : adder("Create variable", .ghost), z = v.fittingSize; v.frame = lib ? NSRect(x: 16, y: 12, width: foot.bounds.width - 32, height: 16) : NSRect(x: 4, y: 7, width: z.width, height: 24); foot.addSubview(v) }
 
   // MARK: Changing things
-  func act(_ f: (Modes) throws -> Step) { board.editor.act(sizes: false) { e in (try f(e.scene.modes), nil) } }
+  /// Opened from Inspect: everything can be read and copied, nothing changed.
+  private(set) lazy var fixed = board.editor.handover.inspecting
+  func act(_ f: (Modes) throws -> Step) { if fixed { return }; board.editor.act(sizes: false) { e in (try f(e.scene.modes), nil) } }
   /// The same for something new: `next` runs once it is in the list.
   func make(_ f: (Modes) throws -> (Step, GUID), _ next: @escaping (GUID) -> Void) { var id: GUID?; act { m in let r = try f(m); id = r.1; return r.0 }; if let id { then = { next(id) } } }
   func put(_ v: Modes.Value, _ id: GUID, _ mode: GUID) { act { try $0.assign(v, to: id, mode: mode) } }
   func newSet() { finish(); let n = groups.isEmpty ? "Variables" : "Collection \(groups.count + 1)"; make({ try $0.addSet(n) }) { [weak self] id in guard let self, let i = groups.firstIndex(where: { $0.id == id }) else { return }; self.open(i); renameSet(i) } }
   /// A new variable, named at once. In a design without any set it gets one.
   func newVariable(_ k: Modes.Kind, _ base: String) {
-    finish(); if !query.isEmpty { query = ""; find.value = "" }; let home = set, after = chosen?.item?.id; guard home?.library != true else { return }
+    finish(); if !query.isEmpty { query = ""; find.value = "" }; let home = set, after = chosen?.item?.id; guard home?.library != true, !fixed else { return }
     board.editor.act(sizes: false) { e in let m = e.scene.modes; var id: GUID = 0, to: GUID = home?.id ?? 0
       let s = try e.scene.recorded { if home == nil { to = try m.addSet("Variables").1 }; id = try m.add([.init(m.freeName(base, in: to), k)], to: to, after: after).1[0] }
       wanted = to; then = { [weak self] in guard let self else { return }; self.table.chosen = (id, -1); self.reveal(id); self.renameItem(id) }; return (s, nil) } }
@@ -172,7 +178,7 @@ final class VariableList: NSView {
   /// Types over one place in the table, the head or the list of sets. It goes away when it is left.
   /// `next`: where Tab goes from here, 1 on and -1 back.
   func type(_ s: String, _ help: String, at r: NSRect, in v: NSView, always: Bool = false, next: ((Int) -> Void)? = nil, _ done: @escaping (String) -> Void) {
-    inline?.end(); let f = VariableEntry(s, help); f.frame = r; f.done = { [weak self, weak f] t in guard let self else { return }; let by = f?.by ?? 0; if self.inline === f { self.inline = nil }; f?.removeFromSuperview(); if let t, always || t != s { done(t) }; if self.window?.firstResponder is NSText == false { self.window?.makeFirstResponder(self.table) }
+    inline?.end(); if fixed { return }; let f = VariableEntry(s, help); f.frame = r; f.done = { [weak self, weak f] t in guard let self else { return }; let by = f?.by ?? 0; if self.inline === f { self.inline = nil }; f?.removeFromSuperview(); if let t, always || t != s { done(t) }; if self.window?.firstResponder is NSText == false { self.window?.makeFirstResponder(self.table) }
       if by != 0, let next { if self.loading { self.then = { next(by) } } else { next(by) } } }
     v.addSubview(f); inline = f; f.begin() }
   func finish() { inline?.end() }
@@ -188,7 +194,7 @@ final class VariableList: NSView {
     return true }
   func renameMode(_ k: Int) { guard let g = set, !g.library, query.isEmpty, g.modes.indices.contains(k) else { return }; let r = head.rect(k); type(g.modes[k].name, "Name of the mode", at: NSRect(x: r.minX + 8, y: 8, width: min(r.width - 16, 200), height: 24), in: head, next: { [weak self] d in guard let self else { return }
       if g.modes.indices.contains(k + d) { renameMode(k + d) } else if d > 0, let f = table.rows.first(where: { !$0.head })?.item { table.chosen = (f.id, -1); footer(); reveal(f.id); renameItem(f.id) } }) { [weak self] t in self?.act { try $0.rename(mode: g.modes[k].id, of: g.id, to: t) } } }
-  func renameItem(_ id: GUID) {
+  func renameItem(_ id: GUID) { if fixed { return };
     guard let i = table.rows.firstIndex(where: { $0.item?.id == id }), let v = table.rows[i].item, !groups[table.rows[i].set].library else { return }
     type(v.name, "Name. A / puts it in a group", at: NSRect(x: 38, y: CGFloat(i) * VariableTable.tall + 8, width: table.first - 46, height: 24), in: table, next: { [weak self] in self?.tab((id, -1), $0) }) { [weak self] t in self?.act { try $0.rename([id: t]) } } }
   func renameGroup(_ r: VariableTable.Row, _ i: Int) {
@@ -202,11 +208,14 @@ final class VariableList: NSView {
     let r = table.rows[i]; finish(); window?.makeFirstResponder(table); if r.head { table.chosen = nil; footer(); if e.clickCount == 2, !r.path.isEmpty, !groups[r.set].library { renameGroup(r, i) }; return }
     guard let v = r.item else { return }; if e.modifierFlags.contains(.command) || e.modifierFlags.contains(.shift) { table.pick(v.id, range: e.modifierFlags.contains(.shift)); footer(); return }
     let l = table.several, many = column < 0 && e.clickCount == 1 && l.count > 1 && l.contains(v.id) && table.convert(e.locationInWindow, from: nil).x <= table.first - 32
+    if fixed { table.chosen = (v.id, column); footer(); let x = table.convert(e.locationInWindow, from: nil).x; if column < 0, x > table.first - 32 { details(v, from: NSRect(x: table.first - 32, y: CGFloat(i) * VariableTable.tall, width: 24, height: VariableTable.tall), in: table) } else { copyCell(i, column) }; return }
     if many { if !dragItem(e, i) { table.chosen = (v.id, column); footer() }; return }
     table.chosen = (v.id, column); footer(); if column < 0 { let x = table.convert(e.locationInWindow, from: nil).x; if x > table.first - 32 { details(v, from: NSRect(x: table.first - 32, y: CGFloat(i) * VariableTable.tall, width: 24, height: VariableTable.tall), in: table) } else if e.clickCount == 2 { renameItem(v.id) } else { dragItem(e, i) } } else { edit(i, column, swatch: table.convert(e.locationInWindow, from: nil).x < table.column(column).minX + 36) } }
+  /// What a press on a name or a value does where nothing can be changed.
+  func copyCell(_ i: Int, _ k: Int) { guard table.rows.indices.contains(i), let v = table.rows[i].item else { return }; let s = k < 0 ? v.name : v.values.indices.contains(k) ? v.values[k].map(text) ?? "" : ""; guard !s.isEmpty else { return }; Share.copy(s); if let r = board.editor.root { Toast.show("Copied “\(s.prefix(60))”", .done, in: r) } }
   /// Opens what a value needs: the colour picker, a place to type, or nothing for a switch, which just flips.
   func edit(_ i: Int, _ k: Int, swatch: Bool = false) {
-    guard table.rows.indices.contains(i), let v = table.rows[i].item, case let g = groups[table.rows[i].set], g.modes.indices.contains(k) else { return }; let mode = g.modes[k].id, box = table.column(k).offsetBy(dx: 0, dy: CGFloat(i) * VariableTable.tall)
+    guard table.rows.indices.contains(i), let v = table.rows[i].item, case let g = groups[table.rows[i].set], g.modes.indices.contains(k) else { return }; if fixed { copyCell(i, k); return }; let mode = g.modes[k].id, box = table.column(k).offsetBy(dx: 0, dy: CGFloat(i) * VariableTable.tall)
     func words(_ s: String, _ f: @escaping (String) -> Modes.Value?) { type(s, "Value", at: box.insetBy(dx: 8, dy: 8), in: table, next: { [weak self] in self?.tab((v.id, k), $0) }) { [weak self] t in if let x = f(t) { self?.put(x, v.id, mode) } else { NSSound.beep() } } }
     switch v.values[k] ?? Modes.start(v.kind) {
     case .color(let c): if swatch { pickColour(v.id, k, mode, c, box) } else { words(text(.color(c))) { Self.colour($0, c[3]).map { .color($0) } } }
@@ -257,6 +266,7 @@ final class VariableList: NSView {
   func go(_ id: GUID) { guard let i = groups.firstIndex(where: { $0.items.contains { $0.id == id } }) else { return }; open(i); table.chosen = (id, -1); footer(); reveal(id) }
   func menu(_ i: Int?, _ column: Int) -> [MenuEntry] {
     guard let i, table.rows.indices.contains(i) else { return set?.library == false || groups.isEmpty ? [.header("Create variable")] + kinds("") + [.separator, MenuEntry("Paste", icon: "doc.on.clipboard", shortcut: "⌘V", enabled: VariableClip.ready != nil) { [weak self] in self?.pasteVariables() }] : [] }; let r = table.rows[i], g = groups[r.set]
+    if fixed { guard let v = r.item else { return [] }; table.chosen = (v.id, column); footer(); return [MenuEntry("Copy name", icon: "doc.on.doc") { [weak self] in self?.copyCell(i, -1) }] + (column >= 0 ? [MenuEntry("Copy value", icon: "doc.on.doc") { [weak self] in self?.copyCell(i, column) }] : []) + [MenuEntry("Variable details", icon: "slider.horizontal.3") { [weak self] in if let self { details(v, from: NSRect(x: 8, y: CGFloat(i) * VariableTable.tall, width: table.first - 16, height: VariableTable.tall), in: table) } }] }
     if r.head { guard !g.library, !r.path.isEmpty, query.isEmpty else { return [] }; let n = inside(r).count
       return groupMenu(r.path, g, n) { [weak self] in self?.renameGroup(r, i) } }
     guard let v = r.item else { return [] }; let l = table.several; if l.count > 1, l.contains(v.id) { return severalMenu(l) }; table.chosen = (v.id, column); footer(); let own = column >= 0 && g.modes.indices.contains(column) ? following(v, g, column) : []

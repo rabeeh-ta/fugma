@@ -82,12 +82,12 @@ final class StatusTag: Control {
   init(_ f: @escaping (StatusTag) -> Void) { run = f; super.init(frame: .zero); wantsLayer = true; setAccessibilityElement(true); setAccessibilityRole(.button) }
   required init?(coder: NSCoder) { nil }
   private static let font = UI.font(11, .medium), wide = [Scene.Handoff.ready, .done].map { ceil(NSAttributedString(string: Editor.words($0), attributes: [.font: font]).size().width) }
-  static func width(_ h: Scene.Handoff, _ full: Bool) -> CGFloat { full && h != .none ? 24 + wide[h == .ready ? 0 : 1] : 20 }
+  static func width(_ h: Scene.Handoff, _ full: Bool) -> CGFloat { full && h != .none ? 27 + wide[h == .ready ? 0 : 1] : 20 }
   func show(_ h: Scene.Handoff, _ f: Bool) { guard h != mark || f != full || toolTip == nil else { return }; mark = h; full = f; toolTip = Editor.words(h); setAccessibilityLabel(Editor.words(h)); needsDisplay = true }
   override func draw(_ r: NSRect) {
     let on = mark == .ready, back = on ? (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand) : pressed ? UI.raisedDown : hovering ? UI.raisedHover : UI.panel, ink = on ? UI.onAccent : UI.ink
     back.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill(); if !on { UI.line.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5).stroke() }
-    symbol(mark == .done ? "checkmark" : Editor.markIcon, 9, ink)?.paint(in: NSRect(x: 0, y: -2, width: 20, height: 20)); if full, mark != .none { write(toolTip ?? "", Self.font, ink, in: NSRect(x: 19, y: 0, width: bounds.width - 21, height: 16)) } }
+    symbol(mark == .done ? "checkmark" : Editor.markIcon, 9, ink)?.paint(in: NSRect(x: 0, y: -2, width: 20, height: 20)); if full, mark != .none { write(toolTip ?? "", Self.font, ink, in: NSRect(x: 21, y: 0, width: bounds.width - 23, height: 16)) } }
   override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
   override func mouseDown(with e: NSEvent) { settle(); if press(in: bounds, { pressed = $0 }) { run(self) } }
   override func accessibilityPerformPress() -> Bool { run(self); return true }
