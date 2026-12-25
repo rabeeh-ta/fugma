@@ -11,7 +11,7 @@ final class LinkMode {
   /// Links by the screen they are on.
   private var read: [ObjectIdentifier: (top: Node, rows: [Row])] = [:], reading: ObjectIdentifier?, stale = Set<ObjectIdentifier>(), turn = 0
   /// The links that were clicked, on the canvas or in the panel. The keys mean them and not their layers. See `LinkPicks.swift`.
-  var picks: [LinkPick] = []
+  var picks: [LinkPick] = [] { didSet { if picks != oldValue, SideWindow.current?.aside.key == Self.windowKey { SideWindow.current?.unused() } } }
   /// Those that match them in other frames, and at which state of the file they were looked for. See `LinkClip.swift`.
   var alike: (of: [LinkPick], stamp: Int, others: [LinkPick])?
   /// How the last link moved. The next one does the same. Those that scroll have their own.
@@ -130,7 +130,7 @@ final class LinkMode {
     guard whole(n), n.p.type != "SYMBOL" || n.parent?.p.type != "FRAME" else { return }
     if let s = t.start { let f = Field("", numeric: false, help: "Name of this flow"); f.value = s; f.commit = { [weak self] v in self?.apply(n, .start(v)) }
       add(Group("Flow starting point", [f], accessory: Button("", icon: "minus", .ghost, help: "Remove flow starting point") { [weak self] in self?.apply(n, .start(nil)) }))
-    } else { add(Group("Flow starting point", [], accessory: Button("", icon: "plus", .ghost, help: "Add flow starting point") { [weak self] in guard let self else { return }; let k = editor.engine.map { g in g.sync { g.scene.flows(self.editor.pageIndex).count } } ?? 0; apply(n, .start("Flow \(k + 1)")) })) } }
+    } else { add(Group("Flow starting point", [], accessory: Button("", icon: "plus", .ghost, help: "Add flow starting point") { [weak self] in guard let self else { return }; guard let g = editor.engine else { return }; apply(n, .start(g.sync { g.scene.nextFlow(self.editor.pageIndex) })) })) } }
   private func scrolls(_ n: Node, _ t: PlayTraits) {
     let boxes = ["FRAME", "SYMBOL", "INSTANCE"], frames = boxes.contains(n.p.type ?? "") && !n.isGroup; var rows: [NSView] = []; func row(_ s: String, _ v: NSView) -> NSView { let w = label(s, 11); w.setAccessibilityElement(false); return Group.pair(w, v) }
     if !whole(n), n.parent.map({ boxes.contains($0.p.type ?? "") && !$0.isGroup && (t.stays == 1 || !$0.arranges || n.p.absolute == true) }) == true {

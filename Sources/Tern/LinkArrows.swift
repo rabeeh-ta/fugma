@@ -8,7 +8,8 @@ final class LinkArrows: NSView {
   private let light = CAShapeLayer(), firm = CAShapeLayer(), heads = CAShapeLayer(), firmHeads = CAShapeLayer(), frames = CAShapeLayer(), knob = CAShapeLayer(), plus = CAShapeLayer(), goal = CAShapeLayer(), pull = CAShapeLayer(), marks = CALayer()
   private(set) var shown: [Arrow] = [], placed: [Double] = []; private var spots: [CALayer] = [], images: [String: CGImage] = [:]
   /// What is being dragged: a new connection from these layers, or the ends of ones that are there.
-  enum Pull { case new([Node]), ends([LinkMode.End]) }
+  /// Or the name of a flow, from the frame it starts at.
+  enum Pull { case new([Node]), ends([LinkMode.End]), flow(Int) }
   /// `from` is on this view, `at` on the page.
   private var drag: (what: Pull, from: CGPoint, at: CGPoint, moved: Bool)?, pressed: (arrow: Arrow, shift: Bool)?
   /// What a selection box is over at the moment.
@@ -66,6 +67,14 @@ final class LinkArrows: NSView {
   // MARK: Flows
   /// The name of a flow beside the frame it starts at. A press plays it from there.
   private var tiles: [(layer: CALayer, screen: Int)] = [], tileImages: [String: CGImage] = [:]
+  /// The name follows the pointer while it is carried to another frame.
+  private let carried = CALayer(), play = CALayer()
+  private func carry(_ s: Int?, _ p: CGPoint) {
+    guard let s, let t = tiles.first(where: { $0.screen == s })?.layer else { carried.isHidden = true; tiles.forEach { $0.layer.opacity = 1 }; return }
+    if carried.superlayer == nil { layer!.addSublayer(carried) }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    carried.contents = t.contents; carried.contentsScale = 2; carried.bounds.size = t.bounds.size; carried.position = CGPoint(x: p.x + 4 + t.bounds.width / 2, y: p.y + 4 + t.bounds.height / 2); carried.isHidden = false; t.opacity = 0.4 }
+  /// Where the name of the flow of a frame is, for typing another one.
+  func label(of s: Int) -> CGRect? { tiles.first { $0.screen == s && !$0.layer.isHidden }?.layer.frame }
   private func labels(_ l: [(Start, CGRect)]) {
     while tiles.count < l.count { let s = CALayer(); s.contentsScale = UI.sharp; s.actions = ["position": NSNull(), "contents": NSNull(), "hidden": NSNull(), "bounds": NSNull()]; marks.addSublayer(s); tiles.append((s, -1)) }
     for i in tiles.indices { guard i < l.count, let m = tile(l[i].0.name) else { tiles[i].layer.isHidden = true; tiles[i].screen = -1; continue }
@@ -78,10 +87,16 @@ final class LinkArrows: NSView {
     a.performAsCurrentDrawingAppearance { UI.brand.setFill(); NSBezierPath(roundedRect: CGRect(origin: .zero, size: size), xRadius: UI.radius, yRadius: UI.radius).fill(); t.draw(in: NSRect(x: 8, y: 5, width: w + 1, height: 15)); UI.symbol("play", 9, UI.onAccent)?.paint(in: NSRect(x: w + 8, y: 0, width: 24, height: 24)) }
     let i = c.makeImage(); tileImages[k] = i; return i }
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
-  override func mouseMoved(with e: NSEvent) { let p = at(e); for t in tiles { let o: Float = t.screen >= 0 && t.layer.frame.contains(p) ? 0.85 : 1; if t.layer.opacity != o { t.layer.opacity = o } } }
+  override func mouseMoved(with e: NSEvent) { hover(at(e)) }
   override func mouseEntered(with e: NSEvent) {}
-  override func mouseExited(with e: NSEvent) { for t in tiles { t.layer.opacity = 1 } }
-  private func flow(at p: CGPoint) -> Int? { tiles.first { $0.screen >= 0 && !$0.layer.isHidden && $0.layer.frame.contains(p) }?.screen }
+  override func mouseExited(with e: NSEvent) { hover(nil) }
+  /// The part under the pointer is lit: all of the name, or only the sign that plays it.
+  private func hover(_ p: CGPoint?) {
+    guard drag == nil else { return }; let f = p.flatMap(flow), box = f.flatMap { label(of: $0.screen) }; for t in tiles { let o: Float = f.map { $0.screen == t.screen && !$0.plays } == true ? 0.85 : 1; if t.layer.opacity != o { t.layer.opacity = o } }
+    if play.superlayer == nil { play.backgroundColor = NSColor.white.withAlphaComponent(0.2).cgColor; play.cornerRadius = UI.radius - 1; play.actions = ["position": NSNull(), "bounds": NSNull()]; layer!.addSublayer(play) }
+    let on = f?.plays == true; if on, let b = box { play.frame = CGRect(x: b.maxX - 22, y: b.minY + 2, width: 20, height: 20) }; play.isHidden = !on }
+  /// The label of a flow there, and whether that is its sign for playing.
+  private func flow(at p: CGPoint) -> (screen: Int, plays: Bool)? { tiles.first { $0.screen >= 0 && !$0.layer.isHidden && $0.layer.frame.contains(p) }.map { ($0.screen, p.x >= $0.layer.frame.maxX - 24) } }
   private func image(_ name: String, _ strong: Bool) -> CGImage? {
     let k = name + (strong ? "!" : ""); if let i = images[k] { return i }; let z = 32, a = ground; guard let c = CGContext(data: nil, width: z, height: z, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
     c.scaleBy(x: 2, y: 2); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false); a.resolve(UI.accent).withAlphaComponent(strong ? 1 : 0.6).setFill(); NSBezierPath(ovalIn: NSRect(x: 0.5, y: 0.5, width: 15, height: 15)).fill(); UI.symbol(name, 8, a.resolve(UI.onAccent))?.paint(in: NSRect(x: 0, y: 0, width: 16, height: 16)); NSGraphicsContext.restoreGraphicsState(); let i = c.makeImage(); images[k] = i; return i }
@@ -110,27 +125,33 @@ final class LinkArrows: NSView {
   private func usable() -> Bool { canvas.shape == nil && !canvas.hand && canvas.only == nil && !canvas.texting && canvas.ghost == nil }
   private func onHandle(_ p: CGPoint) -> Bool { handle.map { hypot($0.x - p.x, $0.y - p.y) < 12 } ?? false }
   override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return usable() && (drag != nil || onHandle(q) || flow(at: q) != nil || arrow(at: q) != nil) ? self : nil }
-  override func resetCursorRects() { if let p = handle { addCursorRect(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20), cursor: .crosshair) }; for t in tiles where t.screen >= 0 && !t.layer.isHidden { addCursorRect(t.layer.frame, cursor: .pointingHand) } }
+  override func resetCursorRects() { if let p = handle { addCursorRect(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20), cursor: .crosshair) }; for t in tiles where t.screen >= 0 && !t.layer.isHidden { let f = t.layer.frame; addCursorRect(CGRect(x: f.maxX - 24, y: f.minY, width: 24, height: f.height), cursor: .pointingHand); addCursorRect(CGRect(x: f.minX, y: f.minY, width: f.width - 24, height: f.height), cursor: .arrow) } }
   private func at(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
   func page(_ p: CGPoint) -> CGPoint { CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom) }
-  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if e.modifierFlags.contains(.control), Prefs.controlClicks, offer(e) { return }; down(at(e), shift: e.modifierFlags.contains(.shift)) }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if e.modifierFlags.contains(.control), Prefs.controlClicks, offer(e) { return }; down(at(e), shift: e.modifierFlags.contains(.shift), twice: e.clickCount == 2) }
   /// The right button went down on a connection, while it can also move the view.
   var rightAt: NSEvent?
   /// Whether a press there is on a connection.
   func on(_ p: CGPoint) -> Bool { usable() && !onHandle(p) && flow(at: p) == nil && arrow(at: p) != nil }
   override func mouseDragged(with e: NSEvent) { if drag != nil { pull(at(e)) } }
   override func mouseUp(with e: NSEvent) { up(at(e)) }
-  func down(_ p: CGPoint, shift: Bool = false) {
-    guard let m = mode else { return }
-    if onHandle(p), let n = canvas.selected { drag = (.new([n]), p, page(p), false); place() } else if let s = flow(at: p) { m.play(from: s) } else if let a = arrow(at: p) {
+  func down(_ p: CGPoint, shift: Bool = false, twice: Bool = false) {
+    guard let m = mode else { return }; hover(nil); toPlay = nil
+    if !onHandle(p), let f = flow(at: p) {
+      if f.plays { toPlay = f.screen } else if twice { m.renameFlow(f.screen) } else { m.selectFlow(f.screen); drag = (.flow(f.screen), p, page(p), false) }; return }
+    if onHandle(p), let n = canvas.selected { drag = (.new([n]), p, page(p), false); place() } else if let a = arrow(at: p) {
       // A press on one of several keeps them all, so they can be dragged together. Its settings open once it is let go.
       let one = LinkPick(node: a.node, id: a.id); pressed = (a, shift)
       if shift, !m.picks.isEmpty { m.toggle(one) } else if !m.picks.contains(one) { m.choose([one], open: false) }
       if m.picks.contains(one) { drag = (.ends(m.ends(a)), p, page(p), false) } } }
   func pull(_ p: CGPoint) { guard let d = drag, d.moved || hypot(p.x - d.from.x, p.y - d.from.y) >= 3 else { return }; drag?.at = page(p); drag?.moved = true; place() }
+  /// The frame whose sign for playing went down.
+  private var toPlay: Int? {
+    didSet { if let s = toPlay, let b = label(of: s) { hover(CGPoint(x: b.maxX - 12, y: b.midY)) } } }
   func up(_ p: CGPoint) {
+    if let s = toPlay { toPlay = nil; hover(p); if let f = flow(at: p), f.screen == s, f.plays { mode?.play(from: s) }; return }
     let was = pressed; pressed = nil; let d = drag; drag = nil
-    if let d, d.moved { place(); guard bounds.contains(p), !canvas.covered(convert(p, to: nil)) else { return }; switch d.what { case .new(let l): mode?.connect(l, to: page(p)); case .ends(let l): mode?.redirect(l, to: page(p)) }; return }
+    if let d, d.moved { place(); guard bounds.contains(p), !canvas.covered(convert(p, to: nil)) else { return }; switch d.what { case .new(let l): mode?.connect(l, to: page(p)); case .ends(let l): mode?.redirect(l, to: page(p)); case .flow(let s): mode?.carryFlow(s, to: page(p)) }; return }
     if let (a, shift) = was, !shift { mode?.choose(a.node, a.id) } else { place() } }
   // MARK: Several at once
   /// A selection box is drawn over the page, and touches no layer. `nil` once it does, or is over. With Shift they come to the ones that are chosen.
@@ -142,8 +163,9 @@ final class LinkArrows: NSView {
   /// Escape during a drag calls it off.
   func stop() -> Bool { guard drag != nil else { return false }; drag = nil; pressed = nil; place(); return true }
   private func pulling() {
-    guard let d = drag, d.moved, let m = mode else { pull.path = nil; goal.path = nil; return }
-    let p = canvas.screen(CGRect(origin: d.at, size: .zero)).origin, q = CGMutablePath(), boxes = CGMutablePath(), l: [Node]; switch d.what { case .new(let n): l = n; case .ends(let e): l = e.map(\.node) }; var seen = Set<ObjectIdentifier>()
+    guard let d = drag, d.moved, let m = mode else { pull.path = nil; goal.path = nil; carry(nil, .zero); return }
+    if case .flow(let s) = d.what { let at = canvas.screen(CGRect(origin: d.at, size: .zero)).origin; pull.path = nil; goal.path = m.flowGoal(s, d.at).map { CGPath(rect: canvas.screen($0.pageFrame), transform: nil) }; carry(s, at); return }
+    let p = canvas.screen(CGRect(origin: d.at, size: .zero)).origin, q = CGMutablePath(), boxes = CGMutablePath(), l: [Node]; switch d.what { case .new(let n): l = n; case .ends(let e): l = e.map(\.node); case .flow: l = [] }; var seen = Set<ObjectIdentifier>()
     // Each layer has its own goal: what is another frame for one can be a layer to scroll to for the next.
     for n in l.prefix(200) { let to = m.aim(n, d.at).map { canvas.screen($0.0.pageFrame) }, a = Self.arrow(n, Data(), nil, canvas.screen(n.pageFrame), to ?? CGRect(x: p.x, y: p.y, width: 1, height: 1), "", true)
       q.move(to: a.a); q.addCurve(to: a.d, control1: a.b, control2: a.c); Self.head(q, a.d, a.c); if let to, let k = m.aim(n, d.at)?.0, seen.insert(ObjectIdentifier(k)).inserted { boxes.addRect(to) } }

@@ -22,7 +22,8 @@ extension Scene {
         let item = l[i].id.flatMap { id in linkItems(n).first { $0.id == id } }; if l[i].id != nil, item == nil { continue }
         let todo = try c(i, n, item); guard !todo.isEmpty else { continue }
         // All or nothing for each of them.
-        _ = try recorded { for k in todo { ids[i] = try changeLink(n, ids[i], k).id } }; done += 1
+        let first = newGoal(item, todo).map { isFirst(n, to: $0) } ?? false
+        _ = try recorded { for k in todo { ids[i] = try changeLink(n, ids[i], k).id }; if first { try begin(n) } }; done += 1
       } catch let r as Refusal { ids[i] = l[i].id; no.append(r) } }
       if done == 0, let r = no.first { throw r } }
     // Links that already were like this are no step to undo.

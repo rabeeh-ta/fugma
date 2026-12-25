@@ -13,7 +13,7 @@ extension LinkMode {
     var a = Aside(Self.windowKey, picks.count > 1 ? "\(picks.count) interactions" : "Interaction", from: from) { [weak self] in guard let self, let g = editor.engine else { return [] }; return details(live(g), g) + (matchButton().map { [SideLine(), $0] } ?? []) }
     a.more = { [weak self] in let b = Button("", icon: "plus", .ghost, help: "Add action") { [weak self] in guard let self else { return }; change(picks) { _, i in i.map { [.step($0.steps.count, .init(kind: .close))] } ?? [] } }
       let l = self.flatMap { m in m.editor.engine.map { m.live($0) } } ?? []; b.isEnabled = !l.isEmpty && l.allSatisfy { if case .nowhere? = $0.item.steps.last { return false }; return true }; return b }
-    a.closed = { [weak self] in self?.light() }; return a }
+    a.closed = { [weak self] in self?.light() }; a.shy = true; return a }
   typealias Live = (node: Node, item: LinkItem)
   /// The chosen links as they are now.
   func live(_ g: Engine) -> [Live] { g.sync { let memory = Scene.LinkMemory(); return picks.compactMap { p in p.node.flatMap { n in g.scene.linkItems(n, memory).first { $0.id == p.id }.map { (node: n, item: $0) } } } } }

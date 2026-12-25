@@ -41,6 +41,23 @@ extension Driver {
       guard let a = place(w[1...2]), let b = place(w[3...4]) else { break }; pull(spot(a), spot(b), f); if w.last == "esc" { log += "   called off: \(c.arranger.cancel())\n" }; if w.last != "stay" { mouse(.leftMouseUp, spot(b), f) }; return 0.6
     case "handledrag": // handledrag Home [stay] : a new connection from what is selected
       guard let h = r.handle, let to = place(w.dropFirst(1)) else { log += "   NOT FOUND\n"; break }; pull(r.convert(h, to: nil), spot(to), []); if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
+    case "pageat":     // pageat -200 -100 : that place of the page comes to the top left corner
+      if let x = Double(w[1]), let y = Double(w[2]) { c.origin = CGPoint(x: x, y: y); c.onView(); r.place() }
+    case "shifthold":  // shifthold on|off|press : Shift goes down or up, or something in the window is pressed
+      guard let s = SideWindow.current else { log += "   no window\n"; break }
+      if w[1] == "press" { if let v = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 60, y: 60), modifierFlags: [], timestamp: 0, windowNumber: s.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { log += "   in the window: \(v.window === s)\n"; s.heard(v) } }
+      else if let v = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: w[1] == "on" ? .shift : [], timestamp: 0, windowNumber: e.window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 56) { s.heard(v) }
+      log += "   \(s.alphaValue == 0 ? "hidden" : "shown"), \(s.ignoresMouseEvents ? "lets the pointer through" : "takes the pointer")\n"
+    case "flows":      // the names of flows on the canvas
+      log += "   flows: \(m.flows.map { f in "\(f.name)@\(e.engine?.sync { e.engine!.scene.title(f.screen) } ?? "")\(r.label(of: f.screen) == nil ? " hidden" : "")" }), layers \(e.picked.map { title($0) }), typing \(e.nameTyping.isOpen), playing \(e.browser.player != nil)\n"
+    case "flowpress":  // flowpress 1 name|play [twice] : a press on that name, or on its sign for playing
+      let l = m.flows, i = (Int(w[1]) ?? 1) - 1; guard l.indices.contains(i), let b = r.label(of: l[i].screen) else { log += "   NOT FOUND flow\n"; break }; let p = r.convert(CGPoint(x: w[2] == "play" ? b.maxX - 12 : b.minX + 12, y: b.midY), to: nil); if e.window.contentView?.hitTest(p) !== r { log += "   not on it\n" }
+      guard e.window.contentView?.hitTest(p) === r else { break }; for k in 1...(w.contains("twice") ? 2 : 1) { mouse(.leftMouseDown, p, f, k); mouse(.leftMouseUp, p, f, k) }; return 0.6
+    case "flowdrag":   // flowdrag 1 Home|empty|x y [stay|esc] : carries that name there
+      let l = m.flows, i = (Int(w[1]) ?? 1) - 1; guard l.indices.contains(i), let b = r.label(of: l[i].screen), let to = place(w.dropFirst(2)) else { log += "   NOT FOUND\n"; break }
+      let p = r.convert(CGPoint(x: b.minX + 12, y: b.midY), to: nil); guard e.window.contentView?.hitTest(p) === r else { log += "   not on it\n"; break }; pull(p, spot(to), []); if w.last == "esc" { log += "   called off: \(r.stop())\n" }; if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
+    case "flowtype":   // flowtype Sign up : types over the name that is open and presses Return
+      if let t = e.window.firstResponder as? NSTextView { t.insertText(w.dropFirst().joined(separator: " "), replacementRange: NSRange(location: 0, length: t.string.utf16.count)); t.insertNewline(nil) } else { log += "   nothing to type in\n" }; return 0.6
     case "pageclick":  // pageclick Home [shift] : a click there
       guard let p = place(w.dropFirst(1)) else { log += "   NOT FOUND\n"; break }; mouse(.leftMouseDown, spot(p), f); mouse(.leftMouseUp, spot(p), f); return 0.6
     default: return nil }

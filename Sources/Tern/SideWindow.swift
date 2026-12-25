@@ -14,6 +14,8 @@ struct Aside {
   var closed: () -> Void = {}
   /// Wider than usual, and at the right of this panel. It doesn't belong to a layer then, so it stays when others are selected.
   var wide = SideWindow.wide; weak var beside: NSView?; var stays: Bool { beside != nil }
+  /// Holding Shift hides it, as long as nothing in it was used.
+  var shy = false
   init(_ key: String, _ title: String, from: NSView?, tabs: [(name: String, rows: () -> [NSView])]) { self.key = key; self.title = title; self.from = from; self.tabs = tabs }
   init(_ key: String, _ title: String, from: NSView?, rows: @escaping () -> [NSView]) { self.init(key, title, from: from, tabs: [(title, rows)]) }
 }
@@ -27,6 +29,8 @@ final class SideWindow: NSPanel {
   private static var at: [String: String] = [:]
   private(set) weak var host: NSWindow?; private weak var editor: Editor?; private(set) var aside: Aside; let page: SidePage
   private var watch: [NSObjectProtocol] = [], drag: NSPoint?, engine: ObjectIdentifier?
+  /// See `hush`.
+  private var keys: Any?, used = false
   /// Where its upper left corner belongs. A tall page may push it up, the next one comes back here.
   private var home = NSPoint.zero
   override var canBecomeKey: Bool { true }
@@ -56,9 +60,18 @@ final class SideWindow: NSPanel {
     watch = [c.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] _ in self?.fit() },
       // The start page, the player and other files take the place of the design, and this goes with it.
       c.addObserver(forName: NSWindow.didUpdateNotification, object: w, queue: .main) { [weak self] _ in guard let self, isStale else { return }; DispatchQueue.main.async { [weak self] in self?.close() } }]
+    if aside.shy { keys = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] e in self?.heard(e); return e }; hush(NSEvent.modifierFlags.contains(.shift))
+      watch.append(c.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.hush(false) }) }
     NSAccessibility.post(element: self, notification: .created); handles(); light() }
   /// The row it belongs to takes the keys for copying, duplicating and deleting.
   func light() { editor?.highlight(aside.key) }
+  /// Out of the way while Shift is held, also for the pointer.
+  private func hush(_ on: Bool) { let on = on && aside.shy && !used; guard ignoresMouseEvents != on else { return }; alphaValue = on ? 0 : 1; ignoresMouseEvents = on; if on { Tooltip.hide() } }
+  /// What the keyboard and the mouse do anywhere in the app. A press or a key in here means it is used from now on.
+  func heard(_ e: NSEvent) {
+    switch e.type { case .flagsChanged: hush(e.modifierFlags.contains(.shift)); case .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel: if e.window === self { used = true; hush(false) }; default: break } }
+  /// It is about something else now, so nothing in it was used yet.
+  func unused() { used = false }
   /// The button or row it was opened from shows it.
   private func mark(_ v: NSView?, _ on: Bool) { (v as? Button)?.chosen = on; (v as? SampleRow)?.glows = on; (v as? LinkRow)?.glows = on }
   /// Some effects have handles on the canvas while their settings are open.
@@ -79,7 +92,7 @@ final class SideWindow: NSPanel {
 
   override func close() {
     guard SideWindow.current === self else { super.close(); return }
-    editor?.hands.stop(); makeFirstResponder(nil); SideWindow.current = nil; watch.forEach(NotificationCenter.default.removeObserver); watch = []; if PaintWindow.current?.host === self { PaintWindow.current?.close() }
+    if let k = keys { NSEvent.removeMonitor(k); keys = nil }; editor?.hands.stop(); makeFirstResponder(nil); SideWindow.current = nil; watch.forEach(NotificationCenter.default.removeObserver); watch = []; if PaintWindow.current?.host === self { PaintWindow.current?.close() }
     mark(aside.from, false); let h = host, key = isKeyWindow; h?.removeChildWindow(self); super.close(); if key, NSApp.isActive { h?.makeKey() }; handles(); aside.closed() }
   override func cancelOperation(_ s: Any?) { close(); light() }
   override func keyDown(with e: NSEvent) { if e.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: e) } }

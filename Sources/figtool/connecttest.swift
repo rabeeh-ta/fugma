@@ -120,5 +120,31 @@ func connectTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     _ = was; _ = try s.changeLink(carts[0], ids[0], .removeStep(2)); _ = try s.changeLink(carts[0], ids[0], .removeStep(1)); try keep(g, "matching")
     check("the carts match again", same(s.matchingLinks(home), [(carts[1], ids[1]), (carts[2], ids[2])]), "\(carts.map { n in "\(s.likeness(n) ?? "-") \(s.linkItems(n).map(\.way))" })")
   }
+  // MARK: Where flows start
+  do {
+    let (g, p) = try fresh("flows"), s = g.scene; defer { g.stop() }
+    func make(_ t: String, _ n: String, _ q: Node, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) throws -> Node { try s.create(t, name: n, in: q, frame: CGRect(x: x, y: y, width: w, height: h)) }
+    func go(_ t: Node, _ k: Link.Kind = .go) -> Link.Action { Link.Action(kind: k, target: t.index) }; func names() -> [String] { s.flows(0).map { "\($0.name) \(s.title($0.screen))" } }
+    let l = try ["A", "B", "C", "D", "E", "F"].enumerated().map { i, n in try make("FRAME", n, p, CGFloat(i) * 400, 0, 300, 400) }, b = try l.map { try make("ROUNDED_RECTANGLE", "Go", $0, 20, 20, 60, 40) }; try keep(g, "flows"); let clean = s.doc.edits
+    // The first connection between two frames starts a flow, in the same step.
+    let r = try s.changeLinks([LinkSeat(b[0], nil)]) { _, _ in [.add(go(l[1]))] }; check("the first connection starts a flow", names() == ["Flow 1 A"], "\(names())"); let after = s.doc.edits; let back = s.revert(r.step, g.archive); check("one step for both", s.doc.edits == clean && names().isEmpty); _ = s.revert(back, g.archive); check("flow done again", s.doc.edits == after)
+    _ = try s.changeLinks([LinkSeat(b[1], nil)]) { _, _ in [.add(go(l[2]))] }; check("none where one frame is connected", names() == ["Flow 1 A"]); _ = try s.changeLinks([LinkSeat(b[3], nil)]) { _, _ in [.add(go(l[0]))] }; check("none towards a connected frame", names().count == 1, "\(names())")
+    // An action without a frame counts as no connection, until it gets one.
+    let empty = try s.changeLinks([LinkSeat(b[4], nil)]) { _, _ in [.add(.init(kind: .back))] }; check("none for going back", names().count == 1); _ = try s.changeLinks([LinkSeat(b[4], empty.ids[0])]) { _, _ in [.step(0, go(l[5], .over))] }; check("a second flow once it leads somewhere", names() == ["Flow 1 A", "Flow 2 E"], "\(names())")
+    let turn = s.linkItems(b[4])[0].id; _ = try s.changeLinks([LinkSeat(b[4], turn)]) { _, _ in [.step(0, go(l[2]))] }; check("none when it is led elsewhere", names().count == 2)
+    // Several at once start one flow, and a frame that has one keeps it.
+    let x = try ["X", "Y", "Z"].enumerated().map { i, n in try make("FRAME", n, p, CGFloat(i) * 400, 900, 300, 400) }, y = try x.map { try make("ROUNDED_RECTANGLE", "Go", $0, 20, 20, 60, 40) }; let many = try s.changeLinks([LinkSeat(y[0], nil), LinkSeat(y[1], nil)]) { _, _ in [.add(go(x[2]))] }; check("several at once start one", names() == ["Flow 1 A", "Flow 2 E", "Flow 3 X"], "\(names())"); _ = s.revert(many.step, g.archive)
+    _ = try s.changePlay(x[1], .start("Flow 3")); check("a taken name is passed over", s.nextFlow(0) == "Flow 4"); _ = try s.changePlay(l[0], .start("Sign in")); _ = try s.changePlay(l[4], .start(nil)); check("the number goes by how many there are", s.nextFlow(0) == "Flow 4" && names() == ["Sign in A", "Flow 3 Y"], "\(s.nextFlow(0)) \(names())"); _ = try s.changePlay(x[1], .start(nil)); check("two of one", s.nextFlow(0) == "Flow 2")
+    // Nested frames, sections and components.
+    let room = try make("SECTION", "Room", p, 0, 1500, 1200, 600), inside = try make("FRAME", "In", room, 20, 60, 300, 400), deep = try make("FRAME", "Deep", inside, 20, 20, 100, 100), dot = try make("ROUNDED_RECTANGLE", "Dot", deep, 4, 4, 20, 20), out = try make("FRAME", "Out", room, 420, 60, 300, 400)
+    let nested = try s.changeLinks([LinkSeat(dot, nil)]) { _, _ in [.add(go(out))] }; check("the frame on the page starts, also in a section", names().last == "Flow 2 In", "\(names())"); check("which frames can", s.canStart(inside) && s.canStart(l[0]) && !s.canStart(deep) && !s.canStart(dot) && !s.canStart(room)); _ = nested
+    let a = try s.makeComponent([make("FRAME", "Switch", p, 2800, 0, 60, 40)]).1, two = try s.addVariant(a).1, set = a.parent!; check("no variant and no set", !s.canStart(a) && !s.canStart(two) && !s.canStart(set)); let far = try make("FRAME", "Far", p, 3200, 0, 300, 400), n = names().count; _ = try s.changeLinks([LinkSeat(a, nil)]) { _, _ in [.add(go(far))] }; check("a variant starts nothing", names().count == n)
+    let copy = try s.placeCopy(of: a.index, in: l[5], at: CGPoint(x: 100, y: 100)).1; check("a copy leads on for its component", s.leadsOn(l[5].index)); _ = copy
+    // Carried to another frame, with everything it has.
+    let about = try s.plant(about: "From the shop", l[0]); _ = about; let was = s.flows(0).first { $0.screen == l[0].index }!, before = s.doc.edits, m = try s.moveStart(l[0], to: l[1]), now = s.flows(0).first { $0.screen == l[1].index }
+    check("moved with its name, words and place", now?.name == was.name && now?.about == "From the shop" && was.about == "From the shop" && s.flows(0).first?.screen == l[1].index && !s.flows(0).contains { $0.screen == l[0].index }, "\(s.flows(0))"); let moved = s.doc.edits; let u = s.revert(m, g.archive); check("move undone", s.doc.edits == before); _ = s.revert(u, g.archive); check("move done again", s.doc.edits == moved); check("only the two change", moved.allSatisfy { [l[0].index, l[1].index].contains($0.key) || before[$0.key] == $0.value })
+    refused("to a frame with a flow") { _ = try s.moveStart(l[1], to: inside) }; refused("to a nested frame") { _ = try s.moveStart(l[1], to: deep) }; refused("to a section") { _ = try s.moveStart(l[1], to: room) }; refused("to a variant") { _ = try s.moveStart(l[1], to: a) }; refused("from a frame without one") { _ = try s.moveStart(l[2], to: l[3]) }; check("on itself nothing", try s.moveStart(l[1], to: l[1]).isEmpty && s.doc.edits == moved)
+    let (h, _) = try again(g, "flows"); defer { h.stop() }; check("flows after opening", h.scene.flows(0).map { "\($0.name) \(h.scene.title($0.screen)) \($0.about)" } == s.flows(0).map { "\($0.name) \(s.title($0.screen)) \($0.about)" })
+  }
   print("\(ok) passed, \(bad) failed"); return bad == 0
 }
