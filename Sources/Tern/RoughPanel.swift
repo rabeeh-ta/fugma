@@ -13,7 +13,7 @@ extension Editor {
 
   /// Everything about a stroke that isn't its color, position and weight, for the window beside the panel.
   func strokeSettings(_ l: [Node]) -> [NSView] {
-    guard l.count == 1, let n = l.first, canRough(n), let g = engine else { return strokeRows(l) + (l.count == 1 ? joinRows(l[0]) : []) }
+    guard l.count == 1, let n = l.first, canRough(n), let g = engine else { return strokeRows(l) + (l.count == 1 ? joinRows(l[0]) + endSetting(l[0]) : []) }
     let (now, brushes) = g.sync { (g.scene.rough(n), g.scene.allBrushes()) }, r = now ?? Rough(), kind = r.hasBrush ? 1 : r.isDrawn ? 2 : 0
     func send(_ l: [RoughChange]) { act { g in (try g.scene.change([(n, l.map { .shape(.rough($0)) })]), nil) } }
     func use(_ id: GUID?, _ own: Int? = nil) { act { g in (try g.scene.paint([n], brush: id, own: own), nil) } }
@@ -38,7 +38,7 @@ extension Editor {
       p.pick = { if s.indices.contains($0) { send([.widths($0 == 0 ? nil : s[$0].stops)]) } }; tries(p, [n]) { s.indices.contains($0) ? [.shape(.rough(.widths($0 == 0 ? nil : s[$0].stops)))] : [] }
       let turn = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the start and the end") { send([.widths((r.stops ?? []).map { .init(at: 1 - $0.at, up: $0.up, down: $0.down) }.reversed())]) }
       out.append(Setting("Width profile", p, wide: r.hasWidths ? 100 : 128, end: r.hasWidths ? turn : nil)) }
-    let join = joinRows(n); if !join.isEmpty { out += [SideLine()] + join }
+    let join = joinRows(n) + endSetting(n); if !join.isEmpty { out += [SideLine()] + join }
     if ["VECTOR", "LINE", "ELLIPSE"].contains(n.p.type ?? "") || r.isTrimmed { let t = r.trim ?? CGPoint(x: 0, y: 1); out += [SideLine(),
       Setting("Visible from", sized(n, "", t.x * 100, 0...100, "Where the visible part of the line starts", "%") { .trim($0 / 100, t.y) }), Setting("Visible to", sized(n, "", t.y * 100, 0...100, "Where the visible part of the line ends", "%") { .trim(t.x, $0 / 100) })] }
     return out }

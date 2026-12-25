@@ -11,6 +11,8 @@ public enum Miter {
 }
 
 public enum ShapeChange { case align(Int), join(Int), miter(CGFloat), cap(Int), dashCap(Int), dash([CGFloat]), combine(Combine), count(Int), inner(CGFloat), arc([CGFloat]), mask(Bool), maskKind(Int), rough(RoughChange)
+  /// The open ends of a vector, each with a look of its own, by the number of their point.
+  case ends([Int: Int])
   /// New points, in the units they come with.
   case points(Settled) }
 
@@ -143,7 +145,7 @@ extension Scene {
     if n.insideInstance { throw Refusal(message: "Shapes in an instance can't be changed yet") }
     func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try load(n.index); if draw { try centre(n) }; if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
     if case .align(let v) = c, v != 0, n.p.centred { throw Refusal.centred }
-    switch c { case .align, .join, .miter, .cap, .dashCap, .dash, .points: if isRough(n) { throw Refusal.rough }; default: break }
+    switch c { case .align, .join, .miter, .cap, .ends, .dashCap, .dash, .points: if isRough(n) { throw Refusal.rough }; default: break }
     // Boxes keep no outline when something about their border changes.
     let gone: [String: Data?] = n.isShape || n.p.type == "LINE" ? [:] : ["fillGeometry": nil, "strokeGeometry": nil]
     switch c {
@@ -157,6 +159,9 @@ extension Scene {
     case .dashCap(let v): if n.p.type == "LINE" { try change(n, LineChange.dashCap(v)); return }; guard own else { break }
       try ends(n) { p, q in let c = q.cap(of: p); return c != v || q.look.caps[q.net.points[p].style] != nil ? c : nil }; try set(gone.merging(["strokeCap": encoded(v)]) { $1 })
     case .dash(let d): if n.p.type == "LINE" { try change(n, LineChange.dash(d)); return }; guard own else { break }; try set(gone.merging(["dashPattern": d.isEmpty ? nil : encoded(d.count) + d.reduce(into: Data()) { $0.append(encoded($1)) }]) { $1 })
+    // Ends that are all alike are written as one value for the layer.
+    case .ends(let l): let now = openEnds(n), all = Set(now.map { l[$0.point] ?? $0.cap }); guard !now.isEmpty else { break }
+      if all.count == 1, let v = all.first { try reshape(n, .cap(v)); return }; try ends(n) { p, q in l[p].flatMap { $0 == q.cap(of: p) ? nil : $0 } }
     case .combine(let v): guard n.isCombined else { break }; if Combine.allCases.contains(where: { $0.title == n.p.name }) { try edit(n, .rename(v.title)) }; try set(["booleanOperation": encoded(v.rawValue)])
     case .count(let v): guard points(n) != nil else { break }; try set(["count": encoded(min(max(v, 3), 60))])
     case .inner(let v): guard n.p.type == "STAR" else { break }; try set(["starInnerScale": encoded(min(max(v, 0.001), 1))])

@@ -104,12 +104,7 @@ extension Editor {
   // MARK: Lines
 
   func lineRows(_ n: Node) -> [NSView] {
-    guard let g = engine else { return [] }; let c = g.sync { g.scene.caps(n.index) }, all = LineCap.allCases
-    func end(_ v: Int, _ help: String, _ e: @escaping (Int) -> LineChange) -> Dropdown {
-      let d = Dropdown(help: help), k = all.firstIndex { $0.rawValue == v }; d.items = all.map(\.title) + (k == nil ? ["Other"] : []); d.index = k ?? all.count; d.pick = { [weak self] i in if all.indices.contains(i) { self?.apply(n, .line(e(all[i].rawValue))) } }; tries(d, meant(n)) { all.indices.contains($0) ? [.line(e(all[$0].rawValue))] : [] }; return d }
-    let swap = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the ends") { [weak self] in self?.apply(n, .line(.caps(start: c.end, end: c.start))) }
-    let two = Group.pair(end(c.start, "Start of the line") { .caps(start: $0, end: nil) }, end(c.end, "End of the line") { .caps(start: nil, end: $0) }); return [Captioned("Start point", "End point", row: Group.row(two, swap))]
-  }
+    guard let g = engine else { return [] }; let c = g.sync { g.scene.caps(n.index) }; return [endPair(n, c.start, c.end, meant(n)) { .line(.caps(start: $0, end: $1)) }] }
 }
 
 /// The colours along a gradient. Press between two to add one, drag to move, pull one away or press Delete to remove it.

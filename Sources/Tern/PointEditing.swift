@@ -359,7 +359,7 @@ final class PointEditor: NSView {
   private func entries() -> [MenuEntry] {
     let some = !chosen.isEmpty; return [MenuEntry("Straight", enabled: some) { [weak self] in self?.straight() }, MenuEntry("Curved", enabled: some) { [weak self] in self?.curved(2) }, .separator, MenuEntry("Join", shortcut: "⌘J") { [weak self] in self?.join() }, MenuEntry("Open Here", enabled: chosen.count == 1) { [weak self] in self?.open() }, .separator,
       MenuEntry("Delete", shortcut: "⌫", enabled: some) { [weak self] in self?.remove(mend: false) }, MenuEntry("Delete and Close Gap", shortcut: "⇧⌫", enabled: some) { [weak self] in self?.remove(mend: true) }, .separator, MenuEntry("Done", shortcut: "Esc") { [weak self] in self?.editor.leavePoints() }] }
-  func tell() { still.path = nil; show(); if editor.points === self { editor.showPointPanel() } }
+  func tell() { still.path = nil; show(); if editor.points === self { editor.showPointPanel(); if SideWindow.current?.aside.key == "stroke", editor.asides["stroke"]?.from != nil { editor.settle() } } }     // the stroke window has a list for the ends that are chosen
   /// Keys while points show. Everything it does not know goes on to the app.
   func key(_ e: NSEvent) -> Bool {
     let cmd = e.modifierFlags.contains(.command), shift = e.modifierFlags.contains(.shift), alt = e.modifierFlags.contains(.option), c = e.charactersIgnoringModifiers?.lowercased() ?? ""

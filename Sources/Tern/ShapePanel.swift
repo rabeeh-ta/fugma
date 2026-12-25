@@ -62,9 +62,7 @@ extension Editor {
     f.scrubbing = { [weak self] v in self?.tryOut(n, [.shape(.miter(CGFloat(v)))]) }; l.append(Setting("Miter angle", f, wide: 88)); return l }
   /// How the ends of an open line look, under its position and weight.
   func endRows(_ n: Node) -> [NSView] {
-    if n.p.type == "LINE" { return lineRows(n) }; guard n.p.type == "VECTOR", n.isLoose, let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
-    let ends = choice("End points", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) }; tries(ends, [n]) { [.shape(.cap(LineCap.allCases[$0].rawValue))] }
-    return [Captioned("End points", row: Group.pair(ends, NSView()))] }
+    n.p.type == "LINE" ? lineRows(n) : vectorEnds(n) }
   /// Making one shape of several, for the button in the head of the panel.
   var booleans: [MenuEntry] { Self.ways.map { w in MenuEntry(w.0.title, shortcut: "⌥⇧" + w.2) { [weak self] in self?.joined(w.0) } } + [.separator, MenuEntry("Flatten", shortcut: "⌘E") { [weak self] in self?.flattenShapes() }] }
   func showPointPanel() {

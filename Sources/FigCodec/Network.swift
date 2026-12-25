@@ -171,8 +171,10 @@ extension Network {
     let join: CGLineJoin = look.join == 2 ? .round : look.join == 1 ? .bevel : .miter
     var by: [Int32: CGMutablePath] = [:], heads: [CGPath] = []
     let rough = look.rough.flatMap { $0.counts ? $0 : nil }
+    // An arrowhead belongs to an open end, never to a point where lines meet.
+    let many = look.cap >= 3 || look.caps.values.contains { $0 >= 3 } ? meets : []; func end(_ p: Int) -> Int { let c = look.caps[points[p].style] ?? look.cap; return c >= 3 && many[p] != 1 ? 0 : c }
     for r in list { let p = CGMutablePath(); draw(r.pieces, r.corners, closed: r.closed, k, look, into: p); var c = r.closed && !dash.isEmpty && look.cap < 3 ? look.cap : 0
-      if !r.closed, let a = r.corners.first, let b = r.corners.last { let x = look.caps[points[a].style] ?? look.cap, y = look.caps[points[b].style] ?? look.cap
+      if !r.closed, let a = r.corners.first, let b = r.corners.last { let x = end(a), y = end(b)
         // Points can have ends of their own. The dashes between them keep those of the line.
         let own = look.cap < 3 ? look.cap : 0; if rough == nil, !dash.isEmpty, own != 0, x != own || y != own {
           let l = Way.all(Self.dashed(p, dash)); let mid = CGMutablePath(); for q in l.dropFirst().dropLast() { mid.addLines(between: q.p) }; if !mid.isEmpty { heads.append(mid.copy(strokingWithWidth: w, lineCap: cap(own), lineJoin: join, miterLimit: look.miter)) }
