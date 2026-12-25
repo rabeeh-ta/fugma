@@ -10,10 +10,10 @@ public enum ColourCode {
 
   // MARK: Reading
 
-  /// "#abc", "abcd", "22AA66", "22AA6680", "rgb(1 2 3 / 50%)", "hsla(210, 50%, 40%, .5)", "hsb(…)", "tomato", each with " 50%" behind it if wanted.
+  /// "#abc", "abcd", "22AA66", "22AA6680", "rgb(1 2 3 / 50%)", "hsla(210, 50%, 40%, .5)", "hsb(…)", "oklch(0.6 0.2 30)", "color(display-p3 1 0.2 0.1)", "tomato", each with " 50%" behind it if wanted.
   public static func parse(_ text: String) -> Found? {
     var s = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(); while s.hasSuffix(";") { s = s.dropLast().trimmingCharacters(in: .whitespaces) }
-    guard !s.isEmpty, s.count < 80 else { return nil }
+    guard !s.isEmpty, s.count < 160 else { return nil }
     if let f = plain(s) { return f }
     // An opacity behind a code or a name.
     guard s.hasSuffix("%"), let gap = s.lastIndex(where: { $0 == " " || $0 == "," }), let a = Double(s[s.index(after: gap)...].dropLast()), a.isFinite, let f = plain(s[..<gap].trimmingCharacters(in: CharacterSet(charactersIn: " ,"))), f.alpha == nil else { return nil }
@@ -27,20 +27,22 @@ public enum ColourCode {
     guard [3, 4, 6, 8].contains(h.count), h.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
     let full = h.count < 5 ? h.map { "\($0)\($0)" }.joined() : h; guard let v = Int(full.prefix(6), radix: 16) else { return nil }
     return Found(rgb: bytes(v), alpha: full.count == 8 ? Int(full.suffix(2), radix: 16).map { CGFloat($0) / 255 } : nil) }
+  /// A part of a whole turn, from degrees or another unit.
+  static func angle(_ t: String) -> CGFloat? {
+    var u = t, k = 360.0; for (end, whole) in [("deg", 360.0), ("grad", 400), ("rad", 2 * Double.pi), ("turn", 1), ("°", 360)] where t.hasSuffix(end) { u = String(t.dropLast(end.count)); k = whole; break }
+    guard let v = Double(u), v.isFinite else { return nil }; let r = (v / k).truncatingRemainder(dividingBy: 1); return CGFloat(r < 0 ? r + 1 : r) }
   private static func function(_ name: String, _ body: Substring) -> Found? {
+    if ["color", "oklab", "oklch"].contains(name) { return wide(name, body) }
     let l = body.split { ", /\t".contains($0) }.map(String.init); guard l.count == 3 || l.count == 4 else { return nil }
     /// A share: "50%" or, for `whole`, a number out of it.
     func part(_ t: String, _ whole: Double) -> CGFloat? { let share = t.hasSuffix("%"); guard let v = Double(share ? String(t.dropLast()) : t), v.isFinite else { return nil }; return held(v / (share ? 100 : whole)) }
-    func angle(_ t: String) -> CGFloat? {
-      var u = t, k = 360.0; for (end, whole) in [("deg", 360.0), ("grad", 400), ("rad", 2 * Double.pi), ("turn", 1), ("°", 360)] where t.hasSuffix(end) { u = String(t.dropLast(end.count)); k = whole; break }
-      guard let v = Double(u), v.isFinite else { return nil }; let r = (v / k).truncatingRemainder(dividingBy: 1); return CGFloat(r < 0 ? r + 1 : r) }
     var a: CGFloat?; if l.count == 4 { guard let v = part(l[3], 1) else { return nil }; a = v }
     switch name {
     case "rgb", "rgba": guard let r = part(l[0], 255), let g = part(l[1], 255), let b = part(l[2], 255) else { return nil }; return Found(rgb: [r, g, b], alpha: a)
     case "hsl", "hsla": guard let h = angle(l[0]), let s = part(l[1], 100), let v = part(l[2], 100) else { return nil }; let b = v + s * min(v, 1 - v); return Found(rgb: rgb(h, b <= 0 ? 0 : 2 * (1 - v / b), b), alpha: a)
     case "hsb", "hsba", "hsv", "hsva": guard let h = angle(l[0]), let s = part(l[1], 100), let b = part(l[2], 100) else { return nil }; return Found(rgb: rgb(h, s, b), alpha: a)
     default: return nil } }
-  private static func held(_ v: Double) -> CGFloat { CGFloat(min(max(v, 0), 1)) }
+  static func held(_ v: Double) -> CGFloat { CGFloat(min(max(v, 0), 1)) }
   private static func bytes(_ v: Int) -> [CGFloat] { [CGFloat(v >> 16 & 255) / 255, CGFloat(v >> 8 & 255) / 255, CGFloat(v & 255) / 255] }
 
   // MARK: Hue, saturation, brightness

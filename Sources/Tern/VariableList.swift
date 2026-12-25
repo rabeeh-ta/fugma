@@ -228,6 +228,7 @@ final class VariableList: NSView {
     case .link, .formula: MenuList.show(following(v, g, k), from: box, in: table) } }
   /// "#22AA66", "2a6", "22AA6680" or "#22AA66 50%". Without an opacity it keeps the one it had.
   static func colour(_ s: String, _ a: CGFloat) -> [CGFloat]? {
+    if s.contains("("), let f = ColourCode.parse(s) { return f.rgb + [f.alpha ?? a] }
     let l = s.split(separator: " "); guard let h = l.first, l.count < 3, let c = (ColorField.deep(String(h)) ?? ColorField.parse(String(h)))?.usingColorSpace(.sRGB) else { return nil }
     var b = h.replacingOccurrences(of: "#", with: "").count == 8 ? c.alphaComponent : a; if l.count == 2 { guard let p = Double(l[1].replacingOccurrences(of: "%", with: "")) else { return nil }; b = min(max(CGFloat(p) / 100, 0), 1) }; return [c.redComponent, c.greenComponent, c.blueComponent, b] }
   private func pickColour(_ id: GUID, _ k: Int, _ mode: GUID, _ c: [CGFloat], _ box: NSRect) {

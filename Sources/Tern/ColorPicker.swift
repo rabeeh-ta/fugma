@@ -117,7 +117,7 @@ final class ColorPicker: NSView {
     case .hsb: add("H", 360, "Hue") { $0.h = $1 / 360 }; add("S", 100, "Saturation") { $0.s = $1 / 100 }; add("B", 100, "Brightness") { $0.b = $1 / 100 }
     case .hsl: add("H", 360, "Hue") { $0.h = $1 / 360 }
       add("S", 100, "Saturation") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: $1 / 100, l: q.2, a: $0.a) }; add("L", 100, "Lightness") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: q.1, l: $1 / 100, a: $0.a) }
-    case .hex, .css: let f = Field("", numeric: false, help: "Any code or name: 22AA66, #2a6, rgb(), hsl() or tomato"); f.commit = { [weak self] t in guard let self else { return }
+    case .hex, .css: let f = Field("", numeric: false, help: "Any code or name: 22AA66, rgb(), hsl(), oklch(), oklab(), color(display-p3 1 0 0) or tomato"); f.commit = { [weak self] t in guard let self else { return }
       if let c = ColourCode.parse(t) { self.change { v in let a = v.a; v = HSBA(NSColor(c.rgb), keeping: v); v.a = self.usable ? c.alpha ?? a : 1 }; self.finish() } else { NSSound.beep() }; self.refresh() }; entries = [f] }
     entries.forEach { $0.bare = true; row.addArrangedSubview($0) }; if let o = opacity { row.addArrangedSubview(o) }; row.fit(entries, opacity); refresh()
   }
