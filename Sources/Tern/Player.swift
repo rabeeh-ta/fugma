@@ -327,7 +327,7 @@ final class PlayTouch: NSView {
   override func mouseExited(with e: NSEvent) { player?.leave() }
   override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); player?.down(at(e)) }
   override func mouseUp(with e: NSEvent) { player?.up(at(e)) }
-  override func scrollWheel(with e: NSEvent) { let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 12; player?.wheel(at(e), CGPoint(x: e.scrollingDeltaX * k, y: e.scrollingDeltaY * k)) }
+  override func scrollWheel(with e: NSEvent) { let k: CGFloat = (e.hasPreciseScrollingDeltas ? 1 : 12) / UI.scale; player?.wheel(at(e), CGPoint(x: e.scrollingDeltaX * k, y: e.scrollingDeltaY * k)) }
   override func keyDown(with e: NSEvent) { if player?.key(e) != true { super.keyDown(with: e) } }
   override func keyUp(with e: NSEvent) { player?.keysDown.release(e.keyCode); super.keyUp(with: e) }
   override func flagsChanged(with e: NSEvent) { player?.turned(e); super.flagsChanged(with: e) }

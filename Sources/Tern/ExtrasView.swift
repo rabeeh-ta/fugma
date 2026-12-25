@@ -20,7 +20,7 @@ final class ExtrasView: NSView {
     let still: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "hidden": NSNull(), "contents": NSNull(), "sublayers": NSNull(), "string": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]
     for l in [lines, strong, number, pins] as [CALayer] { l.actions = still; layer!.addSublayer(l) }
     lines.fillColor = nil; lines.strokeColor = Arranger.tint; lines.lineWidth = 1; strong.fillColor = nil; strong.lineWidth = 2; themed { [weak self] _ in self?.strong.strokeColor = UI.accent.cgColor }
-    number.font = UI.font(11, .semibold); number.fontSize = 11; number.alignmentMode = .center; number.contentsScale = 2; number.cornerRadius = 4; number.backgroundColor = Arranger.tint; number.foregroundColor = NSColor.white.cgColor; number.isHidden = true
+    number.font = UI.font(11, .semibold); number.fontSize = 11; number.alignmentMode = .center; number.contentsScale = UI.sharp; number.cornerRadius = 4; number.backgroundColor = Arranger.tint; number.foregroundColor = NSColor.white.cgColor; number.isHidden = true
     for r in [top, side] { addSubview(r) }; setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { nil }
@@ -76,7 +76,7 @@ final class ExtrasView: NSView {
       switch m.notes.first?.side { case "LEFT": o = NSPoint(x: r.minX - z - 6, y: r.minY); case "TOP": o = NSPoint(x: r.midX - z / 2, y: r.minY - z - 6); case "BOTTOM": o = NSPoint(x: r.midX - z / 2, y: r.maxY + 6); default: o = NSPoint(x: r.maxX + 6, y: r.minY) }
       if r.intersects(room) { o.x = min(max(o.x, room.minX), room.maxX - z); o.y = min(max(o.y, room.minY), room.maxY - z) }
       marks.append((NSRect(x: o.x.rounded(), y: o.y.rounded(), width: z, height: z), m)) }
-    while bubbles.count < marks.count { let l = CALayer(); l.actions = lines.actions; l.contentsScale = 2; pins.addSublayer(l); bubbles.append(l) }
+    while bubbles.count < marks.count { let l = CALayer(); l.actions = lines.actions; l.contentsScale = UI.sharp; pins.addSublayer(l); bubbles.append(l) }
     for (l, m) in zip(bubbles, marks) { let on = c.selection.count == 1 && c.selected?.index == m.mark.layer && c.selected?.insideInstance == false; l.contents = picture(colour(m.mark.notes.first?.category), m.mark.notes.count, strong: on); if l.frame != m.rect { l.frame = m.rect }; l.isHidden = false }
     for l in bubbles.dropFirst(marks.count) where !l.isHidden { l.isHidden = true }
   }

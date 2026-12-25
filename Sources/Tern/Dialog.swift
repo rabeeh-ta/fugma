@@ -15,7 +15,7 @@ final class Dialog: NSPanel {
 
   init(_ title: String, _ text: String, _ answers: [(title: String, harms: Bool, escapes: Bool)], _ f: @escaping (Int?) -> Void) {
     done = f; super.init(contentRect: NSRect(x: 0, y: 0, width: 400, height: 160), styleMask: [.borderless], backing: .buffered, defer: true)
-    isOpaque = false; backgroundColor = .clear; hasShadow = true; isReleasedWhenClosed = false; self.title = title; contentView = page; setAccessibilityRole(.window); setAccessibilitySubrole(.dialog); setAccessibilityLabel(title)
+    isOpaque = false; backgroundColor = .clear; hasShadow = true; isReleasedWhenClosed = false; self.title = title; contentView = Magnifier(page); setAccessibilityRole(.window); setAccessibilitySubrole(.dialog); setAccessibilityLabel(title)
     // The first answer is the main one. What calls it off also belongs to Escape and the cross; without such an answer there has to be a choice.
     main = 0; away = answers.count == 1 ? 0 : answers.firstIndex { $0.escapes }
     let l = answers.enumerated().map { i, a -> Button in let b = Button(a.title, i == main ? .primary : .secondary, size: .large) { [weak self] in self?.answer(i) }; b.harms = a.harms; return b }
@@ -29,7 +29,7 @@ final class Dialog: NSPanel {
     for i in order { let b = l[i], w = b.intrinsicContentSize.width; x -= w; b.frame = NSRect(x: x, y: y, width: w, height: 32); x -= gap }; x = 16
     for i in answers.indices where answers[i].harms && i != main { let b = l[i], w = b.intrinsicContentSize.width; b.frame = NSRect(x: x, y: y, width: w, height: 32); x += w + gap }
     for i in answers.indices where answers[i].harms && i != main { page.addSubview(l[i]) }; for i in order.reversed() { page.addSubview(l[i]) }
-    setContentSize(NSSize(width: wide, height: y + 48)) }
+    setContentSize(NSSize(width: wide, height: y + 48).big) }
   override var canBecomeKey: Bool { true }
   override func selectNextKeyView(_ s: Any?) { walk(1) }
   override func selectPreviousKeyView(_ s: Any?) { walk(-1) }

@@ -94,7 +94,7 @@ extension Editor {
   @objc func flipMemory() { Prefs.memory.toggle(); showMemory() }
   func showMemory() { if Prefs.memory, meter == nil { let m = MemoryMeter { [weak self] in self?.memoryWindow() }; meter = m; fileStack.addArrangedSubview(m); m.widthAnchor.constraint(equalTo: fileStack.widthAnchor).isActive = true }; meter?.isHidden = !Prefs.memory }
   func memoryWindow() {
-    guard let r = window.contentView else { return }; Popup.current?.close(); let s = MemorySheet { [weak self] in guard let w = self?.weigher else { return }; w.show(); w.changed() }, v = TitledPanel("Manage memory", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
+    guard let r = window.stage else { return }; Popup.current?.close(); let s = MemorySheet { [weak self] in guard let w = self?.weigher else { return }; w.show(); w.changed() }, v = TitledPanel("Manage memory", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
     Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s.sizes) }
 }
 

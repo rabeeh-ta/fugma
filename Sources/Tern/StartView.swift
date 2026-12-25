@@ -41,7 +41,7 @@ final class StartView: NSView {
   /// Which place was open last, also after a file was opened and closed.
   private static var drafting = false
   private func recents(_ l: [URL], _ told: String) {
-    let was = Recent.all, again = again, host = window?.contentView; Recent.put(l); again()
+    let was = Recent.all, again = again, host = window?.stage; Recent.put(l); again()
     if let v = host { Toast.show(told, .info, in: v, action: ("Undo", { Recent.put(was); again() })) } }
   private var over = false { didSet { needsDisplay = true; frameLine.isHidden = !over } }
   private let mark = MarkButton(), brand = label(appName, 13, UI.ink, .semibold), find = Field(icon: "magnifyingglass", numeric: false, help: "Search your files"), heading = label("Recents", 24, UI.ink, .semibold), roll = PanelScroll(), page = Sheet(), frameLine = NSView()

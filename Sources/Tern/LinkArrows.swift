@@ -55,7 +55,7 @@ final class LinkArrows: NSView {
   /// The name of a flow beside the frame it starts at. A press plays it from there.
   private var tiles: [(layer: CALayer, screen: Int)] = [], tileImages: [String: CGImage] = [:]
   private func labels(_ l: [(Start, CGRect)]) {
-    while tiles.count < l.count { let s = CALayer(); s.contentsScale = 2; s.actions = ["position": NSNull(), "contents": NSNull(), "hidden": NSNull(), "bounds": NSNull()]; marks.addSublayer(s); tiles.append((s, -1)) }
+    while tiles.count < l.count { let s = CALayer(); s.contentsScale = UI.sharp; s.actions = ["position": NSNull(), "contents": NSNull(), "hidden": NSNull(), "bounds": NSNull()]; marks.addSublayer(s); tiles.append((s, -1)) }
     for i in tiles.indices { guard i < l.count, let m = tile(l[i].0.name) else { tiles[i].layer.isHidden = true; tiles[i].screen = -1; continue }
       let s = tiles[i].layer, z = CGSize(width: CGFloat(m.width) / 2, height: CGFloat(m.height) / 2), f = l[i].1; tiles[i].screen = l[i].0.screen; s.isHidden = false; s.contents = m; s.frame = CGRect(x: (f.minX - 8 - z.width).rounded(), y: f.minY.rounded(), width: z.width, height: z.height) } }
   private func tile(_ name: String) -> CGImage? {

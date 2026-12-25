@@ -163,7 +163,7 @@ extension Editor {
     return out
   }
   @objc func commandPanel() {
-    if Popup.current?.contentView?.subviews.first is CommandPanel { Popup.current?.close(); return }
+    if Popup.current?.stage?.subviews.first is CommandPanel { Popup.current?.close(); return }
     let root = browser.shell.content; guard browser.showing == nil, browser.player == nil, root.window != nil else { NSSound.beep(); return }
     let f = window.firstResponder, focus = (f === window || f == nil) ? canvas : f, b = root.bounds
     let v = CommandPanel(allCommands(focus: focus), recent: Self.recentActions, height: min(440, b.height - 110)); v.run = { [weak self] in self?.run($0) }

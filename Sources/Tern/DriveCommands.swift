@@ -5,7 +5,7 @@ import FigCodec
 extension Driver {
   func commands(_ w: [String], _ line: String) -> Bool {
     func rest(_ n: Int) -> String { w.dropFirst(n).joined(separator: " ") }
-    let panel = Popup.current?.contentView?.subviews.first as? CommandPanel, r = editor.replacing
+    let panel = Popup.current?.stage?.subviews.first as? CommandPanel, r = editor.replacing
     switch w[0] {
     case "command": let t = String(line.dropFirst(8)); if let c = editor.allCommands(focus: editor.window.firstResponder).first(where: { $0.title == t }), c.on { switch c.kind { case .run(let f): f(); log += "ran \(t)\n"; case .menu(let i, let to): NSApp.sendAction(i.action!, to: to, from: i); log += "ran \(t)\n"; default: log += "NO COMMAND \(t)\n" } } else { log += "NO COMMAND \(t)\n" }
     case "commands":   // opens the panel and says how long until it is drawn
@@ -26,7 +26,7 @@ extension Driver {
     case "menukey":    // menukey k cmd alt : sends the keys to the menus, like the window does with a shortcut
       var f: NSEvent.ModifierFlags = []; for m in w.dropFirst(2) { f.insert(m == "cmd" ? .command : m == "alt" ? .option : m == "shift" ? .shift : .control) }
       guard let e = Self.press(w[1], f) else { log += "FAILED: no key \(w[1])\n"; return true }
-      let hit = NSApp.mainMenu?.performKeyEquivalent(with: e) == true; log += "   keys \(line.dropFirst(8)): \(hit ? "taken" : "FAILED, nobody took them"), command panel \(Popup.current?.contentView?.subviews.first is CommandPanel ? "open" : "closed"), replace \(editor.replacing == nil ? "closed" : "open")\n"
+      let hit = NSApp.mainMenu?.performKeyEquivalent(with: e) == true; log += "   keys \(line.dropFirst(8)): \(hit ? "taken" : "FAILED, nobody took them"), command panel \(Popup.current?.stage?.subviews.first is CommandPanel ? "open" : "closed"), replace \(editor.replacing == nil ? "closed" : "open")\n"
     case "recents": Editor.recentActions = []
     case "state": log += "   page \(editor.pageIndex), zoom \(String(format: "%.2f", editor.canvas.zoom)), selected \(editor.picked.count), panels \(editor.browser.panelsHidden ? "hidden" : "shown"), tool \(editor.canvas.shape ?? "move"), undo “\(editor.undo.undoActionName)” \(editor.undo.canUndo), unsaved \(editor.unsaved)\n"
     case "replace":    // replace open | text a | with b | case on | words on | page | file | colour RRGGBB RRGGBB | font old | newfont name | linked on | one | all | go n | say | close

@@ -49,7 +49,7 @@ final class ReadyView: NSView {
       if c.frame != f { c.frame = f } }
     for (k, c) in cards where !keep.contains(k) { c.removeFromSuperview(); cards[k] = nil }
     // Tab goes in the order they are read.
-    let l = shown.compactMap { cards[$0.index] }; if !doc.subviews.elementsEqual(l, by: ===) { let was = window?.firstResponder; doc.order(l); if let v = was as? NSView, v !== window?.firstResponder, v.isDescendant(of: doc) { window?.makeFirstResponder(v) } }; photos.want(seen, in: CGSize(width: wide - 24, height: Self.photo - 24), window?.backingScaleFactor ?? 2) }
+    let l = shown.compactMap { cards[$0.index] }; if !doc.subviews.elementsEqual(l, by: ===) { let was = window?.firstResponder; doc.order(l); if let v = was as? NSView, v !== window?.firstResponder, v.isDescendant(of: doc) { window?.makeFirstResponder(v) } }; photos.want(seen, in: CGSize(width: wide - 24, height: Self.photo - 24), density) }
   private var focusedCard: Int? { guard let v = window?.firstResponder as? NSView, v.isDescendant(of: doc) else { return nil }; return cards.first { v.isDescendant(of: $0.value) }?.key }
   /// The arrow keys: left and right, or a row up and down.
   private func step(_ m: Scene.Marked?, _ d: (x: Int, y: Int)) {

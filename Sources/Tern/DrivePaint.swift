@@ -12,7 +12,7 @@ extension Driver {
     switch w[0] {
     case "look" where w.count > 1, "tap" where w.count > 2 && Double(w[1]) != nil && Double(w[2]) != nil: return false   // a place, not a name: other files know those
     case "tap", "tapn": let k = w[0] == "tap" ? 1 : Int(w[1])!, s = w.dropFirst(w[0] == "tap" ? 1 : 2).joined(separator: " "), l = called(s); if l.count >= k { let v = l[k - 1]; v.scrollToVisible(v.bounds); if !(Self.hidden && v.accessibilityPerformPress()) { tap(v) }; log += "tap \(s): \(l.count) found\n" } else { log += "NOT FOUND \(s)\n" }
-    case "place": let s = w.dropFirst().joined(separator: " "); for v in called(s) { let r = v.convert(v.bounds, to: nil), h = v.window!.contentView!.bounds.height; log += "place \(s): x \(Int(r.minX)) to \(Int(r.maxX)), y \(Int(h - r.maxY)) to \(Int(h - r.minY)), \(type(of: v))\n" }
+    case "place": let s = w.dropFirst().joined(separator: " "); for v in called(s) { let r = v.convert(v.bounds, to: nil), h = v.window!.contentView!.frame.height; log += "place \(s): x \(Int(r.minX)) to \(Int(r.maxX)), y \(Int(h - r.maxY)) to \(Int(h - r.minY)), \(type(of: v))\n" }
     case "enter": let p = w.dropFirst().joined(separator: " ").split(separator: "|", maxSplits: 1).map(String.init); if p.count == 2, let f = called(p[0]).compactMap({ $0 as? Field }).first { if f.special?(p[1]) != true { f.commit(p[1]) }; log += "entered \(p[1])\n" } else { log += "NO FIELD \(line)\n" }
     case "panelrow", "panelpull":     // panelrow fill 0 [shift|cmd] : presses beside it; panelpull fill 0 2 : drags its handle to where row 2 from the top is, or below the last one
       func all(_ v: NSView) -> [PanelRow] { ((v as? PanelRow).map { [$0] } ?? []) + v.subviews.flatMap(all) }
@@ -26,7 +26,7 @@ extension Driver {
     case "look": for n in editor.canvas.selection { let e = (n.p.effects ?? []).map { "\($0.type) \($0.offset) r\($0.radius) s\($0.spread) \($0.visible ? "on" : "off") \($0.color.map { Float($0) })" }
       func q(_ l: [Paint]?) -> String { (l ?? []).map { "\($0.type) \($0.color.map { Float($0) }) \($0.stops.map { "\($0.0.map { ($0 * 100).rounded() / 100 })@\(($0.1 * 100).rounded() / 100)" })" }.joined(separator: "; ") }
       log += "look \(n.p.name ?? ""): effects \(e) fills \(q(n.p.fills)) strokes \(q(n.p.strokes)) w\(n.p.strokeWeight ?? -1)\(n.p.type == "LINE" ? " caps \(editor.engine!.sync { editor.engine!.scene.caps(n.index) }) ends \(Scene.ends(n))" : "")\n" }
-    case "knobs": let c = editor.canvas; log += "knobs: \((editor.work.knobs?.dots() ?? []).map { let p = c.convert(c.screen(CGRect(origin: $0.at, size: .zero)).origin, to: nil); return "\($0.help) \(Int(p.x)),\(Int(editor.window.contentView!.bounds.height - p.y))" })\n"
+    case "knobs": let c = editor.canvas; log += "knobs: \((editor.work.knobs?.dots() ?? []).map { let p = c.convert(c.screen(CGRect(origin: $0.at, size: .zero)).origin, to: nil); return "\($0.help) \(Int(p.x)),\(Int(editor.window.contentView!.frame.height - p.y))" })\n"
     default: return false }
     return true
   }

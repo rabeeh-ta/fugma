@@ -28,8 +28,12 @@ extension Driver {
     case "keyat":     // keyat 42 cmd : the key at that place, whatever is written on it
       func code(_ s: String) -> KeyPress.Mods { ["cmd": .command, "shift": .shift, "alt": .option, "ctrl": .control][s] ?? [] }; let m = w.dropFirst(2).reduce(KeyPress.Mods()) { $0.union(code($1)) }, k = UInt16(w[1])!, t = (m.contains(.shift) ? KeyMap.turner.board.shifted[k] : KeyMap.turner.board.plain[k]) ?? ""
       if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: KeyMap.flags(m), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: t, charactersIgnoringModifiers: t, isARepeat: false, keyCode: k) { send(e) }
+    case "swatch":     // opens the color picker of the first color in the panel
+      editor.window.stage?.layoutSubtreeIfNeeded(); if let v = editor.window.stage.map(PaintWindow.places)?.first { PaintWindow.open(v); if let k = PaintWindow.current { log += "   picker \(Int(k.frame.width))x\(Int(k.frame.height)) at \(Int(k.frame.minX - editor.window.frame.minX)),\(Int(editor.window.frame.maxY - k.frame.maxY)), inside \(Int(k.stage?.bounds.width ?? 0))\n" } } else { log += "FAILED: no color in the panel\n" }
+    case "interface":     // interface 1.5 : how large everything is
+      if let k = Double(w[1]) { editor.rescale(k) }; let c = editor.canvas; log += "   interface \(UI.scale), window \(Int(editor.window.frame.width))x\(Int(editor.window.frame.height)), least \(Int(editor.window.minSize.width)), inside \(Int(editor.browser.shell.bounds.width))x\(Int(editor.browser.shell.bounds.height)), canvas \(c.convert(c.bounds, to: nil)), middle \(Int(c.origin.x + c.bounds.width / 2 / c.zoom)),\(Int(c.origin.y + c.bounds.height / 2 / c.zoom)), fineness \(c.density)\n"
     case "over":      // whether a menu or a small window is open
-      log += "   open over the app: \(Popup.current.map { $0.contentView?.subviews.first.map { "\(type(of: $0))" } ?? "a window" } ?? "nothing")\n"
+      log += "   open over the app: \(Popup.current.map { $0.stage?.subviews.first.map { "\(type(of: $0))" } ?? "a window" } ?? "nothing")\n"
     case "tips":
       var n = 0; func go(_ v: NSView) { if v.isHidden { return }; if let b = v as? Button { n += 1; if b.title.isEmpty, b.toolTip?.isEmpty != false { log += "FAILED: a button without a tooltip, icon \(b.icon ?? "none")\n" } }; v.subviews.forEach(go) }
       if let v = editor.window.contentView { go(v) }; log += "tips: \(n) buttons\n"

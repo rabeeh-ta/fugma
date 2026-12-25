@@ -228,7 +228,7 @@ final class Arranger {
       case .gap(let a, let b, let s):
         let u = at(a), v = at(b), flat = abs(v.x - u.x) > abs(v.y - u.y), c: CGFloat = 3; p.move(to: u); p.addLine(to: v)
         for q in [u, v] { p.move(to: CGPoint(x: q.x - (flat ? 0 : c), y: q.y - (flat ? c : 0))); p.addLine(to: CGPoint(x: q.x + (flat ? 0 : c), y: q.y + (flat ? c : 0))) }
-        if k == labels.count { let t = CATextLayer(); t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = Self.tint; t.foregroundColor = NSColor.white.cgColor; canvas.layer?.addSublayer(t); labels.append(t) }
+        if k == labels.count { let t = CATextLayer(); t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = UI.sharp; t.cornerRadius = 4; t.backgroundColor = Self.tint; t.foregroundColor = NSColor.white.cgColor; canvas.layer?.addSublayer(t); labels.append(t) }
         let t = labels[k], w = CGFloat(s.count) * 7 + 10; k += 1; t.string = s; t.isHidden = false
         // Beside the gap when it is too small to hold the number.
         let tight = hypot(v.x - u.x, v.y - u.y) < (flat ? w : 16) + 6, m = CGPoint(x: (u.x + v.x) / 2, y: (u.y + v.y) / 2)

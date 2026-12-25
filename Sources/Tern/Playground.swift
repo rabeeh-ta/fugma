@@ -35,10 +35,10 @@ final class Playground: NSPanel {
     do { let t = try g.sync { try Tryout(g.scene, g.archive, n) }, w = Playground(t, e, g, inserts); current = w; w.show() } catch { e.say(error as? Refusal ?? Refusal("This component can’t be opened here")) } }
 
   private init(_ t: Tryout, _ e: Editor, _ g: Engine, _ inserts: Bool) {
-    trial = t; editor = e; host = e.window; engine = ObjectIdentifier(g); inspects = !inserts; let room = Popup.room(e.window, e.window.frame), size = NSSize(width: min(760, room.width), height: min(480, room.height))
-    super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    trial = t; editor = e; host = e.window; engine = ObjectIdentifier(g); inspects = !inserts; let room = Popup.room(e.window, e.window.frame), size = NSSize(width: min(760, room.width / UI.scale), height: min(480, room.height / UI.scale))
+    super.init(contentRect: NSRect(origin: .zero, size: size.big), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = e.window.level; hidesOnDeactivate = false; title = t.name; setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow); setAccessibilityLabel(t.name + ", " + Self.title)
-    let s = Surface(frame: NSRect(origin: .zero, size: size)); page.frame = s.bounds; s.addSubview(page); contentView = s; let foot: CGFloat = inserts ? 56 : 0, wide = size.width - Self.side
+    let s = Surface(frame: NSRect(origin: .zero, size: size)); page.frame = s.bounds; s.addSubview(page); contentView = Magnifier(s); let foot: CGFloat = inserts ? 56 : 0, wide = size.width - Self.side
     let name = NSTextField(labelWithString: t.name); name.font = UI.font(11, .semibold); name.textColor = UI.ink; name.lineBreakMode = .byTruncatingTail; name.toolTip = t.name; name.frame = NSRect(x: 16, y: 12, width: size.width - 72, height: 16); page.addSubview(name)
     let x = Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }; x.frame = NSRect(x: size.width - 32, y: 8, width: 24, height: 24)
     photo.frame = NSRect(x: 1, y: Self.head, width: wide - 1, height: size.height - Self.head - 1); photo.back = t.background.map { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1) }; photo.setAccessibilityLabel("Preview of " + t.name); page.addSubview(photo); page.at = wide
@@ -51,7 +51,7 @@ final class Playground: NSPanel {
   private var isStale: Bool { guard let e = editor else { return true }; return e.engine.map(ObjectIdentifier.init) != engine || e.browser.showing != nil || e.browser.player != nil || inspects && !e.handover.inspecting }
   private func show() {
     guard let w = host else { return }; let r = (editor?.canvas).map { w.convertToScreen($0.convert($0.visibleRect, to: nil)) } ?? w.frame; place(NSPoint(x: r.midX - frame.width / 2, y: r.midY - frame.height / 2)); if !Popup.silent { w.addChildWindow(self, ordered: .above); makeKeyAndOrderFront(nil) }; byKey = NSApp.currentEvent?.type == .keyDown
-    photo.scale = w.backingScaleFactor; run { try $0.open() }; NSAccessibility.post(element: self, notification: .created) }
+    photo.scale = w.backingScaleFactor * UI.scale; run { try $0.open() }; NSAccessibility.post(element: self, notification: .created) }
   private func place(_ p: NSPoint) { let r = Popup.room(host, frame); setFrameOrigin(NSPoint(x: max(r.minX, min(p.x, r.maxX - frame.width)).rounded(), y: max(r.minY, min(p.y, r.maxY - frame.height)).rounded())) }
   override func close() {
     guard Playground.current === self else { super.close(); return }

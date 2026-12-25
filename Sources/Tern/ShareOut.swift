@@ -151,7 +151,7 @@ final class ExportPreview: NSView {
   override var isFlipped: Bool { true }
   static let most: CGFloat = 208
   func renew() {
-    guard let g = editor.engine else { return }; running?.over = true; let t = Turn(), n = node, s = spec, k = window?.backingScaleFactor ?? 2; running = t
+    guard let g = editor.engine else { return }; running?.over = true; let t = Turn(), n = node, s = spec, k = density; running = t
     DispatchQueue.global(qos: .utility).async { [weak self] in
       let im = g.shared { pause in Painter(g.scene, g.archive).preview(n, s, in: CGSize(width: Self.most * k, height: Self.most * k)) { _ = pause(); return !t.over } }
       DispatchQueue.main.async { guard let self, !t.over else { return }; self.picture = im; self.tall.constant = im.map { max(($0.height > 0 ? CGFloat($0.height) / k : 0).rounded(), 24) } ?? 24; self.needsDisplay = true } } }

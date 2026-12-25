@@ -22,9 +22,9 @@ final class PaintWindow: NSPanel {
     guard let w = v.window else { return }; Popup.closeAll(); Tooltip.hide(); if !(w is SideWindow) { SideWindow.current?.close() }; let p = PaintWindow(v, w, library: library); current = p; p.show() }
   private init(_ v: any Pickable, _ w: NSWindow, library: Bool) {
     from = v; host = w; picker = PaintPicker(v, (NSApp.delegate as? App)?.editor, library: library)
-    super.init(contentRect: NSRect(origin: .zero, size: picker.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    super.init(contentRect: NSRect(origin: .zero, size: picker.frame.size.big), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false
-    let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = s; setAccessibilityLabel("Color"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
+    let s = Surface(frame: picker.frame); picker.autoresizingMask = [.width, .height]; s.addSubview(picker); contentView = Magnifier(s); setAccessibilityLabel("Color"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     picker.sized = { [weak self] in self?.fit() }; picker.beside = { [weak self] v, h in self?.mix(v, h) }; note(v) }
   /// Shows `v` in the small window beside this one, or takes that away.
   private func mix(_ v: NSView?, _ h: CGFloat) {
@@ -34,7 +34,7 @@ final class PaintWindow: NSPanel {
   var side: NSPanel? { stop }
   private func note(_ v: any Pickable) { seat = v.spot; if let w = v.window { anchor = v.convert(v.bounds, to: nil).offsetBy(dx: w.frame.minX, dy: w.frame.minY) } }
   private func show() {
-    guard let w = host else { return }; from.glows = true; let z = picker.wanted, r = Popup.room(w, anchor)
+    guard let w = host else { return }; from.glows = true; let z = picker.wanted.big, r = Popup.room(w, anchor)
     var o = NSPoint(x: anchor.minX - 32 - z.width, y: anchor.maxY + 8 - z.height); if w is SideWindow { o.x = w.frame.minX - 8 - z.width } else if let e = from.enclosingScrollView.map({ w.convertToScreen($0.convert($0.bounds, to: nil)).minX }), e < anchor.minX, anchor.minX - e < 80 { o.x = e - 16 - z.width }; if o.x < r.minX { o.x = w is SideWindow ? w.frame.maxX + 8 : anchor.maxX + 12 }
     // Beside where it was left, as long as that is over this window.
     if let m = Self.moved, !(w is SideWindow) { o = NSPoint(x: w.frame.minX + m.x, y: w.frame.minY + m.y - z.height) }
@@ -46,7 +46,7 @@ final class PaintWindow: NSPanel {
   private func inside(_ o: NSPoint, _ z: NSSize) -> NSPoint { let r = Popup.room(host, anchor); return NSPoint(x: max(r.minX, min(o.x, r.maxX - z.width)), y: min(r.maxY - z.height, max(o.y, r.minY))) }
   private func place(_ o: NSPoint, _ z: NSSize) { let h = min(z.height, Popup.room(host, anchor).height), s = NSSize(width: z.width, height: h); setFrame(NSRect(origin: inside(NSPoint(x: o.x, y: o.y + z.height - h), s), size: s), display: true) }
   /// Another height keeps the top where it is.
-  private func fit() { let z = picker.wanted; place(NSPoint(x: frame.minX, y: frame.maxY - z.height), z); invalidateShadow() }
+  private func fit() { let z = picker.wanted.big; place(NSPoint(x: frame.minX, y: frame.maxY - z.height), z); invalidateShadow() }
 
   /// The row it belongs to was made anew. Looks for the same place, a moment longer when that is one of a layer, as the panel follows the selection a little later.
   func lost(_ v: any Pickable) { guard v === from else { return }; seek(seat.seat.patience) }
@@ -365,15 +365,15 @@ final class StopWindow: NSPanel {
     override func mouseUp(with e: NSEvent) { home?.drag = nil }
   }
   init(_ w: PaintWindow) {
-    by = w; page = Page(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 100)); super.init(contentRect: page.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false; let s = Surface(frame: page.frame); page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = s
+    by = w; page = Page(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 100)); super.init(contentRect: NSRect(origin: .zero, size: page.frame.size.big), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false; let s = Surface(frame: page.frame); page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = Magnifier(s)
     setAccessibilityLabel("Color of the stop"); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     let t = NSTextField(labelWithString: "Color"); t.font = UI.font(11, .semibold); t.textColor = UI.ink; t.frame = NSRect(x: 16, y: 12, width: 120, height: 16); page.addSubview(t)
     let x = Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }; x.frame = NSRect(x: Self.wide - 32, y: 8, width: 24, height: 24); page.addSubview(x)
     if let b = w.picker.sightButton() { b.frame = NSRect(x: Self.wide - 60, y: 8, width: 24, height: 24); page.addSubview(b); sight = b } }
   private var sight: Button?
   func show(_ v: NSView, _ h: CGFloat) {
-    page.body?.removeFromSuperview(); page.body = v; v.setFrameOrigin(NSPoint(x: 0, y: Self.head)); page.addSubview(v); let top = frame.maxY; setFrame(NSRect(x: frame.minX, y: top - Self.head - h, width: Self.wide, height: Self.head + h), display: true); invalidateShadow()
+    page.body?.removeFromSuperview(); page.body = v; v.setFrameOrigin(NSPoint(x: 0, y: Self.head)); page.addSubview(v); let top = frame.maxY; let z = NSSize(width: Self.wide, height: Self.head + h).big; setFrame(NSRect(x: frame.minX, y: top - z.height, width: z.width, height: z.height), display: true); invalidateShadow()
     if let old = sight, let b = by?.picker.sightButton() { b.frame = old.frame; page.replaceSubview(old, with: b); sight = b } }
   /// Beside the other window, at its left when there is room.
   func stand() {

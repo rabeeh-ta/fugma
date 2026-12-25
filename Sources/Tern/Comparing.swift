@@ -303,7 +303,7 @@ final class OldVersion: NSView {
   // While the old version is in view, presses must not reach the layers under it: dragging moves the view.
   override func hitTest(_ p: NSPoint) -> NSView? { shows && !isHidden && bounds.contains(convert(p, from: superview)) ? self : nil }
   override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(main) }
-  override func mouseDragged(with e: NSEvent) { main.origin.x -= e.deltaX / main.zoom; main.origin.y -= e.deltaY / main.zoom; main.arrange() }
+  override func mouseDragged(with e: NSEvent) { main.origin.x -= e.deltaX / main.zoom / UI.scale; main.origin.y -= e.deltaY / main.zoom / UI.scale; main.arrange() }
   override func menu(for e: NSEvent) -> NSMenu? { nil }
   override func rightMouseDown(with e: NSEvent) {}
 

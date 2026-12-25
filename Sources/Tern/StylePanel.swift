@@ -284,7 +284,7 @@ extension Editor {
     stylePanel = nil; guard !handover.inspecting, let p = StylePanel(self, l) else { return }; stylePanel = p }
   /// The button for shared styles in the head of a section, before the one that adds something.
   func styling(_ s: StyleSlot, _ plus: NSView?) -> NSView {
-    weak var held: Button?; let b = Button("", icon: "circle.grid.2x2", .ghost, help: "Apply styles" + (s == .fill || s == .stroke ? " or variables" : "")) { [weak self] in guard let self, let v = window.contentView else { return }
+    weak var held: Button?; let b = Button("", icon: "circle.grid.2x2", .ghost, help: "Apply styles" + (s == .fill || s == .stroke ? " or variables" : "")) { [weak self] in guard let self, let v = window.stage else { return }
       // Colours have their styles and variables in the picker.
       let role = s == .fill ? "fillPaints" : "strokePaints"; if s == .fill || s == .stroke, let p = PaintWindow.places(v).first(where: { $0.spot.role.hasPrefix(role) }) { PaintWindow.open(p, library: true) } else if let held { stylePanel?.choose(s, held) } }; held = b
     if let m = StyleDesk.of(self)?.making, m.slot == s, !m.nodes.isEmpty, m.nodes.elementsEqual(picked, by: ===) { offer(m.sheet(from: b)) }

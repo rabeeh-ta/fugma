@@ -13,7 +13,7 @@ final class AgentMark: CALayer {
     arrow.path = p; arrow.fillColor = color.cgColor; arrow.strokeColor = NSColor.white.cgColor; arrow.lineWidth = 1.2; arrow.lineJoin = .round
     let f = UI.font(11, .semibold), w = ceil((name as NSString).size(withAttributes: [.font: f]).width), tag = CALayer(), t = CATextLayer()
     tag.backgroundColor = color.cgColor; tag.cornerRadius = 5; tag.frame = CGRect(x: 11, y: 14, width: w + 14, height: 20)
-    t.string = name; t.font = f; t.fontSize = 11; t.foregroundColor = NSColor.white.cgColor; t.contentsScale = 2; t.frame = CGRect(x: 7, y: 3, width: w + 2, height: 15); tag.addSublayer(t)
+    t.string = name; t.font = f; t.fontSize = 11; t.foregroundColor = NSColor.white.cgColor; t.contentsScale = UI.sharp; t.frame = CGRect(x: 7, y: 3, width: w + 2, height: 15); tag.addSublayer(t)
     pointer.actions = Self.quiet; pointer.anchorPoint = .zero; pointer.addSublayer(tag); pointer.addSublayer(arrow)
     addSublayer(outline); addSublayer(pointer)
   }

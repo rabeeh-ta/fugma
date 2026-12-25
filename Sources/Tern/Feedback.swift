@@ -21,18 +21,18 @@ enum Tooltip {
   static func hide() { asked += 1; timer?.invalidate(); timer = nil; drop(); if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil }
   /// A view of its own under a place, which lets every press through.
   private static func place(_ c: NSView, _ rect: NSRect, _ v: NSView, near: CGFloat) {
-    guard !Driver.hidden, let w = v.window, w.isVisible else { return }; if panel != nil { drop() }; let s = c.frame.size, a = w.convertToScreen(v.convert(rect, to: nil)), screen = (w.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 6, dy: 6) ?? a
+    guard !Driver.hidden, let w = v.window, w.isVisible else { return }; if panel != nil { drop() }; let s = c.frame.size.big, a = w.convertToScreen(v.convert(rect, to: nil)), screen = (w.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 6, dy: 6) ?? a
     let p = NSPanel(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.ignoresMouseEvents = true; p.level = .popUpMenu; p.appearance = v.effectiveAppearance; p.contentView = c
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.ignoresMouseEvents = true; p.level = .popUpMenu; p.appearance = v.effectiveAppearance; p.contentView = Magnifier(c)
     p.setFrameOrigin(NSPoint(x: max(screen.minX, min(a.minX, screen.maxX - s.width)).rounded(), y: a.minY - s.height - near)); w.addChildWindow(p, ordered: .above); panel = p }
   private static func drop() { guard let p = panel else { return }; p.parent?.removeChildWindow(p); p.orderOut(nil); panel = nil; last = Date() }
   private static func show(_ text: String, _ rect: NSRect, _ v: NSView) {
     guard !Driver.hidden, let w = v.window, w.isVisible else { return }
-    let t = TipView(text); t.setFrameSize(NSSize(width: t.frame.width, height: t.frame.height + TipView.point)); let s = t.frame.size, a = w.convertToScreen(v.convert(rect, to: nil)), screen = (w.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 6, dy: 6) ?? a
+    let t = TipView(text); t.setFrameSize(NSSize(width: t.frame.width, height: t.frame.height + TipView.point)); let s = t.frame.size.big, a = w.convertToScreen(v.convert(rect, to: nil)), screen = (w.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 6, dy: 6) ?? a
     let p = NSPanel(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.ignoresMouseEvents = true; p.level = .popUpMenu; p.appearance = v.effectiveAppearance; p.contentView = t
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.ignoresMouseEvents = true; p.level = .popUpMenu; p.appearance = v.effectiveAppearance; p.contentView = Magnifier(t)
     var o = NSPoint(x: (a.midX - s.width / 2).rounded(), y: a.minY - s.height - 2), up = true; if o.y < screen.minY { o.y = a.maxY + 2; up = false }
-    o.x = max(screen.minX, min(o.x, screen.maxX - s.width)); t.pointer = (min(max(a.midX - o.x, 11), s.width - 11), up); p.setFrameOrigin(o); w.addChildWindow(p, ordered: .above); panel = p
+    o.x = max(screen.minX, min(o.x, screen.maxX - s.width)); t.pointer = (min(max((a.midX - o.x) / UI.scale, 11), t.frame.width - 11), up); p.setFrameOrigin(o); w.addChildWindow(p, ordered: .above); panel = p
   }
 }
 final class TipView: NSView {

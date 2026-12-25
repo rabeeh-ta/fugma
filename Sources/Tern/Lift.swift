@@ -21,7 +21,7 @@ final class Lift {
     clear(); guard let g = canvas.engine, !l.isEmpty, !canvas.wires, canvas.window != nil else { return }
     let v = canvas.visiblePage, all = l.reduce(CGRect.null) { $0.union($1.extent.applying($1.toPage)) }.intersection(v.insetBy(dx: -v.width / 2, dy: -v.height / 2)); guard all.width > 0, all.height > 0 else { return }
     // On whole pixels, so nothing gets softer while it moves.
-    var scale = canvas.zoom * (canvas.window?.backingScaleFactor ?? 2); let n = all.width * all.height * scale * scale; if n > Self.most { scale *= sqrt(Self.most / n) }
+    var scale = canvas.zoom * canvas.density; let n = all.width * all.height * scale * scale; if n > Self.most { scale *= sqrt(Self.most / n) }
     region = CGRect(x: floor(all.minX * scale) / scale, y: floor(all.minY * scale) / scale, width: ceil(all.width * scale + 1) / scale, height: ceil(all.height * scale + 1) / scale)
     nodes = l; let t = Ticket(), r = region; ticket = t
     g.aside { [weak self, g] in guard t.isOn, let im = g.second.sheet(l, r, scale: scale, pause: { g.breathe(); return t.isOn }) else { return }; DispatchQueue.main.async { if t.isOn { self?.show(im) } } } }

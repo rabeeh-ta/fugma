@@ -128,7 +128,7 @@ final class Canvas: NSView {
   var onMove: () -> Void = {}
   func refresh() {
     onMove(); CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit(); drawSelection() }
-    let back = window?.backingScaleFactor ?? 2, level = CanvasLevel.level(zoom * back), s = size(level), v = visiblePage
+    let back = density, level = CanvasLevel.level(zoom * back), s = size(level), v = visiblePage
     world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
     world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update(); covers.forEach(follow); drawPixels(back)
     if let o = only { let p = CGMutablePath(); p.addRect(bounds); p.addRect(screen(o)); curtain.path = p }
@@ -292,7 +292,7 @@ final class Canvas: NSView {
       let d = Int((abs(x1 - x0) + abs(y1 - y0)).rounded()); guard d > 0, k < 2 else { return }
       let s = screen(CGRect(x: x0, y: y0, width: 0, height: 0)).origin, e = screen(CGRect(x: x1, y: y1, width: 0, height: 0)).origin; p.move(to: s); p.addLine(to: e); distances.append(d)
       let t = gapText[k], w = CGFloat("\(d)".count) * 7 + 10; k += 1
-      t.string = "\(d)"; t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
+      t.string = "\(d)"; t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = UI.sharp; t.cornerRadius = 4; t.backgroundColor = tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
       t.frame = CGRect(x: ((s.x + e.x) / 2 - w / 2).rounded(), y: ((s.y + e.y) / 2 - 8).rounded(), width: w, height: 16)
       if inspecting { let told = Handover.length(CGFloat(d)), wide = CGFloat(told.count) * 7 + 10; t.string = told; t.frame = CGRect(x: ((s.x + e.x) / 2 - wide / 2).rounded(), y: t.frame.minY, width: wide, height: 16) }
     }
@@ -320,7 +320,7 @@ final class Canvas: NSView {
     gaps.path = path; gaps.fillColor = nil; gaps.strokeColor = Arranger.tint; gaps.lineWidth = 1 }
   private func label(_ k: Int, _ s: String, at p: CGPoint) {
     guard gapText.indices.contains(k) else { return }; let t = gapText[k], w = CGFloat(s.count) * 7 + 10
-    t.string = s; t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = Arranger.tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
+    t.string = s; t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = UI.sharp; t.cornerRadius = 4; t.backgroundColor = Arranger.tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = false
     t.frame = CGRect(x: (p.x - w / 2).rounded(), y: (p.y - 8).rounded(), width: w, height: 16) }
   override func menu(for e: NSEvent) -> NSMenu? {
     if e.type == .leftMouseDown, !Prefs.controlClicks { return nil }
@@ -432,7 +432,7 @@ final class Canvas: NSView {
     if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
     arranger.down(e, p, on: title)
   }
-  private func pan(_ e: NSEvent) { origin.x -= e.deltaX / zoom; origin.y -= e.deltaY / zoom; moved() }
+  private func pan(_ e: NSEvent) { let k = zoom * UI.scale; origin.x -= e.deltaX / k; origin.y -= e.deltaY / k; moved() }
   // Holding the scroll wheel moves the view, whatever tool is chosen. Selection and typing stay as they are.
   private var wheeling = false
   override func otherMouseDown(with e: NSEvent) { if e.buttonNumber == 3 || e.buttonNumber == 4 { onSide(e.buttonNumber == 3 ? -1 : 1); return }; guard e.buttonNumber == 2, !panning, !wheeling else { super.otherMouseDown(with: e); return }; wheeling = true; hover(nil); NSCursor.closedHand.push() }
@@ -443,12 +443,12 @@ final class Canvas: NSView {
   override func rightMouseDown(with e: NSEvent) { guard Prefs.rightPans, only == nil else { super.rightMouseDown(with: e); return }; window?.makeFirstResponder(self); right = (e.locationInWindow, false) }
   override func rightMouseDragged(with e: NSEvent) {
     guard let r = right else { super.rightMouseDragged(with: e); return }; let p = e.locationInWindow
-    if !r.moved { guard hypot(p.x - r.at.x, p.y - r.at.y) >= 4 else { return }; right?.moved = true; hover(nil); NSCursor.closedHand.push(); origin.x -= (p.x - r.at.x) / zoom; origin.y += (p.y - r.at.y) / zoom; moved(); return }
+    if !r.moved { guard hypot(p.x - r.at.x, p.y - r.at.y) >= 4 else { return }; right?.moved = true; hover(nil); NSCursor.closedHand.push(); origin.x -= (p.x - r.at.x) / zoom / UI.scale; origin.y += (p.y - r.at.y) / zoom / UI.scale; moved(); return }
     NSCursor.closedHand.set(); pan(e) }
   override func rightMouseUp(with e: NSEvent) { guard let r = right else { super.rightMouseUp(with: e); return }; right = nil; if r.moved { NSCursor.pop(); window?.invalidateCursorRects(for: self) } else { _ = menu(for: e) } }
   override func mouseDragged(with e: NSEvent) {
     if panning { pan(e); return }
-    if space, let w = drawing { drawing = (CGPoint(x: w.start.x + (e.deltaX / zoom).rounded(), y: w.start.y + (e.deltaY / zoom).rounded()), w.parent) }     // Space moves what is being drawn
+    if space, let w = drawing { drawing = (CGPoint(x: w.start.x + (e.deltaX / zoom / UI.scale).rounded(), y: w.start.y + (e.deltaY / zoom / UI.scale).rounded()), w.parent) }     // Space moves what is being drawn
     if let w = drawing {
       let p = arranger.corner(pagePoint(e), free: e.modifierFlags.contains(.control) || e.modifierFlags.contains(.shift))
       if ruling { rule = (w.start, e.modifierFlags.contains(.shift) ? Editor.straight(w.start, p) : p); drawSelection(); return }
@@ -494,7 +494,7 @@ final class Canvas: NSView {
     // A wheel with steps can zoom. A trackpad always moves the view.
     if Prefs.wheelZooms, !e.hasPreciseScrollingDeltas, e.scrollingDeltaY != 0 { setZoom(zoom * exp(max(-3, min(3, e.scrollingDeltaY)) * 0.1), at: convert(e.locationInWindow, from: nil)); return }
     let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 12
-    origin.x -= e.scrollingDeltaX * k / zoom; origin.y -= e.scrollingDeltaY * k / zoom; moved()
+    origin.x -= e.scrollingDeltaX * k / zoom / UI.scale; origin.y -= e.scrollingDeltaY * k / zoom / UI.scale; moved()
   }
   override func magnify(with e: NSEvent) { setZoom(zoom * (1 + e.magnification), at: convert(e.locationInWindow, from: nil)) }
   override func keyDown(with e: NSEvent) {
@@ -521,7 +521,7 @@ final class Canvas: NSView {
 extension Canvas {
   /// What the canvas shows, without the layers that show it. Pictures never change, so this can be read on any thread.
   final class Kept: @unchecked Sendable { let tiles: [Key: Any], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat, wires: Wires
-    init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.window?.backingScaleFactor ?? 2; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile; wires = c.wireLook }
+    init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.density; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile; wires = c.wireLook }
     func picture() -> CGImage? {
       guard let g = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
       g.setFillColor(ground); g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height)); g.scaleBy(x: scale, y: scale); g.interpolationQuality = .medium

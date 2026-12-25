@@ -26,9 +26,9 @@ final class Popup: NSPanel {
   @discardableResult static func show(_ content: NSView, from rect: NSRect, in view: NSView, side: Side = .below, focus: NSView? = nil, onClose: @escaping () -> Void = {}) -> Popup? {
     guard let w = view.window else { return nil }
     let base = current.flatMap { $0 === w ? $0 : nil }; if base == nil { closeAll() }; Tooltip.hide()
-    let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    let size = content.frame.size, p = Popup(contentRect: NSRect(origin: .zero, size: size.big), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.level = w.level; p.appearance = content.appearance ?? view.effectiveAppearance; p.host = w; p.under = base; p.onClose = onClose; p.isBeside = side == .right
-    let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = s; p.setAccessibilityRole(.window); p.setAccessibilitySubrole(.floatingWindow)
+    let s = Surface(frame: NSRect(origin: .zero, size: size)); content.frame.origin = .zero; content.autoresizingMask = [.width, .height]; s.addSubview(content); p.contentView = Magnifier(s); p.setAccessibilityRole(.window); p.setAccessibilitySubrole(.floatingWindow)
     p.local = view.convert(rect, to: nil); p.place(size, side)
     if !silent { w.addChildWindow(p, ordered: .above); p.makeKeyAndOrderFront(nil) }; p.makeFirstResponder(focus ?? content); p.invalidateShadow()
     p.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak p] e in
@@ -48,22 +48,22 @@ final class Popup: NSPanel {
     let screen = (NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main)?.visibleFrame ?? anchor
     // A menu of a floating window belongs to the app window that one floats over.
     guard var h = host else { return screen }; while let up = h.parent { h = up }
-    var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48; let q = r.intersection(screen); return q.isEmpty ? r : q
+    var r = h.frame.insetBy(dx: 8, dy: 8); r.size.height -= 48 * UI.scale; let q = r.intersection(screen); return q.isEmpty ? r : q
   }
   /// Another size with the upper left corner where it is.
-  func resize(_ z: NSSize) { setFrame(NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - z.height), size: z), display: false); setFrame(NSRect(origin: inside(frame.origin), size: z), display: true); invalidateShadow() }
+  func resize(_ small: NSSize) { let z = small.big; setFrame(NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - z.height), size: z), display: false); setFrame(NSRect(origin: inside(frame.origin), size: z), display: true); invalidateShadow() }
   func inside(_ o: NSPoint) -> NSPoint { let r = room; return NSPoint(x: max(r.minX, min(o.x, r.maxX - frame.width)), y: min(r.maxY - frame.height, max(o.y, r.minY))) }
   private func place(_ whole: NSSize, _ side: Side) {
-    let r = room; var o: NSPoint, size = whole; let menu = contentView?.subviews.first as? MenuList
+    let r = room, k = UI.scale; var o: NSPoint, size = whole.big; let menu = stage?.subviews.first as? MenuList
     switch side {
     case .below:
       // A list too long for either side takes the roomier one and scrolls, so it never covers its control or leaves the window.
       let under = anchor.minY - 4 - r.minY, over = r.maxY - anchor.maxY - 4
-      if let menu, size.height > max(under, over) { size.height = menu.cut(max(under, over, 120)) }
+      if let menu, size.height > max(under, over) { size.height = menu.cut(max(under, over, 120) / k) * k }
       o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < r.minY, anchor.maxY + 4 + size.height <= r.maxY { o.y = anchor.maxY + 4 }
     case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 }
-    case .right: if let menu, size.height > r.height { size.height = menu.cut(r.height) }; o = NSPoint(x: anchor.maxX + 2, y: anchor.maxY + 5 - size.height); if o.x + size.width > r.maxX { o.x = anchor.minX - 2 - size.width } }
-    setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true); if size != whole { menu?.showHot() }
+    case .right: if let menu, size.height > r.height { size.height = menu.cut(r.height / k) * k }; o = NSPoint(x: anchor.maxX + 2, y: anchor.maxY + 5 - size.height); if o.x + size.width > r.maxX { o.x = anchor.minX - 2 - size.width } }
+    setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true); if size != whole.big { menu?.showHot() }
   }
   private func lies(on p: Popup) -> Bool { under === p || under?.lies(on: p) == true }
   override func close() {

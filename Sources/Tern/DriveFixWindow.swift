@@ -29,10 +29,10 @@ extension Driver {
     case "tabentry", "groupentry":   // tabentry 1 Add to Tab Group|New Tab Group : an entry of the menu of a tab. groupentry Name Ungroup
       let l = w[0] == "tabentry" ? b.groupEntries(b.sessions[Int(w[1])!]) : b.entries(group: b.groups.first { $0.name == w[1] }?.id ?? ""); var m = l, hit: MenuEntry?; for p in w.dropFirst(2).joined(separator: " ").components(separatedBy: "|") { hit = m.first { $0.title == p }; m = hit?.more ?? [] }
       if let hit { hit.run() } else { log += "FAILED: not in the menu: \(l.map(\.title))\n" }
-    case "groupname": if let p = Popup.current?.contentView?.subviews.first as? TabGroupPanel { p.name.value = w[1]; p.name.typed?(w[1]); if w.count > 2 { p.colors.choose(Int(w[2])!) } } else { log += "FAILED: no window for a group\n" }
+    case "groupname": if let p = Popup.current?.stage?.subviews.first as? TabGroupPanel { p.name.value = w[1]; p.name.typed?(w[1]); if w.count > 2 { p.colors.choose(Int(w[2])!) } } else { log += "FAILED: no window for a group\n" }
     case "bigstep": Prefs.step = Double(w[1])!
     case "prefs": log += "   look \(Theme.current.rawValue), reopens \(Prefs.reopens), step \(Prefs.step), agents \(Access.current), tabs \(Prefs.tabs.files.count) at \(Prefs.tabs.at)\n"
-    case "seektext": if let p = Popup.current?.contentView?.subviews.first as? SearchPanel { p.input.stringValue = String(line.dropFirst(9)); p.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification)) } else { log += "FAILED: no search panel\n" }
+    case "seektext": if let p = Popup.current?.stage?.subviews.first as? SearchPanel { p.input.stringValue = String(line.dropFirst(9)); p.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification)) } else { log += "FAILED: no search panel\n" }
     case "offmenus": log += "   off: " + editor.allCommands(focus: editor.canvas).filter { !$0.on }.map(\.title).joined(separator: ", ") + "\n"
     default: return nil }
     return 0.3

@@ -325,7 +325,7 @@ final class Field: Control, NSTextFieldDelegate {
   /// Ends typing without a change, once the letter that asked for it is through.
   private func giveUp(_ then: @escaping () -> Void) { DispatchQueue.main.async { [weak self] in guard let self, editing else { return }; cancelled = true; leave(); then() } }
   /// The list of variables for this number.
-  fileprivate func follow() { if let v = variable { v.choose(self) } else if let host = (window?.parent ?? window)?.contentView { Toast.show("This file has no number variables", .info, in: host) } }
+  fileprivate func follow() { if let v = variable { v.choose(self) } else if let host = (window?.parent ?? window)?.stage { Toast.show("This file has no number variables", .info, in: host) } }
   private let input = Input(), tag2: NSTextField, unit: NSTextField; private var tail: NSLayoutConstraint!
   private var editing = false { didSet { cover(); needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
   private var original = "", cancelled = false, stepped = false
@@ -396,7 +396,7 @@ final class Field: Control, NSTextFieldDelegate {
       // At the edge of the screen the pointer stands still, but the mouse goes on.
       let q = w.convertPoint(toScreen: n.locationInWindow), dx = q.x == at.x && n.type == .leftMouseDragged && (q.x <= all.minX + 1 || q.x >= all.maxX - 2) ? n.deltaX : q.x - at.x; at = q
       NSCursor.resizeLeftRight.set(); let was = v; v = clamp(s.move(dx, y: q.y, step: n.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small)); input.stringValue = Self.text(v); if v != was { moved = true; scrubbing?(v) }
-      if moved, n.type == .leftMouseDragged, s.speed != told, let host = (w.parent ?? w).contentView { told = s.speed; Toast.show("Scrubbing speed: \(Scrub.speeds[told].name)", .info, in: host, stay: 60) }
+      if moved, n.type == .leftMouseDragged, s.speed != told, let host = (w.parent ?? w).stage { told = s.speed; Toast.show("Scrubbing speed: \(Scrub.speeds[told].name)", .info, in: host, stay: 60) }
       if n.type == .leftMouseUp { if v != start { let k = Editor.refusals; scrubbed(v); if k != Editor.refusals { input.stringValue = Self.text(start) } } else if !moved { tapped?(); w.makeFirstResponder(input) }; return } }
   }
   override func mouseUp(with e: NSEvent) { if open { super.mouseUp(with: e) } }

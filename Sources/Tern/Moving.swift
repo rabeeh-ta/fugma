@@ -110,7 +110,7 @@ final class PlayMotion {
   init(_ g: Engine) { engine = g }
   static let smart: Set<String> = ["SMART_ANIMATE", "MAGIC_MOVE"]
   private func moves(_ a: Link.Action?) -> Bool { a.map { $0.move != "INSTANT_TRANSITION" && $0.time > 0.02 } == true && !UI.calm }
-  private func scale(_ c: Canvas) -> CGFloat { CanvasLevel.tile / CanvasLevel.size(CanvasLevel.level(c.zoom * (c.window?.backingScaleFactor ?? 2))) }
+  private func scale(_ c: Canvas) -> CGFloat { CanvasLevel.tile / CanvasLevel.size(CanvasLevel.level(c.zoom * c.density)) }
   private func view(_ s: Player.Screen) -> CGRect { s.canvas.visiblePage.intersection(CGRect(origin: .zero, size: s.stage.size)) }
 
   // MARK: States

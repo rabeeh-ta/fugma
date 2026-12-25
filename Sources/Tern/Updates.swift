@@ -148,7 +148,7 @@ final class Updates {
   func press() { switch state { case .found: fetch(); case .ready: relaunch(); default: look() } }
   private func show() { let b = editor.browser.shell.update!; b.isHidden = button == nil; if let x = button { b.title = x.title; b.toolTip = x.help; b.isEnabled = x.on; b.setAccessibilityLabel(x.title) } }
   private func say(_ t: String, _ k: Toast.Kind, page: Bool = false) {
-    guard let v = editor.window.contentView else { return }; Toast.show(t, k, in: v, action: page ? ("Open Download Page", { NSWorkspace.shared.open(Self.page) }) : nil) }
+    guard let v = editor.window.stage else { return }; Toast.show(t, k, in: v, action: page ? ("Open Download Page", { NSWorkspace.shared.open(Self.page) }) : nil) }
 }
 
 extension Editor {

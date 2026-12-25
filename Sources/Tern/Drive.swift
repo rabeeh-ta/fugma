@@ -14,7 +14,7 @@ final class Driver {
     waitReady()
   }
   func waitReady(_ n: Int = 0) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if n == 75 { self.log += "NOT READY after 15 s: files \(self.editor.browser.sessions.count), layers \(self.editor.complete), drawn \(self.editor.canvas.idle), \(self.editor.canvas.waitingFor)\n" }; if n >= 75 || (self.editor.complete && self.editor.canvas.idle) || self.editor.browser.session?.problem != nil || (self.editor.browser.sessions.isEmpty && ProcessInfo.processInfo.environment["TERN_HOME"] != nil) { self.next() } else { self.waitReady(n + 1) } } }
-  func at(_ x: String, _ y: String) -> NSPoint { NSPoint(x: Double(x) ?? 0, y: editor.window.contentView!.bounds.height - (Double(y) ?? 0)) }
+  func at(_ x: String, _ y: String) -> NSPoint { NSPoint(x: Double(x) ?? 0, y: editor.window.contentView!.frame.height - (Double(y) ?? 0)) }
   func flags(_ s: [String]) -> NSEvent.ModifierFlags { var f: NSEvent.ModifierFlags = []; for m in s { switch m { case "cmd": f.insert(.command); case "shift": f.insert(.shift); case "alt": f.insert(.option); case "ctrl": f.insert(.control); default: break } }; return f }
   /// The keys that go with a press in a test. The system knows nothing of them.
   private(set) static var held: NSEvent.ModifierFlags?
@@ -68,7 +68,7 @@ final class Driver {
       if let p = Popup.current { let a = p.frame, h = editor.window.frame; log += String(format: "popup: left %.0f, right %.0f, top %.0f, bottom %.0f from window edges, inside=%@\n", a.minX - h.minX, h.maxX - a.maxX, h.maxY - a.maxY, a.minY - h.minY, h.contains(a) ? "yes" : "NO") } else { log += "no popup open\n" }
     case "movewin": editor.window.setFrameOrigin(NSPoint(x: editor.window.frame.minX + (Double(w[1]) ?? 0), y: editor.window.frame.minY + (Double(w[2]) ?? 0)))
     case "popdrag":
-      if let win = Popup.current, let h = win.contentView?.bounds.height {
+      if let win = Popup.current, let h = win.contentView?.frame.height {
         let v = w.dropFirst().map { Double($0) ?? 0 }
         for i in 0...10 { let k = Double(i) / 10, p = NSPoint(x: v[0] + (v[2] - v[0]) * k, y: h - (v[1] + (v[3] - v[1]) * k))
           if let e = NSEvent.mouseEvent(with: i == 0 ? .leftMouseDown : i == 10 ? .leftMouseUp : .leftMouseDragged, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) } }
@@ -103,9 +103,9 @@ final class Driver {
     next()
   }
   func shot(_ name: String) {
-    guard let v = editor.window.contentView, let l = v.layer, let c = CGContext(data: nil, width: Int(v.bounds.width * 2), height: Int(v.bounds.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+    guard let v = editor.window.contentView, let l = v.layer, let c = CGContext(data: nil, width: Int(v.frame.width * 2), height: Int(v.frame.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
     func sort(_ v: NSView) { (v as? Canvas)?.inOrder(); v.subviews.forEach(sort) }; sort(v)
-    c.scaleBy(x: 2, y: 2); l.render(in: c)
+    c.saveGState(); c.scaleBy(x: 2 * UI.scale, y: 2 * UI.scale); l.render(in: c); c.restoreGState(); c.scaleBy(x: 2, y: 2)
     // Menus, pickers and tooltips are windows of their own, so they are drawn on top where they are.
     let open = editor.window.childWindows ?? [], hidden = ([Playground.current, SideWindow.current, PaintWindow.current, PaintWindow.current?.side, Popup.current] as [NSWindow?]).compactMap { $0 }.filter { k in !open.contains { $0 === k } }
     for k in open + hidden { if let p = k.contentView, let r = p.bitmapImageRepForCachingDisplay(in: p.bounds) { p.cacheDisplay(in: p.bounds, to: r)

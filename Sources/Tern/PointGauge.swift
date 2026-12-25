@@ -8,7 +8,7 @@ final class PointGauge: CALayer {
   private(set) var numbers: [Double] = []
   override init() {
     super.init(); lines.fillColor = nil; lines.strokeColor = Arranger.tint; lines.lineWidth = 1; addSublayer(lines)
-    for t in texts { t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = 2; t.cornerRadius = 4; t.backgroundColor = Arranger.tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = true; addSublayer(t) } }
+    for t in texts { t.font = UI.font(11, .semibold); t.fontSize = 11; t.alignmentMode = .center; t.contentsScale = UI.sharp; t.cornerRadius = 4; t.backgroundColor = Arranger.tint; t.foregroundColor = NSColor.white.cgColor; t.isHidden = true; addSublayer(t) } }
   override init(layer: Any) { super.init(layer: layer) }
   required init?(coder: NSCoder) { nil }
   func clear() { guard lines.path != nil else { return }; lines.path = nil; numbers = []; texts.forEach { $0.isHidden = true } }

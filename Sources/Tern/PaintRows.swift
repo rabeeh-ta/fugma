@@ -53,7 +53,7 @@ extension Editor {
 
   /// Opens the picker for a paint that something else than its row asked for, such as a double-click on a picture. The panel may follow a moment later.
   func showPaint(_ n: Node, _ list: PaintList, _ i: Int, _ tries: Int = 12) {
-    guard canvas.selected === n, let v = window.contentView else { return }; v.layoutSubtreeIfNeeded(); let role = PickSeat(list, i).role
+    guard canvas.selected === n, let v = window.stage else { return }; v.layoutSubtreeIfNeeded(); let role = PickSeat(list, i).role
     if let c = PaintWindow.current, c.seat.role == role, c.seat.node === n { return }
     if let p = PaintWindow.places(v).first(where: { $0.spot.role == role && $0.spot.node === n }) { PaintWindow.open(p) } else if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.showPaint(n, list, i, tries - 1) } } }
 }

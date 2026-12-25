@@ -62,7 +62,7 @@ final class ScreenNames {
   func update() {
     guard let c = canvas, !hidden else { return }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    let z = c.zoom, scale = c.window?.backingScaleFactor ?? 2, h = Self.height
+    let z = c.zoom, scale = c.density, h = Self.height
     func whole(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }       // between pixels, letters are blurred
     root.position = CGPoint(x: whole(-c.origin.x * z), y: whole(-c.origin.y * z))
     let v = c.visiblePage.insetBy(dx: 0, dy: -30 / z), marked = Set(((c.hovered.map { [$0] } ?? []) + c.selection).map(ObjectIdentifier.init))

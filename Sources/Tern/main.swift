@@ -160,7 +160,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   override init() {
     window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init()
-    window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.minSize = NSSize(width: 980, height: 600); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
+    window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; smallest(); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
     if Share.store === UserDefaults.standard { window.setFrameAutosaveName("Main") }     // the size and place of last time, but not from tests
     canvas.onSelect = { [weak self] n in self?.follow(n); self?.canvas.readable.chosen() }
     wireSelection()
@@ -168,7 +168,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] raw in
       guard let self else { return raw }; if let p = self.browser.player, raw.window === self.window { return p.takes(raw) ? nil : raw }
-      guard let e = raw.window === self.window ? self.heard(raw) : raw else { return nil }
+      if self.sizeKey(raw) { return nil }; guard let e = raw.window === self.window ? self.heard(raw) : raw else { return nil }
       if e.keyCode == 97, self.ready, e.window === self.window, Popup.current == nil, e.modifierFlags.intersection([.command, .option, .control]).isEmpty { self.hop(e.modifierFlags.contains(.shift) ? -1 : 1); return nil }
       guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if let l = self.modes.list, let v = r as? NSView, v.isDescendant(of: l) { return l.takes(e) ? nil : e }
@@ -432,8 +432,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func capture(_ shot: String) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-      if let v = self.window.contentView, let l = v.layer ?? { v.wantsLayer = true; return v.layer }(), let c = CGContext(data: nil, width: Int(v.bounds.width * 2), height: Int(v.bounds.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
-        c.scaleBy(x: 2, y: 2); l.render(in: c)
+      if let v = self.window.contentView, let l = v.layer ?? { v.wantsLayer = true; return v.layer }(), let c = CGContext(data: nil, width: Int(v.frame.width * 2), height: Int(v.frame.height * 2), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+        c.scaleBy(x: 2 * UI.scale, y: 2 * UI.scale); l.render(in: c)
         if let im = c.makeImage(), let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: shot + ".png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }
       }
       try? self.notes.write(toFile: shot + ".txt", atomically: true, encoding: .utf8)
@@ -701,7 +701,7 @@ final class App: NSObject, NSApplicationDelegate {
       ("Distribute horizontal spacing", #selector(Editor.spaceAcross), "", .command, editor), ("Distribute vertical spacing", #selector(Editor.spaceDown), "", .command, editor), ("Show/Hide selection", #selector(Editor.toggleShown), "h", [.command, .shift], editor)])
     menu("Component", [("Create component", #selector(Editor.makeComponent), "k", [.command, .option], editor), ("Combine as variants", #selector(Editor.combineVariants), "", .command, editor), ("Add variant", #selector(Editor.addVariant), "", .command, editor), ("Go to main component", #selector(Editor.goToMain), "k", [.command, .control, .option], editor), ("Return to instance", #selector(Editor.backToCopy), "", .command, editor), ("Push changes to main component", #selector(Editor.pushToMain), "", .command, editor), ("Select matching layers", #selector(Editor.selectMatching), "a", [.command, .option], editor), ("Replace every use…", #selector(Editor.replaceEveryUse), "", .command, editor), ("Reset all changes", #selector(Editor.resetCopies), "", .command, editor), ("Detach instance", #selector(Editor.detachCopies), "b", [.command, .option], editor)])
     menu("Page", [("Add new page", #selector(Editor.newPage), "", .command, editor), ("Add page divider", #selector(Editor.newDivider), "", .command, editor), ("Rename page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete page", #selector(Editor.removeThisPage), "", .command, editor)])
-    menu("View", [("Zoom in", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom out", #selector(Editor.zoomOut), "-", .command, editor), ("Zoom to 100%", #selector(Editor.actual), "0", .command, editor), ("Memory usage", #selector(Editor.flipMemory), "", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("System theme", #selector(Editor.system), "", .command, editor)])
+    menu("View", [("Zoom in", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom out", #selector(Editor.zoomOut), "-", .command, editor), ("Zoom to 100%", #selector(Editor.actual), "0", .command, editor), ("Make Larger", #selector(Editor.largerInterface), "=", [.command, .option, .shift], editor), ("Make Smaller", #selector(Editor.smallerInterface), "-", [.command, .option, .shift], editor), ("Reset to Default", #selector(Editor.usualInterface), "0", [.command, .option, .shift], editor), ("Memory usage", #selector(Editor.flipMemory), "", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("System theme", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
     CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); editor.handMenus(bar); Extras.add(to: bar, editor); editor.helpers.menus(bar)
     MenuBar.arrange(bar, editor); KeyMap.dress(bar); KeyMap.start(); NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }

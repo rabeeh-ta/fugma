@@ -26,7 +26,7 @@ final class Shell: NSView {
   func fitTabs() { wide.constant = tabs.wanted }
   func strip(_ on: Bool) { tall.constant = on ? 38 : 0; bar.isHidden = !on }
   /// Window buttons are away in full screen.
-  func buttons(_ on: Bool) { lead.constant = on ? 78 : 0 }
+  func buttons(_ on: Bool) { lead.constant = on ? 78 / UI.scale : 0 }
 }
 
 /// Files, pages, search, library and showing. Owns every open tab; the editor works on the active one.
@@ -56,7 +56,7 @@ final class Browser: NSObject {
     e.canvas.keepInside = { [weak self] in self?.keepInside() }; e.canvas.onAdvance = { [weak self] in self?.flip(1) }
     library.go = { [weak self] in self?.go(to: $0) }; library.editor = { [weak self] in self?.editor }; wireParts(); mode.pick = { [weak self] in self?.pickMode($0) }
   }
-  func show(_ v: NSView) { if editor.window.contentView !== shell { shell.frame = editor.window.contentView?.bounds ?? .zero; editor.window.contentView = shell }; shell.show(v); shell.layoutSubtreeIfNeeded() }
+  func show(_ v: NSView) { if editor.window.stage !== shell { shell.frame = NSRect(origin: .zero, size: editor.window.contentView.map { NSSize(width: $0.frame.width / UI.scale, height: $0.frame.height / UI.scale) } ?? .zero); editor.window.contentView = Magnifier(shell) }; shell.show(v); shell.layoutSubtreeIfNeeded() }
   /// Called once, when the editor has built its panels. `panels` disappear when panels are hidden.
   func install(_ panels: [NSView]) { sides = panels }
   /// The left panel below the name of the file: the pages and layers, or the components. `mode` says which; the bar at the far left switches it.
@@ -93,8 +93,8 @@ final class Browser: NSObject {
     sessions = there.map { Session($0.element) }; let pins = Set(pins); sessions.forEach { $0.pinned = pins.contains($0.url.path) }; let front = there.firstIndex { $0.offset == at }.map { sessions[$0] }; groups = kept.map(\.group); for g in kept { let l = Set(g.files); for s in sessions where !s.pinned && l.contains(s.url.path) { s.group = g.group.id } }; let p = tabPlan; sessions = p.items.compactMap { t in sessions.first { $0.id == t.id } }; groups = p.groups; if let i = sessions.firstIndex(where: { $0 === front }) { activate(i) } else { showTabs() } }
   @objc func openSettings() { settingsSheet() }
   func settingsSheet(updating: Bool = false) {
-    guard showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { if updating { return }; Popup.current?.close(); return }
-    guard let r = editor.window.contentView else { return }; let s = SettingsSheet(editor), v = TitledPanel("Settings", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
+    guard showing == nil else { return }; if Popup.current?.stage?.subviews.first is TitledPanel { if updating { return }; Popup.current?.close(); return }
+    guard let r = editor.window.stage else { return }; let s = SettingsSheet(editor), v = TitledPanel("Settings", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
     Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s) }
 
   func open(_ u: URL) {
@@ -268,7 +268,7 @@ final class Browser: NSObject {
   /// The list of pages and screens, over everything.
   @objc func goTo() {
     guard editor.ready, showing == nil, let s = session, let g = s.engine ?? editor.engine, let root = editor.root else { NSSound.beep(); return }
-    if let p = Popup.current, let v = p.contentView?.subviews.first as? SearchPanel { v.filter.index = 1; v.filter.pick(1); return }
+    if let p = Popup.current, let v = p.stage?.subviews.first as? SearchPanel { v.filter.index = 1; v.filter.pick(1); return }
     let (f, prep) = fileSearch(s, g), once = Once(prep), b = root.bounds, v = SearchPanel(f, pages: s.pages, current: editor.pageIndex, height: min(480, b.height - 110), queue: s.queue) { once.run() }
     v.goPage = { [weak self] in self?.goPage($0) }; v.goNode = { [weak self] in self?.go(to: $0) }; let top = root.isFlipped ? 60 : b.height - 60
     Popup.show(v, from: NSRect(x: b.midX - 280, y: top, width: 560, height: 0), in: root, focus: v.input) { [weak v] in v?.stop() }

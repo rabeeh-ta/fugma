@@ -24,7 +24,7 @@ final class PartDesk {
     guard let e = editor, e.engine === engine else { return false }; let t = Date(), was = look; seen = e.revision; page = e.canvas.page
     engine.sync { about = engine.scene.about(part: part); look = about == nil ? nil : try? engine.scene.look(trial, on: page, engine.archive, sets: sets); if let was, !drawn { engine.scene.forget(was) } }; Self.took = Date().timeIntervalSince(t)
     guard let look, let about else { return false }; stage.name = about.name; drawn = false; turn += 1; let mine = turn
-    engine.draw(look, most: Self.picture, scale: e.window.backingScaleFactor, live: { [weak self] in self?.turn == mine }) { [weak self, engine] im in
+    engine.draw(look, most: Self.picture, scale: e.window.backingScaleFactor * UI.scale, live: { [weak self] in self?.turn == mine }) { [weak self, engine] im in
       DispatchQueue.main.async { guard let self, self.turn == mine else { return }; if !self.drawn { self.drawn = true; engine.sync { engine.scene.forget(look) } }; if let im { self.stage.image = im } } }
     return true }
   /// Which modes it can be in takes reading all of it, so the rows for them come a moment later.
@@ -54,7 +54,7 @@ final class PartDesk {
   private func insert(at p: CGPoint? = nil) { guard let e = editor else { return }; let t = trial; SideWindow.current?.close(); e.browser.library.used(part); e.place(t, at: p) }
   /// Follows the picture from the window to the page. Escape puts it back.
   private func pull(_ from: NSEvent) {
-    guard let e = editor, let w = from.window, let host = e.window.contentView, let first = Optional(w.convertPoint(toScreen: from.locationInWindow)) else { return }; var held: NSImageView?; Tooltip.hide(); defer { held?.removeFromSuperview(); stage.held = false }
+    guard let e = editor, let w = from.window, let host = e.window.stage, let first = Optional(w.convertPoint(toScreen: from.locationInWindow)) else { return }; var held: NSImageView?; Tooltip.hide(); defer { held?.removeFromSuperview(); stage.held = false }
     while let q = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
       if q.type == .keyDown { if q.keyCode == 53 { return }; continue }
       let s = (q.window ?? w).convertPoint(toScreen: q.locationInWindow), p = e.window.convertPoint(fromScreen: s)
@@ -79,7 +79,7 @@ final class PartStage: NSView {
   override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
   override func draw(_ r: NSRect) {
     NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius).addClip(); UI.ground.setFill(); bounds.fill(); guard let image, let c = NSGraphicsContext.current else { return }
-    let k = window?.backingScaleFactor ?? 2, z = NSSize(width: CGFloat(image.width) / k, height: CGFloat(image.height) / k); c.imageInterpolation = .high
+    let k = density, z = NSSize(width: CGFloat(image.width) / k, height: CGFloat(image.height) / k); c.imageInterpolation = .high
     c.cgContext.setAlpha(held ? 0.4 : 1); c.cgContext.draw(image, in: NSRect(x: (bounds.midX - z.width / 2).rounded(), y: (bounds.midY - z.height / 2).rounded(), width: z.width, height: z.height)) }
 }
 

@@ -222,7 +222,7 @@ final class CodeBox: NSView {
     // A number beside each line as it was written, also when it goes on below.
     guard let m = view.layoutManager, let t = view.textStorage else { return }; let right = NSMutableParagraphStyle(); right.alignment = .right; var k = 1, i = 0; let s = t.string as NSString
     while i < s.length { let l = s.lineRange(for: NSRange(location: i, length: 0)), y = m.lineFragmentRect(forGlyphAt: m.glyphIndexForCharacter(at: i), effectiveRange: nil).minY; NSAttributedString(string: "\(k)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular), .foregroundColor: UI.faint, .paragraphStyle: right]).draw(in: NSRect(x: 0, y: top + 8 + y + 3, width: 19, height: 13)); k += 1; i = max(NSMaxRange(l), i + 1) } }
-  func copyAll() { Share.copy(text); if let v = window?.contentView { Toast.show(title == nil ? "Text copied" : "Code copied", .done, in: v) } }
+  func copyAll() { Share.copy(text); if let v = window?.stage { Toast.show(title == nil ? "Text copied" : "Code copied", .done, in: v) } }
 }
 
 /// The name of what is selected, and what kind of layer it is.
@@ -274,7 +274,7 @@ extension Driver {
     case "inspect": // what the panel shows, or a switch with "inspect on" and "inspect off"
       if w.count > 1 { if h.inspecting != (w[1] == "on") { h.toggle() } } else {
         func rows(_ v: NSView) -> [String] { v.subviews.flatMap { s -> [String] in (s as? ValueRow).map { ["\($0.name)=\($0.value)"] } ?? (s is SpacingMap ? ["[spacing map]"] : rows(s)) } }
-        let t = CACurrentMediaTime(); editor.window.contentView?.layoutSubtreeIfNeeded(); let l = CACurrentMediaTime(); h.show(editor.canvas.selected); let f = CACurrentMediaTime(); editor.window.contentView?.layoutSubtreeIfNeeded(); let m = CACurrentMediaTime(); editor.window.displayIfNeeded(); let d = CACurrentMediaTime()
+        let t = CACurrentMediaTime(); editor.window.stage?.layoutSubtreeIfNeeded(); let l = CACurrentMediaTime(); h.show(editor.canvas.selected); let f = CACurrentMediaTime(); editor.window.stage?.layoutSubtreeIfNeeded(); let m = CACurrentMediaTime(); editor.window.displayIfNeeded(); let d = CACurrentMediaTime()
         log += String(format: "cost: before %.1f, fill %.1f (read %.1f), layout %.1f, draw %.1f ms\n", (l - t) * 1000, (f - l) * 1000, h.read, (m - f) * 1000, (d - m) * 1000)
         log += "inspect: \(h.inspecting ? "on" : "off") " + rows(h.panel).joined(separator: "; ") + "\n" }
     case "row!": // row! name : clicks the row of the panel with that name

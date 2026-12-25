@@ -25,7 +25,7 @@ final class AssetList {
     let g = Group("Assets", out); g.stretch { $0 is AssetRow }; g.spacing = 4; g.setCustomSpacing(6, after: g.arrangedSubviews[0]); box = g; home.add(g); draw(rows); editor.focus(at, in: home.panel) }
   /// Small pictures of the icons, one after the other on another thread.
   private func draw(_ rows: [AssetRow]) {
-    turn?.over = true; let t = Turn(), l = rows.filter { $0.asset.picture == nil }; turn = t; guard !l.isEmpty, let g = editor.engine else { return }; let k = editor.window.backingScaleFactor, work = l.map { ($0, $0.asset.node) }
+    turn?.over = true; let t = Turn(), l = rows.filter { $0.asset.picture == nil }; turn = t; guard !l.isEmpty, let g = editor.engine else { return }; let k = editor.window.backingScaleFactor * UI.scale, work = l.map { ($0, $0.asset.node) }
     DispatchQueue.global(qos: .utility).async {
       let p = Painter(g.scene, g.archive), z = AssetRow.side * k; for (row, n) in work { if t.over { return }
         let im = g.shared { pause in p.preview(n, ExportSpec(.png), in: CGSize(width: z, height: z)) { _ = pause(); return !t.over } }; DispatchQueue.main.async { if !t.over { row.picture = im } } } } }
@@ -67,7 +67,7 @@ final class AssetRow: NSView {
   override func draw(_ r: NSRect) {
     if acts.alphaValue == 1 { UI.field.setFill(); NSBezierPath(roundedRect: bounds.insetBy(dx: -4, dy: 0), xRadius: UI.radius, yRadius: UI.radius).fill() }
     let q = NSRect(x: 0, y: 4, width: Self.side, height: Self.side), o = NSBezierPath(roundedRect: q, xRadius: 4, yRadius: 4)
-    if let h = asset.picture { editor.pictureSample(h, q) { [weak self] in self?.needsDisplay = true } } else { Checker.draw(under: .clear, o, q); if let im = picture, let c = NSGraphicsContext.current?.cgContext { let k = min(1, min(q.width / CGFloat(im.width), q.height / CGFloat(im.height)) * (window?.backingScaleFactor ?? 2)) / (window?.backingScaleFactor ?? 2), w = CGFloat(im.width) * k, t = CGFloat(im.height) * k
+    if let h = asset.picture { editor.pictureSample(h, q) { [weak self] in self?.needsDisplay = true } } else { Checker.draw(under: .clear, o, q); if let im = picture, let c = NSGraphicsContext.current?.cgContext { let k = min(1, min(q.width / CGFloat(im.width), q.height / CGFloat(im.height)) * density) / density, w = CGFloat(im.width) * k, t = CGFloat(im.height) * k
       c.saveGState(); o.addClip(); c.translateBy(x: q.midX - w / 2, y: q.midY + t / 2); c.scaleBy(x: 1, y: -1); c.draw(im, in: CGRect(x: 0, y: 0, width: w, height: t)); c.restoreGState() }; UI.lineHover.setStroke(); o.lineWidth = 1; o.stroke() }
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; let wide = (acts.alphaValue == 1 ? acts.frame.minX - 8 : bounds.width) - 42
     NSAttributedString(string: title, attributes: [.font: UI.font(), .foregroundColor: UI.ink, .paragraphStyle: cut]).draw(in: NSRect(x: 42, y: asset.missing ? 5 : 13, width: wide, height: 15))

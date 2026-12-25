@@ -134,7 +134,7 @@ extension Editor {
 extension LibraryView {
   /// Follows a press on a component: a click tells more about it, a drag onto the page puts a copy there.
   func press(_ e: NSEvent, _ c: Library.Component, _ i: Int, _ list: QuickList, _ go: () -> Void) {
-    guard let w = window, let host = w.contentView, let drop else { return }; let from = e.locationInWindow; var held: NSImageView?; Tooltip.hide()
+    guard let w = window, let host = w.stage, let drop else { return }; let from = e.locationInWindow; var held: NSImageView?; Tooltip.hide()
     while let q = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
       if q.type == .keyDown { if q.keyCode == 53 { held?.removeFromSuperview(); return }; continue }
       let p = q.locationInWindow

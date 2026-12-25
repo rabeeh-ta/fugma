@@ -38,15 +38,15 @@ final class SideWindow: NSPanel {
   static func open(_ a: Aside, _ e: Editor) {
     guard let w = a.from?.window else { return }; current?.close(); Popup.closeAll(); PaintWindow.current?.close(); Tooltip.hide(); let s = SideWindow(a, e, w); current = s; s.show() }
   private init(_ a: Aside, _ e: Editor, _ w: NSWindow) {
-    aside = a; editor = e; host = w; engine = e.engine.map(ObjectIdentifier.init); page = SidePage(a.wide); super.init(contentRect: NSRect(x: 0, y: 0, width: a.wide, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    aside = a; editor = e; host = w; engine = e.engine.map(ObjectIdentifier.init); page = SidePage(a.wide); super.init(contentRect: NSRect(origin: .zero, size: NSSize(width: a.wide, height: 100).big), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = w.level; hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = true
-    let s = Surface(frame: NSRect(x: 0, y: 0, width: a.wide, height: 100)); page.frame = s.bounds; page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = s; setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
+    let s = Surface(frame: NSRect(x: 0, y: 0, width: a.wide, height: 100)); page.frame = s.bounds; page.autoresizingMask = [.width, .height]; s.addSubview(page); contentView = Magnifier(s); setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow)
     page.close = { [weak self] in self?.close() }; page.turn = { [weak self] n in guard let self else { return }; Self.at[aside.key] = n; fill(); fit() }; fill() }
   private func fill() {
     setAccessibilityLabel(aside.title); let i = aside.tabs.firstIndex { $0.name == Self.at[aside.key] } ?? 0
     page.fill(aside.title, aside.tabs.map(\.name), i, aside.more?(), aside.tabs[i].rows()) }
   private func show() {
-    guard let w = host, let v = aside.from else { return }; mark(v, true); let r = w.convertToScreen(v.convert(aside.spot ?? v.bounds, to: nil)), z = page.wanted
+    guard let w = host, let v = aside.from else { return }; mark(v, true); let r = w.convertToScreen(v.convert(aside.spot ?? v.bounds, to: nil)), z = page.wanted.big
     // Beside the panel the button is in, with the top where the button is.
     let edge = v.enclosingScrollView.map { w.convertToScreen($0.convert($0.bounds, to: nil)).minX } ?? r.minX
     home = NSPoint(x: aside.beside.map { w.convertToScreen($0.convert($0.bounds, to: nil)).maxX + 8 } ?? edge - 16 - z.width, y: r.maxY + 8); place(home, z); if !Popup.silent { w.addChildWindow(self, ordered: .above); orderFront(nil) }
@@ -66,16 +66,16 @@ final class SideWindow: NSPanel {
   private var isStale: Bool { guard let e = editor else { return true }; if aside.stays, aside.beside?.isHiddenOrHasHiddenAncestor != false || aside.beside?.window == nil { return true }; return e.engine.map(ObjectIdentifier.init) != engine || e.browser.showing != nil || e.browser.player != nil }
   /// `top` is the left end of the upper edge.
   private func place(_ top: NSPoint, _ z: NSSize) { let r = Popup.room(host, frame), h = min(z.height, r.height), x = max(r.minX, min(top.x, r.maxX - z.width)), y = min(r.maxY - h, max(top.y - h, r.minY)); setFrame(NSRect(x: x, y: y, width: z.width, height: h), display: true); invalidateShadow() }
-  private func fit() { place(home, page.wanted) }
+  private func fit() { place(home, page.wanted.big) }
   /// Something in it has another height now, without new rows.
-  func grow() { page.measure(); if page.wanted.height != frame.height { fit() } }
+  func grow() { page.measure(); if abs(page.wanted.big.height - frame.height) > 0.6 { fit() } }
 
   /// Its rows are made anew.
-  func again() { page.keep { fill() }; if page.wanted.height != frame.height { fit() } }
+  func again() { page.keep { fill() }; if abs(page.wanted.big.height - frame.height) > 0.6 { fit() } }
   /// The panel was made anew: the same place gets its new rows, and without one the window goes.
   func renew(_ l: [String: Aside]) {
     guard !aside.stays else { return }; guard let a = l[aside.key], a.from != nil else { close(); return }; mark(aside.from, false); aside = a; mark(a.from, true)
-    page.keep { fill() }; if page.wanted.height != frame.height { fit() } }
+    page.keep { fill() }; if abs(page.wanted.big.height - frame.height) > 0.6 { fit() } }
 
   override func close() {
     guard SideWindow.current === self else { super.close(); return }
