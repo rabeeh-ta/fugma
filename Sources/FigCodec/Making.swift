@@ -107,7 +107,8 @@ extension Scene {
     // A component can stay as large while a text in it doesn't.
     var set: [Node] = []; for v in s.props.values where v.node.p.type == "TEXT" && !v.node.insideInstance && s.records[v.node.index] != nil && resized(v.p, v.node.p) { if let m = v.node.ancestor("SYMBOL"), m.arranges, !isGone(m.index), !set.contains(where: { $0 === m }), s.props[ObjectIdentifier(m)].map({ !resized($0.p, m.p) }) ?? true { set.append(m) } }
     for m in rearranged(s, resized) where !set.contains(where: { $0 === m }) { set.append(m) }
-    for m in set.sorted(by: { $0.index < $1.index }) { let list = users(of: m.index).filter { !before.contains($0) }; guard !list.isEmpty, let z = m.p.size else { continue }; if seen == nil { seen = inView(s) }; try grow(list, m, from: z, seen!, &patched, s) }
+    if set.count > 1 { known = usersNow() }
+    for m in set.sorted(by: { $0.index < $1.index }) { let list = (known.map { users(of: m.index, $0) } ?? users(of: m.index)).filter { !before.contains($0) }; guard !list.isEmpty, let z = m.p.size else { continue }; if seen == nil { seen = inView(s) }; try grow(list, m, from: z, seen!, &patched, s) }
     // Components can hold copies of each other, so the inner ones go first and the ones around them are looked at again.
     while true {
       let all = s.props.values.filter { v in v.node.p.type == "SYMBOL" && !v.node.insideInstance && v.p.type == "SYMBOL" && !done.contains(v.node.index) && !isGone(v.node.index) && resized(v.p, v.node.p) }.sorted { $0.node.index < $1.node.index }; if all.isEmpty { return }
@@ -138,7 +139,7 @@ extension Scene {
     for v in s.props.values where !v.node.insideInstance { let o = v.p, n = v.node.p, i = v.node.index
       if let x = o.size, let y = n.size, resized(o, n) { sizes[i] = (abs(x.width - y.width) > 0.01, abs(x.height - y.height) > 0.01) }
       if n.type == "TEXT", s.records[i] != nil, changed(i).words || restyled(i) { words.insert(i) }
-      if !o.arranges(like: n) { ways.insert(i) } }
+      if !arranges(v.node, like: o) { ways.insert(i) } }
     // Often only words changed, right in the component. Then a copy's record says whether it has its own, and its layers aren't needed.
     let whole = arranged ? try fresh(main.index, [:], [], sizes, words, ways) : Fresh(), plain = arranged && !whole.root && whole.words.count == whole.touched.count && whole.words.allSatisfy { $0.path.count == 1 }
     let still = abs(a.width - b.width) + abs(a.height - b.height) <= 0.01; var texts: [[GUID]: Int] = [:]; if plain { for i in words.union(sizes.keys) where kind(i) == "TEXT" { texts[[try key(i)]] = i } }

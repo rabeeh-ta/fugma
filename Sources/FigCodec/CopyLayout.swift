@@ -6,7 +6,7 @@ extension Flow {
   /// Whether this says the same about how layers are arranged. What only shows, such as which one lies on top, doesn't count.
   func arranges(like o: Flow) -> Bool {
     func same(_ a: CGFloat?, _ b: CGFloat?) -> Bool { a == b || a?.isNaN == true && b?.isNaN == true }
-    let own = zip(pads, o.pads).allSatisfy(same) && alignMain == o.alignMain && alignCross == o.alignCross && sizeMain == o.sizeMain && sizeCross == o.sizeCross && wrap == o.wrap && same(crossGap, o.crossGap) && spread == o.spread && borders == o.borders && version == o.version
+    let own = zip(pads, o.pads).allSatisfy(same) && alignMain == o.alignMain && alignCross == o.alignCross && sizeMain == o.sizeMain && sizeCross == o.sizeCross && wrap == o.wrap && same(crossGap, o.crossGap) && spread == o.spread && (borders ?? false) == (o.borders ?? false)
     return own && same(grow, o.grow) && alignSelf == o.alignSelf && least == o.least && most == o.most && ratio == o.ratio && (grid === o.grid || (grid ?? Lattice()).arranges(like: o.grid ?? Lattice())) }
 }
 extension Lattice {
@@ -22,10 +22,18 @@ extension Props {
     let a = self.flow, b = o.flow; if a === b { return true }; return (a ?? Flow()).arranges(like: b ?? Flow()) }
 }
 extension Scene {
+  /// Whether a layer arranges what is in it as it did with these properties. The layout version only counts where the two differ: strokes in the middle of the edge, lines, and
+  /// frames that their padding or a limit holds open. Thousands of frames can get another version at once, and most copies need nothing then.
+  func arranges(_ n: Node, like o: Props) -> Bool {
+    guard n.p.arranges(like: o) else { return false }; let f = n.p.flow; guard (f?.version ?? 0) != (o.flow?.version ?? 0), (1...3).contains(n.p.stack ?? 0) else { return true }
+    // A stroke inside takes the same room in both, one outside none. Only one in the middle differs.
+    if f?.borders == true, (n.p.strokeSide ?? 0) == 0, (n.p.strokes ?? []).contains(where: \.visible) { return false }
+    if n.children.contains(where: { $0.p.type == "LINE" }) { return false }
+    let p = Solver.pads(n), z = n.p.size ?? .zero; return (0...1).allSatisfy { d in let v = p[d] + p[d + 2]; return v < (d == 0 ? z.width : z.height) - 0.01 && Solver.clamp(v, Solver.reach(n, d)) >= v - 0.01 } }
   /// Components in which this step moved something while they stayed as large. Copies with an arrangement of their own need a new one.
   func rearranged(_ s: Step, _ resized: (Props, Props) -> Bool) -> [Node] {
     var out: [Node] = []
-    for v in s.props.values where !v.node.insideInstance && (!v.p.arranges(like: v.node.p) || v.node.p.type != "SYMBOL" && resized(v.p, v.node.p)) { add(v.node) }
+    for v in s.props.values where !v.node.insideInstance && (!arranges(v.node, like: v.p) || v.node.p.type != "SYMBOL" && resized(v.p, v.node.p)) { add(v.node) }
     for v in s.lists.values where !v.node.insideInstance { add(v.node) }
     func add(_ n: Node) { guard let m = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), !m.insideInstance, m.arranges, !isGone(m.index), !out.contains(where: { $0 === m }), s.props[ObjectIdentifier(m)].map({ !resized($0.p, m.p) }) ?? true else { return }; out.append(m) }
     return out }
