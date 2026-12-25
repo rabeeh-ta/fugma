@@ -145,6 +145,10 @@ func playKeepTest(_ dir: URL, _ kept: URL?) throws -> Bool {
   do {
     let (g, p) = try fresh("ground"), s = g.scene; defer { g.stop() }; _ = try maker(s)("FRAME", "One", p, 0, 0, 300, 400); check("none by itself", s.playSetting(0).ground == nil); let st = try s.plant(ground: [0.2, 0.4, 0.6, 1])
     check("the page's own", s.playSetting(0).ground.map { Swift.zip($0, [0.2, 0.4, 0.6, 1]).allSatisfy { abs($0 - $1) < 0.001 } } ?? false, "\(s.playSetting(0).ground ?? [])"); let (h, _) = try again(g, "ground"); defer { h.stop() }; check("after opening", h.scene.playSetting(0).ground.map { Swift.zip($0, [0.2, 0.4, 0.6, 1]).allSatisfy { abs($0 - $1) < 0.001 } } ?? false); try keep(g, "ground"); _ = s.revert(st, g.archive); check("undone", s.playSetting(0).ground == nil)
+    // Chosen in the panel: always full, on that page only, and in steps that can be undone.
+    let before = s.doc.edits, clean = s.playSetting(0); let a = try s.changePlay(page: 0, ground: [1, 0, 0.5]); check("chosen", s.playSetting(0).ground.map { $0 == [1, 0, 0.5, 1] } ?? false); let b = try s.changePlay(page: 0, ground: [2, -1, 0.25, 0.3]); check("within bounds, and full", s.playSetting(0).ground.map { $0 == [1, 0, 0.25, 1] } ?? false, "\(s.playSetting(0).ground ?? [])")
+    let (k, _) = try again(g, "ground"); defer { k.stop() }; check("chosen, after opening", k.scene.playSetting(0).ground.map { $0 == [1, 0, 0.25, 1] } ?? false); check("the rest of the page is the same", k.scene.playSetting(0).device == clean.device && k.scene.kind(k.scene.pages[0]) == "CANVAS"); _ = s.revert(b, g.archive); check("one step back", s.playSetting(0).ground.map { $0 == [1, 0, 0.5, 1] } ?? false); _ = s.revert(a, g.archive); check("and as it was", s.doc.edits == before)
+    refused("no such page") { _ = try s.changePlay(page: 7, ground: [0, 0, 0]) }; refused("no color") { _ = try s.changePlay(page: 0, ground: [.nan, 0, 0]) }
   }
 
   // MARK: Matching layers move by themselves, the rest slides
@@ -155,11 +159,13 @@ func playKeepTest(_ dir: URL, _ kept: URL?) throws -> Bool {
       for n in ["Bar", "Note \(k)"] { let b = try make("ROUNDED_RECTANGLE", n, f, 0, n == "Bar" ? 340 : 300, 300, CGFloat(20 + (n == "Bar" ? k * 10 : 0))); _ = try s.changePlay(b, .stays(1)) }; return f }
     let one = try screen(0, 1), two = try screen(400, 2)
     // The setting in a link: read, kept by other changes, and in the design to try by hand.
-    func at(_ q: Node, _ n: String) -> Node { q.children.first { $0.p.name == n }! }
+    func at(_ q: Node, _ n: String, in box: String? = nil) -> Node { if let box { return at(at(q, box), n) }; return q.children.first { $0.p.name == n }! }
     func leads(_ n: Node, _ t: Node, _ move: String, _ matching: Bool) throws { var a = go(t); a.move = move; a.time = 0.6; let i = try s.changeLink(n, nil, .add(a)).id; if matching { _ = try s.changeLink(n, i, .matching) } }
     func act(_ n: Node) -> Link.Action? { if let l = s.linkItems(n).first, case .does(let a) = l.steps.first { return a }; return nil }
     try leads(at(one, "Title"), two, "PUSH_FROM_RIGHT", true); try leads(at(one, "Body 1"), two, "SLIDE_FROM_BOTTOM", true); try leads(at(one, "Holder"), two, "SLIDE_FROM_BOTTOM", false); try leads(at(two, "Title"), one, "SLIDE_OUT_TO_LEFT", true); try leads(at(two, "Body 2"), one, "SLIDE_OUT_TO_LEFT", false)
     check("the setting is read", act(at(one, "Title"))?.matches == true && act(at(one, "Holder"))?.matches == false); let id = s.linkItems(at(one, "Title")).first!.id; var slower = act(at(one, "Title"))!; slower.time = 0.7; _ = try s.changeLink(at(one, "Title"), id, .step(0, slower)); check("another change leaves it alone", act(at(one, "Title")).map { $0.matches && abs($0.time - 0.7) < 1e-5 } ?? false)
+    let spare = at(one, "Leaf 1", in: "Holder"); var full = go(two); full.move = "PUSH_FROM_LEFT"; full.time = 0.3; full.resetsPlaces = true; full.resetsStates = true; let si = try s.changeLink(spare, nil, .add(full)).id; _ = try s.changeLink(spare, si, .matching)
+    var other = act(spare)!; check("all of it is on", other.matches && other.resetsPlaces && other.resetsStates); other.kind = .over; _ = try s.changeLink(spare, si, .step(0, other)); check("nothing of it stays, unseen, in one that opens an overlay", act(spare).map { !$0.matches && !$0.resetsPlaces && !$0.resetsStates } ?? false); _ = try s.changeLink(spare, si, .remove)
     let (h, q) = try again(g, "slides"); defer { h.stop() }; check("and it is there after opening", h.scene.linkItems(at(at(q, "S1"), "Title")).first.map { l in if case .does(let a)? = l.steps.first { return a.matches }; return false } ?? false); _ = try s.changePlay(one, .start("Main"))
     for (f, c) in [(one, [0.2, 0.4, 0.9, 1] as [CGFloat]), (two, [0.9, 0.35, 0.3, 1])] { _ = try s.change([(at(f, "Title"), [.fill(c)]), (at(f, f === one ? "Body 1" : "Body 2"), [.fill(c)]), (at(f, f === one ? "Note 1" : "Note 2"), [.fill(c)])]) }; try keep(g, "together")
     func parts(_ move: String, _ far: CGFloat = 0) throws -> [Piece] {

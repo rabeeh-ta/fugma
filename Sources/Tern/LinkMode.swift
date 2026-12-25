@@ -92,6 +92,7 @@ final class LinkMode {
   func isSet(_ n: Node) -> Bool { n.p.type == "FRAME" && n.ready?.first?.p.type == "SYMBOL" }
 
   // MARK: The panel
+  private(set) lazy var ground = PlayGroundRow(editor)
   func fill() {
     let l = editor.picked; follow(l); recheck(); old(l); look(); refill() }
   /// Also when the links inside the selected screen have been read, which is a moment after it was selected.
@@ -113,6 +114,7 @@ final class LinkMode {
   /// Nothing selected: where the prototypes of this page start.
   private func page(_ g: Engine) {
     let s = g.sync { g.scene.flows(editor.pageIndex) }
+    add(ground.group(g))
     add(Group("Flows", s.isEmpty ? [words("Select a frame and add a flow starting point. Drag the round handle beside a layer to another frame to connect them.")] : s.map { f in Group.row(FlowRow(f.name) { [weak self] in _ = self?.editor.seek(f.screen) }, Button("", icon: "play", .ghost, help: "Play “\(f.name)”") { [weak self] in self?.editor.browser.start(playing: f.screen) }) })) }
 
   static let whens: [(String, Link.Event)] = [("On click", .click), ("On drag", .drag), ("While hovering", .hover), ("While pressing", .press), ("Key", .key), ("Mouse enter", .enter), ("Mouse leave", .leave), ("Mouse down", .down), ("Mouse up", .up), ("After delay", .wait)]

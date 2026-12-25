@@ -26,8 +26,10 @@ final class Player: NSView {
   static let dark = UI.c(20, 20, 22)
   /// The color around the screens: the one the page has for prototypes, or dark.
   private(set) var around = Player.dark
+  /// One that is partly clear lets the dark through.
+  static func mixed(_ c: [CGFloat]?) -> NSColor { guard let c, c.count > 3 else { return dark }; let own = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1); return c[3] >= 1 ? own : dark.usingColorSpace(.sRGB)?.blended(withFraction: max(c[3], 0), of: own) ?? own }
   private func surround(_ c: NSColor) { around = c; for v in [self, area] { v.layer?.backgroundColor = c.cgColor }; for s in ready { s.canvas.surround(c) } }
-  private let bar = NSView(), area = TopView(), back: Button, again: Button, lister: Button, side: PlaySide, hints = CALayer(), leading = CAShapeLayer(), looks = CAShapeLayer(), dead = CAShapeLayer(), name = NSTextField(labelWithString: "")
+  private let bar = NSView(), area = PlayArea(), back: Button, again: Button, lister: Button, side: PlaySide, hints = CALayer(), leading = CAShapeLayer(), looks = CAShapeLayer(), dead = CAShapeLayer(), name = NSTextField(labelWithString: "")
   private var ready: [Screen] = [], clock = 0, past: [Int] = [], first: Int, waits: [Timer] = [], moving = 0
   private var inside: [(mark: Mark, links: [Link])] = [], hovering: [Held] = [], pressing: [Held] = [], pressed: [Mark] = [], last: CGPoint?, linked = false
   private var downAt = CGPoint.zero, dragged = false, asked: Double?, greeted = false, shown = false, rests = 0
@@ -63,7 +65,7 @@ final class Player: NSView {
     touch.player = self; touch.autoresizingMask = [.width, .height]; touch.wantsLayer = true; area.addSubview(touch)
     for l in [looks, dead, leading] { l.fillColor = nil; l.strokeColor = UI.accent.cgColor; l.lineWidth = 1; hints.addSublayer(l) }
     leading.fillColor = UI.accent.withAlphaComponent(0.22).cgColor; dead.strokeColor = UI.danger.cgColor; dead.lineDashPattern = [4, 3]; hints.opacity = 0; touch.layer?.addSublayer(hints)
-    now = try make(i); let d = g.sync { g.scene.playSetting(p) }; if let c = d.ground { let l = Self.dark, own = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), mix = l.usingColorSpace(.sRGB)?.blended(withFraction: min(max(c[3], 0), 1), of: own) ?? own; surround(mix) }; (scale, good) = PlayScale.first(d, screen: now.stage.size); ways = PlayScale.all(d)
+    now = try make(i); let d = g.sync { g.scene.playSetting(p) }; surround(Self.mixed(d.ground)); (scale, good) = PlayScale.first(d, screen: now.stage.size); ways = PlayScale.all(d)
   }
   required init?(coder: NSCoder) { nil }
   /// Called once it is in the window and has its size.
@@ -92,10 +94,11 @@ final class Player: NSView {
   private func screen(_ i: Int) -> Screen? {
     if let s = ready.filter({ $0.stage.index == i && $0 !== now }).max(by: { $0.used < $1.used }) { clock += 1; s.used = clock; return s }
     return try? make(i) }
-  /// Brings a screen to what it shows when somebody gets there now: what is remembered of it and of its matches, or what the design has. `asLeft`: what was open over it still is.
-  private func dress(_ s: Screen, _ t: PlayMemory.Takes, asLeft: Bool = false) {
+  /// Brings a screen to what it shows when somebody gets there now: what is remembered of it and of its matches, or what the design has. Nothing is open over it.
+  /// https://help.figma.com/hc/en-us/articles/360039818254 (Back leads to the screen before, not to an overlay)
+  private func dress(_ s: Screen, _ t: PlayMemory.Takes) {
     let from = now.stage.index, r = engine.sync { () -> PlayMemory.Arrived in let st = s.stage; var box = CGRect.null
-      if !asLeft, !st.over.isEmpty { box = st.over.reduce(box) { $0.union(st.area($1.node)).union($1.veil.map(st.area) ?? .null) }; st.close(st.over.count) }
+      if !st.over.isEmpty { box = st.over.reduce(box) { $0.union(st.area($1.node)).union($1.veil.map(st.area) ?? .null) }; st.close(st.over.count) }
       var r = memory.arrive(st, t, from: from); r.area = r.area.union(box); if r.at.y > 0 || !st.moved.isEmpty { st.learn(in: st.screen, within: 0.004); r.area = r.area.union(st.stick()) }; return r }
     if r.remade { s.looked = false; s.walked = false; s.spots = []; s.canvas.only = CGRect(origin: .zero, size: s.stage.size) }
     if !r.area.isNull { motion.moved(); s.canvas.invalidate(r.area) }; settle(s, at: r.at) }
@@ -158,13 +161,13 @@ final class Player: NSView {
   /// The screen that a link to this opens.
   private func landing(_ t: Int) -> Int? { engine.sync { engine.scene.opens(t, seen: seen) } }
   /// `fresh`: nothing is remembered from before.
-  private func go(_ i: Int, _ a: Link.Action? = nil, remember: Bool = true, asLeft: Bool = false, fresh: Bool = false) {
+  private func go(_ i: Int, _ a: Link.Action? = nil, remember: Bool = true, fresh: Bool = false) {
     guard let to = screen(i) else { return }; let from = now!, t = Date(), takes = a.map(PlayMemory.Takes.init) ?? .init(); guard to !== from else { return }
     note(from); if fresh { memory.clear() }
     // Cleared here and not on arrival: the pointer may light something up on the new screen before that is shown.
     from.held = hovering + pressing; hovering = []; pressing = []; inside = []; pressed = []
     if remember { past.append(from.stage.index); if past.count > 200 { past.removeFirst() } }
-    dress(to, takes, asLeft: asLeft); engine.sync { memory.forget(to.stage, in: to.stage.screen, places: takes.resetsPlaces, states: takes.resetsStates) }
+    dress(to, takes); engine.sync { memory.forget(to.stage, in: to.stage.screen, places: takes.resetsPlaces, states: takes.resetsStates) }
     now = to; moving += 1; let turn = moving; unlight(); Toast.clear(); motion.settle(); let smart = motion.turn(from, to, a)
     func show() {
       guard turn == moving else { return }
@@ -183,9 +186,9 @@ final class Player: NSView {
       if out { area.addSubview(old, positioned: .below, relativeTo: touch); run(x, k, 0, d); if kind.hasPrefix("SLIDE") { run(y, k, -d * 0.3, 0); run(y, "opacity", 0, 1) } } else { run(y, k, d, 0); if kind.hasPrefix("PUSH") { run(x, k, 0, -d) } else if kind.hasPrefix("SLIDE") { run(x, k, 0, -d * 0.3); run(x, "opacity", 1, 0) } }
     } else { run(y, "opacity", 0, 1) }
     CATransaction.commit() }
-  func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false, asLeft: true) }
+  func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
-  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; go(first, remember: false, fresh: true) }
+  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; surround(Self.mixed(engine.sync { engine.scene.pages.firstIndex(of: ground).flatMap { engine.scene.playSetting($0).ground } })); go(first, remember: false, fresh: true) }
   func close() { gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says

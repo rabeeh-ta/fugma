@@ -30,7 +30,8 @@ func playFields(_ doc: FigDocument, _ scene: Scene) throws {
     else if plainOnes.contains(f.name) { let v = try value(f, &r); add("\(f.name) on \(type)" + (v is String ? " \(v)" : v is Dict && f.name == "prototypeDevice" ? " \(says((v as! Dict)["type"]))" : f.name == "prototypeBackgroundColor" ? " \((v as? Dict)?.keys.sorted().joined() ?? "a \(Swift.type(of: v))")" : "")) } } } }
   for (k, n) in tally.sorted(by: { $0.value > $1.value }) { print(n, k) }
   // What "Update all" does to it, in memory only.
-  let old = scene.olderLinks(), here = scene.olderLinks(scene.pages.flatMap { scene.everything(in: $0) }); guard here > 0 else { return print("older \(old), none of them on a page") }; let edits = scene.doc.edits.count, t = Date(), r = try scene.updateLinks(), took = Date().timeIntervalSince(t) * 1000
+  let old = scene.olderLinks(), here = scene.olderLinks(scene.pages.flatMap { scene.everything(in: $0) }); guard here > 0 else { guard old > 0 else { return }; let t = Date(); var said = ""; do { _ = try scene.updateLinks() } catch { said = "\((error as? Refusal)?.message ?? "\(error)")" }; let took = Int(Date().timeIntervalSince(t) * 1000)
+    return print("older \(old), none of them on a page, copies there that show them \(scene.olderCopies()); in \(took) ms: \(said)") }; let edits = scene.doc.edits.count, t = Date(), r = try scene.updateLinks(), took = Date().timeIntervalSince(t) * 1000
   print("older \(old), on pages \(here), updated \(r.count) in \(scene.doc.edits.count - edits) layers and \(Int(took)) ms, left \(scene.olderLinks())")
 }
 

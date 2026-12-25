@@ -26,7 +26,7 @@ extension Scene {
   /// The device a designer chose for the prototypes of the first page.
   public func plant(device t: String, _ z: CGSize) throws -> Step {
     let k = doc.schema.defs[doc.schema.index["PrototypeDeviceType"]!].fields.first { $0.name == t }!.id; return try recorded { let i = pages[0]; if let r = recorder { note(i, r) }; try patch(i, ["prototypeDevice": rewrite("PrototypeDevice", Data([0]), ["type": encoded(k), "size": encoded(z.width, z.height)])]) } }
-  /// The color a designer chose for around the prototypes of the first page.
+  /// The same color with an opacity, for the first page.
   public func plant(ground c: [CGFloat]) throws -> Step { try recorded { let i = pages[0]; if let r = recorder { note(i, r) }; try patch(i, ["prototypeBackgroundColor": encoded(c[0], c[1], c[2], c[3])]) } }
   /// A trigger that waits for a video: for a second of it, or for its end.
   public func video(_ at: Double?) throws -> Data {
@@ -39,6 +39,12 @@ extension Scene {
     func count(_ d: Data?) -> Int { ((try? items("PrototypeInteraction", d)) ?? []).filter { d in (try? fields("PrototypeInteraction", d)).map { f in (f["isDeleted"].map { $0.first == 0 } ?? true) && ((try? isOlder(f)) ?? false) } ?? false }.count }
     return (among ?? Array(heads.indices)).filter { !isGone($0) }.reduce(0) { n, i in guard let f = try? fields("NodeChange", doc.bytes(i)) else { return n }; let over = f["symbolData"].flatMap { try? fields("SymbolData", $0)["symbolOverrides"] }.flatMap { try? changes($0) } ?? []
       return n + count(f["prototypeInteractions"]) + over.reduce(0) { $0 + count((try? fields("NodeChange", $1.data))?["prototypeInteractions"]) } } }
+  /// Copies on pages of components with older links that aren't on a page themselves.
+  public func olderCopies() -> Int {
+    let shown = Set(pages.flatMap { everything(in: $0) }); var sets = Set<Int>(), todo: [Int] = []; func home(_ i: Int) -> Int? { var k = i; while kind(k) != "SYMBOL" { guard let p = parent(k), p != k else { return nil }; k = p }; return k }
+    for i in heads.indices where !shown.contains(i) && !isGone(i) && olderLinks([i]) > 0 { if let h = home(i), sets.insert(h).inserted { todo.append(h) } }
+    var users: [GUID: [Int]] = [:]; if !sets.isEmpty { for i in heads.indices where kind(i) == "INSTANCE" && !isGone(i) { if let p = try? load(i), let s = p.swapped ?? p.symbol { users[s, default: []].append(i) } } }
+    var n = 0; while let c = todo.popLast() { for i in users[guid(of: c)] ?? [] { if shown.contains(i) { n += 1 }; if let h = home(i), sets.insert(h).inserted { todo.append(h) } } }; return n }
   /// Puts them after the steps a link has.
   public func plant(_ n: Node, _ id: Data, _ l: [Planted]) throws -> Step { try changeLink(n, id, .plant(try l.map { try plant($0) })).step }
   /// How real files keep the links of copies, and which keys they use. Only numbers, nothing of the design.

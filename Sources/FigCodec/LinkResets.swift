@@ -30,6 +30,12 @@ extension Scene {
       return try rewrite("PrototypeAction", d, ["transitionPreserveScroll": nil as Data?, "transitionResetScrollPosition": Data([keep?.first == 1 ? 0 : 1])]) })
     f["stateManagementVersion"] = encoded(1 << 1); return f }
 
+  /// Whether there are older ones outside these layers: in the components that came from libraries.
+  private func olderElsewhere(_ l: [Int]) throws -> Bool {
+    let known = Set(l), rest = heads.indices.filter { !known.contains($0) && !isGone($0) }
+    return try side(rest.count) { k in let f = try self.fields("NodeChange", self.doc.bytes(rest[k])); func has(_ d: Data?) throws -> Bool { guard let d else { return false }; return try self.items("PrototypeInteraction", d).contains { try self.updated(self.fields("PrototypeInteraction", $0)) != nil } }
+      if try has(f["prototypeInteractions"]) { return true }; guard self.kind(rest[k]) == "INSTANCE", let s = f["symbolData"] else { return false }
+      return try self.changes(self.fields("SymbolData", s)["symbolOverrides"]).contains { try has(self.fields("NodeChange", $0.data)["prototypeInteractions"]) } }.contains(true) }
   /// Every older interaction of the file at once.
   public func updateLinks() throws -> Swept {
     guard canUpdateLinks else { throw Refusal(message: "This file is too old for that") }
@@ -45,7 +51,7 @@ extension Scene {
         // The record repeats what the copy says about itself.
         if did > 0 { ch["symbolData"] = .some(try self.with(s, over)); n = max(n, did) } }
       return ch.isEmpty ? nil : (try self.rewrite("NodeChange", was, ch), n) }
-    let count = new.reduce(0) { $0 + ($1?.1 ?? 0) }; guard count > 0 else { throw Refusal(message: "All interactions are up to date") }
+    let count = new.reduce(0) { $0 + ($1?.1 ?? 0) }; guard count > 0 else { throw Refusal(message: try olderElsewhere(all) ? "The other older interactions are in components of a library, where they can be updated" : "All interactions are up to date") }
     var sample = -1; let s = try recorded { for (i, n) in zip(all, new) { guard let n else { continue }; sample = i; if let r = recorder { note(i, r) }; doc.edits[i] = n.0; cache[i] = nil; tables[i] = nil; reshaped[i] = nil } }
     return Swept(step: s, count: count, sample: sample, stays: false) }
 }

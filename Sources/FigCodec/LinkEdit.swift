@@ -164,6 +164,10 @@ extension Scene {
     // Older links say that they keep the place. The others say what they put back; what was never said stays unsaid, as in Figma.
     if case .go = a.kind { if a.older, (before?.keepsPlace ?? false) != a.keepsPlace { put("transitionPreserveScroll", a.keepsPlace ? Data([1]) : nil) } } else if case .go? = before?.kind { put("transitionPreserveScroll", nil) }
     for (k, on, had) in [("transitionResetScrollPosition", a.resetsPlaces, before?.resetsPlaces), ("transitionResetInteractiveComponents", a.resetsStates, before?.resetsStates), ("transitionResetVideoPosition", a.resetsVideos, before?.resetsVideos)] where (had ?? false) != on { put(k, on ? Data([1]) : Data([0])) }
+    // Settings that only these have don't stay behind, unseen, when the link does something else from now on.
+    func puts(_ k: Link.Kind?) -> Bool { switch k { case .go?, .state?: return true; default: return false } }
+    if puts(before?.kind), !puts(a.kind) { for k in ["transitionResetScrollPosition", "transitionResetVideoPosition", "transitionResetInteractiveComponents"] { put(k, nil) } }
+    if case .go? = before?.kind { if case .go = a.kind {} else { put("transitionShouldSmartAnimate", nil) } }
     if !inner { for k in ["transitionResetScrollPosition", "transitionResetVideoPosition", "transitionResetInteractiveComponents"] { put(k, nil) } }
     return try rewrite("PrototypeAction", old ?? Data([0]), known("PrototypeAction", ch)) }
 

@@ -22,7 +22,8 @@ final class Canvas: NSView {
   var keepInside: () -> Void = {}, onAdvance: () -> Void = {}
   private let curtain = CAShapeLayer()
   /// The color around the part that is shown.
-  func surround(_ c: NSColor) { CATransaction.begin(); CATransaction.setDisableActions(true); curtain.fillColor = c.cgColor; CATransaction.commit() }
+  private var aside: NSColor?
+  func surround(_ c: NSColor) { aside = c; CATransaction.begin(); CATransaction.setDisableActions(true); curtain.fillColor = c.cgColor; layer?.backgroundColor = c.cgColor; CATransaction.commit() }
   private var tiles: [Key: CALayer] = [:], pending: [Key: Int] = [:], ranks: [Key: Int] = [:], needed = Set<Key>(), ticket = 0, stale = Set<Key>(), generation = 0
   // Requests still worth drawing. Read by the drawing thread, which must never wait for the main thread.
   private let liveLock = NSLock(); private var live = Set<Int>()
@@ -67,7 +68,7 @@ final class Canvas: NSView {
   let tile = CanvasLevel.tile; var budget = 120
 
   override init(frame: NSRect) {
-    super.init(frame: frame); fill(Look.ground); layer!.masksToBounds = true
+    super.init(frame: frame); wantsLayer = true; themed { v in v.layer?.backgroundColor = ((v as? Canvas)?.aside ?? Look.ground).cgColor }; layer!.masksToBounds = true
     for l in [preview, world, pixels, names.root, curtain, hoverLine, twinLine, outline, handle, badge, gaps] + gapText as [CALayer] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
     curtain.fillRule = .evenOdd; curtain.fillColor = NSColor(white: 0.08, alpha: 1).cgColor; curtain.isHidden = true
     outline.fillColor = nil; outline.strokeColor = Look.mark.cgColor; outline.lineWidth = 1.5
@@ -134,7 +135,7 @@ final class Canvas: NSView {
     let back = density, level = CanvasLevel.level(zoom * back), s = size(level), v = visiblePage
     world.anchorPoint = .zero; world.position = CGPoint(x: -origin.x * zoom, y: -origin.y * zoom)
     world.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom)); names.update(); covers.forEach(follow); drawPixels(back)
-    if let o = only { let p = CGMutablePath(); p.addRect(bounds); p.addRect(screen(o)); curtain.path = p }
+    if let o = only { let p = CGMutablePath(); p.addRect(bounds.insetBy(dx: -2, dy: -2)); p.addRect(screen(o)); curtain.path = p }
     guard page != nil, bounds.width > 1, let engine else { return }
     if previewAt == nil, !preview.isHidden { previewAt = (origin, zoom, preview.frame.size) }
     func keys(_ l: Int, _ v: CGRect) -> [Key] {
