@@ -73,6 +73,9 @@ func fillTest(_ dir: URL) throws -> Bool {
   // In a grid the room is the cell
   let g1 = try b.box("G1", 40, 40), g2 = try b.box("G2", 40, 40, x: 60), grid = try b.frame("Grid", 320, 220, x: 600, y: 700, way: 3, gap: 20, pad: 10, [g1, g2]); try b.set(grid, .columns(2)); try b.set(grid, .track(row: true, 0, .flex, 1))
   check("the room in a cell", near(s.full(g1), [140, 200]), "\(s.full(g1)) \(b.look(grid))"); check("the cell itself", s.roomBox(g2) == CGRect(x: 170, y: 10, width: 140, height: 200), "\(String(describing: s.roomBox(g2)))"); try pull("in a cell", g2, 0, 140); try pull("and down", g2, 1, 200)
+  // Over several cells: one that fills can be dragged to the next edge
+  try b.set(g1, .size(0, .fill)); check("over one or two columns", s.spanRooms(g1, 0).map(\.count) == [1, 2] && s.spanRooms(g1, 0).map(\.size) == [140, 300], "\(s.spanRooms(g1, 0))"); check("only where it fills", s.spanRooms(g1, 1).isEmpty && s.spanRooms(e, 0).isEmpty)
+  try b.whole("dragged over two") { try s.recorded { _ = try s.change([(g1, [.resize(CGSize(width: 300, height: g1.p.size!.height))])]); _ = try s.change([(g1, [.flow(.size(0, .fill)), .flow(.span(rows: nil, columns: 2))])]) } }; check("it takes both and fills them", g1.spans.columns == 2 && g1.sizing(0) == .fill && abs(g1.p.size!.width - 300) < 0.01, b.look(grid)); check("back to one", s.spanRooms(g1, 0).map(\.size) == [140, 300]); check("in order with it", b.tidy(b.p)); try b.saved("over two cells"); try b.set(g1, .span(rows: nil, columns: 1)); check("both in one row again", g2.p.size?.height == 200, b.look(grid))
   try b.set(grid, .track(row: false, 0, .hug, 1)); check("not in a column as wide as its layers", s.full(g1)[0] == nil && s.full(g1)[1] == 200, "\(s.full(g1))")
   try b.saved("all of it"); return b.end("filling")
 }

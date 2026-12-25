@@ -25,4 +25,10 @@ extension Scene {
     if p.isGrid, let c = Lattice.cells(p).first(where: { $0.node === n })?.cell { let l = Solver.lines(p), a = min(c.column + c.columns, l.columns.count) - 1, b = min(c.row + c.rows, l.rows.count) - 1; guard c.column <= a, c.row <= b else { return nil }
       return CGRect(x: l.columns[c.column].lowerBound, y: l.rows[c.row].lowerBound, width: l.columns[a].upperBound - l.columns[c.column].lowerBound, height: l.rows[b].upperBound - l.rows[c.row].lowerBound) }
     let q = Solver.pads(p); return CGRect(x: q[0], y: q[1], width: max(0, z.width - q[0] - q[2]), height: max(0, z.height - q[1] - q[3])) }
+  /// How wide (0) or high (1) a layer that fills its cells in a grid would be over one, two or more of them, from the cell it starts in. Empty for others.
+  /// "To span a child object, be sure the child object is set to Fill container. Then select it and resize it on the canvas". Article 31289469907863.
+  public func spanRooms(_ n: Node, _ d: Int) -> [(count: Int, size: CGFloat)] {
+    guard !n.insideInstance, seated(n), n.fills(d), let p = n.parent, p.isGrid, obstacle(n) == nil, Self.straight(n.p.transform ?? .identity), let c = Lattice.cells(p).first(where: { $0.node === n })?.cell else { return [] }
+    let l = Solver.lines(p), all = d == 0 ? l.columns : l.rows, kinds = (d == 0 ? p.gridColumns : p.gridRows).map(\.kind), from = d == 0 ? c.column : c.row; guard all.indices.contains(from) else { return [] }
+    return (from..<all.count).prefix { !kinds.indices.contains($0) || kinds[$0] != .hug }.compactMap { i in let v = all[i].upperBound - all[from].lowerBound; return v >= 1 && abs(Solver.clamp(v, Solver.reach(n, d)) - v) < 0.01 ? (i - from + 1, v) : nil } }
 }
