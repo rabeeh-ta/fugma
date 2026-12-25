@@ -66,6 +66,7 @@ extension Scene {
     guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal.instance }; if n.insideInstance, !canTake([n]) { _ = try spot(n) }
     var k: Node? = n.p.type == "INSTANCE" ? n : n.nearest; while let q = k { if abs((q.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Spacing in a scaled instance can't be changed yet") }; k = q.insideInstance ? q.nearest : nil } }
   func mayFlow(_ n: Node, _ c: FlowChange) throws {
+    if n.inScaledSlot { throw Refusal.slotted }
     if n.insideInstance || n.p.type == "INSTANCE" { switch c { case .gap, .pads, .align, .between, .auto: return try maySpace(n); default: break } }
     if n.insideInstance { if case .size = c { return try maySize(n) }; throw Refusal.instance }
     switch c {

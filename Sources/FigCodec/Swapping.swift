@@ -19,7 +19,7 @@ final class Swapping {
   init(_ s: Scene, _ w: Swap, _ p: Step) { self.s = s; what = w; step = p }
 
   func job(_ n: Node) throws -> Job {
-    let f = try s.worded(n); var from = [n.index], spot: Spot?
+    try s.open(toWords: n); let f = try s.worded(n); var from = [n.index], spot: Spot?
     if n.insideInstance { spot = try s.spot(n); var k = n.nearest; while let c = k { from.append(c.index); k = c.insideInstance ? c.nearest : nil } }
     if let g = try f["styleIdForText"].flatMap({ try s.read($0) { try self.s.style(&$0) } }), let i = s.byGUID[g] { from.append(i) }
     return Job(node: n, f: f, stamp: from.map { ($0, s.doc.edits[$0]) }, spot: spot, k: n.grown) }

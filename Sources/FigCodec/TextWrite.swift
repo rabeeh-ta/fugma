@@ -162,17 +162,20 @@ extension Scene {
   /// Writes changed text: the characters and their styles, and everything that is worked out from them. Other fields are copied as they were.
   /// A component's text keeps its property, whose default words follow. So copies with their own words keep those.
   public func write(_ n: Node, _ m: TextModel) throws {
-    guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }
+    guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }; try open(toWords: n)
     if let r = recorder { note(n, r) }
     let big = m.enlarged(by: n.grown); guard let l = laid(big) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
     let f = try worded(n); try write(n, m, f, work(m, l, f, try textModel(f), drawn: big))
   }
+  /// What was changed in a text by hand: its words, and how they look.
+  func said(_ m: TextModel, _ f: [String: Data], _ was: TextModel) throws -> [String: Data?] {
+    let changed = was.chars != m.chars; var ch = m.layer
+    if changed || was.ids != m.ids || was.raw != m.raw || was.paras != m.paras { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
+    for (k, v) in try unlink(f, m.unlinked) { ch[k] = v }; if changed { for (k, v) in try unworded(f, ch) { ch[k] = v } }; return ch }
   /// What a changed text comes to, without changing anything. `f` is the layer as it is. Can run on any thread while nothing changes.
   /// `drawn` is the text as large as it is drawn, which `l` was made from, where that is not `m` itself.
   func work(_ m: TextModel, _ l: TextLayout, _ f: [String: Data], _ was: TextModel, drawn: TextModel? = nil) throws -> TextWork {
-    let changed = was.chars != m.chars; var ch = m.layer
-    if changed || was.ids != m.ids || was.raw != m.raw || was.paras != m.paras { ch["textData"] = try textData(m, f["textData"] ?? Data([0]), was) }
-    for (k, v) in try unlink(f, m.unlinked) { ch[k] = v }; if changed { for (k, v) in try unworded(f, ch) { ch[k] = v } }
+    let changed = was.chars != m.chars; var ch = try said(m, f, was)
     if l.isRTL, has("NodeChange", "hasHadRTLText") { ch["hasHadRTLText"] = Data([1]) }
     if f["strokeGeometry"] != nil { ch["strokeGeometry"] = .some(nil) }; if f["fillGeometry"] != nil { ch["fillGeometry"] = .some(nil) }
     return TextWork(ch: ch, draft: try draft(drawn ?? m, l, fontFacts(drawn ?? m, f["derivedTextData"])), size: l.size, changed: changed, was: changed ? was.text : "", name: changed && (f["autoRename"].map { $0 != Data([0]) } ?? false) ? Self.name(m.text) : nil, autoSize: m.autoSize, alignH: m.alignH)
@@ -212,7 +215,7 @@ extension Scene {
   /// Arranges the letters of a layer in a copy again, for the words and styles it has now. False if a font isn't there.
   /// `into` takes what would be written, so that many texts of one copy can be written together.
   @discardableResult func relay(_ n: Node, into: ((Int, [GUID], [String: Data?]) -> Void)? = nil) throws -> Bool {
-    let f = try worded(n), m = try textModel(f).enlarged(by: n.grown); guard let l = relaid(m) else { return false }
+    try open(toWords: n); let f = try worded(n), m = try textModel(f).enlarged(by: n.grown); guard let l = relaid(m) else { return false }
     if n.insideInstance { making?.flow?.stir(n) }; let s = try spot(n); let ch = moved(n, m.box, l.size, m, finished(try draft(m, l, fontFacts(m, f["derivedTextData"]))))
     if let into { into(s.host.index, s.path, ch); return true }
     try relist(s.host.index) { _, b in try set(&b, s.path, ch) }; return true

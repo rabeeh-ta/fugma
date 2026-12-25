@@ -110,7 +110,7 @@ extension Scene {
   }
   /// Changing this layer would move others around in a way Tern can't work out.
   public func obstacle(_ n: Node) -> Refusal? {
-    if n.insideInstance { return .instance }
+    if n.insideInstance { return .instance }; if n.inScaledSlot { return .slotted }
     var k = n
     while let q = k.parent {
       if q.arranges, k.p.absolute != true { return arranges(q) ? nil : .grid }
@@ -120,6 +120,7 @@ extension Scene {
   }
   /// Whether `parent` can take more layers.
   public func obstacle(into parent: Node) -> Refusal? {
+    if parent.inScaledSlot { return .slotted }
     if parent.insideInstance, canFill(parent) { return parent.arranges && !Solver.agrees(parent) ? .grid : nil }
     if parent.insideInstance || parent.p.type == "INSTANCE" { return .instance }
     if parent.arranges { return arranges(parent) ? nil : .grid }

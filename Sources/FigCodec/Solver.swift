@@ -111,8 +111,8 @@ public final class Solver {
     return Answer(size: z, seats: loose(n, n.children, from: now, to: z))
   }
 
-  /// Whether its contents are its own to place.
-  private func enters(_ n: Node) -> Bool { enter(n) }
+  /// Whether its contents are its own to place. A scaled copy with something in its slots stays as it is.
+  private func enters(_ n: Node) -> Bool { !(n.p.type == "INSTANCE" && abs((n.p.factor ?? 1) - 1) > 1e-6 && n.isFilledCopy) && enter(n) }
   /// A group is the box around its layers.
   private func group(_ n: Node, _ now: CGSize) -> Answer {
     var l: [Seat] = [], r = CGRect.null, hidden = false

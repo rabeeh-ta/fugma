@@ -211,8 +211,7 @@ extension Scene {
 
   /// Why a layer inside a copy can't be changed, or nil.
   public func closed(_ n: Node, text: Bool = true) -> String? {
-    guard n.insideInstance else { return nil }
-    do { if !canTake([n]) { _ = try spot(n) }; if text, n.isScaled { _ = try worded(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
+    do { if text { try typable(n) }; guard n.insideInstance else { return nil }; if !canTake([n]) { _ = try spot(n) }; return nil } catch { return (error as? Refusal)?.message ?? "This can't be changed" }
   }
   /// One edit without asking whether the frame around the layer allows it. Copies of a component still follow.
   public func direct(_ n: Node, _ e: Edit) throws -> Step { n.insideInstance ? try change([(n, [e])]) : try step { s in note(n, s); _ = try edit(n, e) } }

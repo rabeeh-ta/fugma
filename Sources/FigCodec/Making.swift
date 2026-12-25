@@ -130,6 +130,8 @@ extension Scene {
   private func restyled(_ i: Int) -> Bool {
     guard let r = making?.records[i], let now = doc.edits[i], let was = r.bytes ?? (i < doc.nodes.count ? doc.message.subdata(in: doc.nodes[i]) : nil), !was.isEmpty, let a = try? fields("NodeChange", was), let b = try? fields("NodeChange", now) else { return false }
     return a["styleIdForText"] != b["styleIdForText"] || Self.textFields.contains { a[$0] != b[$0] } }
+  /// Whether a copy has something in its slots, or its component holds a copy that does.
+  private func filled(_ i: Int, _ main: Node) -> Bool { !slotContents(doc.bytes(i)).isEmpty || main.isFilledCopy }
   private func resized(_ a: Props, _ b: Props) -> Bool { guard let a = a.size, let b = b.size else { return false }; return abs(a.width - b.width) + abs(a.height - b.height) > 0.01 }
   private struct Fresh { var strip: [(path: [GUID], deep: Bool)] = [], relay = Set<[GUID]>(), touched = Set<[GUID]>(), root = false, kept = false, moved = false, words: [(path: [GUID], def: GUID?)] = []; var isEmpty: Bool { touched.isEmpty && !root } }
   private func grow(_ list: [Int], _ main: Node, from a: CGSize, _ seen: [Int: Node], _ patched: inout Set<Int>, _ s: Step) throws {
@@ -148,7 +150,7 @@ extension Scene {
       let p = try load(i), k = p.factor ?? 1; guard let z = p.size else { continue }
       let across = abs(z.width - a.width * k) < 0.05, down = abs(z.height - a.height * k) < 0.05, size = CGSize(width: across ? b.width * k : z.width, height: down ? b.height * k : z.height)
       var plan: Fresh?
-      if arranged { let f = try own(i), over = try overrides(f); if !(across && down) || !over.isEmpty || f["componentPropAssignments"] != nil {
+      if arranged, try abs(k - 1) < 1e-6 || !filled(i, main) { let f = try own(i), over = try overrides(f); if !(across && down) || !over.isEmpty || f["componentPropAssignments"] != nil {
         let own = try plain && whole.words.allSatisfy { w in try over.contains { e in try e.path == w.path && parts("NodeChange", e.data).contains { $0.name == "textData" } } || w.def.map { try given($0, to: [], by: f, over) } == true }
         plan = try own && !whole.words.contains { try inherits($0.path, f, texts[$0.path] ?? -1, words, sizes) } ? Fresh() : try fresh(i, f, over, sizes, words, ways)
         // Nothing got another size, so only copies whose own words took theirs from the component need a look.

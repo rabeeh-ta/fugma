@@ -31,8 +31,10 @@ final class PartsKit {
   /// How many bytes of two pictures are further apart than `by`.
   static func differs(_ a: Data, _ b: Data, by: Int = 24) -> Int { a.count != b.count ? max(a.count, b.count) : Swift.zip(a, b).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > by ? 1 : 0) } }
   /// Writes the file, opens it again and compares the layers and the picture.
-  func again(_ r: CGRect, _ more: (Engine, Node) throws -> Void = { _, _ in }) throws {
+  /// `slots`: what is in a slot has another number in the file that was written, so that isn't compared.
+  func again(_ r: CGRect, slots: Bool = false, _ more: (Engine, Node) throws -> Void = { _, _ in }) throws {
     let v = dir.appendingPathComponent("out.fig"), t = now, seen = picture(r); try s.export(from: g.archive, to: v); let e = try Engine(v), q = try e.scene.page(0); e.scene.shown = q
-    let u = PartsKit.text(q, e.scene); check("written and opened again", u == t, "\n" + PartsKit.apart(u, t)); let d = PartsKit.differs(seen, PartsKit.picture(e, q, r)); check("the picture after opening again", d == 0 && !seen.isEmpty, "\(d)"); try more(e, q); e.stop() }
+    func bare(_ s: String) -> String { slots ? s.replacingOccurrences(of: #"component\(\d+\)"#, with: "component", options: .regularExpression) : s }
+    let u = PartsKit.text(q, e.scene); check("written and opened again", bare(u) == bare(t), "\n" + PartsKit.apart(u, t)); let d = PartsKit.differs(seen, PartsKit.picture(e, q, r)); check("the picture after opening again", d == 0 && !seen.isEmpty, "\(d)"); try more(e, q); e.stop() }
   func end() -> Bool { withExtendedLifetime(g) { g.stop() }; for x in ["in.fig", "out.fig"] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(x)) }; print("\(name): \(ok) ok, \(bad) bad"); return bad == 0 }
 }

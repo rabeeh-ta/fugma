@@ -146,6 +146,7 @@ extension Scene {
     } else { try patch(n.index, ch.merging(shape) { a, _ in a }); if n.p.type == "INSTANCE" { try renew(n) } else { try refresh(n) } }
   }
   private func steadySize(_ n: Node, _ slot: StyleSlot) throws {
+    if n.inScaledSlot { throw Refusal.slotted }
     guard slot == .effect, n.insideInstance || n.p.type == "INSTANCE" else { return }
     var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
   func wear(_ n: Node, _ slot: StyleSlot, _ st: SharedStyle, _ s: Step) throws {

@@ -225,7 +225,7 @@ extension Scene {
   /// Turns copies into plain frames that look the same. Copies inside them stay copies.
   public func detach(_ nodes: [Node]) throws -> (Step, [Node]) {
     let l = tops(nodes).filter { $0.p.type == "INSTANCE" }; guard !l.isEmpty else { throw Refusal(message: "Select an instance to detach") }
-    for n in l { if n.insideInstance { throw Refusal(message: "Detach the component around this one first") }; if component(of: n) == nil { throw Refusal(message: "This instance's main component isn't in the file") } }
+    for n in l { if n.insideInstance { throw Refusal(message: "Detach the component around this one first") }; if component(of: n) == nil { throw Refusal(message: "This instance's main component isn't in the file") }; if n.inScaledSlot { throw Refusal.slotted }; if abs((n.p.factor ?? 1) - 1) > 1e-6, n.isFilledCopy { throw Refusal(message: "A scaled instance with a filled slot can't be detached yet") } }
     var out: [Node] = []
     let s = try step { s in for n in l { out.append(try loosen(n, s)) } }; return (s, out)
   }

@@ -80,6 +80,7 @@ extension Scene {
       case .line(let c): if let r = recorder { note(n, r) }; let old = state(n); try change(lineInside: n, c); return old
       case .strokeWeight(let v): if let r = recorder { note(n, r) }; let old = state(n); try change(lineInside: n, weight: v); return old
       default: break } }
+    switch e { case .opacity, .rename, .fill, .paint(.fills, _): break; default: if n.inScaledSlot { throw Refusal.slotted } }
     if n.isSlice { switch e { case .fill, .paint, .effect, .radius: throw Refusal(message: "A slice has no color, stroke or effects of its own"); default: break } }
     if let r = recorder { note(n, r) }
     let old = state(n)

@@ -10,6 +10,16 @@ extension Node {
     while let c = u { k *= c.p.factor ?? 1; u = c.insideInstance ? c.nearest : nil }; return k > 0 ? k : 1 }
   /// Whether some copy that shows this layer has another size than its component.
   var isScaled: Bool { abs(grown - 1) > 1e-6 }
+  /// Whether something was put into a slot of this copy, or of one in it.
+  var isFilledCopy: Bool { hasChildren && children.contains { $0.slotted >= 0 && $0.insideInstance || $0.isFilledCopy } }
+  /// How much larger than it is written a layer in a filled slot is drawn, by the scaled copies that hold the slot. 1 for every other layer.
+  var inSlots: CGFloat {
+    var k: Node? = self, put = false, by: CGFloat = 1
+    while let q = k { if put, q !== self, q.p.type == "INSTANCE" { by *= q.p.factor ?? 1 }; if !q.insideInstance || q.slotted >= 0 { put = true }; k = q.parent }; return by > 0 ? by : 1 }
+  var inScaledSlot: Bool { abs(inSlots - 1) > 1e-6 }
+}
+extension Refusal {
+  static let slotted = Refusal(message: "Layers in a slot of a scaled instance can't be changed yet")
 }
 
 extension Scene {
@@ -41,11 +51,30 @@ extension Scene {
   /// Whether a change holds lengths, and not only words, colors and choices.
   private func measured(_ ch: [String: Data?]) throws -> Bool {
     let f = ch.compactMapValues { $0 }.filter { $0.key != "guidPath" && !Self.unmeasured.contains($0.key) && $0.key != "derivedTextData" }; return try Growth(self, 2, nil).lengths(f).contains { $0.value != f[$0.key] } }
-  public static let sized = Refusal(message: "Sizes and distances of text in a scaled instance can't be changed yet")
+  private static let sized = Refusal(message: "Sizes and distances of text in a scaled instance can't be changed yet")
   /// Refuses what isn't known well enough to write into a scaled copy: lengths of a text.
   func wordsOnly(_ n: Node, _ ch: [String: Data?]) throws { if n.isScaled, try measured(ch) { throw Self.sized } }
   /// An outline taken from a scaled copy, as large as it is drawn there.
   func atDrawnSize(_ blob: Int, _ n: Node) throws -> Int { guard let k = n.p.geoScale, abs(k - 1) > 1e-6, let s = making ?? recorder, let d = outline(blob, k, k) else { return blob }; return addBlob(d, s) }
+}
+extension Scene {
+  /// A copy read anew where it stands. In a slot of a scaled copy it is drawn larger than it is written.
+  func again(_ h: Node) throws -> Node {
+    let k = h.inSlots; guard abs(k - 1) > 1e-6 else { return try layer(h.index) }
+    return try build(h.index, [Scope(over: Table(self, nil), derived: Table(self, nil), path: PathKey(), assigns: [:], inside: k, outside: k, free: true)], 1) }
+  /// No file at hand shows how large the contents of a slot are written in a scaled copy. So words there, and beside them, stay as they are.
+  func open(toWords n: Node) throws {
+    if n.inScaledSlot { throw Refusal.slotted }; guard n.isScaled else { return }
+    var u = n.nearest, far: Node?; while let c = u { if abs((c.p.factor ?? 1) - 1) > 1e-6 { far = c }; u = c.insideInstance ? c.nearest : nil }
+    if far?.isFilledCopy == true { throw Refusal(message: "Text in a scaled instance with a filled slot can't be changed yet") } }
+  /// Why the words of a text in a copy can't be changed, asked before someone types.
+  func typable(_ n: Node) throws {
+    try open(toWords: n); guard n.isScaled else { return }; let f = try worded(n)
+    if let t = f["textData"], try measured(["textData": .some(t)]) { throw Refusal(message: "Text with more than one size in a scaled instance can't be changed yet") } }
+  /// Why the letters of a text can't look another way yet, or nil. Asked before something is changed that couldn't be written afterwards.
+  public func unfit(_ n: Node, _ c: TextChange) -> Refusal? {
+    guard n.isScaled || n.inScaledSlot else { return nil }
+    do { try open(toWords: n); let f = try worded(n), was = try textModel(f); var m = was; try restyle(&m, nil, c); try wordsOnly(n, parted(said(m, f, was), f).over); return nil } catch { return error as? Refusal } }
 }
 extension TextModel {
   /// The same text with every length `k` times as large. A scaled copy arranges its lines this way, at the size they are drawn:
@@ -55,6 +84,3 @@ extension TextModel {
     func up(_ s: TextStyle) -> TextStyle { var s = s; s.size *= k; if s.line.units == 1 { s.line.value *= k }; if s.spacing.units == 1 { s.spacing.value *= k }; return s }
     m.base = up(base); m.styles = styles.mapValues(up); m.box = CGSize(width: box.width * k, height: box.height * k); m.paragraphGap *= k; m.indent *= k; m.listGap = listGap.map { $0 * k }; return m }
 }
-extension TextChange {
-  /// Changes a length of the text. In a scaled copy those are left alone for now.
-  public var isLength: Bool { switch self { case .size, .paragraphGap, .firstLine, .listGap: true; case .line(let m), .spacing(let m): m.units == 1; default: false } } }
