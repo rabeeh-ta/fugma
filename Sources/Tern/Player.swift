@@ -146,10 +146,10 @@ final class Player: NSView {
     CATransaction.commit() }
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false, asLeft: true) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
-  func restart(at i: Int? = nil) { motion.settle(); if let i { first = i }; past = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
+  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i }; past = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
   private func chooseStart() { MenuList.show([.header("Start from")] + starts.map { s in MenuEntry(s.name, checked: s.screen == first) { [weak self] in self?.restart(at: s.screen) } }, from: title.bounds, in: title) }
   func toggleSize() { actual.toggle(); refit() }
-  func close() { waits.forEach { $0.invalidate() }; waits = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
+  func close() { (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says
   private func mark(_ n: Node) -> Mark { Mark(key: now.stage.key(n), node: n) }
@@ -166,24 +166,35 @@ final class Player: NSView {
     for l in links where l.event == .wait { let m = mark(n), state = s.stage.state(n); waits.removeAll { !$0.isValid }; guard waits.count < 200 else { return }
       waits.append(Timer.scheduledTimer(withTimeInterval: max(l.wait, 0.05), repeats: false) { [weak self] _ in guard let self, self.now === s, let k = self.layer(m), s.stage.state(k) == state else { return }; self.run(l, k) }) } }
   /// Does one link. True when something happened.
-  @discardableResult private func run(_ l: Link, _ n: Node) -> Bool {
-    var did = false
-    for a in l.actions {
+  @discardableResult private func run(_ l: Link, _ n: Node) -> Bool { run(l, n, l.actions[...]) }
+  /// Its steps one after the other, the whole list, also after one that leads to another screen. A step that moves something is over before the next one begins, as in Figma.
+  private func run(_ l: Link, _ n: Node, _ list: ArraySlice<Link.Action>) -> Bool {
+    var did = false; let home = now!, me = mark(n)
+    for (i, a) in Swift.zip(list.indices, list) {
       switch a.kind {
-      case .state: guard let to = a.target, let c = engine.sync({ now.stage.holder(n, to) }), now.stage.state(c) != to else { continue }
-        let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; did = true; story += "state \(l.event)\n"
+      case .state: guard now === home, let to = a.target, let c = engine.sync({ self.holder(n, to) }), now.stage.state(c) != to else { continue }
+        let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; story += "state \(l.event)\n"
         if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) }
-      case .go: guard let t = a.target else { continue }; go(engine.sync { engine.scene.screen(of: t) }, a); return true
+      case .go: guard let t = a.target else { continue }; go(engine.sync { engine.scene.screen(of: t) }, a)
       case .over, .swap: guard let t = a.target else { continue }; let s = now!
         // With nothing open there is only the screen itself to swap.
-        if case .swap = a.kind, s.stage.over.isEmpty { go(engine.sync { engine.scene.screen(of: t) }, a, remember: false); return true }
-        let r: CGRect? = engine.sync { var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: n, offset: a.offset) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
-        if let r { s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; did = true; story += "over #\(t)\n" }
-      case .close: did = closeOver() || did
-      case .back: goBack(); return true
-      case .scroll: guard let t = a.target else { continue }; did = reveal(t, a) || did
-      case .url(let u): if let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(x); did = true } } }
+        if case .swap = a.kind, s.stage.over.isEmpty { go(engine.sync { engine.scene.screen(of: t) }, a, remember: false); break }
+        let r: CGRect? = engine.sync { var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: s === home ? n : nil, offset: a.offset) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
+        guard let r else { continue }; s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; story += "over #\(t)\n"
+      case .close: guard closeOver() else { continue }
+      case .back: goBack()
+      case .scroll: guard let t = a.target, reveal(t, a) else { continue }
+      case .url(let u): guard let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") else { continue }; if Driver.hidden { story += "link \(u)\n" } else { NSWorkspace.shared.open(x) } }
+      did = true
+      if i + 1 < list.endIndex, moves(a) { let turn = moving, rest = list[(i + 1)...]
+        queued.removeAll { !$0.isValid }; queued.append(Timer.scheduledTimer(withTimeInterval: min(a.time, 3), repeats: false) { [weak self] _ in
+          // Not when the person went somewhere else meanwhile, or let go of what only lasts as long as the pointer is there.
+          guard let self, self.window != nil, self.moving == turn, l.event != .hover || self.now !== home || self.inside.contains(where: { $0.mark.same(me) }) else { return }; _ = self.run(l, self.now === home ? self.layer(me) ?? n : n, rest) }); return true } }
     return did }
+  private var queued: [Timer] = []
+  private func moves(_ a: Link.Action) -> Bool { switch a.kind { case .back, .close, .url: return false; default: return a.move != "INSTANT_TRANSITION" && a.time > 0.01 && !UI.calm } }
+  /// The copy that shows another state for this layer. A step before may have made it anew, and the layer with it.
+  private func holder(_ n: Node, _ to: Int) -> Node? { let s = now.stage; return s.holder(n, to).flatMap { c in s.holds(c) ? c : s.key(c).flatMap(s.copy) } }
   private func closeOver() -> Bool { let s = now!; guard let o = s.stage.over.last else { return false }; let r = engine.sync { let r = s.stage.area(o.node).union(o.veil.map(s.stage.area) ?? .null); s.stage.close(); return r }; motion.shut(s, o, r); story += "closed\n"; return true }
   private func reveal(_ t: Int, _ a: Link.Action) -> Bool {
     let s = now!; guard let n = engine.sync({ () -> Node? in var f: Node?; s.stage.each { if $0.index == t { f = $0 }; return f == nil }; return f }) else { return false }

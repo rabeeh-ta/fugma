@@ -29,9 +29,13 @@ extension Scene {
     var at = 0; for r in try list(d) {
       if let k = base.firstIndex(where: { $0.id != nil && $0.id == r.id }) {
         if gone(r) { base.remove(at: k); if k < at { at -= 1 }; continue }
-        var f = base[k].f; for (n, v) in r.f { if n == "actions" { f[n] = try joined(f[n], v) } else { f[n] = v } }; base[k].f = f
+        var f = base[k].f; for (n, v) in r.f { if n == "actions" { f[n] = try joined(f[n], v) } else if n == "event", let was = f[n] { f[n] = try trigger(was, v) } else { f[n] = v } }; base[k].f = f
       } else if !gone(r), r.id.map({ !other.contains($0) }) ?? true, r.f["event"] != nil { base.insert(r, at: at); at += 1 } }
   }
+  /// So does a trigger. An empty one says that nothing about it is different. One of another kind takes nothing over.
+  private func trigger(_ a: Data, _ b: Data) throws -> Data {
+    let x = try fields("PrototypeEvent", a), y = try fields("PrototypeEvent", b); guard y["interactionType"] == nil || y["interactionType"] == x["interactionType"] else { return b }
+    return y.allSatisfy { x[$0.key] == $0.value } ? a : try rewrite("PrototypeEvent", a, y.mapValues { .some($0) }) }
   /// Actions that only say what is different keep the rest.
   private func joined(_ a: Data?, _ b: Data) throws -> Data {
     let x = try items("PrototypeAction", a), y = try items("PrototypeAction", b)
@@ -48,7 +52,11 @@ extension Scene {
   /// The links of a layer, with those of its component and what the copies around it change.
   /// `name` gives the id that the copies around a layer know it by.
   /// Also those that lead nowhere, which have no actions.
-  func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] { try rawLinks(n, memory, name).compactMap { try link($0.f, empty: true) } }
+  /// What was added to a copy goes before what its state does by itself with the same trigger. Only keys and drags can each do something else.
+  func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] {
+    let l = try rawLinks(n, memory, name).compactMap { r in try link(r.f, empty: true).map { (id: r.id, link: $0) } }; guard l.count > 1, let s = component(of: n), let set = setOf(s) else { return l.map(\.link) }
+    let its = Set(try states(set, memory).first { $0.state == s }?.ids ?? []); func isIts(_ d: Data?) -> Bool { d.map(its.contains) ?? false }
+    let mine = Set(l.filter { !isIts($0.id) && !$0.link.actions.isEmpty }.map(\.link.event)).subtracting([.key, .drag]); return l.filter { !isIts($0.id) || !mine.contains($0.link.event) }.map(\.link) }
   /// The same, still encoded, with their ids. For changing them.
   func rawLinks(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [(id: Data?, f: [String: Data])] {
     let mine = try own(n.index); var out: [Raw] = [], other = Set<Data>()
@@ -56,9 +64,10 @@ extension Scene {
       out = try list(own(s)["prototypeInteractions"]); let here = Set(out.compactMap(\.id))
       // A copy repeats the links of the state it was drawn in. They go when another state is shown.
       if let set = setOf(s) { for k in try states(set, memory) where k.state != s { other.formUnion(k.ids) } }; other.subtract(here)
-      try merge(&out, mine["prototypeInteractions"], not: other)
-      let names = try selves(s) + (try load(n.index).symbol.flatMap { byGUID[$0] }.map(selves) ?? [])
-      for e in try changes(n.index, mine, memory) where names.contains(e.path) { try merge(&out, e.links, not: other) }
+      let names = try selves(s) + (try load(n.index).symbol.flatMap { byGUID[$0] }.map(selves) ?? []), says = try changes(n.index, mine, memory).filter { names.contains($0.path) }
+      // The record repeats what the component had when the copy was last written. Only what the entry of the copy itself names is its own: the component may have changed since, or lost a link.
+      let its = Set(try says.flatMap { try list($0.links).compactMap(\.id) }).subtracting(here); if !its.isEmpty { try merge(&out, encoded(list: items("PrototypeInteraction", mine["prototypeInteractions"]).filter { try linkID($0).map(its.contains) ?? false }), not: other) }
+      for e in says { try merge(&out, e.links, not: other) }
     } else { out = try list(mine["prototypeInteractions"]) }
     if n.insideInstance {
       var path = [try name(n)], k = n.nearest

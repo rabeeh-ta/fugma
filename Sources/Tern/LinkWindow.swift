@@ -4,15 +4,15 @@ import FigCodec
 /// The settings of one interaction, in the window beside the panel: what starts it, what it does, and how that moves.
 extension LinkMode {
   private static let wide: CGFloat = 136
-  private static let kinds: [(String, String, Link.Kind)] = [("Navigate to", "arrow.right", .go), ("Change to", "diamond", .state), ("Back", "chevron.left", .back), ("Scroll to", "arrow.down", .scroll), ("Open link", "link", .url("")), ("Open overlay", "square.on.square", .over), ("Swap overlay", "square.on.square", .swap), ("Close overlay", "xmark", .close)]
-  private static func number(_ k: Link.Kind) -> Int { switch k { case .go: return 0; case .state: return 1; case .back: return 2; case .scroll: return 3; case .url: return 4; case .over: return 5; case .swap: return 6; case .close: return 7 } }
+  static let kinds: [(String, String, Link.Kind)] = [("Navigate to", "arrow.right", .go), ("Change to", "diamond", .state), ("Back", "chevron.left", .back), ("Scroll to", "arrow.down", .scroll), ("Open link", "link", .url("")), ("Open overlay", "square.on.square", .over), ("Swap overlay", "square.on.square", .swap), ("Close overlay", "xmark", .close)]
+  static func number(_ k: Link.Kind) -> Int { switch k { case .go: return 0; case .state: return 1; case .back: return 2; case .scroll: return 3; case .url: return 4; case .over: return 5; case .swap: return 6; case .close: return 7 } }
   private func row(_ s: String, _ v: NSView) -> Setting { Setting(s, v, wide: Self.wide) }
 
   func window(_ key: String, _ n: Node, _ k: Int, _ from: NSView) -> Aside {
     var a = Aside(key, "Interaction", from: from) { [weak self, weak n] in guard let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) else { return [] }; return details(n, l[k], g) }
     a.more = { [weak self, weak n] in let b = Button("", icon: "plus", .ghost, help: "Add action") { [weak self, weak n] in
       guard let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) else { return }; change(n, l[k].id, .step(l[k].steps.count, .init(kind: .close))) }
-      if let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k), case .does? = l[k].steps.last { b.isEnabled = true } else { b.isEnabled = false }; return b }
+      if let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) { if case .nowhere? = l[k].steps.last { b.isEnabled = false } } else { b.isEnabled = false }; return b }
     return a }
 
   private func details(_ n: Node, _ i: LinkItem, _ g: Engine) -> [NSView] {
@@ -27,16 +27,16 @@ extension LinkMode {
 
   private func step(_ n: Node, _ i: LinkItem, _ k: Int, _ s: LinkItem.Step, _ g: Engine) -> [NSView] {
     let id = i.id; var rows: [NSView] = []
-    // With several, each has its number and can go on its own.
-    if i.steps.count > 1 { let h = NSStackView(views: [label("Action \(k + 1)", 11, UI.ink, .semibold), NSView(), Button("", icon: "minus", .ghost, help: "Remove action") { [weak self] in self?.change(n, id, .removeStep(k)) }]); h.distribution = .fill; rows.append(h) }
-    if case .other = s { return rows + [words("Fugma can't show this action. It stays in the file as it is.")] }
+    // With several, each has a line of its own, can be moved, folded, and can go on its own.
+    if i.steps.count > 1 { let h = head(n, i, k, g); rows.append(h); if !h.open { return rows } }
+    if case .other = s { if i.steps.count == 1 { rows.append(row("Action", label(Self.title(s), 11, UI.ink))) }; return rows + [words("Fugma can't change this action. It stays in the file as it is.")] }
     var a = Link.Action(kind: .go), nowhere = true; if case .does(let x) = s { a = x; nowhere = false }
     func put(_ f: (inout Link.Action) -> Void) { var b = a; f(&b); if b.move != "SCROLL_ANIMATE" { last = b }; change(n, id, .step(k, b)) }
-    let near = screens(n, g), states = g.sync { g.scene.statesNear(n) }, mine = own(n, g), kinds = Dropdown(help: "Action"); kinds.items = Self.kinds.map(\.0); kinds.index = Self.number(a.kind); kinds.icon = Self.kinds[kinds.index].1; kinds.searchAbove = 20
+    let near = screens(n, g), sets = g.sync { g.scene.stateSets(n) }, states = sets.flatMap(\.states), other = g.sync { g.scene.otherState(n) }, kinds = Dropdown(help: "Action"); kinds.items = Self.kinds.map(\.0); kinds.index = Self.number(a.kind); kinds.icon = Self.kinds[kinds.index].1; kinds.searchAbove = 20
     let pick: (Int) -> Void = { [weak self, weak kinds] v in guard let self, let kinds else { return }; let kind = Self.kinds[v].2
       switch kind {
       case .go, .over, .swap: let keep = a.target.flatMap { near.contains($0) ? $0 : nil }; put { $0 = self.with($0, kind, keep ?? near.first) }
-      case .state: put { $0 = self.with($0, kind, states.first { $0 != mine }); if !["SMART_ANIMATE", "DISSOLVE", "INSTANT_TRANSITION"].contains($0.move) { $0.move = "SMART_ANIMATE" } }
+      case .state: put { $0 = self.with($0, kind, other); if !["SMART_ANIMATE", "DISSOLVE", "INSTANT_TRANSITION"].contains($0.move) { $0.move = "SMART_ANIMATE" } }
       case .scroll: if case .scroll = a.kind {} else { editor.say(Refusal("Drag the round handle to a layer on this screen to scroll there")); show() }
       case .url: if case .url = a.kind {} else { address(n, id, k, kinds) }
       default: put { $0 = Link.Action(kind: kind) } } }
@@ -46,7 +46,12 @@ extension LinkMode {
     case .go, .over, .swap, .state:
       let isState: Bool = { if case .state = a.kind { return true }; return false }(), l = isState ? states : near, d = Dropdown(help: isState ? "The variant to change to" : "The frame to go to"); let known = a.target.flatMap { l.firstIndex(of: $0) }
       var names = l.map { isState ? Self.short(g.scene.title($0)) : g.scene.title($0) }; let extra = known == nil ? [nowhere ? "Choose a frame" : a.target.map { g.scene.title($0) } ?? "None"] : []; names = extra + names; d.items = names; d.index = known ?? 0
-      d.pick = { v in let i = v - extra.count; if l.indices.contains(i) { put { $0.target = l[i] } } }; rows.append(row(isState ? "Variant" : Self.number(a.kind) == 0 ? "Destination" : "Overlay", d)); if Self.number(a.kind) > 4 { over = tops().first { $0.index == a.target } }
+      d.pick = { v in let i = v - extra.count; if l.indices.contains(i) { put { $0.target = l[i] } } }; 
+      // Several components around it have states: each under its own name, the nearest first.
+      if isState, sets.count > 1 { d.custom = { sets.flatMap { s in [MenuEntry.header(g.scene.title(s.set))] + s.states.map { v in MenuEntry(Self.short(g.scene.title(v)), checked: v == a.target) { if v != a.target { put { $0.target = v } } } } } } }
+      // Two of them often have a state with the same name.
+      if isState, sets.count > 1, let v = known, l.filter({ Self.short(g.scene.title($0)) == names[v] }).count > 1, let q = sets.first(where: { $0.states.contains(l[v]) }) { d.items[v] = "\(names[v]) (\(g.scene.title(q.set)))" }
+      rows.append(row(isState ? "Variant" : Self.number(a.kind) == 0 ? "Destination" : "Overlay", d)); if Self.number(a.kind) > 4 { over = tops().first { $0.index == a.target } }
     case .scroll: let t = label(a.target.map { g.scene.title($0) } ?? "", 11, UI.ink); t.lineBreakMode = .byTruncatingTail; rows.append(row("Layer", t))
     case .url(let u): let f = Field("", numeric: false, help: "Web address"); f.value = u; f.commit = { [weak self] t in if t.trimmingCharacters(in: .whitespaces).isEmpty { self?.show() } else { put { $0.kind = .url(Self.whole(t)) } } }; rows.append(row("Link", f))
     default: break }

@@ -10,14 +10,22 @@ public struct LinkItem {
   /// Everything it does, in the file's order.
   public let steps: [Step]
   public enum Step { case does(Link.Action), nowhere
-    /// Something Fugma can't show, such as setting a variable. It stays in the file as it is.
-    case other }
+    /// Something Fugma can't show, such as setting a variable, by the name Figma has for it. It stays in the file as it is.
+    case other(String) }
+  /// The same steps, still encoded.
+  public let raw: [Data]
 }
 /// One change to the links of a layer.
 public enum LinkChange {
   case add(Link.Action), remove, when(Link.Event, wait: Double, keys: [Int])
   /// What a step does. One past the last adds a step.
   case step(Int, Link.Action), removeStep(Int)
+  /// `to`: before which step of the list as it is now. One past the last puts it at the end.
+  case moveStep(Int, to: Int)
+  /// For tests: more steps, as they are.
+  case plant([Data])
+  /// For tests: a copy that says nothing different about the trigger, as some files do.
+  case quiet
 }
 /// How a frame scrolls, how a layer behaves in one that does, and how a screen opens over another.
 public struct PlayTraits {
@@ -39,18 +47,17 @@ extension Scene {
     return encoded(f.id) }
   private func known(_ type: String, _ ch: [String: Data?]) -> [String: Data?] { ch.filter { (try? fieldID(type, $0.key)) != nil } }
   private func made(_ type: String, _ f: [String: Data]) throws -> Data { try rewrite(type, Data([0]), f.mapValues { .some($0) }) }
-  private func linkID(_ d: Data) throws -> Data? { try fields("PrototypeInteraction", d)["id"] }
+  func linkID(_ d: Data) throws -> Data? { try fields("PrototypeInteraction", d)["id"] }
 
   // MARK: Reading
   /// All links of a layer, also those that lead nowhere yet. `memory` can be shared while nothing changes.
   public func linkItems(_ n: Node, _ memory: LinkMemory = LinkMemory()) -> [LinkItem] {
     let l = (try? rawLinks(n, memory, { try self.key($0.index) })) ?? []
     return l.compactMap { r in guard let id = r.id, let l = try? link(r.f, empty: true), let acts = try? items("PrototypeAction", r.f["actions"]) else { return nil }
-      return LinkItem(id: id, link: l, steps: acts.map { d in guard let f = try? fields("PrototypeAction", d) else { return .other }; if let a = try? action(f) { return .does(a) }
-        return f["connectionType"].map { d in ["INTERNAL_NODE", "NONE"].contains { (try? word("ConnectionType", $0)) == d } } ?? true ? .nowhere : .other }) } }
+      return LinkItem(id: id, link: l, steps: acts.map { d in guard let f = try? fields("PrototypeAction", d) else { return .other("Unknown") }; if let a = try? action(f) { return .does(a) }
+        return f["connectionType"].map { d in ["INTERNAL_NODE", "NONE"].contains { (try? word("ConnectionType", $0)) == d } } ?? true ? .nowhere : .other(deed(f)) }, raw: acts) } }
   /// The states a layer can switch to: those of the copy it is part of, or its neighbours in a set of components.
-  public func statesNear(_ n: Node) -> [Int] {
-    var k: Node? = n; while let c = k { if let i = c.p.type == "SYMBOL" ? c.index : component(of: c), let s = setOf(i) { return inside(s).filter { kind($0) == "SYMBOL" } }; k = c.parent }; return [] }
+  public func statesNear(_ n: Node) -> [Int] { stateSets(n).flatMap(\.states) }
   /// Every screen of a page, also those in sections.
   public func screens(_ page: Int) -> [Int] { var out: [Int] = []; func look(_ i: Int, _ deep: Int) { for k in inside(i) { switch kind(k) { case "FRAME" where (try? isSet(k)) != true, "SYMBOL", "INSTANCE": out.append(k); case "SECTION" where deep < 4: look(k, deep + 1); default: break } } }; look(page, 0); return out }
   public func playTraits(_ n: Node) -> PlayTraits {
@@ -74,11 +81,14 @@ extension Scene {
       guard let r = all.first(where: { $0.id == id }) else { throw Refusal(message: "That link isn't there any more") }
       var f = r.f; f["isDeleted"] = Data([0]); var acts = try items("PrototypeAction", f["actions"])
       switch c {
-      case .add: return
+      case .add, .plant: break
+      case .quiet: f["event"] = Data([0])
       case .remove: return try keep(n, made, nil, all)
       case .when(let e, let wait, let keys): f["event"] = try event(f["event"], e, wait, keys)
       case .step(let i, let a): try fits(n, a); if acts.indices.contains(i) { let new = try step(acts[i], a); if new == acts[i] { return }; acts[i] = new } else { acts.append(try step(nil, a)) }; f["actions"] = encoded(list: acts)
-      case .removeStep(let i): guard acts.indices.contains(i) else { return }; if acts.count == 1 { return try keep(n, made, nil, all) }; acts.remove(at: i); f["actions"] = encoded(list: acts) }
+      case .removeStep(let i): guard acts.indices.contains(i) else { return }; if acts.count == 1 { return try keep(n, made, nil, all) }; acts.remove(at: i); f["actions"] = encoded(list: try spoken(n, acts))
+      case .moveStep(let i, let to): guard acts.indices.contains(i), (0...acts.count).contains(to), to != i, to != i + 1 else { return }; let d = acts.remove(at: i); acts.insert(d, at: to > i ? to - 1 : to); f["actions"] = encoded(list: try spoken(n, acts)) }
+      if case .plant(let l) = c { f["actions"] = encoded(list: acts + l) }
       if f["event"] == r.f["event"], f["actions"] == r.f["actions"] { return }
       // The fields it had keep their order and bytes.
       let was = try sources(n).first { try linkID($0) == made }

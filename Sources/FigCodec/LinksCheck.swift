@@ -1,0 +1,41 @@
+import Foundation
+
+/// For tests: links as Figma writes them that Fugma itself never makes.
+extension Scene {
+  public enum Planted { case conditional(then: Int, otherwise: Int), variable, video(Int), animation
+    /// Says nothing about what it does. In a copy that means: as in the component.
+    case silent }
+  public func plant(_ p: Planted) throws -> Data {
+    func word(_ t: String, _ n: String) throws -> Data { guard let i = doc.schema.index[t], let f = doc.schema.defs[i].fields.first(where: { $0.name == n }) else { throw FigError.badSchema(n) }; return encoded(f.id) }
+    func made(_ t: String, _ f: [String: Data]) throws -> Data { try rewrite(t, Data([0]), f.mapValues { .some($0) }) }
+    func yes(_ v: Bool) throws -> Data { try made("VariableData", ["value": made("VariableAnyValue", ["boolValue": Data([v ? 1 : 0])]), "dataType": word("VariableDataType", "BOOLEAN"), "resolvedDataType": word("VariableResolvedDataType", "BOOLEAN")]) }
+    func go(_ i: Int) throws -> Data { try made("PrototypeAction", ["connectionType": word("ConnectionType", "INTERNAL_NODE"), "navigationType": word("NavigationType", "NAVIGATE"), "transitionNodeID": encoded(guid: guid(of: i)), "transitionType": word("TransitionType", "INSTANT_TRANSITION")]) }
+    switch p {
+    case .conditional(let a, let b): return try made("PrototypeAction", ["connectionType": word("ConnectionType", "CONDITIONAL"), "conditionalActions": encoded(list: [made("ConditionalActions", ["actions": encoded(list: [go(a), plant(.variable)]), "condition": yes(true)]), made("ConditionalActions", ["actions": encoded(list: [go(b)])])])])
+    case .variable: return try made("PrototypeAction", ["connectionType": word("ConnectionType", "SET_VARIABLE"), "targetVariable": made("PrototypeVariableTarget", ["id": made("VariableID", ["guid": encoded(guid: 7 << 32 | 9)])]), "targetVariableData": yes(false)])
+    case .video(let i): return try made("PrototypeAction", ["connectionType": word("ConnectionType", "UPDATE_MEDIA_RUNTIME"), "mediaAction": word("MediaAction", "SKIP_TO"), "mediaSkipToTime": encoded(CGFloat(3)), "transitionNodeID": encoded(guid: guid(of: i))])
+    case .animation: return try made("PrototypeAction", ["connectionType": word("ConnectionType", "UPDATE_ANIMATION_TIMELINE_STATE")])
+    case .silent: return try made("PrototypeAction", ["transitionResetVideoPosition": Data([1])]) } }
+  /// Puts them after the steps a link has.
+  public func plant(_ n: Node, _ id: Data, _ l: [Planted]) throws -> Step { try changeLink(n, id, .plant(try l.map { try plant($0) })).step }
+  /// How real files keep the links of copies, and which keys they use. Only numbers, nothing of the design.
+  public func linkSurvey() -> [String] {
+    var n: [String: Int] = [:]; let memory = LinkMemory()
+    for i in heads.indices where !isGone(i) { guard let f = try? own(i), let all = try? items("PrototypeInteraction", f["prototypeInteractions"]) else { continue }
+      func ids(_ l: [Data]) -> Set<Data> { Set(l.compactMap { d in (try? fields("PrototypeInteraction", d))?["id"] }) }
+      for d in all { if let e = (try? fields("PrototypeInteraction", d))?["event"], let k = (try? fields("PrototypeEvent", e))?["keyTrigger"], let t = try? fields("KeyTrigger", k), let l = try? link(fields("PrototypeInteraction", d), empty: true) { n["keys \(l.keys) device \(t["triggerDevice"].map { [UInt8]($0) } ?? [])", default: 0] += 1 } }
+      guard kind(i) == "INSTANCE", let p = try? load(i), let s = p.symbol.flatMap({ byGUID[$0] }) else { continue }; if p.swapped != nil { n["copies swapped", default: 0] += 1; continue }
+      let its = ids((try? items("PrototypeInteraction", own(s)["prototypeInteractions"])) ?? []), mine = ids(all), names = (try? selves(s)) ?? [], over = ids(((try? overrides(f)) ?? []).filter { names.contains($0.path) }.flatMap { (try? items("PrototypeInteraction", fields("NodeChange", $0.data)["prototypeInteractions"])) ?? [] })
+      guard !its.isEmpty || !mine.isEmpty || !over.isEmpty else { continue }; n["copies with links", default: 0] += 1
+      n["in the record and the component", default: 0] += mine.intersection(its).count; n["in the record and the copy's own entry only", default: 0] += mine.subtracting(its).intersection(over).count; n["in the record only", default: 0] += mine.subtracting(its).subtracting(over).count
+      let r = (try? rawLinks(Node(p, i), memory) { try self.key($0.index) }) ?? [], was = Dictionary(all.compactMap { d in (try? fields("PrototypeInteraction", d)).flatMap { f in f["id"].map { ($0, f) } } }, uniquingKeysWith: { a, _ in a })
+      n[r.count == mine.count && r.allSatisfy { $0.id.map { mine.contains($0) } ?? false } ? "read: the same links" : "read: other links", default: 0] += 1
+      if r.count != mine.count || !r.allSatisfy({ $0.id.map { mine.contains($0) } ?? false }) { n["read \(r.count), of these in the component \(r.filter { $0.id.map(its.contains) ?? false }.count); record \(all.count) with \(mine.count) ids, marked as gone \(all.filter { ((try? fields("PrototypeInteraction", $0))?["isDeleted"]?.first ?? 0) != 0 }.count); component \(its.count), own entry \(over.count)", default: 0] += 1 }
+      for l in r { n[l.id.flatMap { was[$0] } == l.f ? "read: the same content" : "read: other content", default: 0] += 1
+        if let w = l.id.flatMap({ was[$0] }), w != l.f { for k in Set(w.keys).union(l.f.keys) where w[k] != l.f[k] {
+          guard k == "actions", let x = try? items("PrototypeAction", w[k]), let y = try? items("PrototypeAction", l.f[k]) else { n["differs in \(k), record \(w[k].map { [UInt8]($0.prefix(12)) } ?? []), read \(l.f[k].map { [UInt8]($0.prefix(12)) } ?? [])", default: 0] += 1; continue }
+          if x.count != y.count { n["differs in number of actions, record \(x.count), read \(y.count), own entry \(over.contains(l.id!))", default: 0] += 1; continue }
+          for (u, v) in zip(x, y) { let u = (try? fields("PrototypeAction", u)) ?? [:], v = (try? fields("PrototypeAction", v)) ?? [:]; for q in Set(u.keys).union(v.keys) where u[q] != v[q] { n["differs in action \(q), record \(u[q] == nil ? "none" : "some"), read \(v[q] == nil ? "none" : "some"), own entry \(over.contains(l.id!))", default: 0] += 1 } } } } }
+      n["in the component, missing from the record", default: 0] += its.subtracting(mine).subtracting(over).count; n["in the own entry, missing from the record", default: 0] += over.subtracting(mine).count }
+    return n.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" } }
+}

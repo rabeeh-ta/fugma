@@ -14,13 +14,15 @@ final class LinkMode {
   private weak var clicked: Node?
   /// How the last link moved. The next one does the same.
   var last = Link.Action(kind: .go)
+  /// Actions folded in the window, see `mark`.
+  var folded = Set<Data>()
   /// For tests: milliseconds for one reading step, and to fill the panel.
   private(set) var steps: [Double] = [], filled = 0.0
   init(_ e: Editor) { editor = e; arrows = LinkArrows(e.canvas); arrows.mode = self }
 
   func set(_ v: Bool) {
     guard v != on else { return }; on = v; let c = editor.canvas
-    if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; chosen = nil; keyWait = nil; editor.asides = editor.asides.filter { !$0.key.hasPrefix("link ") }; if SideWindow.current?.aside.key.hasPrefix("link ") == true { editor.settle() } } }
+    if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; chosen = nil; keyWait = nil; folded = []; editor.asides = editor.asides.filter { !$0.key.hasPrefix("link ") }; if SideWindow.current?.aside.key.hasPrefix("link ") == true { editor.settle() } } }
 
   /// The page is left, and with it the screens that were read.
   func forget() { turn += 1; read = [:]; reading = nil; stale = [] }
@@ -46,7 +48,7 @@ final class LinkMode {
   /// Where links lead that end on the canvas itself: another state of the component they are in, or a layer to scroll to.
   private static func aims(_ n: Node, _ l: [LinkItem], _ s: Scene, _ page: Node) -> [Int: Node] {
     var out: [Int: Node] = [:]; for i in l { for case .does(let a) in i.steps { guard let t = a.target else { continue }
-      switch a.kind { case .state: if !n.insideInstance, n.p.type != "INSTANCE" { out[t] = place(t, s, page) }; case .scroll: out[t] = place(t, s, page); default: break } } }; return out }
+      switch a.kind { case .state: if s.drawn(n, to: t) { out[t] = place(t, s, page) }; case .scroll: out[t] = place(t, s, page); default: break } } }; return out }
   private static func place(_ i: Int, _ s: Scene, _ page: Node) -> Node? { var way = [i], k = i; while way.count < 200, let p = s.parent(k), p != page.index { way.insert(p, at: 0); k = p }; var n = page; for w in way { guard n.loaded, let c = n.children.first(where: { $0.index == w }) else { return nil }; n = c }; return n }
   func play(from s: Int) { editor.browser.start(playing: s) }
   /// Where the flows of the page start, for the labels beside their frames.
@@ -122,19 +124,20 @@ final class LinkMode {
   static func place(_ e: Link.Event) -> Int { whens.firstIndex { $0.1 == e } ?? (e == .mouseIn ? 5 : 6) }
   static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l.keys) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : whens[place(l.event)].0 }
   static func keyName(_ k: [Int]) -> String { let names = [13: "Return", 27: "Esc", 32: "Space", 9: "Tab", 8: "Delete", 46: "Forward delete", 37: "←", 38: "↑", 39: "→", 40: "↓", 16: "⇧", 17: "⌃", 18: "⌥", 91: "⌘"]; return k.isEmpty ? "" : k.map { names[$0] ?? (UnicodeScalar($0).map { String(Character($0)) } ?? "\($0)") }.joined(separator: " ") }
-  static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.steps.first { return "exclamationmark.triangle" }; guard case .does(let a)? = i.steps.first else { return "arrow.right" }; switch a.kind { case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
+  static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.lead { return "exclamationmark.triangle" }; guard case .does(let a)? = i.lead else { return "arrow.right" }; switch a.kind { case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
   func goal(_ i: LinkItem, _ g: Engine) -> String {
-    guard let s = i.steps.first else { return "Nowhere" }; switch s { case .nowhere: return i.link.lost == .gone ? "Not in this file" : "Nowhere"; case .other: return "Something else"
+    guard let s = i.lead else { return "Nowhere" }; if case .other(let w) = s { return w }; return goal(s, i, g) }
+  func goal(_ s: LinkItem.Step, _ i: LinkItem, _ g: Engine) -> String {
+    switch s { case .nowhere: return i.link.lost == .gone ? "Not in this file" : "Nowhere"; case .other: return ""
     case .does(let a): switch a.kind { case .back: return "Back"; case .close: return "Close"; case .url(let u): return u; case .state: return a.target.map { Self.short(g.scene.title($0)) } ?? ""; default: return a.target.map { g.scene.title($0) } ?? "" } } }
   /// "Size=Small, State=Hover" as "Small, Hover".
   static func short(_ s: String) -> String { let p = s.split(separator: ","); return p.allSatisfy { $0.contains("=") } && !p.isEmpty ? p.map { $0.split(separator: "=", maxSplits: 1).last!.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ") : s }
 
-  private func offer(_ n: Node) { guard let g = editor.engine else { return }; let states = g.sync { g.scene.statesNear(n) }
-    if let s = screens(n, g).first { change(n, nil, .add(with(last, .go, s))) } else if let s = states.first(where: { $0 != own(n, g) }) { var a = with(last, .state, s); if !PlayMotion.smart.contains(a.move) { a.move = "SMART_ANIMATE"; a.time = 0.3 }; change(n, nil, .add(a)) } else { change(n, nil, .add(.init(kind: .back))) } }
+  private func offer(_ n: Node) { guard let g = editor.engine else { return }; let other = g.sync { g.scene.otherState(n) }
+    if let s = screens(n, g).first { change(n, nil, .add(with(last, .go, s))) } else if let s = other { var a = with(last, .state, s); if !PlayMotion.smart.contains(a.move) { a.move = "SMART_ANIMATE"; a.time = 0.3 }; change(n, nil, .add(a)) } else { change(n, nil, .add(.init(kind: .back))) } }
   func with(_ a: Link.Action, _ k: Link.Kind, _ t: Int?) -> Link.Action { var b = a; b.kind = k; b.target = t; b.offset = nil; if b.move == "SCROLL_ANIMATE" { b.move = "INSTANT_TRANSITION" }; return b }
   /// The nearest other screens first.
   func screens(_ n: Node, _ g: Engine) -> [Int] { let t = top(n), f = t.pageFrame; return tops().filter { $0 !== t && !isSet($0) }.sorted { hypot($0.pageFrame.midX - f.midX, $0.pageFrame.midY - f.midY) < hypot($1.pageFrame.midX - f.midX, $1.pageFrame.midY - f.midY) }.map(\.index) }
-  func own(_ n: Node, _ g: Engine) -> Int? { var k: Node? = n; while let c = k { if c.p.type == "SYMBOL" { return c.index }; if let i = g.sync({ g.scene.component(of: c) }) { return i }; k = c.parent }; return nil }
 
   var keyWait: Any? { didSet { if let o = oldValue { NSEvent.removeMonitor(o) } } }
 
