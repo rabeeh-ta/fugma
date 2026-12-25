@@ -171,6 +171,8 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Ready for dev | A row above the pages in Dev Mode with a counter; a view of all screens with a status, as cards with pictures, to filter and sort |
 | Categories of annotations | A window for name, color, adding and deleting. A new one can only be written where the file has one already: how Figma writes the first one needs a sample file |
 | Code | UIKit and Android XML beside CSS, SwiftUI and Compose |
+| Focus view | One design with a status alone, with its layers and Inspect; other sizes and modes to try without changing it; from the list, the button beside the status, and the status menu |
+| Compare changes | Two selected designs, or a copy and its main component: what was edited, added or removed, side by side or over each other, with old and new values and code |
 | Component playground | From Inspect: a component's properties, variants, copies inside and variable modes to try in a window, without changing the design |
 | Copying styles | ⌘C, ⌘X and ⌘V with styles chosen in the list, also into another file, with the variables that file has |
 | Variables on layout guides | Shown, followed, exchanged and taken off, on frames and in guide styles. A new link needs a sample file |

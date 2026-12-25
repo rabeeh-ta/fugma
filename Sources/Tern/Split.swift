@@ -109,7 +109,7 @@ extension Browser {
   func pick(_ i: Int) { if strip.indices.contains(i) { face(strip[i].session) } }
   func face(_ s: Session) {
     let l = lead(s); if let p = splits.first(where: { $0.partner === l }) { p.guestIn = l !== s }
-    if session !== l { activate(l) } else { let h = editor.half; Desk.came(h); if h.ready { h.window.makeFirstResponder(h.canvas) } } }
+    if session !== l { activate(l) } else { let h = editor.half; Desk.came(h); if h.ready { h.window.makeFirstResponder(h.front) } } }
   func drop(tab i: Int) { guard strip.indices.contains(i) else { return }; let x = strip[i]; if let k = x.browser.sessions.firstIndex(where: { $0 === x.session }) { x.browser.close(k) } }
   /// Closes files of this window one after the other, whatever half they are in. It ends where someone decides to keep a file open.
   func shut(tabs l: [Session]) {
@@ -163,7 +163,7 @@ extension Desk {
   static func part(_ g: Editor) {
     guard let h = g.host, let p = h.browser.splits.first(where: { $0.guest === g }) else { return }; let mine = front === g
     h.keepMiddle { h.browser.splits.removeAll { $0 === p }; h.browser.halve() }; g.host = nil; g.browser.shell.removeFromSuperview(); g.browser.shell.inside(false); g.browser.slim = false; retire(g); g.home()
-    if mine { came(h); if h.ready { h.window.makeFirstResponder(h.canvas) } }; h.titled(); h.browser.showTabs() }
+    if mine { came(h); if h.ready { h.window.makeFirstResponder(h.front) } }; h.titled(); h.browser.showTabs() }
 }
 
 extension Editor {

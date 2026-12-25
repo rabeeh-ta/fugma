@@ -146,7 +146,7 @@ final class Browser: NSObject {
     let s = sessions[i], was = session, two = split(s), inner = two?.guestIn == true; player?.close(); stash(); session = s; before = was; halve(); if let k = groups.firstIndex(where: { $0.id == s.group }), groups[k].folded { groups[k].folded = false }; resume(s); two?.guestIn = inner; showTabs(); tidy(); settle()
   }
   /// After another tab came to the front: the keys go to the half of it that was used last.
-  private func settle() { let h = editor.half; guard editor.host == nil, let f = Desk.front, f !== h, f.window === h.window else { return }; Desk.came(h); if h.ready { h.window.makeFirstResponder(h.canvas) } }
+  private func settle() { let h = editor.half; guard editor.host == nil, let f = Desk.front, f !== h, f.window === h.window else { return }; Desk.came(h); if h.ready { h.window.makeFirstResponder(h.front) } }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
     player?.close(); guard let s = session else { return }; Later.now("list", of: editor); Later.now("reopen", of: editor); Later.cancel("jump"); Later.cancel("reveal", of: editor); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); Dropper.current?.stop(nil); editor.leaveCrop(); editor.endTrial(); remember()

@@ -20,13 +20,13 @@ enum Desk {
   /// This editor is the one people work in from now on.
   static func came(_ e: Editor) {
     guard editors.contains(where: { $0 === e }) else { return }; let was = front; front = e; if let p = e.top.browser.split { p.guestIn = e !== e.top }
-    if was !== e { was?.left(); agents.change(); Field.returnFocus = e.focusHome ?? e.canvas; e.catchUp(); e.undo.editor = e; if let g = e.engine, e.browser.session?.file.twinned == true { g.sync { e.watch(g) } } } else if Field.returnFocus == nil { Field.returnFocus = e.canvas }
+    if was !== e { was?.left(); agents.change(); Field.returnFocus = e.focusHome ?? e.front; e.catchUp(); e.undo.editor = e; if let g = e.engine, e.browser.session?.file.twinned == true { g.sync { e.watch(g) } } } else if Field.returnFocus == nil { Field.returnFocus = e.canvas }
     ColorPicker.documentColors = { [weak e] in e?.colours ?? [] }; showMenus(e); if was !== e { e.titled(); e.top.browser.light() } }
   /// A press or the keyboard goes from one half of a window to the other. What was being typed is done first, where it belongs.
   static func enter(_ e: Editor) {
     guard e !== front, let f = front, f.window === e.window, editors.contains(where: { $0 === e }) else { return }; let w = e.window
     if let v = w.firstResponder as? NSView, e.top.holder(of: v) !== e { w.makeFirstResponder(nil) }; came(e)
-    if e.ready, (w.firstResponder as? NSView).map({ e.top.holder(of: $0) !== e }) ?? true { w.makeFirstResponder(e.canvas) } }
+    if e.ready, (w.firstResponder as? NSView).map({ e.top.holder(of: $0) !== e }) ?? true { w.makeFirstResponder(e.front) } }
   private static func showMenus(_ e: Editor) {
     let bar = bars[ObjectIdentifier(e)] ?? { let b = App.bar(e); bars[ObjectIdentifier(e)] = b; return b }(); guard NSApp.mainMenu !== bar else { return }
     KeyMap.dress(bar); NSApp.mainMenu = bar; if !Driver.hidden { NSApp.windowsMenu = bar.items.first { $0.submenu?.title == "Window" }?.submenu } }
