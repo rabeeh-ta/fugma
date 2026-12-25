@@ -37,7 +37,7 @@ extension Editor {
   func wireVariables(_ l: [Node]) {
     wireSizes(l)
     for (k, c) in Self.top { fields[k]?.codes = c }; var all = Array(fields.values)
-    func look(_ v: NSView) { if let f = v as? Field { all.append(f) } else { v.subviews.forEach(look) } }; look(extra)
+    func look(_ v: NSView) { if let f = v as? Field { if f.codes.first ?? 0 < 1000 { all.append(f) } } else { v.subviews.forEach(look) } }; look(extra)
     guard let g = engine, let n = l.first, texting == nil, g.sync({ g.scene.modes.any }) else { for f in all { f.variable = nil }; return }
     let links: [Int: GUID] = l.count > 40 ? [:] : g.sync { var o = g.scene.bindings(n); for k in l.dropFirst() where !o.isEmpty { let q = g.scene.bindings(k); o = o.filter { q[$0.key] == $0.value } }; return o }
     for f in all { guard !f.codes.isEmpty, f.isEnabled else { f.variable = nil; continue }; let codes = f.codes, now = links[codes[0]]

@@ -4,6 +4,8 @@ import CoreGraphics
 public enum EffectChange {
   /// How a shadow or noise mixes with what is behind it, numbered as in `Blend`.
   case blend(Int, Int)
+  /// Lets a variable decide a number, or lets go of the one that does.
+  case bind(Int, EffectNumber, GUID?)
   case add(Int), remove(Int), clear, kind(Int, Int), visible(Int, Bool), color(Int, [CGFloat]), alpha(Int, CGFloat), offset(Int, x: CGFloat?, y: CGFloat?), radius(Int, CGFloat), spread(Int, CGFloat), follow(Int, GUID?), set(Int, EffectSetting), behind(Int, Bool), insert(Int, [Data]), move([Int], Int)
   /// 0 inner shadow, 1 drop shadow, 2 layer blur, 3 background blur.
   public static let names = [1: "Drop shadow", 0: "Inner shadow", 2: "Layer blur", 3: "Background blur", 6: "Texture", 7: "Noise", 8: "Glass"], order = [1, 0, 2, 3, 6, 7, 8] }
@@ -41,11 +43,12 @@ extension Scene {
       var x = Effect(); x.type = t; if t < 2 { x.offset = CGPoint(x: 0, y: t == 1 ? 4 : 2); x.radius = t == 1 ? 12 : 4; x.color = [0, 0, 0, 0.2] } else { x.radius = t == 2 ? 8 : 16; x.color = [0, 0, 0, 0.25] }; raw.append(try plain(x))
     case .remove(let i): guard raw.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; raw.remove(at: i)
     case .clear: raw = []
-    case .kind(let i, let t): if shown.indices.contains(i), shown[i].type != t { try room(t, shown) }; var ch: [String: Data?] = ["type": u(t)]; if var x = Self.fresh(t) { if shown.indices.contains(i) { x.visible = shown[i].visible }; ch = ["radius": f(x.radius), "color": f(x.color[0], x.color[1], x.color[2], x.color[3]), "colorVar": nil, "authoredColor": nil, "blurOpType": nil].merging(settings(x)) { $1 }; ch["type"] = u(t) }
+    case .kind(let i, let t): if shown.indices.contains(i), shown[i].type != t { try room(t, shown) }; var ch: [String: Data?] = ["type": u(t)]; if var x = Self.fresh(t) { if shown.indices.contains(i) { x.visible = shown[i].visible }; ch = ["radius": f(x.radius), "color": f(x.color[0], x.color[1], x.color[2], x.color[3]), "colorVar": nil, "authoredColor": nil, "blurOpType": nil].merging(settings(x)) { $1 }.merging(Self.effectLinks) { a, _ in a }; ch["type"] = u(t) }
       if !EffectChange.canBlend(t), shown.indices.contains(i), shown[i].blend > 1 { ch["blendMode"] = u(1) }
       try set(i, ch)
     case .blend(let i, let m): guard shown.indices.contains(i), EffectChange.canBlend(shown[i].type) else { throw Refusal(message: "Only shadows and noise can have a blend mode") }
       try set(i, ["blendMode": u(min(max(m, 1), 18))])
+    case .bind(let i, let q, let g): guard shown.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; try set(i, bound(shown[i], q, g, n))
     case .set(let i, let s): guard shown.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; try set(i, fields(s, shown[i]))
     case .behind(let i, let v): try set(i, some("Effect", ["showShadowBehindNode": Data([v ? 1 : 0])]))
     case .visible(let i, let v): try set(i, ["visible": Data([v ? 1 : 0])])

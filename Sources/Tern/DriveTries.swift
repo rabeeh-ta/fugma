@@ -17,6 +17,16 @@ extension Driver {
     case "menuall":     // the pointer rests on every entry, one after the other
       guard let m = menu() else { log += "NO MENU\n"; return 0.02 }; let l = m.entries.indices.filter { m.entries[$0].usable }, can = l.filter { m.entries[$0].tries != nil }.count; log += "menu: \(l.count) entries, \(can) show on the canvas\n"
       for (k, i) in l.enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2 * Double(k)) { [weak self] in if let e = self?.event(.mouseMoved, m, i) { m.mouseMoved(with: e) } } }; return 0.2 * Double(l.count) + 0.3
+    case "numbervars":     // a set with two modes and three numbers to follow
+      editor.act { g in (try g.scene.recorded { let m = g.scene.modes, set = try m.addSet("Kit", modes: ["Light", "Dark"]).1; _ = try m.add([.init("Small", .number, [.number(8), .number(30)]), .init("Large", .number, [.number(24), .number(2)]), .init("Under", .number, [.number(-10), .number(10)])], to: set) }, nil) }; return 0.3
+    case "varfield":     // varfield Blur = key : "=" typed in that field. shift : a click with Shift held. drop : Delete while a variable has it
+      let q = rest.components(separatedBy: " = "); func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+      guard q.count == 2, let c = SideWindow.current?.contentView, let f = all(c).compactMap({ $0 as? Field }).first(where: { ($0.toolTip ?? "").components(separatedBy: "\n")[0] == q[0] }) else { log += "NO FIELD \(rest)\n"; return 0.02 }
+      switch q[1] {
+      case "key": if let t = all(f).compactMap({ $0 as? NSTextField }).first(where: \.isEditable) { f.window?.makeFirstResponder(t); (t.currentEditor() as? NSTextView)?.insertText("=", replacementRange: NSRange(location: 0, length: (t.stringValue as NSString).length)) }
+      case "shift": if let e = NSEvent.mouseEvent(with: .leftMouseDown, location: f.convert(NSPoint(x: 20, y: f.bounds.midY), to: nil), modifierFlags: .shift, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: f.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { all(f).compactMap { $0 as? NSTextField }.first(where: \.isEditable)?.mouseDown(with: e) }
+      case "drop": f.variable?.drop()
+      default: log += "   \(q[0]): shows \(f.value), follows \(f.variable?.name ?? "nothing"), can follow \(f.variable != nil)\n" }; return 0.6
     case "filemark": log += "file \(rest): \(fingerprint()), undo \(editor.undo.canUndo ? editor.undo.undoMenuItemTitle : "none"), trying \(editor.hands.isTrying || editor.trial != nil)\n"; return 0.02
     default:     // fx : the effects of the selected layers
       for n in editor.canvas.selection { log += "   \(n.p.name ?? "") blend \(n.p.blend ?? 0) effects: " + (n.p.effects ?? []).map { e in "\(EffectChange.names[e.type] ?? "?") \(Blend.name(e.blend)) x \(e.offset.x) y \(e.offset.y) blur \(e.radius) spread \(e.spread)" + (e.extra.map { " size \($0.grain.x) x \($0.grain.y)" } ?? "") + ((e.vars ?? []).isEmpty ? "" : " follows \(e.vars!.map(\.0))") }.joined(separator: "; ") + "\n" }; return 0.02 }

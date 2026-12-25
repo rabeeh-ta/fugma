@@ -70,7 +70,7 @@ extension Scene {
     private func length(_ n: String, _ v: Data) throws -> Data? {
       if Self.plain.contains(n) { return try float(v) }; guard Self.measured.contains(n) else { return nil }
       let (x, u) = try s.read(v) { (try $0.float(), try $0.varuint()) }; return u == 1 ? encoded(x * k) + encoded(u) : nil }
-    private static let effect = ["offset": ["xVar", "yVar"], "radius": ["radiusVar"], "spread": ["spreadVar"], "startRadius": ["startRadiusVar"], "bevelSize": [], "noiseSize": [], "refractionRadius": []]
+    private static let effect = ["offset": ["xVar", "yVar"], "radius": ["radiusVar"], "spread": ["spreadVar"], "startRadius": ["startRadiusVar"], "bevelSize": [], "noiseSize": ["noiseSizeXVar", "noiseSizeYVar"], "refractionRadius": ["refractionRadiusVar"]]
     private static let grid = ["offset": ["offsetVar"], "sectionSize": ["sectionSizeVar"], "gutterSize": ["gutterSizeVar"]]
     /// A list of effects or grids with its lengths scaled, each without the variable that decided it. nil when every length stays the same, as nothing does.
     private func scaled(_ type: String, _ list: Data, _ lengths: [String: [String]]) throws -> Data? {

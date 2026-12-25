@@ -78,7 +78,7 @@ extension Scene {
     return same + ":" + h.finalize().prefix(3).map { String(format: "%02x", $0) }.joined() }
   /// A number for what the changed records say, whatever the order of their fields, leaving out links to shared styles and variables.
   public func gist() -> String {
-    let plan = doc.schema.plan, defs = doc.schema.defs, links: Set<String> = ["styleIdForText", "styleIdForEffect", "styleIdForGrid", "variableConsumptionMap", "parameterConsumptionMap", "xVar", "yVar", "radiusVar", "spreadVar", "startRadiusVar", "offsetVar", "sectionSizeVar", "gutterSizeVar"]
+    let plan = doc.schema.plan, defs = doc.schema.defs, links: Set<String> = ["styleIdForText", "styleIdForEffect", "styleIdForGrid", "variableConsumptionMap", "parameterConsumptionMap", "xVar", "yVar", "radiusVar", "spreadVar", "startRadiusVar", "refractionRadiusVar", "noiseSizeXVar", "noiseSizeYVar", "offsetVar", "sectionSizeVar", "gutterSizeVar"]
     func sum(_ d: Data) -> Data { Data(SHA256.hash(data: d).prefix(12)) }
     func one(_ t: Int, _ r: inout Reader) throws -> Data {
       if t < 0 || defs[t].kind == .enumeration { let s = r.pos; try r.skip(plan, plan.one(t)); return Data(bytes: r.base + s, count: r.pos - s) }

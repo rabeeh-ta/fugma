@@ -51,6 +51,9 @@ extension Editor {
   private func number(_ n: Node, _ caption: String, _ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ suffix: String = "", _ e: @escaping (CGFloat) -> Edit) -> Field {
     let f = Field(caption, suffix: suffix, range: range, help: help); f.value = Field.text(Double(v))
     f.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, e(CGFloat(v))) } }; f.scrubbing = { [weak self] v in self?.tryOut(n, [e(CGFloat(v))]) }; f.scrubbed = { [weak self] v in self?.apply(n, e(CGFloat(v))) }; return f }
+  /// The same for a number of an effect, which a variable can decide.
+  private func knob(_ n: Node, _ i: Int, _ x: Effect, _ q: EffectNumber, _ caption: String, _ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ suffix: String = "", _ c: @escaping (CGFloat) -> EffectChange) -> Field {
+    let f = number(n, caption, v, range, help, suffix) { .effect(c($0)) }; wire(f, q, x, at: n) { [weak self] g in self?.apply(n, .effect(.bind(i, q, g))) }; return f }
   func rebuild() { fill(canvas.selected) }
   /// The layers a row about paints or effects speaks for: all that are selected.
   func meant(_ n: Node) -> [Node] { picked.count > 1 && picked.contains { $0 === n } ? picked : [n] }
@@ -81,14 +84,14 @@ extension Editor {
     let s = PanelRow(views: [open, kind, see, gone]).seat(.effect, i, self); s.distribution = .fill; s.spacing = 4; return s }
   /// The settings of one effect, for the window beside the panel.
   private func effectRows(_ n: Node, _ i: Int, _ e: Effect) -> [NSView] {
-    guard e.type < 2 else { return EffectKnobs.rows(i, e, number: { [unowned self] c, v, r, h, s, f in self.number(n, c, v, r, h, s) { .effect(f($0)) } }, send: { [weak self] in self?.apply(n, .effect($0)) }, preview: { [weak self] in self?.tryOut(n, [.effect($0)]) }) }
+    guard e.type < 2 else { return EffectKnobs.rows(i, e, number: { [unowned self] q, c, v, r, h, s, f in knob(n, i, e, q, c, v, r, h, s, f) }, send: { [weak self] in self?.apply(n, .effect($0)) }, preview: { [weak self] in self?.tryOut(n, [.effect($0)]) }) }
     let c = NSColor(e.color), f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(e.color[3] * 100)); f.alpha.toolTip = "Opacity"
     f.pick = { [weak self] x in self?.apply(n, .effect(.color(i, Array(x.parts.prefix(3))))) }; f.preview = { [weak self] x in self?.tryOut(n, [.effect(.color(i, x.parts))]) }
     f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.apply(n, .effect(.alpha(i, CGFloat(v) / 100))) } }; f.commit = { [weak self] x in self?.apply(n, .effect(.color(i, x.parts))) }
     f.spot = PickSpot(role: "effect \(i)", node: n, follow: { [weak self] g in self?.apply(n, .effect(.follow(i, g))) }); f.source = tag(e.colorLink, e.color) { [weak self] in self?.apply(n, .effect(.follow(i, nil))) }
     func row(_ t: String, _ v: NSView) -> Setting { Setting(t, v, wide: v is ColorField ? 144 : 128) }
-    return [row("Position", number(n, "X", e.offset.x, -1000...1000, "Across") { .effect(.offset(i, x: $0, y: nil)) }), row("", number(n, "Y", e.offset.y, -1000...1000, "Down") { .effect(.offset(i, x: nil, y: $0)) }), row("Blur", number(n, "", e.radius, 0...1000, "Blur") { .effect(.radius(i, $0)) }),
-      row("Spread", number(n, "", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .effect(.spread(i, $0)) }), row("Color", f)] + (e.type == 1 ? [Self.behind(e.behind) { [weak self] v in self?.apply(n, .effect(.behind(i, v))) }] : []) }
+    return [row("Position", knob(n, i, e, .x, "X", e.offset.x, -1000...1000, "Across") { .offset(i, x: $0, y: nil) }), row("", knob(n, i, e, .y, "Y", e.offset.y, -1000...1000, "Down") { .offset(i, x: nil, y: $0) }), row("Blur", knob(n, i, e, .blur, "", e.radius, 0...1000, "Blur") { .radius(i, $0) }),
+      row("Spread", knob(n, i, e, .spread, "", e.spread, -1000...1000, Painter.spreads(n) ? "Spread" : "Spread. It shows once this frame has a fill and hides what sticks out") { .spread(i, $0) }), row("Color", f)] + (e.type == 1 ? [Self.behind(e.behind) { [weak self] v in self?.apply(n, .effect(.behind(i, v))) }] : []) }
   static func behind(_ on: Bool, _ f: @escaping (Bool) -> Void) -> Toggle { let t = Toggle("Show behind transparent areas", isOn: on, help: "Shows the shadow through parts of the layer that are see-through"); t.changed = f; return t }
 
   // MARK: Gradients

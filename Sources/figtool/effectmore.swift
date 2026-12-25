@@ -43,7 +43,7 @@ final class PaintLab {
   func again(_ f: (Engine, Node) throws -> Void) throws { try s.export(from: g.archive, to: out); let e = try Engine(out), p = try e.scene.page(0); e.scene.shown = p; try f(e, p); e.stop() }
 }
 
-/// figtool folder effectmore : noise and texture with a width and a height, blend modes of shadows and noise.
+/// figtool folder effectmore : noise and texture with a width and a height, blend modes of shadows and noise, variables for the numbers of effects.
 func effectMore(_ dir: URL) throws -> Bool {
   let x = try PaintLab(dir, "effects"), s = x.s; let ink: [CGFloat] = [0, 0, 0, 1]
   func set(_ v: EffectSetting) -> Edit { .effect(.set(0, v)) }
@@ -78,6 +78,7 @@ func effectMore(_ dir: URL) throws -> Bool {
   try x.set(a, set(.grain(x: 3, y: 0.7))); try x.set(b, set(.grain(x: 0.3, y: 9))); let area = CGRect(x: -20, y: -20, width: 380, height: 160), mine = x.shot(area)
   try x.again { e, p in let l = p.children; x.check("both sizes are kept", l.count == 2 && near(grain(l[0]), 3, 0.7) && near(grain(l[1]), 0.3, 9), "\(l.map(grain))"); x.check("the same after opening", PaintLab.apart(mine, x.shot(area, 1, e, p)) <= 1) }
   try effectBlends(x)
+  try effectNumbers(x)
   return x.done("more of effects")
 }
 
@@ -139,4 +140,57 @@ private func effectBlends(_ x: PaintLab) throws {
   // Saved and opened
   let area = CGRect(x: 0, y: y0, width: 3360, height: 200), mine = x.shot(area, 0.5), all = x.page.children.map { f in f.children.map(modes) }
   try x.again { e, p in x.check("blend modes are kept", p.children.map { f in f.children.map(modes) } == all && all.joined().joined().contains(3)); x.check("blended effects look the same after opening", PaintLab.apart(mine, x.shot(area, 0.5, e, p)) <= 1) }
+}
+
+/// Numbers of effects that follow variables: their value, the modes, by hand again, larger, saved, and in a style.
+private func effectNumbers(_ x: PaintLab) throws {
+  let s = x.s, m = s.modes; func did<T>(_ r: (Step, T)) -> T { r.1 }
+  let set = did(try m.addSet("Kit", modes: ["Light", "Dark"])), way = m.modes(of: set), v = did(try m.add([.init("small", .number, [.number(6), .number(18)]), .init("large", .number, [.number(24), .number(3)]), .init("under", .number, [.number(-5), .number(500)]), .init("red", .color, [.color([1, 0, 0, 1])])], to: set)), small = v[0], large = v[1], under = v[2]
+  let home = try x.box(CGRect(x: 0, y: 2000, width: 600, height: 300), [1, 1, 1], type: "FRAME")
+  func look(_ n: Node) -> String { (n.p.effects ?? []).map { e in "\(e.type) \(e.offset) \(e.radius) \(e.spread) " + (e.extra.map { "\($0.startRadius) \($0.depth) \($0.angle) \($0.grain) \($0.density)" } ?? "") + " \((e.vars ?? []).map(\.0).sorted())" }.joined(separator: ";") }
+  func value(_ q: EffectNumber, _ e: Effect) -> CGFloat { switch q { case .blur: e.radius; case .spread: e.spread; case .x: e.offset.x; case .y: e.offset.y; case .start: e.extra?.startRadius ?? -1; case .depth: e.extra?.depth ?? -1; case .angle: e.extra?.angle ?? -999; case .wide: e.extra?.grain.x ?? -1; case .high: e.extra?.grain.y ?? -1; default: -1 } }
+  func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.01 }
+  // Each kind with the numbers it has, and what typing a number by hand writes.
+  let kinds: [(name: String, type: Int, first: [Edit], numbers: [(EffectNumber, (CGFloat) -> EffectChange)])] = [
+    ("drop shadow", 1, [], [(.x, { .offset(0, x: $0, y: nil) }), (.y, { .offset(0, x: nil, y: $0) }), (.blur, { .radius(0, $0) }), (.spread, { .spread(0, $0) })]), ("inner shadow", 0, [], [(.x, { .offset(0, x: $0, y: nil) }), (.y, { .offset(0, x: nil, y: $0) }), (.blur, { .radius(0, $0) }), (.spread, { .spread(0, $0) })]),
+    ("layer blur", 2, [.effect(.set(0, .progressive(true)))], [(.start, { .set(0, .start($0)) }), (.blur, { .radius(0, $0) })]), ("background blur", 3, [], [(.blur, { .radius(0, $0) })]),
+    ("texture", 6, [], [(.wide, { .set(0, .grain(x: $0, y: nil)) }), (.high, { .set(0, .grain(x: nil, y: $0)) }), (.blur, { .radius(0, $0) })]), ("noise", 7, [], [(.wide, { .set(0, .grain(x: $0, y: nil)) }), (.high, { .set(0, .grain(x: nil, y: $0)) })]),
+    ("glass", 8, [], [(.depth, { .set(0, .depth($0)) }), (.angle, { .set(0, .angle($0)) }), (.blur, { .radius(0, $0) })])]
+  var made: [Node] = []
+  for (k, kind) in kinds.enumerated() {
+    let n = try x.box(CGRect(x: 20 + CGFloat(k) * 80, y: 40, width: 60, height: 60), [0.2, 0.4, 0.9], [.effect(.add(kind.type))] + kind.first, in: home); made.append(n); func now(_ q: EffectNumber) -> CGFloat { n.p.effects.map { value(q, $0[0]) } ?? -1 }; func link(_ q: EffectNumber) -> GUID? { n.p.effects?[0].link(q) }
+    for (i, (q, _)) in kind.numbers.enumerated() { let g = i % 2 == 0 ? small : large, others = kind.numbers.map(\.0).filter { $0 != q }.map(now)
+      try x.whole("\(kind.name): a variable for \(q)", n, look) { try s.change([(n, [.effect(.bind(0, q, g))])]) }; x.check("\(kind.name): \(q) has its value", near(now(q), i % 2 == 0 ? 6 : 24) && link(q) == g, "\(now(q))"); x.check("\(kind.name): \(q) alone", kind.numbers.map(\.0).filter { $0 != q }.map(now) == others) }
+    x.check("\(kind.name): all at once", kind.numbers.allSatisfy { link($0.0) != nil }, look(n))
+    // Another mode, and another value in this one.
+    _ = try m.choose(way[1].id, for: set, on: [home]); Relook.all(s, x.page); x.check("\(kind.name): in the other mode", kind.numbers.enumerated().allSatisfy { near(now($1.0), $0 % 2 == 0 ? 18 : 3) }, look(n)); _ = try m.choose(way[0].id, for: set, on: [home]); Relook.all(s, x.page); x.check("\(kind.name): and back", kind.numbers.enumerated().allSatisfy { near(now($1.0), $0 % 2 == 0 ? 6 : 24) }, look(n))
+    let st = try m.assign(.number(9), to: small, mode: way[0].id); Relook.all(s, x.page); x.check("\(kind.name): the variable has another value", near(now(kind.numbers[0].0), 9), look(n)); _ = s.revert(st, x.g.archive); Relook.all(s, x.page); x.check("\(kind.name): undone", near(now(kind.numbers[0].0), 6), look(n))
+    // By hand: only that number lets go.
+    for (i, (q, edit)) in kind.numbers.enumerated() { try x.whole("\(kind.name): \(q) by hand", n, look) { try s.change([(n, [.effect(edit(11 + CGFloat(i)))])]) }; x.check("\(kind.name): \(q) lets go, the rest doesn't", link(q) == nil && near(now(q), 11 + CGFloat(i)) && kind.numbers.dropFirst(i + 1).allSatisfy { link($0.0) != nil }, look(n)) }
+    let q = kind.numbers[0].0; try x.set(n, .effect(.bind(0, q, large))); let v = now(q); try x.whole("\(kind.name): detached", n, look) { try s.change([(n, [.effect(.bind(0, q, nil))])]) }; x.check("\(kind.name): keeps the value", now(q) == v && link(q) == nil); try x.set(n, .effect(.bind(0, q, small))) }
+  let (drop, blur, noise, glass) = (made[0], made[2], made[5], made[6])
+
+  // Limits and refusals
+  try x.set(drop, .effect(.bind(0, .blur, under))); x.check("no blur below nothing", drop.p.effects![0].radius == 0); try x.set(drop, .effect(.bind(0, .y, under))); x.check("a shadow can go up", drop.p.effects![0].offset.y == -5)
+  x.refused("a color for a number") { try x.set(drop, .effect(.bind(0, .blur, v[3]))) }; x.refused("a number for an effect that isn't there") { try x.set(drop, .effect(.bind(7, .blur, small))) }; x.refused("parts of a whole, until their scale is known") { try x.set(glass, .effect(.bind(0, .bend, small))) }; x.refused("the depth of a shadow") { try x.set(drop, .effect(.bind(0, .depth, small))) }
+  try x.set(drop, .effect(.bind(0, .blur, small)), .effect(.bind(0, .x, large))); try x.set(drop, .effect(.color(0, [1, 0, 0, 1])), .effect(.visible(0, true)), .effect(.blend(0, 3))); x.check("other changes keep the links", drop.p.effects![0].link(.blur) == small && drop.p.effects![0].link(.x) == large)
+  try x.set(drop, .effect(.kind(0, 0))); x.check("an inner shadow keeps them", drop.p.effects![0].link(.blur) == small); let gone = try s.change([(drop, [.effect(.kind(0, 8))])]); x.check("glass starts without", (drop.p.effects![0].vars ?? []).isEmpty, look(drop)); _ = s.revert(gone, x.g.archive); x.check("and undo brings them back", drop.p.effects![0].link(.blur) == small)
+  try x.set(blur, .effect(.bind(0, .start, large))); try x.set(blur, .effect(.set(0, .progressive(false)))); x.check("an even blur has no start", blur.p.effects![0].link(.start) == nil, look(blur))
+  x.check("offered as an effect", Bound.use([EffectNumber.blur.code]) == "EFFECT_FLOAT"); _ = try m.offer([large], in: ["GAP"]); x.check("not the ones for gaps", Modes.fitting(m.choices([.number], at: drop), for: "EFFECT_FLOAT").map(\.about.name) == ["small", "under"], "\(Modes.fitting(m.choices([.number], at: drop), for: "EFFECT_FLOAT").map(\.about.name))"); _ = try m.offer([large], in: [Modes.everywhere])
+
+  // Larger: a length of its own again. An angle doesn't grow, so it goes on following.
+  try x.set(glass, .effect(.bind(0, .depth, small)), .effect(.bind(0, .angle, large))); try x.set(noise, .effect(.bind(0, .wide, small))); let was = [look(glass), look(noise)], grown = try s.scale([glass, noise], by: 2, about: .zero), big = grown.1.first { $0.index == glass.index }!, coarse = grown.1.first { $0.index == noise.index }!; x.check("twice as large", near(big.p.effects![0].extra!.depth, 12) && near(coarse.p.effects![0].extra!.grain.x, 12), look(big) + look(coarse)); x.check("lengths let go, the angle doesn't", big.p.effects![0].link(.depth) == nil && big.p.effects![0].link(.angle) == large && coarse.p.effects![0].link(.wide) == nil, look(big)); _ = s.revert(grown.0, x.g.archive); x.check("undone", [look(glass), look(noise)] == was)
+
+  // Copies of a component follow too, and can follow something else.
+  let (_, main) = try s.makeComponent([drop]), (_, copy) = try s.placeCopy(of: main.index, in: x.page, at: CGPoint(x: 800, y: 2100)); let from = main.p.effects?.isEmpty == false ? main : main.children[0], to = copy.p.effects?.isEmpty == false ? copy : copy.children[0]
+  x.check("a copy follows as its component", to.p.effects?[0].link(.blur) == small, look(to)); try x.whole("a copy with another variable", to, look) { try s.change([(to, [.effect(.bind(0, .blur, large))])]) }; x.check("only the copy", near(to.p.effects![0].radius, 24) && near(from.p.effects![0].radius, 6) && from.p.effects![0].link(.blur) == small, look(to) + look(from))
+
+  // A style
+  let (_, style) = try s.newStyle("Soft", from: from, .effect); func kept() -> SharedStyle { s.sharedStyles(.effect).first { $0.id == style.id }! }; x.check("a style takes the links over", kept().effects.first?.link(.blur) == small); _ = try s.change(kept(), .effect(.bind(0, .blur, large))); x.check("a style with another variable", kept().effects[0].link(.blur) == large && near(kept().effects[0].radius, 24)); _ = try s.change(kept(), .effect(.radius(0, 5))); x.check("and by hand", kept().effects[0].link(.blur) == nil && kept().effects[0].radius == 5)
+  _ = try s.change(kept(), .effect(.blend(0, 7))); x.check("a style with a blend mode", kept().effects[0].blend == 7)
+
+  // Saved and opened, also in the other mode.
+  func all(_ n: Node) -> [String] { [look(n)] + n.children.flatMap(all) }; let here = all(x.page)
+  try x.again { e, p in x.check("links are kept", all(p) == here, "\(Swift.zip(all(p), here).filter { $0 != $1 }.prefix(2))"); let h = p.children.first { $0.pageFrame.minY == 2000 && $0.p.type == "FRAME" }!, k = h.children[6]
+    let sets = e.scene.modes.groups(items: false); _ = try e.scene.modes.choose(sets[0].modes[1].id, for: sets[0].id, on: [h]); Relook.all(e.scene, p); x.check("and followed", near(h.children.last!.p.effects![0].extra?.depth ?? 0, 18) || near(k.p.effects![0].extra?.depth ?? 0, 18), look(k)) }
 }

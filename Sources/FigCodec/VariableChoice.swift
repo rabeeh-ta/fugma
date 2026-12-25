@@ -6,7 +6,7 @@ extension Bound {
   public static func use(_ codes: [Int]) -> String? {
     switch codes.first ?? 0 {
     case 1, 14...17: "CORNER_RADIUS"; case 12, 13, 24...27: "WIDTH_HEIGHT"; case 5...9, 23, 41, 42: "GAP"; case 4, 18...21: "STROKE_FLOAT"; case 31: "OPACITY"
-    case 32: "FONT_SIZE"; case 36: "LINE_HEIGHT"; case 34: "LETTER_SPACING"; case 2: "PARAGRAPH_SPACING"; case 3: "PARAGRAPH_INDENT"; case 11: "TEXT_CONTENT"; case 28: "FONT_FAMILY"; case 29: "FONT_STYLE"
+    case 32: "FONT_SIZE"; case 36: "LINE_HEIGHT"; case 34: "LETTER_SPACING"; case 2: "PARAGRAPH_SPACING"; case 3: "PARAGRAPH_INDENT"; case 11: "TEXT_CONTENT"; case 28: "FONT_FAMILY"; case 29: "FONT_STYLE"; case 1000...: "EFFECT_FLOAT"
     default: nil } }
 }
 extension Modes {

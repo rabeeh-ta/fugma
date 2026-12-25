@@ -518,8 +518,8 @@ public final class Scene {
       case .radius: e.radius = try r.float(); case .visible: e.visible = try r.bool()
       case .blendMode: e.blend = max(try r.varuint(), 1)
       case .colorVar: if let g = try self.alias(&r).alias { e.vars = (e.vars ?? []) + [(10, g)] }
-      case .radiusVar, .spreadVar, .xVar, .yVar: if self.modes.numbers, let g = try self.alias(&r).alias { e.vars = (e.vars ?? []) + [(n == .radiusVar ? 9 : n == .spreadVar ? 11 : n == .xVar ? 12 : 13, g)] }
       case .spread: e.spread = try r.float(); case .showShadowBehindNode: e.behind = try r.bool()
+      case _ where EffectNumber.of(n) != nil: if let q = EffectNumber.of(n), let g = try self.alias(&r).alias { e.vars = (e.vars ?? []) + [(q.rawValue, g)] }
       default: try self.extra(n, &r, &e) } }
     return e
   }

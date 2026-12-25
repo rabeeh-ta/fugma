@@ -32,22 +32,22 @@ extension Scene {
     func part(_ v: CGFloat) -> Data { encoded(min(max(v, 0), 1)) }
     switch s {
     case .grain(let x, let y): func side(_ v: CGFloat) -> CGFloat { min(max(v, 0.1), 100) }; let was = e.extra?.grain ?? CGPoint(x: 1, y: 1)
-      return ["noiseSize": encoded(x.map(side) ?? was.x, y.map(side) ?? was.y)]
-    case .density(let v): return ["density": part(v)]
-    case .strength(let v): return ["opacity": part(v)]
+      var ch: [String: Data?] = ["noiseSize": encoded(x.map(side) ?? was.x, y.map(side) ?? was.y)]; if x != nil { ch["noiseSizeXVar"] = .some(nil) }; if y != nil { ch["noiseSizeYVar"] = .some(nil) }; return ch
+    case .density(let v): return ["density": part(v), "densityVar": nil]
+    case .strength(let v): return ["opacity": part(v), "effectOpacityVar": nil]
     case .noise(let v): return ["noiseType": encoded(v), "secondaryColor": v == 2 ? color(e.extra?.second ?? [1, 1, 1, 0.25]) : nil].filter { v == 2 || $0.key != "secondaryColor" }
     case .second(let c): return ["secondaryColor": color(c.count > 3 ? c : c + [e.extra?.second.last ?? 1]), "secondaryAuthoredColor": nil, "secondaryColorVar": nil]
     case .clip(let on): return ["clipToShape": Data([on ? 1 : 0])]
     case .again: return ["seed": seeded()]
-    case .progressive(let on): guard on else { return ["blurOpType": encoded(0)] }; let x = e.extra?.progressive == true ? e.extra : nil
+    case .progressive(let on): guard on else { return ["blurOpType": encoded(0), "startRadiusVar": nil] }; let x = e.extra?.progressive == true ? e.extra : nil
       return ["blurOpType": encoded(1), "startOffset": encoded(x?.from.x ?? 0.5, x?.from.y ?? 0), "endOffset": encoded(x?.to.x ?? 0.5, x?.to.y ?? 1), "startRadius": encoded(x?.startRadius ?? 0)]
     case .line(let a, let b): return ["startOffset": encoded(a.x, a.y), "endOffset": encoded(b.x, b.y)]
     case .from(let p): return ["startOffset": encoded(p.x, p.y)]
     case .to(let p): return ["endOffset": encoded(p.x, p.y)]
     case .start(let v): return ["startRadius": encoded(max(v, 0)), "startRadiusVar": nil]
-    case .depth(let v): return ["refractionRadius": encoded(max(v, 0))]
-    case .bend(let v): return ["refractionIntensity": part(v)]
-    case .parting(let v): return ["chromaticAberration": part(v)]
-    case .angle(let v): return ["specularAngle": encoded(min(max(v, -180), 180))]
-    case .light(let v): return ["specularIntensity": part(v)] } }
+    case .depth(let v): return ["refractionRadius": encoded(max(v, 0)), "refractionRadiusVar": nil]
+    case .bend(let v): return ["refractionIntensity": part(v), "refractionIntensityVar": nil]
+    case .parting(let v): return ["chromaticAberration": part(v), "chromaticAberrationVar": nil]
+    case .angle(let v): return ["specularAngle": encoded(min(max(v, -180), 180)), "specularAngleVar": nil]
+    case .light(let v): return ["specularIntensity": part(v), "specularIntensityVar": nil] } }
 }

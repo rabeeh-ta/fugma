@@ -241,7 +241,7 @@ public final class Modes {
     if var e = p.effects { var hit = false
       for i in e.indices { for (f, g) in e[i].vars ?? [] {
         if f == 10 { if let t = drift(g, w) { var one: CGFloat = 1; e[i].color = Self.mix(e[i].color, t.was, t.now, &one); hit = true } }
-        else if numbers, case .number(let v)? = fresh(g, w) { let v = CGFloat(v) * k; hit = true; switch f { case 9: e[i].radius = v; case 11: e[i].spread = v; case 12: e[i].offset.x = v; case 13: e[i].offset.y = v; default: break } } } }
+        else if numbers, let q = EffectNumber(rawValue: f), q.canFollow, case .number(let v)? = fresh(g, w) { hit = true; q.put(q.kept(CGFloat(v)) * (q.grows ? k : 1), in: &e[i]) } } }
       if hit { p.effects = e } }
     if numbers { fit(&p, w, k) } }
   private func fresh(_ g: GUID, _ w: Way) -> Value? { let r: (value: Value, hot: Bool)?; if let s = w.seen[g] { r = s } else { r = resolve(g, w.picks); w.seen[g] = .some(r) }; return r.flatMap { $0.hot ? $0.value : nil } }
