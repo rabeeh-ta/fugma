@@ -81,7 +81,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Play from here | Select the frame, then Play, or press the label of the flow |
 | List of links on this screen | Actions › Interactions on This Screen… |
 
-**Still different from Figma:** gray text is a little darker, so it stays legible. No video fills, no device or background for prototypes, no "animate matching layers", no lasso, paint bucket or shape builder, no plugins or comments. The Styles section shows only when the file has styles, because a new style is made from a layer. The windows to open and save files are the Mac's own.
+**Still different from Figma:** gray text is a little darker, so it stays legible. No video fills, no device or background for prototypes, no "animate matching layers", no shape builder, no plugins or comments. The Styles section shows only when the file has styles, because a new style is made from a layer. The windows to open and save files are the Mac's own.
 
 **New on this branch, as Figma has it.** All 🧪: tests and the driver, not tried by hand. The rules come from Figma's help pages; where those say nothing, the guess is in the list to compare at the end.
 
@@ -149,8 +149,10 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Spell check | Red lines while typing, up to 5 suggestions with a right-click, ⇥ takes the first. Language in Text > Spell check. The dictionary is the Mac's own |
 | Emoji | `:hea` opens a list at the caret, `:heart:` goes in at once. Names from gemoji (MIT) |
 | Editing points | Lasso (Q), Bend (hold ⌘), distances between points with ⌥, straight pencil lines with ⇧, another vector with a ⌘-click. Dragging the middle of a line no longer crashes |
+| Several vectors at once | ↩ with several vectors selected opens all of them. ⇧-click adds or takes away a shape, ⌘-click goes to one. Points of different shapes are moved, resized, cut and deleted together, as one step |
+| Paint and Eraser | While editing points: Paint (⇧B) gives a region of a shape its own fill by click or drag, with stripes that show what will happen; Eraser (⇧E) with a weight and a round or square brush. Not yet: styles, variables, patterns and pictures as a fill of a region |
 | Several points | A box to resize, turn and move them, Space moves them on the way, and `Mixed+10` in X and Y. Cut (X): a click breaks a line, a drag cuts the shape in two. Shapes of about 4,000 points are still slow on the first drag |
-| Simplify, Offset, Split vector | In the Vector menu and Actions, with a small bar and a preview on the canvas. One layer at a time so far. The entry in the toolbar's More menu is missing |
+| Simplify, Offset, Split vector | In the Vector menu and Actions, with a small bar and a preview on the canvas. Works for several layers at once. The entry in the toolbar's More menu is missing |
 | Pen and pencil | The stroke is chosen before drawing and remembered. ⌘-click with the pencil takes the look of another line. Own brushes from closed shapes (stretch and scatter); they can't be renamed or deleted in the list yet |
 | Interactions | Actions are moved with a grip or ⌥↑ and ⌥↓, and folded. Several keys pressed together. Remove all interactions of a page. Change to reaches the component around a copy. An overlay takes over the modes of the frame that opens it |
 | Playing | Flows with their descriptions beside the prototype. Options hide the bar (⌘\), the hints and the shortcuts |

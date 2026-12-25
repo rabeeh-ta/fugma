@@ -131,7 +131,7 @@ final class CheckWindow: NSView {
   required init?(coder: NSCoder) { nil }
   deinit { watch?.invalidate(); if let k = keys { NSEvent.removeMonitor(k) } }
   private func arrange() {
-    let w = Self.wide, h = Self.tall; title.frame = NSRect(x: 16, y: 12, width: title.intrinsicContentSize.width, height: 16); total.frame = NSRect(x: title.frame.maxX + 8, y: 12, width: 200, height: 15)
+    let w = Self.wide, h = Self.tall; let wide = ceil((title.stringValue as NSString).size(withAttributes: [.font: UI.font(12, .semibold)]).width) + 6; title.frame = NSRect(x: 14, y: 12, width: wide, height: 16); total.frame = NSRect(x: title.frame.maxX + 8, y: 12, width: 200, height: 15)
     for (i, b) in [shut!, tune!, again!].enumerated() { b.frame = NSRect(x: w - 33 - CGFloat(i) * 26, y: 9, width: 22, height: 22) }
     tabs.frame = NSRect(x: 12, y: 48, width: min(tabs.intrinsicContentSize.width, w - 24), height: UI.height); var y: CGFloat = 81
     contrast.isHidden = tab != .colors; if tab == .colors { contrast.frame = NSRect(x: 16, y: 88, width: contrast.intrinsicContentSize.width, height: UI.height); y = 120 }

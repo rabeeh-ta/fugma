@@ -21,7 +21,7 @@ final class LayoutBench {
   /// Everything that counts about a layer and what is in it, in words.
   func look(_ n: Node, _ deep: Int = 0) -> String {
     func f(_ v: CGFloat) -> String { String(format: "%.2f", v) }; let t = n.p.transform ?? .identity, z = n.p.size ?? .zero, c = n.p.flow
-    var o = String(repeating: " ", count: deep) + "\(n.p.type ?? "") \(n.p.name ?? "") \(f(t.tx)),\(f(t.ty)) \(f(z.width))x\(f(z.height)) \(n.sizing(0))/\(n.sizing(1)) stack \(n.p.stack ?? 0) gap \(n.p.gap ?? 0) pads \(n.pads) main \(c?.alignMain ?? 0) cross \(c?.alignCross ?? 0) wrap \(c?.wrap ?? false) between \(n.rowGap) spread \(c?.spread ?? 0) lines \(c?.borders ?? false) new \(c?.version ?? 0)\(n.p.absolute == true ? " free" : "")\(n.p.visible == false ? " hidden" : "") spans \(n.spans)"
+    var o = String(repeating: " ", count: deep) + "\(n.p.type ?? "")\(n.isGroup ? " group" : "") \(n.p.name ?? "") \(f(t.tx)),\(f(t.ty)) \(f(z.width))x\(f(z.height)) \(n.sizing(0))/\(n.sizing(1)) stack \(n.p.stack ?? 0) gap \(n.p.gap ?? 0) pads \(n.pads) main \(c?.alignMain ?? 0) cross \(c?.alignCross ?? 0) wrap \(c?.wrap ?? false) between \(n.rowGap) spread \(c?.spread ?? 0) lines \(c?.borders ?? false) new \(c?.version ?? 0)\(n.p.absolute == true ? " free" : "")\(n.p.visible == false ? " hidden" : "") spans \(n.spans)"
     if n.isGrid { o += " columns \(n.gridColumns.map { "\($0.kind)\(f($0.value))" }) rows \(n.gridRows.map { "\($0.kind)\(f($0.value))" }) auto \(n.gridAutoRows) flowing \(n.gridFlows)" }
     if n.parent?.isGrid == true, let q = Lattice.cells(n.parent!).first(where: { $0.node === n })?.cell { o += " cell \(q.row),\(q.column)" }
     return o + "\n" + n.children.map { look($0, deep + 1) }.joined() }

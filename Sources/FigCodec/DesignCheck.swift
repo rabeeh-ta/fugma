@@ -53,15 +53,15 @@ extension Scene {
     for (i, (n, way)) in all.enumerated() {
       if i % 32 == 0, !pause() { return nil }; let p = n.p; guard let type = p.type, type != "CANVAS" else { continue }
       // What a component decides is looked at in the component.
-      let own = !n.insideInstance, copy = type == "INSTANCE", styles = styleUses(n), binds = bindings(n), text = own && type == "TEXT" ? try? textModel(n) : nil, shows = text.map { m in m.ids.isEmpty || Set(m.ids).contains { m.style($0).color == nil } } ?? true; for g in binds.values { used[g, default: 0] += 1 }
+      let own = !n.insideInstance, copy = type == "INSTANCE", worn = Set(styleUses(n).compactMap { k, u -> StyleSlot? in if case .none = u { return nil }; return k }), binds = bindings(n), text = own && type == "TEXT" ? try? textModel(n) : nil, shows = text.map { m in m.ids.isEmpty || Set(m.ids).contains { m.style($0).color == nil } } ?? true; for g in binds.values { used[g, default: 0] += 1 }
       for (list, paints, slot, section) in [(PaintList.fills, p.fills ?? [], StyleSlot.fill, type == "TEXT" ? "Text" : ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains(type) ? "Frame fill" : "Shape fill"), (.strokes, p.strokes ?? [], .stroke, "Stroke")] {
         let use = list == .strokes ? "STROKE" : Modes.fill(of: n); for q in paints { if let g = q.colorVar { used[g, default: 0] += 1 } }
-        guard styles[slot] == nil, own, list == .strokes || shows else { continue }; if copy, !says(n, list) { continue }
+        guard !worn.contains(slot), own, list == .strokes || shows else { continue }; if copy, !says(n, list) { continue }
         for (k, q) in paints.enumerated() where q.type == 0 && q.visible && q.colorVar == nil && q.opacity > 0 {
           let c = Array(q.color.prefix(3)) + [q.opacity * (q.color.count > 3 ? q.color[3] : 1)]; put(Key(way: way, tab: 0, section: section, now: Self.word(c), use: use), .init(node: n, place: .paint(list, k))) { $0.color = c } } }
       if own, shows, let least, let backdrop, type == "TEXT", let q = p.fills?.last(where: { $0.visible && $0.opacity > 0 }), q.type == 0, let k = p.fills?.lastIndex(where: { $0.visible && $0.opacity > 0 }), let ground = backdrop(n) {
         let c = Array(q.color.prefix(3)), see = q.opacity * (q.color.count > 3 ? q.color[3] : 1), fade = p.opacity ?? 1, r = ContrastField.ratio(c, see * fade, on: ground), need = least(n)
-        if Contrast(r, large: false).shown < need { let c4 = c + [see]; put(Key(way: way, tab: 0, section: "Contrast", now: Self.word(c4), use: "TEXT_FILL \(Self.word(ground + [1])) \(need) \(Self.word(fade))\(styles[.fill] == nil ? "" : " style")"), .init(node: n, place: .paint(.fills, k))) { $0.color = c4; $0.contrast = (r, need); $0.ground = ground; $0.fade = fade; $0.styled = styles[.fill] != nil } } }
+        if Contrast(r, large: false).shown < need { let c4 = c + [see]; put(Key(way: way, tab: 0, section: "Contrast", now: Self.word(c4), use: "TEXT_FILL \(Self.word(ground + [1])) \(need) \(Self.word(fade))\(worn.contains(.fill) ? " style" : "")"), .init(node: n, place: .paint(.fills, k))) { $0.color = c4; $0.contrast = (r, need); $0.ground = ground; $0.fade = fade; $0.styled = worn.contains(.fill) } } }
       guard own else { continue }
       if ["INSTANCE", "FRAME", "SYMBOL"].contains(type), lost(n) { put(Key(way: way, tab: 3, section: type == "INSTANCE" ? "Component isn’t in this file" : "Detached from its component", now: p.name ?? "", use: ""), .init(node: n, place: .layer)) { _ in } }
       func number(_ v: CGFloat?, _ codes: [Int], _ section: String) { guard let v, v > 0.0005, !codes.contains(where: { binds[$0] != nil }) else { return }
@@ -73,8 +73,8 @@ extension Scene {
       if let m = text, !m.chars.isEmpty, !m.hasLists, !m.trims {
         for id in Set(m.ids).sorted() {
           guard let a = m.ids.firstIndex(of: id), let b = m.ids.lastIndex(of: id) else { continue }
-          if id == 0 { if styles[.text] != nil || binds.keys.contains(where: Self.lettered.contains) { continue } }
-          else if let raw = m.raw[id], let f = try? fields("NodeChange", raw) { if f["parameterConsumptionMap"] != nil || f["variableConsumptionMap"] != nil { continue }; if let k = f["styleIdForText"] { if case .one = use(k) { continue } } else if styles[.text] != nil, !f.keys.contains(where: Self.textFields.contains) { continue } }
+          if id == 0 { if worn.contains(.text) || binds.keys.contains(where: Self.lettered.contains) { continue } }
+          else if let raw = m.raw[id], let f = try? fields("NodeChange", raw) { if f["parameterConsumptionMap"] != nil || f["variableConsumptionMap"] != nil { continue }; if let k = f["styleIdForText"] { if case .one = use(k) { continue } } else if worn.contains(.text), !f.keys.contains(where: Self.textFields.contains) { continue } }
           // The same look in several places of one text counts once for each stretch.
           var from = a; while from <= b { guard m.ids[from] == id else { from += 1; continue }; var to = from; while to < m.ids.count, m.ids[to] == id { to += 1 }
             let t = m.style(id); put(Key(way: way, tab: 2, section: "Text", now: Self.words(t), use: "\(Self.word(t.spacing.value)) \(t.spacing.units) \(t.textCase)"), .init(node: n, place: .letters(from == 0 && to == m.ids.count ? nil : from..<to))) { $0.letters = t }; from = to } } } }
