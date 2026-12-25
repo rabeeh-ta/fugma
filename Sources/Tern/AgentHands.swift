@@ -28,7 +28,7 @@ extension AgentEdits {
     case "create_from_svg":
       let d = try said { try SVGDrawing(a["svg"] as? String ?? "") }
       let home = editor.canvas.page.map { s.id($0) } ?? "", (parent, page) = try live(g, a["parent"] as? String ?? home, made); if let why = s.unfit(for: parent) { throw AgentRefusal(why + ".") }
-      let n = try said { try s.adding(to: parent) { let n = try said { try s.place(d, at: .zero, in: parent).1 }; if !s.seated(n) { try s.edit(n, .move(CGPoint(x: num("x") ?? 0, y: num("y") ?? 0))) }; return n } }
+      let n = try said { try s.adding(to: parent) { let n = try said { try s.place(d, at: .zero, in: parent, g.archive).1 }; if !s.seated(n) { try s.edit(n, .move(CGPoint(x: num("x") ?? 0, y: num("y") ?? 0))) }; return n } }
       mark(parent.arranges ? parent : nil, page, &dirty); steps.append(Touch(node: n, page: page, list: true, along: parent.arranges ? [parent] + parent.children : []))
       if let t = a["name"] as? String { try s.edit(n, .rename(t.replacingOccurrences(of: "\0", with: ""))) }; mark(n, page, &dirty)
       var o = Outcome(node: n, page: page, steps: []); if !d.skipped.isEmpty { o.notes.append("Left out: \(d.skipped.sorted().joined(separator: ", ")).") }; return o
