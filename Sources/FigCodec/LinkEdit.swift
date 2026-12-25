@@ -117,7 +117,9 @@ extension Scene {
     case .back, .close: break
     case .state: guard let t = a.target, statesNear(n).contains(t) else { throw Refusal(message: "Choose one of the states of this component") }
     case .scroll: guard let t = a.target, t != n.index else { throw Refusal(message: "Choose a layer to scroll to") }
-    case .go, .over, .swap: guard let t = a.target, !isGone(t), ["FRAME", "SYMBOL", "INSTANCE"].contains(kind(t)) else { throw Refusal(message: "Choose a screen to go to") }
+    case .go, .over, .swap:
+      if let t = a.target, !isGone(t), kind(t) == "SECTION" { guard case .go = a.kind else { throw Refusal(message: "Only Navigate to can lead to a section") }; guard !isIn(t, n) else { throw Refusal(message: "A section can't lead to itself") }; return }
+      guard let t = a.target, !isGone(t), ["FRAME", "SYMBOL", "INSTANCE"].contains(kind(t)) else { throw Refusal(message: "Choose a screen to go to") }
       if t == screen(of: n.index), !n.insideInstance || n.outer.map({ screen(of: $0.index) }) == t { throw Refusal(message: "A screen can't lead to itself") } } }
   private func event(_ old: Data?, _ e: Link.Event, _ wait: Double, _ keys: [Int], fresh: Bool = false) throws -> Data {
     // The same keys stay as they are, with the device they are for.

@@ -62,9 +62,12 @@ extension LinkMode {
     let screens = numbers.isSubset(of: [0, 5, 6]), aims = Set(all.map { $0?.target }); var over: Node?
     if screens || alike { switch a.kind {
     case .go, .over, .swap, .state:
-      let isState: Bool = { if case .state = a.kind { return true }; return false }(), l = isState ? states : near, d = Dropdown(help: isState ? "The variant to change to" : "The frame to go to"); let known = a.target.flatMap { l.firstIndex(of: $0) }
+      // Navigate to can lead to a whole section too, one that none of the layers is in.
+      let rooms = !alike || Self.number(a.kind) != 0 ? [] : l.dropFirst().reduce(sections(for: n)) { o, x in let m = sections(for: x.node); return o.filter { s in m.contains { $0 === s } } }.map(\.index)
+      let isState: Bool = { if case .state = a.kind { return true }; return false }(), l = isState ? states : near + rooms, d = Dropdown(help: isState ? "The variant to change to" : "The frame to go to"); let known = a.target.flatMap { l.firstIndex(of: $0) }
       var names = l.map { isState ? Self.short(g.scene.title($0)) : g.scene.title($0) }; let extra = known == nil ? [nowhere ? "Choose a frame" : a.target.map { g.scene.title($0) } ?? "None"] : []; names = extra + names; d.items = names; d.index = known ?? 0; d.isMixed = aims.count > 1
       d.pick = { v in let i = v - extra.count; if l.indices.contains(i) { put { $0.target = l[i] } } }
+      if !isState, !rooms.isEmpty { func entry(_ i: Int) -> MenuEntry { MenuEntry(g.scene.title(i), checked: aims == [i]) { if aims != [i] { put { $0.target = i } } } }; d.custom = { near.map(entry) + [.header("Sections")] + rooms.map(entry) } }
       // Several components around it have states: each under its own name, the nearest first.
       if isState, sets.count > 1 { d.custom = { sets.flatMap { s in [MenuEntry.header(g.scene.title(s.set))] + s.states.filter(l.contains).map { v in MenuEntry(Self.short(g.scene.title(v)), checked: aims == [v]) { if aims != [v] { put { $0.target = v } } } } } } }
       // Two of them often have a state with the same name.

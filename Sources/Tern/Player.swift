@@ -103,7 +103,7 @@ final class Player: NSView {
 
   /// The new screen is on show: look for what can be used on it, a little at a time, and get ready for where it leads.
   private func arrived(_ s: Screen) {
-    s.start = Date(); name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; back.isEnabled = !past.isEmpty; back.isOn = !past.isEmpty
+    seen.removeAll { $0 == s.stage.index }; seen.append(s.stage.index); s.start = Date(); name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; back.isEnabled = !past.isEmpty; back.isOn = !past.isEmpty
     waits.forEach { $0.invalidate() }; waits = []; if s.looked { for q in s.spots { arm(q.node, q.links, s) } } else { look(s) }
     // Coming back to a screen, nothing is lit up by a pointer that has long gone.
     let old = s.held; s.held = []; for h in old.reversed() { if let n = layer(h.mark), s.stage.state(n) == h.to { show(n, h.back) } }
@@ -130,10 +130,14 @@ final class Player: NSView {
   /// Draws the screens that most links lead to, once this one is done.
   private func foresee(_ s: Screen) {
     guard s === now, s.canvas.idle else { if s === now { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.foresee(s) } }; return }
-    var n: [Int: Int] = [:]; for q in s.spots { for l in q.links where l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { n[engine.sync { engine.scene.screen(of: t) }, default: 0] += 1 } } } }
+    var n: [Int: Int] = [:]; for q in s.spots { for l in q.links where l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { if let i = landing(t) { n[i, default: 0] += 1 } } } } }
     for (i, _) in n.sorted(by: { ($0.value, $1.key) > ($1.value, $0.key) }).prefix(2) where !ready.contains(where: { $0.stage.index == i }) { _ = screen(i) } }
 
   // MARK: Going somewhere
+  /// The screens that were shown since the start, for links to a section.
+  private var seen: [Int] = []
+  /// The screen that a link to this opens.
+  private func landing(_ t: Int) -> Int? { engine.sync { engine.scene.opens(t, seen: seen) } }
   private func go(_ i: Int, _ a: Link.Action? = nil, remember: Bool = true, asLeft: Bool = false) {
     guard let to = screen(i, asLeft: asLeft) else { return }; let from = now!, t = Date(); guard to !== from else { return }
     // Cleared here and not on arrival: the pointer may light something up on the new screen before that is shown.
@@ -160,7 +164,7 @@ final class Player: NSView {
     CATransaction.commit() }
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false, asLeft: true) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
-  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
+  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
   func toggleSize() { actual.toggle(); refit() }
   func close() { (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
@@ -188,10 +192,10 @@ final class Player: NSView {
       case .state: guard now === home, let to = a.target, let c = engine.sync({ self.holder(n, to) }), now.stage.state(c) != to else { continue }
         let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; story += "state \(l.event)\n"
         if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) }
-      case .go: guard let t = a.target else { continue }; go(engine.sync { engine.scene.screen(of: t) }, a)
+      case .go: guard let t = a.target else { continue }; guard let i = landing(t) else { say("There are no frames in this section"); continue }; go(i, a)
       case .over, .swap: guard let t = a.target else { continue }; let s = now!
         // With nothing open there is only the screen itself to swap.
-        if case .swap = a.kind, s.stage.over.isEmpty { go(engine.sync { engine.scene.screen(of: t) }, a, remember: false); break }
+        if case .swap = a.kind, s.stage.over.isEmpty { if let i = landing(t) { go(i, a, remember: false) }; break }
         let from = s === home ? layer(me) ?? n : nil
         let r: CGRect? = engine.sync { let modes = s.stage.modes(at: from); var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: from, offset: a.offset, modes: modes) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
         guard let r else { continue }; s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; story += "over #\(t)\n"
@@ -242,7 +246,7 @@ final class Player: NSView {
           if l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { prepare(t, a) } } } } }
       linked = w.contains { $0.links.contains { [.click, .press, .down, .up, .drag].contains($0.event) } }; (linked ? NSCursor.pointingHand : NSCursor.arrow).set()
       if !changed { return } } }
-  private func prepare(_ t: Int, _ a: Link.Action) { let i = engine.sync { engine.scene.screen(of: t) }; if !ready.contains(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { _ = screen(i) }; if let s = ready.last(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { motion.foresee(now, s, a) } }
+  private func prepare(_ t: Int, _ a: Link.Action) { guard let i = landing(t), i != now.stage.index else { return }; if !ready.contains(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { _ = screen(i) }; if let s = ready.last(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { motion.foresee(now, s, a) } }
   func leave() { last = nil; for h in pressing { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }; pressing = []; for h in hovering.reversed() { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }; hovering = []; inside = []; NSCursor.arrow.set() }
   func down(_ p: CGPoint) { unlight(); downAt = p; dragged = false; let before = moving
     // Some pointers, and a screen that was scrolled, get here without a move before it.

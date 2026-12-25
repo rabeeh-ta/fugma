@@ -37,7 +37,7 @@ final class LinkArrows: NSView {
   /// Called whenever the canvas moves or the selection changes.
   func place() {
     guard let m = mode, m.on, canvas.page != nil else { return }; let t0 = CACurrentMediaTime(); if toned != canvas.names.darkPage { tone(); images = [:] }; let v = bounds.insetBy(dx: -20, dy: -20), zoom = canvas.zoom; m.look()
-    let mine = Set(canvas.selection.map(ObjectIdentifier.init)), one = canvas.selection.count == 1 ? canvas.selected : nil, screen = one.map(m.top), whole = one != nil && one === screen, tops = Dictionary(m.tops().map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }); var out: [Arrow] = []
+    let mine = Set(canvas.selection.map(ObjectIdentifier.init)), one = canvas.selection.count == 1 ? canvas.selected : nil, screen = one.map(m.top), whole = one != nil && one === screen, tops = Dictionary((m.tops() + m.sections()).map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }); var out: [Arrow] = []
     var frames = Dictionary<ObjectIdentifier, CGRect>(); func frame(_ n: Node) -> CGRect { let i = ObjectIdentifier(n); if let f = frames[i] { return f }; let f = canvas.screen(n.pageFrame); frames[i] = f; return f }
     // With connections chosen only those stand out, otherwise all of the selected layers.
     let picks = m.picks + boxed, moving: [LinkMode.End] = { if let d = drag, d.moved, case .ends(let l) = d.what { return l }; return [] }()

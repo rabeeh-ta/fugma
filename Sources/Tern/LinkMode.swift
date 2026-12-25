@@ -72,13 +72,19 @@ final class LinkMode {
     old(l); arrows.place(); look() }
   /// These may have other links than were read.
   func old(_ l: [Node]) { if l.contains(where: { $0.p.type == "SYMBOL" || $0.ancestor("SYMBOL") != nil }) { stale.formUnion(read.keys) }; for n in l { stale.insert(ObjectIdentifier(top(n))) } }
+  /// The sections of the page, the outer ones first.
+  func sections() -> [Node] { var out: [Node] = []; func add(_ l: [Node], _ deep: Int) { for n in l where n.p.visible != false && n.p.type == "SECTION" && deep < 4 { out.append(n); add(n.ready ?? [], deep + 1) } }; add(editor.canvas.page?.ready ?? [], 0); return out }
+  /// Those that a layer is not in itself, and so can lead to.
+  func sections(for n: Node) -> [Node] { var up = Set<ObjectIdentifier>(), k = n.parent; while let q = k { up.insert(ObjectIdentifier(q)); k = q.parent }; return sections().filter { !up.contains(ObjectIdentifier($0)) } }
+  /// The innermost section there, beside its frames.
+  func section(at p: CGPoint, for n: Node) -> Node? { guard let s = sections().last(where: { $0.pageFrame.contains(p) }), sections(for: n).contains(where: { $0 === s }) else { return nil }; return s }
   /// The frame there, or one that is close enough for a connection to snap to.
   func frame(at p: CGPoint) -> Node? {
     let l = tops(); if let t = l.last(where: { $0.pageFrame.contains(p) }) { return t }; let near = 16 / editor.canvas.zoom; func far(_ f: CGRect) -> CGFloat { hypot(max(f.minX - p.x, p.x - f.maxX, 0), max(f.minY - p.y, p.y - f.maxY, 0)) }
     return l.map { ($0, far($0.pageFrame)) }.filter { $0.1 <= near }.min { $0.1 < $1.1 }?.0 }
   /// What a drag would lead to: another screen, another state of the same component, or a layer on the same screen.
   func aim(_ n: Node, _ p: CGPoint) -> (Node, Link.Kind)? {
-    let mine = top(n); guard let t = frame(at: p) else { return nil }
+    let mine = top(n); guard let t = frame(at: p) else { return section(at: p, for: n).map { ($0, .go) } }
     if t !== mine { return isSet(t) ? editor.engine?.peek { kids in kids(t).last { $0.pageFrame.contains(p) } }.map { ($0, .go) } : (t, .go) }
     if isSet(t) { var own: Node? = n; while let k = own, k.p.type != "SYMBOL" { own = k.parent }; return editor.engine?.peek { kids in kids(t).last { $0.p.type == "SYMBOL" && $0.pageFrame.contains(p) } }.flatMap { $0 === own ? nil : ($0, .state) } }
     guard let k = editor.canvas.hit(p, deep: true), k !== t, k !== n else { return nil }; var up: Node? = k; while let q = up { if q === n { return nil }; up = q.parent }; up = n; while let q = up { if q === k { return nil }; up = q.parent }
