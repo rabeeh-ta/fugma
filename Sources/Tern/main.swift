@@ -612,9 +612,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private static func icon(_ name: String, _ type: String?) -> NSImage? { let k = name + (type ?? ""); if let i = icons[k] { return i }; let i = LayerIcon.image(name).map { $0.copy() as! NSImage }; i?.accessibilityDescription = type; icons[k] = i; return i }
   func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
     let n = item as! Node, id = NSUserInterfaceItemIdentifier("row"), r = o.makeView(withIdentifier: id, owner: nil) as? LayerRow ?? { let r = LayerRow(); r.identifier = id; return r }()
-    r.toggle = { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }; r.forced = n.p.visible == false; r.locked = n.p.pinned == true; r.lockable = n.isLoose; return r
+    r.toggle = { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }; r.forced = n.p.visible == false; r.locked = n.p.pinned == true; r.lockable = n.isLoose; r.isNew = isSuggested(n); return r
   }
   func outlineViewSelectionDidChange(_ o: Notification) { guard !quiet else { return }; let n = layers.item(atRow: layers.selectedRow) as? Node; canvas.select(layers.selectedRowIndexes.compactMap { layers.item(atRow: $0) as? Node }.filter { $0 !== n } + (n.map { [$0] } ?? [])); fill(n)
+    seen(picked)
     // Picking a layer you can't see, or a search result, takes you to it.
     if let n, found != nil || !canvas.visiblePage.intersects(n.pageFrame) { bring(n) }
   }
@@ -633,6 +634,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if !shut.isEmpty { NSAnimationContext.beginGrouping(); NSAnimationContext.current.duration = 0; layers.beginUpdates(); for q in shut { layers.expandItem(q) }; layers.endUpdates(); NSAnimationContext.endGrouping() }
     let rows = IndexSet(l.map { layers.row(forItem: $0) }.filter { $0 >= 0 }); if rows != layers.selectedRowIndexes { layers.selectRowIndexes(rows, byExtendingSelection: false) }
     let r = layers.row(forItem: n); if r >= 0 { layers.scrollRowToVisible(r) }
+    seen(l)
   }
 }
 

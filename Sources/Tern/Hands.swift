@@ -80,6 +80,7 @@ final class Hands {
     case (.shift, 44): editor.change { n in (n.p.strokes ?? []).indices.reversed().map { .paint(.strokes, .remove($0)) } }; return true
     case (.option, 15): if !editor.canvas.arranger.pivot.flip() { NSSound.beep() }; return true
     case (.option, 44): editor.change { n in (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } }; return true
+    case ([.control, .shift], 0): editor.suggestLayout(); return true
     case ([.option, .shift], 0): if editor.picked.contains(where: \.arranges) { editor.removeLayout() }; return true
     case ([.command, .shift], 1) where editor.canvas.selected.map { n in editor.engine.map { g in g.sync { g.scene.canBeSlot(n) } } == true } == true: editor.convertToSlot(); return true
     case (.command, 123...126), ([.command, .shift], 123...126):

@@ -595,6 +595,9 @@ final class LayerRow: NSTableRowView {
     NSBezierPath(roundedRect: NSRect(x: 12, y: (bounds.height - 24) / 2, width: bounds.width - 16, height: 24), xRadius: 5, yRadius: 5).fill()
   }
   override func drawSelection(in r: NSRect) {}
+  /// Made just now by a suggestion: a blue dot at the end of the row.
+  var isNew = false { didSet { if isNew != oldValue { needsDisplay = true; toolTip = isNew ? "New frame with auto layout" : nil } } }
+  override func draw(_ r: NSRect) { super.draw(r); guard isNew, eye?.isHidden != false else { return }; UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: bounds.width - 19, y: (bounds.height - 6) / 2, width: 6, height: 6)).fill() }
   override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 }
 

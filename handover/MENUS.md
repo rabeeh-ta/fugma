@@ -43,7 +43,7 @@ Figma (? throughout, help names only a few): Figma, File, Edit, View, Object, Te
 Ours before: Fugma, File, Edit, Arrange, Shape, Component, Page, View, Go, Window, Agent Access, Help.
 Now: Fugma, File, Edit, View, Object, Text, Arrange, Vector, Window, Help. Component went into Object, Shape into Object and Vector, Go into View and Window, Page into File, Agent Access under Fugma. No item was removed.
 
-Missing: Save to version history H (L), Set default properties ? (M), Copy as text of several (have), Slice, Comments (L), Pixel preview H (M), Pixel grid H (M), Resize to fit H (S/M), Suggest auto layout H (we guess on Shift A), Pack, Distribute left and so on ? (S), Create link H (the Text panel has it), Smooth join ? (M), Hide other layers ? (S).
+Missing: Save to version history H (L), Set default properties ? (M), Copy as text of several (have), Slice, Comments (L), Pixel preview H (M), Pixel grid H (M), Resize to fit H (S/M), Pack, Distribute left and so on ? (S), Create link H (the Text panel has it), Smooth join ? (M), Hide other layers ? (S).
 
 ## 3. Shortcuts
 
@@ -59,7 +59,7 @@ Wrong before, changed:
 
 Missing before, added: A Frame tool H, Shift T annotation H, I and Ctrl C pick color H, Shift G layout guides H (beside Ctrl G), Shift Cmd ' snap to pixel grid H, Shift Cmd 7 and 8 lists on whole text layers H, Shift Cmd X strikethrough on whole layers ?, Ctrl Opt Cmd K main component ?.
 
-Still missing: Shift Enter duplicate variable H (S), Cmd ' pixel grid H, Ctrl P pixel preview H, Opt Shift Cmd R resize to fit H, Ctrl Shift A suggest auto layout H, Opt Cmd S version history H, Shift Cmd U link H, Shift M measure H, Shift I insert H, Opt 1/2/3 left rail H, Shift C and C comments ?, S slice ?, Opt Space box selection H.
+Still missing: Shift Enter duplicate variable H (S), Cmd ' pixel grid H, Ctrl P pixel preview H, Opt Shift Cmd R resize to fit H, Opt Cmd S version history H, Shift Cmd U link H, Shift M measure H, Shift I insert H, Opt 1/2/3 left rail H, Shift C and C comments ?, S slice ?, Opt Space box selection H.
 
 Same: V, H ?, K ?, F, Shift S, R, L, Shift L, O, P, Shift P ?, T, Shift Cmd K; Shift 1, Shift 2, Cmd + and -, Shift 0 ?, Z ?; Cmd A, Shift Cmd A, Enter, Shift Enter, Tab; Cmd C X V D, Shift Cmd V, Shift Cmd R, Shift Cmd C, Opt Cmd C and V ?, Cmd L ?; Cmd G, Shift Cmd G, Cmd Delete, Opt Cmd G, Cmd R; Shift A, Opt Shift A; Opt Cmd K, Opt Cmd B ?; Ctrl Cmd M, Opt Shift U S I E, Opt Shift F, Cmd E ?; Shift H, Shift V; Cmd ] [ with and without Opt; Opt A H D W V S; Ctrl Opt H V T ?; Cmd B I U, Opt Cmd L T R J ?, the < > keys; Shift X, Shift /, Opt / ?; Shift Cmd H, Shift Cmd L ?; Shift R ?, Shift O ?, Ctrl G; Shift D, Shift E; Shift Space ?, Opt Cmd Enter ?, N, Shift N ?, Page up and down ?; Cmd K, Cmd /, Cmd F, Ctrl Shift ?; Cmd \ ?; Opt L ?.
 
