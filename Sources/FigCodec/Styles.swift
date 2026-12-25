@@ -212,7 +212,7 @@ extension Scene {
       case .note(let t): try patch(st.node, [knows("styleDescription") ? "styleDescription" : "description": words(t)]); same = true
       case .paint(let p): try edit(n, .paint(.fills, p))
       case .effect(let e): try edit(n, .effect(e))
-      case .grid(let c): var l = try items("LayoutGrid", own(st.node)["layoutGrids"]); try turn(&l, c); try patch(st.node, ["layoutGrids": encoded(list: l)])
+      case .grid(let c): var l = try items("LayoutGrid", own(st.node)["layoutGrids"]); try turn(&l, c, modes.picks(on: st.node)); try patch(st.node, ["layoutGrids": encoded(list: l)])
       case .text(let t): var m = try textModel(st.node); try restyle(&m, nil, t); if let f = m.missingFonts.first { throw Refusal(message: "\(f) isn't on this Mac") }; try write(n, m)
       case .like(let k, let slot):
         guard slot.kind == st.kind else { throw Refusal(message: "That style is for something else") }

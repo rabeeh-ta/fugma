@@ -10,6 +10,8 @@ public struct LayoutGrid: Equatable {
   /// Where columns and rows sit. The numbers are the format's own.
   public enum Fit: Int { case start, center, stretch, end }
   public var shape = Shape.columns, fit = Fit.stretch, shown = true, count = 5, offset: CGFloat = 0, size: CGFloat = 10, gutter: CGFloat = 20, color: [CGFloat] = [1, 0, 0, CGFloat(Float(0.1))]
+  /// The variables that decide some of these numbers. A number typed by hand takes its variable away here, see `written`.
+  public var links: [GuideNumber: GUID] = [:]
   public init(_ s: Shape = .columns) { shape = s; if s == .squares { fit = .start } }
   /// As many as fit.
   public var isAuto: Bool { shape != .squares && !(1...1000).contains(count) }
@@ -141,11 +143,12 @@ extension Scene {
     let o = v as? [String: Any]; if let s = o?["guid"] as? String { return Self.guid(s).flatMap(position) }
     return ((o?["assetRef"] as? [String: Any])?["key"] as? String).flatMap { varKeys[$0] }.flatMap(position) }
   /// The grids kept in a record.
-  func gridsOf(_ i: Int) -> [LayoutGrid] { gridList((try? fields(i, ["layoutGrids"])) ?? [:]) }
-  private func gridList(_ f: [String: Any]) -> [LayoutGrid] { (f["layoutGrids"] as? [[String: Any]] ?? []).map(LayoutGrid.init) }
+  func gridsOf(_ i: Int) -> [LayoutGrid] { worth(gridList((try? fields(i, ["layoutGrids"])) ?? [:]), modes.picks(on: i)) }
+  private func gridList(_ f: [String: Any]) -> [LayoutGrid] { (f["layoutGrids"] as? [[String: Any]] ?? []).map(guide) }
   /// The grids of a frame, and the shared grid they come from if there is one. Layers in copies show what the copy makes of them.
-  public func grids(_ n: Node) -> (list: [LayoutGrid], style: Int?) {
-    guard let f = try? shown(n, ["layoutGrids", "styleIdForGrid"]) else { return ([], nil) }; return resolved(f) }
+  /// Variables count with the modes the layer has. `around`: the modes where a layer belongs that stands by itself.
+  public func grids(_ n: Node, around: [GUID: GUID] = [:]) -> (list: [LayoutGrid], style: Int?) {
+    guard let f = try? shown(n, ["layoutGrids", "styleIdForGrid"]) else { return ([], nil) }; let r = resolved(f); return (worth(r.list, modes.picks(at: n, around: around)), r.style) }
   /// The style the guides come from. Not one that was deleted: its frames keep what they have.
   private func source(_ f: [String: Any]) -> Int? { link(f["styleIdForGrid"]).flatMap { i in let d = try? fields(i, ["isSoftDeleted", "isSoftDeletedStyle"]); return d?.values.contains { $0 as? Bool == true } == true ? nil : i } }
   private func resolved(_ f: [String: Any]) -> (list: [LayoutGrid], style: Int?) {
@@ -198,7 +201,7 @@ extension Scene {
     if grids {
       let all = alive(x.grids).filter { k in pause(); return (try? fields(k, ["layoutGrids", "styleIdForGrid"]))?.isEmpty == false }
       each(all) { k in guard kind(k) != "INSTANCE", let v = try? fields(k, ["layoutGrids", "styleIdForGrid"]) else { return }
-        let l = resolved(v).list.filter(\.shown); if !l.isEmpty, let p = place(k) { out.grids.append(.init(layer: k, size: p.size, toPage: p.toPage, seen: p.seen, grids: l)) } }
+        let l = worth(resolved(v).list.filter(\.shown), modes.picks(on: k)); if !l.isEmpty, let p = place(k) { out.grids.append(.init(layer: k, size: p.size, toPage: p.toPage, seen: p.seen, grids: l)) } }
       copies(on: i, number, Set(all), &out, pause) }
     return out
   }
@@ -215,10 +218,10 @@ extension Scene {
     for k in family(page) where kind(k) == "INSTANCE" && !isGone(k) { n += 1; if n % 20 == 0 { pause() }
       guard own.contains(k) || component(k).map({ has($0, 0) }) == true else { continue }; pause()
       passing {
-        guard let p = place(k), let root = try? layer(k) else { return }; let up = (root.p.transform ?? .identity).inverted().concatenating(p.toPage)
+        guard let p = place(k), let root = try? layer(k) else { return }; let up = (root.p.transform ?? .identity).inverted().concatenating(p.toPage); lazy var around = modes.any ? modes.picks(on: k) : [:]
         func go(_ n: Node, _ seen: CGRect) {
           guard n.p.visible != false, out.grids.count < 5000 else { return }; let t = n.toPage.concatenating(up), s = n.p.size ?? .zero
-          if ["FRAME", "INSTANCE"].contains(n.p.type ?? "") { let l = self.grids(n).list.filter(\.shown); if !l.isEmpty { out.grids.append(.init(layer: k, size: s, toPage: t, seen: seen, grids: l)) } }
+          if ["FRAME", "INSTANCE"].contains(n.p.type ?? "") { let l = self.grids(n, around: around).list.filter(\.shown); if !l.isEmpty { out.grids.append(.init(layer: k, size: s, toPage: t, seen: seen, grids: l)) } }
           let inner = n.clips ? seen.intersection(CGRect(origin: .zero, size: s).applying(t)) : seen
           for c in n.children { go(c, inner) } }
         go(root, p.seen) } }
@@ -295,12 +298,15 @@ extension Scene {
   private func at(_ i: Int, _ l: [Data]) throws { guard l.indices.contains(i) else { throw Refusal(message: "That isn't there any more") } }
 
   private func written(_ g: LayoutGrid, over old: Data?) throws -> Data {
-    let was = try old.map { d -> LayoutGrid in LayoutGrid(try plainMessage("LayoutGrid", d)) }; var ch: [String: Data?] = [:]
-    func put(_ name: String, _ same: Bool, _ v: @autoclosure () throws -> Data, tied: String? = nil) rethrows { if was == nil || !same { ch[name] = .some(try v()); if let tied, was != nil { ch[tied] = .some(nil) } } }
+    let was = try old.map { d -> LayoutGrid in guide(try plainMessage("LayoutGrid", d)) }; var ch: [String: Data?] = [:]
+    func put(_ name: String, _ same: Bool, _ v: @autoclosure () throws -> Data) rethrows { if was == nil || !same { ch[name] = .some(try v()) } }
+    /// A number that goes on following its variable stays as it is stored. One that lost it has the value it showed.
+    func number(_ k: GuideNumber, _ v: Data) throws {
+      let a = was?.links[k], b = g.links[k]; if a != nil, a == b { return }; if was == nil || was![k] != g[k] || a != b { ch[k.rawValue] = v; if was != nil { ch[k.link] = .some(nil) } }
+      if let b { guard let old, let d = try fields("LayoutGrid", old)[k.link] else { throw Refusal(message: "A variable can't decide that yet") }; ch[k.link] = try led(d, to: b) } }
     let fits = ["MIN", "CENTER", "STRETCH", "MAX"], turned = was.map { $0.shape != g.shape } ?? true
     try put("type", was?.fit == g.fit && !turned, try choice("LayoutGridType", g.shape == .squares ? "MIN" : fits[g.fit.rawValue])); try put("axis", !turned, try choice("Axis", g.shape == .rows ? "Y" : "X")); try put("pattern", !turned, try choice("LayoutGridPattern", g.shape == .squares ? "GRID" : "STRIPES"))
-    put("visible", was?.shown == g.shown, Data([g.shown ? 1 : 0])); put("numSections", was?.count == g.count, whole(g.count), tied: "numSectionsVar"); put("offset", was?.offset == g.offset, encoded(g.offset), tied: "offsetVar")
-    put("sectionSize", was?.size == g.size, encoded(g.size), tied: "sectionSizeVar"); put("gutterSize", was?.gutter == g.gutter, encoded(g.gutter), tied: "gutterSizeVar")
+    put("visible", was?.shown == g.shown, Data([g.shown ? 1 : 0])); try number(.count, whole(g.count)); try number(.offset, encoded(g.offset)); try number(.size, encoded(g.size)); try number(.gutter, encoded(g.gutter))
     put("color", was?.color == g.color, g.color.reduce(into: Data()) { $0.append(encoded($1)) })
     return try rewrite("LayoutGrid", old ?? Data([0]), ch)
   }
@@ -309,11 +315,11 @@ extension Scene {
     try read(d) { r in while true { let id = try r.varuint(); if id == 0 { return }; let f = try doc.schema.field(def, id); out[f.name] = try value(f, &r) } }
     return out }
 
-  /// A change to a list of guides, of a frame or of a style.
-  func turn(_ l: inout [Data], _ c: GridChange) throws {
+  /// A change to a list of guides, of a frame or of a style. A number given to a variable is stored with what that is worth in these modes.
+  func turn(_ l: inout [Data], _ c: GridChange, _ picks: @autoclosure () -> [GUID: GUID] = [:]) throws {
     switch c {
     case .add(let g): l.append(try written(g, over: nil))
-    case .set(let i, let g): try at(i, l); l[i] = try written(g, over: l[i])
+    case .set(let i, let g): try at(i, l); l[i] = try written(worth([g], picks())[0], over: l[i])
     case .remove(let i): try at(i, l); l.remove(at: i)
     case .insert(let i, let d): l.insert(contentsOf: d, at: min(max(i, 0), l.count))
     case .move(let k, let to): l.shift(k, to: to)
@@ -332,7 +338,7 @@ extension Scene {
       func free() throws { if let i = style { let o = try items("LayoutGrid", own(i)["layoutGrids"]); if !o.isEmpty { l = o } }; if was["styleIdForGrid"] != nil { ch["styleIdForGrid"] = .some(nil) }; if was["inheritGridStyleID"] != nil { ch["inheritGridStyleID"] = .some(nil) } }
       if case .detach = c, style == nil, was["styleIdForGrid"] == nil, was["inheritGridStyleID"] == nil { return }     // nothing to let go of
       switch c {
-      case .set: try free(); let old = l; try turn(&l, c); if l == old, style == nil { return }
+      case .set: try free(); let old = l; try turn(&l, c, modes.picks(at: n)); if l == old, style == nil { return }
       case .add, .remove, .detach, .insert, .move: try free(); try turn(&l, c)
       case .follow(let g): guard let i = position(g), kind(i) != "CANVAS" else { throw Refusal(message: "That guide style isn't there any more") }
         l = try items("LayoutGrid", own(i)["layoutGrids"]); if let st = self.style(at: i) { ch["styleIdForGrid"] = try link(st) as Data } else { ch["styleIdForGrid"] = try rewrite("StyleId", Data([0]), ["guid": encoded(guid: g)]) }; if was["inheritGridStyleID"] != nil { ch["inheritGridStyleID"] = .some(nil) } }

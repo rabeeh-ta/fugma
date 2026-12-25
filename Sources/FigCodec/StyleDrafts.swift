@@ -46,7 +46,7 @@ extension Scene {
     var made = 0, x: SharedStyle?; let s = try step { s in made = try record(style: k, "", "", [k.field: d], s) }; x = style(at: made); let gone = revert(s)
     guard let x else { throw Refusal(message: "The style couldn't be made") }; return StyleDraft(kind: k, look: x, values: [k.field: d], bench: Bench(gone, made)) }
   private func blank(_ k: StyleKind, _ d: Data) -> SharedStyle {
-    var x = SharedStyle(node: -1, id: 0, kind: k, name: "", note: "", key: nil, version: "", order: ""); x.grids = (try? items("LayoutGrid", d).map { LayoutGrid(try plainMessage("LayoutGrid", $0)) }) ?? []; return x }
+    var x = SharedStyle(node: -1, id: 0, kind: k, name: "", note: "", key: nil, version: "", order: ""); x.grids = worth((try? items("LayoutGrid", d).map { guide(try plainMessage("LayoutGrid", $0)) }) ?? [], [:]); return x }
   /// The draft after one change to it. The design stays as it is.
   public func draft(_ d: StyleDraft, _ c: StyleChange) throws -> StyleDraft {
     var out = d

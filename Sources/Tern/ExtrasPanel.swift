@@ -149,23 +149,29 @@ extension Extras {
     editor.offer(Aside(key, "Layout guide", from: head) { [weak self] in self?.gridSettings(n, i, g) ?? [] })
     let row = PanelRow(views: [head, Button("", icon: g.shown ? "eye" : "eye.slash", .ghost, help: g.shown ? "Hide" : "Show") { [weak self] in var w = g; w.shown.toggle(); self?.change(n, .set(i, w)) }, Button("", icon: "minus", .ghost, help: "Remove") { [weak self] in self?.change(n, .remove(i)) }])
     head.setContentHuggingPriority(.init(1), for: .horizontal); for b in row.arrangedSubviews.dropFirst() { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; row.distribution = .fill; row.spacing = 4; return row.seat(.guide, i, editor) }
+  /// The variable behind a number of a guide: its name, another one in its place, or none.
+  private static func tie(_ id: GUID, _ n: Node, _ e: Editor, _ to: @escaping (GUID?) -> Void) -> FieldVariable {
+    let about = e.engine.flatMap { g in g.sync { g.scene.modes.about(id, at: n) } }
+    return FieldVariable(name: about?.name ?? "Missing variable", about: about, choose: { [weak e] v in if let e { VariablePicker.show(e, colors: false, at: n, now: id, from: v) { to($0) } } }, drop: { to(nil) }) }
   /// The settings of one guide, for the window beside the panel.
-  private func gridSettings(_ n: Node, _ i: Int, _ g: LayoutGrid) -> [NSView] { Self.gridRows(g) { [weak self] in self?.change(n, .set(i, $0)) } }
-  /// The same for a guide wherever it is kept. `beside` stands behind the type.
-  static func gridRows(_ g: LayoutGrid, beside: [NSView] = [], _ send: @escaping (LayoutGrid) -> Void) -> [NSView] {
+  private func gridSettings(_ n: Node, _ i: Int, _ g: LayoutGrid) -> [NSView] { Self.gridRows(g, editor, n) { [weak self] in self?.change(n, .set(i, $0)) } }
+  /// The same for a guide wherever it is kept. `beside` stands behind the type. `n`: where its variables are looked at.
+  static func gridRows(_ g: LayoutGrid, _ e: Editor, _ n: Node?, beside: [NSView] = [], _ send: @escaping (LayoutGrid) -> Void) -> [NSView] {
     let c = NSColor(g.color); func set(_ f: @escaping (inout LayoutGrid) -> Void) { var w = g; f(&w); send(w) }
     func row(_ t: String, _ v: NSView) -> Setting { Setting(t, v, wide: v is ColorField ? 144 : 128) }
-    func number(_ v: CGFloat, _ range: ClosedRange<Double>, _ help: String, _ f: @escaping (inout LayoutGrid, CGFloat) -> Void) -> Field {
-      let x = Field("", range: range, help: help); x.value = Field.text(Double(v)); x.commit = { s in if let v = Double(s) { set { f(&$0, CGFloat(v)) } } }; x.scrubbed = { v in set { f(&$0, CGFloat(v)) } }; return x }
+    // A number typed over takes the variable away.
+    func number(_ k: GuideNumber, _ range: ClosedRange<Double>, _ help: String) -> Field {
+      func to(_ v: Double) { set { $0.links[k] = nil; $0[k] = CGFloat(v) } }
+      let x = Field("", range: range, help: help); x.value = Field.text(Double(g[k])); x.commit = { s in if let v = Double(s) { to(v) } }; x.scrubbed = to; x.variable = g.links[k].flatMap { id in n.map { tie(id, $0, e) { to in set { $0.links[k] = to } } } }; return x }
     let shape = Dropdown(help: "Guide type"); shape.items = Self.names; shape.index = g.shape.rawValue; shape.pick = { k in set { let was = $0.shape; $0.shape = LayoutGrid.Shape(rawValue: k)!; if k == 0 { $0.fit = .start } else if was == .squares { $0.fit = .stretch }; if k > 0, $0.isAuto { $0.count = 5 } } }
     let first: NSView = beside.isEmpty ? row("Type", shape) : { let s = NSStackView(views: [shape] + beside); shape.setContentHuggingPriority(.init(1), for: .horizontal); s.distribution = .fill; s.spacing = 4; return s }()
     let f = ColorField(); f.set(c.withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(g.color[3] * 100)); f.alpha.toolTip = "Opacity"
     f.pick = { x in set { $0.color = Array(x.parts.prefix(3)) + [g.color[3]] } }; f.commit = { x in set { $0.color = x.parts } }; f.preview = { _ in }; f.alpha.commit = { s in if let v = Double(s) { set { $0.color[3] = CGFloat(v) / 100 } } }
-    if g.shape == .squares { return [first, row("Size", number(g.size, 1...10_000, "Size of a square") { $0.size = $1 }), row("Color", f)] }
-    let across = g.shape == .columns, count = number(CGFloat(g.count), 1...1000, "How many") { $0.count = Int($1) }; if g.isAuto { count.value = ""; count.placeholder = "Auto" }
+    if g.shape == .squares { return [first, row("Size", number(.size, 1...10_000, "Size of a square")), row("Color", f)] }
+    let across = g.shape == .columns, count = number(.count, 1...1000, "How many"); if g.isAuto { count.value = ""; count.placeholder = "Auto" }
     let fit = Dropdown(help: across ? "Where the columns are" : "Where the rows are"), order: [LayoutGrid.Fit] = [.stretch, .start, .center, .end]; fit.items = across ? ["Stretch", "Left", "Center", "Right"] : ["Stretch", "Top", "Center", "Bottom"]; fit.index = order.firstIndex(of: g.fit) ?? 0; fit.pick = { k in set { $0.fit = order[k] } }
-    let gap = row("Gutter", number(g.gutter, 0...10_000, across ? "Space between columns" : "Space between rows") { $0.gutter = $1 }), size = row(across ? "Width" : "Height", number(g.size, 1...10_000, across ? "Width of a column" : "Height of a row") { $0.size = $1 })
-    let edge = row(g.fit == .stretch ? "Margin" : "Offset", number(g.offset, -10_000...10_000, g.fit == .stretch ? "Space at both ends" : "Distance from the side") { $0.offset = $1 })
+    let gap = row("Gutter", number(.gutter, 0...10_000, across ? "Space between columns" : "Space between rows")), size = row(across ? "Width" : "Height", number(.size, 1...10_000, across ? "Width of a column" : "Height of a row"))
+    let edge = row(g.fit == .stretch ? "Margin" : "Offset", number(.offset, -10_000...10_000, g.fit == .stretch ? "Space at both ends" : "Distance from the side"))
     return [first, row("Count", count), row("Color", f), row("Position", fit)] + (g.fit == .stretch ? [edge, gap] : g.fit == .center ? [size, gap] : [size, edge, gap]) }
 }
 

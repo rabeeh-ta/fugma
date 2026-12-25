@@ -175,7 +175,7 @@ final class StylePanel: NSStackView {
     case .grid:
       for (i, x) in t.grids.enumerated().reversed() { let send = { [weak self] (c: GridChange) in self?.change(t, .grid(c)); return () }
         let eye = Button("", icon: x.shown ? "eye" : "eye.slash", .ghost, help: x.shown ? "Hide" : "Show") { var w = x; w.shown.toggle(); send(.set(i, w)) }, less = Button("", icon: "minus", .ghost, help: "Remove") { send(.remove(i)) }; for b in [eye, less] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }
-        out += Extras.gridRows(x, beside: [eye, less]) { send(.set(i, $0)) } + [SideLine()] }
+        out += Extras.gridRows(x, e, e.canvas.page, beside: [eye, less]) { send(.set(i, $0)) } + [SideLine()] }
       out.append(Button("Add layout guide", icon: "plus", .secondary, help: "Add a layout guide to this style") { [weak self] in self?.change(t, .grid(.add(LayoutGrid(.squares)))) })
     case .text:
       if let g = e.engine, let m = making?.draft.words ?? (try? g.sync({ try g.scene.textModel(t.node) })) { let p = TextPanel(e, nil, m, instead: { [weak self] in self?.change(t, .text($0)) }); out.append(p) } }

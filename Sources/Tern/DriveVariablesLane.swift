@@ -6,8 +6,10 @@ import FigCodec
 ///   vimport k name                   a file into one mode
 ///   vdrop name…, vaim on|off         files dropped on the window, and what is shown while they are over it
 ///   vscope n CODE…                   where the variable in a row is offered; nothing means nowhere
+///   vfield menu|say help             a right click on the number with this help, or what it shows, also in a window beside the panel
 extension Driver {
   func tokensLine(_ w: [String], _ line: String) -> Double? {
+    if w[0] == "vfield" { return field(w) }
     guard ["vexport", "vexports", "vimport", "vdrop", "vaim", "vscope"].contains(w[0]) else { return styleList(w, line) }
     defer { if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) } }
     guard let l = editor.modes.list else { log += "FAILED: the list is closed\n"; return 0.1 }; let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TERN_DRIVE"] ?? "").deletingLastPathComponent()
@@ -20,4 +22,10 @@ extension Driver {
     case "vdrop": l.take(w.dropFirst().map(file))
     default: l.aim(w[1] == "on") }
     return 0.8 }
+  private func field(_ w: [String]) -> Double {
+    func fields(_ v: NSView) -> [Field] { (v as? Field).map { [$0] } ?? v.subviews.flatMap(fields) }
+    let help = w.dropFirst(2).joined(separator: " "), windows: [NSWindow] = [editor.window] + Self.floats, all = windows.compactMap(\.contentView).flatMap(fields).filter { $0.toolTip?.hasPrefix(help) == true }
+    guard let f = all.first, let e = NSEvent.mouseEvent(with: .rightMouseDown, location: f.convert(NSPoint(x: 8, y: 8), to: nil), modifierFlags: [], timestamp: 0, windowNumber: f.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { log += "NOT FOUND \(help)\n"; return 0.1 }
+    if w[1] == "menu" { f.rightMouseDown(with: e) } else { log += "   \(help): \(f.value), \(f.variable?.name ?? "no variable")\n" }
+    return 0.4 }
 }
