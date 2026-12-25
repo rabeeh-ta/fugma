@@ -25,7 +25,7 @@ extension Scene {
     let jobs = try found.map { s in if s.copy, let g = s.shows.first, names[g] == nil { names[g] = Set(try byGUID[g].map(selves) ?? []) }; return (s: s, from: s.copy ? try others(s, 0) : [], own: s.shows.first.flatMap { names[$0] } ?? []) }
     // What will be there is worked out on several cores, and put in place one after the other.
     let new = try side(jobs.count) { try self.swept(jobs[$0].s, jobs[$0].from, jobs[$0].own) }, count = new.reduce(0) { $0 + $1.count }
-    guard count > 0 else { throw Refusal(message: "There are no interactions on this page") }; var sample = -1
+    guard count > 0 else { throw Refusal(message: new.contains(where: \.stays) ? "The interactions left on this page belong to components on other pages" : "There are no interactions on this page") }; var sample = -1
     let s = try recorded { for (j, n) in zip(jobs, new) { guard let d = n.bytes else { continue }; let i = j.s.i; sample = i; if let r = recorder { note(i, r) }; doc.edits[i] = d; cache[i] = nil; tables[i] = nil; reshaped[i] = nil } }
     return Swept(step: s, count: count, sample: sample, stays: new.contains(where: \.stays)) }
   /// The records among these that say something about interactions, or with `shown` also those that show a component.
