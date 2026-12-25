@@ -12,7 +12,7 @@ public enum FillSurvey {
     for k in s.pages.indices { try autoreleasepool { let page = try s.page(k)
       func go(_ f: Node) {
         if f.p.visible == false { return }
-        if let m = f.p.stack, m == 1 || m == 2, let z = f.p.size { for d in 0...1 where f.hugs(d) && !(f.p.flow?.wrap == true && d == 0) && (d == m - 1 || f.children.allSatisfy { !$0.flows || $0.fills(d) }) { let side = d == 0 ? z.width : z.height, r = Solver.limits(f, d)
+        if let m = f.p.stack, m == 1 || m == 2, let z = f.p.size { for d in 0...1 where f.hugs(d) && !(f.p.flow?.wrap == true && d == m - 1) && (d == m - 1 || f.children.allSatisfy { !$0.flows || $0.fills(d) }) { let side = d == 0 ? z.width : z.height, r = Solver.limits(f, d)
           for c in f.children where c.flows && c.fills(d) && !Solver.quarter(c) && c.p.type != "TEXT" { let q = c.p.size!, has = d == 0 ? q.width : q.height
             let v = Solver(); v.careful = false; let want = c.lane != nil && c.children.contains(where: \.flows) ? v.natural(c, d, d == 0 ? q.height : q.width) : nil
             let top = r.upperBound.isFinite && side >= r.upperBound - 0.05, low = side <= r.lowerBound + 0.05

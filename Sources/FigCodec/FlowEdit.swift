@@ -88,8 +88,7 @@ extension Scene {
       else {
         ch["stackMode"] = try code("StackMode", m == 1 ? "HORIZONTAL" : "VERTICAL")
         if n.p.stack != nil, n.p.stack != 0 { ch.merge(try own([n.hugs(0), n.hugs(1)], m, n)) { $1 } } else { var w = Writer(); w.uint(1); ch["stackLayoutVersion"] = w.d }
-        if n.isGrid { for k in Self.gridFields { ch[k] = .some(nil) }; ch["stackSpacing"] = number(m == 1 ? n.gridGaps.column : n.gridGaps.row) }
-        if m == 2 { ch["stackWrap"] = .some(nil) } }
+        if n.isGrid { for k in Self.gridFields { ch[k] = .some(nil) }; ch["stackSpacing"] = number(m == 1 ? n.gridGaps.column : n.gridGaps.row) } }
     case .gap(let v): ch["stackSpacing"] = number(v)
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
     case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
@@ -220,7 +219,7 @@ extension Scene {
     func line(_ v: CGFloat, _ a: CGFloat, _ b: CGFloat) -> (CGPoint, CGPoint) { across ? (CGPoint(x: v, y: a).applying(up), CGPoint(x: v, y: b).applying(up)) : (CGPoint(x: a, y: v).applying(up), CGPoint(x: b, y: v).applying(up)) }
     if l.isEmpty { return (p.children.count, line(across ? pad[0] : pad[1], across ? pad[1] : pad[0], across ? max(z.height - pad[3], pad[1] + 8) : max(z.width - pad[2], pad[0] + 8))) }
     // With several lines, only the nearest one counts.
-    if across, p.p.flow?.wrap == true { func far(_ r: CGRect) -> CGFloat { max(r.minY - q.y, q.y - r.maxY, 0) }; let near = l.min { far($0.r) < far($1.r) }!.r; l = l.filter { $0.r.minY < near.maxY && $0.r.maxY > near.minY } }
+    if p.p.flow?.wrap == true { func far(_ r: CGRect) -> CGFloat { across ? max(r.minY - q.y, q.y - r.maxY, 0) : max(r.minX - q.x, q.x - r.maxX, 0) }; let near = l.min { far($0.r) < far($1.r) }!.r; l = l.filter { across ? $0.r.minY < near.maxY && $0.r.maxY > near.minY : $0.r.minX < near.maxX && $0.r.maxX > near.minX } }
     let v = across ? q.x : q.y, k = l.firstIndex { v < (lo($0.r) + hi($0.r)) / 2 } ?? l.count, box = l.reduce(CGRect.null) { $0.union($1.r) }
     let at = k == 0 ? lo(l[0].r) - gap / 2 : k == l.count ? hi(l[k - 1].r) + gap / 2 : (hi(l[k - 1].r) + lo(l[k].r)) / 2
     return (k == l.count ? l[k - 1].i + 1 : l[k].i, line(at, across ? box.minY : box.minX, across ? box.maxY : box.maxX))

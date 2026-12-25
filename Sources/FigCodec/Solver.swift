@@ -164,7 +164,7 @@ public final class Solver {
     if n.p.type == "TEXT" { return e == 1 ? measure(n, other)?.height : nil }
     if m == 0 { return Self.reach(n, e).lowerBound }
     guard m < 3, enters(n), !careful || trusts(n), n.children.contains(where: \.flows) else { return nil }
-    if n.p.flow?.wrap == true, e == 0 { return Self.reach(n, e).lowerBound }     // it can always wrap once more
+    if n.p.flow?.wrap == true, e == m - 1 { return Self.reach(n, e).lowerBound }     // it can always wrap once more
     let w = e == 0 ? nil : other, h = e == 1 ? nil : other, key = Key(n: ObjectIdentifier(n), w: w, h: h, open: e)
     let a = memo[key] ?? stack(n, w, h, open: e); memo[key] = a; let v = a.size[e]; return v.isFinite ? Self.clamp(v, Self.reach(n, e)) : nil }
   private func stack(_ n: Node, _ w: CGFloat?, _ h: CGFloat?, open: Int = -1) -> Answer {
@@ -177,7 +177,7 @@ public final class Solver {
     if kids.isEmpty {     // nothing to go by
       let s = CGSize(width: w ?? now.width, height: h ?? now.height); return Answer(size: s, seats: held(n, now, s)) }
     let even = n.spreads, new = (f?.version ?? 0) > 0, gap = n.p.gap ?? 0, room = main.map { $0 - both[d] }
-    if f?.wrap == true, d == 0 { return wrapped(n, kids, main, cross, now) }
+    if f?.wrap == true { return wrapped(n, d, kids, main, cross, now) }
 
     func arrange(_ cross: CGFloat?) {
       let inner = cross.map { max(0, $0 - both[1 - d]) }
@@ -243,31 +243,33 @@ public final class Solver {
     case 3, 4: return count > 1 ? (0, max(new || how == 4 ? 0 : -.infinity, free / (n - 1))) : (how == 3 && !new ? free / 2 : 0, 0)
     default: return nil } }
 
-  private func wrapped(_ n: Node, _ list: [Kid], _ w: CGFloat?, _ h: CGFloat?, _ now: CGSize) -> Answer {
-    var kids = list; let f = n.p.flow, pad = Self.pads(n), gap = n.p.gap ?? 0, even = n.spreads, new = (f?.version ?? 0) > 0
-    let limit = w ?? (Self.limits(n, 0).upperBound), room = limit - pad[0] - pad[2], least = even ? 0 : gap
-    for i in kids.indices { size(&kids[i], main: 0, nil, nil) }
-    // A filling layer is as wide as it must be when lines are made, then takes what is left on its line.
-    func width(_ k: Kid) -> CGFloat { k.fillMain ? max(Self.limits(k.node, 0).lowerBound, 0) : k.box.width }
+  /// Layers in lines: rows for a frame that runs across, columns for one that runs down. `d` is the direction of a line, `w` the frame's size along it and `h` across it.
+  private func wrapped(_ n: Node, _ d: Int, _ list: [Kid], _ w: CGFloat?, _ h: CGFloat?, _ now: CGSize) -> Answer {
+    var kids = list; let c = 1 - d, f = n.p.flow, all = Self.pads(n), pad = [all[d], all[c], all[d + 2], all[c + 2]], gap = n.p.gap ?? 0, even = n.spreads, new = (f?.version ?? 0) > 0
+    let limit = w ?? (Self.limits(n, d).upperBound), room = limit - pad[0] - pad[2], least = even ? 0 : gap
+    for i in kids.indices { size(&kids[i], main: d, nil, nil) }
+    func limits(_ k: Kid, _ e: Int) -> ClosedRange<CGFloat> { Self.limits(k.node, k.side ? 1 - e : e) }
+    // A filling layer is as long as it must be when lines are made, then takes what is left on its line.
+    func width(_ k: Kid) -> CGFloat { k.fillMain ? max(limits(k, d).lowerBound, 0) : k.box.size[d] }
     var rows: [Range<Int>] = [], from = 0, x: CGFloat = 0
     for i in kids.indices { let v = width(kids[i]); if i > from, x + least + v > room + 0.01 { rows.append(from..<i); from = i; x = v } else { x += (i > from ? least : 0) + v } }
     rows.append(from..<kids.count)
     var tall: [CGFloat] = []
     for r in rows {
       let grow = r.filter { kids[$0].fillMain }
-      if !grow.isEmpty, room.isFinite { let each = max(0, room - least * CGFloat(r.count - 1) - r.reduce(0) { $0 + (kids[$1].fillMain ? 0 : kids[$1].box.width) }) / CGFloat(grow.count); for i in grow { size(&kids[i], main: 0, Self.clamp(each, Self.limits(kids[i].node, 0)), nil) } }
-      tall.append(r.map { kids[$0].box.height }.max() ?? 0) }
-    let wide = w ?? Self.clamp((rows.map { r in r.reduce(0) { $0 + kids[$1].box.width } + least * CGFloat(r.count - 1) }.max() ?? 0) + pad[0] + pad[2], Self.limits(n, 0)), between = n.rowGap
-    let sum = tall.reduce(0, +), high = h ?? Self.clamp(sum + between * CGFloat(rows.count - 1) + pad[1] + pad[3], Self.limits(n, 1))
-    let free = high - pad[1] - pad[3] - sum, apart = f?.spread == 1 && rows.count > 1 ? max(0, free / CGFloat(rows.count - 1)) : between, spare = free - apart * CGFloat(rows.count - 1)
+      if !grow.isEmpty, room.isFinite { let each = max(0, room - least * CGFloat(r.count - 1) - r.reduce(0) { $0 + (kids[$1].fillMain ? 0 : kids[$1].box.size[d]) }) / CGFloat(grow.count); for i in grow { size(&kids[i], main: d, Self.clamp(each, limits(kids[i], d)), nil) } }
+      tall.append(r.map { kids[$0].box.size[c] }.max() ?? 0) }
+    let wide = w ?? Self.clamp((rows.map { r in r.reduce(0) { $0 + kids[$1].box.size[d] } + least * CGFloat(r.count - 1) }.max() ?? 0) + pad[0] + pad[2], Self.limits(n, d)), between = n.rowGap
+    let sum = tall.reduce(0, +), high = h ?? Self.clamp(sum + between * CGFloat(rows.count - 1) + pad[1] + pad[3], Self.limits(n, c))
+    let free = high - pad[1] - pad[3] - sum, apart = f?.spread == 1 && rows.count > 1 ? max(0, free / CGFloat(rows.count - 1)) : between, spare = free - apart * CGFloat(rows.count - 1), letters = f?.alignCross == 3 && d == 0
     var y = pad[1] + (f?.spread == 1 ? 0 : f?.alignCross == 1 ? spare / 2 : f?.alignCross == 2 ? spare : 0), seats: [Seat] = []
     for (r, t) in zip(rows, tall) {
-      for i in r where kids[i].fillCross { size(&kids[i], main: 0, kids[i].fillMain ? kids[i].box.width : nil, Self.clamp(t, Self.limits(kids[i].node, 1))) }
-      let left = wide - pad[0] - pad[2] - r.reduce(0) { $0 + kids[$1].box.width }, auto = Self.shares(f?.alignMain, left, r.count, new || r.count > 1), step = auto?.step ?? gap, slack = left - step * CGFloat(r.count - 1)
-      var x = pad[0] + (auto != nil ? auto!.edge : f?.alignMain == 1 ? slack / 2 : f?.alignMain == 2 ? slack : 0); let line = f?.alignCross == 3 ? r.map { base(kids[$0]) }.max() ?? 0 : 0
-      for i in r { seats.append(seat(kids[i], CGPoint(x: x, y: y + cross0(kids[i], t - kids[i].box.height, f?.alignCross ?? 0, line)))); x += kids[i].box.width + step }
+      for i in r where kids[i].fillCross { size(&kids[i], main: d, kids[i].fillMain ? kids[i].box.size[d] : nil, Self.clamp(t, limits(kids[i], c))) }
+      let left = wide - pad[0] - pad[2] - r.reduce(0) { $0 + kids[$1].box.size[d] }, auto = Self.shares(f?.alignMain, left, r.count, new || r.count > 1), step = auto?.step ?? gap, slack = left - step * CGFloat(r.count - 1)
+      var x = pad[0] + (auto != nil ? auto!.edge : f?.alignMain == 1 ? slack / 2 : f?.alignMain == 2 ? slack : 0); let line = letters ? r.map { base(kids[$0]) }.max() ?? 0 : 0
+      for i in r { var o = CGPoint.zero; o[d] = x; o[c] = y + cross0(kids[i], t - kids[i].box.size[c], letters || f?.alignCross != 3 ? f?.alignCross ?? 0 : 0, line); seats.append(seat(kids[i], o)); x += kids[i].box.size[d] + step }
       y += t + apart }
-    let z = CGSize(width: wide, height: high); return Answer(size: z, seats: seats + held(n, now, z))
+    var z = CGSize.zero; z[d] = wide; z[c] = high; return Answer(size: z, seats: seats + held(n, now, z))
   }
 
   // MARK: Checking against the file
@@ -276,7 +278,7 @@ public final class Solver {
     let id = ObjectIdentifier(n); if let t = trust[id] { return t }
     let ok = Solver.agrees(n); trust[id] = ok; if ok, let m = n.p.stack, m < 3, n.hugs(2 - m) { let d = m - 1
       for k in n.children where k.flows && k.fills(1 - d) && k.p.stack != nil && !Self.quarter(k) { let s = Solver(); s.careful = false; if let z = k.p.size, let v = s.natural(k, 1 - d, z[d]), v > z[1 - d] + Self.close { spilling.insert(ObjectIdentifier(k)) } } }
-    if ok, let m = n.p.stack, m < 3, let z = n.p.size { for d in 0...1 where n.hugs(d) && !(d == 0 && n.p.flow?.wrap == true) { let r = Self.limits(n, d)
+    if ok, let m = n.p.stack, m < 3, let z = n.p.size { for d in 0...1 where n.hugs(d) && !(d == m - 1 && n.p.flow?.wrap == true) { let r = Self.limits(n, d)
       for k in n.children where k.flows && k.fills(d) && k.p.stack != nil && !Self.quarter(k) { let s = Solver(); s.careful = false; s.enter = enter
         if let q = k.p.size, let v = s.natural(k, d, q[1 - d]), !(abs(v - q[d]) <= Self.close || v > q[d] && z[d] >= r.upperBound - Self.close || v < q[d] && (z[d] <= r.lowerBound + Self.close || d != m - 1 && n.children.contains { $0 !== k && $0.flows && !$0.fills(d) })) { steady.insert(ObjectIdentifier(k)) } } } }
     if !ok { strangers.append(n) }; return ok }

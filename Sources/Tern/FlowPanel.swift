@@ -18,12 +18,12 @@ final class FlowPanel {
   }
   /// Freeform, down, across or a grid, and whether layers go onto new lines.
   private func flowRow(_ m: Int) -> NSView {
-    let way = Segmented([.init(icon: "tern.flow.free", help: "Freeform"), .init(icon: "tern.flow.down", help: "Vertical"), .init(icon: "tern.flow.right", help: "Horizontal"), .init(icon: "square.grid.2x2", help: "Grid")], index: [0, 2, 1, 3][m], help: "Flow"), wrap = m == 1 && node.p.flow?.wrap == true
+    let way = Segmented([.init(icon: "tern.flow.free", help: "Freeform"), .init(icon: "tern.flow.down", help: "Vertical"), .init(icon: "tern.flow.right", help: "Horizontal"), .init(icon: "square.grid.2x2", help: "Grid")], index: [0, 2, 1, 3][m], help: "Flow"), wrap = m < 3 && node.p.flow?.wrap == true
     way.pick = { [weak self] i in guard let self else { return }; let to = [0, 2, 1, 3][i]
       if m == 0 { let n = node; editor.act { g in (try g.scene.recorded { _ = try g.scene.autoLayout([n]); if to == 3 { _ = try g.scene.change([(n, [.flow(.grid)])]) } else if n.p.stack != to { _ = try g.scene.change([(n, [.flow(.direction(to))])]) } }, nil) } }
-      else if to == 3 { set(.grid) } else if to == 0 { set(.direction(0)) } else { set(.direction(to), .wrap(false)) } }
+      else if to == 3 { set(.grid) } else if to == 0 { set(.direction(0)) } else { set(.direction(to)) } }
     let line = Button("", icon: "arrow.turn.down.left", .ghost, help: "Wrap") { [weak self] in self?.set(.wrap(!wrap)) }; line.chosen = wrap
-    return Captioned("Flow", row: Group.row(way, m == 1 ? line : nil)) }
+    return Captioned("Flow", row: Group.row(way, m == 1 || m == 2 ? line : nil)) }
   func set(_ c: FlowChange...) { let l = nodes; if l.count > 1 { editor.act { g in (try g.scene.change(l.map { ($0, c.map { .flow($0) }) }), nil) } } else { editor.apply(flow: node, c) } }
   func num(_ v: CGFloat) -> String { Field.text(Double(v)) }
 
@@ -35,7 +35,7 @@ final class FlowPanel {
   private func spacing() -> [NSView] {
     let f = node.p.flow, across = node.p.stack == 1, pad = pad(across)
     let gap = gapField(across), top = Group.pair(pad, gap); top.alignment = .top; pad.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true
-    return [ValueRow("Flow", f?.wrap == true ? "Wrap" : across ? "Horizontal" : "Vertical"), Captioned("Alignment", "Gap", row: top)] + pads() }
+    return [ValueRow("Flow", f?.wrap == true ? across ? "Horizontal, wrapped" : "Vertical, wrapped" : across ? "Horizontal" : "Vertical"), Captioned("Alignment", "Gap", row: top)] + pads() }
   /// Where the layers sit, in screen directions whichever way they run.
   private func pad(_ across: Bool) -> AlignPad {
     let f = node.p.flow, main = min(f?.alignMain ?? 0, 2), side = f?.alignCross ?? 0, cross = side < 3 ? side : nil, even = node.spreads
@@ -46,9 +46,9 @@ final class FlowPanel {
     let f = Field(icon: icon, range: low...100_000, help: help); f.value = num(v); f.codes = codes
     f.commit = { [weak self] in if let v = Double($0) { self?.set(change(CGFloat(v))) } }; f.scrubbed = { [weak self] in self?.set(change(CGFloat($0))) }; return f }
   private func rows() -> [NSView] {
-    let f = node.p.flow, across = node.p.stack == 1, wrap = across && f?.wrap == true
+    let f = node.p.flow, across = node.p.stack == 1, wrap = f?.wrap == true
     let pad = pad(across)
-    let column = NSStackView(views: [gapField(across)] + (wrap ? [number("arrow.up.and.down", "Vertical gap between items", node.rowGap, Bound.crossGap) { .crossGap($0) }] : [])); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
+    let column = NSStackView(views: [gapField(across)] + (wrap ? [number(across ? "arrow.up.and.down" : "arrow.left.and.right", across ? "Vertical gap between items" : "Horizontal gap between items", node.rowGap, Bound.crossGap) { .crossGap($0) }] : [])); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
     for v in column.arrangedSubviews { v.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true }
     let top = Group.pair(pad, column); top.alignment = .top; pad.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true; let row = Group.row(top, extras()); row.alignment = .top
     return [Captioned("Alignment", "Gap", row: row)] + pads()
