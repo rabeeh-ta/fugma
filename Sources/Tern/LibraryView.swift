@@ -12,7 +12,7 @@ final class Thumbs {
     for i in list where cache.object(forKey: i as NSNumber) == nil && asked.insert(i).inserted {
       // Building and drawing wait behind the canvas, and give way to the main thread between layers.
       engine.run(urgent: false) { [weak self, engine] in
-        guard let self, self.isWanted(i), let n = try? engine.scene.layer(i), let s = n.p.size, s.width > 0, s.height > 0 else { return self?.done(i, nil) ?? () }
+        guard let self, self.isWanted(i), let n = try? engine.scene.layer(engine.scene.starting(with: i)), let s = n.p.size, s.width > 0, s.height > 0 else { return self?.done(i, nil) ?? () }
         let r = CGRect(origin: .zero, size: s).applying(n.p.transform ?? .identity)
         engine.tile(n, r, scale: min(side / max(r.width, r.height), 2), live: { [weak self] in self?.isWanted(i) ?? false }) { [weak self] out in
           switch out { case .draft: break; case .final(let im): self?.done(i, im); case .cancelled: self?.done(i, nil) }
@@ -33,7 +33,7 @@ final class Thumbs {
 /// Everything the library panel shows for one file. Kept with the file's tab.
 final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, large: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], recent: [Int] = [], open = Set<String>() }
 
-/// Components, and the file's colours, text styles and variables. Click a component to go to it, a value to copy it.
+/// Components, and the file's colours, text styles and variables. Click a component to read about it and try it, a value to copy it.
 final class LibraryView: NSView {
   enum Mode { case components, styles }
   var mode = Mode.components { didSet { if mode != oldValue { find.value = ""; query = "" }; find.placeholder = mode == .components ? "Search components" : "Search styles and variables"; title.stringValue = mode == .components ? "Assets" : "Styles"; show(); box.top() } }
@@ -41,6 +41,8 @@ final class LibraryView: NSView {
   var pages: [String] = [], go: (Int) -> Void = { _ in }
   /// Dropped somewhere in the window, and put in the middle of the view.
   var drop: ((Int, NSPoint) -> Void)?, insert: (Int) -> Void = { _ in }
+  /// The window with all about a component, beside its row.
+  var open: (Library.Component, NSView, NSRect) -> Void = { _, _, _ in }
   /// Pictures side by side instead of a list.
   private var asGrid: Bool { get { Share.store.bool(forKey: "libraryPictures") } set { Share.store.set(newValue, forKey: "libraryPictures") } }
   private var look: Button!
@@ -64,7 +66,7 @@ final class LibraryView: NSView {
     NSLayoutConstraint.activate([title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), title.centerYAnchor.constraint(equalTo: topAnchor, constant: 23), find.topAnchor.constraint(equalTo: topAnchor, constant: 44), find.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), short, look.centerYAnchor.constraint(equalTo: find.centerYAnchor), look.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), look.widthAnchor.constraint(equalToConstant: UI.height),
       box.topAnchor.constraint(equalTo: find.bottomAnchor, constant: 8), box.leadingAnchor.constraint(equalTo: leadingAnchor), box.trailingAnchor.constraint(equalTo: trailingAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor)])
     let l = box.list; l.make = { [weak self] in self?.row($0) ?? QuickRow() }; l.act = { [weak self] in self?.act($0) }
-    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c, _, _): return "Go to \(c.name). Drag it onto the page for an instance, or with Option onto an instance to swap it"; case .folder(_, _, _, _, let open): return open ? "Close this folder" : "Open this folder"; case .value(let s, _): return i >= self.styleEnd && i < self.gridEnd ? "Use these guides on the selected frame" : "Copy \(self.words(s.value))"; case .head: return nil } }
+    l.help = { [weak self] i in guard let self, self.lines.indices.contains(i) else { return nil }; switch self.lines[i] { case .part(let c, _, _): return "\(c.name). Click for details. Drag it onto the page for an instance, or with Option onto an instance to swap it"; case .folder(_, _, _, _, let open): return open ? "Close this folder" : "Open this folder"; case .value(let s, _): return i >= self.styleEnd && i < self.gridEnd ? "Use these guides on the selected frame" : "Copy \(self.words(s.value))"; case .head: return nil } }
     l.press = { [weak self, weak l] e, i in guard let self, let l, self.lines.indices.contains(i) else { return }; if case .part(let c, _, _) = self.lines[i] { self.press(e, c, i, l) { self.act(i) } } else { self.act(i) } }
     l.menuAt = { [weak self, weak l] e, i in guard let self, let l, let i, self.lines.indices.contains(i) else { return }
       if case .value(let s, _) = self.lines[i], i >= self.styleEnd, i < self.gridEnd { self.editor?()?.styleMenu(s, .grid, e, l) {}; return }
@@ -100,7 +102,7 @@ final class LibraryView: NSView {
   }
   private func act(_ i: Int) {
     guard lines.indices.contains(i) else { return }
-    switch lines[i] { case .part(let c, _, _): go(c.node); case .folder(let p, _, _, _, let on): if on { opened.remove(p) } else { opened.insert(p) }; show(); case .value(let s, _) where i >= styleEnd && i < gridEnd && editor?()?.canTakeGrid == true: editor?()?.follow(grid: s.id)
+    switch lines[i] { case .part(let c, _, _): open(c, box.list, box.list.rect(i)); case .folder(let p, _, _, _, let on): if on { opened.remove(p) } else { opened.insert(p) }; show(); case .value(let s, _) where i >= styleEnd && i < gridEnd && editor?()?.canTakeGrid == true: editor?()?.follow(grid: s.id)
     case .value(let s, _): Share.board.clearContents(); Share.board.setString(words(s.value), forType: .string); box.list.flash(i); case .head: break }
   }
   func show() {

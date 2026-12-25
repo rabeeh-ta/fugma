@@ -44,22 +44,27 @@ extension Editor {
 
   /// What one copy is set to: its variant and its properties.
   func settings(_ n: Node, _ g: Engine, deep: Bool = true) -> [NSView] {
-    let part = g.sync { g.scene.component(of: n) }
-    let (axes, props) = g.sync { (g.scene.variantAxes(n), g.scene.properties(n)) }; var out: [NSView] = []
+    let (part, axes, props) = g.sync { (g.scene.component(of: n), g.scene.variantAxes(n), g.scene.properties(n)) }
+    var out = settings(axes, props, part, g, turn: { [weak self] in self?.turn(n, $0, $1) }) { [weak self] id, v in self?.act { g in (try g.scene.setProperty(n, id, v), nil) } }
+    // Copies inside that show their properties here, each under its own name.
+    if deep { for k in g.sync({ g.scene.exposed(n) }) { let r = settings(k, g, deep: false); if !r.isEmpty { let t = label(k.p.name ?? "", 12, UI.part, .medium); t.lineBreakMode = .byTruncatingTail; out.append(t); out += r } } }
+    return out
+  }
+  /// The same rows for a copy on the page and for one that is only tried. `part`: the component it shows.
+  func settings(_ axes: [VariantAxis], _ props: [ComponentProperty], _ part: Int?, _ g: Engine, turn: @escaping (String, String) -> Void, set: @escaping (GUID, Scene.Value) -> Void) -> [NSView] {
+    var out: [NSView] = []
     // A switch carries its own name, so long names get the whole row.
     for a in axes {
       let yes = Set(a.values.map { $0.lowercased() }); let v: NSView
       if a.values.count == 2, let on = ["true", "yes", "on"].first(where: yes.contains), yes.contains(["true": "false", "yes": "no", "on": "off"][on]!) {
-        let t = Toggle(a.name, isOn: a.now.lowercased() == on, help: a.name); t.changed = { [weak self] x in self?.turn(n, a.name, a.values.first { ($0.lowercased() == on) == x } ?? "") }; out.append(t); continue
-      } else { let d = Dropdown(help: a.name); d.items = a.values; d.index = a.values.firstIndex(of: a.now) ?? 0; d.pick = { [weak self] in self?.turn(n, a.name, a.values[$0]) }; v = d }
+        let t = Toggle(a.name, isOn: a.now.lowercased() == on, help: a.name); t.changed = { x in turn(a.name, a.values.first { ($0.lowercased() == on) == x } ?? "") }; out.append(t); continue
+      } else { let d = Dropdown(help: a.name); d.items = a.values; d.index = a.values.firstIndex(of: a.now) ?? 0; d.pick = { turn(a.name, a.values[$0]) }; v = d }
       out.append(row([wide(caption(a.name), 84), v])) }
     for p in props { switch p.value {
-      case .bool(let b): let t = Toggle(p.name, isOn: b, help: p.name); t.changed = { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .bool(x)), nil) } }; out.append(t)
-      case .text(let s): out.append(row([wide(caption(p.name), 84), line(s, help: p.name) { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .text(x)), nil) } }]))
-      case .component(let i): out.append(row([wide(caption(p.name), 84), chooser(i, p.name, g, for: part.map { ($0, p.id) }) { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .component(x)), nil) } }]))
-      case nil: if p.kind == .component { out.append(row([wide(caption(p.name), 84), chooser(nil, p.name, g, for: part.map { ($0, p.id) }) { [weak self] x in self?.act { g in (try g.scene.setProperty(n, p.id, .component(x)), nil) } }])) } } }
-    // Copies inside that show their properties here, each under its own name.
-    if deep { for k in g.sync({ g.scene.exposed(n) }) { let r = settings(k, g, deep: false); if !r.isEmpty { let t = label(k.p.name ?? "", 12, UI.part, .medium); t.lineBreakMode = .byTruncatingTail; out.append(t); out += r } } }
+      case .bool(let b): let t = Toggle(p.name, isOn: b, help: p.name); t.changed = { set(p.id, .bool($0)) }; out.append(t)
+      case .text(let s): out.append(row([wide(caption(p.name), 84), line(s, help: p.name) { set(p.id, .text($0)) }]))
+      case .component(let i): out.append(row([wide(caption(p.name), 84), chooser(i, p.name, g, for: part.map { ($0, p.id) }) { set(p.id, .component($0)) }]))
+      case nil: if p.kind == .component { out.append(row([wide(caption(p.name), 84), chooser(nil, p.name, g, for: part.map { ($0, p.id) }) { set(p.id, .component($0)) }])) } } }
     return out
   }
   private func turn(_ n: Node, _ axis: String, _ value: String) { act { g in guard let i = g.scene.variant(n, axis, value) else { throw Refusal("No variant has \(axis) set to \(value)") }; return (try g.scene.swap(n, to: i), nil) } }
@@ -117,16 +122,17 @@ extension Editor {
 
   // MARK: Copies from the list
   /// Puts a copy of a component in the middle of the view, or where it was dropped.
-  func place(_ c: Int, at p: CGPoint? = nil) {
+  func place(_ c: Int, at p: CGPoint? = nil) { place(PartTrial(c), at: p) }
+  func place(_ c: PartTrial, at p: CGPoint? = nil) {
     guard let page = canvas.page, engine != nil else { return }; var into = page, at = p ?? CGPoint(x: canvas.visiblePage.midX, y: canvas.visiblePage.midY)
     if let p { guard let n = canvas.taker(p) else { return }; into = n } else { at.x.round(); at.y.round() }
-    let q = at; land(in: into, at: q) { g in let (s, n) = try g.scene.placeCopy(of: c, in: into, at: q); return (s, [n]) }
+    let q = at; land(in: into, at: q) { g in let (s, n) = try g.scene.place(c, in: into, at: q); return (s, [n]) }
     window.makeFirstResponder(canvas)
   }
 }
 
 extension LibraryView {
-  /// Follows a press on a component: a click goes to it, a drag onto the page puts a copy there.
+  /// Follows a press on a component: a click tells more about it, a drag onto the page puts a copy there.
   func press(_ e: NSEvent, _ c: Library.Component, _ i: Int, _ list: QuickList, _ go: () -> Void) {
     guard let w = window, let host = w.contentView, let drop else { return }; let from = e.locationInWindow; var held: NSImageView?; Tooltip.hide()
     while let q = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
@@ -146,6 +152,7 @@ extension Browser {
   func wireParts() {
     library.drop = { [weak self] c, p in guard let e = self?.editor else { return }; let v = e.canvas, q = v.convert(p, from: nil); guard v.bounds.contains(q), v.window?.contentView?.hitTest(p).map({ $0 === v || $0.isDescendant(of: v) }) != false else { return }; self?.library.used(c)
       if NSEvent.modifierFlags.contains(.option) { e.swapUnder(CGPoint(x: v.origin.x + q.x / v.zoom, y: v.origin.y + q.y / v.zoom), c); return }; e.place(c, at: CGPoint(x: v.origin.x + q.x / v.zoom, y: v.origin.y + q.y / v.zoom)) }
+    library.open = { [weak self] c, v, r in self?.editor.tell(part: c, from: v, spot: r) }
     library.insert = { [weak self] in self?.library.used($0); self?.editor.place($0) }
   }
 }

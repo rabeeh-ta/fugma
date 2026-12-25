@@ -46,7 +46,7 @@ extension Scene {
 
   /// Puts a copy of component `c` with its middle at a point of the page. A set gives its first variant.
   public func placeCopy(of c: Int, in parent: Node, at middle: CGPoint) throws -> (Step, Node) {
-    var main = c; if kind(c) == "FRAME" { guard let first = inside(c).first(where: { kind($0) == "SYMBOL" }) else { throw Refusal(message: "This set has no variants") }; main = first }
+    var main = c; if kind(c) == "FRAME" { guard let first = standard(of: c) else { throw Refusal(message: "This set has no variants") }; main = first }
     guard kind(main) == "SYMBOL", !isGone(main) else { throw Refusal(message: "This component isn't there any more") }
     // Nothing lands inside a set, or where layers can't be added.
     var into = parent; while let up = into.parent, isVariantSet(into) || obstacle(into: into) != nil { into = up }

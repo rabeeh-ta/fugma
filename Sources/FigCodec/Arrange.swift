@@ -28,6 +28,8 @@ public final class Step {
   /// The order steps were made in, whether this one takes another back, and style changes that are still being carried through.
   var made = Step.next(), undone = false, spreads: [StyleSpread] = []
   nonisolated(unsafe) private static var last = 0; private static let door = NSLock(); private static func next() -> Int { door.lock(); defer { door.unlock() }; last += 1; return last }
+  /// Its letters and outlines stay when it is taken back. Whoever asks for that lets go of them later.
+  func leaveBlobs() -> [Int] { defer { blobs = [:] }; return Array(blobs.keys) }
   func absorbBlobs(_ s: Step) { blobs.merge(s.blobs) { a, _ in a } }
   var records: [Int: Record] = [:], props: [ObjectIdentifier: (node: Node, p: Props)] = [:], lists: [ObjectIdentifier: (node: Node, children: [Node])] = [:]
   /// Layers that stood for another record before a slot was filled.
