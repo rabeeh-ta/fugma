@@ -151,6 +151,7 @@ extension Editor {
     own("Find a Layer…", "Panels", "", "search filter kind count layers") { [weak self] in self?.filterLayers() }; own("Find a Page…", "Panels", "", "search pages") { [weak self] in self?.browser.lookFile(); self?.pages.search() }
     own("Open Variables from JSON…", "Variables", "", "import design tokens collection") { [weak self] in guard let self else { return }; if modes.list == nil { modes.variables() }; modes.list?.bring(nil) }
     own("Interactions on This Screen…", "Prototype", "", "links list prototype", on: linker.on && some) { [weak self] in self?.linker.listInside() }
+    own("Remove All Interactions", "Prototype", "", "links delete clear connections noodles page prototype") { [weak self] in self?.linker.removeAll() }
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
     own("Enhanced contrast mode", "Preferences", "", "accessibility setting " + (Enhanced.on ? "on" : "off")) { Enhanced.choose(!Enhanced.on) }
     own("Adapt content for screen readers", "Preferences", "", "accessibility setting voiceover " + (ReaderContent.on ? "on" : "off")) { ReaderContent.on.toggle() }

@@ -89,6 +89,10 @@ if a.count > 2, a[2] == "vectortest" { exit(try vectorTest(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "tokentest" { exit(try tokenTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "stylemore" { exit(try StyleChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "linksurvey" { let g = try Engine(URL(fileURLWithPath: a[1])); print(g.scene.linkSurvey().joined(separator: "\n")); exit(0) }
+if a.count > 2, a[2] == "linksurvey" { let g = try Engine(URL(fileURLWithPath: a[1])); let s = g.scene
+  // How long it takes to remove all interactions of a page, and whether undo brings back the same bytes. Nothing is saved.
+  for (k, p) in s.pages.enumerated() { let t = Date(); if let r = try? s.removeLinks(page: p) { let ms = Date().timeIntervalSince(t) * 1000; _ = s.revert(r.step, g.archive); print("page \(k): \(s.everything(in: p).count) layers, \(r.count) removed, some stay \(r.stays), \(Int(ms)) ms, undone \(s.doc.edits.isEmpty)") } }
+  if a.count < 4 { print(s.linkSurvey().joined(separator: "\n")) }; exit(0) }
 if a.count > 2, a[2] == "prototest" { exit(try protoTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
 if a.count > 2, a[2] == "parttest" { exit(try partTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }

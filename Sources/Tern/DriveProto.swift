@@ -27,6 +27,9 @@ extension Driver {
     case "steps": log += "   actions: " + heads.map { "\($0.open ? "v" : ">") \($0.name)\($0.detail.isEmpty ? "" : " (\($0.detail))")" }.joined(separator: " | ") + ", arrows \(m.arrows.shown.count), window \(side.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "none")\n"
     case "linkrow":   // linkrow 0 : opens that interaction from the panel
       func rows(_ v: NSView) -> [LinkRow] { v.subviews.flatMap { ($0 as? LinkRow).map { [$0] } ?? rows($0) } }; let l = rows(editor.handover.panel), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].run() } else { log += "   NOT FOUND interaction\n" }; return 0.6
+    case "linkright": // linkright 0 : a right click on that arrow
+      let r = m.arrows, l = r.shown, i = Int(w[1]) ?? 0; guard l.indices.contains(i) else { log += "   NOT FOUND arrow\n"; break }; let q = l[i], p = CGPoint(x: (q.a.x + 3 * q.b.x + 3 * q.c.x + q.d.x) / 8, y: (q.a.y + 3 * q.b.y + 3 * q.c.y + q.d.y) / 8)
+      if r.hitTest(r.convert(p, to: r.superview)) !== r { log += "   not on it\n" }; r.rightMouseDown(with: NSEvent.mouseEvent(with: .rightMouseDown, location: r.convert(p, to: nil), modifierFlags: [], timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); return 0.6
     case "linkmenu":  // linkmenu 2 : opens that list of the panel and the window
       func drops(_ v: NSView) -> [Dropdown] { v.subviews.flatMap { ($0 as? Dropdown).map { [$0] } ?? drops($0) } }; let l = drops(editor.handover.panel) + (side.map { drops($0.page) } ?? []), i = Int(w[1]) ?? 0; if l.indices.contains(i) { _ = l[i].accessibilityPerformPress() } else { log += "   NOT FOUND list\n" }; return 0.6
     case "stepclick": guard let h = head(1) else { break }; let p = NSPoint(x: 60, y: h.bounds.midY); h.mouseDown(with: event(.leftMouseDown, p, h)); h.mouseUp(with: event(.leftMouseUp, p, h)); return 0.5     // on its name: folds it

@@ -101,7 +101,9 @@ final class LinkArrows: NSView {
   override func resetCursorRects() { if let p = handle { addCursorRect(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20), cursor: .crosshair) }; for t in tiles where t.screen >= 0 && !t.layer.isHidden { addCursorRect(t.layer.frame, cursor: .pointingHand) } }
   private func at(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
   func page(_ p: CGPoint) -> CGPoint { CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom) }
-  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); down(at(e)) }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if e.modifierFlags.contains(.control), Prefs.controlClicks, offer(e) { return }; down(at(e)) }
+  /// Whether a press there is on a connection.
+  func on(_ p: CGPoint) -> Bool { usable() && !onHandle(p) && flow(at: p) == nil && arrow(at: p) != nil }
   override func mouseDragged(with e: NSEvent) { if drag != nil { pull(at(e)) } }
   override func mouseUp(with e: NSEvent) { up(at(e)) }
   func down(_ p: CGPoint) { if onHandle(p), let n = canvas.selected { drag = (n, page(p), false); place() } else if let s = flow(at: p) { mode?.play(from: s) } else if let a = arrow(at: p) { mode?.choose(a.node, a.id) } }

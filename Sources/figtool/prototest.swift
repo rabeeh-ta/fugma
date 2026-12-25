@@ -147,5 +147,30 @@ func protoTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     if let kept { _ = try m.choose(nil, for: theme, on: [p, day]); let id = try s.changeLink(inner, nil, .add({ var a = Link.Action(kind: .over, target: sheet.index); a.move = "INSTANT_TRANSITION"; return a }())).id; _ = id; _ = try s.changeLink(third, nil, .add(.init(kind: .over, target: sheet.index))); _ = try s.changeLink(chip, nil, .add(.init(kind: .swap, target: own.index)))
       let u = kept.deletingLastPathComponent().appendingPathComponent("modes.fig"); try? fm.removeItem(at: u); try s.export(from: g.archive, to: u, changes: s.doc.changes) }
   }
+  // MARK: All interactions of a page
+  do {
+    let (g, p) = try fresh("sweep"), s = g.scene; defer { g.stop() }; func make(_ t: String, _ n: String, _ q: Node, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) throws -> Node { try s.create(t, name: n, in: q, frame: CGRect(x: x, y: y, width: w, height: h)) }
+    refused("nothing to remove") { _ = try s.removeLinks(page: p.index) }
+    // Components on a second page that keep their interactions, one of them inside the other.
+    _ = try s.addPage("Parts", at: 1); let far = try s.page(1); s.shown = far
+    let lamp = try s.makeComponent([make("FRAME", "Lamp", far, 0, 0, 40, 40)]).1, bulb = try make("ROUNDED_RECTANGLE", "Bulb", lamp, 5, 5, 10, 10), base = try s.makeComponent([make("FRAME", "Base", far, 200, 0, 200, 100)]).1, inner = try s.duplicate([lamp], by: .zero).1[0]; _ = try s.move([inner], into: base, at: 0)
+    let glow = try s.changeLink(lamp, nil, .add(.init(kind: .back))).id, spark = try s.changeLink(bulb, nil, .add(.init(kind: .close))).id; let farLinks = { [lamp, bulb, base, inner].map { s.linkItems($0).map(\.raw) } }, farWas = farLinks()
+    s.shown = p; let one = try make("FRAME", "One", p, 0, 0, 400, 400), two = try make("FRAME", "Two", p, 600, 0, 400, 400), room = try make("SECTION", "Room", p, 0, 600, 600, 600), three = try make("FRAME", "Three", room, 20, 20, 300, 300), card = try make("ROUNDED_RECTANGLE", "Card", one, 10, 300, 50, 50)
+    _ = try s.changePlay(one, .start("Flow")); func go(_ n: Node, _ t: Node) throws -> Data { try s.changeLink(n, nil, .add(.init(kind: .go, target: t.index))).id }
+    _ = try go(card, two); let id = try go(card, three); _ = try s.plant(card, id, [.conditional(then: two.index, otherwise: three.index), .variable]); _ = try go(three, one)
+    // On the page itself: a component with a copy, and copies of those on the other page: one untouched, one with an own link, one that changed and took away what its component has.
+    let main = try s.makeComponent([make("FRAME", "Main", one, 10, 10, 60, 60)]).1, near = try s.duplicate([main], by: CGPoint(x: 0, y: 80)).1[0]; let its = try go(main, two); _ = try s.changeLink(near, its, .when(.hover, wait: 0, keys: [])); _ = try go(near, three)
+    func put(_ c: Node, _ x: CGFloat) throws -> Node { let n = try s.placeCopy(of: c.index, in: one, at: CGPoint(x: x, y: 60)).1; return n }
+    let plain = try put(lamp, 120), adds = try put(lamp, 180), turns = try put(lamp, 240), deep = try put(base, 280)
+    _ = try go(adds, two); _ = try s.changeLink(turns, glow, .when(.press, wait: 0, keys: [])); _ = try s.changeLink(turns.children[0], spark, .remove); let nest = deep.children[0], leaf = nest.children[0]; _ = try s.changeLink(nest, glow, .step(0, .init(kind: .go, target: two.index))); _ = try go(leaf, two); _ = try s.changeLink(leaf, spark, .when(.hover, wait: 0, keys: []))
+    func count(_ z: Scene, _ q: Node) -> Int { var n = 0, todo = q.children; while let k = todo.popLast() { n += z.linkItems(k).count; todo += k.children }; return n }
+    check("before", count(s, p) == 15, "\(count(s, p))"); let was = s.doc.edits, r = try s.removeLinks(page: p.index)
+    let left = [card, three, main, near, adds.children[0], turns, turns.children[0], nest, leaf].map { s.linkItems($0).count }; check("gone from layers, components and copies", left == [0, 0, 0, 0, 1, 0, 0, 0, 0], "\(left)")
+    check("what a component on another page does stays", s.linkItems(plain).map(\.id) == [glow] && s.linkItems(plain.children[0]).map(\.id) == [spark] && s.linkItems(adds).map(\.id) == [glow]); check("that page is as it was", farLinks() == farWas && s.doc.edits.allSatisfy { e in !s.everything(in: far.index).contains(e.key) || was[e.key] == e.value })
+    check("the untouched copy keeps its bytes", s.doc.edits[plain.index] == was[plain.index]); check("the flow still starts", s.flows(0).map(\.name) == ["Flow"]); check("how many", r.count == 11, "\(r.count)"); check("the sample changed", s.doc.edits[r.sample] != was[r.sample])
+    refused("a second time there is nothing") { _ = try s.removeLinks(page: p.index) }; let now = s.doc.edits, back = s.revert(r.step, g.archive); check("undone to the same bytes", s.doc.edits == was && count(s, p) == 15); _ = s.revert(back, g.archive); check("done again", s.doc.edits == now)
+    let (h, q) = try again(g, "sweep"); defer { h.stop() }; check("after opening", count(h.scene, q) == count(s, p) && count(s, p) == 4, "\(count(h.scene, q)) \(count(s, p))"); refused("nothing left after opening") { _ = try h.scene.removeLinks(page: q.index) }
+    if let kept { _ = s.revert(r.step, g.archive); let u = kept.deletingLastPathComponent().appendingPathComponent("sweep.fig"); try? fm.removeItem(at: u); try s.export(from: g.archive, to: u, changes: s.doc.changes) }
+  }
   print("\(ok) passed, \(bad) failed"); return bad == 0
 }

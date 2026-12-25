@@ -24,6 +24,9 @@ final class LinkMode {
     guard v != on else { return }; on = v; let c = editor.canvas
     if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; chosen = nil; keyWait = nil; folded = []; editor.asides = editor.asides.filter { !$0.key.hasPrefix("link ") }; if SideWindow.current?.aside.key.hasPrefix("link ") == true { editor.settle() } } }
 
+  /// Where all interactions were removed, see `recheck`.
+  var swept: [Sweep] = []
+  func reread() { forget(); chosen = nil; arrows.place() }
   /// The page is left, and with it the screens that were read.
   func forget() { turn += 1; read = [:]; reading = nil; stale = [] }
 
@@ -88,7 +91,7 @@ final class LinkMode {
 
   // MARK: The panel
   func fill() {
-    clicked = nil
+    clicked = nil; recheck()
     let l = editor.picked; for n in l { stale.insert(ObjectIdentifier(top(n))) }; look(); refill() }
   /// Also when the links inside the selected screen have been read, which is a moment after it was selected.
   private func refill() {
