@@ -66,7 +66,7 @@ final class TuneBar: FloatingCard {
   private func paint(_ s: Settled?, _ n: Int) {
     guard !closed, let g = editor.engine, g === home else { working = false; return }
     guard editor.canvas.idle else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in guard let self else { return }; if wanted != nil { work() } else { paint(s, n) } }; return }
-    points = n; done.isEnabled = s != nil; if let s { editor.show(node, as: s, g) } else { editor.endTrial() }; work() }
+    points = n; done.isEnabled = s != nil; if let s { editor.show(node, as: s, g) } else { editor.endTrial(bar: true) }; work() }
 
   func apply() {
     window?.makeFirstResponder(editor.canvas); guard !closed, done.isEnabled || working else { return }; let m = what, n = node, e = editor
@@ -86,12 +86,12 @@ extension Editor {
   @objc func simplifyVector() { tune(.simplify) }
   @objc func offsetVector() { tune(.offset) }
   private func tune(_ k: TuneBar.Kind) {
-    leavePoints(); endTrial(); tuning?.close(); guard let g = engine, let root else { return }; guard picked.count == 1, let n = canvas.selected, hasPoints(n) else { say(Refusal("Select one vector layer")); return }
+    leavePoints(); endTrial(); guard let g = engine, let root else { return }; guard picked.count == 1, let n = canvas.selected, hasPoints(n) else { say(Refusal("Select one vector layer")); return }
     if n.insideInstance { say(Refusal("Shapes in an instance can't be changed yet")); return }; if let o = g.sync({ g.scene.obstacle(n) ?? (g.scene.isRough(n) ? .rough : nil) }) { say(o); return }
     guard let s = g.sync({ try? g.scene.points(of: n) }) else { return }; if k == .offset, !s.isClosed { say(Refusal("Only closed shapes can be offset")); return }
     let b = TuneBar(self, k, n, s); tuning = b; b.attach(root, over: dock) }
   /// Shows a layer with other points. `endTrial` puts it back.
   func show(_ n: Node, as s: Settled, _ g: Engine) {
-    if trial?.node !== n { endTrial(); trial = (n, g.sync { g.scene.state(n) }) }; guard let was = trial?.old else { return }; let before = area(n); g.preview(n, s, on: was.place ?? .identity); canvas.invalidate([before, area(n)]) }
+    if trial?.node !== n { endTrial(bar: true); trial = (n, g.sync { g.scene.state(n) }) }; guard let was = trial?.old else { return }; let before = area(n); g.preview(n, s, on: was.place ?? .identity); canvas.invalidate([before, area(n)]) }
   @objc func splitVector() { leavePoints(); let l = picked; act { g in let r = try g.scene.split(l); return (r.0, r.1) } }
 }

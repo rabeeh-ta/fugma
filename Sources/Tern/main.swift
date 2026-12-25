@@ -449,7 +449,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if trial?.node !== n { endTrial(); borrowed = g.sync { g.scene.canTake(l) ? try? g.scene.filling(l) { (Step(), 0) }.0 : nil }; trial = (n, g.sync { g.scene.state(n) }); trials = g.sync { l.filter { $0 !== n }.map { ($0, g.scene.state($0)) } } }
     let before = l.map(area); g.sync { for m in l { for e in edits { _ = try? g.scene.edit(m, e) } } }; canvas.invalidate(before + l.map(area) + fresher())
   }
-  func endTrial() {
+  /// The bar over the tools goes with it, unless the bar itself asks or the selection stays as it is.
+  func endTrial(bar stays: Bool = false) {
+    if !stays { tuning?.close() }
     hands.stop()
     texting?.finish(); nextTry = nil
     guard let t = trial, let g = engine else { trial = nil; return }; trial = nil
@@ -462,7 +464,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     act(on: [n]) { g in (try g.scene.change((all ? picked : [n]).map { ($0, [e]) }), nil) }
   }
   func fill(_ n: Node?) {
-    endTrial(); tuning?.follow(n); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }
+    endTrial(bar: true); tuning?.follow(n); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }
     Later.cancel("panel"); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }; if n == nil { asides = [:] } else if SideWindow.current?.aside.key.hasPrefix("export") == false, asides.isEmpty { settle() }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
     guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }
