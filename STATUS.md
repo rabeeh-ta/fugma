@@ -180,6 +180,11 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Brushes | 25 of our own instead of 5, stretched and scattered, with a picture of each in the list |
 | Pasting | A pasted layer keeps its distance from the left and from the top, each for itself, and is centered where that doesn't fit. A selected frame far out of view isn't used: the layer goes on the page in the middle of the view. The view follows a layer pasted just outside it |
 | Order of effects | Layer blur, noise and texture work one after the other as they stand in the list, over the border and the contents. Noise on a frame without a fill lies only on what is in it |
+| Auto layout: grids | Automatic positioning, Auto rows, a size picker, columns and rows sized, moved, added and deleted on the canvas. A layer that fills can span more cells from its right and lower edge, not yet from the left or the top |
+| Auto layout: wrap and fill | Wrapping for frames that run down too, Fill by dragging a layer to the full space, layout guides that stretch take their layers along |
+| Sizes in copies | Layers in a copy can be Hug, Fill, Fixed or a number. No canvas handles and no variables for these sizes yet |
+| Layout version | New frames use the newer rules. The Object menu updates older ones and first says which frames would look different. Built without a sample file |
+| Suggest auto layout | ⌃⇧A. Our own rules, without AI. What auto layout can't keep in place is refused and stays as it is |
 | Slots | Limits with a warning, layers that fill, a line on empty slots, Add instances. The limits and switches can't be changed yet |
 | Assets | A click opens a window with a large preview, the description, and variants, properties and modes to try before Insert instance |
 

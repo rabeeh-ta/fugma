@@ -9,10 +9,10 @@ func effectOrderTest(_ u: URL) throws -> Bool {
   var right = 0, wrong = 0; func check(_ t: String, _ ok: Bool, _ more: String = "") { if ok { right += 1 } else { wrong += 1; print("  FAILED", t, more) } }
   let white: [CGFloat] = [1, 1, 1], box = CGRect(x: 0, y: 0, width: 200, height: 200), dense: [Edit] = [.effect(.add(7)), .effect(.set(0, .noise(1))), .effect(.set(0, .grain(x: 4, y: 4))), .effect(.set(0, .density(0.5)))]
   /// How many of the points of a part are clearly darker or lighter than the ones beside them, from 0 to 1, and how many are painted at all.
-  func look(_ r: CGRect, in p: Node, painter: Painter? = nil) -> (rough: Double, painted: Double) {
+  func look(_ r: CGRect, in p: Node, painter: Painter? = nil, step: Int = 90) -> (rough: Double, painted: Double) {
     guard let im = (painter ?? g.painter).render(p, r, scale: 2), let d = im.dataProvider?.data as Data? else { return (-1, -1) }; let w = im.width, h = im.height, row = im.bytesPerRow; var rough = 0, all = 0, seen = 0, ground = 0
     func at(_ x: Int, _ y: Int) -> Int { Int(d[y * row + x * 4]) + Int(d[y * row + x * 4 + 1]) + Int(d[y * row + x * 4 + 2]) }; ground = 3 * 237
-    for y in 0..<h { for x in 1..<w { all += 1; if abs(at(x, y) - at(x - 1, y)) > 90 { rough += 1 }; if abs(at(x, y) - ground) > 12 { seen += 1 } } }; return (Double(rough) / Double(max(all, 1)), Double(seen) / Double(max(all, 1))) }
+    for y in 0..<h { for x in 1..<w { all += 1; if abs(at(x, y) - at(x - 1, y)) > step { rough += 1 }; if abs(at(x, y) - ground) > 12 { seen += 1 } } }; return (Double(rough) / Double(max(all, 1)), Double(seen) / Double(max(all, 1))) }
   func made(_ e: [Edit], _ kind: String = "ROUNDED_RECTANGLE") throws -> (Node, Step) { var n: Node!; let st = try s.recorded { n = try s.create(kind, name: "Box", in: page, frame: box); _ = try s.change([(n, (kind == "FRAME" ? [] : [.fill(white)]) + e)]) }; return (n, st) }
   func ground() -> Bool { let e = look(CGRect(x: 1000, y: 1000, width: 40, height: 40), in: page); return e.painted == 0 }; check("the ground is known", ground())
 
@@ -27,7 +27,9 @@ func effectOrderTest(_ u: URL) throws -> Bool {
     for (i, t) in [first, then].enumerated() { e.append(.effect(.add(t))); if t == 7 { e += [.effect(.set(i, .noise(1))), .effect(.set(i, .grain(x: 4, y: 4))), .effect(.set(i, .density(0.5)))] } else { e.append(.effect(.radius(i, 24))) } }
     let (n, st) = try made(e); return (look(mid, in: page).rough, look(beside, in: page).rough, n, st) }
   let early = try pair(7, 2); check("in the file the noise comes first", early.node.p.effects?.map(\.type) == [7, 2], "\(early.node.p.effects?.map(\.type) ?? [])"); check("a blur over noise makes it smooth", early.mid < 0.01 && early.beside < 0.01, "\(early.mid) \(early.beside)"); _ = s.revert(early.step, g.archive)
-  let late = try pair(2, 7); check("noise over a blur stays sharp", late.mid > 0.03, "\(late.mid)"); check("and goes as far as the blur does", late.beside > 0.005, "\(late.beside)")
+  var soft: Node!; let alone = try s.recorded { soft = try s.create("ROUNDED_RECTANGLE", name: "Box", in: page, frame: box); _ = try s.change([(soft, [.effect(.add(2)), .effect(.radius(0, 24))])]) }
+  check("a blur alone is smooth beside the edge", look(beside, in: page, step: 30).rough == 0); _ = s.revert(alone, g.archive)
+  let late = try pair(2, 7); check("noise over a blur stays sharp", late.mid > 0.03, "\(late.mid)"); let faint = look(beside, in: page, step: 30).rough; check("and goes as far as the blur does", faint > 0.005, "\(faint)")   // a blurred edge covers only a part, and so does the noise on it
   // Drawn in parts it is the same as whole.
   func bytes(_ r: CGRect) -> [UInt8] { g.painter.render(page, r, scale: 2)?.dataProvider?.data.map { [UInt8]($0 as Data) } ?? [] }
   let whole = bytes(CGRect(x: -32, y: 0, width: 64, height: 64)), left = bytes(CGRect(x: -32, y: 0, width: 32, height: 64)); var far = 0; for y in 0..<128 { for x in 0..<64 * 4 { let a = Int(whole[y * (whole.count / 128) + x]), b = Int(left[y * (left.count / 128) + x]); far = max(far, abs(a - b)) } }; check("in parts as in one piece", far <= 6, "\(far)")
