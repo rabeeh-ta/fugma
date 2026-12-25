@@ -97,7 +97,7 @@ final class LinkMode {
     let l = editor.picked; for n in l { stale.insert(ObjectIdentifier(top(n))) }; look(); refill() }
   /// Also when the links inside the selected screen have been read, which is a moment after it was selected.
   private func refill() {
-    Later.run("links") { [weak self] in self?.editor.steady("links") { guard let self, self.on, self.editor.ready else { return }; let p = self.editor.handover.panel, at = self.editor.focused(in: p); self.show(); self.editor.focus(at, in: p) } } }
+    Later.run("links", of: editor) { [weak self] in self?.editor.steady("links") { guard let self, self.on, self.editor.ready else { return }; let p = self.editor.handover.panel, at = self.editor.focused(in: p); self.show(); self.editor.focus(at, in: p) } } }
   private func add(_ v: NSView) { editor.handover.add(v) }
   func words(_ s: String) -> NSTextField { let t = label(s, 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 184; return t }
   func show() {

@@ -34,7 +34,7 @@ extension Browser {
     editor.read([.file(u)]) { [weak self] l in guard let e = self?.editor, let p = l.first else { return }
       let c = CGPoint(x: p.size.width / 2, y: p.size.height / 2); e.land(in: home, at: c) { g in let r = try g.scene.place([p], at: c, in: home, g.archive); return (r.0, r.1) }; if let f = e.canvas.selectionFrame { e.canvas.fit(f) } } }
   @objc func newDesign() {
-    let used = Set(sessions.map(\.title) + Drafts.waiting.map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
+    let used = Set(Desk.sessions.map(\.session.title) + Drafts.waiting.map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
     while used.contains(name) { name = "Untitled \(n)"; n += 1 }
     do { open(try Drafts.make(name)) } catch { NSAlert(error: error).ask() }
   }
@@ -79,7 +79,7 @@ extension Editor {
   /// Another open design must not lose its file.
   func free(_ out: URL, for s: Session) -> Bool {
     func path(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
-    guard browser.sessions.contains(where: { $0 !== s && path($0.url) == path(out) }) else { return true }
+    guard Desk.sessions.contains(where: { $0.session !== s && path($0.session.url) == path(out) }) else { return true }
     let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” is open in another tab"; a.informativeText = "Close it first, or choose a different name."; a.ask(); return false }
 
   /// The design has a file now, or a newer one.
@@ -103,5 +103,5 @@ extension Editor {
   func showSizes() {
     guard canvas.selected != nil, let p = pagePanel else { pagePanel?.show(); return }
     // With the frame tool in hand the sizes stand there instead of what is selected.
-    if canvas.shape == "FRAME", !handover.linking { Later.now("panel"); groups.forEach { $0.isHidden = $0 !== p }; shareOut.panel.isHidden = true; asides = [:]; settle(); p.show() } else if !p.isHidden { fill(canvas.selected) } }
+    if canvas.shape == "FRAME", !handover.linking { Later.now("panel", of: self); groups.forEach { $0.isHidden = $0 !== p }; shareOut.panel.isHidden = true; asides = [:]; settle(); p.show() } else if !p.isHidden { fill(canvas.selected) } }
 }

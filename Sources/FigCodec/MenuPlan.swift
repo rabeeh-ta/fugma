@@ -54,6 +54,6 @@ public enum MenuPlan {
       .more("Text direction", ["Left to right", "Right to left"]), .more("Case", ["Original case", "Uppercase", "Lowercase", "Title case", "Small caps"]), "", "Spell check"]),
     ("Arrange", ["Align left", "Align horizontal centers", "Align right", "Align top", "Align vertical centers", "Align bottom", "", "Tidy up", "", "Distribute horizontal spacing", "Distribute vertical spacing"]),
     ("Vector", ["Edit object", "", "Simplify vector", "Offset vector", "Split vector", "", .more("Create brush", ["Stretch brush", "Scatter brush"])]),
-    ("Window", ["Minimize", "Zoom", "", "Next Tab", "Previous Tab", "Go to Tab"]),
+    ("Window", ["Minimize", "Zoom", "", "New Window", "Move Tab to New Window", "", "Next Tab", "Previous Tab", "Go to Tab"]),
     ("Help", ["Find an Action…", "Keyboard shortcuts"])]
 }

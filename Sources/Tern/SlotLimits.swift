@@ -97,7 +97,7 @@ final class SlotMarks {
   var count: (near: Int, always: Int) { (near.count, always.count) }
   init(_ e: Editor) {
     editor = e; line.fillColor = nil; line.strokeColor = Self.tint.cgColor; line.lineWidth = 1; line.actions = ["path": NSNull(), "hidden": NSNull()]; canvas.layer?.addSublayer(line)
-    _ = e.agents; let was = canvas.onOverlay, seen = canvas.onHover; canvas.onOverlay = { [weak self] in was(); self?.read(); self?.draw() }; canvas.onHover = { [weak self] in seen(); self?.look(); self?.draw() } }
+    let was = canvas.onOverlay, seen = canvas.onHover; canvas.onOverlay = { [weak self] in was(); self?.read(); self?.draw() }; canvas.onHover = { [weak self] in seen(); self?.look(); self?.draw() } }
   /// The slots of what the pointer is on. A drawing in progress isn't waited for.
   private func look() { guard let n = canvas.hovered, let g = editor.engine else { near = []; return }; if let l = g.brief(0.002, { g.scene.slotBoxes(around: n) }) { near = l } }
   /// Looks aside for empty slots that are always shown, after the page or something on it changed. Most files have none.

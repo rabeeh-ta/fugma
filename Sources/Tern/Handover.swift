@@ -50,7 +50,7 @@ final class Handover: NSObject {
     editor.groups.forEach { $0.isHidden = true }
     if linking { editor.work.knobs?.clear(); editor.linker.fill(); return true }
     // Shown a moment later, after the selection itself, so moving through layers never waits for this panel.
-    turn += 1; Later.cancel("code"); Later.run("inspect") { [weak self] in self?.editor.steady("inspect") { if let self, self.inspecting, self.editor.ready { let at = self.editor.focused(in: self.panel); self.show(self.editor.canvas.selected); self.editor.focus(at, in: self.panel) } } }
+    turn += 1; Later.cancel("code", of: editor); Later.run("inspect", of: editor) { [weak self] in self?.editor.steady("inspect") { if let self, self.inspecting, self.editor.ready { let at = self.editor.focused(in: self.panel); self.show(self.editor.canvas.selected); self.editor.focus(at, in: self.panel) } } }
     return true
   }
   private var turn = 0
@@ -106,7 +106,7 @@ final class Handover: NSObject {
       let word = WordMenu(language.rawValue, help: "Language") { [weak self] in self?.languages() ?? [] }, tools = NSStackView(views: [word, inspectSettings()]), box = NSStackView(); box.orientation = .vertical; box.spacing = 8; box.alignment = .leading; hold = box
       tools.spacing = 8; add(CodeGroup(how, tools, (s.insets.map { [SpacingMap($0, parent: s.parent ?? "", size: s.size)] } ?? []) + [box])); if let w = s.words { let b = CodeBox(nil, w.text); add(Group("Content", [b], accessory: Button("", icon: "doc.on.doc", .ghost, help: "Copy text") { [weak b] in b?.copyAll() })) }
       let spot = editor.canvas.selected.map(Modes.fill(of:)), tints = s.fills.reversed().flatMap { tint($0.kind == 0 ? "" : "Fill", $0, spot) } + s.strokes.reversed().flatMap { tint($0.kind == 0 ? "" : "Stroke", $0, "STROKE") } + s.shades.filter { $0.type < 2 }.map { e in ValueRow("Shadow", Specs.hex(e.color) + "  \(num(e.color[3] * 100))%", tint: colour(e.color, e.color[3]), copy: Specs.hex(e.color)) }; add("Colors", tints)
-      let t = turn; Later.run("code") { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }; return }
+      let t = turn; Later.run("code", of: editor) { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }; return }
     let look = (s.opacity < 0.995 ? [ValueRow("Opacity", num(s.opacity * 100) + "%")] : []) + (s.blend != "NORMAL" ? [ValueRow("Blend", s.blend.replacingOccurrences(of: "_", with: " ").capitalized)] : [])
     var size = bound(s, "Width", s.size.width, "WIDTH") + bound(s, "Height", s.size.height, "HEIGHT") + [row("X", [s.place.x]), row("Y", [s.place.y])]
     if s.turn != 0 { size.append(ValueRow("Rotation", num(CGFloat(s.turn)) + "°")) }

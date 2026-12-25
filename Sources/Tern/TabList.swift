@@ -16,13 +16,15 @@ extension Browser {
       var im: CGImage?; if let b = LastView.base(u), let src = CGImageSourceCreateWithURL(b.appendingPathExtension("png") as CFURL, nil) { im = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary) }
       DispatchQueue.main.async { done(im) } } }
 
-  /// What the list at the top right holds. A cross at the end of an open file closes it and leaves the list where it is.
+  /// What the list at the top right holds: the files of all windows, this one's first. A cross at the end of an open file closes it and leaves the list where it is.
   func tabEntries() -> [MenuEntry] {
-    var out: [MenuEntry] = sessions.isEmpty ? [] : [.header("Open tabs")]
-    for s in sessions {
-      let here = s === session; var m = MenuEntry(s.title, icon: s.pinned ? "pin" : "doc", shortcut: (here ? editor.unsaved : s.unsaved) ? "Not saved yet" : "", checked: here) { [weak self] in if let self, let k = sessions.firstIndex(where: { $0 === s }) { activate(k) } }
-      m.closes = { [weak self] in guard let self else { return nil }; shut([s]); return tabEntries() }; out.append(m) }
-    let open = Set(sessions.map(\.url.path)), gone = closed.reversed().filter { !open.contains($0.path) && FileManager.default.fileExists(atPath: $0.path) }
+    var out: [MenuEntry] = []; let many = Desk.editors.count > 1
+    for (k, e) in ([editor] + Desk.editors.filter { $0 !== editor }).enumerated() where !e.browser.sessions.isEmpty {
+      if !out.isEmpty { out.append(.separator) }; out.append(.header(!many ? "Open tabs" : k == 0 ? "This window" : Desk.editors.count == 2 ? "Other window" : "Window \((Desk.editors.firstIndex { $0 === e } ?? 0) + 1)"))
+      for s in e.browser.sessions {
+        let here = s === session; var m = MenuEntry(s.title, icon: s.pinned ? "pin" : "doc", shortcut: (Desk.live(s)?.unsaved ?? s.unsaved) ? "Not saved yet" : "", checked: here) { [weak e] in if let e { if e !== Desk.front { Desk.bring(e) }; e.browser.activate(s) } }
+        m.closes = { [weak self, weak e] in guard let self else { return nil }; if let e { e.browser.shut([s]); if e !== self.editor { Desk.shut(e) } }; return tabEntries() }; out.append(m) } }
+    let open = Set(Desk.sessions.map(\.session.url.path)), gone = closed.reversed().filter { !open.contains($0.path) && FileManager.default.fileExists(atPath: $0.path) }
     if !gone.isEmpty { if !out.isEmpty { out.append(.separator) }; out.append(.header("Recently closed")); for u in gone { out.append(MenuEntry(u.deletingPathExtension().lastPathComponent, icon: "clock", shortcut: u.deletingLastPathComponent().lastPathComponent) { [weak self] in self?.open(u) }) } }
     return out }
   func tabList() {

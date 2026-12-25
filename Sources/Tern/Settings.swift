@@ -173,7 +173,8 @@ extension Editor {
       flip("Use scroll wheel zoom", Prefs.wheelZooms) { Prefs.wheelZooms.toggle() }, flip("Right-click and drag to pan", Prefs.rightPans) { Prefs.rightPans.toggle() }, flip("Trackpad haptic feedback", Prefs.taps) { Prefs.taps.toggle() },
       flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Keyboard layout…") { [weak self] in self?.browser.keysPanel("Layout") }, MenuEntry("Accessibility settings…") { [weak self] in self?.accessWindow() }, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
   /// The small words over the fields and under the buttons at the left.
-  @objc func flipLabels() { Prefs.labels.toggle(); func go(_ v: NSView) { if let c = v as? Captioned { c.showWords() } else { (v as? Rail)?.needsLayout = true; (v as? RailItem)?.needsDisplay = true }; v.subviews.forEach(go) }; if let r = window.stage { go(r) } }
+  @objc func flipLabels() { Prefs.labels.toggle(); showLabels() }
+  func showLabels() { func go(_ v: NSView) { if let c = v as? Captioned { c.showWords() } else { (v as? Rail)?.needsLayout = true; (v as? RailItem)?.needsDisplay = true }; v.subviews.forEach(go) }; if let r = window.stage { go(r) } }
   @objc func fitFrames() { act { g in (try g.scene.fit(g.scene.tops(picked)), nil) } }
   func nudgeWindow() {
     guard let r = window.stage else { return }; Popup.current?.close(); let s = NudgeSheet(), v = TitledPanel("Nudge amount", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2

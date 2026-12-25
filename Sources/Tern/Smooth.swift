@@ -3,10 +3,10 @@ import FigCodec
 
 /// Work that may wait until what changed is on screen. One piece runs per pass of the event loop, so no piece holds up the next frame, a click or a key.
 enum Later {
-  private static var jobs: [(name: String, run: () -> Void)] = [], observer: CFRunLoopObserver?, posted = false
-  /// Runs `f` soon on the main thread. A newer piece with the same name replaces one that has not run.
-  static func run(_ name: String, _ f: @escaping () -> Void) {
-    if let i = jobs.firstIndex(where: { $0.name == name }) { jobs[i].run = f } else { jobs.append((name, f)) }
+  private static var jobs: [(name: String, of: ObjectIdentifier?, run: () -> Void)] = [], observer: CFRunLoopObserver?, posted = false
+  /// Runs `f` soon on the main thread. A newer piece with the same name for the same editor replaces one that has not run.
+  static func run(_ name: String, of o: AnyObject? = nil, _ f: @escaping () -> Void) {
+    if let i = place(name, o) { jobs[i].run = f } else { jobs.append((name, o.map(ObjectIdentifier.init), f)) }
     guard observer == nil else { return }
     // After Core Animation's own observer (2000000), which puts the changes so far on screen.
     let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { _, _ in
@@ -14,9 +14,10 @@ enum Later {
       DispatchQueue.main.async { posted = false; if !jobs.isEmpty { jobs.removeFirst().run() }; if jobs.isEmpty, let o = observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes); observer = nil } } }
     observer = o; CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
   }
-  static func cancel(_ name: String) { jobs.removeAll { $0.name == name } }
+  private static func place(_ name: String, _ o: AnyObject?) -> Int? { let k = o.map(ObjectIdentifier.init); return jobs.firstIndex { $0.name == name && $0.of == k } }
+  static func cancel(_ name: String, of o: AnyObject? = nil) { if let i = place(name, o) { jobs.remove(at: i) } }
   /// Does a piece at once if it is still waiting.
-  static func now(_ name: String) { if let i = jobs.firstIndex(where: { $0.name == name }) { let was = forced; forced = true; defer { forced = was }; jobs.remove(at: i).run() } }
+  static func now(_ name: String, of o: AnyObject? = nil) { if let i = place(name, o) { let was = forced; forced = true; defer { forced = was }; jobs.remove(at: i).run() } }
   /// Someone needs the piece that is running to be finished when it returns.
   private(set) static var forced = false
   static var waiting: Bool { !jobs.isEmpty }
@@ -72,6 +73,6 @@ extension Editor {
   func steady(_ name: String, _ tries: Int = 0, _ f: @escaping () -> Void) {
     guard let g = engine else { return f() }
     if Later.forced || tries > 10 { return g.sync(f) }
-    if g.brief(0.004, f) == nil { Later.run(name) { [weak self] in self?.steady(name, tries + 1, f) } }
+    if g.brief(0.004, f) == nil { Later.run(name, of: self) { [weak self] in self?.steady(name, tries + 1, f) } }
   }
 }

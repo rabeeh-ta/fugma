@@ -43,7 +43,7 @@ final class StyleDesk {
       case .search(let f): f()
       case .more(let r): worst = max(worst, CACurrentMediaTime() - t); turns += 1; areas += r; if CACurrentMediaTime() - drawn > 0.12 { draw() }
       case .idle: draw(); door.lock(); if again { door.unlock(); continue }; busy = false; door.unlock(); took = CACurrentMediaTime() - from
-        DispatchQueue.main.async { [weak self] in guard let self, let e = editor, e.engine === g else { return }; e.safety.changed()
+        DispatchQueue.main.async { [weak self] in guard let self, let e = editor, e.engine === g else { return }; e.safety.changed(e)
           if turns > 0, let n = e.canvas.selected, e.texting == nil, Popup.current == nil, !(e.window.firstResponder is NSText) { e.fill(n) } }
         return }
     }

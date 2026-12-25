@@ -4,10 +4,12 @@ import FigCodec
 /// Test driver. TERN_DRIVE=/path/script sends ordinary mouse and key events through the app's own event queue,
 /// so hit-testing, focus, menus and field editing all run as they do for a person. Results go to <script>.log.
 final class Driver {
-  let editor: Editor, base: String; var lines: [String], log = "", last = Date(), worst = 0.0, beat: Timer?, held = false, seeks = 0, stalls = Stalls(), used = 0.0, work = 0.0
-  init?(_ e: Editor) {
+  /// The window in front.
+  var editor: Editor { Desk.front }
+  let base: String; var lines: [String], log = "", last = Date(), worst = 0.0, beat: Timer?, held = false, seeks = 0, stalls = Stalls(), used = 0.0, work = 0.0
+  init?() {
     guard let p = ProcessInfo.processInfo.environment["TERN_DRIVE"], let s = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
-    editor = e; base = p; lines = Self.unroll(s.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") })
+    base = p; lines = Self.unroll(s.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") })
     // Longest gap between main-thread ticks: what a person feels as a stutter.
     beat = Timer(timeInterval: 0.004, repeats: true) { [weak self] _ in guard let self else { return }; let n = Date(), u = Stalls.used, gap = n.timeIntervalSince(self.last); if gap > self.worst { self.worst = gap; self.work = u - self.used }; self.last = n; self.used = u }
     RunLoop.main.add(beat!, forMode: .common)     // also while a button follows the pointer
@@ -39,7 +41,7 @@ final class Driver {
     for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (NSApp.modalWindow ?? (Self.hidden ? nil : NSApp.keyWindow) ?? Popup.current ?? editor.window).windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: c.0) { send(e) } }
   }
   func next() {
-    guard !lines.isEmpty else { try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); editor.unsaved = false; editor.browser.sessions.forEach { $0.unsaved = false }; NSApp.terminate(nil); return }
+    guard !lines.isEmpty else { try? log.write(toFile: base + ".log", atomically: true, encoding: .utf8); Desk.editors.forEach { $0.unsaved = false }; Desk.sessions.forEach { $0.session.unsaved = false }; NSApp.terminate(nil); return }
     let line = lines.removeFirst(), w = line.split(separator: " ").map(String.init); var pause = 0.3
     worst = 0; work = 0; last = Date(); used = Stalls.used
     switch w[0] {
@@ -90,7 +92,7 @@ final class Driver {
     case "linksee", "linkset", "linkcard", "leaving", "answer": linkLine(w)
     case "pintab", "unpintab", "tablist", "tabcross", "tabcard", "tabsee": pause = tabLine(w)
     case _ where drawings(w, line): break
-    default: if let p = updating(w) ?? windowLine(w, line) { pause = p; break }; if rightPanel(w, line) || points(w) || handles(w) || pageLine(w) || plusLine(w) || spellLine(w) || emojiLine(w) || pivotLine(w) || making(w, line) || arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) || commands(w, line) || sizing(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = linking(w) ?? browse(w, line) ?? styling(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) ?? extraThings(w, line) { pause = p } else if let p = gaps(w, line) ?? variablesLine(w, line) { pause = p } else if let p = helping(w, line) { pause = p } else { log += "?? \(line)\n" } }
+    default: if let p = updating(w) ?? windowed(w) ?? windowLine(w, line) { pause = p; break }; if rightPanel(w, line) || points(w) || handles(w) || pageLine(w) || plusLine(w) || spellLine(w) || emojiLine(w) || pivotLine(w) || making(w, line) || arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) || commands(w, line) || sizing(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = linking(w) ?? browse(w, line) ?? styling(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) ?? extraThings(w, line) { pause = p } else if let p = gaps(w, line) ?? variablesLine(w, line) { pause = p } else if let p = helping(w, line) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }
   func settle(_ line: String, _ n: Int) {

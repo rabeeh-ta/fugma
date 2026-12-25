@@ -168,15 +168,15 @@ final class Comparison: NSObject {
 
 /// File > Compare with…
 final class CompareMenu: NSObject, NSMenuItemValidation {
-  private unowned let editor: Editor; private static var only: CompareMenu?
+  private unowned let editor: Editor; private static var all: [CompareMenu] = []
   private init(_ e: Editor) { editor = e }
   /// Goes under the items that open and export files.
   static func add(to bar: NSMenu, _ e: Editor) {
-    guard let m = bar.items.first(where: { $0.submenu?.title == "File" })?.submenu else { return }; let t = CompareMenu(e); only = t
+    guard let m = bar.items.first(where: { $0.submenu?.title == "File" })?.submenu else { return }; let t = CompareMenu(e); all.append(t)
     let i = NSMenuItem(title: "Compare with…", action: #selector(choose), keyEquivalent: ""); i.target = t; m.insertItem(i, at: m.items.firstIndex { $0.isSeparatorItem } ?? m.numberOfItems) }
-  func validateMenuItem(_ i: NSMenuItem) -> Bool { i.title = Comparison.current == nil ? "Compare with…" : "Close Comparison"; return editor.ready && editor.engine != nil && editor.browser.player == nil && editor.browser.showing == nil }
+  func validateMenuItem(_ i: NSMenuItem) -> Bool { i.title = Comparison.current?.editor !== editor ? "Compare with…" : "Close Comparison"; return editor.ready && editor.engine != nil && editor.browser.player == nil && editor.browser.showing == nil }
   @objc private func choose() {
-    if let c = Comparison.current { c.close(); return }
+    if let c = Comparison.current, c.editor === editor { c.close(); return }
     let p = NSOpenPanel(); p.allowedContentTypes = [figType]; p.prompt = "Compare"; p.message = "Choose an older version of “\(editor.browser.session?.title ?? "")”."
     if p.ask() == .OK, let u = p.url { Comparison.start(editor, u) }
   }

@@ -44,7 +44,7 @@ extension Editor {
 
 /// Files dropped on the canvas. One picture let go over a shape fills it; anywhere else, or with Option held, pictures become layers of their own. An SVG always does.
 extension Canvas {
-  private var editor: Editor? { window?.delegate as? Editor }
+  private var editor: Editor? { window?.pane }
   private static let shapes: Set<String> = ["ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE", "VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION"]
   func takeFiles() { registerForDraggedTypes(Outside.dragged) }
   private func page(_ s: NSDraggingInfo) -> CGPoint { let p = convert(s.draggingLocation, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }

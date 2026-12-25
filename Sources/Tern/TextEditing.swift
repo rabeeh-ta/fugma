@@ -50,7 +50,7 @@ final class TextEditing: NSView, NSTextInputClient {
     if !mates.isEmpty { let l = results; if l.isEmpty { c.invalidate(node.map(e.area) ?? .null); e.fill(c.selected) } else { e.changeTexts(l) } }
     else if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
     else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); if model.base.color != first.base.color { TextPanel.inked = true }; e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed) } else { e.fill(c.selected) }
-    e.safety.changed(); e.hands.limits.update()
+    e.safety.changed(e); e.hands.limits.update()
     // The drawn letters stay until the canvas has caught up, so nothing flickers.
     if c.idle { removeFromSuperview() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.removeFromSuperview() } }
   }
@@ -99,7 +99,7 @@ final class TextEditing: NSView, NSTextInputClient {
   /// Remembers the text before a change. Letters typed in one go are taken back together.
   private func note(_ kind: String) {
     fresh = nil
-    editor.safety.typing()
+    editor.safety.typing(editor)
     let now = Date(); if kind != lastKind || kind.isEmpty || now.timeIntervalSince(lastTime) > 1.2 { past.append(moment); if past.count > 500 { past.removeFirst() } }
     lastKind = kind; lastTime = now; future = []
   }
@@ -308,7 +308,7 @@ extension TextEditing {
 extension Editor {
   /// Opens a text layer for typing. True if the click was for the text, even if a font has to be chosen first.
   func editText(_ n: Node, at p: CGPoint? = nil) -> Bool {
-    Later.now("panel"); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
+    Later.now("panel", of: self); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
     if let why = g.sync({ g.scene.closed(n) }) { Toast.show(why, .info, in: root); return true }
     guard let m = try? g.sync({ try g.scene.textModel(n) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }

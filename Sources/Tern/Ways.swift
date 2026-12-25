@@ -26,12 +26,13 @@ extension Editor {
     guard let g = engine, let u = url, let l = LayerLink(file: u.standardizedFileURL.path, layer: i.map { k in g.sync { g.scene.guid(of: k) } }).url else { NSSound.beep(); return }
     Share.copy(l.absoluteString); if let r = root { Toast.show("Copied a link that works on this Mac", .done, in: r) } }
   func go(link l: LayerLink) {
-    let name = (l.file as NSString).lastPathComponent, all = browser.sessions
+    let name = (l.file as NSString).lastPathComponent, all = Desk.sessions.map(\.session)
     // A design that was moved can still be found when it is open.
     if let s = all.first(where: { $0.url.standardizedFileURL.path == l.file }) ?? (FileManager.default.fileExists(atPath: l.file) ? nil : all.first { $0.url.lastPathComponent == name }) { browser.open(s.url) }
     else if FileManager.default.fileExists(atPath: l.file) { browser.open(URL(fileURLWithPath: l.file)) }
     else { say(Refusal("“\(name)” isn't where the link says")); return }
-    guard let id = l.layer, let s = browser.session else { return }; if s.engine != nil, engine === s.engine { land(id) } else { s.linked = id } }
+    // It may be open in another window, which is in front now.
+    guard let id = l.layer, let e = Desk.front, let s = e.browser.session else { return }; if s.engine != nil, e.engine === s.engine { e.land(id) } else { s.linked = id } }
   /// Shows a layer by its id, on whatever page it is.
   func land(_ id: GUID) {
     guard let g = engine else { return }; let way = g.sync { g.scene.position(id).flatMap(g.scene.climb) }

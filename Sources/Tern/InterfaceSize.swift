@@ -51,11 +51,14 @@ extension Editor {
   func sizeKey(_ e: NSEvent) -> Bool {
     guard e.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command, .shift, .option] else { return false }
     switch e.keyCode { case 29: usualInterface(); case 24: largerInterface(); case 27: smallerInterface(); default: return false }; return true }
+  /// All windows change together.
   func rescale(_ k: CGFloat) {
     guard k != UI.scale else { return }; endTrial(); Popup.closeAll(); SideWindow.current?.close(); PaintWindow.current?.close(); Playground.current?.close(); Tooltip.hide()
+    let l = Desk.editors.map { ($0, $0.middle) }; UI.rescale(k); for (e, mid) in l { e.resized(around: mid) } }
+  private var middle: CGPoint { let c = canvas; return CGPoint(x: c.origin.x + c.bounds.width / 2 / c.zoom, y: c.origin.y + c.bounds.height / 2 / c.zoom) }
+  private func resized(around mid: CGPoint) {
     // The middle of the view stays where it is.
-    let c = canvas, mid = CGPoint(x: c.origin.x + c.bounds.width / 2 / c.zoom, y: c.origin.y + c.bounds.height / 2 / c.zoom)
-    UI.rescale(k); smallest(); (window.contentView as? Magnifier)?.fit(); browser.shell.buttons(!window.styleMask.contains(.fullScreen)); browser.shell.layoutSubtreeIfNeeded()
+    let c = canvas; smallest(); (window.contentView as? Magnifier)?.fit(); browser.shell.buttons(!window.styleMask.contains(.fullScreen)); browser.shell.layoutSubtreeIfNeeded()
     c.origin = CGPoint(x: mid.x - c.bounds.width / 2 / c.zoom, y: mid.y - c.bounds.height / 2 / c.zoom); c.arrange()
     // Words on layers of their own, and what was drawn for another size.
     func sharpen(_ l: CALayer) { if let t = l as? CATextLayer { t.contentsScale = UI.sharp }; l.sublayers?.forEach(sharpen) }; if let l = window.contentView?.layer { sharpen(l) }

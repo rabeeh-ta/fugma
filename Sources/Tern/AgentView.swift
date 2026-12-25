@@ -42,22 +42,22 @@ final class AgentMark: CALayer {
 
 /// Who else is in the file. Names when there is room, initials when there isn't. Click for the menu.
 final class AgentChips: Control {
-  weak var agents: Agents?
+  private unowned let editor: Editor; private var agents: Agents { editor.agents }
   private struct Chip { let name: String, color: NSColor, busy: Bool, width: CGFloat }
   private var chips: [Chip] = [], more = 0, short = false, resized: NSObjectProtocol?
   private static let font = UI.font(11, .medium)
-  init() { super.init(frame: .zero); isHidden = true; setAccessibilityElement(true); setAccessibilityRole(.popUpButton) }
+  init(_ e: Editor) { editor = e; super.init(frame: .zero); isHidden = true; setAccessibilityElement(true); setAccessibilityRole(.popUpButton) }
   required init?(coder: NSCoder) { nil }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow(); resized.map(NotificationCenter.default.removeObserver)
     resized = window.map { NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: $0, queue: .main) { [weak self] _ in self?.update() } }
   }
   func update() {
-    guard let list = agents?.here else { return }
+    let list = agents.here
     isHidden = list.isEmpty
     let names = list.prefix(3).map { a in Chip(name: a.name, color: a.color, busy: a.busy, width: ceil((a.name as NSString).size(withAttributes: [.font: Self.font]).width) + 34) }
     // In the panel on the right, beside Play and the main button.
-    let room = (agents?.editor.rightWide?.constant ?? 260) - 96 - (agents?.editor.keepButton?.intrinsicContentSize.width ?? 110); short = names.reduce(0) { $0 + $1.width + 4 } > room
+    let room = (editor.rightWide?.constant ?? 260) - 96 - (editor.keepButton?.intrinsicContentSize.width ?? 110); short = names.reduce(0) { $0 + $1.width + 4 } > room
     let fits = short ? max(1, Int((room - 24) / 32)) : 3; more = max(0, list.count - min(3, fits))
     chips = short ? names.prefix(fits).map { Chip(name: $0.name, color: $0.color, busy: $0.busy, width: 28) } : names
     let help = list.map { "\($0.name): \($0.doing)" }.joined(separator: "\n"); if toolTip != help { toolTip = help }
@@ -80,7 +80,7 @@ final class AgentChips: Control {
     if focused { let l = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: bounds.height / 2, yRadius: bounds.height / 2); UI.accent.setStroke(); l.lineWidth = 1.5; l.stroke() }
     if more > 0 { write("+\(more)", UI.dim, x + 12, center: true) }
   }
-  private func open() { guard let a = agents else { return }; pressed = true; MenuList.show(a.entries(), from: bounds, in: self) { [weak self] in self?.pressed = false; self?.hovering = false } }
+  private func open() { pressed = true; MenuList.show(agents.entries(), from: bounds, in: self) { [weak self] in self?.pressed = false; self?.hovering = false } }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func keyDown(with e: NSEvent) { if [36, 49, 76, 125].contains(e.keyCode) { open() } else { super.keyDown(with: e) } }
   override func mouseDown(with e: NSEvent) { open() }

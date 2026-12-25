@@ -32,7 +32,7 @@ extension Driver {
       default: log += "   \(q[0]): shows \(f.value), follows \(f.variable?.name ?? "nothing"), can follow \(f.variable != nil)\n" }; return 0.6
     case "menustep":     // menustep down : an arrow key in the open list
       if let m = menu(), let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: m.window?.windowNumber ?? 0, context: nil, characters: rest == "up" ? "\u{F700}" : "\u{F701}", charactersIgnoringModifiers: rest == "up" ? "\u{F700}" : "\u{F701}", isARepeat: false, keyCode: rest == "up" ? 126 : 125) { m.keyDown(with: e); log += "   lit: \(m.hot.map { m.entries[$0].title } ?? "none")\n" }; return 0.4
-    case "worksave": editor.safety.changed(); return 0.6     // the copy of unsaved work is written now, whatever is being tried
+    case "worksave": editor.safety.changed(editor); return 0.6     // the copy of unsaved work is written now, whatever is being tried
     case "workmark":     // workmark a : what would come back after a crash
       do {
         guard let s = editor.browser.session, let l = try? FileManager.default.contentsOfDirectory(at: SavedWork.folder, includingPropertiesForKeys: nil).filter({ $0.pathExtension == "work" }), l.count == 1 else { log += "NO SINGLE COPY\n"; return 0.02 }

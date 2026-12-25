@@ -11,7 +11,7 @@ final class ShareOut: NSObject {
 
   /// Shows the settings of the selected layers a moment after they are selected, so selecting never waits for it.
   func fill() {
-    Later.run("export") { [weak self] in self?.editor.steady("export") { guard let self else { return }
+    Later.run("export", of: editor) { [weak self] in self?.editor.steady("export") { guard let self else { return }
       let e = self.editor; guard e.ready, !e.handover.linking, e.points == nil, let g = e.engine, let n = self.target.first else { self.panel.isHidden = true; e.asides = e.asides.filter { !$0.key.hasPrefix("export") }; if SideWindow.current?.aside.key.hasPrefix("export") == true { e.settle() }; return }
       let l = g.sync { g.scene.exports(n) }; self.stored = !l.isEmpty
       if !l.isEmpty { self.specs = l } else { self.specs = self.last }; if self.panel.isHidden || self.shown != self.state { self.show() } else { self.preview?.renew() } } }
@@ -73,7 +73,7 @@ final class ShareOut: NSObject {
   func fillSwitch(_ l: [Node]) -> [NSView] {
     guard let g = editor.engine, g.scene.canHideFill, !l.isEmpty, l.allSatisfy({ ["FRAME", "SYMBOL", "INSTANCE"].contains($0.p.type ?? "") && !$0.isGroup }), l.contains(where: { $0.p.fills?.isEmpty == false }) else { return [] }
     let t = Toggle("Show in exports", isOn: true, help: "Whether files made from this layer have its fill"); func read() -> Bool? { let k = Set(l.map { g.scene.hidesFill($0) }); return k.count == 1 ? !k.first! : nil }
-    if let k = g.brief(0.003, { [read()] }) { t.isOn = k[0] } else { Later.run("exportfill") { [weak t] in t?.isOn = g.sync { read() } } }
+    if let k = g.brief(0.003, { [read()] }) { t.isOn = k[0] } else { Later.run("exportfill", of: editor) { [weak t] in t?.isOn = g.sync { read() } } }
     t.changed = { [weak editor] on in editor?.act { g in (try g.scene.show(fills: on, inExportsOf: l), nil) } }; return [t] }
 
   @objc func start() { start(nil) }

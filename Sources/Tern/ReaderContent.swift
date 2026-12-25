@@ -22,7 +22,7 @@ final class ReaderContent {
   }
   fileprivate unowned let canvas: Canvas; private var known: [ObjectIdentifier: Part] = [:]
   init(_ c: Canvas) { canvas = c }
-  fileprivate var editor: Editor? { canvas.window?.delegate as? Editor }
+  fileprivate var editor: Editor? { canvas.window?.pane }
   fileprivate func part(_ n: Node) -> Part { let k = ObjectIdentifier(n); if let p = known[k], p.node === n { return p }; let p = Part(self, n); known[k] = p; return p }
   /// From the top down, as in the list of layers. What is hidden is left out, and at the top what is out of view.
   fileprivate func parts(in n: Node) -> [Part] {

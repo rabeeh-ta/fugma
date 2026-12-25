@@ -24,7 +24,7 @@ extension Editor {
   @objc func editTexts() { _ = editTexts(from: nil, at: nil) }
   /// Starts typing in all selected texts. `n` is the one to type in, at a point of the page; without it the first of them, with all its words selected.
   func editTexts(from n: Node?, at p: CGPoint?) -> Bool {
-    Later.now("panel"); guard let l = manyTexts, let g = engine, let root else { NSSound.beep(); return false }
+    Later.now("panel", of: self); guard let l = manyTexts, let g = engine, let root else { NSSound.beep(); return false }
     var can: [TextEditing.Mate] = [], not: [Node] = []
     g.sync { for k in l { if g.scene.closed(k) == nil, let m = try? g.scene.textModel(k), m.untouchable == nil, m.missingFonts.isEmpty { can.append(.init(node: k, first: m, model: m)) } else { not.append(k) } } }
     guard let i = can.firstIndex(where: { $0.node === n }) ?? can.indices.first else { Toast.show("None of these texts can be edited here", .info, in: root); return true }

@@ -59,7 +59,7 @@ extension Editor {
   /// The top of the panel on the right, which stays while the rest scrolls: who is here, Play, the main button, then the tabs and the zoom.
   func panelTop() -> NSStackView {
     let keep = Button("Export .fig", .primary, size: .large, help: "Export a new .fig file") { [weak self] in guard let self else { return }; if own { save() } else { export() } }; keepButton = keep; showOwn()
-    let top = NSStackView(views: [agents.chips, NSView(), playButton(), keep]); top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 0, right: 8); top.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    let top = NSStackView(views: [agentChips, NSView(), playButton(), keep]); top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 0, right: 8); top.heightAnchor.constraint(equalToConstant: 40).isActive = true
     let line = NSView(); line.fill(UI.line); line.heightAnchor.constraint(equalToConstant: 1).isActive = true
     let all = NSStackView(views: [top, handover.head, line]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 0; for v in all.arrangedSubviews { v.widthAnchor.constraint(equalTo: all.widthAnchor).isActive = true }; return all }
   func playButton() -> SplitButton {

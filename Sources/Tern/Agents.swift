@@ -21,21 +21,24 @@ final class Agent {
 
 /// Lets agents on this Mac join the open file. Tern only listens here: it never contacts anything itself.
 final class Agents: NSObject, NSMenuDelegate {
-  unowned let editor: Editor
+  /// Agents work with the file the person has in front.
+  var editor: Editor { Desk.front }
   private(set) var here: [Agent] = []
   private var away: [String: String] = [:]     // sessions the person disconnected
   private var sockets: [Int32: String] = [:], listening: Int32 = -1, trouble: String?
-  let chips = AgentChips(), menu = NSMenu(title: "Agent Access")
+  let menu = NSMenu(title: "Agent Access")
   private static let limit = 24
   // No gold or yellow, and nothing near Tern's own green selection.
   private static let colors = [UI.c(112, 72, 190), UI.c(30, 98, 200), UI.c(184, 44, 100), UI.c(70, 84, 110), UI.c(150, 62, 34), UI.c(142, 50, 146)]
   lazy var edits = AgentEdits(self)
 
-  init(_ e: Editor) {
-    editor = e; super.init(); chips.agents = self; menu.delegate = self; menu.autoenablesItems = false
-    e.canvas.onOverlay = { [weak self] in self?.place() }
-  }
-  func menuItem() -> NSMenuItem { let i = NSMenuItem(title: "Agent Access", action: nil, keyEquivalent: ""); i.submenu = menu; return i }
+  override init() { super.init(); menu.delegate = self; menu.autoenablesItems = false }
+  private func refresh() { for e in Desk.editors { e.agentChips.update() } }
+  /// Another window is in front: the cursors go to its canvas.
+  func change() { for a in here { a.mark.removeFromSuperlayer(); editor.canvas.layer?.addSublayer(a.mark) }; place(); refresh() }
+  /// Every window's menu bar has one of its own, all with the same in them.
+  func menuItem() -> NSMenuItem { let i = NSMenuItem(title: "Agent Access", action: nil, keyEquivalent: ""), m = NSMenu(title: "Agent Access"); m.delegate = self; m.autoenablesItems = false; i.submenu = m; return i }
+  func owns(_ m: NSMenu?) -> Bool { m?.delegate === self }
 
   // Listening
   func start() {
@@ -116,7 +119,7 @@ final class Agents: NSObject, NSMenuDelegate {
       let used = here.map(\.color), names = Set(here.map(\.name)); var n = name, k = 2; while names.contains(n) { n = "\(name) \(k)"; k += 1 }
       let a = Agent(s, n, Self.colors.first { !used.contains($0) } ?? Self.colors[here.count % Self.colors.count])
       here.append(a); editor.canvas.layer?.addSublayer(a.mark); return a }()
-    a.lines += 1; sockets[fd] = s; chips.update(); return nil
+    a.lines += 1; sockets[fd] = s; refresh(); return nil
   }
   private func left(_ s: String) {
     guard let a = here.first(where: { $0.session == s }) else { return }
@@ -124,7 +127,7 @@ final class Agents: NSObject, NSMenuDelegate {
     // Single calls come and go, so they stay visible for a moment.
     if s.hasPrefix("cli:") { DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self, weak a] in if let a, a.lines <= 0 { self?.remove(a) } } } else { remove(a) }
   }
-  private func remove(_ a: Agent) { a.mark.removeFromSuperlayer(); here.removeAll { $0 === a }; chips.update() }
+  private func remove(_ a: Agent) { a.mark.removeFromSuperlayer(); here.removeAll { $0 === a }; refresh() }
 
   // Calls
   private func call(_ session: String, _ name: String, _ given: JSON, _ seen: inout Int) -> JSON {
@@ -139,8 +142,8 @@ final class Agents: NSObject, NSMenuDelegate {
     if let file, file != fileID(doc.id) { return no("The person isn't looking at that file now, so it can't be read or changed. Call list_open_files to see which one they have in front.") }
     if seen != 0, seen != doc.id, name != "get_file", file == nil { return no("The person switched to a different file since your last call, so ids you have may not match. Call get_file to see which one, then carry on.") }
     seen = doc.id
-    DispatchQueue.main.async { agent.busy = true; self.chips.update() }
-    defer { DispatchQueue.main.async { agent.busy = false; agent.last = Date(); self.chips.update() } }
+    DispatchQueue.main.async { agent.busy = true; self.refresh() }
+    defer { DispatchQueue.main.async { agent.busy = false; agent.last = Date(); self.refresh() } }
     do {
       if tool.writes { return try edits.run(agent, doc.engine, name, args) }
       return try AgentReads(self, agent, doc.engine).run(name, args)
@@ -154,9 +157,9 @@ final class Agents: NSObject, NSMenuDelegate {
     DispatchQueue.main.async { [self] in
       a.doing = doing; a.last = Date()
       if let b = boxes.last { a.page = page; a.file = file; a.spot = b; a.mark.point(boxes); place(a, glide: true) }
-      chips.update() }
+      refresh() }
   }
-  private func place() { for a in here { place(a, glide: false) } }
+  func place() { for a in here { place(a, glide: false) } }
   private func place(_ a: Agent, glide: Bool) { let c = editor.canvas; a.mark.place(origin: c.origin, zoom: c.zoom, visible: inView(a), glide: glide) }
 
   // Menu
@@ -191,7 +194,7 @@ final class Agents: NSObject, NSMenuDelegate {
   @objc private func nothing() {}
   @objc private func choose(_ i: NSMenuItem) {
     if let a = (i.representedObject as? String).flatMap(Access.init) { set(a) } }
-  func set(_ a: Access) { Access.current = a; if a == .off { here.forEach(remove) }; chips.update(); editor.rail.update() }
+  func set(_ a: Access) { Access.current = a; if a == .off { here.forEach(remove) }; refresh(); editor.rail.update() }
   private func agent(_ i: NSMenuItem) -> Agent? { here.first { $0.session == i.representedObject as? String } }
   @objc private func follow(_ i: NSMenuItem) { if let a = agent(i) { go(a) } }
   private func go(_ a: Agent) { if let b = a.spot { editor.canvas.fit(b.insetBy(dx: -60, dy: -60)) } }

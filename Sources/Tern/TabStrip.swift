@@ -23,6 +23,11 @@ final class TabStrip: Control {
   var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }, move: (Int, Int, String?) -> Int? = { _, _, _ in nil }, moveGroup: (String, Int) -> Void = { _, _ in }, fold: (String) -> Void = { _ in }, groupMenu: (NSEvent, String) -> Void = { _, _ in }, resized: () -> Void = {}, menuAt: (NSEvent, Int) -> Void = { _, _ in }; var add: (() -> Void)? { didSet { needsDisplay = true } }
   /// The picture of a file, asked for when the pointer rests on its tab.
   var picture: ((Int, @escaping (Any?) -> Void) -> Void)?
+  /// Where a tab from another window would go, while it is held over this strip.
+  var gap: (to: Int, group: String?)? { didSet { needsDisplay = true } }
+  func landing(_ x: CGFloat) -> (to: Int, group: String?) { var p = plan; p.add(-1, after: p.items.last?.id); return TabLayout.spot(-1, at: x + shift, p, room: room, names: Self.wide) }
+  /// Takes a tab out of the strip while it is dragged.
+  var lift: ((Int) -> TabLift?)?
   /// Forces a look on one tab. Used by the gallery.
   var showsHover: Int? { didSet { spot = showsHover.map { .tab($0) } } }
   private var spot: Spot? { didSet { if spot != oldValue { needsDisplay = true } } }; private var shift: CGFloat = 0 { didSet { needsDisplay = true } }
@@ -90,6 +95,7 @@ final class TabStrip: Control {
       c.setFill(); if !g.folded || opened[g.id] != nil { NSRect(x: q.minX, y: bounds.height - 2, width: max((a.upperBound - shift).rounded() - q.minX, 0), height: 2).fill() }
       let p = NSBezierPath(roundedRect: q, xRadius: UI.radius, yRadius: UI.radius); p.fill(); if spot == .group(g.id) { NSColor.black.withAlphaComponent(pressed ? 0.2 : 0.1).setFill(); p.fill() }
       if g.name.isEmpty { NSColor.white.setFill(); NSBezierPath(ovalIn: NSRect(x: q.midX - 3, y: q.midY - 3, width: 6, height: 6)).fill() } else { write(g.name, UI.font(11, .medium), .white, in: q.insetBy(dx: 7, dy: 0), .center) } }
+    if let g = gap { let x = (tabs.indices.contains(g.to) ? rect(g.to).minX : min(whole - shift, room)).rounded(); UI.accent.setFill(); NSRect(x: max(x - 1, 0), y: 4, width: 2, height: bounds.height - 8).fill() }
     NSGraphicsContext.restoreGraphicsState()
     if add != nil { if spot == .add { (pressed ? UI.lineHover : UI.raisedDown).setFill(); NSBezierPath(roundedRect: plus, xRadius: UI.radius, yRadius: UI.radius).fill() }; symbol("plus", 12, UI.ink)?.paint(in: plus) }
   }
@@ -114,10 +120,15 @@ final class TabStrip: Control {
     if press(in: area(s), { pressed = $0 }) { act(s) }; spot = nil }
   /// The tab goes along with the pointer, one place at a time.
   private func drag(_ e: NSEvent, _ from: Int) {
-    guard tabs.count > 1, let w = window else { return }; var i = from, moving = false, pinned = tabs[from].pinned
-    while let q = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-      if q.type == .leftMouseUp { return }
-      if !moving { guard abs(q.locationInWindow.x - e.locationInWindow.x) > 6 else { continue }; moving = true; Tooltip.hide() }
+    guard let w = window else { return }; var i = from, moving = false, given = false, up: TabLift?; let pinned = tabs[from].pinned
+    while let q = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
+      // Esc puts the tab back; the rest of the drag does nothing.
+      if q.type == .keyDown { if q.keyCode == 53, moving { up?.end(); up = nil; given = true }; continue }
+      if q.type == .leftMouseUp { up?.drop(NSEvent.mouseLocation); return }; if given { continue }
+      let y = convert(q.locationInWindow, from: nil).y, off = y < -14 || y > bounds.height + 14
+      if !moving { guard off || abs(q.locationInWindow.x - e.locationInWindow.x) > 6 else { continue }; moving = true; Tooltip.hide() }
+      if off { if up == nil { up = lift?(i) }; up?.move(NSEvent.mouseLocation); continue }
+      if let u = up { u.end(); up = nil }; guard tabs.count > 1 else { continue }
       // A pinned tab stays among the pinned ones, and the others behind them. Between the name of a group and its last tab it goes into the group.
       let x = convert(q.locationInWindow, from: nil).x, to = TabLayout.spot(i, at: pinned ? x : x + shift, plan, room: room, names: Self.wide); if to.to != i || to.group != tabs[i].group { if let k = move(i, to.to, to.group) { i = k }; spot = nil } }
   }
@@ -147,11 +158,13 @@ final class TabCard: NSView {
   private let tab: TabStrip.Tab, name: NSAttributedString, tall: CGFloat; private static let wide: CGFloat = 240, view = NSSize(width: 224, height: 126)
   override var isFlipped: Bool { true }
   /// `picture` is a surface or an image.
-  init(_ t: TabStrip.Tab, _ picture: Any) {
+  private let view = CALayer()
+  init(_ t: TabStrip.Tab, _ picture: Any?) {
     tab = t; name = NSAttributedString(string: t.title, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.ink]); tall = min(ceil(name.boundingRect(with: NSSize(width: Self.view.width, height: 200), options: .usesLineFragmentOrigin).height), 42)
     super.init(frame: NSRect(x: 0, y: 0, width: Self.wide, height: 8 + Self.view.height + 8 + tall + (t.edited ? 18 : 0) + 10)); wantsLayer = true
-    let l = CALayer(); l.frame = CGRect(x: 8, y: 8, width: Self.view.width, height: Self.view.height); l.contents = picture; l.contentsGravity = .resizeAspectFill; l.masksToBounds = true; l.cornerRadius = 4; layer?.addSublayer(l) }
+    let l = view; l.frame = CGRect(x: 8, y: 8, width: Self.view.width, height: Self.view.height); l.contents = picture; if picture == nil { l.backgroundColor = NSColor.gray.withAlphaComponent(0.2).cgColor }; l.contentsGravity = .resizeAspectFill; l.masksToBounds = true; l.cornerRadius = 4; layer?.addSublayer(l) }
   required init?(coder: NSCoder) { nil }
+  func show(_ picture: Any) { CATransaction.begin(); CATransaction.setDisableActions(true); view.contents = picture; view.backgroundColor = nil; CATransaction.commit() }
   override func draw(_ r: NSRect) {
     let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8); UI.popover.setFill(); p.fill(); UI.popoverEdge.setStroke(); p.stroke(); let y = 8 + Self.view.height + 8
     name.draw(with: NSRect(x: 8, y: y, width: Self.view.width, height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])

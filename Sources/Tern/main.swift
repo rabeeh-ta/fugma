@@ -114,9 +114,11 @@ final class Bar: NSView { override var mouseDownCanMoveWindow: Bool { true }
 final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate {
   let window: NSWindow, canvas = Canvas(frame: .zero), layers = LayerList(), pages = PageList(), status = ZoomButton()
   var url: URL?, engine: Engine?, pageIndex = 0, revision = 0, exported = false, quiet = false, started = Date()
-  var undo = UndoManager()
-  lazy var agents = Agents(self)
-  lazy var updates = Updates(self)
+  var undo = FileUndo() { didSet { undo.editor = self } }
+  /// Where the keyboard goes back to after a field, while another window is used.
+  weak var focusHome: NSView?; var seenLooks: [Bool]?
+  /// Who works with the file from outside, beside the main button.
+  lazy var agentChips = AgentChips(self)
   lazy var browser = Browser(self)
   lazy var handover = Handover(self)
   lazy var statusTags = StatusTags(self)
@@ -124,7 +126,6 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var linker = LinkMode(self)
   lazy var modes = ModeBoard(self)
   lazy var extras = Extras(self)
-  lazy var safety = Safety(self)
   lazy var shareOut = ShareOut(self)
   lazy var scaler = Scaler(self)
   lazy var hands = Hands(self)
@@ -135,7 +136,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private(set) lazy var dock = ToolDock(self)
   private(set) lazy var vectorBar = VectorBar(self)
   private(set) lazy var fileHead = FileHead(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed() } }
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(self); Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?, borrowed: Step?
   /// The outline on the canvas shows a size that is still being dragged in the panel.
   let work = Paintwork()
@@ -159,15 +160,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
 
   override init() {
     window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-    super.init()
+    super.init(); Desk.add(self); undo.editor = self
     window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; smallest(); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
-    if Share.store === UserDefaults.standard { window.setFrameAutosaveName("Main") }     // the size and place of last time, but not from tests
+    if Share.store === UserDefaults.standard { if Desk.editors.count == 1 { window.setFrameAutosaveName("Main") } }     // the size and place of last time, but not from tests
     canvas.onSelect = { [weak self] n in self?.follow(n); self?.canvas.readable.chosen() }
     wireSelection()
     canvas.onMove = { [weak self] in self?.browser.resting.moved() }; canvas.onView = { [weak self] in self?.showStatus(); self?.nameTyping.follow(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] raw in
-      guard let self else { return raw }; if let p = self.browser.player, raw.window === self.window { return p.takes(raw) ? nil : raw }
+      guard let self, Desk.front === self else { return raw }; if let p = self.browser.player, raw.window === self.window { return p.takes(raw) ? nil : raw }
       if self.sizeKey(raw) { return nil }; guard let e = raw.window === self.window ? self.heard(raw) : raw else { return nil }
       if e.keyCode == 97, self.ready, e.window === self.window, Popup.current == nil, e.modifierFlags.intersection([.command, .option, .control]).isEmpty { self.hop(e.modifierFlags.contains(.shift) ? -1 : 1); return nil }
       guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
@@ -178,7 +179,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       if e.keyCode == 53, !(r is LayerList) { self.window.makeFirstResponder(self.canvas); return nil }     // back to the design, with what was selected
       self.window.makeFirstResponder(self.canvas); self.canvas.keyDown(with: e); return nil
     }
-    Field.returnFocus = canvas; ColorPicker.documentColors = { [weak self] in self?.colours ?? [] }
+    canvas.onOverlay = { [weak self] in if let self, Desk.front === self { agents.place() } }
     canvas.onSharp = { [weak self] in self?.sharp() }
     home()
   }
@@ -367,22 +368,22 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let boxes = ids.map { (try? e.scene.frame($0)) ?? .null }, near = boxes.filter { max(abs($0.minX), abs($0.minY), abs($0.maxX), abs($0.maxY)) < 1e8 }, all = near.reduce(CGRect.null) { $0.union($1) }
       DispatchQueue.main.async {
         guard s.page === page else { return }     // the tab may be in the background by now: go on, but leave the canvas alone
-        if !placed { placed = true; if self.canvas.page === page { self.canvas.fit(all) } else { s.whole = all } }
-        let v = self.canvas.visiblePage
+        let me = Desk.live(s) ?? self; if !placed { placed = true; if me.canvas.page === page { me.canvas.fit(all) } else { s.whole = all } }
+        let v = me.canvas.visiblePage
         let order = ids.indices.sorted { hypot(boxes[$0].midX - v.midX, boxes[$0].midY - v.midY) < hypot(boxes[$1].midX - v.midX, boxes[$1].midY - v.midY) }
         var built: [Int: Node] = [:], fresh: [Int] = [], due = false
         // Puts what has been built since last time in place. If a heavy layer is being drawn, it tries again a moment later instead of waiting.
         func put(_ tries: Int) {
-          guard s.page === page else { return }; let here = self.canvas.page === page
+          guard s.page === page else { return }; let me = Desk.live(s) ?? self, here = me.canvas.page === page     // the window that has the file by now
           guard let areas = e.brief(tries < 8 ? 0.003 : 1, { () -> [CGRect] in
             page.children = built.sorted { $0.key < $1.key }.map(\.value); let new = Set(fresh)
             return here ? e.painter.affected(page.children.filter { new.contains($0.index) }.map { $0.extent.applying($0.p.transform ?? .identity) }) : [] }) else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { put(tries + 1) }; return }
           let new = fresh; fresh = []; due = false
-          if left == 0 { s.complete = true }; guard here else { return }; new.forEach { self.browser.built(s, $0) }; self.canvas.invalidate(areas)
-          if left == 0 { self.layers.reloadData(); self.showCount(); self.complete = true; self.browser.ready(s); self.mark("layers ready"); if self.canvas.idle { self.sharp() } }
+          if left == 0 { s.complete = true }; guard here else { return }; new.forEach { me.browser.built(s, $0) }; me.canvas.invalidate(areas)
+          if left == 0 { me.layers.reloadData(); me.showCount(); me.complete = true; me.browser.ready(s); me.mark("layers ready"); if me.canvas.idle { me.sharp() } }
           // The connections of a page that was switched to while they show.
-          if left == 0 { self.linker.arrows.place() }
-          self.showStatus()
+          if left == 0 { me.linker.arrows.place() }
+          me.showStatus()
         }
         for k in order { e.run(urgent: false) {
           let n = try? e.scene.layer(ids[k])
@@ -463,7 +464,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     hands.stop()
     texting?.finish(); nextTry = nil
     guard let t = trial, let g = engine else { trial = nil; return }; trial = nil
-    let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) }; if let b = borrowed { _ = g.scene.revert(b, g.archive) } }; borrowed = nil; canvas.invalidate(before + all.map { area($0.node) } + fresher()); safety.settled()
+    let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) }; if let b = borrowed { _ = g.scene.revert(b, g.archive) } }; borrowed = nil; canvas.invalidate(before + all.map { area($0.node) } + fresher()); safety.settled(self)
   }
   func apply(_ n: Node, _ e: Edit) {
     endTrial()
@@ -473,7 +474,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func fill(_ n: Node?) {
     endTrial(bar: true); tuning?.follow(n); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }
-    Later.cancel("panel"); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }; if n == nil { asides = [:] } else if SideWindow.current?.aside.key.hasPrefix("export") == false, asides.isEmpty { settle() }
+    Later.cancel("panel", of: self); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }; if n == nil { asides = [:] } else if SideWindow.current?.aside.key.hasPrefix("export") == false, asides.isEmpty { settle() }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
     guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }
     work.keep(picked); defer { showKnobs() }
@@ -491,7 +492,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// Builds the lower half of the panel once the selection itself is on screen.
   func panel(_ f: @escaping () -> Void) {
     let l = picked, p = canvas.page
-    Later.run("panel") { [weak self] in self?.steady("panel") { guard let self, self.ready, self.canvas.page === p, self.picked.count == l.count, zip(self.picked, l).allSatisfy({ $0 === $1 }) else { return }
+    Later.run("panel", of: self) { [weak self] in self?.steady("panel") { guard let self, self.ready, self.canvas.page === p, self.picked.count == l.count, zip(self.picked, l).allSatisfy({ $0 === $1 }) else { return }
       let stack = self.extra.superview!, at = self.focused(in: stack); f(); self.sortPanel(); self.onlyPoints(); self.settle(); if self.focused(in: stack) == nil { self.focus(at, in: stack) }; if l.count == 1, l[0].p.type == "TEXT" { self.canvas.drawSelection() } } }
   }
   /// The eye in the head of Appearance. A hidden layer has it closed.
@@ -578,11 +579,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { () -> String? in 
         let cover = s.own ? e.shared { pause in (try? e.scene.page(0)).flatMap { e.painter.cover($0, pause: pause) } } : nil
         try e.scene.export(from: e.archive, to: out, changes: now ?? e.settled(), cover: cover); return saving ? try Archive(out).version : nil }
-      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).ask() } else { if copy {} else if self.browser.session === s { self.exported = true; if self.revision == at { self.unsaved = false; self.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); self.browser.showTabs() } }
-        if saving, case .success(let v) = r { self.saved(s, out, v) }
-        if let r = self.root { Toast.show((saving ? "Saved " : "Exported ") + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) }; then?() }; self.showStatus() } }
+      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).ask() } else { if copy {} else if let e = Desk.live(s) { e.exported = true; if e.revision == at { e.unsaved = false; e.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); Desk.holding(s)?.browser.showTabs() } }
+        if saving, case .success(let v) = r { (Desk.holding(s) ?? self).saved(s, out, v) }
+        if let r = Desk.front.root { Toast.show((saving ? "Saved " : "Exported ") + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) }; then?() }; self.showStatus() } }
   }
-  func windowShouldClose(_ w: NSWindow) -> Bool { NSApp.terminate(nil); return false }
+  func windowShouldClose(_ w: NSWindow) -> Bool { Desk.close(self); return false }
+  func windowDidBecomeKey(_ n: Notification) { Desk.came(self) }
 
   // Layer list
   func kids(_ i: Any?) -> [Node] {
@@ -612,10 +614,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   /// Brings the panels in line with a new selection. The list may have to open many rows, so it comes after the canvas.
   func follow(_ n: Node?) {
-    Later.run("reveal") { [weak self] in guard let self, self.canvas.selected === n else { return }; self.reveal(n) }; fill(n)
+    Later.run("reveal", of: self) { [weak self] in guard let self, self.canvas.selected === n else { return }; self.reveal(n) }; fill(n)
   }
   func reveal(_ n: Node?) {
-    Later.cancel("reveal")
+    Later.cancel("reveal", of: self)
     quiet = true; defer { quiet = false }
     guard let n else { layers.deselectAll(nil); return }
     var opened = Set<ObjectIdentifier>(), shut: [Node] = []; let l = n === canvas.selected && picked.count <= 1000 ? picked : [n]     // opening the list for thousands would take longer than finding them
@@ -687,10 +689,21 @@ final class PanelScroll: NSScrollView {
 }
 
 final class App: NSObject, NSApplicationDelegate {
-  var editor: Editor!, waiting: [URL] = [], driver: Driver?
+  /// The editor of the window in front.
+  var editor: Editor! { Desk.front }
+  var waiting: [URL] = [], driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
     Theme.apply(); if Gallery.start() { return }
-    let last = Prefs.tabs, pins = Prefs.pins, groups = Prefs.groups; editor = Editor(); let bar = NSMenu()
+    let last = Prefs.tabs, pins = Prefs.pins, groups = Prefs.groups, more = Prefs.windows, first = Editor()
+    KeyMap.start(); Desk.came(first); first.agents.start(); if !Driver.hidden { first.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    first.updates.start(); driver = Driver()
+    if let s = first.shot, waiting.isEmpty { first.capture(s) } else {
+      // A double-clicked design comes to the front of the ones from last time.
+      let again = Updates.reopens(); if Prefs.reopens || again { Desk.restore(last, pins, groups, more, front: waiting.isEmpty) }; waiting.forEach(first.open); waiting = [] }
+  }
+  /// The menu bar of a window. Its commands go to that window's editor.
+  static func bar(_ editor: Editor) -> NSMenu {
+    let bar = NSMenu()
     func menu(_ t: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags, AnyObject?)]) { let m = NSMenu(title: t); for i in items { let x = m.addItem(withTitle: i.0, action: i.1, keyEquivalent: i.2); x.keyEquivalentModifierMask = i.3; x.target = i.4 }; let h = NSMenuItem(); h.submenu = m; bar.addItem(h) }
     menu(appName, [("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", .command, NSApp), ("Check for Updates…", #selector(Editor.lookForUpdates), "", .command, editor), ("Settings…", #selector(Browser.openSettings), ",", .command, editor.browser), ("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", .command, NSApp), ("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", .command, NSApp)])
     menu("File", [("New design file", #selector(Editor.newDesign), "n", .command, editor), ("Open…", #selector(Editor.browse), "o", .command, editor), ("Save", #selector(Editor.save as (Editor) -> () -> Void), "s", .command, editor), ("Place image…", #selector(Editor.placeImages), "k", [.command, .shift], editor), ("Export .fig…", #selector(Editor.export), "", .command, editor), ("Export selected…", #selector(Editor.exportLayers), "e", [.command, .shift], editor)])
@@ -702,17 +715,13 @@ final class App: NSObject, NSApplicationDelegate {
     menu("Component", [("Create component", #selector(Editor.makeComponent), "k", [.command, .option], editor), ("Combine as variants", #selector(Editor.combineVariants), "", .command, editor), ("Add variant", #selector(Editor.addVariant), "", .command, editor), ("Go to main component", #selector(Editor.goToMain), "k", [.command, .control, .option], editor), ("Return to instance", #selector(Editor.backToCopy), "", .command, editor), ("Push changes to main component", #selector(Editor.pushToMain), "", .command, editor), ("Select matching layers", #selector(Editor.selectMatching), "a", [.command, .option], editor), ("Replace every use…", #selector(Editor.replaceEveryUse), "", .command, editor), ("Reset all changes", #selector(Editor.resetCopies), "", .command, editor), ("Detach instance", #selector(Editor.detachCopies), "b", [.command, .option], editor)])
     menu("Page", [("Add new page", #selector(Editor.newPage), "", .command, editor), ("Add page divider", #selector(Editor.newDivider), "", .command, editor), ("Rename page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete page", #selector(Editor.removeThisPage), "", .command, editor)])
     menu("View", [("Zoom in", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom out", #selector(Editor.zoomOut), "-", .command, editor), ("Zoom to 100%", #selector(Editor.actual), "0", .command, editor), ("Make Larger", #selector(Editor.largerInterface), "=", [.command, .option, .shift], editor), ("Make Smaller", #selector(Editor.smallerInterface), "-", [.command, .option, .shift], editor), ("Reset to Default", #selector(Editor.usualInterface), "0", [.command, .option, .shift], editor), ("Memory usage", #selector(Editor.flipMemory), "", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("System theme", #selector(Editor.system), "", .command, editor)])
-    editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
+    editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1)
     CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); editor.handMenus(bar); Extras.add(to: bar, editor); editor.helpers.menus(bar)
-    MenuBar.arrange(bar, editor); KeyMap.dress(bar); KeyMap.start(); NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
-    editor.updates.start(); driver = Driver(editor)
-    if let s = editor.shot, waiting.isEmpty { editor.capture(s) } else {
-      // A double-clicked design comes to the front of the ones from last time.
-      let again = Updates.reopens(); if Prefs.reopens || again { editor.browser.restore(last.files, waiting.isEmpty ? last.at : -1, pins: pins, groups) }; waiting.forEach(editor.open); waiting = [] }
+    MenuBar.arrange(bar, editor); return bar
   }
-  func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting += urls } else { urls.forEach(editor.open) } }
-  func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { editor.browser.mayQuit() ? .terminateNow : .terminateCancel }
-  func applicationWillTerminate(_ n: Notification) { editor?.updates.finish() }
+  func application(_ a: NSApplication, open urls: [URL]) { if editor == nil { waiting += urls } else { urls.forEach { Desk.front.open($0) } } }
+  func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { Desk.mayQuit() ? .terminateNow : .terminateCancel }
+  func applicationWillTerminate(_ n: Notification) { if editor != nil { Desk.updates.finish() } }
 }
 let app = Driver.hidden ? QuietApp.shared : NSApplication.shared, delegate = App()
 Kept.folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("Tern/Designs")

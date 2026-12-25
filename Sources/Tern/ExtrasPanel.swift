@@ -109,7 +109,7 @@ extension Extras {
   func write(_ n: Node, new: Bool = false) {
     guard editor.canvas.selected === n else { return }; if editor.handover.inspecting { editor.handover.toggle() }
     if new { if let r = editor.engine?.scene.noteRefusal(n) { editor.say(Refusal(r)); return }; if draft == nil { draft = (n.index, LayerNote()) }; editor.fill(n) }
-    Later.now("panel"); func all(_ v: NSView) -> [NoteField] { (v as? NoteField).map { [$0] } ?? v.subviews.flatMap(all) }
+    Later.now("panel", of: editor); func all(_ v: NSView) -> [NoteField] { (v as? NoteField).map { [$0] } ?? v.subviews.flatMap(all) }
     let f = all(editor.extra); if let t = new ? f.last : f.first { t.scrollToVisible(t.bounds.insetBy(dx: 0, dy: -60)); t.edit() } }
   func removeAll(_ n: Node) { guard let g = editor.engine else { return }; editor.act { _ in (try g.scene.recorded { for _ in g.scene.notes(n.index) { _ = try g.scene.change(notes: n, .remove(0)) } }, nil) } }
   /// `i` is nil for one that is not in the design yet.

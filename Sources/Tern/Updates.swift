@@ -7,13 +7,12 @@ final class Updates {
   struct Release: Equatable { var version: String, file: URL, size: Int, sha: String }
   enum State: Equatable { case idle, looking, latest, found(Release), fetching(Release), ready(Release), failed(String) }
   struct Trouble: Error { let text: String; init(_ t: String) { text = t } }
-  unowned let editor: Editor
+  private var editor: Editor { Desk.front }
   private(set) var state = State.idle { didSet { if state != oldValue { show(); changed() } } }
   /// The settings listen while they are open.
   var changed: () -> Void = {}
   private let queue = DispatchQueue(label: "tern.updates", qos: .utility)
   private var staged: URL?, restart: Date?, timer: Timer?
-  init(_ e: Editor) { editor = e }
 
   static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
   static var automatic: Bool { get { Share.store.object(forKey: "looksForUpdates") as? Bool ?? true } set { Share.store.set(newValue, forKey: "looksForUpdates") } }
@@ -146,7 +145,8 @@ final class Updates {
     case .failed(let t): return t }
   }
   func press() { switch state { case .found: fetch(); case .ready: relaunch(); default: look() } }
-  private func show() { let b = editor.browser.shell.update!; b.isHidden = button == nil; if let x = button { b.title = x.title; b.toolTip = x.help; b.isEnabled = x.on; b.setAccessibilityLabel(x.title) } }
+  /// The button stands in every window.
+  func show() { for e in Desk.editors { let b = e.browser.shell.update!; b.isHidden = button == nil; if let x = button { b.title = x.title; b.toolTip = x.help; b.isEnabled = x.on; b.setAccessibilityLabel(x.title) } } }
   private func say(_ t: String, _ k: Toast.Kind, page: Bool = false) {
     guard let v = editor.window.stage else { return }; Toast.show(t, k, in: v, action: page ? ("Open Download Page", { NSWorkspace.shared.open(Self.page) }) : nil) }
 }

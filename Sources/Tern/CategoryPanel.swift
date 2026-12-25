@@ -25,7 +25,7 @@ extension Extras {
     // A color no other has yet.
     let used = Set(l.compactMap(\.tint)); edit(.add(s, tint: Scene.categoryColors.indices.first { !used.contains($0) } ?? 0))
     // Its name is there to be typed over at once.
-    Later.now("panel"); func inputs(_ v: NSView) -> [NSTextField] { v is Field ? v.subviews.compactMap { $0 as? NSTextField }.filter(\.isEditable) : v.subviews.flatMap(inputs) }
+    Later.now("panel", of: editor); func inputs(_ v: NSView) -> [NSTextField] { v is Field ? v.subviews.compactMap { $0 as? NSTextField }.filter(\.isEditable) : v.subviews.flatMap(inputs) }
     if let w = SideWindow.current, w.aside.key == Self.categoryKey, let f = inputs(w.page).last { w.makeKey(); w.makeFirstResponder(f); f.currentEditor()?.selectAll(nil); f.scrollToVisible(f.bounds) } }
   /// One change, one undo step. The notes keep what they were filed under, so undo brings that back as well.
   func edit(_ c: Scene.CategoryChange) {

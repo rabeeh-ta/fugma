@@ -91,7 +91,7 @@ final class ModeBoard: NSObject {
   func refresh(_ nodes: [Node]? = nil) {
     guard let e = editor.engine, let page else { return }; let nodes = busy && !partial ? nil : busy ? nil : nodes; work?.stop(); partial = nodes != nil; busy = true; if !editor.complete { again = true }
     let r = Relook(e, page, nodes: nodes, view: editor.canvas.visiblePage), t = asked, c = editor.canvas, ask = ask, all = nodes == nil; var was = seenIn(c); self.ask = nil; r.compares = ask != nil; work = r
-    r.changed = { [weak self, weak r] l in guard let self else { return }; if c.page === page { c.invalidate(l) } else if self.editor.browser.sessions.allSatisfy({ $0.page !== page }) { r?.stop() } }
+    r.changed = { [weak self, weak r] l in guard let self else { return }; if c.page === page { c.invalidate(l) } else if Desk.sessions.allSatisfy({ $0.session.page !== page }) { r?.stop() } }
     r.seen = { [weak self, weak r] in guard let self else { return }; self.times.seen = Date().timeIntervalSince(t) * 1000; if c.page === page { c.drawSelection(); was = self.retell(c, was, all: all); if let ask, let s = r?.sight, !s.unsure, s.changed == 0 || s.isFew { self.tell(ask, few: s.changed) } } }
     r.done = { [weak self, weak r] in guard let self, let r, self.work === r else { return }; self.busy = false; self.work = nil; if c.page === page { was = self.retell(c, was, all: all) }; self.times = (self.times.seen, Date().timeIntervalSince(t) * 1000, r.longest, r.layers) }
     r.start() }

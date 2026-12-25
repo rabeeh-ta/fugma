@@ -11,7 +11,7 @@ enum MenuBar {
   private static let homes = ["Component": "Object", "Shape": "Object", "Go": "View", "Page": "File"]
 
   static func arrange(_ bar: NSMenu, _ e: Editor) {
-    guard let first = bar.items.first else { return }; let agents = bar.items.first { $0.submenu === e.agents.menu }
+    guard let first = bar.items.first else { return }; let agents = bar.items.first { e.agents.owns($0.submenu) }
     var all = e.menuDeeds.items().map { (title: $0.title, item: (item: $0, home: "Object")) }
     for top in bar.items where top !== first && top !== agents { guard let m = top.submenu else { continue }; for i in m.items { m.removeItem(i); if !i.isSeparatorItem { all.append((i.title, (i, homes[m.title] ?? m.title))) } } }
     bar.removeAllItems(); bar.addItem(first)
