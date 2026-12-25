@@ -35,6 +35,8 @@ public final class Archive {
       p += 46 + nl + skip
     }
   }
+  /// One without a file, for layers that come from somewhere else.
+  init() { file = -1; first = stat(); owned = false }
   deinit { if file >= 0 { close(file) } }
   /// Call once the design has been read, for a file that stays open: from now on its bytes come from a copy of our own.
   /// Not before, because the Mac may still have the file itself in memory, which makes opening quick.

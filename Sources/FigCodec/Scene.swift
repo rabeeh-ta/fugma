@@ -52,6 +52,11 @@ public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [
     guard line else { return }; if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }
     if shape { box.d.fillGeo = nil }; box.d.strokeGeo = nil
   }
+  /// Lengths that were worked out for a layer in a copy, above all in a scaled one: strokes, corners, gaps, padding, effects, letters. They are what the component
+  /// and the changes in the copy say, times how much larger it is drawn, and Tern works that out itself. Read from here they would hide every later change.
+  mutating func forgetLengths() {
+    let p = box.d; guard p.strokeWeight != nil || p.radii != nil || p.sides != nil || p.gap != nil || p.flow != nil || p.effects != nil || p.fontSize != nil else { return }
+    if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.strokeWeight = nil; box.d.radii = nil; box.d.sides = nil; box.d.gap = nil; box.d.flow = nil; box.d.effects = nil; box.d.fontSize = nil }
   /// The very same values, not just equal ones.
   func same(_ o: Props) -> Bool { box === o.box }
   mutating func merge(_ o: Props) { if !isKnownUniquelyReferenced(&box) { box = Box(box.d) }; box.d.merge(o.box.d) }
@@ -103,7 +108,9 @@ struct ShapePart: Part { var fillGeo: [PathRef]?, strokeGeo: [PathRef]?, geoScal
 /// What only component copies, main components and pages have. Merging takes just three of these along.
 struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>? }
 /// Modes a layer chooses for sets of variables, and the variables that decide its numbers and words. See Modes.
-struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false }
+struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false
+  /// Variant properties that follow variables, and the component the file has for a copy that shows another one now.
+  var follows: [VariantLink]?, stood: GUID? }
 
 /// Every field is optional so the same type describes nodes, overrides and derived data.
 public struct PropsData {
@@ -182,8 +189,11 @@ public struct PropsData {
   var textStyle: GUID? { get { vars?.v.textStyle } set { if newValue == nil, vars == nil { return }; vary { $0.textStyle = newValue } } }
   var words: [UInt8: Modes.Value]? { get { vars?.v.words } set { if newValue == nil, vars == nil { return }; vary { $0.words = newValue } } }
   var moved: Bool { get { vars?.v.moved ?? false } set { if !newValue, vars == nil { return }; vary { $0.moved = newValue } } }
+  var follows: [VariantLink]? { get { vars?.v.follows } set { if newValue == nil, vars == nil { return }; vary { $0.follows = newValue } } }
+  var stood: GUID? { get { vars?.v.stood } set { if newValue == nil, vars == nil { return }; vary { $0.stood = newValue } } }
   /// A value of its own takes the place of a variable, unless it comes with one.
   private mutating func rebind(_ o: PropsData) {
+    if o.follows != nil || o.swapped != nil { follows = o.follows }
     let new = o.binds; guard var b = binds else { if let new { binds = new }; if let t = o.textStyle { textStyle = t }; return }
     func own(_ yes: Bool, _ l: UInt8...) { if yes { for k in l { b[k] = nil } } }
     own(o.radii != nil, 1, 14, 15, 16, 17); own(o.opacity != nil, 31); own(o.visible != nil, 10); own(o.strokeWeight != nil, 4); own(o.sides != nil, 18, 19, 20, 21); own(o.gap != nil, 5); own(o.text != nil, 11); own(o.font != nil, 28, 29); own(o.fontSize != nil, 32)
@@ -636,8 +646,8 @@ public final class Scene {
       case .derivedSymbolData: p.derived = try self.raw(&r, src)
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
         if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } else if n == .uniformScaleFactor { p.factor = try r.float() } }
-      case .parameterConsumptionMap: let at = r.pos; newer = try self.links(&r); if self.modes.numbers { let end = r.pos; r.pos = at; if let b = try self.binds(&r) { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; r.pos = end }
-      case .variableConsumptionMap: if self.modes.numbers, let b = try self.binds(&r) { p.binds = b.merging(p.binds ?? [:]) { $1 } }
+      case .parameterConsumptionMap: let at = r.pos; newer = try self.links(&r); if self.modes.numbers { let end = r.pos; r.pos = at; let (b, v) = try self.binds(&r); if let b { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; if let v { p.follows = v }; r.pos = end }
+      case .variableConsumptionMap: if self.modes.numbers { let (b, v) = try self.binds(&r); if let b { p.binds = b.merging(p.binds ?? [:]) { $1 } }; if let v, p.follows == nil { p.follows = v } }
       case .styleIdForText: if self.modes.numbers { p.textStyle = try self.style(&r) }
       case .variableModeBySetMap: if let m = try self.ownModes(&r) { p.modes = m }
       case .textData: try self.textData(&r, src, &p)
@@ -687,7 +697,7 @@ public final class Scene {
     /// A prototype shows another state of another size here, so places and sizes worked out for the first one don't hold.
     var loose = false
     /// In another state, layers go by the ids they had in the first one, so that what a copy changes still reaches them.
-    var names: [GUID: GUID]?
+    var stands: Standing?
     /// What the outermost copy itself says about the properties of this one. Contents of a slot named there are that copy's own.
     var own: [GUID: PropValue]?
     /// The layers below were put in a slot by the copy, so they are ordinary layers.
@@ -700,9 +710,9 @@ public final class Scene {
     var p = try load(i); let grown = scopes.last?.inside ?? 1; if modes.on, modes.check() { p = try load(i) }
     let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty, taken: stage?.lent[i])
     if grown != 1 { p.enlarge(grown) }
-    let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
+    let given0 = p.overrideKey ?? guid(of: i), stands = scopes.last?.stands, key = stands?.names[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
-    for s in inner.reversed() { if var o = s.over[s.path] { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
+    for s in inner.reversed() { if var o = said(s, stands, key, i) { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
       guard let v = scopes.last?.assigns[r.def] else { continue }
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
@@ -715,8 +725,12 @@ public final class Scene {
     for s in inner.reversed() { if var d = s.derived[s.path] { if s.loose { drawnAt = d.size; d = d.lettersOnly() }; if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d) } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
-    var loose = false, names: [GUID: GUID]?
-    if let stage, p.type == "INSTANCE" { (loose, names) = try stage.turn(i, &p, &given, scopes, inner, grown, self) }
+    var loose = false, now: Standing?
+    // The variant a copy follows a variable to, and over that the state it is in while a prototype plays.
+    if p.type == "INSTANCE", modes.numbers, !modes.still, let l = p.follows, let w = modes.inside(p, out), let at = (p.swapped ?? p.symbol).flatMap({ byGUID[$0] }), let to = modes.followed(l, from: at, w), let t = try turn(&p, &given, to: to, grown) { now = t; loose = true; p.moved = true }
+    // Words that a copy says itself were arranged for the other variant.
+    if stands != nil, modes.numbers, p.type == "TEXT", p.glyphs != nil { p.words = p.words ?? [:]; p.moved = true }
+    if let stage, p.type == "INSTANCE" { if let t = try stage.turn(i, &p, &given, scopes, inner, grown, self) { now = t; loose = true } }
     var way = modes.inside(p, out); if let way, p.type != "INSTANCE" { modes.dress(&p, way, grown, record: i) }
     let node = Node(p, i); node.tally = tally; tally.add(1)
     node.insideInstance = scopes.count > base
@@ -733,10 +747,12 @@ public final class Scene {
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
       q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
-      if modes.on { q.settleVars(p) }
-      let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived))
+      if modes.on { q.settleVars(p) }; if let w = p.stood { q.stood = w; q.moved = p.moved }
+      let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived, worked: true))
       tables[i] = t; q.size = p.size
-      for key in [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] { if var o = t.over[key] { if inside != 1 { o.enlarge(inside) }; o.size = nil
+      // What a copy says about itself goes by the variant that the file has.
+      let selves = [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] + (now.map { w in [PathKey(guid(of: w.from))] + ((try? load(w.from))?.overrideKey.map { [PathKey($0)] } ?? []) } ?? [])
+      for key in selves { if var o = now == nil ? t.over[key] : try t.over.left(key, { f in try self.disagreed(f, now!.from, now!.to) }) { if inside != 1 { o.enlarge(inside) }; o.size = nil
         // Colours that follow a variable are written down twice, and the copy's own record has the newer value.
         func same(_ a: [Paint]?, _ b: [Paint]?) -> Bool { guard sid == p.symbol, let a, let b, a.count == b.count else { return false }; return zip(a, b).allSatisfy { $0.colorVar != nil && $0.colorVar == $1.colorVar } }
         if same(o.fills, own.fills) { o.fills = own.fills }; if same(o.strokes, own.strokes) { o.strokes = own.strokes }
@@ -751,7 +767,7 @@ public final class Scene {
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { scope.loose = loose; scope.names = names; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
+      if !ids.isEmpty { scope.loose = loose; scope.stands = now; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.

@@ -27,11 +27,13 @@ extension Scene {
   private func plain(_ e: Effect) throws -> Data {
     let c = e.color
     return try rewrite("Effect", Data([0]), some("Effect", ["type": u(e.type), "offset": f(e.offset.x, e.offset.y), "radius": f(e.radius), "visible": Data([e.visible ? 1 : 0]), "blendMode": u(max(e.blend, 1)), "spread": f(e.spread), "showShadowBehindNode": Data([e.behind ? 1 : 0]), "color": f(c[0], c[1], c[2], c.count > 3 ? c[3] : 1)]).merging(some("Effect", settings(e))) { $1 }) }
+  /// The effects of a layer, as large as they are drawn.
+  private func drawnEffects(_ n: Node) throws -> Data? { let e = try merged(n)["effects"]; guard let e, n.insideInstance, n.isScaled else { return e }; return try grow(["effects": e], by: n.grown)["effects"] }
   /// A component copy may show the effects of its main component without having any of its own.
-  func rawEffects(_ n: Node) throws -> [Data] { let l = try list(merged(n)["effects"], "Effect"), shown = n.p.effects ?? []; return l.count == shown.count ? l : try shown.map(plain) }
+  func rawEffects(_ n: Node) throws -> [Data] { let l = try list(drawnEffects(n), "Effect"), shown = n.p.effects ?? []; return l.count == shown.count ? l : try shown.map(plain) }
   private func room(_ t: Int, _ l: [Effect]) throws { if !EffectChange.fits(t, l) { throw Refusal(message: EffectChange.most[t] == 1 ? "A layer can have one \((EffectChange.names[t] ?? "effect").lowercased())" : "A layer can have up to \(EffectChange.most[t]!) effects of the kind \((EffectChange.names[t] ?? "effect").lowercased())") } }
   func change(_ n: Node, _ e: EffectChange) throws {
-    if n.insideInstance { var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
+    try measurable(n)
     var raw = try rawEffects(n); let shown = n.p.effects ?? []
     func set(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; raw[i] = try rewrite("Effect", raw[i], some("Effect", ch)) }
     switch e {

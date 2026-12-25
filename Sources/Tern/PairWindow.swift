@@ -135,14 +135,14 @@ final class Twin: NSView {
     oldName.isHidden = over; newName.isHidden = over; bothName.isHidden = !over; oldName.fit(in: old.frame); newName.fit(in: new.frame); bothName.fit(in: old.frame); fade() }
   private func fade() { new.isHidden = over && !shows; new.alphaValue = over ? amount : 1; cover.needsDisplay = true; draw() }
   override func setFrameSize(_ z: NSSize) { let c = middle; super.setFrameSize(z); place(); center(c) }
-  private var pane: CGSize { old.frame.size }
-  private var middle: CGPoint { CGPoint(x: origin.x + pane.width / 2 / zoom, y: origin.y + pane.height / 2 / zoom) }
-  private func center(_ c: CGPoint) { origin = CGPoint(x: c.x - pane.width / 2 / zoom, y: c.y - pane.height / 2 / zoom); follow() }
+  private var port: CGSize { old.frame.size }
+  private var middle: CGPoint { CGPoint(x: origin.x + port.width / 2 / zoom, y: origin.y + port.height / 2 / zoom) }
+  private func center(_ c: CGPoint) { origin = CGPoint(x: c.x - port.width / 2 / zoom, y: c.y - port.height / 2 / zoom); follow() }
   private func follow() { for c in [old, new] where c.page != nil { c.zoom = zoom; c.origin = origin; c.arrange() }; draw() }
 
-  func fit() { guard size.width > 0, size.height > 0, pane.width > 80 else { return }; zoom = min(max(min((pane.width - 48) / size.width, (pane.height - 96) / size.height), 0.003), 2); center(CGPoint(x: size.width / 2, y: size.height / 2)); fitted = true }
+  func fit() { guard size.width > 0, size.height > 0, port.width > 80 else { return }; zoom = min(max(min((port.width - 48) / size.width, (port.height - 96) / size.height), 0.003), 2); center(CGPoint(x: size.width / 2, y: size.height / 2)); fitted = true }
   /// So close that a layer can be seen well, with some of what is around it.
-  func go(to r: CGRect) { guard pane.width > 80 else { return }; if r.width >= size.width * 0.9, r.height >= size.height * 0.9 { return fit() }; fitted = false; zoom = min(max(min(pane.width / max(r.width * 1.6, 40), pane.height / max(r.height * 1.6, 40)), 0.003), 3); center(CGPoint(x: r.midX, y: r.midY)) }
+  func go(to r: CGRect) { guard port.width > 80 else { return }; if r.width >= size.width * 0.9, r.height >= size.height * 0.9 { return fit() }; fitted = false; zoom = min(max(min(port.width / max(r.width * 1.6, 40), port.height / max(r.height * 1.6, 40)), 0.003), 3); center(CGPoint(x: r.midX, y: r.midY)) }
   /// One step closer or further away, or to 100% with 0.
   func step(_ d: Int) { let l: [CGFloat] = [0.02, 0.03, 0.06, 0.13, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64], c = middle; fitted = false; zoom = d == 0 ? 1 : d > 0 ? l.first { $0 > zoom * 1.01 } ?? 64 : l.last { $0 < zoom * 0.99 } ?? 0.02; center(c) }
   private func scale(_ k: CGFloat, at q: CGPoint) { fitted = false; let x = !over && q.x > new.frame.minX ? q.x - new.frame.minX : q.x, at = CGPoint(x: origin.x + x / zoom, y: origin.y + q.y / zoom); zoom = min(max(zoom * k, 0.003), 64); origin = CGPoint(x: at.x - x / zoom, y: at.y - q.y / zoom); follow() }
@@ -158,7 +158,7 @@ final class Twin: NSView {
     var move: (CGPoint) -> Void = { _ in }, grow: (CGFloat, CGPoint) -> Void = { _, _ in }, press: (CGPoint) -> Void = { _ in }; private let shape = CAShapeLayer(); private var from: NSPoint?, moved = false; override var isFlipped: Bool { true }
     init() { super.init(frame: .zero); wantsLayer = true; shape.fillColor = nil; shape.lineWidth = 2; layer!.addSublayer(shape) }
     required init?(coder: NSCoder) { nil }
-    func outline(_ l: [(at: CGRect, pane: CGRect, gone: Bool)], _ c: NSColor) { CATransaction.begin(); CATransaction.setDisableActions(true); let p = CGMutablePath(); for x in l { let q = x.at.insetBy(dx: -2, dy: -2).intersection(x.pane.insetBy(dx: -4, dy: -4)); if !q.isNull { p.addRect(q) } }; shape.path = p; shape.strokeColor = effectiveAppearance.resolve(c).cgColor; CATransaction.commit() }
+    func outline(_ l: [(at: CGRect, port: CGRect, gone: Bool)], _ c: NSColor) { CATransaction.begin(); CATransaction.setDisableActions(true); let p = CGMutablePath(); for x in l { let q = x.at.insetBy(dx: -2, dy: -2).intersection(x.port.insetBy(dx: -4, dy: -4)); if !q.isNull { p.addRect(q) } }; shape.path = p; shape.strokeColor = effectiveAppearance.resolve(c).cgColor; CATransaction.commit() }
     override func hitTest(_ p: NSPoint) -> NSView? { isHidden || !frame.contains(p) ? nil : self }
     override func scrollWheel(with e: NSEvent) { let q = convert(e.locationInWindow, from: nil); if e.modifierFlags.contains(.command) { return grow(exp(e.scrollingDeltaY * 0.01), q) }; if Prefs.wheelZooms, !e.hasPreciseScrollingDeltas, e.scrollingDeltaY != 0 { return grow(exp(max(-3, min(3, e.scrollingDeltaY)) * 0.1), q) }; let k: CGFloat = (e.hasPreciseScrollingDeltas ? 1 : 12) / UI.scale; move(CGPoint(x: e.scrollingDeltaX * k, y: e.scrollingDeltaY * k)) }
     override func magnify(with e: NSEvent) { grow(1 + e.magnification, convert(e.locationInWindow, from: nil)) }

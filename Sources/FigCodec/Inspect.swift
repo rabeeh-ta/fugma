@@ -17,7 +17,8 @@ extension Scene {
   func inFile(_ i: Int) -> Bool { i < doc.columns.guid.count }
   public func guid(of i: Int) -> GUID { inFile(i) ? doc.columns.guid[i] : heads[i].guid }
   public func inside(_ i: Int) -> [Int] { (kids[guid(of: i)] ?? []).map { Int($0) } }
-  public func parent(_ i: Int) -> Int? { byGUID[inFile(i) ? newParent[i] ?? doc.columns.parent[i] : heads[i].parent] }
+  /// nil for the document itself: it names no parent, which reads as its own number, and a walk up from a layer would never end.
+  public func parent(_ i: Int) -> Int? { let p = byGUID[inFile(i) ? newParent[i] ?? doc.columns.parent[i] : heads[i].parent]; return p == i ? nil : p }
   func parentID(_ i: Int) -> GUID { inFile(i) ? newParent[i] ?? doc.columns.parent[i] : heads[i].parent }
   func kindNumber(_ i: Int) -> Int { inFile(i) ? (newType.isEmpty ? nil : newType[i]) ?? Int(doc.columns.type[i]) : heads[i].type }
   public func kind(_ i: Int) -> String { typeNames[kindNumber(i)] ?? "UNKNOWN" }

@@ -108,7 +108,7 @@ final class Reflow {
     let id = ObjectIdentifier(n); if let m = texts[id] { return m }
     var out: TextModel?
     func read() -> TextModel? { if let m = try? scene.textModel(n.index), let l = scene.relaid(m), abs(l.size.width - m.box.width) < 0.5, abs(l.size.height - m.box.height) < 0.5 { return m }; return nil }
-    if n.insideInstance, words, let q = try? scene.textModel(n), (try? scene.plainSize(n)) != nil, let l = scene.relaid(q), abs(l.size.width - q.box.width) < 0.5, abs(l.size.height - q.box.height) < 0.5 { out = q }
+    if n.insideInstance, words, let q = n.isScaled ? try? scene.drawnModel(n) : try? scene.textModel(n), let l = scene.relaid(q), abs(l.size.width - q.box.width) < 0.5, abs(l.size.height - q.box.height) < 0.5 { out = q }
     if !n.insideInstance, let m = scene.shelf.map({ $0.model(n.index, scene, read) }) ?? read() { out = m }
     else if !n.insideInstance { step.kept.append(n) }
     texts[id] = .some(out); return out }
@@ -174,7 +174,6 @@ extension Scene {
     return try read(src) { r in while true { let id = try r.varuint(); if id == 0 { return nil }; let f = try doc.schema.field(def, id), s = r.pos; try doc.schema.skip(f, &r); if f.name == name { return Data(bytes: r.base + s, count: r.pos - s) } } } }
   /// Stores where layers inside a component copy are now. The file keeps that with the copy, addressed by path.
   func writeInside(_ copy: Node, _ layers: [Node]) throws {
-    func key(_ n: Node) throws -> GUID { try load(n.index).overrideKey ?? heads[n.index].guid }
     var all = try items("NodeChange", field("NodeChange", doc.bytes(copy.index), "derivedSymbolData")), at: [Data: Int] = [:], seen = Set<ObjectIdentifier>()
     for (i, d) in all.enumerated() { if let p = try field("NodeChange", d, "guidPath").flatMap({ try field("GUIDPath", $0, "guids") }) { at[p] = i } }
     for n in layers where seen.insert(ObjectIdentifier(n)).inserted {

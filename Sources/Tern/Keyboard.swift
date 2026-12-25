@@ -12,6 +12,10 @@ final class MainWindow: NSWindow {
   override func makeFirstResponder(_ r: NSResponder?) -> Bool {
     let ok = super.makeFirstResponder(r); guard ok, !going, let v = firstResponder as? NSView, let h = half(v), h !== Desk.front, Desk.front?.window === self else { return ok }
     going = true; defer { going = false }; Desk.came(h); if firstResponder !== v, v.window === self { return super.makeFirstResponder(v) }; return ok }
+  /// The keyboard can be left with nobody, as when undo takes the layer away whose field was typed in. The next key goes to the canvas again.
+  override func keyDown(with e: NSEvent) {
+    guard firstResponder === self, let h = (Desk.front.flatMap { $0.window === self ? $0 : nil }) ?? delegate as? Editor, h.ready, h.browser.showing == nil, h.browser.player == nil else { super.keyDown(with: e); return }
+    let v = Field.returnFocus.flatMap { $0.window === self && !$0.isHiddenOrHasHiddenAncestor ? $0 : nil } ?? h.front; if makeFirstResponder(v), firstResponder !== self { v.keyDown(with: e) } else { super.keyDown(with: e) } }
   override func selectNextKeyView(_ s: Any?) { walk(1) }
   override func selectPreviousKeyView(_ s: Any?) { walk(-1) }
   override func selectKeyView(following v: NSView) { walk(1, from: v) }

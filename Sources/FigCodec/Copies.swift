@@ -173,21 +173,23 @@ extension Scene {
   func tidied(_ c: FigDocument.Changes) throws -> FigDocument.Changes {
     let n = doc.nodes.count, types = Dictionary(typeNames.map { ($0.value, Int32(truncatingIfNeeded: $0.key)) }, uniquingKeysWith: { a, _ in a })
     guard let symbol = types["SYMBOL"], let copy = types["INSTANCE"] else { return c }
-    var ids: GUIDMap?, todo: [GUID: [(main: GUID, words: Bool, shape: Bool, prop: GUID?)]] = [:]
+    var ids: GUIDMap?, todo: [GUID: [(main: GUID, words: Bool, shape: Bool, prop: GUID?, lengths: Set<String>)]] = [:]
     for (i, d) in c.edits where i < n && !d.isEmpty && doc.columns.type[i] != copy {
       if ids == nil { ids = GUIDMap(doc.columns.guid) }
       var k: Int? = i, steps = 0; while let q = k, doc.columns.type[q] != symbol, steps < 200 { k = ids![doc.columns.parent[q]]; steps += 1 }
       guard let main = k, doc.columns.type[main] == symbol else { continue }
-      let r = differs(i, d); guard r.words || r.shape else { continue }
-      let f = try fields("NodeChange", d), p = try read(d) { try props(&$0, d) }, key = p.overrideKey ?? doc.columns.guid[i]
-      todo[key, default: []].append((doc.columns.guid[main], r.words, r.shape, p.refs?.first { $0.field == "TEXT_DATA" }?.def)) }
+      let r = differs(i, d), f = try fields("NodeChange", d), old = try fields("NodeChange", doc.message.subdata(in: doc.nodes[i])), far = Self.worked.filter { old[$0] != f[$0] }; guard r.words || r.shape || !far.isEmpty else { continue }
+      let p = try read(d) { try props(&$0, d) }, key = p.overrideKey ?? doc.columns.guid[i]
+      todo[key, default: []].append((doc.columns.guid[main], r.words, r.shape, p.refs?.first { $0.field == "TEXT_DATA" }?.def, far)) }
     guard !todo.isEmpty else { return c }
     var edits = c.edits
-    for i in 0..<n where doc.columns.type[i] == copy && edits[i] == nil { try autoreleasepool {
-      let d = doc.message.subdata(in: doc.nodes[i]), f = try fields("NodeChange", d); guard f["derivedSymbolData"] != nil else { return }
+    for i in 0..<n where doc.columns.type[i] == copy && edits[i]?.isEmpty != true { try autoreleasepool {
+      // One that was changed here has had its letters and outlines worked out again since.
+      let mine = edits[i], d = mine ?? doc.message.subdata(in: doc.nodes[i]), f = try fields("NodeChange", d); guard f["derivedSymbolData"] != nil else { return }
       var list = try derived(f), hit = false; let main = try f["symbolData"].flatMap { try fields("SymbolData", $0)["symbolID"] }.map { try read($0) { try $0.guid() } }; var over: [Change]?
       for k in list.indices { guard let last = list[k].path.last, let t = todo[last]?.first(where: { list[k].path.count > 1 || $0.main == main }) else { continue }
-        var ch: [String: Data?] = [:], has = Set(try parts("NodeChange", list[k].data).map(\.name)); has.formIntersection(["fillGeometry", "strokeGeometry", "derivedTextData", "size"])
+        var ch: [String: Data?] = [:], has = Set(try parts("NodeChange", list[k].data).map(\.name)); for x in t.lengths where has.contains(x) { ch[x] = .some(nil) }
+        has.formIntersection(mine == nil ? ["fillGeometry", "strokeGeometry", "derivedTextData", "size"] : [])
         if t.shape { for x in ["fillGeometry", "strokeGeometry"] where has.contains(x) { ch[x] = .some(nil) } }
         if t.words, has.contains("derivedTextData") {
           if over == nil { over = try overrides(f) }
@@ -222,10 +224,14 @@ extension Scene {
   }
   /// Main components inside a layer, from the outside in: whole sets, and ones that stand alone.
   func mainsIn(_ i: Int) throws -> [Int] { if kind(i) == "SYMBOL" { return [i] }; if kind(i) == "FRAME", holdsMain(i), try isSet(i) { return [i] }; return try inside(i).flatMap(mainsIn) }
-  /// Deleting a component must not empty its copies. It moves to the page that files keep out of sight, with a note of where it was.
-  func shelve(_ i: Int, _ s: Step) throws {
-    let away = try attic(s), key = newOrders(inRecord: away, 1)[0]; var way: [GUID] = [], k = parent(i); while let p = k, kind(p) != "DOCUMENT" { way.insert(guid(of: p), at: 0); k = parent(p) }
-    note(i, s); unlist([i]); try patch(i, ["parentIndex": parentField(away, key), "ancestorPathBeforeDeletion": encoded(list: way.map { encoded(guid: $0) })].filter { k, _ in (try? fieldID("NodeChange", k)) != nil })
-    setHeadParent(i, away); setHeadOrder(i, key); enlist([i])
-  }
+  /// Deleting components must not empty their copies. They move to the page that files keep out of sight, each with a note of where it was.
+  /// All at once: that page can hold thousands, and finding and sorting it for each one took minutes on a design system.
+  func shelve(_ l: [Int], _ s: Step) throws {
+    guard !l.isEmpty else { return }; let away = try attic(s), keys = newOrders(inRecord: away, l.count), notes = (try? fieldID("NodeChange", "ancestorPathBeforeDeletion")) != nil
+    // Where each was is read before any of them moves.
+    let ways = l.map { i in var way: [GUID] = [], k = parent(i); while let p = k, kind(p) != "DOCUMENT" { way.insert(guid(of: p), at: 0); k = parent(p) }; return way }
+    l.forEach { note($0, s) }; unlist(l)
+    for (n, i) in l.enumerated() { var ch: [String: Data?] = ["parentIndex": parentField(away, keys[n])]; if notes { ch["ancestorPathBeforeDeletion"] = encoded(list: ways[n].map { encoded(guid: $0) }) }
+      try patch(i, ch); setHeadParent(i, away); setHeadOrder(i, keys[n]) }
+    enlist(l) }
 }

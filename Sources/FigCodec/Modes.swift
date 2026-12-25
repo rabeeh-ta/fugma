@@ -70,7 +70,8 @@ public final class Modes {
   // MARK: The modes in force
   /// One choice of modes, with what has been worked out for it.
   final class Way {
-    let picks: [GUID: GUID]; var seen: [GUID: (value: Value, hot: Bool)?] = [:], tints: [GUID: (was: [CGFloat], now: [CGFloat])?] = [:], done: [Int: (from: Props, to: Props)] = [:]
+    let picks: [GUID: GUID]; var seen: [GUID: (value: Value, hot: Bool)?] = [:], tints: [GUID: (was: [CGFloat], now: [CGFloat])?] = [:], done: [Int: (from: Props, to: Props)] = [:], turns: [Turn: Int?] = [:]
+    struct Turn: Hashable { let from: Int, names: [String], to: [GUID?] }
     init(_ p: [GUID: GUID]) { picks = p }
   }
   private var ways: [[GUID: GUID]: Way] = [:]
@@ -172,6 +173,7 @@ public final class Modes {
 
   /// After a step: whether it changed variables. Runs before copies are built again.
   func changed(_ s: Step) {
+    if !s.records.isEmpty { standings = [:]; for w in ways.values { w.turns = [:] } }
     guard s.records.keys.contains(where: { ["VARIABLE", "VARIABLE_SET", "DOCUMENT"].contains(scene.kind($0)) }) else { return }
     // Another colour changes no other variable, and nothing about sizes.
     let mine = s.records.keys.filter { scene.kind($0) == "VARIABLE" }, homes = s.records.keys.filter { scene.kind($0) == "VARIABLE_SET" }; for i in mine { variables[scene.guid(of: i)] = nil }
@@ -183,7 +185,7 @@ public final class Modes {
     guard on else { return }; check(); var hosts: [ObjectIdentifier: Node] = [:]
     for v in s.props.values { let n = v.node
       if n.insideInstance { if let h = n.outer { hosts[ObjectIdentifier(h)] = h }; continue }
-      guard n.p.type != "CANVAS", scene.doc.edits[n.index]?.isEmpty != true, let p = try? scene.build(n.index, [], 1).p else { continue }
+      guard n.p.type != "CANVAS", scene.doc.edits[n.index]?.isEmpty != true, let p = try? scene.again(n).p else { continue }     // what is in a slot of a larger copy stays as large as it is drawn there
       if numbers { var q = p; q.size = n.p.size; q.transform = n.p.transform; if n.p.type == "TEXT" { q.glyphs = n.p.glyphs; q.decorations = n.p.decorations }; n.p = q } else { n.p = p }; n.touch() }
     for h in hosts.values { try? scene.renew(h) } }
   /// Whether a step made or changed variables or sets of them.
@@ -247,6 +249,18 @@ public final class Modes {
       if hit { p.effects = e } }
     if numbers { fit(&p, w, k) } }
   private func fresh(_ g: GUID, _ w: Way) -> Value? { let r: (value: Value, hot: Bool)?; if let s = w.seen[g] { r = s } else { r = resolve(g, w.picks); w.seen[g] = .some(r) }; return r.flatMap { $0.hot ? $0.value : nil } }
+
+  /// The variant that these links lead to in the modes in force, if that isn't `i`.
+  func followed(_ l: [VariantLink], from i: Int, _ w: Way) -> Int? {
+    let k = Way.Turn(from: i, names: l.map { $0.name + "\u{0}" + ($0.def.map(String.init) ?? "") }, to: l.map(\.to)); if let t = w.turns[k] { return t }
+    let to = scene.followed(l, from: i) { fresh($0, w) }; w.turns[k] = .some(to); return to }
+  /// The same for a layer that is there, by what the design says: a look at other modes doesn't count.
+  func led(_ l: [VariantLink], from i: Int, at n: Node) -> Int? {
+    var p: [GUID: GUID] = [:], k: Node? = n; while let q = k { if let m = q.p.modes { p.merge(m) { a, _ in a } }; k = q.parent }; guard on, let w = way(p) else { return nil }; return followed(l, from: i, w) }
+  /// While copies are exchanged they show the variant that the file has.
+  var still = false
+  /// How variants stand for each other. Worked out once, and again after anything changed.
+  var standings: [Int: [Int: Standing]] = [:]
 
   // MARK: Numbers, words and switches
   static let wordy: Set<UInt8> = [2, 3, 11, 28, 29, 32, 34, 36]
@@ -334,7 +348,7 @@ public final class Modes {
       else if let at { list.remove(at: at) } else { continue }
       scene.note(n, s); let now: Data? = list.isEmpty ? nil : try scene.rewrite("VariableModeBySetMap", was, ["entries": encoded(list: list)])
       let ch: [String: Data?] = ["variableModeBySetMap": now]; if n.insideInstance { try scene.put(n, ch) } else { try scene.patch(n.index, ch) }
-      var m = n.p.modes ?? [:]; m[set] = mode; n.p.modes = m.isEmpty ? nil : m; if mode != nil { met(m) } }; check() } }
+      var m = n.p.modes ?? [:]; m[set] = mode; n.p.modes = m.isEmpty ? nil : m; if mode != nil { met(m) } }; check(); try scene.exchangeFollowers(l, s) } }
   /// How records point to a set: as its own variables do, which is by key when it comes from a library.
   func reference(_ set: GUID) throws -> Data {
     for i in scene.records(of: "VARIABLE") { if let v = variable(scene.guid(of: i)), v.set == set, let d = try scene.own(i)["variableSetID"] { return d } }
@@ -410,15 +424,18 @@ extension Scene {
       if let s, let m { out[s] = m } } } }
     if out.isEmpty { return nil }; modes.met(out); return out }
   /// Which variables decide the numbers, words and switches of a layer.
-  func binds(_ r: inout Reader) throws -> [UInt8: GUID]? {
-    var out: [UInt8: GUID] = [:]
-    try each(.VariableDataMap, &r) { f, r in if f == .entries { _ = try r.list { r in var k = 0, g: GUID?
+  func binds(_ r: inout Reader) throws -> (plain: [UInt8: GUID]?, variants: [VariantLink]?) {
+    var out: [UInt8: GUID] = [:], variants: [VariantLink]?
+    try each(.VariableDataMap, &r) { f, r in if f == .entries { _ = try r.list { r in var k = 0, g: GUID?; let from = r.pos
       try self.each(.VariableDataMapEntry, &r) { f, r in
         if f == .variableField { k = try r.varuint() }
         if f == .variableData { try self.each(.VariableData, &r) { f, r in if f == .value { try self.each(.VariableAnyValue, &r) { f, r in
           if f == .alias { g = try self.link(&r) } else if f == .fontStyleValue { try self.each(.VariableFontStyle, &r) { f, r in if f == .asString || f == .asFloat { g = try self.alias(&r).alias } } } } } } } }
+      // Figma writes these two as a question and as a search, a little deeper.
+      if g == nil, k == 10 || k == Scene.variants { let d = Data(bytes: r.base + from, count: r.pos - from)
+        if k == 10 { if let v = try self.fields("VariableDataMapEntry", d)["variableData"], let any = try self.fields("VariableData", v)["value"], let a = try self.asked(self.fields("VariableAnyValue", any)) { g = try self.read(a) { try self.link(&$0) } } } else if let l = try self.variantLinks(entry: d) { variants = l } }
       if let g, k > 0, k < 200 { out[UInt8(k)] = g } } } }
-    return out.isEmpty ? nil : out }
+    return (out.isEmpty ? nil : out, variants) }
   func link(_ r: inout Reader) throws -> GUID? {
     var g: GUID?; try each(.VariableID, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { g = self.varKeys[try r.string()] } } } }; return g }
   func stopVars(_ r: inout Reader) throws -> [(Int, GUID)]? {

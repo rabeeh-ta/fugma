@@ -15,18 +15,18 @@ extension MenuEntry {
 /// The list of variables that can go in one place, read away from the main thread when it is opened.
 enum VariablePicker {
   /// `use`: the place it is for, as `Modes.offered` knows it. Variables kept for other places are left out, except the one that is there `now`.
-  static func show(_ e: Editor, colors: Bool, at n: Node, now: GUID?, from v: NSView, color: [CGFloat]? = nil, use: String? = nil, _ pick: @escaping (GUID) -> Void) {
+  static func show(_ e: Editor, colors: Bool, kinds: [Modes.Kind]? = nil, at n: Node, now: GUID?, from v: NSView, color: [CGFloat]? = nil, use: String? = nil, _ pick: @escaping (GUID) -> Void) {
     guard let g = e.engine, v.window != nil else { return }
     let t = Thread {
-      let all = g.shared { pause in g.scene.modes.choices([colors ? .color : .number], at: n) { _ = pause() } }, l = Modes.fitting(all, for: use, keep: now)
+      let all = g.shared { pause in g.scene.modes.choices(kinds ?? [colors ? .color : .number], at: n) { _ = pause() } }, l = Modes.fitting(all, for: use, keep: now)
       DispatchQueue.main.async { [weak v, weak e] in
         guard let v, let e, v.window != nil, e.engine === g else { return }
-        guard !l.isEmpty || color != nil else { let place = Modes.places.first { $0.code == use }?.title ?? ""; e.say(Refusal(all.isEmpty ? (colors ? "This file has no color variables" : "This file has no number variables") : "No variable is offered for “\(place)”. A variable’s details say where it is")); return }
+        guard !l.isEmpty || color != nil else { let place = Modes.places.first { $0.code == use }?.title ?? ""; e.say(Refusal(all.isEmpty ? (colors ? "This file has no color variables" : kinds != nil ? "This file has no string, number or boolean variables" : "This file has no number variables") : "No variable is offered for “\(place)”. A variable’s details say where it is")); return }
         var list: [MenuEntry] = color.map { c in [MenuEntry("Create variable", icon: "plus") { [weak e] in e?.makeVariable(nil, c, { _ in [] }, then: pick) }] + (l.isEmpty ? [] : [.separator]) } ?? [], home: GUID??
         for i in l { let a = i.about; if home != .some(a.set) { home = .some(a.set); list.append(.header(a.home)) }
           var m = MenuEntry(a.name, shortcut: a.brief, checked: i.id == now) { pick(i.id) }; m.help = a.told; if case .color(let c)? = a.value { m.swatch = NSColor(c) }; list.append(m) }
         if all.count > l.count { list += [.separator, MenuEntry("\(all.count - l.count) more \(all.count - l.count == 1 ? "is" : "are") for other places", enabled: false)] }
-        MenuList.show(list, from: v.bounds, in: v, search: l.count > 8) } }
+        let open = MenuList.show(list, from: v.bounds, in: v, search: l.count > 8) { [weak v] in (v as? Control)?.openMenu = nil; v?.needsDisplay = true }; (v as? Control)?.openMenu = open; v.needsDisplay = true } }
     t.stackSize = 4 << 20; t.qualityOfService = .userInitiated; t.start() }
 }
 

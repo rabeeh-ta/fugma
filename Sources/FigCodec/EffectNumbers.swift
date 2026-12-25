@@ -41,7 +41,7 @@ extension Scene {
     guard let g else { return [q.link: nil] }
     guard e.canFollow(q) else { throw Refusal(message: "A variable can't decide this yet") }; guard knows("Effect", q.link) else { throw Refusal(message: "This file is too old for a variable here") }
     guard modes.variable(g)?.kind == .number else { throw Refusal(message: "That variable holds something else") }; guard case .number(let d)? = modes.worth(g, at: n) else { throw Refusal(message: "That variable has no value here") }
-    let v = q.kept(CGFloat(d)); var ch: [String: Data?]
+    let v = q.kept(CGFloat(d)) * (q == .angle ? 1 : n.enlargement); var ch: [String: Data?]
     switch q {
     case .blur: ch = ["radius": encoded(v)]
     case .spread: ch = ["spread": encoded(v)]

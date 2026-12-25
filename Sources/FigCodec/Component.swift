@@ -122,6 +122,8 @@ extension Scene {
     try hostStep(n) { s, host in
       let layers = below(n)
       if case .component(let to) = v { let l = layers.filter { $0.nearest === n && linked($0, "OVERRIDDEN_SYMBOL_ID") == id }; if !l.isEmpty { for k in l { try exchange(k, to) }; return } }
+      // What it hides gives up its room, also in a copy in a copy. The frames around it are looked at while they are still in order.
+      if case .bool(let on) = v { for k in layers where k.nearest === n && linked(k, "VISIBLE") == id && (k.p.visible != false) != on { s.flow?.words = true; s.flow?.stir(k) } }
       try assign(n, id, v); guard case .text = v else { return }
       try renew(host); try plain(layers.filter { $0.nearest === n && $0.p.type == "TEXT" && linked($0, "TEXT_DATA") == id })
     }
@@ -147,10 +149,11 @@ extension Scene {
     let from = allDefs(a); var out: [GUID: GUID] = [:]
     for d in allDefs(b) { if let o = from.first(where: { $0.up != nil && $0.up == d.up }) ?? from.first(where: { $0.id == d.id }) ?? from.first(where: { $0.name == d.name && $0.type == d.type }) { out[d.id] = o.id } }
     return out }
-  func exchange(_ n: Node, _ to: Int) throws {
-    guard let old = component(of: n), old != to else { return }; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
+  /// `from`: the component the file has, when the copy shows `to` already because it follows a variable.
+  func exchange(_ n: Node, _ to: Int, from: Int? = nil) throws {
+    guard let shown = component(of: n), case let old = from ?? shown, old != to else { return }; let links = variantLinks(n), follower = try !links.isEmpty || n.insideInstance && variantLinks(record: n.index) != nil; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
     let (host, base) = try home(n); if let owner = host.p.type == "SYMBOL" ? host : host.ancestor("SYMBOL") { if owner.index == to { throw Refusal.nested }; try notNested([copyRecord(of: to)], in: owner) }
-    let map = try pairs(old, to), k = n.p.factor ?? 1, was = try load(old).size ?? .zero, new = try load(to).size ?? .zero, now = n.p.size ?? .zero, scale = k * (n.insideInstance ? host.p.factor ?? 1 : 1)
+    let map = try pairs(old, to), k = n.p.factor ?? 1, was = try load(shown).size ?? .zero, new = try load(to).size ?? .zero, now = n.p.size ?? .zero, scale = k * (n.insideInstance ? host.p.factor ?? 1 : 1)
     let follows = abs(now.width - was.width * scale) + abs(now.height - was.height * scale) < 0.5, size = follows ? CGSize(width: new.width * scale, height: new.height * scale) : now
     // Values of properties that both have.
     let from = allDefs(old), into = allDefs(to); var kept: [Data] = []
@@ -178,6 +181,8 @@ extension Scene {
       var f = try own(host.index); f["symbolData"] = try rewrite("SymbolData", f["symbolData"] ?? Data([0]), ["symbolID": me]); f["componentPropAssignments"] = props; f["size"] = encoded(size.width, size.height)
       if title(host.index) == componentName(old) || title(host.index) == title(old) { var w = Writer(); w.string(componentName(to)); f["name"] = w.d }
       try become(host.index, dressed(f, as: to, new: true)) }
+    // Another variant picked by hand no longer follows the variable that says something else.
+    if follower { try write(staying(links, n, old, to), to: n, shows: to) }
     try renew(host)
     // Words and text styles that carried over need their letters arranged for the new place.
     let over = try overrides(own(host.index)), mine = Set(try over.filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
@@ -241,7 +246,7 @@ extension Scene {
       let h = heads[c.index]; guard h.parent == q else { return try whole(c.index, up) }
       if c.p.type == "INSTANCE", let now = component(of: c) {
         // In a copy that is scaled itself, what the one around it said counts in that one's measure.
-        let way = [try key(c.index)], inner = try factor(own(c.index)); var r = try enlarge(own(c.index), by: k, s), mine = try overrides(r), my = try derived(r)
+        let way = [try key(c)], inner = try factor(own(c.index)); var r = try enlarge(own(c.index), by: k, s), mine = try overrides(r), my = try derived(r)
         func moved(_ f: [String: Data]) throws -> [String: Data] { try grow(f, by: 1 / inner, size: true) }
         if r["symbolData"] == nil { return try whole(c.index, up) }
         let first = try load(c.index).symbol.flatMap { byGUID[$0] }, me = [try key(now)]
@@ -258,7 +263,7 @@ extension Scene {
         _ = try add(joined(r), [:], up, h.order, "INSTANCE", h.name); at[c.index] = made.last!; return
       }
       var r = try enlarge(merged(c, drawn: k == 1), by: k, s); r["overrideKey"] = nil; r["componentPropRefs"] = nil
-      if k != 1 { let way = [try key(c.index)]; for e in drawn where e.path == way { for (n, v) in try fields("NodeChange", e.data) where n != "guidPath" { r[n] = v } } }
+      if k != 1 { let way = [try key(c)]; for e in drawn where e.path == way { for (n, v) in try fields("NodeChange", e.data) where n != "guidPath" { r[n] = v } } }
       if let m = r["parameterConsumptionMap"] { let all = try items("VariableDataMapEntry", fields("VariableDataMap", m)["entries"]), stay = try all.filter { e in try fields("VariableDataMapEntry", e)["variableData"].flatMap { try fields("VariableData", $0)["value"] }.map { try fields("VariableAnyValue", $0)["propRefValue"] == nil } ?? true }
         r["parameterConsumptionMap"] = stay.isEmpty ? nil : try rewrite("VariableDataMap", m, ["entries": encoded(list: stay)]) }
       let g = try add(joined(r), [:], up, h.order, kind(c.index), h.name); at[c.index] = made.last!; for k in c.children { try each(k, g, from: h.guid) }
@@ -269,7 +274,7 @@ extension Scene {
     guard let near = p.nearest else { throw Refusal.instance }
     // What the copy around the slot changes in it, and what copies further out do.
     var over = try overrides(own(near.index)), drawn = try derived(own(near.index)), path: [GUID] = [], k: Node? = near
-    while let c = k, c.insideInstance, let up = c.nearest { path.insert(try key(c.index), at: 0); let f = try own(up.index)
+    while let c = k, c.insideInstance, let up = c.nearest { path.insert(try key(c), at: 0); let f = try own(up.index)
       for e in try overrides(f) where e.path.count > path.count && Array(e.path.prefix(path.count)) == path { try set(&over, Array(e.path.dropFirst(path.count)), try fields("NodeChange", e.data).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
       for e in try derived(f) where e.path.count > path.count && Array(e.path.prefix(path.count)) == path { try set(&drawn, Array(e.path.dropFirst(path.count)), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
       k = up }

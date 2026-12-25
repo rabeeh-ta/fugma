@@ -149,7 +149,7 @@ extension Editor {
   @objc func foldAll() { layers.collapseItem(nil, collapseChildren: true) }
   /// Pastes where the selected layers are, in front of them or in their place.
   func pasteOver(instead: Bool) {
-    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
+    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(FigmaBoard.trouble ?? Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
     actEach { [self] g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
       if instead, let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; if let o = g.scene.obstacle(into: p) { throw o }
       let b = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, t = CGAffineTransform(translationX: b.minX - c.box.minX, y: b.minY - c.box.minY); var made: [Node] = []

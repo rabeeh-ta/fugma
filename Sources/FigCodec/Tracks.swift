@@ -18,7 +18,7 @@ extension Lattice {
 extension Cell {
   /// Its places in a grid this many columns wide, counted along the rows.
   func keys(_ wide: Int) -> [Int] { (row..<(row + rows)).flatMap { y in (column..<min(column + columns, wide)).map { y * wide + $0 } } }
-  func overlaps(_ o: Cell) -> Bool { row < o.row + o.rows && o.row < row + rows && column < o.column + o.columns && o.column < column + columns }
+  public func overlaps(_ o: Cell) -> Bool { row < o.row + o.rows && o.row < row + rows && column < o.column + o.columns && o.column < column + columns }
   func part(rows r: Bool) -> Range<Int> { r ? row..<(row + rows) : column..<(column + columns) }
 }
 

@@ -49,7 +49,7 @@ final class MultiEdit {
     guard let s = set, g.sync({ g.scene.isVariantSet(s) }) else { sets.removeObject(forKey: g); known = ([], []); draw(); return }
     guard editor.points == nil, editor.texting == nil else { return }; let l = canvas.selection, all = expanded(l, s, g)
     guard all.count != l.count || all.last !== l.last else { return }; canvas.select(all)
-    Later.run("reveal") { [weak self] in guard let self, canvas.selected === all.last else { return }; editor.reveal(canvas.selected) } }
+    Later.run("reveal", of: editor) { [weak self] in guard let self, canvas.selected === all.last else { return }; editor.reveal(canvas.selected) } }
   private func expanded(_ l: [Node], _ s: Node, _ g: Engine) -> [Node] {
     g.sync { let e = g.scene, mine = l.filter { e.variant(around: $0, in: s) != nil }; guard let last = mine.last, let v = e.variant(around: last, in: s) else { return l }
       let all = e.matching(mine), had = l.filter { k in !mine.contains { $0 === k } }; func of(_ n: Node) -> Bool { e.variant(around: n, in: s) === v }

@@ -4,7 +4,7 @@ import FigCodec
 /// Test commands for components: quick insert, and what is on the page.
 extension Driver {
   func partsLine(_ w: [String], _ line: String) -> Double? {
-    let e = editor, c = e.canvas, panel = Popup.current?.contentView?.subviews.first as? CommandPanel
+    let e = editor, c = e.canvas, panel = Popup.current?.stage?.subviews.first as? CommandPanel
     switch w[0] {
     case "tree":          // tree [deep] : the layers of the page with their places and what instances show
       guard let g = e.engine, let p = c.page else { break }; let most = w.count > 1 ? Int(w[1]) ?? 9 : 9

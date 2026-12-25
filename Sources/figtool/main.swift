@@ -99,6 +99,8 @@ if a.count > 2, a[2] == "effectmore" { exit(try effectMore(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "inserttest" { exit(try insertTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "settest" { exit(try setTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "multitest" { exit(try multiTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "followtest" { exit(try followTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "followsurvey" { try followSurvey(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "scaledtest" { exit(try scaledTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidelines" { exit(try insideLines(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
@@ -117,6 +119,8 @@ if a.count > 2, a[2] == "wraptest" { exit(try wrapTest(URL(fileURLWithPath: a[1]
 if a.count > 2, a[2] == "guidetest" { exit(try guideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "vectortest" { exit(try vectorTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "tokentest" { exit(try tokenTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "figmaclip" { exit(try FigmaClipChecks.run(URL(fileURLWithPath: a[1]), samples: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
+if a.count > 2, a[2] == "clipcompare" { try FigmaClipChecks.compare(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "stylecopy" { exit(try StyleCopyChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "guidelinks" { exit(try GuideLinkChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "motionvars" { exit(try MotionValueChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
@@ -124,6 +128,8 @@ if a.count > 2, a[2] == "slotrules" { exit(try SlotRuleChecks.run(URL(fileURLWit
 if a.count > 2, a[2] == "parts" { exit(try PartTrialChecks.survey(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "parttrial" { exit(try PartTrialChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "stylemore" { exit(try StyleChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "copysurvey" { let g = try Engine(URL(fileURLWithPath: a[1])); try CopySurvey.run(g.scene).forEach { print($0) }; withExtendedLifetime(g) {}; exit(0) }   // figtool file copysurvey : lengths in copies that differ from what the file has worked out
+if a.count > 2, a[2] == "flowsurvey" { let g = try Engine(URL(fileURLWithPath: a[1])); try FlowSurvey.run(g.scene, deep: a.count > 3).forEach { print($0) }; withExtendedLifetime(g) {}; exit(0) }   // figtool file flowsurvey [deep] : auto layout and texts that come out differently than they stand in the file
 if a.count > 2, a[2] == "linksurvey" { let g = try Engine(URL(fileURLWithPath: a[1])); let s = g.scene
   // How long it takes to remove all interactions of a page, and whether undo brings back the same bytes. Nothing is saved.
   for (k, p) in s.pages.enumerated() { let t = Date(); if let r = try? s.removeLinks(page: p) { let ms = Date().timeIntervalSince(t) * 1000; _ = s.revert(r.step, g.archive); print("page \(k): \(s.everything(in: p).count) layers, \(r.count) removed, some stay \(r.stays), \(Int(ms)) ms, undone \(s.doc.edits.isEmpty)") } }

@@ -66,6 +66,9 @@ extension Driver {
     case "toastpress": editor.root?.subviews.compactMap { $0 as? Toast }.last?.press()     // the button of the message
     case "toast": log += "message: \(editor.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "none")\n"
     case "dropped": log += "drop: \(l.drags?.last ?? "")\n"
+    case "figmacopy":     // figmacopy <path> : what another app gets of the copied layers, also written to a file. After it only that is on the clipboard, as if it came from Figma
+      let b = Share.board, t = CACurrentMediaTime(), kinds = (b.types ?? []).map(\.rawValue).filter { !$0.hasPrefix("dyn") }; if let d = b.data(forType: .html) { try? d.write(to: URL(fileURLWithPath: String(line.dropFirst(10)))); b.clearContents(); b.setData(d, forType: .html); log += String(format: "   for Figma: %d bytes in %.0f ms, ", d.count, (CACurrentMediaTime() - t) * 1000) + "\(FigmaBoard.has ? "layers" : "nothing") on the clipboard, was \(kinds)\n" } else { log += "   nothing for Figma, only \(kinds)\n" }
+    case "clipfile": let b = Share.board; b.clearContents(); if let d = try? Data(contentsOf: URL(fileURLWithPath: String(line.dropFirst(9)))) { b.setData(d, forType: .html) }; log += "from Figma: \(FigmaBoard.has)\n"      // clipfile <path> : as if this HTML had been copied in Figma
     case "clip": let t = Share.board.string(forType: .string) ?? "none"; log += "clipboard text: \(t.prefix(60)), layers: \(Clip.ready != nil)\n"
     case "edits":
       let e = editor.engine?.scene.doc.edits ?? [:], gone = e.values.filter(\.isEmpty).count

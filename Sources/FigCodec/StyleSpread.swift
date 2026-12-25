@@ -167,7 +167,7 @@ extension Scene {
     let want = try overrides(own(h.index)).filter { try t.uses(fields("NodeChange", $0.data)) }.map(\.path); guard !want.isEmpty else { return }
     let ends = Set(want.compactMap(\.last)); var todo = h.children, hit = false
     while let n = todo.popLast() { if n.hasChildren { todo += n.children }
-      if n.p.type == "TEXT", let k = try? key(n.index), ends.contains(k), let at = try? spot(n), want.contains(at.path) { if (try? relay(n)) != true { try relist(h.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } }; hit = true } }
+      if n.p.type == "TEXT", let k = try? key(n), ends.contains(k), let at = try? spot(n), want.contains(at.path) { if (try? relay(n)) != true { try relist(h.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } }; hit = true } }
     if hit, h.top === shown { try renew(h) }
   }
   /// The layer of a record: on the page on screen, or on a page that is only there for this. nil for one that isn't built yet or was deleted.

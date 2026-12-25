@@ -93,11 +93,10 @@ final class TextPanel: NSStackView {
   func typing(_ m: TextModel, _ r: Range<Int>, _ n: Node?, _ others: [(node: Node, model: TextModel)]) {
     if !crowd.isEmpty { for i in crowd.indices { if crowd[i].node === n { crowd[i].model = m } else if let o = others.first(where: { $0.node === crowd[i].node }) { crowd[i].model = o.model } }; busy = n }; show(m, r) }
   private weak var busy: Node?
-  /// In a scaled instance the size of the letters is shown as they are drawn.
+  /// In a scaled instance lengths are shown, and typed, as large as they are drawn.
   private var drawn: CGFloat { (busy ?? node ?? crowd.first?.node)?.grown ?? 1 }
-  private func shown(_ m: TextStyle.Measure) -> TextStyle.Measure { m.units == 1 ? .init(m.value * drawn, 1) : m }
   func show(_ m: TextModel, _ r: Range<Int>?) {
-    model = m; range = r?.isEmpty == true ? nil : r
+    model = m; range = r?.isEmpty == true ? nil : r; let m = m.enlarged(by: drawn), crowd = self.crowd.map { (node: $0.node, model: $0.model.enlarged(by: $0.node.grown)) }
     var all = m.looks(range); let s = all[0]; if !crowd.isEmpty { var seen = Set(all.indices.map { all[$0] }.map { "\($0)" }); for x in crowd where range == nil || x.node !== busy { for k in x.model.looks(nil) where seen.insert("\(k)").inserted { all.append(k) } } }
     func one<T: Equatable>(_ f: (TextStyle) -> T) -> Bool { all.allSatisfy { f($0) == f(s) } }
     let list = Self.families.contains(s.family) ? Self.families : Self.families.isEmpty ? [s.family] : Self.families
@@ -108,7 +107,7 @@ final class TextPanel: NSStackView {
     if one(\.fontName) { style.index = styles.firstIndex { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } } ?? 0 } else { style.isMixed = true }
     if !crowd.isEmpty { style.isEnabled = style.isEnabled && one(\.family) }     // a weight belongs to one font
     func set(_ f: Field, _ v: String, _ same: Bool) { if same { f.value = v } else { f.isMixed = true } }
-    set(size, Field.text(Double(s.size * drawn)), one(\.size)); set(line, Self.lineText(shown(s.line)), one(\.line)); set(tracking, Field.text(Double(shown(s.spacing).value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
+    set(size, Field.text(Double(s.size)), one(\.size)); set(line, Self.lineText(s.line), one(\.line)); set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
     across.index = m.alignH < 3 ? m.alignH : nil; down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
     func differ(_ f: (TextModel) -> Int) -> Bool { crowd.contains { f($0.model) != f(m) } }
     if differ(\.alignH) { across.index = nil }; if differ(\.alignV) { down.index = nil }; if differ(\.autoSize) { box.index = nil }
@@ -140,7 +139,7 @@ final class TextPanel: NSStackView {
     if e.tooSoon(c, crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node)) { show(model, range); return }
     if !crowd.isEmpty { many { _ in c }; return }
     guard let n = node, e.canvas.selected === n else { return }
-    e.changeText(n) { s in var m = try s.textModel(n); try s.restyle(&m, nil, c); try s.write(n, m) }
+    e.changeText(n) { s in var m = try s.textModel(n); try s.restyle(&m, nil, c.written(at: n.grown)); try s.write(n, m) }
   }
   private func many(_ f: @escaping (TextModel) -> TextChange?) {
     guard let e = editor else { return }; let l = crowd.map(\.node); guard e.picked.count == l.count, zip(e.picked, l).allSatisfy({ $0 === $1 }) else { return }

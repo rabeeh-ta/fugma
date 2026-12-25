@@ -83,7 +83,7 @@ public enum StyleCopyChecks {
     guard a.name == b.name, a.note == b.note, a.paints.count == b.paints.count, a.grids == b.grids else { return false }
     guard a.effects.map(\.type) == b.effects.map(\.type) else { return false }; return a.text.size == b.text.size && a.text.fontName == b.text.fontName }
   /// A small picture, in four colors.
-  private static func picture() -> Data {
+  static func picture() -> Data {
     let c = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     for x in 0..<2 { for y in 0..<2 { c.setFillColor(red: CGFloat(x), green: CGFloat(y), blue: 0.5, alpha: 1); c.fill(CGRect(x: x * 4, y: y * 4, width: 4, height: 4)) } }
     let d = NSMutableData(), o = CGImageDestinationCreateWithData(d, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(o, c.makeImage()!, nil); CGImageDestinationFinalize(o); return d as Data }

@@ -166,7 +166,7 @@ extension Scene {
     if let s = component(of: n) { try add(own(s)["prototypeInteractions"]) }
     guard n.insideInstance else { return Set(out) }; try add(own(n.index)["prototypeInteractions"])
     if n.p.type == "INSTANCE", let s = component(of: n) { let names = try selves(s); for e in try overrides(own(n.index)) where names.contains(e.path) { try add(fields("NodeChange", e.data)["prototypeInteractions"]) } }
-    var path = [try key(n.index)], k = n.nearest; while let c = k, c.insideInstance { for e in try overrides(own(c.index)) where e.path == path { try add(fields("NodeChange", e.data)["prototypeInteractions"]) }; path.insert(try key(c.index), at: 0); k = c.nearest }
+    var path = [try key(n)], k = n.nearest; while let c = k, c.insideInstance { for e in try overrides(own(c.index)) where e.path == path { try add(fields("NodeChange", e.data)["prototypeInteractions"]) }; path.insert(try key(c), at: 0); k = c.nearest }
     return Set(out) }
   /// Puts one link in its place. nil takes it away.
   private func keep(_ n: Node, _ id: Data, _ d: Data?, _ all: [(id: Data?, f: [String: Data])]) throws {

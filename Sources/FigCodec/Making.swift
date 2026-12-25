@@ -44,6 +44,8 @@ extension Scene {
   /// Takes over the values of the record, for a layer whose contents stay.
   func reload(_ n: Node) { if let f = try? layer(n.index) { n.p = f.p }; n.dirty() }
 
+  /// The layers of a page built again for the modes in force now. For tests; the window does it a little at a time, see `Relook`.
+  public func rebuild(_ page: Node) throws { modes.check(); page.children = try page.children.map { try layer($0.index) }; for n in page.children { modes.settle(n) } }
   /// Puts a copy of component `c` with its middle at a point of the page. A set gives its first variant.
   public func placeCopy(of c: Int, in parent: Node, at middle: CGPoint) throws -> (Step, Node) {
     var main = c; if kind(c) == "FRAME" { guard let first = standard(of: c) else { throw Refusal(message: "This set has no variants") }; main = first }
@@ -199,7 +201,7 @@ extension Scene {
     return try read(d) { r in while true { let id = try r.varuint(); if id == 0 { return out }; let s = r.pos; try r.skip(plan, plan.op(def, id)); if let k = ids.firstIndex(of: id) { out[names[k]] = Data(bytes: r.base + s, count: r.pos - s) } } } }
   /// Every layer in a copy with its path in the copy's record, and the path of the copy it is in. Contents of a layer come before the layer.
   private func walk(_ n: Node, _ at: [GUID] = [], _ f: (Node, [GUID], [GUID]) throws -> Void) throws {
-    for k in n.children { let path = at + [try key(k.index)]; if !showsSlot(k) { try walk(k, k.p.type == "INSTANCE" ? path : at, f) }; try f(k, path, at) } }
+    for k in n.children { let path = at + [try key(k)]; if !showsSlot(k) { try walk(k, k.p.type == "INSTANCE" ? path : at, f) }; try f(k, path, at) } }
   /// Texts in a copy that have their own words or their own style there.
   private func ownTexts(_ i: Int) throws -> Set<[GUID]> {
     let f = try own(i), over = try overrides(f); guard !over.isEmpty || f["componentPropAssignments"] != nil else { return [] }; var out = Set<[GUID]>()

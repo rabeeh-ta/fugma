@@ -1,6 +1,21 @@
 import Foundation
 
 extension Scene {
+  /// Other letters stored beside a text style, as in files where the style was changed later. The style is what counts.
+  public func outdate(_ n: Node, size: CGFloat) throws { try patch(n.index, ["fontSize": encoded(size), "lineHeight": nil as Data?]) }
+  /// Notes in a copy how long everything in it is drawn, the way files from Figma do. For tests.
+  public func noteDrawnLengths(in copy: Node) throws -> Step {
+    try step { s in note(copy, s); var todo = copy.children, all: [([GUID], [String: Data?])] = []
+      while let n = todo.popLast() { todo += n.children; guard let at = try? spot(n) else { continue }; let p = n.p; var ch: [String: Data?] = [:]
+        if let v = p.strokeWeight { ch["strokeWeight"] = encoded(v) }; if let v = p.radii?.first { ch["cornerRadius"] = encoded(v) }; if let v = p.gap { ch["stackSpacing"] = encoded(v) }; if let v = p.fontSize { ch["fontSize"] = encoded(v) }
+        if let e = try merged(n)["effects"] { ch["effects"] = try grow(["effects": e], by: n.grown)["effects"] }; if !ch.isEmpty { all.append((at.path, ch)) } }
+      try relist(copy.index) { _, b in for (path, ch) in all { try set(&b, path, ch) } } } }
+  /// Takes the strokes off a copy the way some files from Figma have it: an empty list among its changes, and not a word about the style its component uses. For tests.
+  public func emptyStrokes(of copy: Node) throws -> Step {
+    guard let main = component(of: copy) else { throw Refusal.instance }
+    return try step { s in note(copy, s); try relist(copy.index) { a, _ in try set(&a, [key(main)], ["strokePaints": encoded(0)]) }; try renew(copy) } }
+  /// Which of them a copy has noted for a layer in it.
+  public func drawnLengths(of n: Node) throws -> Set<String> { let at = try spot(n); return Set(try derived(own(at.host.index)).filter { $0.path == at.path }.flatMap { try parts("NodeChange", $0.data).map(\.name) }).intersection(Self.worked) }
   /// Whether scaling lets go of shared styles and variables exactly where it changes what they gave. Makes layers on `page`, for tests.
   public func scaleLinks(on page: Node) throws -> [(what: String, good: Bool)] {
     var out: [(what: String, good: Bool)] = []; let far = CGPoint(x: 9000, y: 9000)

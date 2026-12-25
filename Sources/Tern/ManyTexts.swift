@@ -11,7 +11,7 @@ extension TextEditing {
   /// A change of look goes to the same letters of the others. Where the words still differ, only a change of all of the text does.
   func spread(_ c: TextChange, _ r: Range<Int>?, _ s: Scene) {
     let all = r == nil || r == 0..<model.chars.count
-    for i in mates.indices { var q = told(mates[i]); guard all || q.chars == model.chars else { continue }; if (try? s.restyle(&q, all ? nil : r, c)) != nil { mates[i].model = q } } }
+    for i in mates.indices { var q = told(mates[i]); guard all || q.chars == model.chars else { continue }; if (try? s.restyle(&q, all ? nil : r, c.written(at: mates[i].node.grown))) != nil { mates[i].model = q } } }
   /// The texts that end up different.
   var results: [(node: Node, model: TextModel)] {
     var out: [(node: Node, model: TextModel)] = []; if let n = node, !model.same(as: first) { out.append((n, model)) }

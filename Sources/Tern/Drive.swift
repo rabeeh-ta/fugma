@@ -91,7 +91,7 @@ final class Driver {
     case "limits": limitLine(w)
     case "dropmove", "droppress", "dropsee", "droptake", "dropspeed", "dropmake", "dropstart", "dropout": pause = dropLine(w)
     case "cropsee", "crophand", "cropend", "cropat", "cropspeed", "cropopen": pause = cropLine(w)
-    case "menuover", "partover", "menupick", "numbervars", "varfield", "menuleave", "menuall", "menustep", "filemark", "worksave", "workmark", "fx": pause = triesLine(w, line)
+    case "menuover", "partover", "menupick", "numbervars", "variantvars", "nearrow", "ties", "varfield", "menuleave", "menuall", "menustep", "filemark", "worksave", "workmark", "fx": pause = triesLine(w, line)
     case "lay": layoutLine(w, line)
     case "linksee", "linkset", "linkcard", "leaving", "answer": linkLine(w)
     case "pintab", "unpintab", "tablist", "tabcross", "tabcard", "tabsee": pause = tabLine(w)

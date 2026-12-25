@@ -7,7 +7,7 @@ extension Editor {
   /// Frames a suggestion made that nobody has picked since.
   func isSuggested(_ n: Node) -> Bool { !n.insideInstance && engine.flatMap { Self.made.object(forKey: $0) }?.contains(n.index) == true }
   @objc func suggestLayout() {
-    let l = picked; guard let g = engine else { return }; guard !l.isEmpty else { say(Refusal("Select a frame, or the layers to arrange")); return }; var made: [Int] = [], top: Node?
+    if multi.stops() { return }; let l = picked; guard let g = engine else { return }; guard !l.isEmpty else { say(Refusal("Select a frame, or the layers to arrange")); return }; var made: [Int] = [], top: Node?
     act { g in let (s, t, m) = try g.scene.suggestLayout(l); made = m.filter { $0 !== t }.map(\.index); top = t; return (s, [t]) }
     guard top != nil else { return }; let set = NSMutableIndexSet(); made.forEach(set.add); Self.made.setObject(set, forKey: g); layers.reloadData(); if let top { layers.expandItem(top); layers.selectRowIndexes(IndexSet(integer: max(layers.row(forItem: top), 0)), byExtendingSelection: false) } }
   /// A frame somebody picked is not new any more.

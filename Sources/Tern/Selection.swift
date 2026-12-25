@@ -1,7 +1,7 @@
 import AppKit
 import FigCodec
 
-/// Copied layers. The clipboard only carries a ticket, so the layers stay out of other apps.
+/// Copied layers. The clipboard carries a ticket for pasting them here, and promises them in the form Figma reads: that is only made when another app asks for it, see `FigmaOffer`.
 final class Clip {
   static var current: Clip?
   static let kind = NSPasteboard.PasteboardType("local.tern.layers")
@@ -9,7 +9,16 @@ final class Clip {
   weak var engine: Engine?
   private var parcel: Result<Parcel, Error>?, packing: DispatchGroup?
   init(_ c: Scene.Copied, _ e: Engine, _ b: CGRect, page: Int) { copied = c; engine = e; box = b; self.page = page }
-  static var ready: Clip? { current.flatMap { Share.board.string(forType: kind) == $0.ticket ? $0 : nil } }
+  /// Layers copied here, or in Figma.
+  static var ready: Clip? { current.flatMap { Share.board.string(forType: kind) == $0.ticket ? $0 : nil } ?? FigmaBoard.clip }
+  /// Whether there are any, without reading them.
+  static var waits: Bool { current.map { Share.board.string(forType: kind) == $0.ticket } == true || FigmaBoard.has }
+  /// What Figma didn't copy along.
+  private(set) var short: (pictures: Int, fonts: [String])?
+  var shortWords: [String] { guard let s = short else { return [] }; var o: [String] = []
+    if s.pictures > 0 { o.append("Figma doesn’t copy pictures along, so \(s.pictures == 1 ? "one is" : "\(s.pictures) are") missing here") }
+    if !s.fonts.isEmpty { o.append("Not on this Mac: " + s.fonts.prefix(4).joined(separator: ", ") + (s.fonts.count > 4 ? " and \(s.fonts.count - 4) more" : "")) }; return o }
+  init(_ f: FigmaClip) { copied = f.copied; box = f.box; page = -1; parcel = .success(f.parcel); if f.pictures > 0 || !f.fonts.isEmpty { short = (f.pictures, f.fonts) } }
   /// Takes along what the layers need. Runs aside while the file is being closed.
   func pack() {
     guard parcel == nil, packing == nil, let e = engine else { return }
@@ -62,10 +71,14 @@ extension Editor {
     endTrial(); guard let g = engine, !sizes || !modes.holds() else { Self.refusals += 1; return }
     let old = picked, was = areas(old)
     do {
-      let (s, new) = try g.sync { watch(g); return try multi.whole(g, repeating) { try fillSlots(fill(filling ? old + more : [], g, f), g) } }; guard !s.isEmpty else { Self.refusals += 1; return }
+      let (s, new) = try g.sync { watch(g); return try multi.whole(g, repeating) { try fillSlots(fill(filling ? old + more : [], g) { g in try settled(old + more, g, f) }, g) } }; guard !s.isEmpty else { Self.refusals += 1; return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s); slotWarning(s)
     } catch let r as Refusal { Self.refusals += 1; say(r) } catch { Self.refusals += 1; if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
   }
+  /// An instance that only shows another variant because it follows a variable has that one in the file before anything in it is changed.
+  private func settled(_ l: [Node], _ g: Engine, _ f: (Engine) throws -> (Step, [Node]?)) throws -> (Step, [Node]?) {
+    let t = g.scene.turned(around: l); guard !t.isEmpty else { return try f(g) }; var out: [Node]?, any = false
+      let s = try g.scene.recorded { _ = try g.scene.settle(t); let r = try f(g); out = r.1; any = !r.0.isEmpty }; if !any { _ = g.scene.revert(s, g.archive); return (Step(), nil) }; return (s, out) }
   /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
   func remember(_ s: Step, _ name: String? = nil) {
     styleStep(s)
@@ -225,8 +238,8 @@ extension Editor {
   private func copyPicked() -> Bool {
     guard let g = engine, let f = canvas.selectionFrame else { return false }; let picked = led
     do {
-      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; if let p = picked.last?.parent, p.p.type != "CANVAS" { c.home = p.pageFrame }; b.clearContents(); b.setString(c.ticket, forType: Clip.kind); Clip.current = c
-      let words = picked.compactMap(\.p.text); if words.count == picked.count { b.setString(words.joined(separator: "\n"), forType: .string) }
+      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; if let p = picked.last?.parent, p.p.type != "CANVAS" { c.home = p.pageFrame }; let words = picked.compactMap(\.p.text), all = words.count == picked.count ? words.joined(separator: "\n") : nil
+      Clip.current = c; b.clearContents(); b.writeObjects([FigmaOffer.item(c, all)])
       return true
     } catch let r as Refusal { say(r) } catch { NSSound.beep() }
     return false
@@ -235,7 +248,7 @@ extension Editor {
     if pasteStyles() { return }
     if linker.pasteLinks() { return }
     if pasteRows() { return }; guard let g = engine, let page = canvas.page else { return }
-    guard let c = Clip.ready else { if pasteWords(svg: true) || pastePictures() || pasteWords() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
+    guard let c = Clip.ready else { if let r = FigmaBoard.trouble { say(r); return }; if pasteWords(svg: true) || pastePictures() || pasteWords() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
     let here = c.engine === g, was = Self.refusals; if pasteIntoEach(c) { return }
     act { g in
       var into = page, above: Node?
@@ -262,10 +275,11 @@ extension Editor {
     guard let g = engine, let page = canvas.page, picked.count == 1, let n = picked.first, g.scene.holds(n), !n.isGroup, g.sync({ g.scene.obstacle(into: n) }) == nil else { return nil }
     let view = canvas.visiblePage, f = n.pageFrame, dot = CGRect(x: f.midX, y: f.midY, width: 0, height: 0); if g.scene.arranges(n) { return PastePlace.near(view).intersects(f) ? (CGPoint(x: f.midX, y: f.midY), n) : (CGPoint(x: view.midX, y: view.midY), page) }
     if let d = PastePlace.inFrame(dot, from: nil, into: f, view: view, chosen: true) { return (CGPoint(x: dot.minX + d.x, y: dot.minY + d.y), n) }; return (CGPoint(x: view.midX, y: view.midY), page) }
-  /// After layers were pasted that followed variables this file doesn't have: offers to copy those along.
+  /// After layers were pasted that followed variables this file doesn't have: offers to copy those along. Says too what Figma left out.
   func offerVariables(_ c: Clip) {
-    let l = c.takeLost(); guard !l.isEmpty, let g = engine, let v = root else { return }
-    Toast.show("This file doesn’t have the variables these layers use", .info, in: v, stay: 20, action: ("Copy variables", { [weak self, weak g] in
+    let l = c.takeLost(); guard let g = engine, let v = root else { return }; var say = c.shortWords; if l.isEmpty { if !say.isEmpty { Toast.show(say.joined(separator: ". "), .info, in: v, stay: 12) }; return }
+    say.append("This file doesn’t have the variables these layers use")
+    Toast.show(say.joined(separator: ". "), .info, in: v, stay: 20, action: ("Copy variables", { [weak self, weak g] in
       guard let self, let g, self.engine === g else { return }
       self.act { g in guard g.scene.canAdopt(l) else { throw Refusal("Those layers aren’t there any more") }; return (try g.scene.adopt(l, g.archive).step, nil) } })) }
 

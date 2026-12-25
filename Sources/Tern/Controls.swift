@@ -71,6 +71,9 @@ final class Button: Control {
   var chosen = false { didSet { needsDisplay = true; if toggles { setAccessibilityValue(chosen ? 1 : 0) } } }
   /// Flips `chosen` on each press, before `run`.
   var toggles = false { didSet { setAccessibilityRole(toggles ? .checkBox : .button); setAccessibilitySubrole(toggles ? .toggle : nil); setAccessibilityValue(toggles ? (chosen ? 1 : 0) : nil) } }
+  /// Only there while the pointer is over its row, or it is reached with the keyboard.
+  var shy = false { didSet { needsDisplay = true } }
+  var near = false { didSet { if near != oldValue { needsDisplay = true } } }
   /// For what can't be undone: its word is red.
   var harms = false { didSet { needsDisplay = true } }
   /// The one that is chosen among its neighbors, on a gray tile.
@@ -100,6 +103,7 @@ final class Button: Control {
   override var intrinsicContentSize: NSSize { title.isEmpty ? NSSize(width: tall, height: tall) : NSSize(width: width(title, font2) + (icon == nil ? pad * 2 : pad + 28), height: tall) }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
+    if shy, !near, !hovering, !pressed, !focused, openMenu == nil { return }
     let rad: CGFloat = UI.radius, on = chosen && style != .primary
     if tile != nil {
       (on ? (pressed || hovering ? UI.tintDown : UI.tint) : pressed ? UI.raisedDown : hovering ? UI.raisedHover : UI.field).setFill(); cellShape(0).fill(); if focused { let p = cellShape(0.5); UI.brand.setStroke(); p.stroke() }
@@ -492,7 +496,7 @@ final class Dropdown: Control {
     write(shown, UI.font(), isMixed ? UI.dim : UI.ink, in: NSRect(x: x, y: 0, width: bounds.width - x - 24, height: bounds.height))
     symbol("chevron.down", 7, UI.dim)?.paint(in: NSRect(x: bounds.width - 22, y: 0, width: 20, height: bounds.height))
   }
-  private var shown: String { isMixed ? "Mixed" : items.indices.contains(index) ? items[index] : "" }
+  private var shown: String { if let s = says { return s }; return isMixed ? "Mixed" : items.indices.contains(index) ? items[index] : "" }
   /// A name that doesn't fit is told in full.
   override func mouseEntered(with e: NSEvent) { super.mouseEntered(with: e); if width(shown, UI.font()) > bounds.width - (icon == nil ? 32 : 50) { Tooltip.schedule(shown, for: bounds, in: self) } }
   var entries: [MenuEntry] { items.enumerated().map { i, t in dividers.contains(i) ? .separator : { var m = MenuEntry(t, checked: i == index && !isMixed) { [weak self] in self?.choose(i) }; if tries != nil { m.tries = { [weak self] in self?.tries?(i) } }; return m }() } }
@@ -505,6 +509,8 @@ final class Dropdown: Control {
   var sieve: (() -> MenuSieve)?
   /// Entries before all others, such as those for variables, and the variable that decides what is chosen here.
   var ahead: (() -> [MenuEntry])?
+  /// Shows the name of that variable in place of the choice.
+  var says: String? { didSet { needsDisplay = true; setAccessibilityValue(says ?? (items.indices.contains(index) ? items[index] : "")) } }
   var follows: String? { didSet { needsDisplay = true; toolTip = follows.map { (accessibilityLabel() ?? "") + "\nFollows " + $0 } ?? accessibilityLabel() } }
   private func show() { guard isEnabled, !items.isEmpty else { return }; pressed = true; let l = (ahead?() ?? []) + (custom?() ?? entries); openMenu = MenuList.show(l, from: bounds, in: self, search: l.count > searchAbove, sieve: l.count > searchAbove ? sieve?() : nil) { [weak self] in self?.untry?(); self?.pressed = false; self?.hovering = false }; openMenu?.rows.untry = untry }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); show() }

@@ -15,6 +15,10 @@ func inflateRaw(_ d: Data, most: Int = 1 << 28) throws -> Data {
   }
   throw FigError.decompress("deflate output too large")
 }
+func deflateRaw(_ d: Data) throws -> Data {
+  var out = Data(count: d.count + d.count / 8 + 1024)
+  let n = out.withUnsafeMutableBytes { o in d.withUnsafeBytes { i in compression_encode_buffer(o.bindMemory(to: UInt8.self).baseAddress!, o.count, i.bindMemory(to: UInt8.self).baseAddress!, d.count, nil, COMPRESSION_ZLIB) } }
+  guard n > 0 else { throw FigError.decompress("deflate") }; out.count = n; return out }
 func zstdSize(_ d: Data, most: Int = 4 << 30) throws -> Int {
   let size = d.withUnsafeBytes { ZSTD_getFrameContentSize($0.baseAddress, d.count) }
   // Real files unpack to 4 to 12 times their size. Large claims far beyond that would only fill the memory.

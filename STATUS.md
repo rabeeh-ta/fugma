@@ -166,6 +166,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Pictures | A file dropped on a fill or on the picture in the picker takes its place and keeps the crop. Rasterize selection. Pictures opened as files |
 | Export | Image resampling, Ignore overlapping layers, Include bounding box, sizes as `512w` and `512h` |
 | Variables | Several at once with ⇧ and ⌘, groups, duplicate, copy and paste, Tab, scopes for several, `=` in number fields, text variables for visibility |
+| Variant properties that follow a variable | A button at the end of the row chooses a text, number or yes/no variable; the variant whose value matches shows, in every mode, also in instances in instances. Changes in the instance come along. Picking a variant by hand lets go of the variable. Read and written as Figma does |
 | Styles | Duplicate, groups |
 | Dev Mode | Copy as code, annotations by category |
 | Ready for dev | A row above the pages in Dev Mode with a counter; a view of all screens with a status, as cards with pictures, to filter and sort |
@@ -186,6 +187,8 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Triggers of videos | Shown and kept, but they can't be added and don't fire. Needs a sample file |
 | Brushes | 25 of our own instead of 5, stretched and scattered, with a picture of each in the list |
 | Pasting | A pasted layer keeps its distance from the left and from the top, each for itself, and is centered where that doesn't fit. A selected frame far out of view isn't used: the layer goes on the page in the middle of the view. The view follows a layer pasted just outside it |
+| Pasting from Figma | Layers copied in Figma are pasted as layers, with components, variants, styles and variables. Lines, outlines and what instances show are worked out here, because Figma leaves them out. Components that were pasted before are used again as long as they are the same. Pictures aren’t on the clipboard, only their names: a message says how many are missing. |
+| Copying to Figma | Layers copied with ⌘C can also be pasted in Figma, as layers with their components; a copied text is pasted as words in other apps. The form for Figma is made only when another app asks for it. Pictures don’t come along. To try with Figma itself |
 | Order of effects | Layer blur, noise and texture work one after the other as they stand in the list, over the border and the contents. Noise on a frame without a fill lies only on what is in it |
 | Auto layout: grids | Automatic positioning, Auto rows, a size picker, columns and rows sized, moved, added and deleted on the canvas. A layer that fills can span more cells from its right and lower edge, not yet from the left or the top |
 | Auto layout: wrap and fill | Wrapping for frames that run down too, Fill by dragging a layer to the full space, layout guides that stretch take their layers along |
@@ -193,6 +196,11 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Layout version | New frames use the newer rules. The Object menu updates older ones and first says which frames would look different. Built without a sample file |
 | Suggest auto layout | ⌃⇧A. Our own rules, without AI. What auto layout can't keep in place is refused and stays as it is |
 | Slots | Limits with a warning, layers that fill, a line on empty slots. Point at a slot in an instance: a pink plus, a click on it lists the components (the preferred ones first), and the picked one goes into the slot. The pink lines also show while an instance or a component is selected. The limits and switches can't be changed yet |
+| Multi-edit variants | Q, or the button at the top of the panel: what is selected in one variant is selected in all of them, and every change, new layer or typed word reaches all. Q or a double click outside the set ends it |
+| Quick insert | ⇧I opens Actions on its Assets: search, arrow keys, pictures or a list; ⌥ swaps the selected copy. Swap instance lists related components |
+| Variant sets | A component dragged into a set becomes a variant, one dragged out a component of its own |
+| Lines inside copies | Their width and dashes can be changed. Line ends and the settings of stars, polygons and arcs belong to the component |
+| Scaled copies | Everything in them can be changed: words, fonts, sizes, gaps, padding, effects, properties. Numbers are shown and typed as large as they are drawn; the file keeps them in the measure of the component, as real files from Figma do. Refused until there is a sample file: what is in a filled slot, and sizes where a copy was scaled inside another one |
 | Assets | A click opens a window with a large preview, the description, and variants, properties and modes to try before Insert instance |
 
 **Speed:** selecting a layer in the release build, on a small file, took 8 to 17 ms for most clicks and up to 28 ms for some. The goal is 16 ms. In two builds without optimization, selecting a frame went from 9–14 ms on `main` to 17–25 ms here. ⬜ Measure on a large design, and bring it down.
@@ -264,10 +272,8 @@ With the next release, change the website too: `docs/index.html` still says that
 - Changing a font on the fullest page takes several seconds; replacing words in the whole 255 MB design about 25.
 - Undo inside a filled slot after another page was open is not tested.
 - The app keeps no unpacked copy of a design when less than 4 GB of disk is free; opening it again is slower then.
-- Slots and spacing in scaled copies are refused.
-- Hug, Fill and Fixed can't be changed on layers inside a copy.
-- Double-click on a frame's name zooms to it; Figma renames it there.
-- Missing beside Figma: saved measurements; prototype actions with variables or conditions, sticky layers; paint bucket, shape builder, eraser and variable width for the pen.
+- In a scaled copy, what is in a filled slot can't be changed, and neither can sizes where a copy was scaled inside another one.
+- Missing beside Figma: saved measurements; prototype actions with variables or conditions, sticky layers; shape builder and variable width for the pen.
 - A brush on a closed shape and the light line on glass were never compared with Figma.
 
 ## Speed and memory (M1, 8 GB)

@@ -117,13 +117,13 @@ final class TextEditing: NSView, NSTextInputClient {
   private func go(_ m: Moment) { fresh = nil; model = m.model; mates = m.mates; reworded = m.reworded; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
   func back() { guard let m = past.popLast() else { NSSound.beep(); return }; future.append(moment); go(m) }
   func forward() { guard let m = future.popLast() else { NSSound.beep(); return }; past.append(moment); go(m) }
-  /// Changes the look of the selected letters, or of all of the text when only the caret shows. `live` draws a colour that is still being picked.
+  /// Changes the look of the selected letters, or of all of the text when only the caret shows. `live` draws a colour that is still being picked. Lengths are as large as they are drawn.
   func change(_ c: TextChange, live: Bool = false) {
     if editor.tooSoon(c, [node].compactMap { $0 } + mates.map(\.node), quiet: live) { tell(); return }
     guard let g = editor.engine else { return }
     if live { if before == nil { before = model }; model = before! } else { if let b = before { model = b; before = nil }; note("") }
     let r = selection.isEmpty && !c.isParagraph ? nil : selection
-    do { try g.sync { try g.scene.restyle(&model, r, c); if !live, !mates.isEmpty { spread(c, r, g.scene) } } } catch { NSSound.beep() }
+    do { try g.sync { try g.scene.restyle(&model, r, c.written(at: node?.grown ?? 1)); if !live, !mates.isEmpty { spread(c, r, g.scene) } } } catch { NSSound.beep() }
     arrange(); if live { needsDisplay = true } else { moved() }
   }
 

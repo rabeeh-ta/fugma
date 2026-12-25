@@ -44,7 +44,7 @@ func designCheckTest(_ dir: URL) throws -> Bool {
   // A part of a text that looks like the style.
   let mixed = try text("Large and small", 0, 700, 14); try paint(mixed, 0xFF00FF); _ = try s.changeText(mixed) { q in var t = try q.textModel(mixed); try q.restyle(&t, 0..<5, .size(24)); try q.write(mixed, t) }; c = look([mixed])
   check("a part of a text", c.rows(.typography).contains { r in r.ideas.first?.isMatch == true && r.seats.count == 1 && { if case .letters(let p?) = r.seats[0].place { return p == 0..<5 }; return false }() }, told(c))
-  if let r = c.rows(.typography).first(where: { $0.ideas.first?.isMatch == true }) { try b.whole("a style for a part") { try s.mend([(r, r.ideas[0])]).step }; let t = try s.textModel(mixed); check("only that part", { if case .one = s.styleUse(t, 0..<5) { return true }; return false }() && { if case .none = s.styleUse(t, 6..<15) { return true }; return false }()); check("then it is done", !look([mixed]).rows(.typography).contains { $0.ideas.first?.isMatch == true }, told(look([mixed]))) }
+  if let r = c.rows(.typography).first(where: { $0.ideas.first?.isMatch == true }) { try b.whole("a style for a part") { try s.mend([(r, r.ideas[0])]).step }; let t = try s.textModel(mixed); check("only that part", { if case .one = s.styleUse(t, 0..<5) { return true }; return false }() && { if case .some(.none) = s.styleUse(t, 6..<15) { return true }; return false }()); check("then it is done", !look([mixed]).rows(.typography).contains { $0.ideas.first?.isMatch == true }, told(look([mixed]))) }
 
   // Contrast.
   let pale = try text("Hard to read", 0, 800, 14); try paint(pale, 0xAAAAAA); check("not looked at unless asked", row(look([pale]), "Contrast", "#AAAAAA") == nil); c = look([pale], contrast: 4.5)

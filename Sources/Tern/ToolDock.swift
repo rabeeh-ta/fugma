@@ -59,7 +59,7 @@ final class ToolDock: FloatingCard {
   private func lay(_ k: Int) {
     for g in groups { g.more?.isHidden = k > 0; if ["NOTE", "ACTIONS"].contains(g.tools[0].id) { g.isHidden = k > 0 } }; line.isHidden = k > 1; editor.handover.ways.isHidden = k > 1; row.spacing = k > 0 ? 2 : 8 }
   /// How far from the lower edge a message has to stay to be clear of the bar.
-  static func room(in host: NSView) -> CGFloat { host.subviews.contains { $0 is ToolDock && !$0.isHidden } ? gap + tall + 12 : 20 }
+  static func room(in host: NSView) -> CGFloat { host.subviews.contains { $0 is ToolDock && !$0.isHidden || $0 is FocusView } ? gap + tall + 12 : 20 }
 
   func show(_ id: String) { for g in groups { g.show(id) } }
   /// ← and → go from tool to tool, ↑ and ↓ show the others of a group.

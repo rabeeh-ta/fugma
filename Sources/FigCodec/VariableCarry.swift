@@ -112,7 +112,7 @@ extension Scene {
     return (s, sets, count) }
   private func relink(_ x: Unlinked, _ k: Known, _ s: Step) throws {
     let c = x.parcel, old = Unpacker(c, self, s), new = Unpacker(c, self, s); for u in [old, new] { u.names = x.names; u.blobs = x.blobs; u.looks = true }; old.known = x.known; new.known = k; new.known.was.merge(x.known.was) { $1 }
-    let items = Dictionary((c.components + c.layers).map { ($0.head.guid, $0) }, uniquingKeysWith: { a, _ in a }), from = carried[c.source] ?? [:]; var at: [(index: Int, item: Parcel.Item)] = []
+    let items = Dictionary((c.components + c.layers).map { ($0.head.guid, $0) }, uniquingKeysWith: { a, _ in a }); var from = carried[c.source] ?? [:], at: [(index: Int, item: Parcel.Item)] = []; for (g, u) in c.marks { if let n = carried[u]?[g] { from[g] = n } }
     func here(_ g: GUID?) -> Int? { g.flatMap { byGUID[$0] }.flatMap { isGone($0) ? nil : $0 } }
     for l in c.layers { if let i = here(x.names[l.head.guid]) { at.append((i, l)) } }; for l in c.components { if let i = here(from[l.head.guid]) { at.append((i, l)) } }
     let back = Dictionary(from.map { ($0.value, $0.key) } + x.names.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a }); for t in x.slots { if let i = here(t.new), let l = back[t.of].flatMap({ items[$0] }) { at.append((i, l)) } }

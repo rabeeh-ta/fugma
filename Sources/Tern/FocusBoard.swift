@@ -9,7 +9,7 @@ final class FocusBoard {
   enum Leave { case back, list, page, aside }
   /// What a tab keeps of it while another one is in front.
   struct Stay { let design: Int, page: Int, from: From, back: (page: Int, origin: CGPoint, zoom: CGFloat); var tries = FocusDesign.Tries(), picked: [[Int]] = [], sight: (middle: CGPoint, zoom: CGFloat)? }
-  private unowned let editor: Editor; private(set) var view: FocusView?; private var stay: Stay?
+  private unowned let editor: Editor; private(set) var view: FocusView? { didSet { editor.dock.isHidden = view != nil } }; private var stay: Stay?
   init(_ e: Editor) { editor = e }
 
   /// Shows a design by its record. One on another page brings that page along, under the view.

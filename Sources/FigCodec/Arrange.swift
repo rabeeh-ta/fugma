@@ -230,6 +230,8 @@ extension Scene {
         switch e {
         case .resize(let z): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n); try resizeInside(n, to: z, s, flow) } else { try resize(n, to: z, s) }
         case .flow(let c): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n) }; try flowEdit(n, c, s, flow)
+        // In a copy too, what is hidden gives up its room.
+        case .visible(let v): if n.insideInstance, v != (n.p.visible != false) { flow.words = true; flow.stir(n) }; try edit(n, e)
         default: try edit(n, e) }
         try loosen(n, e, from: was) } }
       if !pulled.isEmpty { try keepSides(pulled, soft, s) }
@@ -240,10 +242,10 @@ extension Scene {
   /// Rewrites one text layer. Groups around it are fitted again.
   public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
     try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
-  /// The same change to every text in the list. `f` says what to do with each; nil leaves one as it is.
+  /// The same change to every text in the list. `f` says what to do with each; nil leaves one as it is. Lengths are as large as they are drawn.
   public func changeTexts(_ l: [Node], _ f: (TextModel) -> TextChange?) throws -> Step {
     var seen = Set<ObjectIdentifier>(); let up = l.compactMap(\.parent).filter { seen.insert(ObjectIdentifier($0)).inserted }
-    return try step { s in watch(up, s); for n in l { var m = try textModel(n); if let c = f(m) { note(n, s); try restyle(&m, nil, c); try write(n, m) } }; try refit(up, s) } }
+    return try step { s in watch(up, s); for n in l { var m = try textModel(n); let k = n.grown; if let c = f(m.enlarged(by: k)) { note(n, s); try restyle(&m, nil, c.written(at: k)); try write(n, m) } }; try refit(up, s) } }
   func watch(_ l: [Node], _ s: Step) {
     if s.flow == nil { s.flow = Reflow(self, s) }; l.forEach { s.flow!.look($0) }
     for n in l { var g: Node? = n; while let q = g, q.isGroup || q.isCombined, !s.snug.contains(ObjectIdentifier(q)) { if !q.isCombined, fits(q) { s.snug.insert(ObjectIdentifier(q)) }; g = q.parent } }
@@ -296,7 +298,7 @@ extension Scene {
   func drop(_ l: [Node], _ s: Step) throws {
     for p in unique(l.compactMap(\.parent)) { note(list: p, s) }
     let mains = try l.flatMap { try mainsIn($0.index) }, kept = Set(mains.flatMap(family)), all = l.flatMap { family($0.index) }.filter { !kept.contains($0) }; for i in all { note(i, s) }
-    unlist(l.map(\.index).filter { !kept.contains($0) }); for i in mains { try shelve(i, s) }
+    unlist(l.map(\.index).filter { !kept.contains($0) }); try shelve(mains, s)
     for i in all { doc.edits[i] = Data(); cache[i] = nil; tables[i] = nil }
     for p in unique(l.compactMap(\.parent)) { let gone = Set(l.map(\.index)); p.children = p.children.filter { !gone.contains($0.index) } }
     if !mains.isEmpty { for p in unique(l.compactMap(\.parent)) where !isGone(p.index) && p.p.type == "FRAME" { if try isSet(p.index) { try thinned(p, s) } } }

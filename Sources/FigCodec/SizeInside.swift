@@ -7,7 +7,7 @@ extension Scene {
   func maySize(_ n: Node) throws {
     guard n.insideInstance, n.slot == nil, !n.isGroup, n.p.size != nil, n.p.type != "LINE", n.lane != nil || n.parent?.lane != nil && n.p.absolute != true else { throw Refusal.instance }
     _ = try spot(n); if n.p.type == "TEXT" { let m = try textModel(n); guard m.missingFonts.isEmpty else { throw Refusal(message: "\(m.missingFonts[0]) isn't on this Mac") }; guard relaid(m) != nil else { throw Refusal(message: "Text with quotes or checklists can't be changed yet") } }
-    var k = n.nearest; while let q = k { if abs((q.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Sizes in a scaled instance can't be changed yet") }; k = q.insideInstance ? q.nearest : nil }
+    try measurable(n)
     // Only frames whose layers stand where they should are put in order again.
     for q in [n.lane == nil ? nil : n, n.parent?.lane == nil ? nil : n.parent] { if let q, q.arranges, !Solver.agrees(q) { throw Refusal.grid } } }
   /// Whether a layer in a copy can be made fixed, as large as its contents, or as large as the room there is.

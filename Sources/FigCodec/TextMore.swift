@@ -66,6 +66,6 @@ extension Scene {
     for (q, s) in runs { if let c = f(s) { try restyle(&m, q, c) } } }
   public func nudge(_ l: [Node], _ f: (TextStyle) -> TextChange?) throws -> Step {
     var seen = Set<ObjectIdentifier>(); let up = l.compactMap(\.parent).filter { seen.insert(ObjectIdentifier($0)).inserted }
-    return try step { s in watch(up, s); for n in l { var m = try textModel(n); note(n, s); try nudge(&m, nil, f); try write(n, m) }; try refit(up, s) } }
+    return try step { s in watch(up, s); for n in l { var m = try textModel(n); let k = n.grown; note(n, s); try nudge(&m, nil) { f($0.enlarged(by: k))?.written(at: k) }; try write(n, m) }; try refit(up, s) } }
 }
 private extension TextStyle { var look: String { "\(family)|\(style)|\(size)|\(line)|\(spacing)" } }

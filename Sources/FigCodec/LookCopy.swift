@@ -38,8 +38,8 @@ extension Scene {
       if k.kind == .group, slot != .effect || k.kind == .line && slot == .fill { continue }
       var v = f[slot.values]; if let i = styleRecord(f[slot.link]), let d = try own(i)[slot.kind == .effect ? "effects" : "fillPaints"] { v = d; k.links[slot.link] = f[slot.link] }
       k.fields[slot.values] = v ?? Data([0]) }
-    // In a scaled copy lengths are written one way and drawn another, so there effects stay behind.
-    if (try? plainScaled(n)) == nil { k.fields["effects"] = nil; k.links["styleIdForEffect"] = nil }
+    // Lengths go along as large as they are drawn. What a style decides stays the style's.
+    if n.insideInstance, n.isScaled { if (try? measurable(n)) == nil { k.fields["effects"] = nil; k.links["styleIdForEffect"] = nil } else if k.links["styleIdForEffect"] == nil, let e = k.fields["effects"], e != Data([0]) { k.fields["effects"] = try grow(["effects": e], by: n.grown)["effects"] } }
     if let b = f["blendMode"] { k.fields["blendMode"] = b }; if let j = f["strokeJoin"] { k.fields["strokeJoin"] = j }
     k.opacity = n.p.opacity ?? 1; k.weight = n.p.strokeWeight ?? 1; k.side = Int(n.p.strokeSide ?? 1); k.dash = n.p.dash ?? []; if n.p.sided == true { k.sides = n.p.sides }
     if k.kind == .box, n.p.type != "ELLIPSE" { let r = n.p.radii ?? [0, 0, 0, 0]; k.radii = r.count == 4 ? r : [0, 0, 0, 0]; k.smoothing = CGFloat(n.p.smoothing ?? 0) }
@@ -70,8 +70,8 @@ extension Scene {
     let alike = k.kind == to; var ch: [String: Data?] = [:]
     for slot in [StyleSlot.fill, .stroke, .effect] {
       guard let v = k.fields[slot.values], many(v) || alike || slot == .effect, slot == .effect || to != .group, slot != .fill || to != .line else { continue }
-      if slot == .effect { if !many(v), (n.p.effects ?? []).isEmpty { continue }; try plainScaled(n) }
-      ch[slot.values] = v; ch[slot.link] = .some(k.links[slot.link]) }
+      if slot == .effect { if !many(v), (n.p.effects ?? []).isEmpty { continue }; try measurable(n) }
+      ch[slot.values] = slot == .effect && k.links[slot.link] == nil ? try written([slot.values: v], for: n, in: n)[slot.values] ?? v : v; ch[slot.link] = .some(k.links[slot.link]) }
     if to != .text, k.fields["blendMode"] != nil || n.p.blend != nil { ch["blendMode"] = k.fields["blendMode"] ?? Data([1]) }
     let stroked = many(k.fields["strokePaints"]) && ch["strokePaints"] != nil, around = [n.parent, n].compactMap { $0 }
     func go() throws {
@@ -100,7 +100,7 @@ extension Scene {
       ch["rectangleCornerRadiiIndependent"] = Data([Set(r).count > 1 ? 1 : 0]); ch["cornerSmoothing"] = encoded(k.smoothing) }
     if stroked {
       ch["strokeWeight"] = encoded(k.weight); ch["strokeAlign"] = encoded(n.p.centred ? 0 : k.side)
-      if k.dash != n.p.dash ?? [] { try plainScaled(n); ch["dashPattern"] = .some(!k.dash.isEmpty ? encoded(list: k.dash.map { encoded($0) }) : copy ? encoded(0) : nil) }
+      if k.dash != n.p.dash ?? [] { try measurable(n); ch["dashPattern"] = .some(!k.dash.isEmpty ? encoded(list: k.dash.map { encoded($0) }) : copy ? encoded(0) : nil) }
       if n.isBox {
         // A copy keeps a border per side only where its record has room for that.
         let own = k.sides.map { $0.count == 4 && (n.p.type != "INSTANCE" || Self.looks.contains("borderTopWeight")) } == true

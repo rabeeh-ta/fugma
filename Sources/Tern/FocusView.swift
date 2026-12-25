@@ -169,13 +169,16 @@ final class FocusView: NSView {
     if on { rows(); layers.mark(picked.compactMap(real)) }; layers.isHidden = !on; needsLayout = true; layoutSubtreeIfNeeded(); pushed = on ? by : 0; guard by != 0, canvas.page != nil else { return }
     if whole { fit() } else { mine { canvas.origin.x -= by / canvas.zoom; canvas.arrange() }; place() } }
   private var coming: DispatchWorkItem?, pushed: CGFloat = 0
+  private var backWide: CGFloat = 0
   override func layout() {
     super.layout(); let w = bounds.width, h = bounds.height, left = layers.isHidden ? 0 : Self.side, room = NSRect(x: left, y: Self.head, width: max(w - left, 0), height: max(h - Self.head, 0)), old = canvas.frame; layers.frame = NSRect(x: 0, y: Self.head, width: Self.side, height: room.height)
     if old != room { let z = canvas.zoom, stays = old.maxX == room.maxX && old.height == room.height, dx = stays ? old.minX - room.minX : (old.width - room.width) / 2, dy = stays ? 0 : (old.height - room.height) / 2; canvas.hover(nil); canvas.measure(false)
       mine { if canvas.page != nil, old.width > 0 { canvas.origin = CGPoint(x: canvas.origin.x - (stays ? dx : -dx) / z, y: canvas.origin.y + dy / z) }; canvas.frame = room; dots.frame = room; if canvas.page != nil { canvas.arrange() } }; if whole, !stays { fit() } }
     func size(_ v: NSView) -> CGFloat { ceil(v.intrinsicContentSize.width) }
-    let k = (Self.head - 24) / 2; back.frame = NSRect(x: 12, y: k, width: size(back), height: 24); shut.frame = NSRect(x: w - 36, y: k, width: 24, height: 24); more.frame = NSRect(x: w - 64, y: k, width: 24, height: 24); let f = size(finish), end = finish.isHidden ? more.frame.minX : more.frame.minX - 8 - f; finish.frame = NSRect(x: end, y: k, width: f, height: 24)
-    let t = StatusTag.width(state, true), a = back.frame.maxX + 16, b = end - 16, n = min(ceil(title.intrinsicContentSize.width) + 4, max(b - a - t - 6, 0)), x = min(max(((w - n - t - 6) / 2).rounded(), a), max(b - n - t - 6, a)); title.frame = NSRect(x: x, y: (Self.head - 16) / 2 + 0.5, width: n, height: 16); badge.frame = NSRect(x: x + n + 6, y: (Self.head - 16) / 2, width: t, height: 16)
+    // In a narrow half the way back is only its arrow, then the name goes, and last the status. Inspect tells both too.
+    let t = StatusTag.width(state, true), f = finish.isHidden ? 0 : size(finish) + 8, words = "See all ready for dev"; if !back.title.isEmpty { backWide = size(back) }; let tight = 12 + backWide + 16 + 48 + 6 + t + 16 + f + 64 > w, say = tight ? "" : words; if back.title != say { back.title = say }
+    let k = (Self.head - 24) / 2; back.frame = NSRect(x: 12, y: k, width: size(back), height: 24); shut.frame = NSRect(x: w - 36, y: k, width: 24, height: 24); more.frame = NSRect(x: w - 64, y: k, width: 24, height: 24); let end = more.frame.minX - f; finish.frame = NSRect(x: end, y: k, width: max(f - 8, 0), height: 24)
+    let a = back.frame.maxX + 16, b = end - 16, n = min(ceil(title.intrinsicContentSize.width) + 4, max(b - a - t - 6, 0)), x = min(max(((w - n - t - 6) / 2).rounded(), a), max(b - n - t - 6, a)); title.frame = NSRect(x: x, y: (Self.head - 16) / 2 + 0.5, width: n, height: 16); badge.frame = NSRect(x: x + n + 6, y: (Self.head - 16) / 2, width: t, height: 16); title.isHidden = n < 24; badge.isHidden = b - a < t
     let z = bar.wide; bar.frame = NSRect(x: (room.midX - z / 2).rounded(), y: h - Self.foot - 12, width: z, height: Self.foot); note.frame = NSRect(x: room.minX + 24, y: room.midY - 8, width: max(room.width - 48, 0), height: 16); place() }
   /// The handles and the annotations go along with the design.
   private func place() {

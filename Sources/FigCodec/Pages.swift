@@ -112,7 +112,7 @@ extension Scene {
   public func deletePage(_ i: Int) throws -> Step {
     try present(i); guard pages.count > 1 else { throw Refusal(message: "A file needs at least one page") }
     let s = try step { s in
-      if hasComponents(i) { for m in try mainsIn(i) { try shelve(m, s) } }
+      if hasComponents(i) { try shelve(mainsIn(i), s) }
       note(i, s); let all = family(i).dropFirst(); s.plain.reserveCapacity(all.count)
       for k in all { s.plain[k] = .some(doc.edits[k]) }
       unlist([i]); for k in all { doc.edits[k] = Data(); cache[k] = nil; tables[k] = nil }; doc.edits[i] = Data(); cache[i] = nil }

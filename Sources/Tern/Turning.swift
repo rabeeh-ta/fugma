@@ -65,12 +65,12 @@ extension Editor {
   /// More ways to paste and to select, in the menu of a layer.
   func handMenu(_ m: NSMenu, _ own: Bool) {
     hands.press(); func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = [.command, .shift], on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
-    let layers = Clip.ready != nil; item("Paste here", #selector(pasteHere), on: canPaste); item("Paste over selection", #selector(pasteOnTop), "v", on: own && layers); item("Paste to replace", #selector(pasteInstead), "r", on: own && layers)
+    let layers = Clip.waits; item("Paste here", #selector(pasteHere), on: canPaste); item("Paste over selection", #selector(pasteOnTop), "v", on: own && layers); item("Paste to replace", #selector(pasteInstead), "r", on: own && layers)
     m.addItem(.separator()); item("Select layer…", #selector(chooseUnder)); if picked.count > 1 { item("Tidy up", #selector(tidyPicked), "t", [.control, .option], on: own) } }
   /// Pastes with the middle where the pointer was when the menu opened.
   @objc func pasteHere() {
     if pasteStyles() { return }
-    guard let g = engine, let page = canvas.page, let q = hands.pressed else { paste(nil); return }; let at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); guard let c = Clip.ready else { if !pasteOutside(at: at) { paste(nil) }; return }; let here = c.engine === g
+    guard let g = engine, let page = canvas.page, let q = hands.pressed else { paste(nil); return }; let at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); guard let c = Clip.ready else { if FigmaBoard.has || !pasteOutside(at: at) { paste(nil) }; return }; let here = c.engine === g
     let p = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); var into = canvas.container(p) ?? page
     act { g in while g.scene.obstacle(into: into) != nil || here && c.copied.isFrom(into), let up = into.parent { into = up }
       let t = CGAffineTransform(translationX: (p.x - c.box.midX).rounded(), y: (p.y - c.box.midY).rounded()), r = try c.paste(g, into: into, above: nil) { $0.concatenating(t) }; return (r.0, r.1) }; offerVariables(c) }

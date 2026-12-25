@@ -41,7 +41,7 @@ extension Scene {
       return (try read(k) { try $0.varuint() }, try read(a) { try self.link(&$0) }, e) } }
   /// The link in a value. For the style of a font it stands one level deeper.
   private func styled(_ f: [String: Data]) throws -> Data? {
-    if let a = f["alias"] { return a }; guard let s = f["fontStyleValue"], let g = try fields("VariableFontStyle", s)["asString"] ?? fields("VariableFontStyle", s)["asFloat"], let v = try fields("VariableData", g)["value"] else { return nil }; return try fields("VariableAnyValue", v)["alias"] }
+    if let a = try f["alias"] ?? asked(f) { return a }; guard let s = f["fontStyleValue"], let g = try fields("VariableFontStyle", s)["asString"] ?? fields("VariableFontStyle", s)["asFloat"], let v = try fields("VariableData", g)["value"] else { return nil }; return try fields("VariableAnyValue", v)["alias"] }
   private func links(_ f: [String: Data]) throws -> [Int: GUID?] { var o: [Int: GUID?] = [:]; for m in Self.maps where f[m] != nil { for l in try leads(f[m]) { o.updateValue(l.to, forKey: l.field) } }; return o }
   /// Which variables decide the numbers of a layer. A copy follows its component, except where it has a value of its own.
   public func bindings(_ n: Node) -> [Int: GUID] {
@@ -52,8 +52,8 @@ extension Scene {
         let mine = o.filter { Bound.placed.contains($0.key) }; o = try links(self.own(s)).filter { !Bound.placed.contains($0.key) }; let names = try selves(s)
         for e in try overrides(own) where names.contains(e.path) { try over(&o, fields("NodeChange", e.data)) }; o.merge(mine) { $1 } }
       guard n.insideInstance else { return o }
-      var path = [try key(n.index)], k = n.nearest
-      while let c = k { for e in try overrides(self.own(c.index)) where e.path == path { try over(&o, fields("NodeChange", e.data)) }; path.insert(try key(c.index), at: 0); k = c.insideInstance ? c.nearest : nil }
+      var path = [try key(n)], k = n.nearest
+      while let c = k { for e in try overrides(self.own(c.index)) where e.path == path { try over(&o, fields("NodeChange", e.data)) }; path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
       return o }
     return ((try? all()) ?? [:]).compactMapValues { $0 } }
 

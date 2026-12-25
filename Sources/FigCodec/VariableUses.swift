@@ -180,7 +180,7 @@ extension Scene {
   /// The layer in a copy that a path leads to.
   private func inside(_ host: Node, _ path: [GUID]) -> Node? {
     var at = host
-    for g in path { var todo = at.children, hit: Node?; while let n = todo.popLast() { if (try? key(n.index)) == g { hit = n; break }; if n.p.type != "INSTANCE" { todo += n.children } }; guard let hit else { return nil }; at = hit }
+    for g in path { var todo = at.children, hit: Node?; while let n = todo.popLast() { if (try? key(n)) == g { hit = n; break }; if n.p.type != "INSTANCE" { todo += n.children } }; guard let hit else { return nil }; at = hit }
     return at }
   /// The way down from the page to a record, for opening its page there.
   public func way(to i: Int) -> [Int] { var out = [i], k = i; while out.count < 512, let up = parent(k), kind(up) != "CANVAS" { out.insert(up, at: 0); k = up }; return out }

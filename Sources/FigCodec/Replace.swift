@@ -322,7 +322,7 @@ extension Scene {
   func spots(in host: Node, _ path: [GUID], _ prop: GUID?, _ known: inout [ObjectIdentifier: [GUID: Node]]) -> [Node] {
     func names(_ c: Node) -> [GUID: Node] {
       if let k = known[ObjectIdentifier(c)] { return k }; var out: [GUID: Node] = [:], todo = c.children
-      while let n = todo.popLast() { if let k = try? key(n.index), out[k] == nil { out[k] = n }; if n.p.type != "INSTANCE" { todo += n.children } }
+      while let n = todo.popLast() { if let k = try? key(n), out[k] == nil { out[k] = n }; if n.p.type != "INSTANCE" { todo += n.children } }
       known[ObjectIdentifier(c)] = out; return out }
     var at = host; let s = component(of: host)
     if !path.isEmpty, !(path.count == 1 && s.map { path[0] == guid(of: $0) || path[0] == (try? key($0)) } == true) {

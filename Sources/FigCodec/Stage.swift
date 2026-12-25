@@ -15,10 +15,8 @@ public final class Stage {
   private var made: [ObjectIdentifier: (node: Weak, key: Key, again: () throws -> Node)] = [:], read: [ObjectIdentifier: (node: Weak, links: [Link], lost: Link.Lost?)] = [:]
   private var slid: [ObjectIdentifier: (node: Weak, at: CGPoint)] = [:]
   private let memory = Scene.LinkMemory()
-  /// `made`, `named`, `loosened` and `from` are filled while layers are built, which also happens on the drawing threads.
+  /// `made`, `named` and `loosened` are filled while layers are built, which also happens on the drawing threads.
   private let tables = NSLock(); private func alone<T>(_ f: () throws -> T) rethrows -> T { tables.lock(); defer { tables.unlock() }; return try f() }
-  /// The component that a copy in another state had by the design.
-  private var from: [Key: GUID] = [:]
   final class Weak { weak var node: Node?; init(_ n: Node) { node = n } }
 
   public init(_ s: Scene, screen i: Int, ground: Int) throws {
@@ -29,30 +27,11 @@ public final class Stage {
   public var size: CGSize { screen.pageFrame.size }
 
   private func key(_ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope]) -> Key { Key(host: scopes.first?.host ?? i, path: inner.first?.path.bits ?? 0) }
-  /// Puts a copy into its state. True when that has another size, so what was worked out for the first one doesn't fit.
-  func turn(_ i: Int, _ p: inout Props, _ given: inout Props, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ grown: CGFloat, _ s: Scene) throws -> (Bool, [GUID: GUID]?) {
-    guard let now = shows[key(i, scopes, inner)], let was = p.swapped ?? p.symbol, now != was, let a = s.byGUID[was], let b = s.byGUID[now] else { return (false, nil) }
-    let k = grown * (p.factor ?? 1), x = try s.load(a).size ?? .zero, y = try s.load(b).size ?? .zero; var z = p.size ?? .zero
-    if abs(z.width - x.width * k) < 0.5 { z.width = y.width * k }; if abs(z.height - x.height * k) < 0.5 { z.height = y.height * k }
-    alone { from[key(i, scopes, inner)] = was }; p.size = z; p.swapped = now; given.size = nil; given.swapped = nil; given.fillGeo = nil; given.strokeGeo = nil
-    let t = try pairing(a, b); if let has = p.assigns { var l = has; for (new, old) in t.defs where new != old { l[new] = has[old] }; p.assigns = l }
-    return (true, t.names)
-  }
-  private struct Pair: Hashable { let a: Int, b: Int }
-  private var paired: [Pair: (names: [GUID: GUID], defs: [GUID: GUID])] = [:]
-  private func pairing(_ a: Int, _ b: Int) throws -> (names: [GUID: GUID], defs: [GUID: GUID]) {
-    if let p = paired[Pair(a: a, b: b)] { return p }
-    var l: [GUID: GUID] = [:]; let known = try scene.pairs(a, b); for (old, new) in known where old != new { l[new] = old }
-    // The rest by name alone, first with first, wherever they are; then texts in the order they come.
-    func rest(_ i: Int, _ used: Set<GUID>) throws -> [(key: GUID, name: String, text: Bool)] { var o: [(GUID, String, Bool)] = []; func go(_ i: Int, _ deep: Int) throws { guard deep < 64 else { return }; for k in scene.inside(i) { let g = try scene.key(k); if !used.contains(g) { o.append((g, scene.title(k) + "|" + scene.kind(k), scene.kind(k) == "TEXT")) }; try go(k, deep + 1) } }; try go(i, 0); return o }
-    var x = try rest(a, Set(known.keys)), y = try rest(b, Set(known.values))
-    for q in y { if let k = x.firstIndex(where: { $0.name == q.name }) { l[q.key] = x.remove(at: k).key } }
-    y.removeAll { l[$0.key] != nil || !$0.text }; x.removeAll { !$0.text }; if x.count == y.count { for (o, n) in zip(x, y) { l[n.key] = o.key } }
-    let p = (l, scene.alikeDefs(a, b)); paired[Pair(a: a, b: b)] = p; return p }
+  /// Puts a copy into its state. Not nil when that has another size, so what was worked out for the first one doesn't fit.
+  func turn(_ i: Int, _ p: inout Props, _ given: inout Props, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ grown: CGFloat, _ s: Scene) throws -> Standing? {
+    guard let to = shows[key(i, scopes, inner)].flatMap({ s.byGUID[$0] }) else { return nil }; return try s.turn(&p, &given, to: to, grown) }
   /// The id that the copies around a layer know it by.
-  private func name(_ n: Node) throws -> GUID {
-    let k = try scene.key(n.index); guard let c = n.nearest, let o = own(c), let now = shows[o.key].flatMap({ scene.byGUID[$0] }), let was = try (alone { from[o.key] } ?? scene.load(c.index).symbol).flatMap({ scene.byGUID[$0] }), was != now else { return k }
-    return try pairing(was, now).names[k] ?? k }
+  private func name(_ n: Node) throws -> GUID { try scene.key(n) }
   func note(_ n: Node, _ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ depth: Int, _ loose: Bool, _ s: Scene) {
     alone {
     if loose { loosened.insert(ObjectIdentifier(n)) } else { loosened.remove(ObjectIdentifier(n)) }

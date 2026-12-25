@@ -88,6 +88,10 @@ public final class Parcel {
   public var componentCount: Int { components.count }
   /// The opened file it came from. Its components are added to another file only once, however often layers are pasted.
   let source: UUID
+  /// For components that are known by how they look and not by the file they came from: what stands for that file instead.
+  var marks: [GUID: UUID] = [:]; func source(of g: GUID) -> UUID { marks[g] ?? source }
+  /// Pictures its layers show that aren't in the file.
+  fileprivate(set) var absent = Set<String>()
   /// For styles: the variables they follow, in words another file understands, and what each is worth here.
   /// `hot`: what layers have stored can be something else. `direct`: a layer follows it, not only another variable.
   var ends: [GUID: (end: Modes.End, worth: Modes.Value?, hot: Bool, direct: Bool)] = [:]
@@ -109,16 +113,16 @@ final class Packer: Carrier {
   let scene: Scene, nodeDef: Int, paintDef: Int, slotDef: Int
   var blobs = Set<Int>(), hashes = Set<String>(), symbols: [Int] = [], seen = Set<Int>(), filed = Set<GUID>()
   /// Whether links to variables come along. Then this has all of them.
-  var links = false, tied = Set<GUID>(); private lazy var idDef = from.index["VariableID"] ?? -1
+  var links = false, tied = Set<GUID>(), looks: ((Int) -> Int)?; private lazy var idDef = from.index["VariableID"] ?? -1
   /// Collections that a mode was chosen of, styles from a library, and the modes in force around the layer that is being packed.
   var chosen = Set<GUID>(), worn = Set<GUID>(), picks: [GUID: GUID] = [:]
   private let setDef: Int, dressed: [Int: String]
   let styles = ["styleIdForFill": ("fillPaints", "fillPaints"), "styleIdForStrokeFill": ("fillPaints", "strokePaints"), "styleIdForEffect": ("effects", "effects"), "styleIdForGrid": ("layoutGrids", "layoutGrids"), "styleIdForText": ("", "")]
-  static let words: Set<String> = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "paragraphSpacing", "paragraphIndent"]
+  static let words = Set(Scene.textFields)
   static let bound: Set<String> = ["variableConsumptionMap", "variableModeBySetMap", "prototypeInteractions", "ancestorPathBeforeDeletion", "libraryMoveInfo"]
   init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; slotDef = s.doc.schema.index["SlotContentId"] ?? -1; setDef = s.doc.schema.index["VariableSetID"] ?? -1; dressed = Self.dressed(s.doc.schema); super.init(s.doc.schema, s.doc.schema) }
   override func guid(_ g: GUID, _ field: String) throws -> GUID { if field == "categoryId" { filed.insert(g) }; if let i = scene.byGUID[g], ["SYMBOL", "BRUSH"].contains(scene.typeNames[scene.heads[i].type]), seen.insert(i).inserted { need(i) }; return g }
-  override func blob(_ i: Int) throws -> Int { blobs.insert(i); return i }
+  override func blob(_ i: Int) throws -> Int { if let looks { return looks(i) }; blobs.insert(i); return i }
   override func picture(_ h: Data) { hashes.insert(h.map { String(format: "%02x", $0) }.joined()) }
   override func keeps(_ def: String, _ f: Field) -> Bool {
     if links, f.name.hasSuffix("Var") || ["variableConsumptionMap", "parameterConsumptionMap", "variableModeBySetMap"].contains(f.name) { return true }
@@ -156,12 +160,14 @@ final class Packer: Carrier {
       // A property set from a variable: drop the link, its plain value is stored beside it.
       return false }
     let all = try parts(def, &r); var swap: [String: Data] = [:], has = Set(all.map(\.f.name))
+    // What a text has stored beside its style can be older than the style. It counts only where the text says that it goes over it.
+    var over = false; if let (_, at) = all.first(where: { $0.f.name == "isOverrideOverTextStyle" }) { var q = Reader(r.base, count: r.count, pos: at); over = try q.byte() == 1 }
     for (f, at) in all { guard let (src, dst) = styles[f.name] else { continue }
       var q = Reader(r.base, count: r.count, pos: at)
       guard let g = try scene.style(&q), let i = scene.byGUID[g] else { continue }
       let d = scene.doc.bytes(i)
       try d.withUnsafeBytes { raw in var s = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count)
-        for (g, at) in try parts(nodeDef, &s) where g.name == src || (f.name == "styleIdForText" && Self.words.contains(g.name) && !has.contains(g.name)) {
+        for (g, at) in try parts(nodeDef, &s) where g.name == src || (f.name == "styleIdForText" && Self.words.contains(g.name) && !(over && has.contains(g.name))) {
           var q = Reader(s.base, count: s.count, pos: at), v = Writer(); try field(g, &q, &v, depth + 1); swap[f.name == "styleIdForText" ? g.name : dst] = v.d } } }
     for (f, at) in all where keeps("NodeChange", f) && swap[f.name] == nil {
       if styles[f.name] != nil {   // by its id here. Only one from a library can be in another file as well.
@@ -223,8 +229,8 @@ final class Unpacker: Carrier {
   override func guid(_ g: GUID, _ field: String) throws -> GUID {
     if g >> 32 == 0 || g & 0xffffffff == 0xffffffff || field == "publishID" || field == "sourceNodeId" { return g }
     if let n = names[g] { return n }                  // same id in, same id out, so links inside the parcel keep working
-    if let n = scene.carried[parcel.source]?[g] { return n }; if looks { return g }
-    let n = scene.fresh(); scene.carried[parcel.source, default: [:]][g] = n; return n
+    let from = parcel.source(of: g); if let n = scene.carried[from]?[g] { return n }; if looks { return g }
+    let n = scene.fresh(); scene.carried[from, default: [:]][g] = n; return n
   }
   override func blob(_ i: Int) throws -> Int { if let b = blobs[i] { return b }; if looks { return 0xfffffffe }; guard let d = parcel.blobs[i] else { return i == 0xffffffff ? i : try add(i, Data([0])) }; return try add(i, d) }
   private func add(_ i: Int, _ d: Data) throws -> Int { guard !scene.doc.blobSection.isEmpty else { throw Refusal(message: "That file is too different to paste these layers into") }; let n = scene.addBlob(d, s); blobs[i] = n; return n }
@@ -260,7 +266,7 @@ extension Scene {
     try pack(links: p, into: out, modes: around.values.contains { !$0.isEmpty })
     if !p.filed.isEmpty, let def = doc.schema.index["AnnotationCategory"] { for d in try categoryRecords() ?? [] { if let g = category(d)?.id, p.filed.contains(g) { out.categories[g] = try p.pack(d, as: def) } } }
     for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }
-    for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
+    for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } else { out.absent.insert(h) } }
     return out
   }
   /// Records of styles by themselves, with what they need. Their links to variables stay, so that a file with the same ones can go on using them.
@@ -307,7 +313,7 @@ extension Scene {
         return insert(b, Head(guid: id, parent: up, order: order, type: t, name: l.head.name), s)
       }
       // Components first. Ones added by an earlier paste are used again if they are still there.
-      let there = Set(c.components.compactMap { l in carried[c.source]?[l.head.guid].flatMap { g in byGUID[g].flatMap { doc.edits[$0]?.isEmpty == false ? l.head.guid : nil } } })
+      let there = Set(c.components.compactMap { l in carried[c.source(of: l.head.guid)]?[l.head.guid].flatMap { g in byGUID[g].flatMap { doc.edits[$0]?.isEmpty == false ? l.head.guid : nil } } })
       let new = c.components.filter { !there.contains($0.head.guid) }
       if !new.isEmpty {
         let own = Set(c.components.map(\.head.guid)), top = new.filter { !own.contains($0.head.parent) }, attic = try attic(s), spots = Dictionary(uniqueKeysWithValues: zip(top.map(\.head.guid), newOrders(inRecord: attic, top.count)))

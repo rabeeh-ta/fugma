@@ -26,6 +26,10 @@ func carryTest(_ t: DevCheck) throws {
   t.check("nothing is followed", o.bindings(n).isEmpty && n.p.fills?.first?.colorLink == nil && kid(n, "Fade").p.effects?.first?.colorLink == nil && kid(n, "Fade").p.fills?.first?.link(stop: 0) == nil); t.check("the start of the gradient", (kid(n, "Fade").p.fills?.first?.stops.first?.0 ?? []).prefix(4).map { ($0 * 100).rounded() / 100 } == [0, 0, 0, 0.5], "\(kid(n, "Fade").p.fills?.first?.stops.first?.0 ?? [])")
   guard let lost = c.takeUnlinked() else { t.check("it says what is missing", false); return }; t.check("only once", c.takeUnlinked() == nil); t.check("no variables were added", o.modes.groups(items: true).isEmpty)
 
+  // A text with a style of this file only: it arrives with the letters of the style, whatever older ones are stored beside it
+  do { var one: Node!; _ = try s.recorded { var x = TextModel(); x.base.size = 16; x.autoSize = 1; x.replace(0..<0, with: "Styled", style: 0); one = try s.createText(x, in: p, at: CGPoint(x: 700, y: 20)) }; _ = try s.newStyle("Body", from: one, .text); try s.outdate(one, size: 30); t.check("shown as the style says", try s.textModel(one).base.size == 16)
+    let (h2, o2, q2) = try t.open("carry 3"); defer { h2.stop() }; let got = try o2.paste(pack([one]), into: q2, above: nil, h2.archive) { $0 }.1[0]; let z = try o2.textModel(got).base.size; t.check("and so in the other file", z == 16, "\(z)"); _ = try s.delete([one]) }
+
   // MARK: Copying them along
   let before = o.doc.edits, r = try o.adopt([lost], h.archive); func sets(_ o: Scene) -> [Modes.Group] { o.modes.groups(items: true) }
   t.check("two new collections", sets(o).map(\.name) == ["Base", "Theme"] && r.sets.count == 2, "\(sets(o).map(\.name))"); t.check("only what is used, and what that follows", sets(o).map { $0.items.map(\.name) } == [["ink"], ["back", "gap", "type/size"]] && r.variables == 4, "\(sets(o).map { $0.items.map(\.name) })"); t.check("with their modes", sets(o).last?.modes.map(\.name) == ["Light", "Dark"]); t.check("and notes", sets(o).first?.items.first?.note == "For words")

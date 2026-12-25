@@ -38,13 +38,13 @@ extension Scene {
 
   /// Where changes to a layer inside a copy are kept.
   func spot(_ n: Node) throws -> Spot {
-    var path = [try key(n.index)], k = n, near: Node?
+    var path = [try key(n)], k = n, near: Node?
     while let p = k.parent {
       if p.p.type == "INSTANCE" {
         guard let s = component(of: p), heads[k.index].parent == guid(of: s) else { throw Refusal(message: "Layers put into a slot can't be changed here yet") }
         near = near ?? p
         if !p.insideInstance { return Spot(host: p, path: path, near: near!) }
-        path.insert(try key(p.index), at: 0)
+        path.insert(try key(p), at: 0)
       } else if heads[k.index].parent != guid(of: p.index) { throw Refusal(message: "Layers put into a slot can't be changed here yet") }
       k = p
     }
@@ -68,8 +68,11 @@ extension Scene {
   /// Rewrites the lists of one copy. Entries that `f` leaves alone keep their bytes.
   func relist(_ i: Int, _ f: (inout [Change], inout [Change]) throws -> Void) throws {
     let was = try own(i); var over = try overrides(was), drawn = try derived(was); let a = over.map(\.data), b = drawn.map(\.data)
-    try f(&over, &drawn); var ch: [String: Data?] = [:]
-    if over.map(\.data) != a { ch["symbolData"] = try with(was["symbolData"], over) }
+    let ways = over.map(\.path); try f(&over, &drawn); var ch: [String: Data?] = [:]; let new = over.map(\.data)
+    // Where a change was made, the lengths worked out before it don't hold any more.
+    if new != a, !drawn.isEmpty { var was: [[GUID]: [Data]] = [:], now: [[GUID]: [Data]] = [:]; for (p, d) in zip(ways, a) { was[p, default: []].append(d) }; for e in over { now[e.path, default: []].append(e.data) }
+      for k in drawn.indices where was[drawn[k].path] != now[drawn[k].path] { drawn[k].data = try withoutWorked(drawn[k].data, Self.worked) } }
+    if new != a { ch["symbolData"] = try with(was["symbolData"], over) }
     if drawn.map(\.data) != b { ch["derivedSymbolData"] = .some(drawn.isEmpty ? nil : encoded(list: drawn.map(\.data))) }
     if !ch.isEmpty { try patch(i, ch) }
     Memo.of(self)?.wrote(ch["symbolData"] == nil ? nil : try fields("SymbolData", ch["symbolData"]!!)["symbolOverrides"].map { _ in (ch["symbolData"]!!, over) }, ch["derivedSymbolData"].flatMap { $0 }.map { ($0, drawn) })
@@ -82,6 +85,11 @@ extension Scene {
     // An entry that says nothing any more goes too.
     for k in at.reversed() where try parts("NodeChange", list[k].data).allSatisfy({ ["guidPath", "overrideLevel"].contains($0.name) }) { list.remove(at: k) }
   }
+  /// Lengths a design program works out for the layers of its copies, as large as they are drawn. They follow from the component and from what the copy changes,
+  /// so they are neither read (`forgetLengths`) nor kept once one of the two is another. Sizes, places, letters and outlines aren't among them.
+  static let worked: Set<String> = ["effects", "strokeWeight", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius",
+    "stackSpacing", "stackCounterSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "fontSize", "lineHeight", "letterSpacing", "paragraphIndent", "paragraphSpacing", "listSpacing", "dashPattern", "minSize", "maxSize"]
+  func withoutWorked(_ d: Data, _ l: Set<String>) throws -> Data { let has = try parts("NodeChange", d).map(\.name).filter(l.contains); return has.isEmpty ? d : try rewrite("NodeChange", d, Dictionary(uniqueKeysWithValues: has.map { ($0, nil as Data?) })) }
   func pathField(_ p: [GUID]) throws -> Data { try rewrite("GUIDPath", Data([0]), ["guids": encoded(list: p.map { encoded(guid: $0) })]) }
   func number(_ d: Data?) -> CGFloat? { d.flatMap { try? read($0) { try $0.float() } } }
 
@@ -92,12 +100,12 @@ extension Scene {
     if let s = component(of: n) { f = try dressed(f, as: s) }
     guard n.insideInstance else { return f }
     // From the nearest copy out: the outermost has the last word. New paint takes the place of an old style.
-    var path = [try key(n.index)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
-    while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c.index), at: 0); k = c.insideInstance ? c.nearest : nil }
+    var path = [try key(n)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
+    while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
     for a in around { for e in try overrides(a.f) where e.path == a.path { let g = try fields("NodeChange", e.data)
       if g["fillPaints"] != nil { f["styleIdForFill"] = nil }; if g["strokePaints"] != nil { f["styleIdForStrokeFill"] = nil }; for (k, v) in g where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) { f[k] = v } } }
     if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
-    if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" { f[k] = v } } } }
+    if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" && !Self.worked.contains(k) { f[k] = v } } } }
     if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }
     return f
   }
@@ -107,7 +115,10 @@ extension Scene {
     for (k, v) in try own(s) where !Self.placed.contains(k) && !Self.mainOnly.contains(k) { out[k] = v }
     if let a = number(f["size"]), let b = number(out["size"]), a != b { out["fillGeometry"] = nil; out["strokeGeometry"] = nil }
     let names = try selves(s)
-    for e in try overrides(f) where names.contains(e.path) { for (k, v) in try fields("NodeChange", e.data) where !["guidPath", "overrideLevel", "size", "name", "visible"].contains(k) { out[k] = v } }
+    // New paint, also none at all, takes the place of the component's style, as in `merged` and when drawing.
+    for e in try overrides(f) where names.contains(e.path) { let g = try fields("NodeChange", e.data)
+      for (p, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill")] where g[p] != nil { out[st] = nil }
+      for (k, v) in g where !["guidPath", "overrideLevel", "size", "name", "visible"].contains(k) { out[k] = v } }
     // Up to here in the component's measure. A scaled copy's record has the lengths it is drawn with.
     let k = try factor(f); if abs(k - 1) > 1e-6 { out = out.filter { Self.placed.contains($0.key) }.merging(try grow(out.filter { !Self.placed.contains($0.key) }, by: k, follows: follows)) { $1 } }
     guard !new else { return out }
@@ -144,11 +155,11 @@ extension Scene {
     guard n.insideInstance else { return try patch(n.index, ch) }
     let s = try spot(n)
     if let v = ch["visible"], let v, let d = linked(n, "VISIBLE") { return try assign(s.near, d, .bool(v != Data([0]))) }
-    var over = ch.filter { !["fillGeometry", "strokeGeometry"].contains($0.key) }; let f = try merged(n), k = s.host.p.factor ?? 1
+    var over = ch.filter { !["fillGeometry", "strokeGeometry"].contains($0.key) }; let f = try merged(n)
     // A layer that follows a style has to be told not to.
     for (p, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill"), ("effects", "styleIdForEffect")] where ch[p] != nil { over[st] = .some(f[st] == nil ? nil : try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)])) }
     // In a scaled copy the numbers are kept as they are in the component.
-    if k != 1 { for (name, v) in over where name.hasSuffix("Radius") || name.hasSuffix("Weight") { if let x = number(v ?? nil) { over[name] = .some(encoded(x / k)) } } }
+    over = try written(over, for: n, in: s.host)
     try relist(s.host.index) { a, b in try set(&a, s.path, over); if ch["fillGeometry"] != nil { try set(&b, s.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } }
   }
   /// Changes to a copy itself are kept twice: on its record, and in an entry addressed to its component. Both have to say the same.
@@ -173,7 +184,7 @@ extension Scene {
   func assigned(_ n: Node, _ def: GUID) throws -> Data? {
     func find(_ d: Data?) throws -> Data? { try items("ComponentPropAssignment", d).last { try fields("ComponentPropAssignment", $0)["defID"].map { try read($0) { try $0.guid() } } == def } }
     var out = try find(own(n.index)["componentPropAssignments"]), path: [GUID] = [], k: Node? = n
-    while let c = k, c.insideInstance { path.insert(try key(c.index), at: 0); guard let up = c.nearest else { break }
+    while let c = k, c.insideInstance { path.insert(try key(c), at: 0); guard let up = c.nearest else { break }
       for e in try overrides(own(up.index)) where e.path == path { out = try find(fields("NodeChange", e.data)["componentPropAssignments"]) ?? out }; k = up }
     return out
   }

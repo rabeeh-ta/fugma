@@ -152,6 +152,10 @@ final class AgentEdits {
 
   // Finding layers. Main thread, holding the document.
   func live(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool = false, inside: Bool = false) throws -> (Node, Int) {
+    let r = try found(g, id, made, view: view, inside: inside)
+    // A variant that only shows because a variable leads to it is written first, as when somebody changes something in it by hand.
+    if !view { let t = g.scene.turned(around: [r.0]); if !t.isEmpty { _ = try g.scene.settle(t) } }; return r }
+  private func found(_ g: Engine, _ id: String, _ made: [Int: (Node, Int)], view: Bool, inside: Bool) throws -> (Node, Int) {
     if id.hasPrefix("$") {
       // $3 is the layer edit 3 made, $3/Label the layer called Label inside it.
       let cut = id.firstIndex(of: "/") ?? id.endIndex; guard let k = Int(id[id.index(after: id.startIndex)..<cut]), let n = made[k] else { throw AgentRefusal("\(id.prefix(20)) does not point to a layer made earlier in this batch.") }; guard cut < id.endIndex else { return n }

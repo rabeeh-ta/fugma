@@ -29,7 +29,7 @@ public struct TextModel {
   public var chars: [Unicode.Scalar] = [], ids: [Int] = []
   public var base = TextStyle(), styles: [Int: TextStyle] = [:]
   /// Style 0 is the layer's own. The others are kept as written, so fields Tern does not know survive.
-  var raw: [Int: Data] = [:]
+  public internal(set) var raw: [Int: Data] = [:]
   /// Layer fields to write along with the text, and variables that no longer decide a field.
   var layer: [String: Data?] = [:], unlinked = Set<String>(), fresh = Set<Int>()
   /// The layer follows a shared text style, with these values. Its paints, as written in the file.

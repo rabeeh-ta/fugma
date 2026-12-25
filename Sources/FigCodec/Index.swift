@@ -122,7 +122,11 @@ final class Table {
   private unowned let scene: Scene
   private let raw: RawList?
   private var sorted: [(path: UInt64, at: UInt32)]?, ready: [UInt64: Props] = [:]
-  init(_ s: Scene, _ r: RawList?) { scene = s; raw = r }
+  /// Whether these are values that were worked out for the layers of a copy, see `forgetLengths`.
+  private let worked: Bool
+  /// For the survey that compares the two: takes the lengths from the file as they were worked out there.
+  nonisolated(unsafe) static var keepsLengths = false
+  init(_ s: Scene, _ r: RawList?, worked: Bool = false) { scene = s; raw = r; self.worked = worked }
   subscript(path: PathKey) -> Props? {
     guard let raw, !raw.entries.isEmpty else { return nil }
     if sorted == nil { sorted = raw.entries.sorted { $0.path != $1.path ? $0.path < $1.path : $0.at < $1.at } }
@@ -135,9 +139,17 @@ final class Table {
       if let p = try? scene.entry(raw, Int(l[lo].at)) { if out == nil { out = p } else { out!.merge(p) } }
       lo += 1
     }
+    if worked, !Table.keepsLengths { out?.forgetLengths() }
     if let out { ready[k] = out }
     return out
   }
+  /// The same without the fields that `off` names, for a layer that stands for the one the changes were made to.
+  func left(_ path: PathKey, _ off: ([String: Data]) throws -> Set<String>) throws -> Props? {
+    guard let raw, let whole = self[path], let l = sorted else { return self[path] }; var out: Props?, hit = false
+    for e in l where e.path == path.bits { var d = try scene.entryData(raw, Int(e.at)); let gone = try off(scene.fields("NodeChange", d))
+      if !gone.isEmpty { hit = true; d = try scene.rewrite("NodeChange", d, Dictionary(uniqueKeysWithValues: gone.map { ($0, nil as Data?) })) }
+      let p = try scene.read(d) { try scene.props(&$0, d) }; if out == nil { out = p } else { out!.merge(p) } }
+    if hit, worked, !Table.keepsLengths { out?.forgetLengths() }; return hit ? out : whole }
 }
 extension Scene {
   func entry(_ l: RawList, _ at: Int) throws -> Props {
@@ -145,6 +157,10 @@ extension Scene {
       guard l.end <= raw.count, let b = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
       var r = Reader(b, count: l.end, pos: at); return try props(&r, l.source) }
   }
+  func entryData(_ l: RawList, _ at: Int) throws -> Data {
+    try (l.source ?? doc.message).withUnsafeBytes { raw in
+      guard l.end <= raw.count, let b = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
+      var r = Reader(b, count: l.end, pos: at); _ = try props(&r, l.source); return Data(bytes: b + at, count: r.pos - at) } }
   /// Steps over a list of node changes, noting only the path and place of each. Entries without a path apply to nothing.
   func raw(_ r: inout Reader, _ src: Data?) throws -> RawList {
     let n = try r.varuint(); var out: [(path: UInt64, at: UInt32)] = []; out.reserveCapacity(min(n, r.count - r.pos, 4096))

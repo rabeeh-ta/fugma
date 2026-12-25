@@ -28,7 +28,7 @@ public enum InstanceCheck {
       let blue = CGFloat(turn + 1) / 100, faint = 0.4 + CGFloat(turn) / 100, round = 5 + CGFloat(turn) / 8, wide = 2 + CGFloat(turn) / 8
       guard let host = k.outer else { say(false, "\(kind): a layer in use was replaced"); continue }
       let id = scene.id(k), was = whole(host), bytes = scene.doc.bytes(host.index), clean = scene.doc.edits[host.index], path = try scene.spot(k).path
-      func others(_ d: Data) throws -> [Data] { let f = try scene.fields("NodeChange", d); return try (scene.overrides(f) + scene.derived(f)).filter { $0.path != path && !(kind.contains("property") && $0.path == Array(path.dropLast())) }.map(\.data) }
+      func others(_ d: Data) throws -> [Data] { let f = try scene.fields("NodeChange", d); return try (scene.overrides(f) + scene.derived(f)).filter { $0.path != path && !(kind.contains("property") && $0.path == Array(path.dropLast())) }.map { try scene.withoutWorked($0.data, ["size", "transform"]) } }      // other words may well move what is beside them
       func attempt(_ what: String, _ ok: () -> Bool, _ f: () throws -> Step) throws {
         let a = whole(host); let s: Step; do { s = try f() } catch { say(false, "\(kind) \(what) \(id): \(error)"); return }
         let shown = ok(), now = whole(host), fresh = try whole(scene.layer(host.index)); say(shown && now != a, "\(kind): \(what) shows (\(id))"); if !shown { var up = "", q: Node? = k; while let x = q, x.insideInstance { up = " <\(x.p.type ?? "") \(scene.id(x)) in place \(x.parent?.children.contains { $0 === x } == true)" + up; q = x.parent }; let now = try scene.lookUp(scene.id(k))?.node ?? k
@@ -45,7 +45,7 @@ public enum InstanceCheck {
         try attempt("stroke", { !(k.p.strokes ?? []).isEmpty }) { try scene.change([(k, [.paint(.strokes, .add), .strokeWeight(wide)])]) }
         say(abs((k.p.strokeWeight ?? 0) - wide) < 0.01, "\(kind): stroke width is \(k.p.strokeWeight ?? -1)")
         if !kind.hasPrefix("ELL") { try attempt("corners", { k.p.radii?.allSatisfy { abs($0 - round) < 0.01 } == true }) { try scene.change([(k, [.radius(round)])]) } } }
-      say(try others(bytes) == others(scene.doc.bytes(host.index)), "\(kind): the copy's other changes kept their bytes")
+      say(try others(bytes) == others(scene.doc.bytes(host.index)), "\(kind): the copy's other changes kept their bytes"); if try others(bytes) != others(scene.doc.bytes(host.index)) { let x = try others(bytes), y = try others(scene.doc.bytes(host.index)); print("    \(x.count) before, \(y.count) now;", try y.filter { !x.contains($0) }.prefix(3).map { "other: \(try scene.parts("NodeChange", $0).map(\.name))" }, try x.filter { !y.contains($0) }.prefix(3).map { "was: \(try scene.parts("NodeChange", $0).map(\.name))" }) }
       let list = scene.differences(k); say(!list.isEmpty, "\(kind): lists \(list.map(\.what).joined(separator: ", "))")
       // Taking everything back gives the component's own look.
       let r = try scene.reset(k, list), left = scene.differences(k); say(left.isEmpty, "\(kind): reset leaves \(left.map(\.what))"); _ = scene.revert(r, zip)
@@ -90,7 +90,7 @@ public enum InstanceCheck {
     func says(_ k: Node) -> Bool { k.p.text == "Changed" }
     func held(_ k: Node) -> String { "\(k.p.type ?? "")" + (k.p.text.map { " \($0.count) letters\($0 == "Changed" ? " (the new words)" : "")" } ?? "") + (k.children.isEmpty ? "" : " [" + k.children.map(held).joined(separator: ", ") + "]") }
     func now(_ id: String, _ then: String) throws -> String { guard let n = try scene.lookUp(id)?.node, look(n) != then, says(n) else { return then }; return look(n) }
-    for w in want { guard let f = try s2.lookUp(w.id) else { say(false, "\(w.what): lost"); continue }; let due = try now(w.id, w.look); say(look(f.node) == due, "\(w.what): the same after reopening"); if look(f.node) != due { print("   ", w.look, "\n   ", look(f.node)) } }
+    for w in want { guard let f = try s2.lookUp(w.id) else { say(false, "\(w.what): lost"); continue }; let due = try scene.lookUp(w.id).map { look($0.node) } ?? now(w.id, w.look); say(look(f.node) == due, "\(w.what): the same after reopening"); if look(f.node) != due { print("   ", w.look, "\n   ", look(f.node), "\n    here now", try scene.lookUp(w.id).map { look($0.node) == look(f.node) ? "as reopened: a later change moved it" : look($0.node) } ?? "nothing") } }
     for var m in mainLooks { m.1 = try now(m.0, m.1); let f = try s2.lookUp(m.0); say(f.map { look($0.node) } == m.1, "copy \(m.0) of a changed component is the same after reopening"); if let f, look(f.node) != m.1 { print("   ", m.1, "\n   ", look(f.node), "\n    holds", try scene.lookUp(m.0).map { held($0.node) } ?? "", "\n    reopened", held(f.node)) } }
     // Later steps can change the same layers again, such as words that several variants share: what counts then is what the window shows in the end.
     for id in Set(want.map(\.id) + mainLooks.map(\.0)).sorted() { let live = try scene.lookUp(id)?.node, new = try s2.lookUp(id)?.node; say(live.map(look) == new.map(look), "\(id): reopened as it was in the end") }

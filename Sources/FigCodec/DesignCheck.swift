@@ -53,7 +53,7 @@ extension Scene {
     for (i, (n, way)) in all.enumerated() {
       if i % 32 == 0, !pause() { return nil }; let p = n.p; guard let type = p.type, type != "CANVAS" else { continue }
       // What a component decides is looked at in the component.
-      let own = !n.insideInstance, copy = type == "INSTANCE", worn = Set(styleUses(n).compactMap { k, u -> StyleSlot? in if case .none = u { return nil }; return k }), binds = bindings(n), text = own && type == "TEXT" ? try? textModel(n) : nil, shows = text.map { m in m.ids.isEmpty || Set(m.ids).contains { m.style($0).color == nil } } ?? true; for g in binds.values { used[g, default: 0] += 1 }
+      let own = !n.insideInstance, copy = type == "INSTANCE", worn = Set(styleUses(n).compactMap { k, u -> StyleSlot? in if case .none = u { return nil }; return k }), binds = bindings(n), text = own && type == "TEXT" ? try? textModel(n) : nil, shows = text.map { m in m.ids.isEmpty || Set(m.ids).contains { $0 == 0 || m.style($0).color == nil } } ?? true; for g in binds.values { used[g, default: 0] += 1 }
       for (list, paints, slot, section) in [(PaintList.fills, p.fills ?? [], StyleSlot.fill, type == "TEXT" ? "Text" : ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains(type) ? "Frame fill" : "Shape fill"), (.strokes, p.strokes ?? [], .stroke, "Stroke")] {
         let use = list == .strokes ? "STROKE" : Modes.fill(of: n); for q in paints { if let g = q.colorVar { used[g, default: 0] += 1 } }
         guard !worn.contains(slot), own, list == .strokes || shows else { continue }; if copy, !says(n, list) { continue }

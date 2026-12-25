@@ -147,12 +147,14 @@ extension Scene {
   }
   private func steadySize(_ n: Node, _ slot: StyleSlot) throws {
     if n.inScaledSlot { throw Refusal.slotted }
-    guard slot == .effect, n.insideInstance || n.p.type == "INSTANCE" else { return }
-    var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Effects in a scaled instance can't be changed yet") }; k = c.insideInstance ? c.nearest : nil } }
+    if slot == .effect { try measurable(n) } }
   func wear(_ n: Node, _ slot: StyleSlot, _ st: SharedStyle, _ s: Step) throws {
     guard slot.kind == st.kind else { throw Refusal(message: "That style is for something else") }
     if slot == .grid { return try regrid(n, .follow(st.id), s) }
-    guard slot == .text else { try steadySize(n, slot); return try place(n, [slot.link: link(st), slot.values: own(st.node)[st.kind.field] ?? Data([0])], s) }
+    guard slot == .text else { try steadySize(n, slot); var v = try own(st.node)[st.kind.field] ?? Data([0])
+      // A scaled copy's own record has everything as large as it is drawn.
+      if slot == .effect, !n.insideInstance, n.p.type == "INSTANCE", v != Data([0]) { v = try grow(["effects": v], by: n.p.factor ?? 1)["effects"] ?? v }
+      return try place(n, [slot.link: link(st), slot.values: v], s) }
     guard n.p.type == "TEXT" else { throw Refusal(message: "Text styles work on text") }
     var m = try textModel(n); try wear(&m, nil, st); try fit(n, m, s)
   }

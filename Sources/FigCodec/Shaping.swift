@@ -41,11 +41,6 @@ extension Node {
 }
 
 extension Scene {
-  /// Refuses changes inside scaled copies, where the file keeps lengths in the component's own measure.
-  func plainScaled(_ n: Node) throws {
-    guard n.insideInstance || n.p.type == "INSTANCE" else { return }
-    var k: Node? = n; while let c = k { if abs((c.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "This can't be changed in a scaled instance yet") }; k = c.insideInstance ? c.nearest : nil } }
-
   func change(_ n: Node, _ c: LookChange) throws {
     let bare: [String: Data?] = ["fillGeometry": nil, "strokeGeometry": nil]
     switch c {
@@ -58,8 +53,8 @@ extension Scene {
       guard n.isBox, n.p.type != "ELLIPSE" else { throw Refusal(message: "This layer has no corners to smooth") }
       let v = min(max(v, 0), 1); try put(n, bare.merging(["cornerSmoothing": encoded(v)]) { $1 }); n.p.smoothing = Float(v); n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .dash(let d):
-      if n.p.type == "LINE" { if n.insideInstance { try plainScaled(n); return try change(lineInside: n, .dash(d)) }; return try change(n, LineChange.dash(d)) }
-      guard n.isBox || n.isWords else { throw Refusal(message: "Only boxes, circles, lines and text can have dashes for now") }; try plainScaled(n)
+      if n.p.type == "LINE" { if n.insideInstance { try measurable(n); return try change(lineInside: n, .dash(d)) }; return try change(n, LineChange.dash(d)) }
+      guard n.isBox || n.isWords else { throw Refusal(message: "Only boxes, circles, lines and text can have dashes for now") }; try measurable(n)
       let d = d.map { max($0, 0) }, on = d.contains { $0 > 0 }
       // Inside a copy an empty pattern has to be spelled out, or the component's own would show.
       try put(n, bare.merging(["dashPattern": on ? encoded(list: d.map { encoded($0) }) : n.insideInstance || n.p.type == "INSTANCE" ? encoded(0) : nil as Data?]) { $1 }); n.p.dash = on ? d : nil; n.p.fillGeo = nil; n.p.strokeGeo = nil; try centre(n)
