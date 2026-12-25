@@ -49,13 +49,13 @@ extension Editor {
     if n.p.type == "ELLIPSE" { let a = Arc(n)
       add(Group("Arc", [Group.pair(number("S", "Where the arc starts", a.start * 180 / .pi, -360...360, "°", n) { .shape(.arc(Arc(start: $0 * .pi / 180, sweep: a.sweep, inner: a.inner).values)) }, number("A", "How much of the ellipse there is", a.sweep / (2 * .pi) * 100, -100...100, "%", n) { .shape(.arc(Arc(start: a.start, sweep: $0 / 100 * 2 * .pi, inner: a.inner).values)) }),
         Group.pair(number("In", "Size of the hole", a.inner * 100, 0...100, "%", n) { .shape(.arc(Arc(start: a.start, sweep: a.sweep, inner: $0 / 100).values)) }, NSView())])) }
-    if n.p.mask == true { let d = choice("Mask type", [("Alpha", 0), ("Vector", 1), ("Luminance", 2)], Int(n.p.maskType ?? 0)) { [weak self] v in self?.apply(n, .shape(.maskKind(v))) }
+    if n.p.mask == true { let d = choice("Mask type", [("Alpha", 0), ("Vector", 1), ("Luminance", 2)], Int(n.p.maskType ?? 0)) { [weak self] v in self?.apply(n, .shape(.maskKind(v))) }; tries(d, [n]) { [.shape(.maskKind([0, 1, 2][$0]))] }
       add(Group("Mask", [d, Button("Remove mask", .secondary, help: "Show the layers above it in full (⌃⌘M)") { [weak self] in self?.useAsMask() }])) }
   }
   /// How the border of a shape runs, for the stroke group.
   func joinRows(_ n: Node) -> [NSView] {
     guard n.isLoose, n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
-    let join = Segmented([.init(icon: "tern.join.miter", help: "Miter"), .init(icon: "tern.join.bevel", help: "Bevel"), .init(icon: "tern.join.round", help: "Round")], index: (0...2).contains(look.join) ? look.join : nil, help: "Join"); join.pick = { [weak self] v in self?.apply(n, .shape(.join(v))) }
+    let join = Segmented([.init(icon: "tern.join.miter", help: "Miter"), .init(icon: "tern.join.bevel", help: "Bevel"), .init(icon: "tern.join.round", help: "Round")], index: (0...2).contains(look.join) ? look.join : nil, help: "Join"); join.pick = { [weak self] v in self?.apply(n, .shape(.join(v))) }; tries(join, [n]) { [.shape(.join($0))] }
     var l: [NSView] = [Setting("Join", join, wide: 88)]; guard look.join == 0 else { return l }
     let angle = Miter.angle(look.miter), f = Field("", suffix: "°", range: 1...180, help: "Corners sharper than this are cut off"); f.value = Field.text(Double(angle))
     func set(_ v: CGFloat) { if Field.text(Double(v)) != Field.text(Double(angle)) { apply(n, .shape(.miter(v))) } }; f.commit = { if let v = Double($0) { set(CGFloat(v)) } }; f.scrubbed = { set(CGFloat($0)) }
@@ -63,7 +63,8 @@ extension Editor {
   /// How the ends of an open line look, under its position and weight.
   func endRows(_ n: Node) -> [NSView] {
     if n.p.type == "LINE" { return lineRows(n) }; guard n.p.type == "VECTOR", n.isLoose, let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
-    return [Captioned("End points", row: Group.pair(choice("End points", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) }, NSView()))] }
+    let ends = choice("End points", LineCap.allCases.map { ($0.title, $0.rawValue) }, look.cap) { [weak self] v in self?.apply(n, .shape(.cap(v))) }; tries(ends, [n]) { [.shape(.cap(LineCap.allCases[$0].rawValue))] }
+    return [Captioned("End points", row: Group.pair(ends, NSView()))] }
   /// Making one shape of several, for the button in the head of the panel.
   var booleans: [MenuEntry] { Self.ways.map { w in MenuEntry(w.0.title, shortcut: "⌥⇧" + w.2) { [weak self] in self?.joined(w.0) } } + [.separator, MenuEntry("Flatten", shortcut: "⌘E") { [weak self] in self?.flattenShapes() }] }
   func showPointPanel() {

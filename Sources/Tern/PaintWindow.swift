@@ -232,7 +232,7 @@ final class PaintPicker: NSView {
         ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak e] in e?.choosePicture(n, list, at) })]
       var l: [NSView] = []; for (icon, help, on, run) in kinds { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
       let gap = NSView(); var mix: Button!; mix = Button("", icon: "drop", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
-        MenuList.show(Array(Blend.groups.map { $0.map { b in MenuEntry(b.name, checked: b.id == p.blend) { self?.apply(.blend(at, b.id)) } } }.joined(separator: [.separator])), from: mix.bounds, in: mix) }; mix.chosen = p.blend > 1
+        MenuList.show(BlendMenu.entries([max(p.blend, 1)], tries: { i in let l = e.meant(n); e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.paint(list, .blend(at, i))]) }) } }, pick: { self?.apply(.blend(at, $0)) }), from: mix.bounds, in: mix) { [weak e] in e?.hands.stop() } }; mix.chosen = p.blend > 1
       l += [gap, mix]; if spot.seen, p.type == 0 { l.append(sight()) }; out += [Self.inset(Self.bar(l, wide: gap, 4), top: 8, 8, 8, bottom: 7), Self.thin()] }
     else if spot.seen, spot.node != nil { let t = title("Contrast"); out += [Self.inset(Self.bar([t, sight()], wide: t), top: 8, 16, 8, bottom: 7), Self.thin()] }
     if isOnSight, !isGradient { out.append(contrast()) }

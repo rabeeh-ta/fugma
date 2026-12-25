@@ -13,6 +13,9 @@ extension Driver {
     case "menuover", "menupick":     // menuover Multiply : the pointer rests on that entry of the open list. menupick Multiply : clicks it
       guard let m = menu(), let i = m.entries.firstIndex(where: { $0.title == rest }) else { log += "NO ENTRY \(rest) in \(menu()?.entries.map(\.title) ?? [])\n"; return 0.02 }
       m.scrollToVisible(m.rect(i)); if let e = event(.mouseMoved, m, i) { m.mouseMoved(with: e) }; if w[0] == "menupick" { if let e = event(.leftMouseDown, m, i) { m.mouseDown(with: e) }; if let e = event(.leftMouseUp, m, i) { m.mouseUp(with: e) } }; return 0.4
+    case "partover":     // partover Join = Round : the pointer rests on that part of a row of pictures. partover Join : it leaves
+      let q = rest.components(separatedBy: " = "); func find(_ v: NSView) -> Segmented? { (v as? Segmented).flatMap { $0.toolTip == q[0] ? $0 : nil } ?? v.subviews.lazy.compactMap(find).first }
+      guard let s = [SideWindow.current?.contentView, editor.root].compactMap({ $0 }).lazy.compactMap(find).first else { log += "NO PARTS \(rest)\n"; return 0.02 }; s.hot = q.count > 1 ? s.items.firstIndex { $0.help == q[1] } : nil; return 0.4
     case "menuleave": if let m = menu(), let e = event(.mouseMoved, m, 0) { m.mouseExited(with: e) }; return 0.4     // the pointer leaves the open list
     case "menuall":     // the pointer rests on every entry, one after the other
       guard let m = menu() else { log += "NO MENU\n"; return 0.02 }; let l = m.entries.indices.filter { m.entries[$0].usable }, can = l.filter { m.entries[$0].tries != nil }.count; log += "menu: \(l.count) entries, \(can) show on the canvas\n"

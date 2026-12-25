@@ -162,7 +162,7 @@ final class StylePanel: NSStackView {
       out.append(Button("Add color", icon: "plus", .secondary, help: "Add a color to this style") { [weak self] in self?.change(t, .paint(.add)) })
     case .effect:
       for (i, x) in t.effects.enumerated().reversed() { let send = { [weak self] (c: EffectChange) in self?.change(t, .effect(c)); return () }
-        let kind = Dropdown(help: "Effect type"), order = EffectChange.order; if let k = order.firstIndex(of: x.type) { kind.items = order.map { EffectChange.names[$0]! }; kind.index = k; kind.pick = { send(.kind(i, order[$0])) } } else { kind.items = ["Other effect"]; kind.isEnabled = false }
+        let kind = Dropdown(help: "Effect type"), order = EffectChange.order; if let k = order.firstIndex(of: x.type) { kind.items = order.map { EffectChange.names[$0]! }; kind.index = k; kind.pick = { send(.kind(i, order[$0])) }; kind.tries = { trying([.effect(.kind(i, order[$0]))]) }; kind.untry = { [weak e] in e?.endTrial() } } else { kind.items = ["Other effect"]; kind.isEnabled = false }
         let mix = BlendMenu.button(i, x, tries: { trying([.effect($0)]) }, untry: { [weak e] in e?.endTrial() }, send: send)
         out.append(tools(kind, (mix.map { [$0] } ?? []) + [Button("", icon: "minus", .ghost, help: "Remove") { send(.remove(i)) }])); guard order.contains(x.type) else { continue }
         func knob(_ q: EffectNumber, _ c: String, _ v: CGFloat, _ r: ClosedRange<Double>, _ h: String, _ s: String = "", _ f: @escaping (CGFloat) -> EffectChange) -> Field { let o = number(c, v, r, h, s) { send(f($0)) }; e.wire(o, q, x, at: nodes.last ?? e.canvas.page) { send(.bind(i, q, $0)) }; return o }

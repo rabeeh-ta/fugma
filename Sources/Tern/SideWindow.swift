@@ -75,7 +75,7 @@ final class SideWindow: NSPanel {
 
   override func close() {
     guard SideWindow.current === self else { super.close(); return }
-    makeFirstResponder(nil); SideWindow.current = nil; watch.forEach(NotificationCenter.default.removeObserver); watch = []; if PaintWindow.current?.host === self { PaintWindow.current?.close() }
+    editor?.hands.stop(); makeFirstResponder(nil); SideWindow.current = nil; watch.forEach(NotificationCenter.default.removeObserver); watch = []; if PaintWindow.current?.host === self { PaintWindow.current?.close() }
     mark(aside.from, false); let h = host, key = isKeyWindow; h?.removeChildWindow(self); super.close(); if key, NSApp.isActive { h?.makeKey() }; handles(); aside.closed() }
   override func cancelOperation(_ s: Any?) { close(); light() }
   override func keyDown(with e: NSEvent) { if e.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: e) } }

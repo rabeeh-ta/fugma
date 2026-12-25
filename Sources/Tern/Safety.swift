@@ -10,6 +10,10 @@ final class Safety {
   /// Saves so far and the last one's size and time, for the test driver.
   private(set) var saves = 0, note = "nothing saved yet"
   init(_ e: Editor) { editor = e }
+  /// The design a save was made of while something was only tried on the canvas. What was tried may be in it, so it is written again.
+  private var tried: Int?
+  /// Nothing is tried any more.
+  func settled() { guard let s = editor.browser.session, tried == s.id || busy.contains(s.id) else { return }; tried = nil; changed() }
 
   /// Called after every change, undo and export.
   func changed() {
@@ -27,7 +31,7 @@ final class Safety {
     queue.async { [weak self] in
       let c = draft ?? g.sync { g.scene.doc.changes }, t = CACurrentMediaTime(), r = Result { try w.save(c, images: g.archive.added) }, ms = (CACurrentMediaTime() - t) * 1000
       DispatchQueue.main.async { guard let self else { return }
-        self.busy.remove(s.id); self.saves += 1
+        self.busy.remove(s.id); self.saves += 1; if self.editor.browser.session === s, self.editor.hands.isTrying || self.editor.trial != nil { self.tried = s.id }
         switch r {
         case .success(let n): self.note = String(format: "%d bytes in %.1f ms", n, ms); self.told = false
         case .failure(let e): self.note = "failed: \(e.localizedDescription)"

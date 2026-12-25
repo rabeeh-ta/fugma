@@ -36,7 +36,7 @@ final class Hands {
   /// Takes back what was only tried.
   func stop() {
     waiting = nil; guard let h = held, let g = editor.engine else { held = nil; return }; held = nil
-    let was = h.all ? [] : editor.areas(h.around); g.sync { _ = g.scene.revert(h.step, g.archive) }; editor.canvas.invalidate((h.all ? [.infinite] : was + editor.areas(h.around)) + editor.fresher()); editor.numbers() }
+    let was = h.all ? [] : editor.areas(h.around); g.sync { _ = g.scene.revert(h.step, g.archive) }; editor.canvas.invalidate((h.all ? [.infinite] : was + editor.areas(h.around)) + editor.fresher()); editor.numbers(); editor.safety.settled() }
 
   // MARK: Copies
 

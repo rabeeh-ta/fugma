@@ -291,7 +291,7 @@ final class MenuRows: NSView {
     default:
       guard let t = e.characters, let u = t.unicodeScalars.first, u.value > 32, u.value < 0xF700, !e.modifierFlags.contains(.command) else { super.keyDown(with: e); return }
       typed = Date().timeIntervalSince(typedAt) < 0.8 ? typed + t : t; typedAt = Date()
-      if let i = entries.indices.first(where: { entries[$0].usable && entries[$0].title.range(of: typed, options: [.caseInsensitive, .anchored, .diacriticInsensitive]) != nil }) { hot = i; scrollToVisible(rect(i).insetBy(dx: 0, dy: -6)) }
+      if let i = entries.indices.first(where: { entries[$0].usable && entries[$0].title.range(of: typed, options: [.caseInsensitive, .anchored, .diacriticInsensitive]) != nil }) { hot = i; rest(); scrollToVisible(rect(i).insetBy(dx: 0, dy: -6)) }
     }
   }
   override func isAccessibilityElement() -> Bool { true }

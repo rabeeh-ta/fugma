@@ -73,7 +73,7 @@ extension Editor {
   }
   private func effect(_ n: Node, _ i: Int, _ e: Effect) -> NSView {
     let known = EffectChange.names[e.type] != nil, title = EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass", 9: "Shader"][e.type] ?? "Effect", order = EffectChange.order, kind = Dropdown(help: "Effect type")
-    if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }
+    if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }; tries(kind, meant(n)) { [.effect(.kind(i, order[$0]))] }
       // Kinds this layer has as many of as it can are gray.
       let rest = (n.p.effects ?? []).enumerated().filter { $0.offset != i }.map(\.element); kind.custom = { [weak kind] in guard let kind else { return [] }; return zip(kind.entries, order).map { e, t in var e = e; e.enabled = EffectChange.fits(t, rest); return e } } } else { kind.items = [title]; kind.isEnabled = false }
     let mix = { [weak self] in BlendMenu.button(i, e, tries: { c in guard let self, let g = self.engine else { return }; let l = self.meant(n); self.hands.attempt(l) { _ in try g.scene.change(l.map { ($0, [.effect(c)]) }) } }, untry: { self?.hands.stop() }, send: { self?.apply(n, .effect($0)) }) }
@@ -106,7 +106,7 @@ extension Editor {
   func lineRows(_ n: Node) -> [NSView] {
     guard let g = engine else { return [] }; let c = g.sync { g.scene.caps(n.index) }, all = LineCap.allCases
     func end(_ v: Int, _ help: String, _ e: @escaping (Int) -> LineChange) -> Dropdown {
-      let d = Dropdown(help: help), k = all.firstIndex { $0.rawValue == v }; d.items = all.map(\.title) + (k == nil ? ["Other"] : []); d.index = k ?? all.count; d.pick = { [weak self] i in if all.indices.contains(i) { self?.apply(n, .line(e(all[i].rawValue))) } }; return d }
+      let d = Dropdown(help: help), k = all.firstIndex { $0.rawValue == v }; d.items = all.map(\.title) + (k == nil ? ["Other"] : []); d.index = k ?? all.count; d.pick = { [weak self] i in if all.indices.contains(i) { self?.apply(n, .line(e(all[i].rawValue))) } }; tries(d, meant(n)) { all.indices.contains($0) ? [.line(e(all[$0].rawValue))] : [] }; return d }
     let swap = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the ends") { [weak self] in self?.apply(n, .line(.caps(start: c.end, end: c.start))) }
     let two = Group.pair(end(c.start, "Start of the line") { .caps(start: $0, end: nil) }, end(c.end, "End of the line") { .caps(start: nil, end: $0) }); return [Captioned("Start point", "End point", row: Group.row(two, swap))]
   }

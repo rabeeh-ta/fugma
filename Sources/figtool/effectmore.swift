@@ -43,7 +43,7 @@ final class PaintLab {
   func again(_ f: (Engine, Node) throws -> Void) throws { try s.export(from: g.archive, to: out); let e = try Engine(out), p = try e.scene.page(0); e.scene.shown = p; try f(e, p); e.stop() }
 }
 
-/// figtool folder effectmore : noise and texture with a width and a height, blend modes of shadows and noise, variables for the numbers of effects.
+/// figtool folder effectmore : noise and texture with a width and a height, blend modes of shadows and noise, variables for the numbers of effects, choices that are only tried.
 func effectMore(_ dir: URL) throws -> Bool {
   let x = try PaintLab(dir, "effects"), s = x.s; let ink: [CGFloat] = [0, 0, 0, 1]
   func set(_ v: EffectSetting) -> Edit { .effect(.set(0, v)) }
@@ -79,6 +79,7 @@ func effectMore(_ dir: URL) throws -> Bool {
   try x.again { e, p in let l = p.children; x.check("both sizes are kept", l.count == 2 && near(grain(l[0]), 3, 0.7) && near(grain(l[1]), 0.3, 9), "\(l.map(grain))"); x.check("the same after opening", PaintLab.apart(mine, x.shot(area, 1, e, p)) <= 1) }
   try effectBlends(x)
   try effectNumbers(x)
+  try triedChoices(x)
   return x.done("more of effects")
 }
 
@@ -193,4 +194,19 @@ private func effectNumbers(_ x: PaintLab) throws {
   func all(_ n: Node) -> [String] { [look(n)] + n.children.flatMap(all) }; let here = all(x.page)
   try x.again { e, p in x.check("links are kept", all(p) == here, "\(Swift.zip(all(p), here).filter { $0 != $1 }.prefix(2))"); let h = p.children.first { $0.pageFrame.minY == 2000 && $0.p.type == "FRAME" }!, k = h.children[6]
     let sets = e.scene.modes.groups(items: false); _ = try e.scene.modes.choose(sets[0].modes[1].id, for: sets[0].id, on: [h]); Relook.all(e.scene, p); x.check("and followed", near(h.children.last!.p.effects![0].extra?.depth ?? 0, 18) || near(k.p.effects![0].extra?.depth ?? 0, 18), look(k)) }
+}
+
+/// Everything a menu tries on the canvas: it shows, and after taking it back nothing is left, neither in the picture nor in what would be written.
+private func triedChoices(_ x: PaintLab) throws {
+  let s = x.s, r = CGRect(x: 0, y: 3000, width: 200, height: 160), under = try x.box(r, [0.9, 0.6, 0.3]), a = try x.box(CGRect(x: 40, y: 3040, width: 80, height: 60), [0.2, 0.4, 0.9], [.paint(.strokes, .add), .strokeWeight(12), .effect(.add(1))]), v = try s.create("LINE", name: "Line", in: x.page, frame: CGRect(x: 30, y: 3130, width: 140, height: 0)); _ = under
+  _ = try s.change([(v, [.paint(.strokes, .add), .strokeWeight(8)])])
+  // A brush that isn't in the file yet is made for the try. What is left is a record that nothing is written of, so the length of the file tells.
+  func length() throws -> Int { let u = x.dir.appendingPathComponent("tried.fig"); defer { try? FileManager.default.removeItem(at: u) }; try s.export(from: x.g.archive, to: u); return try Data(contentsOf: u).count }
+  func tried(_ w: String, _ n: Node, same: Bool = false, makes: Bool = false, _ f: () throws -> Step) throws { let was = makes ? "\(try length())" : s.fingerprint(), old = x.shot(r), st = try f(), new = x.shot(r); if !same { x.check(w + ": shows", PaintLab.apart(old, new) > 8, "\(PaintLab.apart(old, new))") }; _ = s.revert(st, x.g.archive); let left = makes ? "\(try length())" : s.fingerprint(); x.check(w + ": nothing is left to write", left == was, "\(left) \(was)"); x.check(w + ": nothing is left to see", PaintLab.apart(old, x.shot(r)) == 0, "\(PaintLab.apart(old, x.shot(r)))") }
+  for b in Blend.groups.flatMap({ $0 }) where b.id > 1 { try tried("blend \(b.name)", a, same: true) { try s.change([(a, [.look(.blend(b.id))])]) }; try tried("paint \(b.name)", a, same: true) { try s.change([(a, [.paint(.fills, .blend(0, b.id))])]) } }
+  try tried("multiplied", a) { try s.change([(a, [.look(.blend(3))])]) }; try tried("shadow multiplied", a, same: true) { try s.change([(a, [.effect(.blend(0, 3))])]) }
+  for (k, w) in [(1, "inside"), (2, "outside")] { try tried("stroke \(w)", a, same: Int(a.p.strokeAlign ?? 0) == k) { try s.change([(a, [.look(.side(k))])]) } }; try tried("dashes", a) { try s.change([(a, [.look(.dash([10, 10]))])]) }; try x.set(a, .look(.dash([10, 14]))); try tried("round dashes", a) { try s.change([(a, [.shape(.dashCap(1))])]) }; try x.set(a, .look(.dash([])))
+  try tried("round corners", a) { try s.change([(a, [.look(.side(2)), .shape(.join(2))])]) }; for k in LineCap.allCases where k != .none { try tried("end \(k.title)", v, same: k == .square) { try s.change([(v, [.line(.caps(start: nil, end: k.rawValue))])]) } }
+  for k in [0, 7, 2, 3, 6, 8] { try tried("effect \(k)", a) { try s.change([(a, [.effect(.kind(0, k))])]) } }
+  for q in Rough.shapes.dropFirst() { try tried("width \(q.name)", v) { try s.change([(v, [.shape(.rough(.widths(q.stops)))])]) } }; for k in Scene.ownBrushes.indices { try tried("brush \(k)", v, makes: true) { try s.paint([v], brush: nil, own: k) } }
 }
