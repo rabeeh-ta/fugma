@@ -23,6 +23,10 @@ extension Scene {
   public func pad(_ l: [Int]) throws -> Data {
     func word(_ t: String, _ n: String) -> Data { encoded(doc.schema.defs[doc.schema.index[t]!].fields.first { $0.name == n }!.id) }
     return try rewrite("PrototypeEvent", Data([0]), ["interactionType": word("InteractionType", "ON_KEY_DOWN"), "keyTrigger": rewrite("KeyTrigger", Data([0]), ["keyCodes": encoded(list: l.map { encoded($0 << 1) }), "triggerDevice": word("TriggerDevice", "XBOX_ONE")])]) }
+  /// A trigger that waits for a video: for a second of it, or for its end.
+  public func video(_ at: Double?) throws -> Data {
+    func word(_ n: String) -> Data { encoded(doc.schema.defs[doc.schema.index["InteractionType"]!].fields.first { $0.name == n }!.id) }
+    return try rewrite("PrototypeEvent", Data([0]), at.map { ["interactionType": word("ON_MEDIA_HIT"), "mediaHitTime": encoded(CGFloat($0))] } ?? ["interactionType": word("ON_MEDIA_END")]) }
   /// Puts them after the steps a link has.
   public func plant(_ n: Node, _ id: Data, _ l: [Planted]) throws -> Step { try changeLink(n, id, .plant(try l.map { try plant($0) })).step }
   /// How real files keep the links of copies, and which keys they use. Only numbers, nothing of the design.

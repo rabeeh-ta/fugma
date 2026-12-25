@@ -34,7 +34,7 @@ extension Scene {
 /// https://help.figma.com/hc/en-us/articles/360040315773
 extension Link.Event {
   /// The same one twice, or two that don't go together.
-  public func clashes(_ o: Link.Event) -> Bool { switch self { case .key, .drag: return false; case .click: return o == .click || o == .hover; case .hover: return o == .hover || o == .click
+  public func clashes(_ o: Link.Event) -> Bool { switch self { case .key, .drag, .hit: return false; case .click: return o == .click || o == .hover; case .hover: return o == .hover || o == .click
     case .enter, .mouseIn: return o == .enter || o == .mouseIn; case .leave, .mouseOut: return o == .leave || o == .mouseOut; default: return o == self } }
 }
 extension Scene {

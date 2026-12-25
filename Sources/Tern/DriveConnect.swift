@@ -39,10 +39,17 @@ extension Driver {
       pull(r.convert(l[i].points[20], to: nil), spot(to), []); if w.last == "esc" { log += "   called off: \(r.stop())\n" }; if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
     case "noodlebox":  // noodlebox x y x y [shift] [stay|esc] : a selection box over that part of the page
       guard let a = place(w[1...2]), let b = place(w[3...4]) else { break }; pull(spot(a), spot(b), f); if w.last == "esc" { log += "   called off: \(c.arranger.cancel())\n" }; if w.last != "stay" { mouse(.leftMouseUp, spot(b), f) }; return 0.6
+    case "pointat":    // pointat Home|x y|off : the pointer is there, without a press
+      guard w[1] != "off" else { r.point(nil); return 0.3 }; guard let p = place(w.dropFirst(1)) else { log += "   NOT FOUND\n"; break }; if let v = NSEvent.mouseEvent(with: .mouseMoved, location: spot(p), modifierFlags: [], timestamp: 0, windowNumber: e.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { c.mouseMoved(with: v); r.mouseMoved(with: v) }
+    case "plugs":      // the circles that connections are dragged from
+      log += "   plugs: \(r.knobs.map { k in "\(title(k.node)) \(k.side)\(r.pointer.flatMap(r.knob(at:))?.node === k.node ? " plus" : "")" })\n"
+    case "plugdrag":   // plugdrag 0 Home [stay] : pulls that one there
+      let i = Int(w[1]) ?? 0; guard r.knobs.indices.contains(i), let to = place(w.dropFirst(2)) else { log += "   NOT FOUND\n"; break }; let a = r.convert(r.knobs[i].at, to: nil); if e.window.contentView?.hitTest(a) !== r { log += "   not on it\n"; break }
+      pull(a, spot(to), []); if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
     case "handledrag": // handledrag Home [stay] : a new connection from what is selected
       guard let h = r.handle, let to = place(w.dropFirst(1)) else { log += "   NOT FOUND\n"; break }; pull(r.convert(h, to: nil), spot(to), []); if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
     case "pageat":     // pageat -200 -100 : that place of the page comes to the top left corner
-      if let x = Double(w[1]), let y = Double(w[2]) { c.origin = CGPoint(x: x, y: y); c.onView(); r.place() }
+      if let x = Double(w[1]), let y = Double(w[2]) { c.shiftView(x - c.origin.x, y - c.origin.y) }
     case "shifthold":  // shifthold on|off|press : Shift goes down or up, or something in the window is pressed
       guard let s = SideWindow.current else { log += "   no window\n"; break }
       if w[1] == "press" { if let v = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 60, y: 60), modifierFlags: [], timestamp: 0, windowNumber: s.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { log += "   in the window: \(v.window === s)\n"; s.heard(v) } }

@@ -77,6 +77,7 @@ extension Editor {
     engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
   private func show(_ s: Step, _ was: [CGRect], select l: [Node]) {
     highlight(nil)
+    if linker.on { linker.old(s.changed) }     // their connections may be others now, also those of layers that aren't selected
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }

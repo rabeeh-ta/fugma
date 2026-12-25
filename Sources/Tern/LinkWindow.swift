@@ -26,6 +26,7 @@ extension LinkMode {
     let taken = g.sync { l.flatMap { x in g.scene.ownLinks(x.node).filter { o in !l.contains { $0.node === x.node && $0.item.id == o.id } }.map(\.link.event) } }
     when.custom = { Self.whens.enumerated().map { k, w in MenuEntry(w.0, checked: alike && k == kind, enabled: alike && k == kind || !taken.contains { $0.clashes(w.1) } && (l.count < 2 || !w.1.clashes(w.1) || Set(l.map { ObjectIdentifier($0.node) }).count == l.count)) { if !alike || k != kind { pick(k) } } } }
     var out: [NSView] = [row("Trigger", when)]
+    if l.contains(where: { $0.item.link.event.video }) { let names = Set(l.map { Self.when($0.item.link) }); out = [row("Trigger", label(names.count == 1 ? names.first! : "Mixed", 11, UI.ink)), words("\(appName) can't change \(l.count == 1 ? "this trigger. It stays" : "all of these triggers. They stay") in the file as \(l.count == 1 ? "it is" : "they are").")] }
     if alike, i.link.event == .wait { let f = Field("", icon: "clock", suffix: "ms", range: 1...600_000, help: "Delay"); f.value = Field.text(i.link.wait * 1000); if !same(\.wait) { f.value = ""; f.isMixed = true }
       let put = { [weak self] (v: Double) in guard let self else { return }; change(picks) { _, _ in [.when(.wait, wait: v / 1000, keys: [])] } }; f.commit = { if let v = Double($0) { put(v) } }; f.scrubbed = put; out.append(row("Delay", f)) }
     if alike, i.link.event == .key { out.append(row("Key", keys(i.link, mixed: !same(Self.keyName)))) }

@@ -72,9 +72,13 @@ final class LinkMode {
     old(l); arrows.place(); look() }
   /// These may have other links than were read.
   func old(_ l: [Node]) { if l.contains(where: { $0.p.type == "SYMBOL" || $0.ancestor("SYMBOL") != nil }) { stale.formUnion(read.keys) }; for n in l { stale.insert(ObjectIdentifier(top(n))) } }
+  /// The frame there, or one that is close enough for a connection to snap to.
+  func frame(at p: CGPoint) -> Node? {
+    let l = tops(); if let t = l.last(where: { $0.pageFrame.contains(p) }) { return t }; let near = 16 / editor.canvas.zoom; func far(_ f: CGRect) -> CGFloat { hypot(max(f.minX - p.x, p.x - f.maxX, 0), max(f.minY - p.y, p.y - f.maxY, 0)) }
+    return l.map { ($0, far($0.pageFrame)) }.filter { $0.1 <= near }.min { $0.1 < $1.1 }?.0 }
   /// What a drag would lead to: another screen, another state of the same component, or a layer on the same screen.
   func aim(_ n: Node, _ p: CGPoint) -> (Node, Link.Kind)? {
-    let mine = top(n); guard let t = tops().last(where: { $0.pageFrame.contains(p) }) else { return nil }
+    let mine = top(n); guard let t = frame(at: p) else { return nil }
     if t !== mine { return isSet(t) ? editor.engine?.peek { kids in kids(t).last { $0.pageFrame.contains(p) } }.map { ($0, .go) } : (t, .go) }
     if isSet(t) { var own: Node? = n; while let k = own, k.p.type != "SYMBOL" { own = k.parent }; return editor.engine?.peek { kids in kids(t).last { $0.p.type == "SYMBOL" && $0.pageFrame.contains(p) } }.flatMap { $0 === own ? nil : ($0, .state) } }
     guard let k = editor.canvas.hit(p, deep: true), k !== t, k !== n else { return nil }; var up: Node? = k; while let q = up { if q === n { return nil }; up = q.parent }; up = n; while let q = up { if q === k { return nil }; up = q.parent }
@@ -107,7 +111,7 @@ final class LinkMode {
 
   static let whens: [(String, Link.Event)] = [("On click", .click), ("On drag", .drag), ("While hovering", .hover), ("While pressing", .press), ("Key", .key), ("Mouse enter", .enter), ("Mouse leave", .leave), ("Mouse down", .down), ("Mouse up", .up), ("After delay", .wait)]
   static func place(_ e: Link.Event) -> Int { whens.firstIndex { $0.1 == e } ?? (e == .mouseIn ? 5 : 6) }
-  static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : whens[place(l.event)].0 }
+  static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : l.event == .hit ? "When video hits \(Field.text(l.wait))s" : l.event == .ended ? "When video ends" : whens[place(l.event)].0 }
   static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.lead { return "exclamationmark.triangle" }; guard case .does(let a)? = i.lead else { return "arrow.right" }; switch a.kind { case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
   func goal(_ i: LinkItem, _ g: Engine) -> String {
     guard let s = i.lead else { return "Nowhere" }; if case .other(let w) = s { return w }; return goal(s, i, g) }

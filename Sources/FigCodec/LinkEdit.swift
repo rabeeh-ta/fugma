@@ -83,11 +83,14 @@ extension Scene {
         let e = try event(nil, .click, 0, []), d = try self.made("PrototypeInteraction", known("PrototypeInteraction", ["id": made, "event": e, "actions": encoded(list: [try step(nil, a)]), "isDeleted": Data([0]), "stateManagementVersion": try version()]).compactMapValues { $0 })
         return try keep(n, made, d, all) }
       if case .paste(let c, let here) = c {
+        guard try !c.item.link.event.video || here && hasVideo(n) else { throw Refusal(message: "This interaction waits for a video, which this layer doesn't have") }
         for case .does(let a) in here ? c.item.steps : [] { try fits(n, a); if case .scroll = a.kind, let t = a.target, screen(of: t) != screen(of: n.outer?.index ?? n.index) { throw Refusal(message: "Only a layer in the same frame can be scrolled to") } }
         var f = c.f; if !here { let l = c.item.link; f = try ["event": event(nil, l.event, l.wait, l.keys), "actions": encoded(list: carried(c.item).map { try step(nil, $0) }), "stateManagementVersion": version()].compactMapValues { $0 } }
         if id == nil { made = encoded(guid: fresh()) }; f["id"] = made; f["isDeleted"] = Data([0]); if let was = all.first(where: { $0.id == made })?.f, was["event"] == f["event"], was["actions"] == f["actions"] { return }
         return try keep(n, made, self.made("PrototypeInteraction", f), all) }
       guard let r = all.first(where: { $0.id == id }) else { throw Refusal(message: "That link isn't there any more") }
+      if try link(r.f, empty: true)?.event.video == true { switch c { case .when, .keys: throw Refusal(message: "What starts this interaction can't be changed yet"); default: break } }
+      if case .when(let e, _, _) = c, e.video { throw Refusal(message: "Waiting for a video isn't possible yet") }
       var f = r.f; f["isDeleted"] = Data([0]); var acts = try items("PrototypeAction", f["actions"])
       switch c {
       case .add, .plant, .paste: break
@@ -105,6 +108,8 @@ extension Scene {
       let ch = f.filter { r.f[$0.key] != $0.value }.mapValues { Data?.some($0) }, d = try was.flatMap { try fields("PrototypeInteraction", $0).keys.count == r.f.keys.count ? rewrite("PrototypeInteraction", $0, ch) : nil } ?? self.made("PrototypeInteraction", f)
       try keep(n, made, d, all) }
     return (s, made) }
+  /// Whether a layer shows a video.
+  private func hasVideo(_ n: Node) throws -> Bool { let v = try word("PaintType", "VIDEO"); return try items("Paint", merged(n)["fillPaints"]).contains { try fields("Paint", $0)["type"] == v } }
   private func version() throws -> Data? { (try? fieldID("PrototypeInteraction", "stateManagementVersion")) == nil ? nil : signed(1) }
   private func fits(_ n: Node, _ a: Link.Action) throws {
     switch a.kind {

@@ -38,9 +38,9 @@ extension LinkMode {
     editor.act { g in let r = try f(g.scene); got = r; return (r.step, new ? nodes : nil) }
     guard let r = got else { arrows.place(); refill(); return }
     if !new { picks = had } else if on { picks = zip(r.nodes, r.ids).compactMap { n, i in i.map { LinkPick(node: n, id: $0) } }; if open, !picks.isEmpty { editor.wantsAside = Self.windowKey } }
-    again(nodes); editor.fill(editor.canvas.selected); stayed(r.refused) }
+    again(nodes); editor.fill(editor.canvas.selected); stayed(r.refused, new) }
   /// Says that some of several stayed as they were, and why.
-  private func stayed(_ l: [Refusal]) { guard let r = l.first else { return }; editor.say(Refusal("\(l.count == 1 ? "1 interaction" : "\(l.count) interactions") stayed: " + r.message.prefix(1).lowercased() + r.message.dropFirst())) }
+  private func stayed(_ l: [Refusal], _ new: Bool) { guard let r = l.first else { return }; editor.say(Refusal((new ? "\(l.count == 1 ? "1 layer" : "\(l.count) layers") got no interaction: " : "\(l.count == 1 ? "1 interaction" : "\(l.count) interactions") stayed: ") + r.message.prefix(1).lowercased() + r.message.dropFirst())) }
   /// The delete key, while links are what was clicked last.
   func removeChosen() -> Bool { guard on, !picks.isEmpty, editor.browser.player == nil else { return false }; let l = picks; change(l) { _, _ in [.remove] }; return true }
 
@@ -69,7 +69,7 @@ extension LinkMode {
     guard let t = a.goal else { return [] }; let first = End(node: a.node, id: a.id, to: t); guard isPicked(a.node, a.id) else { return [first] }; guard let g = editor.engine else { return [] }
     return [first] + g.sync { picks.compactMap { p in guard let n = p.node, !(n === a.node && p.id == a.id), let i = g.scene.linkItems(n).first(where: { $0.id == p.id }), let t = i.goals.first?.target else { return nil }; return End(node: n, id: p.id, to: t) } } }
   /// Nothing of the page is at this place.
-  func isEmpty(_ p: CGPoint) -> Bool { !(editor.canvas.page?.ready ?? []).contains { $0.p.visible != false && $0.pageFrame.contains(p) } }
+  func isEmpty(_ p: CGPoint) -> Bool { frame(at: p) == nil && !(editor.canvas.page?.ready ?? []).contains { $0.p.visible != false && $0.pageFrame.contains(p) } }
   /// A drag of connections ended: on a frame they lead there now, on empty canvas they are gone, and anywhere else they stay.
   func redirect(_ l: [End], to p: CGPoint) {
     let picks = l.map { LinkPick(node: $0.node, id: $0.id) }, was = Dictionary(l.map { (Data("\(ObjectIdentifier($0.node))".utf8) + $0.id, $0.to) }, uniquingKeysWith: { a, _ in a }); func key(_ n: Node, _ i: LinkItem) -> Data { Data("\(ObjectIdentifier(n))".utf8) + i.id }

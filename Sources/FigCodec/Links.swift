@@ -3,7 +3,10 @@ import Foundation
 
 /// What happens in a prototype when a layer is used.
 public struct Link {
-  public enum Event: String { case click = "ON_CLICK", wait = "AFTER_TIMEOUT", hover = "ON_HOVER", press = "ON_PRESS", down = "MOUSE_DOWN", up = "MOUSE_UP", enter = "MOUSE_ENTER", leave = "MOUSE_LEAVE", mouseIn = "MOUSE_IN", mouseOut = "MOUSE_OUT", drag = "DRAG", key = "ON_KEY_DOWN" }
+  public enum Event: String { case click = "ON_CLICK", wait = "AFTER_TIMEOUT", hover = "ON_HOVER", press = "ON_PRESS", down = "MOUSE_DOWN", up = "MOUSE_UP", enter = "MOUSE_ENTER", leave = "MOUSE_LEAVE", mouseIn = "MOUSE_IN", mouseOut = "MOUSE_OUT", drag = "DRAG", key = "ON_KEY_DOWN"
+    /// Moments of a video, which Fugma shows but can't change or play.
+    case hit = "ON_MEDIA_HIT", ended = "ON_MEDIA_END"
+    public var video: Bool { self == .hit || self == .ended } }
   public enum Kind { case go, over, swap, state, scroll, back, close, url(String) }
   public struct Action { public var kind: Kind, target: Int? = nil, move = "INSTANT_TRANSITION", time = 0.0, curve = "OUT_CUBIC", bezier: [CGFloat] = [], offset: CGPoint? = nil, keepsPlace = false
     public init(kind k: Kind, target t: Int? = nil) { kind = k; target = t } }
@@ -59,7 +62,7 @@ extension Scene {
   func links(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [Link] {
     let l = try rawLinks(n, memory, name).compactMap { r in try link(r.f, empty: true).map { (id: r.id, link: $0) } }; guard l.count > 1, let s = component(of: n), let set = setOf(s) else { return l.map(\.link) }
     let its = Set(try states(set, memory).first { $0.state == s }?.ids ?? []); func isIts(_ d: Data?) -> Bool { d.map(its.contains) ?? false }
-    let mine = Set(l.filter { !isIts($0.id) && !$0.link.actions.isEmpty }.map(\.link.event)).subtracting([.key, .drag]); return l.filter { !isIts($0.id) || !mine.contains($0.link.event) }.map(\.link) }
+    let mine = Set(l.filter { !isIts($0.id) && !$0.link.actions.isEmpty }.map(\.link.event)).subtracting([.key, .drag, .hit]); return l.filter { !isIts($0.id) || !mine.contains($0.link.event) }.map(\.link) }
   /// The same, still encoded, with their ids. For changing them.
   func rawLinks(_ n: Node, _ memory: LinkMemory, _ name: (Node) throws -> GUID) throws -> [(id: Data?, f: [String: Data])] {
     let mine = try own(n.index); var out: [Raw] = [], other = Set<Data>()
@@ -83,6 +86,7 @@ extension Scene {
   func link(_ f: [String: Data], empty: Bool = false) throws -> Link? {
     guard let e = try f["event"].map({ try fields("PrototypeEvent", $0) }), let w = try word("InteractionType", e["interactionType"]), let on = Link.Event(rawValue: w) else { return nil }
     var l = Link(event: on); l.wait = try number(e["transitionTimeout"]); if l.wait == 0 { l.wait = try number(e["interactionDuration"]) }
+    if on == .hit { l.wait = try number(e["mediaHitTime"]) }
     if let k = e["keyTrigger"] { l.keys = try fields("KeyTrigger", k)["keyCodes"].map { try read($0) { try $0.list { let v = try $0.varuint(); return v >> 1 ^ -(v & 1) } } } ?? []; l.pad = try word("TriggerDevice", fields("KeyTrigger", k)["triggerDevice"]).map { $0 != "KEYBOARD" } ?? false }
     for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if let x = try action(a) { l.actions.append(x) } else if l.lost != .gone, let why = try lost(a) { l.lost = why } }
     return l.actions.isEmpty && !empty ? nil : l
