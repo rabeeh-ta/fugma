@@ -169,6 +169,8 @@ extension Scene {
   /// `cover` is the small picture file lists show. It is used only for designs started here; other files keep theirs.
   public func export(from src: Archive, to place: URL, changes: FigDocument.Changes? = nil, cover: Data? = nil) throws {
     let url = place.resolvingSymlinksInPath()     // the file itself, not a link to it
+    // Moving a file into the place of a folder would take the folder away with everything in it.
+    var folder: ObjCBool = false; if FileManager.default.fileExists(atPath: url.path, isDirectory: &folder), folder.boolValue { throw Refusal(message: "There is a folder with that name. Choose another name") }
     // Written piece by piece beside the target, then moved into place, so a large file never sits in memory or half finished.
     let fm = FileManager.default, dirURL = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true), temp = dirURL.appendingPathComponent("export.fig")
     defer { try? fm.removeItem(at: dirURL) }
