@@ -107,7 +107,7 @@ final class Driver {
     func sort(_ v: NSView) { (v as? Canvas)?.inOrder(); v.subviews.forEach(sort) }; sort(v)
     c.scaleBy(x: 2, y: 2); l.render(in: c)
     // Menus, pickers and tooltips are windows of their own, so they are drawn on top where they are.
-    let open = editor.window.childWindows ?? [], hidden = ([SideWindow.current, PaintWindow.current, PaintWindow.current?.side, Popup.current] as [NSWindow?]).compactMap { $0 }.filter { k in !open.contains { $0 === k } }
+    let open = editor.window.childWindows ?? [], hidden = ([Playground.current, SideWindow.current, PaintWindow.current, PaintWindow.current?.side, Popup.current] as [NSWindow?]).compactMap { $0 }.filter { k in !open.contains { $0 === k } }
     for k in open + hidden { if let p = k.contentView, let r = p.bitmapImageRepForCachingDisplay(in: p.bounds) { p.cacheDisplay(in: p.bounds, to: r)
       if let im = r.cgImage { let o = editor.window.contentLayoutOrigin(of: k); c.draw(im, in: CGRect(origin: o, size: k.frame.size)) } } }
     if let im = c.makeImage(), let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(base)_\(name).png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, im, nil); CGImageDestinationFinalize(d) }

@@ -431,6 +431,11 @@ public final class Scene {
     Trace.mark("pages"); modes.start()
   }
 
+  /// The same layers once more, for work this scene must not hear of. Nothing is read again, and what is remembered of layers doesn't come along.
+  init(beside s: Scene) {
+    doc = FigDocument(beside: s.doc); typeNames = s.typeNames; propFields = s.propFields; plan = s.plan; defs = s.defs; byGUID = s.byGUID; kids = s.kids; varKeys = s.varKeys; pages = s.pages; opened = s.opened; holders = s.holders; nextSession = s.nextSession; nextLocal = s.nextLocal
+    newParent = s.newParent; newType = s.newType; newHeads = s.newHeads; newOrder = s.newOrder }
+
   @inline(__always) func each(_ def: D, _ r: inout Reader, _ body: (F, inout Reader) throws -> Void) throws {
     let di = defs[def.rawValue]
     guard di >= 0 else { throw FigError.badSchema("\(def)") }

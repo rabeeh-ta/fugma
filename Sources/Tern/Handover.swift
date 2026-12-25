@@ -98,6 +98,7 @@ final class Handover: NSObject {
   private func one(_ s: Specs) {
     let kinds = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
     let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type), more: options()))
+    if let n = editor.canvas.selected, let v = playLine(n) { add(v) }
     if let n = editor.canvas.selected, let v = editor.markLines(n) { add(v) }
     if let n = editor.canvas.selected, let v = linkGroup(n) { add(v) }
     let how = WordMenu(listing ? "List" : "Code", bold: true, help: "Show code or a list of values") { [weak self] in ["Code", "List"].enumerated().map { i, t in MenuEntry(t, checked: (i == 1) == self?.listing) { self?.listing = i == 1; self?.again() } } }

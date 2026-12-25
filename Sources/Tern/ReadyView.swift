@@ -108,7 +108,7 @@ final class ReadyFace: Control {
 
 /// Pictures of designs on any page, drawn one after the other beside the window, the ones in view first.
 final class DesignPhotos {
-  private let engine: Engine?, lock = NSLock(), queue = DispatchQueue(label: "fugma.designs", qos: .utility), kept = NSCache<NSNumber, CGImage>(); private var wanted: [Int] = [], busy = false, over = false, size = CGSize.zero, at = -1, fresh = Set<Int>(), bad = Set<Int>()
+  private let engine: Engine?, lock = NSLock(), kept = NSCache<NSNumber, CGImage>(); private var wanted: [Int] = [], busy = false, over = false, size = CGSize.zero, at = -1, fresh = Set<Int>(), bad = Set<Int>()
   var arrived: (Int, CGImage) -> Void = { _, _ in }; private(set) var slowest = 0.0
   init(_ e: Engine?) { engine = e; kept.countLimit = 80 }
   func known(_ i: Int) -> CGImage? { kept.object(forKey: i as NSNumber) }
@@ -118,13 +118,14 @@ final class DesignPhotos {
   /// Drawn at the last change and still kept, or not to be drawn at all.
   private func has(_ i: Int) -> Bool { bad.contains(i) || fresh.contains(i) && known(i) != nil }
   func want(_ l: [Int], in s: CGSize, _ k: CGFloat) {
-    guard engine != nil, s.width > 0, s.height > 0 else { return }; lock.lock(); wanted = l.filter { !has($0) }; size = CGSize(width: s.width * k, height: s.height * k); let go = !busy && !over && !wanted.isEmpty; if go { busy = true }; lock.unlock(); if go { queue.async { [weak self] in self?.work() } } }
+    guard engine != nil, s.width > 0, s.height > 0 else { return }; lock.lock(); wanted = l.filter { !has($0) }; size = CGSize(width: s.width * k, height: s.height * k); let go = !busy && !over && !wanted.isEmpty; if go { busy = true }; lock.unlock(); if go { let t = Thread { [weak self] in self?.work() }; t.stackSize = 16 << 20; t.qualityOfService = .utility; t.start() } }     // deep designs need a deep stack
   private func isWanted(_ i: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return !over && wanted.contains(i) }
-  private func work() {
-    guard let g = engine else { return }
-    while true {
-      lock.lock(); guard !over, let i = wanted.first else { busy = false; lock.unlock(); return }; let z = size; lock.unlock(); var cut = false; let from = CACurrentMediaTime()
-      let im: CGImage? = g.shared { pause in guard let s = try? g.scene.alone(i) else { return nil }; defer { withExtendedLifetime(s.page) {} }; return Painter(g.scene, g.archive).preview(s.design, ExportSpec(.png), in: z) { [weak self] in _ = pause(); cut = self?.isWanted(i) != true; return !cut } }
-      // What was read of the design isn't kept. One scrolled away while it was drawn is asked for again when it comes back.
-      g.shared { _ in g.scene.trim() }; lock.lock(); slowest = max(slowest, (CACurrentMediaTime() - from) * 1000); wanted.removeAll { $0 == i }; if !cut { if im == nil { bad.insert(i) } else { fresh.insert(i) } }; lock.unlock(); if !cut, let im { kept.setObject(im, forKey: i as NSNumber); DispatchQueue.main.async { [weak self] in self?.arrived(i, im) } } } }
+  private func work() { while autoreleasepool(invoking: one) {} }
+  /// Draws the next one that is wanted. False when there is none.
+  private func one() -> Bool {
+    guard let g = engine else { return false }
+    lock.lock(); guard !over, let i = wanted.first else { busy = false; lock.unlock(); return false }; let z = size; lock.unlock(); var cut = false; let from = CACurrentMediaTime()
+    let im: CGImage? = g.shared { pause in guard let s = try? g.scene.alone(i) else { return nil }; defer { withExtendedLifetime(s.page) {} }; return Painter(g.scene, g.archive).preview(s.design, ExportSpec(.png), in: z) { [weak self] in _ = pause(); cut = self?.isWanted(i) != true; return !cut } }
+    // What was read of the design isn't kept. One scrolled away while it was drawn is asked for again when it comes back.
+    g.shared { _ in g.scene.trim() }; lock.lock(); slowest = max(slowest, (CACurrentMediaTime() - from) * 1000); wanted.removeAll { $0 == i }; if !cut { if im == nil { bad.insert(i) } else { fresh.insert(i) } }; lock.unlock(); if !cut, let im { kept.setObject(im, forKey: i as NSNumber); DispatchQueue.main.async { [weak self] in self?.arrived(i, im) } }; return true }
 }

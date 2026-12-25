@@ -21,7 +21,7 @@ extension Driver {
   /// Asks the first one that would do it, as a menu does.
   private func allows(_ i: NSMenuItem, _ a: Selector, _ w: NSWindow) -> Bool {
     var r = w.firstResponder; while let q = r { if q.responds(to: a) { return (q as? NSMenuItemValidation)?.validateMenuItem(i) ?? true }; r = q.nextResponder }; return editor.validateMenuItem(i) }
-  static var floats: [NSWindow] { ([Popup.current, PaintWindow.current?.side, PaintWindow.current, SideWindow.current] as [NSWindow?]).compactMap { $0 } }
+  static var floats: [NSWindow] { ([Popup.current, PaintWindow.current?.side, PaintWindow.current, SideWindow.current, Playground.current] as [NSWindow?]).compactMap { $0 } }
   private func hand(_ e: NSEvent, _ w: NSWindow) {
       switch e.type {
       case .leftMouseDown: let v = w.contentView?.hitTest(e.locationInWindow); pressed = v

@@ -6,7 +6,7 @@ import FigCodec
 /// figtool folder devtest : what Dev Mode shows and writes: marks with their notes.
 func devTest(_ dir: URL) throws -> Bool {
   setvbuf(stdout, nil, _IOLBF, 0); let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let t = DevCheck(dir)
-  for (name, f) in [("marks", markTest), ("assets", assetTest), ("links", linkTest), ("units", unitTest), ("variables", variableTest), ("ready", readyTest), ("categories", categoryTest), ("view code", viewCodeTest)] { let was = (t.ok, t.bad); try f(t); print("\(name): \(t.ok - was.0) passed, \(t.bad - was.1) failed") }
+  for (name, f) in [("marks", markTest), ("assets", assetTest), ("links", linkTest), ("units", unitTest), ("variables", variableTest), ("ready", readyTest), ("categories", categoryTest), ("view code", viewCodeTest), ("tryout", tryoutTest)] { let was = (t.ok, t.bad); try f(t); print("\(name): \(t.ok - was.0) passed, \(t.bad - was.1) failed") }
   print("dev mode: \(t.ok) checks passed, \(t.bad) failed"); return t.bad == 0
 }
 

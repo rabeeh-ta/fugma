@@ -61,6 +61,10 @@ public final class FigDocument {
   func addBlob(record d: Data) -> Int { newBlobs.append(d); return blobs.count + newBlobs.count - 1 }
   func setBlob(_ i: Int, _ d: Data) { newBlobs[i - blobs.count] = d }
 
+  /// The same bytes and changes once more, for work the first must not hear of. Nothing is copied until one of the two changes.
+  init(beside d: FigDocument) {
+    version = d.version; schema = d.schema; schemaChunk = d.schemaChunk; message = d.message; nodes = d.nodes; blobs = d.blobs; columns = d.columns; edits = d.edits; nodeSection = d.nodeSection; blobSection = d.blobSection; added = d.added; blobList = d.newBlobs }
+
   public init(canvas: Data) throws {
     Trace.mark("document start")
     // `canvas` may be a slice of the mapped file, so index it from its own start and never copy the large part.
