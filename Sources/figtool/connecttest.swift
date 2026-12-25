@@ -176,7 +176,7 @@ func connectTest(_ dir: URL, _ kept: URL?) throws -> Bool {
   do {
     let (g, p) = try fresh("setting"), s = g.scene; defer { g.stop() }; check("no frames, no shape", !s.playSetting(0).wide && s.playSetting(0).device == .none); let a = try s.create("FRAME", name: "A", in: p, frame: CGRect(x: 0, y: 0, width: 1920, height: 1080)); _ = try s.create("FRAME", name: "B", in: p, frame: CGRect(x: 0, y: 2000, width: 1280, height: 720)); check("all slides", s.playSetting(0).wide)
     _ = try s.change([(a, [.resize(CGSize(width: 1920, height: 1200))])]); check("one that isn't", !s.playSetting(0).wide)
-    for (t, d) in [("PRESENTATION", PlaySetting.Device.presentation), ("CUSTOM", .custom), ("PRESET", .preset)] { let r = try s.plant(device: t, CGSize(width: 390, height: 844)); check("device \(t)", s.playSetting(0).device == d && s.playSetting(0).size == CGSize(width: 390, height: 844)); _ = s.revert(r, g.archive) }; check("device gone again", s.playSetting(0).device == .none)
+    for (t, d) in [("PRESENTATION", PlaySetting.Device.presentation), ("CUSTOM", .custom), ("PRESET", .preset)] { let r = try s.plant(device: t, CGSize(width: 390, height: 844)); check("device \(t)", s.playSetting(0).device == d && s.playSetting(0).size == CGSize(width: 390, height: 844)); _ = s.revert(r, g.archive) }; check("device gone again", s.playSetting(0).device == .none); try keep(g, "large"); _ = try s.plant(device: "CUSTOM", CGSize(width: 390, height: 844)); try keep(g, "custom")
   }
   print("\(ok) passed, \(bad) failed"); return bad == 0
 }

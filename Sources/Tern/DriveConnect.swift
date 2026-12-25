@@ -48,6 +48,7 @@ extension Driver {
       pull(a, spot(to), []); if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
     case "handledrag": // handledrag Home [stay] : a new connection from what is selected
       guard let h = r.handle, let to = place(w.dropFirst(1)) else { log += "   NOT FOUND\n"; break }; pull(r.convert(h, to: nil), spot(to), []); if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
+    case "playroll": e.browser.player?.wheel(CGPoint(x: 300, y: 300), CGPoint(x: Double(w[1])!, y: Double(w[2])!))   // playroll dx dy: the wheel, also sideways
     case "pageat":     // pageat -200 -100 : that place of the page comes to the top left corner
       if let x = Double(w[1]), let y = Double(w[2]) { c.shiftView(x - c.origin.x, y - c.origin.y) }
     case "shifthold":  // shifthold on|off|press : Shift goes down or up, or something in the window is pressed

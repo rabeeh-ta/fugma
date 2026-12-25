@@ -30,7 +30,7 @@ final class Player: NSView {
   /// Where the prototype begins: under the bar or at the top, beside the list of flows or at the left edge.
   private var edges: (under: NSLayoutConstraint, top: NSLayoutConstraint, beside: NSLayoutConstraint, left: NSLayoutConstraint)!
   /// How large the screens are shown, and which ways are recommended. See `PlayScale.swift`.
-  var scale = PlayScale.actual, good: [PlayScale] = []; private let full: Button
+  var scale = PlayScale.actual, good: [PlayScale] = [], ways = PlayScale.allCases; private let full: Button
   var onClose: () -> Void = {}, starts: [Start]
   /// What happened, for tests.
   private(set) var story = "", stateTimes: [Double] = [], switchTimes: [Double] = []
@@ -56,7 +56,7 @@ final class Player: NSView {
     touch.player = self; touch.autoresizingMask = [.width, .height]; touch.wantsLayer = true; area.addSubview(touch)
     for l in [looks, dead, leading] { l.fillColor = nil; l.strokeColor = UI.accent.cgColor; l.lineWidth = 1; hints.addSublayer(l) }
     leading.fillColor = UI.accent.withAlphaComponent(0.22).cgColor; dead.strokeColor = UI.danger.cgColor; dead.lineDashPattern = [4, 3]; hints.opacity = 0; touch.layer?.addSublayer(hints)
-    now = try make(i); (scale, good) = PlayScale.first(g.sync { g.scene.playSetting(p) }, screen: now.stage.size)
+    now = try make(i); let d = g.sync { g.scene.playSetting(p) }; (scale, good) = PlayScale.first(d, screen: now.stage.size); ways = PlayScale.all(d)
   }
   required init?(coder: NSCoder) { nil }
   /// Called once it is in the window and has its size.
