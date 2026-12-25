@@ -8,9 +8,12 @@ extension Editor {
   func limitRows(_ n: Node) -> [NSView] {
     guard let g = engine, case let l = g.sync({ g.scene.slotReports(n) }), !l.isEmpty else { return [] }
     var b: LimitsLabel!; b = LimitsLabel(met: l.allSatisfy(\.met)) { [weak self] in guard let self, let a = asides["limits"] else { return }; SideWindow.toggle(a, self) }; b.lies = SideWindow.current?.aside.key == "limits"
-    offer(Aside("limits", "Limits", from: b) { [weak self] in l.enumerated().flatMap { i, r in (i > 0 ? [SideLine()] : []) + (l.count > 1 || !n.isSlot ? [Setting.head(r.name)] : []) + r.limits.flatMap { x in [LimitRow(x)] + (x.kind == .preferred && !x.met ? [Button("View layers", .secondary, help: "Select the layers that aren’t preferred") { [weak self] in self?.view(r.strangers) }] : []) } } })
+    offer(Aside("limits", "Limits", from: b) { [weak self] in l.enumerated().flatMap { i, r in (i > 0 ? [SideLine()] : []) + (l.count > 1 || !n.isSlot ? [Setting.head(r.name)] : []) + r.limits.flatMap { x in [LimitRow(x)] + (x.kind == .preferred && !x.met ? [Button("View layers", .secondary, help: "Select the layers that aren’t preferred") { [weak self] in self?.view(n, i) }] : []) } } })
     return [b] }
-  private func view(_ l: [Node]) { guard !l.isEmpty else { return }; canvas.select(l); reveal(l.last); if let f = canvas.selectionFrame { canvas.bring(f) } }
+  /// Looked up when it is asked for: what is in an instance may have been built anew since the panel was made.
+  private func view(_ n: Node, _ i: Int) {
+    guard let g = engine, case let r = g.sync({ g.scene.slotReports(n) }), r.indices.contains(i), !r[i].strangers.isEmpty else { return }
+    canvas.select(r[i].strangers); reveal(canvas.selected); fill(canvas.selected); if let f = canvas.selectionFrame { canvas.bring(f) } }
   /// Tells about a slot that doesn't keep to its limits after layers came or went. Nothing is held back.
   func slotWarning(_ s: Step) {
     guard let g = engine, let v = root, let r = g.sync({ g.scene.slotTrouble(s) }).first, let x = r.limits.first(where: { !$0.met }) else { return }
