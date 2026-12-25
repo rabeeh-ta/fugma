@@ -316,7 +316,7 @@ final class Browser: NSObject {
       r.constraints.first { $0.firstItem === sides[i] && $0.firstAttribute == a && $0.secondItem === r }?.constant = on[i] ? 0 : d } }
     shell.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
   }
-  @objc func togglePanels() { guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
+  @objc func togglePanels() { if let p = player { p.toggleUI(); return }; guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
     if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press ⌘\\ to bring them back.", .info, in: r) } else { Toast.clear() } }
   /// The design with as little as possible around it: the lists go, and the properties come with a selection.
   @objc func toggleSlim() { guard editor.ready, showing == nil else { return }; slim.toggle(); panelsHidden = false; frame(panels: true, strip: true); editor.window.makeFirstResponder(editor.canvas)

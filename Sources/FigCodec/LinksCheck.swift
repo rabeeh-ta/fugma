@@ -2,6 +2,9 @@ import Foundation
 
 /// For tests: links as Figma writes them that Fugma itself never makes.
 extension Scene {
+  /// Writes what a designer said about the flow that starts here, for tests.
+  public func plant(about t: String, _ n: Node) throws -> Step {
+    try recorded { var w = Writer(); w.string(t); let d = try own(n.index)["prototypeStartingPoint"] ?? Data([0]); try patch(n.index, ["prototypeStartingPoint": try rewrite("PrototypeStartingPoint", d, ["description": w.d])]) } }
   public enum Planted { case conditional(then: Int, otherwise: Int), variable, video(Int), animation
     /// Says nothing about what it does. In a copy that means: as in the component.
     case silent }

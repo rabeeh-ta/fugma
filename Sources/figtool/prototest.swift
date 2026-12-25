@@ -147,6 +147,22 @@ func protoTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     if let kept { _ = try m.choose(nil, for: theme, on: [p, day]); let id = try s.changeLink(inner, nil, .add({ var a = Link.Action(kind: .over, target: sheet.index); a.move = "INSTANT_TRANSITION"; return a }())).id; _ = id; _ = try s.changeLink(third, nil, .add(.init(kind: .over, target: sheet.index))); _ = try s.changeLink(chip, nil, .add(.init(kind: .swap, target: own.index)))
       let u = kept.deletingLastPathComponent().appendingPathComponent("modes.fig"); try? fm.removeItem(at: u); try s.export(from: g.archive, to: u, changes: s.doc.changes) }
   }
+  // MARK: Flows and what is said about them
+  do {
+    let (g, p) = try fresh("flows"), s = g.scene; defer { g.stop() }; var l: [Node] = []
+    for (i, n) in ["Sign in", "Browse", "A flow with a name that is far too long for the list beside the prototype", "Plain"].enumerated() { let f = try s.create("FRAME", name: n, in: p, frame: CGRect(x: 500 * CGFloat(i), y: 0, width: 400, height: 600)); l.append(f); _ = try s.changePlay(f, .start(n)) }
+    for (i, n) in l.enumerated() { let b = try s.create("ROUNDED_RECTANGLE", name: "Next", in: n, frame: CGRect(x: 40, y: 40, width: 120, height: 60)); _ = try s.changeLink(b, nil, .add(.init(kind: .go, target: l[(i + 1) % l.count].index))); _ = try s.create("ROUNDED_RECTANGLE", name: "Mark \(i)", in: n, frame: CGRect(x: 40, y: 200, width: 40 + 60 * CGFloat(i), height: 40)) }
+    check("nothing said yet", s.flows(0).map(\.about) == ["", "", "", ""]); let was = s.doc.edits
+    let st = try s.plant(about: "Start here. Sign in with any name,\nthen look around.", l[0]); _ = try s.plant(about: "What a shop looks like once you are in, with a long text that needs more than two lines beside the prototype, so that it can be read in full.", l[1])
+    check("what is said about a flow", s.flows(0)[0].about.hasPrefix("Start here.") && s.flows(0)[0].about.contains("\n") && s.flows(0)[2].about.isEmpty, "\(s.flows(0).map(\.about))"); check("in the designer's order", s.flows(0).map(\.screen) == l.map(\.index))
+    _ = try s.changePlay(l[1], .start("Shop")); check("renaming keeps what is said", s.flows(0)[1].name == "Shop" && s.flows(0)[1].about.hasPrefix("What a shop"))
+    let (h, _) = try again(g, "flows"); defer { h.stop() }; check("after opening", h.scene.flows(0).map(\.about) == s.flows(0).map(\.about) && h.scene.flows(0).map(\.name) == s.flows(0).map(\.name)); _ = s.revert(st, g.archive); check("undone", s.flows(0)[0].about.isEmpty && s.doc.edits[l[0].index] == was[l[0].index])
+    // For playing by hand: the last screen fades to the first one, and only then opens a small one over it.
+    let small = try s.create("FRAME", name: "Small", in: p, frame: CGRect(x: 0, y: 800, width: 200, height: 160)), end = l[3].children[0], way = s.linkItems(end)[0].id; _ = try s.create("ROUNDED_RECTANGLE", name: "Lid", in: small, frame: CGRect(x: 20, y: 20, width: 160, height: 40))
+    var fade = Link.Action(kind: .go, target: l[0].index); fade.move = "DISSOLVE"; fade.time = 0.5; _ = try s.changeLink(end, way, .step(0, fade)); _ = try s.changeLink(end, way, .step(1, .init(kind: .over, target: small.index)))
+    check("one after the other", s.linkItems(end).count == 1 && s.linkItems(end)[0].link.actions.map(\.target) == [l[0].index, small.index], "\(s.linkItems(end)[0].link.actions.map(\.target))")
+    if let kept { _ = try s.plant(about: "Start here. Sign in with any name,\nthen look around.", l[0]); let u = kept.deletingLastPathComponent().appendingPathComponent("flows.fig"); try? fm.removeItem(at: u); try s.export(from: g.archive, to: u, changes: s.doc.changes) }
+  }
   // MARK: All interactions of a page
   do {
     let (g, p) = try fresh("sweep"), s = g.scene; defer { g.stop() }; func make(_ t: String, _ n: String, _ q: Node, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) throws -> Node { try s.create(t, name: n, in: q, frame: CGRect(x: x, y: y, width: w, height: h)) }

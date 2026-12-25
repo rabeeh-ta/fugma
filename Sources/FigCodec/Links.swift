@@ -20,7 +20,7 @@ public struct Link {
   public var pushed: Bool { [.click, .press, .down, .up, .drag].contains(event) }
 }
 /// A place where a prototype starts.
-public struct Start { public let name: String, screen: Int }
+public struct Start { public let name: String, screen: Int; public var about = "" }
 
 extension Scene {
   private typealias Raw = (id: Data?, f: [String: Data])
@@ -117,7 +117,7 @@ extension Scene {
   /// Where the prototypes of a page start, in the designer's order.
   public func flows(_ page: Int) -> [Start] {
     var out: [(String, Start)] = []
-    func look(_ i: Int, _ deep: Int) { for k in inside(i) { if let d = try? own(k)["prototypeStartingPoint"], let f = try? fields("PrototypeStartingPoint", d), let p = f["position"], let o = try? read(p, { try $0.string() }), !o.isEmpty { out.append((o, Start(name: (try? f["name"].map { try read($0) { try $0.string() } }) ?? title(k), screen: k))) }; if kind(k) == "SECTION", deep < 4 { look(k, deep + 1) } } }
+    func look(_ i: Int, _ deep: Int) { for k in inside(i) { if let d = try? own(k)["prototypeStartingPoint"], let f = try? fields("PrototypeStartingPoint", d), let p = f["position"], let o = try? read(p, { try $0.string() }), !o.isEmpty { out.append((o, Start(name: (try? f["name"].map { try read($0) { try $0.string() } }) ?? title(k), screen: k, about: (try? f["description"].map { try read($0) { try $0.string() } }) ?? ""))) }; if kind(k) == "SECTION", deep < 4 { look(k, deep + 1) } } }
     look(pages[page], 0); return out.sorted { $0.0.utf8.lexicographicallyPrecedes($1.0.utf8) }.map(\.1)
   }
   /// The screen that a layer is on, for links that lead to something inside one.

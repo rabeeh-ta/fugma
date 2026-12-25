@@ -20,30 +20,38 @@ final class Player: NSView {
   private(set) lazy var motion = PlayMotion(engine)
 
   let engine: Engine, ground: Int; private(set) var now: Screen!
-  private let bar = NSView(), area = TopView(), touch = PlayTouch(), title: Button, back: Button, hints = CALayer(), leading = CAShapeLayer(), looks = CAShapeLayer(), dead = CAShapeLayer(), name = NSTextField(labelWithString: "")
+  private let bar = NSView(), area = TopView(), back: Button, again: Button, lister: Button, side: PlaySide, hints = CALayer(), leading = CAShapeLayer(), looks = CAShapeLayer(), dead = CAShapeLayer(), name = NSTextField(labelWithString: "")
   private var ready: [Screen] = [], clock = 0, past: [Int] = [], first: Int, waits: [Timer] = [], moving = 0
   private var inside: [(mark: Mark, links: [Link])] = [], hovering: [Held] = [], pressing: [Held] = [], pressed: [Mark] = [], last: CGPoint?, linked = false
   private var downAt = CGPoint.zero, dragged = false, asked: Double?, greeted = false, shown = false, rests = 0
+  let touch = PlayTouch()
+  /// What the options say, see `options`.
+  var uiHidden = false, keysOff = false, hintsOff = false, sideShown = false
+  /// Where the prototype begins: under the bar or at the top, beside the list of flows or at the left edge.
+  private var edges: (under: NSLayoutConstraint, top: NSLayoutConstraint, beside: NSLayoutConstraint, left: NSLayoutConstraint)!
   private(set) var actual = false; var onClose: () -> Void = {}, starts: [Start]
   /// What happened, for tests.
   private(set) var story = "", stateTimes: [Double] = [], switchTimes: [Double] = []
 
   init(_ g: Engine, page p: Int, screen i: Int, starts s: [Start]) throws {
-    engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, menu: () -> Void = {}
-    back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; title = Button("Start", icon: "flag", .ghost, help: "Where to start") { menu() }
-    super.init(frame: .zero); go = { [weak self] in self?.goBack() }; menu = { [weak self] in self?.chooseStart() }
+    engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, restart: () -> Void = {}, list: () -> Void = {}, pick: (Int) -> Void = { _ in }
+    back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; again = Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { restart() }; lister = Button("", icon: "sidebar.squares.leading", .ghost, help: "Show sidebar") { list() }; side = PlaySide(s) { pick($0) }
+    super.init(frame: .zero); go = { [weak self] in self?.goBack() }; restart = { [weak self] in self?.restart() }; list = { [weak self] in self?.toggleSide() }; pick = { [weak self] in self?.restart(at: $0) }
     fill(UI.c(20, 20, 22)); bar.fill(UI.panel); area.fill(UI.c(20, 20, 22)); area.layer?.masksToBounds = true
-    for v in [area, bar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    for v in [area, side, bar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     var more: Button!; more = Button("", icon: "slider.horizontal.3", .ghost, help: "Options") { [weak self] in guard let self else { return }
-      MenuList.show([MenuEntry("Show hotspot hints", icon: "hand.point.up.left", shortcut: "L") { [weak self] in self?.flash(2) }, .separator, MenuEntry("Fit to window", shortcut: actual ? "F" : "", checked: !actual) { [weak self] in if self?.actual == true { self?.toggleSize() } }, MenuEntry("Actual size (100%)", shortcut: actual ? "" : "F", checked: actual) { [weak self] in if self?.actual == false { self?.toggleSize() } }], from: more.bounds, in: more) }
-    let left = NSStackView(views: [back, Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { [weak self] in self?.restart() }, title]), right = NSStackView(views: [more, Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }])
+      options(from: more) }
+    let left = NSStackView(views: [lister, back, again]), right = NSStackView(views: [more, Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.close() }])
     name.font = UI.font(11, .medium); name.textColor = UI.ink; name.lineBreakMode = .byTruncatingMiddle; name.alignment = .center; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     for v in [left, name, right] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v); v.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true }; left.spacing = 4; right.spacing = 4
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), bar.heightAnchor.constraint(equalToConstant: 48),
-      area.topAnchor.constraint(equalTo: bar.bottomAnchor), area.leadingAnchor.constraint(equalTo: leadingAnchor), area.trailingAnchor.constraint(equalTo: trailingAnchor), area.bottomAnchor.constraint(equalTo: bottomAnchor),
+      side.topAnchor.constraint(equalTo: bar.bottomAnchor), side.leadingAnchor.constraint(equalTo: leadingAnchor), side.bottomAnchor.constraint(equalTo: bottomAnchor), area.trailingAnchor.constraint(equalTo: trailingAnchor), area.bottomAnchor.constraint(equalTo: bottomAnchor),
       left.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12), right.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), name.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
       name.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 12), name.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -12)])
-    title.isHidden = starts.count < 2; touch.player = self; touch.autoresizingMask = [.width, .height]; touch.wantsLayer = true; area.addSubview(touch)
+    edges = (area.topAnchor.constraint(equalTo: bar.bottomAnchor), area.topAnchor.constraint(equalTo: topAnchor), area.leadingAnchor.constraint(equalTo: side.trailingAnchor), area.leadingAnchor.constraint(equalTo: leadingAnchor))
+    // With one flow there is nothing to choose, so the list waits behind its button.
+    lister.isHidden = starts.isEmpty; lister.toggles = true; sideShown = starts.count > 1; side.now = i; frame()
+    touch.player = self; touch.autoresizingMask = [.width, .height]; touch.wantsLayer = true; area.addSubview(touch)
     for l in [looks, dead, leading] { l.fillColor = nil; l.strokeColor = UI.accent.cgColor; l.lineWidth = 1; hints.addSublayer(l) }
     leading.fillColor = UI.accent.withAlphaComponent(0.22).cgColor; dead.strokeColor = UI.danger.cgColor; dead.lineDashPattern = [4, 3]; hints.opacity = 0; touch.layer?.addSublayer(hints)
     now = try make(i)
@@ -52,6 +60,12 @@ final class Player: NSView {
   /// Called once it is in the window and has its size.
   func begin() { touch.frame = area.bounds; for s in ready { s.canvas.frame = area.bounds }; let s = now!; settle(s); s.canvas.isHidden = false; arrived(s); window?.makeFirstResponder(touch) }
   override func setFrameSize(_ n: NSSize) { super.setFrameSize(n); layoutSubtreeIfNeeded(); guard now != nil, area.bounds.width > 10 else { return }; refit() }
+  private func frame() {
+    let s = sideShown && !uiHidden && !starts.isEmpty; bar.isHidden = uiHidden; side.isHidden = !s; lister.chosen = s; lister.toolTip = s ? "Hide sidebar" : "Show sidebar"
+    NSLayoutConstraint.deactivate([edges.under, edges.top, edges.beside, edges.left]); NSLayoutConstraint.activate([uiHidden ? edges.top : edges.under, s ? edges.beside : edges.left]) }
+  /// The bar or the list came or went.
+  func arrange() { motion.settle(); frame(); layoutSubtreeIfNeeded(); if window?.firstResponder.map({ ($0 as? NSView)?.isHiddenOrHasHiddenAncestor == true }) ?? false { window?.makeFirstResponder(touch) }; refit() }
+  func toggleKeys() { keysOff.toggle(); back.toolTip = keysOff ? "Back" : "Back (←)"; again.toolTip = keysOff ? "Restart" : "Restart (R)" }
   /// Another size of the window or the screen: what was at the top stays there.
   private func refit() { for s in ready { let y = s.canvas.origin.y; settle(s); scroll(s, to: y) }; unlight() }
 
@@ -111,7 +125,7 @@ final class Player: NSView {
     if let t = asked { asked = nil; flash(t) } else if !greeted, !s.spots.contains(where: { $0.links.contains(where: \.leads) }) { say(s.spots.contains { $0.lost != nil } ? "The links on this screen lead to screens that aren't in this file" : "Nothing on this screen leads to another one"); s.told = true }
     greeted = true }
   /// A few words at the bottom of the prototype.
-  private func say(_ t: String) { story += "said \(t)\n"; Toast.show(t, .info, in: self) }
+  func say(_ t: String) { story += "said \(t)\n"; Toast.show(t, .info, in: self) }
   private func say(_ l: Link.Lost) { say(l == .gone ? "The screen this led to isn't in this file" : "This link has no screen to go to") }
   /// Draws the screens that most links lead to, once this one is done.
   private func foresee(_ s: Screen) {
@@ -146,8 +160,7 @@ final class Player: NSView {
     CATransaction.commit() }
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false, asLeft: true) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
-  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i }; past = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
-  private func chooseStart() { MenuList.show([.header("Start from")] + starts.map { s in MenuEntry(s.name, checked: s.screen == first) { [weak self] in self?.restart(at: s.screen) } }, from: title.bounds, in: title) }
+  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
   func toggleSize() { actual.toggle(); refit() }
   func close() { (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
@@ -251,7 +264,7 @@ final class Player: NSView {
       if did { let leads = mine.contains(where: \.leads); dead = leads ? nil : lost[...i].lazy.compactMap { $0 }.first
         // Said once while playing: a menu item that lights up and stays where it is looks broken, a tick box doesn't.
         if !leads, dead == nil, !shown { shown = true; say("This only changes its look, it leads to no screen") }; break } }
-    if let dead { say(dead) } else if !did, held.isEmpty, !dragged { flash(0.5) }
+    if let dead { say(dead) } else if !did, held.isEmpty, !dragged, !hintsOff { flash(0.5) }
     move(p) }
   func wheel(_ p: CGPoint, _ d: CGPoint) {
     motion.settle(); motion.moved(); unlight(); last = p; let s = now!, z = s.canvas.zoom, by = CGPoint(x: -d.x / z, y: -d.y / z)
@@ -281,6 +294,8 @@ final class Player: NSView {
   // MARK: Keys
   func key(_ e: NSEvent) -> Bool {
     if struck(e) { return true }
+    // Without shortcuts only Esc is left, and the keys of the prototype itself.
+    if keysOff, e.keyCode != 53 { return true }
     switch e.keyCode {
     case 53: if !closeOver() { close() }
     case 123: goBack()
@@ -291,8 +306,8 @@ final class Player: NSView {
     return true }
   /// Every key pressed in the window while a prototype plays comes here first: nothing may reach the design behind it.
   func takes(_ e: NSEvent) -> Bool {
-    let r = window?.firstResponder; if r !== touch, let c = r as? Control, c.isDescendant(of: bar), [36, 48, 49, 76].contains(e.keyCode), !e.modifierFlags.contains(.command) { return false }     // a button in the bar
-    if e.modifierFlags.contains(.command) { guard PlayTouch.swallows(e) else { return false }; _ = struck(e); return true }
+    let r = window?.firstResponder; if r !== touch, let c = r as? Control, c.isDescendant(of: bar) || c.isDescendant(of: side), [36, 48, 49, 76].contains(e.keyCode) || c is SideFlow && [125, 126].contains(e.keyCode), !e.modifierFlags.contains(.command) { return false }     // a button in the bar, or a flow
+    if e.modifierFlags.contains(.command) { guard PlayTouch.swallows(e) else { return false }; if !struck(e), e.charactersIgnoringModifiers == "\\", uiHidden || !keysOff { toggleUI() }; return true }
     if r !== touch { window?.makeFirstResponder(touch) }; if e.keyCode == 48 { return false }
     _ = key(e); return true }
   var isReady: Bool { now.canvas.idle }
@@ -333,7 +348,7 @@ final class PlayTouch: NSView {
 extension Browser {
   /// Plays from the selected screen, or from where the designer lets the prototype start.
   /// Menu items that leave the design alone.
-  static let whilePlaying: Set<Selector> = [#selector(openSettings), #selector(closeTab), #selector(nextTab), #selector(previousTab), #selector(reopenTab), #selector(Editor.browse), #selector(Editor.newDesign), #selector(Editor.light), #selector(Editor.dark), #selector(Editor.system)]
+  static let whilePlaying: Set<Selector> = [#selector(togglePanels), #selector(openSettings), #selector(closeTab), #selector(nextTab), #selector(previousTab), #selector(reopenTab), #selector(Editor.browse), #selector(Editor.newDesign), #selector(Editor.light), #selector(Editor.dark), #selector(Editor.system)]
   @objc func play() { start(playing: nil) }
   func start(playing from: Int?) {
     guard player == nil, showing == nil, editor.ready, let g = editor.engine, let r = editor.root, let page = editor.canvas.page, session?.problem == nil else { if player == nil { NSSound.beep() }; return }
