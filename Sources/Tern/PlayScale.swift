@@ -24,6 +24,6 @@ extension Player {
   /// The whole screen of the Mac, and back.
   func fullScreen() { if Driver.hidden { tell("full screen") } else { window?.toggleFullScreen(nil) } }
   func scales(_ key: (String) -> String) -> [MenuEntry] {
-    func entry(_ s: PlayScale) -> MenuEntry { MenuEntry(s.name, shortcut: s == scale ? "" : s == next ? key("Z") : "", checked: s == scale) { [weak self] in self?.pick(s) } }; let l = ways, next = l[(l.firstIndex(of: scale)! + 1) % l.count]
-    return [.header("Recommended")] + good.map(entry) + [.header("Other scaling options")] + l.filter { !good.contains($0) }.map(entry) + [.separator] }
+    func entry(_ s: PlayScale) -> MenuEntry { MenuEntry(s.name, shortcut: s == scale ? "" : s == next ? key("Z") : "", checked: s == scale) { [weak self] in self?.pick(s) } }; let l = ways, rest = l.filter { !good.contains($0) }, next = l[(l.firstIndex(of: scale)! + 1) % l.count]
+    return [.header("Recommended")] + good.map(entry) + (rest.isEmpty ? [] : [.header("Other scaling options")] + rest.map(entry)) + [.separator] }
 }
