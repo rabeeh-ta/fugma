@@ -43,7 +43,7 @@ final class PaintLab {
   func again(_ f: (Engine, Node) throws -> Void) throws { try s.export(from: g.archive, to: out); let e = try Engine(out), p = try e.scene.page(0); e.scene.shown = p; try f(e, p); e.stop() }
 }
 
-/// figtool folder effectmore : noise and texture with a width and a height, blend modes of shadows and noise, variables for the numbers of effects, choices that are only tried.
+/// figtool folder effectmore : noise and texture with a width and a height, blend modes of shadows and noise, variables for the numbers of effects, choices that are only tried, pictures that stay while their layer is resized.
 func effectMore(_ dir: URL) throws -> Bool {
   let x = try PaintLab(dir, "effects"), s = x.s; let ink: [CGFloat] = [0, 0, 0, 1]
   func set(_ v: EffectSetting) -> Edit { .effect(.set(0, v)) }
@@ -80,6 +80,7 @@ func effectMore(_ dir: URL) throws -> Bool {
   try effectBlends(x)
   try effectNumbers(x)
   try triedChoices(x)
+  try resizedPictures(x)
   return x.done("more of effects")
 }
 
@@ -209,4 +210,31 @@ private func triedChoices(_ x: PaintLab) throws {
   try tried("round corners", a) { try s.change([(a, [.look(.side(2)), .shape(.join(2))])]) }; for k in LineCap.allCases where k != .none { try tried("end \(k.title)", v, same: k == .square) { try s.change([(v, [.line(.caps(start: nil, end: k.rawValue))])]) } }
   for k in [0, 7, 2, 3, 6, 8] { try tried("effect \(k)", a) { try s.change([(a, [.effect(.kind(0, k))])]) } }
   for q in Rough.shapes.dropFirst() { try tried("width \(q.name)", v) { try s.change([(v, [.shape(.rough(.widths(q.stops)))])]) } }; for k in Scene.ownBrushes.indices { try tried("brush \(k)", v, makes: true) { try s.paint([v], brush: nil, own: k) } }
+}
+
+/// Resizing a layer around its picture: what was seen of the picture stays where it was, to the pixel.
+private func resizedPictures(_ x: PaintLab) throws {
+  let s = x.s, w = 160, h = 80; var d = [UInt8](repeating: 255, count: w * h * 4); for y in 0..<h { for q in 0..<w { let i = (y * w + q) * 4; d[i] = UInt8(q * 255 / w); d[i + 1] = UInt8(y * 255 / h); d[i + 2] = (q / 8 + y / 8) % 2 == 0 ? 40 : 200 } }
+  let im = d.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()! }
+  let png = NSMutableData(), to = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(to, im, nil); CGImageDestinationFinalize(to); let photo = try Photo(png as Data, name: "Colors")
+  func put(_ at: CGPoint, _ size: CGSize, _ more: Edit..., in home: Node? = nil) throws -> Node { let n = try s.place([photo], at: at, in: home ?? x.page, x.g.archive).1[0]; _ = try s.change([(n, [.look(.locked(false)), .resize(size)] + more)]); return n }
+  func look(_ n: Node) -> String { "\(n.p.size!) \(n.p.transform!) \(n.p.fills!.map { "\($0.scaleMode) \($0.transform)" })" }
+  /// The part of the page both boxes share, a little inside, before and after.
+  func still(_ w: String, _ n: Node, _ q: CGRect, inset: CGFloat = 3, within: Int = 6) throws { let f = n.pageFrame, both = f.intersection(q).insetBy(dx: inset, dy: inset).integral, old = x.shot(both, 2); try x.whole(w, n, look) { try s.resizeCropping(n, to: q) }
+    let g = n.pageFrame; x.check(w + ": the box as dragged", abs(g.minX - q.minX) + abs(g.minY - q.minY) + abs(g.width - q.width) + abs(g.height - q.height) < 0.05, "\(g) \(q)"); x.check(w + ": a crop now", n.p.fills![0].scaleMode == 0); x.check(w + ": the picture stays", PaintLab.apart(old, x.shot(both, 2)) <= within, "\(PaintLab.apart(old, x.shot(both, 2)))") }
+  var y: CGFloat = 4000
+  for (name, more) in [("filled", []), ("fitted", [Edit.look(.picture(.fills, 0, .mode(1)))]), ("cropped", [Edit.look(.picture(.fills, 0, .crop(CGAffineTransform(a: 0.5, b: 0, c: 0, d: 0.6, tx: 0.2, ty: 0.1))))])] {
+    for (part, q) in [("smaller", CGRect(x: 30, y: 25, width: 60, height: 50)), ("one corner", CGRect(x: 0, y: 0, width: 80, height: 70)), ("one side", CGRect(x: 40, y: 0, width: 80, height: 100)), ("larger", CGRect(x: -20, y: -10, width: 170, height: 140))] {
+      let n = try put(CGPoint(x: 100, y: y), CGSize(width: 120, height: 100)); if let e = more.first { try x.set(n, e) }; let f = n.pageFrame; try still("\(name), \(part)", n, q.offsetBy(dx: f.minX, dy: f.minY)); y += 200 } }
+  // Twice in a row, turned, and mirrored.
+  let t = try put(CGPoint(x: 500, y: 4100), CGSize(width: 120, height: 100)), tf = t.pageFrame; try still("first", t, tf.insetBy(dx: 10, dy: 20)); try still("and again", t, tf.insetBy(dx: 25, dy: 25).offsetBy(dx: 5, dy: 0)); try still("and back", t, tf)
+  let u = try put(CGPoint(x: 500, y: 4400), CGSize(width: 120, height: 100)); _ = try s.change(s.turned([u], by: .pi / 2, about: CGPoint(x: 500, y: 4400))); let uf = u.pageFrame
+  let before = x.shot(uf.insetBy(dx: 8, dy: 8).integral, 2), st = try s.resizeCropping(u, to: uf.offsetBy(dx: 6, dy: 4)); x.check("turned and only moved: the picture stays", PaintLab.apart(before, x.shot(uf.insetBy(dx: 8, dy: 8).integral, 2)) <= 6, "\(PaintLab.apart(before, x.shot(uf.insetBy(dx: 8, dy: 8).integral, 2)))"); _ = s.revert(st, x.g.archive)
+  // In auto layout the layer keeps its place, and shows the part that was dragged open.
+  let row = try x.box(CGRect(x: 700, y: 4000, width: 400, height: 200), [1, 1, 1], type: "FRAME"); _ = try s.change([(row, [.flow(.start)])]); let k = try put(CGPoint(x: 800, y: 4100), CGSize(width: 120, height: 100), in: row), kf = k.pageFrame, part = x.shot(CGRect(x: kf.minX + 40, y: kf.minY + 5, width: 70, height: 90).integral, 2)
+  _ = try s.resizeCropping(k, to: CGRect(x: kf.minX + 30, y: kf.minY, width: 90, height: 100)); let kn = k.pageFrame; x.check("in auto layout: the size", abs(kn.width - 90) < 0.05, "\(kn)"); x.check("in auto layout: the part", PaintLab.apart(part, x.shot(CGRect(x: kn.minX + 10, y: kn.minY + 5, width: 70, height: 90).integral, 2)) <= 6, "\(PaintLab.apart(part, x.shot(CGRect(x: kn.minX + 10, y: kn.minY + 5, width: 70, height: 90).integral, 2)))")
+  // What isn't cropped
+  let tile = try put(CGPoint(x: 1300, y: 4100), CGSize(width: 120, height: 100), .look(.picture(.fills, 0, .mode(3)))); x.check("tiles are not cropped", !s.canCrop(tile)); let plain = try x.box(CGRect(x: 1500, y: 4000, width: 50, height: 50), [1, 0, 0]); x.check("nor a color", !s.canCrop(plain)); x.refused("cropping a color") { _ = try s.resizeCropping(plain, to: plain.pageFrame.insetBy(dx: 5, dy: 5)) }
+  let hidden = try put(CGPoint(x: 1300, y: 4400), CGSize(width: 120, height: 100)); try x.set(hidden, .paint(.fills, .visible(0, false))); x.check("nor a hidden picture", !s.canCrop(hidden))
+  let mine = look(t), rect = t.pageFrame.insetBy(dx: 8, dy: 8).integral, seen = x.shot(rect, 2); try x.again { e, p in let n = p.children.first { $0.pageFrame == t.pageFrame }; x.check("a crop is kept", n.map(look) == mine, n.map(look) ?? "gone"); x.check("and looks the same", PaintLab.apart(seen, x.shot(rect, 2, e, p)) <= 1) }
 }

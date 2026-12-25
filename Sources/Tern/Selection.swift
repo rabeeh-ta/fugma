@@ -134,8 +134,8 @@ extension Editor {
     func plan(_ n: Node) -> (node: Node, edits: [Edit]) { let f = n.pageFrame, q = to(f), s = n.p.size ?? .zero, t = n.toPage
       if !Scene.straight(t) { let r = Scene.stretched(t, s, from: f, to: q); return (n, (g.scene.seated(n) ? [] : [self.moved(n, r.at.tx - t.tx, r.at.ty - t.ty)]) + [.resize(r.size)]) }
       return (n, (g.scene.seated(n) ? [] : [self.moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }
-    guard still, l.contains(where: g.scene.canStay) else { return try g.scene.change(l.map(plan)) }
-    return try g.scene.recorded { for n in l { if g.scene.canStay(n) { _ = try g.scene.resizeAlone(n, to: to(n.pageFrame)) } else { _ = try g.scene.change([plan(n)]) } } } }
+    guard still, l.contains(where: { g.scene.canStay($0) || g.scene.canCrop($0) }) else { return try g.scene.change(l.map(plan)) }
+    return try g.scene.recorded { for n in l { if g.scene.canStay(n) { _ = try g.scene.resizeAlone(n, to: to(n.pageFrame)) } else if g.scene.canCrop(n) { _ = try g.scene.resizeCropping(n, to: to(n.pageFrame)) } else { _ = try g.scene.change([plan(n)]) } } } }
   /// Lines layers up with the box around all of them, or a single one with its parent.
   func alignPicked(_ h: Int, _ v: Int, own: Bool = false) {
     if own, picked.count > 1 { alignHome(h, v); return }

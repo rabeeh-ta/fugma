@@ -11,7 +11,7 @@ final class Arranger {
   /// Selected on release if the pointer has not moved.
   private var onClick: [Node]?
   var turnedBy: CGFloat = 0, pointing = 0
-  /// ⌘ was held when a resize ended: what is in the frame stays where it is.
+  /// ⌘ is held in a resize: what is in the frame stays where it is, and a picture is cropped.
   private(set) var staying = false
   var from: CGPoint { start }
   private(set) lazy var pivot = Pivot(canvas)
@@ -137,7 +137,7 @@ final class Arranger {
       if let q = even(r, f, grip, shift) { r = q; show([]) }
       else if !free, snapper != nil || own != nil { let (q, g) = (snapper ?? Snapper()).resize(r, from: f, grip, reach: reach, whole: landsWhole, own: keys.contains(.option) ? nil : own, still: keys.contains(.command)); r = q; show(g) } else { show([]) }
       if keys.contains(.option) { r = held(fromMiddle(r, f), f, CGPoint(x: 0.5, y: 0.5)); show([]) } else { r = held(r, f, grip) }
-      canvas.ghost = r; if scaling { let w = Self.scale(f, r); lift.grow(w?.k ?? 1, w?.about ?? .zero, into: cutting(moved.first?.parent)) } else if r != tried { tried = r; staying = keys.contains(.command); onTry(base, r) }
+      canvas.ghost = r; if scaling { let w = Self.scale(f, r); lift.grow(w?.k ?? 1, w?.about ?? .zero, into: cutting(moved.first?.parent)) } else if r != tried || staying != keys.contains(.command) { tried = r; staying = keys.contains(.command); onTry(base, r) }
     }
     canvas.drawSelection()
   }
