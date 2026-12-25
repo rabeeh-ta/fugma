@@ -56,3 +56,7 @@ extension Scene {
     return ended ? nil : out.map { (node: $0.0, specs: $0.1) }
   }
 }
+extension Scene {
+  /// One export setting of a layer that is only being made.
+  func newRecord(_ e: ExportSpec) throws -> Data { try written(e, over: nil) }
+}

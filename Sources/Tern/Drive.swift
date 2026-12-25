@@ -98,6 +98,7 @@ final class Driver {
     case "linksee", "linkset", "linkcard", "leaving", "answer": linkLine(w)
     case "pintab", "unpintab", "tablist", "tabcross", "tabcard", "tabsee": pause = tabLine(w)
     case _ where drawings(w, line): break
+    case _ where sketchLine(w, line): break
     default: if let p = updating(w) ?? windowed(w) ?? checking(w) ?? windowLine(w, line) { pause = p; break }; if rightPanel(w, line) || points(w) || handles(w) || pageLine(w) || plusLine(w) || spellLine(w) || emojiLine(w) || pivotLine(w) || making(w, line) || arrange(w, line) || paintwork(w, line) || handover(w, line) || finish(w) || commands(w, line) || sizing(w, line) { break }; if let t = agentLine(w, line) { log += t } else if let p = linking(w) ?? browse(w, line) ?? styling(w, line) ?? smooth(w) ?? settings(w) ?? comparing(w, line) ?? speed(w, line) ?? extraThings(w, line) { pause = p } else if let p = gaps(w, line) ?? variablesLine(w, line) { pause = p } else if let p = helping(w, line) { pause = p } else { log += "?? \(line)\n" } }
     DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.settle(line, 0) }
   }

@@ -107,6 +107,8 @@ if a.count > 2, a[2] == "followsurvey" { try followSurvey(URL(fileURLWithPath: a
 if a.count > 2, a[2] == "scaledtest" { exit(try scaledTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidelines" { exit(try insideLines(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "sketchtest" { exit(try sketchTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 3, a[2] == "sketchshots" { try sketchShots(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), a.count > 4 ? CGFloat(Double(a[4]) ?? 1) : 1); exit(0) }     // see sketchtest.swift
 if a.count > 2, a[2] == "svgtest" { exit(try svgTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "svgshots" { try svgShots(URL(fileURLWithPath: a[1])); exit(0) }     // see svgtest.swift
 if a.count > 2, a[2] == "filltest" { exit(try fillTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

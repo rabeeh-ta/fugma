@@ -178,6 +178,13 @@ final class Waiting: NSView {
     while let e = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: Self.mode, dequeue: true) { if e.type == .keyDown, e.keyCode == 53 { return false } }
     return true }
   private static let mode = RunLoop.Mode("tern.replacing")
+
+  /// For work that goes on beside everything else: a button that stops it, as Esc does.
+  var stop: (() -> Void)? { didSet { guard stop != nil, subviews.count == 2 else { return }
+    let b = Button("Stop", .ghost, size: .compact, help: "Stop (Esc)") { [weak self] in self?.stop?() }, w = b.intrinsicContentSize; b.frame = NSRect(x: bounds.width - 10 - w.width, y: 46, width: w.width, height: w.height); addSubview(b)
+    setAccessibilityElement(true); setAccessibilityRole(.group) } }
+  /// Says what is going on and how much of it is done, from 0 to 1.
+  func tell(_ s: String, _ done: Double) { if text.stringValue != s { text.stringValue = s; setAccessibilityLabel(s) }; if abs(done - part) > 0.002 { part = done; needsDisplay = true; setAccessibilityValue("\(Int(done * 100)) percent") } }
 }
 
 extension Editor {

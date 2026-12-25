@@ -135,6 +135,7 @@ final class Browser: NSObject {
     Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s) }
 
   func open(_ u: URL) {
+    if SketchImport.takes(u) { open(sketch: u); return }
     if let h = editor.host { h.browser.open(u); return }; let u = u.standardizedFileURL
     // A file is only open once. Two of them would write over each other.
     if let h = Desk.holder(u) { let b = h.editor.browser; if h.editor !== Desk.front { Desk.bring(h.editor) }; if h.session !== b.session { b.activate(h.session) } else if h.session.problem != nil { b.retry() }; return }

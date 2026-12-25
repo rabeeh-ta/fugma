@@ -3,9 +3,9 @@ import FigCodec
 
 extension NSDraggingInfo {
   /// The designs among dragged files.
-  var designs: [URL] { ((draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).filter { $0.pathExtension.lowercased() == "fig" } }
+  var designs: [URL] { ((draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).filter(Drafts.isDesign) }
   /// Those and pictures, which open as new designs.
-  var openable: [URL] { ((draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).filter { $0.pathExtension.lowercased() == "fig" || Drafts.isPicture($0) } }
+  var openable: [URL] { ((draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).filter { Drafts.isDesign($0) || Drafts.isPicture($0) } }
 }
 
 /// Tabs for open files. Arrows switch, Delete closes, middle click closes, a drag puts them in another order. Tabs shrink first, then scroll.

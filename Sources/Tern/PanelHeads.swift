@@ -53,7 +53,9 @@ final class FileHead: NSView {
     var colors = MenuEntry("File color profile", icon: "circle.lefthalf.filled", enabled: e.engine != nil); colors.more = e.profileEntries()
     return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up") { e.export() }, MenuEntry("Export…") { e.helpers.exportPage() }, .separator,
       MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet") { e.modes.variables() }, colors, .separator,
-      MenuEntry("New design file", shortcut: "⌘N") { e.newDesign() }, MenuEntry("Open…", shortcut: "⌘O") { e.browse() }, MenuEntry("Close Tab", shortcut: "⌘W") { b.closeTab() }] }
+      MenuEntry("New design file", shortcut: "⌘N") { e.newDesign() },
+      MenuEntry("New from Sketch file…") { e.newFromSketch() },
+      MenuEntry("Open…", shortcut: "⌘O") { e.browse() }, MenuEntry("Close Tab", shortcut: "⌘W") { b.closeTab() }] }
 }
 
 extension Editor {

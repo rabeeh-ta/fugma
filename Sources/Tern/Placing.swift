@@ -52,7 +52,7 @@ extension Canvas {
   func shape(under p: CGPoint, _ count: Int) -> Node? { guard count == 1, let n = hit(p, deep: true), Self.shapes.contains(n.p.type ?? "") else { return nil }; return n }
   private func aim(_ s: NSDraggingInfo) -> NSDragOperation {
     guard let e = editor, e.ready, only == nil, e.browser.player == nil else { return [] }; let b = s.draggingPasteboard, files = (b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-    if files.contains(where: { $0.pathExtension.lowercased() == "fig" }) { hover(nil); return .copy }
+    if files.contains(where: Drafts.isDesign) { hover(nil); return .copy }
     guard files.isEmpty ? Outside.hasLayers(b) : files.contains(where: { Outside.isPicture($0) || Outside.isDrawing($0) }) else { return [] }
     let p = page(s), n = NSEvent.modifierFlags.contains(.option) || files.first.map(Outside.isDrawing) ?? !Outside.has(b) ? nil : shape(under: p, max(files.count, 1)); hover(n ?? container(p).flatMap { $0 === self.page ? nil : $0 }); return .copy }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { aim(s) }

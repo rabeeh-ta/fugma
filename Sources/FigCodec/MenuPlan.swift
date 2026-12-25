@@ -37,7 +37,7 @@ public enum MenuPlan {
 
   /// The menus of the app. What only this app has comes last in the menu it fits.
   public static let bar: [(title: String, slots: [MenuSlot])] = [
-    ("File", ["New design file", "Open…", "", "Place image…", "", "Save", "Export selected…", "Export…", "Export .fig…", "", "Close Tab", "Reopen Closed Tab", "", "Compare with…",
+    ("File", ["New design file", "New from Sketch file…", "Open…", "", "Place image…", "", "Save", "Export selected…", "Export…", "Export .fig…", "", "Close Tab", "Reopen Closed Tab", "", "Compare with…",
       .more("Page", ["Add new page", "Add page divider", "", "Rename page", "Duplicate page", "Delete page"])]),
     ("Edit", ["Undo", "Redo", "", "Cut", "Copy", "Paste", .more("Copy as", ["Copy text", .more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection"]), "Paste here", "Paste over selection", "Paste to replace", "Duplicate", "Delete", "",
       "Find…", "Find and Replace…", "Replace Colors and Fonts…", "", "Copy properties", "Paste properties", "", "Pick color", "", "Select all", "Select none", "Select inverse", "Select all with", "Select matching layers", "Select layer…", "",

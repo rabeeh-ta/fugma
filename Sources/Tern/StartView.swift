@@ -45,7 +45,7 @@ final class StartView: NSView {
     if let v = host { Toast.show(told, .info, in: v, action: ("Undo", { Recent.put(was); again() })) } }
   private var over = false { didSet { needsDisplay = true; frameLine.isHidden = !over } }
   private let mark = MarkButton(), brand = label(appName, 13, UI.ink, .semibold), find = Field(icon: "magnifyingglass", numeric: false, help: "Search your files"), heading = label("Recents", 24, UI.ink, .semibold), roll = PanelScroll(), page = Sheet(), frameLine = NSView()
-  private var rows: [SideRow] = [], new: Button!, old: Button!, parts: [(title: NSTextField?, cards: [FileCard])] = [], empty: NSStackView?, none = label("No files with that name.", 11, UI.dim), hint = label("You can also drop a .fig file anywhere in this window.", 11, UI.dim)
+  private var rows: [SideRow] = [], new: Button!, old: Button!, parts: [(title: NSTextField?, cards: [FileCard])] = [], empty: NSStackView?, none = label("No files with that name.", 11, UI.dim), hint = label("You can also drop a .fig or .sketch file anywhere in this window.", 11, UI.dim)
   private let drafts = Drafts.waiting, files = Recent.all
   private final class Sheet: NSView { override var isFlipped: Bool { true } }
   override var isFlipped: Bool { true }
@@ -69,7 +69,7 @@ final class StartView: NSView {
     func some(_ l: [URL], _ title: String?, draft: Bool) { let c = l.filter { word.isEmpty || $0.deletingPathExtension().lastPathComponent.lowercased().contains(word) }.map { u -> FileCard in if let c = cards[u] { return c }; let c = card(u, draft: draft, !draft && left[u.path] != nil); cards[u] = c; return c }; if !c.isEmpty { parts.append((title.map { label($0, 13, UI.ink, .semibold) }, c)) } }
     if d { some(drafts, nil, draft: true) } else { some(drafts, "Not saved yet", draft: true); some(files, drafts.isEmpty ? nil : "Recently opened", draft: false) }
     for p in parts { if let t = p.title { page.addSubview(t) }; p.cards.forEach(page.addSubview) }
-    if drafts.isEmpty && files.isEmpty || d && drafts.isEmpty { let t = label(d ? "No drafts" : "Drop a .fig file here, or start a new design", 15, UI.ink, .semibold), e = label(d ? "New designs you haven't saved yet show up here." : "Your original is never changed. Edits are exported as a new file.", 11), s = NSStackView(views: [t, e]); s.orientation = .vertical; s.spacing = 8; empty = s; addSubview(s) }
+    if drafts.isEmpty && files.isEmpty || d && drafts.isEmpty { let t = label(d ? "No drafts" : "Drop a .fig or .sketch file here, or start a new design", 15, UI.ink, .semibold), e = label(d ? "New designs you haven't saved yet show up here." : "Your original is never changed. Edits are exported as a new file.", 11), s = NSStackView(views: [t, e]); s.orientation = .vertical; s.spacing = 8; empty = s; addSubview(s) }
     else if parts.isEmpty { page.addSubview(none) } else if word.isEmpty { page.addSubview(hint) }
     lay() }
   override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); lay() }

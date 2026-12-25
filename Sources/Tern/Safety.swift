@@ -77,6 +77,7 @@ final class Safety {
       CFRunLoopWakeUp(CFRunLoopGetMain()) }
   }
   private func ask(_ f: SavedWork.Found, _ s: Session, _ g: Engine) {
+    if f.fits, f.layers == 0, f.info.path == s.url.path { restore(f, s, g); return }
     let when = RelativeDateTimeFormatter().localizedString(for: min(f.date, Date()), relativeTo: Date()), many = f.layers == 1 ? "1 layer" : "\(f.layers) layers", a = NSAlert()
     if f.fits || f.follows {
       a.messageText = "Bring back your changes to “\(s.title)”?"; a.informativeText = (f.kept ? "You saved them for next time." : "\(appName) closed before they were \(s.own ? "saved" : "exported").") + " The last change was \(when)" + (f.follows ? "." : ", and \(many) changed.")
@@ -94,8 +95,10 @@ final class Safety {
     do {
       try g.sync { try g.scene.restore(f, g.archive) }; works[s.file.id] = try? SavedWork(f)
       if f.follows { s.savedAs = f.info.saved; s.exported = true; e.exported = true }; if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g); e.twins.forEach { t in if let k = t.browser.session { t.showRestored(k, g) } } }
+      // A design that came from another app was never saved, whether or not it has changes.
+      if f.fits, s.draft, let v = f.info.saved { s.savedAs = v; s.exported = true; e.exported = true }
       e.unsaved = true; e.titled(); e.showStatus()
-      if let v = e.root { Toast.show(old && !f.follows ? "This is the earlier version, with your changes" : "Your changes are back", .done, in: v) }
+      if f.follows || f.layers > 0, let v = e.root { Toast.show(old && !f.follows ? "This is the earlier version, with your changes" : "Your changes are back", .done, in: v) }
     } catch { later.insert(f.file); let a = NSAlert(); a.messageText = "Your changes couldn’t be brought back"; a.informativeText = "The design is as it was, and the changes are still kept."; a.ask() }
   }
   /// Opens Tern's own copy of the version the work was made on.

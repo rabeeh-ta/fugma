@@ -389,3 +389,7 @@ extension Scene {
     let l = try Self.usualCategories.map { p, _ in try rewrite("AnnotationCategory", Data([0]), ["id": encoded(guid: fresh()), "preset": try choice("AnnotationCategoryPreset", p)]) }
     try patch(0, ["annotationCategories": try rewrite("AnnotationCategories", Data([0]), ["version": encoded(3), "items": encoded(list: l)])]) }
 }
+extension Scene {
+  /// One ruler guide of a frame that is only being made.
+  func newRecord(_ g: Guide) throws -> Data { try rewrite("Guide", Data([0]), ["axis": try choice("Axis", g.upright ? "X" : "Y"), "offset": encoded(g.at), "guid": knows("Guide", "guid") ? encoded(guid: fresh()) : nil as Data?]) }
+}
