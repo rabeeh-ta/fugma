@@ -119,6 +119,9 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Spell check | Red lines while typing, up to 5 suggestions with a right-click, ⇥ takes the first. Language in Text > Spell check. The dictionary is the Mac's own |
 | Emoji | `:hea` opens a list at the caret, `:heart:` goes in at once. Names from gemoji (MIT) |
 | Editing points | Lasso (Q), Bend (hold ⌘), distances between points with ⌥, straight pencil lines with ⇧, another vector with a ⌘-click. Dragging the middle of a line no longer crashes. Shapes of about 4,000 points still take 8 to 22 ms for each move |
+| Styles | Made from the panel with nothing selected, layout guide styles, several at once, folders and dragging |
+| Variables in and out | One mode as JSON, in and out, the way Figma writes it; files dropped on the variables window; the scope for the opacity of a color |
+| Inspect | A status with a note, a list of assets to download, units and unit scale, variable details and suggested variables. Links for developers are kept in Fugma's own data, so Figma doesn't show them yet. How Figma writes a status and a link has to be compared with a sample file |
 | Scale tool | A menu of factors, width and height, and the point that stays. Main components, sections and grid frames still can't be scaled |
 | Slices | ⌃⇧S or Region tools: a region to export. A dashed line on the canvas that no file shows; only its edge takes a click. Ignore overlapping layers limits the file to the frame or group the slice is in |
 | Turning point | ⌥R shows the point a layer turns about, to drag anywhere; corners, sides and the middle attract it. The rotation field, the keys and the menu turn about it too. Kept until the file is closed: how Figma writes it into a file isn't known yet |
