@@ -45,7 +45,9 @@ final class LinkMode {
       let from = Date(), end = from.addingTimeInterval(0.005); while Date() < end, left > 0, let k = todo.popLast() { left -= 1; guard k.p.visible != false else { continue }
         let i = g.scene.linkItems(k, memory); if !i.isEmpty { out.append(Row(node: k, items: i, aims: Self.aims(k, i, g.scene, page))) }; if k.hasChildren, k.p.type != "BOOLEAN_OPERATION" { todo += k.children } }
       let took = Date().timeIntervalSince(from) * 1000, more = !todo.isEmpty && left > 0
-      DispatchQueue.main.async { guard let self, self.on, self.turn == t, self.editor.canvas.page === page else { return }; self.steps.append(took); if more { some(); return }
+      DispatchQueue.main.async { guard let self, self.on, self.turn == t else { return }
+        // Another page came while this one was read: go on with that one.
+        guard self.editor.canvas.page === page else { self.reading = nil; self.look(); return }; self.steps.append(took); if more { some(); return }
         self.reading = nil; let had = self.read[id]?.rows.count ?? 0; self.read[id] = (n, out); if self.read.count > 300 { self.read = self.read.filter { var k: Node? = $0.value.top; while let q = k, q !== page { k = q.parent }; return k != nil } }; self.arrows.place(); if self.editor.picked.count == 1, self.editor.canvas.selected === n, out.count != had { self.refill() }; self.look() } } }
     some() }
   /// Where links lead that end on the canvas itself: another state of the component they are in, or a layer to scroll to.

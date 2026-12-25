@@ -370,6 +370,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
           let new = fresh; fresh = []; due = false
           if left == 0 { s.complete = true }; guard here else { return }; new.forEach { self.browser.built(s, $0) }; self.canvas.invalidate(areas)
           if left == 0 { self.layers.reloadData(); self.showCount(); self.complete = true; self.browser.ready(s); self.mark("layers ready"); if self.canvas.idle { self.sharp() } }
+          // The connections of a page that was switched to while they show.
+          if left == 0 { self.linker.arrows.place() }
           self.showStatus()
         }
         for k in order { e.run(urgent: false) {

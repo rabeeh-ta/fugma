@@ -21,8 +21,8 @@ extension Driver {
       guard let b = side.flatMap({ find($0.page) }) else { log += "   NOT FOUND keys\n"; break }; if w.count > 1 { _ = b.accessibilityPerformPress(); for e in strokes(Array(w.dropFirst()), up: false, side) { _ = m.keyWait?.hear(e) } }; log += "   keys: \(b.title), waiting \(m.keyWait != nil)\n"; return 0.5
     case "playkeys":  // playkeys shift k | playkeys down k | playkeys up k | playkeys away : keys while a prototype plays
       guard let p = editor.browser.player, let v = editor.window.firstResponder else { log += "   not playing\n"; break }; let was = p.now.stage.index
-      if w[1] == "away" { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: editor.window); break }; let one = w[1] == "down" || w[1] == "up", l = Array(w.dropFirst(one ? 2 : 1))
-      for e in strokes(l, up: w[1] != "down", editor.window) where !(w[1] == "up" && e.type == .keyDown) { switch e.type { case .keyDown: if !p.takes(e) { v.keyDown(with: e) }; case .keyUp: v.keyUp(with: e); default: v.flagsChanged(with: e) } }
+      if w[1] == "away" { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: editor.window); break }; let one = w.count > 2 && (w[1] == "down" || w[1] == "up"), l = Array(w.dropFirst(one ? 2 : 1))
+      for e in strokes(l, up: !one || w[1] != "down", editor.window) where !(one && w[1] == "up" && e.type == .keyDown) { switch e.type { case .keyDown: if !p.takes(e) { v.keyDown(with: e) }; case .keyUp: v.keyUp(with: e); default: v.flagsChanged(with: e) } }
       log += "   \(l.joined(separator: " ")): from #\(was) to \(editor.browser.player.map { "#\($0.now.stage.index)" } ?? "nothing")\n"; return 0.6
     case "playui":    // playui side | ui | keys | hints | options | flow 1 | tab 1 : what stands around a prototype, and what the options switch
       guard let p = editor.browser.player else { log += "   not playing\n"; break }; func all<T: NSView>(_ v: NSView, _ t: T.Type) -> [T] { v.subviews.flatMap { ($0 as? T).map { [$0] } ?? all($0, t) } }; let l = all(p, SideFlow.self), b = all(p, Button.self)
@@ -32,9 +32,12 @@ extension Driver {
     case "steps": log += "   actions: " + heads.map { "\($0.open ? "v" : ">") \($0.name)\($0.detail.isEmpty ? "" : " (\($0.detail))")" }.joined(separator: " | ") + ", arrows \(m.arrows.shown.count), window \(side.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "none")\n"
     case "linkrow":   // linkrow 0 : opens that interaction from the panel
       func rows(_ v: NSView) -> [LinkRow] { v.subviews.flatMap { ($0 as? LinkRow).map { [$0] } ?? rows($0) } }; let l = rows(editor.handover.panel), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].run() } else { log += "   NOT FOUND interaction\n" }; return 0.6
-    case "linkright": // linkright 0 : a right click on that arrow
+    case "linkright": // linkright 0 [pan|click] : a right click on that arrow. With pan or click while the right button moves the view: dragged, or not
       let r = m.arrows, l = r.shown, i = Int(w[1]) ?? 0; guard l.indices.contains(i) else { log += "   NOT FOUND arrow\n"; break }; let q = l[i], p = CGPoint(x: (q.a.x + 3 * q.b.x + 3 * q.c.x + q.d.x) / 8, y: (q.a.y + 3 * q.b.y + 3 * q.c.y + q.d.y) / 8)
-      if r.hitTest(r.convert(p, to: r.superview)) !== r { log += "   not on it\n" }; r.rightMouseDown(with: NSEvent.mouseEvent(with: .rightMouseDown, location: r.convert(p, to: nil), modifierFlags: [], timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); return 0.6
+      func e(_ t: NSEvent.EventType, _ dx: CGFloat = 0) -> NSEvent { NSEvent.mouseEvent(with: t, location: r.convert(CGPoint(x: p.x + dx, y: p.y), to: nil), modifierFlags: [], timestamp: 0, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
+      if r.hitTest(r.convert(p, to: r.superview)) !== r { log += "   not on it\n" }; let pan = w.count > 2, was = Prefs.rightPans, o = editor.canvas.origin; Prefs.rightPans = pan; defer { Prefs.rightPans = was }; r.rightMouseDown(with: e(.rightMouseDown))
+      if pan { if w[2] == "pan" { for k in 1...8 { r.rightMouseDragged(with: e(.rightMouseDragged, CGFloat(k) * 10)) }; r.rightMouseUp(with: e(.rightMouseUp, 80)) } else { r.rightMouseUp(with: e(.rightMouseUp)) } }
+      log += "   view moved by \(Int((editor.canvas.origin.x - o.x) * editor.canvas.zoom)), menu \(Popup.current != nil)\n"; return 0.6
     case "linkmenu":  // linkmenu 2 : opens that list of the panel and the window
       func drops(_ v: NSView) -> [Dropdown] { v.subviews.flatMap { ($0 as? Dropdown).map { [$0] } ?? drops($0) } }; let l = drops(editor.handover.panel) + (side.map { drops($0.page) } ?? []), i = Int(w[1]) ?? 0; if l.indices.contains(i) { _ = l[i].accessibilityPerformPress() } else { log += "   NOT FOUND list\n" }; return 0.6
     case "stepclick": guard let h = head(1) else { break }; let p = NSPoint(x: 60, y: h.bounds.midY); h.mouseDown(with: event(.leftMouseDown, p, h)); h.mouseUp(with: event(.leftMouseUp, p, h)); return 0.5     // on its name: folds it

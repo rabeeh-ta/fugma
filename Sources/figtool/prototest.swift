@@ -163,6 +163,12 @@ func protoTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     check("one after the other", s.linkItems(end).count == 1 && s.linkItems(end)[0].link.actions.map(\.target) == [l[0].index, small.index], "\(s.linkItems(end)[0].link.actions.map(\.target))")
     if let kept { _ = try s.plant(about: "Start here. Sign in with any name,\nthen look around.", l[0]); let u = kept.deletingLastPathComponent().appendingPathComponent("flows.fig"); try? fm.removeItem(at: u); try s.export(from: g.archive, to: u, changes: s.doc.changes) }
   }
+  // For looking at by hand: more flows than fit beside a prototype.
+  if let kept {
+    let (g, p) = try fresh("many"), s = g.scene; defer { g.stop() }
+    for i in 1...40 { let f = try s.create("FRAME", name: "Flow \(i)", in: p, frame: CGRect(x: 300 * CGFloat(i), y: 0, width: 200, height: 300)); _ = try s.changePlay(f, .start("Flow \(i)")); if i % 3 == 0 { _ = try s.plant(about: "Two lines of text about flow \(i), so that the rows aren't all of the same height.", f) } }
+    let u = kept.deletingLastPathComponent().appendingPathComponent("many.fig"); try? fm.removeItem(at: u); try s.export(from: g.archive, to: u, changes: s.doc.changes)
+  }
   // MARK: All interactions of a page
   do {
     let (g, p) = try fresh("sweep"), s = g.scene; defer { g.stop() }; func make(_ t: String, _ n: String, _ q: Node, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) throws -> Node { try s.create(t, name: n, in: q, frame: CGRect(x: x, y: y, width: w, height: h)) }
@@ -176,13 +182,16 @@ func protoTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     _ = try go(card, two); let id = try go(card, three); _ = try s.plant(card, id, [.conditional(then: two.index, otherwise: three.index), .variable]); _ = try go(three, one)
     // On the page itself: a component with a copy, and copies of those on the other page: one untouched, one with an own link, one that changed and took away what its component has.
     let main = try s.makeComponent([make("FRAME", "Main", one, 10, 10, 60, 60)]).1, near = try s.duplicate([main], by: CGPoint(x: 0, y: 80)).1[0]; let its = try go(main, two); _ = try s.changeLink(near, its, .when(.hover, wait: 0, keys: [])); _ = try go(near, three)
+    // And two copies of the page's component on the other page, one with an interaction of its own.
+    s.shown = far; let away = try s.placeCopy(of: main.index, in: far, at: CGPoint(x: 500, y: 0)).1, busy = try s.placeCopy(of: main.index, in: far, at: CGPoint(x: 600, y: 0)).1; _ = try s.changeLink(busy, nil, .add(.init(kind: .back))); s.shown = p
     func put(_ c: Node, _ x: CGFloat) throws -> Node { let n = try s.placeCopy(of: c.index, in: one, at: CGPoint(x: x, y: 60)).1; return n }
     let plain = try put(lamp, 120), adds = try put(lamp, 180), turns = try put(lamp, 240), deep = try put(base, 280)
     _ = try go(adds, two); _ = try s.changeLink(turns, glow, .when(.press, wait: 0, keys: [])); _ = try s.changeLink(turns.children[0], spark, .remove); let nest = deep.children[0], leaf = nest.children[0]; _ = try s.changeLink(nest, glow, .step(0, .init(kind: .go, target: two.index))); _ = try go(leaf, two); _ = try s.changeLink(leaf, spark, .when(.hover, wait: 0, keys: []))
     func count(_ z: Scene, _ q: Node) -> Int { var n = 0, todo = q.children; while let k = todo.popLast() { n += z.linkItems(k).count; todo += k.children }; return n }
-    check("before", count(s, p) == 15, "\(count(s, p))"); let was = s.doc.edits, r = try s.removeLinks(page: p.index)
+    check("before", count(s, p) == 15 && s.linkItems(away).map(\.id) == [its] && s.linkItems(busy).count == 2, "\(count(s, p)) \(s.linkItems(away).count) \(s.linkItems(busy).count)"); let was = s.doc.edits, r = try s.removeLinks(page: p.index)
     let left = [card, three, main, near, adds.children[0], turns, turns.children[0], nest, leaf].map { s.linkItems($0).count }; check("gone from layers, components and copies", left == [0, 0, 0, 0, 1, 0, 0, 0, 0], "\(left)")
     check("what a component on another page does stays", s.linkItems(plain).map(\.id) == [glow] && s.linkItems(plain.children[0]).map(\.id) == [spark] && s.linkItems(adds).map(\.id) == [glow]); check("that page is as it was", farLinks() == farWas && s.doc.edits.allSatisfy { e in !s.everything(in: far.index).contains(e.key) || was[e.key] == e.value })
+    check("copies on other pages lose what they had from a component here, and keep their own", s.linkItems(away).isEmpty && s.linkItems(busy).count == 1, "\(s.linkItems(away).count) \(s.linkItems(busy).count)")
     check("the untouched copy keeps its bytes", s.doc.edits[plain.index] == was[plain.index]); check("the flow still starts", s.flows(0).map(\.name) == ["Flow"]); check("how many", r.count == 11, "\(r.count)"); check("the sample changed", s.doc.edits[r.sample] != was[r.sample])
     func why(_ q: Node) -> String { do { _ = try s.removeLinks(page: q.index); return "" } catch { return (error as? Refusal)?.message ?? "" } }; check("a second time it says whose the rest is", why(p).contains("other pages"), why(p)); let now = s.doc.edits, back = s.revert(r.step, g.archive); check("undone to the same bytes", s.doc.edits == was && count(s, p) == 15); _ = s.revert(back, g.archive); check("done again", s.doc.edits == now)
     let (h, q) = try again(g, "sweep"); defer { h.stop() }; check("after opening", count(h.scene, q) == count(s, p) && count(s, p) == 4, "\(count(h.scene, q)) \(count(s, p))"); refused("nothing left after opening") { _ = try h.scene.removeLinks(page: q.index) }

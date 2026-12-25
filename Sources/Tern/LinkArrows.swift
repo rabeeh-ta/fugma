@@ -102,6 +102,8 @@ final class LinkArrows: NSView {
   private func at(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
   func page(_ p: CGPoint) -> CGPoint { CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom) }
   override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if e.modifierFlags.contains(.control), Prefs.controlClicks, offer(e) { return }; down(at(e)) }
+  /// The right button went down on a connection, while it can also move the view.
+  var rightAt: NSEvent?
   /// Whether a press there is on a connection.
   func on(_ p: CGPoint) -> Bool { usable() && !onHandle(p) && flow(at: p) == nil && arrow(at: p) != nil }
   override func mouseDragged(with e: NSEvent) { if drag != nil { pull(at(e)) } }
