@@ -120,7 +120,7 @@ extension Scene {
       if old == 2 { for k in kids { let a = (k.p.flow?.grow ?? 0) > 0, b = k.p.flow?.alignSelf == 3; guard a != b else { continue }; note(k, s); try write(flow: ["stackChildPrimaryGrow": b ? encoded(1.0 as CGFloat) : nil as Data?, "stackChildAlignSelf": a ? enumeration("StackCounterAlign", "STRETCH") : nil as Data?], k) } }
       var ch: [String: Data?] = ["stackMode": enumeration("StackMode", "GRID"), "stackPrimarySizing": enumeration("StackSize", hug[0] ? "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE" : "FIXED"), "stackCounterSizing": enumeration("StackSize", hug[1] ? "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE" : "FIXED")]
       for k in ["stackWrap", "stackSpacing", "stackCounterSpacing", "stackCounterAlignContent", "stackPrimaryAlignItems", "stackCounterAlignItems"] { ch[k] = .some(nil) }
-      if old == 0 { ch["stackLayoutVersion"] = encoded(1); ch["resizeToFit"] = .some(nil) }
+      if old == 0 { ch.merge(newest(n)) { $1 }; ch["resizeToFit"] = .some(nil) }
       ch.merge(try tracks(counted([], columns, hug[0] ? .hug : .flex), rows: false)) { $1 }; ch.merge(try tracks(counted([], rows), rows: true)) { $1 }; ch["gridAutoTracks"] = enumeration("GridAutoTracks", "ROWS"); ch["gridReflowEnabled"] = Data([1])
       ch["gridColumnGap"] = encoded(gap); ch["gridRowGap"] = encoded(n.p.flow?.wrap == true ? n.rowGap : gap); try write(flow: ch, n)
     case .columns(let v): try recount(n, rows: false, v, s)

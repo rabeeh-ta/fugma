@@ -15,6 +15,8 @@ public enum FlowChange {
   case gap(CGFloat), crossGap(CGFloat), wrap(Bool), between(Bool), auto(AutoGap)
   /// Whether borders take room, so that the layers start inside them. Whether the first layer lies on top of the next ones.
   case borders(Bool), reversed(Bool)
+  /// The newer rules for arranging layers, or the older ones. See `LayoutVersion`.
+  case newer(Bool)
   /// Whether wrapped lines share out the free room, instead of standing the gap apart.
   case lines(spread: Bool)
   /// Rows that come and go with the layers; layers in the order of the list; a size for several tracks, where none keeps the size each has now.
@@ -67,6 +69,7 @@ extension Scene {
     switch c {
     case .size, .absolute: if let o = obstacle(n) { throw o }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
     case .hold, .limits: break
+    case .newer: if n.p.type == "INSTANCE" { throw Refusal(message: "The layout version of an instance comes from its main component") }; guard canSwitchLayout(n) else { throw Refusal(message: "This frame has no auto layout") }
     case .direction, .start, .grid: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack ?? 0 > 3 { throw Refusal(message: "Auto layout works on frames") }
     case .span, .cellSide: if let o = obstacle(n) { throw o }; guard seated(n), n.parent?.isGrid == true else { throw Refusal(message: "This layer doesn't stand in a grid") }
     case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.isGrid else { throw Refusal(message: "This frame has no rows and columns") }
@@ -87,13 +90,14 @@ extension Scene {
       if m == 0 { for k in ["stackMode", "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimarySizing", "stackCounterSizing", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackWrap", "stackCounterSpacing", "stackCounterAlignContent", "stackLayoutVersion", "stackReverseZIndex", "bordersTakeSpace"] + (n.isGrid ? Self.gridFields : []) { ch[k] = .some(nil) } }
       else {
         ch["stackMode"] = try code("StackMode", m == 1 ? "HORIZONTAL" : "VERTICAL")
-        if n.p.stack != nil, n.p.stack != 0 { ch.merge(try own([n.hugs(0), n.hugs(1)], m, n)) { $1 } } else { var w = Writer(); w.uint(1); ch["stackLayoutVersion"] = w.d }
+        if n.p.stack != nil, n.p.stack != 0 { ch.merge(try own([n.hugs(0), n.hugs(1)], m, n)) { $1 } } else { ch.merge(newest(n)) { $1 } }
         if n.isGrid { for k in Self.gridFields { ch[k] = .some(nil) }; ch["stackSpacing"] = number(m == 1 ? n.gridGaps.column : n.gridGaps.row) } }
     case .gap(let v): ch["stackSpacing"] = number(v)
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
     case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
     case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : copy ? try code("StackJustify", "MIN") : nil as Data?
     case .auto(let g): ch["stackPrimaryAlignItems"] = try code("StackJustify", g == .between ? "SPACE_EVENLY" : g == .around ? "SPACE_AROUND" : "SPACE_EVENLY_CSS")
+    case .newer(let on): ch["stackLayoutVersion"] = on ? encoded(1) : nil as Data?; if n.p.flow?.borders == nil { ch["bordersTakeSpace"] = Data([0]) }     // what counted before still does
     case .borders(let on): ch["bordersTakeSpace"] = Data([on ? 1 : 0])
     case .reversed(let on): ch["stackReverseZIndex"] = .some(on ? Data([1]) : nil)
     case .lines(let on): ch["stackCounterAlignContent"] = on ? try code("StackCounterAlignContent", "SPACE_BETWEEN") : nil as Data?
@@ -153,7 +157,7 @@ extension Scene {
       if m > 0, m != n.lane { for k in n.children { let a = (k.p.flow?.grow ?? 0) > 0, b = k.p.flow?.alignSelf == 3; guard a != b else { continue }; note(k, s)
         try write(flow: ["stackChildPrimaryGrow": b ? number(1) : nil as Data?, "stackChildAlignSelf": a ? try code("StackCounterAlign", "STRETCH") : nil as Data?], k) } }
       try setFlow(n, c); if m > 0 { flow.insist(n) }
-    case .hold, .limits, .absolute: try setFlow(n, c)
+    case .hold, .limits, .absolute, .newer: try setFlow(n, c)
     case .grid: guard !n.isGrid else { return }; if n.isGroup { note(n, s) }; try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
     case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
     case .span, .cellSide: try setGrid(n, c, s); if let q = n.parent { try seatGrid(q, s); flow.insist(q) }
@@ -178,13 +182,14 @@ extension Scene {
     if !zip(order, kids).allSatisfy({ $0.0 === $1.0 }) { try put(order.map(\.0), in: n, at: n.children.count, s) }
     let r = kids.reduce(CGRect.null) { $0.union($1.1) }, gaps = (down ? y : x).sorted(), gap = gaps.isEmpty ? 10 : max(0, gaps[gaps.count / 2].rounded())
     func tidy(_ v: CGFloat) -> CGFloat { max(0, (v * 100).rounded() / 100) }
-    let empty = kids.isEmpty, l = empty ? 0 : tidy(r.minX), t = empty ? 0 : tidy(r.minY), right = empty ? 0 : tidy(z.width - r.maxX), bottom = empty ? 0 : tidy(z.height - r.maxY)
+    let line = n.p.flow?.borders == false ? [0, 0, 0, 0] : Solver.inner(n)     // strokes inside the box count on their own
+    let empty = kids.isEmpty, l = empty ? 0 : tidy(r.minX - line[0]), t = empty ? 0 : tidy(r.minY - line[1]), right = empty ? 0 : tidy(z.width - r.maxX - line[2]), bottom = empty ? 0 : tidy(z.height - r.maxY - line[3])
     // The side the layers line up on best.
     let spots = kids.map { down ? ($0.1.minX, $0.1.midX, $0.1.maxX) : ($0.1.minY, $0.1.midY, $0.1.maxY) }
     func spread(_ v: [CGFloat]) -> CGFloat { (v.max() ?? 0) - (v.min() ?? 0) }
     let off = [spread(spots.map(\.0)), spread(spots.map(\.1)), spread(spots.map(\.2))], align = kids.count < 2 ? 0 : off[0] <= 0.5 ? 0 : off.firstIndex(of: off.min()!)!
     let hug = loose ? [true, true] : [!empty && abs(right - l) <= 1, !empty && abs(bottom - t) <= 1]
-    var ch: [String: Data?] = try own(hug, d + 1, n); ch["stackMode"] = try code("StackMode", down ? "VERTICAL" : "HORIZONTAL"); var one = Writer(); one.uint(1); ch["stackLayoutVersion"] = one.d
+    var ch: [String: Data?] = try own(hug, d + 1, n); ch["stackMode"] = try code("StackMode", down ? "VERTICAL" : "HORIZONTAL"); ch.merge(newest(n)) { $1 }
     ch["stackSpacing"] = number(gap); ch["stackHorizontalPadding"] = number(l); ch["stackVerticalPadding"] = number(t); ch["stackPaddingRight"] = number(min(right, hug[0] ? right : l)); ch["stackPaddingBottom"] = number(min(bottom, hug[1] ? bottom : t))
     ch["stackCounterAlignItems"] = align == 0 ? nil as Data? : try code("StackAlign", ["MIN", "CENTER", "MAX"][align]); if loose { ch["resizeToFit"] = .some(nil) }
     try write(flow: ch, n); flow.insist(n)

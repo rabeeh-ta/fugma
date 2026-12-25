@@ -44,6 +44,7 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
       item("Zoom to fit", #selector(Editor.fitPage), on: e), item("Zoom to selection", #selector(Editor.zoomToSelection), on: e), item("Create multiple components", #selector(Editor.makeComponents), on: e), item("Reset slot", #selector(Editor.resetSlot), on: e),
       item("Flip horizontal", #selector(across)), item("Flip vertical", #selector(down)), item("Resize to fit", #selector(Editor.fitFrames), "r", [.command, .option, .shift], on: e), item("Additional labels", #selector(Editor.flipLabels), on: e), item("Rotate 180°", #selector(turn(_:)), tag: 180), item("Rotate 90° left", #selector(turn(_:)), tag: -90), item("Rotate 90° right", #selector(turn(_:)), tag: 90), item("Remove fill", #selector(noFill)), item("Remove stroke", #selector(noStroke)),
       SpellMenu.shared.item(), item("Bold", #selector(bold), "b"), item("Italic", #selector(italic), "i"), item("Underline", #selector(line(_:)), "u", tag: 1), item("Strikethrough", #selector(line(_:)), "x", [.command, .shift], tag: 2), item("Create link", #selector(Editor.linkBox), "u", [.command, .shift], on: e), item("Bulleted list", #selector(list(_:)), "8", [.command, .shift], tag: 2), item("Numbered list", #selector(list(_:)), "7", [.command, .shift], tag: 1),
+      item("Update layout version for selection", #selector(newLayoutPicked)), item("Update layout version for page", #selector(newLayoutPage)),
       item("Text align left", #selector(alignText(_:)), "l", [.command, .option], tag: 0), item("Text align center", #selector(alignText(_:)), "t", [.command, .option], tag: 1), item("Text align right", #selector(alignText(_:)), "r", [.command, .option], tag: 2), item("Text align justified", #selector(alignText(_:)), "j", [.command, .option], tag: 3),
       item("Text align top", #selector(alignText(_:)), tag: 10), item("Text align middle", #selector(alignText(_:)), tag: 11), item("Text align bottom", #selector(alignText(_:)), tag: 12),
       item("Left to right", #selector(reads(_:)), tag: 1), item("Right to left", #selector(reads(_:)), tag: 2),
@@ -56,8 +57,11 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
     case #selector(bold), #selector(italic), #selector(line(_:)), #selector(list(_:)), #selector(alignText(_:)), #selector(letters(_:)): return texts
     case #selector(reads(_:)): i.state = texts && text?.readsBack == true && text?.model.side(text?.range) == i.tag ? .on : .off; return texts && text?.readsBack == true
     case #selector(pickColour): return true
+    case #selector(newLayoutPage): return true
     default: return !editor.picked.isEmpty } }
 
+  @objc private func newLayoutPicked() { editor.updateLayout(editor.picked) }
+  @objc private func newLayoutPage() { if let p = editor.canvas.page { editor.updateLayout([p]) } }
   @objc private func remove() { editor.deletePicked() }
   @objc private func none() { editor.pick([]) }
   @objc private func across() { editor.flip(true) }

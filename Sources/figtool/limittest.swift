@@ -34,7 +34,8 @@ func limitTest(_ dir: URL) throws -> Bool {
   // Smallest width and height
   _ = try s.change([(button, [.flow(.limits(0, least: 150, most: nil)), .flow(.limits(1, least: 80, most: nil))])]); check("held open", abs(w(button) - 150) < 0.01 && button.stopped(0) && abs(h(button) - 80) < 0.01 && button.stopped(1), "\(w(button)) \(h(button))")
   let pad = try s.change([(button, [.flow(.pads([70, 10, 70, 10]))])]); check("padding pushes it off the smallest", w(button) > 150 && !button.stopped(0), "\(w(button))"); _ = s.revert(pad, g.archive)
-  let far = try s.change([(button, [.flow(.pads([120, 10, 120, 10]))])]); check("padding runs into the largest", abs(w(button) - 200) < 0.01 && button.stopped(0), "\(w(button))"); _ = s.revert(far, g.archive)
+  let far = try s.change([(button, [.flow(.pads([90, 10, 90, 10]))])]); check("padding runs into the largest", abs(w(button) - 200) < 0.01 && button.stopped(0), "\(w(button))"); _ = s.revert(far, g.archive)
+  let more = try s.change([(button, [.flow(.pads([120, 10, 120, 10]))])]); check("but it always has its room", abs(w(button) - 240) < 0.01, "\(w(button))"); _ = s.revert(more, g.archive)
 
   // A set size at its limit is not stopped by its contents
   _ = try s.change([(button, [.flow(.size(0, .fixed)), .resize(CGSize(width: 200, height: 80))])]); check("a set width", abs(w(button) - 200) < 0.01 && !button.stopped(0), "\(w(button)) \(button.sizing(0))")

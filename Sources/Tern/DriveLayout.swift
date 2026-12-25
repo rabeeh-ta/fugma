@@ -10,7 +10,7 @@ extension Driver {
     return ([Popup.current?.contentView, editor.root] as [NSView?]).compactMap { $0 }.flatMap(go) }
   /// Presses a control or an entry of a menu by its words, as someone would who can't see it.
   private func press(_ t: String) -> Bool {
-    if let m: MenuList = shown({ _ in true }).first, let e = m.accessibilityChildren()?.compactMap({ $0 as? NSAccessibilityElement }).first(where: { $0.accessibilityLabel() == t }) { return e.accessibilityPerformPress() }
+    if let m: MenuList = shown({ _ in true }).first, let e = m.rows.accessibilityChildren()?.compactMap({ $0 as? NSAccessibilityElement }).first(where: { $0.accessibilityLabel() == t }) { return e.accessibilityPerformPress() }
     if let s: Segmented = shown({ $0.items.contains { $0.help == t || $0.title == t } }).first, let i = s.items.firstIndex(where: { $0.help == t || $0.title == t }) { s.index = i; s.pick(i); return true }
     if let c: Control = shown({ $0.toolTip == t || ($0 as? Button)?.title == t }).first { return c.accessibilityPerformPress() }; return false }
   func layoutLine(_ w: [String], _ line: String) {

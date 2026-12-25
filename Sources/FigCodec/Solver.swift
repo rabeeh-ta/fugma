@@ -64,6 +64,7 @@ public final class Solver {
   /// The room its lines take inside its box: left, top, right, bottom.
   static func edges(_ n: Node) -> [CGFloat] {
     guard (n.p.strokes ?? []).contains(where: \.visible) else { return [0, 0, 0, 0] }
+    if n.newLayout { return inner(n) }
     let w = n.p.strokeWeight ?? 0, k: CGFloat = [0.5, 1, 0][min(Int(n.p.strokeSide ?? 0), 2)]
     if n.p.sided == true, let s = n.p.sides { let v = s.map { ($0.isNaN ? 0 : $0) * k }; return [v[3], v[0], v[1], v[2]] }
     return [w * k, w * k, w * k, w * k] }
@@ -71,7 +72,7 @@ public final class Solver {
   static func least(_ n: Node, _ d: Int) -> CGFloat {
     guard n.lane != nil else { return 0 }; let p = n.p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0], e = edges(n); return p[d] + p[d + 2] + e[d] + e[d + 2] }
   static func limits(_ n: Node, _ d: Int) -> ClosedRange<CGFloat> {
-    let lo = max(0, n.p.flow?.least?[d] ?? 0), hi = n.p.flow?.most?[d] ?? 0; return lo...max(lo, hi > 0 ? hi : .infinity) }
+    let lo = max(0, n.p.flow?.least?[d] ?? 0, floor(n, d)), hi = n.p.flow?.most?[d] ?? 0; return lo...max(lo, hi > 0 ? hi : .infinity) }
   /// The same for a layer that fills: it never gets smaller than its own padding, or than one pixel.
   static func reach(_ n: Node, _ d: Int) -> ClosedRange<CGFloat> { let r = limits(n, d), lo = max(1, least(n, d), r.lowerBound); return lo...max(lo, r.upperBound) }
   static func clamp(_ v: CGFloat, _ r: ClosedRange<CGFloat>) -> CGFloat { min(max(v, r.lowerBound), r.upperBound) }
@@ -80,7 +81,7 @@ public final class Solver {
   private static func turn(_ n: Node) -> CGAffineTransform? { guard let t = n.p.transform, abs(t.b) > 1e-6 || abs(t.c) > 1e-6 || t.a < 0 || t.d < 0 else { return nil }; return CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0) }
   static func box(_ n: Node, _ z: CGSize) -> CGRect {
     var r = CGRect(origin: .zero, size: z)
-    if n.p.type == "LINE", n.parent?.p.flow?.borders == true { let w = n.p.strokeWeight ?? 0; r = CGRect(x: 0, y: -w, width: z.width, height: w) }     // a line has no height of its own
+    if n.p.type == "LINE", n.parent?.p.flow?.borders == true, n.parent?.newLayout != true { let w = n.p.strokeWeight ?? 0; r = CGRect(x: 0, y: -w, width: z.width, height: w) }     // a line has no height of its own
     return turn(n).map { r.applying($0) } ?? r }
   static func quarter(_ n: Node) -> Bool { turn(n).map { abs($0.a) < 1e-6 && abs($0.d) < 1e-6 } ?? false }
 
@@ -171,11 +172,11 @@ public final class Solver {
     let d = n.p.stack! - 1, now = n.p.size ?? .zero, f = n.p.flow, pad = Self.pads(n)
     let lead = [pad[0], pad[1]], both = [pad[0] + pad[2], pad[1] + pad[3]], given = [w, h]
     /// The size it has before looking at its contents, or nil if they decide.
-    func fixed(_ e: Int) -> CGFloat? { given[e] ?? (n.hugs(e) || e == open ? nil : now[e]) }
+    func fixed(_ e: Int) -> CGFloat? { (given[e] ?? (n.hugs(e) || e == open ? nil : now[e])).map { max($0, Self.floor(n, e)) } }
     var kids = n.children.filter(\.flows).map { k in let q = Self.quarter(k); return Kid(node: k, fillMain: (k.p.flow?.grow ?? 0) > 0 && !k.hugs(q ? 1 - d : d), fillCross: k.p.flow?.alignSelf == 3 && !k.hugs(q ? d : 1 - d), side: q) }
     var main = fixed(d), cross = fixed(1 - d)
     if kids.isEmpty {     // nothing to go by
-      let s = CGSize(width: w ?? now.width, height: h ?? now.height); return Answer(size: s, seats: held(n, now, s)) }
+      let s = CGSize(width: max(w ?? now.width, Self.floor(n, 0)), height: max(h ?? now.height, Self.floor(n, 1))); return Answer(size: s, seats: held(n, now, s)) }
     let even = n.spreads, new = (f?.version ?? 0) > 0, gap = n.p.gap ?? 0, room = main.map { $0 - both[d] }
     if f?.wrap == true { return wrapped(n, d, kids, main, cross, now) }
 

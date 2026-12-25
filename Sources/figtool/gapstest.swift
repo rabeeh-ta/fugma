@@ -33,7 +33,8 @@ func gapsTest(_ dir: URL, keep: URL? = nil) throws {
   try did("one side more", edit(frame, .look(.sides([nil, 6, nil, nil])))); check("others stay", frame.strokeSides == [0, 6, 4, 0])
   try did("one thickness again", edit(frame, .strokeWeight(3))); check("all the same", frame.strokeSides == [3, 3, 3, 3] && frame.p.sided != true)
   refused("sides on a circle") { let e = try s.create("ELLIPSE", name: "Circle", in: p, frame: r(900, 0, 10, 10)); defer { _ = try? s.remove(e) }; _ = try edit(e, .look(.sides([1, 1, 1, 1]))) }
-  try did("auto layout", edit(frame, .flow(.start), .flow(.pads([10, 10, 10, 10])), .flow(.gap(10)))); check("lined up", same(box(a), r(10, 10, 40, 40)) && same(box(b), r(60, 10, 40, 40)))
+  try did("auto layout", edit(frame, .flow(.start), .flow(.pads([10, 10, 10, 10])), .flow(.gap(10)))); check("lined up inside the stroke", same(box(a), r(13, 13, 40, 40)) && same(box(b), r(63, 13, 40, 40)))
+  try did("strokes left out", edit(frame, .flow(.borders(false)))); check("lined up", same(box(a), r(10, 10, 40, 40)) && same(box(b), r(60, 10, 40, 40)))
   try did("borders take room", edit(frame, .flow(.borders(true)))); check("layers start inside the border", same(box(a), r(13, 13, 40, 40)))
   try did("a thicker left border", edit(frame, .look(.sides([nil, nil, nil, 9])))); check("pushes them", same(box(a), r(19, 13, 40, 40)))
   try did("first on top", edit(frame, .flow(.reversed(true)))); check("drawn the other way round", frame.stacked(frame.children).last === a); try did("last on top", edit(frame, .flow(.reversed(false)))); check("and back", frame.stacked(frame.children).last === c)

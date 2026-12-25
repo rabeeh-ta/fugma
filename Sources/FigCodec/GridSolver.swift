@@ -5,7 +5,7 @@ import CoreGraphics
 extension Solver {
   func grid(_ n: Node, _ w: CGFloat?, _ h: CGFloat?) -> Answer {
     let now = n.p.size ?? .zero, pad = Self.pads(n), gaps = n.gridGaps, all = Lattice.cells(n), columns = n.gridColumns, rows = Lattice.rows(n, all)
-    func fixed(_ g: CGFloat?, _ d: Int) -> CGFloat? { g ?? (n.hugs(d) ? nil : d == 0 ? now.width : now.height) }
+    func fixed(_ g: CGFloat?, _ d: Int) -> CGFloat? { (g ?? (n.hugs(d) ? nil : d == 0 ? now.width : now.height)).map { max($0, Self.floor(n, d)) } }
     struct Item { let node: Node, cell: Cell, across: Bool, down: Bool, side: Bool; var size: CGSize, box: CGRect, w: CGFloat?, h: CGFloat? }
     /// Sizes are asked for along the frame. A layer on its side has them the other way round.
     func set(_ k: inout Item, _ x: CGFloat?, _ y: CGFloat?) { (k.w, k.h) = k.side ? (y, x) : (x, y); k.size = solve(k.node, k.w, k.h).size; k.box = Self.box(k.node, k.size) }
