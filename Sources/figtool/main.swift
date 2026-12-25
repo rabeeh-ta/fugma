@@ -91,6 +91,7 @@ if a.count > 2, a[2] == "devtest" { exit(try devTest(URL(fileURLWithPath: a[1]))
 if a.count > 2, a[2] == "brushtest" { exit(try brushTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "effectorder" { exit(try effectOrderTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "pasteplacetest" { exit(pastePlaceTest() ? 0 : 1) }
+if a.count > 2, a[2] == "giftest" { exit(try gifTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "widetest" { exit(try wideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "droppertest" { exit(try dropperTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "croptest" { exit(try cropTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

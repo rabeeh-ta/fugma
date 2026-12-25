@@ -98,7 +98,7 @@ extension Scene {
     return Crop(box: CGRect(origin: .zero, size: b), place: t.inverted().concatenating(CGAffineTransform(scaleX: b.width, y: b.height)), size: z) }
   /// The topmost picture in the fill that can be seen, or else in the stroke.
   public func cropped(_ n: Node) -> (list: PaintList, at: Int)? {
-    for l in [PaintList.fills, .strokes] { if let i = ((l == .fills ? n.p.fills : n.p.strokes) ?? []).lastIndex(where: { $0.type == 5 && $0.visible && $0.image != nil }) { return (l, i) } }; return nil }
+    for l in [PaintList.fills, .strokes] { if let i = ((l == .fills ? n.p.fills : n.p.strokes) ?? []).lastIndex(where: { $0.type == 5 && $0.visible && $0.still != nil }) { return (l, i) } }; return nil }
   /// Whether the layer can take the size of the box. Words and layers of a copy keep theirs; their picture still moves.
   public func canBox(_ n: Node) -> Bool { n.isLoose && n.p.type != "TEXT" && !n.isGroup && obstacle(n) == nil }
 

@@ -210,7 +210,7 @@ extension Painter {
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) && $0.color[3] > 0.001 }; guard !list.isEmpty else { return }
     let p = n.p, size = p.size ?? .zero, fills = (n === bare ? [] : p.allFills).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
     // A picture with see-through parts, or text, casts the shadow of what it shows.
-    let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.pictured && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
+    let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.pictured && (f.still.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
     if cutOut || p.type == "TEXT" || p.type == "TEXT_PATH" {
       let words = p.type == "TEXT" || p.type == "TEXT_PATH"
       let list = list.filter { !wideShadow(n, "cast", c, $0, px, 1, n.extent) { s in if words { self.words(n, s, size) } else { self.fills(n, s) } } }; guard !list.isEmpty else { return }

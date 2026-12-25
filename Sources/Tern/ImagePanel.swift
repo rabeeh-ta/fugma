@@ -8,7 +8,8 @@ enum FillThumbs {
   static func get(_ hash: String, _ a: Archive, _ then: @escaping () -> Void) -> NSImage? {
     if let i = kept.object(forKey: hash as NSString) { return i }; if asked[hash] != nil { asked[hash]!.append(then); return nil }; asked[hash] = [then]
     DispatchQueue.global(qos: .userInitiated).async {
-      let im = (try? a.view("images/" + hash)).flatMap { $0 }.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) }
+      let q = Painter.reel(hash), i = q?.frame ?? 0
+      let im = (try? a.view("images/" + (q?.hash ?? hash))).flatMap { $0 }.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateThumbnailAtIndex($0, i, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) }
       DispatchQueue.main.async { let l = asked.removeValue(forKey: hash) ?? []; if let im { kept.setObject(NSImage(cgImage: im, size: NSSize(width: im.width, height: im.height)), forKey: hash as NSString); l.forEach { $0() } } } }
     return nil }
 }
@@ -49,8 +50,9 @@ final class PictureView: Control {
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     let p = NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius); Checker.draw(under: .clear, p, bounds)
-    if let h = paint.image, let a = editor.engine?.archive, let im = FillThumbs.get(h, a, { [weak self] in self?.needsDisplay = true }), im.size.width > 0, im.size.height > 0 { let k = min(bounds.width / im.size.width, bounds.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
+    if let h = paint.still, let a = editor.engine?.archive, let im = FillThumbs.get(h, a, { [weak self] in self?.needsDisplay = true }), im.size.width > 0, im.size.height > 0 { let k = min(bounds.width / im.size.width, bounds.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
       NSGraphicsContext.saveGraphicsState(); p.addClip(); im.draw(in: NSRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); NSGraphicsContext.restoreGraphicsState() }
+    if paint.isGif { let f = UI.font(11, .medium), t = NSRect(x: bounds.minX + 8, y: bounds.height - 26, width: width("GIF", f) + 12, height: 18); NSColor.black.withAlphaComponent(0.65).setFill(); NSBezierPath(roundedRect: t, xRadius: 4, yRadius: 4).fill(); write("GIF", f, .white, in: t, .center) }
     if hovering || focused || pressed { NSColor.black.withAlphaComponent(0.3).setFill(); p.fill(); let f = UI.font(11, .medium), t = "Choose image…", w = width(t, f) + 24, b = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - 24) / 2).rounded(), width: w, height: 24), o = NSBezierPath(roundedRect: b, xRadius: UI.radius, yRadius: UI.radius); (pressed ? UI.brandDown : UI.brand).setFill(); o.fill(); write(t, f, UI.onAccent, in: b, .center) }
     if focused { let o = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: UI.radius, yRadius: UI.radius); o.lineWidth = 1.5; UI.brand.setStroke(); o.stroke() } }
   override func mouseDown(with e: NSEvent) { if press(in: bounds, { pressed = $0 }) { run() } }
@@ -60,7 +62,7 @@ final class PictureView: Control {
 
 extension Editor {
   static let modes = [(2, "Fill"), (1, "Fit"), (0, "Crop"), (3, "Tile")], adjusting = [(4, "Exposure"), (8, "Contrast"), (7, "Saturation"), (6, "Temperature"), (0, "Tint"), (2, "Highlights"), (1, "Shadows")]
-  func pictureSample(_ p: Paint, _ r: NSRect, _ ready: @escaping () -> Void) { pictureSample(p.image, pattern: p.type == 8, r, ready) }
+  func pictureSample(_ p: Paint, _ r: NSRect, _ ready: @escaping () -> Void) { pictureSample(p.still, pattern: p.type == 8, r, ready) }
   func pictureSample(_ hash: String?, pattern: Bool = false, _ r: NSRect, _ ready: @escaping () -> Void) {
     let o = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4); UI.raised.setFill(); o.fill(); if pattern { UI.symbol("square.grid.3x3.fill", 11, UI.dim)?.paint(in: r) }
     if let h = hash, let a = engine?.archive, let im = FillThumbs.get(h, a, ready) { NSGraphicsContext.saveGraphicsState(); o.addClip(); let k = max(r.width / im.size.width, r.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
@@ -73,6 +75,7 @@ extension Editor {
     let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, gap = NSView(), show = PictureView(self, p) { [weak self] in self?.choosePicture(n, list, i) }; show.take = { [weak self] o in guard let self else { return }; work.open = (list, i); fill(picked.contains { $0 === n } ? picked : [n], list, i, from: o) }
     gap.setContentHuggingPriority(.init(1), for: .horizontal); how.widthAnchor.constraint(equalToConstant: 96).isActive = true; let line = NSStackView(views: [how, gap, turn]); line.distribution = .fill; line.spacing = 0; var rows: [NSView] = [line, show]
     if p.scaleMode == 3 { rows.append(Setting("Scale", amount(icon: nil, p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }, wide: 120)) }
+    if p.isGif { return rows }      // these can't be adjusted
     // Contrast is written as at most 0.3; more changes nothing.
     for (k, name) in Self.adjusting { let full: CGFloat = k == 8 ? 0.3 : 1, a = AdjustRow(name, min(max(CGFloat(p.adjust?[k] ?? 0) / full, -1), 1)); a.preview = { [weak self] v in self?.tryOut(n, [edit(.adjust(k, v * full))]) }; a.commit = { [weak self] v in self?.apply(n, edit(.adjust(k, v * full))) }; rows.append(a) }
     return rows

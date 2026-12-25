@@ -97,6 +97,8 @@ public final class Painter {
     let r = ImageRequest(name: name, side: side, adjust: adjust)
     if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
     if let i = images.object(forKey: r.key) { job.held[r] = i; return i }
+    // Pictures of a GIF follow one another fast and are small, so they are read here instead of leaving a gap.
+    if Self.reel(name) != nil { let i = decoded(r); job.held.updateValue(i, forKey: r); return i }
     if job.missing.insert(r).inserted { job.wanted?(r) }; return nil
   }
   /// How many images are decoded at once. More was no faster on an M1.
@@ -123,6 +125,9 @@ public final class Painter {
     return once(ImageRequest(name: r.name, side: least, adjust: r.adjust))
   }
   static let sides = [128, 256, 512, 1024, 2048]
+  /// The name of one picture of a GIF, taken apart. nil for any other picture.
+  public static func reel(_ name: String) -> (hash: String, frame: Int)? { guard name.utf8.count > 41, let k = name.lastIndex(of: "#"), let i = Int(name[name.index(after: k)...]) else { return nil }; return (String(name[..<k]), i) }
+  let reels = Reels()
   /// When several threads want the same picture, one of them decodes it.
   private func once(_ r: ImageRequest) -> CGImage? {
     let k = "image \(r.key)" as NSString
@@ -131,14 +136,17 @@ public final class Painter {
   }
   /// The longer side of an image, from its head. 0 when it can't be read.
   private func side(of name: String) -> Int {
+    let name = Self.reel(name)?.hash ?? name
     if let n = stores.side(name) { return n }
     let n: Int = autoreleasepool { guard let d = try? archive.picture("images/" + name), let s = CGImageSourceCreateWithData(d as CFData, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return 0 }
       return max(p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0) }
     stores.keep(n, name); return n
   }
   private func decode(_ r: ImageRequest) -> CGImage? {
-    guard let d = try? archive.picture("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
-      var i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+    var i: CGImage
+    if let q = Self.reel(r.name) { guard let k = reels.picture(q.hash, q.frame, r.side, archive) else { return nil }; i = k }
+    else { guard let d = try? archive.picture("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
+      let k = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }; i = k }
     if let v = r.adjust { i = adjusted(i, v) }
     i = Backed.copy(i, space) ?? i
     images.setObject(i, forKey: r.key, cost: i.bytesPerRow * i.height); return i
@@ -171,7 +179,7 @@ public final class Painter {
         else if p.type == 3 { turning(g, c) } else if p.type == 4 { diamond(g, c) }
         else { c.drawRadialGradient(g, startCenter: m, startRadius: 0, endCenter: m, endRadius: 0.5, options: o) }
       case 5, 7:     // of a video, its still picture
-        guard let id = p.image else { continue }
+        guard let id = p.still else { continue }
         guard let im = image(id, imagePixels(p, size, c), p.adjust) else { continue }
         c.setAlpha(p.opacity); c.interpolationQuality = taking == .hard ? .none : taking == .smooth ? .high : .medium
         let iw = CGFloat(im.width), ih = CGFloat(im.height)

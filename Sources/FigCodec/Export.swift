@@ -248,7 +248,7 @@ final class VectorWalk {
       case 3, 4: if sound { whole(p.type == 3 ? "angular gradient" : "diamond gradient") }
       case 5, 7:
         if p.scaleMode == 3 { return whole("repeated image") }
-        guard let id = p.image, let im = painter.image(id, max(w, h) * detail * scales.last! * (p.scaleMode == 0 ? 1.5 : 1), p.adjust) else { return }
+        guard let id = p.still, let im = painter.image(id, max(w, h) * detail * scales.last! * (p.scaleMode == 0 ? 1.5 : 1), p.adjust) else { return }
         pen.clipped(s, rule) {
           if p.scaleMode == 0, sound { pen.moved(p.transform.inverted().concatenating(CGAffineTransform(scaleX: w, y: h))) { pen.picture(im, CGRect(x: 0, y: 0, width: 1, height: 1), p.opacity) }; return }
           let iw = CGFloat(im.width), ih = CGFloat(im.height), z = p.scaleMode == 1 ? min(w / iw, h / ih) : max(w / iw, h / ih)

@@ -17,7 +17,7 @@ final class Player: NSView {
   /// A layer the pointer is on or a timer belongs to. Copies are known by their key, since another state means other layers.
   fileprivate struct Mark { let key: Stage.Key?; weak var node: Node?; func same(_ o: Mark) -> Bool { key != nil ? key == o.key : node != nil && node === o.node } }
   fileprivate struct Held { let mark: Mark, back: Int, to: Int, how: Link.Action }
-  private(set) lazy var motion = PlayMotion(engine)
+  private(set) lazy var motion = PlayMotion(engine); private(set) lazy var gifs = GifShow(self)
 
   let engine: Engine, ground: Int; private(set) var now: Screen!
   private let bar = NSView(), area = TopView(), back: Button, again: Button, lister: Button, side: PlaySide, hints = CALayer(), leading = CAShapeLayer(), looks = CAShapeLayer(), dead = CAShapeLayer(), name = NSTextField(labelWithString: "")
@@ -108,7 +108,7 @@ final class Player: NSView {
     waits.forEach { $0.invalidate() }; waits = []; if s.looked { for q in s.spots { arm(q.node, q.links, s) } } else { look(s) }
     // Coming back to a screen, nothing is lit up by a pointer that has long gone.
     let old = s.held; s.held = []; for h in old.reversed() { if let n = layer(h.mark), s.stage.state(n) == h.to { show(n, h.back) } }
-    if let p = last { move(p) }; NSAccessibility.post(element: self, notification: .layoutChanged) }
+    gifs.arrive(s); if let p = last { move(p) }; NSAccessibility.post(element: self, notification: .layoutChanged) }
   /// `inside` is something that was opened over the screen; else everything on it.
   private func look(_ s: Screen, _ inside: Node? = nil) {
     s.looked = true; var todo = inside.map { [$0] }, left = 40_000
@@ -167,7 +167,7 @@ final class Player: NSView {
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false, asLeft: true) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
   func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
-  func close() { (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
+  func close() { gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says
   private func mark(_ n: Node) -> Mark { Mark(key: now.stage.key(n), node: n) }
@@ -175,6 +175,7 @@ final class Player: NSView {
   @discardableResult private func show(_ m: Node, _ to: Int, _ a: Link.Action? = nil) -> Bool {
     let s = now!, t = Date(); var plan: PlayMotion.Plan?; guard let r = engine.sync({ plan = motion.before(s, m, a); return try? s.stage.show(m, to) }) ?? nil else { return false }
     s.touched = true; s.canvas.only = CGRect(origin: .zero, size: s.stage.size); motion.change(s, r.area, plan); stateTimes.append(Date().timeIntervalSince(t) * 1000)
+    gifs.changed()
     // What can be used in the new state, and its timers, such as a turning wheel. The layers it replaced are gone.
     s.spots.removeAll { $0.node.map { !s.stage.holds($0) } ?? true }
     engine.sync { var n = 0; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; let l = s.stage.links(k); if let q = spot(k, s) { s.spots.append(q) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s) }; for c in k.children { go(c) } }; go(r.node) }
@@ -199,7 +200,7 @@ final class Player: NSView {
         if case .swap = a.kind, s.stage.over.isEmpty { if let i = landing(t) { go(i, a, remember: false) }; break }
         let from = s === home ? layer(me) ?? n : nil
         let r: CGRect? = engine.sync { let modes = s.stage.modes(at: from); var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: from, offset: a.offset, modes: modes) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
-        guard let r else { continue }; s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; story += "over #\(t)\n"
+        guard let r else { continue }; s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; gifs.changed(); story += "over #\(t)\n"
       case .close: guard closeOver() else { continue }
       case .back: goBack()
       case .scroll: guard let t = a.target, reveal(t, a) else { continue }

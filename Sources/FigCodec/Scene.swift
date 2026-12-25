@@ -4,7 +4,7 @@ import CoreGraphics
 
 public typealias GUID = UInt64
 public struct Paint { public init() {}; public var type = 0, opacity: CGFloat = 1, visible = true, blend = 1, scaleMode = 2, scale: CGFloat = 1
-  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]?, pattern: Pattern?, stopVars: [(Int, GUID)]? }
+  public var color: [CGFloat] = [0, 0, 0, 1], stops: [([CGFloat], CGFloat)] = [], transform = CGAffineTransform.identity, image: String?, colorVar: GUID?, imageWidth: CGFloat = 0, adjust: [Float]?, pattern: Pattern?, stopVars: [(Int, GUID)]?, gif: Gif? }
 public struct Effect { public init() {}; public var type = 0, offset = CGPoint.zero, radius: CGFloat = 0, visible = true, color: [CGFloat] = [0, 0, 0, 0.25]
   public var spread: CGFloat = 0, behind = false, extra: EffectExtra?, vars: [(UInt8, GUID)]?
   /// How it mixes with what is behind it, numbered as in `Blend`.
@@ -381,6 +381,8 @@ public final class Scene {
   let centres = CentredLines(), letterLines = LetterLines()
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
+  /// A paint with a GIF was read. The player looks for them only then.
+  public internal(set) var hasGifs = false
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   /// Variables with more than one value, such as light and dark.
@@ -464,7 +466,7 @@ public final class Scene {
       try each(.NodeChange, &r, body) }
   }
   func paint(_ r: inout Reader) throws -> Paint {
-    var p = Paint(); func woven() -> Pattern { if let w = p.pattern { return w }; let w = Pattern(); p.pattern = w; return w }; var gap: CGPoint?
+    var p = Paint(); func woven() -> Pattern { if let w = p.pattern { return w }; let w = Pattern(); p.pattern = w; return w }; var gap: CGPoint?, moving: String?, frame = 0
     try each(.Paint, &r) { n, r in switch n {
       case .type: p.type = try r.varuint()
       case .color: p.color = try r.color()
@@ -486,7 +488,10 @@ public final class Scene {
       case .horizontalAlignment: woven().across = try r.varuint()
       case .verticalAlignment: woven().down = try r.varuint()
       case .image: try each(.Image, &r) { n, r in if n == .hash { p.image = try r.hex() } }
+      case .animatedImage: try each(.Image, &r) { n, r in if n == .hash { moving = try r.hex() } }
+      case .animationFrame: frame = try r.varuint()
       default: break } }
+    if let moving, !moving.isEmpty { p.gif = Gif(moving, frame); hasGifs = true }
     if p.type != 8 { p.pattern = nil } else if let gap { woven().gap = gap }
     if let g = p.colorVar, let v = variable(g), !modes.repaint(&p, g, v) {
       // The layer keeps its own opacity, unless its stored colour is from before the variable became see-through.

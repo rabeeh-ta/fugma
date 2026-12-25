@@ -28,7 +28,7 @@ extension Editor {
       c.extras = [(see, !p.visible), (gone, false)]; c.name.actions = [(p.visible ? "Hide" : "Show", { [weak self] in self?.apply(n, .paint(list, .visible(i, !p.visible))) }), ("Remove", { [weak self] in self?.apply(n, .paint(list, .remove(i))) })]
       c.setContentHuggingPriority(.init(1), for: .horizontal); row = PanelRow(views: [c, see, gone])
     } else {
-      let head = SampleRow(p.isGradient ? Self.kinds[p.type] : [5: "Image", 7: "Video", 8: "Pattern", 10: "Shader"][p.type] ?? "Other", p.type == 5 ? Self.modes.first { $0.0 == p.scaleMode }?.1 ?? "" : "", open: false, dim: !p.visible, folds: false, sample: { _ in }) {}
+      let head = SampleRow(p.isGradient ? Self.kinds[p.type] : p.isGif ? "GIF" : [5: "Image", 7: "Video", 8: "Pattern", 10: "Shader"][p.type] ?? "Other", p.type == 5 ? Self.modes.first { $0.0 == p.scaleMode }?.1 ?? "" : "", open: false, dim: !p.visible, folds: false, sample: { _ in }) {}
       head.sample = { [weak self, weak head] r in if p.isGradient { Self.paintSample(p, r) } else { self?.pictureSample(p, r) { head?.needsDisplay = true } } }
       head.spot = place; head.run = { [weak head] in if let head { PaintWindow.open(head) } }; head.setContentHuggingPriority(.init(1), for: .horizontal)
       let fade = amount("", p.opacity * 100, 0...100, "Opacity", suffix: "%") { .paint(list, .opacity(i, $0 / 100)) }; fade.widthAnchor.constraint(equalToConstant: 54).isActive = true

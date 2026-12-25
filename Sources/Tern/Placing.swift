@@ -21,7 +21,7 @@ extension Editor {
     guard !l.isEmpty, let g = engine else { return }; let page = canvas.page
     DispatchQueue.global(qos: .userInitiated).async { var out: [Photo] = [], wrong: Refusal?
       for o in l { autoreleasepool { do { out.append(try o.picture()) } catch { wrong = error as? Refusal ?? Refusal("That picture can't be opened") } } }
-      DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; if !out.isEmpty { then(out) }; if let wrong { self.say(wrong) } } } }
+      DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; if !out.isEmpty { then(out) }; if let wrong { self.say(wrong) } else if out.contains(where: \.stopped), let r = self.root { Toast.show("GIFs are placed as still images for now", .info, in: r) } } } }
   func fill(_ l: [Node], _ list: PaintList, _ i: Int?, from o: Outside) { read([o]) { [weak self] ready in self?.act { g in (try g.scene.fill(l, with: ready[0], list, at: i, g.archive), l) } } }
 
   private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds + (many ? [.svg] : []); p.allowsMultipleSelection = many; return p.ask() == .OK ? p.urls : [] }

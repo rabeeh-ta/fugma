@@ -56,6 +56,8 @@ extension Editor {
     if n.p.fills?.contains(where: { $0.type == 5 && $0.visible }) == true, !n.hasChildren, n.p.type != "TEXT" { return ("tern.layer.image", "Image") }
     return ["TEXT": ("tern.layer.text", "Text"), "INSTANCE": ("tern.layer.instance", "Instance"), "SYMBOL": ("tern.layer.component", "Component"), "SECTION": ("tern.layer.section", "Section"), "ELLIPSE": ("tern.layer.ellipse", "Ellipse"), "VECTOR": ("tern.layer.vector", "Vector"), "LINE": ("tern.layer.line", "Line"), "STAR": ("tern.layer.star", "Star"), "REGULAR_POLYGON": ("tern.layer.polygon", "Polygon"), "BOOLEAN_OPERATION": ("tern.layer.union", "Boolean group"), "SLICE": ("tern.layer.slice", "Slice")][n.p.type ?? ""] ?? ("tern.layer.rectangle", "Shape") }
   static func icon(_ n: Node) -> String { look(n).0 }
+  /// One of its fills is a GIF that shows.
+  static func moves(_ n: Node) -> Bool { n.p.fills?.contains { $0.isGif && $0.visible } == true }
 
   /// Makes one layer around others and gives it the next free name of its kind. A frame that was there already keeps its own.
   func numbered(_ base: String, _ f: () throws -> (Step, Node)) throws -> (Step, [Node]?) {

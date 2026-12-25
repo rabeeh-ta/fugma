@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// A picture ready to go into a design: bytes in a kind the format knows, named after their sum. Making one takes a while, so do it away from the main thread.
 public struct Photo: Sendable {
   public let hash: String, data: Data, size: CGSize, name: String
+  /// It came from a moving picture, of which only the first one is kept.
+  public let stopped: Bool
   /// Longer sides than this are scaled down, as other apps do when they open the file.
   public static let largest = 4096
   /// Kinds of file that can be placed.
@@ -17,7 +19,7 @@ public struct Photo: Sendable {
     guard let s = CGImageSourceCreateWithData(raw as CFData, nil), let kind = CGImageSourceGetType(s).flatMap({ UTType($0 as String) }), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any],
       let w = (p[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, let h = (p[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, w > 0, h > 0 else { throw bad }
     let turned = (p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1, plain = p[kCGImagePropertyColorModel] as? String != kCGImagePropertyColorModelCMYK as String
-    self.name = name
+    self.name = name; stopped = kind == .gif && CGImageSourceGetCount(s) > 1
     if kind == .png || kind == .jpeg, turned == 1, plain, max(w, h) <= Self.largest { data = raw; size = CGSize(width: w, height: h) }
     else {
       guard let im = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: min(max(w, h), Self.largest), kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { throw bad }
@@ -95,7 +97,7 @@ extension Scene {
       case .turn: try known(size); ch = ["transform": matrix(p.turned(size, in: box)), "imageScaleMode": encoded(0)]
       case .crop(let t): guard abs(t.a * t.d - t.b * t.c) > 1e-9 else { return }; ch = ["transform": matrix(t), "imageScaleMode": encoded(0)]
       case .tile(let k): ch = ["scale": encoded(min(max(k, 0.01), 100))]
-      case .adjust(let k, let v): guard Paint.adjustments.indices.contains(k) else { return }
+      case .adjust(let k, let v): guard Paint.adjustments.indices.contains(k) else { return }; guard !p.isGif else { throw Refusal(message: "A GIF can't be adjusted") }
         let old = try fields("Paint", raw[i])["paintFilter"], new = try rewrite("PaintFilterMessage", old ?? Data([0]), [Paint.adjustments[k]: abs(v) < 0.0005 ? nil : encoded(min(max(v, -1), 1))]); ch = ["paintFilter": new == Data([0]) ? nil : new]
       case .use: return }
     }

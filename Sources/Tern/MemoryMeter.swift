@@ -75,11 +75,12 @@ final class Weigher {
   init(_ e: Editor) { editor = e }
   private var now: Key? { editor.engine.map { Key(engine: ObjectIdentifier($0), page: editor.pageIndex, revision: editor.revision) } }
   /// What stands beside a layer. Layers in an instance have no record of their own.
-  func text(_ n: Node) -> String {
+  func text(_ n: Node) -> String { [Editor.moves(n) ? "GIF" : "", weight(n)].filter { !$0.isEmpty }.joined(separator: "  ") }
+  private func weight(_ n: Node) -> String {
     guard Prefs.layerMemory, let k = now else { return "" }; if known?.key != k { changed() }
     guard !n.insideInstance, let l = known, l.key.engine == k.engine, l.key.page == k.page else { return "" }; let w = l.all[n.index]; return w > 0 ? Memory.text(w) : "" }
   /// Something changed. Waits until the changes stop for a moment.
-  func changed() { guard Prefs.layerMemory else { return }; soon?.cancel(); let w = DispatchWorkItem { [weak self] in self?.weigh() }; soon = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w) }
+  func changed() { if editor.engine?.scene.hasGifs == true { DispatchQueue.main.async { [weak self] in self?.show() } }; guard Prefs.layerMemory else { return }; soon?.cancel(); let w = DispatchWorkItem { [weak self] in self?.weigh() }; soon = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w) }
   private func weigh() {
     guard Prefs.layerMemory, !busy, editor.ready, let g = editor.engine, let k = now, known?.key != k, let page = g.scene.shown?.index else { return }; busy = true
     g.aside { [weak self, weak g] in guard let g else { return }; let t = Date(), w = g.scene.weights(under: page) { f in f(); g.breathe() }, ms = Date().timeIntervalSince(t) * 1000
@@ -87,7 +88,7 @@ final class Weigher {
   /// Writes the sizes beside the rows that are there.
   func show() { let l = editor.layers; l.enumerateAvailableRowViews { _, r in if let n = l.item(atRow: r) as? Node, let v = l.view(atColumn: 0, row: r, makeIfNecessary: false) { Self.mark(v, self.text(n)) } } }
   static let id = NSUserInterfaceItemIdentifier("memory")
-  static func mark(_ v: NSView, _ s: String) { guard let t = v.subviews.first(where: { $0.identifier == id }) as? NSTextField, t.stringValue != s else { return }; t.stringValue = s; t.setAccessibilityLabel(s.isEmpty ? nil : "Memory " + s) }
+  static func mark(_ v: NSView, _ s: String) { guard let t = v.subviews.first(where: { $0.identifier == id }) as? NSTextField, t.stringValue != s else { return }; t.stringValue = s; t.setAccessibilityLabel(s.isEmpty ? nil : s.hasPrefix("GIF") ? s : "Memory " + s) }
 }
 
 extension Editor {

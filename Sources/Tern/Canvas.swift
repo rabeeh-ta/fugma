@@ -358,8 +358,10 @@ final class Canvas: NSView {
     if gripped.allSatisfy(canPull) { for k in grips(r) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
     handle.path = knobs
   }
+  /// What stands under the selection, for tests.
+  var badgeText: String { badge.string as? String ?? "" }
   private func label(_ w: CGFloat, _ h: CGFloat, _ r: CGRect) {
-    let size = "\(Field.text(Double(w)))\(arranger.full.word(0)) × \(Field.text(Double(h)))\(arranger.full.word(1))", bw = CGFloat(size.count) * 6.6 + 12
+    let size = "\(Field.text(Double(w)))\(arranger.full.word(0)) × \(Field.text(Double(h)))\(arranger.full.word(1))" + (selection.count == 1 && selection.first.map(Editor.moves) == true ? "  GIF" : ""), bw = CGFloat(size.count) * 6.6 + 12
     badge.string = size; badge.isHidden = arranger.moving; badge.frame = badgePlace(r, bw) }
   /// The size stands below the selection, or at the bottom of the view when the selection goes on below that, always under the part in view.
   private func badgePlace(_ r: CGRect, _ w: CGFloat) -> CGRect {

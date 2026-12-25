@@ -49,7 +49,7 @@ final class CropView: NSView {
   func follow(_ n: Node?) -> Bool { if grab != nil { cancel() }; return n === node && editor.picked.count == 1 && editor.handover.mode == 0 && load() }
   /// The whole picture as it looks in the design, read beside the main thread.
   private func fetch(_ p: Paint, _ g: Engine) {
-    guard let h = p.image else { return }; let k = "\(h) \(p.adjust ?? [])"; guard k != asked else { return }; asked = k; let painter = g.painter, a = p.adjust
+    guard let h = p.still else { return }; let k = "\(h) \(p.adjust ?? [])"; guard k != asked else { return }; asked = k; let painter = g.painter, a = p.adjust
     DispatchQueue.global(qos: .userInitiated).async { let im = painter.picture(h, adjust: a); DispatchQueue.main.async { [weak self] in guard let self, asked == k else { return }; photo.contents = im; show() } } }
 
   // MARK: Showing
