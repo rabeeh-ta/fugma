@@ -21,6 +21,9 @@ extension Driver {
     case "tabout": let e = editor, s = e.browser.sessions[Int(w[1])!]; TabLift.drop(s, e, .window, at: NSPoint(x: 500, y: 700)); see(); return 0.6
     case "tabinto": let e = editor, s = e.browser.sessions[Int(w[1])!], to = Desk.editors[Int(w[2])! - 1], t = to.browser.shell.tabs; let q = TabLift.place(over: to, e, t.convert(NSPoint(x: Double(w[3])!, y: 19), to: nil)); log += "   \(q)\n"; TabLift.drop(s, e, q, at: .zero); see(); return 0.6
     case "closewindow": _ = editor.windowShouldClose(editor.window); see(); return 0.5
+    case "spacedrag":    // spacedrag x y x y : a drag where the space bar goes down at the end, and is let go after the button
+      func bar(_ t: NSEvent.EventType) -> NSEvent? { .keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) }
+      let a = at(w[1], w[2]), b = at(w[3], w[4]); mouse(.leftMouseDown, a, []); mouse(.leftMouseDragged, b, []); if let e = bar(.keyDown) { send(e) }; mouse(.leftMouseUp, b, []); if let e = bar(.keyUp) { send(e) }
     case "menubar": let i = NSApp.mainMenu?.items.first { $0.submenu?.title == "Edit" }?.submenu?.items.first { $0.action == #selector(Editor.undoEdit) }; log += "   Undo goes to window \(Desk.editors.firstIndex { $0 === i?.target }.map { "\($0 + 1)" } ?? "none"), keys \(i.map { KeyMap.usual($0).key } ?? "-")\n"
     default: return nil }
     return 0.3 }

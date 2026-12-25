@@ -21,6 +21,13 @@ final class Clip {
     guard let p = parcel else { throw Refusal(message: "That file is closed. Open it and copy again") }
     return try p.get()
   }
+  /// What the last pastes in another file had to leave behind.
+  private var lost: [Unlinked] = []
+  func takeLost() -> [Unlinked] { defer { lost = [] }; return lost }
+  /// Pastes the layers in the file they are from, or in another one.
+  func paste(_ g: Engine, into p: Node, above: Node?, place: (CGAffineTransform) -> CGAffineTransform) throws -> (Step, [Node]) {
+    if engine === g { return try g.scene.paste(copied, into: p, above: above, place: place) }
+    let c = try contents(), r = try g.scene.paste(c, into: p, above: above, g.archive, place: place); if let u = c.takeUnlinked() { lost.append(u) }; return r }
 }
 extension Refusal { init(_ m: String) { self.init(message: m) } }
 
@@ -226,10 +233,16 @@ extension Editor {
       let view = canvas.visiblePage, room = into === page ? view : into.pageFrame, home = here && c.page == pageIndex && c.copied.isBeside(into)
       let to = room.intersection(view).isEmpty ? room : room.intersection(view), stay = home || (into === page ? view.intersects(c.box) : room.contains(c.box) && here && c.page == pageIndex)
       let d = stay ? CGPoint.zero : CGPoint(x: (to.midX - c.box.midX).rounded(), y: (to.midY - c.box.midY).rounded()), t = CGAffineTransform(translationX: d.x, y: d.y)
-      let r = here ? try g.scene.paste(c.copied, into: into, above: above) { $0.concatenating(t) } : try g.scene.paste(c.contents(), into: into, above: above, g.archive) { $0.concatenating(t) }
-      return (r.0, r.1)
+      return try c.paste(g, into: into, above: above) { $0.concatenating(t) }
     }
+    offerVariables(c)
   }
+  /// After layers were pasted that followed variables this file doesn't have: offers to copy those along.
+  func offerVariables(_ c: Clip) {
+    let l = c.takeLost(); guard !l.isEmpty, let g = engine, let v = root else { return }
+    Toast.show("This file doesn’t have the variables these layers use", .info, in: v, stay: 20, action: ("Copy variables", { [weak self, weak g] in
+      guard let self, let g, self.engine === g else { return }
+      self.act { g in guard g.scene.canAdopt(l) else { throw Refusal("Those layers aren’t there any more") }; return (try g.scene.adopt(l, g.archive).step, nil) } })) }
 
   // MARK: Properties of several layers
 

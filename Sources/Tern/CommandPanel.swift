@@ -145,6 +145,7 @@ extension Editor {
     own("Move Tool", "Tools", "V", "select pointer") { [weak self] in self?.tool() }; own("Hand Tool", "Tools", "H", "pan") { [weak self] in self?.tool(hand: true) }
     // What has no button of its own on the screen.
     own("Layers Panel", "Panels", "", "pages file left") { [weak self] in self?.browser.lookFile() }; own("Assets Panel", "Panels", "", "components library left") { [weak self] in self?.browser.lookAssets() }; own("Styles Panel", "Panels", "", "colors text effects variables library left") { [weak self] in self?.browser.lookStyles() }
+    own("Adjust ruler guides", "View", "", "add remove place lines page keyboard", on: canvas.page != nil) { [weak self] in self?.adjustGuides() }
     own("Multi-edit text", "Text", "↩", "several texts bulk words", on: manyTexts != nil) { [weak self] in self?.editTexts() }
     own("Move to page…", "Object", "", "send layers other page", on: canSend) { [weak self] in self?.choosePage() }
     own("Rasterize Selection", "Object", "", "image picture bitmap flatten png", on: some) { [weak self] in self?.rasterize() }

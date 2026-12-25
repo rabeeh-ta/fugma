@@ -25,7 +25,7 @@ extension Scene {
 
   // MARK: Records that name what is in a slot
   /// Rewrites which contents a record names. `f` gets each one; nil leaves it.
-  private func slots(_ d: Data, _ f: (GUID) throws -> GUID?) throws -> Data? {
+  func slots(_ d: Data, _ f: (GUID) throws -> GUID?) throws -> Data? {
     let v = try fields("NodeChange", d); var ch: [String: Data?] = [:]
     func list(_ l: Data) throws -> Data? { var hit = false
       let out = try items("ComponentPropAssignment", l).map { a -> Data in
@@ -48,7 +48,7 @@ extension Scene {
   private func kindOf(_ d: Data) -> String? { (try? fields("NodeChange", d))?["type"].flatMap { try? read($0) { try $0.varuint() } }.flatMap { typeNames[$0] } }
   /// Copies the frame that holds the contents of a slot, with everything in it.
   private func twin(_ i: Int, _ s: Step) throws -> GUID {
-    let away = try attic(s), all = family(i), names = Dictionary(uniqueKeysWithValues: all.map { (heads[$0].guid, fresh()) }), key = newOrders(inRecord: away, 1)[0]; var made: [Int] = []
+    let away = try attic(s), all = family(i), names = Dictionary(uniqueKeysWithValues: all.map { (heads[$0].guid, fresh()) }), key = newOrders(inRecord: away, 1)[0]; var made: [Int] = []; if twinned != nil { for (o, n) in names { twinned!.append((new: n, of: o)) } }
     for k in all { var h = heads[k]; h.guid = names[h.guid]!; h.parent = k == i ? away : names[h.parent]!; if k == i { h.order = key }
       var ch: [String: Data?] = ["guid": encoded(guid: h.guid), "parentIndex": parentField(h.parent, h.order)]; if k != i { ch["overrideKey"] = .some(nil) }
       made.append(insert(try ownSlots(rewrite("NodeChange", doc.bytes(k), ch), s), h, s)) }

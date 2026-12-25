@@ -146,12 +146,12 @@ extension Editor {
   @objc func foldAll() { layers.collapseItem(nil, collapseChildren: true) }
   /// Pastes where the selected layers are, in front of them or in their place.
   func pasteOver(instead: Bool) {
-    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
+    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(Refusal("Copy a layer first, then paste it here")); return }
     act { g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
       if instead, let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; if let o = g.scene.obstacle(into: p) { throw o }
       let b = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, t = CGAffineTransform(translationX: b.minX - c.box.minX, y: b.minY - c.box.minY); var made: [Node] = []
-      let s = try g.scene.recorded { made = here ? try g.scene.paste(c.copied, into: p, above: n) { $0.concatenating(t) }.1 : try g.scene.paste(c.contents(), into: p, above: n, g.archive) { $0.concatenating(t) }.1; if instead { _ = try g.scene.delete(l) } }
-      return (s, made) } }
+      let s = try g.scene.recorded { made = try c.paste(g, into: p, above: n) { $0.concatenating(t) }.1; if instead { _ = try g.scene.delete(l) } }
+      return (s, made) }; offerVariables(c) }
   @objc func pasteInstead() { pasteOver(instead: true) }
   @objc func pasteOnTop() { pasteOver(instead: false) }
   /// Fills become strokes and the other way round, whatever kind of paint they are.

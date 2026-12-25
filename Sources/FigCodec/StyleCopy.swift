@@ -20,8 +20,8 @@ extension Modes {
   /// The variables here that stand for those of another file: the same one of a library, or one with the same name in a collection with the same name.
   func twins(_ l: [GUID: End]) -> [GUID: GUID] {
     guard !l.isEmpty else { return [:] }; var keys: [String: GUID] = [:], names: [String: GUID] = [:]
-    for i in scene.records(of: "VARIABLE") { let g = scene.guid(of: i); guard let v = variable(g), !v.gone else { continue }; if let k = key(g) { keys[k] = g }; let n = (v.set.flatMap(name) ?? "") + "\n" + v.name; if names[n] == nil { names[n] = g } }
-    return l.compactMapValues { e in (e.key.flatMap { keys[$0] } ?? names[e.set + "\n" + e.name]).flatMap { variable($0)?.kind == e.kind ? $0 : nil } } }
+    for i in scene.records(of: "VARIABLE") { let g = scene.guid(of: i); guard let v = variable(g), !v.gone else { continue }; if let k = key(g) { keys[k] = g }; let n = (v.set.flatMap(name) ?? "") + "\n" + v.name + "\n\(v.kind)"; if names[n] == nil { names[n] = g } }
+    return l.compactMapValues { e in (e.key.flatMap { keys[$0] } ?? names[e.set + "\n" + e.name + "\n\(e.kind)"]).flatMap { variable($0)?.kind == e.kind ? $0 : nil } } }
 }
 
 extension Scene {
@@ -36,18 +36,18 @@ extension Scene {
       for (r, key) in zip(records, keys) {
         let id = fresh(), mark = encoded(text: "\(id >> 32):\(id & 0xffffffff)"); var f: [String: Data?] = try fields("NodeChange", r).mapValues { .some($0) }; last = Self.between(last, nil)
         for k in ["key", "sourceLibraryKey", "publishID", "publishedVersion", "sharedStyleReference", "sharedStyleMasterData", "libraryMoveInfo"] { f[k] = .some(nil) }
-        for (k, v) in f { if let v, let type = ["fillPaints": "Paint", "effects": "Effect", "layoutGrids": "LayoutGrid"][k] { f[k] = encoded(list: try items(type, v).map { try settled(type, $0, was) }) } }
+        for (k, v) in f { if let v, let type = ["fillPaints": "Paint", "effects": "Effect", "layoutGrids": "LayoutGrid"][k] { f[k] = encoded(list: try items(type, v).map { was.isEmpty ? $0 : try settled(type, $0) { g in was[g].flatMap { a in self.modes.follow(g, [:]).map { (a, $0) } } } }) } }
         f["guid"] = encoded(guid: id); f["parentIndex"] = parentField(home, key); f["version"] = mark; f["userFacingVersion"] = mark; f["sortPosition"] = encoded(text: last)
         guard let type = try f["type"]??.isEmpty == false ? read(f["type"]!!, { try $0.varuint() }) : nil else { throw Refusal(message: "This file is too different to paste these styles into") }
         let i = insert(try rewrite("NodeChange", Data([0]), f.filter { knows("NodeChange", $0.key) && $0.value != nil }), Head(guid: id, parent: home, order: key, type: type, name: f["name"].flatMap { $0 }.flatMap { try? read($0) { try $0.string() } } ?? ""), s); made.append(i) }
       listRecords(made); if c.kind == .text, !was.isEmpty { for i in made { try catchUp(style: i, was) } } }
     let new = sharedStyles(c.kind).filter { made.contains($0.node) }; guard new.count == made.count else { throw Refusal(message: "The styles couldn't be pasted") }; return (s, new, lost) }
 
-  /// The plain values beside links that lead to variables of this file now. `was` is what they came from.
-  private func settled(_ type: String, _ d: Data, _ was: [GUID: Modes.Value]) throws -> Data {
-    guard !was.isEmpty else { return d }; let f = try fields(type, d); var ch: [String: Data?] = [:]
+  /// The plain values beside links to variables, brought up to date. `worth`: what the variable was worth when they were written, and is now.
+  func settled(_ type: String, _ d: Data, _ worth: (GUID) -> (was: Modes.Value, now: Modes.Value)?) throws -> Data {
+    let f = try fields(type, d); var ch: [String: Data?] = [:]
     /// What the variable was worth there and is here, when that differs.
-    func pair(_ v: Data?) throws -> (was: Modes.Value, now: Modes.Value)? { guard let v, let g = try read(v, { try alias(&$0).alias }), let a = was[g], let b = modes.follow(g, [:]), a != b else { return nil }; return (a, b) }
+    func pair(_ v: Data?) throws -> (was: Modes.Value, now: Modes.Value)? { guard let v, let g = try read(v, { try alias(&$0).alias }), let w = worth(g), w.was != w.now else { return nil }; return w }
     func mixed(_ v: Data?, _ c: [CGFloat], _ o: inout CGFloat) throws -> [CGFloat]? { guard case (.color(let a), .color(let b))? = try pair(v) else { return nil }; return Modes.mix(c, a.count > 3 ? a : a + [1], b.count > 3 ? b : b + [1], &o) }
     func tone(_ v: Data?) throws -> [CGFloat] { try v.map { try read($0) { try $0.color() } } ?? [0, 0, 0, 1] }
     func number(_ v: String, _ at: String) throws { if case .number(let n)? = try pair(f[v])?.now { ch[at] = encoded(CGFloat(n)) } }

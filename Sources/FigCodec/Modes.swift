@@ -16,7 +16,7 @@ public final class Modes {
 
   func guid(_ d: Data?) -> GUID? { d.flatMap { try? scene.read($0) { try $0.guid() } } }
   /// A link to a variable or a set: by id in this file, or by the key it has in its library.
-  private func target(_ type: String, _ d: Data?) -> GUID? {
+  func target(_ type: String, _ d: Data?) -> GUID? {
     guard let d, let f = try? scene.fields(type, d) else { return nil }; if let g = guid(f["guid"]) { return g }
     guard let a = f["assetRef"], let k = try? scene.fields("AssetRef", a)["key"], let s = try? scene.read(k, { try $0.string() }) else { return nil }; return type == "VariableSetID" ? set(key: s) : scene.varKeys[s] }
   /// Sets by the key they have in their library. Read the first time a link needs it.
@@ -62,6 +62,8 @@ public final class Modes {
     case .formula(let f): guard f.whole, depth < 16 else { return nil }; var l: [Value] = [], hot = false; for a in f.args { guard let r = worked(a, picks, depth + 1) else { return nil }; l.append(r.value); hot = hot || r.hot }; return f.result(l).map { ($0, hot) }
     default: return (x, false) } }
   func follow(_ g: GUID, _ picks: [GUID: GUID]) -> Value? { resolve(g, picks)?.value }
+  /// Whether layers can have something else stored than what this is worth.
+  func isHot(_ g: GUID) -> Bool { resolve(g, [:])?.hot ?? false }
   /// What a variable is worth where nobody chose a mode.
   public func plain(_ g: GUID) -> Value? { resolve(g, [:])?.value }
 
@@ -89,7 +91,7 @@ public final class Modes {
   private func way(_ p: [GUID: GUID]) -> Way? { if p.isEmpty && !numbers && edited.isEmpty { return nil }; if let w = ways[p] { return w }; let w = Way(p); ways[p] = w; return w }
   func within<T>(_ w: Way?, _ f: () throws -> T) rethrows -> T { if !on { return try f() }; let was = now; now = w; defer { now = was }; return try f() }
   /// The modes in force around a record, from the page inwards.
-  private func around(_ i: Int) -> Way? {
+  func around(_ i: Int) -> Way? {
     var list: [[GUID: GUID]] = [], k = scene.parent(i), n = 0
     while let q = k, n < 256 { let page = scene.isPage(q); if let m = (try? scene.load(q))?.modes { list.append(page ? m.merging(look) { $1 } : m) } else if page, !look.isEmpty { list.append(look) }; if page { break }; k = scene.parent(q); n += 1 }
     return way(list.reversed().reduce([:]) { $0.merging($1) { $1 } }) }

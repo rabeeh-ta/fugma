@@ -460,7 +460,7 @@ final class Canvas: NSView {
   }
   override func mouseUp(with e: NSEvent) {
     if panning { panning = false; NSCursor.pop(); return }
-    if let w = drawing, ruling { let to = rule.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) * zoom > 2 ? $0.1 : nil } ?? nil; drawing = nil; rule = nil; arranger.clear(); onLine(shape == "ARROW", w.start, to ?? CGPoint(x: w.start.x + 100, y: w.start.y), w.parent); return }
+    if let w = drawing, ruling { let to = rule.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) * zoom > 2 ? $0.1 : nil } ?? nil; drawing = nil; rule = nil; arranger.clear(); onLine(shape == "ARROW", w.start, to ?? CGPoint(x: w.start.x + 100, y: w.start.y), space ? page ?? w.parent : w.parent); return }
     if drawing != nil, shape != nil { finishDrawing(); return }
     arranger.up(e); if let (g, at) = linkDown { linkDown = nil; if hypot(e.locationInWindow.x - at.x, e.locationInWindow.y - at.y) < 3 { onFollow(g) } }
   }
@@ -471,12 +471,18 @@ final class Canvas: NSView {
   private func finishDrawing() {
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil; arranger.clear()
-      let top = type == "FRAME" && ["CANVAS", "SECTION"].contains(w.parent.p.type ?? "")
+      var top = type == "FRAME" && ["CANVAS", "SECTION"].contains(w.parent.p.type ?? "")
       if top, g.width < 1, g.height < 1, let z = frameSize { g.size = z }     // a click makes a frame like the last one
       if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
-      if top { frameSize = g.size }; onDraw(type, g, w.parent); return
+      let home = type == "SECTION" ? w.parent : taking(g, from: w.parent, words: type == "TEXT"); if type == "FRAME" { top = ["CANVAS", "SECTION"].contains(home.p.type ?? "") }
+      if top { frameSize = g.size }; onDraw(type, g, home); return
     }
   }
+  /// What a drawn layer goes into: the frame it was started in when that is larger, else what lies around it. With Space held it stays out of all frames.
+  private func taking(_ g: CGRect, from n: Node, words: Bool) -> Node {
+    if space, !n.insideInstance { return page ?? n }; var k = n
+    while !words, !k.insideInstance, k.p.type != "CANVAS", k.isGroup || k.p.type != "SECTION" && (k.p.size.map { g.width >= $0.width && g.height >= $0.height } ?? false), let up = k.parent { k = up }
+    return k }
   /// The size of the last frame made on this file's pages since it was opened.
   var frameSize: CGSize?
   /// The last place something was asked to go to.

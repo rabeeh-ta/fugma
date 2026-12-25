@@ -97,6 +97,8 @@ final class Toast: NSView {
     timer?.invalidate(); if Toast.current === self { Toast.current = nil }
     NSAnimationContext.runAnimationGroup({ $0.duration = UI.calm ? 0 : 0.16; animator().alphaValue = 0 }, completionHandler: { self.removeFromSuperview() })
   }
+  /// What its button does.
+  func press() { _ = action?.accessibilityPerformPress() }
   /// Takes away a message that no longer holds.
   static func clear() { current?.dismiss() }
   /// Shows a message over `host`, replacing the one before it. Problems stay longer, and what can be pressed at least ten seconds, or for as long as the pointer is on it.

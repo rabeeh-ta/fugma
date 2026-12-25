@@ -35,8 +35,8 @@ extension Editor {
     guard !here || !l.contains(where: c.copied.isFrom) else { return false }
     act { g in var made: [Node] = []; let s = try g.scene.recorded { for n in l { let f = n.pageFrame; var d = c.home.map { CGPoint(x: f.minX - $0.minX, y: f.minY - $0.minY) } ?? .zero
           if c.home == nil || !f.contains(c.box.offsetBy(dx: d.x, dy: d.y)) { d = CGPoint(x: (f.midX - c.box.midX).rounded(), y: (f.midY - c.box.midY).rounded()) }; let t = CGAffineTransform(translationX: d.x, y: d.y)
-          made += here ? try g.scene.paste(c.copied, into: n, above: nil) { $0.concatenating(t) }.1 : try g.scene.paste(c.contents(), into: n, above: nil, g.archive) { $0.concatenating(t) }.1 } }
-      return (s, made) }; return true }
+          made += try c.paste(g, into: n, above: nil) { $0.concatenating(t) }.1 } }
+      return (s, made) }; offerVariables(c); return true }
 
   // MARK: Locking
 

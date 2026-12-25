@@ -32,9 +32,9 @@ public enum Bound {
 }
 
 extension Scene {
-  private static let maps = ["variableConsumptionMap", "parameterConsumptionMap"]
+  static let maps = ["variableConsumptionMap", "parameterConsumptionMap"]
   /// The entries of one map that lead to a variable. `to` is nil when that variable is not in this file.
-  private func leads(_ d: Data?) throws -> [(field: Int, to: GUID?, raw: Data)] {
+  func leads(_ d: Data?) throws -> [(field: Int, to: GUID?, raw: Data)] {
     guard let d else { return [] }
     return try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).compactMap { e in
       let f = try fields("VariableDataMapEntry", e); guard let k = f["variableField"], let v = f["variableData"], let any = try fields("VariableData", v)["value"], let a = try styled(fields("VariableAnyValue", any)) else { return nil }
@@ -129,13 +129,17 @@ extension Scene {
     let plain = try follows(g, kind == .bool ? "BOOLEAN" : kind == .text ? "STRING" : "FLOAT"), to = codes == Bound.style ? try styled(plain, kind) : plain
     return try recorded {
       for n in l {
-        guard let worth = modes.worth(g, at: n) else { throw Refusal(message: "That variable has no value here") }; let v: CGFloat = if case .number(let d) = worth { CGFloat(d) } else { 0 }
-        if codes.allSatisfy(Bound.written.contains) {
-          guard n.p.type == "TEXT" else { throw Refusal(message: "Only text has that") }
-          _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.take(&m, c, worth) }; if let f = m.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try s.write(n, m) }
-        } else if codes == Bound.visible { if let b = worth.shows, (n.p.visible ?? true) != b { _ = try change([(n, [.visible(b)])]) }
-        } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } }
+        guard let worth = modes.worth(g, at: n) else { throw Refusal(message: "That variable has no value here") }
+        try give(n, codes, worth)
         _ = try step { s in note(n, s); try link(n, set, to); if modes.numbers { var b = n.p.binds ?? [:]; for c in codes { b[UInt8(c)] = g }; n.p.binds = b }; if n.insideInstance, let h = n.outer { try renew(h) } } } } }
+  /// Gives a layer what a variable is worth, without the link.
+  func give(_ n: Node, _ codes: [Int], _ worth: Modes.Value) throws {
+    let v: CGFloat = if case .number(let d) = worth { CGFloat(d) } else { 0 }
+    if codes.allSatisfy(Bound.written.contains) {
+      guard n.p.type == "TEXT" else { throw Refusal(message: "Only text has that") }
+      _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.take(&m, c, worth) }; if let f = m.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try s.write(n, m) }
+    } else if codes == Bound.visible { if let b = worth.shows, (n.p.visible ?? true) != b { _ = try change([(n, [.visible(b)])]) }
+    } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } } }
   /// A text style whose links lead to variables of this file now takes over what they are worth here. `was`: what the values beside the links came from.
   func catchUp(style i: Int, _ was: [GUID: Modes.Value]) throws {
     let f = try own(i); for m in Self.maps { for l in try leads(f[m]) { guard let g = l.to, let v = modes.follow(g, [:]), v != was[g], Bound.written.contains(l.field), l.field != 11 else { continue }

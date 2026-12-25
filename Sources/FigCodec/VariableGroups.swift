@@ -61,10 +61,10 @@ extension Modes {
   /// `here`: they come from this file, so what they follow stays. From another file they follow what came along, what has the same key or the same name in a collection of the same name, and else hold the value they had.
   public func paste(_ l: [Copied], here: Bool, to set: GUID, after: [GUID] = []) throws -> (Step, [GUID]) {
     _ = try home(set); let to = modes(of: set), new = Dictionary(l.map { ($0.id, nextID()) }, uniquingKeysWith: { a, _ in a }); var taken = Set(members(set).map(\.v.name)), known: [String: GUID]?, named: [String: GUID] = [:]
-    func look() { guard known == nil else { return }; var k: [String: GUID] = [:]; for i in scene.records(of: "VARIABLE") { let g = scene.guid(of: i); guard let v = variable(g), !v.gone else { continue }; if let x = key(g) { k[x] = g }; let n = (v.set.flatMap(name) ?? "") + "\n" + v.name; if named[n] == nil { named[n] = g } }; known = k }
+    func look() { guard known == nil else { return }; var k: [String: GUID] = [:]; for i in scene.records(of: "VARIABLE") { let g = scene.guid(of: i); guard let v = variable(g), !v.gone else { continue }; if let x = key(g) { k[x] = g }; let n = (v.set.flatMap(name) ?? "") + "\n" + v.name + "\n\(v.kind)"; if named[n] == nil { named[n] = g } }; known = k }
     func end(_ g: GUID, _ c: Copied) -> GUID? {
       if here { return variable(g).map { !$0.gone } == true ? g : nil }; if let n = new[g] { return n }; guard let e = c.ends[g] else { return nil }; look()
-      return (e.key.flatMap { known?[$0] } ?? named[e.set + "\n" + e.name]).flatMap { variable($0)?.kind == e.kind ? $0 : nil } }
+      return (e.key.flatMap { known?[$0] } ?? named[e.set + "\n" + e.name + "\n\(e.kind)"]).flatMap { variable($0)?.kind == e.kind ? $0 : nil } }
     func fit(_ v: Value, _ c: Copied) -> Value? {
       switch v { case .link(let g): return end(g, c).map { .link($0) }
       case .formula(let f): if here || v.leads.isEmpty { return v }; guard let t = f.tint, let a = fit(t.color, c), let b = fit(t.percent, c) else { return nil }; return .formula(.tint(a, b))

@@ -63,6 +63,7 @@ extension Driver {
       if w[1] == "away" { Dialog.current?.answer(nil); break }; let a = NSAlert(); a.messageText = w[1] == "message" ? "2 files exported" : "“sample” has changes you haven’t saved"; a.informativeText = w[1] == "message" ? "These may look different: Card.\n\nThe rest stays vector." : "Save them now, or \(appName) can offer them when you open the design again."
       for t in w[1] == "message" ? ["OK", "Show in Finder"] : ["Save", "Cancel", "Keep for Next Time", "Delete Changes"] { a.addButton(withTitle: t).hasDestructiveAction = t.hasPrefix("Delete") }
       a.dialog { [weak self] in self?.log += "   answer \($0.map(String.init) ?? "none")\n" }.stand(over: editor.window)
+    case "toastpress": editor.root?.subviews.compactMap { $0 as? Toast }.last?.press()     // the button of the message
     case "toast": log += "message: \(editor.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "none")\n"
     case "dropped": log += "drop: \(l.drags?.last ?? "")\n"
     case "clip": let t = Share.board.string(forType: .string) ?? "none"; log += "clipboard text: \(t.prefix(60)), layers: \(Clip.ready != nil)\n"

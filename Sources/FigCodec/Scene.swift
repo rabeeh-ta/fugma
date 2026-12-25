@@ -402,7 +402,8 @@ public final class Scene {
   /// Layers that exist now. The largest page we know has about 100,000; a damaged file can ask for endless ones.
   public var made: Int { tally.value }; let tally = Tally(); static let most = 400_000
   /// Which ids here stand for ones in other files that layers were pasted from.
-  let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]
+  let id = UUID(); var carried: [UUID: [GUID: GUID]] = [:]; /// While something is pasted: which layers in slots were copied for a copy of their own.
+  var twinned: [(new: GUID, of: GUID)]?
   var nextSession: UInt64 = 0, nextLocal: UInt64 = 0
   /// Letter outlines added since opening: font and glyph -> number.
   /// Numbers of the outlines of letters added so far, by font and letter.

@@ -20,6 +20,8 @@ class Carrier {
   /// Handles a whole message itself. Returns false to have it copied field by field.
   func special(_ def: Int, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws -> Bool { false }
 
+  /// What has plain values beside its links.
+  static func dressed(_ s: Schema) -> [Int: String] { Dictionary(["Paint", "Effect", "LayoutGrid"].compactMap { n in s.index[n].map { ($0, n) } }, uniquingKeysWith: { a, _ in a }) }
   /// The matching type in the other file, or nil if it has none.
   private func twin(_ t: Int) -> Int? { t < 0 ? t : twins[t] }
   private func route(_ def: Int) -> [Route?] {
@@ -62,6 +64,11 @@ class Carrier {
       try put(o.field, o.keep ? o.to : -1, o.keep, &r, &w, depth)
     }
   }
+  /// The fields of the message that starts here, and where each one's value is.
+  func parts(_ def: Int, _ r: inout Reader) throws -> [(f: Field, at: Int)] {
+    var out: [(Field, Int)] = []; while true { let id = try r.varuint(); if id == 0 { return out }; let f = try from.field(def, id); out.append((f, r.pos)); try from.skip(f, &r) } }
+  /// The bytes of the message that starts here.
+  func raw(_ def: Int, _ r: inout Reader) throws -> Data { let s = r.pos; _ = try parts(def, &r); return Data(bytes: r.base + s, count: r.pos - s) }
   func put(_ f: Field, _ to: Int, _ wanted: Bool = true, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws {
     if to < 0 { if wanted { lost.insert(f.name) }; try from.skip(f, &r); return }
     w.uint(to); try field(f, &r, &w, depth + 1)
@@ -69,7 +76,7 @@ class Carrier {
 }
 
 /// Layers taken out of a file with everything they need, so they can be pasted after that file is closed.
-/// Styles and variables have become plain values.
+/// Styles and variables have become plain values, and beside them stands what they followed, for files that have the same ones.
 public final class Parcel {
   struct Item { let bytes: Data, head: Scene.Head }
   let schema: Schema, types: [Int: String]
@@ -82,33 +89,57 @@ public final class Parcel {
   /// The opened file it came from. Its components are added to another file only once, however often layers are pasted.
   let source: UUID
   /// For styles: the variables they follow, in words another file understands, and what each is worth here.
-  fileprivate(set) var ends: [GUID: (end: Modes.End, worth: Modes.Value?)] = [:], records: [Data] = []
+  /// `hot`: what layers have stored can be something else. `direct`: a layer follows it, not only another variable.
+  var ends: [GUID: (end: Modes.End, worth: Modes.Value?, hot: Bool, direct: Bool)] = [:]
+  fileprivate(set) var records: [Data] = []
+  /// The collections their variables are in, and those a mode was chosen of. With every variable it takes to make them again.
+  var homes: [Home] = []
+  /// Styles from a library, which another file can have too.
+  var worn: [GUID: Worn] = [:]
+  /// Numbers and words that were something else than their layer had stored.
+  var late: [GUID: [(field: Int, to: GUID, value: Modes.Value)]] = [:]
+  /// What variables were worth at a layer, where a mode made that something else than usual.
+  var forced: [GUID: [GUID: Modes.Value]] = [:]
+  /// Set by a paste that had to leave links to variables behind.
+  public internal(set) var unlinked: Unlinked?
   init(_ s: Schema, _ t: [Int: String], from: UUID) { schema = s; types = t; source = from }
 }
 
-private final class Packer: Carrier {
+final class Packer: Carrier {
   let scene: Scene, nodeDef: Int, paintDef: Int, slotDef: Int
   var blobs = Set<Int>(), hashes = Set<String>(), symbols: [Int] = [], seen = Set<Int>(), filed = Set<GUID>()
   /// Whether links to variables come along. Then this has all of them.
   var links = false, tied = Set<GUID>(); private lazy var idDef = from.index["VariableID"] ?? -1
+  /// Collections that a mode was chosen of, styles from a library, and the modes in force around the layer that is being packed.
+  var chosen = Set<GUID>(), worn = Set<GUID>(), picks: [GUID: GUID] = [:]
+  private let setDef: Int, dressed: [Int: String]
   let styles = ["styleIdForFill": ("fillPaints", "fillPaints"), "styleIdForStrokeFill": ("fillPaints", "strokePaints"), "styleIdForEffect": ("effects", "effects"), "styleIdForGrid": ("layoutGrids", "layoutGrids"), "styleIdForText": ("", "")]
   static let words: Set<String> = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "paragraphSpacing", "paragraphIndent"]
   static let bound: Set<String> = ["variableConsumptionMap", "variableModeBySetMap", "prototypeInteractions", "ancestorPathBeforeDeletion", "libraryMoveInfo"]
-  init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; slotDef = s.doc.schema.index["SlotContentId"] ?? -1; super.init(s.doc.schema, s.doc.schema) }
-  override func guid(_ g: GUID, _ field: String) throws -> GUID { if field == "categoryId" { filed.insert(g) }; if let i = scene.byGUID[g], ["SYMBOL", "BRUSH"].contains(scene.typeNames[scene.heads[i].type]), seen.insert(i).inserted { symbols.append(i) }; return g }
+  init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; slotDef = s.doc.schema.index["SlotContentId"] ?? -1; setDef = s.doc.schema.index["VariableSetID"] ?? -1; dressed = Self.dressed(s.doc.schema); super.init(s.doc.schema, s.doc.schema) }
+  override func guid(_ g: GUID, _ field: String) throws -> GUID { if field == "categoryId" { filed.insert(g) }; if let i = scene.byGUID[g], ["SYMBOL", "BRUSH"].contains(scene.typeNames[scene.heads[i].type]), seen.insert(i).inserted { need(i) }; return g }
   override func blob(_ i: Int) throws -> Int { blobs.insert(i); return i }
   override func picture(_ h: Data) { hashes.insert(h.map { String(format: "%02x", $0) }.joined()) }
   override func keeps(_ def: String, _ f: Field) -> Bool {
-    if links, f.name.hasSuffix("Var") || f.name == "variableConsumptionMap" || f.name == "parameterConsumptionMap" { return true }
+    if links, f.name.hasSuffix("Var") || ["variableConsumptionMap", "parameterConsumptionMap", "variableModeBySetMap"].contains(f.name) { return true }
     if def == "NodeChange", Self.bound.contains(f.name) { return false }
     // Whatever is tied to a variable also keeps its value of the moment beside it.
     return !(f.name.hasSuffix("Var") && f.type >= 0 && ["VariableData", "ColorStopVar"].contains(from.defs[f.type].name))
   }
-  private func parts(_ def: Int, _ r: inout Reader) throws -> [(f: Field, at: Int)] {
-    var out: [(Field, Int)] = []; while true { let id = try r.varuint(); if id == 0 { return out }; let f = try from.field(def, id); out.append((f, r.pos)); try from.skip(f, &r) } }
+  /// The modes the first copy of each component stands in. The component takes its colors and numbers from there, for a file without the variables.
+  private(set) var using: [Int: [GUID: GUID]] = [:]
+  private func need(_ i: Int) { symbols.append(i); if !picks.isEmpty { using[i] = picks } }
+  /// A color or number as it shows where the layer is, when a mode there makes it another one than usual.
+  private func shown(_ type: String, _ d: Data) throws -> Data? {
+    guard !picks.isEmpty else { return nil }; var hit = false
+    let out = try scene.settled(type, d) { g in guard let a = self.scene.modes.plain(g), let b = self.scene.modes.follow(g, self.picks), a != b else { return nil }; hit = true; self.forced[g] = b; return (a, b) }; return hit ? out : nil }
+  /// What variables were worth there, where that was something else than usual.
+  var forced: [GUID: Modes.Value] = [:]
   override func special(_ def: Int, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws -> Bool {
     if links, def == idDef {   // by its id here, whether it came from a library or not. One that is not in this file leaves an empty link.
       let g = try scene.link(&r); if let g, let f = from.defs[def].fields.first(where: { $0.name == "guid" }) { tied.insert(g); w.uint(f.id); w.uint(Int(g >> 32)); w.uint(Int(g & 0xffffffff)) }; w.uint(0); return true }
+    if links, def == setDef { let d = try raw(def, &r); if let g = scene.modes.target("VariableSetID", d), let f = from.defs[def].fields.first(where: { $0.name == "guid" }) { chosen.insert(g); w.uint(f.id); w.uint(Int(g >> 32)); w.uint(Int(g & 0xffffffff)) }; w.uint(0); return true }
+    if !picks.isEmpty, let type = dressed[def] { var q = r; if let d = try shown(type, raw(def, &q)) { r = q; try d.withUnsafeBytes { b in var x = Reader(b.bindMemory(to: UInt8.self).baseAddress!, count: b.count); try message(def, &x, &w, depth) }; return true } }
     if def == paintDef {
       let all = try parts(def, &r); var color: [CGFloat]?, alpha: CGFloat = 1
       for (f, at) in all { var q = Reader(r.base, count: r.count, pos: at); if f.name == "colorVar", let g = try scene.alias(&q).alias { color = scene.variable(g) }; if f.name == "color" { alpha = try q.color()[3] } }
@@ -119,7 +150,7 @@ private final class Packer: Carrier {
       w.uint(0); return true
     }
     if def == slotDef {   // layers put into a slot of a copy are kept apart from it, on the same hidden page as components
-      var q = r; for (f, at) in try parts(def, &q) where f.type == guidDef { var v = Reader(r.base, count: r.count, pos: at); if let i = scene.byGUID[try v.guid()], seen.insert(i).inserted { symbols.append(i) } }
+      var q = r; for (f, at) in try parts(def, &q) where f.type == guidDef { var v = Reader(r.base, count: r.count, pos: at); if let i = scene.byGUID[try v.guid()], seen.insert(i).inserted { need(i) } }
       return false }
     guard def == nodeDef else {
       // A property set from a variable: drop the link, its plain value is stored beside it.
@@ -132,7 +163,10 @@ private final class Packer: Carrier {
       try d.withUnsafeBytes { raw in var s = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count)
         for (g, at) in try parts(nodeDef, &s) where g.name == src || (f.name == "styleIdForText" && Self.words.contains(g.name) && !has.contains(g.name)) {
           var q = Reader(s.base, count: s.count, pos: at), v = Writer(); try field(g, &q, &v, depth + 1); swap[f.name == "styleIdForText" ? g.name : dst] = v.d } } }
-    for (f, at) in all where keeps("NodeChange", f) && styles[f.name] == nil && swap[f.name] == nil {
+    for (f, at) in all where keeps("NodeChange", f) && swap[f.name] == nil {
+      if styles[f.name] != nil {   // by its id here. Only one from a library can be in another file as well.
+        var q = Reader(r.base, count: r.count, pos: at); guard links, let g = try scene.style(&q), let i = scene.byGUID[g], try scene.own(i)["key"] != nil, let id = from.defs[f.type].fields.first(where: { $0.name == "guid" }) else { continue }
+        worn.insert(g); w.uint(f.id); w.uint(id.id); w.uint(Int(g >> 32)); w.uint(Int(g & 0xffffffff)); w.uint(0); continue }
       w.uint(f.id); var q = Reader(r.base, count: r.count, pos: at); try field(f, &q, &w, depth + 1) }
     for (n, d) in swap.sorted(by: { $0.key < $1.key }) { if let f = from.defs[nodeDef].fields.first(where: { $0.name == n }) { w.uint(f.id); w.d.append(d); has.insert(n) } }
     w.uint(0); return true
@@ -148,20 +182,34 @@ private final class Leads: Carrier {
     guard def == idDef else { return false }; var g: GUID?; while true { let id = try r.varuint(); if id == 0 { break }; let f = try from.field(def, id); if f.name == "guid" { g = try r.guid() } else { try from.skip(f, &r) } }; out.append(g); w.uint(0); return true }
 }
 
-private final class Unpacker: Carrier {
+final class Unpacker: Carrier {
   let parcel: Parcel, scene: Scene, s: Step; var names: [GUID: GUID] = [:], blobs: [Int: Int] = [:]
   /// The variables here for those of the other file. A link without one goes, its plain value is stored beside it.
-  var twins: [GUID: GUID] = [:]
-  /// Only styles carry their links. Everything else goes on as it is.
-  var links = false; private let linkDefs: Set<Int>, mapDef: Int, idDef: Int
+  var twins: [GUID: GUID] { known.variables }
+  var known = Known(); private var forced: [GUID: Modes.Value] = [:]
+  /// Nothing is added any more: this only looks how a record would be written.
+  var looks = false
+  private let linkDefs: Set<Int>, mapDef: Int, idDef: Int, modesDef: Int, styleDef: Int, dressed: [Int: String]
+  /// The modes a layer chose, of the collections and modes that stand for them here.
+  private func modes(_ d: Data) throws -> Data? {
+    var out: [Data] = []; func at(_ r: Reader, _ k: Int) -> Reader { Reader(r.base, count: r.count, pos: k) }
+    try d.withUnsafeBytes { b in var r = Reader(b.bindMemory(to: UInt8.self).baseAddress!, count: b.count)
+      for (f, k) in try parts(modesDef, &r) where f.isArray && f.name == "entries" { var q = at(r, k); for _ in 0..<(try q.varuint()) { var set: GUID?, mode: GUID?
+        for (e, k) in try parts(f.type, &q) { var v = at(q, k); if e.name == "variableModeID" { mode = try v.guid() } else if e.name == "variableSetID" { for (g, k) in try parts(e.type, &v) where g.name == "guid" { var x = at(v, k); set = try x.guid() } } }
+        guard let set, let mode else { continue }
+        for t in known.sets[set] ?? [] { if let m = t.modes[mode] { out.append(try scene.rewrite("VariableModeBySetMapEntry", Data([0]), ["variableSetID": scene.modes.reference(t.to), "variableModeID": encoded(guid: m)])) } } } } }
+    return out.isEmpty ? nil : try scene.rewrite("VariableModeBySetMap", Data([0]), ["entries": encoded(list: out)]) }
   /// The variables behind one field that starts here.
   private func leads(_ f: Field, _ r: Reader) throws -> [GUID?] { let l = Leads(from, from); var q = r, w = Writer(); try l.field(f, &q, &w, 0); return l.out }
   override func put(_ f: Field, _ to: Int, _ wanted: Bool = true, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws {
-    if links, linkDefs.contains(f.type) { let l = try leads(f, r), here = l.filter { $0.flatMap { twins[$0] } != nil }.count, one = !f.isArray && f.type != mapDef
+    if f.type == modesDef, !f.isArray { let d = try raw(modesDef, &r); if to >= 0, let l = try modes(d) { w.uint(to); w.d.append(l) }; return }
+    if f.type == styleDef, f.name.hasPrefix("styleIdFor") { var g: GUID?; for (e, k) in try parts(styleDef, &r) where e.name == "guid" { var q = Reader(r.base, count: r.count, pos: k); g = try q.guid() }; if to >= 0, let d = g.flatMap({ known.styles[$0] }) { w.uint(to); w.d.append(d) }; return }
+    if linkDefs.contains(f.type) { let l = try leads(f, r), here = l.filter { $0.flatMap { twins[$0] } != nil }.count, one = !f.isArray && f.type != mapDef
       if !l.isEmpty, one ? here < l.count : here == 0 { try from.skip(f, &r); return } }
     try super.put(f, to, wanted, &r, &w, depth) }
   override func special(_ def: Int, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws -> Bool {
-    guard links else { return false }
+    if let type = dressed[def], !known.was.isEmpty {   // the values beside the links are what they are worth here
+      var q = Writer(); try message(def, &r, &q, depth); w.d.append(try scene.settled(type, q.d) { g in (self.forced[g] ?? self.known.was[g]).flatMap { a in self.scene.modes.follow(g, [:]).map { (a, $0) } } }); return true }
     if def == idDef { let l = Leads(from, from); var none = Writer(); _ = try l.special(def, &r, &none, 0); w.d.append(try l.out[0].flatMap { twins[$0] }.map { try scene.variableID($0) } ?? Data([0])); return true }
     guard def == mapDef else { return false }
     // Of a list only the entries whose variable is here.
@@ -170,15 +218,18 @@ private final class Unpacker: Carrier {
       for _ in 0..<n { let l = try leads(entry, r); if l.contains(where: { $0.flatMap { twins[$0] } == nil }) { try from.skip(entry, &r) } else { try field(entry, &r, &kept, depth + 1); many += 1 } }
       w.uint(to.id); w.uint(many); w.d.append(kept.d) } }
   init(_ p: Parcel, _ to: Scene, _ s: Step) { parcel = p; scene = to; self.s = s
-    let at = p.schema.index; linkDefs = Set(["VariableData", "ColorStopVar", "VariableDataMap"].compactMap { at[$0] }); mapDef = at["VariableDataMap"] ?? -1; idDef = at["VariableID"] ?? -1; super.init(p.schema, to.doc.schema) }
+    let at = p.schema.index; linkDefs = Set(["VariableData", "ColorStopVar", "VariableDataMap"].compactMap { at[$0] }); mapDef = at["VariableDataMap"] ?? -1; idDef = at["VariableID"] ?? -1; modesDef = at["VariableModeBySetMap"] ?? -2; styleDef = at["StyleId"] ?? -2
+    dressed = Self.dressed(p.schema); super.init(p.schema, to.doc.schema) }
   override func guid(_ g: GUID, _ field: String) throws -> GUID {
     if g >> 32 == 0 || g & 0xffffffff == 0xffffffff || field == "publishID" || field == "sourceNodeId" { return g }
     if let n = names[g] { return n }                  // same id in, same id out, so links inside the parcel keep working
-    if let n = scene.carried[parcel.source]?[g] { return n }
+    if let n = scene.carried[parcel.source]?[g] { return n }; if looks { return g }
     let n = scene.fresh(); scene.carried[parcel.source, default: [:]][g] = n; return n
   }
-  override func blob(_ i: Int) throws -> Int { if let b = blobs[i] { return b }; guard let d = parcel.blobs[i] else { return i == 0xffffffff ? i : try add(i, Data([0])) }; return try add(i, d) }
+  override func blob(_ i: Int) throws -> Int { if let b = blobs[i] { return b }; if looks { return 0xfffffffe }; guard let d = parcel.blobs[i] else { return i == 0xffffffff ? i : try add(i, Data([0])) }; return try add(i, d) }
   private func add(_ i: Int, _ d: Data) throws -> Int { guard !scene.doc.blobSection.isEmpty else { throw Refusal(message: "That file is too different to paste these layers into") }; let n = scene.addBlob(d, s); blobs[i] = n; return n }
+  func unpack(_ l: Parcel.Item) throws -> Data {
+    for (g, v) in parcel.forced[l.head.guid] ?? [:] { if let t = twins[g] { forced[t] = v } }; defer { forced = [:] }; return try unpack(l.bytes) }
   func unpack(_ d: Data, as def: Int? = nil) throws -> Data {
     try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try value(def ?? from.index["NodeChange"]!, "", &r, &w, 0); return w.d } }
 }
@@ -186,19 +237,27 @@ private final class Unpacker: Carrier {
 extension Scene {
   /// Makes copied layers independent of this file.
   public func parcel(_ c: Copied, _ a: Archive) throws -> Parcel {
-    let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self)
+    let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self), around = modes.any ? force(c) : [:]; p.links = true
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records {
-      let own = try rewrite("NodeChange", steady(r.bytes, r.head), ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "parameterConsumptionMap": nil as Data?, "sectionStatusInfo": nil as Data?])
-      out.layers.append(.init(bytes: try p.pack(own), head: r.head)) }
-    var sets = Set<Int>(), k = 0
+      var ch: [String: Data?] = ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "sectionStatusInfo": nil as Data?]; p.picks = around[r.head.guid] ?? [:]
+      for (k, d) in try maps(steady(r.bytes, r.head)) { ch[k] = .some(try unowned(d)); if modes.any { let l = try stale(d, p.picks); if !l.isEmpty { out.late[r.head.guid, default: []] += l } } }
+      let own = try rewrite("NodeChange", steady(r.bytes, r.head), ch.filter { knows("NodeChange", $0.key) })
+      p.forced = [:]; out.layers.append(.init(bytes: try p.pack(own), head: r.head)); if !p.forced.isEmpty { out.forced[r.head.guid] = p.forced } }
+    var sets = Set<Int>(), k = 0; p.picks = [:]
     while k < p.symbols.count {
       let i = p.symbols[k]; k += 1
       // A variant needs the set that names it, though not the other variants in it.
       if let q = byGUID[heads[i].parent], typeNames[heads[q].type] == "FRAME", try load(q).size != nil, sets.insert(q).inserted, try isSet(q) { out.components.append(.init(bytes: try p.pack(doc.bytes(q)), head: heads[q])) }
-      for j in family(i) { out.components.append(.init(bytes: try p.pack(steady(doc.bytes(j), heads[j])), head: heads[j])) }
+      var way: [GUID: [GUID: GUID]] = [:]
+      for j in family(i) { let h = heads[j]; var d = try steady(doc.bytes(j), h)
+        if modes.any { p.picks = (j == i ? p.using[i] ?? [:] : way[h.parent] ?? [:]).merging(try load(j).modes ?? [:]) { $1 }; way[h.guid] = p.picks; let m = try maps(d); if !m.isEmpty { d = try rewrite("NodeChange", d, m.mapValues { $0 }) }
+          for (_, x) in m { let l = try stale(x, p.picks); if !l.isEmpty { out.late[h.guid, default: []] += l } } }
+        p.forced = [:]; out.components.append(.init(bytes: try p.pack(d), head: h)); if !p.forced.isEmpty { out.forced[h.guid] = p.forced } }
+      p.picks = [:]
       guard out.components.count + out.layers.count < 40_000 else { throw Refusal(message: "That's too much to copy to another file at once") }
     }
+    try pack(links: p, into: out, modes: around.values.contains { !$0.isEmpty })
     if !p.filed.isEmpty, let def = doc.schema.index["AnnotationCategory"] { for d in try categoryRecords() ?? [] { if let g = category(d)?.id, p.filed.contains(g) { out.categories[g] = try p.pack(d, as: def) } } }
     for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }
     for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
@@ -207,13 +266,13 @@ extension Scene {
   /// Records of styles by themselves, with what they need. Their links to variables stay, so that a file with the same ones can go on using them.
   func parcel(styles l: [Data], _ a: Archive) throws -> Parcel {
     let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self); p.links = true; out.records = try l.map { try p.pack($0) }
-    for g in p.tied { if let v = modes.variable(g), !v.gone { out.ends[g] = (Modes.End(key: modes.key(g), set: v.set.flatMap(modes.name) ?? "", name: v.name, kind: v.kind), modes.follow(g, [:])) } }
+    for g in p.tied { if let v = modes.variable(g), !v.gone { out.ends[g] = (Modes.End(key: modes.key(g), set: v.set.flatMap(modes.name) ?? "", name: v.name, kind: v.kind), modes.follow(g, [:]), false, true) } }
     for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }
     for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
     return out }
   /// Those records as this file would write them, with their pictures. `twins`: which variable here stands for one of theirs. Only while a step is recorded.
   func unpacked(styles c: Parcel, twins: [GUID: GUID], _ a: Archive) throws -> [Data] {
-    guard let s = recorder else { throw Refusal(message: "That couldn't be read") }; let u = Unpacker(c, self, s); u.links = true; u.twins = twins
+    guard let s = recorder else { throw Refusal(message: "That couldn't be read") }; let u = Unpacker(c, self, s); u.known.variables = twins
     let l = try c.records.map { try u.unpack($0) }; for (n, d) in c.images { addImage(n, d, s, a) }; return l }
   func isSet(_ i: Int) throws -> Bool {
     guard let f = doc.schema.defs[doc.schema.index["NodeChange"]!].fields.first(where: { $0.name == "isStateGroup" }) else { return false }
@@ -235,15 +294,15 @@ extension Scene {
   /// Pastes layers from another file. `place` is where each layer goes on the page.
   public func paste(_ c: Parcel, into p: Node, above: Node?, _ a: Archive, place: (CGAffineTransform) -> CGAffineTransform) throws -> (Step, [Node]) {
     if let o = obstacle(into: p) { throw o }
-    var made: [Node] = []
+    var made: [Node] = [], used: Unpacker!; let known = try known(c); c.unlinked = nil; twinned = []; defer { twinned = nil }
     let types = Dictionary(typeNames.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
-    let s = try step(a) { s in
-      try fill(p, itself: true); let u = Unpacker(c, self, s), down = p.toPage.inverted(), home = holder(p), keys = newOrders(in: p, above: above, c.roots.count), places = c.roots.map { place($0.toPage).concatenating(down) }
-      for l in c.layers { u.names[l.head.guid] = fresh() }
+    let s = try recorded(a) { let s = recorder!
+      try mark(c, known, s); try fill(p, itself: true); let u = Unpacker(c, self, s), down = p.toPage.inverted(), home = holder(p), keys = newOrders(in: p, above: above, c.roots.count), places = c.roots.map { place($0.toPage).concatenating(down) }
+      u.known = known; used = u; for l in c.layers { u.names[l.head.guid] = fresh() }
       if let def = c.schema.index["AnnotationCategory"], doc.schema.index["AnnotationCategory"] != nil, !c.categories.isEmpty { note(0, s); for (g, d) in c.categories.sorted(by: { $0.key < $1.key }) { u.names[g] = try settle(category: u.unpack(d, as: def)) } }
       func add(_ l: Parcel.Item, parent: GUID?, order: String, own: Bool = false, change: ((Data) throws -> Data)? = nil) throws -> Int {
         guard let t = c.types[l.head.type].flatMap({ types[$0] }) else { throw Refusal(message: "That file is too different to paste these layers into") }
-        let id = try u.guid(l.head.guid, ""), up = try parent ?? u.guid(l.head.parent, ""); var b = try u.unpack(l.bytes)
+        let id = try u.guid(l.head.guid, ""), up = try parent ?? u.guid(l.head.parent, ""); var b = try u.unpack(l)
         b = try rewrite("NodeChange", b, ["parentIndex": parentField(up, order)]); if let change { b = try change(b) }; if own { b = try ownSlots(b, s) }     // pasting twice must not make two copies share a slot
         return insert(b, Head(guid: id, parent: up, order: order, type: t, name: l.head.name), s)
       }
@@ -253,6 +312,7 @@ extension Scene {
       if !new.isEmpty {
         let own = Set(c.components.map(\.head.guid)), top = new.filter { !own.contains($0.head.parent) }, attic = try attic(s), spots = Dictionary(uniqueKeysWithValues: zip(top.map(\.head.guid), newOrders(inRecord: attic, top.count)))
         listRecords(try new.map { l in try spots[l.head.guid].map { try add(l, parent: attic, order: $0) } ?? add(l, parent: nil, order: l.head.order) })
+        if !c.late.isEmpty { var ids: [GUID: GUID] = [:]; for l in new { ids[l.head.guid] = try u.guid(l.head.guid, "") }; freshen(c, known, ids, top.compactMap { l in ids[l.head.guid].flatMap { byGUID[$0] }.flatMap { try? layer($0) } }) }
       }
       let roots = Dictionary(uniqueKeysWithValues: c.roots.enumerated().map { ($1.guid, $0) })
       let at = try c.layers.map { l in
@@ -260,8 +320,10 @@ extension Scene {
         return try add(l, parent: home, order: keys[k], own: true) { try self.rewrite("NodeChange", $0, ["transform": self.matrix(places[k])]) }
       }
       for (n, d) in c.images { addImage(n, d, s, a) }
-      try fitted(p, s) { made = try include(at, in: p, s) }
+      try fitted(p, s) { made = try include(at, in: p, s); if modes.numbers { made.forEach(modes.settle) } }
+      freshen(c, known, u.names, made)
     }
+    if c.ends.contains(where: { known.variables[$0.key] == nil && $0.value.direct }) { c.unlinked = Unlinked(c, used, made, twinned ?? []) }
     return (s, made)
   }
 }

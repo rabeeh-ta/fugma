@@ -135,6 +135,10 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Tab groups | Add to Tab Group in the menu of a tab, a name and one of seven colors, a click folds, drag tabs in and out or the whole group; Rename, Change color, Ungroup, Delete. Kept after a restart |
 | Interface Scale | View ▸ Interface Scale, ⌥⇧⌘ with =, − and 0: the whole app from 50% to 200%, as far as the screen has room |
 | Several windows | Drag a tab out of the window for a window of its own, or onto the tabs of another one; New Window and Move Tab to New Window in the Window menu; the list of tabs shows the files of all windows. Undo, saving and kept work belong to the file, wherever it is shown. All windows come back after a restart. Split view is not built yet |
+| Variables across files | Layers pasted into another file follow the variables and library styles that file has too. Where it doesn’t have the variables, a message offers to copy them along, with their collections and modes; until then the layers keep the look they had |
+| Drawing in frames | A shape that is larger than the frame it was started in goes beside it, not into it, and Space keeps it out of frames (as in Figma) |
+| Frame sizes | A selected frame has a list of ready sizes at the word “Frame” at the top of the right panel. Still only four sizes: the full list has to be read off in Figma |
+| Adjust ruler guides | In Actions: the guides of the page as a list in the right panel, to add, place and remove them from the keyboard |
 | Contrast | Enhanced contrast in Preferences, on by itself with the Mac's Increase contrast |
 | Beside a frame | A plus at the left and right of a top frame when the pointer is there: a copy with the gap of its row, frames in the way move on. ⌥ gives an empty frame |
 | Pixel preview | ⌃P, the zoom menu and View: the canvas as an image of 1x or 2x shows it, with sharp pixels when zoomed in |

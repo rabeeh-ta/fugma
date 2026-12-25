@@ -3,19 +3,19 @@ import FigCodec
 
 /// The right panel with nothing selected: the color of the page and the file's own styles. The page's exports follow, see `ShareOut`. With the frame tool in hand it lists ready sizes instead.
 final class PagePanel: NSStackView {
-  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var pen: Group?, styles: Group?, shown = "", seen: [Int] = [], asked: ObjectIdentifier?; private(set) var board: StyleBoard?, plus: Button?
+  private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var pen: Group?, styles: Group?, shown = "", seen: [Int] = [], asked: ObjectIdentifier?; private(set) var board: StyleBoard?, plus: Button?; let guides: GuideList
   init(_ e: Editor) {
-    editor = e; page = Group("Page", [e.hands.pageRow], accessory: e.modes.pageButton)
+    editor = e; guides = GuideList(e); page = Group("Page", [e.hands.pageRow], accessory: e.modes.pageButton)
     presets = Group("Frame", Editor.sizes.map { n, _, z in SizeRow(n, z) { [weak e] in e?.addScreen(n, z) } }); presets.spacing = 0
     vars = Group("Variables", [], accessory: Button("", icon: "slider.horizontal.3", .ghost, help: "Open variables") { [weak e] in e?.modes.variables() })
-    super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0; for v in [page, presets, vars] { put(v, arrangedSubviews.count) } }
+    super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0; for v in [guides, page, presets, vars] { put(v, arrangedSubviews.count) } }
   required init?(coder: NSCoder) { nil }
   private func put(_ v: NSView, _ at: Int) { insertArrangedSubview(v, at: at); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }
   /// Called whenever nothing is selected.
   func show() {
     editor.hands.showPage(); pen?.removeFromSuperview(); pen = nil; let rows = editor.penRows(), sizes = editor.canvas.page != nil && editor.canvas.shape == "FRAME", drawing = sizes || !rows.isEmpty; presets.isHidden = !sizes
     if !rows.isEmpty { let g = Group("Stroke", rows); pen = g; put(g, 0) }
-    page.isHidden = drawing; vars.isHidden = drawing
+    page.isHidden = drawing; vars.isHidden = drawing; guides.fill(); if drawing { guides.isHidden = true }
     guard let g = editor.engine, let d = StyleDesk.of(editor) else { styles?.isHidden = true; return }
     if !d.ready, asked != ObjectIdentifier(g) { asked = ObjectIdentifier(g); if editor.complete { d.read { [weak self] in if let self, editor.engine === g { list(d) } } } else { asked = nil } }; list(d) }
   /// The section is there without any style too: that is where the first one is made.

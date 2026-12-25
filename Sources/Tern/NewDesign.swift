@@ -97,7 +97,7 @@ extension Editor {
   func addScreen(_ name: String, _ z: CGSize) {
     guard let p = canvas.page, let g = engine else { return }; let all = g.sync { Painter.bounds(p) }, none = p.children.isEmpty || all.isNull || all.isEmpty
     let at = none ? CGPoint.zero : CGPoint(x: (all.maxX + 80).rounded(), y: all.minY.rounded()), f = CGRect(origin: at, size: z)
-    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create("FRAME", name: name, in: p, frame: f) }; return (s, [n]) }; tool(); canvas.fit(f)
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create("FRAME", name: name, in: p, frame: f) }; return (s, [n]) }; canvas.frameSize = z; tool(); canvas.fit(f)
   }
   /// On an empty page, and while the frame tool is chosen.
   func showSizes() {
