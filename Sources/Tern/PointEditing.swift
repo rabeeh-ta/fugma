@@ -58,6 +58,8 @@ final class PointEditor: NSView {
   override var wantsUpdateLayer: Bool { true }
   override func updateLayer() { still.path = nil; show(); retarget() }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  /// Keys with Command would go to the menus, where Undo or Delete would work on what is just being changed. They wait until the button is let go.
+  override func performKeyEquivalent(with e: NSEvent) -> Bool { grab != nil || super.performKeyEquivalent(with: e) }
   override func resetCursorRects() { if canvas.hand { addCursorRect(bounds, cursor: .openHand) } else if bends { addCursorRect(bounds, cursor: Self.bending) } else if tool != .move { addCursorRect(bounds, cursor: .crosshair) } }
 
   // MARK: Reading
