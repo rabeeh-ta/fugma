@@ -23,6 +23,6 @@ extension Driver {
             if hit { r += 1 } else { log += "   #\(i): #\(n.index) \(n.p.type ?? "") can't be reached, \(f)\n" }; return true }
           all += a; got += r; dead += x; log += "   screen #\(i) live \(a) reached \(r) dead \(x)\n" } } }
       log += "   page \(page): \(n) screens, \(all) live links, \(got) can be reached, \(dead) dead\n"
-    default: return proto(w) }
+    default: return connecting(w) ?? proto(w) }
     return 0.3 }
 }

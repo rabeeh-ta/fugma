@@ -30,9 +30,9 @@ final class KeyWait {
 extension LinkMode {
   static func keyName(_ l: Link) -> String { l.pad ? "Gamepad " + l.keys.map { "\($0)" }.joined(separator: " ") : l.keys.isEmpty ? "None" : Keys.name(l.keys) }
   /// Shows the keys of a trigger. Pressed, it waits for others and shows them as they go down.
-  func keys(_ n: Node, _ id: Data, _ l: Link) -> Button {
-    let name = Self.keyName(l), me = Me(), b = Button(name, icon: "keyboard", .secondary, help: "Choose other keys") { [weak self] in guard let self, let b = me.button else { return }; b.title = "Press keys"; b.chosen = true
-      keyWait = KeyWait(b, show: { me.button?.title = $0.isEmpty ? "Press keys" : Keys.name($0) + " …" }) { [weak self] k in self?.keyWait = nil; me.button?.chosen = false; me.button?.title = name; if let k, k != l.keys || l.pad { self?.change(n, id, .keys(k)) } } }
+  func keys(_ l: Link, mixed: Bool) -> Button {
+    let name = mixed ? "Mixed" : Self.keyName(l), me = Me(), b = Button(name, icon: "keyboard", .secondary, help: "Choose other keys") { [weak self] in guard let self, let b = me.button else { return }; b.title = "Press keys"; b.chosen = true
+      keyWait = KeyWait(b, show: { me.button?.title = $0.isEmpty ? "Press keys" : Keys.name($0) + " …" }) { [weak self] k in self?.keyWait = nil; me.button?.chosen = false; me.button?.title = name; if let k, mixed || k != l.keys || l.pad, let self { change(picks) { _, _ in [.keys(k)] } } } }
     me.button = b; return b }
   /// The button that its own closures speak of.
   private final class Me { weak var button: Button? }

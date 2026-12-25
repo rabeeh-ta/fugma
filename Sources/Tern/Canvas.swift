@@ -422,6 +422,7 @@ final class Canvas: NSView {
     byKey.stop()
     onPress(); window?.makeFirstResponder(self); if only != nil { onAdvance(); return }
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
+    if !e.modifierFlags.contains(.shift) { arrows?.mode?.letGo() }
     let p = pagePoint(e)
     if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = shape == "SECTION" ? container(p) : taker(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }

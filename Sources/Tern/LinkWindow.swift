@@ -8,57 +8,75 @@ extension LinkMode {
   static func number(_ k: Link.Kind) -> Int { switch k { case .go: return 0; case .state: return 1; case .back: return 2; case .scroll: return 3; case .url: return 4; case .over: return 5; case .swap: return 6; case .close: return 7 } }
   private func row(_ s: String, _ v: NSView) -> Setting { Setting(s, v, wide: Self.wide) }
 
-  func window(_ key: String, _ n: Node, _ k: Int, _ from: NSView) -> Aside {
-    var a = Aside(key, "Interaction", from: from) { [weak self, weak n] in guard let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) else { return [] }; return details(n, l[k], g) }
-    a.more = { [weak self, weak n] in let b = Button("", icon: "plus", .ghost, help: "Add action") { [weak self, weak n] in
-      guard let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) else { return }; change(n, l[k].id, .step(l[k].steps.count, .init(kind: .close))) }
-      if let self, let n, let g = editor.engine, case let l = g.sync({ g.scene.linkItems(n) }), l.indices.contains(k) { if case .nowhere? = l[k].steps.last { b.isEnabled = false } } else { b.isEnabled = false }; return b }
-    return a }
+  /// The settings of what is chosen. With several, what differs is Mixed, and a change goes to each of them and leaves the rest of it alone.
+  func window(_ from: NSView) -> Aside {
+    var a = Aside(Self.windowKey, picks.count > 1 ? "\(picks.count) interactions" : "Interaction", from: from) { [weak self] in guard let self, let g = editor.engine else { return [] }; return details(live(g), g) }
+    a.more = { [weak self] in let b = Button("", icon: "plus", .ghost, help: "Add action") { [weak self] in guard let self else { return }; change(picks) { _, i in i.map { [.step($0.steps.count, .init(kind: .close))] } ?? [] } }
+      let l = self.flatMap { m in m.editor.engine.map { m.live($0) } } ?? []; b.isEnabled = !l.isEmpty && l.allSatisfy { if case .nowhere? = $0.item.steps.last { return false }; return true }; return b }
+    a.closed = { [weak self] in self?.light() }; return a }
+  typealias Live = (node: Node, item: LinkItem)
+  /// The chosen links as they are now.
+  func live(_ g: Engine) -> [Live] { g.sync { let memory = Scene.LinkMemory(); return picks.compactMap { p in p.node.flatMap { n in g.scene.linkItems(n, memory).first { $0.id == p.id }.map { (node: n, item: $0) } } } } }
 
-  private func details(_ n: Node, _ i: LinkItem, _ g: Engine) -> [NSView] {
-    let id = i.id, when = Dropdown(help: "Trigger"); when.items = Self.whens.map(\.0); when.index = Self.place(i.link.event); when.searchAbove = 20
-    when.pick = { [weak self] k in let e = Self.whens[k].1; self?.change(n, id, .when(e, wait: i.link.wait > 0 ? i.link.wait : 0.8, keys: i.link.keys.isEmpty ? [13] : i.link.keys)) }
+  private func details(_ l: [Live], _ g: Engine) -> [NSView] {
+    guard let i = l.first?.item else { return [] }; func same<T: Equatable>(_ f: (Link) -> T) -> Bool { l.allSatisfy { f($0.item.link) == f(i.link) } }
+    let kind = Self.place(i.link.event), alike = same { Self.place($0.event) }, when = Dropdown(help: "Trigger"); when.items = Self.whens.map(\.0); when.index = kind; when.isMixed = !alike; when.searchAbove = 20
+    let pick = { [weak self] (k: Int) in let e = Self.whens[k].1; guard let self else { return }; change(picks) { _, i in guard let l = i?.link, l.event != e else { return [] }; return [.when(e, wait: l.wait > 0 ? l.wait : 0.8, keys: l.keys.isEmpty ? [13] : l.keys)] } }; when.pick = pick
+    // A layer can have most triggers only once.
+    let taken = g.sync { l.flatMap { x in g.scene.ownLinks(x.node).filter { o in !l.contains { $0.node === x.node && $0.item.id == o.id } }.map(\.link.event) } }
+    when.custom = { Self.whens.enumerated().map { k, w in MenuEntry(w.0, checked: alike && k == kind, enabled: alike && k == kind || !taken.contains { $0.clashes(w.1) } && (l.count < 2 || !w.1.clashes(w.1) || Set(l.map { ObjectIdentifier($0.node) }).count == l.count)) { if !alike || k != kind { pick(k) } } } }
     var out: [NSView] = [row("Trigger", when)]
-    if i.link.event == .wait { let f = Field("", icon: "clock", suffix: "ms", range: 1...600_000, help: "Delay"); f.value = Field.text(i.link.wait * 1000); let put = { [weak self] (v: Double) in self?.change(n, id, .when(.wait, wait: v / 1000, keys: [])); return () }; f.commit = { if let v = Double($0) { put(v) } }; f.scrubbed = put; out.append(row("Delay", f)) }
-    if i.link.event == .key { out.append(row("Key", keys(n, id, i.link))) }
-    for (k, s) in i.steps.enumerated() { out.append(SideLine()); out += step(n, i, k, s, g) }
+    if alike, i.link.event == .wait { let f = Field("", icon: "clock", suffix: "ms", range: 1...600_000, help: "Delay"); f.value = Field.text(i.link.wait * 1000); if !same(\.wait) { f.value = ""; f.isMixed = true }
+      let put = { [weak self] (v: Double) in guard let self else { return }; change(picks) { _, _ in [.when(.wait, wait: v / 1000, keys: [])] } }; f.commit = { if let v = Double($0) { put(v) } }; f.scrubbed = put; out.append(row("Delay", f)) }
+    if alike, i.link.event == .key { out.append(row("Key", keys(i.link, mixed: !same(Self.keyName)))) }
+    guard l.allSatisfy({ $0.item.steps.count == i.steps.count }) else { return out + [SideLine(), row("Action", label("Mixed", 11))] + ends(l, g) + [words("These interactions have different actions. Choose fewer of them to change what they do.")] }
+    for k in i.steps.indices { out.append(SideLine()); out += step(l, k, g) }
     return out }
 
-  private func step(_ n: Node, _ i: LinkItem, _ k: Int, _ s: LinkItem.Step, _ g: Engine) -> [NSView] {
-    let id = i.id; var rows: [NSView] = []
+  /// Where interactions with different actions lead. Each keeps what it does there.
+  private func ends(_ l: [Live], _ g: Engine) -> [NSView] {
+    func end(_ i: LinkItem) -> Int? { guard let a = i.goals.first, [0, 5, 6].contains(Self.number(a.kind)) else { return nil }; return a.target }
+    let now = l.map { end($0.item) }; guard now.allSatisfy({ $0 != nil }), let n = l.first?.node else { return [] }; let near = screens(n, g, own: Set(l.map { ObjectIdentifier(top($0.node)) }).count > 1), d = Dropdown(help: "The frame to go to")
+    d.items = near.map(g.scene.title); d.index = now[0].flatMap { near.firstIndex(of: $0) } ?? 0; d.isMixed = Set(now).count > 1
+    d.pick = { [weak self] v in guard let self, near.indices.contains(v) else { return }; change(picks) { _, i in guard let i, let t = end(i) else { return [] }; return i.steps(to: t).compactMap { k in guard case .does(var a) = i.steps[k] else { return nil }; a.target = near[v]; return .step(k, a) } } }
+    return [row("Destination", d)] }
+  private func step(_ l: [Live], _ k: Int, _ g: Engine) -> [NSView] {
+    let n = l[0].node, i = l[0].item, all = l.map { x -> Link.Action? in if case .does(let a) = x.item.steps[k] { return a }; return nil }; var rows: [NSView] = []
     // With several, each has a line of its own, can be moved, folded, and can go on its own.
-    if i.steps.count > 1 { let h = head(n, i, k, g); rows.append(h); if !h.open { return rows } }
-    if case .other = s { if i.steps.count == 1 { rows.append(row("Action", label(Self.title(s), 11, UI.ink))) }; return rows + [words("Fugma can't change this action. It stays in the file as it is.")] }
-    var a = Link.Action(kind: .go), nowhere = true; if case .does(let x) = s { a = x; nowhere = false }
-    func put(_ f: (inout Link.Action) -> Void) { var b = a; f(&b); if b.move != "SCROLL_ANIMATE" { last = b }; change(n, id, .step(k, b)) }
-    let near = screens(n, g), sets = g.sync { g.scene.stateSets(n) }, states = sets.flatMap(\.states), other = g.sync { g.scene.otherState(n) }, kinds = Dropdown(help: "Action"); kinds.items = Self.kinds.map(\.0); kinds.index = Self.number(a.kind); kinds.icon = Self.kinds[kinds.index].1; kinds.searchAbove = 20
+    if i.steps.count > 1 { let h = head(l, k, g); rows.append(h); if !h.open { return rows } }
+    if l.contains(where: { if case .other = $0.item.steps[k] { return true }; return false }) { let names = Set(l.map { Self.title($0.item.steps[k]) }); if i.steps.count == 1 { rows.append(row("Action", label(names.count == 1 ? names.first! : "Mixed", 11, UI.ink))) }
+      return rows + [words(l.count == 1 ? "Fugma can't change this action. It stays in the file as it is." : "Fugma can't change all of these actions. They stay in the file as they are.")] }
+    let a = all.lazy.compactMap { $0 }.first ?? Link.Action(kind: .go), nowhere = all.allSatisfy { $0 == nil }, numbers = Set(all.map { Self.number($0?.kind ?? .go) }), alike = numbers.count == 1
+    func put(_ f: @escaping (inout Link.Action) -> Void) { change(picks) { _, i in guard let i, i.steps.indices.contains(k) else { return [] }; var b = Link.Action(kind: .go); if case .does(let x) = i.steps[k] { b = x }; f(&b); return [.step(k, b)] }; var b = a; f(&b); remember(b) }
+    let one = Set(l.map { ObjectIdentifier(top($0.node)) }).count == 1, near = screens(n, g, own: !one), sets = g.sync { g.scene.stateSets(n) }, shared = l.count == 1 ? nil : g.sync { l.map { Set(g.scene.statesNear($0.node)) } }, states = sets.flatMap(\.states).filter { s in shared?.allSatisfy { $0.contains(s) } ?? true }, other = g.sync { g.scene.otherState(n) }.flatMap { states.contains($0) ? $0 : nil } ?? states.first
+    let kinds = Dropdown(help: "Action"); kinds.items = Self.kinds.map(\.0); kinds.index = Self.number(a.kind); kinds.isMixed = !alike; if alike { kinds.icon = Self.kinds[kinds.index].1 }; kinds.searchAbove = 20
     let pick: (Int) -> Void = { [weak self, weak kinds] v in guard let self, let kinds else { return }; let kind = Self.kinds[v].2
       switch kind {
-      case .go, .over, .swap: let keep = a.target.flatMap { near.contains($0) ? $0 : nil }; put { $0 = self.with($0, kind, keep ?? near.first) }
+      case .go, .over, .swap: put { let keep = $0.target.flatMap { near.contains($0) ? $0 : nil }; $0 = self.with($0, kind, keep ?? near.first) }
       case .state: put { $0 = self.with($0, kind, other); if !["SMART_ANIMATE", "DISSOLVE", "INSTANT_TRANSITION"].contains($0.move) { $0.move = "SMART_ANIMATE" } }
-      case .scroll: if case .scroll = a.kind {} else { editor.say(Refusal("Drag the round handle to a layer on this screen to scroll there")); show() }
-      case .url: if case .url = a.kind {} else { address(n, id, k, kinds) }
+      case .scroll: if alike, case .scroll = a.kind {} else { editor.say(Refusal("Drag the round handle to a layer on this screen to scroll there")); show() }
+      case .url: if alike, case .url = a.kind {} else { address(k, kinds) }
       default: put { $0 = Link.Action(kind: kind) } } }
-    kinds.custom = { [weak kinds] in Self.kinds.enumerated().map { v, x in MenuEntry(x.0, icon: x.1, checked: v == kinds?.index) { if v != kinds?.index { pick(v) } } } }; kinds.pick = pick; rows.append(row("Action", kinds))
-    var over: Node?
-    switch a.kind {
+    kinds.custom = { [weak kinds] in Self.kinds.enumerated().map { v, x in MenuEntry(x.0, icon: x.1, checked: alike && v == kinds?.index) { if !alike || v != kinds?.index { pick(v) } } } }; kinds.pick = pick; rows.append(row("Action", kinds))
+    let screens = numbers.isSubset(of: [0, 5, 6]), aims = Set(all.map { $0?.target }); var over: Node?
+    if screens || alike { switch a.kind {
     case .go, .over, .swap, .state:
       let isState: Bool = { if case .state = a.kind { return true }; return false }(), l = isState ? states : near, d = Dropdown(help: isState ? "The variant to change to" : "The frame to go to"); let known = a.target.flatMap { l.firstIndex(of: $0) }
-      var names = l.map { isState ? Self.short(g.scene.title($0)) : g.scene.title($0) }; let extra = known == nil ? [nowhere ? "Choose a frame" : a.target.map { g.scene.title($0) } ?? "None"] : []; names = extra + names; d.items = names; d.index = known ?? 0
-      d.pick = { v in let i = v - extra.count; if l.indices.contains(i) { put { $0.target = l[i] } } }; 
+      var names = l.map { isState ? Self.short(g.scene.title($0)) : g.scene.title($0) }; let extra = known == nil ? [nowhere ? "Choose a frame" : a.target.map { g.scene.title($0) } ?? "None"] : []; names = extra + names; d.items = names; d.index = known ?? 0; d.isMixed = aims.count > 1
+      d.pick = { v in let i = v - extra.count; if l.indices.contains(i) { put { $0.target = l[i] } } }
       // Several components around it have states: each under its own name, the nearest first.
-      if isState, sets.count > 1 { d.custom = { sets.flatMap { s in [MenuEntry.header(g.scene.title(s.set))] + s.states.map { v in MenuEntry(Self.short(g.scene.title(v)), checked: v == a.target) { if v != a.target { put { $0.target = v } } } } } } }
+      if isState, sets.count > 1 { d.custom = { sets.flatMap { s in [MenuEntry.header(g.scene.title(s.set))] + s.states.filter(l.contains).map { v in MenuEntry(Self.short(g.scene.title(v)), checked: aims == [v]) { if aims != [v] { put { $0.target = v } } } } } } }
       // Two of them often have a state with the same name.
       if isState, sets.count > 1, let v = known, l.filter({ Self.short(g.scene.title($0)) == names[v] }).count > 1, let q = sets.first(where: { $0.states.contains(l[v]) }) { d.items[v] = "\(names[v]) (\(g.scene.title(q.set)))" }
-      rows.append(row(isState ? "Variant" : Self.number(a.kind) == 0 ? "Destination" : "Overlay", d)); if Self.number(a.kind) > 4 { over = tops().first { $0.index == a.target } }
-    case .scroll: let t = label(a.target.map { g.scene.title($0) } ?? "", 11, UI.ink); t.lineBreakMode = .byTruncatingTail; rows.append(row("Layer", t))
-    case .url(let u): let f = Field("", numeric: false, help: "Web address"); f.value = u; f.commit = { [weak self] t in if t.trimmingCharacters(in: .whitespaces).isEmpty { self?.show() } else { put { $0.kind = .url(Self.whole(t)) } } }; rows.append(row("Link", f))
-    default: break }
-    if case .go = a.kind, !nowhere { let k = Toggle("Preserve scroll position", isOn: a.keepsPlace, help: "The next frame is scrolled as far as this one"); k.changed = { v in put { $0.keepsPlace = v } }; rows.append(k) }
-    if nowhere, i.link.lost == .gone { rows.append(words("The frame this led to isn't in this file. Choose another one.")) }
+      rows.append(row(isState ? "Variant" : !alike || Self.number(a.kind) == 0 ? "Destination" : "Overlay", d)); if alike, aims.count == 1, Self.number(a.kind) > 4 { over = tops().first { $0.index == a.target } }
+    case .scroll: let t = label(aims.count > 1 ? "Mixed" : a.target.map { g.scene.title($0) } ?? "", 11, UI.ink); t.lineBreakMode = .byTruncatingTail; rows.append(row("Layer", t))
+    case .url(let u): let f = Field("", numeric: false, help: "Web address"); f.value = u; if Set(all.map { "\($0?.kind ?? .go)" }).count > 1 { f.value = ""; f.isMixed = true }; f.commit = { [weak self] t in if t.trimmingCharacters(in: .whitespaces).isEmpty { self?.show() } else { put { $0.kind = .url(Self.whole(t)) } } }; rows.append(row("Link", f))
+    default: break } }
+    if alike, case .go = a.kind, !nowhere { let on = Set(all.map { $0?.keepsPlace ?? false }), k = Toggle("Preserve scroll position", isOn: on.count == 1 ? a.keepsPlace : nil, help: "The next frame is scrolled as far as this one"); k.changed = { v in put { $0.keepsPlace = v } }; rows.append(k) }
+    if l.contains(where: { $0.item.link.lost == .gone }), all.contains(where: { $0 == nil }) { rows.append(words(l.count == 1 ? "The frame this led to isn't in this file. Choose another one." : "Some of them led to a frame that isn't in this file. Choose another one.")) }
     if let over { rows.append(SideLine()); rows += overlay(over, g) }
-    switch a.kind { case .back, .close, .url: return rows; default: break }; if nowhere { return rows }
-    return rows + [SideLine()] + how(a, put) }
+    guard !all.contains(where: { $0 == nil }), numbers.isDisjoint(with: [2, 4, 7]), screens || alike else { return rows }
+    return rows + [SideLine()] + how(all.compactMap { $0 }, put) }
 
   /// Where the frame stands that opens over another, and what is behind it. It is kept in that frame.
   private func overlay(_ n: Node, _ g: Engine) -> [NSView] {
@@ -69,31 +87,34 @@ extension LinkMode {
     f.pick = { save($0, q[3]) }; f.alpha.commit = { if let x = Double($0) { save(now, CGFloat(min(max(x, 0), 100) / 100)) } }; f.commit = { save($0, $0.alphaComponent) }; return [row("Position", p), c, v, f] }
 
   static func whole(_ t: String) -> String { let t = t.trimmingCharacters(in: .whitespacesAndNewlines); return t.contains(":") ? t : "https://" + t }
-  private func address(_ n: Node, _ id: Data, _ k: Int, _ from: NSView) {
+  private func address(_ k: Int, _ from: NSView) {
     let f = Field("", icon: "link", numeric: false, help: "Web address"), box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 56)); f.frame = NSRect(x: 16, y: 16, width: 208, height: UI.height); f.placeholder = "example.com"; box.addSubview(f); f.translatesAutoresizingMaskIntoConstraints = true
-    f.commit = { [weak self] t in Popup.current?.close(); if !t.trimmingCharacters(in: .whitespaces).isEmpty { self?.change(n, id, .step(k, .init(kind: .url(Self.whole(t))))) } }
+    f.commit = { [weak self] t in Popup.current?.close(); if !t.trimmingCharacters(in: .whitespaces).isEmpty { guard let self else { return }; change(picks) { _, _ in [.step(k, .init(kind: .url(Self.whole(t))))] } } }
     Popup.show(TitledPanel("Open link", box), from: from.bounds, in: from, focus: f) { [weak self] in self?.show() } }
 
   // MARK: How it moves
   private static let styles: [(String, String)] = [("Instant", "INSTANT_TRANSITION"), ("Dissolve", "DISSOLVE"), ("Smart animate", "SMART_ANIMATE"), ("Move in", "MOVE_FROM_"), ("Move out", "MOVE_OUT_TO_"), ("Push", "PUSH_FROM_"), ("Slide in", "SLIDE_FROM_"), ("Slide out", "SLIDE_OUT_TO_")]
   static let curves: [(String, String)] = [("Linear", "LINEAR"), ("Ease in", "IN_CUBIC"), ("Ease out", "OUT_CUBIC"), ("Ease in and out", "INOUT_CUBIC"), ("Ease in back", "IN_BACK_CUBIC"), ("Ease out back", "OUT_BACK_CUBIC"), ("Ease in and out back", "INOUT_BACK_CUBIC"), ("Custom bezier", "CUSTOM_CUBIC"), ("", ""),
     ("Gentle", "GENTLE_SPRING"), ("Quick", "SPRING_PRESET_ONE"), ("Bouncy", "SPRING_PRESET_TWO"), ("Slow", "SPRING_PRESET_THREE"), ("Custom spring", "CUSTOM_SPRING")]
-  private func how(_ a: Link.Action, _ put: @escaping ((inout Link.Action) -> Void) -> Void) -> [NSView] {
+  /// Where several differ, only what they share can be told, and what is chosen counts for each.
+  private func how(_ all: [Link.Action], _ put: @escaping (@escaping (inout Link.Action) -> Void) -> Void) -> [NSView] {
+    let a = all[0]; func same<T: Equatable>(_ f: (Link.Action) -> T) -> Bool { all.allSatisfy { f($0) == f(a) } }
     var l = Self.styles; switch a.kind { case .state: l = Array(l.prefix(3)); case .scroll: l = [l[0], ("Animate", "SCROLL_ANIMATE")]; default: break }
-    let ends = ["LEFT", "RIGHT", "TOP", "BOTTOM"], move = a.move == "FADE" ? "DISSOLVE" : a.move == "MAGIC_MOVE" ? "SMART_ANIMATE" : a.move, at = l.firstIndex { move == $0.1 || $0.1.hasSuffix("_") && move.hasPrefix($0.1) && !($0.1 == "MOVE_FROM_" && move.hasPrefix("MOVE_OUT")) } ?? 0, end = ends.first { move.hasSuffix("_" + $0) }
-    let d = Dropdown(help: "Animation"); d.items = l.map(\.0); d.index = at; var out: [NSView] = [row("Animation", d)]
+    let ends = ["LEFT", "RIGHT", "TOP", "BOTTOM"], end = ends.first { a.move.hasSuffix("_" + $0) }
+    func style(_ a: Link.Action) -> Int { let move = a.move == "FADE" ? "DISSOLVE" : a.move == "MAGIC_MOVE" ? "SMART_ANIMATE" : a.move; return l.firstIndex { move == $0.1 || $0.1.hasSuffix("_") && move.hasPrefix($0.1) && !($0.1 == "MOVE_FROM_" && move.hasPrefix("MOVE_OUT")) } ?? 0 }; let at = style(a)
+    let d = Dropdown(help: "Animation"); d.items = l.map(\.0); d.index = at; d.isMixed = !same(style); var out: [NSView] = [row("Animation", d)]
     d.pick = { v in put { $0.move = l[v].1.hasSuffix("_") ? l[v].1 + (end ?? "RIGHT") : l[v].1; if $0.move != "INSTANT_TRANSITION", $0.time < 0.02 { $0.time = 0.3; if $0.bezier.isEmpty { $0.bezier = Pace.curves[$0.curve] ?? Pace.springs[$0.curve] ?? [] } } } }
-    guard at > 0 else { return out }
+    guard at > 0, !d.isMixed else { return out }
     if l[at].1.hasSuffix("_") { // The arrows say which way it moves, the format which side it comes from or goes to.
       let away = l[at].1.hasSuffix("OUT_TO_"), order = away ? ["LEFT", "RIGHT", "BOTTOM", "TOP"] : ["RIGHT", "LEFT", "TOP", "BOTTOM"]
-      let s = Segmented([.init(icon: "arrow.left", help: "Left"), .init(icon: "arrow.right", help: "Right"), .init(icon: "arrow.down", help: "Down"), .init(icon: "arrow.up", help: "Up")], index: order.firstIndex(of: end ?? "RIGHT"), help: "Direction"); s.pick = { v in put { $0.move = l[at].1 + order[v] } }; out.append(row("Direction", s)) }
-    let t = Field("", icon: "clock", suffix: "ms", range: 1...10_000, help: "Duration"), spring = Pace.isSpring(a.curve); t.value = Field.text((a.time * 1000).rounded())
-    func time(_ v: Double) { put { b in let new = v / 1000; if spring, b.time > 0.001 { let p = Self.spring(b), k = CGFloat(b.time / new); b.bezier = [p[0], p[1] * k * k, p[2] * k, p[3]] }; b.time = new } }
+      let s = Segmented([.init(icon: "arrow.left", help: "Left"), .init(icon: "arrow.right", help: "Right"), .init(icon: "arrow.down", help: "Down"), .init(icon: "arrow.up", help: "Up")], index: same(\.move) ? order.firstIndex(of: end ?? "RIGHT") : nil, help: "Direction"); s.pick = { v in put { $0.move = l[at].1 + order[v] } }; out.append(row("Direction", s)) }
+    let t = Field("", icon: "clock", suffix: "ms", range: 1...10_000, help: "Duration"), spring = Pace.isSpring(a.curve); t.value = Field.text((a.time * 1000).rounded()); if !same({ ($0.time * 1000).rounded() }) { t.value = ""; t.isMixed = true }
+    func time(_ v: Double) { put { b in let new = v / 1000; if Pace.isSpring(b.curve), b.time > 0.001 { let p = Self.spring(b), k = CGFloat(b.time / new); b.bezier = [p[0], p[1] * k * k, p[2] * k, p[3]] }; b.time = new } }
     t.commit = { if let v = Double($0) { time(v) } }; t.scrubbed = time
-    let c = Dropdown(help: "Curve"); c.items = Self.curves.map(\.0); c.dividers = [8]; c.index = Self.curves.firstIndex { $0.1 == a.curve } ?? (spring ? 9 : a.curve == "EASE_IN" ? 1 : 2); c.searchAbove = 20
+    let c = Dropdown(help: "Curve"); c.items = Self.curves.map(\.0); c.dividers = [8]; c.index = Self.curves.firstIndex { $0.1 == a.curve } ?? (spring ? 9 : a.curve == "EASE_IN" ? 1 : 2); c.isMixed = !same(\.curve); c.searchAbove = 20
     c.pick = { v in put { b in let name = Self.curves[v].1, own = name == "CUSTOM_CUBIC" || name == "CUSTOM_SPRING", now = b; b.curve = name
-      if name.contains("SPRING") { b.bezier = own ? Self.spring(now) : Pace.springs[name] ?? Pace.springs["GENTLE_SPRING"]!; b.time = Pace.rest(b.bezier[0], b.bezier[1], b.bezier[2]) } else { b.bezier = own ? (now.bezier.count == 4 && !Pace.isSpring(now.curve) ? now.bezier : Pace.curves[now.curve] ?? Pace.curves["INOUT_CUBIC"]!) : Pace.curves[name] ?? []; if spring { b.time = 0.3 } } } }
-    out += [row("Curve", c), row("Duration", t)]
+      if name.contains("SPRING") { b.bezier = own ? Self.spring(now) : Pace.springs[name] ?? Pace.springs["GENTLE_SPRING"]!; b.time = Pace.rest(b.bezier[0], b.bezier[1], b.bezier[2]) } else { b.bezier = own ? (now.bezier.count == 4 && !Pace.isSpring(now.curve) ? now.bezier : Pace.curves[now.curve] ?? Pace.curves["INOUT_CUBIC"]!) : Pace.curves[name] ?? []; if Pace.isSpring(now.curve) { b.time = 0.3 } } } }
+    out += [row("Curve", c), row("Duration", t)]; guard same(\.curve), same(\.bezier), same(\.time), same(\.move) else { return out }
     if a.curve == "CUSTOM_CUBIC" { let f = Field("", numeric: false, help: "The curve as four numbers"), v = a.bezier.count == 4 ? a.bezier : Pace.curves["OUT_CUBIC"]!, g = CurveBox(v); func told(_ v: [CGFloat]) -> String { v.map { Field.text((Double($0) * 100).rounded() / 100) }.joined(separator: ", ") }; f.value = told(v)
       g.moved = { [weak f] in f?.value = told($0) }; g.done = { n in put { $0.bezier = n } }
       f.commit = { [weak self] s in let n = s.split(whereSeparator: { ", ;".contains($0) }).compactMap { Double($0) }; if n.count == 4 { put { $0.bezier = [min(max(n[0], 0), 1), n[1], min(max(n[2], 0), 1), n[3]].map { CGFloat($0) } } } else { NSSound.beep(); self?.show() } }; out += [g, row("Bezier", f)] }

@@ -62,10 +62,11 @@ extension LinkMode {
   static func title(_ s: LinkItem.Step) -> String { switch s { case .nowhere: return "Navigate to"; case .other(let n): return n; case .does(let a): return kinds[number(a.kind)].0 } }
   /// Folded actions are known by what they say, so they stay folded wherever they are moved. The same one twice counts up.
   func mark(_ i: LinkItem, _ k: Int) -> Data { i.id + i.raw[k] + Data([UInt8(truncatingIfNeeded: i.raw[..<k].filter { $0 == i.raw[k] }.count)]) }
-  func head(_ n: Node, _ i: LinkItem, _ k: Int, _ g: Engine) -> ActionHead {
-    let id = i.id, m = mark(i, k), h = ActionHead(Self.title(i.steps[k]), goal(i.steps[k], i, g), at: k, open: !folded.contains(m)) { [weak self] in self?.change(n, id, .removeStep(k)) }
+  func head(_ l: [Live], _ k: Int, _ g: Engine) -> ActionHead {
+    let m = mark(l[0].item, k), names = Set(l.map { Self.title($0.item.steps[k]) }), goals = Set(l.map { goal($0.item.steps[k], $0.item, g) })
+    let h = ActionHead(names.count == 1 ? names.first! : "Mixed", goals.count == 1 ? goals.first! : names.count == 1 ? "Mixed" : "", at: k, open: !folded.contains(m)) { [weak self] in guard let self else { return }; change(picks) { _, _ in [.removeStep(k)] } }
     h.fold = { [weak self] v in guard let self else { return }; if v { folded.remove(m) } else { folded.insert(m) }; show() }
-    h.move = { [weak self] to, typed in guard let self else { return }; change(n, id, .moveStep(k, to: to)); let now = to > k ? to - 1 : to
+    h.move = { [weak self] to, typed in guard let self else { return }; change(picks) { _, _ in [.moveStep(k, to: to)] }; let now = to > k ? to - 1 : to
       // The keyboard stays with the action it moved.
       if typed { DispatchQueue.main.async { if let w = SideWindow.current, let v = w.page.heads.first(where: { $0.at == now }) { w.makeFirstResponder(v) } } } }
     return h }

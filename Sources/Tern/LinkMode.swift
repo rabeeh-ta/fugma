@@ -8,12 +8,10 @@ final class LinkMode {
   unowned let editor: Editor; private(set) var on = false; let arrows: LinkArrows
   /// Links by the screen they are on.
   private var read: [ObjectIdentifier: (top: Node, rows: [Row])] = [:], reading: ObjectIdentifier?, stale = Set<ObjectIdentifier>(), turn = 0
-  /// The link shown in the panel.
-  private(set) var chosen: Data?
-  /// The layer whose link was clicked. Only then does the delete key mean the link and not the layer.
-  private weak var clicked: Node?
-  /// How the last link moved. The next one does the same.
-  var last = Link.Action(kind: .go)
+  /// The links that were clicked, on the canvas or in the panel. The keys mean them and not their layers. See `LinkPicks.swift`.
+  var picks: [LinkPick] = []
+  /// How the last link moved. The next one does the same. Those that scroll have their own.
+  var last = Link.Action(kind: .go), lastScroll = Link.Action(kind: .scroll)
   /// Actions folded in the window, see `mark`.
   var folded = Set<Data>()
   /// For tests: milliseconds for one reading step, and to fill the panel.
@@ -22,13 +20,13 @@ final class LinkMode {
 
   func set(_ v: Bool) {
     guard v != on else { return }; on = v; let c = editor.canvas
-    if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; chosen = nil; keyWait = nil; folded = []; editor.asides = editor.asides.filter { !$0.key.hasPrefix("link ") }; if SideWindow.current?.aside.key.hasPrefix("link ") == true { editor.settle() } } }
+    if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; picks = []; keyWait = nil; folded = []; editor.asides = editor.asides.filter { !$0.key.hasPrefix("link ") }; if SideWindow.current?.aside.key.hasPrefix("link ") == true { editor.settle() } } }
 
   /// Where all interactions were removed, see `recheck`.
   var swept: [Sweep] = []
-  func reread() { forget(); chosen = nil; arrows.place() }
+  func reread() { forget(); arrows.place() }
   /// The page is left, and with it the screens that were read.
-  func forget() { turn += 1; read = [:]; reading = nil; stale = [] }
+  func forget() { turn += 1; read = [:]; reading = nil; stale = []; picks = [] }
 
   // MARK: Reading the links in view
   /// Screens of the page, also those in sections, without building anything.
@@ -62,25 +60,14 @@ final class LinkMode {
   func rows(on n: Node) -> [Row] { read[ObjectIdentifier(top(n))]?.rows ?? [] }
 
   // MARK: Choosing and changing
-  func choose(_ n: Node, _ id: Data) { chosen = id; want(n, id); let e = editor; if e.canvas.selected !== n || e.picked.count != 1 { e.canvas.select([n]); e.reveal(n) }; e.fill(n); clicked = n; arrows.place() }
-  /// The settings of this link open as soon as the panel shows it.
-  private func want(_ n: Node, _ id: Data?) { if let g = editor.engine, let k = g.sync({ g.scene.linkItems(n) }).firstIndex(where: { $0.id == id }) { editor.wantsAside = Self.key(n, k) } }
-  static func key(_ n: Node, _ k: Int) -> String { "link \(n.index) \(k)" }
-  /// Runs a change as one undo step and shows it at once.
-  func change(_ n: Node, _ id: Data?, _ c: LinkChange) {
-    var new = id; editor.act { g in let r = try g.scene.changeLink(n, id, c); new = r.id; return (r.step, [n]) }
-    if case .remove = c { chosen = nil } else { chosen = new; if id == nil { want(n, new) } }; again(n); editor.fill(editor.canvas.selected) }
-  private func again(_ n: Node) {
-    guard let g = editor.engine, let page = editor.canvas.page else { return }; let id = ObjectIdentifier(top(n)); stale.insert(id)
-    let i = g.sync { g.scene.linkItems(n) }; if var r = read[id] { r.rows.removeAll { $0.node === n || $0.node == nil }; if !i.isEmpty { r.rows.append(Row(node: n, items: i, aims: g.sync { Self.aims(n, i, g.scene, page) })) }; read[id] = r }
-    arrows.place(); look() }
-  /// A new link from a layer to where the drag ended.
-  func connect(_ n: Node, to p: CGPoint) {
-    guard let g = editor.engine, let (to, kind) = aim(n, p) else { return }; var a = Link.Action(kind: kind, target: to.index)
-    switch kind { case .state: a.move = "SMART_ANIMATE"; a.time = 0.3; a.bezier = Pace.curves["OUT_CUBIC"]!; if PlayMotion.smart.contains(last.move) { a.time = last.time; a.curve = last.curve; a.bezier = last.bezier }
-    case .scroll: a.move = "SCROLL_ANIMATE"; a.time = 0.3; a.bezier = Pace.curves["OUT_CUBIC"]!
-    default: a.move = last.move == "SCROLL_ANIMATE" ? a.move : last.move; a.time = last.time; a.curve = last.curve; a.bezier = last.bezier }
-    _ = g; change(n, nil, .add(a)); LinkArrows.tap() }
+  /// Shows changed links at once. The rest of what was read is looked at again a moment later: copies follow their component.
+  func again(_ l: [Node]) {
+    guard let g = editor.engine, let page = editor.canvas.page else { return }
+    let new = g.sync { let memory = Scene.LinkMemory(); return l.map { n -> (Node, [LinkItem], [Int: Node]) in let i = g.scene.linkItems(n, memory); return (n, i, Self.aims(n, i, g.scene, page)) } }
+    for (n, i, aims) in new { let id = ObjectIdentifier(top(n)); if var r = read[id] { r.rows.removeAll { $0.node === n || $0.node == nil }; if !i.isEmpty { r.rows.append(Row(node: n, items: i, aims: aims)) }; read[id] = r } }
+    old(l); arrows.place(); look() }
+  /// These may have other links than were read.
+  func old(_ l: [Node]) { if l.contains(where: { $0.p.type == "SYMBOL" || $0.ancestor("SYMBOL") != nil }) { stale.formUnion(read.keys) }; for n in l { stale.insert(ObjectIdentifier(top(n))) } }
   /// What a drag would lead to: another screen, another state of the same component, or a layer on the same screen.
   func aim(_ n: Node, _ p: CGPoint) -> (Node, Link.Kind)? {
     let mine = top(n); guard let t = tops().last(where: { $0.pageFrame.contains(p) }) else { return nil }
@@ -88,32 +75,22 @@ final class LinkMode {
     if isSet(t) { var own: Node? = n; while let k = own, k.p.type != "SYMBOL" { own = k.parent }; return editor.engine?.peek { kids in kids(t).last { $0.p.type == "SYMBOL" && $0.pageFrame.contains(p) } }.flatMap { $0 === own ? nil : ($0, .state) } }
     guard let k = editor.canvas.hit(p, deep: true), k !== t, k !== n else { return nil }; var up: Node? = k; while let q = up { if q === n { return nil }; up = q.parent }; up = n; while let q = up { if q === k { return nil }; up = q.parent }
     return k.insideInstance ? nil : (k, .scroll) }
-  private func isSet(_ n: Node) -> Bool { n.p.type == "FRAME" && n.ready?.first?.p.type == "SYMBOL" }
-  func removeChosen() -> Bool { guard on, let id = chosen, let n = editor.canvas.selected, clicked === n else { return false }; change(n, id, .remove); return true }
+  func isSet(_ n: Node) -> Bool { n.p.type == "FRAME" && n.ready?.first?.p.type == "SYMBOL" }
 
   // MARK: The panel
   func fill() {
-    clicked = nil; recheck()
-    let l = editor.picked; for n in l { stale.insert(ObjectIdentifier(top(n))) }; look(); refill() }
+    let l = editor.picked; follow(l); recheck(); old(l); look(); refill() }
   /// Also when the links inside the selected screen have been read, which is a moment after it was selected.
-  private func refill() {
+  func refill() {
     Later.run("links", of: editor) { [weak self] in self?.editor.steady("links") { guard let self, self.on, self.editor.ready else { return }; let p = self.editor.handover.panel, at = self.editor.focused(in: p); self.show(); self.editor.focus(at, in: p) } } }
-  private func add(_ v: NSView) { editor.handover.add(v) }
+  func add(_ v: NSView) { editor.handover.add(v) }
   func words(_ s: String) -> NSTextField { let t = label(s, 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 184; return t }
   func show() {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }; editor.handover.clear(); keyWait = nil; editor.asides = [:]; defer { editor.settle(); if editor.wantsAside?.hasPrefix("link ") == true { editor.wantsAside = nil } }
     guard let g = editor.engine else { return }; flows = g.sync { g.scene.flows(editor.pageIndex) }; defer { arrows.place() }
-    guard editor.picked.count == 1, let n = editor.canvas.selected else { page(g); return }
-    let (items, traits, closed) = g.sync { (g.scene.linkItems(n), g.scene.playTraits(n), g.scene.closed(n, text: false)) }
-    if chosen == nil || !items.contains(where: { $0.id == chosen }) { chosen = items.first?.id }
-    if closed == nil { start(n, traits) }
-    let plus = Button("", icon: "plus", .ghost, help: "Add interaction") { [weak self] in self?.offer(n) }; plus.isEnabled = closed == nil
-    var rows: [NSView] = items.enumerated().map { k, i in
-      let row = LinkRow(Self.when(i.link), self.goal(i, g), icon: Self.icon(i)), key = Self.key(n, k); if closed != nil { return row }
-      row.run = { [weak self] in guard let self, let a = editor.asides[key] else { return }; chosen = i.id; clicked = n; arrows.place(); SideWindow.toggle(a, editor) }; editor.offer(window(key, n, k, row))
-      return Group.row(row, Button("", icon: "minus", .ghost, help: "Remove interaction") { [weak self] in self?.change(n, i.id, .remove) }) }
-    if let closed { rows.append(words(closed)) }
-    add(Group("Interactions", rows, accessory: plus)); if closed == nil { scrolls(n, traits) } }
+    let l = editor.picked; guard let n = l.first else { page(g); return }; guard l.count == 1 else { _ = interactions(l, g); return }
+    let (traits, closed) = g.sync { (g.scene.playTraits(n), g.scene.closed(n, text: false)) }
+    if closed == nil { start(n, traits) }; if interactions(l, g) { scrolls(n, traits) } }
   /// The links inside the screen that is selected, as a list. Asked for in Actions.
   func listInside() {
     guard let g = editor.engine, let n = editor.canvas.selected.map(top) else { return }; let l = rows(on: n).flatMap { r in r.items.map { (r, $0) } }
@@ -121,7 +98,6 @@ final class LinkMode {
     MenuList.show([.header("Interactions on “\(n.p.name ?? "Frame")”")] + l.map { r, i in MenuEntry((r.node?.p.name ?? "") + " → " + goal(i, g), icon: Self.icon(i)) { [weak self, weak node = r.node] in if let node { self?.choose(node, i.id) } } }, from: editor.handover.tabs.bounds, in: editor.handover.tabs, search: l.count > 12) }
   /// Nothing selected: where the prototypes of this page start.
   private func page(_ g: Engine) {
-    if editor.picked.count > 1 { add(Group("Interactions", [words("Select one layer to add an interaction.")])); return }
     let s = g.sync { g.scene.flows(editor.pageIndex) }
     add(Group("Flows", s.isEmpty ? [words("Select a frame and add a flow starting point. Drag the round handle beside a layer to another frame to connect them.")] : s.map { f in Group.row(FlowRow(f.name) { [weak self] in _ = self?.editor.seek(f.screen) }, Button("", icon: "play", .ghost, help: "Play “\(f.name)”") { [weak self] in self?.editor.browser.start(playing: f.screen) }) })) }
 
@@ -137,11 +113,9 @@ final class LinkMode {
   /// "Size=Small, State=Hover" as "Small, Hover".
   static func short(_ s: String) -> String { let p = s.split(separator: ","); return p.allSatisfy { $0.contains("=") } && !p.isEmpty ? p.map { $0.split(separator: "=", maxSplits: 1).last!.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ") : s }
 
-  private func offer(_ n: Node) { guard let g = editor.engine else { return }; let other = g.sync { g.scene.otherState(n) }
-    if let s = screens(n, g).first { change(n, nil, .add(with(last, .go, s))) } else if let s = other { var a = with(last, .state, s); if !PlayMotion.smart.contains(a.move) { a.move = "SMART_ANIMATE"; a.time = 0.3 }; change(n, nil, .add(a)) } else { change(n, nil, .add(.init(kind: .back))) } }
   func with(_ a: Link.Action, _ k: Link.Kind, _ t: Int?) -> Link.Action { var b = a; b.kind = k; b.target = t; b.offset = nil; if b.move == "SCROLL_ANIMATE" { b.move = "INSTANT_TRANSITION" }; return b }
   /// The nearest other screens first.
-  func screens(_ n: Node, _ g: Engine) -> [Int] { let t = top(n), f = t.pageFrame; return tops().filter { $0 !== t && !isSet($0) }.sorted { hypot($0.pageFrame.midX - f.midX, $0.pageFrame.midY - f.midY) < hypot($1.pageFrame.midX - f.midX, $1.pageFrame.midY - f.midY) }.map(\.index) }
+  func screens(_ n: Node, _ g: Engine, own: Bool = false) -> [Int] { let t = top(n), f = t.pageFrame; return tops().filter { (own || $0 !== t) && !isSet($0) }.sorted { hypot($0.pageFrame.midX - f.midX, $0.pageFrame.midY - f.midY) < hypot($1.pageFrame.midX - f.midX, $1.pageFrame.midY - f.midY) }.map(\.index) }
 
   var keyWait: KeyWait? { didSet { oldValue?.end() } }
 
@@ -166,8 +140,11 @@ final class LinkMode {
 /// One interaction in the panel: when, and where to. A press opens its settings.
 final class LinkRow: Control {
   let when: String, to: String, icon: String; var run: () -> Void = {}
+  /// The interactions it stands for.
+  var members: [LinkPick] = []
+  /// `note` says more where the pointer rests, such as how many of the selected layers have it.
   var glows = false { didSet { needsDisplay = true } }
-  init(_ w: String, _ t: String, icon: String) { when = w; to = t; self.icon = icon; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(t.isEmpty ? w : "\(w), \(t)"); toolTip = t.isEmpty ? w : "\(w) → \(t)" }
+  init(_ w: String, _ t: String, icon: String, note: String? = nil) { when = w; to = t; self.icon = icon; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel((t.isEmpty ? w : "\(w), \(t)") + (note.map { ", " + $0 } ?? "")); toolTip = (t.isEmpty ? w : "\(w) → \(t)") + (note.map { "\n" + $0 } ?? "") }
   required init?(coder: NSCoder) { nil }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {

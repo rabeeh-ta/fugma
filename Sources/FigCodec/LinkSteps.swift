@@ -21,6 +21,8 @@ extension Scene {
 }
 
 extension LinkItem {
+  /// The steps that lead to a layer.
+  public func steps(to t: Int) -> [Int] { steps.indices.filter { if case .does(let a) = steps[$0] { return a.target == t }; return false } }
   /// The step that shows for the whole link: the first that leads somewhere, or else the first of all.
   public var lead: Step? { steps.first { if case .does(let a) = $0 { return a.target != nil }; return false } ?? steps.first }
   /// Where the link leads, each place once.

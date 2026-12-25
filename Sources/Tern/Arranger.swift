@@ -97,7 +97,7 @@ final class Arranger {
   func box(_ a: CGPoint, _ b: CGPoint) {
     if !begun { guard let p = canvas.page else { return }; twins = []; onClick = nil; before = canvas.selection; job = .marquee(p, deep: false); begun = true }; start = a; dragged(b, []) }
   /// What it took stays chosen.
-  func endBox() { guard begun, case .marquee = job else { return }; canvas.onSelect(canvas.selected); finish() }
+  func endBox() { guard begun, case .marquee = job else { return }; canvas.onSelect(canvas.selected); finish(); canvas.arrows?.boxDone() }
   func showBox(_ a: CGPoint, _ b: CGPoint) { if begun { band.path = CGPath(rect: canvas.screen(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))), transform: nil) } }
 
   func dragged(_ e: NSEvent, _ p: CGPoint) { dragged(p, e.modifierFlags) }
@@ -121,6 +121,7 @@ final class Arranger {
       band.path = CGPath(rect: canvas.screen(r), transform: nil)
       let got = add && !twins.isEmpty ? twins.filter { $0.pageFrame.intersects(r) } : canvas.engine?.peek { inside(home, r, deep, $0) } ?? [], l = add ? before.filter { b in !got.contains { $0 === b || $0.isInside(b) || b.isInside($0) } } + got : got
       if l.count != canvas.selection.count || !zip(l, canvas.selection).allSatisfy({ $0 === $1 }) { canvas.select(l) }
+      canvas.arrows?.box(got.isEmpty ? r : nil)     // connections, where it touches no layer
       return
     case .move:
       var r = base.offsetBy(dx: dx, dy: dy); let lock = shift ? abs(dx) >= abs(dy) : nil as Bool?
@@ -178,7 +179,7 @@ final class Arranger {
     guard let job else { return }
     if case .zoom = job { let p = canvas.pagePoint(e), r = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y)); if begun, r.width > 0, r.height > 0 { canvas.fit(r) } else { canvas.setZoom(canvas.zoom * (e.modifierFlags.contains(.option) ? 0.5 : 2), at: canvas.convert(e.locationInWindow, from: nil)) }; return }
     guard begun else { if let l = onClick { pick(l) } else if case .marquee = job, !e.modifierFlags.contains(.shift), !canvas.selection.isEmpty { pick([]) }; return }
-    if case .marquee = job { canvas.onSelect(canvas.selected); return }
+    if case .marquee = job { canvas.onSelect(canvas.selected); canvas.arrows?.boxDone(); return }
     if case .turn = job { turnDone(); return }
     if case .lean(_, let s) = job { lift.land(); staying = e.modifierFlags.contains(.command); onLean(s, leaning, true); return }
     guard let g = canvas.ghost else { return }; canvas.ghost = nil; lift.land()
@@ -197,7 +198,7 @@ final class Arranger {
   private(set) var leaning: Slant?; var onLean: (Slant, Slant?, Bool) -> Void = { _, _, _ in }
   /// Escape during a drag puts everything back.
   func cancel() -> Bool {
-    guard begun, let j = job else { return false }; if case .marquee = j { pick(before) }; if case .turn = j { onTurn(nil, about, true) }; if case .pivot = j { pivot.putBack() }; if case .resize = j { onStopTry() }; if case .lean = j { onStopTry() }; finish(); return true }
+    guard begun, let j = job else { return false }; if case .marquee = j { canvas.arrows?.box(nil); pick(before) }; if case .turn = j { onTurn(nil, about, true) }; if case .pivot = j { pivot.putBack() }; if case .resize = j { onStopTry() }; if case .lean = j { onStopTry() }; finish(); return true }
 
   /// Whole points, unless that is switched off. Frames, sections and components always land on them.
   var landsWhole: Bool { Prefs.whole || ["FRAME", "SECTION"].contains(canvas.shape ?? "") || moved.contains { ["FRAME", "SECTION", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup } }

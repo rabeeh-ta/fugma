@@ -147,7 +147,7 @@ extension Scene {
     if !n.insideInstance { return try items("PrototypeInteraction", own(n.index)["prototypeInteractions"]) }
     let s = try spot(n); return try overrides(own(s.host.index)).filter { $0.path == s.path }.flatMap { try items("PrototypeInteraction", fields("NodeChange", $0.data)["prototypeInteractions"]) } }
   /// Ids of links that come from below: the component, or copies further in. Taking one away has to be written down.
-  private func below(_ n: Node) throws -> Set<Data> {
+  func linksBelow(_ n: Node) throws -> Set<Data> {
     var out: [Data] = []; func add(_ d: Data?) throws { out += try items("PrototypeInteraction", d).compactMap { try linkID($0) } }
     if let s = component(of: n) { try add(own(s)["prototypeInteractions"]) }
     guard n.insideInstance else { return Set(out) }; try add(own(n.index)["prototypeInteractions"])
@@ -159,7 +159,7 @@ extension Scene {
     func placed(_ l: [Data], _ d: Data?) throws -> [Data] { var l = l; let at = try l.firstIndex { try linkID($0) == id }; if let at { if let d { l[at] = d } else { l.remove(at: at) } } else if let d { l.append(d) }; return l }
     func field(_ l: [Data]) -> Data? { l.isEmpty ? nil : encoded(list: l) }
     // A link that the component has is not left out but marked, as the format does.
-    func mark() throws -> Data? { try below(n).contains(id) ? made("PrototypeInteraction", known("PrototypeInteraction", ["id": id, "isDeleted": Data([1]), "stateManagementVersion": try version()]).compactMapValues { $0 }) : nil }
+    func mark() throws -> Data? { try linksBelow(n).contains(id) ? made("PrototypeInteraction", known("PrototypeInteraction", ["id": id, "isDeleted": Data([1]), "stateManagementVersion": try version()]).compactMapValues { $0 }) : nil }
     if n.insideInstance { let s = try spot(n), new = try placed(sources(n), try d ?? mark()); return try relist(s.host.index) { a, _ in try set(&a, s.path, ["prototypeInteractions": field(new)]) } }
     guard n.p.type == "INSTANCE", let s = component(of: n) else { return try patch(n.index, ["prototypeInteractions": field(try placed(sources(n), d))]) }
     // A copy's record repeats every link it has; the entry for the copy itself says only what differs from the component.

@@ -1,0 +1,43 @@
+import AppKit
+import FigCodec
+
+extension Driver {
+  /// Test commands for connections on the canvas: chosen, several at once, dragged, copied. nil for a line it does not know.
+  func connecting(_ w: [String]) -> Double? {
+    let e = editor, m = e.linker, r = m.arrows, c = e.canvas
+    func title(_ n: Node?) -> String { n?.p.name ?? "-" }
+    func spot(_ p: CGPoint) -> CGPoint { let q = c.screen(CGRect(origin: p, size: .zero)).origin; return r.convert(q, to: nil) }
+    var held: NSView?
+    func mouse(_ t: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags = [], _ n: Int = 1) {
+      guard let v = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: e.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) else { return }
+      switch t { case .leftMouseDown: held = e.window.contentView?.hitTest(p); held?.mouseDown(with: v); case .leftMouseDragged: held?.mouseDragged(with: v); case .leftMouseUp: held?.mouseUp(with: v); default: break } }
+    /// A place on the page: "Frame" for its middle, "empty" for a free one, or two numbers.
+    func place(_ l: ArraySlice<String>) -> CGPoint? {
+      guard let f = l.first else { return nil }; if let x = Double(f), l.count > 1, let y = Double(l[l.startIndex + 1]) { return CGPoint(x: x, y: y) }
+      if f == "empty" { let v = c.visiblePage.insetBy(dx: 40 / c.zoom, dy: 90 / c.zoom); for y in 0..<30 { for x in 0..<30 { let p = CGPoint(x: v.minX + v.width * CGFloat(x) / 30, y: v.minY + v.height * CGFloat(y) / 30); if m.isEmpty(p), r.arrow(at: c.screen(CGRect(origin: p, size: .zero)).origin) == nil, !c.covered(spot(p)) { return p } } }; return nil }
+      func find(_ n: Node) -> Node? { for k in e.kids(n) { if k.p.name == f { return k }; if let q = find(k) { return q } }; return nil }; return c.page.flatMap(find).map { CGPoint(x: $0.pageFrame.midX, y: $0.pageFrame.midY) } }
+    func pull(_ a: NSPoint, _ b: NSPoint, _ f: NSEvent.ModifierFlags) { mouse(.leftMouseDown, a, f); for i in 1...10 { let k = CGFloat(i) / 10; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), f) } }
+    // Undo steps are told apart by events, and there are none here.
+    if let v = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(v, atStart: false) }
+    let f: NSEvent.ModifierFlags = w.contains("shift") ? .shift : []
+    switch w[0] {
+    case "noodles":    // every arrow with what it leads to, what is chosen, the panel and the window
+      func rows(_ v: NSView) -> [LinkRow] { v.subviews.flatMap { ($0 as? LinkRow).map { [$0] } ?? rows($0) } }; let s = SideWindow.current, l = r.shown.enumerated().map { i, a in "\(i) \(title(a.node))>\(a.goal.map { t in e.engine?.sync { e.engine!.scene.title(t) } ?? "" } ?? a.icon)\(a.strong ? "*" : "")" }
+      log += "   arrows: \(l.joined(separator: ", "))\n   chosen: \(m.picks.map { title($0.node) }), layers \(e.picked.map { title($0) }), panel \(rows(e.handover.panel).map { "\($0.when) > \($0.to)\($0.glows ? "*" : "")" }), window \(s.map { "\($0.aside.title)\($0.alphaValue < 1 ? " hidden" : "")" } ?? "none")\n"
+    case "noodleset":  // noodleset 1 Dissolve : picks that from the nth list of the window
+      func drops(_ v: NSView) -> [Dropdown] { v.subviews.flatMap { ($0 as? Dropdown).map { [$0] } ?? drops($0) } }; let l = SideWindow.current.map { drops($0.page) } ?? []; if w.count == 1 { log += "   lists: \(l.map { $0.isMixed ? "Mixed" : $0.items.indices.contains($0.index) ? $0.items[$0.index] : "-" })\n"; break }
+      let i = Int(w[1]) ?? 0, name = w.dropFirst(2).joined(separator: " "); guard l.indices.contains(i), let k = l[i].items.firstIndex(of: name) else { log += "   no such choice: \(l.indices.contains(i) ? l[i].items : [])\n"; break }; l[i].pick(k); return 0.6
+    case "noodle":     // noodle 2 [shift] : clicks that arrow
+      let l = r.shown, i = Int(w[1]) ?? 0; guard l.indices.contains(i) else { log += "   NOT FOUND arrow\n"; break }; let p = r.convert(l[i].points[13], to: nil); if e.window.contentView?.hitTest(p) !== r { log += "   not on it\n" }; mouse(.leftMouseDown, p, f); mouse(.leftMouseUp, p, f); return 0.6
+    case "noodledrag": // noodledrag 2 Home [stay|esc] : drags that arrow there
+      let l = r.shown, i = Int(w[1]) ?? 0; guard l.indices.contains(i), let to = place(w.dropFirst(2)) else { log += "   NOT FOUND\n"; break }
+      pull(r.convert(l[i].points[20], to: nil), spot(to), []); if w.last == "esc" { log += "   called off: \(r.stop())\n" }; if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
+    case "noodlebox":  // noodlebox x y x y [shift] [stay|esc] : a selection box over that part of the page
+      guard let a = place(w[1...2]), let b = place(w[3...4]) else { break }; pull(spot(a), spot(b), f); if w.last == "esc" { log += "   called off: \(c.arranger.cancel())\n" }; if w.last != "stay" { mouse(.leftMouseUp, spot(b), f) }; return 0.6
+    case "handledrag": // handledrag Home [stay] : a new connection from what is selected
+      guard let h = r.handle, let to = place(w.dropFirst(1)) else { log += "   NOT FOUND\n"; break }; pull(r.convert(h, to: nil), spot(to), []); if w.last != "stay" { mouse(.leftMouseUp, spot(to)) }; return 0.6
+    case "pageclick":  // pageclick Home [shift] : a click there
+      guard let p = place(w.dropFirst(1)) else { log += "   NOT FOUND\n"; break }; mouse(.leftMouseDown, spot(p), f); mouse(.leftMouseUp, spot(p), f); return 0.6
+    default: return nil }
+    return 0.3 }
+}

@@ -3,10 +3,16 @@ import FigCodec
 
 /// Links as arrows over the canvas, and the round handle that a new one is dragged from. Lets every press through that is on neither.
 final class LinkArrows: NSView {
-  struct Arrow { let node: Node, id: Data, from: CGRect, to: CGRect?, icon: String, strong: Bool, a, b, c, d: CGPoint }
+  struct Arrow { let node: Node, id: Data, goal: Int?, from: CGRect, to: CGRect?, icon: String, strong: Bool, a, b, c, d: CGPoint }
   weak var mode: LinkMode?; private unowned let canvas: Canvas
   private let light = CAShapeLayer(), firm = CAShapeLayer(), heads = CAShapeLayer(), firmHeads = CAShapeLayer(), frames = CAShapeLayer(), knob = CAShapeLayer(), plus = CAShapeLayer(), goal = CAShapeLayer(), pull = CAShapeLayer(), marks = CALayer()
-  private(set) var shown: [Arrow] = [], placed: [Double] = []; private var spots: [CALayer] = [], drag: (node: Node, at: CGPoint, moved: Bool)?, images: [String: CGImage] = [:]
+  private(set) var shown: [Arrow] = [], placed: [Double] = []; private var spots: [CALayer] = [], images: [String: CGImage] = [:]
+  /// What is being dragged: a new connection from these layers, or the ends of ones that are there.
+  enum Pull { case new([Node]), ends([LinkMode.End]) }
+  /// `from` is on this view, `at` on the page.
+  private var drag: (what: Pull, from: CGPoint, at: CGPoint, moved: Bool)?, pressed: (arrow: Arrow, shift: Bool)?
+  /// What a selection box is over at the moment.
+  private var boxed: [LinkPick] = []
   init(_ c: Canvas) {
     canvas = c; super.init(frame: c.bounds); autoresizingMask = [.width, .height]; wantsLayer = true; layer?.masksToBounds = true
     for l in [light, heads, frames, firm, firmHeads, goal, pull, marks, knob, plus] as [CALayer] { l.actions = ["path": NSNull(), "position": NSNull(), "hidden": NSNull(), "strokeColor": NSNull(), "fillColor": NSNull(), "sublayers": NSNull()]; layer!.addSublayer(l) }
@@ -27,16 +33,18 @@ final class LinkArrows: NSView {
   /// Called whenever the canvas moves or the selection changes.
   func place() {
     guard let m = mode, m.on, canvas.page != nil else { return }; let t0 = CACurrentMediaTime(); if toned != canvas.names.darkPage { tone(); images = [:] }; let v = bounds.insetBy(dx: -20, dy: -20), zoom = canvas.zoom; m.look()
-    let one = canvas.selection.count == 1 ? canvas.selected : nil, screen = one.map(m.top), whole = one != nil && one === screen, tops = Dictionary(m.tops().map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }); var out: [Arrow] = []
+    let mine = Set(canvas.selection.map(ObjectIdentifier.init)), one = canvas.selection.count == 1 ? canvas.selected : nil, screen = one.map(m.top), whole = one != nil && one === screen, tops = Dictionary(m.tops().map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a }); var out: [Arrow] = []
     var frames = Dictionary<ObjectIdentifier, CGRect>(); func frame(_ n: Node) -> CGRect { let i = ObjectIdentifier(n); if let f = frames[i] { return f }; let f = canvas.screen(n.pageFrame); frames[i] = f; return f }
-    for r in m.rows { guard let n = r.node else { continue }; let f = frame(n); guard f.width >= 1 || n === one else { continue }
+    // With connections chosen only those stand out, otherwise all of the selected layers.
+    let picks = m.picks + boxed, moving: [LinkMode.End] = { if let d = drag, d.moved, case .ends(let l) = d.what { return l }; return [] }()
+    for r in m.rows { guard let n = r.node else { continue }; let f = frame(n), own = mine.contains(ObjectIdentifier(n)); guard f.width >= 1 || own else { continue }
       for i in r.items { guard out.count < 700 else { break }
         // One arrow to every place that its actions lead to, whichever comes first.
-        var ends: [(CGRect?, Node?)] = i.goals.compactMap { a in guard let t = a.target, let k = r.aims[t] ?? { if case .state = a.kind { return nil }; return tops[t] }() else { return nil }; return (frame(k), k) }; if ends.isEmpty { ends = [(nil, nil)] }
-        for (to, aim) in ends {
-        let strong = n === one && (m.chosen == nil || m.chosen == i.id) || whole && (m.top(n) === screen || aim === screen)
-        if to == nil { if case .does(let a)? = i.lead { switch a.kind { case .back, .close, .url: break; default: if n !== one { continue } } } else if n !== one, !(i.link.lost == .gone && whole && m.top(n) === screen) { continue } }
-        guard f.intersects(v) || to.map(v.intersects) == true else { continue }; out.append(Self.arrow(n, i.id, f, to, LinkMode.icon(i), strong)) } } }
+        var ends: [(CGRect?, Node?, Int?)] = i.goals.compactMap { a in guard let t = a.target, let k = r.aims[t] ?? { if case .state = a.kind { return nil }; return tops[t] }() else { return nil }; return (frame(k), k, t) }; if ends.isEmpty { ends = [(nil, nil, nil)] }
+        for (to, aim, goal) in ends {
+        let strong = picks.isEmpty ? own || whole && (m.top(n) === screen || aim === screen) : picks.contains { $0.id == i.id && $0.node === n }
+        if to == nil { if case .does(let a)? = i.lead { switch a.kind { case .back, .close, .url: break; default: if !own { continue } } } else if !own, !(i.link.lost == .gone && whole && m.top(n) === screen) { continue } }
+        guard f.intersects(v) || to.map(v.intersects) == true, !moving.contains(where: { $0.node === n && $0.id == i.id && $0.to == goal }) else { continue }; out.append(Self.arrow(n, i.id, goal, f, to, LinkMode.icon(i), strong)) } } }
     shown = out
     let paths = (0..<5).map { _ in CGMutablePath() }; var icons: [(CGPoint, String, Bool)] = []
     for a in out { let k = a.strong ? 1 : 0
@@ -73,15 +81,15 @@ final class LinkArrows: NSView {
   private func image(_ name: String, _ strong: Bool) -> CGImage? {
     let k = name + (strong ? "!" : ""); if let i = images[k] { return i }; let z = 32, a = ground; guard let c = CGContext(data: nil, width: z, height: z, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
     c.scaleBy(x: 2, y: 2); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false); a.resolve(UI.accent).withAlphaComponent(strong ? 1 : 0.6).setFill(); NSBezierPath(ovalIn: NSRect(x: 0.5, y: 0.5, width: 15, height: 15)).fill(); UI.symbol(name, 8, a.resolve(UI.onAccent))?.paint(in: NSRect(x: 0, y: 0, width: 16, height: 16)); NSGraphicsContext.restoreGraphicsState(); let i = c.makeImage(); images[k] = i; return i }
-  static func arrow(_ n: Node, _ id: Data, _ f: CGRect, _ to: CGRect?, _ icon: String, _ strong: Bool) -> Arrow {
-    guard let t = to else { let p = CGPoint(x: f.maxX, y: f.minY); return Arrow(node: n, id: id, from: f, to: nil, icon: icon, strong: strong, a: p, b: p, c: p, d: p) }
+  static func arrow(_ n: Node, _ id: Data, _ goal: Int?, _ f: CGRect, _ to: CGRect?, _ icon: String, _ strong: Bool) -> Arrow {
+    guard let t = to else { let p = CGPoint(x: f.maxX, y: f.minY); return Arrow(node: n, id: id, goal: nil, from: f, to: nil, icon: icon, strong: strong, a: p, b: p, c: p, d: p) }
     let a, d: CGPoint, out, into: CGPoint
     if t.contains(f) || t.intersects(f) && t.minX < f.maxX { a = CGPoint(x: f.maxX, y: f.midY); d = CGPoint(x: t.maxX, y: min(max(f.midY + 30, t.minY), t.maxY)); out = CGPoint(x: 1, y: 0); into = CGPoint(x: 1, y: 0) }
     else if t.minX >= f.maxX { a = CGPoint(x: f.maxX, y: f.midY); d = CGPoint(x: t.minX, y: t.midY); out = CGPoint(x: 1, y: 0); into = CGPoint(x: -1, y: 0) }
     else if t.maxX <= f.minX { a = CGPoint(x: f.minX, y: f.midY); d = CGPoint(x: t.maxX, y: t.midY); out = CGPoint(x: -1, y: 0); into = CGPoint(x: 1, y: 0) }
     else if t.minY >= f.maxY { a = CGPoint(x: f.midX, y: f.maxY); d = CGPoint(x: t.midX, y: t.minY); out = CGPoint(x: 0, y: 1); into = CGPoint(x: 0, y: -1) }
     else { a = CGPoint(x: f.midX, y: f.minY); d = CGPoint(x: t.midX, y: t.maxY); out = CGPoint(x: 0, y: -1); into = CGPoint(x: 0, y: 1) }
-    let l = min(max(hypot(d.x - a.x, d.y - a.y) * 0.4, 24), 240); return Arrow(node: n, id: id, from: f, to: t, icon: icon, strong: strong, a: a, b: CGPoint(x: a.x + out.x * l, y: a.y + out.y * l), c: CGPoint(x: d.x + into.x * l, y: d.y + into.y * l), d: d) }
+    let l = min(max(hypot(d.x - a.x, d.y - a.y) * 0.4, 24), 240); return Arrow(node: n, id: id, goal: goal, from: f, to: t, icon: icon, strong: strong, a: a, b: CGPoint(x: a.x + out.x * l, y: a.y + out.y * l), c: CGPoint(x: d.x + into.x * l, y: d.y + into.y * l), d: d) }
   private static func head(_ p: CGMutablePath, _ d: CGPoint, _ c: CGPoint) { let t = atan2(d.y - c.y, d.x - c.x), s: CGFloat = 9; p.move(to: d); for k in [-0.42, 0.42] as [CGFloat] { p.addLine(to: CGPoint(x: d.x - s * cos(t + k), y: d.y - s * sin(t + k))) }; p.closeSubpath() }
   /// Where the round handle is: beside the part of the selected layer that is in view.
   var handle: CGPoint? { guard mode?.on == true, canvas.selection.count == 1, let n = canvas.selected, canvas.only == nil, !canvas.texting, canvas.shape == nil, !canvas.hand, canvas.ghost == nil, n.p.type != "SECTION" else { return nil }; let f = canvas.screen(n.pageFrame), v = f.insetBy(dx: -1, dy: -1).intersection(bounds)
@@ -101,22 +109,50 @@ final class LinkArrows: NSView {
   override func resetCursorRects() { if let p = handle { addCursorRect(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20), cursor: .crosshair) }; for t in tiles where t.screen >= 0 && !t.layer.isHidden { addCursorRect(t.layer.frame, cursor: .pointingHand) } }
   private func at(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
   func page(_ p: CGPoint) -> CGPoint { CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom) }
-  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if e.modifierFlags.contains(.control), Prefs.controlClicks, offer(e) { return }; down(at(e)) }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if e.modifierFlags.contains(.control), Prefs.controlClicks, offer(e) { return }; down(at(e), shift: e.modifierFlags.contains(.shift)) }
   /// The right button went down on a connection, while it can also move the view.
   var rightAt: NSEvent?
   /// Whether a press there is on a connection.
   func on(_ p: CGPoint) -> Bool { usable() && !onHandle(p) && flow(at: p) == nil && arrow(at: p) != nil }
   override func mouseDragged(with e: NSEvent) { if drag != nil { pull(at(e)) } }
   override func mouseUp(with e: NSEvent) { up(at(e)) }
-  func down(_ p: CGPoint) { if onHandle(p), let n = canvas.selected { drag = (n, page(p), false); place() } else if let s = flow(at: p) { mode?.play(from: s) } else if let a = arrow(at: p) { mode?.choose(a.node, a.id) } }
-  func pull(_ p: CGPoint) { drag?.at = page(p); drag?.moved = true; place() }
-  func up(_ p: CGPoint) { guard let d = drag else { return }; drag = nil; place(); if d.moved { mode?.connect(d.node, to: page(p)) } }
+  func down(_ p: CGPoint, shift: Bool = false) {
+    guard let m = mode else { return }
+    if onHandle(p), let n = canvas.selected { drag = (.new([n]), p, page(p), false); place() } else if let s = flow(at: p) { m.play(from: s) } else if let a = arrow(at: p) {
+      // A press on one of several keeps them all, so they can be dragged together. Its settings open once it is let go.
+      let one = LinkPick(node: a.node, id: a.id); pressed = (a, shift)
+      if shift, !m.picks.isEmpty { m.toggle(one) } else if !m.picks.contains(one) { m.choose([one], open: false) }
+      if m.picks.contains(one) { drag = (.ends(m.ends(a)), p, page(p), false) } } }
+  func pull(_ p: CGPoint) { guard let d = drag, d.moved || hypot(p.x - d.from.x, p.y - d.from.y) >= 3 else { return }; drag?.at = page(p); drag?.moved = true; place() }
+  func up(_ p: CGPoint) {
+    let was = pressed; pressed = nil; let d = drag; drag = nil
+    if let d, d.moved { place(); guard bounds.contains(p), !canvas.covered(convert(p, to: nil)) else { return }; switch d.what { case .new(let l): mode?.connect(l, to: page(p)); case .ends(let l): mode?.redirect(l, to: page(p)) }; return }
+    if let (a, shift) = was, !shift { mode?.choose(a.node, a.id) } else { place() } }
+  // MARK: Several at once
+  /// A selection box is drawn over the page, and touches no layer. `nil` once it does, or is over. With Shift they come to the ones that are chosen.
+  func box(_ r: CGRect?) { let was = boxed; boxed = r.map(canvas.screen).map { q in var l: [LinkPick] = []; for a in shown where a.meets(q) { let p = LinkPick(node: a.node, id: a.id); if !l.contains(p) { l.append(p) } }; return l } ?? []; if boxed != was { place() } }
+  /// The box was let go: what it touched is chosen.
+  func boxDone() { let l = boxed; boxed = []; guard !l.isEmpty, let m = mode else { return }; m.choose(m.picks + l.filter { !m.picks.contains($0) }) }
   /// A light tap from the trackpad, once a connection is made.
   static func tap() { if Prefs.taps { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
   /// Escape during a drag calls it off.
-  func stop() -> Bool { guard drag != nil else { return false }; drag = nil; place(); return true }
+  func stop() -> Bool { guard drag != nil else { return false }; drag = nil; pressed = nil; place(); return true }
   private func pulling() {
     guard let d = drag, d.moved, let m = mode else { pull.path = nil; goal.path = nil; return }
-    let p = canvas.screen(CGRect(origin: d.at, size: .zero)).origin, f = canvas.screen(d.node.pageFrame), aim = m.aim(d.node, d.at), to = aim.map { canvas.screen($0.0.pageFrame) }, a = Self.arrow(d.node, Data(), f, to ?? CGRect(x: p.x, y: p.y, width: 1, height: 1), "", true), q = CGMutablePath()
-    q.move(to: a.a); q.addCurve(to: a.d, control1: a.b, control2: a.c); Self.head(q, a.d, a.c); pull.path = q; goal.path = to.map { CGPath(rect: $0, transform: nil) } }
+    let p = canvas.screen(CGRect(origin: d.at, size: .zero)).origin, q = CGMutablePath(), boxes = CGMutablePath(), l: [Node]; switch d.what { case .new(let n): l = n; case .ends(let e): l = e.map(\.node) }; var seen = Set<ObjectIdentifier>()
+    // Each layer has its own goal: what is another frame for one can be a layer to scroll to for the next.
+    for n in l.prefix(200) { let to = m.aim(n, d.at).map { canvas.screen($0.0.pageFrame) }, a = Self.arrow(n, Data(), nil, canvas.screen(n.pageFrame), to ?? CGRect(x: p.x, y: p.y, width: 1, height: 1), "", true)
+      q.move(to: a.a); q.addCurve(to: a.d, control1: a.b, control2: a.c); Self.head(q, a.d, a.c); if let to, let k = m.aim(n, d.at)?.0, seen.insert(ObjectIdentifier(k)).inserted { boxes.addRect(to) } }
+    pull.path = q; goal.path = boxes.isEmpty ? nil : boxes }
+}
+extension LinkArrows.Arrow {
+  /// The points along the curve.
+  var points: [CGPoint] { (0...32).map { let s = CGFloat($0) / 32, u = 1 - s; return CGPoint(x: u * u * u * a.x + 3 * u * u * s * b.x + 3 * u * s * s * c.x + s * s * s * d.x, y: u * u * u * a.y + 3 * u * u * s * b.y + 3 * u * s * s * c.y + s * s * s * d.y) } }
+  /// Whether any of it lies in a box.
+  func meets(_ r: CGRect) -> Bool {
+    guard to != nil else { return r.insetBy(dx: -8, dy: -8).contains(a) }; let l = points
+    return zip(l, l.dropFirst()).contains { p, q in
+      // The part of the line between two points that is inside, side by side.
+      var t0: CGFloat = 0, t1: CGFloat = 1; for (o, d, lo, hi) in [(p.x, q.x - p.x, r.minX, r.maxX), (p.y, q.y - p.y, r.minY, r.maxY)] { if abs(d) < 1e-9 { if o < lo || o > hi { return false } } else { let a = (lo - o) / d, b = (hi - o) / d; t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b)) } }
+      return t0 <= t1 } }
 }
