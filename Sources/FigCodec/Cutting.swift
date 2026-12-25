@@ -99,7 +99,7 @@ extension Scene {
   /// Cuts a shape along a straight line on the page. A part that comes loose becomes a layer of its own above it. nil when the line runs through nothing.
   public func cut(_ n: Node, from a: CGPoint, to b: CGPoint) throws -> (step: Step, left: Node, loose: Node?)? {
     if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; guard let p = n.parent else { throw Refusal.instance }; let t = n.toPage; guard abs(t.a * t.d - t.b * t.c) > 1e-12 else { return nil }; let own = t.inverted()
-    var q = try points(of: n); let base = n.p.transform ?? .identity, closing = (n.p.fills ?? []).contains(where: \.visible); guard let r = q.net.cut(from: a.applying(own), to: b.applying(own), closing: closing) else { return nil }
+    var q = try points(of: n); let base = n.p.transform ?? .identity, closing = n.p.allFills.contains(where: \.visible); guard let r = q.net.cut(from: a.applying(own), to: b.applying(own), closing: closing) else { return nil }
     // The corners of a cut are sharp, whatever the others are.
     if q.look.radius > 0 || !q.look.radii.isEmpty { try restyle(&q, r.new.sorted(), radius: 0) }
     guard !r.loose.isEmpty else { let (st, m) = try setPoints(n, Settled(q)); return (st, m, nil) }
@@ -108,11 +108,11 @@ extension Scene {
     return (st, left, loose) }
 
   /// How many paths a vector would fall into, or why it can't.
-  public func pathCount(_ n: Node) -> Int { guard n.p.type == "VECTOR", !n.insideInstance, let q = try? points(of: n) else { return 0 }; return q.net.paths(filled: (n.p.fills ?? []).contains(where: \.visible)).count }
+  public func pathCount(_ n: Node) -> Int { guard n.p.type == "VECTOR", !n.insideInstance, let q = try? points(of: n) else { return 0 }; return q.net.paths(filled: n.p.allFills.contains(where: \.visible)).count }
   /// Takes vectors apart into the paths they are made of. Each becomes a layer of its own in the same place, with the same look.
   public func split(_ nodes: [Node]) throws -> (Step, [Node]) {
     let l = tops(nodes).filter { $0.p.type == "VECTOR" }; guard !l.isEmpty else { throw Refusal(message: "Select a vector to split") }
-    let all = try l.map { n -> (n: Node, q: Shape, parts: [Network]) in if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; guard n.parent != nil else { throw Refusal.instance }; let q = try points(of: n); return (n, q, q.net.paths(filled: (n.p.fills ?? []).contains(where: \.visible))) }
+    let all = try l.map { n -> (n: Node, q: Shape, parts: [Network]) in if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; guard n.parent != nil else { throw Refusal.instance }; let q = try points(of: n); return (n, q, q.net.paths(filled: n.p.allFills.contains(where: \.visible))) }
     guard all.contains(where: { $0.parts.count > 1 }) else { throw Refusal(message: l.count == 1 ? "This vector is a single path" : "These vectors are single paths") }; guard all.reduce(0, { $0 + $1.parts.count }) <= 2000 else { throw Refusal(message: "There are too many paths here to split") }; var out: [Node] = []
     let st = try recorded { for (n, q, parts) in all { out.append(n); guard parts.count > 1, let p = n.parent else { continue }; let base = n.p.transform ?? .identity
       var first = q; first.net = parts[0]; try restyle(&first, []); _ = try setPoints(n, Settled(first))

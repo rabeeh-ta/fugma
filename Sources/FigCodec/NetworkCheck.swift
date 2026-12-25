@@ -47,6 +47,9 @@ public enum NetworkCheck {
       if type == "ELLIPSE" { note("ellipse arc \(p.arc.map { $0.isEmpty ? "whole" : "part \($0.count)" } ?? "none") geometry \(p.fillGeo?.count ?? -1)", i); return }
       if type != "VECTOR" { note("\(type) {\(f.keys.sorted().joined(separator: " "))}", i) }
       if type == "BOOLEAN_OPERATION" { bools.append(i); note("operation \(f["booleanOperation"].map { [UInt8]($0) } ?? [])", i); return }
+      // Width points: which of its lines they belong to, and how far along. The count of lines says whether that is one line or the whole way.
+      if let d = f["variableWidthPoints"], let q = try s.shape(i) { let l = try s.items("VariableWidthPoint", d).map { try s.fields("VariableWidthPoint", $0) }
+        note("widths on \(q.net.pieces.count) lines, \(q.net.runs().count) runs, closed \(q.net.runs().first?.closed == true): " + l.map { e in "\(e.keys.sorted().map { $0.prefix(3) }.joined(separator: "+")) line \(s.number(int: e["segmentId"]) ?? -1) at \(s.number(e["position"]).map { String(format: "%.3f", $0) } ?? "-") up \(s.number(e["ascent"]).map { String(format: "%.3f", $0) } ?? "-") down \(s.number(e["descent"]).map { String(format: "%.3f", $0) } ?? "-")" }.joined(separator: "; "), i) }
       note("\(type) fills \(p.fillGeo?.count ?? -1) lines \(p.strokeGeo?.count ?? -1) painted \(p.fills?.isEmpty == false) \(p.strokes?.isEmpty == false)", i)
       if type == "VECTOR" { for k in ["cornerRadius", "handleMirroring", "strokeCap", "strokeJoin", "dashPattern", "miterLimit", "vectorOperationVersion", "strokeAlign"] { if let v = f[k] { note("VECTOR \(k) \([UInt8](v.prefix(3)))", i) } } }
       guard let v = f["vectorData"] else { note("\(type) without points", i); return }
@@ -56,10 +59,13 @@ public enum NetworkCheck {
       guard let n = Network(d) else { unread += 1; print("unread #\(i)", d.count); return }
       trips += 1; if n.data != d { off += 1 }; sizes.append(n.points.count)
       guard let shape = try s.shape(i) else { note("no shape read", i); return }
+      if n.runs().contains(where: { $0.closed && $0.pieces.count > 1 }) { note("closed, regions \(n.areas.isEmpty ? "none" : "named"), painted \(p.fills?.contains(where: \.visible) == true), fill outline \(p.fillGeo?.isEmpty == false)", i) }
+      for a in n.areas where a.loops.count > 1 { note("region with \(a.loops.count > 3 ? "many" : "\(a.loops.count)") loops, odd \(a.evenOdd)", i) }
+      let used = Set(n.areas.map(\.style)).subtracting([0]); if !used.isEmpty { note("regions with a style, fills \(p.fills?.count ?? 0), outlines \(p.fillGeo?.count ?? 0) of \(n.areas.count)", i) }
       let z = p.size ?? .zero; if abs(z.width - shape.unit.width) > 0.01 || abs(z.height - shape.unit.height) > 0.01 { note("size differs from the points' own", i) }
       let k = shape.scale(z), tag = "#\(i) \(n.points.count)p \(n.pieces.count)s \(n.areas.count)a r\(shape.look.radius) \(shape.look.radii.count) align\(shape.look.align) cap\(shape.look.cap) \(shape.look.caps) join\(shape.look.join) w\(shape.look.weight) closed\(n.runs().allSatisfy(\.closed)) \(Int(z.width))x\(Int(z.height))"
       let mine = n.fills(k, shape.look); if mine.count != p.fillGeo?.count ?? 0 { note("areas \(mine.count > 9 ? "many" : "\(mine.count)") outlines \(p.fillGeo.map { $0.count > 9 ? "many" : "\($0.count)" } ?? "none")", i) }
-      let a = CGMutablePath(), c = CGMutablePath(); for m in mine { a.addPath(m.path) }; for g in p.fillGeo ?? [] { if let x = painter.path(g.blob) { c.addPath(x) } }
+      let a = CGMutablePath(), c = CGMutablePath(); let there = Set((p.fillGeo ?? []).map(\.style)); for m in mine where p.fills?.isEmpty == false || there.contains(m.style) { a.addPath(m.path) }; for g in p.fillGeo ?? [] { if let x = painter.path(g.blob) { c.addPath(x) } }
       if p.fillGeo?.isEmpty == false { fill.append((apart(a, mine.contains { $0.evenOdd } ? .evenOdd : .winding, c, p.fillGeo?.contains { $0.evenOdd } == true ? .evenOdd : .winding), i, tag)) }
       if let g = p.strokeGeo, !g.isEmpty { let c = CGMutablePath(); for x in g { if let x = painter.path(x.blob) { c.addPath(x) } }; line.append((apart(n.stroke(k, shape.look) ?? CGMutablePath(), .winding, c, .winding), i, tag)) }
     } }

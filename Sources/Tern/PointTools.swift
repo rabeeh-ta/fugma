@@ -27,6 +27,7 @@ extension PointEditor {
       else if tool == .cut { found = breakable(at: p) }
       else if keys.contains(.option), boxSpot(at: p) == nil { far = span(to: p) }
       else if keys.contains(.shift), tool == .move, node != nil, boxSpot(at: p) == nil, handle(at: p) == nil, bendable(at: p) == nil, let n = neighbor(at: p, wait: false, others: false), !nodes.contains(where: { $0 === n }) || parts.count > 1 { other = n } }; boxCursor(); showBox()
+    if tool == .paint { aimPaint(!bends && !canvas.hand && !canvas.space ? spotted.map(onPage) : nil) } else if brush.edge.path != nil { brush.clear() }
     aimed = found; if canvas.hovered !== other { canvas.hover(other) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     let l = CGMutablePath(); switch found { case .point(let i)?: let c = spot(shape.net.points[i].at); l.addEllipse(in: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)); case .piece(let i, let t)?: if tool == .cut, !bends { let c = spot(shape.net.place(i, t)); l.addEllipse(in: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)) } else { curve(i, l) }; case nil: break }

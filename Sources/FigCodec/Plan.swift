@@ -33,12 +33,13 @@ enum F: UInt8, CaseIterable {
   case hangingPunctuation, hangingList
   case isStateGroup
   case textDecoration, textDecorationStyle, textDecorationFillPaints
+  case vectorData
   case startRadiusVar, refractionRadiusVar, refractionIntensityVar, specularAngleVar, specularIntensityVar, chromaticAberrationVar, noiseSizeXVar, noiseSizeYVar, densityVar, effectOpacityVar
 }
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {
   case NodeChange, Paint, Image, VariableData, VariableAnyValue, VariableID, AssetRef, VariableSetID, VariableDataValues, VariableDataValuesEntry, VariableSetMode
-  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, OptionalVector, PropRefValue, SlotContentId, VariableModeBySetMap, VariableModeBySetMapEntry, ColorStopVar, VariableFontStyle, DynamicStrokeSettings, ScatterStrokeSettings, StretchStrokeSettings, VariableWidthPoint
+  case Effect, Path, Glyph, DerivedTextData, TextData, StyleId, ComponentPropValue, GUIDPath, SymbolData, ComponentPropRef, ComponentPropAssignment, SymbolId, ArcData, Decoration, PaintFilterMessage, TransformModifier, VariableDataMap, VariableDataMapEntry, OptionalVector, PropRefValue, SlotContentId, VariableModeBySetMap, VariableModeBySetMapEntry, ColorStopVar, VariableFontStyle, DynamicStrokeSettings, ScatterStrokeSettings, StretchStrokeSettings, VariableWidthPoint, VectorData
 }
 
 /// The schema flattened to small integers, so stepping over a field needs no reference counting or string comparison.

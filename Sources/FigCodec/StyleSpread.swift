@@ -79,6 +79,7 @@ extension Scene {
     var l = r.walk ?? [page], n = 0; let new = styled(r.id) ?? []
     while let k = l.popLast() {
       if k.p.fillStyle == r.id { k.p.fills = new; k.dirty(); rects.append(k.extent.applying(k.toPage)) }; if k.p.strokeStyle == r.id { k.p.strokes = new; k.dirty(); rects.append(k.extent.applying(k.toPage)) }
+      if !k.isWords, k.p.styleTable != nil, let q = try? shape(k.index) { setRegions(k, q); k.dirty(); rects.append(k.extent.applying(k.toPage)) }
       if k.hasChildren, k.loaded { l += k.children }; n += 1; if n % 64 == 0, CFAbsoluteTimeGetCurrent() > end { break } }
     if l.isEmpty { r.paint = false; r.walk = nil } else { r.walk = l }
   }
@@ -217,6 +218,7 @@ final class StyleTurn {
       // Bold letters over the style get the bold of its new font.
       else if mine(f["styleIdForText"]) { let e = scene.emphasis(f); if !e.isPlain { for (k, v) in try scene.emphasized(e, over: values) { set(k, v) } } } }
     if let t = f["textData"], t.range(of: mark) != nil, let list = try scene.fields("TextData", t)["styleOverrideTable"], let l = try many(list, .letters) { ch["textData"] = try scene.rewrite("TextData", t, ["styleOverrideTable": l]) }
+    if let t = f["vectorData"], t.range(of: mark) != nil, let list = try scene.fields("VectorData", t)["styleOverrideTable"], let l = try many(list, .other) { ch["vectorData"] = try scene.rewrite("VectorData", t, ["styleOverrideTable": l]) }
     if let b = f["symbolData"], b.range(of: mark) != nil, let list = try scene.fields("SymbolData", b)["symbolOverrides"], let l = try many(list, .change) { ch["symbolData"] = try scene.rewrite("SymbolData", b, ["symbolOverrides": l]) }
     return ch.isEmpty ? nil : try scene.rewrite("NodeChange", d, ch)
   }

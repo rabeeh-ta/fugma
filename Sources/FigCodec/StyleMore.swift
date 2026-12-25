@@ -41,6 +41,7 @@ extension Scene {
     for k in Self.styleLinks { if let x = v[k], let new = try f(k, x) { ch[k] = new } }
     func inner(_ l: Data) throws -> Data? { var hit = false; let out = try items("NodeChange", l).map { e -> Data in guard let n = try links(e, f) else { return e }; hit = true; return n }; return hit ? encoded(list: out) : nil }
     if let t = v["textData"], let l = try fields("TextData", t)["styleOverrideTable"], let new = try inner(l) { ch["textData"] = try rewrite("TextData", t, ["styleOverrideTable": new]) }
+    if let t = v["vectorData"], let l = try fields("VectorData", t)["styleOverrideTable"], let new = try inner(l) { ch["vectorData"] = try rewrite("VectorData", t, ["styleOverrideTable": new]) }
     if let t = v["symbolData"], let l = try fields("SymbolData", t)["symbolOverrides"], let new = try inner(l) { ch["symbolData"] = try rewrite("SymbolData", t, ["symbolOverrides": new]) }
     return ch.isEmpty ? nil : try rewrite("NodeChange", d, ch) }
   private func holds(_ i: Int, _ needles: [Data]) -> Bool {

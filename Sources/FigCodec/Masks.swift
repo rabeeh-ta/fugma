@@ -27,11 +27,11 @@ extension Painter {
   func clipShape(_ k: Node) -> (path: CGPath, rule: CGPathFillRule)? {
     let p = k.p
     if p.maskType == 1 || p.maskType == nil && p.maskOutline == true {
-      let own = (p.fills ?? []).contains { $0.visible }
+      let own = p.allFills.contains { $0.visible }
       if !k.hasChildren || own, let s = shape(k) { return (s, rule(k)) }
       return (outline(k, .identity, 0), .winding)
     }
-    guard p.maskType != 2, (p.opacity ?? 1) >= 0.999, !(p.effects ?? []).contains(where: \.visible), (p.fills ?? []).contains(where: \.solid), !(p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) || p.strokeSide == 1,
+    guard p.maskType != 2, (p.opacity ?? 1) >= 0.999, !(p.effects ?? []).contains(where: \.visible), hidesBehind(k), !(p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) || p.strokeSide == 1,
       !k.hasChildren || k.clips, let s = shape(k) else { return nil }
     return (s, rule(k))
   }
@@ -40,7 +40,7 @@ extension Painter {
     var out: CGPath = CGMutablePath(); guard depth < 32 else { return out }
     for k in kids(n) where k.p.visible != false {
       var u = (k.p.transform ?? .identity).concatenating(t)
-      let own = !k.hasChildren || (k.p.fills ?? []).contains { $0.visible } || k.p.type == "BOOLEAN_OPERATION"
+      let own = !k.hasChildren || k.p.allFills.contains { $0.visible } || k.p.type == "BOOLEAN_OPERATION"
       let q = own ? (k.p.type == "TEXT" ? letters(k) : shape(k))?.copy(using: &u) : outline(k, u, depth + 1)
       if let q, !q.isEmpty { out = out.isEmpty ? q : out.union(q, using: own ? rule(k) : .winding) }
     }

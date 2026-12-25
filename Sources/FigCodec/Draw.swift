@@ -236,7 +236,7 @@ public final class Painter {
   /// The outlines a layer fills. A box without one is filled as a box.
   func fills(_ n: Node, _ c: CGContext) {
     let size = n.p.size ?? .zero
-    if let list = fillGeometry(n) { for g in list { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, paints(n), size) } } }
+    if let list = fillGeometry(n) { for g in list { if let s = lean(g, n, c) { fill(c, s, g.evenOdd, paints(n, g), size) } } }
     else if Self.boxes.contains(n.p.type ?? "") { fill(c, box(n), false, paints(n), size) }
   }
   /// Everything inside a layer, from the back: shadows, what shows through it, fills, contents, border.

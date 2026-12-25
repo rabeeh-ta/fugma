@@ -110,7 +110,7 @@ extension Editor {
   }
   /// Colours always go to the file from start to end. The chosen one stays chosen.
   func setStops(_ n: Node, _ list: PaintList, _ i: Int, _ s: [([CGFloat], CGFloat)]) {
-    let order = s.indices.sorted { (s[$0].1, $0) < (s[$1].1, $1) }; work.stop = order.firstIndex(of: work.stop) ?? 0; apply(n, .paint(list, .stops(i, order.map { s[$0] }))) }
+    let order = s.indices.sorted { (s[$0].1, $0) < (s[$1].1, $1) }; work.stop = order.firstIndex(of: work.stop) ?? 0; if let c = PaintWindow.current, let w = c.seat.loose { w.change(.stops(0, order.map { s[$0] })); c.picker.back(); return }; apply(n, .paint(list, .stops(i, order.map { s[$0] }))) }
 
   private func lineKnobs(_ k: Knobs, _ n: Node) {
     guard engine?.scene.obstacle(n) == nil else { return }; let up = n.parent?.toPage ?? .identity, first = Scene.ends(n)

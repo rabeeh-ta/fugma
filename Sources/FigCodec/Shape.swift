@@ -37,7 +37,7 @@ extension Engine {
   public func preview(_ l: [(node: Node, made: Settled, on: CGAffineTransform)]) {
     sync { for b in previews { painter.stores.keep(CGMutablePath(), b) }; previews = []
       func ref(_ p: CGPath, _ odd: Bool) -> PathRef { lastPreview -= 1; previews.append(lastPreview); painter.stores.keep(p, lastPreview); return PathRef(blob: lastPreview, evenOdd: odd) }
-      for (n, s, t) in l { n.p.fillGeo = s.drawing.fills.filter { !$0.path.isEmpty }.map { ref($0.path, $0.evenOdd) }; n.p.strokeGeo = s.drawing.stroke.map { [ref($0, false)] } ?? []; n.p.geoScale = nil
+      for (n, s, t) in l { n.p.fillGeo = s.drawing.fills.filter { !$0.path.isEmpty }.map { var q = ref($0.path, $0.evenOdd); q.style = $0.style; return q }; scene.setRegions(n, s.shape); n.p.strokeGeo = s.drawing.stroke.map { [ref($0, false)] } ?? []; n.p.geoScale = nil
         n.p.transform = s.place(t); n.p.size = s.shape.unit; n.dirty() } } }
 }
 nonisolated(unsafe) private var previews: [Int] = [], lastPreview = -1000     // only used while an engine is held

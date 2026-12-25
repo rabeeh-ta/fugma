@@ -64,7 +64,7 @@ extension Scene {
     let p = n.p
     if p.type == "TEXT" { let all = CGMutablePath(); for g in p.glyphs ?? [] { if let s = outline(g.blob) { all.addPath(s, transform: CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)) } }; let s = all.normalized(using: .winding); return bordered(n).map { s.union($0, using: .winding) } ?? s }
     if n.isCombined { return filled(n) ?? combined(n) }
-    var out: CGPath = CGMutablePath(); let paint = (p.fills ?? []).contains { $0.visible }, line = bordered(n)
+    var out: CGPath = CGMutablePath(); let paint = p.allFills.contains { $0.visible }, line = bordered(n)
     // A shape with neither fill nor border still counts with its area.
     if let f = filled(n), !f.isEmpty, paint || (line == nil && !n.hasChildren) { out = f }
     if let line { out = out.isEmpty ? line : out.union(line, using: .winding) }
@@ -115,8 +115,8 @@ extension Scene {
   func dropTrials() { guard !trials.isEmpty else { return }; for i in trials { doc.setBlob(i, Data()) }; trials = [] }
   /// The fields that hold an outline. Like in real files there is none for what isn't painted at all.
   func geometry(_ d: Drawing, _ n: Node) throws -> [String: Data?] {
-    func path(_ p: CGPath, _ odd: Bool, _ style: UInt32) throws -> (Data, PathRef) { let b = keep(Self.record(p, 1)); return (try rewrite("Path", Data([0]), ["windingRule": encoded(odd ? 1 : 0), "commandsBlob": encoded(b), "styleID": encoded(Int(style))]), PathRef(blob: b, evenOdd: odd)) }
-    let f = try (n.p.fills ?? []).isEmpty ? [] : d.fills.filter { !$0.path.isEmpty }.map { try path($0.path, $0.evenOdd, $0.style) }, s = try (n.p.strokes ?? []).isEmpty ? [] : d.stroke.flatMap { $0.isEmpty ? nil : [try path($0, false, 0)] } ?? []
+    func path(_ p: CGPath, _ odd: Bool, _ style: UInt32) throws -> (Data, PathRef) { let b = keep(Self.record(p, 1)); return (try rewrite("Path", Data([0]), ["windingRule": encoded(odd ? 1 : 0), "commandsBlob": encoded(b), "styleID": encoded(Int(style))]), PathRef(blob: b, evenOdd: odd, style: style)) }
+    let bare = (n.p.fills ?? []).isEmpty, f = try d.fills.filter { q in !q.path.isEmpty && (!bare || q.style != 0 && n.p.styleTable?[Int(q.style)]?.isEmpty == false) }.map { try path($0.path, $0.evenOdd, $0.style) }, s = try (n.p.strokes ?? []).isEmpty ? [] : d.stroke.flatMap { $0.isEmpty ? nil : [try path($0, false, 0)] } ?? []
     n.p.fillGeo = f.map(\.1); n.p.strokeGeo = s.map(\.1); n.p.geoScale = nil; try centre(n)
     return ["fillGeometry": f.isEmpty ? nil : encoded(list: f.map(\.0)), "strokeGeometry": s.isEmpty ? nil : encoded(list: s.map(\.0))] }
   func redraw(shape n: Node, _ d: Drawing? = nil) throws { guard let d = try d ?? drawing(n) else { return }; let ch = try geometry(d, n), p = n.p; try patch(n.index, ch); n.p.fillGeo = p.fillGeo; n.p.strokeGeo = p.strokeGeo; n.dirty() }
@@ -173,7 +173,7 @@ extension Scene {
     case .maskKind(let v): try set(["maskType": encoded(v), "maskIsOutline": Data([v == 1 ? 1 : 0])], draw: false)
     case .rough(let c): guard own || n.p.type == "LINE", n.p.type != "BOOLEAN_OPERATION" || n.isShape else { break }; try set(gone.merging(try fields(n, c)) { $1 }); if n.p.type == "LINE" { try redraw(line: n) }
     case .points(let s): guard n.p.type == "VECTOR" else { throw Refusal(message: "Only vectors have points") }
-      let t = n.p.transform ?? .identity, f = try pointFields(s, t); n.p.size = s.shape.unit; n.p.transform = s.place(t)
+      let t = n.p.transform ?? .identity, f = try pointFields(s, t); n.p.size = s.shape.unit; n.p.transform = s.place(t); setRegions(n, s.shape)
       let ch = try geometry(s.drawing, n), p = n.p; try patch(n.index, f.merging(ch) { $1 }); n.p = p }
     n.dirty()
   }
@@ -256,7 +256,7 @@ extension Scene {
   public func outlineStroke(_ nodes: [Node]) throws -> (Step, [Node]) {
     let l = try shapes(nodes, 1).filter { bordered($0) != nil }; guard !l.isEmpty else { throw Refusal(message: "Select a layer with a border") }; if l.contains(where: isRough) { throw Refusal.rough }; var out: [Node] = []
     let s = try step { s in for n in l { let p = n.parent!; try fitted(p, s) {
-      let stays = (n.p.fills ?? []).contains { $0.visible } && n.p.fillGeo?.isEmpty != true && n.p.type != "LINE" || n.hasChildren
+      let stays = n.p.allFills.contains { $0.visible } && n.p.fillGeo?.isEmpty != true && n.p.type != "LINE" || n.hasChildren
       var q = Shape(); q.net = Network(bordered(n)!.normalized(using: .winding)); guard !q.net.areas.isEmpty else { return }; q.net.areas[0].evenOdd = false; let r = Settled(q), f = try fields("NodeChange", doc.bytes(n.index))
       let made = try record("VECTOR", n.p.name ?? "Vector", like: n, ["opacity", "blendMode"] + (stays ? [] : Self.seats), in: p, above: n, pointFields(r, n.p.transform ?? .identity).merging(["fillPaints": f["strokePaints"], "styleIdForFill": f["styleIdForStrokeFill"]]) { $1 }, s); try redraw(shape: made, r.drawing); out.append(made)
       if stays { note(n, s); try patch(n.index, ["strokePaints": nil, "styleIdForStrokeFill": nil, "strokeGeometry": nil]); let z = n.p; n.p = try load(n.index); n.p.size = z.size } else { try drop([n], s) }

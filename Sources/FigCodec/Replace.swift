@@ -484,7 +484,7 @@ extension Scene {
     if hit { ch["symbolData"] = try with(f["symbolData"], list) }
     return (ch, n)
   }
-  private func recolored(_ f: [String: Data], _ from: [Int], _ to: [CGFloat], _ all: Bool, inside: Bool) throws -> ([String: Data?], Int) {
+  func recolored(_ f: [String: Data], _ from: [Int], _ to: [CGFloat], _ all: Bool, inside: Bool) throws -> ([String: Data?], Int) {
     var ch: [String: Data?] = [:], n = 0
     for (k, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill")] {
       guard var d = f[k] else { continue }

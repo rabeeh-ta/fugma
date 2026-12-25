@@ -35,7 +35,8 @@ extension Scene {
         let b = SwapFinder.bytes(c), k = Key(rgb: b[0] << 16 | b[1] << 8 | b[2], source: apart ? from : nil), i = at[k] ?? { var c = ColourSurvey.Colour(rgb: b.map { CGFloat($0) / 255 }); c.source = k.source; c.apart = apart; all.append(c); at[k] = all.count - 1; return all.count - 1 }()
         all[i].uses += 1; if linked { all[i].linked += 1 }; if all[i].nodes.last !== n { all[i].nodes.append(n) } }
       if !n.isGroup { ColourSurvey.each(p.fills ?? [], style: p.fillStyle, note); ColourSurvey.each(p.strokes ?? [], style: p.strokeStyle, note)
-        if let t = p.styleTable { let used = Set(p.charStyles ?? []); for (k, l) in t.sorted(by: { $0.key < $1.key }) where used.contains(k) { ColourSurvey.each(l, style: nil, note) } } }
+        if !n.isWords, let t = p.styleTable { for k in Set((p.fillGeo ?? []).map { Int($0.style) }).sorted() { if k > 0, let l = t[k] { ColourSurvey.each(l, style: nil, note) } } }
+        else if let t = p.styleTable { let used = Set(p.charStyles ?? []); for (k, l) in t.sorted(by: { $0.key < $1.key }) where used.contains(k) { ColourSurvey.each(l, style: nil, note) } } }
       return true }
     out.seen = seen.count; out.colours = all.enumerated().sorted { ($1.element.nodes.count, $0.offset) < ($0.element.nodes.count, $1.offset) }.map(\.element); return ended ? nil : out
   }
@@ -83,6 +84,7 @@ extension Scene {
           let new = p.stops.enumerated().map { ks.contains($0) ? ([to[0], to[1], to[2], $1.0[3]], $1.1) : $1 }
           l[i] = try rewrite("Paint", l[i], try gradient(l[i], p, .stops(i, new)).filter { (try? fieldID("Paint", $0.key)) != nil }); hit = true } }
       guard hit else { continue }; ch[key] = encoded(list: l); if f[link] != nil { ch[link] = .some(n.insideInstance ? try nobody() : nil) } }
+    if !n.isWords, n.p.styleTable?.isEmpty == false, let v = f["vectorData"], let new = try regions(v, n, c, to, follow) { ch["vectorData"] = new }
     if n.p.styleTable?.isEmpty == false, let t = f["textData"] {
       guard let to else { let used = Set(n.p.charStyles ?? []), has = n.p.styleTable!.contains { k, l in used.contains(k) && l.contains { $0.type == 0 && SwapFinder.same($0.color, from) } }; if ch.isEmpty, has { throw Refusal(message: "Words with a color of their own are changed in the text itself") }; return ch }
       let (new, k) = try stretches(t, from, to, !c.apart || c.source != nil); if k > 0 { ch["textData"] = new } }

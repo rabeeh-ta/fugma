@@ -9,7 +9,8 @@ public struct Effect { public init() {}; public var type = 0, offset = CGPoint.z
   public var spread: CGFloat = 0, behind = false, extra: EffectExtra?, vars: [(UInt8, GUID)]?
   /// How it mixes with what is behind it, numbered as in `Blend`.
   public var blend = 1 }
-public struct PathRef { public var blob = -1, evenOdd = false }
+/// `style` names the fill of one region of a vector, in the layer's `styleTable`. 0 is the fill of the layer.
+public struct PathRef { public var blob = -1, evenOdd = false, style: UInt32 = 0 }
 public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0, emoji: [Int] = [] }
 public struct PropRef { var def: GUID = 0, field = "" }
 public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [Glyph]?, styles: [Int]?, table: [Int: [Paint]]? }
@@ -531,7 +532,7 @@ public final class Scene {
   }
   func geo(_ r: inout Reader) throws -> [PathRef] { try r.list { r in
     var p = PathRef()
-    try self.each(.Path, &r) { n, r in if n == .commandsBlob { p.blob = try r.varuint() } else if n == .windingRule { p.evenOdd = try r.varuint() == 1 } }
+    try self.each(.Path, &r) { n, r in if n == .commandsBlob { p.blob = try r.varuint() } else if n == .windingRule { p.evenOdd = try r.varuint() == 1 } else if n == .styleID { p.style = UInt32(truncatingIfNeeded: try r.varuint()) } }
     return p } }
   func glyphs(_ def: D, _ r: inout Reader, lines: (([Decoration]) -> Void)? = nil) throws -> [Glyph]? {
     var out: [Glyph]?, cut = -1
@@ -544,6 +545,11 @@ public final class Scene {
     // Shortened text keeps every letter. The dots, which point back at character 0, stand just before the hidden ones.
     if cut >= 0, let g = out { if cut > 1, cut <= g.count, g[cut - 1].char == 0 { out = Array(g[..<cut]) } else if let dots = g.indices.dropFirst().first(where: { g[$0].char == 0 }) { out = Array(g[...dots]) } else { out = g.filter { $0.char < cut } } }
     return out
+  }
+  /// The fills that regions of a vector have of their own. Most entries only say something about points.
+  func regionFills(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
+    try each(.VectorData, &r) { n, r in guard n == .styleOverrideTable else { return }; var t: [Int: [Paint]] = [:]
+      for s in try r.list({ try self.props(&$0, src) }) { if let id = s.styleID, let f = self.styled(s.fillStyle) ?? s.fills { t[id] = f } }; if !t.isEmpty { p.styleTable = t } }
   }
   func textData(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
     try each(.TextData, &r) { n, r in switch n {
@@ -635,6 +641,7 @@ public final class Scene {
       case .styleIdForText: if self.modes.numbers { p.textStyle = try self.style(&r) }
       case .variableModeBySetMap: if let m = try self.ownModes(&r) { p.modes = m }
       case .textData: try self.textData(&r, src, &p)
+      case .vectorData: try self.regionFills(&r, src, &p)
       case .derivedTextData: var lines: [Decoration]?; p.glyphs = try self.glyphs(.DerivedTextData, &r) { lines = $0 }; p.decorations = lines ?? (p.glyphs == nil ? nil : [])
       case .componentPropRefs: p.refs = try r.list { r in
         var c = PropRef()

@@ -158,7 +158,9 @@ extension Network {
   public func fills(_ k: CGSize, _ look: StrokeLook) -> [(path: CGPath, evenOdd: Bool, style: UInt32)] {
     // Shapes that say nothing about areas are filled wherever a line closes.
     if areas.isEmpty { let p = CGMutablePath(); for r in runs() where r.closed { draw(r.pieces, r.corners, closed: true, k, look, into: p) }; return p.isEmpty ? [] : [(p, false, 0)] }
-    return areas.map { a in let p = CGMutablePath(); for l in a.loops { for c in chains(l) { draw(c.pieces, c.corners, closed: c.closed, k, look, into: p); if !c.closed { p.closeSubpath() } } }; return (p, a.evenOdd, a.style) } }
+    return areas.map { (fill($0, k, look), $0.evenOdd, $0.style) } }
+  /// What one area covers.
+  func fill(_ a: Area, _ k: CGSize, _ look: StrokeLook) -> CGPath { let p = CGMutablePath(); for l in a.loops { for c in chains(l) { draw(c.pieces, c.corners, closed: c.closed, k, look, into: p); if !c.closed { p.closeSubpath() } } }; return p }
   /// Says which areas are filled where that was left open, so that closing or opening a line changes only that line.
   mutating func nameAreas() { guard areas.isEmpty else { return }; let l = runs().filter { $0.closed && ($0.pieces.count > 1 || !pieces[$0.pieces[0]].isStraight) }.map(\.pieces); if !l.isEmpty { areas = [Area(loops: l)] } }
   /// The lines themselves.

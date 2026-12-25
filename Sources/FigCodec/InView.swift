@@ -20,7 +20,7 @@ public struct InView: Sendable {
   private mutating func look(_ o: Node, _ f: Node, _ t: CGAffineTransform, _ v: CGRect, _ deep: Bool, _ area: CGFloat, _ n: inout Int, _ pause: () -> Void) {
     n += 1; if n % 64 == 0 { pause() }; if o.p.visible == false && f.p.visible == false { return }
     let box = CGRect(origin: .zero, size: o.p.size ?? .zero).applying(t).insetBy(dx: -0.5, dy: -0.5), here = box.intersects(v)
-    func paints(_ p: Props) -> Bool { ((p.fills ?? []) + (p.strokes ?? [])).contains { $0.visible && $0.opacity > 0 } }
+    func paints(_ p: Props) -> Bool { (p.allFills + (p.strokes ?? [])).contains { $0.visible && $0.opacity > 0 } }
     if here { let c = !o.p.looksLike(f.p); if c { changed += 1 }; if c || paints(o.p) { coloured += 1 } }
     guard deep, o.p.type != "BOOLEAN_OPERATION" else { return }; let inner = o.clips ? v.intersection(box) : v; if inner.isNull { return }
     guard o.loaded else { let s = box.intersection(v); if o.hasChildren, !s.isNull, s.width * s.height > area * 0.02 { unsure = true }; return }

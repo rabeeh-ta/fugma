@@ -194,7 +194,7 @@ final class VectorWalk {
       shot(blur != nil ? "blurred layer" : fx.contains { $0.type == 6 && $0.radius > 0 } ? "texture" : "noise", area(n).insetBy(dx: -wide, dy: -wide)) { painter.finished(n, $0, $1, fx) }; return }
     let p = n.p, size = p.size ?? .zero, here = painter.shape(n)?.boundingBoxOfPath ?? CGRect(origin: .zero, size: size), drops = fx.filter { $0.type == 1 }, inside = fx.filter { $0.type > 3 }
     // A soft shadow under a solid shape has no fine detail, and large ones would make the file big.
-    let least = painter.paints(n).contains(where: \.solid) ? drops.map(\.radius).min() ?? 0 : 0
+    let least = painter.hidesBehind(n) ? drops.map(\.radius).min() ?? 0 : 0
     // Shadows that blend differently from Normal are pictures of their own.
     for drops in drops.contains(where: \.mixes) ? drops.map({ [$0] }) : drops.isEmpty ? [] : [drops] { let fx = drops.map(\.unmixed); mixed(drops[0].mixes ? drops[0].blend : 1, 1) { shot("shadow", area(n), soft: least) { s, k in
       if n.hasChildren, !painter.paints(n).contains(where: { $0.visible && $0.opacity > 0 }) {
@@ -203,7 +203,7 @@ final class VectorWalk {
       } else { painter.dropShadows(n, s, fx, k) } } } }
     if n !== root, let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { shot("blurred background", here) { painter.backdrop(n, $0, e, $1) } }
     if p.type == "TEXT" || p.type == "TEXT_PATH" { words(n, size) }
-    else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, painter.paints(n), size) } } }
+    else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, painter.paints(n, g), size) } } }
     else if Painter.boxes.contains(p.type ?? "") { paint(painter.box(n), .winding, painter.paints(n), size) }
     let inner = fx.filter { $0.type == 0 }; for l in inner.contains(where: \.mixes) ? inner.map({ [$0] }) : inner.isEmpty ? [] : [inner] { mixed(l[0].mixes ? l[0].blend : 1, 1) { shot("inner shadow", here) { painter.innerShadows(n, $0, l.map(\.unmixed), $1) } } }
     for e in fx { if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, e, $1) } } else if e.type > 3, !Painter.isLast(e) { different["effect", default: 0] += 1 } }

@@ -68,7 +68,7 @@ extension Painter {
   }
   /// Remembers which layers show copies of others, so they are redrawn when those change.
   func weaves(_ n: Node) {
-    for p in (n.p.fills ?? []) + (n.p.strokes ?? []) where p.type == 8 { if let g = p.pattern?.source { stores.note(Woven(node: n, source: g), n.serial) } }
+    for p in n.p.allFills + (n.p.strokes ?? []) where p.type == 8 { if let g = p.pattern?.source { stores.note(Woven(node: n, source: g), n.serial) } }
   }
   struct Woven { weak var node: Node?; let source: GUID }
   /// `r` and every layer that shows a copy of something in it.

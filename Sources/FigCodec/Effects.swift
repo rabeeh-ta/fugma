@@ -89,7 +89,7 @@ extension Painter {
     guard let root = job.root, let s = shape(n) else { return }
     let sigma = e.type == 8 ? Lens.frost(e.radius) : max(e.radius, e.extra?.progressive == true ? e.extra!.startRadius : 0) / 2, glass = e.type == 8 ? Lens(e, px) : nil
     // Nothing shows through a solid fill.
-    guard sigma > 0 || glass != nil, !paints(n).contains(where: \.solid) else { return }
+    guard sigma > 0 || glass != nil, !hidesBehind(n) else { return }
     var outer = CGAffineTransform.identity, found = false; let above = around(n)
     for k in [n] + above { outer = outer.concatenating(k.p.transform ?? .identity); if k === root { found = true; break } }
     guard found, abs(outer.a * outer.d - outer.b * outer.c) > 1e-9 else { return }
@@ -208,7 +208,7 @@ extension Painter {
   func dropShadows(_ n: Node, _ c: CGContext, _ fx: [Effect], _ px: CGFloat) {
     if apart(n, c, fx, 1, { self.dropShadows(n, $0, $1, px) }) { return }
     let list = fx.filter { $0.type == 1 && visibleSize($0, px) && $0.color[3] > 0.001 }; guard !list.isEmpty else { return }
-    let p = n.p, size = p.size ?? .zero, fills = paints(n).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
+    let p = n.p, size = p.size ?? .zero, fills = (n === bare ? [] : p.allFills).filter { $0.visible && $0.opacity > 0 }, strokes = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 }
     // A picture with see-through parts, or text, casts the shadow of what it shows.
     let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.pictured && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
     if cutOut || p.type == "TEXT" || p.type == "TEXT_PATH" {

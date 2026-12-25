@@ -114,6 +114,8 @@ struct PickSpot {
   /// The colour lies on the page, so its contrast can be told.
   var seen = false
   var follow: ((GUID) -> Void)?, wear: ((SharedStyle) -> Void)?
+  /// The fill in hand, which is no layer's yet.
+  weak var loose: FillWell?
   var seat: PickSeat { PickSeat(role: role, list: paint?.list) }
 }
 /// Something in the panel a picker can open from.

@@ -5,7 +5,8 @@ import simd
 /// One of the shapes whose points are open: the layer, its points as they are being changed, where it lies, and what of it is chosen.
 final class OpenShape {
   /// None before the first line of a new shape is drawn.
-  var node: Node?, shape = Shape(), toPage = CGAffineTransform.identity, toOwn = CGAffineTransform.identity
+  var node: Node?, toPage = CGAffineTransform.identity, toOwn = CGAffineTransform.identity
+  var shape = Shape() { didSet { regions = nil } }
   /// The points in the file, and those at the start of a drag.
   var saved = Network(), base = Shape(), before = Set<Int>()
   var chosen = Set<Int>() { didSet { if chosen != oldValue { picks = [] } } }
@@ -16,9 +17,11 @@ final class OpenShape {
   /// Pieces and points a drag changes. Everything else is drawn once and stays.
   var live: (pieces: [Int], points: [Int])?
   /// The layer as it was before it showed something that is only tried, and the outline that was worked out for that.
-  var put: Snapshot?, ready: (net: Network, made: Settled)?
+  var put: Snapshot?, ready: (shape: Shape, made: Settled)?
   /// What Escape goes back to in the middle of a drag.
   var pressed: (shape: Shape, chosen: Set<Int>, picks: [PointEditor.Handle])?
+  /// The closed parts of it, once the Paint tool asked for them.
+  var regions: [Region]?
   init(_ n: Node?) { node = n }
   /// Whether its points differ from those in the file.
   var changed: Bool { shape.net != saved }

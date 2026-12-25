@@ -160,6 +160,7 @@ public final class Mover {
   private func radius(_ p: Props) -> CGFloat { let z = p.size ?? .zero; return min(p.radii?.max() ?? 0, min(z.width, z.height) / 2) }
   /// The single plain colour of letters or a drawn shape.
   private func ink(_ p: Props) -> [CGFloat]? {
+    if p.type != "TEXT", !p.regionFills.isEmpty { return nil }
     let a = (p.fills ?? []).filter { $0.visible && $0.opacity > 0 }, b = (p.strokes ?? []).filter { $0.visible && $0.opacity > 0 && (p.strokeWeight ?? 0) > 0 }
     let one = a.first ?? b.first; guard let one, a.count + b.count == 1 || a.count == 1 && b.count == 1 && same(a, b), one.type == 0, Painter.blends[one.blend] == nil, one.color.count == 4, (p.effects ?? []).allSatisfy({ !$0.visible }), !(p.glyphs ?? []).contains(where: { !$0.emoji.isEmpty }) else { return nil }
     return Array(one.color[0..<3]) + [one.color[3] * one.opacity] }

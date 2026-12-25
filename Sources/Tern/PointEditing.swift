@@ -5,12 +5,12 @@ import simd
 /// The points of one shape or several, over the design. While it is open it takes every press on the canvas: to choose and move points and handles,
 /// and with the pen and the pencil to draw new ones. The layer below shows each change as it will look; the file only gets it on release.
 final class PointEditor: NSView {
-  enum Tool { case move, pen, pencil, lasso, bend, cut
+  enum Tool { case move, pen, pencil, lasso, bend, cut, paint
     /// Draws something new. The others work on what is there.
     var draws: Bool { self == .pen || self == .pencil } }
   typealias V = SIMD2<Float>
   struct Handle: Equatable { var piece: Int, starts: Bool }
-  enum Grab { case points, handle(Handle), handles, box, pull(Int, Handle?), draw, lasso, curl(Int), bow(Int, Float), boxed, slice }
+  enum Grab { case points, handle(Handle), handles, box, pull(Int, Handle?), draw, lasso, curl(Int), bow(Int, Float), boxed, slice, paint }
   unowned let editor: Editor; var canvas: Canvas { editor.canvas }
   /// The shapes that are open, the one that is worked on, and the one that was pressed last.
   var parts: [OpenShape], active = 0, latest = 0; private(set) var home: Node, pressed: CGPoint?; weak var host: NSStackView?
@@ -33,6 +33,8 @@ final class PointEditor: NSView {
   let still = CAShapeLayer(), stillDots = CAShapeLayer(), line = CAShapeLayer(), dots = CAShapeLayer(), full = CAShapeLayer(), arms = CAShapeLayer(), ends = CAShapeLayer(), next = CAShapeLayer(), mark = CAShapeLayer(), band = CAShapeLayer()
   /// The line or point the Bend tool would take hold of, and the distances that show with Option.
   let hot = CAShapeLayer(), gauge = PointGauge()
+  /// The region the Paint tool is over.
+  let brush = RegionPaint(); var painted = true
   /// The box around several chosen points with its squares, a drag at it, and the shape of the pointer over it.
   let boxLine = CAShapeLayer(), squares = CAShapeLayer(); var haul: Haul?, over = 0
   /// For tests: how long the slowest step of a drag took on the main thread, and what the work beside it took.
@@ -40,6 +42,7 @@ final class PointEditor: NSView {
 
   init(_ e: Editor, _ l: [Node], in home: Node, _ t: Tool) {
     editor = e; parts = l.isEmpty ? [OpenShape(nil)] : l.map(OpenShape.init); active = parts.count - 1; latest = active; self.home = home; tool = t; super.init(frame: e.canvas.bounds); autoresizingMask = [.width, .height]; wantsLayer = true; layerContentsRedrawPolicy = .onSetNeedsDisplay
+    for l in [brush.stripes, brush.edge] { layer!.addSublayer(l) }
     for l in [still, line, hot, arms, next, band, boxLine, squares, stillDots, dots, full, ends, mark] { l.fillColor = nil; l.actions = ["path": NSNull(), "hidden": NSNull(), "contents": NSNull()]; layer!.addSublayer(l) }
     layer!.addSublayer(gauge); e.canvas.pointing = true; e.canvas.onSpaceUp = { [weak self] in self?.carry(false) }
     colour(); e.canvas.addSubview(self); setAccessibilityElement(true); setAccessibilityRole(.layoutArea); setAccessibilityLabel("Points")
@@ -59,7 +62,7 @@ final class PointEditor: NSView {
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   /// Keys with Command would go to the menus, where Undo or Delete would work on what is just being changed. They wait until the button is let go.
   override func performKeyEquivalent(with e: NSEvent) -> Bool { grab != nil || super.performKeyEquivalent(with: e) }
-  override func resetCursorRects() { if canvas.hand { addCursorRect(bounds, cursor: .openHand) } else if bends { addCursorRect(bounds, cursor: Self.bending) } else if samples { addCursorRect(bounds, cursor: Self.dropper) } else if tool == .cut { addCursorRect(bounds, cursor: Self.scissors) } else if tool != .move { addCursorRect(bounds, cursor: .crosshair) } }
+  override func resetCursorRects() { if canvas.hand { addCursorRect(bounds, cursor: .openHand) } else if bends { addCursorRect(bounds, cursor: Self.bending) } else if samples { addCursorRect(bounds, cursor: Self.dropper) } else if tool == .cut { addCursorRect(bounds, cursor: Self.scissors) } else if tool == .paint { addCursorRect(bounds, cursor: painting) } else if tool != .move { addCursorRect(bounds, cursor: .crosshair) } }
 
   // MARK: Reading
 
@@ -187,7 +190,8 @@ final class PointEditor: NSView {
     case .pen: if bends, let h = handle(at: p) { press(h, f); return }; if bends, bend(at: p) || from == nil && openOther(at: p) { return }; press(p, f); return
     case .lasso where !f.contains(.command): beginLasso(p, f); return
     case .cut where !f.contains(.command): grab = .slice; return
-    case .move, .lasso, .bend, .cut: break }
+    case .paint where !f.contains(.command): beginPaint(p); return
+    case .move, .lasso, .bend, .cut, .paint: break }
     if let h = handle(at: p) { press(h, f); return }
     if bends { if bend(at: p) || f.contains(.command) && openOther(at: p) { return }; if tool == .move { grab = .box } else if !f.contains(.command) { choose([]) }; return }
     if let i = point(at: p) {
@@ -228,6 +232,7 @@ final class PointEditor: NSView {
       var new = false; each { let got = Set(shape.net.points.indices.filter { r.contains(page(shape.net.points[$0].at)) }), l = f.contains(.shift) ? before.symmetricDifference(got) : got; if l != chosen { chosen = l; new = true } }; if new { still.path = nil; show() }; return
     case .lasso: goAround(p, f); return
     case .slice: slice(p, f); return
+    case .paint: goPaint(p); return
     case .draw: draw(p, f.contains(.shift)); return }
     show(); preview() }
   func tied(_ p: Int) -> Int { shape.mirror(of: p) }
@@ -247,6 +252,7 @@ final class PointEditor: NSView {
     case .bow(let i, _): if moved { loosen(); commit() } else { soften(i) }
     case .box, .lasso: if !moved, let f = onClick { onClick = nil; f(); return }; show(); tell()
     case .draw: drawn()
+    case .paint: endPaint()
     case .slice: if moved { sliced(p, f) } else { breakLine(at: start) } }
   }
 
@@ -292,12 +298,12 @@ final class PointEditor: NSView {
 
   private let side = DispatchQueue(label: "points", qos: .userInteractive); private var working = false, wanted: [(OpenShape, Shape)]?
   /// Shows the layer as it would look. Its outline is worked out beside the main thread, and only for the newest state.
-  private func preview() {
+  func preview() {
     guard node != nil, editor.engine != nil else { return }; wanted = parts.filter { $0.live != nil || $0.put != nil || $0.changed }.map { ($0, $0.shape) }; if !working { work() } }
   private func work() {
     guard let l = wanted else { working = false; return }; wanted = nil; working = true
-    side.async { let t = CACurrentMediaTime(), made = l.map { ($0.0, $0.1.net, Settled($0.1)) }, ms = (CACurrentMediaTime() - t) * 1000
-      DispatchQueue.main.async { [weak self] in guard let self else { return }; Self.aside = ms; for (p, net, m) in made { p.ready = (net, m) }; self.paint(made.map { ($0.0, $0.2) }) } } }
+    side.async { let t = CACurrentMediaTime(), made = l.map { ($0.0, $0.1, Settled($0.1)) }, ms = (CACurrentMediaTime() - t) * 1000
+      DispatchQueue.main.async { [weak self] in guard let self else { return }; Self.aside = ms; for (p, s, m) in made { p.ready = (s, m) }; self.paint(made.map { ($0.0, $0.2) }) } } }
   private func paint(_ m: [(OpenShape, Settled)]) {
     guard grab != nil, let g = editor.engine, m.allSatisfy({ q in q.0.node != nil && parts.contains { $0 === q.0 } }) else { working = false; wanted = nil; return }
     // One drawing at a time, so the pointer never waits.
@@ -311,7 +317,7 @@ final class PointEditor: NSView {
   func commit() {
     // Only shapes that did change are written. A shape without a line left is no shape any more.
     let l = parts.count == 1 ? parts : parts.filter(\.changed), gone = l.filter { $0.shape.net.pieces.isEmpty }; guard gone.count < parts.count else { deleteAll(); return }; guard !l.isEmpty else { unpaint(); show(); tell(); return }
-    let s = l.filter { !$0.shape.net.pieces.isEmpty }.map { ($0, $0.shape) }; if s.allSatisfy({ $0.0.ready?.net == $0.1.net }) { write(s.map { ($0.0, $0.0.ready!.made) }, gone); return }
+    let s = l.filter { !$0.shape.net.pieces.isEmpty }.map { ($0, $0.shape) }; if s.allSatisfy({ $0.0.ready?.shape.same(as: $0.1) == true }) { write(s.map { ($0.0, $0.0.ready!.made) }, gone); return }
     if s.reduce(0, { $0 + $1.1.net.points.count }) < 400 { write(s.map { ($0.0, Settled($0.1)) }, gone); return }
     late = (s, gone); side.async { let m = s.map { ($0.0, Settled($0.1)) }; DispatchQueue.main.async { [weak self] in guard let self, self.late != nil else { return }; self.late = nil; self.write(m, gone) } } }
   private var late: (made: [(OpenShape, Shape)], gone: [OpenShape])?
@@ -391,6 +397,7 @@ final class PointEditor: NSView {
     if !cmd, !alt, !shift, c == "v" { editor.tool(); return true }
     if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "q", node != nil { editor.pointTool(.lasso); return true }
     if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "x", node != nil { editor.pointTool(.cut); return true }
+    if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "b", node != nil { editor.pointTool(.paint); return true }
     return false }
 }
 

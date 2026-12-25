@@ -146,16 +146,17 @@ final class PaintPicker: NSView {
   // MARK: The paint
 
   /// The paint as it is now, also in the middle of a drag.
-  private var paint: Paint? { guard let p = spot.paint, let n = spot.node, let l = editor?.paints(n, p.list), l.indices.contains(p.at) else { return nil }; return l[p.at] }
+  private var paint: Paint? { if let w = spot.loose { return w.fill?.paint }; guard let p = spot.paint, let n = spot.node, let l = editor?.paints(n, p.list), l.indices.contains(p.at) else { return nil }; return l[p.at] }
   private var isGradient: Bool { paint?.part == .gradient }
   private var colour: NSColor { if isGradient, let e = editor, let s = paint?.stops { return NSColor(s[min(max(e.work.stop, 0), s.count - 1)].0) }; return from.chosen }
   /// The style or variable that decides the colour now.
   private var follows: GUID? { isGradient && from.source == nil ? paint?.link(stop: editor?.work.stop ?? 0) : from.source?.id }
   private func edit(_ c: PaintChange) -> Edit? { spot.paint.map { .paint($0.list, c) } }
-  private func apply(_ c: PaintChange) { if let n = spot.node, let e = edit(c) { editor?.apply(n, e) } }
-  private func attempt(_ c: PaintChange) { if let n = spot.node, let e = edit(c) { editor?.tryOut(n, [e]); editor?.work.knobs?.needsDisplay = true } }
+  private func apply(_ c: PaintChange) { if let w = spot.loose { w.change(c); back(); return }; if let n = spot.node, let e = edit(c) { editor?.apply(n, e) } }
+  private func attempt(_ c: PaintChange) { if let w = spot.loose { w.change(c); return }; if let n = spot.node, let e = edit(c) { editor?.tryOut(n, [e]); editor?.work.knobs?.needsDisplay = true } }
   /// The canvas shows the handles of what is open here.
   private func enter() {
+    if spot.loose != nil { editor?.work.stop = 0; picker.sync(colour); return }
     guard let e = editor, spot.paint != nil else { return }; if e.work.open.map({ $0.list == spot.paint!.list && $0.at == spot.paint!.at }) != true { e.work.stop = 0 }; e.work.open = spot.paint
     if let p = paint, p.isGradient { e.work.stop = min(max(e.work.stop, 0), p.stops.count - 1) }; picker.sync(colour); e.showKnobs() }
   func take(_ v: any Pickable) {
@@ -169,7 +170,7 @@ final class PaintPicker: NSView {
   /// Colours of sets are other ones now, as in another mode.
   func reread() { guard let e = editor, hasLibrary else { return }; LibraryEntry.read(e, spot.node, styles: spot.wear != nil) { [weak self] l in guard let self else { return }; entries = l; arrived = true; offer(true) } }
   func follow() { if !isGradient { picker.sync(from.chosen) } }
-  func closed() { guard let e = editor, spot.paint != nil else { return }; e.work.open = nil; e.work.stop = 0; e.showKnobs() }
+  func closed() { guard let e = editor, spot.paint != nil, spot.loose == nil else { return }; e.work.open = nil; e.work.stop = 0; e.showKnobs() }
 
   private func with(_ c: NSColor) -> [([CGFloat], CGFloat)] { Stops.colouring(paint?.stops ?? stops, editor?.work.stop ?? 0, c.parts) }
   private func tried(_ c: NSColor) { if isGradient { let s = with(c); strip?.stops = s; tell(s); attempt(.stops(spot.paint!.at, s)) } else { from.show(picked: c) } }
@@ -231,9 +232,9 @@ final class PaintPicker: NSView {
     if let p = paint, let at = spot.paint?.at, let n = spot.node, let e = editor, let list = spot.paint?.list {
       let kinds: [(String, String, Bool, () -> Void)] = [("square.fill", "Solid", p.type == 0, { [weak self] in self?.apply(.kind(at, 0)) }), ("tern.gradient", "Gradient", p.isGradient, { [weak self] in self?.apply(.kind(at, 1)) }),
         ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak e] in e?.choosePicture(n, list, at) })]
-      var l: [NSView] = []; for (icon, help, on, run) in kinds { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
+      var l: [NSView] = []; for (icon, help, on, run) in kinds.prefix(spot.loose == nil ? 4 : 2) { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
       let gap = NSView(); var mix: Button!; mix = Button("", icon: "drop", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
-        MenuList.show(BlendMenu.entries([max(p.blend, 1)], tries: { i in let l = e.meant(n); e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.paint(list, .blend(at, i))]) }) } }, pick: { self?.apply(.blend(at, $0)) }), from: mix.bounds, in: mix) { [weak e] in e?.hands.stop() } }; mix.chosen = p.blend > 1
+        MenuList.show(BlendMenu.entries([max(p.blend, 1)], tries: { [weak self] i in guard self?.spot.loose == nil else { return }; let l = e.meant(n); e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.paint(list, .blend(at, i))]) }) } }, pick: { self?.apply(.blend(at, $0)) }), from: mix.bounds, in: mix) { [weak e] in e?.hands.stop() } }; mix.chosen = p.blend > 1
       l += [gap, mix]; if spot.seen, p.type == 0 { l.append(sight()) }; out += [Self.inset(Self.bar(l, wide: gap, 4), top: 8, 8, 8, bottom: 7), Self.thin()] }
     else if spot.seen, spot.node != nil { let t = title("Contrast"); out += [Self.inset(Self.bar([t, sight()], wide: t), top: 8, 16, 8, bottom: 7), Self.thin()] }
     if isOnSight, !isGradient { out.append(contrast()) }

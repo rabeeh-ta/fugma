@@ -19,8 +19,8 @@ extension Asset {
   /// The pictures a layer shows, the topmost first: fills lie under strokes.
   static func pictures(_ n: Node) -> [String] {
     guard !n.isGroup, n.p.type != "CANVAS" else { return [] }; var out: [String] = []
-    for p in ((n.p.fills ?? []) + (n.p.strokes ?? [])).reversed() where p.type == 5 && p.visible && p.opacity > 0 { if let h = p.image, !h.isEmpty, !out.contains(h) { out.append(h) } }; return out }
-  private static func painted(_ n: Node) -> Bool { ((n.p.fills ?? []) + (n.p.strokes ?? [])).contains { $0.visible && $0.opacity > 0 } }
+    for p in (n.p.allFills + (n.p.strokes ?? [])).reversed() where p.type == 5 && p.visible && p.opacity > 0 { if let h = p.image, !h.isEmpty, !out.contains(h) { out.append(h) } }; return out }
+  private static func painted(_ n: Node) -> Bool { (n.p.allFills + (n.p.strokes ?? [])).contains { $0.visible && $0.opacity > 0 } }
   private static let homes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE"], drawn: Set<String> = ["VECTOR", "BOOLEAN_OPERATION", "STAR", "REGULAR_POLYGON"]
   static let icon: CGFloat = 64
   /// A small drawing without words or pictures: one shape, or a frame that only holds shapes. A frame with a color of its own is a button or a badge around one,
