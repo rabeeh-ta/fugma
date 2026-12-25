@@ -144,7 +144,7 @@ final class ModeBoard: NSObject {
   func menus(_ m: NSMenu) { for (t, a) in [("Variables…", #selector(variables)), ("Change variable mode", #selector(flip))] { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; m.insertItem(i, at: 1) } }
   @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { editor.ready && editor.browser.player == nil && (i.action != #selector(flip) || !sets.isEmpty) }
   @objc func variables() {
-    if list != nil { closeList(); return }; guard editor.ready, let e = editor.engine, let root = editor.root, editor.browser.showing == nil else { return }
+    if list != nil { closeList(); return }; guard editor.ready, let e = editor.engine, let root = editor.root, editor.browser.showing == nil else { return }; editor.readyBoard.close()
     let b = editor.canvas.convert(editor.canvas.bounds, to: root), size = NSSize(width: min(840, b.width - 24), height: min(600, b.height - 24)), v = VariableList(self, e, frame: NSRect(x: (b.midX - size.width / 2).rounded(), y: (b.midY - size.height / 2).rounded(), width: size.width, height: size.height))
     v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]; root.addSubview(v); list = v; v.start(); editor.rail.update() }
   /// Opens the list at one variable, ready to be renamed.

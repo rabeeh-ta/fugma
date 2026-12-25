@@ -62,7 +62,7 @@ final class Browser: NSObject {
   /// The left panel below the name of the file: the pages and layers, or the components. `mode` says which; the bar at the far left switches it.
   func leftPanel(_ file: [NSView]) -> [NSView] { layerViews = file; library.isHidden = true; return file + [library] }
   /// 0 for pages and layers, 1 for components, 2 for styles and variables.
-  func look(_ i: Int) { guard editor.ready, showing == nil else { return }; if editor.modes.list != nil { editor.modes.variables() }; wide(); mode.index = i; pickMode(i) }
+  func look(_ i: Int) { guard editor.ready, showing == nil else { return }; editor.readyBoard.close(); if editor.modes.list != nil { editor.modes.variables() }; wide(); mode.index = i; pickMode(i) }
   @objc func lookFile() { look(0) }
   @objc func lookAssets() { look(1) }
   @objc func lookStyles() { look(2) }

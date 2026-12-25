@@ -17,6 +17,10 @@ import FigCodec
 ///   dev press key         a key for the window beside the panel, or else the main one
 ///   dev type words        types them into the field that has the keyboard, without leaving it; dev links says which links the layer has
 ///   dev code, menu        the first box of code, and what the open menu offers
+///   dev ready             the designs with a status: how many, those of this page, and what the list over all pages shows
+///   dev ready mark n      marks the first n designs of the page
+///   dev ready press key cmd    a key for that list
+///   dev ready go n, status n, filter n, order n    presses the nth card or its status, or chooses in the list
 extension Driver {
   func devLine(_ w: [String], _ line: String) -> Double {
     func say(_ s: String) { log += "   " + s + "\n" }; let e = editor, rest = line.dropFirst(w.count > 1 ? w[1].count + 1 : 0).replacingOccurrences(of: "\\n", with: "\n")
@@ -49,6 +53,16 @@ extension Driver {
       if w[2] == "tab" { (SideWindow.current ?? e.window).selectNextKeyView(nil); return 0.3 }
       guard let w1 = SideWindow.current else { key(w[2], []); return 0.3 }; if let c = Self.codes[w[2]], let k = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w1.windowNumber, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { w1.sendEvent(k) }
     case "type": if let t = e.window.firstResponder as? NSTextView { t.insertText(rest, replacementRange: t.selectedRange()) } else { say("nothing to type in") }
+    case "ready": let b = e.readyBoard, i = w.count > 3 ? Int(w[3]) ?? 0 : 0; func all<T: NSView>(_ v: NSView) -> [T] { (v as? T).map { [$0] } ?? v.subviews.flatMap { all($0) as [T] } }
+      if w.count > 3, w[2] == "mark" { // the first n designs of the page, those in sections too
+        if let g = e.engine, let p = e.canvas.page { let l = g.sync { (p.children + p.children.filter { $0.p.type == "SECTION" }.flatMap(\.children)).filter { g.scene.canMark($0) && $0.p.type != "SECTION" }.prefix(i).map { $0 } }; e.mark(l, .ready); say("marked \(l.count), the largest \(l.map { Int($0.p.size.map { $0.width * $0.height / 1000 } ?? 0) }.max() ?? 0) thousand points") }; return 0.3 }
+      if w.count > 3, w[2] == "press" { // as the window would give it to the list first
+        guard let v = b.view else { say("the list is closed"); return 0.02 }; let k = Self.codes[w[3]] ?? (0, w[3]); if let x = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags(Array(w.dropFirst(4))), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: e.window.windowNumber, context: nil, characters: k.1, charactersIgnoringModifiers: k.1, isARepeat: false, keyCode: k.0) { let t = v.takes(x); say("the list \(t ? "takes" : "leaves") \(rest)"); if !t { (e.window.firstResponder as? NSView)?.keyDown(with: x) } }; return 0.3 }
+      if w.count > 3 { guard let v = b.view else { say("the list is closed"); return 0.02 }; let l: [ReadyCard] = all(v)
+        switch w[2] { case "go": if l.indices.contains(i) { _ = l[i].face.accessibilityPerformPress() } else { say("no such card") }; case "status": if l.indices.contains(i) { _ = l[i].badge.accessibilityPerformPress() } else { say("no such card") }
+        case "filter": (all(v) as [Segmented]).first?.pick(i); default: if let d = (all(v) as [Dropdown]).first { d.index = i; d.pick(i) } }; return 0.3 }
+      say("ready row \(b.row.isHidden ? "hidden" : "\(b.row.count)\(b.row.chosen ? " open" : "")"), here \(b.here.isHidden ? "hidden" : b.near.map(\.name).joined(separator: ", ")), marked pages \(e.pages.marks.sorted()), page \(e.pageIndex), selected \(e.picked.count), read in \(String(format: "%.1f", e.helpers.times["ready"] ?? 0)) ms, pictures \(b.view.map { String(format: "%.0f", $0.drawn) } ?? "0") ms")
+      if let v = b.view { let l: [ReadyCard] = all(v); say("list: " + v.shown.map { "\($0.name) \($0.mark.status) p\($0.page)" }.joined(separator: "; ") + " | \(l.count) cards, \(l.filter { $0.face.picture != nil }.count) with a picture") } else { say("list: closed") }
     case "links": if let g = e.engine, let n = e.canvas.selected { say("links: " + g.sync { g.scene.devLinks(n).map(\.url) }.joined(separator: ", ")) }
     case "side": func words(_ v: NSView) -> [String] { (v as? ValueRow).map { ["\($0.name)=\($0.value)"] } ?? (v as? VariableRow).map { ["*" + ($0.accessibilityLabel() ?? "")] } ?? (v as? CodeBox).map { ["{" + $0.text + "}"] } ?? (v as? Dropdown).map { ["<\($0.items.indices.contains($0.index) ? $0.items[$0.index] : "")>"] } ?? (v as? NSTextField).map { [$0.stringValue] } ?? v.subviews.flatMap(words) }
       say("side: " + (SideWindow.current.map { "\($0.aside.title): " + words($0.page).joined(separator: "; ") } ?? "none"))

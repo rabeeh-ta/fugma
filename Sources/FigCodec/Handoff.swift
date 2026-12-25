@@ -12,7 +12,7 @@ extension Scene {
   /// What a design is marked as, what was written about it, and when that was.
   public struct HandoffMark: Equatable, Sendable { public var status = Handoff.none, note = "", time: Date?; public init() {}; init(status: Handoff, note: String, time: Date?) { self.status = status; self.note = note; self.time = time } }
   private func page(over i: Int) -> Int? { var k = i, n = 0; while n < 512, !isPage(k), let up = byGUID[heads[k].parent] { k = up; n += 1 }; return isPage(k) ? k : nil }
-  private func mark(_ d: Data) throws -> HandoffMark {
+  func mark(_ d: Data) throws -> HandoffMark {
     let f = try fields("SectionStatusInfo", d); func number(_ k: String) throws -> Int? { try f[k].map { try read($0) { try $0.varuint() } } }
     return HandoffMark(status: Handoff(rawValue: try number("status") ?? 0) ?? .none, note: try f["description"].map { try read($0) { try $0.string() } } ?? "", time: try number("lastUpdateUnixTimestamp").flatMap { $0 > 0 ? Date(timeIntervalSince1970: Double($0)) : nil }) }
   /// What the file says about one design. The page keeps a list; sections in older files say it themselves, and components say it in both places.
@@ -30,9 +30,10 @@ extension Scene {
   /// Why a layer can't be marked. nil when it can. A mark belongs to a design as a whole: directly on the page or in a section, and never inside another marked one.
   public func markRefusal(_ n: Node) -> Refusal? {
     guard !n.insideInstance, ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(n.p.type ?? ""), !n.isGroup else { return Refusal(message: "Only frames, components, instances and sections can be marked") }
-    guard ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") else { return Refusal(message: "Only what is directly on the page or in a section can be marked") }
+    let home = parent(n.index); guard let home, ["CANVAS", "SECTION"].contains(kind(home)) else { return Refusal(message: "Only what is directly on the page or in a section can be marked") }
     guard knows("NodeChange", "handoffStatusMap") else { return Refusal(message: "This file is too old to be marked") }
-    var up = n.parent; while let q = up { if q.p.type == "SECTION", handoff(q) != .none { return Refusal(message: "“\(q.p.name ?? "Section")” around it is marked already") }; up = q.parent }; return nil }
+    // Looked up in the file, not from layer to layer: a design on another page stands alone here.
+    var up = Optional(home), deep = 0; while let q = up, deep < 512, kind(q) == "SECTION" { if let p = page(over: q), let d = markData(q, page: p), let m = try? mark(d), m.status != .none { return Refusal(message: "“\(title(q))” around it is marked already") }; up = parent(q); deep += 1 }; return nil }
   public func canMark(_ n: Node) -> Bool { markRefusal(n) == nil }
   /// Marks designs, or takes their marks away. What is inside another one of `l` goes with that one. The note stays while a design goes from ready to completed and back, and goes with the mark.
   public func mark(_ l: [Node], _ h: Handoff) throws -> Step {

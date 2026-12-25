@@ -8,6 +8,8 @@ struct QuickRow {
   var words: [String] = []
   /// Shown at the left on a light card. `card` keeps the space while the picture is on its way.
   var picture: CGImage?, card = false
+  /// A small sign at the end of the row.
+  var mark: String?
 }
 
 /// A light list: draws only the rows in view, one highlighted row, mouse and keyboard.
@@ -92,6 +94,7 @@ final class QuickList: NSView {
       } else if let n = r.icon { UI.symbol(n, 11, r.checked ? UI.accent : UI.dim)?.paint(in: NSRect(x: 12, y: q.minY, width: 16, height: q.height)); x = 34 }
       let ink = r.dim ? UI.dim : UI.ink, mine = i == hot ? tool?(i) : nil, said = copied == i ? "Copied" : mine != nil && !below(i) ? "" : r.detail
       if let mine { UI.symbol(mine, 11, UI.dim)?.paint(in: NSRect(x: q.maxX - 34, y: q.minY, width: 22, height: q.height)); right -= 24 }
+      if let m = r.mark { UI.symbol(m, 9, UI.dim)?.paint(in: NSRect(x: right - 14, y: q.minY, width: 16, height: q.height)); right -= 22 }
       let t = NSMutableAttributedString(string: r.title.prefix(300).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: UI.font(11, r.strong ? .semibold : r.checked && !plain ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut])
       if !r.words.isEmpty { let s = t.string as NSString; for w in r.words { let f = s.range(of: w, options: [.caseInsensitive]); if f.location != NSNotFound { t.addAttributes([.foregroundColor: UI.accent, .font: UI.font(11, .semibold)], range: f) } } }
       let d = NSAttributedString(string: said, attributes: [.font: UI.font(11), .foregroundColor: copied == i ? UI.accent : UI.dim, .paragraphStyle: cut])

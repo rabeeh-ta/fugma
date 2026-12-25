@@ -120,6 +120,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var browser = Browser(self)
   lazy var handover = Handover(self)
   lazy var statusTags = StatusTags(self)
+  lazy var readyBoard = ReadyBoard(self)
   lazy var linker = LinkMode(self)
   lazy var modes = ModeBoard(self)
   lazy var extras = Extras(self)
@@ -171,6 +172,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       if e.keyCode == 97, self.ready, e.window === self.window, Popup.current == nil, e.modifierFlags.intersection([.command, .option, .control]).isEmpty { self.hop(e.modifierFlags.contains(.shift) ? -1 : 1); return nil }
       guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if let l = self.modes.list, let v = r as? NSView, v.isDescendant(of: l) { return l.takes(e) ? nil : e }
+      if let l = self.readyBoard.view, let v = r as? NSView, v.isDescendant(of: l) { return l.takes(e) ? nil : e }
       if e.modifierFlags.contains(.command) { return self.key(e) ? nil : e }
       if self.keeps(e.keyCode, r) || (r is FileCard) { return e }
       if e.keyCode == 53, !(r is LayerList) { self.window.makeFirstResponder(self.canvas); return nil }     // back to the design, with what was selected
@@ -239,7 +241,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onName = { [weak self] in self?.nameTyping.begin($0) }
     canvas.onLink = { [weak self] in self?.pointed($0) }; canvas.onFollow = { [weak self] in self?.follow($0) }; canvas.onTypedAt = { [weak self] in self?.texting?.pointed($0) }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
-    _ = statusTags
+    _ = statusTags; readyBoard.install(in: file, pages: pages, layers: layerHead)
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
     dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if !pages.chosen.isEmpty { pages.chosen = []; return true }; if work.rows != nil { highlight(nil); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil); self?.pages.chosen = [] }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)

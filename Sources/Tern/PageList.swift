@@ -35,13 +35,18 @@ final class PageList: NSView {
     let l = box.list; l.rowHeight = 32; l.plain = true; l.name = "Pages"; l.empty = "No page with that name"
     l.make = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return QuickRow() }; let p = self.shown[i]; return QuickRow(title: self.items[p], checked: p == self.index || self.chosen.contains(p), blue: self.chosen.contains(p), words: self.query.isEmpty ? [] : [self.query]) }
     l.help = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return nil }; let t = self.items[self.shown[i]]; return t.count > 24 ? t : nil }     // it may be cut off
+    let row = l.make, tip = l.help; l.make = { [weak self] i in var r = row(i); if let self, self.shown.indices.contains(i), self.marks.contains(self.shown[i]) { r.mark = Editor.markIcon }; return r }; l.help = { [weak self] i in if let t = tip(i) { return t }; return self.map { $0.shown.indices.contains(i) && $0.marks.contains($0.shown[i]) } == true ? "Has designs that are ready for dev" : nil }
     l.act = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return }; let p = self.shown[i]; if self.searching { self.search() }; self.go(p) }
     l.press = { [weak self] e, i in guard let self, self.shown.indices.contains(i) else { return }; self.press(e, i, self.box.list, self.shown, filtered: !self.query.isEmpty) }
     l.menuAt = { [weak self] e, i in guard let self else { return }; self.menu(e, i.flatMap { self.shown.indices.contains($0) ? self.shown[$0] : nil }) }
     setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { nil }
-  private func go(_ p: Int) { guard p != index, items.indices.contains(p) else { return }; index = p; pick(p) }
+  /// The page that is open was pressed.
+  var again: () -> Void = {}
+  /// Pages that hold something developers wait for.
+  var marks = Set<Int>() { didSet { if marks != oldValue { box.list.needsDisplay = true } } }
+  private func go(_ p: Int) { if p == index { again() }; guard p != index, items.indices.contains(p) else { return }; index = p; pick(p) }
   func search() { searching.toggle(); find.isHidden = !searching; find.value = ""; query = ""; if searching { folded = false }; show(); if searching { window?.makeFirstResponder(find.subviews.first { ($0 as? NSTextField)?.isEditable == true }) } else if let c = Field.returnFocus { window?.makeFirstResponder(c) } }
   private func after(_ d: Int) -> Int? { var i = index + d; while items.indices.contains(i) { if !Self.isDivider(items[i]) { return i }; i += d }; return nil }
   /// Previous or next page, stepping over dividers. False at either end.

@@ -87,7 +87,12 @@ final class StatusTag: Control {
   override func draw(_ r: NSRect) {
     let on = mark == .ready, back = on ? (pressed ? UI.brandDown : hovering ? UI.brandHover : UI.brand) : pressed ? UI.raisedDown : hovering ? UI.raisedHover : UI.panel, ink = on ? UI.onAccent : UI.ink
     back.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill(); if !on { UI.line.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5).stroke() }
+    if focused { let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3); p.lineWidth = 2; (on ? UI.ink : UI.brand).setStroke(); p.stroke() }
     symbol(mark == .done ? "checkmark" : Editor.markIcon, 9, ink)?.paint(in: NSRect(x: 0, y: -2, width: 20, height: 20)); if full, mark != .none { write(toolTip ?? "", Self.font, ink, in: NSRect(x: 21, y: 0, width: bounds.width - 23, height: 16)) } }
+  /// In a list Tab reaches it. On the canvas the panel has the same button.
+  var keyed = false
+  override var acceptsFirstResponder: Bool { keyed && takesFocus }
+  override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { run(self) } else { super.keyDown(with: e) } }
   override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
   override func mouseDown(with e: NSEvent) { settle(); if press(in: bounds, { pressed = $0 }) { run(self) } }
   override func accessibilityPerformPress() -> Bool { run(self); return true }

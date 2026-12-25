@@ -45,6 +45,7 @@ final class Handover: NSObject {
 
   /// Shows the selected layers when inspecting. False when the panel is for editing.
   func fill(_ n: Node?) -> Bool {
+    defer { editor.readyBoard.follow(n) }
     editor.linker.set(linking); editor.canvas.inspecting = inspecting; panel.isHidden = !inspecting && !linking; guard inspecting || linking else { return false }
     editor.groups.forEach { $0.isHidden = true }
     if linking { editor.work.knobs?.clear(); editor.linker.fill(); return true }
