@@ -164,18 +164,15 @@ extension Scene {
     ((try? fields(i, ["guides"]))?["guides"] as? [[String: Any]] ?? []).map { Guide(upright: $0["axis"] as? String ?? "X" != "Y", at: CGFloat($0["offset"] as? Double ?? 0)) } }
 
   private static let usualCategories = [("DEVELOPMENT", 5), ("INTERACTION", 4), ("ACCESSIBILITY", 7), ("CONTENT", 1)]
-  /// What notes can be filed under. A file without any gets the usual four once one is used.
-  public func noteCategories() -> [NoteCategory] {
-    let l = ((try? fields(0, ["annotationCategories"]))?["annotationCategories"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
-    func usual(_ p: String, _ id: GUID?) -> NoteCategory { NoteCategory(id: id, name: p.capitalized, preset: p, tint: Self.usualCategories.first { $0.0 == p }?.1 ?? 6, color: nil) }
-    if l.isEmpty { return Self.usualCategories.map { usual($0.0, nil) } }
-    return l.compactMap { v in
-      guard let id = (v["id"] as? String).flatMap(Self.guid) else { return nil }
-      if let c = v["custom"] as? [String: Any] {
-        let own = (c["customColor"] as? [String: Any]).map { o in ["r", "g", "b", "a"].map { CGFloat(o[$0] as? Double ?? 0) } }
-        return NoteCategory(id: id, name: c["label"] as? String ?? "Other", preset: nil, tint: ["YELLOW", "ORANGE", "RED", "PINK", "VIOLET", "BLUE", "TEAL", "GREEN"].firstIndex(of: c["color"] as? String ?? ""), color: own) }
-      return usual(v["preset"] as? String ?? "NONE", id) }
-  }
+  /// What notes can be filed under. A file that never had any gets the usual four once one is used; one where all were deleted has none.
+  public func noteCategories() -> [NoteCategory] { ((try? categoryRecords()) ?? nil)?.compactMap(category) ?? Self.usualCategories.map { Self.usual($0.0, nil) } }
+  private static func usual(_ p: String, _ id: GUID?) -> NoteCategory { NoteCategory(id: id, name: p.capitalized, preset: p, tint: usualCategories.first { $0.0 == p }?.1 ?? 6, color: nil) }
+  func category(_ d: Data) -> NoteCategory? {
+    guard let v = try? plainMessage("AnnotationCategory", d), let id = (v["id"] as? String).flatMap(Self.guid) else { return nil }
+    if let c = v["custom"] as? [String: Any] {
+      let own = (c["customColor"] as? [String: Any]).map { o in ["r", "g", "b", "a"].map { CGFloat(o[$0] as? Double ?? 0) } }
+      return NoteCategory(id: id, name: c["label"] as? String ?? "Other", preset: nil, tint: Self.categoryColors.firstIndex { $0.uppercased() == c["color"] as? String }, color: own) }
+    return Self.usual(v["preset"] as? String ?? "NONE", id) }
 
   /// Where a record is on its page, from the records alone, so it works for pages nobody has opened. nil when it can't be seen.
   /// `seen` is what the frames around it let through.
@@ -385,9 +382,10 @@ extension Scene {
   }
   /// The usual categories get their place in a file that has none. Returns the one that was meant.
   public func adopt(category preset: String) throws -> GUID {
-    if let c = noteCategories().first(where: { $0.preset == preset }), let id = c.id { return id }; var mine: GUID?
-    let l = try Self.usualCategories.map { p, _ -> Data in let g = fresh(); if p == preset { mine = g }; return try rewrite("AnnotationCategory", Data([0]), ["id": encoded(guid: g), "preset": try choice("AnnotationCategoryPreset", p)]) }
-    guard let mine else { throw Refusal(message: "There is no such category") }
-    try patch(0, ["annotationCategories": try rewrite("AnnotationCategories", Data([0]), ["version": encoded(3), "items": encoded(list: l)])]); return mine
-  }
+    if let c = noteCategories().first(where: { $0.preset == preset }), let id = c.id { return id }
+    guard try categoryRecords() == nil, Self.usualCategories.contains(where: { $0.0 == preset }) else { throw Refusal(message: "There is no such category") }
+    try adoptUsual(); guard let id = noteCategories().first(where: { $0.preset == preset })?.id else { throw Refusal(message: "There is no such category") }; return id }
+  func adoptUsual() throws {
+    let l = try Self.usualCategories.map { p, _ in try rewrite("AnnotationCategory", Data([0]), ["id": encoded(guid: fresh()), "preset": try choice("AnnotationCategoryPreset", p)]) }
+    try patch(0, ["annotationCategories": try rewrite("AnnotationCategories", Data([0]), ["version": encoded(3), "items": encoded(list: l)])]) }
 }

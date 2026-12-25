@@ -53,7 +53,7 @@ extension Browser {
     if showing != nil { stopPresenting(); return }
     guard editor.ready, let w = editor.window as NSWindow?, session?.problem == nil else { NSSound.beep(); return }
     let l = list(); guard let n = nearest(l) else { if let r = editor.root { Toast.show("There are no screens on this page to show", .info, in: r) }; return }
-    let c = editor.canvas; Popup.current?.close(); Tooltip.hide()
+    let c = editor.canvas; Popup.current?.close(); Tooltip.hide(); editor.readyBoard.close()
     showing = Showing(screens: l, at: n.at, origin: c.origin, zoom: c.zoom, selected: c.selected, full: w.styleMask.contains(.fullScreen))
     editor.endTrial(); c.selected = nil; editor.reveal(nil); c.names.hidden = true; frame(panels: false, strip: false)
     if caption.superview == nil, let r = editor.root { caption.translatesAutoresizingMaskIntoConstraints = false; r.addSubview(caption); NSLayoutConstraint.activate([caption.centerXAnchor.constraint(equalTo: r.centerXAnchor), caption.bottomAnchor.constraint(equalTo: r.bottomAnchor, constant: -22)]) }

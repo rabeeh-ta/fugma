@@ -16,4 +16,11 @@ extension Scene {
       let d = try rewrite("DeveloperRelatedLink", Data([0]), ["linkName": encoded(text: "Theirs"), "linkUrl": encoded(text: "https://example.com/theirs")]), s = try step { s in note(n, s); try patch(n.index, ["developerRelatedLinks": encoded(list: [d])]) }
       out.append(("a link of the file's own kind", devLinks(n).first.map { $0.title == "Theirs" && $0.fixed && $0.page != nil } == true)); let k = try add(devLink: "https://example.com/ours", to: n); try out.append(("it stays beside ours", own(n.index)["developerRelatedLinks"] == encoded(list: [d]) && devLinks(n).filter { $0.home == .here }.count == 2)); _ = revert(k, a); _ = revert(s, a) }
     _ = revert(first, a); return out }
+
+  /// Categories somebody made themselves, written down as the schema describes them. No design at hand has one.
+  public func plantCategory(_ name: String, tint: Int) throws -> (Step, GUID) {
+    let g = fresh(), e = doc.schema.index["AnnotationCategoryColor"]!, own = try rewrite("AnnotationCategoryCustom", Data([0]), ["color": encoded(doc.schema.defs[e].fields.first { $0.name == Self.categoryColors[tint].uppercased() }!.id), "label": encoded(text: name)])
+    return (try recorded { if try categoryRecords() == nil { try adoptUsual() }; try write(categories: (categoryRecords() ?? []) + [rewrite("AnnotationCategory", Data([0]), ["id": encoded(guid: g), "custom": own])]) }, g) }
+  /// The bytes of each category, to see that one nobody touched stays as it was.
+  public var categoryBytes: [Data] { (((try? categoryRecords()) ?? nil) ?? []) }
 }

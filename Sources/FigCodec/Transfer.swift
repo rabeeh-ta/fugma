@@ -73,6 +73,8 @@ class Carrier {
 public final class Parcel {
   struct Item { let bytes: Data, head: Scene.Head }
   let schema: Schema, types: [Int: String]
+  /// What the notes on them are filed under.
+  fileprivate(set) var categories: [GUID: Data] = [:]
   fileprivate(set) var layers: [Item] = [], roots: [(guid: GUID, toPage: CGAffineTransform)] = [], components: [Item] = [], blobs: [Int: Data] = [:]
   public fileprivate(set) var images: [String: Data] = [:]
   public var count: Int { roots.count }
@@ -86,14 +88,14 @@ public final class Parcel {
 
 private final class Packer: Carrier {
   let scene: Scene, nodeDef: Int, paintDef: Int, slotDef: Int
-  var blobs = Set<Int>(), hashes = Set<String>(), symbols: [Int] = [], seen = Set<Int>()
+  var blobs = Set<Int>(), hashes = Set<String>(), symbols: [Int] = [], seen = Set<Int>(), filed = Set<GUID>()
   /// Whether links to variables come along. Then this has all of them.
   var links = false, tied = Set<GUID>(); private lazy var idDef = from.index["VariableID"] ?? -1
   let styles = ["styleIdForFill": ("fillPaints", "fillPaints"), "styleIdForStrokeFill": ("fillPaints", "strokePaints"), "styleIdForEffect": ("effects", "effects"), "styleIdForGrid": ("layoutGrids", "layoutGrids"), "styleIdForText": ("", "")]
   static let words: Set<String> = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "paragraphSpacing", "paragraphIndent"]
   static let bound: Set<String> = ["variableConsumptionMap", "variableModeBySetMap", "prototypeInteractions", "ancestorPathBeforeDeletion", "libraryMoveInfo"]
   init(_ s: Scene) { scene = s; nodeDef = s.doc.schema.index["NodeChange"]!; paintDef = s.doc.schema.index["Paint"] ?? -1; slotDef = s.doc.schema.index["SlotContentId"] ?? -1; super.init(s.doc.schema, s.doc.schema) }
-  override func guid(_ g: GUID, _ field: String) throws -> GUID { if let i = scene.byGUID[g], ["SYMBOL", "BRUSH"].contains(scene.typeNames[scene.heads[i].type]), seen.insert(i).inserted { symbols.append(i) }; return g }
+  override func guid(_ g: GUID, _ field: String) throws -> GUID { if field == "categoryId" { filed.insert(g) }; if let i = scene.byGUID[g], ["SYMBOL", "BRUSH"].contains(scene.typeNames[scene.heads[i].type]), seen.insert(i).inserted { symbols.append(i) }; return g }
   override func blob(_ i: Int) throws -> Int { blobs.insert(i); return i }
   override func picture(_ h: Data) { hashes.insert(h.map { String(format: "%02x", $0) }.joined()) }
   override func keeps(_ def: String, _ f: Field) -> Bool {
@@ -135,8 +137,8 @@ private final class Packer: Carrier {
     for (n, d) in swap.sorted(by: { $0.key < $1.key }) { if let f = from.defs[nodeDef].fields.first(where: { $0.name == n }) { w.uint(f.id); w.d.append(d); has.insert(n) } }
     w.uint(0); return true
   }
-  func pack(_ d: Data) throws -> Data {
-    try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try value(nodeDef, "", &r, &w, 0); return w.d } }
+  func pack(_ d: Data, as def: Int? = nil) throws -> Data {
+    try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try value(def ?? nodeDef, "", &r, &w, 0); return w.d } }
 }
 
 /// Which variables a piece of a record leads to. nil for one that isn't in its file.
@@ -177,8 +179,8 @@ private final class Unpacker: Carrier {
   }
   override func blob(_ i: Int) throws -> Int { if let b = blobs[i] { return b }; guard let d = parcel.blobs[i] else { return i == 0xffffffff ? i : try add(i, Data([0])) }; return try add(i, d) }
   private func add(_ i: Int, _ d: Data) throws -> Int { guard !scene.doc.blobSection.isEmpty else { throw Refusal(message: "That file is too different to paste these layers into") }; let n = scene.addBlob(d, s); blobs[i] = n; return n }
-  func unpack(_ d: Data) throws -> Data {
-    try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try value(from.index["NodeChange"]!, "", &r, &w, 0); return w.d } }
+  func unpack(_ d: Data, as def: Int? = nil) throws -> Data {
+    try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try value(def ?? from.index["NodeChange"]!, "", &r, &w, 0); return w.d } }
 }
 
 extension Scene {
@@ -197,6 +199,7 @@ extension Scene {
       for j in family(i) { out.components.append(.init(bytes: try p.pack(steady(doc.bytes(j), heads[j])), head: heads[j])) }
       guard out.components.count + out.layers.count < 40_000 else { throw Refusal(message: "That's too much to copy to another file at once") }
     }
+    if !p.filed.isEmpty, let def = doc.schema.index["AnnotationCategory"] { for d in try categoryRecords() ?? [] { if let g = category(d)?.id, p.filed.contains(g) { out.categories[g] = try p.pack(d, as: def) } } }
     for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }
     for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
     return out
@@ -237,6 +240,7 @@ extension Scene {
     let s = try step(a) { s in
       try fill(p, itself: true); let u = Unpacker(c, self, s), down = p.toPage.inverted(), home = holder(p), keys = newOrders(in: p, above: above, c.roots.count), places = c.roots.map { place($0.toPage).concatenating(down) }
       for l in c.layers { u.names[l.head.guid] = fresh() }
+      if let def = c.schema.index["AnnotationCategory"], doc.schema.index["AnnotationCategory"] != nil, !c.categories.isEmpty { note(0, s); for (g, d) in c.categories.sorted(by: { $0.key < $1.key }) { u.names[g] = try settle(category: u.unpack(d, as: def)) } }
       func add(_ l: Parcel.Item, parent: GUID?, order: String, own: Bool = false, change: ((Data) throws -> Data)? = nil) throws -> Int {
         guard let t = c.types[l.head.type].flatMap({ types[$0] }) else { throw Refusal(message: "That file is too different to paste these layers into") }
         let id = try u.guid(l.head.guid, ""), up = try parent ?? u.guid(l.head.parent, ""); var b = try u.unpack(l.bytes)

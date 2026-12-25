@@ -4,6 +4,8 @@ import FigCodec
 extension NoteCategory {
   private static let shades: [NSColor] = [UI.pair(UI.c(118, 122, 26), UI.c(206, 210, 110)), UI.pair(UI.c(178, 84, 24), UI.c(244, 160, 104)), UI.pair(UI.c(172, 45, 40), UI.c(255, 145, 135)), UI.pair(UI.c(170, 48, 110), UI.c(244, 150, 200)),
     UI.pair(UI.c(108, 72, 186), UI.c(186, 164, 250)), UI.pair(UI.c(36, 98, 180), UI.c(130, 180, 250)), UI.pair(UI.c(18, 116, 124), UI.c(110, 206, 212)), UI.pair(UI.c(40, 122, 62), UI.c(136, 212, 152))]
+  /// One of the eight colors a category can have.
+  static func shade(_ i: Int) -> NSColor { shades.indices.contains(i) ? shades[i] : UI.accent }
   var shade: NSColor { color.map { NSColor($0) } ?? tint.flatMap { Self.shades.indices.contains($0) ? Self.shades[$0] : nil } ?? UI.accent }
 }
 
@@ -115,8 +117,9 @@ extension Extras {
     func save(_ w: LayerNote, file: String? = nil) {
       if let i { change(n, w.isEmpty ? .remove(i) : .set(i, w), file: w.isEmpty ? nil : file) }
       else if !w.isEmpty { draft = nil; change(n, .add(w), file: file) } else { draft = (n.index, w); editor.fill(n) } }
-    let kind = Dropdown(help: "Category"); kind.items = ["No category"] + kinds.map(\.name); kind.index = kinds.firstIndex { $0.id != nil && $0.id == v.category }.map { $0 + 1 } ?? 0; kind.icon = "tag"
-    kind.pick = { k in var w = v; let c = k == 0 ? nil : kinds[k - 1]; w.category = c?.id
+    let kind = Dropdown(help: "Category"); kind.items = ["No category"] + kinds.map(\.name) + ["", "Edit categories…"]; kind.dividers = [kinds.count + 1]; let now = kinds.firstIndex { $0.id != nil && $0.id == v.category }.map { $0 + 1 } ?? 0; kind.index = now; kind.icon = "tag"
+    editor.offer(Self.categories(from: kind, self))
+    kind.pick = { [weak kind] k in if k == kinds.count + 2 { kind?.index = now; if let kind { SideWindow.open(Self.categories(from: kind, self), self.editor) }; return }; var w = v; let c = k == 0 ? nil : kinds[k - 1]; w.category = c?.id
       // A file without categories gets them with the first note that uses one.
       if let c, c.id == nil { if w.isEmpty { self.editor.say(Refusal("Write the annotation first, then choose its category")); self.editor.fill(n) } else { save(w, file: c.preset) } } else { save(w) } }
     let text = NoteField(v.text); text.commit = { s in var w = v; w.text = s; save(w) }
