@@ -19,7 +19,7 @@ extension Driver {
       let d = HeldFiles(files(), at(w[1], w[2]), c.window); _ = c.draggingEntered(d); let o = c.draggingUpdated(d); log += "held: \(o.isEmpty ? "not taken" : "taken") over \(c.hovered?.p.name ?? "nothing")\n"
     case "letgo":         // letgo x y /file|/file : and let go
       let d = HeldFiles(files(), at(w[1], w[2]), c.window); log += "let go: \(c.draggingUpdated(d).isEmpty ? false : c.performDragOperation(d))\n"; c.hover(nil)
-    case "copyfiles": Share.board.clearContents(); Share.board.writeObjects(files() as [NSURL]); Share.board.setString(files().map(\.lastPathComponent).joined(separator: "\n"), forType: .string)       // as the Finder does
+    case "copyfiles": Share.board.clearContents(); Share.board.writeObjects(files() as [NSURL]); Share.board.setString(files().map(\.lastPathComponent).joined(separator: "\n"), forType: .string); log += "copied: \(Outside.layers(on: Share.board).count) for the canvas, \(Outside.on(Share.board).count) for a fill\n"       // as the Finder does
     case "copytext": if let u = files().first, let s = try? String(contentsOf: u, encoding: .utf8) { Share.board.clearContents(); Share.board.setString(s, forType: .string) }       // copytext /file : what is in it, as an editor copies it
     case "placefiles": editor.placeInView(files().map { .file($0) })       // as chosen in Place image
     case "pressright":    // pressright x y : where the menu opens, for Paste here
