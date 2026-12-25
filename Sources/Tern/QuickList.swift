@@ -10,6 +10,8 @@ struct QuickRow {
   var picture: CGImage?, card = false
   /// A small sign at the end of the row.
   var mark: String?
+  /// Another color for the detail.
+  var tone: NSColor?
 }
 
 /// A light list: draws only the rows in view, one highlighted row, mouse and keyboard.
@@ -97,7 +99,7 @@ final class QuickList: NSView {
       if let m = r.mark { UI.symbol(m, 9, UI.dim)?.paint(in: NSRect(x: right - 14, y: q.minY, width: 16, height: q.height)); right -= 22 }
       let t = NSMutableAttributedString(string: r.title.prefix(300).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: UI.font(11, r.strong ? .semibold : r.checked && !plain ? .medium : .regular), .foregroundColor: ink, .paragraphStyle: cut])
       if !r.words.isEmpty { let s = t.string as NSString; for w in r.words { let f = s.range(of: w, options: [.caseInsensitive]); if f.location != NSNotFound { t.addAttributes([.foregroundColor: UI.accent, .font: UI.font(11, .semibold)], range: f) } } }
-      let d = NSAttributedString(string: said, attributes: [.font: UI.font(11), .foregroundColor: copied == i ? UI.accent : UI.dim, .paragraphStyle: cut])
+      let d = NSAttributedString(string: said, attributes: [.font: UI.font(11), .foregroundColor: copied == i ? UI.accent : r.tone ?? UI.dim, .paragraphStyle: cut])
       if !said.isEmpty, below(i) { t.draw(in: NSRect(x: x, y: q.midY - 16, width: right - x, height: 16)); d.draw(in: NSRect(x: x, y: q.midY + 1, width: right - x, height: 15)); continue }
       if !said.isEmpty { let w = min(ceil(d.size().width) + 1, (right - x) * 0.5); d.draw(in: NSRect(x: right - w, y: q.midY - 7, width: w, height: 15)); right -= w + 10 }
       t.draw(in: NSRect(x: x, y: q.midY - 8, width: max(0, right - x), height: 16))

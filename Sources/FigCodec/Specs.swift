@@ -87,7 +87,8 @@ extension Scene {
   private func number(_ v: Any?) -> CGFloat? { (v as? Double).map { CGFloat($0) } }
   private func length(_ v: Any?) -> Specs.Length? { guard let o = v as? [String: Any], let n = number(o["value"]) else { return nil }; return Specs.Length(value: n, unit: ["RAW": 0, "PIXELS": 1, "PERCENT": 2][o["units"] as? String ?? ""] ?? 0) }
 
-  public func specs(_ n: Node) throws -> Specs {
+  /// `around`: also what stands next to it, which takes longer the more layers there are beside it.
+  public func specs(_ n: Node, around: Bool = true) throws -> Specs {
     let p = n.p, raw = try shown(n, Self.specFields); var o = Specs()
     o.id = id(n); o.name = p.name ?? ""; o.type = p.type ?? ""; o.isGroup = p.type == "FRAME" && p.resizeToFit == true; o.inside = n.insideInstance; o.clips = n.clips && !o.isGroup
     let t = p.transform ?? .identity; o.size = p.size ?? .zero; o.place = CGPoint(x: t.tx, y: t.ty); o.onPage = n.pageFrame; let turn = -atan2(Double(t.b), Double(t.a)) * 180 / .pi; o.turn = abs(turn) < 0.005 ? 0 : turn
@@ -101,7 +102,7 @@ extension Scene {
     let box = CGRect(origin: .zero, size: o.size).applying(t)
     if let q = n.parent, q.p.type != "CANVAS", let s = q.p.size {
       o.parent = q.p.name ?? ""; o.insets = [box.minY, s.width - box.maxX, s.height - box.maxY, box.minX]; o.parentStack = q.p.absolute == true ? 0 : q.p.stack ?? 0 }
-    if let q = n.parent {
+    if around, let q = n.parent {
       var near: [String: (Node, CGFloat)] = [:]
       for k in q.children where k !== n && k.p.visible != false {
         guard let s = k.p.size else { continue }; let b = CGRect(origin: .zero, size: s).applying(k.p.transform ?? .identity)

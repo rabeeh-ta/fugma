@@ -53,7 +53,7 @@ extension Editor {
     switch e.keyCode { case 29: usualInterface(); case 24: largerInterface(); case 27: smallerInterface(); default: return false }; return true }
   /// All windows change together.
   func rescale(_ k: CGFloat) {
-    guard k != UI.scale else { return }; endTrial(); Popup.closeAll(); SideWindow.current?.close(); PaintWindow.current?.close(); Playground.current?.close(); Tooltip.hide()
+    guard k != UI.scale else { return }; endTrial(); Popup.closeAll(); SideWindow.current?.close(); PaintWindow.current?.close(); Playground.current?.close(); PairWindow.current?.close(); Tooltip.hide()
     let l = Desk.editors.map { ($0, $0.middle) }; UI.rescale(k); for (e, mid) in l { e.resized(around: mid) } }
   var middle: CGPoint { let c = canvas; return CGPoint(x: c.origin.x + c.bounds.width / 2 / c.zoom, y: c.origin.y + c.bounds.height / 2 / c.zoom) }
   private func resized(around mid: CGPoint) {

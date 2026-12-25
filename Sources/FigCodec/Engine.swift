@@ -21,10 +21,16 @@ public final class Engine: @unchecked Sendable {
   /// Squares drawn at once: one for each fast core.
   nonisolated(unsafe) public static var painters = { var n: Int32 = 0, s = 4; return sysctlbyname("hw.perflevel0.physicalcpu", &n, &s, nil, 0) == 0 && n > 0 ? min(max(Int(n), 1), 6) : 2 }()
 
-  public init(_ url: URL) throws {
-    archive = try Archive(url)
-    guard let c = try archive.view("canvas.fig") else { throw FigError.badHeader }
-    scene = try Scene(FigDocument(canvas: c)); painter = Painter(scene, archive); archive.hold()
+  public convenience init(_ url: URL) throws {
+    let a = try Archive(url); guard let c = try a.view("canvas.fig") else { throw FigError.badHeader }
+    self.init(a, try Scene(FigDocument(canvas: c))); a.hold() }
+  /// The same design once more as it is now, to look at it in another way: a scene, threads and memories of its own over the same bytes. What is done with it never reaches the file.
+  /// Stop it when it isn't needed any more.
+  public convenience init(beside e: Engine) {
+    let (s, look, met) = e.sync { (Scene(beside: e.scene), e.scene.modes.look, e.scene.modes.explicit) }
+    s.modes.start(); if !met.isEmpty { s.modes.met(Dictionary(uniqueKeysWithValues: met.map { ($0, 0) })) }; if !look.isEmpty || !met.isEmpty { s.modes.show(look) }; self.init(e.archive, s) }
+  private init(_ a: Archive, _ s: Scene) {
+    archive = a; scene = s; painter = Painter(s, a)
     loader.maxConcurrentOperationCount = Painter.decoders; loader.qualityOfService = .userInitiated
     let t = Thread { [weak self] in while let job = self?.nextJob() { autoreleasepool { self?.turn(job) } } }
     t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()

@@ -24,3 +24,7 @@ extension Scene {
   /// The bytes of each category, to see that one nobody touched stays as it was.
   public var categoryBytes: [Data] { (((try? categoryRecords()) ?? nil) ?? []) }
 }
+extension DesignPair {
+  /// The new places of layers that moved among the others, from the old places in their new order.
+  public static func moved(_ old: [Int]) -> [Int] { strays(old.enumerated().map { ($1, $0) }).sorted() }
+}

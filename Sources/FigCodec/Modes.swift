@@ -142,7 +142,7 @@ public final class Modes {
   private func resolved(_ i: Int) -> Kind { variable(scene.guid(of: i))?.kind ?? .color }
   private func resolved(_ f: [String: Data]) -> Kind {
     guard let d = f["variableResolvedType"], let n = try? scene.read(d, { try $0.varuint() }) else { return .color }; return n == 0 ? .bool : n == 1 ? .number : n == 4 ? .color : n == 15 ? .easing : n == 16 ? .timing : .text }
-  private var explicit = Set<GUID>()
+  private(set) var explicit = Set<GUID>()
   /// A page or frame with modes of its own was read.
   func met(_ m: [GUID: GUID]) { on = true; if !explicit.isSuperset(of: m.keys) { explicit.formUnion(m.keys); stale = true } }
   private var stale = false

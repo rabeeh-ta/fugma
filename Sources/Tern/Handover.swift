@@ -79,7 +79,7 @@ final class Handover: NSObject {
     guard let n = editor.canvas.selected else { return nil }; weak var b: Button?; let v = Button("", icon: "ellipsis", .ghost, help: "Layer options") { [weak self] in if let self, let b { MenuList.show(self.editor.layerOptions(n), from: b.bounds, in: b) } }; b = v; return v }
   private func many(_ l: [Node], _ g: Engine) {
     let f = l.reduce(CGRect.null) { $0.union($1.pageFrame) }
-    add(NameHead("\(l.count) selected", nil, nil)); add("Layout", [row("Width", [f.width]), row("Height", [f.height]), row("X on page", [f.minX]), row("Y on page", [f.minY])])
+    add(NameHead("\(l.count) selected", nil, nil)); if let v = pairLine(l) { add(v) }; add("Layout", [row("Width", [f.width]), row("Height", [f.height]), row("X on page", [f.minX]), row("Y on page", [f.minY])])
     // Every colour used, once.
     let all = g.sync { l.prefix(200).compactMap { try? g.scene.specs($0) } }; var seen = Set<String>(), rows: [NSView] = []
     for t in all.flatMap({ $0.fills + $0.strokes }) where t.kind == 0 { let h = Specs.hex(t.color) + num(t.opacity * 100) + (t.token?.name ?? ""); if seen.insert(h).inserted, seen.count <= 24 { rows += tint("", t) } }
@@ -99,6 +99,7 @@ final class Handover: NSObject {
     let kinds = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
     let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type), more: options()))
     if let n = editor.canvas.selected, let v = playLine(n) { add(v) }
+    if let n = editor.canvas.selected, let v = pairLine(n) { add(v) }
     if let n = editor.canvas.selected, let v = editor.markLines(n) { add(v) }
     if let n = editor.canvas.selected, let v = linkGroup(n) { add(v) }
     let how = WordMenu(listing ? "List" : "Code", bold: true, help: "Show code or a list of values") { [weak self] in ["Code", "List"].enumerated().map { i, t in MenuEntry(t, checked: (i == 1) == self?.listing) { self?.listing = i == 1; self?.again() } } }

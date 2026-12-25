@@ -35,13 +35,14 @@ final class Comparison: NSObject {
     editor.leftSide.isHidden = true
     panel.name = url.deletingPathExtension().lastPathComponent; panel.path = url.path
     panel.close = { [weak self] in self?.close() }; panel.look = { [weak self] in self?.look(old: $0) }; panel.act = { [weak self] in self?.go($0) }
+    panel.detail.again = { [weak self] in self?.editor.handover.retell(); self?.tell() }
     over.name = panel.name; was = c.onOverlay; c.onOverlay = { [weak self] in self?.was(); self?.follow() }; root.layoutSubtreeIfNeeded()
   }
   func close() {
     guard Comparison.current === self else { return }; Comparison.current = nil; next()
     editor.canvas.onOverlay = was; over.finish(); panel.removeFromSuperview(); editor.leftSide.isHidden = false; was()     // rulers and grids come back
     if editor.window.firstResponder === editor.window { editor.window.makeFirstResponder(editor.canvas) }
-    let o = other; other = nil; versions = nil; list = []; o?.stop()
+    let o = other; other = nil; versions = nil; list = []; o?.stop(); bench.stop()
     queue.async { withExtendedLifetime(o) {}; DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { malloc_zone_pressure_relief(nil, 0) } }
   }
   /// Something was edited, or another tab came up.
@@ -79,7 +80,7 @@ final class Comparison: NSObject {
   private func show(_ l: [Differing], _ v: Versions, _ done: Bool) {
     versions = v; list = l; ready = done; if times.count < 3 { note() }
     if let p = picked { picked = l.first { $0.new == p.new && $0.old == p.old } }
-    panel.show(l, v, picked: picked, done: done); marked = nil; follow()
+    panel.show(l, v, picked: picked, done: done); marked = nil; follow(); if done { tell() }
   }
 
   // MARK: On the canvas
@@ -133,9 +134,21 @@ final class Comparison: NSObject {
     if changed, let d = picked, d.kind == .changed, let f = versions?.frame(d, old: on), on ? d.oldPage == oldPage : d.page == editor.pageIndex { if !on { select(d.new) }; if !c.visiblePage.intersects(f.rect) { fit(f.rect, whole: d.screen < 0) } }
   }
 
+  // MARK: What differs
+  private let bench = Bench(); private var turned = 0
+  /// The values and the code of the picked layer in both versions, under the list. Each file is asked by itself, and away from the main thread.
+  private func tell() {
+    turned += 1; let mine = turned; guard let d = picked, let v = versions, let o = other else { panel.tells = false; return }
+    let g = engine, b = bench, l = Handover.language, u = Handover.unit(l), name = v.type(d) == "CANVAS" ? "Whole page" : v.title(d), type = v.type(d)
+    b.add { [weak self] in
+      guard !b.isBehind else { return }; let n = d.new >= 0 ? g.told(d.new) : nil, w = d.old >= 0 ? o.told(d.old) : nil
+      var s = PairDetail.Subject(name: name, type: type, kind: d.kind, inside: d.inside, values: SpecRow.pairs(w?.rows ?? [], n?.rows ?? []), old: w?.specs?.code(l, in: u), new: n?.specs?.code(l, in: u))
+      if n == nil, w == nil { s.note = "There are no values to show." } else if d.kind == .changed, s.values.isEmpty, s.old == s.new { s.note = "\(d.what.words). Its properties and code are the same."; s.old = nil; s.new = nil }
+      DispatchQueue.main.async { guard let self, self.turned == mine, Comparison.current === self else { return }; self.panel.detail.show(s); self.panel.tells = true } } }
+
   // MARK: Going to a difference
   func go(_ d: Differing) {
-    guard let v = versions else { return }; picked = d; panel.picked = d; let c = editor.canvas
+    guard let v = versions else { return }; picked = d; panel.picked = d; let c = editor.canvas; tell()
     guard d.page >= 0 || d.oldPage >= 0 else { over.picked = nil; return }     // a style or a variable: nothing on the canvas to show
     let old = d.kind == .removed || showsOld && d.kind == .changed
     let page = old ? editor.pages.items.indices.first { v.oldPage(for: $0) == d.oldPage } : d.page
@@ -196,6 +209,8 @@ final class ComparePanel: NSView {
   var picked: Differing? { didSet { box.list.needsDisplay = true } }
   let version = Segmented([.init("New", help: "The open design"), .init("Old", help: "The other version, in the same place")], index: 0, help: "Which version to see")
   let filter = Segmented([.init("All"), .init("Added"), .init("Changed"), .init("Removed")], index: 0, help: "What to list"), box = QuickScroll(), totals = label("", 12, UI.ink, .medium)
+  /// What differs in the picked layer, in the lower half.
+  let detail = PairDetail(); private let edge = NSView(); var tells = false { didSet { if tells != oldValue { detail.isHidden = !tells; edge.isHidden = !tells; needsLayout = true } } }
   private let title = label("Changes", 13, UI.ink, .semibold), since = label("", 11), note = label("", 11); private var shut: Button!
   private var all: [Differing] = [], versions: Versions?, lines: [Line] = [], done = false
   override var isFlipped: Bool { true }
@@ -203,6 +218,7 @@ final class ComparePanel: NSView {
     super.init(frame: .zero); fill(UI.panel); shut = Button("", icon: "xmark", .ghost, size: .compact, help: "Close the comparison") { [weak self] in self?.close() }
     note.maximumNumberOfLines = 0; note.lineBreakMode = .byWordWrapping; note.isHidden = true
     for v in [title, since, version, totals, note, filter, box, shut] as [NSView] { addSubview(v) }
+    for v in [detail, edge] { v.isHidden = true; addSubview(v) }; edge.fill(UI.line)
     version.pick = { [weak self] in self?.look($0 == 1) }; filter.pick = { [weak self] _ in self?.fill(); self?.box.top() }
     let l = box.list; l.name = "Changes"; l.rowHeight = 42; l.below = { _ in true }
     l.make = { [weak self] in self?.row($0) ?? QuickRow() }; l.help = { [weak self] in self?.help($0) }
@@ -218,7 +234,8 @@ final class ComparePanel: NSView {
     totals.frame = NSRect(x: 12, y: y, width: w, height: 16); y += 24
     if !note.isHidden { let h = ceil(note.sizeThatFits(NSSize(width: w, height: 200)).height); note.frame = NSRect(x: 12, y: y - 2, width: w, height: h); y += h + 8 }
     filter.frame = NSRect(x: 12, y: y, width: w, height: 28); y += 34
-    box.frame = NSRect(x: 0, y: y, width: bounds.width, height: max(0, bounds.height - y))
+    let low = tells ? ((bounds.height - y) * 0.55).rounded() : 0; box.frame = NSRect(x: 0, y: y, width: bounds.width, height: max(0, bounds.height - y - low))
+    edge.frame = NSRect(x: 0, y: bounds.height - low, width: bounds.width, height: 1); detail.frame = NSRect(x: 0, y: bounds.height - low + 1, width: bounds.width, height: max(low - 1, 0))
   }
   // Presses beside the controls do not reach what lies under the panel.
   override func mouseDown(with e: NSEvent) {}

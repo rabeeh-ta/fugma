@@ -175,6 +175,7 @@ extension Editor {
   /// Says what `v` opens beside the panel. Asked again each time the panel is made.
   /// Escape puts away the window that opened last before it lets go of what is selected.
   func closeFloat() -> Bool {
+    if let p = PairWindow.current { p.close(); return true }
     if let p = PaintWindow.current { (p.side ?? p).close(); return true }
     if let s = SideWindow.current { s.close(); return true }; if let p = Playground.current { p.close(); return true }; return false }
   func offer(_ a: Aside) { asides[a.key] = a; if wantsAside == a.key { wantsAside = nil; DispatchQueue.main.async { [weak self] in guard let self, let a = asides[a.key], a.from?.window != nil, SideWindow.current?.aside.key != a.key else { return }; SideWindow.open(a, self) } } }

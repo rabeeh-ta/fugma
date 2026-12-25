@@ -2,13 +2,14 @@ import AppKit
 import FigCodec
 
 /// One piece of work after another beside the main thread, with a stack that is deep enough for any design.
-private final class Bench {
+final class Bench {
   private let wait = NSCondition(); private var jobs: [() -> Void] = [], over = false
   init() { let t = Thread { [self] in while let f = next() { autoreleasepool { f() } } }; t.stackSize = 16 << 20; t.qualityOfService = .userInitiated; t.start() }
   private func next() -> (() -> Void)? { wait.lock(); defer { wait.unlock() }; while jobs.isEmpty, !over { wait.wait() }; return over ? nil : jobs.removeFirst() }
   func add(_ f: @escaping () -> Void) { wait.lock(); jobs.append(f); wait.signal(); wait.unlock() }
   /// Whether something newer waits.
   var isBehind: Bool { wait.lock(); defer { wait.unlock() }; return over || !jobs.isEmpty }
+  var isOver: Bool { wait.lock(); defer { wait.unlock() }; return over }
   func stop() { wait.lock(); over = true; jobs = []; wait.broadcast(); wait.unlock() }
 }
 
