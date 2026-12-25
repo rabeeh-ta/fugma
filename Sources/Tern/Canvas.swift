@@ -550,7 +550,8 @@ extension Canvas {
   final class Kept: @unchecked Sendable { let tiles: [Key: Any], origin: CGPoint, zoom: CGFloat, size: CGSize, scale: CGFloat, ground: CGColor, tile: CGFloat, wires: Wires
     init(_ t: [Key: Any], _ c: Canvas) { tiles = t; origin = c.origin; zoom = c.zoom; size = c.bounds.size; scale = c.density; ground = c.effectiveAppearance.resolve(Look.ground).cgColor; tile = c.tile; wires = c.wireLook }
     func picture() -> CGImage? {
-      guard let g = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+      let space = (tiles.values.contains { ($0 as? IOSurface).map(TileSurface.profile) == .p3 } ? ColorProfile.p3 : .srgb).space
+      guard let g = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
       g.setFillColor(ground); g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height)); g.scaleBy(x: scale, y: scale); g.interpolationQuality = .medium
       for (k, x) in tiles.sorted(by: { $0.key.level < $1.key.level }) {
         guard let im = (x as? IOSurface).flatMap(TileSurface.image) ?? (CFGetTypeID(x as CFTypeRef) == CGImage.typeID ? (x as! CGImage) : nil) else { continue }

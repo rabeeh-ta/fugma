@@ -17,12 +17,12 @@ final class Moving {
   private final class Part { let holder = CALayer(); var fill, edge, ink, old, new: CALayer?, gone = false }
   let layer = CALayer(), area: CGRect, pace: Pace, root: String; private(set) var ended = false
   private let clip = CALayer(); private var parts: [String: Part] = [:]; private let before: Moving?, ready: [ObjectIdentifier: AnyObject]
-  private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
-  private func color(_ c: [CGFloat]) -> CGColor { CGColor(colorSpace: Self.space, components: c)! }
+  private var space = ColorProfile.srgb.space
+  private func color(_ c: [CGFloat]) -> CGColor { CGColor(colorSpace: space, components: c)! }
 
   /// `before` is a movement that is cut short: parts start from where they are just now.
   init(_ m: Motion, _ p: Pace, ground: CGColor?, before b: Moving?) {
-    area = m.area; pace = p; root = m.pieces.first?.key ?? ""; before = b; ready = m.ready
+    space = m.profile.space; area = m.area; pace = p; root = m.pieces.first?.key ?? ""; before = b; ready = m.ready
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     clip.anchorPoint = .zero; clip.bounds = area; clip.position = area.origin; clip.masksToBounds = true; clip.backgroundColor = ground; layer.addSublayer(clip)
     if let g = m.ground { clip.addSublayer(image(g, area)) }
@@ -164,13 +164,13 @@ final class PlayMotion {
     engine.aside { [weak self, engine] in let q = Mover(engine.second, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: ahead ? most : max(most - Date().timeIntervalSince(start), 0.01)); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; let plain = q.turn(to: b.stage); var m: Motion?; engine.apart { m = Moving.ready(plain) }
       DispatchQueue.main.async { t.motion = m; t.waiting = false; self?.spent.append(Date().timeIntervalSince(start) * 1000); if m == nil { self?.skipped += 1 } } }
     return t }
-  func play(_ m: Motion, on s: Player.Screen, _ a: Link.Action) { let g = s.stage.page.ground; lay(m, Pace(a), s, ground: CGColor(srgbRed: g[0], green: g[1], blue: g[2], alpha: 1)) }
+  func play(_ m: Motion, on s: Player.Screen, _ a: Link.Action) { let g = s.stage.page.ground; lay(m, Pace(a), s, ground: NSColor(srgbRed: g[0], green: g[1], blue: g[2], alpha: 1).seen(in: m.profile).cgColor) }
 
   // MARK: Over the screen
   private var pendingOver: [ObjectIdentifier: () -> Void] = [:]
   private func parts(_ s: Player.Screen, _ o: Stage.Over, _ pic: (AnyObject, CGRect)) -> (veil: CALayer?, over: CALayer) {
     let l = CALayer(), at = o.node.p.transform ?? .identity; l.contents = pic.0; l.frame = pic.1.applying(at)
-    let v = o.veil.map { n in let q = CALayer(), f = n.p.fills?.first; q.frame = n.pageFrame; if let c = f?.color { q.backgroundColor = CGColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: f!.opacity) }; return q }; return (v, l) }
+    let v = o.veil.map { n in let q = CALayer(), f = n.p.fills?.first; q.frame = n.pageFrame; if let c = f?.color { q.backgroundColor = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: f!.opacity).seen(in: Desk.profile).cgColor }; return q }; return (v, l) }
   private func slide(_ m: Moving, _ l: CALayer, _ a: Link.Action, _ v: CGRect, out: Bool) {
     let end = String(a.move.split(separator: "_").last ?? ""), at = l.position; var far = at
     switch end { case "LEFT": far.x -= l.frame.maxX - v.minX; case "RIGHT": far.x += v.maxX - l.frame.minX; case "TOP": far.y -= l.frame.maxY - v.minY; case "BOTTOM": far.y += v.maxY - l.frame.minY; default: m.move(l, "opacity", out ? 1 : 0, out ? 0 : 1); return }

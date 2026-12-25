@@ -135,5 +135,5 @@ extension Scene {
 
 extension Painter {
   /// A whole picture as it looks in a design, with what is adjusted in it, to show it beside the drawing. It is read and unpacked here, so this is called beside the main thread.
-  public func picture(_ hash: String, adjust: [Float]?) -> CGImage? { decoded(ImageRequest(name: hash, side: 2048, adjust: adjust)) }
+  public func picture(_ hash: String, adjust: [Float]?) -> CGImage? { decoded(ImageRequest(name: hash, side: 2048, adjust: adjust, profile: profile)) }
 }

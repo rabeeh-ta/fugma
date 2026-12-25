@@ -34,6 +34,8 @@ public struct Motion {
   public let ground: CGImage?, front: CGImage?, area: CGRect
   /// The old look fades into the new one as a whole.
   public var dissolves = false
+  /// What its colors mean.
+  public var profile = ColorProfile.srgb
   /// What the screen can show at once instead of a picture. Made by whoever shows it.
   public var ready: [ObjectIdentifier: AnyObject] = [:]
   /// Every picture in it.
@@ -246,7 +248,7 @@ public final class Mover {
     // The parts are placed in the layer around them, which may itself be turned: then only the whole can fade.
     if abs(t.b) + abs(t.c) > 1e-4 || t.a < 0 || t.d < 0 { return nil }
     if t.tx != 0 || t.ty != 0 || t.a != 1 { let holder = Piece(name(b)); holder.kids = pieces; let z = up.p.size ?? .zero, s = Piece.Seat(middle: CGPoint(x: z.width / 2, y: z.height / 2).applying(t), size: z); holder.from = s; holder.to = s; pieces = [holder] }
-    return Motion(pieces: pieces, ground: ground, front: front, area: area, dissolves: !smart) }
+    return Motion(pieces: pieces, ground: ground, front: front, area: area, dissolves: !smart, profile: painter.scene.profile) }
   /// Layers of the screen that lie over `n` and reach into `area`.
   private func above(_ n: Node, _ area: CGRect) -> [Node] {
     var out: [Node] = [], k = n; while let up = k.parent { let l = up.stacked(up.children); if let i = l.firstIndex(where: { $0 === k }) { for c in l[(i + 1)...] where c.p.visible != false && c.extent.applying(c.toPage).intersects(area) { if tight(c, c.p, c.hasChildren ? c.children : [], false).applying(c.toPage).intersects(area) { out.append(c) } } }; k = up }; return out }
@@ -257,7 +259,7 @@ public final class Mover {
     let q = Piece("screen"), up = (a.p.transform ?? .identity).concatenating(o), down = b.p.transform ?? .identity
     q.from = seat(a.p); q.from!.middle.x += shift.x; q.from!.middle.y += shift.y; q.to = seat(b.p); q.clips = a.clips || b.clips; q.round = (radius(a.p), radius(b.p))
     if let c = plain(a.p), let d = plain(b.p) { q.face = .flat(clear(c, d), clear(d, c)) } else if let x = shot(a, old: true, alone: true, [up]), let y = shot(b, old: false, alone: true, [down]) { q.face = .fade(x.0, x.1, y.0, y.1, covers: solid(b.p), stretch: true) }
-    q.kids = match(b.stacked(shown(b.children, false)), shown(a.children, true), "screen", up, down, 1); return late ? nil : Motion(pieces: [q], ground: nil, front: nil, area: view) }
+    q.kids = match(b.stacked(shown(b.children, false)), shown(a.children, true), "screen", up, down, 1); return late ? nil : Motion(pieces: [q], ground: nil, front: nil, area: view, profile: painter.scene.profile) }
   /// A picture of some layers of the page, for screens that slide in over another.
   public func still(_ n: Node) -> (CGImage, CGRect)? { shot(n, old: false, [n.toPage]) }
 }
@@ -266,7 +268,7 @@ extension Painter {
   /// Draws layers on a transparent ground, in the coordinates of the layer around them, or of the page.
   func sketch(_ l: [Node], _ r: CGRect, scale: CGFloat, onPage: Bool = false, pause: (() -> Bool)? = nil, apart: ((() -> Void) -> Void)? = nil) -> CGImage? {
     let w = Int((r.width * scale).rounded()), h = Int((r.height * scale).rounded()); guard w > 0, h > 0, w * h < 40_000_000 else { return nil }
-    let outer = job; defer { job = outer }; var held = Decoded()
+    let outer = job; defer { job = outer }; var held = Decoded(); wear(scene.profile)
     while true {
       job = Job(held: held, hurry: true, pause: pause, root: l.first)
       guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }

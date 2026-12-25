@@ -39,6 +39,7 @@ enum Prefs {
   /// Dragging lands on whole points.
   static var whole: Bool { get { !Share.store.bool(forKey: "betweenPoints") } set { Share.store.set(!newValue, forKey: "betweenPoints") } }
   /// A mouse wheel zooms instead of moving the view.
+  static var profile: ColorProfile { get { Share.store.string(forKey: "colorProfile").flatMap(ColorProfile.init) ?? .srgb } set { Share.store.set(newValue.rawValue, forKey: "colorProfile"); ColorProfile.preferred = newValue } }
   static var wheelZooms: Bool { get { Share.store.bool(forKey: "wheelZooms") } set { Share.store.set(newValue, forKey: "wheelZooms") } }
   /// Dragging with the right button moves the view.
   static var rightPans: Bool { get { Share.store.bool(forKey: "rightPans") } set { Share.store.set(newValue, forKey: "rightPans") } }
@@ -171,7 +172,7 @@ extension Editor {
     return [flip("Snap to geometry", Prefs.snapsPoints) { Prefs.snapsPoints.toggle() }, flip("Snap to objects", Prefs.snapsLayers) { Prefs.snapsLayers.toggle() }, flip("Snap to pixel grid", Prefs.whole, "⇧⌘'") { [weak self] in self?.flipWhole() }, .separator,
       flip("Highlight layers on hover", Prefs.highlights) { [weak self] in Prefs.highlights.toggle(); self?.canvas.hover(nil) }, flip("Ctrl+click opens right click menus", Prefs.controlClicks) { Prefs.controlClicks.toggle() },
       flip("Use scroll wheel zoom", Prefs.wheelZooms) { Prefs.wheelZooms.toggle() }, flip("Right-click and drag to pan", Prefs.rightPans) { Prefs.rightPans.toggle() }, flip("Trackpad haptic feedback", Prefs.taps) { Prefs.taps.toggle() },
-      flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Keyboard layout…") { [weak self] in self?.browser.keysPanel("Layout") }, MenuEntry("Accessibility settings…") { [weak self] in self?.accessWindow() }, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
+      flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Keyboard layout…") { [weak self] in self?.browser.keysPanel("Layout") }, MenuEntry("Accessibility settings…") { [weak self] in self?.accessWindow() }, MenuEntry("Color profile…") { [weak self] in self?.profileSettings() }, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
   /// The small words over the fields and under the buttons at the left.
   @objc func flipLabels() { Prefs.labels.toggle(); showLabels() }
   func showLabels() { func go(_ v: NSView) { if let c = v as? Captioned { c.showWords() } else { (v as? Rail)?.needsLayout = true; (v as? RailItem)?.needsDisplay = true }; v.subviews.forEach(go) }; if let r = window.stage { go(r) } }

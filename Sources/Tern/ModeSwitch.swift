@@ -92,8 +92,8 @@ final class ModeBoard: NSObject {
     guard let e = editor.engine, let page else { return }; let nodes = busy && !partial ? nil : busy ? nil : nodes; work?.stop(); partial = nodes != nil; busy = true; if !editor.complete { again = true }
     let r = Relook(e, page, nodes: nodes, view: editor.canvas.visiblePage), t = asked, c = editor.canvas, ask = ask, all = nodes == nil; var was = seenIn(c); self.ask = nil; r.compares = ask != nil; work = r
     r.changed = { [weak self, weak r] l in guard let self else { return }; if c.page === page { c.invalidate(l) } else if Desk.sessions.allSatisfy({ $0.session.page !== page }) { r?.stop() } }
-    r.seen = { [weak self, weak r] in guard let self else { return }; self.times.seen = Date().timeIntervalSince(t) * 1000; if c.page === page { c.drawSelection(); was = self.retell(c, was, all: all); if let ask, let s = r?.sight, !s.unsure, s.changed == 0 || s.isFew { self.tell(ask, few: s.changed) } } }
-    r.done = { [weak self, weak r] in guard let self, let r, self.work === r else { return }; self.busy = false; self.work = nil; if c.page === page { was = self.retell(c, was, all: all) }; self.times = (self.times.seen, Date().timeIntervalSince(t) * 1000, r.longest, r.layers) }
+    r.seen = { [weak self, weak r] in guard let self else { return }; self.times.seen = Date().timeIntervalSince(t) * 1000; if c.page === page { self.editor.redrawIfNeeded(); c.drawSelection(); was = self.retell(c, was, all: all); if let ask, let s = r?.sight, !s.unsure, s.changed == 0 || s.isFew { self.tell(ask, few: s.changed) } } }
+    r.done = { [weak self, weak r] in guard let self, let r, self.work === r else { return }; self.busy = false; self.work = nil; self.editor.redrawIfNeeded(); if c.page === page { was = self.retell(c, was, all: all) }; self.times = (self.times.seen, Date().timeIntervalSince(t) * 1000, r.longest, r.layers) }
     r.start() }
   /// What the selected layers looked like, to fill the panel again only when that is another way now. Filling takes longer than asking.
   private func seenIn(_ c: Canvas) -> [Props] { c.selection.prefix(2000).map(\.p) }
@@ -103,6 +103,7 @@ final class ModeBoard: NSObject {
     let now = seenIn(c); if !same(was, now) { editor.fill(c.selected) } else if all { editor.helpers.colours.refresh() }; if all { PaintWindow.current?.picker.reread() }; return now }
   /// After any change, and after undo: only looks further when a mode or a variable is part of it.
   func followed(_ s: Step) {
+    editor.lookAtProfile(after: s)
     countSoon()
     guard let e = editor.engine, let page else { return }; if e.sync({ e.scene.modes.about(s) }) { list?.reload(); lookAgain(e) } else if s.wide { list?.reload() }; guard e.scene.modes.on || s.wide else { return }; asked = Date(); let r = e.sync { e.scene.modes.reach(s, on: page) }
     switch r { case .nothing: return; case .some(let l): refresh(l); case .all: refresh() }; update() }

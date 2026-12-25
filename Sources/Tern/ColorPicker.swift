@@ -11,7 +11,7 @@ enum Checker {
   }
   /// A small sample. A see-through colour is solid on the left and as it is on the right, so both can be told.
   static func split(_ c: NSColor, _ p: NSBezierPath, _ r: NSRect) {
-    draw(under: c, p, r); c.setFill(); p.fill(); guard c.alphaComponent < 0.999 else { return }
+    let c = c.seen; draw(under: c, p, r); c.setFill(); p.fill(); guard c.alphaComponent < 0.999 else { return }
     NSGraphicsContext.saveGraphicsState(); p.addClip(); c.withAlphaComponent(1).setFill(); NSRect(x: r.minX, y: r.minY, width: (r.width / 2).rounded(), height: r.height).fill(); NSGraphicsContext.restoreGraphicsState() }
 }
 
@@ -118,7 +118,7 @@ final class ColorPicker: NSView {
     case .hsl: add("H", 360, "Hue") { $0.h = $1 / 360 }
       add("S", 100, "Saturation") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: $1 / 100, l: q.2, a: $0.a) }; add("L", 100, "Lightness") { let q = $0.hsl; $0 = HSBA(h: q.0, sl: q.1, l: $1 / 100, a: $0.a) }
     case .hex, .css: let f = Field("", numeric: false, help: "Any code or name: 22AA66, rgb(), hsl(), oklch(), oklab(), color(display-p3 1 0 0) or tomato"); f.commit = { [weak self] t in guard let self else { return }
-      if let c = ColourCode.parse(t) { self.change { v in let a = v.a; v = HSBA(NSColor(c.rgb), keeping: v); v.a = self.usable ? c.alpha ?? a : 1 }; self.finish() } else { NSSound.beep() }; self.refresh() }; entries = [f] }
+      if let c = ColourCode.parse(t, in: Desk.profile) { self.change { v in let a = v.a; v = HSBA(NSColor(c.rgb), keeping: v); v.a = self.usable ? c.alpha ?? a : 1 }; self.finish() } else { NSSound.beep() }; self.refresh() }; entries = [f] }
     entries.forEach { $0.bare = true; row.addArrangedSubview($0) }; if let o = opacity { row.addArrangedSubview(o) }; row.fit(entries, opacity); refresh()
   }
   private func refresh() {
@@ -138,7 +138,7 @@ final class ColorPicker: NSView {
       Dropper.start(e) { [weak self] x in self?.window?.makeKey(); guard let self, let x else { return }; if x.way == .origin, let o = x.origin, take?(o) == true { return }
         change { v in let a = v.a; v = HSBA(x.color, keeping: v); v.a = a }; finish(); if x.way == .make { make?() } }; return }
     let p = Popup.current; p?.holding = true
-    NSColorSampler().show { [weak self] c in p?.holding = false; p?.makeKey(); guard let self, let c else { return }; self.change { v in let a = v.a; v = HSBA(c, keeping: v); v.a = a }; self.finish() } }
+    NSColorSampler().show { [weak self] c in p?.holding = false; p?.makeKey(); guard let self, let c else { return }; let q = c.numbers(in: Desk.profile) ?? c; self.change { v in let a = v.a; v = HSBA(q, keeping: v); v.a = a }; self.finish() } }
 }
 
 /// The code of a color and its opacity as one gray box with a gap between the parts.
@@ -173,7 +173,7 @@ class DragControl: Control {
     let r = NSRect(x: p.x - size / 2, y: p.y - size / 2, width: size, height: size), o = NSBezierPath(ovalIn: r)
     if focused, byKeys { let f = NSBezierPath(ovalIn: r.insetBy(dx: -2, dy: -2)); UI.accent.setFill(); f.fill() }
     NSGraphicsContext.saveGraphicsState(); let s = NSShadow(); s.shadowBlurRadius = 3; s.shadowOffset = NSSize(width: 0, height: -1); s.shadowColor = NSColor.black.withAlphaComponent(0.4); s.set(); NSColor.white.setFill(); o.fill(); NSGraphicsContext.restoreGraphicsState()
-    let i = NSBezierPath(ovalIn: r.insetBy(dx: pressed ? 3.5 : 4, dy: pressed ? 3.5 : 4)); Checker.draw(under: fill, i, r); fill.setFill(); i.fill(); NSColor.black.withAlphaComponent(0.14).setStroke(); i.lineWidth = 0.5; i.stroke()
+    let i = NSBezierPath(ovalIn: r.insetBy(dx: pressed ? 3.5 : 4, dy: pressed ? 3.5 : 4)); Checker.draw(under: fill, i, r); fill.seen.setFill(); i.fill(); NSColor.black.withAlphaComponent(0.14).setStroke(); i.lineWidth = 0.5; i.stroke()
   }
 }
 
@@ -197,7 +197,7 @@ final class ColorArea: DragControl {
     NSColor.black.withAlphaComponent(0.35).setStroke(); l.lineWidth = 3; l.stroke(); NSColor.white.setStroke(); l.lineWidth = 1.5; l.stroke() }
   override func draw(_ r: NSRect) {
     let p = NSBezierPath(roundedRect: bounds, xRadius: UI.radius, yRadius: UI.radius); NSGraphicsContext.saveGraphicsState(); p.addClip()
-    NSGradient(starting: .init(srgbRed: 1, green: 1, blue: 1, alpha: 1), ending: HSBA(h: hue, s: 1, b: 1).color)?.draw(in: bounds, angle: 0)
+    NSGradient(starting: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1).seen, ending: HSBA(h: hue, s: 1, b: 1).color.seen)?.draw(in: bounds, angle: 0)
     NSGradient(starting: UI.c(0, 0, 0, 0), ending: UI.c(0, 0, 0, 1))?.draw(in: bounds, angle: 90); limits(); NSGraphicsContext.restoreGraphicsState()
     let e = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius - 0.5, yRadius: UI.radius - 0.5); (hovering ? UI.lineHover : UI.popoverEdge).setStroke(); e.stroke()
     knob(at: NSPoint(x: min(max(point.s * bounds.width, 9), bounds.width - 9), y: min(max((1 - point.b) * bounds.height, 9), bounds.height - 9)), HSBA(h: hue, s: point.s, b: point.b).color, 16)
@@ -218,9 +218,9 @@ final class ColorSlider: DragControl {
   override func accessibilityPerformIncrement() -> Bool { nudge(0.01, 0); ended(); return true }
   override func accessibilityPerformDecrement() -> Bool { nudge(-0.01, 0); ended(); return true }
   override func draw(_ r: NSRect) {
-    let t = track, p = NSBezierPath(roundedRect: t, xRadius: 8, yRadius: 8), solid = base.withAlphaComponent(1)
+    let t = track, p = NSBezierPath(roundedRect: t, xRadius: 8, yRadius: 8), solid = base.withAlphaComponent(1).seen
     if kind == .opacity { Checker.draw(under: .clear, p, t) }
-    let g = kind == .hue ? NSGradient(colors: (0...6).map { HSBA(h: CGFloat($0) / 6, s: 1, b: 1).color }) : NSGradient(starting: solid.withAlphaComponent(0), ending: solid); g?.draw(in: p, angle: 0)
+    let g = kind == .hue ? NSGradient(colors: (0...6).map { HSBA(h: CGFloat($0) / 6, s: 1, b: 1).color.seen }) : NSGradient(starting: solid.withAlphaComponent(0), ending: solid); g?.draw(in: p, angle: 0)
     let e = NSBezierPath(roundedRect: t.insetBy(dx: 0.5, dy: 0.5), xRadius: 7.5, yRadius: 7.5); (hovering ? UI.lineHover : UI.popoverEdge).setStroke(); e.stroke()
     knob(at: NSPoint(x: 8 + value * (bounds.width - 16), y: bounds.midY), kind == .hue ? HSBA(h: value, s: 1, b: 1).color : base, 16)
   }

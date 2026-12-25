@@ -73,7 +73,7 @@ final class TextEditing: NSView, NSTextInputClient {
     let t = onView, z = sqrt(abs(t.a * t.d - t.b * t.c)); guard z > 0 else { return }
     c.saveGState(); defer { c.restoreGState() }; c.concatenate(t)
     if !over { c.setFillColor(Look.mark.withAlphaComponent(0.24).cgColor); if !selection.isEmpty { c.fill(layout.boxes(selection)) } }
-    layout.draw(c, model)
+    layout.draw(c, model, editor.profile)
     guard !over else { return }; if marked == nil { spelling?.draw(c, layout, z) }
     c.setStrokeColor(Look.mark.withAlphaComponent(0.7).cgColor); c.setLineWidth(1 / z); c.stroke(box)
     if let m = marked { c.setFillColor(Look.mark.cgColor); for b in layout.boxes(m) { c.fill(CGRect(x: b.minX, y: b.maxY - 1 / z, width: b.width, height: 1 / z)) } }

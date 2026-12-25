@@ -176,6 +176,7 @@ extension Editor {
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
     own("Enhanced contrast mode", "Preferences", "", "accessibility setting " + (Enhanced.on ? "on" : "off")) { Enhanced.choose(!Enhanced.on) }
     own("Adapt content for screen readers", "Preferences", "", "accessibility setting voiceover " + (ReaderContent.on ? "on" : "off")) { ReaderContent.on.toggle() }
+    for p in profileEntries() where p.enabled && !p.checked { own(p.title, "File", "", "color profile sRGB Display P3 assign convert", p.run) }
     for p in preferences() where p.usable && p.title != "Snap to pixel grid" { own(p.title, "Preferences", p.shortcut, "setting " + (p.checked ? "on" : "off"), p.run) }
     // Menus stay together, whoever adds to them.
     var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; for t in ["Agent Access", appName] { if let i = order.firstIndex(of: t) { order.append(order.remove(at: i)) } };     // About and Quit are not what people come for

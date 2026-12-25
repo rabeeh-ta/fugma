@@ -335,7 +335,8 @@ extension TextModel {
 }
 extension TextLayout {
   /// Draws the letters that show, in the layer's own coordinates with y down.
-  public func draw(_ c: CGContext, _ m: TextModel) {
+  public func draw(_ c: CGContext, _ m: TextModel, _ profile: ColorProfile = .srgb) {
+    func tint(_ q: [CGFloat]) -> CGColor { CGColor(colorSpace: profile.space, components: [q[0], q[1], q[2], q[3]])! }
     c.saveGState(); defer { c.restoreGState() }
     c.setShouldSmoothFonts(false); c.setShouldSubpixelPositionFonts(true); c.setShouldSubpixelQuantizeFonts(false); c.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
     var k = 0; let all = shown >= 0 ? marks.prefix(shown) : marks[...]
@@ -343,10 +344,10 @@ extension TextLayout {
       // Neighbours in the same font and style go in one call.
       let g = all[k]; var e = k, gs: [CGGlyph] = [], ps: [CGPoint] = []
       while e < all.count, all[e].style == g.style, all[e].shape?.font === g.shape?.font { if let s = all[e].shape { gs.append(s.glyph); ps.append(CGPoint(x: all[e].at.x, y: -all[e].at.y)) }; e += 1 }
-      let q = m.color(m.style(g.style)); c.setFillColor(CGColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: q[3]))
+      let q = m.color(m.style(g.style)); c.setFillColor(tint(q))
       if let f = g.shape?.font { CTFontDrawGlyphs(f, gs, ps, gs.count, c) }
       k = e
     }
-    for d in decorations { let s = m.style(d.style), q = s.decoration == 1 ? s.under.color ?? m.color(s) : m.color(s); c.setFillColor(CGColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: q[3])); if s.decoration == 1, s.under.kind > 0 { c.addPath(Underline.path(d.rects, s.under.kind)); c.fillPath() } else { c.fill(d.rects) } }
+    for d in decorations { let s = m.style(d.style), q = s.decoration == 1 ? s.under.color ?? m.color(s) : m.color(s); c.setFillColor(tint(q)); if s.decoration == 1, s.under.kind > 0 { c.addPath(Underline.path(d.rects, s.under.kind)); c.fillPath() } else { c.fill(d.rects) } }
   }
 }

@@ -11,15 +11,16 @@ public enum ColourCode {
   // MARK: Reading
 
   /// "#abc", "abcd", "22AA66", "22AA6680", "rgb(1 2 3 / 50%)", "hsla(210, 50%, 40%, .5)", "hsb(…)", "oklch(0.6 0.2 30)", "color(display-p3 1 0.2 0.1)", "tomato", each with " 50%" behind it if wanted.
-  public static func parse(_ text: String) -> Found? {
+  /// Codes and names are numbers of the design and stay what they are. A color that names its own space is told in the numbers of `p`.
+  public static func parse(_ text: String, in p: ColorProfile = .srgb) -> Found? {
     var s = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(); while s.hasSuffix(";") { s = s.dropLast().trimmingCharacters(in: .whitespaces) }
     guard !s.isEmpty, s.count < 160 else { return nil }
-    if let f = plain(s) { return f }
+    if let f = plain(s, p) { return f }
     // An opacity behind a code or a name.
-    guard s.hasSuffix("%"), let gap = s.lastIndex(where: { $0 == " " || $0 == "," }), let a = Double(s[s.index(after: gap)...].dropLast()), a.isFinite, let f = plain(s[..<gap].trimmingCharacters(in: CharacterSet(charactersIn: " ,"))), f.alpha == nil else { return nil }
+    guard s.hasSuffix("%"), let gap = s.lastIndex(where: { $0 == " " || $0 == "," }), let a = Double(s[s.index(after: gap)...].dropLast()), a.isFinite, let f = plain(s[..<gap].trimmingCharacters(in: CharacterSet(charactersIn: " ,")), p), f.alpha == nil else { return nil }
     return Found(rgb: f.rgb, alpha: held(a / 100)) }
-  private static func plain(_ s: String) -> Found? {
-    if let open = s.firstIndex(of: "(") { return s.hasSuffix(")") ? function(String(s[..<open]).trimmingCharacters(in: .whitespaces), s[s.index(after: open)...].dropLast()) : nil }
+  private static func plain(_ s: String, _ p: ColorProfile) -> Found? {
+    if let open = s.firstIndex(of: "(") { return s.hasSuffix(")") ? function(String(s[..<open]).trimmingCharacters(in: .whitespaces), s[s.index(after: open)...].dropLast(), p) : nil }
     if s == "transparent" { return Found(rgb: [0, 0, 0], alpha: 0) }
     if !s.hasPrefix("#"), let v = names[s] { return Found(rgb: bytes(v), alpha: nil) }
     return digits(s.hasPrefix("#") ? String(s.dropFirst()) : s) }
@@ -31,8 +32,8 @@ public enum ColourCode {
   static func angle(_ t: String) -> CGFloat? {
     var u = t, k = 360.0; for (end, whole) in [("deg", 360.0), ("grad", 400), ("rad", 2 * Double.pi), ("turn", 1), ("°", 360)] where t.hasSuffix(end) { u = String(t.dropLast(end.count)); k = whole; break }
     guard let v = Double(u), v.isFinite else { return nil }; let r = (v / k).truncatingRemainder(dividingBy: 1); return CGFloat(r < 0 ? r + 1 : r) }
-  private static func function(_ name: String, _ body: Substring) -> Found? {
-    if ["color", "oklab", "oklch"].contains(name) { return wide(name, body) }
+  private static func function(_ name: String, _ body: Substring, _ p: ColorProfile) -> Found? {
+    if ["color", "oklab", "oklch"].contains(name) { return wide(name, body, p) }
     let l = body.split { ", /\t".contains($0) }.map(String.init); guard l.count == 3 || l.count == 4 else { return nil }
     /// A share: "50%" or, for `whole`, a number out of it.
     func part(_ t: String, _ whole: Double) -> CGFloat? { let share = t.hasSuffix("%"); guard let v = Double(share ? String(t.dropLast()) : t), v.isFinite else { return nil }; return held(v / (share ? 100 : whole)) }

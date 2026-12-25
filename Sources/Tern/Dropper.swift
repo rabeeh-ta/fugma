@@ -79,7 +79,7 @@ final class Dropper: NSView {
   private func beyond() {
     guard !outside, isBeyond else { return }; outside = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in guard let self, Dropper.current === self else { return }; guard isBeyond else { outside = false; return }
       loupe.isHidden = true; if let w = watch { NSEvent.removeMonitor(w) }; watch = nil
-      NSColorSampler().show { [weak self] c in guard let self else { return }; stop(c?.usingColorSpace(.sRGB).map { Picked(color: $0, origin: nil, at: NSPoint(x: self.bounds.midX, y: self.bounds.midY)) }) } } }
+      NSColorSampler().show { [weak self] c in guard let self else { return }; stop(c?.numbers(in: self.editor.profile).map { Picked(color: $0, origin: nil, at: NSPoint(x: self.bounds.midX, y: self.bounds.midY)) }) } } }
   private var isBeyond: Bool { guard !Driver.hidden, NSApp.isActive, let w = window else { return false }; let p = NSEvent.mouseLocation; return !w.frame.contains(p) && !(w.childWindows ?? []).contains { $0.isVisible && $0.frame.contains(p) } }
 
   // MARK: Keys
@@ -115,12 +115,12 @@ final class Loupe: NSView {
   override func draw(_ r: NSRect) {
     guard let picked, dots.count == Self.across * Self.across else { return }; let o = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8); UI.popover.setFill(); o.fill(); UI.popoverEdge.setStroke(); o.stroke()
     let a = NSRect(x: ((bounds.width - Self.side) / 2).rounded(), y: 6, width: Self.side, height: Self.side); NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: a, xRadius: 5, yRadius: 5).addClip()
-    for (i, c) in dots.enumerated() { NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1).setFill(); NSRect(x: a.minX + CGFloat(i % Self.across) * Self.dot, y: a.minY + CGFloat(i / Self.across) * Self.dot, width: Self.dot, height: Self.dot).fill() }
+    for (i, c) in dots.enumerated() { NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1).seen.setFill(); NSRect(x: a.minX + CGFloat(i % Self.across) * Self.dot, y: a.minY + CGFloat(i / Self.across) * Self.dot, width: Self.dot, height: Self.dot).fill() }
     NSColor.gray.withAlphaComponent(0.18).setFill(); for i in 1..<Self.across { let k = CGFloat(i) * Self.dot; NSRect(x: a.minX + k, y: a.minY, width: 0.5, height: Self.side).fill(); NSRect(x: a.minX, y: a.minY + k, width: Self.side, height: 0.5).fill() }
     NSGraphicsContext.restoreGraphicsState(); let edge = NSBezierPath(roundedRect: a.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5); UI.popoverEdge.setStroke(); edge.stroke()
     // The dot that is taken stands out on every color.
     let m = NSRect(x: a.minX + CGFloat(Self.across / 2) * Self.dot, y: a.minY + CGFloat(Self.across / 2) * Self.dot, width: Self.dot, height: Self.dot); for (k, c) in [(CGFloat(-1.5), NSColor.black), (-0.5, .white)] { let p = NSBezierPath(rect: m.insetBy(dx: k, dy: k)); p.lineWidth = 1; c.setStroke(); p.stroke() }
-    let y = a.maxY + 4, s = NSBezierPath(roundedRect: NSRect(x: 12.5, y: y + 5.5, width: 13, height: 13), xRadius: 3, yRadius: 3); picked.color.setFill(); s.fill(); UI.popoverEdge.setStroke(); s.stroke(); write(words, UI.font(11, .medium), UI.ink, in: NSRect(x: 32, y: y, width: bounds.width - 40, height: 24))
+    let y = a.maxY + 4, s = NSBezierPath(roundedRect: NSRect(x: 12.5, y: y + 5.5, width: 13, height: 13), xRadius: 3, yRadius: 3); picked.color.seen.setFill(); s.fill(); UI.popoverEdge.setStroke(); s.stroke(); write(words, UI.font(11, .medium), UI.ink, in: NSRect(x: 32, y: y, width: bounds.width - 40, height: 24))
     if let name { Icons.image(picked.origin?.isStyle == true ? "circle.grid.2x2" : "hexagon", 11, UI.dim)?.paint(in: NSRect(x: 8, y: y + 22, width: 22, height: 20)); write(name, UI.font(11), UI.dim, in: NSRect(x: 32, y: y + 22, width: bounds.width - 40, height: 20)) } }
   private func write(_ t: String, _ f: NSFont, _ c: NSColor, in r: NSRect) { let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingMiddle; let s = NSAttributedString(string: t, attributes: [.font: f, .foregroundColor: c, .paragraphStyle: p]), h = s.size().height; s.draw(in: NSRect(x: r.minX, y: r.midY - h / 2, width: r.width, height: h)) }
   private func width(_ t: String, _ f: NSFont) -> CGFloat { (t as NSString).size(withAttributes: [.font: f]).width.rounded(.up) }

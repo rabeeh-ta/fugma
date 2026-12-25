@@ -381,6 +381,7 @@ public final class Scene {
   let centres = CentredLines(), letterLines = LetterLines()
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
+  var sheetAt: Int?, profileKnown: (edit: Data?, value: ColorProfile?)?
   /// A paint with a GIF was read. The player looks for them only then.
   public internal(set) var hasGifs = false
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]

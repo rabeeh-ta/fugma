@@ -6,7 +6,7 @@ extension Painter {
   /// Draws one layer by itself on a transparent background.
   public func picture(_ n: Node, scale: CGFloat) -> CGImage? {
     // The drawing thread may be paused in the middle of a tile, so its place is kept.
-    let outer = job; defer { job = outer }; var held = Decoded()
+    let outer = job; defer { job = outer }; var held = Decoded(); wear(scene.profile)
     while true {
       job = Job(held: held, hurry: true, root: n)
       let im = shot(n, scale); if job.missing.isEmpty { return im }

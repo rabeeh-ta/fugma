@@ -13,6 +13,10 @@ public struct ExportSpec: Equatable, Sendable {
   public var smooth: Bool? = true
   /// SVG only: every layer carries its name.
   public var ids = false
+  /// The profile of the file that is made. `print` stands in some files and can't be made here: those keep it, and get the one of the design.
+  public enum Profile: Equatable, Sendable { case design, srgb, p3, print }
+  public var profile = Profile.design
+  func profile(in d: ColorProfile) -> ColorProfile { switch profile { case .srgb: .srgb; case .p3: .p3; default: d } }
   public init(_ f: Format = .png, _ s: Size = .times(1), suffix: String = "") { format = f; size = s; self.suffix = suffix }
   /// SVG and PDF files always come in the size of the design.
   func scale(_ r: CGRect) -> CGFloat { if format.vector { return 1 }; switch size { case .times(let v): return v; case .width(let v): return v / max(r.width, 0.01); case .height(let v): return v / max(r.height, 0.01) } }
@@ -51,6 +55,7 @@ extension ExportSpec {
     var s = ExportSpec(f); s.suffix = d["suffix"] as? String ?? ""; s.alone = d["contentsOnly"] as? Bool ?? true; s.box = d["useAbsoluteBounds"] as? Bool ?? false
     func number(_ v: Any?) -> CGFloat? { (v as? NSNumber).map { CGFloat($0.doubleValue) } ?? (v as? CGFloat) }
     if let q = number(d["quality"]), q > 0, q <= 1 { s.quality = q }; s.smooth = d["useBicubicSampler"] as? Bool; s.ids = d["svgIDMode"] as? String == "ALWAYS"
+    s.profile = ["SRGB": .srgb, "DISPLAY_P3_V4": .p3, "CMYK": .print][d["colorProfile"] as? String ?? ""] ?? .design
     if let c = d["constraint"] as? [String: Any], let v = number(c["value"]), v > 0 { let t = c["type"] as? String ?? ""; s.size = t.hasSuffix("WIDTH") ? .width(v) : t.hasSuffix("HEIGHT") ? .height(v) : .times(v) }
     self = s
   }
@@ -94,6 +99,7 @@ extension Painter {
     if s.format == .jpg {   // there is nothing see-through in a JPG
       guard let c = CGContext(data: nil, width: im.width, height: im.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { throw ExportProblem(message: "There isn’t enough memory") }
       let r = CGRect(x: 0, y: 0, width: im.width, height: im.height); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(r); c.draw(im, in: r); if let j = c.makeImage() { im = j } }
+    im = turned(im, s.profile(in: profile))
     guard let d = Self.file(im, s.format == .jpg ? "public.jpeg" : "public.png", s.quality) else { throw ExportProblem(message: "It couldn’t be written") }
     return Exported(data: d, size: CGSize(width: im.width, height: im.height), pictures: [:], different: [:])
   }
@@ -101,7 +107,12 @@ extension Painter {
   public func preview(_ n: Node, _ s: ExportSpec, in most: CGSize, pause: (() -> Bool)? = nil) -> CGImage? {
     let r = covers(n, s); guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { return nil }; let k = min(most.width / r.width, most.height / r.height)
     bare = scene.hidesFill(n) ? n : nil; taking = s.smooth ?? true ? .smooth : .hard; defer { bare = nil; taking = nil }
-    let what = subject(n, s); if s.alone || s.format == .pdf, what.p.type != "CANVAS" { return sheet(what, what.parent?.toPage ?? .identity, r, k, pause) }; var top = n; while let u = top.parent { top = u }; return render(top, r, scale: k, pause: pause) }
+    let what = subject(n, s); if s.alone || s.format == .pdf, what.p.type != "CANVAS" { return sheet(what, what.parent?.toPage ?? .identity, r, k, pause).map { turned($0, s.profile(in: profile)) } }; var top = n; while let u = top.parent { top = u }; return render(top, r, scale: k, pause: pause).map { turned($0, s.profile(in: profile)) } }
+  /// The same picture in another profile.
+  func turned(_ im: CGImage, _ p: ColorProfile) -> CGImage { Self.turned(im, p) }
+  static func turned(_ im: CGImage, _ p: ColorProfile) -> CGImage {
+    guard im.colorSpace?.model == .rgb, ColorProfile.of(im.colorSpace) != p, let c = CGContext(data: nil, width: im.width, height: im.height, bitsPerComponent: 8, bytesPerRow: 0, space: p.space, bitmapInfo: im.bitmapInfo.rawValue) else { return im }
+    c.setBlendMode(.copy); c.interpolationQuality = .none; c.draw(im, in: CGRect(x: 0, y: 0, width: im.width, height: im.height)); return c.makeImage() ?? im }
   /// A layer as a picture, and the part of the page it covers.
   public func raster(_ n: Node, scale k: CGFloat, pause: (() -> Bool)? = nil) throws -> (photo: Photo, frame: CGRect) {
     let r = painted(n).applying(n.toPage).integral; guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { throw Refusal(message: "This layer has no size") }
@@ -113,7 +124,7 @@ extension Painter {
   }
   /// Draws until every image it needs has been read.
   func complete<T>(_ n: Node, _ pause: (() -> Bool)?, _ f: () -> T?) -> T? {
-    let outer = job; defer { job = outer }; var held = Decoded()
+    let outer = job; defer { job = outer }; var held = Decoded(); wear(scene.profile)
     while true {
       job = Job(held: held, pause: pause, root: n); let r = f(); if job.cancelled { return nil }; if job.missing.isEmpty { return r }
       held.merge(job.held) { $1 }; held.merge(decode(job.missing)) { $1 }
@@ -130,7 +141,7 @@ extension Painter {
     var top = n; while let u = top.parent { top = u }; let all = n.p.type == "CANVAS" || !s.alone && s.format == .svg && top.p.type == "CANVAS"
     let size = CGSize(width: r.width * k, height: r.height * k), at = (all ? .identity : up).concatenating(CGAffineTransform(translationX: -r.minX, y: -r.minY)).concatenating(CGAffineTransform(scaleX: k, y: k))
     let made: Exported? = complete(all ? top : n, pause) {
-      let svg = s.format == .svg ? SVGPen(size) : nil; svg?.ids = s.ids; guard let pen: Pen = svg ?? PDFPen(size) else { return nil }
+      let svg = s.format == .svg ? SVGPen(size) : nil; svg?.ids = s.ids; guard let pen: Pen = svg ?? PDFPen(size) else { return nil }; pen.profiles = (profile, s.profile(in: profile))
       let w = VectorWalk(self, pen, all ? top : n, k); pen.moved(at) { if all { w.page(top, r) } else { w.layer(n) } }
       if let q = pen as? PDFPen, q.faded > 0 { w.pictures["gradient fade"] = q.faded }; return Exported(data: pen.finish(), size: size, pictures: w.pictures, different: w.different) }
     guard let made else { throw ExportProblem(message: "It couldn’t be drawn") }; return made
@@ -148,6 +159,8 @@ protocol Pen: AnyObject {
   /// `t` turns gradient coordinates, 0 to 1, into those of the layer.
   func blend(_ p: CGPath, _ rule: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform)
   func picture(_ im: CGImage, _ r: CGRect, _ opacity: CGFloat)
+  /// What the numbers of the design mean, and what those in the file are to mean.
+  var profiles: (from: ColorProfile, to: ColorProfile) { get set }
   /// Blend modes the file format has no name for.
   var unknown: Set<Int> { get }
   func finish() -> Data
@@ -260,14 +273,14 @@ final class VectorWalk {
 
 final class PDFPen: Pen {
   func named(_ s: String, _ f: () -> Void) { f() }
-  private let data = NSMutableData(), c: CGContext, space = CGColorSpace(name: CGColorSpace.sRGB)!; let unknown: Set<Int> = [4, 8]
+  private let data = NSMutableData(), c: CGContext; private var space: CGColorSpace { profiles.to.space }; var profiles = (from: ColorProfile.srgb, to: ColorProfile.srgb); let unknown: Set<Int> = [4, 8]
   init?(_ s: CGSize) { var box = CGRect(origin: .zero, size: s); guard let d = CGDataConsumer(data: data), let c = CGContext(consumer: d, mediaBox: &box, nil) else { return nil }
     self.c = c; c.beginPDFPage(nil); c.translateBy(x: 0, y: s.height); c.scaleBy(x: 1, y: -1) }
   private func kept(_ f: () -> Void) { c.saveGState(); f(); c.restoreGState() }
   func moved(_ t: CGAffineTransform, _ f: () -> Void) { kept { c.concatenate(t); f() } }
   func together(_ o: CGFloat, _ b: Int, _ f: () -> Void) { kept { if let m = Painter.blends[b] { c.setBlendMode(m) }; c.setAlpha(o); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.normal); f(); c.endTransparencyLayer() } }
   func clipped(_ p: CGPath, _ r: CGPathFillRule, _ f: () -> Void) { kept { c.addPath(p); c.clip(using: r); f() } }
-  private func color(_ q: [CGFloat], _ o: CGFloat) -> CGColor { CGColor(colorSpace: space, components: [q[0], q[1], q[2], q[3] * o])! }
+  private func color(_ q: [CGFloat], _ o: CGFloat) -> CGColor { let q = profiles.from.turned(q, into: profiles.to); return CGColor(colorSpace: space, components: [q[0], q[1], q[2], q[3] * o])! }
   func fill(_ p: CGPath, _ r: CGPathFillRule, _ q: [CGFloat], _ o: CGFloat) { c.setFillColor(color(q, o)); c.addPath(p); c.fillPath(using: r) }
   func blend(_ p: CGPath, _ r: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform) {
     // Core Graphics leaves see-through colours out of gradients in a PDF, so the fade is laid over solid colours.
@@ -289,12 +302,12 @@ final class PDFPen: Pen {
       d[y * w + x] = UInt8((min(max(s, 0), 1) * 255).rounded()) } }
     return CGDataProvider(data: d as CFData).flatMap { CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
   }
-  func picture(_ im: CGImage, _ r: CGRect, _ o: CGFloat) { kept { c.setAlpha(o); c.translateBy(x: 0, y: r.minY + r.maxY); c.scaleBy(x: 1, y: -1); c.draw(im, in: r) } }
+  func picture(_ im: CGImage, _ r: CGRect, _ o: CGFloat) { kept { c.setAlpha(o); c.translateBy(x: 0, y: r.minY + r.maxY); c.scaleBy(x: 1, y: -1); c.draw(Painter.turned(im, profiles.to), in: r) } }
   func finish() -> Data { c.endPDFPage(); c.closePDF(); return data as Data }
 }
 
 final class SVGPen: Pen {
-  private var out: [String] = [], defs: [String] = [], clips: [String: String] = [:], images: [ObjectIdentifier: (String, CGImage)] = [:], count = 0; private let size: CGSize; let unknown: Set<Int> = [4]
+  private var out: [String] = [], defs: [String] = [], clips: [String: String] = [:], images: [ObjectIdentifier: (String, CGImage)] = [:], count = 0; private let size: CGSize; let unknown: Set<Int> = [4]; var profiles = (from: ColorProfile.srgb, to: ColorProfile.srgb)
   private static let names: [Int: String] = [2: "darken", 3: "multiply", 5: "color-burn", 6: "lighten", 7: "screen", 8: "plus-lighter", 9: "color-dodge", 10: "overlay", 11: "soft-light", 12: "hard-light", 13: "difference", 14: "exclusion", 15: "hue", 16: "saturation", 17: "color", 18: "luminosity"]
   init?(_ s: CGSize) { size = s }
   /// Layers carry their names, each only once.
@@ -330,18 +343,21 @@ final class SVGPen: Pen {
       switch e.pointee.type { case .moveToPoint: s += "M" + q(v[0]); case .addLineToPoint: s += "L" + q(v[0]); case .addQuadCurveToPoint: s += "Q" + q(v[0]) + " " + q(v[1])
       case .addCurveToPoint: s += "C" + q(v[0]) + " " + q(v[1]) + " " + q(v[2]); case .closeSubpath: s += "Z"; @unknown default: break } }
     return s }
-  private func hex(_ q: [CGFloat]) -> String { "#" + q.prefix(3).map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined() }
+  /// In Display P3 the exact color stands beside the nearest one that every program knows.
+  private func exact(_ word: String, _ q: [CGFloat]) -> String {
+    guard profiles.to == .p3 else { return "" }; let c = profiles.from.turned(q, into: .p3); return " style=\"\(word):\(hex(q));\(word):color(display-p3 \(c.prefix(3).map { String(format: "%.4f", min(max($0, 0), 1)) }.joined(separator: " ")))\"" }
+  private func hex(_ q: [CGFloat]) -> String { "#" + profiles.from.turned(q, into: .srgb).prefix(3).map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined() }
   private func shape(_ p: CGPath, _ r: CGPathFillRule, _ paint: String) { out.append("<path d=\"\(data(p))\"\(r == .evenOdd ? " fill-rule=\"evenodd\"" : "") \(paint)/>") }
-  func fill(_ p: CGPath, _ r: CGPathFillRule, _ q: [CGFloat], _ o: CGFloat) { let a = q[3] * o; shape(p, r, "fill=\"\(hex(q))\"" + (a < 0.9995 ? " fill-opacity=\"\(num(a))\"" : "")) }
+  func fill(_ p: CGPath, _ r: CGPathFillRule, _ q: [CGFloat], _ o: CGFloat) { let a = q[3] * o; shape(p, r, "fill=\"\(hex(q))\"" + exact("fill", q) + (a < 0.9995 ? " fill-opacity=\"\(num(a))\"" : "")) }
   func blend(_ p: CGPath, _ r: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform) {
     let i = id("paint"), kind = g.type == 1 ? "linearGradient" : "radialGradient", at = g.type == 1 ? "x1=\"0\" y1=\"0.5\" x2=\"1\" y2=\"0.5\"" : "cx=\"0.5\" cy=\"0.5\" r=\"0.5\""
-    let stops = g.stops.map { s in "<stop offset=\"\(num(s.1, 5))\" stop-color=\"\(hex(s.0))\"" + (s.0[3] * g.opacity < 0.9995 ? " stop-opacity=\"\(num(s.0[3] * g.opacity))\"" : "") + "/>" }.joined()
+    let stops = g.stops.map { s in "<stop offset=\"\(num(s.1, 5))\" stop-color=\"\(hex(s.0))\"" + exact("stop-color", s.0) + (s.0[3] * g.opacity < 0.9995 ? " stop-opacity=\"\(num(s.0[3] * g.opacity))\"" : "") + "/>" }.joined()
     defs.append("<\(kind) id=\"\(i)\" gradientUnits=\"userSpaceOnUse\" \(at) gradientTransform=\"\(matrix(t))\">\(stops)</\(kind)>"); shape(p, r, "fill=\"url(#\(i))\"")
   }
   func picture(_ im: CGImage, _ r: CGRect, _ o: CGFloat) {
     let k = ObjectIdentifier(im), i: String
     if let h = images[k] { i = h.0 } else {
-      let solid = [.none, .noneSkipFirst, .noneSkipLast].contains(im.alphaInfo); guard let d = Painter.file(im, solid ? "public.jpeg" : "public.png") else { return }
+      let solid = [.none, .noneSkipFirst, .noneSkipLast].contains(im.alphaInfo); guard let d = Painter.file(Painter.turned(im, profiles.to), solid ? "public.jpeg" : "public.png") else { return }
       i = id("image"); images[k] = (i, im); defs.append("<image id=\"\(i)\" width=\"\(im.width)\" height=\"\(im.height)\" preserveAspectRatio=\"none\" xlink:href=\"data:image/\(solid ? "jpeg" : "png");base64,\(d.base64EncodedString())\"/>") }
     out.append("<use xlink:href=\"#\(i)\" transform=\"\(matrix(CGAffineTransform(a: r.width / CGFloat(im.width), b: 0, c: 0, d: r.height / CGFloat(im.height), tx: r.minX, ty: r.minY)))\"" + (o < 1 ? " opacity=\"\(num(o))\"" : "") + "/>")
   }

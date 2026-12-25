@@ -15,7 +15,7 @@ public enum Blank {
   static let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAZAAAAEsCAAAAADI3LoeAAABrUlEQVR42u3RAQ0AAAzCMPx7xQM2/qSTsKY6VSwAIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACIiBABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRABASIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAiIgAARECACAkRAgAgIEAuACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAfnbAEk/Dy9zzF0OAAAAAElFTkSuQmCC")!
   static func made(_ a: Archive) -> Bool { a.entries["meta.json"] != nil && ((try? a.read("meta.json")).flatMap { $0 }).map { $0.count < 1 << 20 && $0.range(of: Data(mark.utf8)) != nil } == true }
 
-  static func canvas(page: String) throws -> Data {
+  static func canvas(page: String, _ profile: ColorProfile = .srgb) throws -> Data {
     let schema = try Schema(inflateRaw(BlankFormat.packed, most: 16 << 20))
     func id(_ def: String, _ f: String) throws -> Int { guard let i = schema.index[def], let k = schema.defs[i].fields.first(where: { $0.name == f }) else { throw FigError.badSchema(f) }; return k.id }
     func w(_ f: (inout Writer) -> Void) -> Data { var x = Writer(); f(&x); return x.d }
@@ -25,7 +25,8 @@ public enum Blank {
       let t = try id("NodeType", type)
       return try record("NodeChange", [("guid", w { $0.uint(0); $0.uint(local) }), ("phase", Data([0]))] + (at.map { a in [("parentIndex", w { $0.uint(0); $0.uint(0); $0.string(a) })] } ?? [])
         + [("type", w { $0.uint(t) }), ("name", w { $0.string(name) }), ("visible", Data([visible ? 1 : 0])), ("opacity", one), ("transform", still)] + more) }
-    let nodes = [try node(0, "DOCUMENT", "Document", nil),
+    guard let kinds = schema.index["DocumentColorProfile"], let named = schema.defs[kinds].id(profile.rawValue) else { throw FigError.badSchema("DocumentColorProfile") }
+    let nodes = [try node(0, "DOCUMENT", "Document", nil, [("documentColorProfile", w { $0.uint(named) })]),
                  try node(1, "CANVAS", page, "!", [("backgroundOpacity", one), ("backgroundColor", gray), ("backgroundEnabled", Data([1]))]),
                  // Every file made elsewhere has this hidden page for things the program keeps for itself.
                  try node(2, "CANVAS", "Internal Only Canvas", "~", visible: false, [("internalOnly", Data([1]))])]
@@ -35,8 +36,8 @@ public enum Blank {
     put(Int(BlankFormat.version)); put(BlankFormat.packed.count); out += BlankFormat.packed; let z = try zstd(body); put(z.count); out += z; return out
   }
   /// Writes a new design to disk.
-  public static func write(to url: URL, page: String = "Page 1") throws {
-    let files = [("canvas.fig", try canvas(page: page)), ("thumbnail.png", picture), ("meta.json", try note(url.deletingPathExtension().lastPathComponent))]
+  public static func write(to url: URL, page: String = "Page 1", profile: ColorProfile = .srgb) throws {
+    let files = [("canvas.fig", try canvas(page: page, profile)), ("thumbnail.png", picture), ("meta.json", try note(url.deletingPathExtension().lastPathComponent))]
     try Bundled.zip(files).write(to: url, options: .atomic)
   }
 }

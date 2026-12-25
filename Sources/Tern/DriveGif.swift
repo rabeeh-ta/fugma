@@ -14,6 +14,6 @@ extension Driver {
       CGImageDestinationFinalize(d); let l = editor.picked; editor.act { g in var s: Step!; for q in l { s = try g.scene.checkGif(q, .fills, 0, out as Data, g.archive) }; return (s, l) }; return 0.6
     case "gifsee": let s = editor.canvas.selected; say("fills \((s?.p.fills ?? []).map { $0.isGif ? "GIF" : "\($0.type)" }), badge \(editor.canvas.badgeText)")
     default:
-      guard let p = editor.browser.player else { say("not playing"); return 0.05 }; say("GIF layers \(p.gifs.count), pictures shown \(p.gifs.shown), longest \(String(format: "%.1f", p.gifs.slowest * 1000)) ms (waiting \(String(format: "%.1f", p.gifs.held * 1000)), over 16: \(p.gifs.long)), coverage \(p.now.canvas.coverage.any)") }
+      guard let p = editor.browser.player else { say("not playing"); return 0.05 }; say("GIF layers \(p.gifs.count), pictures shown \(p.gifs.shown), longest \(String(format: "%.1f", p.gifs.slowest * 1000)) ms (worked \(String(format: "%.1f", p.gifs.worked * 1000)), waiting \(String(format: "%.1f", p.gifs.held * 1000)), over 16: \(p.gifs.long)), coverage \(p.now.canvas.coverage.any)") }
     return 0.05 }
 }

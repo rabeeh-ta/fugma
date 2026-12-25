@@ -19,7 +19,7 @@ extension Scene {
     let limit = c.kind == .structure ? c.fields.reduce(into: Data()) { $0.append(parts[$1.name] ?? Data([0])) } : try rewrite(c.name, Data([0]), parts.mapValues { .some($0) })
     var ch: [String: Data?] = ["suffix": plain(e.suffix), "imageType": try choice(try type(def, "imageType").name, [e.format == .jpg ? "JPEG" : e.format.rawValue]), "constraint": limit]
     let was = try old.flatMap { try export($0, def) }; if was?.alone != e.alone { ch["contentsOnly"] = Data([e.alone ? 1 : 0]) }; if was?.box != e.box { ch["useAbsoluteBounds"] = Data([e.box ? 1 : 0]) }
-    if was == nil { ch["colorProfile"] = try? choice(try type(def, "colorProfile").name, ["DOCUMENT"]) }
+    if was == nil || was?.profile != e.profile { let w = switch e.profile { case .design: "DOCUMENT"; case .srgb: "SRGB"; case .p3: "DISPLAY_P3_V4"; case .print: "CMYK" }, v = try? choice(try type(def, "colorProfile").name, [w]); if v == nil, e.profile != .design { throw Refusal(message: "This file can't keep that export setting") }; ch["colorProfile"] = v }
     if e.format == .svg, was?.format != .svg { ch["svgOutlineText"] = Data([1]); ch["svgForceStrokeMasks"] = Data([0]); ch["svgIDMode"] = try? choice(try type(def, "svgIDMode").name, [e.ids ? "ALWAYS" : "IF_NEEDED"]) }
     if was == nil || was?.smooth != e.smooth { ch["useBicubicSampler"] = e.smooth.map { Data([$0 ? 1 : 0]) } }
     if was?.ids ?? false != e.ids { ch["svgIDMode"] = try choice(try type(def, "svgIDMode").name, [e.ids ? "ALWAYS" : "IF_NEEDED"]) }

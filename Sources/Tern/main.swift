@@ -95,7 +95,7 @@ final class ValueRow: Control {
     if hovering { UI.field.setFill(); NSBezierPath(roundedRect: bounds.insetBy(dx: -4, dy: 0), xRadius: UI.radius, yRadius: UI.radius).fill() }
     if focused { UI.accent.setStroke(); let l = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 5, yRadius: 5); l.lineWidth = 1.5; l.stroke() }
     var x: CGFloat = 0
-    if let t = tint { let p = NSBezierPath(roundedRect: NSRect(x: 0.5, y: bounds.midY - 8, width: 16, height: 16), xRadius: 4, yRadius: 4); t.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke(); x = 24 }
+    if let t = tint { let p = NSBezierPath(roundedRect: NSRect(x: 0.5, y: bounds.midY - 8, width: 16, height: 16), xRadius: 4, yRadius: 4); t.seen.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke(); x = 24 }
     let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
     let right = NSMutableParagraphStyle(); right.lineBreakMode = .byTruncatingTail; right.alignment = .right
     NSAttributedString(string: name, attributes: [.font: UI.font(), .foregroundColor: tint == nil ? UI.dim : UI.ink, .paragraphStyle: st]).draw(in: NSRect(x: x, y: bounds.midY - 7, width: 96, height: 15))
@@ -115,7 +115,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// Its own window, and the one it works in: as the second half of a split that is the window of its host.
   let frame: NSWindow; weak var host: Editor?; var window: NSWindow { host?.frame ?? frame }
   let canvas = Canvas(frame: .zero), layers = LayerList(), pages = PageList(), status = ZoomButton()
-  var url: URL?, engine: Engine?, pageIndex = 0, revision = 0, quiet = false, started = Date()
+  /// What the numbers of the open file mean. Painting asks this instead of the document.
+  var profile = ColorProfile.srgb, redraws = false
+  var engine: Engine? { didSet { guard engine !== oldValue else { return }; let p = engine.map { g in g.sync { g.scene.profile } } ?? .srgb; redraws = false; if p != profile { profile = p; repaintColors() } } }
+  var url: URL?, pageIndex = 0, revision = 0, quiet = false, started = Date()
   var undo = FileUndo() { didSet { undo.editor = self } }
   /// Where the keyboard goes back to after a field, while another window is used.
   weak var focusHome: NSView?; var seenLooks: [Bool]?
@@ -715,7 +718,7 @@ final class App: NSObject, NSApplicationDelegate {
   var editor: Editor! { Desk.front }
   var waiting: [URL] = [], driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
-    Theme.apply(); if Gallery.start() { return }
+    Theme.apply(); ColorProfile.preferred = Prefs.profile; if Gallery.start() { return }
     let last = Prefs.tabs, pins = Prefs.pins, groups = Prefs.groups, more = Prefs.windows, split = Prefs.split, first = Editor()
     KeyMap.start(); Desk.came(first); first.agents.start(); if !Driver.hidden { first.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     first.updates.start(); driver = Driver()

@@ -96,7 +96,7 @@ final class LibraryView: NSView {
     case .part(let c, let n, _): return QuickRow(title: n, detail: [c.variants > 0 ? "\(c.variants) variants" : c.place, count(c)].filter { !$0.isEmpty }.joined(separator: " · "), words: w, picture: thumbs?.picture(c.picture), card: true)
     case .value(let s, let name):
       var q = QuickRow(title: name, detail: words(s.value), words: w)
-      switch s.value { case .color(let c, let a): q.swatch = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a); case .gradient(let g): q.swatch = g.first.map { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1) }
+      switch s.value { case .color(let c, let a): q.swatch = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a).seen(in: Desk.profile); case .gradient(let g): q.swatch = g.first.map { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1).seen(in: Desk.profile) }
         case .text: q.icon = "character"; case .effect: q.icon = "square.on.square"; case .number: q.icon = "number"; case .string: q.icon = "text.quote"; case .bool: q.icon = "switch.2"; case .image: q.icon = "photo" }
       return q }
   }

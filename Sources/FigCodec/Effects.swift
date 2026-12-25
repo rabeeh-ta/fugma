@@ -47,7 +47,7 @@ extension Painter {
   func level(_ sigma: CGFloat) -> CGFloat { pow(2, floor(log2(Self.sharpest / sigma))) }
   /// The picture of an area at this level can be kept, so it is worth making even when the screen shows it smaller.
   func small(_ r: CGRect, _ l: CGFloat) -> Bool { (r.width * l + 8) * (r.height * l + 8) <= Self.largest }
-  private func name(_ n: Node, _ kind: String, _ level: CGFloat) -> NSString { "\(n.serial)\(kind)\(level)" as NSString }
+  private func name(_ n: Node, _ kind: String, _ level: CGFloat) -> NSString { "\(n.serial)\(kind)\(level)\(profile == .p3 ? "p3" : "")" as NSString }
   /// The kept picture, or the one `make` makes, which is then kept. When several threads want the same one, one of them makes it.
   func shared(_ n: Node, _ kind: String, _ level: CGFloat, _ stamp: Int, _ r: CGRect, _ make: () -> CGImage?) -> (image: CGImage, area: CGRect)? {
     let k = name(n, kind, level); func have() -> Soft? { stores.softs.object(forKey: k).flatMap { $0.stamp == stamp ? $0 : nil } }

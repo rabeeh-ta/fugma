@@ -53,6 +53,8 @@ final class ShareOut: NSObject {
         let tail = Field("", numeric: false, help: "Added to the file name"); tail.placeholder = "None"; tail.value = s.suffix; tail.commit = { t in if t != s.suffix { now { $0.suffix = t } } }; var l: [NSView] = [Setting("Suffix", tail, wide: 128)]
         func tick(_ t: String, _ on: Bool, _ help: String, _ f: @escaping (inout ExportSpec, Bool) -> Void) { let b = Toggle(t, isOn: on, help: help); b.changed = { v in now { f(&$0, v) } }; l.append(b) }
         if s.format != .svg { let how = Dropdown(help: "How pictures are made larger or smaller"); how.items = ["Detailed", "Basic"]; how.index = s.smooth ?? true ? 0 : 1; how.pick = { k in now { $0.smooth = k == 0 } }; l.append(Setting("Image resampling", how, wide: 96)) }
+        let color = Dropdown(help: "What the colors in the file are made for"), kinds: [ExportSpec.Profile] = [.design, .srgb, .p3] + (s.profile == .print ? [.print] : []); color.items = ["Same as file (\(self?.editor.profile.title ?? "sRGB"))", "sRGB", "Display P3"] + (s.profile == .print ? ["CMYK"] : []); color.index = kinds.firstIndex(of: s.profile) ?? 0
+        color.pick = { k in now { $0.profile = kinds[k] } }; l.append(Setting("Color profile", color, wide: 128))
         if s.format != .pdf, !page { tick("Ignore overlapping layers", s.alone, "Leaves out other layers that overlap this one") { $0.alone = $1 } }
         if s.format != .pdf, words { tick("Include bounding box", s.box, "As large as the box of the text, not only its letters") { $0.box = $1 } }
         if s.format == .svg { tick("Include “id” attribute", s.ids, "Every part carries the name of its layer") { $0.ids = $1 } }

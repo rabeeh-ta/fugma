@@ -102,9 +102,9 @@ final class ColorField: NSStackView {
   }
   static func hex(_ c: NSColor) -> String { let s = c.usingColorSpace(.sRGB) ?? c; return String(format: "%02X%02X%02X", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded())) }
   /// A colour that says how see-through it is: eight digits, rgba() and the like.
-  static func deep(_ s: String) -> NSColor? { ColourCode.parse(s).flatMap { f in f.alpha.map { NSColor(f.rgb + [$0]) } } }
+  static func deep(_ s: String) -> NSColor? { ColourCode.parse(s, in: Desk.profile).flatMap { f in f.alpha.map { NSColor(f.rgb + [$0]) } } }
   /// A colour that doesn't.
-  static func parse(_ s: String) -> NSColor? { ColourCode.parse(s).flatMap { $0.alpha == nil ? NSColor($0.rgb) : nil } }
+  static func parse(_ s: String) -> NSColor? { ColourCode.parse(s, in: Desk.profile).flatMap { $0.alpha == nil ? NSColor($0.rgb) : nil } }
 }
 
 /// What an open picker has to know about the place it changes, beyond a colour.

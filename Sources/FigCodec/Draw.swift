@@ -62,7 +62,7 @@ public final class Painter {
     if ok || old { stores.keep(out, blob) }; return out
   }
   /// An image to decode, at the nearest size that is sharp enough rather than full resolution.
-  public struct ImageRequest: Hashable, Sendable { let name: String, side: Int; var adjust: [Float]?; var key: NSString { "\(name)@\(side)\(adjust.map { "\($0)" } ?? "")" as NSString } }
+  public struct ImageRequest: Hashable, Sendable { let name: String, side: Int; var adjust: [Float]?, profile = ColorProfile.srgb; var key: NSString { "\(name)@\(side)\(adjust.map { "\($0)" } ?? "")\(profile == .p3 ? "p3" : "")" as NSString } }
   /// Results of decoding. nil means the image is absent or unreadable, so it is not asked for again.
   public typealias Decoded = [ImageRequest: CGImage?]
   /// State of one picture. The cache may drop images at any time, so a picture holds on to the ones it was given.
@@ -94,7 +94,7 @@ public final class Painter {
   func image(_ name: String, _ pixels: CGFloat, _ adjust: [Float]? = nil) -> CGImage? {
     var side = taking == .hard ? 16384 : taking != nil && pixels > 2048 ? pixels <= 4096 ? 4096 : pixels <= 8192 ? 8192 : 16384 : pixels <= 128 ? 128 : pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048
     if side > 128, let own = stores.side(name), own > 0, own < side { side = Self.sides.first { $0 >= own } ?? side }     // see `decoded`
-    let r = ImageRequest(name: name, side: side, adjust: adjust)
+    let r = ImageRequest(name: name, side: side, adjust: adjust, profile: profile)
     if let h = job.held[r] { if h == nil { skipped["missing image", default: 0] += 1 }; return h }
     if let i = images.object(forKey: r.key) { job.held[r] = i; return i }
     // Pictures of a GIF follow one another fast and are small, so they are read here instead of leaving a gap.
@@ -122,7 +122,7 @@ public final class Painter {
     if let i = images.object(forKey: r.key) { return i }
     // Asked for larger than it is, an image comes at its own size. So all sizes from there up are one and the same picture, which is decoded and held once.
     let own = side(of: r.name); guard own > 0, own < r.side, let least = Self.sides.first(where: { $0 >= own }), least < r.side else { return once(r) }
-    return once(ImageRequest(name: r.name, side: least, adjust: r.adjust))
+    return once(ImageRequest(name: r.name, side: least, adjust: r.adjust, profile: r.profile))
   }
   static let sides = [128, 256, 512, 1024, 2048]
   /// The name of one picture of a GIF, taken apart. nil for any other picture.
@@ -148,12 +148,14 @@ public final class Painter {
     else { guard let d = try? archive.picture("images/" + r.name), let s = CGImageSourceCreateWithData(d as CFData, nil),
       let k = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: r.side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }; i = k }
     if let v = r.adjust { i = adjusted(i, v) }
-    i = Backed.copy(i, space) ?? i
+    i = Backed.copy(i, r.profile.space) ?? i
     images.setObject(i, forKey: r.key, cost: i.bytesPerRow * i.height); return i
   }
   static let blends: [Int: CGBlendMode] = [2: .darken, 3: .multiply, 4: .plusDarker, 5: .colorBurn, 6: .lighten, 7: .screen, 8: .plusLighter, 9: .colorDodge, 10: .overlay,
     11: .softLight, 12: .hardLight, 13: .difference, 14: .exclusion, 15: .hue, 16: .saturation, 17: .color, 18: .luminosity]
-  let space = CGColorSpace(name: CGColorSpace.sRGB)!
+  /// What the numbers of the design mean. Taken over at the start of every picture, together with the layers.
+  private(set) var profile = ColorProfile.srgb, space = ColorProfile.srgb.space
+  func wear(_ p: ColorProfile) { guard p != profile else { return }; profile = p; space = p.space; desk.colors = [:]; desk.glaze = nil; dots = [:] }
   func color(_ c: [CGFloat], _ o: CGFloat = 1) -> CGColor {
     let k = SIMD4(Double(c[0]), Double(c[1]), Double(c[2]), Double(c[3] * o)); if let q = desk.colors[k] { return q }
     let q = CGColor(colorSpace: space, components: [c[0], c[1], c[2], c[3] * o])!; if desk.colors.count > 500 { desk.colors = [:] }; desk.colors[k] = q; return q
@@ -359,6 +361,7 @@ public final class Painter {
     pass(page, region, scale, Job(slices: fetch != nil, wires: wires, held: held, wanted: wanted, pause: pause, fetch: fetch, source: source))
   }
   func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    if j.fetch == nil { wear(scene.profile) }     // for copies the engine has done it
     let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up))
     // Squares for the screen come one after the other in one size. Anything else gets a canvas of its own.
     let slab = j.fetch != nil && !Self.exactPlains ? stores.slabs.get(w, h, space) : nil; var kept = false; defer { if let slab, !kept { stores.slabs.back(slab) } }

@@ -192,7 +192,7 @@ enum StyleLook {
   static func sample(_ t: SharedStyle, _ r: NSRect) {
     switch t.kind {
     case .fill: guard let p = t.paints.last(where: \.visible) ?? t.paints.last else { return }
-      if p.type == 0 { let o = NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)), c = NSColor(p.color).withAlphaComponent(p.opacity); Checker.draw(under: c, o, r); c.setFill(); o.fill(); UI.lineHover.setStroke(); o.stroke() }
+      if p.type == 0 { let o = NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5)), c = NSColor(p.color).withAlphaComponent(p.opacity).seen; Checker.draw(under: c, o, r); c.setFill(); o.fill(); UI.lineHover.setStroke(); o.stroke() }
       else if p.isGradient { Editor.paintSample(p, r, radius: r.width / 2) } else { UI.symbol("photo", 12, UI.dim)?.paint(in: r) }
     case .text: UI.symbol("textformat", 12, UI.dim)?.paint(in: r)
     case .grid: UI.symbol("grid", 12, UI.dim)?.paint(in: r)
@@ -205,16 +205,17 @@ enum StyleLook {
     case .grid: return t.grids.isEmpty ? "None" : t.grids.map { Extras.names[$0.shape.rawValue] + " " + Extras.words($0) }.joined(separator: ", ")
     case .effect: return t.effects.isEmpty ? "None" : t.effects.map { EffectChange.names[$0.type] ?? "Effect" }.joined(separator: ", ") } }
   /// Letters set in the style, or a card with the effect, for the list.
-  static func picture(_ t: SharedStyle) -> CGImage? {
-    let s = 76; guard let c = CGContext(data: nil, width: s, height: s, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+  static func picture(_ t: SharedStyle, _ p: ColorProfile = .srgb) -> CGImage? {
+    func tint(_ c: [CGFloat], _ a: CGFloat) -> CGColor { CGColor(colorSpace: p.space, components: [c[0], c[1], c[2], a])! }
+    let s = 76; guard let c = CGContext(data: nil, width: s, height: s, bitsPerComponent: 8, bytesPerRow: 0, space: p.space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
     c.scaleBy(x: 2, y: 2); let ink = CGColor(gray: 0.12, alpha: 1)
     switch t.kind {
     case .text: let f = Fonts.has(t.text.family, t.text.style) ? CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: t.text.family, kCTFontStyleNameAttribute: t.text.style] as CFDictionary), 18, nil) : CTFontCreateWithName("Helvetica Neue" as CFString, 18, nil)
       let l = CTLineCreateWithAttributedString(NSAttributedString(string: "Ag", attributes: [kCTFontAttributeName as NSAttributedString.Key: f, kCTForegroundColorAttributeName as NSAttributedString.Key: ink])), w = CTLineGetTypographicBounds(l, nil, nil, nil); c.textPosition = CGPoint(x: (38 - w) / 2, y: 13); CTLineDraw(l, c)
-    case .effect: if let e = t.effects.first(where: { $0.type == 1 && $0.visible }) { c.setShadow(offset: CGSize(width: min(max(e.offset.x, -6), 6) * 2, height: -min(max(e.offset.y, -6), 6) * 2), blur: min(e.radius, 16), color: CGColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: max(e.color[3], 0.15))) }
+    case .effect: if let e = t.effects.first(where: { $0.type == 1 && $0.visible }) { c.setShadow(offset: CGSize(width: min(max(e.offset.x, -6), 6) * 2, height: -min(max(e.offset.y, -6), 6) * 2), blur: min(e.radius, 16), color: tint(e.color, max(e.color[3], 0.15))) }
       c.setFillColor(CGColor(gray: 1, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: 8, y: 9, width: 22, height: 20), cornerWidth: 4, cornerHeight: 4, transform: nil)); c.fillPath()
     case .grid: let card = CGRect(x: 5, y: 5, width: 28, height: 28), edge = CGPath(roundedRect: card, cornerWidth: 4, cornerHeight: 4, transform: nil); c.addPath(edge); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fillPath(); c.saveGState(); c.addPath(edge); c.clip()
-      for g in t.grids where g.shown { let k = g.color; c.setFillColor(CGColor(srgbRed: k[0], green: k[1], blue: k[2], alpha: max(k[3], 0.4)))
+      for g in t.grids where g.shown { let k = g.color; c.setFillColor(tint(k, max(k[3], 0.4)))
         for i in 0..<4 { let at = CGFloat(i) * 7 + 2; switch g.shape { case .columns: c.fill(CGRect(x: card.minX + at, y: card.minY, width: 4, height: 28)); case .rows: c.fill(CGRect(x: card.minX, y: card.minY + at, width: 28, height: 4)); case .squares: c.fill(CGRect(x: card.minX + at + 1.5, y: card.minY, width: 0.5, height: 28)); c.fill(CGRect(x: card.minX, y: card.minY + at + 1.5, width: 28, height: 0.5)) } } }; c.restoreGState()
     case .fill: return nil }
     return c.makeImage() }
@@ -250,9 +251,9 @@ final class StylePicker: NSView, NSTextFieldDelegate {
   private func row(_ i: Int) -> QuickRow {
     guard lines.indices.contains(i) else { return QuickRow() }; guard let s = lines[i] else { return QuickRow(title: heads[i]?.0 ?? "", detail: heads[i]?.1 ?? "") }
     var q = QuickRow(title: s.title, detail: StyleLook.words(s), words: FileSearch.split(input.stringValue)); q.checked = s.id == now
-    if s.kind == .fill { if let p = s.paints.last(where: \.visible) ?? s.paints.last { if p.type == 0 { q.swatch = NSColor(p.color).withAlphaComponent(p.opacity) } else if p.isGradient, let c = p.stops.first { q.swatch = NSColor(c.0) } else { q.icon = "photo" } }; return q }
+    if s.kind == .fill { if let p = s.paints.last(where: \.visible) ?? s.paints.last { if p.type == 0 { q.swatch = NSColor(p.color).withAlphaComponent(p.opacity).seen(in: Desk.profile) } else if p.isGradient, let c = p.stops.first { q.swatch = NSColor(c.0).seen(in: Desk.profile) } else { q.icon = "photo" } }; return q }
     // Fonts take a moment the first time, so the samples are drawn beside.
-    if let im = pictures[s.node] { q.picture = im } else if asked.insert(s.node).inserted { DispatchQueue.global(qos: .userInitiated).async { let im = StyleLook.picture(s); DispatchQueue.main.async { [weak self] in self?.pictures[s.node] = im; self?.box.list.needsDisplay = true } } }
+    if let im = pictures[s.node] { q.picture = im } else if asked.insert(s.node).inserted { DispatchQueue.global(qos: .userInitiated).async { [p = Desk.profile] in let im = StyleLook.picture(s, p); DispatchQueue.main.async { [weak self] in self?.pictures[s.node] = im; self?.box.list.needsDisplay = true } } }
     q.card = true; return q }
   func controlTextDidChange(_ n: Notification) { fill() }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {

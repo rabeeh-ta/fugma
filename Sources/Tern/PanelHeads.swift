@@ -50,8 +50,9 @@ final class FileHead: NSView {
   func show(_ s: Session?) { name.name = s?.title ?? ""; editor.slimHead.name.name = name.name; folder.stringValue = s.map { $0.draft ? "Not saved yet" : $0.url.deletingLastPathComponent().lastPathComponent } ?? "" }
   func menu() -> [MenuEntry] {
     let e = editor, b = e.browser, s = b.session, here = s.map { !$0.draft && FileManager.default.fileExists(atPath: $0.url.path) } ?? false
+    var colors = MenuEntry("File color profile", icon: "circle.lefthalf.filled", enabled: e.engine != nil); colors.more = e.profileEntries()
     return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up") { e.export() }, MenuEntry("Export…") { e.helpers.exportPage() }, .separator,
-      MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet") { e.modes.variables() }, .separator,
+      MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet") { e.modes.variables() }, colors, .separator,
       MenuEntry("New design file", shortcut: "⌘N") { e.newDesign() }, MenuEntry("Open…", shortcut: "⌘O") { e.browse() }, MenuEntry("Close Tab", shortcut: "⌘W") { b.closeTab() }] }
 }
 

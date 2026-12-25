@@ -99,7 +99,7 @@ extension Editor {
   static let kinds = ["Solid", "Linear", "Radial", "Angular", "Diamond"]
   static func paintSample(_ p: Paint, _ r: NSRect, radius: CGFloat = 4) {
     let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius); Checker.draw(under: NSColor(white: 0, alpha: 0.5), o, r)
-    if let g = NSGradient(colors: p.stops.map { NSColor($0.0) }, atLocations: p.stops.map(\.1), colorSpace: .sRGB) { if p.type == 1 || p.type == 0 { g.draw(in: o, angle: 0) } else { g.draw(in: o, relativeCenterPosition: .zero) } }
+    if let g = NSGradient(colors: p.stops.map { NSColor($0.0).seen }, atLocations: p.stops.map(\.1), colorSpace: Desk.profile(of: NSView.focusView) == .p3 ? .displayP3 : .sRGB) { if p.type == 1 || p.type == 0 { g.draw(in: o, angle: 0) } else { g.draw(in: o, relativeCenterPosition: .zero) } }
     UI.lineHover.setStroke(); o.lineWidth = 1; o.stroke() }
   // MARK: Lines
 
@@ -133,7 +133,7 @@ final class StopBar: DragControl {
   override func draw(_ r: NSRect) {
     var p = Paint(); p.stops = stops.sorted { $0.1 < $1.1 }; Editor.paintSample(p, track, radius: UI.radius); if focused { let o = NSBezierPath(roundedRect: track.insetBy(dx: -1, dy: -1), xRadius: UI.radius + 1, yRadius: UI.radius + 1); UI.brand.setStroke(); o.lineWidth = 1.5; o.stroke() }
     for i in stops.indices.filter({ $0 != at }) + (stops.indices.contains(at) ? [at] : []) where !(off && i == at) {
-      let s = stops[i], c = NSRect(x: x(s.1) - 11, y: 1, width: 22, height: 22), o = NSBezierPath(roundedRect: c, xRadius: 5, yRadius: 5), k = NSColor(s.0), t = NSBezierPath(); t.move(to: NSPoint(x: c.midX - 6, y: c.maxY - 1)); t.line(to: NSPoint(x: c.midX, y: c.maxY + 5)); t.line(to: NSPoint(x: c.midX + 6, y: c.maxY - 1)); t.close()
+      let s = stops[i], c = NSRect(x: x(s.1) - 11, y: 1, width: 22, height: 22), o = NSBezierPath(roundedRect: c, xRadius: 5, yRadius: 5), k = NSColor(s.0).seen, t = NSBezierPath(); t.move(to: NSPoint(x: c.midX - 6, y: c.maxY - 1)); t.line(to: NSPoint(x: c.midX, y: c.maxY + 5)); t.line(to: NSPoint(x: c.midX + 6, y: c.maxY - 1)); t.close()
       NSGraphicsContext.saveGraphicsState(); let d = NSShadow(); d.shadowBlurRadius = 2; d.shadowOffset = NSSize(width: 0, height: -0.5); d.shadowColor = NSColor.black.withAlphaComponent(0.3); d.set(); (i == at ? UI.brand : UI.thumb).setFill(); let all = NSBezierPath(); all.append(o); all.append(t); all.windingRule = .nonZero; all.fill(); NSGraphicsContext.restoreGraphicsState()
       let w = c.insetBy(dx: 4, dy: 4), q = NSBezierPath(roundedRect: w, xRadius: 2, yRadius: 2); Checker.draw(under: k, q, w); k.setFill(); q.fill(); (i == at ? NSColor.white : UI.line).setStroke(); q.lineWidth = 1; q.stroke() }
   }

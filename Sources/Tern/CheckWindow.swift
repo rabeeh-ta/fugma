@@ -60,7 +60,7 @@ final class CheckList: NSView {
     let t = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c, .paragraphStyle: st]), h = ceil(t.size().height); t.draw(in: NSRect(x: r.minX, y: ((r.midY - h / 2) * 2).rounded() / 2, width: r.width, height: h)) }
   /// A tile of the color, or a sign for the kind of thing. The place where the words begin.
   private func mark(_ c: [CGFloat]?, _ t: DesignCheck.Tab, _ q: NSRect) -> CGFloat {
-    if let c, c.count >= 3 { let a = c.count > 3 ? c[3] : 1, p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); if a < 1 { UI.c(255, 255, 255).setFill(); p.fill() }; NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a).setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke() }
+    if let c, c.count >= 3 { let a = c.count > 3 ? c[3] : 1, p = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); if a < 1 { UI.c(255, 255, 255).setFill(); p.fill() }; NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a).seen.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke() }
     else { symbol(t == .typography ? "textformat" : t == .components ? "tern.layer.instance" : "number", 11, t == .components ? UI.part : UI.dim)?.paint(in: q) }
     return q.maxX + 8 }
 
@@ -213,7 +213,7 @@ final class CheckWindow: NSView {
     guard let r = list.row(i), !r.ideas.isEmpty else { return }; let now = idea(r)?.key
     let l = r.ideas.map { d -> MenuEntry in
       var m = MenuEntry(d.name, shortcut: "", checked: d.key == now) { [weak self] in guard let self else { return }; self.settle(); self.picks[r.key] = d.key; self.list.needsDisplay = true; self.tell() }
-      if let c = d.color, c.count >= 3 { m.swatch = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: c.count > 3 ? c[3] : 1) }; m.help = "\(d.name)\n\(d.text)"; m.tries = { [weak self] in self?.attempt(r, d) }; return m }
+      if let c = d.color, c.count >= 3 { m.swatch = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: c.count > 3 ? c[3] : 1).seen(in: editor.profile) }; m.help = "\(d.name)\n\(d.text)"; m.tries = { [weak self] in self?.attempt(r, d) }; return m }
     let m = MenuList.show(l, from: list.value(i), in: list, search: l.count > 12) { [weak self] in self?.settle() }; m?.rows.untry = { [weak self] in self?.settle() } }
   /// Puts in what is suggested for the chosen rows, or for all of this tab. One step to undo.
   func apply() {

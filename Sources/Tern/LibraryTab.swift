@@ -67,7 +67,7 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
     else { list.list.empty = none; list.list.set(lines.map { $0 == nil ? .header : .item }); if let i = lines.firstIndex(where: { $0 != nil && (w.isEmpty ? $0!.id == now : true) }) { list.list.hot = i; list.list.show(i) } } }
   private func row(_ i: Int) -> QuickRow {
     guard lines.indices.contains(i) else { return QuickRow() }; guard let x = lines[i] else { return QuickRow(title: heads[i] ?? "") }
-    var q = QuickRow(title: x.title, detail: x.words, words: FileSearch.split(input.stringValue)); q.checked = x.id == now; if let c = x.color ?? x.paint?.stops.first.map({ NSColor($0.0) }) { q.swatch = c } else { q.icon = x.isStyle ? "photo" : "function" }; return q }
+    var q = QuickRow(title: x.title, detail: x.words, words: FileSearch.split(input.stringValue)); q.checked = x.id == now; if let c = x.color ?? x.paint?.stops.first.map({ NSColor($0.0) }) { q.swatch = c.seen(in: Desk.profile) } else { q.icon = x.isStyle ? "photo" : "function" }; return q }
   func controlTextDidChange(_ n: Notification) { fill() }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
     switch s { case #selector(moveUp(_:)): list.list.step(-1); case #selector(moveDown(_:)): list.list.step(1); case #selector(insertNewline(_:)): if Self.tiles { if let x = grid.parts.first?.1.first, !input.stringValue.isEmpty { use(x) } } else { list.list.choose() }; case #selector(cancelOperation(_:)): window?.close(); default: return false }; return true }

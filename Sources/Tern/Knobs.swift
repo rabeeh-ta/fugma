@@ -48,7 +48,7 @@ final class Knobs: NSView {
       case .side: ring(NSBezierPath(ovalIn: NSRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), .white, UI.accent, 1.5)
       case .start: ring(NSBezierPath(ovalIn: NSRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), .white, UI.accent, 1.5); UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: c.x - 1.5, y: c.y - 1.5, width: 3, height: 3)).fill()
       case .colour(let col, let on): let q = NSRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16), o = NSBezierPath(roundedRect: q, xRadius: 5, yRadius: 5)
-        ring(o, .white, on ? UI.accent : NSColor.black.withAlphaComponent(0.35), on ? 2 : 1); let i = NSBezierPath(roundedRect: q.insetBy(dx: 3, dy: 3), xRadius: 3, yRadius: 3); Checker.draw(under: col, i, q); col.setFill(); i.fill() } }
+        ring(o, .white, on ? UI.accent : NSColor.black.withAlphaComponent(0.35), on ? 2 : 1); let i = NSBezierPath(roundedRect: q.insetBy(dx: 3, dy: 3), xRadius: 3, yRadius: 3); Checker.draw(under: col, i, q); col.seen.setFill(); i.fill() } }
     if inside != nil, let i = held ?? near, l.indices.contains(i) { say(l[i].help, beside: spot(l[i].at)) }
   }
   /// What the point under the pointer stands for, and its value.

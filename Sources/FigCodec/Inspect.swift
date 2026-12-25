@@ -120,7 +120,7 @@ public final class StripPicture {
   public let width: Int, height: Int
   /// `up` places the layer's parent, so a turned parent turns the picture as it does on the page.
   public init?(_ p: Painter, _ f: Scene.Found, scale s: CGFloat) {
-    let isPage = f.node.p.type == "CANVAS", b = isPage ? Painter.bounds(f.node) : f.node.pageFrame
+    p.wear(p.scene.profile); let isPage = f.node.p.type == "CANVAS", b = isPage ? Painter.bounds(f.node) : f.node.pageFrame
     let w = Int((b.width * s).rounded(.up)), h = Int((b.height * s).rounded(.up))
     guard !b.isNull, w > 0, h > 0, w <= 4100, h <= 4100, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: p.space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
     painter = p; node = f.node; box = b; scale = s; width = w; height = h; self.c = c

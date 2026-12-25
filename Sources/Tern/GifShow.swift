@@ -6,8 +6,8 @@ import FigCodec
 final class GifShow {
   private final class Turning { weak var node: Node?; let gifs: [(gif: Gif, time: GifTime)]; init(_ n: Node, _ l: [(Gif, GifTime)]) { node = n; gifs = l } }
   private unowned let player: Player; private weak var on: Player.Screen?; private var list: [Turning] = [], began = Date(), timer: Timer?, read = false, turn = 0
-  /// For tests: how often another picture came, and the longest that took on the main thread.
-  private(set) var shown = 0, slowest = 0.0, held = 0.0, long = 0; var count: Int { list.count }
+  /// For tests: how often another picture came, and the longest that took on the main thread, by the clock and by what the thread itself worked. On a busy Mac the first can be much longer.
+  private(set) var shown = 0, slowest = 0.0, worked = 0.0, held = 0.0, long = 0; var count: Int { list.count }
   init(_ p: Player) { player = p }
   /// The Mac's own switch for moving pictures.
   static var allowed: Bool { if #available(macOS 15, *) { AccessibilitySettings.animatedImagesEnabled } else { true } }
@@ -33,8 +33,8 @@ final class GifShow {
     guard let s = on, player.now === s, player.window != nil, !list.isEmpty else { return }
     // Hidden, or still drawing the picture before: later.
     guard !s.canvas.isHidden, s.canvas.idle, Driver.hidden || player.window?.occlusionState.contains(.visible) == true else { again(s.canvas.isHidden ? 0.1 : 0.01); return }
-    let t0 = CACurrentMediaTime(), t = Date().timeIntervalSince(began), view = s.canvas.visiblePage, e = player.engine; var due = Double.infinity, areas: [CGRect] = [], any = false
+    let c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), t0 = CACurrentMediaTime(), t = Date().timeIntervalSince(began), view = s.canvas.visiblePage, e = player.engine; var due = Double.infinity, areas: [CGRect] = [], any = false
     e.sync { held = max(held, CACurrentMediaTime() - t0); for x in list { guard let n = x.node, s.stage.holds(n) else { continue }; let a = s.stage.area(n); guard a.intersects(view) else { due = min(due, t + 0.1); any = true; continue }
       if e.show(n, { g in x.gifs.first { $0.gif.hash == g.hash }?.time.at(t).frame }) { areas.append(a) }; for q in x.gifs { if let k = q.time.at(t).next { due = min(due, k); any = true } } } }
-    if !areas.isEmpty { s.canvas.invalidate(areas); shown += 1 }; let took = CACurrentMediaTime() - t0; slowest = max(slowest, took); if took > 0.016 { long += 1 }; if any, due.isFinite { again(due - Date().timeIntervalSince(began)) } }
+    if !areas.isEmpty { s.canvas.invalidate(areas); shown += 1 }; let took = CACurrentMediaTime() - t0; slowest = max(slowest, took); worked = max(worked, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - c0) / 1e9); if took > 0.016 { long += 1 }; if any, due.isFinite { again(due - Date().timeIntervalSince(began)) } }
 }

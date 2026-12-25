@@ -24,7 +24,7 @@ enum VariablePicker {
         guard !l.isEmpty || color != nil else { let place = Modes.places.first { $0.code == use }?.title ?? ""; e.say(Refusal(all.isEmpty ? (colors ? "This file has no color variables" : kinds != nil ? "This file has no string, number or boolean variables" : "This file has no number variables") : "No variable is offered for “\(place)”. A variable’s details say where it is")); return }
         var list: [MenuEntry] = color.map { c in [MenuEntry("Create variable", icon: "plus") { [weak e] in e?.makeVariable(nil, c, { _ in [] }, then: pick) }] + (l.isEmpty ? [] : [.separator]) } ?? [], home: GUID??
         for i in l { let a = i.about; if home != .some(a.set) { home = .some(a.set); list.append(.header(a.home)) }
-          var m = MenuEntry(a.name, shortcut: a.brief, checked: i.id == now) { pick(i.id) }; m.help = a.told; if case .color(let c)? = a.value { m.swatch = NSColor(c) }; list.append(m) }
+          var m = MenuEntry(a.name, shortcut: a.brief, checked: i.id == now) { pick(i.id) }; m.help = a.told; if case .color(let c)? = a.value { m.swatch = NSColor(c).seen(in: Desk.profile) }; list.append(m) }
         if all.count > l.count { list += [.separator, MenuEntry("\(all.count - l.count) more \(all.count - l.count == 1 ? "is" : "are") for other places", enabled: false)] }
         let open = MenuList.show(list, from: v.bounds, in: v, search: l.count > 8) { [weak v] in (v as? Control)?.openMenu = nil; v?.needsDisplay = true }; (v as? Control)?.openMenu = open; v.needsDisplay = true } }
     t.stackSize = 4 << 20; t.qualityOfService = .userInitiated; t.start() }

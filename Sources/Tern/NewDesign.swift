@@ -8,7 +8,7 @@ enum Drafts {
   static func make(_ name: String) throws -> URL {
     let dir = folder.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let u = dir.appendingPathComponent(name + ".fig"); try Blank.write(to: u); return u }
+    let u = dir.appendingPathComponent(name + ".fig"); try Blank.write(to: u, profile: .preferred); return u }
   /// Left behind with work in them, newest first.
   static var waiting: [URL] {
     let fm = FileManager.default, l = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }.filter { $0.pathExtension == "fig" }.map(\.standardizedFileURL)

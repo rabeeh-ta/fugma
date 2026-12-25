@@ -5,7 +5,7 @@ extension Painter {
   /// Some layers by themselves, as they look at the end of what lies around them, on a transparent ground. For layers that are dragged.
   /// `pause` is called between layers and lets others in; when it says false the picture is given up.
   public func sheet(_ l: [Node], _ region: CGRect, scale: CGFloat, pause: @escaping () -> Bool) -> CGImage? {
-    let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up)), outer = job; defer { job = outer }; var held = Decoded()
+    let w = Int((region.width * scale).rounded(.up)), h = Int((region.height * scale).rounded(.up)), outer = job; defer { job = outer }; var held = Decoded(); wear(scene.profile)
     guard w > 0, h > 0, w < 20000, h < 20000, w * h < 60_000_000 else { return nil }
     while true {
       job = Job(held: held, hurry: true, pause: pause, root: l.first)
