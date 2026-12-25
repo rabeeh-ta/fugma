@@ -31,7 +31,7 @@ extension PointEditor {
   func boxCursor() {
     guard grab == nil else { return }; var k = 0
     if let v = spotted, !canvas.hand, !canvas.space, let b = boxSpot(at: onPage(v)) { switch b { case .size(let g): k = 1 + Int(g.x * 2) + Int(g.y * 2) * 3; case .turn: k = 20 } }
-    guard k != over else { return }; over = k; if k > 0 { Arranger.cursor(k).set() } else { (bends ? Self.bending : tool == .lasso ? NSCursor.crosshair : .arrow).set() } }
+    guard k != over else { return }; over = k; if k > 0 { Arranger.cursor(k).set() } else { (bends ? Self.bending : tool == .cut ? Self.scissors : tool == .lasso ? NSCursor.crosshair : .arrow).set() } }
 
   func showBox() {
     let l = CGMutablePath(), k = CGMutablePath(); defer { boxLine.path = l; squares.path = k }; let b: CGRect; var a: CGFloat = 0

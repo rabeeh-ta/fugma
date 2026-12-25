@@ -104,7 +104,7 @@ final class Browser: NSObject {
   }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
-    player?.close(); guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.endTrial(); remember()
+    player?.close(); guard let s = session else { return }; Later.now("list"); Later.now("reopen"); Later.cancel("jump"); Later.cancel("reveal"); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); editor.tuning?.close(); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.frameSize = c.frameSize; s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf

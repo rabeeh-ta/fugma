@@ -138,6 +138,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// The outline on the canvas shows a size that is still being dragged in the panel.
   let work = Paintwork()
   var points: PointEditor? { didSet { vectorBar.follow(points) } }
+  /// The bar for making an outline simpler or moving it, while it is open.
+  var tuning: TuneBar?
   var linkShown: Canvas.Linked?, texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
   /// What the buttons in the panel open beside it, by the place it belongs to, and the one to open as soon as the panel has it.
   var asides: [String: Aside] = [:], wantsAside: String?
@@ -263,6 +265,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func key(_ e: NSEvent) -> Bool {
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
     if points == nil, canvas.byKey.key(e) { return true }
+    if tuning?.key(e) == true { return true }
     if points?.key(e) == true || browser.key(e) || extras.key(e) || helpers.key(e) || hands.key(e) || menuKey(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
     if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "d" || c == "e" { if c == "d" { handover.toggle() } else { handover.choose(handover.linking ? 0 : 2) }; return true }
@@ -459,7 +462,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     act(on: [n]) { g in (try g.scene.change((all ? picked : [n]).map { ($0, [e]) }), nil) }
   }
   func fill(_ n: Node?) {
-    endTrial(); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }
+    endTrial(); tuning?.follow(n); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }
     Later.cancel("panel"); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }; if n == nil { asides = [:] } else if SideWindow.current?.aside.key.hasPrefix("export") == false, asides.isEmpty { settle() }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
     guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }

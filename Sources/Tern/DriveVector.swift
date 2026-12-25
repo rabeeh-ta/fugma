@@ -23,6 +23,15 @@ extension Driver {
     case "pbar":     // presses a button of the bar over the tools
       func find(_ v: NSView) -> Button? { if let b = v as? Button, b.toolTip?.hasPrefix(w[1]) == true { return b }; for k in v.subviews { if let b = find(k) { return b } }; return nil }
       if let b = find(editor.vectorBar), !editor.vectorBar.isHidden, b.isEnabled { _ = b.accessibilityPerformPress() } else { log += "   no such button\n" }
+    case "tbar":     // tbar | tbar amount 20 | tbar slide 0.5 (the slider, with the mouse) | tbar press Round corners: the bar for simplifying and offsetting
+      guard let b = editor.tuning else { log += "   no bar\n"; return true }; let rest = w.dropFirst(2).joined(separator: " "); func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }; let l = all(b)
+      switch w.count > 1 ? w[1] : "" {
+      case "amount": if let f = l.compactMap({ $0 as? Field }).first { f.value = rest; f.commit(rest) }
+      case "slide": if let k = l.compactMap({ $0 as? AmountSlider }).first { let y = k.bounds.midY; for i in 0...8 { let p = k.convert(NSPoint(x: 6 + (k.bounds.width - 12) * CGFloat(v[0]) * CGFloat(i) / 8, y: y), to: nil); mouse(i == 0 ? .leftMouseDown : .leftMouseDragged, p, []) }; mouse(.leftMouseUp, k.convert(NSPoint(x: 6 + (k.bounds.width - 12) * CGFloat(v[0]), y: y), to: nil), []) }
+      case "press": if let c = l.compactMap({ $0 as? Button }).first(where: { $0.toolTip?.hasPrefix(rest) == true }) { _ = c.accessibilityPerformPress() } else if let c = l.compactMap({ $0 as? Segmented }).first, let i = c.items.firstIndex(where: { $0.help == rest }) { c.index = i; c.pick(i) } else { log += "   no such button\n" }
+      case "focus": if let k = l.compactMap({ $0 as? AmountSlider }).first { editor.window.makeFirstResponder(k) }
+      default: break }
+      log += "   bar: \(b.kind), \(b.points) points, \(l.compactMap { ($0 as? Field)?.value }.joined(separator: " ")), slider \(l.compactMap { ($0 as? AmountSlider).map { "\($0.value)" } }.joined())\n"
     case "pinfo":
       guard let p = editor.points else { log += "   no points open\n"; return true }; let n = p.shape.net, k = p.node
       log += "   tool \(p.tool)\(p.bends ? " bending" : ""), \(n.points.count) points, \(n.pieces.count) lines, \(n.pieces.filter { !$0.isStraight }.count) curved, \(n.areas.count) areas, chosen \(p.chosen.sorted()), handles \(p.picks.count), mirroring \(p.kindOfChosen.map { "\($0)" } ?? "none"), distances \(p.gauge.numbers.map { Field.text($0) }), over \(editor.canvas.hovered?.p.name ?? "nothing"), layer \(k?.p.name ?? "none"), corner \(k.map { let f = $0.pageFrame; return "\(Field.text(Double(f.minX))),\(Field.text(Double(f.minY))) \(Field.text(Double(f.width)))x\(Field.text(Double(f.height)))" } ?? ""), undo \(editor.undo.canUndo)\n"

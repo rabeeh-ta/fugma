@@ -5,12 +5,12 @@ import simd
 /// The points of one shape, over the design. While it is open it takes every press on the canvas: to choose and move points and handles,
 /// and with the pen and the pencil to draw new ones. The layer below shows each change as it will look; the file only gets it on release.
 final class PointEditor: NSView {
-  enum Tool { case move, pen, pencil, lasso, bend
+  enum Tool { case move, pen, pencil, lasso, bend, cut
     /// Draws something new. The others work on what is there.
     var draws: Bool { self == .pen || self == .pencil } }
   typealias V = SIMD2<Float>
   struct Handle: Equatable { var piece: Int, starts: Bool }
-  enum Grab { case points, handle(Handle), handles, box, pull(Int, Handle?), draw, lasso, curl(Int), bow(Int, Float), boxed }
+  enum Grab { case points, handle(Handle), handles, box, pull(Int, Handle?), draw, lasso, curl(Int), bow(Int, Float), boxed, slice }
   unowned let editor: Editor; var canvas: Canvas { editor.canvas }
   /// The layer being changed. None before the first line of a new one is drawn.
   private(set) var node: Node?; private(set) var home: Node, pressed: CGPoint?; weak var host: NSStackView?
@@ -63,7 +63,7 @@ final class PointEditor: NSView {
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   /// Keys with Command would go to the menus, where Undo or Delete would work on what is just being changed. They wait until the button is let go.
   override func performKeyEquivalent(with e: NSEvent) -> Bool { grab != nil || super.performKeyEquivalent(with: e) }
-  override func resetCursorRects() { if canvas.hand { addCursorRect(bounds, cursor: .openHand) } else if bends { addCursorRect(bounds, cursor: Self.bending) } else if samples { addCursorRect(bounds, cursor: Self.dropper) } else if tool != .move { addCursorRect(bounds, cursor: .crosshair) } }
+  override func resetCursorRects() { if canvas.hand { addCursorRect(bounds, cursor: .openHand) } else if bends { addCursorRect(bounds, cursor: Self.bending) } else if samples { addCursorRect(bounds, cursor: Self.dropper) } else if tool == .cut { addCursorRect(bounds, cursor: Self.scissors) } else if tool != .move { addCursorRect(bounds, cursor: .crosshair) } }
 
   // MARK: Reading
 
@@ -107,8 +107,12 @@ final class PointEditor: NSView {
 
   // MARK: Showing
 
-  func curve(_ i: Int, _ p: CGMutablePath, _ seen: CGRect? = nil) {
-    let s = shape.net.pieces[i], a = shape.net.points[s.a].at, b = shape.net.points[s.b].at, x = spot(a), y = spot(b)
+  /// From the points straight to the view. Worked out once for all of them: a large shape has thousands.
+  var sight: CGAffineTransform { let z = canvas.zoom, o = canvas.origin; return toPage.concatenating(CGAffineTransform(a: z, b: 0, c: 0, d: z, tx: -o.x * z, ty: -o.y * z)) }
+  func curve(_ i: Int, _ p: CGMutablePath, _ seen: CGRect? = nil) { curve(shape.net, i, p, seen, sight) }
+  private func curve(_ net: Network, _ i: Int, _ p: CGMutablePath, _ seen: CGRect?, _ t: CGAffineTransform) {
+    func spot(_ v: V) -> CGPoint { CGPoint(x: t.a * CGFloat(v.x) + t.c * CGFloat(v.y) + t.tx, y: t.b * CGFloat(v.x) + t.d * CGFloat(v.y) + t.ty) }
+    let s = net.pieces[i], a = net.points[s.a].at, b = net.points[s.b].at, x = spot(a), y = spot(b)
     if s.isStraight { if let seen, max(x.x, y.x) < seen.minX || min(x.x, y.x) > seen.maxX || max(x.y, y.y) < seen.minY || min(x.y, y.y) > seen.maxY { return }; p.move(to: x); p.addLine(to: y); return }
     let c = spot(a + s.out), d = spot(b + s.into); if let seen, max(x.x, y.x, c.x, d.x) < seen.minX || min(x.x, y.x, c.x, d.x) > seen.maxX || max(x.y, y.y, c.y, d.y) < seen.minY || min(x.y, y.y, c.y, d.y) > seen.maxY { return }
     p.move(to: x); p.addCurve(to: y, control1: c, control2: d) }
@@ -118,12 +122,12 @@ final class PointEditor: NSView {
   func show() {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     let seen = bounds.insetBy(dx: -8, dy: -8), net = shape.net; layer?.isHidden = canvas.only != nil
-    let many = net.points.count > 1500, r: CGFloat = many ? 2.5 : 3.5
-    func add(_ i: Int, _ p: CGMutablePath, _ r: CGFloat) { let c = spot(net.points[i].at); if seen.contains(c) { many ? p.addRect(CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)) : p.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)) } }
+    let many = net.points.count > 1500, r: CGFloat = many ? 2.5 : 3.5, t = sight
+    func add(_ i: Int, _ p: CGMutablePath, _ r: CGFloat) { let c = CGPoint(x: CGFloat(net.points[i].at.x), y: CGFloat(net.points[i].at.y)).applying(t); if seen.contains(c) { many ? p.addRect(CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)) : p.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)) } }
     if still.path == nil {
       let l = CGMutablePath(), d = CGMutablePath(), out = Set(live?.pieces ?? []), away = Set(live?.points ?? [])
-      for i in net.pieces.indices where !out.contains(i) { curve(i, l, seen) }; for i in net.points.indices where !chosen.contains(i) && !away.contains(i) { add(i, d, r) }; still.path = l; stillDots.path = d }
-    let l = CGMutablePath(), d = CGMutablePath(), f = CGMutablePath(); if let v = live { for i in v.pieces { curve(i, l, seen) }; for i in v.points where !chosen.contains(i) { add(i, d, r) } }
+      for i in net.pieces.indices where !out.contains(i) { curve(net, i, l, seen, t) }; for i in net.points.indices where !chosen.contains(i) && !away.contains(i) { add(i, d, r) }; still.path = l; stillDots.path = d }
+    let l = CGMutablePath(), d = CGMutablePath(), f = CGMutablePath(); if let v = live { for i in v.pieces { curve(net, i, l, seen, t) }; for i in v.points where !chosen.contains(i) { add(i, d, r) } }
     for i in chosen { add(i, f, r + 0.5) }; line.path = l; dots.path = d; defer { full.path = f }
     let a = CGMutablePath(), e = CGMutablePath(); if !tool.draws || grab != nil || bends { for h in handles() { let x = spot(h.root), y = spot(h.at), on = picks.contains(h.h); a.move(to: x); a.addLine(to: y); (on ? f : e).addEllipse(in: CGRect(x: y.x - 3, y: y.y - 3, width: 6, height: 6).insetBy(dx: on ? -0.5 : 0, dy: on ? -0.5 : 0)) } }
     // What the next press of the pen will draw.
@@ -181,7 +185,8 @@ final class PointEditor: NSView {
     case .pencil: grab = .draw; runs = [([p], f.contains(.shift))]; return
     case .pen: if bends, let h = handle(at: p) { press(h, f); return }; if bends, bend(at: p) || from == nil && openOther(at: p) { return }; press(p, f); return
     case .lasso where !f.contains(.command): beginLasso(p, f); return
-    case .move, .lasso, .bend: break }
+    case .cut where !f.contains(.command): grab = .slice; return
+    case .move, .lasso, .bend, .cut: break }
     if let h = handle(at: p) { press(h, f); return }
     if bends { if bend(at: p) || f.contains(.command) && openOther(at: p) { return }; if tool == .move { grab = .box } else if !f.contains(.command) { choose([]) }; return }
     if let i = point(at: p) {
@@ -221,6 +226,7 @@ final class PointEditor: NSView {
       let r = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y)); band.path = CGPath(rect: canvas.screen(r), transform: nil)
       let got = Set(shape.net.points.indices.filter { r.contains(page(shape.net.points[$0].at)) }), new = f.contains(.shift) ? before.symmetricDifference(got) : got; if new != chosen { chosen = new; still.path = nil; show() }; return
     case .lasso: goAround(p, f); return
+    case .slice: slice(p, f); return
     case .draw: draw(p, f.contains(.shift)); return }
     show(); preview() }
   /// Points whose handles were moved apart. They no longer mirror each other.
@@ -241,7 +247,8 @@ final class PointEditor: NSView {
     case .curl(let i): if moved { mirror([i], sides.count == 2 && !f.contains(.option) ? 2 : 0); commit() } else { toggle(i) }
     case .bow(let i, _): if moved { loosen(); commit() } else { soften(i) }
     case .box, .lasso: if !moved, let f = onClick { onClick = nil; f(); return }; show(); tell()
-    case .draw: drawn() }
+    case .draw: drawn()
+    case .slice: if moved { sliced(p, f) } else { breakLine(at: start) } }
   }
 
   // MARK: Pen and pencil
@@ -307,6 +314,9 @@ final class PointEditor: NSView {
     if s.net.points.count < 400 { write(Settled(s)); return }
     late = s; side.async { let m = Settled(s); DispatchQueue.main.async { [weak self] in guard let self, self.late != nil else { return }; self.late = nil; self.write(m) } } }
   private var late: Shape?
+  /// For a change that does not come from the points here: the selection it leaves does not close them, and then they are read from the layer again.
+  func quietly(_ f: () -> Void) { finish(); busy = true; f(); busy = false }
+  func settled(on n: Node) { node = n; load(); tell() }
   /// Anything still being worked out is needed now.
   func finish() { if let s = late { late = nil; write(Settled(s)) } }
   private func write(_ m: Settled) {
@@ -367,6 +377,7 @@ final class PointEditor: NSView {
     if cmd, c == "a" { choose(Set(shape.net.points.indices)); return true }; if cmd, c == "j" { join(); return true }
     if !cmd, !alt, !shift, c == "v" { editor.tool(); return true }
     if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "q", node != nil { editor.pointTool(.lasso); return true }
+    if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "x", node != nil { editor.pointTool(.cut); return true }
     return false }
 }
 
@@ -376,9 +387,10 @@ extension Editor {
   func editPoints(_ n: Node) {
     endTrial(); guard let g = engine, let p = n.parent else { return }; if n.insideInstance { say(Refusal("Shapes in an instance can't be changed yet")); return }
     if let o = g.scene.obstacle(n) ?? (g.scene.isRough(n) ? .rough : nil) { say(o); return }; leavePoints(); canvas.select([n]); canvas.texting = true; points = PointEditor(self, n, in: p, .move); tool(); fill(n) }
-  func leavePoints() { guard let p = points else { return }; PenStroke.keep(); points = nil; p.close(); canvas.texting = false; if canvas.shape == "PEN" || canvas.shape == "PENCIL" { tool() }; fill(canvas.selected) }
+  func leavePoints() { tuning?.close(); guard let p = points else { return }; PenStroke.keep(); points = nil; p.close(); canvas.texting = false; if canvas.shape == "PEN" || canvas.shape == "PENCIL" { tool() }; fill(canvas.selected) }
   /// The pen and the pencil work in the shape that is open, or start a new one.
   func toolChanged(_ s: String?, hand: Bool) {
+    if s != nil { tuning?.close() }
     let t: PointEditor.Tool? = s == "PEN" ? .pen : s == "PENCIL" ? .pencil : nil
     if let t { guard let page = canvas.page else { return }
       if let p = points { p.take(t); if p.node == nil { penChanged() } } else { let c = canvas.selected.flatMap { n in n.hasChildren && ["FRAME", "SECTION"].contains(n.p.type ?? "") && engine?.scene.obstacle(into: n) == nil ? n : n.parent } ?? page, home = !c.insideInstance && ["FRAME", "SECTION", "CANVAS", "SYMBOL"].contains(c.p.type ?? "") && !c.arranges ? c : page; canvas.select([]); canvas.texting = true; points = PointEditor(self, nil, in: home, t); fill(nil) }

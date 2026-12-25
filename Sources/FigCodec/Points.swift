@@ -142,7 +142,8 @@ extension Network {
     pieces = (0..<n).map { Piece(a: $0, b: ($0 + 1) % n) }; areas = [Area(loops: [Array(0..<n)])] }
 
   /// A smooth line through points drawn by hand, with far fewer points. `slack` is how far it may lie from them.
-  public init(drawn l: [CGPoint], slack: CGFloat) {
+  /// `leaves` and `arrives` say which way it goes at its ends, away from each of them, where that is known better than the points tell.
+  public init(drawn l: [CGPoint], slack: CGFloat, leaves: SIMD2<Float>? = nil, arrives: SIMD2<Float>? = nil) {
     self.init(); let q = l.map { SIMD2(Float($0.x), Float($0.y)) }; guard q.count > 1 else { points = q.map { Point(at: $0) }; return }
     func unit(_ v: SIMD2<Float>) -> SIMD2<Float> { let n = simd_length(v); return n > 0 ? v / n : .zero }
     points = [Point(at: q[0])]; var net = self
@@ -166,5 +167,5 @@ extension Network {
         if worst <= Float(slack) { break } }
       if worst <= Float(slack) || depth > 24 { put(o, n); return }
       let m = unit(way(at, -1) - way(at, 1)); fit(a, at, u, m == .zero ? way(at, -1) : m, depth + 1); fit(at, b, m == .zero ? way(at, 1) : -m, v, depth + 1) }
-    fit(0, q.count - 1, way(0, 1), way(q.count - 1, -1), 0); self = net }
+    fit(0, q.count - 1, leaves ?? way(0, 1), arrives ?? way(q.count - 1, -1), 0); self = net }
 }

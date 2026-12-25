@@ -31,7 +31,7 @@ public enum MenuPlan {
   public static let layer: [MenuSlot] = [
     "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", [.more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
     "Select layer", "Move to page", "", "Bring to front", "Send to back", "",
-    "Group selection", "Frame selection", "Ungroup", "Rename", "Flatten", "Outline stroke", .more("Create brush", ["Stretch brush", "Scatter brush"]), "Use as mask", "Remove mask", "",
+    "Group selection", "Frame selection", "Ungroup", "Rename", "Flatten", "Outline stroke", "Split vector", .more("Create brush", ["Stretch brush", "Scatter brush"]), "Use as mask", "Remove mask", "",
     "Add auto layout", "Remove auto layout", .more("More layout options", ["Remove all auto layout"]), "Create component", "Wrap in new slot", "Convert to slot", "Detach instance", "Reset all changes", .more("Swap instance", ["Related components"]), .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "",
     "Show/Hide", "Lock/Unlock", "", "Flip horizontal", "Flip vertical"]
 
@@ -53,7 +53,7 @@ public enum MenuPlan {
     ("Text", ["Bold", "Italic", "Underline", "Strikethrough", "Create link", "", "Bulleted list", "Numbered list", "", .more("Alignment", ["Text align left", "Text align center", "Text align right", "Text align justified", "", "Text align top", "Text align middle", "Text align bottom"]),
       .more("Case", ["Original case", "Uppercase", "Lowercase", "Title case", "Small caps"]), "", "Spell check"]),
     ("Arrange", ["Align left", "Align horizontal centers", "Align right", "Align top", "Align vertical centers", "Align bottom", "", "Tidy up", "", "Distribute horizontal spacing", "Distribute vertical spacing"]),
-    ("Vector", ["Edit object", "", .more("Create brush", ["Stretch brush", "Scatter brush"])]),
+    ("Vector", ["Edit object", "", "Simplify vector", "Offset vector", "Split vector", "", .more("Create brush", ["Stretch brush", "Scatter brush"])]),
     ("Window", ["Minimize", "Zoom", "", "Next Tab", "Previous Tab", "Go to Tab"]),
     ("Help", ["Find an Action…", "Shortcuts"])]
 }

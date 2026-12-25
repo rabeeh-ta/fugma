@@ -1,14 +1,16 @@
 import AppKit
 import FigCodec
 
-/// What can be done to a whole vector: making a brush of it.
+/// What can be done to a whole vector: making it simpler, moving its outline, taking it apart, making a brush of it.
 extension Editor {
   /// For the menu bar, and with it for Actions.
   func vectorMenus(_ item: (String, Selector, String, NSEvent.ModifierFlags) -> Void) {
+    item("Simplify vector", #selector(simplifyVector), "", .command); item("Offset vector", #selector(offsetVector), "", .command); item("Split vector", #selector(splitVector), "", .command)
     item("Stretch brush", #selector(stretchBrush), "", .command); item("Scatter brush", #selector(scatterBrush), "", .command) }
   /// For a right click on a layer.
   func vectorMenu(_ n: Node, _ own: Bool, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
-    guard picked.count == 1, hasPoints(n), let g = engine else { return }; let on = own && g.sync { g.scene.brushProblem(n) } == nil
+    guard let g = engine else { return }; if picked.contains(where: { $0.p.type == "VECTOR" }) { let l = picked; item("Split vector", #selector(splitVector), "", .command, own && g.sync { l.contains { g.scene.pathCount($0) > 1 } }) }
+    guard picked.count == 1, hasPoints(n) else { return }; let on = own && g.sync { g.scene.brushProblem(n) } == nil
     item("Stretch brush", #selector(stretchBrush), "", .command, on); item("Scatter brush", #selector(scatterBrush), "", .command, on) }
 
   @objc func stretchBrush() { makeBrush(false) }
