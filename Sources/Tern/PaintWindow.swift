@@ -71,7 +71,7 @@ final class PaintWindow: NSPanel {
     makeFirstResponder(nil); PaintWindow.current = nil; mix(nil, 0); if let r = resized { NotificationCenter.default.removeObserver(r) }; resized = nil; if let o = watch { NotificationCenter.default.removeObserver(o) }; watch = nil
     from.glows = false; let h = host; h?.removeChildWindow(self); super.close(); if NSApp.isActive { h?.makeKey() }; picker.closed() }
   override func cancelOperation(_ s: Any?) { close() }
-  override func keyDown(with e: NSEvent) { if e.keyCode == 53 { close() } else { super.keyDown(with: e) } }
+  override func keyDown(with e: NSEvent) { if e.keyCode == 53 { close() } else if e.keyCode == 34, e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, picker.mode == .custom, picker.picker.superview != nil { picker.picker.sample() } else { super.keyDown(with: e) } }
 
   /// A change was refused, so everything here goes back to what the layer has.
   func refused() { DispatchQueue.main.async { [weak self] in if let self, PaintWindow.current === self { picker.back() } } }
@@ -111,7 +111,7 @@ final class PaintPicker: NSView {
   var sized: () -> Void = {}; private(set) var wanted = NSSize.zero
   /// Where one color of a gradient is mixed: the view, and how tall it is. nil takes it away.
   var beside: (NSView?, CGFloat) -> Void = { _, _ in }; private var mixing = false
-  private var from: any Pickable, spot: PickSpot; private let editor: Editor?, picker: ColorPicker; private weak var engine: Engine?
+  private var from: any Pickable, spot: PickSpot; private let editor: Editor?; let picker: ColorPicker; private weak var engine: Engine?
   /// The layer it changes.
   var about: Node? { spot.node }
   /// The design it was opened for is not the one on screen.
@@ -131,6 +131,7 @@ final class PaintPicker: NSView {
     picker.preview = { [weak self] c in self?.tried(c) }; picker.commit = { [weak self] c, old in self?.done(c, old) }; picker.moved = { [weak self] in self?.weigh() }
     // A colour from a set is followed, not copied.
     picker.follow = { [weak self] id in if let self, let x = entries.first(where: { $0.id == id }) { use(x) } }
+    picker.take = { [weak self] o in self?.wears(o) ?? false }; picker.make = { [weak self] in if let self, hasLibrary { mode = .make } }
     enter(); build(); setAccessibilityElement(false)
     if let e, hasLibrary { LibraryEntry.read(e, spot.node, styles: spot.wear != nil) { [weak self] l in guard let self else { return }; entries = l; arrived = true; offer(true) } } }
   /// What goes in the place that is open now. Only looked through again when that is another place.
@@ -320,6 +321,12 @@ final class PaintPicker: NSView {
   // MARK: Styles and variables
 
   private func use(_ x: LibraryEntry) { if let s = x.style { spot.wear?(s) } else if isGradient, let at = spot.paint?.at { apply(.followStop(at, editor?.work.stop ?? 0, x.id)) } else if let p = paint, p.type != 0, let n = spot.node, let l = spot.paint { editor?.apply(n, [.paint(l.list, .kind(l.at, 0)), .paint(l.list, .follow(l.at, x.id))]) } else { spot.follow?(x.id) } }
+  /// Takes over the style or variable a picked color comes from. False where neither can be used.
+  private func wears(_ o: ColorOrigin) -> Bool {
+    switch o.kind {
+    case .style(let t): guard let f = spot.wear else { return false }; f(t)
+    case .variable(let g): if isGradient, let at = spot.paint?.at { apply(.followStop(at, editor?.work.stop ?? 0, g)) } else if let f = spot.follow { f(g) } else { return false } }
+    return true }
   private func maker() -> CGFloat {
     let both = spot.wear != nil && spot.follow != nil && (paint == nil || paint!.type == 0 || isGradient); var l: [NSView] = []; if !both { makes = spot.wear == nil ? 1 : 0 }
     if both { let t = Segmented([.init("Style"), .init("Variable")], index: makes, help: "What to make"); t.pick = { [weak self] i in guard let self, let old = name?.stringValue else { return }; reason = note?.written ?? reason; makes = i; build(); name?.stringValue = old; sized() }; l.append(t) }

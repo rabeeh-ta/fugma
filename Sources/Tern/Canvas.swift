@@ -397,6 +397,8 @@ final class Canvas: NSView {
     if deep || !deeper && !selection.contains(where: \.isNested) { return find(p, deep: deep, kids) }; return find(p, deep: true, kids)?.reach(selection, deeper: deeper) }
   func press(_ p: CGPoint, deep: Bool, deeper: Bool) -> Node? { engine?.peek { aimed(p, deep: deep, deeper: deeper, $0) } }
   func hit(_ p: CGPoint, deep: Bool) -> Node? { engine?.peek { find(p, deep: deep, $0) } }
+  /// The deepest layer at a point of the page, from what is built already. nil too when that would mean waiting.
+  func spotted(_ p: CGPoint) -> Node? { engine?.glance { find(p, deep: true, $0) } ?? nil }
   private func find(_ p: CGPoint, deep: Bool, _ kids: (Node) -> [Node]) -> Node? {
     func go(_ n: Node, _ p: CGPoint) -> Node? {
       guard n.p.visible != false, n.p.pinned != true, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }

@@ -88,6 +88,7 @@ final class Driver {
     case "memory": memoryLine(w.count > 1 ? w[1] : nil)
     case "dev": pause = devLine(w, String(line.dropFirst(4)))
     case "limits": limitLine(w)
+    case "dropmove", "droppress", "dropsee", "droptake", "dropspeed", "dropmake", "dropstart", "dropout": pause = dropLine(w)
     case "cropsee", "crophand", "cropend", "cropat", "cropspeed", "cropopen": pause = cropLine(w)
     case "menuover", "partover", "menupick", "numbervars", "varfield", "menuleave", "menuall", "menustep", "filemark", "worksave", "workmark", "fx": pause = triesLine(w, line)
     case "linksee", "linkset", "linkcard", "leaving", "answer": linkLine(w)

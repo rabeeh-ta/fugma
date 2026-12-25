@@ -67,7 +67,7 @@ final class ColorPicker: NSView {
     let w: CGFloat = 240, pad: CGFloat = 16; var y = pad
     func put(_ v: NSView, _ r: NSRect) { v.frame = r; addSubview(v) }
     put(area, NSRect(x: pad, y: y, width: inner, height: inner)); y += inner + 12
-    let dropper = Button("", icon: "eyedropper", .ghost, help: "Pick from the screen") { [weak self] in self?.sample() }
+    let dropper = Button("", icon: "eyedropper", .ghost, help: "Pick color (⌃C)") { [weak self] in self?.sample() }
     put(dropper, NSRect(x: pad - 4, y: y + (alpha ? 10 : -4), width: 24, height: 24))
     put(hue, NSRect(x: 52, y: y, width: w - pad - 52, height: 16)); if alpha { put(fade, NSRect(x: 52, y: y + 28, width: w - pad - 52, height: 16)) }; y += alpha ? 56 : 28
     format = Dropdown(help: "Color model"); format.items = ColourCode.Format.allCases.map(\.title); format.index = min(max(Self.format, 0), 4); format.pick = { [weak self] in Self.format = $0; self?.build() }
@@ -131,7 +131,12 @@ final class ColorPicker: NSView {
     for (f, x) in zip(entries, v) { f.value = Field.text(Double(x).rounded()) }
     chips?.current = ColorField.hex(c); moved()
   }
-  private func sample() {
+  /// A picked color may bring along what it comes from, or be made into a style or variable. Without these only the color is taken.
+  var take: ((ColorOrigin) -> Bool)?, make: (() -> Void)?
+  func sample() {
+    if let e = (NSApp.delegate as? App)?.editor, e.engine != nil, e.canvas.page != nil, e.canvas.window != nil, !e.canvas.isHiddenOrHasHiddenAncestor {
+      Dropper.start(e) { [weak self] x in self?.window?.makeKey(); guard let self, let x else { return }; if x.way == .origin, let o = x.origin, take?(o) == true { return }
+        change { v in let a = v.a; v = HSBA(x.color, keeping: v); v.a = a }; finish(); if x.way == .make { make?() } }; return }
     let p = Popup.current; p?.holding = true
     NSColorSampler().show { [weak self] c in p?.holding = false; p?.makeKey(); guard let self, let c else { return }; self.change { v in let a = v.a; v = HSBA(c, keeping: v); v.a = a }; self.finish() } }
 }

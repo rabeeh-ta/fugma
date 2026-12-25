@@ -65,11 +65,8 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
   @objc private func turn(_ i: NSMenuItem) { guard let f = editor.canvas.selectionFrame else { return }; editor.turn(editor.picked, clockwise: CGFloat(i.tag) * .pi / 180, f) }
   @objc private func noFill() { editor.change { n in (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } } }
   @objc private func noStroke() { editor.change { n in (n.p.strokes ?? []).indices.reversed().map { .paint(.strokes, .remove($0)) } } }
-  /// From anywhere on the screen into the fill of what is selected, or copied when nothing is.
-  @objc func pickColour() {
-    NSColorSampler().show { [weak self] c in
-      guard let self, let c = c?.usingColorSpace(.sRGB) else { return }; let v = [c.redComponent, c.greenComponent, c.blueComponent]
-      if !editor.picked.isEmpty { editor.change { _ in [.fill(v)] } } else { let t = "#" + ColorField.hex(c); Share.copy(t); if let r = editor.root { Toast.show("Copied \(t)", .done, in: r) } } } }
+  /// From the design into the fill of what is selected, or copied when nothing is.
+  @objc func pickColour() { editor.pickColor() }
 
   // MARK: Text
   private var text: TextPanel? { editor.textPanel }
