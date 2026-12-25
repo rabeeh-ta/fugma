@@ -24,7 +24,7 @@ extension PointEditor {
     guard superview != nil else { return }; var found: Aim?, other: Node?, far: (from: CGRect, to: CGPoint)?
     if grab == nil, let v = spotted, !canvas.hand, !canvas.space { let p = onPage(v)
       if bends { if handle(at: p) == nil { found = bendable(at: p); if found == nil, keys.contains(.command), tool != .pen || from == nil { other = neighbor(at: p, wait: false) } } }
-      else if keys.contains(.option) { far = span(to: p) } }
+      else if keys.contains(.option), boxSpot(at: p) == nil { far = span(to: p) } }; boxCursor(); showBox()
     aimed = found; if canvas.hovered !== other { canvas.hover(other) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     let l = CGMutablePath(); switch found { case .point(let i)?: let c = spot(shape.net.points[i].at); l.addEllipse(in: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)); case .piece(let i, _)?: curve(i, l); case nil: break }
@@ -57,7 +57,7 @@ extension PointEditor {
     case nil: return false }
     tell(); return true }
   /// The lines a drag changes, as they were.
-  private func back() { for i in live?.pieces ?? [] { shape.net.pieces[i] = base.net.pieces[i] } }
+  func back() { for i in live?.pieces ?? [] { shape.net.pieces[i] = base.net.pieces[i] } }
   /// Pulls handles out of a point. Which line goes with the pointer is settled when the drag begins. With Option only that one bends.
   func curl(_ i: Int, _ p: CGPoint, _ f: NSEvent.ModifierFlags) {
     let at = shape.net.points[i].at, v = own(f.contains(.shift) ? Editor.straight(page(at), p) : p) - at; if sides.isEmpty { sides = base.net.pulled(i, towards: v) }; back()

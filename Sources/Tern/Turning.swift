@@ -24,7 +24,7 @@ extension Arranger {
     let c = NSImage.SymbolConfiguration(pointSize: 14, weight: .bold); guard let i = NSImage(systemSymbolName: "arrow.trianglehead.2.clockwise.rotate.90", accessibilityDescription: nil) ?? NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil), let s = i.withSymbolConfiguration(c) else { return .crosshair }
     let z = NSSize(width: 22, height: 22), im = NSImage(size: z, flipped: false) { r in let q = NSRect(x: (z.width - s.size.width) / 2, y: (z.height - s.size.height) / 2, width: s.size.width, height: s.size.height); NSColor.white.withAlphaComponent(0.85).setFill(); NSBezierPath(ovalIn: r).fill(); s.draw(in: q); return true }
     return NSCursor(image: im, hotSpot: NSPoint(x: 11, y: 11)) }()
-  private static func cursor(_ k: Int) -> NSCursor {
+  static func cursor(_ k: Int) -> NSCursor {
     if k == 0 { return .arrow }; if k == 21 { return .crosshair }; if k == 20 { return turning }; let x = (k - 1) % 3, y = (k - 1) / 3
     if #available(macOS 15, *) { let at: [NSCursor.FrameResizePosition] = [.topLeft, .top, .topRight, .left, .left, .right, .bottomLeft, .bottom, .bottomRight]; return .frameResize(position: at[k - 1], directions: .all) }
     return x == 1 ? .resizeUpDown : y == 1 ? .resizeLeftRight : .crosshair }

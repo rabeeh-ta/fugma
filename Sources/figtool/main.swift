@@ -96,6 +96,7 @@ if a.count > 2, a[2] == "linksurvey" { let g = try Engine(URL(fileURLWithPath: a
   for (k, _) in s.pages.enumerated() { for f in s.flows(k) where !f.about.isEmpty { print("flow text: \(f.about.count) characters, signs \(Set(f.about.filter { !$0.isLetter && !$0.isNumber && $0 != " " }).map { "\($0.unicodeScalars.first!.value)" }.sorted())") } }
   if a.count < 4 { print(s.linkSurvey().joined(separator: "\n")) }; exit(0) }
 if a.count > 2, a[2] == "prototest" { exit(try protoTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
+if a.count > 2, a[2] == "pointworktest" { exit(try pointWorkTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "parttest" { exit(try partTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

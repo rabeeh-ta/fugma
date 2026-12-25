@@ -72,7 +72,8 @@ extension Editor {
     way.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
     let r = Set(c.map { p.shape.radius(of: $0) }), round = f("", "Corner radius", r.count == 1 ? Double(r.first!) : nil, icon: "tern.corner") { [weak p] in p?.radius($0) }
     kind.stringValue = c.isEmpty ? "Vector" : "\(c.count) selected"; vectorBar.follow(p); h.spacing = 8; h.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 40)
-    for v in [Captioned("Position", row: Group.pair(f("X", "X position", at.x) { [weak p] in p?.place(x: $0) }, f("Y", "Y position", at.y) { [weak p] in p?.place(y: $0) })), Captioned("Mirroring", row: way), Captioned("Corner radius", row: Group.pair(round, NSView()))] { h.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: h.widthAnchor, constant: -56).isActive = true } }
+    let x = f("X", "X position", at.x) { [weak p] in p?.place(x: $0) }, y = f("Y", "Y position", at.y) { [weak p] in p?.place(y: $0) }; x.each = { [weak p] in p?.place(each: $0, across: true) }; y.each = { [weak p] in p?.place(each: $0, across: false) }
+    for v in [Captioned("Position", row: Group.pair(x, y)), Captioned("Mirroring", row: way), Captioned("Corner radius", row: Group.pair(round, NSView()))] { h.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: h.widthAnchor, constant: -56).isActive = true } }
   /// While points are edited the panel has only what belongs to them, and the fill and the stroke.
   func onlyPoints() {
     guard points?.node != nil, points?.node === canvas.selected else { return }; for (i, g) in groups.enumerated() where i > 0 && i < groups.count - 1 && g !== extra { g.isHidden = true }

@@ -12,6 +12,10 @@ extension Driver {
     case "pdown": editor.points?.down(at(0), f, w.contains("twice") ? 2 : 1)
     case "pmove": editor.points?.dragged(at(0), f)
     case "pup": editor.points?.up(at(0), f)
+    case "pspace":     // pspace down | up: the space bar, held or let go
+      if let e = NSEvent.keyEvent(with: w.last == "up" ? .keyUp : .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) { send(e) }
+    case "pbox":
+      guard let p = editor.points else { return true }; let q = at(0); log += "   box \(p.squares.path.map { $0.isEmpty ? "none" : "\(p.boxLine.path!.boundingBoxOfPath.integral)" } ?? "none"), here \(p.boxSpot(at: q).map { "\($0)" } ?? "nothing"), pointer \(p.over)\n"
     case "plasso":     // plasso x y x y x y [shift]: all the way round, in small steps
       guard let p = editor.points, v.count > 3 else { return true }; p.down(at(0), f); var last = at(0)
       for i in stride(from: 2, to: v.count - 1, by: 2) { let to = at(i); for k in 1...10 { let t = CGFloat(k) / 10; p.dragged(CGPoint(x: last.x + (to.x - last.x) * t, y: last.y + (to.y - last.y) * t), f) }; last = to }

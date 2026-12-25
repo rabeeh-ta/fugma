@@ -373,7 +373,7 @@ final class Canvas: NSView {
     return grips(r).map { ($0, hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y)) }.filter { $0.1 < reach }.min { $0.1 < $1.1 }?.0 ?? (squares || isRule ? nil : side(r, q))
   }
   /// The side of the box under a point: a little outside it, and less inside something small.
-  private func side(_ r: CGRect, _ q: CGPoint) -> CGPoint? {
+  func side(_ r: CGRect, _ q: CGPoint) -> CGPoint? {
     guard r.width > 10 || r.height > 10, r.insetBy(dx: -4, dy: -4).contains(q) else { return nil }
     func near(_ v: CGFloat, _ low: CGFloat, _ high: CGFloat) -> (CGFloat, CGFloat)? { let inner = min(4, (high - low) / 8), a = v - low, b = high - v; return [(0, a), (1, b)].filter { $0.1 >= -4 && $0.1 <= inner }.map { ($0.0, abs($0.1)) }.min { $0.1 < $1.1 } }
     let x = near(q.x, r.minX, r.maxX), y = near(q.y, r.minY, r.maxY); if let x, x.1 <= y?.1 ?? .infinity { return CGPoint(x: x.0, y: 0.5) }; return y.map { CGPoint(x: 0.5, y: $0.0) }
@@ -511,7 +511,9 @@ final class Canvas: NSView {
     case 19 where e.modifierFlags.contains(.shift): if let f = selectionFrame { fit(f) }
     default: super.keyDown(with: e) }
   }
-  override func keyUp(with e: NSEvent) { if e.keyCode == 6 { arranger.zooming = false };  if e.keyCode == 49 { space = false; if arranger.isDragging { arranger.again(e.modifierFlags) } else { NSCursor.arrow.set() } } else { super.keyUp(with: e) } }
+  /// The space bar was let go, for whoever takes the presses instead of the canvas.
+  var onSpaceUp: () -> Void = {}
+  override func keyUp(with e: NSEvent) { if e.keyCode == 49 { onSpaceUp() }; if e.keyCode == 6 { arranger.zooming = false };  if e.keyCode == 49 { space = false; if arranger.isDragging { arranger.again(e.modifierFlags) } else { NSCursor.arrow.set() } } else { super.keyUp(with: e) } }
 }
 
 extension Canvas {
