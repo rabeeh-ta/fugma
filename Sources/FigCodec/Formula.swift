@@ -78,9 +78,10 @@ extension Modes {
     return try full("VariableData", ["value": full("VariableAnyValue", ["expressionValue": e]), "dataType": scene.enumeration("VariableDataType", "EXPRESSION"), "resolvedDataType": scene.enumeration("VariableResolvedDataType", "COLOR")]) }
 
   /// Colours whose opacity is worked out from this number, however indirectly.
-  func faded(by g: GUID) -> [GUID] {
+  func faded(by g: GUID) -> [GUID] { faded(by: [g]) }
+  func faded(by l: Set<GUID>) -> [GUID] {
     let all = scene.records(of: "VARIABLE").map { scene.guid(of: $0) }; guard all.contains(where: { variable($0)?.values.contains { if case .formula = $0.value { true } else { false } } == true }) else { return [] }
-    var seen: Set<GUID> = [g], more = true
+    var seen = l, more = true
     while more { more = false; for k in all where !seen.contains(k) { if variable(k)?.values.contains(where: { $0.value.leads.contains { seen.contains($0) } }) == true { seen.insert(k); more = true } } }
     return seen.filter { variable($0)?.kind == .color } }
 

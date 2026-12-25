@@ -50,6 +50,7 @@ extension VariableList {
   func fileMenu() -> [MenuEntry] {
     let own = groups.filter { !$0.library && !$0.items.isEmpty }.map(\.id), all = groups.filter { !$0.items.isEmpty }.map(\.id), into = set.flatMap { $0.library ? nil : $0 }
     return [.header("JSON design tokens"), MenuEntry("Open as new collections…", icon: "square.and.arrow.down") { [weak self] in self?.bring(nil) }, MenuEntry(into.map { "Open Into “\($0.name)”…" } ?? "Open into a collection…", icon: "square.and.arrow.down.on.square", enabled: into != nil) { [weak self] in self?.bring(into?.id) }, .separator,
+      MenuEntry(set.map { "Save “\($0.name)”…" } ?? "Save a collection…", icon: "square.and.arrow.up", enabled: set?.items.isEmpty == false) { [weak self] in if let self, let g = self.set { self.save([g.id], g.name) } },
       MenuEntry("Save this file's collections…", icon: "square.and.arrow.up", enabled: !own.isEmpty) { [weak self] in self?.save(own, "Variables") }, MenuEntry("Save all collections…", icon: "square.and.arrow.up", enabled: all.count > own.count) { [weak self] in self?.save(all, "All variables") }] }
   func save(_ l: [GUID], _ name: String) {
     guard let e = engine else { return }; let p = NSSavePanel(); p.allowedContentTypes = [.json]; p.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-") + ".tokens.json"; guard p.ask() == .OK, let u = p.url else { return }

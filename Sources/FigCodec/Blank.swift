@@ -37,16 +37,7 @@ public enum Blank {
   /// Writes a new design to disk.
   public static func write(to url: URL, page: String = "Page 1") throws {
     let files = [("canvas.fig", try canvas(page: page)), ("thumbnail.png", picture), ("meta.json", try note(url.deletingPathExtension().lastPathComponent))]
-    var out = Data(), list = Data(); func put(_ d: inout Data, _ v: Int, _ n: Int) { for s in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (8 * s))) } }
-    for (name, body) in files {
-      var sum = Checksum(); sum.add(body); let at = out.count, path = Data(name.utf8)
-      func common(_ d: inout Data) { for (v, n) in [(20, 2), (0x800, 2), (0, 2), (0, 2), (0x5C21, 2), (sum.value, 4), (body.count, 4), (body.count, 4), (path.count, 2), (0, 2)] { put(&d, v, n) } }
-      put(&out, 0x04034b50, 4); common(&out); out += path + body
-      put(&list, 0x02014b50, 4); put(&list, 20, 2); common(&list); for (v, n) in [(0, 2), (0, 2), (0, 2), (0, 4), (at, 4)] { put(&list, v, n) }; list += path
-    }
-    let start = out.count; out += list
-    for (v, n) in [(0x06054b50, 4), (0, 4), (files.count, 2), (files.count, 2), (list.count, 4), (start, 4), (0, 2)] { put(&out, v, n) }
-    try out.write(to: url, options: .atomic)
+    try Bundled.zip(files).write(to: url, options: .atomic)
   }
 }
 extension Archive {

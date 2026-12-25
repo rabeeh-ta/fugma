@@ -14,7 +14,7 @@ import FigCodec
 ///   vagent tool {json}                           a change as an agent makes it, checked as its calls are
 extension Driver {
   func variablesLine(_ w: [String], _ line: String) -> Double? {
-    guard ["vset", "vmode", "vnew", "vtype", "vname", "vcell", "vmenu", "vmodemenu", "vsetmenu", "vkey", "vtable", "vcost", "vmany", "vlink", "vagent"].contains(w[0]) else { return nil }
+    guard ["vset", "vmode", "vnew", "vtype", "vname", "vcell", "vmenu", "vmodemenu", "vsetmenu", "vkey", "vtable", "vcost", "vmany", "vlink", "vagent"].contains(w[0]) else { return tokensLine(w, line) }
     // An empty event closes the undo step, as the next press of a key or button would.
     defer { if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) } }
     if w[0] == "vlink" { guard let n = editor.canvas.selected, let p = n.p.fills?.last, let i = n.p.fills?.indices.last, let r = editor.root else { log += "FAILED: no fill\n"; return 0.1 }; VariablePicker.show(editor, colors: true, at: n, now: p.colorLink, from: r, color: Array(p.color.prefix(3)) + [p.opacity]) { [editor] v in editor.apply(n, .paint(.fills, .follow(i, v))) }; return 0.5 }

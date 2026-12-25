@@ -39,24 +39,29 @@ public indirect enum TokenValue: Equatable, Sendable {
     self = try value(0); space(); guard i == b.count else { throw bad() } }
 
   /// Written out with two spaces a level, short lists on one line.
-  public var data: Data {
+  public var data: Data { Data((written(long: false) + "\n").utf8) }
+  /// The same as other programs write it: every entry of a list on its own line, and nothing after the end.
+  public var long: Data { Data(written(long: true).utf8) }
+  /// As short as it can be without losing anything.
+  static func number(_ d: Double) -> String { let r = d.rounded(); return r == d && abs(d) < 1e15 ? String(Int(d)) : "\(d)" }
+  private func written(long: Bool) -> String {
     var o = ""
     func quote(_ s: String) { o += "\""; for c in s.unicodeScalars { switch c { case "\"": o += "\\\""; case "\\": o += "\\\\"; case "\n": o += "\\n"; case "\t": o += "\\t"; case "\r": o += "\\r"; default: if c.value < 32 { o += String(format: "\\u%04x", c.value) } else { o.unicodeScalars.append(c) } } }; o += "\"" }
     func put(_ v: TokenValue, _ pad: String) {
-      switch v { case .null: o += "null"; case .bool(let b): o += b ? "true" : "false"; case .text(let s): quote(s); case .number(let d): o += Modes.plain(d)
+      switch v { case .null: o += "null"; case .bool(let b): o += b ? "true" : "false"; case .text(let s): quote(s); case .number(let d): o += Self.number(d)
+      case .list(let l) where long && !l.isEmpty: o += "[\n"; for (i, x) in l.enumerated() { o += pad + "  "; put(x, pad + "  "); o += i + 1 < l.count ? ",\n" : "\n" }; o += pad + "]"
       case .list(let l): o += "["; for (i, x) in l.enumerated() { if i > 0 { o += ", " }; put(x, pad) }; o += "]"
       case .object(let l): if l.isEmpty { o += "{}"; return }; o += "{\n"; for (i, x) in l.enumerated() { o += pad + "  "; quote(x.0); o += ": "; put(x.1, pad + "  "); o += i + 1 < l.count ? ",\n" : "\n" }; o += pad + "}" } }
-    put(self, ""); return Data((o + "\n").utf8) }
+    put(self, ""); return o }
 }
 
 /// Variables as a file of design tokens, in the format of the W3C community group: groups with `$type`, `$value` and `$description`.
 /// That format knows one value for each token. The other modes, and what only variables have, stand in `$extensions`.
 extension Modes {
   static let mark = "app.fugma"
-  private static let kinds: [(Kind, String)] = [(.color, "color"), (.number, "number"), (.text, "string"), (.bool, "boolean")]
+  private static let kinds: [(Kind, String)] = [(.color, "color"), (.number, "number"), (.text, "string"), (.bool, "number")]
   /// Names in that format can't have these. A path of ours has none, but the name of a set can.
   private static func part(_ s: String) -> String { let t = s.map { ".{}".contains($0) ? " " : String($0) }.joined(); return t.hasPrefix("$") ? "_" + t.dropFirst() : t.isEmpty ? "Variables" : t }
-  private static func round(_ v: CGFloat) -> Double { (Double(v) * 1e6).rounded() / 1e6 }
 
   /// Each of these sets is a group at the top. Links between them stay links; a link to any other set is written as the value it has now, with its name beside it.
   public func tokens(of sets: [GUID], _ pause: () -> Void = {}) throws -> TokenValue {
@@ -67,9 +72,7 @@ extension Modes {
     for g in all { var seen = Set<String>(); for v in g.items { let b = v.name.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "/"); var t = b, n = 2; while !seen.insert(t).inserted { t = "\(b) \(n)"; n += 1 }; of[v.id] = (g.id, t) }; var paths = Set<String>(); for v in g.items { var p = of[v.id]!.name; while let c = p.lastIndex(of: "/") { p = String(p[..<c]); paths.insert(p) } }; groupsAt[g.id] = paths }
     /// A variable with the name of a group is the root of that group.
     func way(_ g: GUID) -> [String]? { guard let v = of[g], let top = tops[v.set] else { return nil }; return [top] + v.name.split(separator: "/").map(String.init) + (groupsAt[v.set]!.contains(v.name) ? ["$root"] : []) }
-    func plain(_ v: Value) -> TokenValue { switch v {
-      case .color(let c): return .object([("colorSpace", .text("srgb")), ("components", .list(c.prefix(3).map { .number(Self.round($0)) })), ("alpha", .number(Self.round(c.count > 3 ? c[3] : 1))), ("hex", .text("#" + c.prefix(3).map { String(format: "%02x", Int((min(max($0, 0), 1) * 255).rounded())) }.joined()))])
-      case .number(let d): return .number(Double(String(format: "%.7g", d)) ?? d); case .text(let s): return .text(s); case .bool(let b): return .bool(b); default: return .null } }
+    func plain(_ v: Value) -> TokenValue { Self.token(v) }
     /// What the format can say, and what we say beside it when that is less than the whole truth.
     func both(_ v: Value?, _ id: GUID, _ g: Group, _ mode: GUID) -> (std: TokenValue, own: TokenValue, same: Bool) {
       let worth = shown(id, set: g.id, mode: mode).map(plain) ?? .null; guard let v else { return (worth, worth, true) }
@@ -87,7 +90,8 @@ extension Modes {
         let l = g.modes.enumerated().map { k, m in both(v.values.indices.contains(k) ? v.values[k] : nil, v.id, g, m.id) }; var t: [(String, TokenValue)] = [("$type", .text(Self.kinds.first { $0.0 == v.kind }!.1)), ("$value", l.first?.std ?? .null)], x: [(String, TokenValue)] = []
         if !v.note.isEmpty { t.append(("$description", .text(v.note))) }; if g.modes.count > 1 || l.contains(where: { !$0.same }) { x.append(("modes", .object(zip(unique(g.modes.map(\.name)), l).map { ($0, $1.own) }))) }
         if let d = details(v.id) { if !d.isEverywhere { x.append(("scopes", .list(d.scopes.map { .text($0) }))) }; if !d.code.isEmpty { x.append(("code", .object(Self.platforms.compactMap { p in d.code[p.code].map { (p.code, .text($0)) } }))) }; if d.hidden { x.append(("hidden", .bool(true))) } }
-        if !x.isEmpty { t.append(("$extensions", .object([(Self.mark, .object(x))]))) }; let b = Branch(); b.token = .object(t); home.kids.append((path.last!, b)) }
+        var e: [(String, TokenValue)] = v.kind == .bool ? [("com.figma.type", .text("boolean"))] : []
+        if case .link(let to)? = v.values.first ?? nil, way(to) == nil, let o = of[to] { e.append(("com.figma.aliasData", alias(to, name: o.name, set: o.set, all.first { $0.id == o.set }?.name ?? ""))) }; if !x.isEmpty { e.append((Self.mark, .object(x))) }; if !e.isEmpty { t.append(("$extensions", .object(e))) }; let b = Branch(); b.token = .object(t); home.kids.append((path.last!, b)) }
       top.append((tops[g.id]!, .object([("$extensions", .object([(Self.mark, .object([("set", .text(g.name)), ("modes", .list(unique(g.modes.map(\.name)).map { .text($0) }))]))]))] + root.kids.map { ($0.0, $0.1.value) }))) }
     return .object(top) }
 }
@@ -112,29 +116,29 @@ public struct TokenFile: Sendable {
         for (k, v) in l where !k.hasPrefix("$") && set(v) == nil { let k0 = sets.count; sets.append(Home(name: k, top: k, modes: ["Mode 1"])); try read(v, k0, 0) } }
       else { let mode = root["$extensions"]?["com.figma.modeName"]?.text ?? (files.count > 1 ? short : "Mode 1"); if sets.isEmpty { sets.append(Home(name: files.count > 1 ? "Variables" : short, top: nil, modes: [])) }; sets[0].modes.append(mode); try read(root, 0, sets[0].modes.count - 1) } }
     guard !list.isEmpty else { throw Refusal(message: skipped.isEmpty ? "There are no design tokens in this file" : "These tokens are of kinds variables can't hold") }; settleKinds() }
-  private static func short(_ s: String) -> String { var t = s; for e in [".json", ".tokens"] where t.lowercased().hasSuffix(e) { t = String(t.dropLast(e.count)) }; return t.isEmpty ? "Variables" : t }
+  static func short(_ s: String) -> String { var t = s; for e in [".json", ".tokens"] where t.lowercased().hasSuffix(e) { t = String(t.dropLast(e.count)) }; return t.isEmpty ? "Variables" : t }
   private mutating func read(_ root: TokenValue, _ set: Int, _ mode: Int) throws {
-    var at = Dictionary(list.indices.filter { list[$0].set == set }.map { (list[$0].name, $0) }, uniquingKeysWith: { a, _ in a })
+    var at = Dictionary(list.indices.filter { list[$0].set == set }.map { (list[$0].name, $0) }, uniquingKeysWith: { a, _ in a }), seen = Set<String>()
     func go(_ v: TokenValue, _ path: [String], _ type: String?, _ deep: Int) {
       guard let l = v.object, deep < 60 else { return }; let type = v["$type"]?.text ?? type
       if let x = v["$value"] {
-        let own = v["$extensions"]?[Modes.mark], fig = v["$extensions"]; let clean = path.map(Self.clean).filter { !$0.isEmpty }, name = clean.joined(separator: "/"); guard !clean.isEmpty else { return }
-        guard let k = kind(type, x) else { if !skipped.contains(name) { skipped.append(name) }; return }
+        let own = v["$extensions"]?[Modes.mark], fig = v["$extensions"]; let clean = path.map(Self.clean).filter { !$0.isEmpty }, name = clean.joined(separator: "/"); guard !clean.isEmpty, seen.insert(name).inserted else { return }     // of two with one name the first counts
+        guard let k = kind(fig?["com.figma.type"]?.text == "boolean" ? "boolean" : type, x) else { if !skipped.contains(name) { skipped.append(name) }; return }
         let i: Int; if let j = at[name] { i = j } else { i = list.count; at[name] = i; list.append(One(path: clean, set: set, kind: k, values: [], note: v["$description"]?.text ?? "", more: nil)) }
         func put(_ m: Int, _ x: TokenValue) { while list[i].values.count <= m { list[i].values.append(nil) }; list[i].values[m] = x }
         if let l = own?["modes"]?.object { for (n, x) in l { let m = sets[set].modes.firstIndex(of: n) ?? { sets[set].modes.append(n); return sets[set].modes.count - 1 }(); put(m, x) }
           // Another program may have changed the value it knows. That one counts, unless ours says more than it could.
           if let f = l.first, let m = sets[set].modes.firstIndex(of: f.0), f.1["color"] == nil, Self.link(f.1) == nil || Self.link(x) != nil { put(m, x) } }
-        else { put(mode, x) }
-        let scopes = (own?["scopes"] ?? fig?["com.figma.scopes"])?.list?.compactMap(\.text), code = (own?["code"] ?? fig?["com.figma.codeSyntax"])?.object, hidden = (own?["hidden"] ?? fig?["com.figma.hiddenFromPublishing"])?.bool
+        else { put(mode, fig?["com.figma.aliasData"].map { .object([("$alias", $0), ("$plain", x)]) } ?? x) }
+        let scopes = (own?["scopes"] ?? fig?["com.figma.scopes"] ?? (own == nil && fig?["com.figma.variableId"] != nil ? .list([]) : nil))?.list?.compactMap(\.text).map(Modes.scope(in:)), code = (own?["code"] ?? fig?["com.figma.codeSyntax"])?.object, hidden = (own?["hidden"] ?? fig?["com.figma.hiddenFromPublishing"])?.bool
         if scopes != nil || code != nil || hidden != nil { let known = Set(Modes.places(for: k).map(\.code)), s = scopes.map { l in l.contains(Modes.everywhere) ? [Modes.everywhere] : l.filter(known.contains) } ?? [Modes.everywhere]
           list[i].more = .init(scopes: s, code: Dictionary((code ?? []).compactMap { k, v in v.text.flatMap { t in Modes.platforms.first { $0.code.lowercased() == k.lowercased() }.map { ($0.code, t) } } }, uniquingKeysWith: { a, _ in a }), hidden: hidden ?? false, note: "") }
         return }
       for (k, x) in l where !k.hasPrefix("$") || k == "$root" { go(x, k == "$root" ? path : path + [k], type, deep + 1) } }
     go(root, [], nil, 0) }
   /// Marks names of variables can't have.
-  private static func clean(_ s: String) -> String { s.map { "/.{}".contains($0) ? "-" : String($0) }.joined().trimmingCharacters(in: .whitespaces) }
-  private static func link(_ v: TokenValue) -> [String]? { guard let s = v.text, s.hasPrefix("{"), s.hasSuffix("}"), s.count > 2 else { return nil }; return s.dropFirst().dropLast().split(separator: ".").map { clean(String($0)) }.filter { $0 != "$root" } }
+  static func clean(_ s: String) -> String { s.map { "/.{}".contains($0) ? "-" : String($0) }.joined().trimmingCharacters(in: .whitespaces) }
+  static func link(_ v: TokenValue) -> [String]? { guard let s = v.text, s.hasPrefix("{"), s.hasSuffix("}"), s.count > 2 else { return nil }; return s.dropFirst().dropLast().split(separator: ".").map { clean(String($0)) }.filter { $0 != "$root" } }
   /// What a token becomes. For a bare link without a type it is a colour until `settleKinds` has looked where it leads.
   private func kind(_ type: String?, _ v: TokenValue) -> Modes.Kind? {
     switch type { case "color": return .color; case "number", "dimension", "duration": return .number; case "string", "fontFamily": return .text; case "boolean": return .bool
@@ -148,23 +152,27 @@ public struct TokenFile: Sendable {
     if let f = l.first, l.count > 1 { for (k, s) in sets.enumerated() where s.top.map(Self.clean) == f { if let i = by["\(k) " + l.dropFirst().joined(separator: "/")] { return i } } }; return by["\(set) " + l.joined(separator: "/")] ?? sets.indices.lazy.compactMap { by["\($0) " + l.joined(separator: "/")] }.first }
 
   // MARK: Values
+  /// Red, green and blue of a hue in degrees, and saturation and lightness in percent.
+  private static func hsl(_ c: [CGFloat]) -> [CGFloat] {
+    let h = (c[0].truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) / 30, s = min(max(c[1] / 100, 0), 1), l = min(max(c[2] / 100, 0), 1), a = s * min(l, 1 - l)
+    return [0, 8, 4].map { n in let k = (n + h).truncatingRemainder(dividingBy: 12); return min(max(l - a * max(-1, min(k - 3, 9 - k, 1)), 0), 1) } }
   static func colour(_ v: TokenValue) -> [CGFloat]? {
     func hex(_ s: String) -> [CGFloat]? { var h = s.hasPrefix("#") ? String(s.dropFirst()) : ""; if h.count == 3 || h.count == 4 { h = h.map { "\($0)\($0)" }.joined() }; guard h.count == 6 || h.count == 8, let n = UInt64(h, radix: 16) else { return nil }; let w = h.count == 8 ? n : n << 8 | 255; return [24, 16, 8, 0].map { CGFloat(w >> $0 & 255) / 255 } }
     if let s = v.text { if let c = hex(s) { return c }; guard let a = s.firstIndex(of: "("), s.hasSuffix(")"), s.lowercased().hasPrefix("rgb") else { return nil }; let l = s[s.index(after: a)...].dropLast().split { ", /".contains($0) }; guard l.count == 3 || l.count == 4 else { return nil }
       let n = l.enumerated().compactMap { i, x in x.hasSuffix("%") ? Double(x.dropLast()).map { $0 / 100 } : Double(x).map { i < 3 ? $0 / 255 : $0 } }; return n.count == l.count ? (n + (n.count == 3 ? [1] : [])).map { CGFloat(min(max($0, 0), 1)) } : nil }
     let a = CGFloat(min(max(v["alpha"]?.number ?? 1, 0), 1)), spare = v["hex"]?.text.flatMap(hex); guard let l = v["components"]?.list else { return spare.map { Array($0.prefix(3)) + [a] } }; let n = l.map { CGFloat($0.number ?? 0) }; guard n.count == 3 else { return spare.map { Array($0.prefix(3)) + [a] } }
-    if v["colorSpace"]?.text == "srgb" { return n.map { min(max($0, 0), 1) } + [a] }; if let spare { return Array(spare.prefix(3)) + [a] }
+    if v["colorSpace"]?.text == "srgb" { return n.map { min(max($0, 0), 1) } + [a] }; if v["colorSpace"]?.text == "hsl" { return hsl(n) + [a] }; if let spare { return Array(spare.prefix(3)) + [a] }
     let names: [String: CFString] = ["display-p3": CGColorSpace.displayP3, "srgb-linear": CGColorSpace.linearSRGB, "rec2020": CGColorSpace.itur_2020, "a98-rgb": CGColorSpace.adobeRGB1998, "prophoto-rgb": CGColorSpace.rommrgb]
     guard let s = v["colorSpace"]?.text.flatMap({ names[$0] }).flatMap(CGColorSpace.init(name:)), let to = CGColorSpace(name: CGColorSpace.sRGB), let c = CGColor(colorSpace: s, components: n + [a])?.converted(to: to, intent: .defaultIntent, options: nil)?.components, c.count == 4 else { return nil }; return c.map { min(max($0, 0), 1) } }
-  /// 12, "12px", "1.5rem" or { value, unit }. One rem is 16.
+  /// 12, "12px", "1.5rem" or { value, unit }. One rem is 16, and times are in seconds.
   static func size(_ v: TokenValue) -> Double? {
-    if let d = v.number { return d }; if let d = v["value"]?.number { return d * (v["unit"]?.text == "rem" ? 16 : v["unit"]?.text == "s" ? 1000 : 1) }
-    guard let s = v.text?.trimmingCharacters(in: .whitespaces) else { return nil }; for (u, k) in [("rem", 16.0), ("px", 1), ("ms", 1), ("%", 1), ("", 1)] where s.hasSuffix(u) { if let d = Double(s.dropLast(u.count)) { return d * k } }; return nil }
+    if let d = v.number { return d }; if let d = v["value"]?.number { return d * (v["unit"]?.text == "rem" ? 16 : v["unit"]?.text == "ms" ? 0.001 : 1) }
+    guard let s = v.text?.trimmingCharacters(in: .whitespaces) else { return nil }; for (u, k) in [("rem", 16.0), ("px", 1), ("ms", 0.001), ("s", 1), ("%", 1), ("", 1)] where s.hasSuffix(u) { if let d = Double(s.dropLast(u.count)) { return d * k } }; return nil }
 
   /// Makes the variables, in sets of their own or in one that is there. There, variables with the same names take the new values, and modes with the same names go together.
   public func apply(to m: Modes, into: GUID? = nil) throws -> (step: Step, sets: [GUID], made: Int, changed: Int, lost: Int) {
     let scene = m.scene, old = m.groups(items: true, empty: true); if into != nil, sets.count > 1 { throw Refusal(message: "This file has \(sets.count) collections, so they come in as collections of their own") }
-    var ids: [GUID] = [], made = 0, changed = 0, lost = 0
+    let look = Modes.Finder(m); var ids: [GUID] = [], made = 0, changed = 0, lost = 0
     let step = try scene.recorded {
       var homes: [GUID] = [], modes: [[GUID]] = [], known: [String: GUID] = [:], all: [GUID?] = Array(repeating: nil, count: list.count), taken = Set(old.map(\.name)), fresh: [(set: GUID, l: [Modes.New])] = [], later: [(GUID, Modes.Value, GUID)] = [], touched = Set<GUID>()
       for h in sets { var id = into ?? 0
@@ -180,9 +188,9 @@ public struct TokenFile: Sendable {
         if let i = find(l, set, by) { return (all[i]!, list[i].kind) }; let rest = l.dropFirst().joined(separator: "/"), whole = l.joined(separator: "/")
         for g in old where TokenFile.clean(g.name) == l.first { if let v = g.items.first(where: { $0.name == rest }) { return (v.id, v.kind) } }; if let into, let v = old.first(where: { $0.id == into })?.items.first(where: { $0.name == whole }) { return (v.id, v.kind) }; return nil }
       func value(_ x: TokenValue?, _ kind: Modes.Kind, _ set: Int) -> Modes.Value? {
-        guard let x, x != .null else { return nil }; if let l = TokenFile.link(x) { guard let t = target(l, set), t.kind == kind else { lost += 1; return nil }; return .link(t.id) }
+        guard let x, x != .null else { return nil }; if let a = x["$alias"] { if let g = look.find(a, kind) { return .link(g) }; return value(x["$plain"], kind, set) }; if let l = TokenFile.link(x) { guard let t = target(l, set), t.kind == kind else { lost += 1; return nil }; return .link(t.id) }
         switch kind { case .color: if let c = x["color"], let o = x["opacity"], let a = value(c, .color, set), let b = value(o, .number, set) { return .formula(.tint(a, b)) }; return TokenFile.colour(x).map { .color($0) }
-        case .number: return TokenFile.size(x).map { .number($0) }; case .bool: return x.bool.map { .bool($0) }
+        case .number: return TokenFile.size(x).map { .number($0) }; case .bool: return (x.bool ?? x.number.map { $0 != 0 }).map { .bool($0) }
         case .text: return (x.text ?? x.list?.first?.text ?? x.number.map(Modes.plain)).map { .text($0) } } }
       for (k, h) in homes.enumerated() {
         let place = m.modes(of: h).map(\.id); var new: [Modes.New] = [], late: [(GUID, Modes.Value, GUID)] = []
@@ -192,6 +200,6 @@ public struct TokenFile: Sendable {
         made += new.count; if !new.isEmpty { fresh.append((h, new)) }; later += late }
       // They may follow each other from set to set, so that is looked at once all of them are there.
       for f in fresh { _ = try m.add(f.l, to: f.set, check: false) }; for v in fresh.flatMap(\.l) { for case let x? in v.values { try m.allow(v.id!, v.kind, x) } }
-      for (g, v, mode) in later { let s = try m.assign(v, to: g, mode: mode); if !s.isEmpty { touched.insert(g) } }; changed = touched.count }
+      for mode in Set(later.map(\.2)) { let r = try m.assign(later.filter { $0.2 == mode }.map { x in (x.0, x.1, x.1.leads.isEmpty ? nil : m.variable(x.0)?.set.flatMap { m.shown(x.0, set: $0, mode: mode) }) }, mode: mode); touched.formUnion(r.changed); lost += r.lost }; changed = touched.count }
     return (step, ids, made, changed, lost) }
 }

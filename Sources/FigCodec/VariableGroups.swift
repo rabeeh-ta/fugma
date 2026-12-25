@@ -52,7 +52,7 @@ extension Modes {
     let id: GUID; public let name: String, kind: Kind; let note: String, details: Details?, modes: [String], values: [Value?], shown: [Value?], ends: [GUID: End] }
   /// What a link leads to, in words another file understands.
   struct End: Sendable { let key: String?, set: String, name: String, kind: Kind }
-  private func key(_ g: GUID) -> String? { scene.byGUID[g].flatMap { try? scene.own($0)["key"] }.flatMap { try? scene.read($0) { try $0.string() } }.flatMap { $0.isEmpty ? nil : $0 } }
+  func key(_ g: GUID) -> String? { scene.byGUID[g].flatMap { try? scene.own($0)["key"] }.flatMap { try? scene.read($0) { try $0.string() } }.flatMap { $0.isEmpty ? nil : $0 } }
   public func copied(_ l: [GUID]) -> [Copied] {
     l.compactMap { g in guard let v = variable(g), !v.gone, let set = v.set else { return nil }; let m = modes(of: set), values = m.map { q in v.values.first { $0.mode == q.id }?.value }
       let ends = Set(values.compactMap { $0 }.flatMap(\.leads)).reduce(into: [GUID: End]()) { o, to in if let x = variable(to) { o[to] = End(key: key(to), set: x.set.flatMap(name) ?? "", name: x.name, kind: x.kind) } }
