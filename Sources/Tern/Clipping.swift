@@ -20,7 +20,7 @@ extension Editor {
     guard let page = canvas.page, let g = engine, let t = Share.board.string(forType: .string), t.contains(where: { !$0.isWhitespace }) else { return false }; let svg = SVGDrawing.isLikely(t); if only, !svg { return false }
     var into = page, c = spot ?? { let v = canvas.visiblePage; return CGPoint(x: v.midX, y: v.midY) }()
     if spot == nil, picked.count == 1, let n = picked.first, g.scene.holds(n), !n.isGroup, g.scene.obstacle(into: n) == nil { into = n; let f = n.pageFrame; c = CGPoint(x: f.midX, y: f.midY) } else if let n = canvas.taker(c) { into = n } else { return true }
-    if svg { land(in: into, at: c) { g in let r = try g.scene.place(SVGDrawing(t), at: c, in: into); return (r.0, [r.1]) }; return true }
+    if svg { place([.data(Data(t.utf8))], at: c, in: into); return true }
     guard t.utf8.count < 200_000 else { say(Refusal("That text is too long for one layer")); return true }
     var m = TextModel(); m.base = TextPanel.lastStyle; m.replace(0..<0, with: t.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines), style: 0)
     // Long lines wrap at a width that can be read.

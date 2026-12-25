@@ -15,18 +15,16 @@ enum Outside {
 }
 
 extension Editor {
-  var canPaste: Bool { Clip.ready != nil || RowClip.ready != nil || Outside.has(Share.board) || hasWords }
+  var canPaste: Bool { Clip.ready != nil || RowClip.ready != nil || Outside.hasLayers(Share.board) || hasWords }
   /// Makes pictures ready and hands them over, unless another design was opened meanwhile. Those that can't be read are named once.
   func read(_ l: [Outside], _ then: @escaping ([Photo]) -> Void) {
     guard !l.isEmpty, let g = engine else { return }; let page = canvas.page
     DispatchQueue.global(qos: .userInitiated).async { var out: [Photo] = [], wrong: Refusal?
       for o in l { autoreleasepool { do { out.append(try o.picture()) } catch { wrong = error as? Refusal ?? Refusal("That picture can't be opened") } } }
       DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; if !out.isEmpty { then(out) }; if let wrong { self.say(wrong) } } } }
-  /// Places pictures in a frame, the first with its middle at a point of the page.
-  func place(_ l: [Outside], at p: CGPoint, in parent: Node) { read(l) { [weak self] ready in self?.land(in: parent, at: p) { g in let r = try g.scene.place(ready, at: p, in: parent, g.archive); return (r.0, r.1) } } }
   func fill(_ l: [Node], _ list: PaintList, _ i: Int?, from o: Outside) { read([o]) { [weak self] ready in self?.act { g in (try g.scene.fill(l, with: ready[0], list, at: i, g.archive), l) } } }
 
-  private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds; p.allowsMultipleSelection = many; return p.ask() == .OK ? p.urls : [] }
+  private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds + (many ? [.svg] : []); p.allowsMultipleSelection = many; return p.ask() == .OK ? p.urls : [] }
   /// Another picture for one of the paints.
   func choosePicture(_ n: Node, _ list: PaintList, _ i: Int) { if let u = ask(many: false).first { let l = picked.contains { $0 === n } ? picked : [n]; work.open = (list, i); fill(l, list, i, from: .file(u)) } }
   /// Layers become pictures, twice as fine as the design, in the same places.
@@ -41,30 +39,30 @@ extension Editor {
     if picked.count == 1, let n = picked.first, ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.isGroup, g.sync({ g.scene.obstacle(into: n) }) == nil { let f = n.pageFrame; place(l, at: CGPoint(x: f.midX, y: f.midY), in: n); return }
     let v = canvas.visiblePage, c = CGPoint(x: v.midX, y: v.midY); if let n = canvas.taker(c) { place(l, at: c, in: n) } }
   /// Pictures copied elsewhere. False when there are none.
-  func pastePictures() -> Bool { let l = Outside.on(Share.board); if l.isEmpty { return false }; placeInView(l); return true }
+  func pastePictures() -> Bool { let l = Outside.layers(on: Share.board); if l.isEmpty { return false }; placeInView(l); return true }
 }
 
-/// Files dropped on the canvas. One picture let go over a shape fills it; anywhere else, or with Option held, pictures become layers of their own.
+/// Files dropped on the canvas. One picture let go over a shape fills it; anywhere else, or with Option held, pictures become layers of their own. An SVG always does.
 extension Canvas {
   private var editor: Editor? { window?.delegate as? Editor }
   private static let shapes: Set<String> = ["ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE", "VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION"]
-  func takeFiles() { registerForDraggedTypes([.fileURL, .png, .tiff]) }
+  func takeFiles() { registerForDraggedTypes(Outside.dragged) }
   private func page(_ s: NSDraggingInfo) -> CGPoint { let p = convert(s.draggingLocation, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }
   /// The shape that would be filled.
   func shape(under p: CGPoint, _ count: Int) -> Node? { guard count == 1, let n = hit(p, deep: true), Self.shapes.contains(n.p.type ?? "") else { return nil }; return n }
   private func aim(_ s: NSDraggingInfo) -> NSDragOperation {
     guard let e = editor, e.ready, only == nil, e.browser.player == nil else { return [] }; let b = s.draggingPasteboard, files = (b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     if files.contains(where: { $0.pathExtension.lowercased() == "fig" }) { hover(nil); return .copy }
-    guard files.isEmpty ? Outside.has(b) : files.contains(where: Outside.isPicture) else { return [] }
-    let p = page(s), n = NSEvent.modifierFlags.contains(.option) ? nil : shape(under: p, max(files.count, 1)); hover(n ?? container(p).flatMap { $0 === self.page ? nil : $0 }); return .copy }
+    guard files.isEmpty ? Outside.hasLayers(b) : files.contains(where: { Outside.isPicture($0) || Outside.isDrawing($0) }) else { return [] }
+    let p = page(s), n = NSEvent.modifierFlags.contains(.option) || files.first.map(Outside.isDrawing) ?? !Outside.has(b) ? nil : shape(under: p, max(files.count, 1)); hover(n ?? container(p).flatMap { $0 === self.page ? nil : $0 }); return .copy }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { aim(s) }
   override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { aim(s) }
   override func draggingExited(_ s: NSDraggingInfo?) { hover(nil) }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
     hover(nil); guard let e = editor else { return false }; let b = s.draggingPasteboard
     let l = s.designs; if !l.isEmpty { l.forEach(e.open); return true }
-    return take(Outside.on(b), at: page(s), apart: NSEvent.modifierFlags.contains(.option)) }
+    return take(Outside.layers(on: b), at: page(s), apart: NSEvent.modifierFlags.contains(.option)) }
   func take(_ l: [Outside], at p: CGPoint, apart: Bool) -> Bool {
     guard !l.isEmpty, let e = editor else { return false }; window?.makeFirstResponder(self)
-    if !apart, let n = shape(under: p, l.count) { let i = (n.p.fills ?? []).lastIndex { $0.type == 5 && $0.visible } ?? (n.p.fills ?? []).lastIndex { $0.visible }; e.fill([n], .fills, i, from: l[0]) } else if let home = taker(p) { e.place(l, at: p, in: home) }; return true }
+    if !apart, !l[0].isDrawing, let n = shape(under: p, l.count) { let i = (n.p.fills ?? []).lastIndex { $0.type == 5 && $0.visible } ?? (n.p.fills ?? []).lastIndex { $0.visible }; e.fill([n], .fills, i, from: l[0]) } else if let home = taker(p) { e.place(l, at: p, in: home) }; return true }
 }

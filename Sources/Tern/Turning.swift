@@ -69,7 +69,7 @@ extension Editor {
     m.addItem(.separator()); item("Select layer…", #selector(chooseUnder)); if picked.count > 1 { item("Tidy up", #selector(tidyPicked), "t", [.control, .option], on: own) } }
   /// Pastes with the middle where the pointer was when the menu opened.
   @objc func pasteHere() {
-    guard let g = engine, let page = canvas.page, let q = hands.pressed else { paste(nil); return }; let at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); guard let c = Clip.ready else { if !pasteWords(svg: Outside.has(Share.board), at: at) { paste(nil) }; return }; let here = c.engine === g
+    guard let g = engine, let page = canvas.page, let q = hands.pressed else { paste(nil); return }; let at = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); guard let c = Clip.ready else { if !pasteOutside(at: at) { paste(nil) }; return }; let here = c.engine === g
     let p = CGPoint(x: canvas.origin.x + q.x / canvas.zoom, y: canvas.origin.y + q.y / canvas.zoom); var into = canvas.container(p) ?? page
     act { g in while g.scene.obstacle(into: into) != nil || here && c.copied.isFrom(into), let up = into.parent { into = up }
       let t = CGAffineTransform(translationX: (p.x - c.box.midX).rounded(), y: (p.y - c.box.midY).rounded()), r = here ? try g.scene.paste(c.copied, into: into, above: nil) { $0.concatenating(t) } : try g.scene.paste(c.contents(), into: into, above: nil, g.archive) { $0.concatenating(t) }; return (r.0, r.1) } }
