@@ -5,12 +5,12 @@ import simd
 /// The points of one shape or several, over the design. While it is open it takes every press on the canvas: to choose and move points and handles,
 /// and with the pen and the pencil to draw new ones. The layer below shows each change as it will look; the file only gets it on release.
 final class PointEditor: NSView {
-  enum Tool { case move, pen, pencil, lasso, bend, cut, paint
+  enum Tool { case move, pen, pencil, lasso, bend, cut, paint, erase
     /// Draws something new. The others work on what is there.
     var draws: Bool { self == .pen || self == .pencil } }
   typealias V = SIMD2<Float>
   struct Handle: Equatable { var piece: Int, starts: Bool }
-  enum Grab { case points, handle(Handle), handles, box, pull(Int, Handle?), draw, lasso, curl(Int), bow(Int, Float), boxed, slice, paint }
+  enum Grab { case points, handle(Handle), handles, box, pull(Int, Handle?), draw, lasso, curl(Int), bow(Int, Float), boxed, slice, paint, erase }
   unowned let editor: Editor; var canvas: Canvas { editor.canvas }
   /// The shapes that are open, the one that is worked on, and the one that was pressed last.
   var parts: [OpenShape], active = 0, latest = 0; private(set) var home: Node, pressed: CGPoint?; weak var host: NSStackView?
@@ -35,6 +35,8 @@ final class PointEditor: NSView {
   let hot = CAShapeLayer(), gauge = PointGauge()
   /// The region the Paint tool is over.
   let brush = RegionPaint(); var painted = true
+  /// The brush of the Eraser tool.
+  let rubber = RubberWork()
   /// The box around several chosen points with its squares, a drag at it, and the shape of the pointer over it.
   let boxLine = CAShapeLayer(), squares = CAShapeLayer(); var haul: Haul?, over = 0
   /// For tests: how long the slowest step of a drag took on the main thread, and what the work beside it took.
@@ -44,7 +46,7 @@ final class PointEditor: NSView {
     editor = e; parts = l.isEmpty ? [OpenShape(nil)] : l.map(OpenShape.init); active = parts.count - 1; latest = active; self.home = home; tool = t; super.init(frame: e.canvas.bounds); autoresizingMask = [.width, .height]; wantsLayer = true; layerContentsRedrawPolicy = .onSetNeedsDisplay
     for l in [brush.stripes, brush.edge] { layer!.addSublayer(l) }
     for l in [still, line, hot, arms, next, band, boxLine, squares, stillDots, dots, full, ends, mark] { l.fillColor = nil; l.actions = ["path": NSNull(), "hidden": NSNull(), "contents": NSNull()]; layer!.addSublayer(l) }
-    layer!.addSublayer(gauge); e.canvas.pointing = true; e.canvas.onSpaceUp = { [weak self] in self?.carry(false) }
+    layer!.addSublayer(rubber.rim); layer!.addSublayer(rubber.ring); layer!.addSublayer(gauge); e.canvas.pointing = true; e.canvas.onSpaceUp = { [weak self] in self?.carry(false) }
     colour(); e.canvas.addSubview(self); setAccessibilityElement(true); setAccessibilityRole(.layoutArea); setAccessibilityLabel("Points")
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     // The canvas has the keyboard, so keys that are only held are looked at here.
@@ -191,7 +193,8 @@ final class PointEditor: NSView {
     case .lasso where !f.contains(.command): beginLasso(p, f); return
     case .cut where !f.contains(.command): grab = .slice; return
     case .paint where !f.contains(.command): beginPaint(p); return
-    case .move, .lasso, .bend, .cut, .paint: break }
+    case .erase where !f.contains(.command): beginErase(p, f); return
+    case .move, .lasso, .bend, .cut, .paint, .erase: break }
     if let h = handle(at: p) { press(h, f); return }
     if bends { if bend(at: p) || f.contains(.command) && openOther(at: p) { return }; if tool == .move { grab = .box } else if !f.contains(.command) { choose([]) }; return }
     if let i = point(at: p) {
@@ -233,6 +236,7 @@ final class PointEditor: NSView {
     case .lasso: goAround(p, f); return
     case .slice: slice(p, f); return
     case .paint: goPaint(p); return
+    case .erase: goErase(p, f); return
     case .draw: draw(p, f.contains(.shift)); return }
     show(); preview() }
   func tied(_ p: Int) -> Int { shape.mirror(of: p) }
@@ -253,6 +257,7 @@ final class PointEditor: NSView {
     case .box, .lasso: if !moved, let f = onClick { onClick = nil; f(); return }; show(); tell()
     case .draw: drawn()
     case .paint: endPaint()
+    case .erase: endErase()
     case .slice: if moved { sliced(p, f) } else { breakLine(at: start) } }
   }
 
@@ -296,14 +301,16 @@ final class PointEditor: NSView {
   func change(_ f: (inout Network) -> Void) { f(&shape.net); still.path = nil }
   func mirror(_ l: [Int], _ v: Int) { guard let g = editor.engine else { return }; let need = l.filter { shape.mirror(of: $0) != v }; if !need.isEmpty { try? g.scene.restyle(&shape, need, mirror: v) } }
 
-  private let side = DispatchQueue(label: "points", qos: .userInteractive); private var working = false, wanted: [(OpenShape, Shape)]?
+  let side = DispatchQueue(label: "points", qos: .userInteractive); private var working = false, wanted: [(OpenShape, Shape, (() -> Shape)?)]?
   /// Shows the layer as it would look. Its outline is worked out beside the main thread, and only for the newest state.
-  func preview() {
-    guard node != nil, editor.engine != nil else { return }; wanted = parts.filter { $0.live != nil || $0.put != nil || $0.changed }.map { ($0, $0.shape) }; if !working { work() } }
+  /// `made` gives the work that makes the new shape, when that takes too long to do here.
+  func preview(_ made: ((OpenShape) -> (() -> Shape)?)? = nil) {
+    guard node != nil, editor.engine != nil else { return }
+    wanted = made.map { f in parts.compactMap { q in f(q).map { (q, q.shape, $0) } } } ?? parts.filter { $0.live != nil || $0.put != nil || $0.changed }.map { ($0, $0.shape, nil) }; if !working { work() } }
   private func work() {
     guard let l = wanted else { working = false; return }; wanted = nil; working = true
-    side.async { let t = CACurrentMediaTime(), made = l.map { ($0.0, $0.1, Settled($0.1)) }, ms = (CACurrentMediaTime() - t) * 1000
-      DispatchQueue.main.async { [weak self] in guard let self else { return }; Self.aside = ms; for (p, s, m) in made { p.ready = (s, m) }; self.paint(made.map { ($0.0, $0.2) }) } } }
+    side.async { let t = CACurrentMediaTime(), made = l.map { (q, s, f) in let s = f?() ?? s; return (q, s, Settled(s)) }, ms = (CACurrentMediaTime() - t) * 1000
+      DispatchQueue.main.async { [weak self] in guard let self else { return }; Self.aside = ms; for (p, s, m) in made { p.ready = (s, m) }; if case .erase? = self.grab { let t0 = CACurrentMediaTime(); defer { Self.slowest = max(Self.slowest, (CACurrentMediaTime() - t0) * 1000) }; for (p, s, _) in made where !p.shape.same(as: s) { p.shape = s; self.still.path = nil }; if self.still.path == nil { self.show() } }; self.paint(made.map { ($0.0, $0.2) }) } } }
   private func paint(_ m: [(OpenShape, Settled)]) {
     guard grab != nil, let g = editor.engine, m.allSatisfy({ q in q.0.node != nil && parts.contains { $0 === q.0 } }) else { working = false; wanted = nil; return }
     // One drawing at a time, so the pointer never waits.
@@ -311,7 +318,7 @@ final class PointEditor: NSView {
     for (p, _) in m where p.put == nil { p.put = g.sync { g.scene.state(p.node!) } }
     let was = m.map { editor.area($0.0.node!) }; g.preview(m.map { ($0.0.node!, $0.1, $0.0.put!.place ?? .identity) }); canvas.invalidate(was + m.map { editor.area($0.0.node!) }); work() }
   /// Puts the layers back as they were before the drag.
-  private func unpaint() { for q in parts { guard let p = q.put, let n = q.node, let g = editor.engine else { continue }; q.put = nil; let was = editor.area(n); g.sync { g.scene.restore(n, p) }; canvas.invalidate([was, editor.area(n)]) } }
+  func unpaint() { for q in parts { guard let p = q.put, let n = q.node, let g = editor.engine else { continue }; q.put = nil; let was = editor.area(n); g.sync { g.scene.restore(n, p) }; canvas.invalidate([was, editor.area(n)]) } }
 
   /// Writes the points to the file, as one step. Big shapes are worked out beside the main thread first.
   func commit() {
@@ -325,7 +332,7 @@ final class PointEditor: NSView {
   func quietly(_ f: () -> Void) { finish(); busy = true; f(); busy = false }
   func settled(on l: [Node]) { for (p, n) in zip(parts, l) { p.node = n }; load(); tell() }
   /// Anything still being worked out is needed now.
-  func finish() { if let s = late { late = nil; write(s.made.map { ($0.0, Settled($0.1)) }, s.gone) } }
+  func finish() { finishErase(); if let s = late { late = nil; write(s.made.map { ($0.0, Settled($0.1)) }, s.gone) } }
   private func write(_ l: [(OpenShape, Settled)], _ gone: [OpenShape] = []) {
     guard let g = editor.engine else { return }; busy = true; defer { busy = false; parts.forEach { $0.ready = nil }; load(); tell() }
     // What was only shown goes first. A layer that ends up as it was is drawn again too.
@@ -341,7 +348,7 @@ final class PointEditor: NSView {
   private func deleteAll() { let l = nodes; guard !l.isEmpty, let g = editor.engine else { return }; unpaint(); busy = true; parts = [OpenShape(nil)]; active = 0; latest = 0; editor.act { _ in (try g.scene.delete(l), []) }; busy = false; if !tool.draws { editor.leavePoints() } else { load() } }
   /// Puts back what a drag that goes nowhere had changed.
   func cancel() {
-    late = nil; guard grab != nil || parts.contains(where: { $0.put != nil }) else { return }; grab = nil; lasso = nil; haul = nil; runs = []; sides = []; onClick = nil; added = false; closes = false; quiet = false
+    late = nil; rubber.due = nil; guard grab != nil || parts.contains(where: { $0.put != nil }) else { return }; grab = nil; lasso = nil; haul = nil; runs = []; sides = []; onClick = nil; added = false; closes = false; quiet = false
     each { live = nil; free = []; if let b = part.pressed { shape = b.shape; chosen = b.chosen; picks = b.picks } else { shape = base; chosen = chosen.filter { $0 < shape.net.points.count } } }; if let b = pressedOn { from = b.from; pulled = b.pulled }
     still.path = nil; band.path = nil; guides = []; unpaint(); show(); retarget() }
   func close() { finish(); cancel(); if let w = watch { NSEvent.removeMonitor(w) }; watch = nil; canvas.hover(nil); canvas.pointing = false; canvas.onSpaceUp = {}; removeFromSuperview() }
@@ -398,6 +405,7 @@ final class PointEditor: NSView {
     if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "q", node != nil { editor.pointTool(.lasso); return true }
     if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "x", node != nil { editor.pointTool(.cut); return true }
     if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "b", node != nil { editor.pointTool(.paint); return true }
+    if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "e", node != nil { editor.pointTool(.erase); return true }
     return false }
 }
 

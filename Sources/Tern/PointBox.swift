@@ -20,7 +20,7 @@ extension PointEditor {
 
   /// What a press at a place would do to the box. Whatever of the shape lies nearer goes first.
   func boxSpot(at p: CGPoint) -> BoxSpot? {
-    guard grab == nil, !bends, tool != .paint, let b = chosenBox else { return nil }; let r = framed(b), q = inView(p); guard r.insetBy(dx: -20, dy: -20).contains(q) else { return nil }
+    guard grab == nil, !bends, tool != .paint, tool != .erase, let b = chosenBox else { return nil }; let r = framed(b), q = inView(p); guard r.insetBy(dx: -20, dy: -20).contains(q) else { return nil }
     func away(_ g: CGPoint) -> CGFloat { hypot(q.x - r.minX - r.width * g.x, q.y - r.minY - r.height * g.y) }; func off(_ c: CGPoint) -> CGFloat { hypot(q.x - c.x, q.y - c.y) }
     let i = point(at: p), h = handle(at: p), near = min(i.map { off(spot(shape.net.points[$0].at)) } ?? .infinity, h.map { h in let s = shape.net.pieces[h.piece]; return off(spot(shape.net.points[h.starts ? s.a : s.b].at + shape.net.handle(h.piece, h.starts))) } ?? .infinity)
     if let g = grips(b).map({ ($0, away($0)) }).filter({ $0.1 < 8 && $0.1 < near }).min(by: { $0.1 < $1.1 }) { return .size(g.0) }
