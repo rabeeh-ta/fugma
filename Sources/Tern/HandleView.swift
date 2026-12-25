@@ -1,8 +1,9 @@
 import AppKit
 import FigCodec
 
-/// Handles over what is selected: the gaps between layers, a dot in each to change their order, and the padding and gap of a frame that lines up its layers.
-/// They show while the pointer is over the selection. Everything else goes through to the canvas.
+/// Handles over what is selected: the gaps between layers that stand evenly, a ring in each of them, and the padding and gap of a frame that lines up its layers.
+/// The rings are always there, the rest while the pointer is over the selection. A click on a ring marks its layer: marked ones are moved, copied, deleted and resized alone, and the others make room.
+/// Everything else goes through to the canvas.
 final class HandleView: NSView {
   enum Spot: Equatable { case gap(Int), dot(Int), pad(Int), flow(Int) }
   private struct Bar { let spot: Spot, area: CGRect, across: Bool, value: CGFloat }
@@ -11,8 +12,14 @@ final class HandleView: NSView {
   /// The frame of the selection, kept so that a move of the pointer costs nothing.
   private var around: CGRect?
   private var hot: Spot? { didSet { if hot != oldValue { needsDisplay = true; cursor() } } }
-  private var pull: (spot: Spot, from: CGPoint, at: NSPoint, value: CGFloat, moved: Bool)?, now: CGFloat = 0, target: Int?
+  private var pull: (spot: Spot, from: CGPoint, at: NSPoint, value: CGFloat, moved: Bool)?, now: CGFloat = 0
   private var typing: Field?, watch: NSKeyValueObservation?
+  /// The marked layers. They last as long as the selection does.
+  private(set) var marks: [Node] = [] { didSet { canvas.marks = marks; needsDisplay = true } }
+  private var chosen: [ObjectIdentifier] = [], next: [Node]?, prior: Set<Int> = [], fresh = false
+  private var place: Spacing.Slot?, went = CGPoint.zero
+  private var on: Set<Int> { marks.isEmpty ? [] : Set(layers.indices.filter { i in marks.contains { $0 === layers[i] } }) }
+  private func mark(_ s: Set<Int>) { marks = s.sorted().map { layers[$0] }; canvas.drawSelection() }
   static let ink = NSColor(cgColor: Arranger.tint) ?? .systemPink
   /// The frame whose padding is being dragged.
   var padding: Node? { if let d = pull, d.moved, case .pad = d.spot { return frame_ }; return nil }
@@ -25,9 +32,10 @@ final class HandleView: NSView {
   /// Looks again at what is selected. Cheap for one layer, and nothing at all for thousands.
   func refresh() {
     guard pull == nil else { return }; let l = editor.picked; bars = []; dots = []; layers = []; frame_ = nil; spacing = nil; close()
-    defer { let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; if !none, let p = pointer { look(p) }; needsDisplay = true }
+    let ids = l.count > 200 ? [] : l.map(ObjectIdentifier.init).sorted { $0.hashValue < $1.hashValue }, had = !marks.isEmpty; if ids != chosen || next != nil { chosen = ids; if had || next != nil { marks = next ?? [] }; next = nil }
+    defer { if !marks.isEmpty, spacing == nil { marks = [] }; if had || !marks.isEmpty { canvas.drawSelection() }; let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; if !none, let p = pointer { look(p) }; needsDisplay = true }
     around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200 else { return }; around = canvas.selectionFrame
-    if l.count > 1 { guard let q = g.scene.spacing(l) else { return }; layers = q.layers; lay(q.spacing); return }
+    if l.count > 1 { guard let q = g.scene.spacing(l), q.spacing.isEven else { return }; layers = q.layers; lay(q.spacing); return }
     let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
     frame_ = n; flow(n) }
   private func lay(_ s: Spacing) { spacing = s; dots = s.boxes; bars = s.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) } }
@@ -52,6 +60,11 @@ final class HandleView: NSView {
       switch i { case 0: return NSRect(x: f.minX + Self.clear - 1.5, y: f.midY - long / 2, width: 3, height: long); case 1: return NSRect(x: f.midX - long / 2, y: f.minY + Self.clear - 1.5, width: long, height: 3)
         case 2: return NSRect(x: f.maxX - Self.clear - 1.5, y: f.midY - long / 2, width: 3, height: long); default: return NSRect(x: f.midX - long / 2, y: f.maxY - Self.clear - 1.5, width: long, height: 3) } }
     let long = min(18, side * 0.5), c = NSPoint(x: r.midX, y: r.midY); return b.across ? NSRect(x: c.x - 1.5, y: c.y - long / 2, width: 3, height: long) : NSRect(x: c.x - long / 2, y: c.y - 1.5, width: long, height: 3) }
+  /// The layer whose ring is under a point, or with some marked already the layer itself.
+  private func ring(_ p: NSPoint, whole: Bool) -> Int? {
+    guard !dots.isEmpty, usable, canvas.grip(at: onPage(p), squares: true) == nil else { return nil }
+    return dots.indices.first { i in dot(i).map { hypot($0.x - p.x, $0.y - p.y) < 8 } ?? false } ?? (whole && !marks.isEmpty ? dots.indices.last { canvas.screen(dots[$0]).contains(p) } : nil) }
+  private func onPage(_ p: NSPoint) -> CGPoint { CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom) }
   private func dot(_ i: Int) -> NSPoint? { let r = canvas.screen(dots[i]); return min(r.width, r.height) < 34 ? nil : NSPoint(x: r.midX, y: r.midY) }
   private static let clear: CGFloat = 15
   private var pointer: NSPoint? { window.flatMap { $0.isKeyWindow ? convert($0.mouseLocationOutsideOfEventStream, from: nil) : nil } }
@@ -59,13 +72,14 @@ final class HandleView: NSView {
   private func look(_ p: NSPoint) { let on = inside(p); if on != over { over = on; needsDisplay = true }; hot = on ? spot(p) : nil }
   /// What is under a point, worked out from the point alone: the selection can change while the pointer stands still.
   private func spot(_ p: NSPoint) -> Spot? {
-    guard inside(p) else { return nil }; if canvas.grip(at: CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom), squares: true) != nil { return nil }
+    guard inside(p) else { return nil }; if canvas.grip(at: onPage(p), squares: true) != nil { return nil }
     if let i = dots.indices.first(where: { i in dot(i).map { hypot($0.x - p.x, $0.y - p.y) < 8 } ?? false }) { return .dot(i) }
     return bars.compactMap { b in grip(b).flatMap { $0.insetBy(dx: b.across ? -5 : -3, dy: b.across ? -3 : -5).contains(p) ? (b.spot, hypot($0.midX - p.x, $0.midY - p.y)) : nil } }.min { $0.1 < $1.1 }?.0 }
   override func hitTest(_ p: NSPoint) -> NSView? {
     let q = convert(p, from: superview); if let t = typing, t.frame.contains(q) { return super.hitTest(p) }
     guard !isHidden else { return nil }; if pull != nil { return self }
-    if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) { return nil }; guard spot(q) != nil else { return nil }; if !over { over = true; needsDisplay = true }; return self }
+    let keys = Driver.held ?? NSEvent.modifierFlags; if keys.contains(.command) { return ring(q, whole: false).map(on.contains) == true ? self : nil }; if keys.contains(.shift) { return ring(q, whole: true) != nil ? self : nil }
+    guard spot(q) != nil else { return nil }; if !over { over = true; needsDisplay = true }; return self }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) {
     guard !bars.isEmpty, pull == nil else { return }; look(convert(e.locationInWindow, from: nil)) }
@@ -76,28 +90,50 @@ final class HandleView: NSView {
   // MARK: Dragging
 
   override func mouseDown(with e: NSEvent) {
-    window?.makeFirstResponder(canvas); let p = convert(e.locationInWindow, from: nil); guard let s = spot(p) else { return }
+    window?.makeFirstResponder(canvas); let p = convert(e.locationInWindow, from: nil), shift = e.modifierFlags.contains(.shift); guard let s = ring(p, whole: shift).map(Spot.dot) ?? spot(p) else { return }
+    if case .dot(let i) = s {
+      if e.clickCount == 2, let q = spacing { fresh = true; if shift || !q.isGrid { mark(q.more(i, prior)) } else if prior.isSuperset(of: q.more(i, [])) { mark(q.more(i, prior)) } }
+      else { prior = on; fresh = !prior.contains(i); if fresh { mark(shift ? prior.union([i]) : [i]) } }
+      place = nil; went = .zero }
     pull = (s, canvas.pagePoint(e), e.locationInWindow, bars.first { $0.spot == s }?.value ?? 0, false); now = pull!.value; hot = s; canvas.hover(nil) }
   override func mouseDragged(with e: NSEvent) {
     guard var d = pull else { return }; if !d.moved, hypot(e.locationInWindow.x - d.at.x, e.locationInWindow.y - d.at.y) < 3 { return }; d.moved = true; pull = d
     let p = canvas.pagePoint(e)
     if case .dot(let i) = d.spot, let s = spacing {
-      NSCursor.closedHand.set(); let near = s.boxes.indices.min { hypot(s.boxes[$0].midX - p.x, s.boxes[$0].midY - p.y) < hypot(s.boxes[$1].midX - p.x, s.boxes[$1].midY - p.y) }
-      if near != target { target = near; if let t = near { hands.attempt(layers, order(i, t)) } }; dots = target.map { s.moved(i, to: $0) } ?? s.boxes; needsDisplay = true; return }
+      NSCursor.closedHand.set(); if s.isGrid, on != [i] { mark([i]) }; let some = on, by = CGPoint(x: p.x - d.from.x, y: p.y - d.from.y)
+      place = s.slot(at: p, for: some, swaps: e.modifierFlags.contains(.command)).flatMap { s.moved(some, to: $0) == nil ? nil : $0 }
+      if by != went { went = by; dots = s.boxes.indices.map { some.contains($0) ? s.boxes[$0].offsetBy(dx: by.x, dy: by.y) : s.boxes[$0] }; hands.attempt(layers, put(dots)) }; needsDisplay = true; return }
     guard let b = bars.first(where: { $0.spot == d.spot }) else { return }; var by = b.across ? p.x - d.from.x : p.y - d.from.y; if d.spot == .pad(2) || d.spot == .pad(3) { by = -by }
     let step = CGFloat(e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small); var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) }
     guard v != now else { return }; now = v; hands.attempt(frame_.map { [$0] } ?? layers, change(d.spot, v, e.modifierFlags)); follow() }
   override func mouseUp(with e: NSEvent) {
-    guard let d = pull else { return }; pull = nil; let t = target; target = nil
-    if case .dot(let i) = d.spot { if d.moved, let t, t != i { let f = order(i, t); editor.act { g in (try f(g), nil) } } else { hands.stop(); if !d.moved, layers.indices.contains(i) { editor.pick([layers[i]]) } }; refresh(); return }
+    guard let d = pull else { return }; pull = nil; let t = place; place = nil
+    if case .dot(let i) = d.spot {
+      if d.moved, let t, let s = spacing, let q = s.moved(on, to: t) { let f = put(q); editor.act { g in (try f(g), nil) } } else { hands.stop(); if !d.moved, !fresh { mark(e.modifierFlags.contains(.shift) ? on.subtracting([i]) : [i]) } }; refresh(); return }
     if !d.moved { refresh(); ask(d.spot, d.value, e.modifierFlags); return }
     let f = change(d.spot, now, e.modifierFlags); editor.act { g in (try f(g), nil) }; refresh(); hands.limits.update() }
   /// Escape during a drag puts everything back.
-  func stop() -> Bool { if typing != nil { close(); return true }; guard pull != nil else { return false }; pull = nil; target = nil; hands.stop(); refresh(); hands.limits.update(); return true }
+  func stop() -> Bool { if typing != nil { close(); return true }; guard pull != nil else { if marks.isEmpty { return false }; mark([]); return true }; pull = nil; place = nil; hands.stop(); refresh(); hands.limits.update(); return true }
   /// While a change is tried the bars go along with it.
   private func follow() { if let n = frame_ { flow(n) } else if let g = editor.engine, let q = g.scene.spacing(layers) { bars = q.spacing.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) }; dots = q.spacing.boxes }; needsDisplay = true }
 
-  private func order(_ i: Int, _ t: Int) -> (Engine) throws -> Step { let l = layers, s = spacing!; return { g in try g.scene.settle(l, from: s.boxes, to: s.moved(i, to: t)) } }
+  private func put(_ q: [CGRect]) -> (Engine) throws -> Step { let l = layers, s = spacing!; return { g in try g.scene.settle(l, from: s.boxes, to: q) } }
+
+  // MARK: What the marked ones do alone
+
+  /// ⌘D: each once more beside itself. The copies are marked then.
+  func copyMarked() -> Bool {
+    guard !marks.isEmpty, let s = spacing else { return false }; let l = layers, some = on
+    editor.act { g in let r = try g.scene.duplicate(some, of: l, s); next = r.made; return (r.step, l + r.made) }; next = nil; return true }
+  func deleteMarked() -> Bool {
+    guard !marks.isEmpty, marks.count < layers.count, let s = spacing else { return false }; let l = layers, some = on
+    editor.act { g in (try g.scene.delete(some, of: l, s), l.indices.filter { !some.contains($0) }.map { l[$0] }) }; return true }
+  /// The frame around the marked ones went from `a` to `b`.
+  func fitted(_ g: Engine, _ a: CGRect, _ b: CGRect, still: Bool) throws -> Step {
+    let l = layers, some = on; guard let s = spacing else { throw Refusal("These layers don't stand evenly any more") }
+    guard let q = s.resized(some, from: a, to: b) else { throw Refusal("In rows and columns only one layer can be resized at a time") }; let rest = l.indices.filter { !some.contains($0) }
+    return try g.scene.recorded { for i in some.sorted() { _ = try editor.fit(g, [l[i]], still) { _ in q[i] } }; _ = try g.scene.settle(rest.map { l[$0] }, from: rest.map { s.boxes[$0] }, to: rest.map { q[$0] }) } }
+
   /// Option does the same on the other side, Option and Shift on all four.
   private func change(_ s: Spot, _ v: CGFloat, _ keys: NSEvent.ModifierFlags) -> (Engine) throws -> Step {
     let l = layers, sp = spacing, n = frame_, both = keys.contains(.option), all = both && keys.contains(.shift)
@@ -122,16 +158,23 @@ final class HandleView: NSView {
   // MARK: Drawing
 
   override func draw(_ r: NSRect) {
-    guard over || pull != nil, usable || pull != nil else { return }; let live = pull?.spot ?? hot
+    guard usable || pull != nil else { return }; let live = pull?.spot ?? hot, near = over || pull != nil
     if let s = live, let b = bars.first(where: { $0.spot == s }) {
       // The whole of what the number means, and for a gap all the others that go with it.
       Self.ink.withAlphaComponent(0.14).setFill(); let keys = NSEvent.modifierFlags
       for x in bars where x.spot == s || mates(x.spot, s, keys, x.across == b.across) { canvas.screen(x.area).fill(using: .sourceOver) } }
-    for b in bars { guard let q = grip(b) else { continue }; let o = NSBezierPath(roundedRect: q.insetBy(dx: -1, dy: -1), xRadius: 2.5, yRadius: 2.5); NSColor.white.setFill(); o.fill(); Self.ink.setFill(); NSBezierPath(roundedRect: q, xRadius: 1.5, yRadius: 1.5).fill() }
-    for i in dots.indices { guard let c = dot(i) else { continue }; var on = false; if case .dot(i)? = live { on = true }; let o = NSBezierPath(ovalIn: NSRect(x: c.x - 4.5, y: c.y - 4.5, width: 9, height: 9)); (on ? Self.ink : .white).setFill(); o.fill(); Self.ink.setStroke(); o.lineWidth = 1.5; o.stroke() }
+    if near, pull?.moved != true || spacing == nil || !isRing(pull?.spot) { for b in bars { guard let q = grip(b) else { continue }; let o = NSBezierPath(roundedRect: q.insetBy(dx: -1, dy: -1), xRadius: 2.5, yRadius: 2.5); NSColor.white.setFill(); o.fill(); Self.ink.setFill(); NSBezierPath(roundedRect: q, xRadius: 1.5, yRadius: 1.5).fill() } }
+    let full = on
+    for i in dots.indices { guard let c = dot(i) else { continue }; let o = NSBezierPath(ovalIn: NSRect(x: c.x - 4.5, y: c.y - 4.5, width: 9, height: 9)); (full.contains(i) ? Self.ink : .white).setFill(); o.fill()
+      if !full.contains(i), live == .dot(i) { Self.ink.withAlphaComponent(0.3).setFill(); o.fill() }; Self.ink.setStroke(); o.lineWidth = 1.5; o.stroke() }
+    if let k = place, let s = spacing {
+      UI.brand.setStroke(); let o: NSBezierPath
+      if case .swap(let j) = k { o = NSBezierPath(rect: canvas.screen(s.boxes[j]).insetBy(dx: -1, dy: -1)) } else if let l = s.mark(k, for: full) { func at(_ q: CGPoint) -> NSPoint { canvas.screen(CGRect(origin: q, size: .zero)).origin }; o = NSBezierPath(); o.move(to: at(l.from)); o.line(to: at(l.to)); o.lineCapStyle = .round } else { return }
+      o.lineWidth = 2; o.stroke() }
     if let s = live, let b = bars.first(where: { $0.spot == s }), let q = grip(b), typing == nil {
       let t = NSAttributedString(string: Field.text(Double(pull == nil ? b.value : now)), attributes: [.font: UI.font(11, .semibold), .foregroundColor: NSColor.white]), z = t.size(), box = NSRect(x: (b.across ? q.midX - z.width / 2 - 5 : q.maxX + 8).rounded(), y: (b.across ? q.maxY + 6 : q.midY - 8).rounded(), width: z.width + 10, height: 16)
       Self.ink.setFill(); NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill(); t.draw(at: NSPoint(x: box.minX + 5, y: box.minY + 1)) } }
+  private func isRing(_ s: Spot?) -> Bool { if case .dot? = s { return true }; return false }
   private func mates(_ a: Spot, _ b: Spot, _ k: NSEvent.ModifierFlags, _ same: Bool) -> Bool {
     switch (a, b) { case (.gap, .gap): return same; case (.flow, .flow): return true; case (.pad(let i), .pad(let j)): return k.contains(.option) && (k.contains(.shift) || i % 2 == j % 2); default: return false } }
 }

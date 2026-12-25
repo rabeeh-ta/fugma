@@ -1,7 +1,7 @@
 import AppKit
 import FigCodec
 
-/// Finds pages, screens, layers and text in the whole file while you type.
+/// Finds pages and screens, or any layer and text, in the whole file while you type, and goes there.
 final class SearchPanel: NSView, NSTextFieldDelegate {
   private enum Line { case page(Int), hit(FileSearch.Hit), more(Int) }
   static let filters: [FileSearch.Kind?] = [nil, .screen, .layer, .text]
@@ -11,16 +11,16 @@ final class SearchPanel: NSView, NSTextFieldDelegate {
   // Read by the searching thread.
   private let lock = NSLock(); private var ticket = 0
   /// Jump to a page, or to a layer.
-  var goPage: (Int) -> Void = { _ in }, goNode: (Int) -> Void = { _ in }, changed: (String) -> Void = { _ in }
+  var goPage: (Int) -> Void = { _ in }, goNode: (Int) -> Void = { _ in }
   override var isFlipped: Bool { true }
   /// `prepare` runs first, on `queue`.
-  init(_ s: FileSearch, pages: [String], current: Int, query: String, screens: Bool, height: CGFloat, queue: DispatchQueue, prepare: @escaping () -> Void) {
+  init(_ s: FileSearch, pages: [String], current: Int, height: CGFloat, queue: DispatchQueue, prepare: @escaping () -> Void) {
     source = s; self.pages = pages; self.current = current; self.queue = queue; self.prepare = prepare
     super.init(frame: NSRect(x: 0, y: 0, width: 560, height: height))
     input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none; input.font = UI.font(13); input.textColor = UI.ink; input.delegate = self; input.cell?.isScrollable = true; input.cell?.wraps = false
-    input.placeholderAttributedString = NSAttributedString(string: "Search every page", attributes: [.font: UI.font(13), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Search every page"); input.cell?.setAccessibilityLabel("Search every page"); input.stringValue = query
+    input.placeholderAttributedString = NSAttributedString(string: "Search every page", attributes: [.font: UI.font(13), .foregroundColor: UI.dim]); input.setAccessibilityLabel("Search every page"); input.cell?.setAccessibilityLabel("Search every page")
     input.frame = NSRect(x: 42, y: 13, width: 560 - 56, height: 22); addSubview(input)
-    filter.frame = NSRect(x: 12, y: 50, width: 270, height: 28); filter.index = screens ? 1 : 0; filter.pick = { [weak self] _ in self?.run() }; addSubview(filter)
+    filter.frame = NSRect(x: 12, y: 50, width: 270, height: 28); filter.index = 1; filter.pick = { [weak self] _ in self?.run() }; addSubview(filter)
     note.alignment = .right; note.frame = NSRect(x: 292, y: 57, width: 560 - 306, height: 15); addSubview(note)
     box.frame = NSRect(x: 1, y: 86, width: 558, height: height - 88); addSubview(box)
     let l = box.list; l.sticky = true; l.rowHeight = 30; l.empty = ""
@@ -51,7 +51,7 @@ final class SearchPanel: NSView, NSTextFieldDelegate {
   private func isLive(_ t: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return ticket == t }
   func stop() { lock.lock(); ticket += 1; lock.unlock() }
   private func run() {
-    let q = input.stringValue, only = Self.filters[filter.index ?? 0], first = current; changed(q)
+    let q = input.stringValue, only = Self.filters[filter.index ?? 0], first = current
     lock.lock(); ticket += 1; let t = ticket; lock.unlock()
     let blank = q.trimmingCharacters(in: .whitespaces).isEmpty
     if !blank || only == .screen, !source.ready { note.stringValue = "Reading the file…" }

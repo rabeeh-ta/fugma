@@ -227,7 +227,7 @@ public final class Node {
   public internal(set) var hasChildren = false
   public var loaded: Bool { isCopy ? opened : loader == nil }
   /// For copies made to draw from, see Stores: the layer this is a copy of, and whether the contents are filled in.
-  weak var live: Node?; let isCopy: Bool, serial: UInt64; private var filled = false
+  weak var live: Node?; public let isCopy: Bool, serial: UInt64; private var filled = false
   /// The latest copy of this layer. Only used while holding the document.
   var copy: Node?
   var opened: Bool { Latch.with(serial) { filled } }

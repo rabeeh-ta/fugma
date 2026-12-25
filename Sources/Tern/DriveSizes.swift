@@ -47,7 +47,11 @@ extension Driver {
     switch w[0] {
     case "corner", "keepcorner":       // corner i dx dy [shift] : drags one of the eight squares around the selection, in reading order. keepcorner doesn't let go
       guard let f = c.selectionFrame else { log += "NOT FOUND selection\n"; break }; let r = c.screen(f), g = Canvas.grips[Int(w[1])!]
+      if let s = c.slant { pull(c.convert(c.screen(CGRect(origin: s.at(g), size: .zero)).origin, to: nil), Double(w[2])!, Double(w[3])!, flags(w), hold: w[0] == "keepcorner"); break }
       pull(c.convert(NSPoint(x: r.minX + r.width * g.x, y: r.minY + r.height * g.y), to: nil), Double(w[2])!, Double(w[3])!, flags(w), hold: w[0] == "keepcorner")
+    case "stands":       // how the layers stand on the page, and the box around them
+      for n in e.picked { let t = n.toPage, z = n.p.size ?? .zero; log += "   \(n.p.name ?? "") \(Int((atan2(t.b, t.a) * 180 / .pi).rounded()))°\(t.a * t.d - t.b * t.c < 0 ? " flipped" : "") \(Field.text(z.width))×\(Field.text(z.height)) in \(n.pageFrame.integral)\n" }
+      log += "   box \(c.slant.map { "slanted " + $0.corners.map { "\(Int($0.x.rounded())),\(Int($0.y.rounded()))" }.joined(separator: " ") } ?? "straight \(c.ghost ?? c.selectionFrame ?? .null)")\n"
     case "crop":         // crop i dx dy : drags one of the dots of an open picture
       guard let k = e.work.knobs, k.dots().indices.contains(Int(w[1])!) else { log += "NOT FOUND dot\n"; break }; let p = k.dots()[Int(w[1])!].at; pull(c.convert(c.screen(CGRect(origin: p, size: .zero)).origin, to: nil), Double(w[2])!, Double(w[3])!, flags(w))
     case "control":      // control Help text : presses the control with that help

@@ -63,7 +63,7 @@ extension Editor {
 
 /// Resizing by hand that keeps to a layer's proportions and limits.
 extension Arranger {
-  private var one: Node? { canvas.selection.count == 1 ? canvas.selection[0] : nil }
+  var one: Node? { canvas.selection.count == 1 ? canvas.selection[0] : nil }
   /// The box in proportion, or nil when its sides may change on their own. Dragging a side keeps the middle of the other two in place.
   func even(_ r: CGRect, _ f: CGRect, _ g: CGPoint, _ shift: Bool) -> CGRect? {
     if !shift, !scaling, NSEvent.modifierFlags.contains(.control) { return nil }     // free for this once
@@ -72,7 +72,7 @@ extension Arranger {
   private func anchored(_ z: CGSize, _ f: CGRect, _ g: CGPoint) -> CGRect { CGRect(x: g.x == 0 ? f.maxX - z.width : g.x == 1 ? f.minX : f.midX - z.width / 2, y: g.y == 0 ? f.maxY - z.height : g.y == 1 ? f.minY : f.midY - z.height / 2, width: z.width, height: z.height) }
   /// The box kept within the layer's smallest and largest size.
   func held(_ r: CGRect, _ f: CGRect, _ g: CGPoint) -> CGRect {
-    guard !scaling, let n = one, let s = canvas.engine?.scene, let z = n.p.size, z.width > 0, z.height > 0 else { return r }; let kx = f.width / z.width, ky = f.height / z.height
+    guard !scaling, let n = one, let s = canvas.engine?.scene, let z = first ?? n.p.size, z.width > 0, z.height > 0 else { return r }; let kx = f.width / z.width, ky = f.height / z.height
     let q = s.allowed(n, CGSize(width: r.width / kx, height: r.height / ky)), w = CGSize(width: q.width * kx, height: q.height * ky); if abs(w.width - r.width) < 0.001, abs(w.height - r.height) < 0.001 { return r }
     var o = anchored(w, f, g); if g.x == 0.5, w.width == r.width { o.origin.x = r.minX }; if g.y == 0.5, w.height == r.height { o.origin.y = r.minY }; return o }
 }
@@ -84,8 +84,7 @@ final class Scaler {
   var anchor = (x: 0, y: 0)
   var on: Bool { editor.canvas.arranger.scaling }
   init(_ e: Editor) { editor = e
-    e.canvas.arranger.onScale = { [weak self] a, b in guard let self, a.width > 0 || a.height > 0 else { return }; let k = a.width >= a.height ? b.width / a.width : b.height / a.height; guard abs(k - 1) > 1e-6 else { return }
-      run(k, CGPoint(x: (b.minX - k * a.minX) / (1 - k), y: (b.minY - k * a.minY) / (1 - k))) } }
+    e.canvas.arranger.onScale = { [weak self] a, b in if let w = Arranger.scale(a, b) { self?.run(w.k, w.about) } } }
   /// Chosen like any other tool. Nothing else about the canvas changes.
   func use(_ v: Bool) {
     if v { editor.tool() }; guard on != v else { return }; editor.canvas.arranger.scaling = v; if v { editor.dock.show("SCALE") }

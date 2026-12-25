@@ -78,6 +78,11 @@ if a.count > 2, a[2] == "fonttest" { exit(try fontTest(URL(fileURLWithPath: a[1]
 if a.count > 2, a[2] == "boldtest" { exit(try boldTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "pagetest" { exit(try pageTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "lettertest" { exit(try letterTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "findtest" { exit(try findTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "smarttest" { exit(try smartTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "stretchtest" { exit(try stretchTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "growtest" { exit(try growTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "pagecopytest" { exit(try pageCopyTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "devtest" { exit(try devTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "vectortest" { exit(try vectorTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

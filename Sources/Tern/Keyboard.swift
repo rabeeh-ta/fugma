@@ -59,6 +59,7 @@ extension Editor {
     case is TabStrip: return [48, 51, 117, 123, 124].contains(k)
     case is Dropdown, is ZoomButton, is FileName, is SplitButton, is Swatch, is AgentChips: return [36, 48, 49, 76, 125, 126].contains(k)
     case is DevLinkRow: return [36, 48, 49, 51, 76, 117, 125].contains(k)     // Delete takes the link away, not the layer
+    case let b as Button where b.superview is DockGroup: return [36, 48, 49, 76, 123, 124, 125, 126].contains(k)
     case is Control: return [36, 48, 49, 76].contains(k)
     default: return false }
   }

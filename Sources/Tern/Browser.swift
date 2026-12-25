@@ -123,6 +123,7 @@ final class Browser: NSObject {
     e.pages.items = s.pages; e.pages.index = s.pageIndex; library.pages = s.pages
     if let p = s.problem { problem(p); return }
     e.canvas.frameSize = s.frameSize; e.layout(); defer { e.modes.switched() }
+    defer { e.seekAgain(s) }
     if let p = s.page, let g = s.engine {
       let c = e.canvas; e.engine = g; c.engine = g; e.pageIndex = s.pageIndex; e.complete = s.complete; e.colours = s.colours; e.coloursOf = s.coloursOf
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
@@ -259,14 +260,13 @@ final class Browser: NSObject {
     let f = s.search ?? g.sync { FileSearch(g.scene) }; s.search = f; let stale = s.searchAt != editor.revision; s.searchAt = editor.revision
     return (f, { if !f.ready { f.prepare() }; if stale { g.sync { f.refresh() } } })
   }
-  private func find(screens: Bool) {
+  /// The list of pages and screens, over everything.
+  @objc func goTo() {
     guard editor.ready, showing == nil, let s = session, let g = s.engine ?? editor.engine, let root = editor.root else { NSSound.beep(); return }
-    if let p = Popup.current, let v = p.contentView?.subviews.first as? SearchPanel { v.filter.index = screens ? 1 : 0; v.filter.pick(v.filter.index!); return }
-    let (f, prep) = fileSearch(s, g), once = Once(prep), b = root.bounds
-    let v = SearchPanel(f, pages: s.pages, current: editor.pageIndex, query: screens ? "" : s.query, screens: screens, height: min(480, b.height - 110), queue: s.queue) { once.run() }
-    v.goPage = { [weak self] in self?.goPage($0) }; v.goNode = { [weak self] in self?.go(to: $0) }; if !screens { v.changed = { s.query = $0 } }
-    let top = root.isFlipped ? 60 : b.height - 60
-    Popup.show(v, from: NSRect(x: b.midX - 280, y: top, width: 560, height: 0), in: root, focus: v.input) { [weak v] in v?.stop() }; v.input.currentEditor()?.selectAll(nil)
+    if let p = Popup.current, let v = p.contentView?.subviews.first as? SearchPanel { v.filter.index = 1; v.filter.pick(1); return }
+    let (f, prep) = fileSearch(s, g), once = Once(prep), b = root.bounds, v = SearchPanel(f, pages: s.pages, current: editor.pageIndex, height: min(480, b.height - 110), queue: s.queue) { once.run() }
+    v.goPage = { [weak self] in self?.goPage($0) }; v.goNode = { [weak self] in self?.go(to: $0) }; let top = root.isFlipped ? 60 : b.height - 60
+    Popup.show(v, from: NSRect(x: b.midX - 280, y: top, width: 560, height: 0), in: root, focus: v.input) { [weak v] in v?.stop() }
   }
   /// Goes to a layer anywhere in the file, once the list of layers has been read.
   func visit(_ i: Int) {
@@ -274,8 +274,7 @@ final class Browser: NSObject {
     s.queue.async { prep(); DispatchQueue.main.async { [weak self] in guard let self, self.editor.engine === g else { return }; self.go(to: i) } }
   }
   private final class Once { var f: (() -> Void)?; init(_ f: @escaping () -> Void) { self.f = f }; func run() { f?(); f = nil } }
-  @objc func searchFile() { find(screens: false) }
-  @objc func goTo() { find(screens: true) }
+  @objc func searchFile() { editor.seek(replacing: false) }
   func goPage(_ i: Int) { guard i != editor.pageIndex else { return }; editor.pages.index = i; editor.changePage(i) }
   /// Shows a layer anywhere in the file, switching page if needed.
   func go(to i: Int) {
@@ -292,7 +291,7 @@ final class Browser: NSObject {
   }
 
   // Library
-  private func pickMode(_ i: Int) { layerViews.forEach { $0.isHidden = i != 0 }; library.isHidden = i == 0; if i > 0 { library.mode = i == 1 ? .components : .styles }; showLibrary(); editor.rail.update() }
+  func pickMode(_ i: Int) { layerViews.forEach { $0.isHidden = i != 0 || editor.seeking != nil }; editor.seeking?.isHidden = i != 0; library.isHidden = i == 0; if i > 0 { library.mode = i == 1 ? .components : .styles }; showLibrary(); editor.rail.update() }
   func refreshLibrary() { showLibrary() }
   private func showLibrary() {
     guard (mode.index ?? 0) > 0, let s = session, let g = editor.engine else { return }
@@ -364,7 +363,7 @@ final class Browser: NSObject {
     func key(_ v: Int) -> String { String(UnicodeScalar(UInt16(v))!) }
     let file = bar.items.first { $0.submenu?.title == "File" }?.submenu, edit = bar.items.first { $0.submenu?.title == "Edit" }?.submenu, view = bar.items.first { $0.submenu?.title == "View" }?.submenu
     if let m = file { m.addItem(.separator()); item(m, "Close Tab", #selector(closeTab), "w"); item(m, "Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]) }
-    if let m = edit { m.addItem(.separator()); item(m, "Search the Whole File…", #selector(searchFile), "f") }
+    if let m = edit { m.addItem(.separator()); item(m, "Find…", #selector(searchFile), "f") }
     if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Play Prototype", #selector(play), at: 0); editor.modes.menus(m); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 1); item(m, "Minimize UI", #selector(toggleSlim), "\\", [.command, .shift], at: 0); item(m, "Show/Hide UI", #selector(togglePanels), "\\", at: 0) }
     let go = NSMenu(title: "Go"); item(go, "Go to Page or Screen…", #selector(goTo), "p"); go.addItem(.separator())
     // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.

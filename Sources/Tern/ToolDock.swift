@@ -61,7 +61,15 @@ final class ToolDock: FloatingCard {
   static func room(in host: NSView) -> CGFloat { host.subviews.contains { $0 is ToolDock && !$0.isHidden } ? gap + tall + 12 : 20 }
 
   func show(_ id: String) { for g in groups { g.show(id) } }
+  /// ← and → go from tool to tool, ↑ and ↓ show the others of a group.
+  override func keyDown(with e: NSEvent) {
+    let l = groups.filter { !$0.isHidden }; guard let v = window?.firstResponder as? NSView, let i = l.firstIndex(where: { v.isDescendant(of: $0) }) else { return super.keyDown(with: e) }
+    switch e.keyCode {
+    case 123, 124: window?.makeFirstResponder(l[(i + (e.keyCode == 124 ? 1 : l.count - 1)) % l.count].main)
+    case 125, 126: if l[i].tools.count > 1 { l[i].open() }
+    default: super.keyDown(with: e) } }
   func use(_ id: String) {
+    let byKey = (window?.firstResponder as? NSView)?.isDescendant(of: self) == true; defer { if byKey, window?.firstResponder is Button { window?.makeFirstResponder(editor.canvas); editor.canvas.byKey.showCross() } }
     switch id {
     case "MOVE": editor.tool(hand: false); case "HAND": editor.tool(hand: true); case "SCALE": editor.scaler.use(true); case "IMAGE": editor.placeImages(); case "ACTIONS": editor.commandPanel()
     case "NOTE": if let n = editor.canvas.selected, editor.picked.count == 1 { editor.extras.write(n, new: true) } else { editor.say(Refusal("Select one layer to annotate")) }

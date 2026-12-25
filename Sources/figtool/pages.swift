@@ -23,9 +23,9 @@ func pagesTest(_ zip: Archive, _ doc: FigDocument, _ scene: Scene, _ out: String
     done(scene.revert(back)); t.check("and done again", try scene.page(1).children.count == 1) }
   do { let s = try scene.movePage(first[0], to: scene.pages.count - 1); t.check("moved last", scene.pages.last == first[0]); done(s)
     done(try scene.movePage(first[0], to: 2)); t.check("moved to third", scene.pages[2] == first[0]) }
-  // Copy the largest page without main components, and remove the largest page nothing else needs.
+  // Copy the largest page, main components included, and remove the largest page nothing else needs.
   let sizes = first.map { (p: $0, n: scene.everything(in: $0).count) }.sorted { $0.n > $1.n }
-  if let big = sizes.first(where: { !scene.hasComponents($0.p) }) {
+  if let big = sizes.first {
     let c = try ms("copy: prepare \(big.n) layers") { try PageCopy(scene, big.p) }; try ms("copy: make, off the main thread") { try c.make() }; let (s, p) = try ms("copy: add") { try scene.add(c) }; done(s)
     let at = scene.pages.firstIndex(of: p)!, from = scene.pages.firstIndex(of: big.p)!; t.check("copy is next to it", at == from + 1)
     let a = try scene.page(from), b = try scene.page(at)

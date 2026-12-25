@@ -360,7 +360,8 @@ extension Editor {
   func showText(_ n: Node) -> Bool {
     canvas.textBox = nil; textPanel = nil
     guard n.p.type == "TEXT", let g = engine, g.sync({ g.scene.closed(n) }) == nil, let m = try? g.sync({ try g.scene.textModel(n) }) else { return false }
-    if m.untouchable == nil, m.missingFonts.isEmpty { canvas.textBox = n }
+    // Its size can be typed as well as pulled.
+    if m.untouchable == nil, m.missingFonts.isEmpty { canvas.textBox = n; for k in ["Width", "Height"] { fields[k]?.isEnabled = canvas.canResize(n) } }
     put(TextPanel(self, n, m)); return true
   }
 }

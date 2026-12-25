@@ -7,7 +7,7 @@ extension Scene {
   /// Why a layer can't be scaled, or nil.
   public func unscalable(_ n: Node) -> Refusal? {
     if let o = obstacle(n) { return o }
-    if ["SECTION", "CANVAS"].contains(n.p.type ?? "") { return Refusal(message: "Sections can't be scaled") }
+    if n.p.type == "CANVAS" { return Refusal(message: "Pages can't be scaled") }
     return nil }
   /// How many records a layer and everything in it have.
   public func family(size i: Int) -> Int { family(i).count }
@@ -15,37 +15,36 @@ extension Scene {
   public func scale(_ nodes: [Node], by k: CGFloat, about c: CGPoint) throws -> (Step, [Node]) {
     let l = tops(nodes); guard !l.isEmpty else { throw Refusal(message: "Select the layers to scale") }
     guard k.isFinite, k > 0.0001, k < 10_000 else { throw Refusal(message: "That is too small or too large") }
-    for n in l { if let o = unscalable(n) { throw o }; if holdsMain(n.index) { throw Refusal(message: "Main components can't be scaled yet. Scale an instance instead") } }
+    for n in l { if let o = unscalable(n) { throw o } }
     var made: [Node] = []
     let s = try step { s in
       var parents: [Node] = []; for n in l { if let p = n.parent, !parents.contains(where: { $0 === p }) { parents.append(p) } }
-      watch(parents, s); let g = Growth(self, k, s)
+      // Copies of a component that is scaled as well follow it, so they must not grow twice.
+      watch(parents, s); let mains = l.flatMap { family($0.index) }.filter { kind($0) == "SYMBOL" }, g = Growth(self, k, s, within: Set(mains.map { guid(of: $0) }))
+      // What the components looked like, for the copies elsewhere that take their size from them.
+      var was: [Int: Props] = [:], ways = Set<Int>(); for m in mains where was[m] == nil { for i in family(m) { was[i] = try load(i) }; var i = m; while i >= 0, ways.insert(i).inserted { i = byGUID[heads[i].parent] ?? -1 } }
       for n in l {
         for d in 0...1 where n.fills(d) { try flowEdit(n, .size(d, .fixed), s, reflow(s)) }     // it has a size of its own from now on
         let at = c.applying((n.parent?.toPage ?? .identity).inverted()); var t = n.p.transform ?? .identity; t.tx = at.x + (t.tx - at.x) * k; t.ty = at.y + (t.ty - at.y) * k
         // Records don't depend on each other, so several cores work on them. What comes out is put in place here.
-        let all = family(n.index), move = matrix(t); var out = [Result<Data, Error>?](repeating: nil, count: all.count); let part = all.count < 24 ? all.count : 8, stack = (try? fieldID("NodeChange", "stackMode")) ?? -1
+        let all = family(n.index), move = matrix(t); var out = [Result<Data, Error>?](repeating: nil, count: all.count); let part = all.count < 24 ? all.count : 8
         out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b
-          func work(_ i: Int) { b[i] = Result { let d = doc.bytes(all[i]); if try number(stack, in: d) == 3 { throw Refusal(message: "Frames that arrange their layers in a grid can't be scaled yet") }
-            var ch = try g.lengths(fields("NodeChange", d)); if i == 0 { ch["transform"] = move }; return try rewrite("NodeChange", d, ch) } }
+          func work(_ i: Int) { b[i] = Result { let d = doc.bytes(all[i]); var ch = try g.lengths(fields("NodeChange", d)); if i == 0 { ch["transform"] = move }; return try rewrite("NodeChange", d, ch) } }
           if part == all.count { for i in 0..<all.count { work(i) } } else { DispatchQueue.concurrentPerform(iterations: (all.count + part - 1) / part) { c in autoreleasepool { for i in c * part..<min(all.count, (c + 1) * part) { work(i) } } } } }
         for (i, d) in zip(all, out) { let d = try d!.get(); note(i, s); doc.edits[i] = d; cache[i] = nil; tables[i] = nil; reshaped[i] = nil }
       }
       for p in parents { note(list: p, s); let new = try l.filter { $0.parent === p }.map { try layer($0.index) }; arrange(p, adding: new); made += new; p.dirty() }
+      func tell(_ n: Node) { let id = ObjectIdentifier(n); if let p = was[n.index] { s.props[id] = (n, p); if let r = recorder, r !== s { r.props[id] = (n, p) } }; if was[n.index] != nil || ways.contains(n.index) { for k in n.children where !k.insideInstance { tell(k) } } }
+      if !was.isEmpty { made.forEach(tell) }
       try refit(parents, s)
     }
     return (s, made)
   }
 
-  /// The value of a field that holds a whole number, or nil if it isn't there.
-  private func number(_ id: Int, in d: Data) throws -> Int? {
-    let plan = doc.schema.plan, def = doc.schema.index["NodeChange"]!
-    return try read(d) { r in while true { let k = try r.varuint(); if k == 0 { return nil }; if k == id { return try r.varuint() }; try r.skip(plan, plan.op(def, k)) } } }
-
   /// Multiplies the lengths in records. Outlines used more than once are made only once. Used by several threads at a time.
   private final class Growth: @unchecked Sendable {
-    let s: Scene, k: CGFloat, step: Step; private var outlines: [Int: Int] = [:]; private let lock = NSLock(), drops: Set<Int>, says: [Int: String]
-    init(_ s: Scene, _ k: CGFloat, _ p: Step) { self.s = s; self.k = k; step = p
+    let s: Scene, k: CGFloat, step: Step; private var outlines: [Int: Int] = [:]; private let lock = NSLock(), drops: Set<Int>, says: [Int: String], within: Set<GUID>
+    init(_ s: Scene, _ k: CGFloat, _ p: Step, within w: Set<GUID>) { self.s = s; self.k = k; step = p; within = w
       let e = s.doc.schema.index["VariableField"].map { s.doc.schema.defs[$0].fields } ?? []
       drops = Set(e.filter { f in ["CORNER_RADIUS", "PARAGRAPH_SPACING", "PARAGRAPH_INDENT", "STROKE_WEIGHT", "WIDTH", "HEIGHT", "FONT_SIZE", "LETTER_SPACING", "LINE_HEIGHT"].contains(f.name) || f.name.hasSuffix("_CORNER_RADIUS") || ["STACK_", "BORDER_", "MIN_", "MAX_"].contains { f.name.hasPrefix($0) } }.map(\.id))
       says = Dictionary(e.filter { [drops] in drops.contains($0.id) }.map { ($0.id, Self.field($0.name)) }, uniquingKeysWith: { a, _ in a }) }
@@ -111,6 +110,8 @@ extension Scene {
         case "derivedTextData": ch[n] = try s.rewrite("DerivedTextData", v, letters(s.fields("DerivedTextData", v)))
         case "vectorData": if let o = try s.fields("VectorData", v)["styleOverrideTable"] { ch[n] = try s.rewrite("VectorData", v, ["styleOverrideTable": try table(o)]) }
         // A copy keeps its changes in the component's measure, and what was worked out from them in its own.
+        case "symbolData" where try !within.isEmpty && follows(f, v): if let o = try s.fields("SymbolData", v)["symbolOverrides"] { ch[n] = try s.rewrite("SymbolData", v, ["symbolOverrides": try table(o)]) }
+        case "gridRowsSizing", "gridColumnsSizing": ch[n] = try tracks(v)
         case "symbolData": let old = try s.fields("SymbolData", v)["uniformScaleFactor"].map { try s.read($0) { try $0.float() } } ?? 1; ch[n] = try s.rewrite("SymbolData", v, ["uniformScaleFactor": encoded(old * k)])
         case "derivedSymbolData": ch[n] = try table(v)
         default: break } }
@@ -122,6 +123,17 @@ extension Scene {
         if stay.count != all.count { ch[n] = .some(stay.isEmpty ? nil : try s.rewrite("VariableDataMap", v, ["entries": encoded(list: stay)])) } }
       return ch.filter { $0.value == nil ? f[$0.key] != nil : true }
     }
+    /// Whether a copy shows a component that is scaled with it.
+    private func follows(_ f: [String: Data], _ v: Data) throws -> Bool {
+      func id(_ d: Data?) throws -> GUID? { try d.map { try s.read($0) { try $0.guid() } } }
+      return try (id(f["overriddenSymbolID"]) ?? id(s.fields("SymbolData", v)["symbolID"])).map(within.contains) ?? false }
+    /// Rows and columns of a set length. Shares of what is left and those as large as their layers stay what they are.
+    private func tracks(_ v: Data) throws -> Data {
+      func side(_ d: Data) throws -> Data { let q = try s.fields("GridTrackSizingFunction", d); guard try q["type"].map({ try s.read($0) { try $0.varuint() } }) == Lattice.Kind.fixed.rawValue, let x = q["value"] else { return d }; return try s.rewrite("GridTrackSizingFunction", d, ["value": float(x)]) }
+      let l = try s.items("GUIDGridTrackSizeMapEntry", s.fields("GUIDGridTrackSizeMap", v)["entries"]).map { e in
+        guard let z = try s.fields("GUIDGridTrackSizeMapEntry", e)["trackSize"] else { return e }; var c: [String: Data?] = [:]; for (n, d) in try s.fields("GridTrackSize", z) where n == "minSizing" || n == "maxSizing" { c[n] = try side(d) }
+        return try s.rewrite("GUIDGridTrackSizeMapEntry", e, ["trackSize": s.rewrite("GridTrackSize", z, c)]) }
+      return try s.rewrite("GUIDGridTrackSizeMap", v, ["entries": encoded(list: l)]) }
     private func table(_ d: Data) throws -> Data { var out: [Data] = []; for e in try s.items("NodeChange", d) { let ch = try lengths(s.fields("NodeChange", e)); out.append(ch.isEmpty ? e : try s.rewrite("NodeChange", e, ch)) }; return encoded(list: out) }
     private func outlines(_ d: Data) throws -> Data {
       var out: [Data] = []

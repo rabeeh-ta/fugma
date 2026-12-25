@@ -134,7 +134,7 @@ extension Editor {
     func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String, _ f: NSEvent.ModifierFlags = .command, at: Int) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; m.insertItem(i, at: at); return i }
     if let m = bar.items.first(where: { $0.submenu?.title == "Help" })?.submenu { _ = item(m, "Find an Action…", #selector(commandPanel), "k", at: 0)
       let second = item(m, "Find an Action…", #selector(commandPanel), "/", at: 1); second.isHidden = true; second.allowsKeyEquivalentWhenHidden = true }
-    if let m = bar.items.first(where: { $0.submenu?.title == "Edit" })?.submenu { let at = m.items.firstIndex { $0.action == #selector(Browser.searchFile) }.map { $0 + 1 } ?? m.items.count; _ = item(m, "Find and Replace…", #selector(replaceAll), "f", [.command, .option], at: at) }
+    if let m = bar.items.first(where: { $0.submenu?.title == "Edit" })?.submenu { let at = m.items.firstIndex { $0.action == #selector(Browser.searchFile) }.map { $0 + 1 } ?? m.items.count; _ = item(m, "Find and Replace…", #selector(findAndReplace), "f", [.command, .option], at: at); _ = item(m, "Replace Colors and Fonts…", #selector(replaceAll), "", at: at + 1) }
   }
   /// What can be done now: menus, tools and views that only have a key, and pages.
   func allCommands(focus: NSResponder?) -> [Command] {
@@ -153,6 +153,7 @@ extension Editor {
     own("Interactions on This Screen…", "Prototype", "", "links list prototype", on: linker.on && some) { [weak self] in self?.linker.listInside() }
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
     own("Enhanced contrast mode", "Preferences", "", "accessibility setting " + (Enhanced.on ? "on" : "off")) { Enhanced.choose(!Enhanced.on) }
+    own("Adapt content for screen readers", "Preferences", "", "accessibility setting voiceover " + (ReaderContent.on ? "on" : "off")) { ReaderContent.on.toggle() }
     for p in preferences() where p.usable && p.title != "Snap to pixel grid" { own(p.title, "Preferences", p.shortcut, "setting " + (p.checked ? "on" : "off"), p.run) }
     // Menus stay together, whoever adds to them.
     var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; for t in ["Agent Access", appName] { if let i = order.firstIndex(of: t) { order.append(order.remove(at: i)) } };     // About and Quit are not what people come for

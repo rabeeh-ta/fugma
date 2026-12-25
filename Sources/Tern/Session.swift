@@ -26,9 +26,11 @@ final class Session {
   let places = Places()
   /// Whether the file asks for fonts that aren't here, the state of the file and the number of its records when that was looked up.
   var lacks = false, fontsAt = -1, fontsOf = 0
-  var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?,
+  var search: FileSearch?, searchAt = -1, library: LibraryData?, problem: Problem?, stamp: Date?,
     /// Started in this app, so saving replaces the file. And the version on disk, once it is newer than the one that was opened.
     own = false, savedAs: String?, lastSeen = Date()
+  /// The search in the panel at the left, once it was opened here.
+  var finding: Finding?
   /// Layers copied from this file can still be pasted once it is closed or asleep.
   func packClip() { if let c = Clip.ready, c.engine === engine { c.pack() } }
   let queue = DispatchQueue(label: "tern.search", qos: .userInitiated)

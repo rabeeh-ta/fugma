@@ -129,7 +129,7 @@ public final class Engine: @unchecked Sendable {
     // Asking takes a lock, so not for every layer.
     var asked = 0; let going = { [unowned self] in asked += 1; return asked % 16 != 0 || q.live() && !isStopped }
     while q.live(), !isStopped {
-      letOthersIn(); access.lock(); let page = q.page.copyForDrawing(note); painter.hiding = self.painter.hiding; access.unlock()
+      letOthersIn(); access.lock(); let page = q.page.copyForDrawing(note); painter.hiding = self.painter.hiding; painter.lifted = self.painter.lifted; access.unlock()
       // nil also when a layer changed after the copy was made: then again, with a new copy.
       // As pixels only when a pixel is larger than one on the screen.
       let dots = q.wires.dots.flatMap { $0 < q.scale ? $0 : nil }, area = dots.map { PixelLook.area(q.region, dots: $0) } ?? q.region

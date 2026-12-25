@@ -5,7 +5,7 @@ import FigCodec
 extension Arranger {
   /// The corner a point lies just outside of. Nothing on something so small that it could not be told from its neighbours.
   func corner(outside f: CGRect, _ p: CGPoint) -> CGPoint? {
-    let r = canvas.screen(f), q = canvas.screen(CGRect(origin: p, size: .zero)).origin; guard !r.insetBy(dx: -4, dy: -4).contains(q), r.width > 20, r.height > 20 else { return nil }
+    var r = canvas.screen(f), q = canvas.screen(CGRect(origin: p, size: .zero)).origin; if let s = canvas.slant { (r, q) = canvas.laid(s, p) }; guard !r.insetBy(dx: -4, dy: -4).contains(q), r.width > 20, r.height > 20 else { return nil }
     return [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: 1, y: 1)].first { let d = hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y); return d >= 7 && d < 20 } }
   func canTurn() -> Bool {
     guard !scaling, !canvas.inspecting, let s = canvas.engine?.scene, !canvas.selection.isEmpty else { return false }
@@ -18,7 +18,7 @@ extension Arranger {
   /// The pointer shows what a press would do. Changes only when it comes over something else.
   func cursor(_ p: CGPoint, _ q: NSPoint) {
     var kind = 0; if canvas.selection.count <= 20, let f = canvas.selectionFrame, canvas.screen(f).insetBy(dx: -22, dy: -22).contains(q) {
-      if canvas.selection.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) { kind = 1 + Int(g.x * 2) + Int(g.y * 2) * 3 } else if corner(outside: f, p) != nil, canTurn() { kind = 20 } }
+      if canvas.selection.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) { kind = canvas.slant.map { pointer(g, $0) } ?? 1 + Int(g.x * 2) + Int(g.y * 2) * 3 } else if corner(outside: f, p) != nil, canTurn() { kind = 20 } }
     if pivot.contains(p) { kind = 21 }; guard kind != pointing else { return }; pointing = kind; Self.cursor(kind).set() }
   private static let turning: NSCursor = {
     let c = NSImage.SymbolConfiguration(pointSize: 14, weight: .bold); guard let i = NSImage(systemSymbolName: "arrow.trianglehead.2.clockwise.rotate.90", accessibilityDescription: nil) ?? NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil), let s = i.withSymbolConfiguration(c) else { return .crosshair }
@@ -32,6 +32,7 @@ extension Arranger {
 
 extension Editor {
   func wireTurning() {
+    wireLeaning()
     layers.pointing.onAim = { [weak self] new, old in guard let c = self?.canvas, new != nil || c.hovered === old else { return }; c.hover(new) }; layers.pointing.onCanvas = { [weak self] in self?.canvas.aimAgain() }
     canvas.onJump = { [weak self] in self?.leaving() }; canvas.onSide = { [weak self] in self?.travel($0) }
     canvas.arranger.onTurn = { [weak self] a, c, done in guard let self else { return }; let l = picked; guard let a else { hands.stop(); canvas.drawSelection(); return }

@@ -7,7 +7,7 @@ import FigCodec
 /// Moving the canvas only shifts one layer; pictures of the names are drawn on another thread.
 final class ScreenNames {
   /// `gap` is the free height above the box, on the page. `deep` counts the sections around it.
-  private struct Item { let node: Node, box: CGRect, name: String, ground: CGFloat, deep: Int, section, part: Bool; var gap: CGFloat }
+  private struct Item { let node: Node; var box: CGRect; let name: String, ground: CGFloat, deep: Int, section, part: Bool; var gap: CGFloat }
   /// Width 0 is a name that is not cut.
   private struct Key: Hashable { let name: String; var width: Int; let on, dark, firm, plate, part: Bool, scale: Int }
   private final class Tag: CALayer { var key: Key?, node: Node?, reach: CGFloat = 0 }
@@ -53,6 +53,11 @@ final class ScreenNames {
     func rank(_ i: Item) -> Int { i.section ? i.deep : 9 }
     items = out.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element); update(); renewed()
   }
+  /// Names go along with screens that are dragged, before those have moved.
+  private var adrift = Set<ObjectIdentifier>(), drifted = CGPoint.zero, swollen: CGFloat = 1, round = CGPoint.zero
+  func drift(_ l: [Node], _ d: CGPoint, times k: CGFloat = 1, about o: CGPoint = .zero) {
+    if l.isEmpty { if !adrift.isEmpty { adrift = []; update() }; return }
+    if adrift.isEmpty { adrift = Set(items.lazy.map(\.node).filter { n in l.contains { $0 === n || n.isInside($0) } }.map(ObjectIdentifier.init)); if adrift.isEmpty { return } }; drifted = d; swollen = k; round = o; update() }
   /// Runs on every frame while the canvas moves.
   func update() {
     guard let c = canvas, !hidden else { return }
@@ -62,8 +67,9 @@ final class ScreenNames {
     root.position = CGPoint(x: whole(-c.origin.x * z), y: whole(-c.origin.y * z))
     let v = c.visiblePage.insetBy(dx: 0, dy: -30 / z), marked = Set(((c.hovered.map { [$0] } ?? []) + c.selection).map(ObjectIdentifier.init))
     var keep = Set<ObjectIdentifier>(), taken: [CGRect] = []; let few = marked.count <= 20
-    for i in items where v.intersects(i.box) {
-      let id = ObjectIdentifier(i.node), on = !marked.isEmpty && marked.contains(id), room = i.box.width * z, tall = i.box.height * z, outer = i.deep == 0 && i.section, gap = i.gap * z
+    for i in items {
+      let id = ObjectIdentifier(i.node); var i = i; if adrift.contains(id) { let f = swollen == 1 ? CGRect.zero : i.node.pageFrame; i.box = i.box.offsetBy(dx: drifted.x + (f.minX - round.x) * (swollen - 1), dy: drifted.y + (f.minY - round.y) * (swollen - 1)); i.gap = .infinity }; guard v.intersects(i.box) else { continue }
+      let on = !marked.isEmpty && marked.contains(id), room = i.box.width * z, tall = i.box.height * z, outer = i.deep == 0 && i.section, gap = i.gap * z
       guard on || (keep.count < 150 && (outer ? room >= 40 && tall >= 16 : Sight.named(width: room, height: tall, name: long[i.name] ?? CGFloat(i.name.count) * 6.5)) && (i.deep == 0 || gap >= 10)) else { continue }
       // A name moves a little closer to its box where that keeps it off what is above.
       let full = long[i.name], need = full ?? CGFloat(i.name.count) * 6.5; var limit = min(320, room); if on, need > room { limit = max(limit, min(320, free(i, z, few))) }; let x = whole(i.box.minX * z), top = i.box.minY * z

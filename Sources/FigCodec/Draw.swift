@@ -28,6 +28,8 @@ public final class Painter {
 
   /// A text layer being typed in. The window draws it instead.
   public weak var hiding: Node?
+  /// Layers that are being dragged, by their serial number. The window shows a picture of them.
+  public var lifted = Set<UInt64>()
   func path(_ blob: Int) -> CGPath? {
     if let p = desk.paths[blob] { return p }
     if let p = stores.path(blob) { if job.fetch != nil { desk.paths[blob] = p }; return p }
@@ -188,7 +190,7 @@ public final class Painter {
   public static let boxes: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "ROUNDED_RECTANGLE", "RECTANGLE", "SECTION", "ELLIPSE"]
   func tileScale(_ p: Paint, _ w: CGFloat) -> CGFloat { p.imageWidth > 0 && w > 0 ? p.imageWidth / w : 1 }
   public func draw(_ n: Node, _ c: CGContext) {
-    if let h = hiding, h.serial == n.serial { return }
+    if let h = hiding, h.serial == n.serial { return }; if !lifted.isEmpty, lifted.contains(n.serial) { return }
     if job.cancelled || job.reached { return }
     if n === job.stop { job.reached = true; return }; if n === job.skip { return }
     if let pause = job.pause, !pause() { job.cancelled = true; return }

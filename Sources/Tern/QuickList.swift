@@ -20,7 +20,9 @@ final class QuickList: NSView {
   var make: (Int) -> QuickRow = { _ in QuickRow() }, act: (Int) -> Void = { _ in }, help: (Int) -> String? = { _ in nil }
   /// Rows on their way into view, for pictures that are made when needed.
   var showing: (Range<Int>) -> Void = { _ in }
-  var hot: Int? { didSet { if hot != oldValue { repaint(oldValue); repaint(hot) } } }
+  var hot: Int? { didSet { if hot != oldValue { repaint(oldValue); repaint(hot); lit(hot) } } }
+  /// The highlight went to another row, or away.
+  var lit: (Int?) -> Void = { _ in }
   /// What a screen reader calls the list.
   var name = "Results"
   var empty = "Nothing here", rowHeight: CGFloat = 28

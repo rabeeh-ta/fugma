@@ -21,18 +21,21 @@ final class Hands {
 
   private var held: (step: Step, around: [Node], all: Bool)?, waiting: (() -> Void)?
   var isTrying: Bool { held != nil || waiting != nil }
+  private var rest = 0.0
   /// Shows a change while something is dragged. It is taken back before the next one, and before anything is recorded.
-  func attempt(_ around: [Node], all: Bool = false, _ f: @escaping (Engine) throws -> Step) {
+  func attempt(_ around: [Node], all: Bool = false, tuning k: String? = nil, _ f: @escaping (Engine) throws -> Step) {
     guard let g = editor.engine else { return }; let c = editor.canvas
     // One drawing at a time. While it is busy only the newest is kept, so the pointer never waits.
-    if !c.idle { waiting = { [weak self] in self?.attempt(around, all: all, f) }; return }; waiting = nil
+    // A change that takes long gets a pause after it, so the pointer goes on.
+    let now = CACurrentMediaTime(); if !c.idle || now < rest { waiting = { [weak self] in self?.attempt(around, all: all, tuning: k, f) }; if c.idle { DispatchQueue.main.asyncAfter(deadline: .now() + rest - now) { [weak self] in self?.again() } }; return }; waiting = nil
+    defer { let end = CACurrentMediaTime(); rest = end - now > 0.012 ? end + min((end - now) * 2, 0.25) : 0 }
     let was = all ? [] : editor.areas(around); g.sync { if let h = held { _ = g.scene.revert(h.step, g.archive) }; held = (try? f(g)).map { ($0, around, all) } }
-    c.invalidate((all ? [.infinite] : was + editor.areas(around)) + editor.fresher()); c.drawSelection() }
+    c.invalidate((all ? [.infinite] : was + editor.areas(around)) + editor.fresher()); c.drawSelection(); editor.numbers(except: k) }
   func again() { if let w = waiting { waiting = nil; DispatchQueue.main.async(execute: w) } }
   /// Takes back what was only tried.
   func stop() {
     waiting = nil; guard let h = held, let g = editor.engine else { held = nil; return }; held = nil
-    let was = h.all ? [] : editor.areas(h.around); g.sync { _ = g.scene.revert(h.step, g.archive) }; editor.canvas.invalidate((h.all ? [.infinite] : was + editor.areas(h.around)) + editor.fresher()) }
+    let was = h.all ? [] : editor.areas(h.around); g.sync { _ = g.scene.revert(h.step, g.archive) }; editor.canvas.invalidate((h.all ? [.infinite] : was + editor.areas(h.around)) + editor.fresher()); editor.numbers() }
 
   // MARK: Copies
 

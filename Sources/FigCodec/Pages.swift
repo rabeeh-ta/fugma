@@ -116,15 +116,19 @@ extension Scene {
   }
   public func hasComponents(_ i: Int) -> Bool { let t = typeNames.first { $0.value == "SYMBOL" }?.key; return family(i).contains { heads[$0].type == t && !isGone($0) } }
 
+  /// A page whose name is only a line stands for a line in the list.
+  public static func isDivider(named s: String) -> Bool { let t = s.trimmingCharacters(in: .whitespaces); return t.isEmpty || t.allSatisfy { "-–—_=·•".contains($0) } }
   /// Adds a copy made by `PageCopy`, right after the original.
   public func add(_ c: PageCopy) throws -> (Step, Int) {
     guard let at = pages.firstIndex(of: c.page), let done = c.done else { throw Refusal(message: "That page isn't there any more") }
-    let key = spot(at + 1); var made = -1, nm = Writer(); let used = Set(pages.map(title)); var name = title(c.page) + " copy", n = 2; while used.contains(name) { name = title(c.page) + " copy \(n)"; n += 1 }; nm.string(name)
+    let key = spot(at + 1); var made = -1, nm = Writer(); let old = title(c.page), name = Self.isDivider(named: old) ? old : "Copy of " + old; nm.string(name)
     let s = try step { s in
       var list: [Int] = []; list.reserveCapacity(done.count)
       for (k, r) in done.enumerated() {
         if k == 0 { var h = r.head; h.order = key; h.name = name; h.parent = root
           made = insert(try rewrite("NodeChange", r.bytes, ["parentIndex": parentField(root, key), "name": nm.d]), h, s); list.append(made); continue }
+        // What a slot holds lies on the page out of sight, which stays when the copy goes.
+        if c.isApart(k) { list.append(insert(r.bytes, r.head, s)); continue }
         // Nothing but this step can remove these, so their place in the lists never has to be undone.
         let i = doc.addSlot(); appendHead(r.head); s.plain[i] = Data(); doc.edits[i] = r.bytes; list.append(i) }
       listRecords(list) }
@@ -134,21 +138,36 @@ extension Scene {
 
 /// A copy of a whole page. Taken with the document to yourself, then made anywhere, as a page can hold thousands of layers.
 public final class PageCopy: @unchecked Sendable {
-  let page: Int; private let scene: Scene, all: [Int], edits: [Data?], heads: Scene.Heads, names: [GUID: GUID]
+  let page: Int; private let scene: Scene, all: [Int], edits: [Data?], heads: Scene.Heads, names: [GUID: GUID], apart: Int, orders: [Int: String]
   fileprivate(set) var done: [(bytes: Data, head: Scene.Head)]?
   public init(_ s: Scene, _ p: Int) throws {
-    if s.hasComponents(p) { throw Refusal(message: "This page has main components, so it can't be copied yet") }
-    scene = s; page = p; all = s.family(p); heads = s.heads; edits = all.map { s.doc.edits[$0] }; let h = heads
+    // What the slots of its instances hold is copied too, so that no two instances ever share it.
+    var l = s.family(p), more: [Int] = [], seen = Set<Int>(), k = 0; apart = l.count
+    if s.usesSlots { let copy = try s.typeID("INSTANCE"); while k < l.count { let i = l[k]; k += 1; guard Int(s.heads[i].type) == copy else { continue }
+      for g in s.slotContents(s.doc.bytes(i)) { if let c = s.byGUID[g], !s.isGone(c), seen.insert(c).inserted { more.append(c); l += s.family(c) } } } }
+    var keys: [Int: String] = [:]; for (up, c) in Dictionary(grouping: more, by: { s.heads[$0].parent }) { for (i, o) in Swift.zip(c, s.newOrders(inRecord: up, c.count)) { keys[i] = o } }; orders = keys
+    scene = s; page = p; all = l; heads = s.heads; edits = all.map { s.doc.edits[$0] }; let h = heads
     names = Dictionary(all.map { (h[$0].guid, s.fresh()) }, uniquingKeysWith: { a, _ in a })
   }
-  private final class Renamer: Carrier { var names: [GUID: GUID] = [:]; override func guid(_ g: GUID, _ field: String) throws -> GUID { names[g] ?? g } }
+  func isApart(_ k: Int) -> Bool { k >= apart }
+  /// Paths into a component name its layers by their keys, and those stay the same.
+  private final class Renamer: Carrier { var names: [GUID: GUID] = [:]; override func guid(_ g: GUID, _ field: String) throws -> GUID { field == "guids" ? g : names[g] ?? g } }
+  /// What says that a component was published. A new one wasn't.
+  private static let published = ["componentKey", "key", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "sharedSymbolReference", "ancestorPathBeforeDeletion"]
   /// Links between layers of the page point inside the copy; all others stay as they are.
+  /// Main components become new ones, and the instances on the copy belong to those. Their layers answer to the same keys as before, so that what an instance changes still finds its layer.
   public func make() throws {
     let r = Renamer(scene.doc.schema, scene.doc.schema); r.names = names; let node = scene.doc.schema.index["NodeChange"]!
+    let main = try scene.typeID("SYMBOL"), frame = try scene.typeID("FRAME"); var inMain = Set<GUID>()
     done = try all.enumerated().map { k, i in
-      let src = edits[k] ?? scene.doc.message.subdata(in: scene.doc.nodes[i]); var h = heads[i]; h.guid = names[h.guid]!; h.parent = names[h.parent] ?? h.parent
+      let src = edits[k] ?? scene.doc.message.subdata(in: scene.doc.nodes[i]); var h = heads[i]; let was = h.guid, type = Int(h.type), isMain = type == main, owned = isMain || inMain.contains(h.parent); if owned { inMain.insert(was) }
+      h.guid = names[was]!; h.parent = names[h.parent] ?? h.parent; if let o = orders[i] { h.order = o }
       let b = try src.withUnsafeBytes { raw in var q = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try r.value(node, "", &q, &w, 0); return w.d }
-      return (try scene.rewrite("NodeChange", b, ["overrideKey": nil as Data?]), h) }
+      var ch: [String: Data?] = ["overrideKey": nil as Data?]; if orders[i] != nil { ch["parentIndex"] = scene.parentField(h.parent, h.order) }
+      if owned { let key = try scene.fields("NodeChange", src)["overrideKey"].map { try scene.read($0) { try $0.guid() } }; ch["overrideKey"] = encoded(guid: key.flatMap { $0 == .max ? nil : $0 } ?? was) }
+      if isMain || type == frame, let f = try? scene.fields("NodeChange", b), isMain || f["isStateGroup"] == Data([1]) {
+        for n in Self.published where f[n] != nil { ch[n] = .some(nil) }; let id = encoded(text: Scene.name(names[was]!)); for n in ["sharedSymbolVersion", "userFacingVersion"] where f[n] != nil { ch[n] = id } }
+      return (try scene.rewrite("NodeChange", b, ch), h) }
   }
 }
 

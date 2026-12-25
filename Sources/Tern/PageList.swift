@@ -1,4 +1,5 @@
 import AppKit
+import FigCodec
 
 /// Pages of the open file. Shows a handful at once, folds to the current page, and filters when there are many.
 final class PageList: NSView {
@@ -12,6 +13,8 @@ final class PageList: NSView {
   var listed: [Int] { shown }
   var index = 0 { didSet { box.list.needsDisplay = true; if oldValue != index { center() }; fold() } }
   var pick: (Int) -> Void = { _ in }
+  /// The search of the whole design.
+  var seek: () -> Void = {}
   var add: () -> Void = {}, rename: (Int, String) -> Void = { _, _ in }, copy: (Int) -> Void = { _ in }, link: (Int) -> Void = { _ in }, remove: (Int) -> Void = { _ in }, divide: (Int) -> Void = { _ in }, move: (Int, Int) -> Void = { _, _ in }
   /// Room for the rows: as dragged to, or enough for six and a half.
   private(set) var rowsTall: CGFloat = 0; private let usual: CGFloat = 32 * 6.5
@@ -20,10 +23,10 @@ final class PageList: NSView {
   private let box = QuickScroll(), find = Field(icon: "magnifyingglass", numeric: false, help: "Find a page")
   private var head: ListHead!, query = "", shown: [Int] = [], folded = false, searching = false, tall: NSLayoutConstraint!
   override var isFlipped: Bool { true }
-  static func isDivider(_ s: String) -> Bool { let t = s.trimmingCharacters(in: .whitespaces); return t.isEmpty || t.allSatisfy { "-–—_=·•".contains($0) } }
+  static func isDivider(_ s: String) -> Bool { Scene.isDivider(named: s) }
   init() {
     super.init(frame: .zero)
-    head = ListHead("Pages", [Button("", icon: "plus", .ghost, size: .compact, help: "Add new page") { [weak self] in self?.add() }]) { [weak self] in guard let self else { return }; self.folded.toggle(); self.show() }
+    head = ListHead("Pages", [Button("", icon: "magnifyingglass", .ghost, size: .compact, help: "Find (⌘F)") { [weak self] in self?.seek() }, Button("", icon: "plus", .ghost, size: .compact, help: "Add new page") { [weak self] in self?.add() }]) { [weak self] in guard let self else { return }; self.folded.toggle(); self.show() }
     find.placeholder = "Find a page"; find.isHidden = true; find.typed = { [weak self] in self?.query = $0; self?.show() }
     let s = NSStackView(views: [head, find, box]); s.orientation = .vertical; s.spacing = 0; s.setCustomSpacing(6, after: find); s.alignment = .centerX; s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
     tall = box.heightAnchor.constraint(equalToConstant: 28)

@@ -50,7 +50,7 @@ extension Driver {
       guard let n = c.selected else { log += "NOT FOUND selection\n"; break }; let r = c.screen(n.pageFrame), v = CGFloat(Double(w[2])!), right = w[1] == "right"
       let a = c.convert(right ? NSPoint(x: r.maxX, y: r.midY) : NSPoint(x: r.midX, y: r.maxY), to: nil), b = c.convert(right ? NSPoint(x: r.maxX + v, y: r.midY) : NSPoint(x: r.midX, y: r.maxY + v), to: nil)
       mouse(.leftMouseDown, a, []); for i in 1...10 { let t = CGFloat(i) / 10; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), []) }; mouse(.leftMouseUp, b, [])
-    case "slot": log += "slot: \(c.arranger.dropText)\n"
+    case "slot": log += "slot: \(c.arranger.dropText)\n"; log += "   lift: \(c.arranger.lift.text)\n"
     case "flow": if let n = c.selected { log += "flow: \(Solver.show(n))\n" }
     case "stack": editor.autoLayout()
     case "set":         // set gap 24 | pad 0 24 | main 1 | cross 1 | way 2 | wrap 1 | even 1 | width hug | height fill | free 1

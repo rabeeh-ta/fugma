@@ -211,16 +211,20 @@ extension Scene {
       var turned = false      // what follows a new direction speaks of the frame as it is by then
       for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e, !turned { try mayFlow(n, c); switch c { case .direction, .start, .grid: turned = true; default: break } } }
     }
+    // Groups that get another size, and the ones in them, are fitted to their layers again.
+    let soft = list.filter { x in x.node.isGroup && x.edits.contains { if case .resize = $0 { return true }; return false } }.flatMap { groups(in: $0.node) }
+    let pulled = list.filter { x in x.node.isGroup && soft.contains { $0 === x.node } }.map { (node: $0.node, at: $0.node.p.transform ?? .identity, size: $0.node.p.size ?? .zero) }
     return try step { s in
-      watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } }, s); let flow = s.flow!
+      watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } } + soft, s); let flow = s.flow!
       for (n, edits) in list { note(n, s); for e in edits { let was = n.p.size ?? .zero
         switch e {
-        case .resize(let z): let z = allowed(n, z); try pin(n, z, s); if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, e) } else { let z = CGSize(width: max(z.width, 0.01), height: max(z.height, 0.01)); if n.hasChildren, n.p.type != "SECTION" { try flow.resize(n, to: z) } else { try edit(n, .resize(z)) } }
+        case .resize(let z): try resize(n, to: z, s)
         case .flow(let c): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n) }; try flowEdit(n, c, s, flow)
         default: try edit(n, e) }
         try loosen(n, e, from: was) } }
+      if !pulled.isEmpty { try keepSides(pulled, soft, s) }
       let around = list.filter { !$0.node.insideInstance && ($0.edits.contains(where: matters) || $0.node.parent?.isCombined == true) }
-      try refit(around.compactMap(\.node.parent) + around.map(\.node).filter { $0.arranges || $0.isCombined }, s)
+      try refit(around.compactMap(\.node.parent) + around.map(\.node).filter { $0.arranges || $0.isCombined } + soft, s)
     }
   }
   /// Rewrites one text layer. Groups around it are fitted again.

@@ -80,7 +80,8 @@ final class ReplacePanel: NSView {
     if browser.showing != nil || browser.player != nil { close(); return }
     if !busy, seen != editor.revision || (scope.index == 0 && page != editor.pageIndex) { search(keep: true) } }
   private var browser: Browser { editor.browser }
-  func begin() { engine = editor.engine; session = browser.session; focus(find); search()
+  /// `k`: 0 for text, which has its own place in the panel at the left, 1 for colors, 2 for fonts.
+  func begin(_ k: Int = 1) { engine = editor.engine; session = browser.session; kind.index = k; arrange(); if k == 0 { focus(find) } else { window?.makeFirstResponder(self) }; search()
     keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self, e.window === self.window, Popup.current == nil, let v = self.window?.firstResponder as? NSView, v.isDescendant(of: self) else { return e }
       if e.keyCode == 53 { self.close(); return nil }
@@ -151,18 +152,8 @@ final class ReplacePanel: NSView {
   func replaceAll() { if !busy, !open.isEmpty { run(places, "Replace All") } }
   /// One change and one step to undo. Long ones show how far they are and can be stopped with Esc, which leaves everything as it was.
   @discardableResult private func run(_ l: [Place], _ name: String) -> Bool {
-    guard !same, let what = swap(true), let g = editor.engine, let root = editor.root, seen == editor.revision else { search(); return false }
-    editor.endTrial(); _ = turn(); let start = Date(), total = l.filter { $0.reason == nil && !$0.linked }.count, wait = Waiting(total); var next = start.addingTimeInterval(0.35)
-    defer { wait.removeFromSuperview() }
-    do {
-      let (step, r) = try g.sync { try g.scene.swap(l, what) { n in guard Date() > next else { return true }; next = Date().addingTimeInterval(0.06); return wait.show(n, over: root) } }
-      took = Date().timeIntervalSince(start) * 1000; last = r
-      if !step.isEmpty { editor.remember(step, name); editor.agents.edits.forget(); editor.land(step) }; seen = editor.revision
-      let done = "\(r.layers.formatted()) \(r.layers == 1 ? "layer" : "layers")"
-      if r.refused.isEmpty || r.layers == 0 && l.count == 1 { Toast.show(r.layers == 0 ? r.refused.first?.reason ?? "Nothing changed" : "Changed \(done)", r.layers == 0 ? .info : .done, in: root) }
-      else { let by = Dictionary(grouping: r.refused, by: { $0.reason ?? "" }).sorted { $0.value.count > $1.value.count }; Toast.show("Changed \(done). \(r.refused.count.formatted()) stayed: " + (by.first.map { $0.key.prefix(1).lowercased() + $0.key.dropFirst() } ?? "") + (by.count > 1 ? ", and other reasons" : ""), .info, in: root) }
-      if name == "Replace All" { search() }; return r.layers > 0
-    } catch is CancellationError { Toast.show("Stopped. Nothing was changed.", .info, in: root) } catch { Toast.show((error as? Refusal)?.message ?? "This couldn't be replaced. Nothing was changed.", .info, in: root) }
+    guard !same, let what = swap(true), seen == editor.revision else { search(); return false }
+    _ = turn(); if let r = editor.swap(l, what, name, took: { took = $0 }) { last = r; seen = editor.revision; if name == "Replace All" { search() }; return r.layers > 0 }
     search(); return false }
   private(set) var took = 0.0, last: SwapResult?
 

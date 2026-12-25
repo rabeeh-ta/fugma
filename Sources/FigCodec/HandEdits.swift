@@ -48,7 +48,7 @@ extension Scene {
 }
 
 /// The kinds of layer the list can be narrowed to.
-public enum LayerKind: String, CaseIterable, Sendable { case frame, group, section, component, instance, text, image, shape }
+public enum LayerKind: String, CaseIterable, Sendable { case frame, group, section, component, instance, text, image, shape, other }
 extension Scene {
   /// Layers of one kind on a page whose name has some words in it, front to back as the list shows them. Reads records only, so nothing is built but what is found and what is around it.
   /// Call with the document to yourself. `total` goes on counting after `most`.
@@ -63,7 +63,8 @@ extension Scene {
       case .instance: guard t == "INSTANCE" else { return false }
       case .text: guard t == "TEXT" else { return false }
       case .shape: guard shapes.contains(t) else { return false }
-      case .image: guard shapes.contains(t) || t == "FRAME", isPictured(i) else { return false } }
+      case .image: guard shapes.contains(t) || t == "FRAME", isPictured(i) else { return false }
+      case .other: guard FileSearch.isOther(t) else { return false } }
       return words.isEmpty || title(i).localizedCaseInsensitiveContains(words) }
     // The way down to each layer that is found, so that its node is reached without opening anything else.
     var hits: [[Int]] = []; func go(_ i: Int, _ way: [Int]) { guard way.count < 400 else { return }

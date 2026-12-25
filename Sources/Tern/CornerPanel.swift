@@ -32,13 +32,16 @@ extension Editor {
       out += [Group.pair(f[3], f[1]), Group.pair(f[0], f[2])] }
     return out + more }
 
-  /// Shows a number of the main fields while its label is dragged. A new size shows as an outline, as it does when an edge is dragged on the canvas.
+  /// The numbers at the top of the panel while something is dragged. `d`: how far a picture of the layers has gone, and into which frame they would go.
+  func numbers(except k: String? = nil, by d: CGPoint = .zero, into home: Node? = nil) {
+    let l = picked; guard !l.isEmpty, l.count <= 300, !fields.isEmpty else { return }
+    func set(_ w: String, _ v: (Node) -> Double) { guard w != k, let f = fields[w] else { return }; let a = Set(l.map { Field.text(v($0)) }); if a.count == 1 { if f.value != a.first! || f.isMixed { f.isMixed = false; f.value = a.first! } } else if !f.isMixed { f.value = ""; f.isMixed = true } }
+    func place(_ n: Node) -> CGPoint { let t = n.p.transform ?? .identity; if d == .zero && home == nil { return CGPoint(x: t.tx, y: t.ty) }; let o = CGPoint.zero.applying(n.toPage); return CGPoint(x: o.x + d.x, y: o.y + d.y).applying((home ?? n.parent)?.toPage.inverted() ?? .identity) }
+    set("X") { Double(place($0).x) }; set("Y") { Double(place($0).y) }; set("Width") { Double($0.p.size?.width ?? 0) }; set("Height") { Double($0.p.size?.height ?? 0) }; set("Rotation") { angle($0.p.transform ?? .identity) } }
+  /// Tries a number of the main fields while its label is dragged.
   func preview(_ k: String, _ v: CGFloat) {
-    guard picked.count == 1, let n = canvas.selected else { return }
-    if k == "Width" || k == "Height" {
-      guard canvas.canResize(n), let s = n.p.size, case .resize(let z)? = edits(k, v, n).first else { return }
-      let to = engine?.scene.allowed(n, z) ?? z, f = n.pageFrame, wide = s.width > 0 ? f.width / s.width : 1, tall = s.height > 0 ? f.height / s.height : 1
-      sizing = true; canvas.ghost = CGRect(x: f.minX, y: f.minY, width: to.width * wide, height: to.height * tall); canvas.drawSelection(); return }
-    tryOut(n, edits(k, v, n)); canvas.drawSelection()
+    guard let n = canvas.selected else { return }; if k == "Opacity" || k == "Radius" { tryOut(n, edits(k, v, n)); canvas.drawSelection(); return }
+    // Places and sizes are changed for real while the number is dragged, so what is inside and around goes along.
+    guard n.isLoose else { return }; let l = picked; hands.attempt(l, tuning: k) { [unowned self] g in try g.scene.change(l.map { ($0, edits(k, v, $0)) }) }
   }
 }

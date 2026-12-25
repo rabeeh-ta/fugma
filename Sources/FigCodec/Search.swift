@@ -109,13 +109,14 @@ public final class FileSearch: @unchecked Sendable {
   public static func split(_ q: String) -> [String] { q.split(whereSeparator: \.isWhitespace).map(String.init) }
 
   /// Every word of `query` has to appear. With `only`, other kinds are left out, and an empty query then lists all of that kind. Groups come in page order with `first` ahead. nil when `live` turned false.
-  public func find(_ query: String, only: Kind? = nil, first: Int, live: @escaping () -> Bool) -> [Group]? {
+  /// `page` keeps to one page, and `kinds` to those layers: with either `only` or `kinds` an empty query lists them all.
+  public func find(_ query: String, only: Kind? = nil, kinds: Set<LayerKind> = [], page: Int? = nil, first: Int, live: @escaping () -> Bool) -> [Group]? {
     guard ready else { return nil }; reading.wait()
     let ns = Self.split(query).map { w in Needle(low: w.lowercased().utf8.map { Self.fold[Int($0)] }, up: w.uppercased().utf8.map { Self.fold[Int($0)] }) }
-    guard !ns.isEmpty || only != nil else { return [] }
+    guard !ns.isEmpty || only != nil || !kinds.isEmpty else { return [] }
     let n = columns.guid.count, step = 16384, parts = (n + step - 1) / step, lock = NSLock()
     var out = pages.indices.map { Group(page: $0) }, stopped = false
-    func add(_ p: Int16, _ h: Hit, _ g: inout [Int: Group]) { if let only, h.kind != only { return }; let k = Int(p); if g[k] == nil { g[k] = Group(page: k) }; g[k]!.total += 1; if g[k]!.hits.count < 4 * Self.most || h.kind == .screen { g[k]!.hits.append(h) } }
+    func add(_ p: Int16, _ h: Hit, _ g: inout [Int: Group]) { if let only, h.kind != only { return }; if !kinds.isEmpty, !fits(h, kinds) { return }; let k = Int(p); if g[k] == nil { g[k] = Group(page: k) }; g[k]!.total += 1; if g[k]!.hits.count < 4 * Self.most || h.kind == .screen { g[k]!.hits.append(h) } }
     func isScreen(_ i: Int, _ parent: GUID, _ type: Int32) -> Bool { guard screenTypes.contains(type), let up = map[parent] else { return false }
       if pages.contains(up) { return true }; let t = scene.typeNames[heads[up].type]; return t == "SECTION" }
     func merge(_ g: [Int: Group]) { lock.lock(); for (k, v) in g { out[k].total += v.total; out[k].hits += v.hits }; lock.unlock() }
@@ -125,7 +126,7 @@ public final class FileSearch: @unchecked Sendable {
         guard live() else { lock.lock(); stopped = true; lock.unlock(); return }
         let range = (c * step)..<min(n, (c + 1) * step); var g: [Int: Group] = [:]
         var lo = 0, hi = words.count; while lo < hi { let m = (lo + hi) / 2; if Int(words[m].node) < range.lowerBound { lo = m + 1 } else { hi = m } }
-        for i in range where pageOf[i] >= 0 && !pages.contains(i) {
+        for i in range where pageOf[i] >= 0 && (page == nil || Int(pageOf[i]) == page) && !pages.contains(i) {
           if !own.isEmpty, own[i] != nil { continue }
           // A text layer usually carries its own words as its name: show the words once.
           var hit: Hit?
@@ -141,7 +142,7 @@ public final class FileSearch: @unchecked Sendable {
         merge(g)
       }
       var g: [Int: Group] = [:]
-      for (i, o) in own where o.page >= 0 && !pages.contains(i) {
+      for (i, o) in own where o.page >= 0 && (page == nil || Int(o.page) == page) && !pages.contains(i) {
         func rank(_ s: String) -> UInt8? { var u = Array(s.utf8); u.append(0); return u.withUnsafeBufferPointer { Self.rank(ns, $0.baseAddress!, f) } }
         if let r = rank(o.name) { add(o.page, Hit(node: i, kind: isScreen(i, heads[i].parent, Int32(heads[i].type)) ? .screen : .layer, at: .max, rank: r), &g) }
         else if let (k, r) = o.texts.enumerated().lazy.compactMap({ k, s in rank(s).map { (k, $0) } }).first { add(o.page, Hit(node: i, kind: .text, at: UInt32(k), rank: r), &g) }

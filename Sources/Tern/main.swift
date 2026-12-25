@@ -133,10 +133,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private(set) lazy var dock = ToolDock(self)
   private(set) lazy var vectorBar = VectorBar(self)
   private(set) lazy var fileHead = FileHead(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed(); fonts.changed() } }
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?, borrowed: Step?
   /// The outline on the canvas shows a size that is still being dragged in the panel.
-  var sizing = false
   let work = Paintwork()
   var points: PointEditor? { didSet { vectorBar.follow(points) } }
   var linkShown: Canvas.Linked?, texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
@@ -159,12 +158,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     super.init()
     window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.minSize = NSSize(width: 980, height: 600); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
     if Share.store === UserDefaults.standard { window.setFrameAutosaveName("Main") }     // the size and place of last time, but not from tests
-    canvas.onSelect = { [weak self] n in self?.follow(n) }
+    canvas.onSelect = { [weak self] n in self?.follow(n); self?.canvas.readable.chosen() }
     wireSelection()
     canvas.onMove = { [weak self] in self?.browser.resting.moved() }; canvas.onView = { [weak self] in self?.showStatus(); self?.nameTyping.follow(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self else { return e }; if let p = self.browser.player, e.window === self.window { return p.takes(e) ? nil : e }
+      if e.keyCode == 97, self.ready, e.window === self.window, Popup.current == nil, e.modifierFlags.intersection([.command, .option, .control]).isEmpty { self.hop(e.modifierFlags.contains(.shift) ? -1 : 1); return nil }
       guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if let l = self.modes.list, let v = r as? NSView, v.isDescendant(of: l) { return l.takes(e) ? nil : e }
       if e.modifierFlags.contains(.command) { return self.key(e) ? nil : e }
@@ -181,6 +181,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
 
   var leftWide: NSLayoutConstraint!, rightWide: NSLayoutConstraint!
   /// The panel beside the bar at the far left, the line above the layers, and what narrows them down.
+  lazy var weigher = Weigher(self); var meter: MemoryMeter?, fileStack: NSStackView!
   private(set) var leftSide: NSView!, layerHead: ListHead!, finder: NSStackView!
   /// Shows the search and the filter above the layers, or puts them away again.
   @objc func filterLayers() {
@@ -192,12 +193,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 32; layers.indentationPerLevel = 24; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
     let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
-    wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a layer"; search.typed = { [weak self] in self?.find($0) }
+    pages.seek = { [weak self] in self?.seek(replacing: false) }; wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a layer"; search.typed = { [weak self] in self?.find($0) }
     layerHead = ListHead("Layers", [Button("", icon: "tern.collapse", .ghost, size: .compact, help: "Collapse layers (⌥L)") { [weak self] in self?.foldAll() }]) { [weak self, weak scroll] in guard let self, let scroll else { return }; layerHead.folded.toggle(); scroll.isHidden = layerHead.folded }
     finder = NSStackView(views: [search, count, hands.sieve, Button("", icon: "xmark", .ghost, size: .compact, help: "Close") { [weak self] in self?.filterLayers() }]); finder.spacing = 4; finder.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 8, right: 4); finder.isHidden = true
     var tall: CGFloat = 0; let split = Grip(across: false, "Height of the page list", moved: { [weak self] in self?.pages.size(tall + $0) }, reset: { [weak self] in self?.pages.size(nil) }); split.began = { [weak self] in tall = self?.pages.rowsTall ?? 0 }
     split.translatesAutoresizingMaskIntoConstraints = false; split.heightAnchor.constraint(equalToConstant: 9).isActive = true
-    let file = NSStackView(views: [fileHead, pages, split, layerHead, finder, scroll]); file.orientation = .vertical; file.spacing = 0; for v in file.arrangedSubviews { v.widthAnchor.constraint(equalTo: file.widthAnchor).isActive = true }; file.setHuggingPriority(.init(1), for: .vertical)
+    let file = NSStackView(views: [fileHead, pages, split, layerHead, finder, scroll]); file.orientation = .vertical; file.spacing = 0; for v in file.arrangedSubviews { v.widthAnchor.constraint(equalTo: file.widthAnchor).isActive = true }; file.setHuggingPriority(.init(1), for: .vertical); fileStack = file; showMemory()
     // The bar at the far left, and beside it the pages and layers or the components.
     leftSide = NSView(); for v in browser.leftPanel([file]) { v.translatesAutoresizingMaskIntoConstraints = false; leftSide.addSubview(v); NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: leftSide.topAnchor), v.leadingAnchor.constraint(equalTo: leftSide.leadingAnchor), v.trailingAnchor.constraint(equalTo: leftSide.trailingAnchor), v.bottomAnchor.constraint(equalTo: leftSide.bottomAnchor)]) }
     let left = NSView(); for v in [rail, leftSide] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; left.addSubview(v); NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: left.topAnchor), v.bottomAnchor.constraint(equalTo: left.bottomAnchor)]) }
@@ -261,6 +262,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     land(in: parent) { g in var n: Node!; let name = g.scene.numbered(arrow ? "Arrow" : "Line", near: parent), s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none); try g.scene.edit(n, .rename(name)) }; return (s, [n]) } }
   func key(_ e: NSEvent) -> Bool {
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
+    if points == nil, canvas.byKey.key(e) { return true }
     if points?.key(e) == true || browser.key(e) || extras.key(e) || helpers.key(e) || hands.key(e) || menuKey(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
     if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "d" || c == "e" { if c == "d" { handover.toggle() } else { handover.choose(handover.linking ? 0 : 2) }; return true }
@@ -320,7 +322,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
   @objc func deleteLayer() { if picked.isEmpty, !pages.chosen.isEmpty { removePages(pages.chosen.sorted()) } else { deletePicked() } }
   @objc func zoomToSelection() { if let f = canvas.selectionFrame { canvas.fit(f) } }
-  @objc func duplicateLayer() { if duplicateRows() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
+  @objc func duplicateLayer() { if duplicateRows() || hands.handles.copyMarked() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
   private func besideScreens() -> CGPoint {
     guard let p = canvas.page, !picked.isEmpty, picked.allSatisfy({ $0.parent === p && ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains($0.p.type ?? "") }) else { return .zero }
@@ -444,7 +446,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func endTrial() {
     hands.stop()
-    texting?.finish(); nextTry = nil; if sizing { sizing = false; canvas.ghost = nil; canvas.drawSelection() }
+    texting?.finish(); nextTry = nil
     guard let t = trial, let g = engine else { trial = nil; return }; trial = nil
     let all = [t] + trials; trials = []; let before = all.map { area($0.node) }; g.sync { for x in all { g.scene.restore(x.node, x.old) }; if let b = borrowed { _ = g.scene.revert(b, g.archive) } }; borrowed = nil; canvas.invalidate(before + all.map { area($0.node) } + fresher())
   }
@@ -466,7 +468,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let ok = n.isLoose, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
     let isBox = Painter.boxes.contains(n.p.type ?? "") && !["SECTION", "ELLIPSE"].contains(n.p.type ?? "") || n.isShape
-    for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k) || k == "Name" && canRename(n)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) || (k == "Width" && n.p.type == "LINE")) && (k != "Radius" || isBox) }
+    for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k) || k == "Name" && canRename(n)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) && (k != "Height" || n.p.type != "LINE")) && (k != "Radius" || isBox) }
     if Set(n.p.radii ?? []).count > 1 { fields["Radius"]!.value = ""; fields["Radius"]!.isMixed = true }
     showEye(n.p.visible != false); inspector.show([n], radius: isBox); onlyPoints()
     note.stringValue = "Part of an instance. Its position and size come from the main component."; note.isHidden = ok; limit(n)
@@ -575,9 +577,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func outlineView(_ o: NSOutlineView, child x: Int, ofItem i: Any?) -> Any { let k = kids(i); return k[k.count - 1 - x] }
   func outlineView(_ o: NSOutlineView, isItemExpandable i: Any) -> Bool { (i as? Node)?.hasChildren ?? false }
   func outlineView(_ o: NSOutlineView, viewFor c: NSTableColumn?, item: Any) -> NSView? {
-    let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(); t.allowsExpansionToolTips = true; v.addSubview(t); v.addSubview(i); v.textField = t; v.imageView = i
-      for q in [t, i] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
-      NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -56)]); return v }()
+    let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(), s = label("", 11, UI.dim); t.allowsExpansionToolTips = true; s.identifier = Weigher.id; s.setContentCompressionResistancePriority(.required, for: .horizontal); s.setContentHuggingPriority(.required, for: .horizontal); v.addSubview(t); v.addSubview(i); v.addSubview(s); v.textField = t; v.imageView = i
+      for q in [t, i, s] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
+      NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), t.trailingAnchor.constraint(equalTo: s.leadingAnchor), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -52)]); return v }()
+    Weigher.mark(v, weigher.text(n))
     let (icon, word) = Self.look(n), part = Self.isComponent(n, engine), ink = part ? UI.part : Look.ink
     v.textField!.stringValue = (n.p.name ?? "").split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? ink.withAlphaComponent(0.4) : ink
     v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = n.p.visible == false ? 0.4 : 1; return v
@@ -618,6 +621,7 @@ extension Editor: NSMenuItemValidation {
     if browser.player != nil, let a = i.action, !Browser.whilePlaying.contains(a) { return false }
     let t: [Selector: Theme] = [#selector(light): .light, #selector(dark): .dark, #selector(system): .system]
     if let a = i.action, let v = t[a] { i.state = Theme.current == v ? .on : .off }
+    if i.action == #selector(flipMemory) { i.state = Prefs.memory ? .on : .off; return browser.showing == nil }
     if let u = undoItem(i) { return u }; guard let a = i.action else { return true }
     // What needs a design, or something selected in it, is off without one.
     if !ready || engine == nil { return Self.always.contains(a) }
@@ -682,7 +686,7 @@ final class App: NSObject, NSApplicationDelegate {
       ("Distribute horizontal spacing", #selector(Editor.spaceAcross), "", .command, editor), ("Distribute vertical spacing", #selector(Editor.spaceDown), "", .command, editor), ("Show/Hide selection", #selector(Editor.toggleShown), "h", [.command, .shift], editor)])
     menu("Component", [("Create component", #selector(Editor.makeComponent), "k", [.command, .option], editor), ("Combine as variants", #selector(Editor.combineVariants), "", .command, editor), ("Add variant", #selector(Editor.addVariant), "", .command, editor), ("Go to main component", #selector(Editor.goToMain), "k", [.command, .control, .option], editor), ("Return to instance", #selector(Editor.backToCopy), "", .command, editor), ("Push changes to main component", #selector(Editor.pushToMain), "", .command, editor), ("Select matching layers", #selector(Editor.selectMatching), "a", [.command, .option], editor), ("Replace every use…", #selector(Editor.replaceEveryUse), "", .command, editor), ("Reset all changes", #selector(Editor.resetCopies), "", .command, editor), ("Detach instance", #selector(Editor.detachCopies), "b", [.command, .option], editor)])
     menu("Page", [("Add new page", #selector(Editor.newPage), "", .command, editor), ("Add page divider", #selector(Editor.newDivider), "", .command, editor), ("Rename page", #selector(Editor.renameThisPage), "", .command, editor), ("Duplicate page", #selector(Editor.copyThisPage), "", .command, editor), ("Delete page", #selector(Editor.removeThisPage), "", .command, editor)])
-    menu("View", [("Zoom in", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom out", #selector(Editor.zoomOut), "-", .command, editor), ("Zoom to 100%", #selector(Editor.actual), "0", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("System theme", #selector(Editor.system), "", .command, editor)])
+    menu("View", [("Zoom in", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom out", #selector(Editor.zoomOut), "-", .command, editor), ("Zoom to 100%", #selector(Editor.actual), "0", .command, editor), ("Memory usage", #selector(Editor.flipMemory), "", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("System theme", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
     CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); editor.handMenus(bar); Extras.add(to: bar, editor); editor.helpers.menus(bar)
     MenuBar.arrange(bar, editor); NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }

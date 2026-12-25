@@ -16,7 +16,7 @@ extension AgentEdits {
       let (n, page) = try layer(a["id"] as? String ?? ""); mark(n, page, &dirty); try said { note(try s.swapPaints([n]), n, page) }; mark(n, page, &dirty); return Outcome(node: n, page: page, steps: [])
     case "resize_layer" where a["keep_contents"] as? Bool == true:
       let (n, page) = try layer(a["id"] as? String ?? ""); guard num("width") != nil || num("height") != nil else { throw AgentRefusal("Give width, height or both.") }
-      guard s.canStay(n), editor.canvas.canResize(n) else { throw AgentRefusal("keep_contents is for upright frames without auto layout.") }; var f = n.pageFrame; f.size = CGSize(width: num("width") ?? f.width, height: num("height") ?? f.height)
+      guard s.canStay(n), editor.canvas.canResize(n), Scene.straight(n.toPage) else { throw AgentRefusal("keep_contents is for upright frames without auto layout.") }; var f = n.pageFrame; f.size = CGSize(width: num("width") ?? f.width, height: num("height") ?? f.height)
       mark(n, page, &dirty); try said { note(try s.resizeAlone(n, to: f), n, page) }; mark(n, page, &dirty); return Outcome(node: n, page: page, steps: [])
     case "space_layers":
       let l = try (a["ids"] as? [String] ?? []).map(layer); guard let page = l.first?.1, l.allSatisfy({ $0.1 == page }), Set(l.map { ObjectIdentifier($0.0) }).count == l.count else { throw AgentRefusal("Give two or more different layers of one page.") }

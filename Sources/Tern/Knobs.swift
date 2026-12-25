@@ -26,7 +26,7 @@ final class Knobs: NSView {
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   func clear() { dots = { [] }; lines = { [] }; add = nil; inside = nil; held = nil; near = nil; needsDisplay = true }
   private func spot(_ p: CGPoint) -> CGPoint { canvas.screen(CGRect(origin: p, size: .zero)).origin }
-  private var usable: Bool { canvas.shape == nil && !canvas.hand && canvas.only == nil && !canvas.texting && canvas.ghost == nil }
+  private var usable: Bool { canvas.shape == nil && !canvas.hand && canvas.only == nil && !canvas.texting && canvas.ghost == nil && !canvas.arranger.scaling }
   private func dot(_ p: NSPoint) -> Int? { let l = dots(); return l.indices.map { ($0, hypot(spot(l[$0].at).x - p.x, spot(l[$0].at).y - p.y)) }.filter { $0.1 < 10 }.min { $0.1 < $1.1 }?.0 }
   override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return usable && (held != nil || shown(at: q) && dot(q) != nil) ? self : nil }
   private func shown(at q: NSPoint) -> Bool { inside.map { $0(canvas.pagePoint(convert(q, to: nil))) } ?? true }

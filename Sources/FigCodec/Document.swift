@@ -57,6 +57,7 @@ public final class FigDocument {
   private var newBlobs: [Data] { get { blobLock.lock(); defer { blobLock.unlock() }; return blobList } _modify { blobLock.lock(); defer { blobLock.unlock() }; yield &blobList } }
   private var blobList: [Data] = []; private let blobLock = NSLock()
   func blobRecord(_ i: Int) -> Data? { if i < blobs.count { return i < 0 ? nil : message.subdata(in: blobs[i]) }; let l = newBlobs; return i - blobs.count < l.count ? l[i - blobs.count] : nil }
+  func blobSize(_ i: Int) -> Int { if i < 0 { return 0 }; if i < blobs.count { return blobs[i].count }; let l = newBlobs; return i - blobs.count < l.count ? l[i - blobs.count].count : 0 }
   func addBlob(record d: Data) -> Int { newBlobs.append(d); return blobs.count + newBlobs.count - 1 }
   func setBlob(_ i: Int, _ d: Data) { newBlobs[i - blobs.count] = d }
 

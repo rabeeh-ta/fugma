@@ -37,6 +37,8 @@ extension Scene {
       let out = try items("NodeChange", l).map { e -> Data in guard let a = try fields("NodeChange", e)["componentPropAssignments"], let n = try list(a) else { return e }; hit = true; return try rewrite("NodeChange", e, ["componentPropAssignments": n]) }
       if hit { ch["symbolData"] = try rewrite("SymbolData", sd, ["symbolOverrides": encoded(list: out)]) } }
     return ch.isEmpty ? nil : try rewrite("NodeChange", d, ch) }
+  /// Whether any instance of this file has something of its own in a slot.
+  var usesSlots: Bool { guard let a = heads.indices.first(where: { heads[$0].name == "Internal Only Canvas" && kind($0) == "CANVAS" && !isGone($0) }) else { return false }; return inside(a).contains { kind($0) == "FRAME" && (try? fields("NodeChange", doc.bytes($0)))?["isSlotContent"] == Data([1]) } }
   /// The contents a record names.
   func slotContents(_ d: Data) -> [GUID] { var out: [GUID] = []; _ = try? slots(d) { out.append($0); return nil }; return out.filter { $0 != Self.noStyle } }
   /// A record for a new copy: what its slots hold is copied too, so that no two copies ever share it.

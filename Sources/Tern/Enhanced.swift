@@ -32,8 +32,10 @@ final class AccessSheet: NSView {
   let strong = Toggle("Enhanced contrast mode", isOn: Enhanced.on)
   override var isFlipped: Bool { true }
   init() {
-    super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 84)); setAccessibilityRole(.group); setAccessibilityLabel("Accessibility settings")
+    super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 148)); setAccessibilityRole(.group); setAccessibilityLabel("Accessibility settings")
     strong.translatesAutoresizingMaskIntoConstraints = true; strong.frame = NSRect(x: 14, y: 10, width: 252, height: 24); strong.changed = { Enhanced.choose($0) }; addSubview(strong)
-    let l = NSTextField(wrappingLabelWithString: "Stronger colors for words, buttons, outlines and selections."); l.font = UI.font(11); l.textColor = UI.dim; l.frame = NSRect(x: 38, y: 36, width: 228, height: 32); addSubview(l) }
+    let l = NSTextField(wrappingLabelWithString: "Stronger colors for words, buttons, outlines and selections."); l.font = UI.font(11); l.textColor = UI.dim; l.frame = NSRect(x: 38, y: 36, width: 228, height: 32); addSubview(l)
+    let r = Toggle("Adapt content for screen readers", isOn: ReaderContent.on); r.translatesAutoresizingMaskIntoConstraints = true; r.frame = NSRect(x: 14, y: 76, width: 252, height: 24); r.changed = { ReaderContent.on = $0 }; addSubview(r)
+    let m = NSTextField(wrappingLabelWithString: "Layers on the canvas can be read out and selected by VoiceOver."); m.font = UI.font(11); m.textColor = UI.dim; m.frame = NSRect(x: 38, y: 102, width: 228, height: 32); addSubview(m) }
   required init?(coder: NSCoder) { nil }
 }

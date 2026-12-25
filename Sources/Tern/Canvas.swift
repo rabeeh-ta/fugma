@@ -81,6 +81,9 @@ final class Canvas: NSView {
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .layoutArea }
   override func accessibilityLabel() -> String? { "Design" }
+  private(set) lazy var readable = ReaderContent(self)
+  override func accessibilityChildren() -> [Any]? { readable.children ?? super.accessibilityChildren() }
+  override var accessibilityFocusedUIElement: Any? { readable.focused ?? self }
   override func accessibilityValue() -> Any? {
     guard let n = selected else { return "Nothing selected" }; if selection.count > 1 { return "\(selection.count) layers selected" }
     let f = n.pageFrame; return "\(n.p.name ?? "Layer") selected, \(Field.text(Double(f.width))) by \(Field.text(Double(f.height)))" }
@@ -221,6 +224,8 @@ final class Canvas: NSView {
   var onJump: () -> Void = {}, onSide: (Int) -> Void = { _ in }
   func look(from o: CGPoint, _ z: CGFloat) { preview.isHidden = true; zoom = min(max(z, 0.003), 64); origin = o; moved() }
   func arrange() { refresh(); onView() }
+  /// Moves the view by this much of the page.
+  func shiftView(_ x: CGFloat, _ y: CGFloat) { guard x != 0 || y != 0 else { return }; origin.x += x; origin.y += y; moved() }
   private func moved() { if only != nil { keepInside() }; movePreview(); refresh(); onView() }
 
   override func updateTrackingAreas() {
@@ -236,11 +241,11 @@ final class Canvas: NSView {
   func screen(_ f: CGRect) -> CGRect { CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom) }
   func hover(_ n: Node?) {
     let new = n !== hovered; hovered = n; if new { names.update() }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    tone(dark: names.darkPage); hoverLine.path = !Prefs.highlights ? nil : n.flatMap { n in selection.contains { $0 === n } ? nil : CGPath(rect: screen(n.pageFrame), transform: nil) }
+    tone(dark: names.darkPage); hoverLine.path = !Prefs.highlights ? nil : n.flatMap { n in selection.contains { $0 === n } ? nil : edge(n) }
   }
   /// Whether something that floats over the canvas is under a point of the window. Tracking goes on beneath it.
   var covered: (NSPoint) -> Bool = { _ in false }
-  override func mouseMoved(with e: NSEvent) { if covered(e.locationInWindow) { if hovered != nil { hover(nil) }; onLink(nil); NSCursor.arrow.set(); return }; aim(e.locationInWindow, e.modifierFlags) }
+  override func mouseMoved(with e: NSEvent) { byKey.mouse(); if covered(e.locationInWindow) { if hovered != nil { hover(nil) }; onLink(nil); NSCursor.arrow.set(); return }; aim(e.locationInWindow, e.modifierFlags) }
   /// Looks again at what is under a pointer that may not have moved, after layers changed.
   func aimAgain() {
     guard let w = window, w.isKeyWindow, NSEvent.pressedMouseButtons == 0 else { return }; let p = w.mouseLocationOutsideOfEventStream
@@ -321,25 +326,31 @@ final class Canvas: NSView {
     let p = pagePoint(e); if let n = names.hit(convert(e.locationInWindow, from: nil)) { if !selection.contains(where: { $0 === n }) { selected = n; onSelect(n) } } else if !selection.contains(where: { $0.pageFrame.contains(p) }) { selected = hit(p, deep: e.modifierFlags.contains(.command)); onSelect(selected) }
     if let m = selected.map(menuFor) ?? emptyMenu() { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
+  /// Choosing and placing with the keyboard.
+  private(set) lazy var byKey = KeyCursor(self)
   func drawSelection() {
+    defer { byKey.place() }
     defer { arranger.pivot.place(); onOverlay(); if shape != nil { onToolView() }; ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
     if hovered != nil { hover(hovered) }; if shifted || twinLine.path != nil { showTwins() }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }
     if texting, selection.count > 1 { let l = CGMutablePath(); for n in selection where n !== typed { l.addRect(screen(n.pageFrame)) }; tone(dark: names.darkPage); outline.path = l; handle.path = nil; badge.isHidden = true; return }
-    guard !texting, let whole = selectionFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
+    guard !texting, let whole = gripFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
+    if let s = slant { let l = CGMutablePath(), k = CGMutablePath(); tone(dark: names.darkPage); draw(s, l, gripped.allSatisfy(canPull) ? k : nil); outline.path = l; handle.path = k; label(s.box.size.width, s.box.size.height, l.boundingBoxOfPath); return }
     let f = ghost ?? whole
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
     tone(dark: names.darkPage); let lines = CGMutablePath(); lines.addRect(r)
-    if selection.count > 1 { for n in selection { lines.addRect(screen(Arranger.fit(n.pageFrame, from: whole, to: f))) } }
+    if selection.count > 1 { let some = marked; for n in selection { if !Scene.straight(n.toPage) { lines.addPath(edge(n)); continue }; lines.addRect(screen(some.isEmpty || some.contains { $0 === n } ? Arranger.fit(n.pageFrame, from: whole, to: f) : n.pageFrame)) }; if !some.isEmpty, ghost == nil, let all = selectionFrame { lines.addRect(screen(all)) } }
     outline.path = lines
-    let size = "\(Field.text(Double(f.width))) × \(Field.text(Double(f.height)))", bw = CGFloat(size.count) * 6.6 + 12
-    badge.string = size; badge.isHidden = arranger.moving; badge.frame = badgePlace(r, bw)
+    label(f.width, f.height, r)
     let knobs = CGMutablePath()
-    if selection.allSatisfy(canPull) { for k in grips(r) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
+    if gripped.allSatisfy(canPull) { for k in grips(r) { knobs.addRect(CGRect(x: r.minX + r.width * k.x - 3.5, y: r.minY + r.height * k.y - 3.5, width: 7, height: 7)) } }
     handle.path = knobs
   }
+  private func label(_ w: CGFloat, _ h: CGFloat, _ r: CGRect) {
+    let size = "\(Field.text(Double(w))) × \(Field.text(Double(h)))", bw = CGFloat(size.count) * 6.6 + 12
+    badge.string = size; badge.isHidden = arranger.moving; badge.frame = badgePlace(r, bw) }
   /// The size stands below the selection, or at the bottom of the view when the selection goes on below that, always under the part in view.
   private func badgePlace(_ r: CGRect, _ w: CGFloat) -> CGRect {
     let v = r.insetBy(dx: -1, dy: -1).intersection(bounds), low = bounds.maxY - 24
@@ -348,6 +359,7 @@ final class Canvas: NSView {
   }
   /// The squares there is room for around a box on screen. On something tiny one is left, so the rest of it can be taken hold of.
   func grips(_ r: CGRect) -> [CGPoint] {
+    if isRule { return arranger.scaling ? [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)] : [] }     // the ends of a line are dragged on their own, see `lineKnobs`
     let flat = r.height < 14, thin = r.width < 14
     if flat, thin { return [CGPoint(x: 1, y: 1)] }
     if flat { return [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)] + (r.width > 30 ? [CGPoint(x: 0.5, y: 1)] : []) }
@@ -356,9 +368,9 @@ final class Canvas: NSView {
   }
   /// The square under a point of the page. Inside something small only a press right on it counts, or it could never be moved.
   func grip(at p: CGPoint, squares: Bool = false) -> CGPoint? {
-    guard let f = selectionFrame else { return nil }; let r = screen(f), q = screen(CGRect(origin: p, size: .zero)).origin
+    guard let f = gripFrame else { return nil }; var r = screen(f), q = screen(CGRect(origin: p, size: .zero)).origin; if let s = slant { (r, q) = laid(s, p) }
     let reach: CGFloat = min(r.width, r.height) < 24 && r.contains(q) ? 3.5 : 8
-    return grips(r).map { ($0, hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y)) }.filter { $0.1 < reach }.min { $0.1 < $1.1 }?.0 ?? (squares ? nil : side(r, q))
+    return grips(r).map { ($0, hypot(q.x - r.minX - r.width * $0.x, q.y - r.minY - r.height * $0.y)) }.filter { $0.1 < reach }.min { $0.1 < $1.1 }?.0 ?? (squares || isRule ? nil : side(r, q))
   }
   /// The side of the box under a point: a little outside it, and less inside something small.
   private func side(_ r: CGRect, _ q: CGPoint) -> CGPoint? {
@@ -371,7 +383,7 @@ final class Canvas: NSView {
   var onEdge: (Node, Int, Bool) -> Void = { _, _, _ in }
   static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Frames in a grid that comes out differently here keep their size.
-  func canResize(_ n: Node) -> Bool { n.isLoose && engine?.scene.hindrance(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION", "SLICE"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  func canResize(_ n: Node) -> Bool { n.isLoose && engine?.scene.hindrance(n) == nil && (n === textBox || n.p.type == "TEXT" && selection.count > 1 || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION", "SLICE", "LINE"].contains(n.p.type ?? "") || n.isShape) && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) }
   /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
   func canPull(_ n: Node) -> Bool { arranger.scaling ? n.isLoose && engine?.scene.hindrance(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
   /// The innermost frame under a point, where something new should go. Every tool and drop asks here.
@@ -403,6 +415,7 @@ final class Canvas: NSView {
   /// From a place in the window.
   func pagePoint(_ at: NSPoint) -> CGPoint { let p = convert(at, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }
   override func mouseDown(with e: NSEvent) {
+    byKey.stop()
     onPress(); window?.makeFirstResponder(self); if only != nil { onAdvance(); return }
     if space || hand { panning = true; NSCursor.closedHand.push(); return }
     let p = pagePoint(e)
@@ -446,6 +459,14 @@ final class Canvas: NSView {
   override func mouseUp(with e: NSEvent) {
     if panning { panning = false; NSCursor.pop(); return }
     if let w = drawing, ruling { let to = rule.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) * zoom > 2 ? $0.1 : nil } ?? nil; drawing = nil; rule = nil; arranger.clear(); onLine(shape == "ARROW", w.start, to ?? CGPoint(x: w.start.x + 100, y: w.start.y), w.parent); return }
+    if drawing != nil, shape != nil { finishDrawing(); return }
+    arranger.up(e); if let (g, at) = linkDown { linkDown = nil; if hypot(e.locationInWindow.x - at.x, e.locationInWindow.y - at.y) < 3 { onFollow(g) } }
+  }
+  /// The tool in use makes one layer at once, not from two points or a path.
+  var takesReturn: Bool { ["FRAME", "SECTION", "SLICE", "ROUNDED_RECTANGLE", "ELLIPSE", "REGULAR_POLYGON", "STAR", "TEXT"].contains(shape ?? "") && only == nil }
+  /// What a click with the tool at this place does.
+  func clickPlace(_ p: CGPoint) { guard takesReturn, let c = shape == "SECTION" ? container(p) : taker(p) else { return }; onPress(); selected = nil; drawing = (arranger.startDrawing(p, in: c, free: true), c); finishDrawing() }
+  private func finishDrawing() {
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil; arranger.clear()
       let top = type == "FRAME" && ["CANVAS", "SECTION"].contains(w.parent.p.type ?? "")
@@ -453,7 +474,6 @@ final class Canvas: NSView {
       if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
       if top { frameSize = g.size }; onDraw(type, g, w.parent); return
     }
-    arranger.up(e); if let (g, at) = linkDown { linkDown = nil; if hypot(e.locationInWindow.x - at.x, e.locationInWindow.y - at.y) < 3 { onFollow(g) } }
   }
   /// The size of the last frame made on this file's pages since it was opened.
   var frameSize: CGSize?
@@ -461,6 +481,11 @@ final class Canvas: NSView {
   private(set) var landed: CGPoint?
   var onPoints: (Node) -> Bool = { _ in false }, onNudge: (CGFloat, CGFloat) -> Void = { _, _ in }
   /// The box around everything selected, on the page.
+  /// Layers of an evenly spaced selection that are changed alone, see HandleView. The squares for resizing stand around them.
+  var marks: [Node] = []
+  var marked: [Node] { arranger.scaling ? [] : marks }
+  var gripFrame: CGRect? { marked.isEmpty ? selectionFrame : marked.reduce(CGRect.null) { $0.union($1.pageFrame) } }
+  var gripped: [Node] { marked.isEmpty ? selection : marked }
   var selectionFrame: CGRect? { selection.isEmpty ? nil : selection.reduce(CGRect.null) { $0.union($1.pageFrame) } }
   override func scrollWheel(with e: NSEvent) {
     if e.modifierFlags.contains(.command) { setZoom(zoom * exp(e.scrollingDeltaY * 0.01), at: convert(e.locationInWindow, from: nil)); return }

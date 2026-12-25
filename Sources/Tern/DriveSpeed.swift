@@ -31,7 +31,7 @@ extension Driver {
     case "tab": return { b.nextTab() }
     case "newpage": return { e.newPage() }
     case "mode": return { b.mode.index = i % 3; b.mode.pick(i % 3) }
-    case "search": return { if i % 2 == 0 { b.searchFile() } else { Popup.current?.close() } }
+    case "search": return { if i % 2 == 0 { b.searchFile() } else { e.seeking?.close() } }
     case "find": return { e.find(["a", "ab", "e", ""][i % 4]) }
     case "nudge": return { c.onNudge(i % 2 == 0 ? 1 : -1, 0) }
     case "undo": return { if i % 2 == 0 { e.undoEdit() } else { e.redoEdit() } }

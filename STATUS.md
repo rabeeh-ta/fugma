@@ -93,6 +93,12 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Frames | A click makes a frame of the last size. Double-click on a name on the canvas renames it. Resize to fit (⌥⇧⌘R) |
 | Fields | Sums with `^`, `x` and brackets, `Mixed+100`, dragging with ⌥ at four speeds |
 | Copies | ⌘D goes on in the same steps, turning too. ⌥⌘↑ and ↓ turn by 1°, with ⇧ by 15° |
+| Moving and resizing | The layers themselves go with the pointer, not only a frame around them. Moving shows a picture of them, so it stays quick with large screens; it lies over everything until they are let go. Scaling (K) still shows only the frame |
+| Resizing groups, turned layers and lines | A group takes everything in it along. The box of a turned or flipped layer stands as the layer does, and its squares pull along the layer's own sides. Lines and texts take part when several layers are resized. A turned layer doesn't snap while it is resized |
+| Smart selection | Layers with equal gaps have a ring each. A click marks one, ⇧ more, a double click all. Marked layers are moved, copied (⌘D), deleted and resized alone, and the others make room. In a grid a layer goes into a row or column, with ⌘ it changes places |
+| Find and replace | ⌘F and ⌥⌘F open it in the left sidebar: this page or all pages, kinds of layers, Match case, Whole words, results to step through, Replace and Replace all. Replacing colors and fonts has its own window in the Edit menu |
+| Keyboard | ⌥Space shows a cursor on the canvas: arrows move it, ⌘ arrows draw a box, Return selects, ⇧Return adds. Tools picked with the keyboard place a shape with Return. F6 goes from the canvas to the panels and the toolbar |
+| Screen readers | Accessibility settings: layers in view can be read out and selected. Not tried with VoiceOver yet |
 | Edges | The whole edge of a selection can be dragged. Two clicks on it hug the contents, with ⌥ fill the container |
 | Auto layout | W, A, S, D and B in the alignment box. Remove all auto layout |
 | Preferences | Nudge amount, snapping to pixels, points and layers, highlight on hover, additional labels, haptic tap |
@@ -111,6 +117,8 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Limits | Red lines where a minimum or maximum width or height holds a layer back. The frames around a text grow while typing |
 | Shape handles | Corner radius on the shape itself, ⌥ for one corner; count, ratio and radius of stars and polygons; arcs with their values beside the pointer |
 | Pages | Move to page in the right-click menu. ⌘ and ⇧ take several pages, to move, rename (⌘R) and delete. A page whose components are used elsewhere can be deleted; the copies stay |
+| Duplicating a page | “Copy of …”. Main components on it become new components, and their copies on the new page belong to those, also in slots |
+| Memory usage | View > Memory usage: a bar at the bottom of the left sidebar, a window with the pages by size, and a size beside every layer when switched on. 100% is the memory of this Mac |
 | Tabs | Pin, drag into order, a card with a picture when resting on a tab, a list of open and recently closed ones with a search |
 | Contrast | Enhanced contrast in Preferences, on by itself with the Mac's Increase contrast |
 | Beside a frame | A plus at the left and right of a top frame when the pointer is there: a copy with the gap of its row, frames in the way move on. ⌥ gives an empty frame |
@@ -122,7 +130,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Styles | Made from the panel with nothing selected, layout guide styles, several at once, folders and dragging |
 | Variables in and out | One mode as JSON, in and out, the way Figma writes it; files dropped on the variables window; the scope for the opacity of a color |
 | Inspect | A status with a note, a list of assets to download, units and unit scale, variable details and suggested variables. Links for developers are kept in Fugma's own data, so Figma doesn't show them yet. How Figma writes a status and a link has to be compared with a sample file |
-| Scale tool | A menu of factors, width and height, and the point that stays. Main components, sections and grid frames still can't be scaled |
+| Scale tool | A menu of factors, width and height, and the point that stays. It takes main components, sections and grid frames too; copies on the way grow once, copies elsewhere grow with their component |
 | Slices | ⌃⇧S or Region tools: a region to export. A dashed line on the canvas that no file shows; only its edge takes a click. Ignore overlapping layers limits the file to the frame or group the slice is in |
 | Turning point | ⌥R shows the point a layer turns about, to drag anywhere; corners, sides and the middle attract it. The rotation field, the keys and the menu turn about it too. Kept until the file is closed: how Figma writes it into a file isn't known yet |
 | Snapping while resizing | To the proportions of the picture inside, to the height of the words, and to where the layers inside are centered. ⌃ switches it off |

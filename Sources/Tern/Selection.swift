@@ -32,6 +32,8 @@ extension Editor {
     canvas.arranger.onRefuse = { [weak self] in self?.say($0) }
     canvas.arranger.onMove = { [weak self] dx, dy, copy in guard let self else { return }; if copy { self.duplicatePicked(CGPoint(x: dx, y: dy)) } else { self.shift(dx, dy) } }
     canvas.arranger.onResize = { [weak self] in self?.fitPicked(from: $0, to: $1) }
+    canvas.arranger.onCarry = { [weak self] d, home in self?.numbers(by: d, into: home) }
+    canvas.arranger.onTry = { [weak self] a, b in guard let self else { return }; self.hands.attempt(self.picked, self.fitting(a, b)) }; canvas.arranger.onStopTry = { [weak self] in self?.hands.stop() }
     canvas.arranger.onDrop = { [weak self] in self?.dropPicked($0, copy: $1) }
     canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty, !self.stepSeated($0, $1) else { return }; self.shift($0, $1) }
     layers.allowsMultipleSelection = true; layers.autoresizesOutlineColumn = false
@@ -115,18 +117,25 @@ extension Editor {
   // MARK: Moving and sizing
 
   /// The same move on the page for each layer, whatever its parent's own angle.
-  private func moved(_ n: Node, _ dx: CGFloat, _ dy: CGFloat) -> Edit {
+  func moved(_ n: Node, _ dx: CGFloat, _ dy: CGFloat) -> Edit {
     var up = n.parent?.toPage ?? .identity; up.tx = 0; up.ty = 0; let v = CGPoint(x: dx, y: dy).applying(up.inverted()), t = n.p.transform ?? .identity
     return .move(CGPoint(x: t.tx + v.x, y: t.ty + v.y)) }
   func shift(_ dx: CGFloat, _ dy: CGFloat) { act { g in (try g.scene.change(g.scene.tops(picked).map { ($0, [moved($0, dx, dy)]) }), nil) } }
   func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
   func fitPicked(from a: CGRect, to b: CGRect) {
-    if picked.count == 1, let n = picked.first, n.p.type == "SECTION" { act { g in (try g.scene.reshape(section: n, to: b), nil) }; return }
-    let still = canvas.arranger.staying, plan = { (g: Engine, n: Node) -> (node: Node, edits: [Edit]) in let f = n.pageFrame, q = Arranger.fit(f, from: a, to: b), s = n.p.size ?? .zero
+    let f = fitting(a, b); act { g in (try f(g), nil) } }
+  /// What the layers become when the box around them, or around the marked ones, goes from `a` to `b`.
+  func fitting(_ a: CGRect, _ b: CGRect) -> (Engine) throws -> Step {
+    let l = picked, still = canvas.arranger.staying, hold = hands.handles
+    if l.count == 1, l[0].p.type == "SECTION" { return { g in try g.scene.reshape(section: l[0], to: b) } }
+    if !hold.marks.isEmpty { return { g in try hold.fitted(g, a, b, still: still) } }
+    return { [unowned self] g in try fit(g, g.scene.tops(l), still) { Arranger.fit($0, from: a, to: b) } } }
+  func fit(_ g: Engine, _ l: [Node], _ still: Bool, _ to: (CGRect) -> CGRect) throws -> Step {
+    func plan(_ n: Node) -> (node: Node, edits: [Edit]) { let f = n.pageFrame, q = to(f), s = n.p.size ?? .zero, t = n.toPage
+      if !Scene.straight(t) { let r = Scene.stretched(t, s, from: f, to: q); return (n, (g.scene.seated(n) ? [] : [self.moved(n, r.at.tx - t.tx, r.at.ty - t.ty)]) + [.resize(r.size)]) }
       return (n, (g.scene.seated(n) ? [] : [self.moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }
-    act { g in let l = g.scene.tops(picked); guard still, l.contains(where: g.scene.canStay) else { return (try g.scene.change(l.map { plan(g, $0) }), nil) }
-      return (try g.scene.recorded { for n in l { if g.scene.canStay(n) { _ = try g.scene.resizeAlone(n, to: Arranger.fit(n.pageFrame, from: a, to: b)) } else { _ = try g.scene.change([plan(g, n)]) } } }, nil) }
-  }
+    guard still, l.contains(where: g.scene.canStay) else { return try g.scene.change(l.map(plan)) }
+    return try g.scene.recorded { for n in l { if g.scene.canStay(n) { _ = try g.scene.resizeAlone(n, to: to(n.pageFrame)) } else { _ = try g.scene.change([plan(n)]) } } } }
   /// Lines layers up with the box around all of them, or a single one with its parent.
   func alignPicked(_ h: Int, _ v: Int, own: Bool = false) {
     if own, picked.count > 1 { alignHome(h, v); return }
@@ -161,7 +170,7 @@ extension Editor {
     guard let f = canvas.selectionFrame, let s = engine?.scene else { return }; var made = false; let was = s.tops(picked).map(CopyTrail.Place.init)
     act { g in var l: [Node] = []; let r = try g.scene.recorded { l = try g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
     if made { hands.copied(from: f, by: by, chosen: chosen, was: was) } }
-  func deletePicked() { guard !picked.isEmpty, !removeRows() else { return }; act { g in (try g.scene.delete(picked), []) } }
+  func deletePicked() { guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }; act { g in (try g.scene.delete(picked), []) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
   @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
   @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
