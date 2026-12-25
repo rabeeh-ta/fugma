@@ -52,7 +52,7 @@ final class Canvas: NSView {
   weak var typed: Node?
   var texting = false { didSet { hover(nil); drawSelection() } }
   /// While the points of a shape are edited, their editor looks at what is under the pointer. Tracking goes on beneath it.
-  var pointing = false { willSet { hover(nil); measure(false) } }
+  var pointing = false { willSet { hover(nil); measure(false) } didSet { drawSelection() } }
   /// Guides in view, for lining layers up with.
   var guideEdges: () -> (x: [CGFloat], y: [CGFloat])? = { nil }
   /// Distances show without holding Option while the panel is for reading.
@@ -345,7 +345,7 @@ final class Canvas: NSView {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }
-    if texting, selection.count > 1 { let l = CGMutablePath(); for n in selection where n !== typed { l.addRect(screen(n.pageFrame)) }; tone(dark: names.darkPage); outline.path = l; handle.path = nil; badge.isHidden = true; return }
+    if texting, !pointing, selection.count > 1 { let l = CGMutablePath(); for n in selection where n !== typed { l.addRect(screen(n.pageFrame)) }; tone(dark: names.darkPage); outline.path = l; handle.path = nil; badge.isHidden = true; return }
     guard !texting, let whole = gripFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     if let s = slant { let l = CGMutablePath(), k = CGMutablePath(); tone(dark: names.darkPage); draw(s, l, gripped.allSatisfy(canPull) ? k : nil); outline.path = l; handle.path = k; label(s.box.size.width, s.box.size.height, l.boundingBoxOfPath); return }
     let f = ghost ?? whole

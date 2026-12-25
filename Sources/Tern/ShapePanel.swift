@@ -12,7 +12,7 @@ extension Editor {
   @objc func flattenShapes() { act { g in let r = try g.scene.flatten(picked); return (r.0, [r.1]) } }
   @objc func outlineBorders() { act { g in let r = try g.scene.outlineStroke(picked); return (r.0, r.1) } }
   @objc func useAsMask() { act { g in let r = try g.scene.useAsMask(picked); return (r.0, [r.1]) } }
-  @objc func editPicked() { if picked.count == 1, let n = canvas.selected, hasPoints(n) { editPoints(n) } else { say(Refusal("Select one shape to change its points")) } }
+  @objc func editPicked() { if pickedHavePoints { editPoints(picked) } else { say(Refusal("Select one or more shapes to change their points")) } }
   private static let ways: [(Combine, Selector, String)] = [(.union, #selector(combineUnion), "U"), (.subtract, #selector(combineSubtract), "S"), (.intersect, #selector(combineIntersect), "I"), (.exclude, #selector(combineExclude), "E")]
   func shapeMenus(_ bar: NSMenu) {
     let m = NSMenu(title: "Shape"), h = NSMenuItem(); h.submenu = m; bar.insertItem(h, at: max(0, min(bar.numberOfItems, (bar.items.firstIndex { $0.submenu?.title == "Arrange" } ?? 3) + 1)))
@@ -21,7 +21,7 @@ extension Editor {
   /// For a right-click.
   func shapeMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     let own = picked.allSatisfy { $0.isLoose }; if picked.count > 1 { for w in Self.ways { item(w.0.title, w.1, "", .command, own) } }
-    if picked.count == 1, hasPoints(n) { item("Edit object", #selector(editPicked), "", .command, own) }
+    if pickedHavePoints { item("Edit object", #selector(editPicked), "", .command, own) }
     item("Flatten", #selector(flattenShapes), "e", .command, own); if picked.contains(where: { $0.p.strokes?.isEmpty == false }) { item("Outline stroke", #selector(outlineBorders), "o", [.command, .option], own) }
     vectorMenu(n, own, item)
     item(picked.count == 1 && n.p.mask == true ? "Remove mask" : "Use as mask", #selector(useAsMask), "m", [.command, .control], own) }
@@ -41,7 +41,7 @@ extension Editor {
   private func choice(_ help: String, _ items: [(String, Int)], _ now: Int, _ pick: @escaping (Int) -> Void) -> Dropdown { let d = Dropdown(help: help); d.items = items.map(\.0); d.index = items.firstIndex { $0.1 == now } ?? 0; d.pick = { pick(items[$0].1) }; return d }
   func showVector(_ n: Node) {
     guard n.isLoose, let g = engine else { return }
-    if let p = points, p.node === n { let s = NSStackView(); s.orientation = .vertical; s.alignment = .leading; s.spacing = 0; add(s); p.host = s; showPointPanel() }
+    pointRows(n)
     if n.isCombined { let how = g.sync { g.scene.operation(n) }; let s = choice("How the layers inside make one shape", Self.ways.map { ($0.0.title, $0.0.rawValue) }, how.rawValue) { [weak self] v in self?.apply(n, .shape(.combine(Combine(rawValue: v)!))) }
       add(Group("Boolean group", [s, Button("Flatten", .secondary, help: "Make one vector of it (⌘E)") { [weak self] in self?.flattenShapes() }])) }
     if let q = g.sync({ g.scene.points(n) }) { let c = number("N", "Number of points", CGFloat(q.count), 3...60, "", n) { .shape(.count(Int($0.rounded()))) }
@@ -52,6 +52,8 @@ extension Editor {
     if n.p.mask == true { let d = choice("Mask type", [("Alpha", 0), ("Vector", 1), ("Luminance", 2)], Int(n.p.maskType ?? 0)) { [weak self] v in self?.apply(n, .shape(.maskKind(v))) }; tries(d, [n]) { [.shape(.maskKind([0, 1, 2][$0]))] }
       add(Group("Mask", [d, Button("Remove mask", .secondary, help: "Show the layers above it in full (⌃⌘M)") { [weak self] in self?.useAsMask() }])) }
   }
+  /// The place, mirroring and rounding of the chosen points, while the points of a layer are open.
+  func pointRows(_ n: Node) { guard let p = points, p.nodes.contains(where: { $0 === n }) else { return }; let s = NSStackView(); s.orientation = .vertical; s.alignment = .leading; s.spacing = 0; add(s); p.host = s; showPointPanel() }
   /// How the border of a shape runs, for the stroke group.
   func joinRows(_ n: Node) -> [NSView] {
     guard n.isLoose, n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
@@ -66,18 +68,18 @@ extension Editor {
   /// Making one shape of several, for the button in the head of the panel.
   var booleans: [MenuEntry] { Self.ways.map { w in MenuEntry(w.0.title, shortcut: "⌥⇧" + w.2) { [weak self] in self?.joined(w.0) } } + [.separator, MenuEntry("Flatten", shortcut: "⌘E") { [weak self] in self?.flattenShapes() }] }
   func showPointPanel() {
-    guard let p = points, let h = p.host, p.node != nil else { return }; h.arrangedSubviews.forEach { $0.removeFromSuperview() }; let c = p.chosen, at = p.spotText
+    guard let p = points, let h = p.host, p.node != nil else { return }; h.arrangedSubviews.forEach { $0.removeFromSuperview() }; let c = p.chosenSpots, at = p.spotText
     func f(_ cap: String, _ help: String, _ v: Double?, icon: String? = nil, _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(cap, icon: icon, help: help); if let v { f.value = Field.text(v) } else { f.isMixed = !c.isEmpty }; f.isEnabled = !c.isEmpty; f.commit = { if let x = Double($0) { set(CGFloat(x)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
     let way = Segmented([.init(icon: "tern.point.corner", help: "No curve"), .init(icon: "tern.point.free", help: "No mirroring"), .init(icon: "tern.point.angle", help: "Mirror angle"), .init(icon: "tern.point.equal", help: "Mirror angle and length")], index: c.isEmpty ? nil : p.kindOfChosen, help: "Mirroring"); way.isEnabled = !c.isEmpty
     way.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
-    let r = Set(c.map { p.shape.radius(of: $0) }), round = f("", "Corner radius", r.count == 1 ? Double(r.first!) : nil, icon: "tern.corner") { [weak p] in p?.radius($0) }
-    kind.stringValue = c.isEmpty ? "Vector" : "\(c.count) selected"; vectorBar.follow(p); h.spacing = 8; h.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 40)
+    let r = p.radii, round = f("", "Corner radius", r.count == 1 ? Double(r.first!) : nil, icon: "tern.corner") { [weak p] in p?.radius($0) }
+    kind.stringValue = c.isEmpty ? p.title : "\(c.count) selected"; vectorBar.follow(p); h.spacing = 8; h.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 40)
     let x = f("X", "X position", at.x) { [weak p] in p?.place(x: $0) }, y = f("Y", "Y position", at.y) { [weak p] in p?.place(y: $0) }; x.each = { [weak p] in p?.place(each: $0, across: true) }; y.each = { [weak p] in p?.place(each: $0, across: false) }
     for v in [Captioned("Position", row: Group.pair(x, y)), Captioned("Mirroring", row: way), Captioned("Corner radius", row: Group.pair(round, NSView()))] { h.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: h.widthAnchor, constant: -56).isActive = true } }
   /// While points are edited the panel has only what belongs to them, and the fill and the stroke.
   func onlyPoints() {
-    guard points?.node != nil, points?.node === canvas.selected else { return }; for (i, g) in groups.enumerated() where i > 0 && i < groups.count - 1 && g !== extra { g.isHidden = true }
-    kind.stringValue = points!.chosen.isEmpty ? "Vector" : "\(points!.chosen.count) selected"; for v in extra.arrangedSubviews { if let g = v as? Group ?? v.subviews.lazy.compactMap({ $0 as? Group }).first, !["Fill", "Stroke"].contains(g.title) { v.isHidden = true } } }
+    guard let p = points, !p.nodes.isEmpty, p.nodes.contains(where: { $0 === canvas.selected }) else { return }; for (i, g) in groups.enumerated() where i > 0 && i < groups.count - 1 && g !== extra { g.isHidden = true }
+    kind.stringValue = p.chosenCount == 0 ? p.title : "\(p.chosenCount) selected"; for v in extra.arrangedSubviews { if let g = v as? Group ?? v.subviews.lazy.compactMap({ $0 as? Group }).first, !["Fill", "Stroke"].contains(g.title) { v.isHidden = true } } }
 
   // MARK: Arc handles
   func arcKnobs(_ k: Knobs, _ n: Node) {

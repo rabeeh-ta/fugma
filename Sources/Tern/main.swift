@@ -304,7 +304,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     case 51, 117: if !linker.removeChosen() { deleteLayer() }; return true
     case 36 where !shift && !cmd && manyTexts != nil: editTexts(); return true
     case 36 where !shift && n.p.type == "TEXT": _ = editText(n); return true
-    case 36 where !shift && !cmd && hasPoints(n): editPoints(n); return true
+    case 36 where !shift && !cmd && pickedHavePoints: editPoints(picked); return true
     case 36: let to = shift ? n.parent : kids(n).last; if let to, to.p.type != "CANVAS" { canvas.selected = to; reveal(to); fill(to) }; return true
     case 48: if let s = n.parent.map({ kids($0) }), let i = s.firstIndex(where: { $0 === n }) { let to = s[(i + (shift ? 1 : s.count - 1)) % s.count]; canvas.selected = to; reveal(to); fill(to) }; return true
     case 30 where cmd: orderPicked(up: true, all: alt); return true
@@ -488,7 +488,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
     guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }
     work.keep(picked); defer { showKnobs() }
-    if picked.count > 1 { fillMany(); return }
+    if picked.count > 1 { fillMany(); onlyPoints(); return }
     panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs() }; lineUp(canAlign(n))
     kind.stringValue = kindName(n)
     let ok = n.isLoose, s = n.p.size ?? .zero, t = n.p.transform ?? .identity

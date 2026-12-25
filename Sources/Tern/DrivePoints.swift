@@ -24,7 +24,7 @@ extension Driver {
       let n = Int(v[0]); var q = Shape(), w = Network(around: CGSize(width: 900, height: 900), count: n / 2, inner: 0.9); w.bend(Array(w.points.indices), true); q.net = w; let m = Settled(q), page = editor.canvas.page!
       editor.act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(m, in: page) }; return (s, [n]) }
       let i = n / 4; log += String(format: "   point %d at %.1f %.1f\n", i, w.points[i].at.x - Float(m.origin.x), w.points[i].at.y - Float(m.origin.y))
-    case "pickall": let l = editor.kids(editor.canvas.page).filter { w.count < 2 || w.dropFirst().contains($0.p.name ?? "") || $0.p.name == w.dropFirst().joined(separator: " ") }; editor.canvas.select(l); editor.fill(editor.canvas.selected)
+    case "pickall": let l = editor.kids(editor.canvas.page).filter { w.count < 2 || w.dropFirst().contains($0.p.name ?? "") || $0.p.name == w.dropFirst().joined(separator: " ") }; editor.pick(l)
     case "shape" where w.count > 1: let t = CACurrentMediaTime(); switch w[1] { case "union": editor.combineUnion(); case "subtract": editor.combineSubtract(); case "intersect": editor.combineIntersect(); case "exclude": editor.combineExclude(); case "flatten": editor.flattenShapes(); case "outline": editor.outlineBorders(); case "mask": editor.useAsMask(); default: log += "?? shape\n" }; log += String(format: "   took %.1f ms\n", (CACurrentMediaTime() - t) * 1000)
     case "arc": if let n = editor.canvas.selected { editor.apply(n, .shape(.arc(v.map { CGFloat($0) }))) }
     case "knobdrag":     // knobdrag i x y: takes hold of a handle on the canvas and lets go of it there

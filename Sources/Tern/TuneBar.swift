@@ -24,15 +24,15 @@ final class AmountSlider: DragControl {
 /// The small bar over the tools for making an outline simpler, or moving it outward or inward. The shape shows each change at once; the file gets it with the check or Return.
 final class TuneBar: FloatingCard {
   enum Kind { case simplify, offset }
-  private unowned let editor: Editor; private weak var home: Engine?; let kind: Kind, node: Node; private let base: Shape; private var what: Remake
+  private unowned let editor: Editor; private weak var home: Engine?; let kind: Kind, nodes: [Node]; private let base: [Shape]; private var what: Remake
   private var field: Field!, slider: AmountSlider?, joins: Segmented?, done: Button!
   private let side = DispatchQueue(label: "outline", qos: .userInteractive); private var working = false, wanted: Remake?, closed = false
   private(set) var points = 0
   /// What was used last, for as long as the app runs.
   private static var last: (simple: CGFloat, by: Double, round: Bool) = (0.25, 8, false)
 
-  init(_ e: Editor, _ k: Kind, _ n: Node, _ s: Shape) {
-    editor = e; home = e.engine; kind = k; node = n; base = s; what = k == .simplify ? .simplify(Self.last.simple) : .offset(Self.last.by, round: Self.last.round); points = s.net.points.count; super.init(); var parts: [NSView] = []
+  init(_ e: Editor, _ k: Kind, _ l: [Node], _ s: [Shape]) {
+    editor = e; home = e.engine; kind = k; nodes = l; base = s; what = k == .simplify ? .simplify(Self.last.simple) : .offset(Self.last.by, round: Self.last.round); points = s.reduce(0) { $0 + $1.net.points.count }; super.init(); var parts: [NSView] = []
     let name = NSTextField(labelWithString: k == .simplify ? "Simplify" : "Offset"); name.font = UI.font(11, .medium); name.textColor = UI.ink; parts.append(name)
     if k == .simplify {
       let s = AmountSlider(Self.last.simple, help: "How simple the outline becomes"); s.changed = { [weak self] v in self?.field.value = Field.text(Double(v) * 100); self?.go(.simplify(v)) }; slider = s; parts.append(s)
@@ -62,16 +62,17 @@ final class TuneBar: FloatingCard {
   private func go(_ m: Remake) { what = m; wanted = m; if !working { work() } }
   private func work() {
     guard let m = wanted, !closed else { working = false; return }; wanted = nil; working = true; let b = base
-    side.async { let r = b.remade(m), s = r.map { Settled($0.shape) }; DispatchQueue.main.async { [weak self] in self?.paint(s, r?.shape.net.points.count ?? 0) } } }
-  private func paint(_ s: Settled?, _ n: Int) {
+    side.async { let r = b.map { $0.remade(m)?.shape }, s = r.map { $0.map { Settled($0) } }, n = r.reduce(0) { $0 + ($1?.net.points.count ?? 0) }; DispatchQueue.main.async { [weak self] in self?.paint(s, n) } } }
+  /// Shapes of which nothing would be left stay as they are.
+  private func paint(_ s: [Settled?], _ n: Int) {
     guard !closed, let g = editor.engine, g === home else { working = false; return }
     guard editor.canvas.idle else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in guard let self else { return }; if wanted != nil { work() } else { paint(s, n) } }; return }
-    points = n; done.isEnabled = s != nil; if let s { editor.show(node, as: s, g) } else { editor.endTrial(bar: true) }; work() }
+    points = n; let l = zip(nodes, s).compactMap { n, s in s.map { (n, $0) } }; done.isEnabled = !l.isEmpty; if l.isEmpty { editor.endTrial(bar: true) } else { editor.show(l, of: nodes, g) }; work() }
 
   func apply() {
-    window?.makeFirstResponder(editor.canvas); guard !closed, done.isEnabled || working else { return }; let m = what, n = node, e = editor
+    window?.makeFirstResponder(editor.canvas); guard !closed, done.isEnabled || working else { return }; let m = what, l = nodes, e = editor
     if case .simplify(let v) = m { Self.last.simple = v }; if case .offset(let d, let r) = m { Self.last.by = d; Self.last.round = r }
-    close(); if m == .simplify(0) || m == .offset(0, round: true) || m == .offset(0, round: false) { return }; e.act { g in let r = try g.scene.remake(n, m); return (r.0, [r.1]) } }
+    close(); if m == .simplify(0) || m == .offset(0, round: true) || m == .offset(0, round: false) { return }; e.act { g in try g.scene.remake(l, m) } }
   /// Leaves the shape as it was.
   func close() {
     guard !closed else { return }; closed = true; wanted = nil; if editor.tuning === self { editor.tuning = nil }; editor.endTrial()
@@ -79,19 +80,21 @@ final class TuneBar: FloatingCard {
   /// Return and Escape, wherever the keyboard is.
   func key(_ e: NSEvent) -> Bool { if e.keyCode == 53 { close(); return true }; if e.keyCode == 36 || e.keyCode == 76 { apply(); return true }; return false }
   /// Another selection, another page or an undone step ends it.
-  func follow(_ n: Node?) { guard n === node, editor.picked.count == 1, let g = editor.engine, g.sync({ (try? g.scene.points(of: node))?.net == base.net }) else { close(); return }; go(what) }
+  func follow(_ n: Node?) { let now = editor.picked; guard now.count == nodes.count, zip(now, nodes).allSatisfy({ $0 === $1 }), let g = editor.engine, g.sync({ zip(nodes, base).allSatisfy { n, b in (try? g.scene.points(of: n))?.net == b.net } }) else { close(); return }; go(what) }
 }
 
 extension Editor {
   @objc func simplifyVector() { tune(.simplify) }
   @objc func offsetVector() { tune(.offset) }
   private func tune(_ k: TuneBar.Kind) {
-    leavePoints(); endTrial(); guard let g = engine, let root else { return }; guard picked.count == 1, let n = canvas.selected, hasPoints(n) else { say(Refusal("Select one vector layer")); return }
-    if n.insideInstance { say(Refusal("Shapes in an instance can't be changed yet")); return }; if let o = g.sync({ g.scene.obstacle(n) ?? (g.scene.isRough(n) ? .rough : nil) }) { say(o); return }
-    guard let s = g.sync({ try? g.scene.points(of: n) }) else { return }; if k == .offset, !s.isClosed { say(Refusal("Only closed shapes can be offset")); return }
-    let b = TuneBar(self, k, n, s); tuning = b; b.attach(root, over: dock) }
-  /// Shows a layer with other points. `endTrial` puts it back.
-  func show(_ n: Node, as s: Settled, _ g: Engine) {
-    if trial?.node !== n { endTrial(bar: true); trial = (n, g.sync { g.scene.state(n) }) }; guard let was = trial?.old else { return }; let before = area(n); g.preview(n, s, on: was.place ?? .identity); canvas.invalidate([before, area(n)]) }
+    leavePoints(); endTrial(); guard let g = engine, let root else { return }; guard pickedHavePoints else { say(Refusal("Select one or more vector layers")); return }; let l = picked
+    if let o = l.lazy.compactMap({ self.closed($0) }).first { say(o); return }; let s = g.sync { l.compactMap { try? g.scene.points(of: $0) } }; guard s.count == l.count else { return }
+    if k == .offset, !s.allSatisfy(\.isClosed) { say(Refusal("Only closed shapes can be offset")); return }
+    let b = TuneBar(self, k, l, s); tuning = b; b.attach(root, over: dock) }
+  /// Shows some of the layers `l` with other points, and the rest of them as they are. `endTrial` puts all back.
+  func show(_ s: [(Node, Settled)], of l: [Node], _ g: Engine) {
+    if trial?.node !== l[0] || trials.count != l.count - 1 { endTrial(bar: true); trial = (l[0], g.sync { g.scene.state(l[0]) }); trials = g.sync { l.dropFirst().map { ($0, g.scene.state($0)) } } }
+    guard let t = trial else { return }; let all = [t] + trials, before = all.map { area($0.node) }; for (n, was) in all where !s.contains(where: { $0.0 === n }) { g.sync { g.scene.restore(n, was) } }
+    g.preview(s.map { n, m in (n, m, all.first { $0.node === n }?.old.place ?? .identity) }); canvas.invalidate(before + all.map { area($0.node) }) }
   @objc func splitVector() { leavePoints(); let l = picked; act { g in let r = try g.scene.split(l); return (r.0, r.1) } }
 }

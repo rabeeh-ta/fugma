@@ -17,14 +17,14 @@ extension PointEditor {
     var n: Int?; switch breakable(at: p) {
     case .point(let i)?: change { n = $0.cut(i) }
     case .piece(let i, let t)?: change { let k = $0.split(i, t); n = $0.cut(k) }
-    case nil: if point(at: p) != nil { editor.say(Refusal("The line already ends here")) } else if !chosen.isEmpty { choose([]) }; return }
-    if let n { chosen = [n]; commit() } }
+    case nil: if point(at: p) != nil { editor.say(Refusal("The line already ends here")) } else if chosenCount > 0 { choose([]) }; return }
+    if let n { only([n]); commit() } }
   /// The line of the cut, straight from where the press was.
   func slice(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
     let q = f.contains(.shift) ? Editor.straight(start, p) : p, l = CGMutablePath(); l.move(to: inView(start)); l.addLine(to: inView(q)); CATransaction.begin(); CATransaction.setDisableActions(true); band.path = l; CATransaction.commit() }
   /// Cuts along it. A part that comes loose gets a layer of its own; the points that show stay those of the layer that is open.
   func sliced(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
-    guard let n = node, let g = editor.engine else { return }; let a = start, b = f.contains(.shift) ? Editor.straight(start, p) : p; var made: Node?
-    chosen = []; quietly { editor.act { _ in guard let r = try g.scene.cut(n, from: a, to: b) else { throw Refusal("Drag across a line to cut it") }; made = r.left; return (r.step, [r.left]) } }
-    if let made { settled(on: made) } else { load(); tell() } }
+    let l = nodes; guard !l.isEmpty, let g = editor.engine else { return }; let a = start, b = f.contains(.shift) ? Editor.straight(start, p) : p; var made: [Node] = []
+    chooseNone(); quietly { editor.act { _ in guard let r = try g.scene.cut(l, from: a, to: b) else { throw Refusal("Drag across a line to cut it") }; made = r.left; return (r.step, r.left) } }
+    if !made.isEmpty { settled(on: made) } else { load(); tell() } }
 }

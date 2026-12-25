@@ -32,11 +32,13 @@ public struct Settled: @unchecked Sendable { public let shape: Shape, origin: CG
 extension Snapshot { public var place: CGAffineTransform? { shown.transform } }
 extension Engine {
   /// Shows a layer with new points without keeping them. Whoever asks puts the layer back with the state it had before.
-  public func preview(_ n: Node, _ s: Settled, on t: CGAffineTransform) {
+  public func preview(_ n: Node, _ s: Settled, on t: CGAffineTransform) { preview([(n, s, t)]) }
+  /// The same for several layers. All that is shown has to be named each time.
+  public func preview(_ l: [(node: Node, made: Settled, on: CGAffineTransform)]) {
     sync { for b in previews { painter.stores.keep(CGMutablePath(), b) }; previews = []
       func ref(_ p: CGPath, _ odd: Bool) -> PathRef { lastPreview -= 1; previews.append(lastPreview); painter.stores.keep(p, lastPreview); return PathRef(blob: lastPreview, evenOdd: odd) }
-      n.p.fillGeo = s.drawing.fills.filter { !$0.path.isEmpty }.map { ref($0.path, $0.evenOdd) }; n.p.strokeGeo = s.drawing.stroke.map { [ref($0, false)] } ?? []; n.p.geoScale = nil
-      n.p.transform = s.place(t); n.p.size = s.shape.unit; n.dirty() } }
+      for (n, s, t) in l { n.p.fillGeo = s.drawing.fills.filter { !$0.path.isEmpty }.map { ref($0.path, $0.evenOdd) }; n.p.strokeGeo = s.drawing.stroke.map { [ref($0, false)] } ?? []; n.p.geoScale = nil
+        n.p.transform = s.place(t); n.p.size = s.shape.unit; n.dirty() } } }
 }
 nonisolated(unsafe) private var previews: [Int] = [], lastPreview = -1000     // only used while an engine is held
 

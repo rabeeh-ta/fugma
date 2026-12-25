@@ -22,10 +22,11 @@ extension PointEditor {
   /// Shows what a press would do with the keys that are held: what would bend, which other shape would open, and how far away the place is.
   func retarget() {
     guard superview != nil else { return }; var found: Aim?, other: Node?, far: (from: CGRect, to: CGPoint)?
-    if grab == nil, let v = spotted, !canvas.hand, !canvas.space { let p = onPage(v); if samples { other = stroked(at: p, wait: false) }
+    if grab == nil, let v = spotted, !canvas.hand, !canvas.space { let p = onPage(v); aimPart(at: p); if samples { other = stroked(at: p, wait: false) }
       if bends { if handle(at: p) == nil { found = bendable(at: p); if found == nil, keys.contains(.command), tool != .pen || from == nil { other = neighbor(at: p, wait: false) } } }
       else if tool == .cut { found = breakable(at: p) }
-      else if keys.contains(.option), boxSpot(at: p) == nil { far = span(to: p) } }; boxCursor(); showBox()
+      else if keys.contains(.option), boxSpot(at: p) == nil { far = span(to: p) }
+      else if keys.contains(.shift), tool == .move, node != nil, boxSpot(at: p) == nil, handle(at: p) == nil, bendable(at: p) == nil, let n = neighbor(at: p, wait: false, others: false), !nodes.contains(where: { $0 === n }) || parts.count > 1 { other = n } }; boxCursor(); showBox()
     aimed = found; if canvas.hovered !== other { canvas.hover(other) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     let l = CGMutablePath(); switch found { case .point(let i)?: let c = spot(shape.net.points[i].at); l.addEllipse(in: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)); case .piece(let i, let t)?: if tool == .cut, !bends { let c = spot(shape.net.place(i, t)); l.addEllipse(in: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)) } else { curve(i, l) }; case nil: break }
@@ -36,16 +37,16 @@ extension PointEditor {
 
   /// From the chosen points to the point under the pointer, to the place on a line, or to where a press would put a new point.
   private func span(to p: CGPoint) -> (from: CGRect, to: CGPoint)? {
-    let drawing = tool == .pen && from != nil, roots = tool == .pencil ? [] : drawing ? [from!] : chosen; guard !roots.isEmpty, node != nil || drawing else { return nil }
-    let box = roots.reduce(CGRect.null) { $0.union(CGRect(origin: page(shape.net.points[$1].at), size: .zero)) }
+    let drawing = tool == .pen && from != nil, roots = tool == .pencil ? [] : drawing ? [from!] : chosen, spots = tool == .pencil ? [] : drawing ? [page(shape.net.points[from!].at)] : chosenSpots; guard !spots.isEmpty, node != nil || drawing else { return nil }
+    let box = spots.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
     if let i = point(at: p) { return roots.contains(i) ? nil : (box, page(shape.net.points[i].at)) }
     if !drawing, let s = shape.net.nearest(own(p), within: 6 * unit) { return (box, page(shape.net.place(s.piece, s.t))) }
-    guard tool == .pen || tool == .move && chosen.count == 1 else { return nil }; return (box, landing(p, keys)) }
+    guard tool == .pen || tool == .move && spots.count == 1 else { return nil }; return (box, landing(p, keys)) }
   /// Where a new point comes to lie.
-  private func landing(_ p: CGPoint, _ f: NSEvent.ModifierFlags) -> CGPoint { if unlined { collect(without: []) }; defer { guides = [] }; return tool == .pen ? aim(p, f) : snap(p, f) }
+  private func landing(_ p: CGPoint, _ f: NSEvent.ModifierFlags) -> CGPoint { if unlined { collect(moving: false) }; defer { guides = [] }; return tool == .pen ? aim(p, f) : snap(p, f) }
   /// A new point, with a line to it from the chosen one.
   func add(at p: CGPoint, from k: Int, _ f: NSEvent.ModifierFlags) {
-    let q = own(landing(p, f)), n = shape.net.points.count; guard q != shape.net.points[k].at else { return }; change { $0.points.append(.init(at: q)); $0.connect(k, n) }; chosen = [n]; commit() }
+    let q = own(landing(p, f)), n = shape.net.points.count; guard q != shape.net.points[k].at else { return }; change { $0.points.append(.init(at: q)); $0.connect(k, n) }; only([n]); commit() }
 
   // MARK: Bending
 
@@ -53,8 +54,8 @@ extension PointEditor {
   /// Takes hold of a point or a line to bend it. False when there is none.
   func bend(at p: CGPoint) -> Bool {
     switch bendable(at: p) {
-    case .point(let i)?: chosen = [i]; grab = .curl(i); hold([i])
-    case .piece(let i, let t)?: let s = shape.net.pieces[i]; chosen = [s.a, s.b]; grab = .bow(i, t); hold([s.a, s.b])
+    case .point(let i)?: only([i]); grab = .curl(i); hold([i])
+    case .piece(let i, let t)?: let s = shape.net.pieces[i]; only([s.a, s.b]); grab = .bow(i, t); hold([s.a, s.b])
     case nil: return false }
     tell(); return true }
   /// The lines a drag changes, as they were.
@@ -76,11 +77,12 @@ extension PointEditor {
 
   /// A press on a handle. With Shift several are chosen, and then they all go the way of the one that is dragged.
   func press(_ h: Handle, _ f: NSEvent.ModifierFlags) {
-    if f.contains(.shift) { if picks.contains(h) { onClick = { [unowned self] in picks.removeAll { $0 == h } } } else { picks.append(h) } } else if picks.count > 1, picks.contains(h) { onClick = { [unowned self] in picks = [h] } } else { picks = [h] }
+    if f.contains(.shift) { if picks.contains(h) { onClick = { [unowned self] in picks.removeAll { $0 == h } } } else { picks.append(h) } } else if pickCount > 1, picks.contains(h) { onClick = { [unowned self] in parts.forEach { $0.picks = [] }; picks = [h] } } else { parts.forEach { $0.picks = [] }; picks = [h] }
     func root(_ h: Handle) -> Int { let s = shape.net.pieces[h.piece]; return h.starts ? s.a : s.b }
-    if picks.count > 1 { grab = .handles; hold(Set(picks.map(root))) } else { grab = .handle(h); let s = shape.net.pieces[h.piece]; hold(Set(ways(root(h))).union([s.a, s.b])) }
+    if pickCount > 1 { grab = .handles; each { hold(Set(picks.map(root))) } } else { grab = .handle(h); let s = shape.net.pieces[h.piece]; hold(Set(ways(root(h))).union([s.a, s.b])) }
     show() }
   func moveHandles(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+    guard !picks.isEmpty else { return }
     let d = own(f.contains(.shift) ? Editor.straight(start, p) : p) - own(start); back(); free = []
     for h in picks { shape.net.turn(h.piece, h.starts, to: base.net.handle(h.piece, h.starts) + d, mirror: 0) }
     // One that isn't chosen follows as its point says. Two of the same point no longer mirror each other.
@@ -89,20 +91,23 @@ extension PointEditor {
 
   // MARK: Lasso
 
-  func beginLasso(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { grab = .lasso; lasso = Lasso(around: shape.net.points.map { page($0.at) }, from: p); if !f.contains(.shift) { chosen = [] }; tell() }
+  func beginLasso(_ p: CGPoint, _ f: NSEvent.ModifierFlags) { grab = .lasso; var l: [CGPoint] = []; each { l += shape.net.points.map { page($0.at) } }; lasso = Lasso(around: l, from: p); if !f.contains(.shift) { chooseNone() }; tell() }
   /// Chooses what the line goes around so far. A line between points counts with both its ends. With Shift it turns points on and off, as a box does.
   func goAround(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
     if let q = lasso?.line.last, hypot(q.x - p.x, q.y - p.y) * canvas.zoom >= 1.5 { lasso?.add(p) }; guard let l = lasso else { return }
     let b = CGMutablePath(); b.addLines(between: l.line.map(inView)); b.closeSubpath(); CATransaction.begin(); CATransaction.setDisableActions(true); band.path = b; CATransaction.commit()
-    let got = Set(l.inside), new = f.contains(.shift) ? before.symmetricDifference(got) : got; if new != chosen { chosen = new; still.path = nil; show() } }
+    // The places of all shapes come after each other.
+    let inside = l.inside; var first = 0, new = false; each { let n = shape.net.points.count, got = Set(inside.lazy.filter { $0 >= first && $0 < first + n }.map { $0 - first }), all = f.contains(.shift) ? before.symmetricDifference(got) : got; first += n; if all != chosen { chosen = all; new = true } }
+    if new { still.path = nil; show() } }
 
   // MARK: Another shape
 
   /// The shape that shows under a place, however deep it lies. Whatever covers it is in the way; what can be seen through is not.
-  func neighbor(at p: CGPoint, wait: Bool) -> Node? {
-    guard let g = editor.engine, let top = canvas.page else { return nil }; let own = node, reach = 6 / canvas.zoom; enum Hit { case shape(Node), wall }
+  /// Those that are open are looked through, unless `others` is false.
+  func neighbor(at p: CGPoint, wait: Bool, others: Bool = true) -> Node? {
+    guard let g = editor.engine, let top = canvas.page else { return nil }; let own = others ? nodes : [], reach = 6 / canvas.zoom; enum Hit { case shape(Node), wall }
     func go(_ n: Node, _ p: CGPoint) -> Hit? {
-      guard n !== own, n.p.visible != false, n.p.pinned != true, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
+      guard !own.contains(where: { $0 === n }), n.p.visible != false, n.p.pinned != true, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
       let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero).contains(q); if n.clips, !box { return nil }
       func shows() -> Bool { let u = n.toPage; return g.scene.touches(n, at: q, within: reach / max(sqrt(abs(u.a * u.d - u.b * u.c)), 1e-9)) }
       if n.hasChildren { for k in n.stacked(n.children).reversed() { if let h = go(k, q) { return h } }; return (n.isCombined ? shows() : box) && (n.p.fills ?? []).contains(where: \.visible) ? .wall : nil }

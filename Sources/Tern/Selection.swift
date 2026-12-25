@@ -200,7 +200,7 @@ extension Editor {
 
   /// Every layer beside the selected one, or everything on the page.
   @objc func selectAll(_ sender: Any?) {
-    if let p = points { p.choose(Set(p.shape.net.points.indices)); return }
+    if let p = points { p.chooseAll(); return }
     guard let p = canvas.selected?.parent ?? canvas.page else { return }
     let l = kids(p).filter { $0.p.visible != false && $0.p.size != nil }; canvas.select(l); reveal(canvas.selected); fill(canvas.selected)
   }
@@ -278,7 +278,7 @@ extension Editor {
     panel { [self] in
       clearPanel(); showStyles(l)
       guard l.allSatisfy({ $0.p.type != "SECTION" && !$0.isSlice }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }
-      showTexts(l); inspector.arrange(l, size: textPanel?.box); scaler.show(); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
+      showTexts(l); inspector.arrange(l, size: textPanel?.box); scaler.show(); if points != nil { pointRows(l[0]) }; manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
       effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs()
       if manyTexts != nil { let b = Button("", icon: "tern.manytexts", .ghost, help: "Multi-edit text (↩)") { [weak self] in self?.editTexts() }; b.identifier = .init("manytexts"); inspector.addAct(b) } }
   }

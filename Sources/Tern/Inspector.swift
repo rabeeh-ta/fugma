@@ -123,7 +123,7 @@ final class Inspector {
     else if loose, l.count == 1 { put("tern.layer.component", "Create component (⌥⌘K)") { e.makeComponent() } }
     else if loose { menu("tern.layer.component", "Create component") { [MenuEntry("Create component", shortcut: "⌥⌘K") { e.makeComponent() }, MenuEntry("Create multiple components") { e.makeComponents() }, MenuEntry("Create component set") { e.combineVariants() }] } }
     if l.count == 1 { put("link", "Copy link to selection (⌘L)") { e.copyLink() } }
-    if l.count == 1, n.isLoose, e.hasPoints(n) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }
+    if l.allSatisfy({ $0.isLoose && e.hasPoints($0) }) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }
     if loose, l.count > 1 { menu("square.on.square.intersection.dashed", "Boolean groups") { e.booleans } }
     if loose, l.count > 1 || n.p.mask == true { put("circle.lefthalf.filled", n.p.mask == true && l.count == 1 ? "Remove mask (⌃⌘M)" : "Use as mask (⌃⌘M)") { e.useAsMask() } }
     e.seekTwins(l)

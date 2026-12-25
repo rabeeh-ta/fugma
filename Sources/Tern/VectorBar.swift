@@ -17,7 +17,7 @@ final class VectorBar: FloatingCard {
   func attach(_ root: NSView, over dock: NSView) { translatesAutoresizingMaskIntoConstraints = false; root.addSubview(self, positioned: .below, relativeTo: dock); bottom = bottomAnchor.constraint(equalTo: dock.topAnchor, constant: -8); NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: dock.centerXAnchor), bottom]) }
   /// Shows while there are points, with the tool in hand chosen.
   func follow(_ p: PointEditor?) {
-    guard let p else { isHidden = true; return }; let b = p.bends; move.chosen = p.tool == .move && !b; pen.chosen = p.tool == .pen && !b; bend.chosen = b; lasso.chosen = p.tool == .lasso && !b; bend.isEnabled = p.node != nil; lasso.isEnabled = p.node != nil; cut.chosen = p.tool == .cut && !b; cut.isEnabled = p.node != nil; join.isEnabled = !p.chosen.isEmpty; guard isHidden else { return }; isHidden = false
+    guard let p else { isHidden = true; return }; let b = p.bends; move.chosen = p.tool == .move && !b; pen.chosen = p.tool == .pen && !b; bend.chosen = b; lasso.chosen = p.tool == .lasso && !b; bend.isEnabled = p.node != nil; lasso.isEnabled = p.node != nil; cut.chosen = p.tool == .cut && !b; cut.isEnabled = p.node != nil; join.isEnabled = p.chosenCount > 0; guard isHidden else { return }; isHidden = false
     guard !UI.calm else { return }; alphaValue = 0; NSAnimationContext.runAnimationGroup { c in c.duration = 0.12; c.timingFunction = CAMediaTimingFunction(name: .easeOut); animator().alphaValue = 1 } }
   override func scrollWheel(with e: NSEvent) { editor.canvas.scrollWheel(with: e) }
   override func magnify(with e: NSEvent) { editor.canvas.magnify(with: e) }
