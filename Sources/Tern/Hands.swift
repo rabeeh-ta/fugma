@@ -4,6 +4,8 @@ import FigCodec
 /// What the canvas remembers between one press and the next: the last copy, a digit just typed, a change that is only being tried.
 final class Hands {
   unowned let editor: Editor; private(set) lazy var handles = HandleView(self)
+  /// Red lines where a layer is as small or as large as it may be.
+  private(set) lazy var limits = LimitLines(self)
   private var trail = CopyTrail(), digits = DigitTyping(), typed: Int?; private weak var trailOf: Engine?
   init(_ e: Editor) { editor = e }
   /// Going back to an earlier view, which is not a new jump.
@@ -70,6 +72,7 @@ final class Hands {
     case ([.control, .option], 17): editor.tidyPicked(); return true
     case (.shift, 7): editor.swapPaints(); return true
     case (.shift, 44): editor.change { n in (n.p.strokes ?? []).indices.reversed().map { .paint(.strokes, .remove($0)) } }; return true
+    case (.option, 15): if !editor.canvas.arranger.pivot.flip() { NSSound.beep() }; return true
     case (.option, 44): editor.change { n in (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } }; return true
     case ([.option, .shift], 0): if editor.picked.contains(where: \.arranges) { editor.removeLayout() }; return true
     case ([.command, .shift], 1) where editor.canvas.selected.map { n in editor.engine.map { g in g.sync { g.scene.canBeSlot(n) } } == true } == true: editor.convertToSlot(); return true

@@ -3,11 +3,13 @@ import CoreGraphics
 
 /// How one stretch of text looks.
 public struct TextStyle: Equatable {
-  public struct Axis: Hashable { public var tag: Int, value: CGFloat }
+  public struct Axis: Hashable { public var tag: Int, value: CGFloat; public init(tag: Int, value: CGFloat) { self.tag = tag; self.value = value } }
   /// 0: times the font size. 1: pixels. 2: per cent, of the font's own line height or of the font size.
   public struct Measure: Equatable { public var value: CGFloat, units: Int; public init(_ v: CGFloat, _ u: Int) { value = v; units = u } }
   public var family = "Inter", style = "Regular", postscript = "", size: CGFloat = 12
   public var line = Measure(100, 2), spacing = Measure(0, 2), textCase = 0, decoration = 0
+  /// 0: on the line, 1: subscript, 2: superscript.
+  public var position = 0
   public var features: [String: Int] = [:], variations: [Axis] = []
   /// Red, green, blue and opacity, for text with a colour of its own. nil means the layer's.
   public var color: [CGFloat]?
@@ -30,6 +32,8 @@ public struct TextModel {
   var sharesStyle = false, shared: [String: Data] = [:], sharedID: Data?, paints: Data?
   public init() {}
   public var alignH = 0, alignV = 0, autoSize = 0, box = CGSize.zero, paragraphGap: CGFloat = 0, indent: CGFloat = 0, maxLines = 0, truncates = false
+  /// Opening quotation marks, and bullets and numbers, stand outside the box.
+  public internal(set) var hangsMarks = false, hangsList = false
   /// One for every paragraph.
   public internal(set) var paras = [TextParagraph()]
   func para(_ i: Int) -> TextParagraph { paras.indices.contains(i) ? paras[i] : TextParagraph() }
@@ -54,7 +58,7 @@ public struct TextModel {
 
 extension Scene {
   /// Text fields that a shared text style decides for the layers using it.
-  static let textFields = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "toggledOnOTFeatures", "toggledOffOTFeatures", "fontVariations", "paragraphSpacing", "paragraphIndent", "listSpacing", "leadingTrim", "fontVersion",
+  static let textFields = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "toggledOnOTFeatures", "toggledOffOTFeatures", "fontVariations", "paragraphSpacing", "paragraphIndent", "listSpacing", "hangingPunctuation", "hangingList", "leadingTrim", "fontVersion",
     "fontVariantCommonLigatures", "fontVariantContextualLigatures", "fontVariantDiscretionaryLigatures", "fontVariantHistoricalLigatures", "fontVariantOrdinal", "fontVariantSlashedZero", "fontVariantNumericFigure", "fontVariantNumericSpacing", "fontVariantNumericFraction", "fontVariantCaps", "fontVariantPosition"]
   /// The text fields in force for a layer or an override: those of its shared style when it has one, else its own.
   func settled(_ f: [String: Data]) throws -> [String: Data] {
@@ -62,7 +66,9 @@ extension Scene {
     if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), let i = byGUID[g], !isGone(i) {
       for (k, v) in try shelf?.look(i, self) ?? fields("NodeChange", doc.bytes(i)) where Self.textFields.contains(k) { own[k] = v }
       // Some entries go over their style: what they say themselves counts.
-      if f["isOverrideOverTextStyle"] == Data([1]) { for (k, v) in f where Self.textFields.contains(k) { own[k] = v } } }
+      if f["isOverrideOverTextStyle"] == Data([1]) { for (k, v) in f where Self.textFields.contains(k) { own[k] = v }
+        // Bold or slanted letters that don't name their face get the one that goes with the style.
+        let e = emphasis(f); if !e.isPlain, f["fontName"] == nil, let n = try emphasized(e, over: own)["fontName"], let n { own["fontName"] = n; own["fontVariations"] = nil } } }
     return own
   }
   func apply(_ f: [String: Data], to s: inout TextStyle) throws {
@@ -78,8 +84,9 @@ extension Scene {
       s.variations = try items("FontVariation", d).compactMap { let v = try fields("FontVariation", $0); guard let t = v["axisTag"], let x = v["value"] else { return nil }; return .init(tag: try read(t) { try $0.varuint() }, value: try read(x) { try $0.float() }) } }
     for (k, tag, off) in [("fontVariantCommonLigatures", "liga", 1), ("fontVariantContextualLigatures", "calt", 1), ("fontVariantDiscretionaryLigatures", "dlig", 0), ("fontVariantHistoricalLigatures", "hlig", 0), ("fontVariantOrdinal", "ordn", 0), ("fontVariantSlashedZero", "zero", 0)] {
       if let v = try code(k) { s.features[tag] = v == off ? nil : v } }
-    for (k, tags) in [("fontVariantNumericFigure", ["", "lnum", "onum"]), ("fontVariantNumericSpacing", ["", "pnum", "tnum"]), ("fontVariantNumericFraction", ["", "frac", "afrc"]), ("fontVariantPosition", ["", "subs", "sups"])] {
+    for (k, tags) in [("fontVariantNumericFigure", ["", "lnum", "onum"]), ("fontVariantNumericSpacing", ["", "pnum", "tnum"]), ("fontVariantNumericFraction", ["", "frac", "afrc"])] {
       if let v = try code(k) { for t in tags.dropFirst() { s.features[t] = nil }; if v > 0, v < tags.count { s.features[tags[v]] = 1 } } }
+    if let v = try code("fontVariantPosition") { s.position = min(v, 2) }
     if let v = try code("fontVariantCaps"), v > 0 { for t in [[], ["smcp"], ["smcp", "c2sc"], ["pcap"], ["pcap", "c2pc"], ["unic"], ["titl"]][min(v, 6)] { s.features[t] = 1 } }
     if let e = doc.schema.index["OpenTypeFeature"] { let names = Dictionary(doc.schema.defs[e].fields.map { ($0.id, $0.name.lowercased()) }, uniquingKeysWith: { a, _ in a })
       for (k, on) in [("toggledOnOTFeatures", 1), ("toggledOffOTFeatures", 0)] { if let d = f[k] {
@@ -104,7 +111,7 @@ extension Scene {
     if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), byGUID[g] != nil { m.sharesStyle = true; m.shared = own; m.sharedID = s }
     m.paints = f["fillPaints"]; m.base.color = colours ? try color(f) ?? [0, 0, 0, 1] : [0, 0, 0, 1]
     m.alignH = try code("textAlignHorizontal", f) ?? 0; m.alignV = try code("textAlignVertical", f) ?? 0; m.autoSize = try code("textAutoResize", f) ?? 0
-    m.paragraphGap = try float("paragraphSpacing"); m.indent = try float("paragraphIndent"); let trim = try code("leadingTrim", own) ?? 0; m.snug = trim == 1; m.trims = trim > 1; if own["listSpacing"] != nil { m.listGap = try float("listSpacing") }
+    m.paragraphGap = try float("paragraphSpacing"); m.indent = try float("paragraphIndent"); let trim = try code("leadingTrim", own) ?? 0; m.snug = trim == 1; m.trims = trim > 1; m.hangsMarks = own["hangingPunctuation"] == Data([1]); m.hangsList = own["hangingList"] == Data([1]); if own["listSpacing"] != nil { m.listGap = try float("listSpacing") }
     m.truncates = (try code("textTruncation", f) ?? 0) == 1; m.maxLines = m.truncates ? try f["maxLines"].map { try read($0) { try $0.varint() } } ?? 0 : 0
     if let s = f["size"] { let p = try read(s) { try $0.point() }; m.box = CGSize(width: p.x, height: p.y) }
     let t = try fields("TextData", f["textData"] ?? Data([0]))

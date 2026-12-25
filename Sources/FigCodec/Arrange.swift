@@ -66,7 +66,7 @@ public final class Step {
   public func touches(_ i: Int) -> Bool { records[i] != nil || plain[i] != nil }
   /// Takes in what another step noted while this one was being made.
   func absorb(_ s: Step) {
-    records.merge(s.records) { a, _ in a }; plain.merge(s.plain) { a, _ in a }; props.merge(s.props) { a, _ in a }; seats.merge(s.seats) { a, _ in a }; lists.merge(s.lists) { a, _ in a }
+    for (i, r) in s.records where records[i] == nil { var r = r; if let first = plain.removeValue(forKey: i) { r.bytes = first }; records[i] = r }; plain.merge(s.plain) { a, _ in a }; props.merge(s.props) { a, _ in a }; seats.merge(s.seats) { a, _ in a }; lists.merge(s.lists) { a, _ in a }
     blobs.merge(s.blobs) { a, _ in a }; images.merge(s.images) { a, _ in a }; hosts.merge(s.hosts) { a, _ in a }; for r in s.spreads where !spreads.contains(where: { $0 === r }) { spreads.append(r) } }
   /// How many layers it touched.
   public var count: Int { records.count + plain.count }
@@ -121,7 +121,8 @@ extension Scene {
 
   // MARK: Steps
 
-  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i]; s.records[i] = .init(bytes: doc.edits[i], parent: h.parent, order: h.order, type: h.type) }; if let r = recorder, r !== s { note(i, r) } }
+  /// A record remembered in `plain` was changed before: what it held then counts, not what it holds now.
+  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i], first = s.plain.removeValue(forKey: i) ?? doc.edits[i]; s.records[i] = .init(bytes: first, parent: h.parent, order: h.order, type: h.type) }; if let r = recorder, r !== s { note(i, r) } }
   func note(_ n: Node, _ s: Step) { if n.insideInstance, let h = n.outer { note(h.index, s); hold(h, s) } else { note(n.index, s) }; let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(n, r) } }
   func note(list n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.lists[id] == nil { s.lists[id] = (n, n.children) }; if let r = recorder, r !== s { note(list: n, r) } }
   /// A copy whose contents have to be built again when this step is undone.
@@ -131,7 +132,9 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try pinFront(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } } catch { s.flow = nil; _ = revert(s, a); throw error }
+    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try pinFront(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } } catch {
+      // Nothing of it is left, so a larger step around it must not hear of it: it would remember the half-changed records as they were in the middle.
+      s.flow = nil; let around = recorder; recorder = nil; _ = revert(s, a); recorder = around; throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s
   }
   /// Puts everything back and returns the step that does it again.

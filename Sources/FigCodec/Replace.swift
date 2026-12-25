@@ -8,6 +8,8 @@ public enum Swap: Sendable, Equatable {
   case color([CGFloat], with: [CGFloat], linked: Bool)
   /// Families. Each stretch of text keeps the closest weight. `linked` also takes in text that follows a text style.
   case font(String, with: String, linked: Bool)
+  /// Exact fonts, each with the one to use instead. Also takes in text that follows a style.
+  case faces([FontFace: FontFace])
 }
 
 /// One layer that has what was looked for. A text or colour that a component copy only repeats is not a place of its own.
@@ -23,6 +25,8 @@ public struct Place: Sendable {
   public internal(set) var reason: String?
   /// Follows a style or variable, and was left out for that.
   public internal(set) var linked = false
+  /// Which of the fonts looked for are in it.
+  public internal(set) var faces: [FontFace] = []
   /// Has its own words but the component's font: only its lines have to be arranged again. Never shown.
   var follows = false
   public var quiet: Bool { follows }
@@ -86,7 +90,7 @@ public final class SwapFinder: @unchecked Sendable {
     textType = type("TEXT"); copyType = type("INSTANCE"); mainType = type("SYMBOL")
     fontField = (try? s.fieldID("NodeChange", "fontName")) ?? -1; styleField = (try? s.fieldID("NodeChange", "styleIdForText")) ?? -1 }
 
-  struct Raw { var host: Int, path: [GUID], prop: GUID? = nil, linked = false, sure = true }
+  struct Raw { var host: Int, path: [GUID], prop: GUID? = nil, linked = false, sure = true, faces: [FontFace] = [] }
   /// How many matches are in components that live in another file or were deleted. They can't be changed here.
   public private(set) var away = 0
 
@@ -96,12 +100,13 @@ public final class SwapFinder: @unchecked Sendable {
     else { try scene.node(i, f) } }
 
   // Font families of layers and shared styles, by record.
-  private let lock = NSLock(); private var families: [GUID: String] = [:]
-  private func family(of g: GUID) -> String {
+  private let lock = NSLock(); private var families: [GUID: FontFace] = [:]
+  private func family(of g: GUID) -> String { face(of: g).family }
+  private func face(of g: GUID) -> FontFace {
     lock.lock(); if let f = families[g] { lock.unlock(); return f }; lock.unlock()
-    var name = "", style: GUID?
-    if let i = map[g] { try? whole(i) { f, r in if f == fontField { name = try r.string() } else if f == styleField { style = try self.scene.style(&r) } } }
-    if let style, style != g, map[style] != nil { name = family(of: style) }
+    var name = FontFace("", ""), style: GUID?
+    if let i = map[g] { try? whole(i) { f, r in if f == fontField { name = FontFace(try r.string(), try r.string()) } else if f == styleField { style = try self.scene.style(&r) } } }
+    if let style, style != g, map[style] != nil { name = face(of: style) }
     lock.lock(); families[g] = name; lock.unlock(); return name
   }
   /// Goes through a record by the numbers of its fields, for ones the decoder steps over. Each field is read from its start.
@@ -111,6 +116,9 @@ public final class SwapFinder: @unchecked Sendable {
     if let d = edits[i] { guard !d.isEmpty else { return }; try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count); try go(&r) } }
     else { try scene.doc.message.withUnsafeBytes { raw in let n = scene.doc.nodes[i]; var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: n.upperBound, pos: n.lowerBound); try go(&r) } } }
 
+  /// Every place with one of these fonts, with the document to yourself.
+  public func all(_ map: [FontFace: FontFace]) -> [Place] { let gate = NSLock(); var raw: [Raw] = []; scan(.faces(map), only: nil, live: { true }) { l in gate.lock(); raw += l; gate.unlock() }; return check(raw.sorted { $0.host < $1.host }, .faces(map)) { true } }
+  func way(_ i: Int) -> (page: Int, way: [Int])? { search.page(i).map { ($0, search.path(i)) } }
   private struct Look { var hits = 0, linked = 0; mutating func add(_ o: Look) { hits += o.hits; linked += o.linked } }
   private func paints(_ r: inout Reader, _ c: [Int]) throws -> Look {
     var out = Look()
@@ -130,14 +138,16 @@ public final class SwapFinder: @unchecked Sendable {
 
   /// Everything that may match, page by page as they come. `found` runs on any thread.
   func scan(_ what: Swap, only page: Int?, live: @escaping () -> Bool, found: @escaping ([Raw]) -> Void) {
+    var match: Matcher?, color: [Int] = [], font: ((FontFace) -> Bool)?
+    switch what { case .text(let s, _, let c, let w): guard !s.isEmpty else { return }; match = Matcher(s, matchCase: c, wholeWord: w); case .color(let c, _, _): color = Self.bytes(c); case .font(let f, _, _): font = { $0.family == f }; case .faces(let m): font = { m[$0] != nil } }
+    scan(match, color, font, only: page, live: live, found: found) }
+  func scan(_ match: Matcher?, _ color: [Int], _ font: ((FontFace) -> Bool)?, only page: Int?, live: @escaping () -> Bool, found: @escaping ([Raw]) -> Void) {
     let step = 2048, parts = (count + step - 1) / step, gate = NSLock(); var lost = 0
-    var match: Matcher?, color: [Int] = [], font = ""
-    switch what { case .text(let s, _, let c, let w): guard !s.isEmpty else { return }; match = Matcher(s, matchCase: c, wholeWord: w); case .color(let c, _, _): color = Self.bytes(c); case .font(let f, _, _): font = f }
     DispatchQueue.concurrentPerform(iterations: parts) { c in
       guard live() else { return }; var out: [Raw] = [], gone = 0
       for i in c * step..<min(count, (c + 1) * step) {
         let at = search.page(i), t = kind(i); if at == nil ? t != textType || match == nil : page != nil && at != page { continue }
-        if match != nil || !font.isEmpty, t != textType, t != copyType { continue }
+        if match != nil || font != nil, t != textType, t != copyType { continue }
         var l: [Raw] = []; try? self.look(i, t, match, color, font, &l)
         if at == nil { if !l.isEmpty, self.inMain(i) { gone += l.count } } else { out += l } }
       gate.lock(); lost += gone; gate.unlock(); if !out.isEmpty, live() { found(out) } }
@@ -145,8 +155,8 @@ public final class SwapFinder: @unchecked Sendable {
   }
   private func inMain(_ i: Int) -> Bool { var k: Int? = i, n = 0; while let q = k, n < 200 { if kind(q) == mainType { return true }; k = map[heads[q].parent]; n += 1 }; return false }
 
-  private func look(_ i: Int, _ t: Int, _ m: Matcher?, _ color: [Int], _ font: String, _ out: inout [Raw]) throws {
-    if !font.isEmpty { return try fonts(i, t, font, &out) }
+  private func look(_ i: Int, _ t: Int, _ m: Matcher?, _ color: [Int], _ font: ((FontFace) -> Bool)?, _ out: inout [Raw]) throws {
+    if let font { return try fonts(i, t, font, &out) }
     var entries: [Raw] = []
     /// Words in one piece of text, or colours of its stretches.
     func words(_ r: inout Reader) throws -> Look { var n = Look()
@@ -199,31 +209,40 @@ public final class SwapFinder: @unchecked Sendable {
   }
 
   /// Texts with this family in any of their stretches. Copies with their own words are always worth a look: their lines were arranged in the component's font.
-  private func fonts(_ i: Int, _ t: Int, _ font: String, _ out: inout [Raw]) throws {
-    func words(_ r: inout Reader) throws -> Bool { var hit = false
-      try scene.each(.TextData, &r) { f, r in if f == .styleOverrideTable { for _ in 0..<(try r.varuint()) { try self.scene.each(.NodeChange, &r) { f, r in if f == .fontName { if try r.string() == font { hit = true }; try r.skipString(); try r.skipString() } } } } }
-      return hit }
+  private func fonts(_ i: Int, _ t: Int, _ wanted: (FontFace) -> Bool, _ out: inout [Raw]) throws {
+    /// Which of the fonts are in the stretches of a text, and whether letters without a stretch of their own are left. Stretches no letter uses don't count.
+    func words(_ r: inout Reader) throws -> (faces: [FontFace], plain: Bool) {
+      var hit: [Int: FontFace] = [:], ids: [Int] = [], at = -1, n = 0
+      try scene.each(.TextData, &r) { f, r in
+        if f == .characters { at = r.pos } else if f == .characterStyleIDs { ids = try r.list { try $0.varuint() } }
+        else if f == .styleOverrideTable { for _ in 0..<(try r.varuint()) { var id = -1, face: FontFace?
+          try self.scene.each(.NodeChange, &r) { f, r in if f == .styleID { id = try r.varuint() } else if f == .fontName { face = FontFace(try r.string(), try r.string()); try r.skipString() } }
+          if let face, wanted(face) { hit[id] = face } } } }
+      let used = Set(ids); var plain = ids.isEmpty || used.contains(0)
+      if !plain, at >= 0 { var q = Reader(r.base, count: r.count, pos: at); n = try q.string().unicodeScalars.count; plain = n > ids.count }
+      return (Array(Set(hit.filter { used.contains($0.key) }.values)), plain) }
     if t == textType {
-      var hit = false; try record(i) { f, r in if f == .textData, try words(&r) { hit = true } }
-      if hit || family(of: heads[i].guid) == font { out.append(Raw(host: i, path: [])) }; return }
+      var hit: [FontFace] = [], plain = true; try record(i) { f, r in if f == .textData { (hit, plain) = try words(&r) } }
+      let own = face(of: heads[i].guid); if plain, wanted(own), !hit.contains(own) { hit.append(own) }
+      if !hit.isEmpty { out.append(Raw(host: i, path: [], faces: hit)) }; return }
     var seen = Set<[GUID]>()
-    func note(_ p: [GUID], _ d: GUID?, _ sure: Bool) { if seen.insert(p + (d.map { [0, $0] } ?? [])).inserted { out.append(Raw(host: i, path: p, prop: d, sure: sure)) } }
+    func note(_ p: [GUID], _ d: GUID?, _ sure: [FontFace]) { if seen.insert(p + (d.map { [0, $0] } ?? [])).inserted { out.append(Raw(host: i, path: p, prop: d, sure: !sure.isEmpty, faces: sure)) } }
     func given(_ r: inout Reader, _ path: [GUID]) throws { for _ in 0..<(try r.varuint()) { var def: GUID = 0, text = false
       try scene.each(.ComponentPropAssignment, &r) { f, r in switch f {
         case .defID: def = try r.guid()
         case .value: try self.scene.each(.ComponentPropValue, &r) { f, r in if f == .textValue { text = true } }
         case .varValue: try self.scene.each(.VariableData, &r) { f, r in if f == .value { try self.scene.each(.VariableAnyValue, &r) { f, r in if f == .textDataValue { text = true } } } }
         default: break } }
-      if text { note(path, def, false) } } }
+      if text { note(path, def, []) } } }
     try record(i) { f, r in
       if f == .componentPropAssignments { try given(&r, []) }
       if f == .symbolData { try scene.each(.SymbolData, &r) { f, r in if f == .symbolOverrides { for _ in 0..<(try r.varuint()) {
-        let start = r.pos; var path: [GUID] = [], sure = false, text = false, more = false
+        let start = r.pos; var path: [GUID] = [], sure: [FontFace] = [], text = false, more = false
         try self.scene.each(.NodeChange, &r) { f, r in switch f {
-          case .guidPath: path = try self.path(&r); case .fontName: if try r.string() == font { sure = true }; try r.skipString(); try r.skipString()
-          case .textData: text = true; if try words(&r) { sure = true }; case .componentPropAssignments: more = true; default: break } }
-        if !sure, text, let k = path.last, map[k] != nil, family(of: k) != font { text = false }
-        if sure || text { note(path, nil, sure) }
+          case .guidPath: path = try self.path(&r); case .fontName: let a = FontFace(try r.string(), try r.string()); if wanted(a) { sure.append(a) }; try r.skipString()
+          case .textData: text = true; sure += try words(&r).faces; case .componentPropAssignments: more = true; default: break } }
+        if sure.isEmpty, text, let k = path.last, map[k] != nil, !wanted(face(of: k)) { text = false }
+        if !sure.isEmpty || text { note(path, nil, sure) }
         if more { var q = Reader(r.base, count: r.count, pos: start); try self.scene.each(.NodeChange, &q) { f, r in if f == .componentPropAssignments { try given(&r, path) } } } } } } } }
   }
 
@@ -265,6 +284,10 @@ public final class SwapFinder: @unchecked Sendable {
         if node != nil, !r.sure { p.follows = true; out.append(p); continue }
         p.linked = !all && Set(m.ids.isEmpty ? [0] : m.ids).contains { id in m.style(id).family == from && (id != 0 && m.raw[id].map { ((try? scene.parts("NodeChange", $0)) ?? []).contains { ["fontName", "styleIdForText"].contains($0.name) } } == true ? m.raw[id].map { ((try? scene.parts("NodeChange", $0)) ?? []).contains { $0.name == "styleIdForText" } } == true : m.sharesStyle) }
         p.reason = scene.stuck(node, m, m.used.filter { $0.family != from && $0.missing }.map(\.fontName))
+      case .faces(let map):
+        p.faces = Array(Set(m.used.map(\.face).filter { map[$0] != nil })); guard !p.faces.isEmpty else { continue }
+        if node != nil, !r.sure { p.follows = true; out.append(p); continue }
+        p.reason = scene.stuck(node, m, m.used.filter { map[$0.face] == nil && $0.missing }.map(\.fontName))
       case .color: break }
       if seen.insert(p.trail).inserted { out.append(p) }
     }
@@ -432,6 +455,14 @@ extension Scene {
       // Stretches in other fonts, and the layer's own font if it is another, go back to what they were.
       for (id, x) in was.styles where x.family != from { m.styles[id] = x; m.raw[id] = was.raw[id] }
       if was.base.family != from { (m.base, m.layer, m.sharesStyle, m.shared, m.unlinked) = (was.base, was.layer, was.sharesStyle, was.shared, was.unlinked) }
+      return 1
+    case .faces(let map):
+      let was = m; var hit = Set(was.used.map(\.face).filter { map[$0] != nil }); guard !hit.isEmpty else { return 0 }
+      // The layer's own font goes along when no letter shows it, so that nothing asks for it again.
+      if map[was.base.face] != nil { hit.insert(was.base.face) }
+      for a in hit { let b = map[a]!; var t = was; try restyle(&t, nil, .font(b.family, b.style))
+        for (id, x) in was.styles where x.face == a { m.styles[id] = t.styles[id]; m.raw[id] = t.raw[id] }
+        if was.base.face == a { (m.base, m.layer, m.sharesStyle, m.shared, m.unlinked) = (t.base, t.layer, t.sharesStyle, t.shared, t.unlinked) } }
       return 1
     case .color: return 0 }
   }

@@ -6,10 +6,13 @@ final class Shell: NSView {
   var drop: ([URL]) -> Void = { _ in }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { s.designs.isEmpty ? [] : .copy }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool { let l = s.designs; drop(l); return !l.isEmpty }
+  /// Opens the list of all open and recently closed files.
+  private(set) lazy var list = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Tabs") { [weak self] in self?.onList() }
+  var onList: () -> Void = {}
   let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: HomeTab!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
   init(home run: @escaping () -> Void, renew: @escaping () -> Void) {
     super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = HomeTab(run)
-    update = Button("Update", .primary, size: .compact, help: "Get the new version", run: renew); update.isHidden = true; ends = NSStackView(views: [update]); ends.spacing = 10
+    update = Button("Update", .primary, size: .compact, help: "Get the new version", run: renew); update.isHidden = true; ends = NSStackView(views: [update, list]); ends.spacing = 10
     for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     for v in [home, tabs, ends] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
     tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .init(400);     // weaker than the window's own size, so many tabs shrink instead of making the window wider
@@ -20,7 +23,7 @@ final class Shell: NSView {
   }
   required init?(coder: NSCoder) { nil }
   func show(_ v: NSView) { guard v.superview !== content else { return }; content.subviews.forEach { $0.removeFromSuperview() }; v.frame = content.bounds; v.autoresizingMask = [.width, .height]; v.translatesAutoresizingMaskIntoConstraints = true; content.addSubview(v) }
-  func fitTabs() { wide.constant = CGFloat(tabs.tabs.count) * 190 + 36 }
+  func fitTabs() { let k = tabs.tabs.filter(\.pinned).count; wide.constant = CGFloat(k) * TabStrip.small + CGFloat(tabs.tabs.count - k) * 190 + 36 }
   func strip(_ on: Bool) { tall.constant = on ? 38 : 0; bar.isHidden = !on }
   /// Window buttons are away in full screen.
   func buttons(_ on: Bool) { lead.constant = on ? 78 : 0 }
@@ -31,7 +34,7 @@ final class Browser: NSObject {
   unowned let editor: Editor
   private(set) var sessions: [Session] = [], session: Session?
   private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, renew: { [weak self] in self?.editor.updates.press() })
-  private var closed: [URL] = [], sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
+  private(set) var closed: [URL] = Prefs.closed { didSet { if closed.count > 20 { closed.removeFirst(closed.count - 20) }; Prefs.closed = closed } }; private var sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
   let library = LibraryView(), mode = Segmented([.init("Layers"), .init("Components"), .init("Styles")], index: 0, help: "What the panel lists"); private var layerViews: [NSView] = []
   weak var player: Player?; private(set) lazy var resting = Resting(self)
   var panelsHidden = false, slim = false, showing: Showing?; let caption = Caption()
@@ -42,6 +45,7 @@ final class Browser: NSObject {
   init(_ e: Editor) {
     editor = e; super.init()
     shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.addMenu() }
+    shell.onList = { [weak self] in self?.tabList() }; shell.tabs.picture = { [weak self] in self?.picture($0, $1) }
     shell.tabs.move = { [weak self] in self?.moveTab($0, $1) }; shell.tabs.menuAt = { [weak self] in self?.tabMenu($0, $1) }; shell.drop = { [weak self] in $0.forEach { self?.open($0) } }
     let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.short() }; p.resume(); pressure = p; Self.saver.asyncAfter(deadline: .now() + 20) { LastView.tidy() }
     let c = NotificationCenter.default
@@ -65,23 +69,23 @@ final class Browser: NSObject {
 
   // Tabs
   func showTabs() {
-    shell.tabs.tabs = sessions.map { .init($0.title, edited: $0 === session ? editor.unsaved : $0.unsaved) }
+    shell.tabs.tabs = sessions.map { .init($0.title, edited: $0 === session ? editor.unsaved : $0.unsaved, pinned: $0.pinned) }; Prefs.pins = sessions.filter { $0.pinned && !$0.draft }.map(\.url.path)
     shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs(); editor.showOwn(); editor.fileHead.show(session)
     let kept = sessions.filter { !$0.draft && $0.problem == nil }; Prefs.tabs = (kept.map(\.url), kept.firstIndex { $0 === session } ?? -1)
   }
-  func moveTab(_ i: Int, _ to: Int) { guard i != to, sessions.indices.contains(i), sessions.indices.contains(to) else { return }; sessions.insert(sessions.remove(at: i), at: to); showTabs() }
+  func order(_ l: [Session]) { sessions = l; showTabs() }
+  func moveTab(_ i: Int, _ to: Int) { guard i != to, sessions.indices.contains(i), sessions.indices.contains(to), sessions[i].pinned == sessions[to].pinned else { return }; sessions.insert(sessions.remove(at: i), at: to); showTabs() }
   /// What a right-click on a tab offers.
   func tabMenu(_ e: NSEvent, _ i: Int) {
     guard sessions.indices.contains(i) else { return }; let s = sessions[i], t = shell.tabs
-    func shut(_ l: [Session]) { for x in l { if let k = sessions.firstIndex(where: { $0 === x }) { close(k) } } }
-    ContextMenu.show([MenuEntry("Close Tab", icon: "xmark") { shut([s]) }, MenuEntry("Close Other Tabs", enabled: sessions.count > 1) { [weak self] in shut(self?.sessions.filter { $0 !== s } ?? []) },
+    ContextMenu.show([MenuEntry(s.pinned ? "Unpin tab" : "Pin tab", icon: s.pinned ? "pin.slash" : "pin") { [weak self] in self?.pin(s, !s.pinned) }, .separator, MenuEntry("Close tab", icon: "xmark") { [weak self] in self?.shut([s]) }, MenuEntry("Close other tabs", enabled: sessions.count > 1) { [weak self] in self?.shut(self?.sessions.filter { $0 !== s } ?? []) }, MenuEntry("Close all tabs") { [weak self] in self?.shut(self?.sessions ?? []) },
       .separator, MenuEntry("Show in Finder", icon: "folder", enabled: !s.draft && FileManager.default.fileExists(atPath: s.url.path)) { NSWorkspace.shared.activateFileViewerSelecting([s.url]) }], at: e, in: t) }
   func editedChanged() { guard let s = session, let i = sessions.firstIndex(where: { $0 === s }), shell.tabs.tabs.indices.contains(i), shell.tabs.tabs[i].edited != editor.unsaved else { return }; shell.tabs.tabs[i].edited = editor.unsaved }
 
   /// The designs of last time. Only the one in front is read now, the others when they are shown.
   func restore(_ l: [URL], _ at: Int) {
     let there = l.enumerated().filter { FileManager.default.fileExists(atPath: $0.element.path) }; guard sessions.isEmpty, !there.isEmpty else { return }
-    sessions = there.map { Session($0.element) }; if let i = there.firstIndex(where: { $0.offset == at }) { activate(i) } else { showTabs() } }
+    sessions = there.map { Session($0.element) }; let pins = Set(Prefs.pins); sessions.forEach { $0.pinned = pins.contains($0.url.path) }; let front = there.firstIndex { $0.offset == at }.map { sessions[$0] }; sessions = sessions.filter(\.pinned) + sessions.filter { !$0.pinned }; if let i = sessions.firstIndex(where: { $0 === front }) { activate(i) } else { showTabs() } }
   @objc func openSettings() { settingsSheet() }
   func settingsSheet(updating: Bool = false) {
     guard showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { if updating { return }; Popup.current?.close(); return }
@@ -92,7 +96,7 @@ final class Browser: NSObject {
     let u = u.standardizedFileURL
     if let i = sessions.firstIndex(where: { $0.url.path == u.path }) { if sessions[i] !== session { activate(i) } else if session?.problem != nil { retry() }; return }
     let s = Session(u); let at = session.flatMap { a in sessions.firstIndex { $0 === a } }.map { $0 + 1 } ?? sessions.count
-    sessions.insert(s, at: at); activate(at)
+    let k = max(at, sessions.prefix { $0.pinned }.count); sessions.insert(s, at: k); activate(k)
   }
   func activate(_ i: Int) {
     guard sessions.indices.contains(i), sessions[i] !== session else { return }
@@ -176,22 +180,23 @@ final class Browser: NSObject {
   private func retry() { guard let s = session, !s.reading else { return }; s.problem = nil; resume(s) }
 
   @objc func closeTab() { if let s = session, let i = sessions.firstIndex(where: { $0 === s }) { close(i) } else { editor.window.performClose(nil) } }
-  func close(_ i: Int) {
-    guard sessions.indices.contains(i) else { return }; let s = sessions[i]
+  /// False when the file stays open, because someone wants to keep or save it first.
+  @discardableResult func close(_ i: Int) -> Bool {
+    guard sessions.indices.contains(i) else { return true }; let s = sessions[i]
     // A save that is under way decides what is left to lose.
-    if s.own, s.exporting > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) }; return }
+    if s.own, s.exporting > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) }; return true }
     if s === session { editor.endTrial() }     // text still being typed counts too
     if losing(s) {
       if s !== session { activate(i) }     // show what this is about
       switch Safety.ask([s.title], quit: false, own: s.own) {
-      case .stay: return
-      case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.exportFile { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } }; return
+      case .stay: return false
+      case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.exportFile { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } }; return false
       case .delete: break
-      case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return } }
+      case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return false } }
     }
     let active = s === session; if active { stash() }; editor.safety.forget(s)
     s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; closed.removeAll { $0 == s.url }; closed.append(s.url); editor.safety.dropDraft(s.url)
-    if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs()
+    if active { if sessions.isEmpty { goHome() } else { activate(min(i, sessions.count - 1)) } }; showTabs(); return true
   }
   /// Closing it now would lose something: changes that are neither exported nor undone.
   /// Undoing back past a save counts: the file has what was undone.
@@ -241,7 +246,7 @@ final class Browser: NSObject {
   func built(_ s: Session, _ index: Int) { if s === session, let g = s.goal, g.first == index { reach(s) } }
   func ready(_ s: Session) {
     guard s === session, let p = s.page else { return }
-    editor.modes.ready(); s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady("reopen") { [weak self] in guard let self, self.session === s, self.editor.canvas.page === p else { return }; self.reopen(s, p); self.listTop(s); s.open = [] } }; editor.canvas.names.changed()
+    editor.modes.ready(); editor.fonts.look(); s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady("reopen") { [weak self] in guard let self, self.session === s, self.editor.canvas.page === p else { return }; self.reopen(s, p); self.listTop(s); s.open = [] } }; editor.canvas.names.changed()
   }
   private func reach(_ s: Session) {
     guard let g = s.goal, let e = s.engine, let p = s.page, let n = e.peek({ Session.find(g, in: p, $0) }) else { return }

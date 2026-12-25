@@ -128,6 +128,12 @@ final class SideLine: NSView {
 /// A row of a settings window: what it is at the left, its control at the right.
 final class Setting: NSStackView {
   let words: NSTextField
+  /// The pointer came to this row, or left.
+  var pointed: ((Bool) -> Void)? { didSet { updateTrackingAreas() } }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea); if pointed != nil { addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self)) } }
+  override func mouseEntered(with e: NSEvent) { pointed?(true) }
+  override func mouseMoved(with e: NSEvent) { pointed?(true) }
+  override func mouseExited(with e: NSEvent) { pointed?(false) }
   /// `wide` nil lets the control keep its own width.
   init(_ name: String, _ v: NSView, wide: CGFloat? = 104, end: NSView? = nil) {
     words = label(name, 11); super.init(frame: .zero); spacing = 4; distribution = .fill; words.lineBreakMode = .byTruncatingTail; words.setAccessibilityElement(false); words.setContentCompressionResistancePriority(.init(240), for: .horizontal); words.setContentHuggingPriority(.init(1), for: .horizontal)

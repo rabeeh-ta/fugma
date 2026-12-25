@@ -249,11 +249,13 @@ public final class Painter {
       }
       if let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { timed("backdrop") { backdrop(n, c, e, px) } }
     }
-    if p.type == "TEXT" || p.type == "TEXT_PATH" { text(n, c, size) } else if !page { fills(n, c) }
-    if !fx.isEmpty {
-      timed("inner") { innerShadows(n, c, fx, px) }
-      for e in fx { if e.type == 7 { noise(n, c, e, px) } else if e.type == 8 { shine(n, c, e, px) } else if e.type == 4 || e.type == 5 || e.type == 9 { skipped["effect type \(e.type)", default: 0] += 1 } }
+    let isWords = n.isWords; if !page, !isWords { fills(n, c) }
+    let over = {
+      if fx.isEmpty { return }
+      self.timed("inner") { self.innerShadows(n, c, fx, px) }
+      for e in fx { if e.type == 7 { self.noise(n, c, e, px) } else if e.type == 8 { self.shine(n, c, e, px) } else if e.type == 4 || e.type == 5 || e.type == 9 { self.skipped["effect type \(e.type)", default: 0] += 1 } }
     }
+    if isWords { words(n, c, size, over) } else { over() }
     contents(n, c, px)
     if page { return }
     if !n.isCopy { weaves(n) }

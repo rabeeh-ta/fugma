@@ -6,11 +6,17 @@ import CryptoKit
 public enum TextChange {
   /// Without a style, each stretch keeps the closest weight the new family has.
   case font(String, String?)
+  /// Slanted, or else bold, or not any more. Over a text style, which stays.
+  case emphasis(italic: Bool, on: Bool)
   /// Only the parts whose font is not on this Mac get the new family.
   case replaceMissing(String)
   case size(CGFloat), line(TextStyle.Measure), spacing(TextStyle.Measure), decoration(Int), color([CGFloat]), textCase(Int)
-  /// 0 plain, 1 numbered, 2 bullets. How many levels deeper. A web address, or nil for no link.
-  case list(Int), indent(Int), link(String?)
+  /// On the line, subscript or superscript.
+  case position(Int)
+  /// 0 plain, 1 numbered, 2 bullets. How many levels deeper. A web address or a layer, or nil for no link.
+  case list(Int), indent(Int), link(LinkGoal?)
+  /// Opening quotation marks, or bullets and numbers, outside the box.
+  case hangMarks(Bool), hangList(Bool)
   /// The number a list begins with.
   case listFrom(Int)
   /// Cutting off with dots, and after how many lines. Zero lines is where the box ends.
@@ -47,6 +53,7 @@ extension Scene {
       let now = style ?? Fonts.nearest(family, to: s.style, of: s.family) ?? s.style
       s.family = family; s.style = now; s.postscript = ""; s.variations = []
       return (["fontName": string(family) + string(now) + string(""), "fontVersion": string(""), "fontVariations": nil as Data?], ["FONT_FAMILY", "FONT_STYLE", "FONT_VARIATIONS"])
+    case .emphasis(let italic, let on): guard Fonts.has(s, italic: italic) != on, let to = Fonts.toggled(s, italic: italic) else { return ([:], []) }; return try written(.font(s.family, to), &s)
     case .replaceMissing(let family): return s.missing ? try written(.font(family, nil), &s) : ([:], [])
     case .size(let v):
       s.size = v; var f: [String: Data?] = ["fontSize": float(v)]; if s.spacing.units == 1 { f["textTracking"] = float(s.spacing.value / max(v, 0.01)) }; return (f, ["FONT_SIZE"])
@@ -56,15 +63,21 @@ extension Scene {
     case .color(let c):
       s.color = c + (c.count < 4 ? [1] : [])
       return (["fillPaints": many([try solid(c)]), "styleIdForFill": nil as Data?], [])
-    case .textCase(let v): s.textCase = v; s.features["smcp"] = nil; s.features["c2sc"] = nil; return (["textCase": uint(v)], [])
+    case .textCase(let v): s.textCase = v; s.features["smcp"] = v == 4 || v == 5 ? 1 : nil; s.features["c2sc"] = v == 5 ? 1 : nil; return (["textCase": uint(v)], [])
+    case .position(let v):
+      guard has("NodeChange", "fontVariantPosition") else { throw Refusal(message: "This file is too old for superscript and subscript") }; s.position = v; var f: [String: Data?] = ["fontVariantPosition": uint(v)]
+      // Older versions of this app switched the font's own glyphs on instead.
+      if s.features["sups"] != nil || s.features["subs"] != nil { s.features["sups"] = nil; s.features["subs"] = nil; f["toggledOnOTFeatures"] = switched(s, 1) }
+      return (f, [])
     case .feature(let tag, let on):
       let usual = Lettering(tag: tag, name: "").isUsual; s.features[tag] = on == usual ? nil : on ? 1 : 0
-      func list(_ v: Int) -> Data { many(s.features.filter { $0.value == v && !["smcp", "c2sc"].contains($0.key) }.keys.sorted().compactMap { let c = code("OpenTypeFeature", $0.uppercased()); return c > 0 || $0 == "pcap" ? uint(c) : nil }) }
-      var f: [String: Data?] = ["toggledOnOTFeatures": list(1), "toggledOffOTFeatures": list(0)]; if on, let k = ["liga": "fontVariantCommonLigatures", "calt": "fontVariantContextualLigatures"][tag] { f[k] = Data([1]) }
+      var f: [String: Data?] = ["toggledOnOTFeatures": switched(s, 1), "toggledOffOTFeatures": switched(s, 0)]; if on, let k = ["liga": "fontVariantCommonLigatures", "calt": "fontVariantContextualLigatures"][tag] { f[k] = Data([1]) }
       return (f.filter { has("NodeChange", $0.key) }, [])
-    case .alignH, .alignV, .autoSize, .list, .listFrom, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap: return ([:], [])
+    case .alignH, .alignV, .autoSize, .list, .listFrom, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap, .hangMarks, .hangList: return ([:], [])
     case .axis(let tag, let v): return (try turned(&s, tag, v), ["FONT_VARIATIONS"]) }
   }
+  /// The font's features that are on, or off, as the format lists them.
+  private func switched(_ s: TextStyle, _ v: Int) -> Data { many(s.features.filter { $0.value == v && !["smcp", "c2sc"].contains($0.key) }.keys.sorted().compactMap { let c = code("OpenTypeFeature", $0.uppercased()); return c > 0 || $0 == "pcap" ? uint(c) : nil }) }
   private func solid(_ c: [CGFloat]) throws -> Data { try rewrite("Paint", Data([0]), ["type": Data([0]), "color": floats(c[0], c[1], c[2], 1), "opacity": float(c.count > 3 ? c[3] : 1), "visible": Data([1]), "blendMode": Data([1])]) }
   /// Drops links to variables for fields that now have a value of their own.
   private func unlink(_ f: [String: Data], _ gone: Set<String>) throws -> [String: Data?] {
@@ -78,7 +91,7 @@ extension Scene {
   /// An override that no longer follows a shared text style: the values it had from the style become its own.
   private func detached(_ raw: Data) throws -> Data {
     let f = try fields("NodeChange", raw); guard let s = f["styleIdForText"], let g = try read(s, { try style(&$0) }), byGUID[g] != nil else { return raw }
-    var ch: [String: Data?] = ["styleIdForText": nil as Data?, "isOverrideOverTextStyle": nil as Data?]; for (k, v) in try settled(f) { ch[k] = v }
+    var ch: [String: Data?] = ["styleIdForText": nil as Data?, "isOverrideOverTextStyle": nil as Data?, "semanticWeight": nil as Data?, "semanticItalic": nil as Data?]; for (k, v) in try settled(f) { ch[k] = v }
     return try rewrite("NodeChange", raw, ch)
   }
   /// Changes the look of part of the text, or of all of it when `r` is nil.
@@ -118,7 +131,7 @@ extension Scene {
     for id in m.styles.keys {
       var s = m.styles[id]!, raw = m.raw[id]!; let own = try fields("NodeChange", raw)
       switch c {
-      case .font, .replaceMissing:
+      case .font, .replaceMissing, .emphasis:
         if own["fontName"] == nil, own["styleIdForText"] == nil { if s.fontName == old.fontName { (s.family, s.style, s.postscript, s.variations) = (m.base.family, m.base.style, m.base.postscript, m.base.variations) } }
         else { let (g, gone) = try written(c, &s); if g.isEmpty { continue }; raw = try detached(raw); raw = try rewrite("NodeChange", raw, g.merging(try unlink(fields("NodeChange", raw), gone)) { $1 }) }
       default:

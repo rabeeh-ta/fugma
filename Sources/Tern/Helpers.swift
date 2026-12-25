@@ -77,14 +77,24 @@ final class Helpers: NSObject, NSMenuItemValidation {
   /// Also while one screen is shown, or it would be stuck there.
   private var draws: Bool { editor.ready && editor.engine != nil && editor.browser.player == nil }
   @objc func outlines() { if draws { flipWires() } }
+  /// Pixel preview at 1x or 2x, or 0 for off.
+  func pixels(_ n: Int) { guard draws else { return }; if n > 0 { Prefs.pixelLook = n }; guard editor.canvas.dots != n else { return }; editor.canvas.dots = n; tell(n == 0 ? "Pixel preview is off" : "Pixel preview is on at \(n)x") }
+  @objc func flipPixelLook() { pixels(editor.canvas.dots == 0 ? Prefs.pixelLook : 0) }
+  @objc func pixelsOnce() { pixels(1) }
+  @objc func pixelsTwice() { pixels(2) }
+  @objc func pixelsOff() { pixels(0) }
 
   // MARK: Renaming
   @objc func renamePicked() {
+    if editor.picked.isEmpty, !editor.pages.chosen.isEmpty { editor.renamePages(editor.pages.chosen.sorted()); return }
     guard open, let g = editor.engine, !editor.picked.isEmpty else { NSSound.beep(); return }; Popup.current?.close(); editor.endTrial()
     let l = g.sync { g.scene.listed(editor.picked.filter(g.scene.canRename)) }; guard !l.isEmpty else { editor.say(Refusal("These layers can't have other names")); return }
     if editor.picked.count == 1, let n = editor.picked.first, editor.layers.drags?.rename(n) == true { return }
+    show(RenamePanel(editor, l)) }
+  /// Puts the window for new names in the middle of the canvas.
+  func show(_ v: RenamePanel) {
     editor.renaming?.close(); guard let root = editor.root else { return }
-    let c = editor.canvas.convert(editor.canvas.bounds, to: root), v = RenamePanel(editor, l), z = RenamePanel.size; editor.renaming = v
+    let c = editor.canvas.convert(editor.canvas.bounds, to: root), z = RenamePanel.size; editor.renaming = v
     v.frame.origin = NSPoint(x: max((c.midX - z.width / 2).rounded(), 0), y: (c.midY - z.height / 2).rounded()); v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
     root.addSubview(v); v.begin()
   }
@@ -111,17 +121,19 @@ final class Helpers: NSObject, NSMenuItemValidation {
       for a in Alike.allCases { let i = item("Same " + a.title.lowercased(), #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
       for (k, i) in [item("Copy properties", #selector(copyLook), "c", [.command, .option]), item("Paste properties", #selector(pasteLook), "v", [.command, .option]), item("Rename…", #selector(renamePicked), "r"), h].enumerated() { m.insertItem(i, at: at + k) } }
     if let m = menu("File") { m.insertItem(item("Export…", #selector(exportPage)), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
-    if let m = menu("View") { for i in [item("Pixel grid", #selector(flipPixels)), item("Show outlines", #selector(outlines)), item("Include hidden layers", #selector(flipWiresHidden)), item("Include object bounds", #selector(flipWiresBoxes))] { m.addItem(i) } }
+    if let m = menu("View") { for i in [item("Show pixel preview", #selector(flipPixelLook)), item("Pixel preview at 1x", #selector(pixelsOnce)), item("Pixel preview at 2x", #selector(pixelsTwice)), item("Pixel grid", #selector(flipPixels)), item("Show outlines", #selector(outlines)), item("Include hidden layers", #selector(flipWiresHidden)), item("Include object bounds", #selector(flipWiresBoxes))] { m.addItem(i) } }
   }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
     if i.action == #selector(outlines) { i.state = editor.canvas.wires ? .on : .off; return draws }
     if i.action == #selector(flipPixels) { i.state = Prefs.pixelGrid ? .on : .off; return draws }
+    if let on = [#selector(flipPixelLook): editor.canvas.dots > 0, #selector(pixelsOnce): editor.canvas.dots == 1, #selector(pixelsTwice): editor.canvas.dots == 2][i.action ?? #selector(outlines)] { i.state = on ? .on : .off; return draws }
     if i.action == #selector(flipWiresHidden) { i.state = Prefs.wiresHidden ? .on : .off; return draws }; if i.action == #selector(flipWiresBoxes) { i.state = Prefs.wiresBoxes ? .on : .off; return draws }
     if i.action == #selector(exportPage) { return open }
     return open && !editor.picked.isEmpty && (i.action != #selector(pasteLook) || Self.copied != nil) }
   /// Keys on the canvas, before the tools get them: O alone draws ellipses.
   func key(_ e: NSEvent) -> Bool {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers?.lowercased() ?? ""; guard draws else { return false }
+    if c == "p", f == .control { flipPixelLook(); return true }
     if e.keyCode == 39 || c == "'" || c == "\"", f == .shift || f == .command { flipPixels(); return true }
     guard c == "o", f == (Prefs.oldOutlines ? .shift : [.command, .shift]) else { return false }; flipWires(); return true }
   /// For a right-click.

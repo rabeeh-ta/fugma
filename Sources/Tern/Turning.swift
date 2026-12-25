@@ -11,21 +11,21 @@ extension Arranger {
     guard !scaling, !canvas.inspecting, let s = canvas.engine?.scene, !canvas.selection.isEmpty else { return false }
     return canvas.selection.allSatisfy { $0.isLoose && $0.p.type != "SECTION" && $0.p.type != "LINE" && s.hindrance($0) == nil && !s.seated($0) } }
   func turn(_ p: CGPoint, _ steps: Bool) {
-    let c = CGPoint(x: around.midX, y: around.midY); var a = atan2(p.y - c.y, p.x - c.x) - atan2(from.y - c.y, from.x - c.x); if a > .pi { a -= 2 * .pi } else if a < -.pi { a += 2 * .pi }
-    let one: CGFloat = steps ? 15 : 1; a = (a * 180 / .pi / one).rounded() * one * .pi / 180; guard a != turnedBy else { return }; turnedBy = a; onTurn(a, around, false) }
-  func turnDone() { onTurn(turnedBy == 0 ? nil : turnedBy, around, true) }
+    let c = about; var a = atan2(p.y - c.y, p.x - c.x) - atan2(from.y - c.y, from.x - c.x); if a > .pi { a -= 2 * .pi } else if a < -.pi { a += 2 * .pi }
+    let one: CGFloat = steps ? 15 : 1; a = (a * 180 / .pi / one).rounded() * one * .pi / 180; guard a != turnedBy else { return }; turnedBy = a; onTurn(a, about, false) }
+  func turnDone() { onTurn(turnedBy == 0 ? nil : turnedBy, about, true) }
 
   /// The pointer shows what a press would do. Changes only when it comes over something else.
   func cursor(_ p: CGPoint, _ q: NSPoint) {
     var kind = 0; if canvas.selection.count <= 20, let f = canvas.selectionFrame, canvas.screen(f).insetBy(dx: -22, dy: -22).contains(q) {
       if canvas.selection.allSatisfy(canvas.canPull), let g = canvas.grip(at: p) { kind = 1 + Int(g.x * 2) + Int(g.y * 2) * 3 } else if corner(outside: f, p) != nil, canTurn() { kind = 20 } }
-    guard kind != pointing else { return }; pointing = kind; Self.cursor(kind).set() }
+    if pivot.contains(p) { kind = 21 }; guard kind != pointing else { return }; pointing = kind; Self.cursor(kind).set() }
   private static let turning: NSCursor = {
     let c = NSImage.SymbolConfiguration(pointSize: 14, weight: .bold); guard let i = NSImage(systemSymbolName: "arrow.trianglehead.2.clockwise.rotate.90", accessibilityDescription: nil) ?? NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil), let s = i.withSymbolConfiguration(c) else { return .crosshair }
     let z = NSSize(width: 22, height: 22), im = NSImage(size: z, flipped: false) { r in let q = NSRect(x: (z.width - s.size.width) / 2, y: (z.height - s.size.height) / 2, width: s.size.width, height: s.size.height); NSColor.white.withAlphaComponent(0.85).setFill(); NSBezierPath(ovalIn: r).fill(); s.draw(in: q); return true }
     return NSCursor(image: im, hotSpot: NSPoint(x: 11, y: 11)) }()
   private static func cursor(_ k: Int) -> NSCursor {
-    if k == 0 { return .arrow }; if k == 20 { return turning }; let x = (k - 1) % 3, y = (k - 1) / 3
+    if k == 0 { return .arrow }; if k == 21 { return .crosshair }; if k == 20 { return turning }; let x = (k - 1) % 3, y = (k - 1) / 3
     if #available(macOS 15, *) { let at: [NSCursor.FrameResizePosition] = [.topLeft, .top, .topRight, .left, .left, .right, .bottomLeft, .bottom, .bottomRight]; return .frameResize(position: at[k - 1], directions: .all) }
     return x == 1 ? .resizeUpDown : y == 1 ? .resizeLeftRight : .crosshair }
 }
@@ -34,15 +34,18 @@ extension Editor {
   func wireTurning() {
     layers.pointing.onAim = { [weak self] new, old in guard let c = self?.canvas, new != nil || c.hovered === old else { return }; c.hover(new) }; layers.pointing.onCanvas = { [weak self] in self?.canvas.aimAgain() }
     canvas.onJump = { [weak self] in self?.leaving() }; canvas.onSide = { [weak self] in self?.travel($0) }
-    canvas.arranger.onTurn = { [weak self] a, f, done in guard let self else { return }; let l = picked; guard let a else { hands.stop(); canvas.drawSelection(); return }
-      let go = { (g: Engine) throws -> Step in try g.scene.change(g.scene.turned(l, by: a, about: CGPoint(x: f.midX, y: f.midY))) }
-      if done { act { g in (try go(g), nil) } } else { hands.attempt(l, go); fields["Rotation"]!.value = l.count == 1 ? Field.text(angle(l[0].p.transform ?? .identity)) : "" } } }
+    canvas.arranger.onTurn = { [weak self] a, c, done in guard let self else { return }; let l = picked; guard let a else { hands.stop(); canvas.drawSelection(); return }
+      let go = { (g: Engine) throws -> Step in try g.scene.change(g.scene.turned(l, by: a, about: c)) }
+      if done { act { g in (try go(g), nil) }; canvas.arranger.pivot.keep(c) } else { hands.attempt(l, go); fields["Rotation"]!.value = l.count == 1 ? Field.text(angle(l[0].p.transform ?? .identity)) : "" } } }
 
   /// Turns what is selected about its middle, by degrees as the Rotation field counts them.
   func turn(by d: CGFloat) {
     let l = picked; guard let f = canvas.selectionFrame, l.count > 1 ? canvas.arranger.canTurn() : fields["Rotation"]!.isEnabled else { NSSound.beep(); return }
     if l.count == 1, let n = l.first { let v = CGFloat(angle(n.p.transform ?? .identity)) + d; change { [self] n in edits("Rotation", v, n) }; return }
-    act { g in (try g.scene.change(g.scene.turned(l, by: -d * .pi / 180, about: CGPoint(x: f.midX, y: f.midY))), nil) } }
+    turn(l, clockwise: -d * .pi / 180, f) }
+  /// Several layers turn as one, about the middle of the box around them, or about the point someone put elsewhere.
+  func turn(_ l: [Node], clockwise a: CGFloat, _ f: CGRect) {
+    let c = canvas.arranger.pivot.spot ?? CGPoint(x: f.midX, y: f.midY); act { g in (try g.scene.change(g.scene.turned(l, by: a, about: c)), nil) }; canvas.arranger.pivot.keep(c) }
 
   /// The picture and the word for a kind of layer in lists.
   static func look(_ n: Node) -> (String, String) {

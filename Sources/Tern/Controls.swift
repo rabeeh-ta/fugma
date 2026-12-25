@@ -47,7 +47,7 @@ class Control: NSControl {
   func ring(_ r: CGFloat = UI.radius) { let p = shape(0.5, r); p.lineWidth = 1; UI.brand.setStroke(); p.stroke() }
   func box(_ fill: NSColor, _ stroke: NSColor?, focus: Bool, radius: CGFloat = UI.radius) {
     let p = shape(0.5, radius); fill.setFill(); shape(0, radius).fill()
-    if focus { ring(radius) } else if let s = stroke { s.setStroke(); p.lineWidth = 1; p.stroke() }
+    if focus { ring(radius) } else if let s = stroke ?? (Enhanced.on ? UI.line : nil) { s.setStroke(); p.lineWidth = 1; p.stroke() }
   }
   func symbol(_ name: String, _ size: CGFloat, _ color: NSColor) -> NSImage? { UI.symbol(name, size, color) }
   func write(_ s: String, _ font: NSFont, _ color: NSColor, in r: NSRect, _ align: NSTextAlignment = .left) {
@@ -176,7 +176,9 @@ final class Segmented: Control {
   let items: [Item]
   var index: Int? { didSet { needsDisplay = true; setAccessibilityValue(index.map { items[$0].help } ?? "Mixed") } }
   var pick: (Int) -> Void = { _ in }
-  var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
+  var hot: Int? { didSet { if hot != oldValue { needsDisplay = true; looked?() } } }
+  /// The pointer went to another part.
+  var looked: (() -> Void)?
   /// Words side by side without a ground: the chosen one lies on a gray tile.
   var tabs = false { didSet { invalidateIntrinsicContentSize(); setContentHuggingPriority(.required, for: .horizontal); setContentCompressionResistancePriority(.required, for: .horizontal) } }
   /// As at the end of the tools: 32 points high, with the chosen picture in blue.
@@ -280,6 +282,8 @@ final class Field: Control, NSTextFieldDelegate {
   /// Called for each step while the label is dragged. `scrubbed` still follows once, on release.
   var scrubbing: ((Double) -> Void)?
   var typed: ((String) -> Void)?
+  /// The label was pressed without a drag.
+  var tapped: (() -> Void)?
   /// Changes each of several different numbers in the same way.
   var each: ((@escaping (Double) -> Double) -> Void)?
   var placeholder = "" { didSet { hint() } }
@@ -291,6 +295,8 @@ final class Field: Control, NSTextFieldDelegate {
   var isMixed = false { didSet { if isMixed, !editing { input.stringValue = "" }; hint() } }
   /// Presets behind a small arrow at the end of the field.
   var options: (() -> [MenuEntry])? { didSet { room(); needsDisplay = true } }
+  /// Takes back what an entry of the list showed on the canvas.
+  var untry: (() -> Void)?
   /// Which numbers of a layer this shows, see `Bound`, and the variable behind them. nil where none can be used.
   var codes: [Int] = [], plainHelp: String?
   var variable: FieldVariable? { didSet {
@@ -330,7 +336,7 @@ final class Field: Control, NSTextFieldDelegate {
     input.cell?.isScrollable = true; input.cell?.wraps = false; input.setAccessibilityLabel(help); input.cell?.setAccessibilityLabel(help); input.gained = { [weak self] in self?.begin() }
     for v in [tag2, input, unit] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v); v.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true }
     tail = unit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
-    NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0),
+    NSLayoutConstraint.activate([tag2.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), tag2.widthAnchor.constraint(equalToConstant: leads ? max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) + (caption.count > 1 ? 6 : 0) : 0) : 0),
       input.leadingAnchor.constraint(equalTo: tag2.trailingAnchor, constant: leads ? -2 : -2), input.trailingAnchor.constraint(equalTo: unit.leadingAnchor), tail])
     unit.setContentHuggingPriority(.required, for: .horizontal); unit.setContentCompressionResistancePriority(.required, for: .horizontal); input.setContentCompressionResistancePriority(.init(1), for: .horizontal)
   }
@@ -351,7 +357,7 @@ final class Field: Control, NSTextFieldDelegate {
     else if !editing, let n = aside { let x = input.frame.minX + width(input.stringValue + suffix, UI.font()) + 8, end = bounds.width - (tailed ? 24 : 8); if end - x >= width(n, UI.font(11)) { write(n, UI.font(11), UI.dim, in: NSRect(x: x, y: 0, width: end - x, height: bounds.height), .right) } }
   }
   /// The whole label can be dragged, however long its word is.
-  private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) : 0) : 0
+  private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) + (caption.count > 1 ? 6 : 0) : 0) : 0
   private var grip: NSRect { NSRect(x: 0, y: 0, width: lead, height: bounds.height) }
   private var arrow: NSRect { NSRect(x: bounds.width - 22, y: 0, width: tailed ? 20 : 0, height: bounds.height) }
   /// With Option the whole field can be dragged, not only its label.
@@ -369,7 +375,7 @@ final class Field: Control, NSTextFieldDelegate {
   private func show() { guard isEnabled, options != nil || variable != nil else { return }; if editing { window?.makeFirstResponder(nil) }
     if options == nil, let v = variable, v.name == nil { v.choose(self); return }
     let number = variable?.name == nil ? [] : [MenuEntry("Type a Number", icon: "number") { [weak self] in guard let self else { return }; window?.makeKey(); window?.makeFirstResponder(input) }]
-    let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more + number, from: bounds, in: self) { [weak self] in self?.open = false } }
+    let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more + number, from: bounds, in: self) { [weak self] in self?.open = false; self?.untry?() }; openMenu?.rows.untry = untry }
   override func mouseDown(with e: NSEvent) {
     guard isEnabled else { return }
     let p = convert(e.locationInWindow, from: nil); if e.modifierFlags.contains(.shift), !codes.isEmpty, !editing, !grip.contains(p) { follow(); return }
@@ -387,7 +393,7 @@ final class Field: Control, NSTextFieldDelegate {
       let q = w.convertPoint(toScreen: n.locationInWindow), dx = q.x == at.x && n.type == .leftMouseDragged && (q.x <= all.minX + 1 || q.x >= all.maxX - 2) ? n.deltaX : q.x - at.x; at = q
       NSCursor.resizeLeftRight.set(); let was = v; v = clamp(s.move(dx, y: q.y, step: n.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small)); input.stringValue = Self.text(v); if v != was { moved = true; scrubbing?(v) }
       if moved, n.type == .leftMouseDragged, s.speed != told, let host = (w.parent ?? w).contentView { told = s.speed; Toast.show("Scrubbing speed: \(Scrub.speeds[told].name)", .info, in: host, stay: 60) }
-      if n.type == .leftMouseUp { if v != start { let k = Editor.refusals; scrubbed(v); if k != Editor.refusals { input.stringValue = Self.text(start) } } else if !moved { w.makeFirstResponder(input) }; return } }
+      if n.type == .leftMouseUp { if v != start { let k = Editor.refusals; scrubbed(v); if k != Editor.refusals { input.stringValue = Self.text(start) } } else if !moved { tapped?(); w.makeFirstResponder(input) }; return } }
   }
   override func mouseUp(with e: NSEvent) { if open { super.mouseUp(with: e) } }
   /// What people type or paste around a number: 1,440 or 24 px or 3 × 8.
@@ -484,7 +490,9 @@ final class Dropdown: Control {
   private var shown: String { isMixed ? "Mixed" : items.indices.contains(index) ? items[index] : "" }
   /// A name that doesn't fit is told in full.
   override func mouseEntered(with e: NSEvent) { super.mouseEntered(with: e); if width(shown, UI.font()) > bounds.width - (icon == nil ? 32 : 50) { Tooltip.schedule(shown, for: bounds, in: self) } }
-  var entries: [MenuEntry] { items.enumerated().map { i, t in dividers.contains(i) ? .separator : MenuEntry(t, checked: i == index && !isMixed) { [weak self] in self?.choose(i) } } }
+  var entries: [MenuEntry] { items.enumerated().map { i, t in dividers.contains(i) ? .separator : { var m = MenuEntry(t, checked: i == index && !isMixed) { [weak self] in self?.choose(i) }; if tries != nil { m.tries = { [weak self] in self?.tries?(i) } }; return m }() } }
+  /// Shows an entry on the canvas while the pointer rests on it, and takes that back.
+  var tries: ((Int) -> Void)?, untry: (() -> Void)?
   private func choose(_ i: Int) { guard i != index || isMixed else { return }; index = i; pick(i) }
   /// Makes the entries when the list opens, instead of the plain ones.
   var custom: (() -> [MenuEntry])?
@@ -493,7 +501,7 @@ final class Dropdown: Control {
   /// Entries before all others, such as those for variables, and the variable that decides what is chosen here.
   var ahead: (() -> [MenuEntry])?
   var follows: String? { didSet { needsDisplay = true; toolTip = follows.map { (accessibilityLabel() ?? "") + "\nFollows " + $0 } ?? accessibilityLabel() } }
-  private func show() { guard isEnabled, !items.isEmpty else { return }; pressed = true; let l = (ahead?() ?? []) + (custom?() ?? entries); openMenu = MenuList.show(l, from: bounds, in: self, search: l.count > searchAbove, sieve: l.count > searchAbove ? sieve?() : nil) { [weak self] in self?.pressed = false; self?.hovering = false } }
+  private func show() { guard isEnabled, !items.isEmpty else { return }; pressed = true; let l = (ahead?() ?? []) + (custom?() ?? entries); openMenu = MenuList.show(l, from: bounds, in: self, search: l.count > searchAbove, sieve: l.count > searchAbove ? sieve?() : nil) { [weak self] in self?.untry?(); self?.pressed = false; self?.hovering = false }; openMenu?.rows.untry = untry }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); show() }
   override func keyDown(with e: NSEvent) { if [36, 49, 125, 126].contains(e.keyCode) { show() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { show(); return isEnabled }

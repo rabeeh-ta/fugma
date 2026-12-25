@@ -19,10 +19,16 @@ enum Prefs {
   /// A light tap from the trackpad when a connection lands.
   static var taps: Bool { get { on("taps") } set { Share.store.set(newValue, forKey: "taps") } }
   /// Arrows, signs and curly quotation marks from the letters typed.
+  /// Red lines under words the Mac's spell checker doesn't know, while typing. On until someone turns it off.
+  static var spelling: Bool { get { !Share.store.bool(forKey: "spellingOff") } set { Share.store.set(!newValue, forKey: "spellingOff") } }
+  /// One language for all texts, or nil to find out by itself.
+  static var spellLanguage: String? { get { Share.store.string(forKey: "spellLanguage") } set { Share.store.set(newValue, forKey: "spellLanguage") } }
   static var smart: Bool { get { Share.store.bool(forKey: "smartSigns") } set { Share.store.set(newValue, forKey: "smartSigns") } }
   /// ⇧O for outlines and ⇧⌘O for outlining a stroke, as it was before.
   static var oldOutlines: Bool { get { Share.store.bool(forKey: "oldOutlines") } set { Share.store.set(newValue, forKey: "oldOutlines") } }
   /// What outlines show besides what can be seen.
+  /// The size of pixels ⌃P goes back to.
+  static var pixelLook: Int { get { max(Share.store.integer(forKey: "pixelLook"), 1) } set { Share.store.set(newValue, forKey: "pixelLook") } }
   static var wiresHidden: Bool { get { Share.store.bool(forKey: "wiresHidden") } set { Share.store.set(newValue, forKey: "wiresHidden") } }
   static var wiresBoxes: Bool { get { Share.store.bool(forKey: "wiresBoxes") } set { Share.store.set(newValue, forKey: "wiresBoxes") } }
   /// How far an arrow key goes with Shift held.
@@ -39,6 +45,9 @@ enum Prefs {
   static var tabs: (files: [URL], at: Int) {
     get { ((Share.store.stringArray(forKey: "tabs") ?? []).map { URL(fileURLWithPath: $0) }, Share.store.integer(forKey: "tabAt")) }
     set { Share.store.set(newValue.files.map(\.path), forKey: "tabs"); Share.store.set(newValue.at, forKey: "tabAt") } }
+  /// The pinned ones among the open files, and the files closed last, newest at the end.
+  static var pins: [String] { get { Share.store.stringArray(forKey: "tabPins") ?? [] } set { Share.store.set(newValue, forKey: "tabPins") } }
+  static var closed: [URL] { get { (Share.store.stringArray(forKey: "closedTabs") ?? []).map { URL(fileURLWithPath: $0) } } set { Share.store.set(newValue.suffix(20).map(\.path), forKey: "closedTabs") } }
   /// A size the person dragged to, or nil for the usual one.
   static func size(_ k: String) -> CGFloat? { let v = Share.store.double(forKey: k); return v > 0 ? v : nil }
   static func keep(_ k: String, _ v: CGFloat?) { if let v { Share.store.set(Double(v), forKey: k) } else { Share.store.removeObject(forKey: k) } }
@@ -156,7 +165,7 @@ extension Editor {
     return [flip("Snap to geometry", Prefs.snapsPoints) { Prefs.snapsPoints.toggle() }, flip("Snap to objects", Prefs.snapsLayers) { Prefs.snapsLayers.toggle() }, flip("Snap to pixel grid", Prefs.whole, "⇧⌘'") { [weak self] in self?.flipWhole() }, .separator,
       flip("Highlight layers on hover", Prefs.highlights) { [weak self] in Prefs.highlights.toggle(); self?.canvas.hover(nil) }, flip("Ctrl+click opens right click menus", Prefs.controlClicks) { Prefs.controlClicks.toggle() },
       flip("Use scroll wheel zoom", Prefs.wheelZooms) { Prefs.wheelZooms.toggle() }, flip("Right-click and drag to pan", Prefs.rightPans) { Prefs.rightPans.toggle() }, flip("Trackpad haptic feedback", Prefs.taps) { Prefs.taps.toggle() },
-      flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
+      flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Accessibility settings…") { [weak self] in self?.accessWindow() }, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
   /// The small words over the fields and under the buttons at the left.
   @objc func flipLabels() { Prefs.labels.toggle(); func go(_ v: NSView) { if let c = v as? Captioned { c.showWords() } else { (v as? Rail)?.needsLayout = true; (v as? RailItem)?.needsDisplay = true }; v.subviews.forEach(go) }; if let r = window.contentView { go(r) } }
   @objc func fitFrames() { act { g in (try g.scene.fit(g.scene.tops(picked)), nil) } }

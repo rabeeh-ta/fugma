@@ -145,11 +145,14 @@ extension Editor {
     own("Move Tool", "Tools", "V", "select pointer") { [weak self] in self?.tool() }; own("Hand Tool", "Tools", "H", "pan") { [weak self] in self?.tool(hand: true) }
     // What has no button of its own on the screen.
     own("Layers Panel", "Panels", "", "pages file left") { [weak self] in self?.browser.lookFile() }; own("Assets Panel", "Panels", "", "components library left") { [weak self] in self?.browser.lookAssets() }; own("Styles Panel", "Panels", "", "colors text effects variables library left") { [weak self] in self?.browser.lookStyles() }
+    own("Multi-edit text", "Text", "↩", "several texts bulk words", on: manyTexts != nil) { [weak self] in self?.editTexts() }
+    own("Move to page…", "Object", "", "send layers other page", on: canSend) { [weak self] in self?.choosePage() }
     own("Rasterize Selection", "Object", "", "image picture bitmap flatten png", on: some) { [weak self] in self?.rasterize() }
     own("Find a Layer…", "Panels", "", "search filter kind count layers") { [weak self] in self?.filterLayers() }; own("Find a Page…", "Panels", "", "search pages") { [weak self] in self?.browser.lookFile(); self?.pages.search() }
     own("Open Variables from JSON…", "Variables", "", "import design tokens collection") { [weak self] in guard let self else { return }; if modes.list == nil { modes.variables() }; modes.list?.bring(nil) }
     own("Interactions on This Screen…", "Prototype", "", "links list prototype", on: linker.on && some) { [weak self] in self?.linker.listInside() }
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
+    own("Enhanced contrast mode", "Preferences", "", "accessibility setting " + (Enhanced.on ? "on" : "off")) { Enhanced.choose(!Enhanced.on) }
     for p in preferences() where p.usable && p.title != "Snap to pixel grid" { own(p.title, "Preferences", p.shortcut, "setting " + (p.checked ? "on" : "off"), p.run) }
     // Menus stay together, whoever adds to them.
     var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; for t in ["Agent Access", appName] { if let i = order.firstIndex(of: t) { order.append(order.remove(at: i)) } };     // About and Quit are not what people come for

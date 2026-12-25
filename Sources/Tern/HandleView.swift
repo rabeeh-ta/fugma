@@ -14,6 +14,8 @@ final class HandleView: NSView {
   private var pull: (spot: Spot, from: CGPoint, at: NSPoint, value: CGFloat, moved: Bool)?, now: CGFloat = 0, target: Int?
   private var typing: Field?, watch: NSKeyValueObservation?
   static let ink = NSColor(cgColor: Arranger.tint) ?? .systemPink
+  /// The frame whose padding is being dragged.
+  var padding: Node? { if let d = pull, d.moved, case .pad = d.spot { return frame_ }; return nil }
   init(_ h: Hands) { hands = h; super.init(frame: h.editor.canvas.bounds); autoresizingMask = [.width, .height]; isHidden = true; canvas.addSubview(self) }
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
@@ -89,9 +91,9 @@ final class HandleView: NSView {
     guard let d = pull else { return }; pull = nil; let t = target; target = nil
     if case .dot(let i) = d.spot { if d.moved, let t, t != i { let f = order(i, t); editor.act { g in (try f(g), nil) } } else { hands.stop(); if !d.moved, layers.indices.contains(i) { editor.pick([layers[i]]) } }; refresh(); return }
     if !d.moved { refresh(); ask(d.spot, d.value, e.modifierFlags); return }
-    let f = change(d.spot, now, e.modifierFlags); editor.act { g in (try f(g), nil) }; refresh() }
+    let f = change(d.spot, now, e.modifierFlags); editor.act { g in (try f(g), nil) }; refresh(); hands.limits.update() }
   /// Escape during a drag puts everything back.
-  func stop() -> Bool { if typing != nil { close(); return true }; guard pull != nil else { return false }; pull = nil; target = nil; hands.stop(); refresh(); return true }
+  func stop() -> Bool { if typing != nil { close(); return true }; guard pull != nil else { return false }; pull = nil; target = nil; hands.stop(); refresh(); hands.limits.update(); return true }
   /// While a change is tried the bars go along with it.
   private func follow() { if let n = frame_ { flow(n) } else if let g = editor.engine, let q = g.scene.spacing(layers) { bars = q.spacing.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) }; dots = q.spacing.boxes }; needsDisplay = true }
 

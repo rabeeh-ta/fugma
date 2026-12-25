@@ -3,6 +3,8 @@ import FigCodec
 
 /// New names for the selected layers, shown before they are given. Lies over the canvas, so the design stays in view.
 final class RenamePanel: NSView {
+  /// Pages get new names in the same window. These are their records.
+  let sheets: [Int]
   static let size = NSSize(width: 520, height: 336), left: CGFloat = 232
   private unowned let editor: Editor; let layers: [Node], old: [String]
   let match = Field("", numeric: false, help: "The part of the names to change. Empty stands for the whole name. Regular expressions work"), to = Field("", numeric: false, help: "The new name, or what comes in place of the part"), first = Field("", range: -1e6...1e6, help: "Start ascending from"), note = label("", 11), box = QuickScroll()
@@ -11,12 +13,12 @@ final class RenamePanel: NSView {
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
 
-  init(_ e: Editor, _ l: [Node]) {
-    editor = e; layers = l; old = l.map { $0.p.name ?? "" }; page = e.canvas.page; revision = e.revision; let z = Self.size, x = Self.left + 16, w = z.width - x - 16
-    super.init(frame: NSRect(origin: .zero, size: z)); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Rename layers")
+  init(_ e: Editor, _ l: [Node], pages s: [(page: Int, name: String)] = []) {
+    editor = e; layers = l; sheets = s.map(\.page); old = s.isEmpty ? l.map { $0.p.name ?? "" } : s.map(\.name); page = e.canvas.page; revision = e.revision; let z = Self.size, x = Self.left + 16, w = z.width - x - 16
+    super.init(frame: NSRect(origin: .zero, size: z)); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel(s.isEmpty ? "Rename layers" : "Rename pages")
     shadow = NSShadow(); wantsLayer = true; layer?.shadowOpacity = 0.18; layer?.shadowRadius = 14; layer?.shadowOffset = CGSize(width: 0, height: -4)
     func put(_ v: NSView, _ r: NSRect) { v.frame = r; addSubview(v) }
-    put(label("Rename \(l.count.formatted()) \(l.count == 1 ? "layer" : "layers")", 12, UI.ink, .semibold), NSRect(x: 16, y: 12, width: z.width - 64, height: 16))
+    let many = old.count; put(label("Rename \(many.formatted()) \(s.isEmpty ? "layer" : "page")\(many == 1 ? "" : "s")", 12, UI.ink, .semibold), NSRect(x: 16, y: 12, width: z.width - 64, height: 16))
     put(Button("", icon: "xmark", .ghost, size: .compact, help: "Close (Esc)") { [weak self] in self?.close() }, NSRect(x: z.width - 33, y: 9, width: 22, height: 22))
     put(label("Preview", 11, UI.dim, .medium), NSRect(x: 16, y: 53, width: Self.left - 32, height: 15)); put(box, NSRect(x: 1, y: 76, width: Self.left - 1, height: z.height - 77))
     for (i, (t, f)) in [("Match", match), ("Rename to", to)].enumerated() { put(label(t, 11, UI.dim), NSRect(x: x, y: 53 + CGFloat(i) * 52, width: w, height: 15)); put(f, NSRect(x: x, y: 72 + CGFloat(i) * 52, width: w, height: UI.height)) }
@@ -47,11 +49,12 @@ final class RenamePanel: NSView {
 
   var plan: Renaming { var r = Renaming(); r.match = match.value; r.to = to.value; r.first = Field.evaluate(first.value).map { Int($0.rounded()) } ?? 1; return r }
   func work() {
-    let p = plan, c = p.counts; new = p.names(old); let n = zip(new, old).filter { $0 != $1 }.count, away = editor.picked.count - layers.count; box.list.set(new.map { _ in .item })
+    let p = plan, c = p.counts; new = p.names(old); let n = zip(new, old).filter { $0 != $1 }.count, away = sheets.isEmpty ? editor.picked.count - layers.count : 0; box.list.set(new.map { _ in .item })
     first.isEnabled = c.up || c.down; captions[0].stringValue = c.down && !c.up ? "Stop descending at" : c.up && c.down ? "Start from, stop at" : "Start ascending from"; captions[0].alphaValue = first.isEnabled ? 1 : 0.5
     note.stringValue = !p.isValid ? "\u{201C}Match\u{201D} isn\u{2019}t a complete expression. Put a \\ before signs such as ( or [ to find them." : (n == 0 ? "" : "\(n.formatted()) \(n == 1 ? "name changes" : "names change")") + (away > 0 ? (n == 0 ? "" : ", ") + "\(away.formatted()) can\u{2019}t be renamed" : ""); go.isEnabled = n > 0 }
   func apply() {
-    guard go.isEnabled, editor.revision == revision else { NSSound.beep(); return }; let l = zip(layers, new).map { (node: $0, name: $1) }, e = editor; close()
+    guard go.isEnabled, editor.revision == revision else { NSSound.beep(); return }; let l = zip(layers, new).map { (node: $0, name: $1) }, e = editor, p = Array(zip(sheets, new)); close()
+    if !p.isEmpty { e.turn("Rename pages") { try $0.scene.renamePages(p.map { (page: $0.0, name: $0.1) }) }; return }
     e.act { g in (try g.scene.rename(l), nil) } }
   func begin() {
     focus(to)

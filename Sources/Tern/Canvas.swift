@@ -2,7 +2,8 @@ import AppKit
 import FigCodec
 import IOSurface
 
-enum Look { static let ground = UI.ground, mark = UI.c(13, 153, 255), panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim }
+enum Look { static let ground = UI.ground, panel = UI.panel, accent = UI.accent, ink = UI.ink, dim = UI.dim
+  static var mark: NSColor { Enhanced.on ? UI.c(0, 104, 196) : UI.c(13, 153, 255) } }
 
 final class Canvas: NSView {
   struct Key: Hashable { let level, x, y: Int }
@@ -32,9 +33,9 @@ final class Canvas: NSView {
   var menuFor: (Node) -> NSMenu? = { _ in nil }, emptyMenu: () -> NSMenu? = { nil }, onOverlay: () -> Void = {}
   var hand = false { didSet { window?.invalidateCursorRects(for: self) } }
   /// "FRAME", "ROUNDED_RECTANGLE" or "ELLIPSE" while a drawing tool is active.
-  var shape: String? { didSet { window?.invalidateCursorRects(for: self) } }
+  var shape: String? { didSet { window?.invalidateCursorRects(for: self); if shape != oldValue { onToolAt(nil) } } }
   var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onEscape: () -> Bool = { false }, onPress: () -> Void = {}, onShape: (String?) -> Void = { _ in }
-  private var drawing: (start: CGPoint, parent: Node)?
+  private(set) var drawing: (start: CGPoint, parent: Node)?
   /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
   weak var handles: NSView?, knobs: NSView?, arrows: LinkArrows?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
   private var ruling: Bool { shape == "LINE" || shape == "ARROW" }
@@ -43,7 +44,11 @@ final class Canvas: NSView {
   var idle: Bool { !pending.keys.contains(where: needed.contains) }
   var waitingFor: String { "tiles waited for \(pending.count), here \(tiles.count), size \(Int(bounds.width))x\(Int(bounds.height)), zoom \(zoom)" }
   /// Text: double-click hands a layer over, `textBox` is a text layer that can be resized, `texting` hides the selection frame.
+  /// The links of the text the pointer was over last. What is told about linked words under the pointer, or about the pointer while typing, and what follows a link.
+  var linkKnown: (layer: ObjectIdentifier, stamp: Int, spots: [LinkSpot])?, onLink: (Linked?) -> Void = { _ in }, onTypedAt: (NSPoint) -> Void = { _ in }, onFollow: (LinkGoal) -> Void = { _ in }; private var linkDown: (LinkGoal, NSPoint)?
   var onText: (Node, CGPoint) -> Bool = { _, _ in false }, textBox: Node?
+  /// The text being typed in, which draws its own frame.
+  weak var typed: Node?
   var texting = false { didSet { hover(nil); drawSelection() } }
   /// Guides in view, for lining layers up with.
   var guideEdges: () -> (x: [CGFloat], y: [CGFloat])? = { nil }
@@ -51,7 +56,9 @@ final class Canvas: NSView {
   var inspecting = false
   /// Only the outlines of layers. What was drawn the other way stays until its square is drawn again.
   var wires = false { didSet { if wires != oldValue { invalidate(.infinite) } } }
-  var wireLook: Wires { wires ? [.on, Prefs.wiresHidden ? .hidden : [], Prefs.wiresBoxes ? .boxes : []] : [] }
+  /// Pixel preview: 1 or 2 pixels for each point of the design, 0 for as sharp as the screen allows.
+  var dots = 0 { didSet { if dots != oldValue { invalidate(.infinite) } } }
+  var wireLook: Wires { var w: Wires = wires ? [.on, Prefs.wiresHidden ? .hidden : [], Prefs.wiresBoxes ? .boxes : []] : []; if dots == 1 { w.insert(.once) }; if dots == 2 { w.insert(.twice) }; return w }
   let tile = CanvasLevel.tile; var budget = 120
 
   override init(frame: NSRect) {
@@ -218,6 +225,8 @@ final class Canvas: NSView {
     trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas()
   }
   override func resetCursorRects() { if hand { addCursorRect(bounds, cursor: .openHand) } else if shape != nil { addCursorRect(bounds, cursor: .crosshair) } }
+  /// The lines take their colors anew.
+  func retone() { hoverLine.strokeColor = nil; twinLine.strokeColor = Look.mark.withAlphaComponent(0.5).cgColor; handle.strokeColor = Look.mark.cgColor; drawSelection() }
   /// Lines over the design are lighter on a dark page.
   func tone(dark: Bool) {
     let c = marking(selection, dark: dark).cgColor, h = marking(hovered.map { [$0] } ?? [], dark: dark).withAlphaComponent(dark ? 0.9 : 0.65).cgColor; guard outline.strokeColor != c || hoverLine.strokeColor != h else { return }
@@ -229,20 +238,26 @@ final class Canvas: NSView {
   }
   /// Whether something that floats over the canvas is under a point of the window. Tracking goes on beneath it.
   var covered: (NSPoint) -> Bool = { _ in false }
-  override func mouseMoved(with e: NSEvent) { if covered(e.locationInWindow) { if hovered != nil { hover(nil) }; NSCursor.arrow.set(); return }; aim(e.locationInWindow, e.modifierFlags) }
+  override func mouseMoved(with e: NSEvent) { if covered(e.locationInWindow) { if hovered != nil { hover(nil) }; onLink(nil); NSCursor.arrow.set(); return }; aim(e.locationInWindow, e.modifierFlags) }
   /// Looks again at what is under a pointer that may not have moved, after layers changed.
   func aimAgain() {
     guard let w = window, w.isKeyWindow, NSEvent.pressedMouseButtons == 0 else { return }; let p = w.mouseLocationOutsideOfEventStream
     guard let top = w.contentView?.superview?.hitTest(p) ?? w.contentView?.hitTest(p), top === self || top.isDescendant(of: self) else { hover(nil); return }; hover(nil); aim(p, NSEvent.modifierFlags) }
   private func aim(_ at: NSPoint, _ keys: NSEvent.ModifierFlags) {
     // Never wait for a drawing in progress just to show a hover outline.
+    if shape != nil { onToolAt(convert(at, from: nil)) }
     guard !hand, !space, shape == nil, only == nil, let g = engine else { return }
-    let p = pagePoint(at), deep = keys.contains(.command); var n = names.hit(convert(at, from: nil))
+    let p = pagePoint(at), deep = keys.contains(.command); if (knobs as? Knobs)?.point(p) == true { if hovered != nil { hover(nil) }; onLink(nil); measure(false); NSCursor.arrow.set(); return }; var n = names.hit(convert(at, from: nil))
     if n == nil { guard let found = g.glance({ aimed(p, deep: deep, $0) }) else { return }; n = found }
     if n !== hovered { hover(n) }; arranger.cursor(p, convert(at, from: nil))
+    if texting { onTypedAt(at) } else { let l = deep || arranger.isDragging || onHandle(p) ? nil : link(at: p); onLink(l); if l != nil { NSCursor.pointingHand.set() } }
     measure(keys.contains(.option))
   }
-  override func mouseExited(with e: NSEvent) { hover(nil); measure(false) }
+  /// The pointer moved while a drawing tool is in hand, or left.
+  var onToolAt: (NSPoint?) -> Void = { _ in }, onToolView: () -> Void = {}
+  override func mouseExited(with e: NSEvent) { onToolAt(nil); (knobs as? Knobs)?.point(nil); hover(nil); onLink(nil); measure(false) }
+  /// Whether a press here takes hold of the selection's edge.
+  private func onHandle(_ p: CGPoint) -> Bool { selection.count == 1 && canResize(selection[0]) && grip(at: p) != nil }
   override func flagsChanged(with e: NSEvent) { let on = e.modifierFlags.contains(.shift); if on != shifted { shifted = on; showTwins() }; if arranger.isDragging { arranger.again(e.modifierFlags) } else { measure(e.modifierFlags.contains(.option)) }; super.flagsChanged(with: e) }
   /// Layers in other frames that match the selected ones. They show while Shift is held.
   private(set) var twins: [Node] = [], twinsOf: [Node] = []; private var shifted = false
@@ -302,11 +317,12 @@ final class Canvas: NSView {
     if let m = selected.map(menuFor) ?? emptyMenu() { ContextMenu.show(m.entries(), at: e, in: self) }; return nil
   }
   func drawSelection() {
-    defer { onOverlay(); ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
+    defer { arranger.pivot.place(); onOverlay(); if shape != nil { onToolView() }; ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
     if hovered != nil { hover(hovered) }; if shifted || twinLine.path != nil { showTwins() }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if drawing != nil, let l = rule { let p = CGMutablePath(); p.move(to: screen(CGRect(origin: l.0, size: .zero)).origin); p.addLine(to: screen(CGRect(origin: l.1, size: .zero)).origin); outline.path = p; handle.path = nil; badge.isHidden = true; return }
     if drawing != nil, let g = ghost { outline.path = CGPath(rect: screen(g), transform: nil); handle.path = nil; badge.isHidden = true; return }
+    if texting, selection.count > 1 { let l = CGMutablePath(); for n in selection where n !== typed { l.addRect(screen(n.pageFrame)) }; tone(dark: names.darkPage); outline.path = l; handle.path = nil; badge.isHidden = true; return }
     guard !texting, let whole = selectionFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     let f = ghost ?? whole
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
@@ -388,6 +404,7 @@ final class Canvas: NSView {
     let side = title == nil && !arranger.scaling && selection.count == 1 && canResize(selection[0]) ? grip(at: p).flatMap { ($0.x == 0.5) != ($0.y == 0.5) ? $0 : nil } : nil
     if e.clickCount == 2, let side, let was = edged, was.side == side, was.layer === selection[0] { edged = nil; onEdge(was.layer, side.y == 0.5 ? 0 : 1, e.modifierFlags.contains(.option)); return }
     if e.clickCount == 1 { edged = side.map { ($0, selection[0]) } }
+    linkDown = title == nil && e.clickCount == 1 && e.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty && !onHandle(p) ? link(at: p).map { ($0.spot.goal, e.locationInWindow) } : nil
     if title == nil, e.clickCount == 2, let n = press(p, deep: e.modifierFlags.contains(.command), deeper: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
     if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
     arranger.down(e, p, on: title)
@@ -428,7 +445,7 @@ final class Canvas: NSView {
       if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
       if top { frameSize = g.size }; onDraw(type, g, w.parent); return
     }
-    arranger.up(e)
+    arranger.up(e); if let (g, at) = linkDown { linkDown = nil; if hypot(e.locationInWindow.x - at.x, e.locationInWindow.y - at.y) < 3 { onFollow(g) } }
   }
   /// The size of the last frame made on this file's pages since it was opened.
   var frameSize: CGSize?

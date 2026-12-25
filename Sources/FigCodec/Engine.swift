@@ -5,6 +5,8 @@ import CoreGraphics
 /// The main thread takes turns with them through `sync`, and never waits for a square to be drawn: only for a layer to be read.
 public final class Engine: @unchecked Sendable {
   public let archive: Archive, scene: Scene, painter: Painter
+  /// Points that layers are turned about, by their index, as a share of width and height. Only where someone moved one, and only for the app's own thread.
+  public var pivots: [Int: CGPoint] = [:]
   /// Protects the scene and its layers. Whoever holds it must never wait for the main thread, nor for a drawing thread.
   public let access = NSRecursiveLock()
   private struct Square { let rank: Int, page: Node, region: CGRect, scale: CGFloat, held: Painter.Decoded, live: () -> Bool, done: (Tile) -> Void; var wires: Wires = [] }
@@ -129,9 +131,12 @@ public final class Engine: @unchecked Sendable {
     while q.live(), !isStopped {
       letOthersIn(); access.lock(); let page = q.page.copyForDrawing(note); painter.hiding = self.painter.hiding; access.unlock()
       // nil also when a layer changed after the copy was made: then again, with a new copy.
-      guard let d = painter.draft(page, q.region, scale: q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }, source: { [unowned self] in source($0) }, wanted: { [unowned self] in loadLock.lock(); start($0, q.rank); loadLock.unlock() }, wires: q.wires) else { continue }
-      if d.missing.isEmpty { return q.done(.final(d.image)) }
-      if q.held.isEmpty { q.done(.draft(d.image)) }
+      // As pixels only when a pixel is larger than one on the screen.
+      let dots = q.wires.dots.flatMap { $0 < q.scale ? $0 : nil }, area = dots.map { PixelLook.area(q.region, dots: $0) } ?? q.region
+      func whole(_ im: CGImage) -> CGImage { dots == nil ? im : PixelLook.enlarge(im, of: area, to: q.region, scale: q.scale) ?? im }
+      guard let d = painter.draft(page, area, scale: dots ?? q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }, source: { [unowned self] in source($0) }, wanted: { [unowned self] in loadLock.lock(); start($0, q.rank); loadLock.unlock() }, wires: q.wires.lines) else { continue }
+      if d.missing.isEmpty { return q.done(.final(whole(d.image))) }
+      if q.held.isEmpty { q.done(.draft(whole(d.image))) }
       // `held` keeps every image of the earlier passes, so each pass needs fewer and this ends.
       return load(d.missing, q.rank) { [weak self] got in self?.add(Square(rank: q.rank, page: q.page, region: q.region, scale: q.scale, held: d.held.merging(got) { $1 }, live: q.live, done: q.done, wires: q.wires)) }
     }

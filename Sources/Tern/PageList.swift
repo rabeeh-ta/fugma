@@ -2,7 +2,14 @@ import AppKit
 
 /// Pages of the open file. Shows a handful at once, folds to the current page, and filters when there are many.
 final class PageList: NSView {
-  var items: [String] = [] { didSet { find.value = ""; query = ""; show() } }
+  var items: [String] = [] { didSet { chosen = []; find.value = ""; query = ""; show() } }
+  /// Pages chosen together, with ⌘ or ⇧ and a click. Empty when it is only about the open one.
+  var chosen: Set<Int> = [] { didSet { if chosen != oldValue { box.list.needsDisplay = true } } }
+  var pivot: Int?
+  /// What can be done to all of them.
+  var moveAll: ([Int], Int) -> Void = { _, _ in }, renameAll: ([Int]) -> Void = { _ in }, removeAll: ([Int]) -> Void = { _ in }, choosing: () -> Void = {}
+  /// The pages in the list now, which a search makes fewer.
+  var listed: [Int] { shown }
   var index = 0 { didSet { box.list.needsDisplay = true; if oldValue != index { center() }; fold() } }
   var pick: (Int) -> Void = { _ in }
   var add: () -> Void = {}, rename: (Int, String) -> Void = { _, _ in }, copy: (Int) -> Void = { _ in }, link: (Int) -> Void = { _ in }, remove: (Int) -> Void = { _ in }, divide: (Int) -> Void = { _ in }, move: (Int, Int) -> Void = { _, _ in }
@@ -23,7 +30,7 @@ final class PageList: NSView {
     NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: topAnchor), s.bottomAnchor.constraint(equalTo: bottomAnchor), s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
       head.widthAnchor.constraint(equalTo: s.widthAnchor), find.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -32), box.widthAnchor.constraint(equalTo: s.widthAnchor), tall])
     let l = box.list; l.rowHeight = 32; l.plain = true; l.name = "Pages"; l.empty = "No page with that name"
-    l.make = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return QuickRow() }; let p = self.shown[i]; return QuickRow(title: self.items[p], checked: p == self.index, words: self.query.isEmpty ? [] : [self.query]) }
+    l.make = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return QuickRow() }; let p = self.shown[i]; return QuickRow(title: self.items[p], checked: p == self.index || self.chosen.contains(p), blue: self.chosen.contains(p), words: self.query.isEmpty ? [] : [self.query]) }
     l.help = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return nil }; let t = self.items[self.shown[i]]; return t.count > 24 ? t : nil }     // it may be cut off
     l.act = { [weak self] i in guard let self, self.shown.indices.contains(i) else { return }; let p = self.shown[i]; if self.searching { self.search() }; self.go(p) }
     l.press = { [weak self] e, i in guard let self, self.shown.indices.contains(i) else { return }; self.press(e, i, self.box.list, self.shown, filtered: !self.query.isEmpty) }

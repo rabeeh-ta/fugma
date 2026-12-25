@@ -8,17 +8,22 @@ final class TextRoom {
   private(set) lazy var gaps = Setting("Paragraph spacing", gap, wide: 72)
   private(set) lazy var indents = Setting("Paragraph indent", first, wide: 72)
   private(set) lazy var lists = Setting("List spacing", items, wide: 72)
-  private var bars: [AxisBar] = [], shape = ""
+  /// Opening quotation marks, and bullets and numbers, outside the box.
+  private let marks = Segmented([.init(icon: "minus", help: "Off"), .init(icon: "checkmark", help: "On")], help: "Hanging quotes"), signs = Segmented([.init(icon: "minus", help: "Off"), .init(icon: "checkmark", help: "On")], help: "Hanging lists")
+  private(set) lazy var hangMarks = Setting("Hanging quotes", marks, wide: 64)
+  private(set) lazy var hangLists = Setting("Hanging lists", signs, wide: 64)
+  private(set) var bars: [AxisBar] = []; private var shape = ""
   init(on: Bool, styles: Bool, _ f: @escaping (TextChange) -> Void) {
     send = f; self.on = on
     func wire(_ v: Field, _ c: @escaping (CGFloat) -> TextChange) { v.commit = { if let n = Double($0) { f(c(CGFloat(n))) } }; v.scrubbed = { f(c(CGFloat($0))) }; v.isEnabled = on }
     wire(gap) { .paragraphGap($0) }; wire(first) { .firstLine($0) }; wire(items) { .listGap($0) }
+    marks.pick = { f(.hangMarks($0 == 1)) }; signs.pick = { f(.hangList($0 == 1)) }; marks.isEnabled = on; signs.isEnabled = on
     if !styles { gap.codes = Bound.paragraphGap; first.codes = Bound.indent } }
   var axes: [NSView] { bars }
   /// Under one another in the panel, for a shared style.
-  var inline: [NSView] { [gaps, indents] + bars }
+  var inline: [NSView] { [gaps, indents, hangMarks, hangLists] + bars }
   func show(_ m: TextModel, _ r: Range<Int>?) {
-    gap.value = Field.text(Double(m.paragraphGap)); first.value = Field.text(Double(m.indent)); items.value = Field.text(Double(m.listRoom))
+    gap.value = Field.text(Double(m.paragraphGap)); first.value = Field.text(Double(m.indent)); items.value = Field.text(Double(m.listRoom)); marks.index = m.hangsMarks ? 1 : 0; signs.index = m.hangsList ? 1 : 0
     let looks = m.looks(r), one = looks.allSatisfy { $0.fontName == looks[0].fontName }, axes = one && on ? Fonts.axes(looks[0]) : [], now = axes.map { "\($0.tag)" }.joined(separator: " ")
     if now != shape { shape = now; bars = axes.map { a in AxisBar(a) { [weak self] in self?.send(.axis(a.tag, $0)) } } }
     for (b, a) in zip(bars, axes) { b.show(a, mixed: !looks.allSatisfy { x in x.variations.first { $0.tag == a.tag }?.value == looks[0].variations.first { $0.tag == a.tag }?.value }) } }
@@ -26,9 +31,14 @@ final class TextRoom {
 
 /// One axis of a font: its name and the number, and under them a bar to drag.
 final class AxisBar: NSStackView {
-  private let bar: Track, number: Field
+  private let bar: Track, number: Field; private var axis: FontAxis
+  /// The pointer came to this axis, or left.
+  var pointed: ((FontAxis?) -> Void)?
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)) }
+  override func mouseEntered(with e: NSEvent) { pointed?(axis) }
+  override func mouseExited(with e: NSEvent) { pointed?(nil) }
   init(_ a: FontAxis, _ f: @escaping (CGFloat) -> Void) {
-    let name = a.name.isEmpty ? "Variation" : a.name; bar = Track(name); number = Field("", range: Double(a.low)...Double(a.high), help: name)
+    let name = a.name.isEmpty ? "Variation" : a.name; axis = a; bar = Track(name); number = Field("", range: Double(a.low)...Double(a.high), help: name)
     super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 4; let head = Setting(name, number, wide: 96); head.words.toolTip = name
     for v in [head, bar] as [NSView] { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true }; bar.heightAnchor.constraint(equalToConstant: UI.height).isActive = true
     // Whole steps where the axis is long, fine ones where it is short.
@@ -36,7 +46,7 @@ final class AxisBar: NSStackView {
     bar.moved = { [weak self] k in self?.number.value = Field.text(Double(whole(a.low + (a.high - a.low) * k))) }; bar.done = { f(whole(a.low + (a.high - a.low) * $0)) }
     bar.stride = max(fine / (a.high - a.low), 0.01); number.commit = { if let v = Double($0) { f(CGFloat(v)) } }; number.scrubbed = { f(CGFloat($0)) }; show(a, mixed: false) }
   required init?(coder: NSCoder) { nil }
-  func show(_ a: FontAxis, mixed: Bool) { bar.at = (a.now - a.low) / (a.high - a.low); if mixed { number.isMixed = true } else { number.value = Field.text(Double(a.now)) } }
+  func show(_ a: FontAxis, mixed: Bool) { axis = a; bar.at = (a.now - a.low) / (a.high - a.low); if mixed { number.isMixed = true } else { number.value = Field.text(Double(a.now)) } }
 
   /// The bar. One change when the mouse is let go, or for each press of an arrow key.
   final class Track: Control {

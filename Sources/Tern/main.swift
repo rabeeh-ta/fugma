@@ -124,19 +124,19 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var shareOut = ShareOut(self)
   lazy var scaler = Scaler(self)
   lazy var hands = Hands(self)
-  private(set) lazy var rail = Rail(self)
+  private(set) lazy var rail = Rail(self); private(set) lazy var fonts = FontWatch(self); var fontWindow: MissingFonts?
   private(set) lazy var slimHead = SlimHead(self)
   private(set) lazy var inspector = Inspector(self)
   private(set) lazy var dock = ToolDock(self)
   private(set) lazy var vectorBar = VectorBar(self)
   private(set) lazy var fileHead = FileHead(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed() } }
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(); Comparison.current?.edited(); extras.changed(); fonts.changed() } }
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?, borrowed: Step?
   /// The outline on the canvas shows a size that is still being dragged in the panel.
   var sizing = false
   let work = Paintwork()
   var points: PointEditor? { didSet { vectorBar.follow(points) } }
-  var texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
+  var linkShown: Canvas.Linked?, texting: TextEditing?, textPanel: TextPanel?, stylePanel: StylePanel?
   /// What the buttons in the panel open beside it, by the place it belongs to, and the one to open as soon as the panel has it.
   var asides: [String: Aside] = [:], wantsAside: String?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
@@ -221,14 +221,15 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       stack.topAnchor.constraint(equalTo: doc.topAnchor), stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor), stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor), stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
       doc.widthAnchor.constraint(equalTo: right.contentView.widthAnchor), doc.topAnchor.constraint(equalTo: right.contentView.topAnchor), doc.leadingAnchor.constraint(equalTo: right.contentView.leadingAnchor)])
     canvas.menuFor = { [weak self] in self?.menu($0) }; canvas.emptyMenu = { [weak self] in self?.pageMenu() }
-    canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
+    canvas.onDraw = { [weak self] in self?.draw($0, $1, $2) }; canvas.onToolAt = { [weak self] in self?.framePlus.look($0) }; canvas.onToolView = { [weak self] in self?.framePlus.place() }; canvas.onKey = { [weak self] in self?.key($0) ?? false }; canvas.onShape = { [weak self] in self?.tool(shape: $0) }
     canvas.onLine = { [weak self] in self?.drawLine($0, $1, $2, $3) }
     canvas.onPoints = { [weak self] n in guard let self else { return false }; if let i = n.p.fills?.lastIndex(where: { $0.type == 5 && $0.visible && $0.scaleMode == 0 }), !n.insideInstance { self.fill(n); self.showPaint(n, .fills, i); return true }; guard self.hasPoints(n) else { return false }; self.editPoints(n); return true }
     canvas.onEdge = { [weak self] n, d, fill in self?.sizeByEdge(n, d, fill) }
     canvas.onName = { [weak self] in self?.nameTyping.begin($0) }
+    canvas.onLink = { [weak self] in self?.pointed($0) }; canvas.onFollow = { [weak self] in self?.follow($0) }; canvas.onTypedAt = { [weak self] in self?.texting?.pointed($0) }
     canvas.onText = { [weak self] in self?.editText($0, at: $1) ?? false }
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if work.rows != nil { highlight(nil); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil) }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
+    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if !pages.chosen.isEmpty { pages.chosen = []; return true }; if work.rows != nil { highlight(nil); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil); self?.pages.chosen = [] }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.slimHead.covers($0) == true }
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
@@ -236,6 +237,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { handover.toggle() }; canvas.hand = hand; canvas.shape = shape; dock.show(hand ? "HAND" : shape ?? "MOVE"); scaler.use(false); showSizes(); toolChanged(shape, hand: hand) }
 
   // Adding, copying, removing and ordering layers
+  private(set) lazy var framePlus = FramePlus(self)
   func draw(_ type: String, _ f: CGRect, _ parent: Node) {
     endTrial()
     guard engine != nil else { return }
@@ -267,10 +269,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "a", !picked.isEmpty { autoLayout(); return true }
     if !cmd, !alt, !shift, c == "k" { scaler.use(true); return true }
     if cmd, !alt, !shift, let p = textPanel, p.key(c) { return true }; if textPanel?.nudge(e) == true { return true }
+    if n == nil, !pages.chosen.isEmpty, !cmd, e.keyCode == 51 || e.keyCode == 117 { deleteLayer(); return true }
     guard let n else { return false }; if shapeKey(e) { return true }
     if !cmd, !alt, shift, !e.modifierFlags.contains(.control), c == "h" || c == "v" { flip(c == "h"); return true }
     switch e.keyCode {
-    case 51, 117: if !linker.removeChosen() { deletePicked() }; return true
+    case 51, 117: if !linker.removeChosen() { deleteLayer() }; return true
+    case 36 where !shift && !cmd && manyTexts != nil: editTexts(); return true
     case 36 where !shift && n.p.type == "TEXT": _ = editText(n); return true
     case 36 where !shift && !cmd && hasPoints(n): editPoints(n); return true
     case 36: let to = shift ? n.parent : kids(n).last; if let to, to.p.type != "CANVAS" { canvas.selected = to; reveal(to); fill(to) }; return true
@@ -299,7 +303,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     item("Bring to front", #selector(toFront), "]", [.command, .option], on: own); item("Send to back", #selector(toBack), "[", [.command, .option], on: own); m.addItem(.separator())
     item("Show/Hide", #selector(toggleShown), "h", [.command, .shift]); item("Lock/Unlock", #selector(toggleLocked), "l", [.command, .shift], on: own); item("Duplicate", #selector(duplicateLayer), "d", on: own); item("Delete", #selector(deleteLayer), "\u{8}", [], on: own); componentMenu(n) { item($0, $1, $2, $3, on: $4) }
     m.addItem(.separator()); item("Group selection", #selector(groupLayers), "g", on: own); item("Frame selection", #selector(frameLayers), "g", [.command, .option], on: own); item("Add auto layout", #selector(autoLayout), on: own); if own, ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") { item("Wrap in new section", #selector(wrapInSection)); item("Mark as ready for dev", #selector(markReady)) }; if own, picked.contains(where: { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }) { item("Ungroup", #selector(ungroupLayers), "g", [.command, .shift]) }; shapeMenu(n) { item($0, $1, $2, $3, on: $4) }
-    m.addItem(.separator()); if let u = underItem() { m.addItem(u) }
+    m.addItem(.separator()); if let u = underItem() { m.addItem(u) }; m.addItem(pageItem())
     for (t, a) in [("Flip horizontal", #selector(flipAcross)), ("Flip vertical", #selector(flipDown))] { item(t, a, on: own) }; return MenuBar.only(m, MenuPlan.layer)
   }
   func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }
@@ -309,7 +313,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toFront() { orderPicked(up: true, all: true) }
   @objc func toBack() { orderPicked(up: false, all: true) }
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
-  @objc func deleteLayer() { deletePicked() }
+  @objc func deleteLayer() { if picked.isEmpty, !pages.chosen.isEmpty { removePages(pages.chosen.sorted()) } else { deletePicked() } }
   @objc func zoomToSelection() { if let f = canvas.selectionFrame { canvas.fit(f) } }
   @objc func duplicateLayer() { if duplicateRows() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
@@ -488,7 +492,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let plus = Button("", icon: "plus", .ghost, help: "Add " + title.lowercased()) { [weak self] in self?.apply(n, .paint(list, .add)) }
       let g = Group(title, (styleRow([n], list) ?? ps.enumerated().reversed().map { paintRow(n, list, $0, $1) }) + (ps.isEmpty ? [] : more), accessory: styling(list == .fills ? .fill : .stroke, plus)); extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
     if n.p.type != "LINE" || n.p.fills?.isEmpty == false { paints("Fill", .fills, n.p.fills ?? [], canEdit ? shareOut.fillSwitch([n]) : []) }
-    paints("Stroke", .strokes, n.p.strokes ?? [], n.p.strokes?.isEmpty != false ? [] : n.isBox || n.p.type == "LINE" || n.isShape ? strokeGroup([n], plain ? [] : endRows(n)) : [ValueRow("Weight", num(n.p.strokeWeight ?? 1))])
+    paints("Stroke", .strokes, n.p.strokes ?? [], n.p.strokes?.isEmpty != false ? [] : n.isBox || n.p.type == "LINE" || n.isShape || n.isWords ? strokeGroup([n], plain ? [] : endRows(n)) : [ValueRow("Weight", num(n.p.strokeWeight ?? 1))])
     if !plain { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
@@ -507,13 +511,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     case "Y": return [.move(CGPoint(x: t.tx, y: v))]
     case "Width": return [.resize(CGSize(width: v, height: s.height))]
     case "Height": return [.resize(CGSize(width: s.width, height: v))]
-    case "Rotation": return [.transform(turned(t, s, v - CGFloat(angle(t))))]
+    case "Rotation": return [.transform(turned(t, s, v - CGFloat(angle(t)), about: canvas.arranger.pivot.share(n)))]
     case "Radius": return [.radius(v)]
     default: return [.opacity(v / 100)] }
   }
-  /// Turns a layer about its own centre. Positive is anticlockwise.
-  func turned(_ t: CGAffineTransform, _ s: CGSize, _ degrees: CGFloat) -> CGAffineTransform {
-    let c = CGPoint(x: s.width / 2, y: s.height / 2).applying(t)
+  /// Turns a layer about a point of its own, a share of its width and height. Positive is anticlockwise.
+  func turned(_ t: CGAffineTransform, _ s: CGSize, _ degrees: CGFloat, about k: CGPoint = CGPoint(x: 0.5, y: 0.5)) -> CGAffineTransform {
+    let c = CGPoint(x: s.width * k.x, y: s.height * k.y).applying(t)
     return t.concatenating(CGAffineTransform(translationX: -c.x, y: -c.y)).concatenating(CGAffineTransform(rotationAngle: -degrees * .pi / 180)).concatenating(CGAffineTransform(translationX: c.x, y: c.y))
   }
   func flip(_ h: Bool) {

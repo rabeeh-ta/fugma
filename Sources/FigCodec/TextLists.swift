@@ -88,15 +88,17 @@ extension Scene {
     case .indent(let by):
       for i in m.paragraphs(r) where m.paras[i].kind != 0 { let l = m.paras[i].level + by; if l < 1 { m.paras[i].kind = 0 }; m.paras[i].level = min(max(l, 0), 5); m.paras[i].raw = nil }; m.number()
     case .link(let to):
-      let link = try to.map { try rewrite("Hyperlink", Data([0]), ["url": { var w = Writer(); w.string($0); return w.d }($0)]) }
+      let link = try to.map(link(to:))
       if link == nil, m.base.link != nil { m.base.link = nil; m.layer["hyperlink"] = .some(nil) }
       let under = m.base.decoration, all = r ?? 0..<m.chars.count
-      try cover(&m, all, { s in if link == nil, s.link != nil { s.decoration = under } else if link != nil { s.decoration = 1 }; s.link = link }) { old in
-        ["hyperlink": link, "textDecoration": link != nil ? value(1) : old["hyperlink"] == nil ? old["textDecoration"] : nil] }
+      try cover(&m, all) { old, s, _ in
+        if link == nil, s.link != nil { s.decoration = under } else if link != nil { s.decoration = 1 }; s.link = link
+        return ["hyperlink": link, "textDecoration": link != nil ? value(1) : old["hyperlink"] == nil ? old["textDecoration"] : nil] }
     case .decoration(let v):
       guard m.sharesStyle else { return false }
       let under = m.base.decoration, all = r ?? 0..<m.chars.count
-      try cover(&m, all, { $0.decoration = v }) { _ in ["textDecoration": v == 0 && under == 0 ? nil : value(v)] }
+      try cover(&m, all) { _, s, _ in s.decoration = v; return ["textDecoration": v == 0 && under == 0 ? nil : value(v)] }
+    case .emphasis(let italic, let on): return try emphasize(&m, r ?? 0..<m.chars.count, italic: italic, on)
     case .truncate(let on):
       m.truncates = on; m.layer["textTruncation"] = .some(on ? value(1) : nil); if !on { m.maxLines = 0; m.layer["maxLines"] = .some(nil) } else if m.autoSize != 0, m.maxLines == 0 { m.maxLines = 1; m.layer["maxLines"] = .some(signed(1)) }
     case .maxLines(let n): m.truncates = true; m.layer["textTruncation"] = .some(value(1)); m.maxLines = max(n, 0); m.layer["maxLines"] = .some(n > 0 ? signed(n) : nil)
@@ -104,12 +106,13 @@ extension Scene {
     return true
   }
   /// Gives a stretch some values on top of the shared style it has, the way the format writes it: the style stays, and the entry says it goes over it.
-  func cover(_ m: inout TextModel, _ r: Range<Int>, _ look: (inout TextStyle) -> Void, _ write: ([String: Data]) throws -> [String: Data?]) throws {
+  /// `write` gets the entry as it is, how the letters look, which it changes, and the shared style they have.
+  func cover(_ m: inout TextModel, _ r: Range<Int>, _ write: ([String: Data], inout TextStyle, Data?) throws -> [String: Data?]) throws {
     guard !r.isEmpty else { return }
     for id in Set(m.ids[r]).sorted() {
-      var s = m.style(id); look(&s); let old = m.raw[id] ?? Data([0]), f = try fields("NodeChange", old); var ch = try write(f)
+      var s = m.style(id); let old = m.raw[id] ?? Data([0]), f = try fields("NodeChange", old); var own = f["styleIdForText"] ?? (m.sharesStyle ? m.sharedID : nil); if let d = own, try read(d, { try style(&$0) }).map({ $0 == Self.noStyle }) ?? true { own = nil }; var ch = try write(f, &s, own)
       let mine = id != 0 && !m.ids.indices.contains { m.ids[$0] == id && !r.contains($0) }, to = mine ? id : (m.raw.keys.max() ?? 0) + 1
-      if let own = f["styleIdForText"] ?? (m.sharesStyle ? m.sharedID : nil), let g = try read(own, { try style(&$0) }), g != Self.noStyle, has("NodeChange", "isOverrideOverTextStyle") { ch["styleIdForText"] = own; ch["isOverrideOverTextStyle"] = Data([1]) }
+      if let own, has("NodeChange", "isOverrideOverTextStyle") { ch["styleIdForText"] = own; ch["isOverrideOverTextStyle"] = Data([1]) }
       ch["styleID"] = encoded(to); let raw = try rewrite("NodeChange", old, ch), left = try fields("NodeChange", raw)
       // Nothing of its own any more: the letters go back to the layer's style.
       if left.keys.allSatisfy({ ["styleID", "isOverrideOverTextStyle", "styleIdForText"].contains($0) }), left["styleIdForText"] == nil || left["styleIdForText"] == m.sharedID {
@@ -128,8 +131,8 @@ extension TextLayout {
   /// The room a list item keeps free on its left: one and a half times the size of its first letter for every level.
   static func inset(_ p: TextParagraph, _ size: CGFloat) -> CGFloat { 1.5 * size * CGFloat(max(p.level, 0)) }
   /// Bullets and numbers stand on the other side of text that runs from right to left.
-  static func placed(_ front: [Mark], _ l: Line, _ inset: CGFloat, _ rtl: Bool) -> [Mark] {
-    front.map { g in var g = g; let wide = g.advance * g.size; g.at.x = rtl ? l.width + inset - g.at.x - wide : g.at.x - l.x; g.at.y += l.baseline; return g } }
+  static func placed(_ front: [Mark], _ l: Line, _ inset: CGFloat, _ rtl: Bool, out: CGFloat = 0) -> [Mark] {
+    front.map { g in var g = g; let wide = g.advance * g.size; g.at.x = rtl ? l.width + inset - g.at.x - wide : g.at.x - out - l.x; g.at.y += l.baseline; return g } }
   /// The bullet or number before a paragraph. A bullet stands in the middle of the free room, a number ends a third of the font size before the text.
   static func marker(_ text: String, _ kind: Int, inset: CGFloat, font: CTFont, size: CGFloat, char: Int, style: Int) -> [Mark] {
     let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [kCTFontAttributeName as NSAttributedString.Key: font])); var out: [Mark] = [], x: CGFloat = 0

@@ -104,6 +104,22 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Strokes | Dash cap, Reverse triangle, miter angle. Dashes start and end with half a dash on every side and are stretched to fit, compared with real files by their pixels |
 | Shadows | Show behind transparent areas |
 | Text | Lists that begin at the typed number, arrows and signs from typed letters, smart quotes, a box for links (⇧⌘U), an address pasted over words links them, a press on another text goes on there, a picture pasted while typing, font filters. New text and pencil lines are white on dark |
+| Type settings | A sample at the top shows what the row or button under the pointer does. Small caps, superscript and subscript (made from smaller letters where the font has none), hanging quotes and hanging lists. ⌘B and ⌘I over a text style keep the style. Strokes on text: side, joins, dashes |
+| Several texts | Return or "Multi-edit text" in the head of the panel: all selected texts take the words typed, each in its own look. One undo |
+| Links in text | The address shows at the pointer, a click opens it (a question first), a small card while typing. Links to a layer go there |
+| Missing fonts | One window for the whole file: every missing font with how many layers use it, a replacement for each, text styles changed too |
+| Limits | Red lines where a minimum or maximum width or height holds a layer back. The frames around a text grow while typing |
+| Shape handles | Corner radius on the shape itself, ⌥ for one corner; count, ratio and radius of stars and polygons; arcs with their values beside the pointer |
+| Pages | Move to page in the right-click menu. ⌘ and ⇧ take several pages, to move, rename (⌘R) and delete. A page whose components are used elsewhere can be deleted; the copies stay |
+| Tabs | Pin, drag into order, a card with a picture when resting on a tab, a list of open and recently closed ones with a search |
+| Contrast | Enhanced contrast in Preferences, on by itself with the Mac's Increase contrast |
+| Beside a frame | A plus at the left and right of a top frame when the pointer is there: a copy with the gap of its row, frames in the way move on. ⌥ gives an empty frame |
+| Pixel preview | ⌃P, the zoom menu and View: the canvas as an image of 1x or 2x shows it, with sharp pixels when zoomed in |
+| Trying fonts | Resting on a font, weight or size in its list shows it on the canvas; leaving puts everything back |
+| Spell check | Red lines while typing, up to 5 suggestions with a right-click, ⇥ takes the first. Language in Text > Spell check. The dictionary is the Mac's own |
+| Emoji | `:hea` opens a list at the caret, `:heart:` goes in at once. Names from gemoji (MIT) |
+| Turning point | ⌥R shows the point a layer turns about, to drag anywhere; corners, sides and the middle attract it. The rotation field, the keys and the menu turn about it too. Kept until the file is closed: how Figma writes it into a file isn't known yet |
+| Snapping while resizing | To the proportions of the picture inside, to the height of the words, and to where the layers inside are centered. ⌃ switches it off |
 | Pictures | A file dropped on a fill or on the picture in the picker takes its place and keeps the crop. Rasterize selection. Pictures opened as files |
 | Export | Image resampling, Ignore overlapping layers, Include bounding box, sizes as `512w` and `512h` |
 | Variables | Several at once with ⇧ and ⌘, groups, duplicate, copy and paste, Tab, scopes for several, `=` in number fields, text variables for visibility |

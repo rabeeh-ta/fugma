@@ -19,9 +19,13 @@ final class Session {
   var chosen: [Int] = [], open: [[Int]] = [], listTop: CGFloat = 0
   /// What the canvas showed, for an instant return. Tiles are handed over first and turned into one picture in the background.
   var tiles: Canvas.Kept?, picture: Any?      // a surface, or an image where that failed
+  /// Stands at the left of the strip as an icon.
+  var pinned = false
   /// Where to go once the page is there.
   var linked: GUID?, goal: [Int]?, goalFits = true, whole: CGRect?
   let places = Places()
+  /// Whether the file asks for fonts that aren't here, the state of the file and the number of its records when that was looked up.
+  var lacks = false, fontsAt = -1, fontsOf = 0
   var search: FileSearch?, searchAt = -1, query = "", library: LibraryData?, problem: Problem?, stamp: Date?,
     /// Started in this app, so saving replaces the file. And the version on disk, once it is newer than the one that was opened.
     own = false, savedAs: String?, lastSeen = Date()

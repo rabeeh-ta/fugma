@@ -53,7 +53,7 @@ extension Editor {
   }
   /// How the border of a shape runs, for the stroke group.
   func joinRows(_ n: Node) -> [NSView] {
-    guard n.isLoose, n.isShape || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
+    guard n.isLoose, n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
     let join = Segmented([.init(icon: "tern.join.miter", help: "Miter"), .init(icon: "tern.join.bevel", help: "Bevel"), .init(icon: "tern.join.round", help: "Round")], index: (0...2).contains(look.join) ? look.join : nil, help: "Join"); join.pick = { [weak self] v in self?.apply(n, .shape(.join(v))) }
     var l: [NSView] = [Setting("Join", join, wide: 88)]; guard look.join == 0 else { return l }
     let angle = Miter.angle(look.miter), f = Field("", suffix: "°", range: 1...180, help: "Corners sharper than this are cut off"); f.value = Field.text(Double(angle))
@@ -80,21 +80,24 @@ extension Editor {
 
   // MARK: Arc handles
   func arcKnobs(_ k: Knobs, _ n: Node) {
-    guard let g = engine, g.scene.hindrance(n) == nil, let z = n.p.size, min(n.pageFrame.width, n.pageFrame.height) * canvas.zoom > 60 || Arc(n).isPart else { return }
+    guard let g = engine, !n.isLocked, g.scene.hindrance(n) == nil, let z = n.p.size else { return }; k.inside = { [unowned self] in reached(n, $0) }
     func place(_ t: CGFloat, _ r: CGFloat) -> CGPoint { CGPoint(x: z.width / 2 * (1 + r * cos(t)), y: z.height / 2 * (1 + r * sin(t))).applying(n.toPage) }
     func turn(_ p: CGPoint) -> (CGFloat, CGFloat) { let q = p.applying(n.toPage.inverted()), x = q.x / max(z.width / 2, 0.001) - 1, y = q.y / max(z.height / 2, 0.001) - 1; return (atan2(y, x), hypot(x, y)) }
-    let first = Arc(n), full = CGFloat.pi * 2; var last = first
+    let first = Arc(n), full = CGFloat.pi * 2; var last = first; func said(_ v: CGFloat) -> String { Field.text(Double(v.rounded())) }
     // Handles sit a little inside the edge, away from those that change the size.
-    k.dots = { let a = Arc(n), r = (1 + a.inner) / 2, m = a.inner > 0 ? r : 0.8; return [.init(at: place(a.start + a.sweep, m), shape: .side, help: "Sweep")] + (a.isPart ? [.init(at: place(a.start, m), shape: .side, help: "Start")] : []) + (a.isPart || a.inner > 0 ? [.init(at: place(a.start + a.sweep / 2, a.inner), shape: .end, help: "Hole")] : []) }
+    k.dots = { let a = Arc(n), r = (1 + a.inner) / 2, m = a.inner > 0 ? r : 0.8; return [.init(at: place(a.start + a.sweep, m), shape: .side, help: "Sweep \(said(a.sweep / full * 100))%")] + (a.isPart ? [.init(at: place(a.start, m), shape: .start, help: "Start \(said(a.start * 180 / .pi))°")] : []) + (a.isPart || a.inner > 0 ? [.init(at: place(a.start + a.sweep / 2, a.inner), shape: .side, help: "Ratio \(said(a.inner * 100))%")] : []) }
     k.cancel = { [unowned self] in endTrial(); showKnobs() }
-    k.drag = { [unowned self] d, at, keys, done in if keys.contains(.function) { last = first; return }; let (t, r) = turn(at), step = CGFloat.pi / 12, u = keys.contains(.shift) ? (t / step).rounded() * step : t; var a = first; let names = first.isPart ? ["Sweep", "Start", "Hole"] : ["Sweep", "Hole"]
+    k.drag = { [unowned self] d, at, keys, done in if keys.contains(.function) { last = first; return }; let (t, r) = turn(at), step = CGFloat.pi / 12, u = keys.contains(.shift) ? (t / step).rounded() * step : t; var a = first; let names = first.isPart ? ["Sweep", "Start", "Ratio"] : ["Sweep", "Ratio"]
       switch names[min(d, names.count - 1)] {
       case "Sweep": var s = u - first.start, was = last.sweep
-        // A whole ellipse opens either way: the first move says whether the part grows from nothing or shrinks from all of it.
-        if !first.isPart, was == first.sweep { let d = atan2(sin(s), cos(s)); if d > 0 { was = 0 } }
+        // A whole ellipse opens either way: pulled up it stays a positive part of the circle, pulled down a negative one.
+        if !first.isPart, was == first.sweep { let d = atan2(sin(s), cos(s)); if d > 0 { was = -full } }
         while s - was > .pi { s -= full }; while s - was < -.pi { s += full }; a.sweep = min(max(s, -full), full); if abs(abs(a.sweep) - full) < 0.05 { a.sweep = full }
       case "Start": var s = u; while s - last.start > .pi { s -= full }; while s - last.start < -.pi { s += full }; a.start = s; a.sweep = min(max(first.start + first.sweep - s, -full), full)
-      default: a.inner = min(max(r, 0), 0.999); if a.inner < 0.03 { a.inner = 0 } }
+      default: a.inner = min(max(r, 0), 0.999); if a.inner < 0.03 { a.inner = 0 }
+        // Pulled into the gap, the handle shows the gap instead of what was there.
+        if first.isPart, a.inner > 0 { let way: CGFloat = first.sweep < 0 ? -1 : 1; var t = (t - first.start) * way; while t < 0 { t += full }; while t >= full { t -= full }; if t > abs(first.sweep) { a.sweep = first.sweep - way * full } } }
+      follow("Where the arc starts", Double((a.start * 180 / .pi * 100).rounded() / 100)); follow("How much of the ellipse there is", Double((a.sweep / full * 1e4).rounded() / 100)); follow("Size of the hole", Double((a.inner * 1e4).rounded() / 100))
       last = a; let e = Edit.shape(.arc(a.values)); if done { apply(n, e) } else { tryOut(n, [e]) } } }
 }
 /// Which part of an ellipse is there: where it starts, how far it goes round, and how large the hole is. Angles run clockwise from the right.

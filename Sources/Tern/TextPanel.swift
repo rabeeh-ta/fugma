@@ -38,8 +38,7 @@ final class TextPanel: NSStackView {
     else if !missing.isEmpty {
       rows.append(Self.words((missing.count == 1 ? "\(missing[0]) isn't on this Mac." : missing.joined(separator: ", ") + " aren't on this Mac.") + " Add the font or choose another to edit this text."))
       let pick = Button("Choose font", .secondary, help: "Use another font instead") { [weak self] in self?.replace() }, add = Button("Add font file…", .secondary, help: "Use a font file you have") { [weak self] in self?.addFont() }
-      rows.append(Group.pair(add, pick)); let first = m.used.first { $0.missing }?.family ?? ""
-      rows.append(Button("Replace in whole file…", .secondary, help: "Use another font everywhere this one is used") { [weak e] in e?.replaceFont(first) }) }
+      rows.append(Group.pair(add, pick)); rows.append(Button("Replace in whole file…", .secondary, help: "Use another font everywhere this one is used") { [weak e] in e?.missingFonts() }) }; if closed ? crowd.contains(where: { !$0.model.missingFonts.isEmpty }) : !missing.isEmpty { family.icon = "tern.missing" }
     let two = Group.pair(style, size); plainRows = [family, two, Captioned("Line height", "Letter spacing", row: Group.pair(line, tracking))]
     gear = Button("", icon: "slider.horizontal.3", .ghost, help: "Type settings") { [weak e] in if let e, let a = e.asides["type"] { SideWindow.toggle(a, e) } }
     rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear)), color] : [])
@@ -47,15 +46,18 @@ final class TextPanel: NSStackView {
     if crowd.isEmpty { let on = missing.isEmpty && why == nil, t = TextTools(e, on: on, styles: instead != nil) { [weak self] in self?.change($0) }, q = TextRoom(on: on, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; room = q; gear.isEnabled = on } else { gear.isEnabled = false }
     below.orientation = .vertical; below.spacing = 0; addArrangedSubview(below); below.widthAnchor.constraint(equalTo: widthAnchor).isActive = true; wear()
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
-    size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) } } }
+    size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in var m = MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) }; if self?.instead == nil { m.tries = { self?.tryOut(.size(CGFloat(v))) } }; return m } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
     if instead == nil { size.codes = Bound.fontSize; line.codes = Bound.line; tracking.codes = Bound.spacing }
     line.placeholder = "Auto"; line.commit = { [weak self] in self?.setLine($0) }; tracking.commit = { [weak self] in self?.setSpacing($0) }
     line.options = { [weak self] in [MenuEntry("Auto") { self?.change(.line(.init(100, 2))) }] + [100, 120, 140, 150, 160].map { v in MenuEntry("\(v)%") { self?.change(.line(.init(CGFloat(v) / 100, 0))) } } }
-    family.custom = { [weak self, weak e] in guard let self, let e else { return [] }; FontList.look(e); let l = model.looks(range); return FontList.entries(Self.families, now: l.allSatisfy { $0.family == l[0].family } ? l[0].family : nil, file: FontList.inFile(e)) { [weak self] in self?.change(.font($0, nil)) } }
+    family.custom = { [weak self, weak e] in guard let self, let e else { return [] }; FontList.look(e); let l = model.looks(range); return FontList.entries(Self.families, now: l.allSatisfy { $0.family == l[0].family } ? l[0].family : nil, file: FontList.inFile(e), tries: instead == nil ? { [weak self] in self?.tryOut(.font($0, nil)) } : nil) { [weak self] in self?.change(.font($0, nil)) } }
     family.sieve = { [weak e] in FontList.sieve(e.map(FontList.inFile) ?? []) }
     family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }
     style.pick = { [weak self] in guard let self, self.styles.indices.contains($0), let f = self.model.looks(self.range).first?.family else { return }; self.change(.font(f, self.styles[$0])) }
+    if instead == nil {
+      let back = { [weak self] in guard let self else { return }; editor?.texting?.unchange(); editor?.hands.stop() }; for d in [family, style] { d.untry = back }; size.untry = back
+      style.tries = { [weak self] in guard let self, styles.indices.contains($0), let f = model.looks(range).first?.family else { return }; tryOut(.font(f, styles[$0])) } }
     across.pick = { [weak self] in self?.change(.alignH($0)) }; down.pick = { [weak self] in self?.change(.alignV($0)) }; box.pick = { [weak self] in self?.change(.autoSize([1, 2, 0][$0])) }
     func parts(_ c: NSColor) -> [CGFloat]? { c.usingColorSpace(.sRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } }
     color.commit = { [weak self] in if let q = parts($0) { self?.change(.color(q)) } }
@@ -81,11 +83,15 @@ final class TextPanel: NSStackView {
     guard families.isEmpty, !loading else { return }; loading = true
     DispatchQueue.global(qos: .userInitiated).async { let f = Fonts.families; defer { _ = Fonts.kinds }; DispatchQueue.main.async { families = f; loading = false; done() } }
   }
-  static func reload() { families = [] }
+  static func reload() { families = []; (NSApp.delegate as? App)?.editor?.fonts.look(after: 0.2, again: true) }
 
+  /// While typing: the text that is typed in, and those that change along.
+  func typing(_ m: TextModel, _ r: Range<Int>, _ n: Node?, _ others: [(node: Node, model: TextModel)]) {
+    if !crowd.isEmpty { for i in crowd.indices { if crowd[i].node === n { crowd[i].model = m } else if let o = others.first(where: { $0.node === crowd[i].node }) { crowd[i].model = o.model } }; busy = n }; show(m, r) }
+  private weak var busy: Node?
   func show(_ m: TextModel, _ r: Range<Int>?) {
     model = m; range = r?.isEmpty == true ? nil : r
-    var all = m.looks(range); let s = all[0]; if !crowd.isEmpty { var seen = Set(all.indices.map { all[$0] }.map { "\($0)" }); for x in crowd { for k in x.model.looks(nil) where seen.insert("\(k)").inserted { all.append(k) } } }
+    var all = m.looks(range); let s = all[0]; if !crowd.isEmpty { var seen = Set(all.indices.map { all[$0] }.map { "\($0)" }); for x in crowd where range == nil || x.node !== busy { for k in x.model.looks(nil) where seen.insert("\(k)").inserted { all.append(k) } } }
     func one<T: Equatable>(_ f: (TextStyle) -> T) -> Bool { all.allSatisfy { f($0) == f(s) } }
     let list = Self.families.contains(s.family) ? Self.families : Self.families.isEmpty ? [s.family] : Self.families
     if family.items != list { family.items = list }
@@ -114,6 +120,13 @@ final class TextPanel: NSStackView {
     let s = t.trimmingCharacters(in: .whitespaces).lowercased(), px = s.hasSuffix("px"), now = model.looks(range)[0].spacing.units
     if s.isEmpty { change(.spacing(.init(0, 2))) } else if let v = Field.evaluate(s.replacingOccurrences(of: "px", with: "")), abs(v) < 1000 { change(.spacing(.init(CGFloat(v), px ? 1 : s.contains("%") ? 2 : now == 1 ? 1 : 2))) } else { NSSound.beep(); show(model, range) }
   }
+  /// Shows a font, a weight or a size on the canvas while the pointer rests on it in a list: of the letters selected while typing, or of the selected texts in view.
+  private func tryOut(_ c: TextChange) {
+    guard let e = editor, instead == nil else { return }; if let t = e.texting { t.change(c, live: true); return }
+    let view = e.canvas.visiblePage, l = Array((crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node)).filter { $0.pageFrame.intersects(view) }.prefix(40)); guard !l.isEmpty else { return }
+    // What is around a text moves with it.
+    func outer(_ n: Node) -> Node { var k = n; while let p = k.parent, p.arranges || p.isGroup { k = p }; return k }
+    e.hands.attempt(l.map(outer)) { g in try g.scene.changeTexts(l) { _ in c } } }
   func change(_ c: TextChange) {
     guard let e = editor else { return }; if let instead { instead(c); return }
     if let t = e.texting { t.change(c); return }
@@ -128,14 +141,13 @@ final class TextPanel: NSStackView {
   func key(_ c: String) -> Bool {
     guard ["b", "i", "u"].contains(c), model.missingFonts.isEmpty else { return false }; if !crowd.isEmpty { return keys(c) }; let l = model.looks(range); guard let s = l.first else { return false }
     if c == "u" { change(.decoration(l.allSatisfy { $0.decoration == 1 } ? 0 : 1)); return true }
-    if let to = Fonts.toggled(s, italic: c == "i") { change(.font(s.family, to)) } else { NSSound.beep() }; return true }
+    let slant = c == "i"; if Fonts.toggled(s, italic: slant) != nil { change(.emphasis(italic: slant, on: !Fonts.has(s, italic: slant))) } else { NSSound.beep() }; return true }
   /// All of them get what the first one gets, each in its own font.
   private func keys(_ c: String) -> Bool {
     guard crowd.allSatisfy({ $0.model.missingFonts.isEmpty && $0.model.untouchable == nil }), let first = model.looks(nil).first else { return false }
     if c == "u" { let on = first.decoration != 1; many { _ in .decoration(on ? 1 : 0) }; return true }
-    let slant = c == "i", on = !Fonts.has(first, italic: slant); var to: [String: String] = [:]
-    for x in crowd { if let s = x.model.looks(nil).first, Fonts.has(s, italic: slant) != on, let k = Fonts.toggled(s, italic: slant) { to[s.fontName] = k } }
-    if to.isEmpty { NSSound.beep() } else { many { m in m.looks(nil).first.flatMap { s in Fonts.has(s, italic: slant) == on ? nil : to[s.fontName].map { .font(s.family, $0) } } } }; return true }
+    let slant = c == "i", on = !Fonts.has(first, italic: slant)
+    if crowd.contains(where: { x in x.model.looks(nil).contains { Fonts.has($0, italic: slant) != on && Fonts.toggled($0, italic: slant) != nil } }) { many { _ in .emphasis(italic: slant, on: on) } } else { NSSound.beep() }; return true }
   private func replace() { FontChoice.list(from: family.bounds, in: family) { [weak self] f in self?.change(.replaceMissing(f)) } }
   private func addFont() { guard let e = editor, let n = node else { return }; FontChoice.add(e) { e.fill(n); e.canvas.drawSelection() } }
 }

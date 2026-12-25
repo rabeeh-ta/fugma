@@ -2,7 +2,7 @@ import Foundation
 import CoreText
 
 /// One direction in which a font can be varied: its weight, width, slant and so on.
-public struct FontAxis { public let tag: Int, name: String, low, high, usual, now: CGFloat }
+public struct FontAxis: Equatable { public let tag: Int, name: String, low, high, usual, now: CGFloat }
 
 extension Fonts {
   /// What can be varied in the font of a style, and where it stands. Axes the font itself hides are left out.
@@ -24,14 +24,16 @@ extension Scene {
   }
   /// Changes that belong to the whole layer, never to some of its letters.
   func spaced(_ m: inout TextModel, _ c: TextChange) -> Bool {
-    let field: String, value: CGFloat, variable: String?
+    let field: String, value: CGFloat, variable: String?; var bytes: Data?
     switch c {
+    case .hangMarks(let on): m.hangsMarks = on; value = 0; bytes = Data([on ? 1 : 0]); field = "hangingPunctuation"; variable = nil
+    case .hangList(let on): m.hangsList = on; value = 0; bytes = Data([on ? 1 : 0]); field = "hangingList"; variable = nil
     case .paragraphGap(let v): value = max(v, 0); m.paragraphGap = value; field = "paragraphSpacing"; variable = "PARAGRAPH_SPACING"
     case .firstLine(let v): value = max(v, 0); m.indent = value; field = "paragraphIndent"; variable = "PARAGRAPH_INDENT"
     case .listGap(let v): value = max(v, 0); m.listGap = value; field = "listSpacing"; variable = nil
     default: return false }
     if m.sharesStyle { for (k, v) in m.shared { m.layer[k] = v }; m.layer["styleIdForText"] = .some(nil); m.sharesStyle = false }
-    m.layer[field] = .some(encoded(value)); if let variable { m.unlinked.insert(variable) }; return true
+    m.layer[field] = .some(bytes ?? encoded(value)); if let variable { m.unlinked.insert(variable) }; return true
   }
 }
 

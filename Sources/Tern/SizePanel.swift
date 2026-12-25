@@ -39,13 +39,13 @@ extension Editor {
 
   /// Inside, center or outside. nil for layers that have no sides to choose from.
   func sideMenu(_ l: [Node]) -> Dropdown? {
-    guard l.allSatisfy({ $0.p.type != "LINE" && ($0.isBox || $0.isShape && $0.isLoose) }) else { return nil }
-    let s = Dropdown(help: "Stroke position"); s.items = ["Inside", "Center", "Outside"]; if let i = same(l, { Int($0.p.strokeSide ?? 1) }).flatMap({ [1, 0, 2].firstIndex(of: $0) }) { s.index = i } else { s.isMixed = true }
+    guard l.allSatisfy({ $0.p.type != "LINE" && ($0.isBox || $0.isWords || $0.isShape && $0.isLoose) }) else { return nil }
+    let s = Dropdown(help: "Stroke position"); s.items = ["Inside", "Center", "Outside"]; if let i = same(l, \.strokeSpot).flatMap({ [1, 0, 2].firstIndex(of: $0) }) { s.index = i } else { s.isMixed = true }
     if l.contains(where: \.p.centred) { s.isEnabled = false; s.toolTip = Refusal.centred.message }
     s.pick = { [weak self] i in self?.change { _ in [.look(.side([1, 0, 2][i]))] } }; return s }
   /// The dashes of the stroke.
   func strokeRows(_ l: [Node]) -> [NSView] {
-    guard l.allSatisfy({ $0.isBox || ($0.p.type == "LINE" || $0.isShape) && $0.isLoose }) else { return [] }; var out: [NSView] = []
+    guard l.allSatisfy({ $0.isBox || $0.isWords || ($0.p.type == "LINE" || $0.isShape) && $0.isLoose }) else { return [] }; var out: [NSView] = []
     let d = same(l) { $0.p.dash ?? [] }, style = Dropdown(help: "Stroke style"); style.items = ["Solid", "Dashed", "Custom"]; if let d { style.index = d.allSatisfy { $0 == 0 } ? 0 : d.count > 2 ? 2 : 1 } else { style.isMixed = true }
     style.pick = { [weak self] k in let a = max(d?.first ?? 0, 0) > 0 ? d![0] : 10, b = (d?.count ?? 0) > 1 ? d![1] : a; self?.change { _ in [.look(.dash(k == 0 ? [] : k == 1 ? [a, b] : [a, b, a, b]))] } }
     out.append(Setting("Stroke style", style, wide: 128)); if let d, d.allSatisfy({ $0 == 0 }) { return out }

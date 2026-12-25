@@ -43,6 +43,7 @@ extension Scene {
     let p = n.p; guard (p.strokes ?? []).contains(where: \.visible) else { return nil }; let align = p.strokeSide ?? 1
     if let g = lineGeo(n), !g.isEmpty { let s = outlines(g, p.geoScale ?? 1); guard align != 0, let f = filled(n), !f.isEmpty else { return s }
       return align == 1 ? s.intersection(f, using: .winding) : s.subtracting(f, using: .winding) }
+    if n.isWords { return lettered(n) }
     guard Painter.boxes.contains(p.type ?? ""), let w = p.strokeWeight, w > 0 else { return nil }
     let b = boxed(n); if let l = Painter.dashedSides(p) { return align == 0 ? l.normalized(using: .winding) : align == 1 ? l.intersection(b, using: .winding) : l.subtracting(b, using: .winding) }
     if p.sided == true, let s = p.sides, p.type != "ELLIPSE", s.count == 4 { let z = p.size ?? .zero; return b.subtracting(CGPath(rect: CGRect(x: s[3], y: s[0], width: max(z.width - s[1] - s[3], 0), height: max(z.height - s[0] - s[2], 0)), transform: nil), using: .winding) }
@@ -59,7 +60,7 @@ extension Scene {
   /// Everything a layer covers, as one area in its own coordinates.
   public func covered(_ n: Node) -> CGPath {
     let p = n.p
-    if p.type == "TEXT" { let all = CGMutablePath(); for g in p.glyphs ?? [] { if let s = outline(g.blob) { all.addPath(s, transform: CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)) } }; return all.normalized(using: .winding) }
+    if p.type == "TEXT" { let all = CGMutablePath(); for g in p.glyphs ?? [] { if let s = outline(g.blob) { all.addPath(s, transform: CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)) } }; let s = all.normalized(using: .winding); return bordered(n).map { s.union($0, using: .winding) } ?? s }
     if n.isCombined { return filled(n) ?? combined(n) }
     var out: CGPath = CGMutablePath(); let paint = (p.fills ?? []).contains { $0.visible }, line = bordered(n)
     // A shape with neither fill nor border still counts with its area.
@@ -138,7 +139,7 @@ extension Scene {
     default: return false }
     return true }
   private func reshape(_ n: Node, _ c: ShapeChange) throws {
-    let own = n.isShape || Painter.boxes.contains(n.p.type ?? "")
+    let own = n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? "")
     if n.insideInstance { throw Refusal(message: "Shapes in an instance can't be changed yet") }
     func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try load(n.index); if draw { try centre(n) }; if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
     if case .align(let v) = c, v != 0, n.p.centred { throw Refusal.centred }

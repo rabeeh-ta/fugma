@@ -237,7 +237,8 @@ extension Editor {
       clearPanel(); showStyles(l)
       guard l.allSatisfy({ $0.p.type != "SECTION" }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }
       showTexts(l); inspector.arrange(l, size: textPanel?.box); scaler.show(); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
-      effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs() }
+      effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs()
+      if manyTexts != nil { let b = Button("", icon: "tern.manytexts", .ghost, help: "Multi-edit text (↩)") { [weak self] in self?.editTexts() }; b.identifier = .init("manytexts"); inspector.addAct(b) } }
   }
   private func manyPaints(_ title: String, _ list: PaintList, _ all: [[Paint]], _ l: [Node]) {
     func look(_ p: [Paint]) -> String { p.map { "\($0.type) \($0.visible) \(Field.text(Double($0.opacity * 100))) \($0.blend) \($0.type == 0 ? $0.color.prefix(3).map { Int(($0 * 255).rounded()) } : []) \($0.image ?? "") \($0.stops.count) \($0.stops.map { "\($0)" }) \($0.colorLink ?? 0) \($0.pattern.map { "\($0.source) \($0.kind) \($0.gap) \($0.across) \($0.down)" } ?? "") \($0.scale)" }.joined(separator: "|") }
@@ -247,7 +248,7 @@ extension Editor {
     var rows: [NSView] = []
     if same { rows = styleRow(l, list) ?? ps.enumerated().reversed().map { paintRow(first, list, $0, $1) } }
     else { let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows = [t] }
-    if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape }) {
+    if list == .strokes, all.contains(where: { !$0.isEmpty }), l.allSatisfy({ Painter.boxes.contains($0.p.type ?? "") || $0.p.type == "LINE" || $0.isShape || $0.isWords }) {
       rows += strokeGroup(l)
     }
     if list == .fills { rows += shareOut.fillSwitch(l) }

@@ -22,7 +22,8 @@ public struct TextLayout {
   /// An empty last line has a height but is not listed.
   var listed: ArraySlice<Line> { lines.last?.range.isEmpty == true ? lines.dropLast() : lines[...] }
 
-  private struct Face { let font: CTFont, up: CGFloat, down: CGFloat, line: CGFloat, spacing: CGFloat, natural: CGFloat, ascent: CGFloat }
+  /// `script`: letters made smaller and moved, for superscript and subscript the font has no glyphs for.
+  private struct Face { var font: CTFont; let up: CGFloat, down: CGFloat, line: CGFloat, spacing: CGFloat, natural: CGFloat, ascent: CGFloat; var script: TextScript? }
   private static func face(_ s: TextStyle) -> Face? {
     guard let f = Fonts.font(s) else { return nil }
     let a = CTFontGetAscent(f), d = CTFontGetDescent(f), g = CTFontGetLeading(f), natural = a + d + g
@@ -35,6 +36,7 @@ public struct TextLayout {
   public init?(_ m: TextModel) {
     var faces: [Int: Face] = [:]
     for id in Set(m.ids).union([0]) { if let f = Self.face(m.style(id)) { faces[id] = f } else if id != 0 || m.ids.isEmpty || m.ids.contains(0) { return nil } }
+    for (id, k) in TextScript.needed(m) { if let f = k.font(m.style(id)) { faces[id]?.script = k; faces[id]?.font = f } }
     guard let any = faces[0] ?? faces.values.first else { return nil }
     func face(_ i: Int) -> Face { m.ids.indices.contains(i) ? faces[m.ids[i]] ?? any : m.ids.last.flatMap { faces[$0] } ?? any }
     let wrap = m.autoSize == 1 ? CGFloat.infinity : m.box.width
@@ -43,7 +45,9 @@ public struct TextLayout {
     while start <= m.chars.count, !m.chars.isEmpty {
       let end = m.chars[start...].firstIndex(of: "\n") ?? m.chars.count
       let p = Self.shape(m, start..<end, faces, any), para: TextParagraph = m.para(at), listed: Bool = para.kind != 0 && at > 0 && m.para(at - 1).kind != 0
-      let top = m.ids.indices.contains(start) ? m.ids[start] : m.ids.last ?? 0, inset = Self.inset(para, m.style(top).size), indent = para.kind == 0 ? m.indent : 0
+      let top = m.ids.indices.contains(start) ? m.ids[start] : m.ids.last ?? 0, out = Self.out(m, para, m.style(top).size), inset = Self.inset(para, m.style(top).size) - (p.rtl ? 0 : out)
+      // Marks that hang start as far before the edge as they are wide.
+      let marks0 = p.rtl ? 0 : Self.hanging(m, start..<end, para), indent = (para.kind == 0 ? m.indent : 0) - (marks0 > 0 ? p.line(start..<(start + marks0 + 1)).spots[marks0].x : 0)
       let gap: CGFloat = listed ? (m.listGap ?? m.paragraphGap) : m.paragraphGap, sign: String = signs.indices.contains(at) ? signs[at] : ""; at += 1
       paragraphs.append(p.rtl)
       // The line that ends in an ellipsis fills up letter by letter, not word by word.
@@ -57,8 +61,8 @@ public struct TextLayout {
         var l = Line(range: r, next: r.upperBound, x: inset + (k == 0 ? indent : 0), baseline: y, width: laid.width, top: y - up, height: step, tall: tall, ascent: rise.rounded(.down), rtl: p.rtl)
         l.spots = laid.spots
         if k == 0, !sign.isEmpty {
-          let f: Face = faces[top] ?? any, front: [Mark] = Self.marker(sign, para.kind, inset: inset, font: f.font, size: m.style(top).size, char: r.lowerBound, style: top)
-          marks += Self.placed(front, l, inset, p.rtl)
+          let f: Face = faces[top] ?? any, front: [Mark] = Self.marker(sign, para.kind, inset: inset + (p.rtl ? 0 : out), font: f.font, size: m.style(top).size, char: r.lowerBound, style: top)
+          marks += Self.placed(front, l, inset, p.rtl, out: p.rtl ? 0 : out)
           if p.rtl { l.x = 0 } }
         for var g in laid.marks { g.at.y += l.baseline; marks.append(g) }
         let hang = r.reversed().prefix { m.chars[$0] == " " }.count      // spaces at the very end take no room
@@ -116,8 +120,8 @@ public struct TextLayout {
     // Drop letters, and a space before the dots, until the dots fit.
     var x = l.x + l.width
     while cut > first { let q = marks[cut - 1], blank = q.char.map { m.chars[$0] == " " } ?? false; if !blank, x + a.width <= room + 0.01 { break }; cut -= 1; x = q.at.x }
-    let size = m.style(id).size
-    marks.insert(Mark(shape: Shape(font: f.font, glyph: g), at: CGPoint(x: x, y: l.baseline), size: size, char: nil, advance: a.width / size, style: id), at: cut)
+    let size = m.style(id).size * (f.script?.scale ?? 1)
+    marks.insert(Mark(shape: Shape(font: f.font, glyph: g), at: CGPoint(x: x, y: l.baseline - (f.script?.rise ?? 0) * m.style(id).size), size: size, char: nil, advance: a.width / size, style: id), at: cut)
     shown = cut + 1; shownHeight = ((m.snug ? l.baseline : l.top + l.height - lines[0].top) - 0.001).rounded(.up)
     if m.autoSize != 0 { self.size.height = shownHeight }
   }
@@ -174,12 +178,12 @@ public struct TextLayout {
           // Glyphs that share a place in the text form one unit; so do characters joined into one glyph.
           var e = k + 1; while e < n, ks[e] == ks[k] { e += 1 }
           let after = back ? (k == 0 ? limits.location + limits.length : ks[k - 1]) : (e < n ? ks[e] : limits.location + limits.length)
-          let c0 = source[ks[k]], cs = c0..<max(c0 + 1, after < source.count ? source[after] : r.upperBound), id = m.ids[c0], size = m.style(id).size
+          let c0 = source[ks[k]], cs = c0..<max(c0 + 1, after < source.count ? source[after] : r.upperBound), id = m.ids[c0], script = faces[id]?.script, size = m.style(id).size * (script?.scale ?? 1), rise = (script?.rise ?? 0) * m.style(id).size
           // The format's letter widths are whole 1024ths of the font size, one letter at a time, so long lines only match if ours are too.
           let exact = (k..<e).reduce(CGFloat(0)) { $0 + ad[$1].width }, w = (k..<e).reduce(CGFloat(0)) { $0 + Self.grid(plain[$1].width, size) + Self.grid(ad[$1].width - shaped[$1].width, size) }
           let x0 = (k..<e).map { ps[$0].x }.min()! + push
           for g in k..<e where gs[g] != 0xFFFF { let em = color ? cs.map { Int(m.chars[$0].value) } : []
-            out.append(Mark(shape: Shape(font: font, glyph: gs[g]), at: CGPoint(x: ps[g].x + push, y: -ps[g].y), size: size, char: c0, advance: plain[g].width / size, style: id, emoji: em)) }
+            out.append(Mark(shape: Shape(font: font, glyph: gs[g]), at: CGPoint(x: ps[g].x + push, y: -ps[g].y - rise), size: size, char: c0, advance: plain[g].width / size, style: id, emoji: em)) }
           let part = w / CGFloat(cs.count)
           for (q, c) in cs.enumerated() where r.contains(c) { spots[c - r.lowerBound] = (x0 + part * CGFloat(back ? cs.count - 1 - q : q), part) }
           end = max(end, x0 + w); push += w - exact + spacing(c0); k = e

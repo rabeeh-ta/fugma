@@ -96,12 +96,13 @@ extension Scene {
   func textValues(_ i: Int) throws -> [String: Data] { try own(i).filter { Self.textFields.contains($0.key) } }
   static let textVariables: Set<String> = ["FONT_FAMILY", "FONT_STYLE", "FONT_VARIATIONS", "FONT_SIZE", "LINE_HEIGHT", "LETTER_SPACING", "PARAGRAPH_SPACING", "PARAGRAPH_INDENT"]
   private func flag(_ d: Data?) -> Bool { d == Data([1]) }
-  /// An entry for some letters without anything a text style decides. Lines and links stay, on top of the new style.
-  private func bare(_ raw: Data, over id: Data?) throws -> Data {
+  /// An entry for some letters without anything a text style decides. Lines, links, bold and italic stay, on top of the new style.
+  private func bare(_ raw: Data, over id: Data?, _ v: [String: Data] = [:]) throws -> Data {
     let f = try fields("NodeChange", raw), line = f["textDecoration"].flatMap { try? read($0) { try $0.varuint() } } ?? 0
     var ch: [String: Data?] = ["styleIdForText": nil as Data?, "isOverrideOverTextStyle": nil as Data?, "textTracking": nil as Data?, "parameterConsumptionMap": nil as Data?, "variableConsumptionMap": nil as Data?, "semanticWeight": nil as Data?, "semanticItalic": nil as Data?]
     for k in Self.textFields { ch[k] = .some(nil) }
     if line != 0 || f["hyperlink"] != nil { if line != 0 { ch["textDecoration"] = f["textDecoration"] }; if let id, knows("isOverrideOverTextStyle") { ch["styleIdForText"] = id; ch["isOverrideOverTextStyle"] = Data([1]) } }
+    if let id { let e = emphasis(f); if !e.isPlain, !v.isEmpty { for (k, d) in try emphasized(e, over: v) where d != nil { ch[k] = d }; ch["styleIdForText"] = id; ch["isOverrideOverTextStyle"] = Data([1]) } }
     return try rewrite("NodeChange", raw, ch)
   }
   /// Gives text, or a stretch of it, a shared text style.
@@ -128,14 +129,14 @@ extension Scene {
     m.shared = id == nil ? [:] : v; m.sharedID = id; m.sharesStyle = id != nil; m.unlinked.formUnion(Self.textVariables)
     m.base = TextStyle(); m.base.color = color; m.base.link = was; try apply(v, to: &m.base)
     func float(_ k: String) throws -> CGFloat? { try v[k].map { try read($0) { try $0.float() } } }
-    m.paragraphGap = try float("paragraphSpacing") ?? 0; m.indent = try float("paragraphIndent") ?? 0; m.listGap = try float("listSpacing"); let trim = try v["leadingTrim"].map { try read($0) { try $0.varuint() } } ?? 0; m.snug = trim == 1; m.trims = trim > 1
-    for (k, raw) in m.raw { let new = try bare(raw, over: id), f = try fields("NodeChange", new); var look = m.base; look.color = m.styles[k]?.color; look.link = nil; try apply(try settled(f).merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &look); m.raw[k] = new; m.styles[k] = look }
+    m.paragraphGap = try float("paragraphSpacing") ?? 0; m.indent = try float("paragraphIndent") ?? 0; m.listGap = try float("listSpacing"); m.hangsMarks = v["hangingPunctuation"] == Data([1]); m.hangsList = v["hangingList"] == Data([1]); let trim = try v["leadingTrim"].map { try read($0) { try $0.varuint() } } ?? 0; m.snug = trim == 1; m.trims = trim > 1
+    for (k, raw) in m.raw { let new = try bare(raw, over: id, v), f = try fields("NodeChange", new); var look = m.base; look.color = m.styles[k]?.color; look.link = nil; try apply(try settled(f).merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &look); m.raw[k] = new; m.styles[k] = look }
   }
   /// Leaves the shared text style. The text keeps looking as it does.
   public func leave(_ m: inout TextModel) throws {
     guard m.sharesStyle, let id = m.sharedID else { return }
     for (k, v) in m.shared { m.layer[k] = v }; m.layer["styleIdForText"] = .some(nil); m.sharesStyle = false; m.sharedID = nil; m.shared = [:]
-    for (k, raw) in m.raw { let f = try fields("NodeChange", raw); if f["styleIdForText"] == id, flag(f["isOverrideOverTextStyle"]) { m.raw[k] = try rewrite("NodeChange", raw, ["styleIdForText": nil as Data?, "isOverrideOverTextStyle": nil as Data?]) } }
+    for (k, raw) in m.raw { let f = try fields("NodeChange", raw); if f["styleIdForText"] == id, flag(f["isOverrideOverTextStyle"]) { m.raw[k] = try rewrite("NodeChange", raw, ["styleIdForText": nil as Data?, "isOverrideOverTextStyle": nil as Data?, "semanticWeight": nil as Data?, "semanticItalic": nil as Data?]) } }
   }
   /// Writes fields of a layer that nothing has to be worked out from, wherever they belong, and reads the layer back.
   func place(_ n: Node, _ ch: [String: Data?], _ s: Step) throws {

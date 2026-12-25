@@ -8,13 +8,23 @@ enum Tooltip {
     let k = String(s[s.index(after: o)..<s.index(before: s.endIndex)]); guard !k.isEmpty, k.count <= 6 else { return (s, nil) }
     return (s[..<o].trimmingCharacters(in: .whitespaces), k)
   }
-  static func schedule(_ text: String?, for rect: NSRect, in v: NSView) {
+  /// `card` can hand over a view to show instead of the words. Where that takes a moment, only the last one asked for shows.
+  private static var asked = 0
+  static func schedule(_ text: String?, for rect: NSRect, in v: NSView, card: ((@escaping (NSView?) -> Void) -> Void)? = nil) {
+    asked += 1; let mine = asked
     timer?.invalidate(); let warm = panel != nil || Date().timeIntervalSince(last) < 0.4; if panel != nil { drop() }
     guard let text, !text.isEmpty, Popup.current == nil || v.window === Popup.current else { return }
     if monitor == nil { monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { e in hide(); return e } }
-    timer = Timer.scheduledTimer(withTimeInterval: warm ? 0.05 : 0.6, repeats: false) { [weak v] _ in if let v { show(text, rect, v) } }
+    timer = Timer.scheduledTimer(withTimeInterval: warm ? 0.05 : 0.6, repeats: false) { [weak v] _ in guard let v else { return }; guard let card else { show(text, rect, v); return }
+      card { [weak v] c in guard let v, mine == asked else { return }; if let c { place(c, rect, v, near: 4) } else { show(text, rect, v) } } }
   }
-  static func hide() { timer?.invalidate(); timer = nil; drop(); if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil }
+  static func hide() { asked += 1; timer?.invalidate(); timer = nil; drop(); if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil }
+  /// A view of its own under a place, which lets every press through.
+  private static func place(_ c: NSView, _ rect: NSRect, _ v: NSView, near: CGFloat) {
+    guard !Driver.hidden, let w = v.window, w.isVisible else { return }; if panel != nil { drop() }; let s = c.frame.size, a = w.convertToScreen(v.convert(rect, to: nil)), screen = (w.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 6, dy: 6) ?? a
+    let p = NSPanel(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    p.isReleasedWhenClosed = false; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.ignoresMouseEvents = true; p.level = .popUpMenu; p.appearance = v.effectiveAppearance; p.contentView = c
+    p.setFrameOrigin(NSPoint(x: max(screen.minX, min(a.minX, screen.maxX - s.width)).rounded(), y: a.minY - s.height - near)); w.addChildWindow(p, ordered: .above); panel = p }
   private static func drop() { guard let p = panel else { return }; p.parent?.removeChildWindow(p); p.orderOut(nil); panel = nil; last = Date() }
   private static func show(_ text: String, _ rect: NSRect, _ v: NSView) {
     guard !Driver.hidden, let w = v.window, w.isVisible else { return }

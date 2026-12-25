@@ -62,8 +62,9 @@ extension Optional {
     return self! }
 }
 /// Words and how they are set.
-struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, decorations: [Decoration]?, font: [String]?, fontSize: CGFloat?
+struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, decorations: [Decoration]?, font: [String]?, fontSize: CGFloat?, hangs: Bool?
   mutating func merge(_ o: WordPart) {
+    if let v = o.hangs { hangs = v }
     if let v = o.font { font = v }
     if let v = o.fontSize { fontSize = v }
     if let v = o.decorations { decorations = v }
@@ -128,6 +129,8 @@ public struct PropsData {
   public var decorations: [Decoration]? { @inline(__always) get { wordPart?.v.decorations } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.decorations = newValue } }
   public var font: [String]? { @inline(__always) get { wordPart?.v.font } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.font = newValue } }
   public var fontSize: CGFloat? { @inline(__always) get { wordPart?.v.fontSize } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.fontSize = newValue } }
+  /// Quotation marks, bullets or numbers may stand outside the box.
+  public var hangs: Bool? { @inline(__always) get { wordPart?.v.hangs } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.hangs = newValue } }
   public var strokeAlign: UInt8? { @inline(__always) get { linePart?.v.strokeAlign } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeAlign = newValue } }
   public var strokeCap: UInt8? { @inline(__always) get { linePart?.v.strokeCap } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeCap = newValue } }
   public var strokeJoin: UInt8? { @inline(__always) get { linePart?.v.strokeJoin } set { if newValue == nil, linePart == nil { return }; linePart.own().v.strokeJoin = newValue } }
@@ -248,6 +251,7 @@ public final class Node {
   public var ready: [Node]? { Self.door.lock(); defer { Self.door.unlock() }; return loader == nil ? built : nil }
   /// Goes up whenever this layer or anything inside it changes, so blurred pictures of it can be kept until then.
   private(set) var stamp = 0
+  public var changes: Int { stamp }
   /// Builds the contents one layer at a time, calling `pause` in between. Another thread may load or edit this layer during a
   /// pause, so the result is only kept if nobody else has loaded it. False means `pause` asked to stop.
   func load(pause: () -> Bool) -> Bool {
@@ -268,8 +272,8 @@ public final class Node {
   init(_ p: Props, _ i: Int) { self.p = p; index = i; isCopy = false; serial = Serial.next() }
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   private var base: CGRect {
-    let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" ? 6 : 2))
-    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge)
+    let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" || isWords ? 6 : 2))
+    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge); let out = hangs; if out > 0 { r.origin.x -= out; r.size.width += out }
     if let list = p.copies { let s = r; for t in Copies.all(list, p.size ?? .zero) { r = r.union(s.applying(t)) } }
     return r
   }
@@ -357,7 +361,7 @@ public final class Scene {
   var byGUID: GUIDMap, kids: Children
   var cache: [Int: Props] = [:]
   var brushes: [GUID: Rough.Brush] = [:]
-  let centres = CentredLines()
+  let centres = CentredLines(), letterLines = LetterLines()
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
@@ -585,6 +589,7 @@ public final class Scene {
       case .arcData: p.arc = try self.arc(&r)
       case .fontName: p.font = [try r.string(), try r.string(), try r.string()]
       case .fontSize: p.fontSize = try r.float()
+      case .hangingPunctuation, .hangingList: if try r.bool() { p.hangs = true }
       case .stackMode: p.stack = try r.varuint()
       case .stackSpacing: p.gap = try r.float()
       case .stackPositioning: p.absolute = try r.varuint() == 1

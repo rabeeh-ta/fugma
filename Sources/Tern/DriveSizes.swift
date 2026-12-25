@@ -60,6 +60,10 @@ extension Driver {
     case "pickin":       // pickin Help text = title
       if let s = SideWindow.current?.contentView, let v: Segmented = look(s, { $0.toolTip == parts[0] }), let i = v.items.firstIndex(where: { $0.title == parts[1] || $0.help == parts[1] }) { v.index = i; v.pick(i); break }
       guard let v: Dropdown = SideWindow.current?.contentView.flatMap({ look($0, { $0.toolTip == parts[0] }) }) ?? look(e.root!, { $0.toolTip == parts[0] }), let i = v.items.firstIndex(of: parts[1]) else { log += "NOT FOUND choice\n"; break }; v.pick(i)
+    case "sidetab": SideWindow.current?.page.turn(rest)     // sidetab Details : the words at the top of the window beside the panel
+    case "sidepoint":    // sidepoint Hanging quotes [= On] : the pointer over a row of that window, or over one of its choices
+      guard let r: Setting = SideWindow.current?.contentView.flatMap({ look($0, { $0.words.stringValue == parts[0] }) }) else { log += "NOT FOUND row\n"; break }
+      if parts.count > 1, let v = r.arrangedSubviews.compactMap({ $0 as? Segmented }).first { v.hot = v.items.firstIndex { $0.help == parts[1] || $0.title == parts[1] } } else { r.pointed?(true) }
     case "openpaint":    // openpaint : opens or closes the first fill
       if let n = c.selected, !(n.p.fills ?? []).isEmpty { e.work.open = e.work.open == nil ? (.fills, n.p.fills!.count - 1) : nil; e.rebuild() }
     case "adjust":       // adjust Exposure 0.5 : drags that line

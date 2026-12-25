@@ -179,3 +179,9 @@ public func textTool(_ a: [String], _ zip: Archive, _ doc: FigDocument, _ scene:
     exit(0) }
   if a[2] == "textdump" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["fillGeometry", "strokeGeometry", "pluginData", "editInfo"]), "\n") }; exit(0) }
 }
+extension Scene {
+  /// Which fields two versions of a layer's record don't have in common, for tests that find a difference.
+  public func unlike(_ a: Data?, _ b: Data?) -> [String] {
+    let x = a.flatMap { try? fields("NodeChange", $0) } ?? [:], y = b.flatMap { try? fields("NodeChange", $0) } ?? [:]
+    return Set(x.keys).union(y.keys).filter { x[$0] != y[$0] }.sorted().map { "\($0) \(x[$0]?.count ?? -1)/\(y[$0]?.count ?? -1)" } }
+}

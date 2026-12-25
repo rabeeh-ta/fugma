@@ -102,6 +102,8 @@ extension Editor {
   private func limits(_ n: Node) -> [CGFloat] { let a = n.p.flow?.least ?? .zero, b = n.p.flow?.most ?? .zero; return [a.width, b.width, a.height, b.height].map { $0.isFinite && $0 > 0 ? $0 : 0 } }
   func wireSizes(_ l: [Node]) {
     let own = !l.isEmpty && l.count <= 200 && l.allSatisfy { $0.isLoose }, g = engine
+    // The fields of the limits stay only as long as the layer is selected. A press on the W or H brings them back.
+    if l.count != 1 || l[0].index != Self.asked.layer { Self.asked = (l.count == 1 ? l[0].index : -1, []) }; markLimits(l)
     for (d, k) in ["Width", "Height"].enumerated() { guard let f = fields[k] else { continue }
       let ways = own ? [Sizing.fixed, .hug, .fill].filter { w in l.allSatisfy { $0.sizings(d).contains(w) } } : [], loose = own && l.allSatisfy { g?.scene.hindrance($0) == nil }
       guard loose, f.isEnabled, ways.count > 1 || l.allSatisfy({ $0.arranges }) else { f.options = nil; f.aside = nil; continue }
@@ -115,14 +117,17 @@ extension Editor {
         return out } }
     let n = l.count == 1 && own ? l[0] : nil, seat = n != nil && n?.parent?.arranges == true && g?.scene.hindrance(n!) == nil
     inspector.limit([]); placed.isHidden = !seat; placed.chosen = n?.p.absolute == true; guard let n else { return }
-    let has = limits(n), show = (0..<4).filter { has[$0] > 0 || Self.asked.layer == n.index && Self.asked.codes.contains(24 + $0) }; guard !show.isEmpty, n.arranges || seat else { return }
+    let has = limits(n), show = (0..<4).filter { Self.asked.codes.contains(24 + $0) }; guard !show.isEmpty, n.arranges || seat else { return }
     let f = show.map { k -> Field in let c = 24 + k, f = Field(["Min W", "Max W", "Min H", "Max H"][k], range: 0...1e6, help: ["Min width", "Max width", "Min height", "Max height"][k] + ". Empty is no limit"); f.value = has[k] > 0 ? Field.text(Double(has[k])) : ""; f.placeholder = "None"; f.codes = [c]
       f.commit = { [weak self] in if let v = Double($0) { self?.limit(c, CGFloat(v)) } }; f.scrubbed = { [weak self] in self?.limit(c, CGFloat($0)) }
-      f.special = { [weak self] t in guard t.trimmingCharacters(in: .whitespaces).isEmpty else { return false }; Self.asked.codes.remove(c); self?.limit(c, 0); return true }; return f }
+      f.special = { [weak self] t in guard t.trimmingCharacters(in: .whitespaces).isEmpty else { return false }; Self.asked.codes.remove(c); self?.limit(c, 0); return true }
+      LimitMark.put(on: f, hands, has[k] > 0 ? LimitLines.Preview(layers: [n], axis: k / 2, least: k % 2 == 0, most: k % 2 == 1) : nil, wide: 44, lined: false); return f }
     let rows: [NSView] = stride(from: 0, to: f.count, by: 2).map { Group.pair(f[$0], $0 + 1 < f.count ? f[$0 + 1] : NSView()) }
     inspector.limit(rows) }
+  /// A press on the W or H of a layer with limits shows their fields.
+  func revealLimits(_ n: Node, _ d: Int) { let l = n.limits(d); if l.least != nil { Self.asked.codes.insert(24 + 2 * d) }; if l.most != nil { Self.asked.codes.insert(25 + 2 * d) }; wireSizes([n]) }
   /// Shows an empty field for a limit. It starts at the size the layer has.
-  private func ask(_ n: Node, _ c: Int) { if Self.asked.layer != n.index { Self.asked = (n.index, []) }; Self.asked.codes.insert(c); let z = n.p.size ?? .zero; limit(c, (c < 26 ? z.width : z.height).rounded()) }
+  private func ask(_ n: Node, _ c: Int) { if Self.asked.layer != n.index { Self.asked = (n.index, []) }; Self.asked.codes.insert(c); if n.proportions != nil { Self.asked.codes.insert(c < 26 ? c + 2 : c - 2) }; let z = n.p.size ?? .zero; limit(c, (c < 26 ? z.width : z.height).rounded()) }
   private func limit(_ c: Int, _ v: CGFloat) {
     func one(_ d: Int, _ v: CGFloat) -> Edit { .flow(.limits(d, least: c % 2 == 0 ? v : nil, most: c % 2 == 0 ? nil : v)) }; let d = (c - 24) / 2
     // With a locked aspect ratio the other side gets the limit that goes with it.

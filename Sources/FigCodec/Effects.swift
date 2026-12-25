@@ -212,10 +212,10 @@ extension Painter {
     let cutOut = !fills.contains(where: \.solid) && fills.contains { f in f.pictured && (f.image.flatMap { image($0, imagePixels(f, size, c), f.adjust) }.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false) }
     if cutOut || p.type == "TEXT" || p.type == "TEXT_PATH" {
       let words = p.type == "TEXT" || p.type == "TEXT_PATH"
-      let list = list.filter { !wideShadow(n, "cast", c, $0, px, 1, n.extent) { s in if words { self.text(n, s, size) } else { self.fills(n, s) } } }; guard !list.isEmpty else { return }
+      let list = list.filter { !wideShadow(n, "cast", c, $0, px, 1, n.extent) { s in if words { self.words(n, s, size) } else { self.fills(n, s) } } }; guard !list.isEmpty else { return }
       let far = list.map(\.reach).max()! * px, all = n.extent.applying(c.ctm).integral, r = reachable(c).insetBy(dx: -far, dy: -far).integral.intersection(all)
       guard let s = surface(r) else { return }
-      s.concatenate(c.ctm); if words { text(n, s, size) } else { self.fills(n, s) }
+      s.concatenate(c.ctm); if words { self.words(n, s, size) } else { self.fills(n, s) }
       guard let im = s.makeImage() else { return }
       for e in list { castImage(im, r, c, e, px) }
       return

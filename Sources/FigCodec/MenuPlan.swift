@@ -30,7 +30,7 @@ public enum MenuPlan {
   /// A right click on a layer.
   public static let layer: [MenuSlot] = [
     "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", [.more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
-    "Select layer", "", "Bring to front", "Send to back", "",
+    "Select layer", "Move to page", "", "Bring to front", "Send to back", "",
     "Group selection", "Frame selection", "Ungroup", "Rename", "Flatten", "Outline stroke", "Use as mask", "Remove mask", "",
     "Add auto layout", "Remove auto layout", .more("More layout options", ["Remove all auto layout"]), "Create component", "Wrap in new slot", "Convert to slot", "Detach instance", "Reset all changes", .more("Swap instance", ["Related components"]), .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "",
     "Show/Hide", "Lock/Unlock", "", "Flip horizontal", "Flip vertical"]
@@ -42,7 +42,7 @@ public enum MenuPlan {
     ("Edit", ["Undo", "Redo", "", "Cut", "Copy", "Paste", .more("Copy as", ["Copy text", .more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection"]), "Paste here", "Paste over selection", "Paste to replace", "Duplicate", "Delete", "",
       "Search the Whole File…", "Find and Replace…", "", "Copy properties", "Paste properties", "", "Pick color", "", "Select all", "Select none", "Select inverse", "Select all with", "Select matching layers", "Select layer…", "",
       "Variables…", "Change variable mode"]),
-    ("View", ["Pixel grid", "Snap to pixel grid", "Layout guides", "Rulers", .more("Outlines", ["Show outlines", "Include hidden layers", "Include object bounds"]), "Annotations", "Additional labels", "", "Show/Hide UI", "Minimize UI", "", "Zoom in", "Zoom out", "Zoom to 100%", "Zoom to fit", "Zoom to selection", "",
+    ("View", ["Pixel grid", .more("Pixel preview", ["Show pixel preview", "Pixel preview at 1x", "Pixel preview at 2x"]), "Snap to pixel grid", "Layout guides", "Rulers", .more("Outlines", ["Show outlines", "Include hidden layers", "Include object bounds"]), "Annotations", "Additional labels", "", "Show/Hide UI", "Minimize UI", "", "Zoom in", "Zoom out", "Zoom to 100%", "Zoom to fit", "Zoom to selection", "",
       "Previous page", "Next page", "Previous frame", "Next frame", "", "Inspect", "Play Prototype", "Show Full Screen", "",
       .more("Theme", ["Light", "Dark", "System theme"]), "", "Go to Page or Screen…", "Back to the Last View", "Forward Again", "All annotations"]),
     ("Object", ["Group selection", "Frame selection", "Ungroup", "Wrap in new section", "Use as mask", "", "Add auto layout", "Remove auto layout", "Remove all auto layout", "Resize to fit", "", "Create component", "Create multiple components", "Reset all changes", "Detach instance",
@@ -51,7 +51,7 @@ public enum MenuPlan {
       "Show/Hide selection", "Lock/Unlock selection", "", "Collapse layers", "Rename…", "Remove fill", "Remove stroke", "Swap fill and stroke", "",
       "Mark as ready for dev", "Replace every use…", "Reset slot", .more("Repeat", ["Radial repeat", "Linear repeat, horizontal", "Linear repeat, vertical"])]),
     ("Text", ["Bold", "Italic", "Underline", "Strikethrough", "Create link", "", "Bulleted list", "Numbered list", "", .more("Alignment", ["Text align left", "Text align center", "Text align right", "Text align justified", "", "Text align top", "Text align middle", "Text align bottom"]),
-      .more("Case", ["Original case", "Uppercase", "Lowercase", "Title case"])]),
+      .more("Case", ["Original case", "Uppercase", "Lowercase", "Title case", "Small caps"]), "", "Spell check"]),
     ("Arrange", ["Align left", "Align horizontal centers", "Align right", "Align top", "Align vertical centers", "Align bottom", "", "Tidy up", "", "Distribute horizontal spacing", "Distribute vertical spacing"]),
     ("Vector", ["Edit object"]),
     ("Window", ["Minimize", "Zoom", "", "Next Tab", "Previous Tab", "Go to Tab"]),

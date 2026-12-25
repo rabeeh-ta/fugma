@@ -13,7 +13,7 @@ extension Driver {
     case "textkey": editor.texting?.doCommand(by: NSSelectorFromString(w[1])); return 0.1
     case "textall": editor.texting?.selectAll(nil); return 0.05
     case "textend": editor.texting?.finish(); return 0.4
-    case "textdo": let v = Int(w.last ?? "") ?? 0, c: TextChange = ["list": .list(v), "indent": .indent(v), "case": .textCase(v), "line": .decoration(v), "most": .maxLines(v), "link": .link(w[2])][w[1]] ?? .decoration(0); editor.textPanel?.change(c); return 0.3
+    case "textdo": let v = Int(w.last ?? "") ?? 0, c: TextChange = ["list": .list(v), "indent": .indent(v), "case": .textCase(v), "line": .decoration(v), "most": .maxLines(v), "link": .link(.web(w.count > 2 ? w[2] : ""))][w[1]] ?? .decoration(0); editor.textPanel?.change(c); return 0.3
     case "textinfo": if let g = editor.engine, let n = editor.canvas.selected, let m = editor.texting?.model ?? (try? g.sync { try g.scene.textModel(n) }) { log += "   kinds \(m.paras.map { "\($0.kind)/\($0.level)" }) letters \(m.chars.count) lines \(m.looks(nil).map(\.decoration)) most \(m.maxLines) size \(n.p.size ?? .zero)\n" }; return 0.05
     case "undotime": let t = CACurrentMediaTime(); if w.last == "again" { editor.undo.redo() } else { editor.undo.undo() }; log += String(format: "   took %.1f ms\n", (CACurrentMediaTime() - t) * 1000); return 0.3
     default: break }

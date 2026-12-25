@@ -92,10 +92,23 @@ extension Scene {
     let key = spot(to, moving: i), s = try step { s in note(i, s); try patch(i, ["parentIndex": parentField(heads[i].parent, key)]); unlist([i]); setHeadOrder(i, key); listRecords([i]) }
     findPages(); return s
   }
-  /// Removes a page with everything on it. See `PageUse` for what to check first.
+  /// Moves pages together, in the order of the list. `at` is the place of the first one among the pages that stay.
+  public func movePages(_ l: [Int], to at: Int) throws -> Step {
+    for i in l { try present(i) }; let mine = Set(l), moving = pages.filter(mine.contains), stay = pages.filter { !mine.contains($0) }, at = min(max(at, 0), stay.count); var new = stay; new.insert(contentsOf: moving, at: at); guard new != pages else { return Step() }
+    let rest = (kids[root] ?? []).filter { !mine.contains($0) }, k = at < stay.count ? rest.firstIndex(of: stay[at]) ?? rest.count : stay.last.flatMap { rest.firstIndex(of: $0) }.map { $0 + 1 } ?? rest.count, keys = orders(rest, k, moving.count)
+    let s = try step { s in for (i, key) in Swift.zip(moving, keys) { note(i, s); try patch(i, ["parentIndex": parentField(heads[i].parent, key)]); unlist([i]); setHeadOrder(i, key); listRecords([i]) } }
+    findPages(); return s
+  }
+  public func renamePages(_ l: [(page: Int, name: String)]) throws -> Step { try recorded { for x in l { _ = try renamePage(x.page, x.name) } } }
+  public func deletePages(_ l: [Int]) throws -> Step {
+    for i in l { try present(i) }; guard Set(l).count < pages.count else { throw Refusal(message: "A file needs at least one page") }
+    let s = try recorded { for i in l { _ = try deletePage(i) } }; findPages(); return s
+  }
+  /// Removes a page with everything on it. Its main components go out of sight instead, so that copies on other pages, or in other components, keep what they show.
   public func deletePage(_ i: Int) throws -> Step {
     try present(i); guard pages.count > 1 else { throw Refusal(message: "A file needs at least one page") }
     let s = try step { s in
+      if hasComponents(i) { for m in try mainsIn(i) { try shelve(m, s) } }
       note(i, s); let all = family(i).dropFirst(); s.plain.reserveCapacity(all.count)
       for k in all { s.plain[k] = .some(doc.edits[k]) }
       unlist([i]); for k in all { doc.edits[k] = Data(); cache[k] = nil; tables[k] = nil }; doc.edits[i] = Data(); cache[i] = nil }

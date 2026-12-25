@@ -82,6 +82,7 @@ public enum Fonts {
 
   /// The font for a style, or nil if it is not on this Mac.
   static func font(_ s: TextStyle, size: CGFloat? = nil) -> CTFont? {
+    var s = s; if s.position > 0 { s.features[s.position == 1 ? "subs" : "sups"] = 1 }
     let key = Look(name: Named(family: s.family, style: s.style), size: size ?? s.size, optical: s.size, features: s.features, axes: s.variations)
     lock.lock(); let known = made[key]; lock.unlock(); if let known { return known }
     guard let f = make(s, size) else { return nil }

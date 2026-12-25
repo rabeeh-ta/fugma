@@ -4,7 +4,10 @@ import FigCodec
 /// Typing on the canvas. Lies over the canvas while a text layer is edited and draws that layer itself, so letters appear at once.
 /// The file changes once, when typing ends: one editing session is one undo step.
 final class TextEditing: NSView, NSTextInputClient {
-  private struct Moment { let model: TextModel, from: Int, to: Int }
+  private struct Moment { let model: TextModel, from: Int, to: Int, mates: [Mate], reworded: Bool }
+  /// Other texts that get the same words, see `ManyTexts`, and whether anything was typed.
+  var mates: [Mate]; private(set) var reworded = false
+  private var moment: Moment { Moment(model: model, from: from, to: to, mates: mates, reworded: reworded) }
   let editor: Editor, node: Node?, parent: Node
   private(set) var model: TextModel
   let first: TextModel; private let base: CGAffineTransform, size0: CGSize
@@ -16,9 +19,9 @@ final class TextEditing: NSView, NSTextInputClient {
   /// `first` is the text as it is in the file; `model` may already differ, for example by a font the user just chose.
   /// Where the pointer was pressed for a new text.
   private let pressed: CGPoint?
-  init?(_ e: Editor, _ n: Node?, in p: Node, _ m: TextModel, first: TextModel, at base: CGAffineTransform) {
+  init?(_ e: Editor, _ n: Node?, in p: Node, _ m: TextModel, first: TextModel, at base: CGAffineTransform, mates: [Mate] = []) {
     guard let l = TextLayout(m) else { return nil }
-    pressed = e.canvas.landed; editor = e; node = n; parent = p; model = m; self.first = first; self.base = base; size0 = n?.p.size ?? l.size; layout = l
+    pressed = e.canvas.landed; editor = e; node = n; parent = p; model = m; self.first = first; self.base = base; self.mates = mates; size0 = n?.p.size ?? l.size; layout = l
     super.init(frame: e.canvas.bounds); autoresizingMask = [.width, .height]; wantsLayer = true
     setAccessibilityElement(true); setAccessibilityRole(.textArea); setAccessibilityLabel("Text")
   }
@@ -29,26 +32,32 @@ final class TextEditing: NSView, NSTextInputClient {
   override func hitTest(_ p: NSPoint) -> NSView? { over ? nil : super.hitTest(p) }
 
   func begin(at p: CGPoint?) {
-    let c = editor.canvas; c.addSubview(self); c.texting = true; editor.texting = self; Field.returnFocus = self; window?.makeFirstResponder(self)
+    let c = editor.canvas; c.addSubview(self); c.typed = node; c.texting = true; editor.texting = self; Field.returnFocus = self; window?.makeFirstResponder(self)
     if let p { let i = layout.position(at: p.applying(place.inverted())); from = i; to = i } else { from = 0; to = model.chars.count }
     if let n = node { editor.engine?.sync { editor.engine?.painter.hiding = n }; c.invalidate(editor.area(n)) }
-    window?.invalidateCursorRects(for: self); awake(); editor.textPanel?.show(model, selection); Fonts.prepare(model.used)
+    window?.invalidateCursorRects(for: self); spelling = Spelling(self); awake(); tell(); Fonts.prepare(model.used)
   }
+  private(set) var spelling: Spelling?
+  /// Puts the right word in place of a wrong one, in its look and as an undo step of its own.
+  func correct(_ r: Range<Int>, _ s: String) { put(s, in: r, ""); lastKind = "" }
+  /// The panel shows how the letters look, of all texts that change along.
+  private func tell() { editor.textPanel?.typing(model, selection, node, mates.map { ($0.node, $0.model) }) }
   /// Ends the session and writes the text if it changed.
   func finish() {
-    guard !over else { return }; over = true; marked = nil; blink?.invalidate(); inputContext?.discardMarkedText()
+    guard !over else { return }; over = true; spelling?.stop(); card?.close(); marked = nil; blink?.invalidate(); inputContext?.discardMarkedText()
     let e = editor, c = e.canvas; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
-    e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
-    if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
+    live?.stop(); e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
+    if !mates.isEmpty { let l = results; if l.isEmpty { c.invalidate(node.map(e.area) ?? .null); e.fill(c.selected) } else { e.changeTexts(l) } }
+    else if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
     else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); if model.base.color != first.base.color { TextPanel.inked = true }; e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed) } else { e.fill(c.selected) }
-    e.safety.changed()
+    e.safety.changed(); e.hands.limits.update()
     // The drawn letters stay until the canvas has caught up, so nothing flickers.
     if c.idle { removeFromSuperview() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.removeFromSuperview() } }
   }
   static func settle(_ c: Canvas) { for v in c.subviews { if let t = v as? TextEditing, t.over { t.removeFromSuperview() } } }
 
   // MARK: Places
-  private var place: CGAffineTransform { let s = editor.engine?.scene.shift(model, from: size0, to: layout.size, in: parent) ?? .zero; return base.translatedBy(x: s.x, y: s.y) }
+  private var place: CGAffineTransform { if let t = live?.place(model, layout.size) { return t }; let s = editor.engine?.scene.shift(model, from: size0, to: layout.size, in: parent) ?? .zero; return base.translatedBy(x: s.x, y: s.y) }
   /// Where new text goes, in the coordinates of its parent.
   var origin: CGPoint { placed(.zero).applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()) }
   private func placed(_ p: CGPoint) -> CGPoint { p.applying(place) }
@@ -65,7 +74,7 @@ final class TextEditing: NSView, NSTextInputClient {
     c.saveGState(); defer { c.restoreGState() }; c.concatenate(t)
     if !over { c.setFillColor(Look.mark.withAlphaComponent(0.24).cgColor); if !selection.isEmpty { c.fill(layout.boxes(selection)) } }
     layout.draw(c, model)
-    guard !over else { return }
+    guard !over else { return }; if marked == nil { spelling?.draw(c, layout, z) }
     c.setStrokeColor(Look.mark.withAlphaComponent(0.7).cgColor); c.setLineWidth(1 / z); c.stroke(box)
     if let m = marked { c.setFillColor(Look.mark.cgColor); for b in layout.boxes(m) { c.fill(CGRect(x: b.minX, y: b.maxY - 1 / z, width: b.width, height: 1 / z)) } }
     if selection.isEmpty, lit { let k = layout.caret(to); c.setFillColor(Look.mark.cgColor); c.fill(CGRect(x: k.minX - 0.75 / z, y: k.minY, width: 1.5 / z, height: k.height)) }
@@ -75,8 +84,12 @@ final class TextEditing: NSView, NSTextInputClient {
     lit = true; needsDisplay = true; blink?.invalidate(); guard !UI.calm else { return }
     blink = Timer.scheduledTimer(withTimeInterval: 0.53, repeats: true) { [weak self] _ in guard let self else { return }; self.lit.toggle(); if self.selection.isEmpty { self.setNeedsDisplay(self.layout.caret(self.to).applying(self.onView).insetBy(dx: -4, dy: -4)) } }
   }
+  private(set) var card: LinkCard?
+  /// The list of emoji at the caret.
+  private(set) var emoji: EmojiCard?
+  private func lookForEmoji() { if emoji == nil { guard model.emojiCode(before: to) != nil else { return }; let c = EmojiCard(self); addSubview(c); emoji = c }; emoji?.look() }
   private func moved() {
-    awake(); window?.invalidateCursorRects(for: self); inputContext?.invalidateCharacterCoordinates(); editor.textPanel?.show(model, selection); setAccessibilityValue(model.text)
+    spelling?.moved(); awake(); card?.close(); emoji?.close(); window?.invalidateCursorRects(for: self); inputContext?.invalidateCharacterCoordinates(); tell(); setAccessibilityValue(model.text)
     // Keep the caret on screen.
     let c = editor.canvas, k = layout.caret(to).applying(onView).insetBy(dx: -12, dy: -12), dx = k.maxX > bounds.maxX ? k.maxX - bounds.maxX : k.minX < 0 ? k.minX : 0, dy = k.maxY > bounds.maxY ? k.maxY - bounds.maxY : k.minY < 0 ? k.minY : 0
     if dx != 0 || dy != 0 { c.origin.x += dx / c.zoom; c.origin.y += dy / c.zoom; c.refresh() }
@@ -87,32 +100,41 @@ final class TextEditing: NSView, NSTextInputClient {
   private func note(_ kind: String) {
     fresh = nil
     editor.safety.typing()
-    let now = Date(); if kind != lastKind || kind.isEmpty || now.timeIntervalSince(lastTime) > 1.2 { past.append(Moment(model: model, from: from, to: to)); if past.count > 500 { past.removeFirst() } }
+    let now = Date(); if kind != lastKind || kind.isEmpty || now.timeIntervalSince(lastTime) > 1.2 { past.append(moment); if past.count > 500 { past.removeFirst() } }
     lastKind = kind; lastTime = now; future = []
   }
-  private func arrange() { if let l = TextLayout(model) { layout = l }; if model.used != ready { ready = model.used; Fonts.prepare(ready) } }
+  /// The frames around the text, which grow with it.
+  private(set) lazy var live = LiveTyping(self, editor, node)
+  var drawn: CGSize { layout.size }
+  /// The design around the text was laid out anew, so it may stand elsewhere.
+  func settled() { guard !over else { return }; if let z = node?.p.size, editor.canvas.selection.count == 1 { editor.fields["Width"]?.value = Field.text(Double(z.width)); editor.fields["Height"]?.value = Field.text(Double(z.height)) }; needsDisplay = true; window?.invalidateCursorRects(for: self); inputContext?.invalidateCharacterCoordinates() }
+  private func arrange() { if let l = TextLayout(model) { layout = l; live?.follow(l.size, from: size0) }; if model.used != ready { ready = model.used; Fonts.prepare(ready) } }
   private var ready: [TextStyle] = []
   private func put(_ s: String, in r: Range<Int>, _ kind: String) {
     note(kind); let id = model.ids.isEmpty ? 0 : !r.isEmpty ? model.ids[r.lowerBound] : model.ids[max(0, r.lowerBound - 1)], n = model.chars.count
-    model.replace(r, with: s, style: id); arrange(); let end = r.upperBound + model.chars.count - n; from = end; to = end; goal = nil; moved()
+    model.replace(r, with: s, style: id); reworded = true; arrange(); let end = r.upperBound + model.chars.count - n; from = end; to = end; goal = nil; moved()
   }
-  private func go(_ m: Moment) { fresh = nil; model = m.model; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
-  func back() { guard let m = past.popLast() else { NSSound.beep(); return }; future.append(Moment(model: model, from: from, to: to)); go(m) }
-  func forward() { guard let m = future.popLast() else { NSSound.beep(); return }; past.append(Moment(model: model, from: from, to: to)); go(m) }
+  private func go(_ m: Moment) { fresh = nil; model = m.model; mates = m.mates; reworded = m.reworded; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
+  func back() { guard let m = past.popLast() else { NSSound.beep(); return }; future.append(moment); go(m) }
+  func forward() { guard let m = future.popLast() else { NSSound.beep(); return }; past.append(moment); go(m) }
   /// Changes the look of the selected letters, or of all of the text when only the caret shows. `live` draws a colour that is still being picked.
   func change(_ c: TextChange, live: Bool = false) {
     guard let g = editor.engine else { return }
     if live { if before == nil { before = model }; model = before! } else { if let b = before { model = b; before = nil }; note("") }
-    do { try g.sync { try g.scene.restyle(&model, selection.isEmpty && !c.isParagraph ? nil : selection, c) } } catch { NSSound.beep() }
+    let r = selection.isEmpty && !c.isParagraph ? nil : selection
+    do { try g.sync { try g.scene.restyle(&model, r, c); if !live, !mates.isEmpty { spread(c, r, g.scene) } } } catch { NSSound.beep() }
     arrange(); if live { needsDisplay = true } else { moved() }
   }
+
+  /// Goes back to how the letters were before a look was only shown.
+  func unchange() { guard let b = before else { return }; model = b; before = nil; arrange(); needsDisplay = true }
 
   // MARK: Mouse
   override func mouseDown(with e: NSEvent) {
     let p = spot(e), c = editor.canvas, near = 6 / max(c.zoom, 0.001)
     guard box.insetBy(dx: -near, dy: -near).contains(p) else { finish()
       // A plain click on another text goes on typing there.
-      let q = c.pagePoint(e); if e.clickCount == 1, e.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty, let n = c.hit(q, deep: true), n.p.type == "TEXT", n !== node { c.selected = n; c.onSelect(n); if c.onText(n, q) { return } }
+      let q = c.pagePoint(e); if e.clickCount == 1, e.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty, let n = c.hit(q, deep: true), n.p.type == "TEXT", n !== node { if !mates.isEmpty, mates.contains(where: { $0.node === n }), editor.editTexts(from: n, at: q) { return }; c.selected = n; c.onSelect(n); if c.onText(n, q) { return } }
       c.mouseDown(with: e); return }
     window?.makeFirstResponder(self); unmarkText(); lastKind = ""; goal = nil
     let i = layout.position(at: p), unit = e.clickCount
@@ -126,8 +148,12 @@ final class TextEditing: NSView, NSTextInputClient {
   override func menu(for e: NSEvent) -> NSMenu? { nil }
   override func rightMouseDown(with e: NSEvent) {
     guard box.contains(spot(e)) else { finish(); editor.canvas.rightMouseDown(with: e); return }
+    let i = layout.position(at: spot(e)); var words: [MenuEntry] = []
+    if selection.isEmpty || !(selection.lowerBound...selection.upperBound).contains(i) || spelling?.word(at: i) == selection, let r = spelling?.word(at: i), let l = spelling?.guesses(r) {
+      from = r.lowerBound; to = r.upperBound; moved(); words = l.isEmpty ? [MenuEntry("No suggestions", enabled: false)] : l.map { s in MenuEntry(s) { [weak self] in self?.correct(r, s) } }
+      words += [.separator, MenuEntry("Add to dictionary") { [weak self] in self?.spelling?.learn(r) }, .separator] }
     let some = !selection.isEmpty
-    ContextMenu.show([MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil || editor.canPaste) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select all", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
+    ContextMenu.show(words + [MenuEntry("Cut", shortcut: "⌘X", enabled: some) { [weak self] in self?.cut(nil) }, MenuEntry("Copy", shortcut: "⌘C", enabled: some) { [weak self] in self?.copy(nil) }, MenuEntry("Paste", shortcut: "⌘V", enabled: Self.board.string(forType: .string) != nil || editor.canPaste) { [weak self] in self?.paste(nil) }, .separator, MenuEntry("Select all", shortcut: "⌘A") { [weak self] in self?.selectAll(nil) }], at: e, in: self)
   }
   /// The word or paragraph around a place.
   private func around(_ i: Int, _ clicks: Int) -> Range<Int> {
@@ -148,7 +174,7 @@ final class TextEditing: NSView, NSTextInputClient {
     return true
   }
   private func bold(italic: Bool = false) {
-    if let s = model.looks(selection).first, let to = Fonts.toggled(s, italic: italic) { change(.font(s.family, to)) }
+    if let s = model.looks(selection).first, Fonts.toggled(s, italic: italic) != nil { change(.emphasis(italic: italic, on: !Fonts.has(s, italic: italic))) } else { NSSound.beep() }
   }
   override func selectAll(_ x: Any?) { from = 0; to = model.chars.count; moved() }
   /// The test driver has its own, so it never replaces what the user copied.
@@ -159,10 +185,11 @@ final class TextEditing: NSView, NSTextInputClient {
   @objc func paste(_ x: Any?) {
     // A picture or layers can't stand between letters: typing ends, and they land as always.
     guard let s = Self.board.string(forType: .string) else { if editor.canPaste { let e = editor; finish(); e.paste(x) }; return }
+    if x as? NSString != "plain", !selection.isEmpty, URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() == LayerLink.scheme { if let c = editor.link(typed: s) { change(c) }; return }
     if x as? NSString != "plain", TextModel.isAddress(s) {
-      let to = s.trimmingCharacters(in: .whitespacesAndNewlines); if !selection.isEmpty { change(.link(to)); return }
+      let to = s.trimmingCharacters(in: .whitespacesAndNewlines); if !selection.isEmpty { change(.link(.web(to))); return }
       // The same address once more turns the one just pasted into a link.
-      if let r = fresh, r.upperBound == self.to, r.upperBound <= model.chars.count, String(String.UnicodeScalarView(model.chars[r])) == to { from = r.lowerBound; self.to = r.upperBound; change(.link(to)); from = self.to; moved(); return }
+      if let r = fresh, r.upperBound == self.to, r.upperBound <= model.chars.count, String(String.UnicodeScalarView(model.chars[r])) == to { from = r.lowerBound; self.to = r.upperBound; change(.link(.web(to))); from = self.to; moved(); return }
       let a = self.to; put(to, in: selection, ""); fresh = a..<self.to; return }
     let t = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
     put(String(String.UnicodeScalarView(t.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.value >= 32 && $0.value != 127 })), in: selection, "")
@@ -189,7 +216,7 @@ final class TextEditing: NSView, NSTextInputClient {
   private func erase(to i: Int) { if selection.isEmpty { guard i != to else { return }; put("", in: min(i, to)..<max(i, to), "erase") } else { put("", in: selection, "") } }
   override func doCommand(by s: Selector) {
     var n = NSStringFromSelector(s); let ext = n.hasSuffix("AndModifySelection:"); if ext { n = String(n.dropLast(19)) + ":" }
-    let some = !ext && !selection.isEmpty
+    let some = !ext && !selection.isEmpty; if !ext, emoji?.takes(n) == true { return }
     switch n {
     case "moveLeft:", "moveBackward:": move(some ? selection.lowerBound : beside(to, -1), ext)
     case "moveRight:", "moveForward:": move(some ? selection.upperBound : beside(to, 1), ext)
@@ -203,14 +230,14 @@ final class TextEditing: NSView, NSTextInputClient {
     case "moveToEndOfParagraph:": move(around(to, 3).upperBound, ext)
     case "moveToBeginningOfDocument:", "scrollToBeginningOfDocument:": move(0, ext)
     case "moveToEndOfDocument:", "scrollToEndOfDocument:": move(model.chars.count, ext)
-    case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:": if !leaveList(anywhere: false) { erase(to: beside(to, -1)) }
+    case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:": if !leaveList(anywhere: false) { erase(to: beside(to, -1)); lookForEmoji() }
     case "deleteForward:": erase(to: beside(to, 1))
     case "deleteWordBackward:": erase(to: word(to, -1))
     case "deleteWordForward:": erase(to: word(to, 1))
     case "deleteToBeginningOfLine:", "deleteToBeginningOfParagraph:": erase(to: edge(-1))
     case "deleteToEndOfLine:", "deleteToEndOfParagraph:": erase(to: edge(1))
     case "insertNewline:", "insertLineBreak:", "insertNewlineIgnoringFieldEditor:": if !leaveList(anywhere: true) { put("\n", in: selection, "") }
-    case "insertTab:", "insertTabIgnoringFieldEditor:": if model.list(selection) != 0 { change(.indent(1)) } else { put("\t", in: selection, "") }
+    case "insertTab:", "insertTabIgnoringFieldEditor:": if selection.isEmpty, let r = spelling?.word(at: to), let s = spelling?.guesses(r).first { correct(r, s) } else if model.list(selection) != 0 { change(.indent(1)) } else { put("\t", in: selection, "") }
     case "insertBacktab:": if model.list(selection) != 0 { change(.indent(-1)) }
     case "cancelOperation:": finish()
     default: break }
@@ -227,6 +254,7 @@ final class TextEditing: NSView, NSTextInputClient {
     let was = marked != nil; marked = nil; put(t, in: at, was ? "compose" : t == " " || !selection.isEmpty ? "" : "type"); if t == " " { lastKind = "type" }
     // Undo gives back the letters as they were typed.
     if !was, Prefs.smart, t.unicodeScalars.count == 1, let s = model.smart(before: to) { put(s.sign, in: s.range, "") }
+    if !was, t.unicodeScalars.count == 1 { lookForEmoji() }
   }
   func setMarkedText(_ s: Any, selectedRange q: NSRange, replacementRange r: NSRange) {
     let t = plain(s), at = target(r); put(t, in: at, "compose"); let n = t.unicodeScalars.count
@@ -243,6 +271,12 @@ final class TextEditing: NSView, NSTextInputClient {
   /// Where the selected letters are, for a window about them.
   var chosenBox: NSRect { (selection.isEmpty ? [layout.caret(to)] : layout.boxes(selection)).reduce(CGRect.null) { $0.union($1) }.applying(onView) }
   /// With only the caret in a link, all of that link.
+  func choose(_ r: Range<Int>) { from = min(r.lowerBound, model.chars.count); to = min(r.upperBound, model.chars.count); moved() }
+  /// The pointer moved over the text, at this place in the window.
+  func pointed(_ at: NSPoint) {
+    guard !over, card != nil || layout.hasLinks else { return }; let v = convert(at, from: nil), q = v.applying(onView.inverted()); if let c = card, !c.isHidden, c.frame.insetBy(dx: -3, dy: -3).contains(v) { c.stay(); return }
+    guard let g = editor.engine, let s = g.quick({ g.scene.linkSpots(layout) })?.first(where: { $0.box.contains(q) }), let r = model.linked(at: layout.position(at: q)) else { card?.leave(); return }
+    if card == nil { let c = LinkCard(self); addSubview(c); card = c }; card?.show(s, r, at: s.box.applying(onView)) }
   func pickLink() { if selection.isEmpty, let r = model.linked(at: to) { from = r.lowerBound; to = r.upperBound; moved() } }
   func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { window?.convertToScreen(convert(layout.caret(narrow(r.location)).applying(onView), to: nil)) ?? .zero }
   func characterIndex(for p: NSPoint) -> Int { guard let w = window else { return NSNotFound }; return wide(layout.position(at: convert(w.convertPoint(fromScreen: p), from: nil).applying(onView.inverted()))) }
@@ -351,17 +385,4 @@ extension Editor {
     for k in path.dropFirst() { guard let next = kids(n).first(where: { $0.index == k }) else { return false }; n = next }
     canvas.selected = n; reveal(n); fill(n); canvas.fit(n.pageFrame.insetBy(dx: -80, dy: -80)); return true
   }
-}
-
-extension Fonts {
-  /// The style of the same family that is bold instead of not, or slanted instead of not, and otherwise alike. Nil if the family has none.
-  static func toggled(_ s: TextStyle, italic: Bool) -> String? {
-    let slanted = has(s, italic: true), heavy = has(s, italic: false)
-    let thick = italic ? heavy : !heavy, lean = italic ? !slanted : slanted, want: String
-    if italic { let bare = s.style.replacingOccurrences(of: "Italic", with: "").replacingOccurrences(of: "Oblique", with: "").trimmingCharacters(in: .whitespaces); want = lean ? (bare.isEmpty || bare == "Regular" ? "Italic" : bare + " Italic") : (bare.isEmpty ? "Regular" : bare) }
-    else { want = lean ? (thick ? "Bold Italic" : "Italic") : (thick ? "Bold" : "Regular") }
-    let to = nearest(s.family, to: want, of: s.family); if let to, italic, (to.contains("Italic") || to.contains("Oblique")) != lean { return nil }; return to == s.style ? nil : to }
-  /// Whether letters are slanted, or else whether they are bold.
-  static func has(_ s: TextStyle, italic: Bool) -> Bool {
-    italic ? s.style.contains("Italic") || s.style.contains("Oblique") : styles(s.family).first { $0.name == s.style }.map { $0.weight >= 0.4 } ?? s.style.contains("Bold") }
 }

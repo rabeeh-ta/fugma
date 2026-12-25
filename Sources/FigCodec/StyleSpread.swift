@@ -212,7 +212,9 @@ final class StyleTurn {
     switch kind {
     case .fill: let v = values["fillPaints"] ?? Data([0]); if mine(f["styleIdForFill"]) { set("fillPaints", v) }; if mine(f["styleIdForStrokeFill"]) { set("strokePaints", v) }
     case .effect: if mine(f["styleIdForEffect"]) { set("effects", values["effects"] ?? Data([0])) }
-    case .text: if mine(f["styleIdForText"]), f["isOverrideOverTextStyle"] != Data([1]) { for k in Scene.textFields { set(k, values[k]) }; set("textTracking", track) } }
+    case .text: if mine(f["styleIdForText"]), f["isOverrideOverTextStyle"] != Data([1]) { for k in Scene.textFields { set(k, values[k]) }; set("textTracking", track) }
+      // Bold letters over the style get the bold of its new font.
+      else if mine(f["styleIdForText"]) { let e = scene.emphasis(f); if !e.isPlain { for (k, v) in try scene.emphasized(e, over: values) { set(k, v) } } } }
     if let t = f["textData"], t.range(of: mark) != nil, let list = try scene.fields("TextData", t)["styleOverrideTable"], let l = try many(list, .letters) { ch["textData"] = try scene.rewrite("TextData", t, ["styleOverrideTable": l]) }
     if let b = f["symbolData"], b.range(of: mark) != nil, let list = try scene.fields("SymbolData", b)["symbolOverrides"], let l = try many(list, .change) { ch["symbolData"] = try scene.rewrite("SymbolData", b, ["symbolOverrides": l]) }
     return ch.isEmpty ? nil : try scene.rewrite("NodeChange", d, ch)

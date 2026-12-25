@@ -165,6 +165,13 @@ private enum Checks {
       // White on this blue is what people know from Figma. It is only used for icons and short bold words.
       let k = Theme.contrast(UI.onAccent, UI.brand, dark: dark); check(String(format: "contrast on the main button, %@: %.1f", m, k), k >= 2.9) }
 
+    // The same with enhanced contrast, where outlines of controls count too.
+    let was = Enhanced.on; Enhanced.choose(true)
+    for dark in [false, true] { let m = dark ? "dark" : "light"
+      for (n, a, b, least) in [("dim on panel", UI.dim, UI.panel, 4.5), ("faint on panel", UI.faint, UI.panel, 4.5), ("faint on field", UI.faint, UI.field, 4.5), ("accent on panel", UI.accent, UI.panel, 4.5), ("on the main button", UI.onAccent, UI.brand, 4.5), ("on a menu row", UI.onAccent, UI.menuHot, 4.5), ("main button on panel", UI.brand, UI.panel, 3), ("outline on panel", UI.line, UI.panel, 3), ("outline on field", UI.line, UI.field, 3), ("switch that is off", UI.track, UI.panel, 3)] as [(String, NSColor, NSColor, Double)] {
+        let k = Theme.contrast(a, b, dark: dark); check(String(format: "enhanced contrast %@, %@: %.1f", n, m, k), k >= least) } }
+    Enhanced.choose(was)
+
     var hits = 0; let b = Button("A", help: "A") { hits += 1 }; b.frame = NSRect(x: 0, y: 0, width: 60, height: 28); bench.addSubview(b); b.toggles = true
     click(b, NSPoint(x: 10, y: 10)); check("button click runs once and flips a toggle", hits == 1 && b.chosen)
     click(b, NSPoint(x: 10, y: 10), to: NSPoint(x: 300, y: 200)); check("release outside a button does nothing", hits == 1)

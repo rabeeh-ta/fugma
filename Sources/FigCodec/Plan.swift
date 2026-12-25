@@ -30,6 +30,7 @@ enum F: UInt8, CaseIterable {
   case backgroundOpacity, backgroundEnabled, locked
   case dynamicStrokeSettings, frequency, wiggle, smoothen, strokeBrushGuid, strokeSeed, scatterStrokeSettings, gap, angularJitter, sizeJitter, stretchStrokeSettings, orientation, variableWidthPoints, ascent, descent, pathTrim, skewX, skewY
   case seed, clipToShape, refractionRadius, refractionIntensity, specularAngle, specularIntensity, chromaticAberration
+  case hangingPunctuation, hangingList
 }
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {

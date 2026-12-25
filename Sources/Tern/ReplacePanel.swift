@@ -72,7 +72,7 @@ final class ReplacePanel: NSView {
     case 0: return find.value.isEmpty ? nil : .text(find.value, with: with.value, matchCase: exact.isOn == true, wholeWord: words.isOn == true)
     case 1: guard let a = rgb(from.swatch.color) else { return nil }; let b = rgb(to.swatch.color); return needsBoth && b == nil ? nil : .color(a, with: b ?? a, linked: linked.isOn == true)
     default: guard families.indices.contains(old.index), names.indices.contains(new.index) else { return nil }; return .font(families[old.index].name, with: names[new.index], linked: linked.isOn == true) } }
-  private var same: Bool { switch swap(true) { case .text(let a, let b, _, _): return a == b; case .color(let a, let b, _): return a == b; case .font(let a, let b, _): return a == b; case nil: return true } }
+  private var same: Bool { switch swap(true) { case .text(let a, let b, _, _): return a == b; case .color(let a, let b, _): return a == b; case .font(let a, let b, _): return a == b; case .faces(let m): return m.allSatisfy { $0.key == $0.value }; case nil: return true } }
   private func isLive(_ t: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return ticket == t }
   private func turn() -> Int { lock.lock(); defer { lock.unlock() }; ticket += 1; return ticket }
   private func look() {

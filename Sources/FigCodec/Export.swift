@@ -63,7 +63,8 @@ extension Painter {
     let p = n.p; var r = start ?? CGRect(origin: .zero, size: p.size ?? .zero)
     if (p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
       if let g = scene.lineGeo(n) { for q in g where p.strokeSide != 1 { if let b = path(n, q)?.boundingBoxOfPath, !b.isNull { r = r.union(b) } } }
-      else if Self.boxes.contains(p.type ?? ""), p.strokeSide != 1, let b = border(n) { r = r.union(b.path.boundingBoxOfPath) } }
+      else if Self.boxes.contains(p.type ?? ""), p.strokeSide != 1, let b = border(n) { r = r.union(b.path.boundingBoxOfPath) }
+      if let l = scene.letterLine(n), l.side != 1 { let b = l.line.boundingBoxOfPath; if !b.isNull { r = r.union(b) } } }
     if !n.clips, p.type != "BOOLEAN_OPERATION" { for k in n.children where k.p.visible != false && k.p.mask != true { r = r.union(painted(k).applying(k.p.transform ?? .identity)) } }
     let whole = r
     for e in p.effects ?? [] where e.visible {
@@ -228,8 +229,11 @@ final class VectorWalk {
   }
   private func words(_ n: Node, _ size: CGSize) {
     guard let gs = n.p.glyphs else { if n.p.text?.isEmpty == false { different["text without outlines", default: 0] += 1 }; return }
-    let table = n.p.styleTable ?? [:]; for (id, s) in painter.runs(n).sorted(by: { $0.key < $1.key }) { paint(s, .winding, table[id] ?? n.p.fills ?? [], size) }
+    let table = n.p.styleTable ?? [:]; let l = painter.scene.letterLine(n), ink = n.p.strokes ?? [], under = l.map { $0.side == 2 && painter.hides(n) } ?? false; if let l, under { paint(l.line, .winding, ink, size) }
+    for (id, s) in painter.runs(n).sorted(by: { $0.key < $1.key }) { paint(s, .winding, table[id] ?? n.p.fills ?? [], size) }
     for g in gs where !g.emoji.isEmpty { shot("emoji", CGRect(x: g.position.x - g.size * 0.2, y: g.position.y - g.size * 1.2, width: g.size * 1.7, height: g.size * 1.7)) { s, _ in painter.emoji(g, s) } }
+    guard let l, !under else { return }; func line(_ left: ArraySlice<CGPath>) { if let q = left.first { pen.clipped(Painter.outside(q, l.line), .evenOdd) { line(left.dropFirst()) } } else { paint(l.line, .winding, ink, size) } }
+    if l.side == 1 { pen.clipped(l.letters, .winding) { line([]) } } else { line(l.side == 2 ? l.parts[...] : []) }
   }
   private func paint(_ s: CGPath, _ rule: CGPathFillRule, _ paints: [Paint], _ size: CGSize) {
     guard !s.isEmpty else { return }; let w = max(size.width, 0.001), h = max(size.height, 0.001)
