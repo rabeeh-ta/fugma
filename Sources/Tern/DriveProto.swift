@@ -8,7 +8,22 @@ extension Driver {
     func event(_ t: NSEvent.EventType, _ p: NSPoint, _ v: NSView) -> NSEvent { NSEvent.mouseEvent(with: t, location: v.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
     func key(_ k: String, _ f: NSEvent.ModifierFlags, _ v: NSView) { let c = Self.codes[k]!; if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.window?.windowNumber ?? 0, context: nil, characters: c.1, charactersIgnoringModifiers: c.1, isARepeat: false, keyCode: c.0) { v.keyDown(with: e) } }
     func head(_ i: Int) -> ActionHead? { guard let k = Int(w[i]), heads.indices.contains(k) else { log += "   NOT FOUND action \(w[i])\n"; return nil }; return heads[k] }
+    // What the keyboard sends for keys pressed together: ⌃ ⌥ ⇧ ⌘ one after the other, then the key.
+    let mods: [(String, UInt16, NSEvent.ModifierFlags)] = [("ctrl", 59, .control), ("alt", 58, .option), ("shift", 56, .shift), ("cmd", 55, .command)]
+    func stroke(_ t: NSEvent.EventType, _ code: UInt16, _ s: String, _ f: NSEvent.ModifierFlags, _ v: NSWindow?) -> NSEvent? { NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v?.windowNumber ?? 0, context: nil, characters: t == .flagsChanged ? "" : s, charactersIgnoringModifiers: t == .flagsChanged ? "" : s, isARepeat: false, keyCode: code) }
+    func strokes(_ l: [String], up: Bool, _ v: NSWindow?) -> [NSEvent] {
+      var out: [NSEvent?] = [], f: NSEvent.ModifierFlags = []; let held = mods.filter { l.contains($0.0) }, k = l.compactMap { Self.codes[$0] }
+      for m in held { f.insert(m.2); out.append(stroke(.flagsChanged, m.1, "", f, v)) }; for c in k { out.append(stroke(.keyDown, c.0, c.1, f, v)) }
+      if up { for c in k { out.append(stroke(.keyUp, c.0, c.1, f, v)) }; for m in held.reversed() { f.remove(m.2); out.append(stroke(.flagsChanged, m.1, "", f, v)) } }; return out.compactMap { $0 } }
     switch w[0] {
+    case "linkkeys":  // linkkeys shift k [stay] : presses the button for the keys of a trigger, then those keys
+      func find(_ v: NSView) -> Button? { if let b = v as? Button, b.toolTip == "Choose other keys" { return b }; for k in v.subviews { if let b = find(k) { return b } }; return nil }
+      guard let b = side.flatMap({ find($0.page) }) else { log += "   NOT FOUND keys\n"; break }; if w.count > 1 { _ = b.accessibilityPerformPress(); for e in strokes(Array(w.dropFirst()), up: false, side) { _ = m.keyWait?.hear(e) } }; log += "   keys: \(b.title), waiting \(m.keyWait != nil)\n"; return 0.5
+    case "playkeys":  // playkeys shift k | playkeys down k | playkeys up k | playkeys away : keys while a prototype plays
+      guard let p = editor.browser.player, let v = editor.window.firstResponder as? PlayTouch else { log += "   not playing\n"; break }; let was = p.now.stage.index
+      if w[1] == "away" { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: editor.window); break }; let one = w[1] == "down" || w[1] == "up", l = Array(w.dropFirst(one ? 2 : 1))
+      for e in strokes(l, up: w[1] != "down", editor.window) where !(w[1] == "up" && e.type == .keyDown) { switch e.type { case .keyDown: if !p.takes(e) { v.keyDown(with: e) }; case .keyUp: v.keyUp(with: e); default: v.flagsChanged(with: e) } }
+      log += "   \(l.joined(separator: " ")): from #\(was) to \(editor.browser.player.map { "#\($0.now.stage.index)" } ?? "nothing")\n"; return 0.6
     case "steps": log += "   actions: " + heads.map { "\($0.open ? "v" : ">") \($0.name)\($0.detail.isEmpty ? "" : " (\($0.detail))")" }.joined(separator: " | ") + ", arrows \(m.arrows.shown.count), window \(side.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "none")\n"
     case "linkrow":   // linkrow 0 : opens that interaction from the panel
       func rows(_ v: NSView) -> [LinkRow] { v.subviews.flatMap { ($0 as? LinkRow).map { [$0] } ?? rows($0) } }; let l = rows(editor.handover.panel), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].run() } else { log += "   NOT FOUND interaction\n" }; return 0.6

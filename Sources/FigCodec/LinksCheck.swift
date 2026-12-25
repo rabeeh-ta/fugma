@@ -16,6 +16,10 @@ extension Scene {
     case .video(let i): return try made("PrototypeAction", ["connectionType": word("ConnectionType", "UPDATE_MEDIA_RUNTIME"), "mediaAction": word("MediaAction", "SKIP_TO"), "mediaSkipToTime": encoded(CGFloat(3)), "transitionNodeID": encoded(guid: guid(of: i))])
     case .animation: return try made("PrototypeAction", ["connectionType": word("ConnectionType", "UPDATE_ANIMATION_TIMELINE_STATE")])
     case .silent: return try made("PrototypeAction", ["transitionResetVideoPosition": Data([1])]) } }
+  /// A trigger that waits for buttons of a gamepad.
+  public func pad(_ l: [Int]) throws -> Data {
+    func word(_ t: String, _ n: String) -> Data { encoded(doc.schema.defs[doc.schema.index[t]!].fields.first { $0.name == n }!.id) }
+    return try rewrite("PrototypeEvent", Data([0]), ["interactionType": word("InteractionType", "ON_KEY_DOWN"), "keyTrigger": rewrite("KeyTrigger", Data([0]), ["keyCodes": encoded(list: l.map { encoded($0 << 1) }), "triggerDevice": word("TriggerDevice", "XBOX_ONE")])]) }
   /// Puts them after the steps a link has.
   public func plant(_ n: Node, _ id: Data, _ l: [Planted]) throws -> Step { try changeLink(n, id, .plant(try l.map { try plant($0) })).step }
   /// How real files keep the links of copies, and which keys they use. Only numbers, nothing of the design.

@@ -8,6 +8,9 @@ public struct Link {
   public struct Action { public var kind: Kind, target: Int? = nil, move = "INSTANT_TRANSITION", time = 0.0, curve = "OUT_CUBIC", bezier: [CGFloat] = [], offset: CGPoint? = nil, keepsPlace = false
     public init(kind k: Kind, target t: Int? = nil) { kind = k; target = t } }
   public var event: Event, wait = 0.0, keys: [Int] = [], actions: [Action] = []
+  public init(event e: Event) { event = e }
+  /// The keys are buttons of a gamepad, which have numbers of their own.
+  public var pad = false
   /// A step that should lead to a screen and can't: the screen is gone from the file, or none was ever chosen.
   public enum Lost { case gone, unset }
   public var lost: Lost?
@@ -80,7 +83,7 @@ extension Scene {
   func link(_ f: [String: Data], empty: Bool = false) throws -> Link? {
     guard let e = try f["event"].map({ try fields("PrototypeEvent", $0) }), let w = try word("InteractionType", e["interactionType"]), let on = Link.Event(rawValue: w) else { return nil }
     var l = Link(event: on); l.wait = try number(e["transitionTimeout"]); if l.wait == 0 { l.wait = try number(e["interactionDuration"]) }
-    if let k = e["keyTrigger"] { l.keys = try fields("KeyTrigger", k)["keyCodes"].map { try read($0) { try $0.list { let v = try $0.varuint(); return v >> 1 ^ -(v & 1) } } } ?? [] }
+    if let k = e["keyTrigger"] { l.keys = try fields("KeyTrigger", k)["keyCodes"].map { try read($0) { try $0.list { let v = try $0.varuint(); return v >> 1 ^ -(v & 1) } } } ?? []; l.pad = try word("TriggerDevice", fields("KeyTrigger", k)["triggerDevice"]).map { $0 != "KEYBOARD" } ?? false }
     for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if let x = try action(a) { l.actions.append(x) } else if l.lost != .gone, let why = try lost(a) { l.lost = why } }
     return l.actions.isEmpty && !empty ? nil : l
   }

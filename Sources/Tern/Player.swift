@@ -166,7 +166,7 @@ final class Player: NSView {
     for l in links where l.event == .wait { let m = mark(n), state = s.stage.state(n); waits.removeAll { !$0.isValid }; guard waits.count < 200 else { return }
       waits.append(Timer.scheduledTimer(withTimeInterval: max(l.wait, 0.05), repeats: false) { [weak self] _ in guard let self, self.now === s, let k = self.layer(m), s.stage.state(k) == state else { return }; self.run(l, k) }) } }
   /// Does one link. True when something happened.
-  @discardableResult private func run(_ l: Link, _ n: Node) -> Bool { run(l, n, l.actions[...]) }
+  @discardableResult func run(_ l: Link, _ n: Node) -> Bool { run(l, n, l.actions[...]) }
   /// Its steps one after the other, the whole list, also after one that leads to another screen. A step that moves something is over before the next one begins, as in Figma.
   private func run(_ l: Link, _ n: Node, _ list: ArraySlice<Link.Action>) -> Bool {
     var did = false; let home = now!, me = mark(n)
@@ -192,6 +192,8 @@ final class Player: NSView {
           guard let self, self.window != nil, self.moving == turn, l.event != .hover || self.now !== home || self.inside.contains(where: { $0.mark.same(me) }) else { return }; _ = self.run(l, self.now === home ? self.layer(me) ?? n : n, rest) }); return true } }
     return did }
   private var queued: [Timer] = []
+  /// The keys that are down, see `answer`.
+  var keysDown = KeysDown()
   private func moves(_ a: Link.Action) -> Bool { switch a.kind { case .back, .close, .url: return false; default: return a.move != "INSTANT_TRANSITION" && a.time > 0.01 && !UI.calm } }
   /// The copy that shows another state for this layer. A step before may have made it anew, and the layer with it.
   private func holder(_ n: Node, _ to: Int) -> Node? { let s = now.stage; return s.holder(n, to).flatMap { c in s.holds(c) ? c : s.key(c).flatMap(s.copy) } }
@@ -276,12 +278,8 @@ final class Player: NSView {
     if let words, button || n[0] == 0 && !s.told { s.told = true; say(words) } }
 
   // MARK: Keys
-  private static let codes: [UInt16: Int] = [36: 13, 76: 13, 53: 27, 49: 32, 48: 9, 51: 8, 117: 46, 123: 37, 126: 38, 124: 39, 125: 40]
-  /// The number that the format has for a key.
-  static func code(_ e: NSEvent) -> Int? { codes[e.keyCode] ?? e.charactersIgnoringModifiers?.uppercased().unicodeScalars.first.map { Int($0.value) } }
   func key(_ e: NSEvent) -> Bool {
-    let code = Self.code(e) ?? -1
-    for q in now.spots { if let n = q.node, let l = q.links.first(where: { $0.event == .key && $0.keys.contains(code) }), engine.sync({ now.stage.holds(n) }) { if run(l, n) { return true } } }
+    if struck(e) { return true }
     switch e.keyCode {
     case 53: if !closeOver() { close() }
     case 123: goBack()
@@ -293,7 +291,7 @@ final class Player: NSView {
   /// Every key pressed in the window while a prototype plays comes here first: nothing may reach the design behind it.
   func takes(_ e: NSEvent) -> Bool {
     let r = window?.firstResponder; if r !== touch, let c = r as? Control, c.isDescendant(of: bar), [36, 48, 49, 76].contains(e.keyCode), !e.modifierFlags.contains(.command) { return false }     // a button in the bar
-    if e.modifierFlags.contains(.command) { return PlayTouch.swallows(e) }
+    if e.modifierFlags.contains(.command) { guard PlayTouch.swallows(e) else { return false }; _ = struck(e); return true }
     if r !== touch { window?.makeFirstResponder(touch) }; if e.keyCode == 48 { return false }
     _ = key(e); return true }
   var isReady: Bool { now.canvas.idle }
@@ -315,6 +313,13 @@ final class PlayTouch: NSView {
   override func mouseUp(with e: NSEvent) { player?.up(at(e)) }
   override func scrollWheel(with e: NSEvent) { let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 12; player?.wheel(at(e), CGPoint(x: e.scrollingDeltaX * k, y: e.scrollingDeltaY * k)) }
   override func keyDown(with e: NSEvent) { if player?.key(e) != true { super.keyDown(with: e) } }
+  override func keyUp(with e: NSEvent) { player?.keysDown.release(e.keyCode); super.keyUp(with: e) }
+  override func flagsChanged(with e: NSEvent) { player?.turned(e); super.flagsChanged(with: e) }
+  // Nobody tells about keys that are let go while something else has the keyboard.
+  @objc private func away() { player?.keysDown.letGo() }
+  override func resignFirstResponder() -> Bool { away(); return super.resignFirstResponder() }
+  override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); let c = NotificationCenter.default; c.removeObserver(self); guard let w = window else { return }
+    c.addObserver(self, selector: #selector(away), name: NSWindow.didResignKeyNotification, object: w); c.addObserver(self, selector: #selector(away), name: NSApplication.didResignActiveNotification, object: nil) }
   /// Shortcuts of the editor would change the design behind the prototype. Only those for the app and the window go through.
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
     player != nil && e.modifierFlags.contains(.command) && Self.swallows(e) }

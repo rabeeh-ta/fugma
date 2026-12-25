@@ -20,8 +20,7 @@ extension LinkMode {
     when.pick = { [weak self] k in let e = Self.whens[k].1; self?.change(n, id, .when(e, wait: i.link.wait > 0 ? i.link.wait : 0.8, keys: i.link.keys.isEmpty ? [13] : i.link.keys)) }
     var out: [NSView] = [row("Trigger", when)]
     if i.link.event == .wait { let f = Field("", icon: "clock", suffix: "ms", range: 1...600_000, help: "Delay"); f.value = Field.text(i.link.wait * 1000); let put = { [weak self] (v: Double) in self?.change(n, id, .when(.wait, wait: v / 1000, keys: [])); return () }; f.commit = { if let v = Double($0) { put(v) } }; f.scrubbed = put; out.append(row("Delay", f)) }
-    if i.link.event == .key { var b: Button!; b = Button(Self.keyName(i.link.keys), icon: "keyboard", .secondary, help: "Choose another key") { [weak self, weak b] in b?.title = "Press a key"
-      self?.keyWait = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in self?.keyWait = nil; guard let c = Player.code(e) else { return nil }; self?.change(n, id, .when(.key, wait: 0, keys: [c])); return nil } }; out.append(row("Key", b)) }
+    if i.link.event == .key { out.append(row("Key", keys(n, id, i.link))) }
     for (k, s) in i.steps.enumerated() { out.append(SideLine()); out += step(n, i, k, s, g) }
     return out }
 

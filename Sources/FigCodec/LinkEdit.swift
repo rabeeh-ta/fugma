@@ -24,8 +24,10 @@ public enum LinkChange {
   case moveStep(Int, to: Int)
   /// For tests: more steps, as they are.
   case plant([Data])
-  /// For tests: a copy that says nothing different about the trigger, as some files do.
-  case quiet
+  /// For tests: another field, as it is.
+  case raw(String, Data)
+  /// These keys of the keyboard, pressed together.
+  case keys([Int])
 }
 /// How a frame scrolls, how a layer behaves in one that does, and how a screen opens over another.
 public struct PlayTraits {
@@ -82,7 +84,8 @@ extension Scene {
       var f = r.f; f["isDeleted"] = Data([0]); var acts = try items("PrototypeAction", f["actions"])
       switch c {
       case .add, .plant: break
-      case .quiet: f["event"] = Data([0])
+      case .raw(let k, let d): f[k] = d
+      case .keys(let k): guard !k.isEmpty else { return }; f["event"] = try event(f["event"], .key, 0, k, fresh: true)
       case .remove: return try keep(n, made, nil, all)
       case .when(let e, let wait, let keys): f["event"] = try event(f["event"], e, wait, keys)
       case .step(let i, let a): try fits(n, a); if acts.indices.contains(i) { let new = try step(acts[i], a); if new == acts[i] { return }; acts[i] = new } else { acts.append(try step(nil, a)) }; f["actions"] = encoded(list: acts)
@@ -104,10 +107,12 @@ extension Scene {
     case .scroll: guard let t = a.target, t != n.index else { throw Refusal(message: "Choose a layer to scroll to") }
     case .go, .over, .swap: guard let t = a.target, !isGone(t), ["FRAME", "SYMBOL", "INSTANCE"].contains(kind(t)) else { throw Refusal(message: "Choose a screen to go to") }
       if t == screen(of: n.index), !n.insideInstance || n.outer.map({ screen(of: $0.index) }) == t { throw Refusal(message: "A screen can't lead to itself") } } }
-  private func event(_ old: Data?, _ e: Link.Event, _ wait: Double, _ keys: [Int]) throws -> Data {
+  private func event(_ old: Data?, _ e: Link.Event, _ wait: Double, _ keys: [Int], fresh: Bool = false) throws -> Data {
+    // The same keys stay as they are, with the device they are for.
+    let had = fresh ? nil : try old.flatMap { try fields("PrototypeEvent", $0)["keyTrigger"] }.flatMap { d in try fields("KeyTrigger", d)["keyCodes"] == encoded(list: keys.map { signed($0) }) ? d : nil }
     var ch: [String: Data?] = ["interactionType": try word("InteractionType", e.rawValue)]
     ch["transitionTimeout"] = .some(e == .wait ? encoded(CGFloat(max(wait, 0.001))) : nil)
-    ch["keyTrigger"] = .some(e == .key ? try made("KeyTrigger", ["keyCodes": encoded(list: keys.map { signed($0) }), "triggerDevice": try word("TriggerDevice", "KEYBOARD")]) : nil)
+    ch["keyTrigger"] = .some(e == .key ? try had ?? made("KeyTrigger", ["keyCodes": encoded(list: keys.map { signed($0) }), "triggerDevice": try word("TriggerDevice", "KEYBOARD")]) : nil)
     if [.enter, .leave, .down, .up].contains(e) { ch["interactionMaintained"] = Data([0]); ch["interactionDuration"] = encoded(CGFloat(0)) }
     return try rewrite("PrototypeEvent", old ?? Data([0]), known("PrototypeEvent", ch)) }
   private func signed(_ v: Int) -> Data { encoded(v >= 0 ? v << 1 : (-v << 1) - 1) }

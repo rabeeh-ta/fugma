@@ -122,8 +122,7 @@ final class LinkMode {
 
   static let whens: [(String, Link.Event)] = [("On click", .click), ("On drag", .drag), ("While hovering", .hover), ("While pressing", .press), ("Key", .key), ("Mouse enter", .enter), ("Mouse leave", .leave), ("Mouse down", .down), ("Mouse up", .up), ("After delay", .wait)]
   static func place(_ e: Link.Event) -> Int { whens.firstIndex { $0.1 == e } ?? (e == .mouseIn ? 5 : 6) }
-  static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l.keys) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : whens[place(l.event)].0 }
-  static func keyName(_ k: [Int]) -> String { let names = [13: "Return", 27: "Esc", 32: "Space", 9: "Tab", 8: "Delete", 46: "Forward delete", 37: "←", 38: "↑", 39: "→", 40: "↓", 16: "⇧", 17: "⌃", 18: "⌥", 91: "⌘"]; return k.isEmpty ? "" : k.map { names[$0] ?? (UnicodeScalar($0).map { String(Character($0)) } ?? "\($0)") }.joined(separator: " ") }
+  static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : whens[place(l.event)].0 }
   static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.lead { return "exclamationmark.triangle" }; guard case .does(let a)? = i.lead else { return "arrow.right" }; switch a.kind { case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
   func goal(_ i: LinkItem, _ g: Engine) -> String {
     guard let s = i.lead else { return "Nowhere" }; if case .other(let w) = s { return w }; return goal(s, i, g) }
@@ -139,7 +138,7 @@ final class LinkMode {
   /// The nearest other screens first.
   func screens(_ n: Node, _ g: Engine) -> [Int] { let t = top(n), f = t.pageFrame; return tops().filter { $0 !== t && !isSet($0) }.sorted { hypot($0.pageFrame.midX - f.midX, $0.pageFrame.midY - f.midY) < hypot($1.pageFrame.midX - f.midX, $1.pageFrame.midY - f.midY) }.map(\.index) }
 
-  var keyWait: Any? { didSet { if let o = oldValue { NSEvent.removeMonitor(o) } } }
+  var keyWait: KeyWait? { didSet { oldValue?.end() } }
 
   // MARK: Frames
   func apply(_ n: Node, _ c: PlayChange) { editor.act { g in (try g.scene.changePlay(n, c), [n]) }; editor.fill(editor.canvas.selected) }
