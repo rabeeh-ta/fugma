@@ -149,7 +149,7 @@ extension Editor {
   func cornersDiffer(_ l: [Node]) -> Bool { l.contains { Set($0.p.radii ?? []).count > 1 } }
   /// Takes everything that belongs to the last selection out of the panel.
   func clearPanel() { asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
-  private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Annotations", "Variables"]
+  private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Image", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Annotations", "Variables"]
   /// Brings the sections into the order they always have, however they came in.
   func sortPanel() {
     func rank(_ v: NSView) -> Int { let g = v as? Group ?? v.subviews.lazy.compactMap { $0 as? Group }.first; return g.flatMap { g in Self.places.firstIndex(of: g.title) } ?? 1 }

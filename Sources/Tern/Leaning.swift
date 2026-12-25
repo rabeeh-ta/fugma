@@ -50,7 +50,8 @@ extension Arranger {
 extension Editor {
   /// What a layer becomes when its own box goes from one place to another.
   func leaning(_ n: Node, _ a: Slant, _ b: Slant) -> (Engine) throws -> Step {
-    { [unowned self] g in
+    let still = canvas.arranger.staying; return { [unowned self] g in
+      if still, g.scene.canCrop(n) { return try g.scene.resizeCropping(n, own: b.box) }
       let o = CGPoint(x: b.box.minX, y: b.box.minY).applying(b.to), was = CGPoint(x: a.box.minX, y: a.box.minY).applying(a.to), dx = o.x - was.x, dy = o.y - was.y
       return try g.scene.change([(n, (g.scene.seated(n) || dx == 0 && dy == 0 ? [] : [moved(n, dx, dy)]) + [.resize(b.box.size)])]) } }
   func wireLeaning() {

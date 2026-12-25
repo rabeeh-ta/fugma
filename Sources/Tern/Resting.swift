@@ -14,7 +14,7 @@ final class Resting {
   private func look(_ s: Double) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in guard let self else { return }
     let left = Self.after - Date().timeIntervalSince(self.last); if left > 0.05 { self.look(left) } else if !self.free { self.look(Self.after) } else { self.waiting = false; self.rest() } } }
   /// Nothing is being done that may know layers inside a copy.
-  private var free: Bool { let e = editor; return e.complete && e.canvas.idle && !e.modes.working && !e.linker.on && !e.handover.inspecting && e.texting == nil && e.points == nil && e.found == nil && e.trial == nil && e.trials.isEmpty && e.nextTry == nil && !e.hands.isTrying && Popup.current == nil && Comparison.current == nil && browser.player == nil && NSEvent.pressedMouseButtons == 0 }
+  private var free: Bool { let e = editor; return e.complete && e.canvas.idle && !e.modes.working && !e.linker.on && !e.handover.inspecting && e.texting == nil && e.points == nil && e.cropping == nil && e.found == nil && e.trial == nil && e.trials.isEmpty && e.nextTry == nil && !e.hands.isTrying && Popup.current == nil && Comparison.current == nil && browser.player == nil && NSEvent.pressedMouseButtons == 0 }
   /// Layers whose rows were opened in the list. It may still know the rows below them after they are closed.
   private var opened: [Node] = [], page: ObjectIdentifier?, listening: NSObjectProtocol?
   /// The Mac is short of memory: at once, and less stays.

@@ -3,11 +3,11 @@ import FigCodec
 
 /// A line with a knob, from nothing at the left to all of it at the right.
 final class AmountSlider: DragControl {
-  private(set) var value: CGFloat; var changed: (CGFloat) -> Void = { _ in }
+  private(set) var value: CGFloat; var changed: (CGFloat) -> Void = { _ in }, steps: CGFloat = 100
   init(_ v: CGFloat, help: String) { value = v; super.init(frame: .zero); toolTip = help; setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(help); tell() }
   required init?(coder: NSCoder) { nil }
   private func tell() { needsDisplay = true; setAccessibilityValue("\(Int((value * 100).rounded()))%") }
-  func set(_ v: CGFloat) { let v = min(max((v * 100).rounded() / 100, 0), 1); guard v != value else { return }; value = v; tell() }
+  func set(_ v: CGFloat) { let v = min(max((v * steps).rounded() / steps, 0), 1); guard v != value else { return }; value = v; tell() }
   private func put(_ v: CGFloat) { let was = value; set(v); if value != was { changed(value) } }
   override var intrinsicContentSize: NSSize { NSSize(width: 160, height: 24) }
   private var track: NSRect { NSRect(x: 6, y: bounds.midY - 1, width: max(bounds.width - 12, 1), height: 2) }

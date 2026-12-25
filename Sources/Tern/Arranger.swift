@@ -113,7 +113,7 @@ final class Arranger {
     let free = keys.contains(.control), shift = keys.contains(.shift), dx = whole(p.x - start.x), dy = whole(p.y - start.y), reach = 6 / canvas.zoom
     switch job {
     case .turn: turn(p, shift); return
-    case .lean(let g, let s): let to = lean(g, CGPoint(x: p.x - start.x, y: p.y - start.y), keys, from: s); if to != leaning { leaning = to; if !scaling { onLean(s, to, false) } else { let w = Self.scale(s.box, to.box); lift.grow(w?.k ?? 1, w?.about.applying(s.to) ?? .zero, into: cutting(moved.first?.parent)) } }
+    case .lean(let g, let s): let to = lean(g, CGPoint(x: p.x - start.x, y: p.y - start.y), keys, from: s), still = keys.contains(.command); if to != leaning || still != staying { leaning = to; staying = still; if !scaling { onLean(s, to, false) } else { let w = Self.scale(s.box, to.box); lift.grow(w?.k ?? 1, w?.about.applying(s.to) ?? .zero, into: cutting(moved.first?.parent)) } }
     case .pivot: pivot.drag(p, free: free); return
     case .zoom: band.path = CGPath(rect: canvas.screen(CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y))), transform: nil); return
     case .marquee(let home, let deep):
@@ -180,7 +180,7 @@ final class Arranger {
     guard begun else { if let l = onClick { pick(l) } else if case .marquee = job, !e.modifierFlags.contains(.shift), !canvas.selection.isEmpty { pick([]) }; return }
     if case .marquee = job { canvas.onSelect(canvas.selected); return }
     if case .turn = job { turnDone(); return }
-    if case .lean(_, let s) = job { lift.land(); onLean(s, leaning, true); return }
+    if case .lean(_, let s) = job { lift.land(); staying = e.modifierFlags.contains(.command); onLean(s, leaning, true); return }
     guard let g = canvas.ghost else { return }; canvas.ghost = nil; lift.land()
     if case .move = job, let d = drop { drop = nil; onDrop(d, e.modifierFlags.contains(.option)); return }
     // Let go outside any place it could go: it stays where it was.

@@ -69,35 +69,12 @@ extension Editor {
   /// How a picture sits in the layer and how it is adjusted, for the picker.
   func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> [NSView] {
     func edit(_ c: PictureChange) -> Edit { .look(.picture(list, i, c)) }
-    let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in self?.apply(n, edit(.mode(Self.modes[k].0))) }
+    let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in guard let self else { return }; let m = Self.modes[k].0; if m != 0 { leaveCrop() }; apply(n, edit(.mode(m))); if m == 0, picked.count == 1 { cropImage(n, (list, i)) } }
     let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, gap = NSView(), show = PictureView(self, p) { [weak self] in self?.choosePicture(n, list, i) }; show.take = { [weak self] o in guard let self else { return }; work.open = (list, i); fill(picked.contains { $0 === n } ? picked : [n], list, i, from: o) }
     gap.setContentHuggingPriority(.init(1), for: .horizontal); how.widthAnchor.constraint(equalToConstant: 96).isActive = true; let line = NSStackView(views: [how, gap, turn]); line.distribution = .fill; line.spacing = 0; var rows: [NSView] = [line, show]
     if p.scaleMode == 3 { rows.append(Setting("Scale", amount(icon: nil, p.scale * 100, 1...1000, "Size of one tile", suffix: "%") { edit(.tile($0 / 100)) }, wide: 120)) }
-    if p.scaleMode == 0, picked.count == 1, !n.insideInstance { let t = label("Drag the dots on the canvas to crop", 11); rows.append(t) }
     // Contrast is written as at most 0.3; more changes nothing.
     for (k, name) in Self.adjusting { let full: CGFloat = k == 8 ? 0.3 : 1, a = AdjustRow(name, min(max(CGFloat(p.adjust?[k] ?? 0) / full, -1), 1)); a.preview = { [weak self] v in self?.tryOut(n, [edit(.adjust(k, v * full))]) }; a.commit = { [weak self] v in self?.apply(n, edit(.adjust(k, v * full))) }; rows.append(a) }
     return rows
-  }
-  /// The corners of the whole picture, also where it reaches outside the layer, and its middle.
-  func cropKnobs(_ k: Knobs, _ n: Node, _ list: PaintList, _ i: Int) {
-    guard let size = n.p.size, size.width > 0, size.height > 0 else { return }; let first = paints(n, list)[i].transform, up = n.toPage; var hold = CGPoint.zero
-    guard abs(first.a * first.d - first.b * first.c) > 1e-9, abs(up.a * up.d - up.b * up.c) > 1e-9 else { return }
-    /// From the picture, 0 to 1, to the layer in its own lengths.
-    func place(_ t: CGAffineTransform) -> CGAffineTransform { t.inverted().concatenating(CGAffineTransform(scaleX: size.width, y: size.height)) }
-    let start = place(first), marks = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1), CGPoint(x: 0.5, y: 0.5)]
-    func now() -> [CGPoint] { let p = paints(n, list), t = p.indices.contains(i) && p[i].scaleMode == 0 ? place(p[i].transform) : start; return marks.map { $0.applying(t).applying(up) } }
-    k.dots = { now().enumerated().map { .init(at: $1, shape: $0 == 4 ? .side : .end, help: $0 == 4 ? "Move the picture" : "Make the picture larger or smaller") } }
-    k.lines = { let c = now(); return (0..<4).map { (c[$0], c[($0 + 1) % 4]) } }
-    k.cancel = { [unowned self] in endTrial(); showKnobs() }
-    k.drag = { [unowned self] d, at, keys, done in
-      if keys.contains(.function) { let c = now()[d]; hold = CGPoint(x: c.x - at.x, y: c.y - at.y); return }
-      let q = CGPoint(x: at.x + hold.x, y: at.y + hold.y).applying(up.inverted()), was = marks[d].applying(start); var to = start
-      if d == 4 { var v = CGPoint(x: q.x - was.x, y: q.y - was.y); if keys.contains(.shift) { if abs(v.x) > abs(v.y) { v.y = 0 } else { v.x = 0 } }; to = start.concatenating(CGAffineTransform(translationX: v.x, y: v.y)) }
-      else {
-        // From the corner across, or from the middle with Option.
-        let o = keys.contains(.option) ? marks[4].applying(start) : marks[(d + 2) % 4].applying(start), a = CGPoint(x: was.x - o.x, y: was.y - o.y), l = a.x * a.x + a.y * a.y, s = max(((q.x - o.x) * a.x + (q.y - o.y) * a.y) / max(l, 1e-6), 0.02)
-        to = start.concatenating(CGAffineTransform(translationX: -o.x, y: -o.y)).concatenating(CGAffineTransform(scaleX: s, y: s)).concatenating(CGAffineTransform(translationX: o.x, y: o.y)) }
-      let t = CGAffineTransform(scaleX: size.width, y: size.height).concatenating(to.inverted()), e = Edit.look(.picture(list, i, .crop(t)))
-      if done { apply(n, e) } else { tryOut(n, [e]); k.needsDisplay = true } }
   }
 }

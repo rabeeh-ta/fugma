@@ -148,6 +148,7 @@ extension Editor {
     own("Adjust ruler guides", "View", "", "add remove place lines page keyboard", on: canvas.page != nil) { [weak self] in self?.adjustGuides() }
     own("Multi-edit text", "Text", "↩", "several texts bulk words", on: manyTexts != nil) { [weak self] in self?.editTexts() }
     own("Move to page…", "Object", "", "send layers other page", on: canSend) { [weak self] in self?.choosePage() }
+    own("Crop image", "Object", "", "picture trim aspect ratio", on: canCropPicked) { [weak self] in self?.cropPicked() }
     own("Rasterize Selection", "Object", "", "image picture bitmap flatten png", on: some) { [weak self] in self?.rasterize() }
     own("Find a Layer…", "Panels", "", "search filter kind count layers") { [weak self] in self?.filterLayers() }; own("Find a Page…", "Panels", "", "search pages") { [weak self] in self?.browser.lookFile(); self?.pages.search() }
     own("Open Variables from JSON…", "Variables", "", "import design tokens collection") { [weak self] in guard let self else { return }; if modes.list == nil { modes.variables() }; modes.list?.bring(nil) }
