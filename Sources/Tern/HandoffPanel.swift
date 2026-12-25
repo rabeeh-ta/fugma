@@ -37,7 +37,9 @@ final class StatusCard: NSView {
     note.setAccessibilityLabel("Note for developers"); note.left = { Popup.current?.close() }; note.commit = { [weak e] s in e?.act(on: [n]) { g in (try g.scene.mark(n, note: s), nil) } }
     // Closing first writes down what was typed. It comes back when the mark does.
     func to(_ h: Scene.Handoff, _ t: String) -> Button { Button(t, .secondary) { [weak e] in Popup.current?.close(); e?.mark([n], h) } }
-    let s = NSStackView(views: [title, note] + (can ? [m.status == .done ? to(.ready, "Mark as ready for dev") : to(.done, "Mark as completed")] : []) + [to(.none, "Remove status")] + (n.p.type == "SECTION" ? [Button("Check designs", .secondary) { [weak e] in Popup.current?.close(); e?.pick([n]); e?.checkDesigns() }] : []))
+    // Not in the focus view itself.
+    let alone = e.focusBoard.view?.design == n.index ? [] : [Button("Show in focus view", .secondary) { [weak e] in Popup.current?.close(); e?.showFocus(n) }]
+    let s = NSStackView(views: [title, note] + alone + (can ? [m.status == .done ? to(.ready, "Mark as ready for dev") : to(.done, "Mark as completed")] : []) + [to(.none, "Remove status")] + (n.p.type == "SECTION" ? [Button("Check designs", .secondary) { [weak e] in Popup.current?.close(); e?.pick([n]); e?.checkDesigns() }] : []))
     s.orientation = .vertical; s.alignment = .leading; s.spacing = 8; s.setCustomSpacing(12, after: note); s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
     for v in s.arrangedSubviews { v.widthAnchor.constraint(equalToConstant: 208).isActive = true }; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), s.topAnchor.constraint(equalTo: topAnchor, constant: 12)])
     s.layoutSubtreeIfNeeded(); note.setFrameSize(NSSize(width: 208, height: note.frame.height)); fit(s); note.grew = { [weak self, weak s] in if let self, let s { fit(s) } } }
@@ -49,6 +51,8 @@ final class StatusCard: NSView {
 /// The marks of designs on the canvas, beside their names. A selected design that has none can get one here.
 final class StatusTags: NSView {
   private unowned let editor: Editor; private var marks: [ObjectIdentifier: Scene.Handoff] = [:], tags: [ObjectIdentifier: StatusTag] = [:]
+  /// The way into the focus view, beside the status of designs that are selected or pointed at. `strips` are the names with what stands beside them.
+  private var ways: [ObjectIdentifier: OpenTag] = [:], strips: [ObjectIdentifier: NSRect] = [:], area: NSTrackingArea?
   override var isFlipped: Bool { true }
   override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v === self ? nil : v }
   init(_ e: Editor) { editor = e; let c = e.canvas; super.init(frame: c.bounds); autoresizingMask = [.width, .height]; setAccessibilityElement(false); c.addSubview(self); c.names.placed = { [weak self] in self?.place() }; c.names.renewed = { [weak self] in self?.read() } }
@@ -62,19 +66,45 @@ final class StatusTags: NSView {
     guard !n.insideInstance, !n.isGroup, ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(n.p.type ?? ""), ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") else { return false }
     var up = n.parent; while let q = up { if marks[ObjectIdentifier(q)] != nil { return false }; up = q.parent }; return true }
   /// Runs on every frame while the canvas moves.
-  private func place() {
-    let c = editor.canvas, names = c.names; var keep = Set<ObjectIdentifier>()
+  func place() {
+    let c = editor.canvas, names = c.names; var keep = Set<ObjectIdentifier>(), open = Set<ObjectIdentifier>(); let hot = pointed(); strips = [:]; defer { watch() }
     if !names.hidden, editor.engine != nil, editor.handover.mode != 2, editor.points == nil {
       let one = c.selection.count == 1 ? c.selection[0] : nil, id = one.map(ObjectIdentifier.init)
       for n in names.layers { let k = ObjectIdentifier(n), h = marks[k] ?? .none; guard h != .none || k == id && can(n), let r = names.place(of: n) else { continue }
         // Components have it at their right end, everything else right after the name. Without room for the words only the icon stays.
-        let edge = c.screen(n.pageFrame).maxX, on = k == id; var full = h != .none, w = StatusTag.width(h, full), x = r.maxX + 4
-        if n.p.type == "SYMBOL" { if edge - w < x { full = false; w = StatusTag.width(h, false) }; x = max(x, edge - w) } else if x + w > edge, !on { full = false; w = StatusTag.width(h, false) }
+        let edge = c.screen(n.pageFrame).maxX, on = k == id, way = h != .none && editor.handover.inspecting && (on || hot.contains(k)), side: CGFloat = way ? 24 : 0; var full = h != .none, w = StatusTag.width(h, full), x = r.maxX + 4
+        if n.p.type == "SYMBOL" { if edge - w - side < x { full = false; w = StatusTag.width(h, false) }; x = max(x, edge - w - side) } else if x + w > edge, !on { full = false; w = StatusTag.width(h, false) }
         guard on || edge - r.minX >= 40 else { continue }; keep.insert(k)
-        let t = tags[k] ?? { let t = StatusTag { [weak self] t in if let e = self?.editor { e.canvas.select([n]); e.fill(n); e.pressMark(n, t) } }; tags[k] = t; addSubview(t); return t }(); t.show(h, full); let f = NSRect(x: x, y: r.minY, width: w, height: 16); if t.frame != f { t.frame = f } } }
+        let t = tags[k] ?? { let t = StatusTag { [weak self] t in if let e = self?.editor { e.canvas.select([n]); e.fill(n); e.pressMark(n, t) } }; tags[k] = t; addSubview(t); return t }(); t.show(h, full); let f = NSRect(x: x, y: r.minY, width: w, height: 16); if t.frame != f { t.frame = f }
+        guard way else { continue }; open.insert(k); let q = NSRect(x: f.maxX + 4, y: r.minY, width: 20, height: 16), b = ways[k] ?? { let b = OpenTag { [weak self] in self?.editor.showFocus(n) }; ways[k] = b; addSubview(b); return b }(); if b.frame != q { b.frame = q }; strips[k] = r.union(q) } }
+    for (k, b) in ways where !open.contains(k) { b.removeFromSuperview(); ways[k] = nil }
     for (k, t) in tags where !keep.contains(k) { t.removeFromSuperview(); tags[k] = nil } }
+  /// The designs around the layer that is pointed at. One stays pointed at while the pointer goes from it to the button.
+  private func pointed() -> Set<ObjectIdentifier> {
+    guard editor.handover.inspecting else { return [] }; var out = Set<ObjectIdentifier>(), k = editor.canvas.hovered; while let q = k { out.insert(ObjectIdentifier(q)); k = q.parent }
+    if let w = window, !strips.isEmpty { let p = convert(w.mouseLocationOutsideOfEventStream, from: nil); for (k, r) in strips where r.insetBy(dx: -4, dy: -6).contains(p) { out.insert(k) } }; return out }
+  /// Asks to be told when the pointer leaves the buttons, as the canvas says nothing then.
+  private func watch() {
+    let r = strips.values.reduce(NSRect.null) { $0.union($1) }.insetBy(dx: -4, dy: -6); guard area?.rect != r else { return }; if let a = area { removeTrackingArea(a); area = nil }
+    if !strips.isEmpty { let a = NSTrackingArea(rect: r, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow], owner: self); area = a; addTrackingArea(a) } }
+  override func mouseExited(with e: NSEvent) { DispatchQueue.main.async { [weak self] in self?.place() } }
+  override func mouseMoved(with e: NSEvent) { if editor.canvas.hovered == nil { place() } }
   /// For the test driver.
+  var opens: [OpenTag] { ways.values.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) } }
   var shown: [StatusTag] { tags.values.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) } }
+}
+
+/// Opens the design beside it in the focus view.
+final class OpenTag: Control {
+  private let run: () -> Void
+  init(_ f: @escaping () -> Void) { run = f; super.init(frame: .zero); toolTip = "Open in focus view"; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Open in focus view") }
+  required init?(coder: NSCoder) { nil }
+  override func draw(_ r: NSRect) {
+    (pressed ? UI.raisedDown : hovering ? UI.raisedHover : UI.panel).setFill(); NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill(); UI.line.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5).stroke()
+    symbol("arrow.up.left.and.arrow.down.right", 8, UI.ink)?.paint(in: NSRect(x: 0, y: -2, width: 20, height: 20)) }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+  override func mouseDown(with e: NSEvent) { settle(); if press(in: bounds, { pressed = $0 }) { run() } }
+  override func accessibilityPerformPress() -> Bool { run(); return true }
 }
 
 final class StatusTag: Control {

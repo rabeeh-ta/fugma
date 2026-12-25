@@ -86,6 +86,7 @@ if a.count > 2, a[2] == "tabtest" { exit(tabtest() ? 0 : 1) }
 if a.count > 2, a[2] == "undertest" { exit(try underTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "growtest" { exit(try growTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "pagecopytest" { exit(try pageCopyTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "focustimes" { try focusTimes(URL(fileURLWithPath: a[1])); exit(0) }     // see focustest.swift
 if a.count > 2, a[2] == "devtest" { exit(try devTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "brushtest" { exit(try brushTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "effectorder" { exit(try effectOrderTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

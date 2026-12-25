@@ -12,7 +12,7 @@ extension Editor {
   @objc func copyIOS() { copy(code: Handover.language == .uiKit ? .uiKit : .swiftUI, "iOS code") }
   @objc func copyAndroid() { copy(code: Handover.language == .xml ? .xml : .compose, "Android code") }
   private func copy(code: Specs.Code, _ name: String) {
-    guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let t = g.sync { picked.compactMap { try? g.scene.specs($0).code(code, in: Handover.unit(code)) } }.joined(separator: "\n\n")
+    guard let e = engine, !picked.isEmpty else { NSSound.beep(); return }; let (g, l) = focusBoard.tried(picked, e), t = g.sync { l.compactMap { try? g.scene.specs($0).code(code, in: Handover.unit(code)) } }.joined(separator: "\n\n")
     if t.isEmpty { NSSound.beep() } else { Share.copy(t); if let r = root { Toast.show("Copied as \(name)", .done, in: r) } } }
   var hasWords: Bool { Share.board.availableType(from: [.string]) != nil }
   /// Words from elsewhere become a text layer, and SVG code becomes shapes. False when there is nothing to use.
@@ -54,9 +54,9 @@ extension Editor {
 private final class ZoomSheet: NSView {
   override var isFlipped: Bool { true }
   init(_ e: Editor) {
-    super.init(frame: NSRect(x: 0, y: 0, width: 208, height: 0)); let f = Field(suffix: "%", range: 0.3...6400, help: "Zoom"); f.value = Field.text((Double(e.canvas.zoom) * 100).rounded()); var y: CGFloat = 8
+    super.init(frame: NSRect(x: 0, y: 0, width: 208, height: 0)); let f = Field(suffix: "%", range: 0.3...6400, help: "Zoom"); f.value = Field.text((Double(e.front.zoom) * 100).rounded()); var y: CGFloat = 8
     func put(_ v: NSView, _ h: CGFloat) { v.translatesAutoresizingMaskIntoConstraints = true; v.frame = NSRect(x: 8, y: y, width: 192, height: h); addSubview(v); y += h + 4 }
-    let zoom = { [weak e] (z: CGFloat) in guard let c = e?.canvas else { return }; c.setZoom(z, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
+    let zoom = { [weak e] (z: CGFloat) in guard let c = e?.front else { return }; c.setZoom(z, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
     f.commit = { t in if let v = Double(t) { zoom(CGFloat(v) / 100) }; Popup.current?.close() }; put(f, 28)
     let rows: [(String, String, () -> Void)] = [("Zoom in", "+", { [weak e] in e?.zoomIn() }), ("Zoom out", "−", { [weak e] in e?.zoomOut() }), ("Zoom to fit", "⇧1", { [weak e] in e?.fitPage() }), ("Zoom to selection", "⇧2", { [weak e] in e?.zoomToSelection() }), ("50%", "", { zoom(0.5) }), ("100%", "⇧0", { zoom(1) }), ("200%", "", { zoom(2) })]
     let list = MenuRows(), view: [(String, String, Bool, () -> Void)] = [("Pixel grid", "⇧'", Prefs.pixelGrid, { [weak e] in e?.helpers.flipPixels() }), ("Snap to pixel grid", "⇧⌘'", Prefs.whole, { [weak e] in e?.flipWhole() }), ("Layout guides", "⇧G", e.extras.grids, { [weak e] in e?.extras.flipGrids() }), ("Rulers", "⇧R", e.extras.rulers, { [weak e] in e?.extras.flipRulers() }), ("Annotations", "⌃N", e.extras.notes, { [weak e] in e?.extras.flipNotes() })]

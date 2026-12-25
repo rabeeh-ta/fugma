@@ -126,6 +126,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var statusTags = StatusTags(self)
   lazy var kindMenu = KindMenu(kind) { [weak self] in self?.kindEntries() ?? [] }
   lazy var readyBoard = ReadyBoard(self)
+  lazy var focusBoard = FocusBoard(self)
   lazy var linker = LinkMode(self)
   lazy var modes = ModeBoard(self)
   lazy var extras = Extras(self)
@@ -179,6 +180,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] raw in
       guard let self, Desk.front === self else { return raw }; if let p = self.browser.player, raw.window === self.window { return p.takes(raw) ? nil : raw }
       if self.sizeKey(raw) { return nil }; guard let e = raw.window === self.window ? self.heard(raw) : raw else { return nil }
+      if self.ready, e.window === self.window, let l = self.focusBoard.view, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing) { return l.takes(e) ? nil : e }
       if e.keyCode == 97, self.ready, e.window === self.window, Popup.current == nil, e.modifierFlags.intersection([.command, .option, .control]).isEmpty { self.hop(e.modifierFlags.contains(.shift) ? -1 : 1); return nil }
       guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if let l = self.modes.list, let v = r as? NSView, v.isDescendant(of: l) { return l.takes(e) ? nil : e }
@@ -319,7 +321,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     item("Paste here", #selector(pasteHere), "", on: canPaste); m.addItem(.separator()); item("Show/Hide UI", #selector(Browser.togglePanels), "\\"); m.addItem(.separator()); item("Actions…", #selector(commandPanel), "k")
     return m
   }
-  @objc func fitPage() { if let p = canvas.page { canvas.fit(Painter.bounds(p)) } }
+  @objc func fitPage() { if let v = focusBoard.view { v.fit() } else if let p = canvas.page { canvas.fit(Painter.bounds(p)) } }
   // Getting things out
   func menu(_ n: Node) -> NSMenu {
     highlight(nil)
@@ -342,7 +344,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toBack() { orderPicked(up: false, all: true) }
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
   @objc func deleteLayer() { if linker.removeChosen() { return }; if picked.isEmpty, !pages.chosen.isEmpty { removePages(pages.chosen.sorted()) } else { deletePicked() } }
-  @objc func zoomToSelection() { if let f = canvas.selectionFrame { canvas.fit(f) } }
+  @objc func zoomToSelection() { if let f = front.selectionFrame { front.fit(f) } }
   @objc func duplicateLayer() { if duplicateRows() || hands.handles.copyMarked() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
   private func besideScreens() -> CGPoint {
@@ -451,7 +453,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       DispatchQueue.main.asyncAfter(deadline: .now() + 2) { NSApp.terminate(nil) }
     }
   }
-  func showStatus() { edited.isHidden = !unsaved; let z = canvas.zoom * 100; status.words = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%"; slimHead.zoom.words = status.words }
+  func showStatus() { edited.isHidden = !unsaved; let z = front.zoom * 100; status.words = z < 1 ? String(format: "%.1f%%", z) : "\(Int(z.rounded()))%"; slimHead.zoom.words = status.words }
   func changePage(_ i: Int, _ view: LastView? = nil) { endTrial(); leaving(); browser.remember(); started = Date(); canvas.show(preview: nil); load(i, view) }
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
@@ -567,9 +569,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func flipDown() { flip(false) }
   @objc func undoEdit() { if let t = texting { t.back(); return }; points?.finish(); endTrial(); undo.undo() }
   @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }
-  @objc func zoomIn() { canvas.setZoom(canvas.zoom * 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
-  @objc func zoomOut() { canvas.setZoom(canvas.zoom / 1.5, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
-  @objc func actual() { canvas.setZoom(1, at: CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)) }
+  @objc func zoomIn() { let c = front; c.setZoom(c.zoom * 1.5, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
+  @objc func zoomOut() { let c = front; c.setZoom(c.zoom / 1.5, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
+  @objc func actual() { let c = front; c.setZoom(1, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
   @objc func export() { exportFile() }
   /// `then` runs once the file is written, not when that was cancelled.
   func exportFile(then: (() -> Void)? = nil) {
@@ -655,6 +657,8 @@ extension Editor: NSMenuItemValidation {
     if let u = undoItem(i) { return u }; guard let a = i.action else { return true }
     // What needs a design, or something selected in it, is off without one.
     if !ready || engine == nil { return Self.always.contains(a) }
+    // Alone in the focus view a design is only looked at.
+    if focusBoard.view != nil, !Self.reading.contains(a), Self.onLayers.contains(a) || Self.making.contains(a) { return false }
     return canvas.selected != nil || !Self.onLayers.contains(a)
   }
   /// Whether a key is one for layers, so that a window in front can keep it away from them.

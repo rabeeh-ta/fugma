@@ -59,7 +59,7 @@ extension Editor {
   private func resized(around mid: CGPoint) {
     // The middle of the view stays where it is.
     let c = canvas; smallest(); (window.contentView as? Magnifier)?.fit(); browser.shell.buttons(!window.styleMask.contains(.fullScreen)); browser.shell.layoutSubtreeIfNeeded()
-    c.origin = CGPoint(x: mid.x - c.bounds.width / 2 / c.zoom, y: mid.y - c.bounds.height / 2 / c.zoom); c.arrange()
+    c.origin = CGPoint(x: mid.x - c.bounds.width / 2 / c.zoom, y: mid.y - c.bounds.height / 2 / c.zoom); c.arrange(); focusBoard.view?.canvas.arrange()
     // Words on layers of their own, and what was drawn for another size.
     func sharpen(_ l: CALayer) { if let t = l as? CATextLayer { t.contentsScale = UI.sharp }; l.sublayers?.forEach(sharpen) }; if let l = window.contentView?.layer { sharpen(l) }
     func again(_ v: NSView) { v.needsDisplay = true; v.subviews.forEach(again) }; again(browser.shell); window.invalidateCursorRects(for: c) }

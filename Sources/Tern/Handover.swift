@@ -38,7 +38,7 @@ final class Handover: NSObject {
   }
   func choose(_ i: Int) {
     mode = i; Share.store.set(i == 1, forKey: "inspecting"); let e = editor; e.modes.closeList()
-    e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); (panel.enclosingScrollView?.documentView)?.scroll(.zero)
+    e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); e.statusTags.place(); (panel.enclosingScrollView?.documentView)?.scroll(.zero)
   }
   @objc func toggle() { guard editor.ready else { return }; choose(inspecting ? 0 : 1) }
   func clear() { assets.clear(); panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; specs = nil; code = nil }
@@ -46,6 +46,7 @@ final class Handover: NSObject {
   /// Shows the selected layers when inspecting. False when the panel is for editing.
   func fill(_ n: Node?) -> Bool {
     defer { editor.readyBoard.follow(n) }
+    defer { editor.focusBoard.follow(n) }
     editor.linker.set(linking); editor.canvas.inspecting = inspecting; panel.isHidden = !inspecting && !linking; guard inspecting || linking else { return false }
     editor.groups.forEach { $0.isHidden = true }
     if linking { editor.work.knobs?.clear(); editor.linker.fill(); return true }
@@ -58,7 +59,7 @@ final class Handover: NSObject {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }
     clear()
     guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its code, size, spacing and colors.\n\nPoint at another layer to measure the distance to it. Double-click or ⌘ click to reach layers inside.")])); if editor.engine != nil { add(preferences()); add(variablesGroup()) }; return }
-    if editor.picked.count > 1 { many(editor.picked, g) } else if let s = try? g.sync({ try g.scene.specs(n) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s); editor.extras.inspect(n, add) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
+    if editor.picked.count > 1 { many(editor.picked, g) } else if case let (h, l) = editor.focusBoard.tried([n], g), let s = try? h.sync({ try h.scene.specs(l[0]) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s); editor.extras.inspect(n, add) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
     assets.fill(editor.picked)
   }
   func add(_ v: NSView) { panel.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true }
@@ -78,10 +79,10 @@ final class Handover: NSObject {
   private func options() -> Button? {
     guard let n = editor.canvas.selected else { return nil }; weak var b: Button?; let v = Button("", icon: "ellipsis", .ghost, help: "Layer options") { [weak self] in if let self, let b { MenuList.show(self.editor.layerOptions(n), from: b.bounds, in: b) } }; b = v; return v }
   private func many(_ l: [Node], _ g: Engine) {
-    let f = l.reduce(CGRect.null) { $0.union($1.pageFrame) }
+    let (h, now) = editor.focusBoard.tried(l, g), f = now.reduce(CGRect.null) { $0.union($1.pageFrame) }
     add(NameHead("\(l.count) selected", nil, nil)); if let v = pairLine(l) { add(v) }; add("Layout", [row("Width", [f.width]), row("Height", [f.height]), row("X on page", [f.minX]), row("Y on page", [f.minY])])
     // Every colour used, once.
-    let all = g.sync { l.prefix(200).compactMap { try? g.scene.specs($0) } }; var seen = Set<String>(), rows: [NSView] = []
+    let all = h.sync { now.prefix(200).compactMap { try? h.scene.specs($0) } }; var seen = Set<String>(), rows: [NSView] = []
     for t in all.flatMap({ $0.fills + $0.strokes }) where t.kind == 0 { let h = Specs.hex(t.color) + num(t.opacity * 100) + (t.token?.name ?? ""); if seen.insert(h).inserted, seen.count <= 24 { rows += tint("", t) } }
     add("Colors", rows)
   }

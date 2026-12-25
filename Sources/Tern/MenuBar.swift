@@ -52,6 +52,7 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
 
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
     guard editor.ready, editor.engine != nil, editor.browser.player == nil, editor.browser.showing == nil, let a = i.action else { return false }; let texts = editor.textPanel != nil && editor.textPanel?.window != nil
+    if editor.focusBoard.view != nil, a != #selector(none) { return false }     // there a design is only looked at
     switch a {
     case #selector(Editor.linkBox): return texts
     case #selector(bold), #selector(italic), #selector(line(_:)), #selector(list(_:)), #selector(alignText(_:)), #selector(letters(_:)): return texts

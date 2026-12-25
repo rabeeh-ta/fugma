@@ -67,14 +67,18 @@ final class ExtrasView: NSView {
     if n > 1 { let s = NSAttributedString(string: n > 9 ? "9+" : "\(n)", attributes: [.font: UI.font(11, .bold), .foregroundColor: on]), z = s.size(); s.draw(at: NSPoint(x: 12 - z.width / 2, y: 12 - z.height / 2)) }
     else if let m = UI.symbol("text.bubble", 12, on) { m.draw(in: NSRect(x: 12 - m.size.width / 2, y: 12 - m.size.height / 2, width: m.size.width, height: m.size.height)) }
     NSGraphicsContext.restoreGraphicsState(); let im = g.makeImage(); pictures[key] = im; return im }
+  /// Where the marker of a layer goes that is at `r` in a view with this much room.
+  static func spot(_ m: PageExtras.Mark, _ r: CGRect, _ room: NSRect) -> NSPoint {
+    let z: CGFloat = 24; var o: NSPoint; switch m.notes.first?.side { case "LEFT": o = NSPoint(x: r.minX - z - 6, y: r.minY); case "TOP": o = NSPoint(x: r.midX - z / 2, y: r.minY - z - 6); case "BOTTOM": o = NSPoint(x: r.midX - z / 2, y: r.maxY + 6); default: o = NSPoint(x: r.maxX + 6, y: r.minY) }
+    if r.intersects(room) { o.x = min(max(o.x, room.minX), room.maxX - z); o.y = min(max(o.y, room.minY), room.maxY - z) }; return o }
+  /// Its picture, for the same marker in another view.
+  func stamp(_ m: PageExtras.Mark, strong: Bool) -> CGImage? { picture(colour(m.notes.first?.category), m.notes.count, strong: strong) }
   /// A marker stands beside its layer, and stays in view as long as some of the layer is.
   private func drawMarks(_ inset: CGFloat) {
     let c = canvas, room = NSRect(x: inset + 4, y: inset + 4, width: bounds.width - inset - 8, height: bounds.height - inset - 8), z: CGFloat = 24; marks = []; pins.isHidden = !extras.notes
     guard extras.notes, room.width > 60, room.height > 60 else { bubbles.forEach { $0.isHidden = true }; return }
     for m in extras.found.marks where marks.count < 300 {
-      let r = c.screen(m.box); guard r.insetBy(dx: -34, dy: -34).intersects(bounds) else { continue }; var o: NSPoint
-      switch m.notes.first?.side { case "LEFT": o = NSPoint(x: r.minX - z - 6, y: r.minY); case "TOP": o = NSPoint(x: r.midX - z / 2, y: r.minY - z - 6); case "BOTTOM": o = NSPoint(x: r.midX - z / 2, y: r.maxY + 6); default: o = NSPoint(x: r.maxX + 6, y: r.minY) }
-      if r.intersects(room) { o.x = min(max(o.x, room.minX), room.maxX - z); o.y = min(max(o.y, room.minY), room.maxY - z) }
+      let r = c.screen(m.box); guard r.insetBy(dx: -34, dy: -34).intersects(bounds) else { continue }; let o = Self.spot(m, r, room)
       marks.append((NSRect(x: o.x.rounded(), y: o.y.rounded(), width: z, height: z), m)) }
     while bubbles.count < marks.count { let l = CALayer(); l.actions = lines.actions; l.contentsScale = UI.sharp; pins.addSublayer(l); bubbles.append(l) }
     for (l, m) in zip(bubbles, marks) { let on = c.selection.count == 1 && c.selected?.index == m.mark.layer && c.selected?.insideInstance == false; l.contents = picture(colour(m.mark.notes.first?.category), m.mark.notes.count, strong: on); if l.frame != m.rect { l.frame = m.rect }; l.isHidden = false }

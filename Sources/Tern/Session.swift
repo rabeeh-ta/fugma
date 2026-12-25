@@ -31,6 +31,8 @@ final class Session {
   /// Where to go once the page is there.
   var linked: GUID?, goal: [Int]?, goalFits = true, whole: CGRect?
   let places = Places()
+  /// The design that was alone in the focus view when another tab came to the front.
+  var focus: FocusBoard.Stay?
   /// Whether the file asks for fonts that aren't here, the state of the file and the number of its records when that was looked up.
   var lacks = false, fontsAt = -1, fontsOf = 0
   var search: FileSearch?, searchAt = -1, library: LibraryData?, problem: Problem?, lastSeen = Date()

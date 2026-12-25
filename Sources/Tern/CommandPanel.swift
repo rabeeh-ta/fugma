@@ -140,7 +140,7 @@ extension Editor {
   func allCommands(focus: NSResponder?) -> [Command] {
     guard let bar = NSApp.mainMenu else { return [] }; var out = Command.menus(bar, focus: focus)
     let open = engine != nil && browser.player == nil, some = open && canvas.selected != nil
-    func own(_ t: String, _ place: String, _ keys: String, _ also: String, on: Bool = true, _ f: @escaping () -> Void) { out.append(Command(.run(f), t, place: place, keys: keys, on: open && on, id: "own " + t, also: also)) }
+    func own(_ t: String, _ place: String, _ keys: String, _ also: String, on: Bool = true, _ f: @escaping () -> Void) { out.append(Command(.run(f), t, place: place, keys: keys, on: open && on && (focusBoard.view == nil || place == "Preferences"), id: "own " + t, also: also)) }
     for (t, type, k, also) in [("Frame Tool", "FRAME", "F", "draw screen artboard"), ("Rectangle Tool", "ROUNDED_RECTANGLE", "R", "draw box square"), ("Ellipse Tool", "ELLIPSE", "O", "draw circle"), ("Line Tool", "LINE", "L", "draw"), ("Arrow Tool", "ARROW", "⇧L", "draw"), ("Text Tool", "TEXT", "T", "add type write")] { own(t, "Tools", k, also) { [weak self] in self?.tool(shape: type) } }
     own("Move Tool", "Tools", "V", "select pointer") { [weak self] in self?.tool() }; own("Hand Tool", "Tools", "H", "pan") { [weak self] in self?.tool(hand: true) }
     // What has no button of its own on the screen.

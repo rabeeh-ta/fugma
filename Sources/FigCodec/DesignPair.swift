@@ -84,7 +84,7 @@ public final class DesignPair {
 
 extension Scene {
   /// The page a record is on, also one that isn't listed.
-  func ground(_ i: Int) -> Int? { var k = i, n = 0; while n < 512 { if kind(k) == "CANVAS" { return k }; guard let up = parent(k) else { return nil }; k = up; n += 1 }; return nil }
+  func ground(_ i: Int) -> Int? { guard heads.indices.contains(i) else { return nil }; var k = i, n = 0; while n < 512 { if kind(k) == "CANVAS" { return k }; guard let up = parent(k) else { return nil }; k = up; n += 1 }; return nil }
   /// The outermost layer on the way to a spot, and the one that is there, built anew.
   func found(_ s: DesignPair.Spot) throws -> (Node, Node) {
     guard let i = s.way.first, heads.indices.contains(i), !isGone(i) else { throw Refusal(message: "That isn’t there any more") }

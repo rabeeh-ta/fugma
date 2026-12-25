@@ -45,7 +45,7 @@ final class ReadyView: NSView {
     let first = max(0, Int(r.minY / (Self.tall + Self.gap)) * across), last = min(shown.count, (Int(r.maxY / (Self.tall + Self.gap)) + 1) * across)
     for i in shown.indices where i >= first && i < last || shown[i].index == at {
       let m = shown[i], f = spot(i); keep.insert(m.index); if f.intersects(scroll.contentView.bounds) { seen.insert(m.index, at: seen.count) }
-      let c = cards[m.index] ?? { let c = ReadyCard(open: { [weak self] m in self?.board.go(m) }, status: { [weak self] m, v in self?.board.status(m, v) }, step: { [weak self] m, d in self?.step(m, d) }); cards[m.index] = c; c.show(m, page(m)); c.face.picture = photos.known(m.index); doc.addSubview(c); return c }()
+      let c = cards[m.index] ?? { let c = ReadyCard(open: { [weak self] m in self?.editor.focusBoard.open(m.index, page: m.page, from: .list) }, status: { [weak self] m, v in self?.board.status(m, v) }, step: { [weak self] m, d in self?.step(m, d) }); cards[m.index] = c; c.show(m, page(m)); c.face.picture = photos.known(m.index); doc.addSubview(c); return c }()
       if c.frame != f { c.frame = f } }
     for (k, c) in cards where !keep.contains(k) { c.removeFromSuperview(); cards[k] = nil }
     // Tab goes in the order they are read.
@@ -93,7 +93,7 @@ final class ReadyFace: Control {
   func show(_ m: Scene.Marked, _ page: String) {
     // A clock that ran ahead says "now", not "in 5 minutes".
     let when = m.mark.time.map { t in -t.timeIntervalSinceNow < 60 ? "just now" : Self.ago.localizedString(for: t, relativeTo: Date()) }; name = m.name.split(whereSeparator: \.isNewline).joined(separator: " "); place = [page, when.map { "Updated " + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    note = m.mark.note.split(whereSeparator: \.isNewline).joined(separator: " "); toolTip = m.mark.note.isEmpty ? "Go to “\(name)”" : m.mark.note; setAccessibilityLabel([name, Editor.words(m.mark.status), place, note].filter { !$0.isEmpty }.joined(separator: ", ")); needsDisplay = true }
+    note = m.mark.note.split(whereSeparator: \.isNewline).joined(separator: " "); toolTip = m.mark.note.isEmpty ? "Open “\(name)” in focus view" : m.mark.note; setAccessibilityLabel([name, Editor.words(m.mark.status), place, note].filter { !$0.isEmpty }.joined(separator: ", ")); needsDisplay = true }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     let q = NSRect(x: 0.5, y: 0.5, width: bounds.width - 1, height: ReadyView.photo - 1), p = NSBezierPath(roundedRect: q, xRadius: 8, yRadius: 8); (pressed ? UI.raisedDown : hovering ? UI.raisedHover : UI.raised).setFill(); p.fill(); (focused ? UI.brand : hovering || pressed ? UI.lineHover : UI.line).setStroke(); p.lineWidth = focused ? 2 : 1; p.stroke()

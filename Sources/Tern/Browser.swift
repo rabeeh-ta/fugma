@@ -67,7 +67,7 @@ final class Browser: NSObject {
   /// The left panel below the name of the file: the pages and layers, or the components. `mode` says which; the bar at the far left switches it.
   func leftPanel(_ file: [NSView]) -> [NSView] { layerViews = file; library.isHidden = true; return file + [library] }
   /// 0 for pages and layers, 1 for components, 2 for styles and variables.
-  func look(_ i: Int) { guard editor.ready, showing == nil else { return }; editor.readyBoard.close(); if editor.modes.list != nil { editor.modes.variables() }; wide(); mode.index = i; pickMode(i) }
+  func look(_ i: Int) { guard editor.ready, showing == nil else { return }; editor.focusBoard.close(); editor.readyBoard.close(); if editor.modes.list != nil { editor.modes.variables() }; wide(); mode.index = i; pickMode(i) }
   @objc func lookFile() { look(0) }
   @objc func lookAssets() { look(1) }
   @objc func lookStyles() { look(2) }
@@ -150,6 +150,7 @@ final class Browser: NSObject {
   /// Moves the live state of the active file out of the editor.
   private func stash() {
     player?.close(); guard let s = session else { return }; Later.now("list", of: editor); Later.now("reopen", of: editor); Later.cancel("jump"); Later.cancel("reveal", of: editor); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); Dropper.current?.stop(nil); editor.leaveCrop(); editor.endTrial(); remember()
+    if let f = editor.focusBoard.leave() { s.focus = f }
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.pageMark = c.page?.index; s.turn = s.file.turn; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.frameSize = c.frameSize; s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
@@ -174,6 +175,7 @@ final class Browser: NSObject {
       c.origin = s.origin; c.zoom = s.zoom; c.page = p; if let w = s.whole { s.whole = nil; c.fit(w) }
       if let k = s.tiles { c.restore(k) } else { c.show(preview: s.picture) }; s.tiles = nil; s.picture = nil
       c.select(s.selected); e.fill(c.selected); c.arrange(); e.window.makeFirstResponder(c); if !s.unsaved { e.safety.offer(s, g) }
+      e.focusBoard.back(s)
       // The design first, then the list beside it.
       Later.run("list", of: editor) { [weak self] in guard let self else { return }; defer { self.listed = nil }; guard self.session === s, c.page === p else { return }
         e.layers.reloadData(); _ = e.layers.numberOfRows; if s.complete { self.reopen(s, p); self.listTop(s) }; if let n = c.selected { e.reveal(n); self.listTop(s) }; e.showCount(); self.showLibrary() }
@@ -285,6 +287,7 @@ final class Browser: NSObject {
   func built(_ s: Session, _ index: Int) { if s === session, let g = s.goal, g.first == index { reach(s) } }
   func ready(_ s: Session) {
     guard s === session, let p = s.page else { return }
+    editor.focusBoard.back(s)
     editor.modes.ready(); editor.fonts.look(); s.picture = nil; if s.goal != nil { reach(s) }; if !s.open.isEmpty { editor.steady("reopen") { [weak self] in guard let self, self.session === s, self.editor.canvas.page === p else { return }; self.reopen(s, p); self.listTop(s); s.open = [] } }; editor.canvas.names.changed()
   }
   private func reach(_ s: Session) {
@@ -354,10 +357,10 @@ final class Browser: NSObject {
       r.constraints.first { $0.firstItem === sides[i] && $0.firstAttribute == a && $0.secondItem === r }?.constant = on[i] ? 0 : d } }
     top.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
   }
-  @objc func togglePanels() { if let p = player { p.toggleUI(); return }; guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
+  @objc func togglePanels() { if let p = player { p.toggleUI(); return }; guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.front)
     if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press \(KeyMap.label("⌘\\")) to bring them back.", .info, in: r) } else { Toast.clear() } }
   /// The design with as little as possible around it: the lists go, and the properties come with a selection.
-  @objc func toggleSlim() { guard editor.ready, showing == nil else { return }; slim.toggle(); panelsHidden = false; frame(panels: true, strip: true); editor.window.makeFirstResponder(editor.canvas)
+  @objc func toggleSlim() { guard editor.ready, showing == nil else { return }; slim.toggle(); panelsHidden = false; frame(panels: true, strip: true); editor.window.makeFirstResponder(editor.front)
     Toast.clear() }
   /// Brings everything back, for what needs the panels.
   func wide() { guard slim || panelsHidden else { return }; slim = false; panelsHidden = false; frame(panels: true, strip: true) }

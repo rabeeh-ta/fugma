@@ -107,6 +107,7 @@ extension Extras {
   // MARK: Notes
   /// Puts the keyboard into the note, or into a new one.
   func write(_ n: Node, new: Bool = false) {
+    if let v = editor.focusBoard.view { v.annotate(); return }
     guard editor.canvas.selected === n else { return }; if editor.handover.inspecting { editor.handover.toggle() }
     if new { if let r = editor.engine?.scene.noteRefusal(n) { editor.say(Refusal(r)); return }; if draft == nil { draft = (n.index, LayerNote()) }; editor.fill(n) }
     Later.now("panel", of: editor); func all(_ v: NSView) -> [NoteField] { (v as? NoteField).map { [$0] } ?? v.subviews.flatMap(all) }

@@ -184,7 +184,7 @@ extension Editor {
   private static var panel: UInt8 = 0
   var replacing: ReplacePanel? { get { objc_getAssociatedObject(self, &Self.panel) as? ReplacePanel } set { objc_setAssociatedObject(self, &Self.panel, newValue, .OBJC_ASSOCIATION_RETAIN) } }
   @objc func replaceAll() {
-    guard ready, engine != nil, browser.showing == nil, browser.player == nil, let root else { NSSound.beep(); return }; Popup.current?.close(); endTrial(); replacing?.close()
+    guard ready, engine != nil, browser.showing == nil, browser.player == nil, let root else { NSSound.beep(); return }; Popup.current?.close(); focusBoard.close(); endTrial(); replacing?.close()
     let c = canvas.convert(canvas.bounds, to: root), h = min(560, c.height - 24), v = ReplacePanel(self, height: h); replacing = v
     v.frame.origin = NSPoint(x: c.maxX - ReplacePanel.wide - 12, y: root.isFlipped ? c.minY + 12 : c.maxY - 12 - h); v.autoresizingMask = root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
     root.addSubview(v); v.begin() }

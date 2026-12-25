@@ -14,6 +14,8 @@ final class Extras: NSObject, NSMenuItemValidation {
   private weak var passedFor: Engine?
   private let queue = DispatchQueue(label: "fugma.extras", qos: .userInitiated), sheet = GridSheet()
   private(set) var view: ExtrasView?, list: NotesPanel?
+  /// Told when the notes of the page were read again, or are hidden.
+  var reread: () -> Void = {}
   /// A note being written that is not in the design yet, and which grid is open in the panel.
   var draft: (layer: Int, note: LayerNote)?, open: Int?
   /// Milliseconds: the last reading, and every drawing since they were last looked at. For tests.
@@ -41,7 +43,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   func set(_ k: Kind, _ v: Bool, tell: Bool = false) {
     switch k { case .notes: notes = v; case .grids: grids = v; case .rulers: rulers = v }
     Share.store.set(v, forKey: k.rawValue); turn += 1; if !rulers { view?.drop() }
-    if on { page = editor.canvas.page; asked = tell && v && k != .rulers ? (k == .notes ? "No annotations on this page" : "No layout guides on this page") : nil; read(); follow() } else { ticket += 1; found = PageExtras(); page = nil; sheet.clear(); view?.removeFromSuperview(); view = nil }
+    if on { page = editor.canvas.page; asked = tell && v && k != .rulers ? (k == .notes ? "No annotations on this page" : "No layout guides on this page") : nil; read(); follow() } else { ticket += 1; found = PageExtras(); page = nil; sheet.clear(); view?.removeFromSuperview(); view = nil; reread() }
   }
   func flip(_ k: Kind) { set(k, !(k == .notes ? notes : k == .grids ? grids : rulers), tell: true) }
 
@@ -57,7 +59,7 @@ final class Extras: NSObject, NSMenuItemValidation {
     queue.async { [weak self] in
       guard let self else { return }; let from = CACurrentMediaTime(), x = self.pass(g); var out = g.shared { pause in g.scene.extras(page: i, x, notes: n, grids: r, guides: l) { _ = pause() } }; if only != nil { out.marks = out.marks.compactMap { m in let k = Self.sieved(m.notes, only); return k.isEmpty ? nil : .init(layer: m.layer, box: m.box, notes: k) } }; let took = (CACurrentMediaTime() - from) * 1000
       DispatchQueue.main.async {
-        guard self.ticket == t, self.page === p else { return }; self.readTime = took; self.found = out; self.sheet.found = out.grids; self.turn += 1; self.view?.settle()
+        guard self.ticket == t, self.page === p else { return }; self.readTime = took; self.found = out; self.sheet.found = out.grids; self.turn += 1; self.view?.settle(); defer { self.reread() }
         if let a = self.asked, a.contains("notes") ? out.marks.isEmpty : out.grids.isEmpty, let v = self.editor.root { Toast.show(a, .info, in: v) }; self.asked = nil; self.follow() } }
   }
 
@@ -98,7 +100,7 @@ final class Extras: NSObject, NSMenuItemValidation {
   func toggleList() {
     if let l = list { list = nil; l.removeFromSuperview(); editor.leftSide.isHidden = false; return }
     guard editor.ready, editor.engine != nil, let root = editor.root, editor.browser.showing == nil, editor.browser.player == nil else { NSSound.beep(); return }
-    Comparison.current?.close(); editor.endTrial(); editor.browser.wide()
+    Comparison.current?.close(); editor.focusBoard.close(); editor.endTrial(); editor.browser.wide()
     let l = NotesPanel(), c = editor.canvas; list = l; l.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(l)
     NSLayoutConstraint.activate([l.topAnchor.constraint(equalTo: c.topAnchor), l.bottomAnchor.constraint(equalTo: c.bottomAnchor), l.widthAnchor.constraint(equalTo: editor.leftSide.widthAnchor), l.trailingAnchor.constraint(equalTo: c.leadingAnchor, constant: -1)])
     editor.leftSide.isHidden = true; l.close = { [weak self] in self?.toggleList() }; l.go = { [weak self] n in self?.editor.browser.visit(n.layer) }; root.layoutSubtreeIfNeeded(); if !notes { set(.notes, true) }; readList()
