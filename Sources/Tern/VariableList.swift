@@ -27,7 +27,7 @@ final class VariableList: NSView {
     grow = Button("", icon: "arrow.up.left.and.arrow.down.right", .ghost, help: "Expand") { [weak self] in self?.expand() }
     hide = Button("", icon: "sidebar.squares.leading", .ghost, help: "Hide the list of collections") { [weak self] in guard let self else { return }; finish(); noSide.toggle(); hide.toolTip = noSide ? "Show the list of collections" : "Hide the list of collections"; lay(); table.resize(); slid() }
     find.placeholder = "Search"; find.typed = { [weak self] in self?.query = $0; self?.show() }
-    sift = Button("", icon: "line.3.horizontal.decrease", .ghost, help: "Filter by type") { [weak self] in guard let self else { return }; let l: [(String, String, Modes.Kind?)] = [("All", "square.3.layers.3d", nil)] + Self.kinds.map { ($0.name + "s", $0.icon, $0.kind) }
+    sift = Button("", icon: "line.3.horizontal.decrease", .ghost, help: "Filter by type") { [weak self] in guard let self else { return }; let l: [(String, String, Modes.Kind?)] = [("All", "square.3.layers.3d", nil)] + Self.kinds.map { ($0.name + "s", $0.icon, $0.kind) } + Self.everyKind.filter { k in k.kind.isMotion && (self.only == k.kind || self.groups.contains { $0.items.contains { $0.kind == k.kind } }) }.map { ($0.name, $0.icon, $0.kind) }
       MenuList.show(l.map { x in MenuEntry(x.0, icon: x.1, checked: self.only == x.2) { [weak self] in guard let self else { return }; only = x.2; sift.chosen = only != nil; show() } }, from: sift.bounds, in: sift) }
     more = Button("", icon: "plus", .ghost, help: "Create collection") { [weak self] in self?.newSet() }
     scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.verticalScroller = SlimScroller(); scroll.hasHorizontalScroller = true; scroll.scrollerStyle = .overlay; scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
@@ -139,7 +139,7 @@ final class VariableList: NSView {
   static func number(_ d: Double) -> String { let r = d.rounded(); return r == d && abs(d) < 1e15 ? String(Int(d)) : String(format: "%.6g", d) }
   func text(_ v: Modes.Value) -> String {
     switch v { case .color(let c): return ColorField.hex(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1)) + (c[3] < 0.995 ? " \(Field.text(Double(c[3]) * 100))%" : ""); case .number(let d): return Self.number(d); case .text(let s): return s; case .bool(let b): return b ? "True" : "False"
-      case .link(let g): return names[g].map { $0.split(separator: "/").suffix(2).joined(separator: "/") } ?? "Missing variable"; case .formula: return Modes.say(v) { names[$0].map(Modes.brief) ?? "Missing variable" } } }
+      case .link(let g): return names[g].map { $0.split(separator: "/").suffix(2).joined(separator: "/") } ?? "Missing variable"; case .motion(let m): return m.text; case .formula: return Modes.say(v) { names[$0].map(Modes.brief) ?? "Missing variable" } } }
   private func cell(_ r: VariableTable.Row, _ k: Int) -> VariableTable.Cell {
     guard let i = r.item, i.values.indices.contains(k) else { return .init(text: "") }; if let t = trial, t.id == i.id, t.mode == k { return .init(text: text(Self.value(t.color)), color: t.color) }
     guard let v = i.values[k] else { return .init(text: "–") }; var c: NSColor?, link = false; if !v.leads.isEmpty { link = true; c = ends[i.id]?[k] } else if case .color(let x) = v { c = NSColor(srgbRed: x[0], green: x[1], blue: x[2], alpha: x[3]) }
@@ -149,6 +149,8 @@ final class VariableList: NSView {
   // MARK: The line at the bottom
   private func adder(_ t: String, _ style: Button.Style = .secondary) -> Button { var b: Button!; b = Button(t, icon: "plus", style, help: "Make a variable in this collection") { [weak self] in guard let self else { return }; MenuList.show(self.kinds(self.chosen?.path), from: b.bounds, in: b) }; return b }
   static let kinds: [(name: String, base: String, icon: String, kind: Modes.Kind)] = [("Color", "Color", "paintpalette", .color), ("Number", "Number", "number", .number), ("String", "String", "textformat", .text), ("Boolean", "Boolean", "switch.2", .bool)]
+  /// Also those that are shown here and not made.
+  static let everyKind = kinds + [("Timing", "Timing", "tern.timing", .timing), ("Easing", "Easing", "tern.easing", .easing)]
   func kinds(_ path: String?) -> [MenuEntry] { Self.kinds.map { k in MenuEntry(k.name, icon: k.icon) { [weak self] in self?.newVariable(k.kind, (path.map { $0.isEmpty ? "" : $0 + "/" } ?? "") + k.base) } } }
   private func hint(_ s: String) { foot.subviews.forEach { $0.removeFromSuperview() }; let l = label(s, 11, UI.dim); l.frame = NSRect(x: 16, y: 12, width: foot.bounds.width - 28, height: 16); foot.addSubview(l); shownFoot = "" }
   var chosen: VariableTable.Row? { table.chosen.flatMap { c in table.rows.first { $0.item?.id == c.item } } }
@@ -222,6 +224,7 @@ final class VariableList: NSView {
     case .number(let d): words(Self.number(d)) { Field.evaluate($0).map { .number($0) } }
     case .text(let s): words(s) { .text($0) }
     case .bool(let b): put(.bool(!b), v.id, mode)
+    case .motion: if let r = board.editor.root { Toast.show("\(v.kind == .easing ? "Easing" : "Timing") variables can’t be changed here yet", .info, in: r) }
     case .link, .formula: MenuList.show(following(v, g, k), from: box, in: table) } }
   /// "#22AA66", "2a6", "22AA6680" or "#22AA66 50%". Without an opacity it keeps the one it had.
   static func colour(_ s: String, _ a: CGFloat) -> [CGFloat]? {
@@ -237,6 +240,7 @@ final class VariableList: NSView {
     let mode = g.modes[k].id, now = v.values[k]; var out: [MenuEntry] = []
     func goes(_ to: GUID) { out.append(MenuEntry("Go to “\(FieldVariable.short(names[to] ?? "Missing variable"))”", icon: "arrow.right", enabled: names[to] != nil) { [weak self] in self?.go(to) }) }
     func own() { out.append(MenuEntry("Give It Its Own Value", icon: "xmark") { [weak self] in guard let self, let x = self.engine.flatMap({ e in e.sync { e.scene.modes.shown(v.id, set: g.id, mode: mode) } }) else { return }; self.put(x, v.id, mode) }) }
+    if v.kind.isMotion { for to in now?.leads ?? [] { goes(to) }; out.append(MenuEntry("Copy value", icon: "doc.on.doc", enabled: now != nil) { [weak self] in guard let self, let i = table.rows.firstIndex(where: { $0.item?.id == v.id }) else { return }; copyCell(i, k) }); return out }
     switch now {
     case .link(let to)?: goes(to); out.append(MenuEntry("Follow Another…", icon: "link") { [weak self] in self?.follow(v, k, v.kind) { .link($0) } })
       if v.kind == .color { out.append(MenuEntry("Set an Opacity…", icon: "circle.lefthalf.filled") { [weak self] in self?.fade(v, k, .link(to), nil) }) }; own()
@@ -432,7 +436,7 @@ final class VariableTable: NSView {
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { if let s = spot(e) { press(e, s.row, s.column) } else { chosen = nil; window?.makeFirstResponder(self) } }
   override func rightMouseDown(with e: NSEvent) { let s = spot(e); menuAt(e, s?.row, s?.column ?? -1) }
-  static func icon(_ k: Modes.Kind) -> String { VariableList.kinds.first { $0.kind == k }!.icon }
+  static func icon(_ k: Modes.Kind) -> String { VariableList.everyKind.first { $0.kind == k }?.icon ?? "number" }
   override func draw(_ dirty: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; let lit = window?.firstResponder === self, wide = first
     func write(_ s: String, _ q: NSRect, _ c: NSColor, _ w: NSFont.Weight = .regular, _ size: CGFloat = 11, mark: Bool = false) { guard q.width > 8 else { return }; let t = NSMutableAttributedString(string: s.prefix(200).split(whereSeparator: \.isNewline).joined(separator: " "), attributes: [.font: UI.font(size, w), .foregroundColor: c, .paragraphStyle: cut])

@@ -29,7 +29,7 @@ extension Handover {
     switch s.value {
     case .color(let c)?: let h = Specs.hex(c), a = c.count > 3 ? c[3] : 1; return ValueRow("Color", h + (a < 0.995 ? "  \(Specs.num(a * 100))%" : ""), tint: NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a), copy: h)
     case nil: return text(s.chain.last?.name == "Missing variable" ? "It follows a variable that isn’t in this file." : "Its value can’t be worked out here.")
-    default: return ValueRow(["Color", "Number", "String", "Boolean"][s.kind == .color ? 0 : s.kind == .number ? 1 : s.kind == .text ? 2 : 3], s.text) } }
+    default: return ValueRow(VariableList.everyKind.first { $0.kind == s.kind }?.name ?? "Value", s.text) } }
   private func text(_ s: String) -> NSTextField { let t = label(s, 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = SideWindow.wide - 32; return t }
 
   // MARK: Suggestions
@@ -58,7 +58,7 @@ final class VariableRow: Control {
   override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: detail.isEmpty ? 24 : 40) }
   override func draw(_ r: NSRect) {
     if on, hovering || pressed || focused { let q = NSBezierPath(roundedRect: bounds.insetBy(dx: -4, dy: 0).insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius); (pressed ? UI.fieldDown : UI.field).setFill(); if hovering || pressed { q.fill() }; if focused { UI.brand.setStroke(); q.stroke() } }
-    if let color { let p = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 4.5, width: 15, height: 15), xRadius: 4, yRadius: 4); color.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke() } else { symbol(VariableList.kinds.first { $0.kind == kind }?.icon ?? "number", 12, UI.dim)?.paint(in: NSRect(x: -4, y: 0, width: 24, height: 24)) }
+    if let color { let p = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 4.5, width: 15, height: 15), xRadius: 4, yRadius: 4); color.setFill(); p.fill(); UI.lineHover.setStroke(); p.stroke() } else { symbol(VariableList.everyKind.first { $0.kind == kind }?.icon ?? "number", 12, UI.dim)?.paint(in: NSRect(x: -4, y: 0, width: 24, height: 24)) }
     write(copied ? "Copied" : name, UI.font(), copied ? UI.accent : on ? UI.ink : UI.dim, in: NSRect(x: 24, y: 0, width: bounds.width - 24, height: 24)); if !detail.isEmpty { write(detail, UI.font(), UI.dim, in: NSRect(x: 24, y: 20, width: bounds.width - 24, height: 16)) } }
   private func go() { guard on, run() else { return }; copied = true; needsDisplay = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.copied = false; self?.needsDisplay = true } }
   override func mouseDown(with e: NSEvent) { guard on else { return }; settle(); if press(in: bounds, { pressed = $0 }) { go() } }

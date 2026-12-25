@@ -11,10 +11,10 @@ extension Modes {
   /// An id for a variable that others will point at before it is made.
   public func nextID() -> GUID { scene.fresh() }
   /// What a new variable holds.
-  public static func start(_ k: Kind) -> Value { switch k { case .color: .color([1, 1, 1, 1]); case .number: .number(0); case .text: .text("Text"); case .bool: .bool(false) } }
+  public static func start(_ k: Kind) -> Value { switch k { case .color: .color([1, 1, 1, 1]); case .number: .number(0); case .text: .text("Text"); case .bool: .bool(false); case .timing, .easing: .motion(.init(kind: k, text: "–", data: Data(), schema: nil)) } }
 
   // MARK: Writing records
-  private static func number(_ k: Kind) -> Int { switch k { case .bool: 0; case .number: 1; case .text: 2; case .color: 4 } }
+  private static func number(_ k: Kind) -> Int { switch k { case .bool: 0; case .number: 1; case .text: 2; case .color: 4; case .easing: 15; case .timing: 16 } }
   /// A record with its fields in the order the format numbers them, and without those this file doesn't know.
   func full(_ type: String, _ f: [String: Data]) throws -> Data {
     var l: [(id: Int, d: Data)] = []; for (k, d) in f where scene.knows(type, k) { l.append((try scene.fieldID(type, k), d)) }
@@ -25,6 +25,7 @@ extension Modes {
     return try full("VariableID", ["guid": encoded(guid: g)]) }
   /// A value as it is stored next to its mode.
   func stored(_ v: Value, _ kind: Kind) throws -> Data {
+    if case .motion(let m) = v { return try stored(m, kind) }; guard knows(kind) else { throw Refusal(message: "This file is too old for timing and easing variables") }
     let any: [String: Data], n = Self.number(kind); var type = n
     switch v {
     case .color(let c) where kind == .color: any = ["colorValue": encoded(c[0], c[1], c[2], c.count > 3 ? c[3] : 1)]
@@ -152,7 +153,9 @@ extension Modes {
     let s = try work { s in
       let up = try scene.attic(s), places = scene.newOrders(inRecord: up, l.count), sorts = Scene.spread(lo, roomy ? hi : nil, l.count), type = try scene.typeID("VARIABLE")
       let bytes = try side(l.count) { [self] k in let v = l[k]
-        let first = v.values.lazy.compactMap { $0 }.first ?? Self.start(v.kind), data = try modes.enumerated().map { m, x in (x.id, try stored(v.values.indices.contains(m) ? v.values[m] ?? first : first, v.kind)) }
+        let first = v.values.lazy.compactMap { $0 }.first ?? Self.start(v.kind), data = try modes.enumerated().compactMap { m, x -> (GUID, Data)? in let now = v.values.indices.contains(m) ? v.values[m] ?? first : first
+          // One that never held anything has nothing to write down.
+          if case .motion(let q) = now, q.data.isEmpty { return nil }; return (x.id, try stored(now, v.kind)) }
         var f = ["sortPosition": encoded(text: sorts[k]), "variableSetID": home, "variableResolvedType": encoded(Self.number(v.kind)), "variableDataValues": try full("VariableDataValues", ["entries": encoded(list: entries(data))]), "variableScopes": encoded(1) + scopes]
         if !v.note.isEmpty { for k in Self.notes { f[k] = encoded(text: v.note) } }; f.merge(v.more) { $1 }; return try record(type, v.id!, v.name, up, places[k], f) }
       scene.listRecords(l.indices.map { k in scene.insert(bytes[k], Scene.Head(guid: l[k].id!, parent: up, order: places[k], type: type, name: l[k].name), s) }); wrote(ids); if check { for v in l { for x in v.values { if let x { try allow(v.id!, v.kind, x) } } } }; return ids }

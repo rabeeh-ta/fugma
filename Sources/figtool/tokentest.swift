@@ -13,7 +13,7 @@ func tokenTest(_ dir: URL) throws -> Bool {
   /// All of a collection in words, links by name.
   func look(_ m: Modes, _ set: GUID) -> [String] {
     let all = m.groups(items: true, empty: true), names = Dictionary(all.flatMap { g in g.items.map { ($0.id, g.name + ":" + $0.name) } }, uniquingKeysWith: { a, _ in a })
-    func say(_ v: Modes.Value?) -> String { switch v { case .color(let c)?: "#" + hex(c); case .number(let d)?: "\(Float(d))"; case .text(let t)?: "'\(t)'"; case .bool(let b)?: "\(b)"; case .link(let g)?: "@" + (names[g] ?? "gone"); case .formula(let f)?: f.tint.map { say($0.color) + "%" + say($0.percent) } ?? "?"; case nil: "none" } }
+    func say(_ v: Modes.Value?) -> String { switch v { case .color(let c)?: "#" + hex(c); case .number(let d)?: "\(Float(d))"; case .text(let t)?: "'\(t)'"; case .bool(let b)?: "\(b)"; case .link(let g)?: "@" + (names[g] ?? "gone"); case .formula(let f)?: f.tint.map { say($0.color) + "%" + say($0.percent) } ?? "?"; case .motion?, nil: "none" } }
     guard let g = all.first(where: { $0.id == set }) else { return ["gone"] }; return [g.name + " " + g.modes.map(\.name).joined(separator: "|")] + g.items.map { v in "\(v.name) \(v.kind) " + v.values.map(say).joined(separator: "|") } }
   func line(_ set: GUID, _ n: String, _ m2: Modes? = nil) -> String { look(m2 ?? m, set).first { $0.hasPrefix(n + " ") } ?? "none" }
   /// Does something, takes it back and does it again.

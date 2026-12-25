@@ -27,7 +27,7 @@ public final class VariableSwap: @unchecked Sendable {
     for x in a { by[x.id] = b.first { Scene.alike($0.name, x.name) }?.id }; modes = by
     for (x, y) in m.pairs { if p.count % 32 == 0 { pause() }; p[x] = try l.pointer(y); guard let v = l.variable(x) else { continue }; if v.kind == .color { c.insert(x) }
       // Layers can also have an older value stored, from before a change made here.
-      let stale = l.stale(x); if stale || l.differ(x, y, by) { d.insert(x); if v.kind != .color, let w = l.plain(x), stale || w != l.plain(y) { n.append((y, w)) } } }
+      let stale = l.stale(x); if stale || l.differ(x, y, by) { d.insert(x); if v.kind != .color, !v.kind.isMotion, let w = l.plain(x), stale || w != l.plain(y) { n.append((y, w)) } } }
     rest = Set(l.members(m.from).map(\.id)).subtracting(m.pairs.keys); pointers = p; other = d; colours = c; numbers = n; homes = (try l.reference(m.from), try l.reference(m.to)) }
 
   /// Works everything out. Colours whose value differs are left to `apply`, which knows the modes around a layer.

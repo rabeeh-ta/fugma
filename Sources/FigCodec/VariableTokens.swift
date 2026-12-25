@@ -65,7 +65,7 @@ extension Modes {
 
   /// Each of these sets is a group at the top. Links between them stay links; a link to any other set is written as the value it has now, with its name beside it.
   public func tokens(of sets: [GUID], _ pause: () -> Void = {}) throws -> TokenValue {
-    let all = groups(items: true, empty: true, pause), out = sets.compactMap { g in all.first { $0.id == g } }; guard !out.isEmpty else { throw Refusal(message: "There are no variables to save") }
+    let all = groups(items: true, empty: true, pause).map { g in var g = g; g.items.removeAll(where: \.kind.isMotion); return g }, out = sets.compactMap { g in all.first { $0.id == g } }; guard !out.isEmpty else { throw Refusal(message: "There are no variables to save") }
     var tops: [GUID: String] = [:], used = Set<String>(); for g in out { let b = Self.part(g.name); var t = b, n = 2; while !used.insert(t).inserted { t = "\(b) \(n)"; n += 1 }; tops[g.id] = t }
     var of: [GUID: (set: GUID, name: String)] = [:], groupsAt: [GUID: Set<String>] = [:]
     // Some libraries have two variables of one name. The second one gets a number, or it would take the place of the first.
@@ -191,7 +191,8 @@ public struct TokenFile: Sendable {
         guard let x, x != .null else { return nil }; if let a = x["$alias"] { if let g = look.find(a, kind) { return .link(g) }; return value(x["$plain"], kind, set) }; if let l = TokenFile.link(x) { guard let t = target(l, set), t.kind == kind else { lost += 1; return nil }; return .link(t.id) }
         switch kind { case .color: if let c = x["color"], let o = x["opacity"], let a = value(c, .color, set), let b = value(o, .number, set) { return .formula(.tint(a, b)) }; return TokenFile.colour(x).map { .color($0) }
         case .number: return TokenFile.size(x).map { .number($0) }; case .bool: return (x.bool ?? x.number.map { $0 != 0 }).map { .bool($0) }
-        case .text: return (x.text ?? x.list?.first?.text ?? x.number.map(Modes.plain)).map { .text($0) } } }
+        case .text: return (x.text ?? x.list?.first?.text ?? x.number.map(Modes.plain)).map { .text($0) }
+        case .timing, .easing: return nil } }
       for (k, h) in homes.enumerated() {
         let place = m.modes(of: h).map(\.id); var new: [Modes.New] = [], late: [(GUID, Modes.Value, GUID)] = []
         for i in list.indices where list[i].set == k { let t = list[i], id = all[i]!; var v = [Modes.Value?](repeating: nil, count: place.count); for (n, x) in t.values.enumerated() where n < modes[k].count { if let p = place.firstIndex(of: modes[k][n]) { v[p] = value(x, t.kind, k) } }

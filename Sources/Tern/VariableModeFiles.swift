@@ -13,12 +13,14 @@ extension VariableList {
     guard let self, g.modes.indices.contains(k) else { return }; let m = g.modes[k], p = NSSavePanel(); p.allowedContentTypes = [.json]; p.nameFieldStringValue = Self.plainName(m.name) + ".tokens.json"; guard p.ask() == .OK, let u = p.url else { return }; export(g.id, mode: m.id, to: u) } }
   func exportAllMenu(_ g: Modes.Group) -> MenuEntry { MenuEntry("Export modes", icon: "square.and.arrow.up", enabled: !g.items.isEmpty) { [weak self] in
     let p = NSSavePanel(); p.allowedContentTypes = [.zip]; p.nameFieldStringValue = Self.plainName(g.name) + ".zip"; guard p.ask() == .OK, let u = p.url else { return }; self?.export(g.id, mode: nil, to: u) } }
+  /// Variables of a collection that files of design tokens can't have yet.
+  func motions(_ set: GUID) -> Int { groups.first { $0.id == set }?.items.filter(\.kind.isMotion).count ?? 0 }
   /// Without a mode, all of them in one zip.
   func export(_ set: GUID, mode: GUID?, to u: URL) {
     guard let e = engine else { return }
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { let d = try e.shared { pause in mode == nil ? try e.scene.modes.bundle(of: set) { _ = pause() } : try e.scene.modes.files(of: set, only: mode) { _ = pause() }.first?.data }
         guard let d else { throw Refusal("There are no variables to export") }; try d.write(to: u, options: .atomic) }
-      DispatchQueue.main.async { [weak self] in switch r { case .success: self?.told("Exported “\(u.lastPathComponent)”"); case .failure(let x as Refusal): self?.board.editor.say(x); case .failure(let x): NSAlert(error: x).ask() } } } }
+      DispatchQueue.main.async { [weak self] in switch r { case .success: let left = self?.motions(set) ?? 0; self?.told("Exported “\(u.lastPathComponent)”" + (left > 0 ? " without \(Self.count(left, "timing or easing variable"))" : "")); case .failure(let x as Refusal): self?.board.editor.say(x); case .failure(let x): NSAlert(error: x).ask() } } } }
 
   // MARK: In
   func importMenu(_ g: Modes.Group, _ k: Int) -> MenuEntry { MenuEntry("Import mode", icon: "square.and.arrow.down", enabled: !g.items.isEmpty) { [weak self] in

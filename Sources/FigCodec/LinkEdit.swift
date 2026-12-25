@@ -111,7 +111,9 @@ extension Scene {
     // The same keys stay as they are, with the device they are for.
     let had = fresh ? nil : try old.flatMap { try fields("PrototypeEvent", $0)["keyTrigger"] }.flatMap { d in try fields("KeyTrigger", d)["keyCodes"] == encoded(list: keys.map { signed($0) }) ? d : nil }
     var ch: [String: Data?] = ["interactionType": try word("InteractionType", e.rawValue)]
-    ch["transitionTimeout"] = .some(e == .wait ? encoded(CGFloat(max(wait, 0.001))) : nil)
+    let time = e == .wait ? encoded(CGFloat(max(wait, 0.001))) : nil; ch["transitionTimeout"] = .some(time)
+    // A variable for the delay goes when another delay is given.
+    if let old, try fields("PrototypeEvent", old)["transitionTimeout"] != time { ch["transitionTimeoutVar"] = .some(nil) }
     ch["keyTrigger"] = .some(e == .key ? try had ?? made("KeyTrigger", ["keyCodes": encoded(list: keys.map { signed($0) }), "triggerDevice": try word("TriggerDevice", "KEYBOARD")]) : nil)
     if [.enter, .leave, .down, .up].contains(e) { ch["interactionMaintained"] = Data([0]); ch["interactionDuration"] = encoded(CGFloat(0)) }
     return try rewrite("PrototypeEvent", old ?? Data([0]), known("PrototypeEvent", ch)) }
@@ -129,8 +131,10 @@ extension Scene {
     let moves = inner && a.move != "INSTANT_TRANSITION"
     if before?.move != a.move || !inner || old == nil { put("transitionType", inner ? try word("TransitionType", a.move) : nil) }
     // Numbers are compared as they were read, so one that only looks rounded stays as it is.
-    if !moves { for k in ["transitionDuration", "easingType", "easingFunction"] { put(k, nil) } } else {
-      if before?.time != a.time || was["transitionDuration"] == nil { put("transitionDuration", encoded(CGFloat(a.time))) }
+    // A variable for the time or the curve goes when somebody gives another one, or it would win over what was typed.
+    if !moves { for k in ["transitionDuration", "easingType", "easingFunction", "transitionDurationVar", "easingVar"] { put(k, nil) } } else {
+      if before?.time != a.time || was["transitionDuration"] == nil { put("transitionDuration", encoded(CGFloat(a.time))); put("transitionDurationVar", nil) }
+      if before?.curve != a.curve || before?.bezier != a.bezier { put("easingVar", nil) }
       if before?.curve != a.curve || was["easingType"] == nil { put("easingType", try word("EasingType", a.curve)) }
       if before?.bezier != a.bezier { put("easingFunction", a.bezier.isEmpty ? nil : encoded(list: a.bezier.map { encoded($0) })) } }
     if before?.offset != a.offset || !inner { put("overlayRelativePosition", inner ? a.offset.map { encoded($0.x, $0.y) } : nil) }

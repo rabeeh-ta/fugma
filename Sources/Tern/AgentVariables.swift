@@ -27,7 +27,8 @@ extension AgentEdits {
       switch k { case .color: guard let t = x as? String else { throw no("must be a hex colour or {another variable}") }; return .color(try tint(t))
         case .number: guard !truth, let d = x as? NSNumber else { throw no("must be a number or {another variable}") }; return .number(d.doubleValue)
         case .text: guard let t = x as? String, t.count <= 10_000 else { throw no("must be text") }; return .text(t.replacingOccurrences(of: "\0", with: ""))
-        case .bool: guard truth, let b = x as? Bool else { throw no("must be true or false") }; return .bool(b) } }
+        case .bool: guard truth, let b = x as? Bool else { throw no("must be true or false") }; return .bool(b)
+        case .timing, .easing: throw no("is a timing or easing variable, which can't be changed here") } }
     func values(_ p: (name: String, kind: Modes.Kind, id: GUID, new: Bool, from: JSON)) throws -> [Modes.Value?] {
       let one = try p.from["value"].map { try value($0, p.kind, p.name) }, by = p.from["values"] as? JSON ?? [:]; for k in by.keys.sorted() where !modes.contains(where: { $0.name == k }) { throw AgentRefusal("There is no mode “\(k.prefix(40))” for “\(p.name.prefix(60))”. The set has: \(modes.map(\.name).joined(separator: ", ")).") }
       if p.new, one == nil, by.isEmpty { throw AgentRefusal("Give “\(p.name.prefix(60))” a value, or values by mode.") }; return try modes.map { m in try by[m.name].map { try value($0, p.kind, p.name) } ?? one } }

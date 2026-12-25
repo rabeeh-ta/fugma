@@ -22,8 +22,8 @@ extension Modes {
 
   /// Every mode of a collection, or one of them, as a file each.
   public func files(of set: GUID, only: GUID? = nil, _ pause: () -> Void = {}) throws -> [(name: String, data: Data)] {
-    let all = groups(items: true, empty: true, pause); guard let g = all.first(where: { $0.id == set }) else { throw Refusal(message: "That collection isn't there any more") }
-    guard !g.items.isEmpty else { throw Refusal(message: "There are no variables to export") }; guard only == nil || g.modes.contains(where: { $0.id == only }) else { throw Refusal(message: "That mode isn't there any more") }
+    let all = groups(items: true, empty: true, pause); guard var g = all.first(where: { $0.id == set }) else { throw Refusal(message: "That collection isn't there any more") }; let any = !g.items.isEmpty; g.items.removeAll(where: \.kind.isMotion)
+    guard !g.items.isEmpty else { throw Refusal(message: any ? "Timing and easing variables can't be exported yet" : "There are no variables to export") }; guard only == nil || g.modes.contains(where: { $0.id == only }) else { throw Refusal(message: "That mode isn't there any more") }
     var home: [GUID: (set: Group, name: String)] = [:]; for s in all { for v in s.items { home[v.id] = (s, v.name) } }
     // Some libraries have two variables of one name. Only the first of them would be read again, so the second gets a number.
     var names: [GUID: String] = [:], taken = Set<String>(), above = Set<String>(); for v in g.items { var t = v.name, n = 2; while !taken.insert(t).inserted { t = "\(v.name) \(n)"; n += 1 }; names[v.id] = t; var p = t; while !Self.split(p).up.isEmpty { p = Self.split(p).up; above.insert(p) } }
@@ -175,7 +175,7 @@ public struct ModeFile: Sendable {
     if type == "dimension" || type == "duration" { return x["value"]?.number != nil && x["unit"]?.text == (type == "dimension" ? "px" : "s") ? k : nil }
     if k == .color, x.object != nil, !["srgb", "hsl"].contains(x["colorSpace"]?.text) { return nil }; return plain(x, k) == nil ? nil : k }
   private static func plain(_ x: TokenValue, _ k: Modes.Kind) -> Modes.Value? {
-    switch k { case .color: TokenFile.colour(x).map { .color($0) }; case .number: (x.number ?? x["value"]?.number).map { .number($0) }; case .bool: (x.bool ?? x.number.map { $0 != 0 }).map { .bool($0) }; case .text: x.text.map { .text($0) } } }
+    switch k { case .color: TokenFile.colour(x).map { .color($0) }; case .number: (x.number ?? x["value"]?.number).map { .number($0) }; case .bool: (x.bool ?? x.number.map { $0 != 0 }).map { .bool($0) }; case .text: x.text.map { .text($0) }; case .timing, .easing: nil } }
   /// What a token is worth, links followed inside the file.
   private func end(_ x: TokenValue, _ k: Modes.Kind, _ deep: Int = 0) -> Modes.Value? {
     guard deep < 32 else { return nil }; guard let p = TokenFile.link(x) else { if let c = x["color"], let o = x["opacity"], k == .color { guard case .color(let a)? = end(c, .color, deep + 1), case .number(let b)? = end(o, .number, deep + 1) else { return nil }; return Formula.tint(.color(a), .number(b)).result([.color(a), .number(b)]) }; return Self.plain(x, k) }

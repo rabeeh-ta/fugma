@@ -8,7 +8,7 @@ public enum ModesCheck {
     let u = dir.appendingPathComponent("modes-\(UUID().uuidString).fig"), v = dir.appendingPathComponent("modes-\(UUID().uuidString).fig"); defer { for f in [u, v] { try? FileManager.default.removeItem(at: f) } }
     try Blank.write(to: u); let g = try Engine(u), s = g.scene, page = try s.page(0); s.shown = page; defer { g.stop() }
     func str(_ t: String) -> Data { var w = Writer(); w.string(t); return w.d }; func any(_ v: Modes.Value) -> [String: Data?] { switch v { case .color(let c): return ["colorValue": encoded(c[0], c[1], c[2], c[3])]; case .number(let d): return ["floatValue": encoded(CGFloat(d))]; case .text(let t): return ["textValue": str(t)]; case .bool(let b): return ["boolValue": Data([b ? 1 : 0])]
-      case .link(let g): return ["alias": try? s.rewrite("VariableID", Data([0]), ["guid": encoded(guid: g)])]; case .formula: return [:] } }
+      case .link(let g): return ["alias": try? s.rewrite("VariableID", Data([0]), ["guid": encoded(guid: g)])]; case .formula, .motion: return [:] } }
     func data(_ v: Modes.Value, _ kind: Int) throws -> Data { var t = kind; if case .link = v { t = 3 }; return try s.rewrite("VariableData", Data([0]), ["value": s.rewrite("VariableAnyValue", Data([0]), any(v)), "dataType": encoded(t), "resolvedDataType": encoded(kind)]) }
     let root = s.heads[s.pages[0]].parent
     func record(_ type: String, _ name: String, _ up: GUID, _ order: String, _ f: [String: Data?]) throws -> GUID {

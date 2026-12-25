@@ -124,6 +124,7 @@ extension Modes {
     case .number(let d): return plain(d)
     case .text(let s): return s
     case .bool(let b): return b ? "Yes" : "No"
+    case .motion(let m): return m.text
     case .link(let g): return name(g)
     case .formula(let f): return f.text { say($0, name) } } }
 }

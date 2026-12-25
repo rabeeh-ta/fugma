@@ -159,6 +159,7 @@ final class DetailsPanel: NSView {
     case .number(let d): let f = Field("", help: "Value"); f.value = VariableList.number(d); f.commit = { if let x = Double($0) { put(.number(x)) } }; f.scrubbed = { put(.number($0)) }; return f
     case .text(let s): let f = Field("", numeric: false, help: "Value"); f.value = s; f.commit = { put(.text($0)) }; return f
     case .bool(let b): let s = Segmented([.init("False"), .init("True")], index: b ? 1 : 0, help: "Value"); s.pick = { put(.bool($0 == 1)) }; return s
+    case .motion(let m): let f = Field("", numeric: false, help: "Value"); f.value = m.text; f.isEnabled = false; return f
     case .link, .formula: let b = Button(list.text(v), .secondary, help: "Choose another variable") { [weak list] in Popup.current?.close(); if let i = list?.table.rows.firstIndex(where: { $0.item?.id == id }) { list?.edit(i, k) } }; b.setContentCompressionResistancePriority(.init(1), for: .horizontal); return b } }
   private func scope() -> [NSView] {
     let id = item.id, k = item.kind

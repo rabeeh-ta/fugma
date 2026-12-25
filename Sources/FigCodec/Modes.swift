@@ -9,8 +9,8 @@ public final class Modes {
   init(_ s: Scene) { scene = s }
 
   // MARK: Values
-  public enum Kind: Sendable { case color, number, text, bool }
-  public enum Value: Equatable, Sendable { case color([CGFloat]), number(Double), text(String), bool(Bool), link(GUID), formula(Formula) }
+  public enum Kind: Sendable { case color, number, text, bool, timing, easing }
+  public enum Value: Equatable, Sendable { case color([CGFloat]), number(Double), text(String), bool(Bool), link(GUID), formula(Formula), motion(Motion) }
   struct Variable { var set: GUID?, values: [(mode: GUID, value: Value)] = [], name = "", order = "", note = "", kind = Kind.color, gone = false, library = false }
   private var variables: [GUID: Variable?] = [:], sets: [GUID: [(id: GUID, name: String)]] = [:], setKeys: [String: GUID]?
 
@@ -40,7 +40,7 @@ public final class Modes {
       v.name = text("name"); v.note = text("description"); v.kind = resolved(f); v.library = f["sourceLibraryKey"] != nil; v.gone = f["isSoftDeleted"].map { $0 != Data([0]) } ?? false
       v.order = text(f["variableSortPosition"] != nil ? "variableSortPosition" : "sortPosition"); if v.order.isEmpty { v.order = scene.heads[i].order }
       for e in (try? scene.fields("VariableDataValues", f["variableDataValues"] ?? Data([0]))["entries"]).flatMap({ try? scene.items("VariableDataValuesEntry", $0) }) ?? [] {
-        guard let x = try? scene.fields("VariableDataValuesEntry", e), let m = guid(x["modeID"]), let d = x["variableData"], let one = value(d) else { continue }; v.values.append((m, one)) }
+        guard let x = try? scene.fields("VariableDataValuesEntry", e), let m = guid(x["modeID"]), let d = x["variableData"], let one = v.kind.isMotion ? moving(d, v.kind) : value(d) else { continue }; v.values.append((m, one)) }
       out = v }
     variables[g] = .some(out); return out }
   /// A set's modes in their own order. The first is the one in force where nothing else is said.
@@ -135,11 +135,11 @@ public final class Modes {
       if let k = known[g] { return k }; guard depth < 16, let v = variable(g) else { return [] }; var o = Set<GUID>()
       if let s = v.set, modes(of: s).count > 1, v.values.contains(where: { $0.value != v.values[0].value }) { o.insert(s) }
       for x in v.values { for to in x.value.leads { o.formUnion(reach(to, depth + 1)) } }; known[g] = o; return o }
-    for i in scene.records(of: "VARIABLE") where resolved(i) != .color { n += 1; if n % 32 == 0 { pause() }; out.formUnion(reach(scene.guid(of: i), 0)) }
+    for i in scene.records(of: "VARIABLE") where resolved(i) != .color && !resolved(i).isMotion { n += 1; if n % 32 == 0 { pause() }; out.formUnion(reach(scene.guid(of: i), 0)) }
     if turn == began { numeric = out }; return out }
   private func resolved(_ i: Int) -> Kind { variable(scene.guid(of: i))?.kind ?? .color }
   private func resolved(_ f: [String: Data]) -> Kind {
-    guard let d = f["variableResolvedType"], let n = try? scene.read(d, { try $0.varuint() }) else { return .color }; return n == 0 ? .bool : n == 1 ? .number : n == 4 ? .color : .text }
+    guard let d = f["variableResolvedType"], let n = try? scene.read(d, { try $0.varuint() }) else { return .color }; return n == 0 ? .bool : n == 1 ? .number : n == 4 ? .color : n == 15 ? .easing : n == 16 ? .timing : .text }
   private var explicit = Set<GUID>()
   /// A page or frame with modes of its own was read.
   func met(_ m: [GUID: GUID]) { on = true; if !explicit.isSuperset(of: m.keys) { explicit.formUnion(m.keys); stale = true } }
