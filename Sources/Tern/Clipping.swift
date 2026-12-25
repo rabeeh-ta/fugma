@@ -19,22 +19,22 @@ extension Editor {
   func pasteWords(svg only: Bool = false, at spot: CGPoint? = nil) -> Bool {
     guard let page = canvas.page, let g = engine, let t = Share.board.string(forType: .string), t.contains(where: { !$0.isWhitespace }) else { return false }; let svg = SVGDrawing.isLikely(t); if only, !svg { return false }
     var into = page, c = spot ?? { let v = canvas.visiblePage; return CGPoint(x: v.midX, y: v.midY) }()
-    if spot == nil, picked.count == 1, let n = picked.first, g.scene.holds(n), !n.isGroup, g.scene.obstacle(into: n) == nil { into = n; let f = n.pageFrame; c = CGPoint(x: f.midX, y: f.midY) } else if let n = canvas.taker(c) { into = n } else { return true }
-    if svg { place([.data(Data(t.utf8))], at: c, in: into); return true }
+    if spot == nil, let p = placeChosen() { into = p.home; c = p.at } else if let n = canvas.taker(c) { into = n } else { return true }
+    if svg { place([.data(Data(t.utf8))], at: c, in: into, follows: spot == nil); return true }
     guard t.utf8.count < 200_000 else { say(Refusal("That text is too long for one layer")); return true }
     var m = TextModel(); m.base = TextPanel.lastStyle; m.replace(0..<0, with: t.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines), style: 0)
     // Long lines wrap at a width that can be read.
     let long = t.split(whereSeparator: \.isNewline).map(\.count).max() ?? 0; if long > 80 { m.autoSize = 2; m.box = CGSize(width: 480, height: m.base.size * 1.2) } else { m.autoSize = 1 }
+    let was = Self.refusals
     land(in: into, at: c) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: into, at: c.applying(into.toPage.inverted())); let z = n.p.size ?? .zero, o = n.p.transform ?? .identity
         if !g.scene.seated(n) { try g.scene.edit(n, .move(CGPoint(x: (o.tx - z.width / 2).rounded(), y: (o.ty - z.height / 2).rounded()))) } }; return (s, [n]) }
-    return true }
+    if spot == nil, Self.refusals == was { follow() }; return true }
 
   /// The same layers into every selected frame, where they were in the frame they came from. False when that isn't what is selected.
   func pasteIntoEach(_ c: Clip) -> Bool {
     let l = picked; guard let g = engine, l.count > 1, l.allSatisfy({ g.scene.holds($0) && !$0.isGroup && $0.p.type != "SECTION" && g.scene.obstacle(into: $0) == nil }) else { return false }; let here = c.engine === g
     guard !here || !l.contains(where: c.copied.isFrom) else { return false }
-    act { g in var made: [Node] = []; let s = try g.scene.recorded { for n in l { let f = n.pageFrame; var d = c.home.map { CGPoint(x: f.minX - $0.minX, y: f.minY - $0.minY) } ?? .zero
-          if c.home == nil || !f.contains(c.box.offsetBy(dx: d.x, dy: d.y)) { d = CGPoint(x: (f.midX - c.box.midX).rounded(), y: (f.midY - c.box.midY).rounded()) }; let t = CGAffineTransform(translationX: d.x, y: d.y)
+    act { g in var made: [Node] = []; let s = try g.scene.recorded { for n in l { let f = n.pageFrame; let d = PastePlace.shift(c.box, from: c.home, into: f), t = CGAffineTransform(translationX: d.x, y: d.y)
           made += try c.paste(g, into: n, above: nil) { $0.concatenating(t) }.1 } }
       return (s, made) }; offerVariables(c); return true }
 

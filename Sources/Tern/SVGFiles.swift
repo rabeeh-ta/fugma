@@ -22,13 +22,13 @@ extension Outside {
 
 extension Editor {
   /// Reads pictures and drawings away from the window and puts them side by side, the first with its middle at a point of the page. All of it is one action.
-  func place(_ l: [Outside], at p: CGPoint, in parent: Node) {
+  func place(_ l: [Outside], at p: CGPoint, in parent: Node, follows: Bool = false) {
     guard !l.isEmpty, let g = engine else { return }; let page = canvas.page
     DispatchQueue.global(qos: .userInitiated).async { var out: [Arrival] = [], bad: [(title: String, why: String)] = []
       for o in l { autoreleasepool { do { out.append(try o.arrival()) } catch { bad.append((o.title, (error as? Refusal)?.message ?? "“\(o.title.prefix(40))” can't be opened")) } } }
       let ready = out, wrong = bad
       DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; var done = false
-        if !ready.isEmpty { self.land(in: parent, at: p) { g in let r = try g.scene.place(ready, at: p, in: parent, g.archive); done = true; return (r.0, r.1) } }
+        if !ready.isEmpty { self.land(in: parent, at: p) { g in let r = try g.scene.place(ready, at: p, in: parent, g.archive); done = true; return (r.0, r.1) }; if done, follows { self.follow() } }
         if let t = Self.told(done ? ready : [], wrong), done || ready.isEmpty, let v = self.root { Toast.show(t, .info, in: v) } } } }
   /// What to say once afterwards: what couldn't be read, and what a drawing had that has no place in a design.
   static func told(_ l: [Arrival], _ bad: [(title: String, why: String)]) -> String? {

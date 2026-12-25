@@ -226,20 +226,32 @@ extension Editor {
     if linker.pasteLinks() { return }
     if pasteRows() { return }; guard let g = engine, let page = canvas.page else { return }
     guard let c = Clip.ready else { if pasteWords(svg: true) || pastePictures() || pasteWords() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
-    let here = c.engine === g; if pasteIntoEach(c) { return }
+    let here = c.engine === g, was = Self.refusals; if pasteIntoEach(c) { return }
     act { g in
       var into = page, above: Node?
       let l = g.scene.tops(picked)
       if l.count == 1, let n = l.first, g.scene.holds(n), !n.isGroup, !(here && c.copied.isFrom(n)) { into = n } else if let n = l.last, let p = n.parent { into = p; above = n }
       // Frames that arrange their own layers can't take another, so go up to the first place that can.
       while g.scene.obstacle(into: into) != nil, let p = into.parent { above = into; into = p }
-      let view = canvas.visiblePage, room = into === page ? view : into.pageFrame, home = here && c.page == pageIndex && c.copied.isBeside(into)
-      let to = room.intersection(view).isEmpty ? room : room.intersection(view), stay = home || (into === page ? view.intersects(c.box) : room.contains(c.box) && here && c.page == pageIndex)
-      let d = stay ? CGPoint.zero : CGPoint(x: (to.midX - c.box.midX).rounded(), y: (to.midY - c.box.midY).rounded()), t = CGAffineTransform(translationX: d.x, y: d.y)
-      return try c.paste(g, into: into, above: above) { $0.concatenating(t) }
+      let view = canvas.visiblePage, near = PastePlace.near(view); var d: CGPoint?
+      if into !== page { let f = into.pageFrame, same = here && c.page == pageIndex, still = same && (c.copied.isBeside(into) || c.home == nil && f.contains(c.box))
+        // In auto layout the order decides about the place, so only the distance counts.
+        if g.scene.arranges(into) { d = near.intersects(above?.pageFrame ?? f) ? PastePlace.shift(c.box, from: c.home, into: f) : nil } else { d = PastePlace.inFrame(c.box, from: c.home, into: f, view: view, chosen: above == nil, still: still) } }
+      // Too far away: the view stays, and the layers go on the page in the middle of it.
+      if d == nil { if into !== page { into = page; above = nil; d = CGPoint(x: (view.midX - c.box.midX).rounded(), y: (view.midY - c.box.midY).rounded()) } else { d = PastePlace.onPage(c.box, view: view) } }
+      let t = CGAffineTransform(translationX: d!.x, y: d!.y); return try c.paste(g, into: into, above: above) { $0.concatenating(t) }
     }
-    offerVariables(c)
+    if Self.refusals == was { follow() }; offerVariables(c)
   }
+  /// The view goes along to what was just pasted, when that is near.
+  func follow() {
+    guard let f = canvas.selectionFrame, PastePlace.near(canvas.visiblePage).intersects(f), let to = Sight.follow(f, from: canvas.origin, zoom: canvas.zoom, room: canvas.bounds.size) else { return }
+    canvas.onJump(); canvas.look(from: to.origin, to.zoom) }
+  /// Where pictures and words from another app go: into the middle of the selected frame, or of the part of it that is in view. nil when no frame is selected. A frame too far away gives the page.
+  func placeChosen() -> (at: CGPoint, home: Node)? {
+    guard let g = engine, let page = canvas.page, picked.count == 1, let n = picked.first, g.scene.holds(n), !n.isGroup, g.sync({ g.scene.obstacle(into: n) }) == nil else { return nil }
+    let view = canvas.visiblePage, f = n.pageFrame, dot = CGRect(x: f.midX, y: f.midY, width: 0, height: 0); if g.scene.arranges(n) { return PastePlace.near(view).intersects(f) ? (CGPoint(x: f.midX, y: f.midY), n) : (CGPoint(x: view.midX, y: view.midY), page) }
+    if let d = PastePlace.inFrame(dot, from: nil, into: f, view: view, chosen: true) { return (CGPoint(x: dot.minX + d.x, y: dot.minY + d.y), n) }; return (CGPoint(x: view.midX, y: view.midY), page) }
   /// After layers were pasted that followed variables this file doesn't have: offers to copy those along.
   func offerVariables(_ c: Clip) {
     let l = c.takeLost(); guard !l.isEmpty, let g = engine, let v = root else { return }

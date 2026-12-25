@@ -35,9 +35,9 @@ extension Editor {
   @objc func placeImages() { let l = ask(many: true); if !l.isEmpty { placeInView(l.map { .file($0) }) } }
   /// In the middle of the selected frame, or of what is in view.
   func placeInView(_ l: [Outside]) {
-    guard canvas.page != nil, let g = engine else { return }
-    if picked.count == 1, let n = picked.first, ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.isGroup, g.sync({ g.scene.obstacle(into: n) }) == nil { let f = n.pageFrame; place(l, at: CGPoint(x: f.midX, y: f.midY), in: n); return }
-    let v = canvas.visiblePage, c = CGPoint(x: v.midX, y: v.midY); if let n = canvas.taker(c) { place(l, at: c, in: n) } }
+    guard canvas.page != nil else { return }
+    if let p = placeChosen() { place(l, at: p.at, in: p.home, follows: true); return }
+    let v = canvas.visiblePage, c = CGPoint(x: v.midX, y: v.midY); if let n = canvas.taker(c) { place(l, at: c, in: n, follows: true) } }
   /// Pictures copied elsewhere. False when there are none.
   func pastePictures() -> Bool { let l = Outside.layers(on: Share.board); if l.isEmpty { return false }; placeInView(l); return true }
 }
