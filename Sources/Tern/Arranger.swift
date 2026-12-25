@@ -61,6 +61,8 @@ final class Arranger {
       job = .move; return }
     if !shift, let f = canvas.selectionFrame, corner(outside: f, p) != nil, canTurn() { job = .turn; base = f; about = pivot.spot ?? CGPoint(x: f.midX, y: f.midY); return }
     var n = canvas.press(p, deep: deep, deeper: e.clickCount == 2 && !shift)
+    // A chosen slice is moved from anywhere inside it. A click without moving takes what lies under it.
+    if !shift, let s = chosen.first(where: \.isSlice), s.pageFrame.contains(p), n !== s { onClick = n.map { [$0] } ?? []; job = .move; return }
     // Inside a frame, Shift adds a neighbour of what is already selected.
     if shift, !deep, let home = chosen.last?.parent, home !== canvas.page, var k = canvas.hit(p, deep: true) { while let up = k.parent, up !== home { k = up }; if k.parent === home { n = k } }
     let has = n.map { n in chosen.contains { $0 === n } } ?? false

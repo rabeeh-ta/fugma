@@ -235,7 +235,7 @@ extension Editor {
     set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
     panel { [self] in
       clearPanel(); showStyles(l)
-      guard l.allSatisfy({ $0.p.type != "SECTION" }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }
+      guard l.allSatisfy({ $0.p.type != "SECTION" && !$0.isSlice }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }
       showTexts(l); inspector.arrange(l, size: textPanel?.box); scaler.show(); manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
       effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs()
       if manyTexts != nil { let b = Button("", icon: "tern.manytexts", .ghost, help: "Multi-edit text (↩)") { [weak self] in self?.editTexts() }; b.identifier = .init("manytexts"); inspector.addAct(b) } }

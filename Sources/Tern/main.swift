@@ -243,6 +243,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     guard engine != nil else { return }
     if type == "TEXT" { newText(f, parent); return }
     if type == "SECTION" { drawSection(f, parent); return }
+    if type == "SLICE" { let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()); act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createSlice(in: parent, frame: r) }; return (s, [n]) }; tool(); return }
     if type == "STAR" || type == "REGULAR_POLYGON" { drawPoints(type == "STAR", f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
     land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: g.scene.numbered(name, near: parent), in: parent, frame: r); if type == "FRAME" { try g.scene.adopt(n) } }; return (s, [n]) }; tool()
@@ -485,6 +486,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let hexes = p.stops.map { "#" + ColorField.hex(NSColor(srgbRed: $0.0[0], green: $0.0[1], blue: $0.0[2], alpha: 1)) }
       return ValueRow(names[p.type] ?? "Other", hexes.isEmpty ? (pct.isEmpty ? "100%" : pct) : hexes.joined(separator: " → ")) }
     showStyles([n]); let words = showText(n); inspector.arrange([n], size: words ? textPanel?.box : nil); if words {} else if let f = n.p.font, n.p.type == "TEXT" { add("Typography", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
+    if n.isSlice { return }
     scaler.show(); showVector(n); showRepeat(n)
     let plain = n.p.type == "SECTION", canEdit = true
     func paints(_ title: String, _ list: PaintList, _ ps: [Paint], _ more: [NSView]) {

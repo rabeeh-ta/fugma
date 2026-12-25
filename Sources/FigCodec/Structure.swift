@@ -31,10 +31,11 @@ extension Scene {
     var g = Writer(), ty = Writer(), nm = Writer(), sz = Writer(), tr = Writer(), one = Writer()
     g.uint(Int(id >> 32)); g.uint(Int(id & 0xffffffff)); ty.uint(try typeID(type)); nm.string(name); sz.float(f.width); sz.float(f.height); one.float(1)
     for v in [1, 0, f.minX, 0, 1, f.minY] as [CGFloat] { tr.float(v) }
+    let bare = type == "SLICE"
     var color = Writer(); for v: CGFloat in type == "FRAME" ? [1, 1, 1, 1] : [0.85, 0.85, 0.85, 1] { color.float(v) }
     let paint = try rewrite("Paint", Data([0]), ["type": Data([0]), "color": color.d, "opacity": one.d, "visible": Data([1]), "blendMode": Data([1])])
     let bytes = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(pg, order), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d,
-      "size": sz.d, "transform": tr.d, "strokeWeight": one.d, "strokeAlign": Data([1]), "strokeJoin": Data([0]), "fillPaints": Data([1]) + paint, "frameMaskDisabled": type == "FRAME" ? Data([0]) : nil as Data?])
+      "size": sz.d, "transform": tr.d, "strokeWeight": bare ? nil : one.d, "strokeAlign": bare ? nil : Data([1]), "strokeJoin": bare ? nil : Data([0]), "fillPaints": bare ? nil : Data([1]) + paint, "frameMaskDisabled": type == "FRAME" ? Data([0]) : nil as Data?])
     if let r = recorder { note(list: parent, r); if arranges(parent) { watch([parent], r); r.arriving.append(parent) } }
     let i = append(bytes, Head(guid: id, parent: pg, order: order, type: try typeID(type), name: name))
     let n = try layer(i); parent.children.append(n); followed(parent.index, parent); return n

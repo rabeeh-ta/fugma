@@ -28,7 +28,7 @@ final class DockGroup: NSStackView {
 final class ToolDock: FloatingCard {
   static let sets: [(String, [DockTool])] = [
     ("Move tools", [DockTool(id: "MOVE", name: "Move", icon: "cursorarrow", key: "V"), DockTool(id: "HAND", name: "Hand", icon: "hand.raised", key: "H"), DockTool(id: "SCALE", name: "Scale", icon: "arrow.up.left.and.arrow.down.right", key: "K")]),
-    ("Region tools", [DockTool(id: "FRAME", name: "Frame", icon: "square.dashed", key: "F"), DockTool(id: "SECTION", name: "Section", icon: "rectangle.dashed", key: "⇧S")]),
+    ("Region tools", [DockTool(id: "FRAME", name: "Frame", icon: "square.dashed", key: "F"), DockTool(id: "SECTION", name: "Section", icon: "rectangle.dashed", key: "⇧S"), DockTool(id: "SLICE", name: "Slice", icon: "tern.layer.slice", key: "⌃⇧S")]),
     ("Shape tools", [DockTool(id: "ROUNDED_RECTANGLE", name: "Rectangle", icon: "rectangle", key: "R"), DockTool(id: "LINE", name: "Line", icon: "line.diagonal", key: "L"), DockTool(id: "ARROW", name: "Arrow", icon: "arrow.up.right", key: "⇧L"), DockTool(id: "ELLIPSE", name: "Ellipse", icon: "circle", key: "O"),
       DockTool(id: "REGULAR_POLYGON", name: "Polygon", icon: "triangle", key: ""), DockTool(id: "STAR", name: "Star", icon: "star", key: ""), DockTool(id: "IMAGE", name: "Image…", icon: "photo", key: "⇧⌘K")]),
     ("Creation tools", [DockTool(id: "PEN", name: "Pen", icon: "pencil.tip", key: "P"), DockTool(id: "PENCIL", name: "Pencil", icon: "pencil", key: "⇧P")]),

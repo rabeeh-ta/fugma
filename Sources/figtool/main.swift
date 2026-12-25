@@ -70,6 +70,7 @@ if a.count > 2, a[2] == "scripttest" { exit(try scriptTest(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "hangtest" { exit(try hangTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "emojitest" { exit(emojiTest() ? 0 : 1) }
 if a.count > 2, a[2] == "ownsnaptest" { exit(try ownSnapTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "slicetest" { exit(try sliceTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "pixeltest" { exit(try pixelTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "besidetest" { exit(try besideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "manytexttest" { exit(try manyTextTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

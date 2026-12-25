@@ -76,6 +76,7 @@ extension Scene {
   }
   @discardableResult public func edit(_ n: Node, _ e: Edit) throws -> Snapshot {
     if n.insideInstance, n.p.type == "LINE" { switch e { case .line, .resize, .strokeWeight: throw Refusal(message: "Lines in an instance can't be changed yet"); default: break } }
+    if n.isSlice { switch e { case .fill, .paint, .effect, .radius: throw Refusal(message: "A slice has no color, stroke or effects of its own"); default: break } }
     if let r = recorder { note(n, r) }
     let old = state(n)
     if try shaped(n, e) { n.dirty(); return old }     // or the canvas keeps the picture it has

@@ -370,7 +370,7 @@ final class Canvas: NSView {
   var onEdge: (Node, Int, Bool) -> Void = { _, _, _ in }
   static let grips = [(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)].map { CGPoint(x: $0.0, y: $0.1) }
   /// Frames in a grid that comes out differently here keep their size.
-  func canResize(_ n: Node) -> Bool { n.isLoose && engine?.scene.hindrance(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
+  func canResize(_ n: Node) -> Bool { n.isLoose && engine?.scene.hindrance(n) == nil && (n === textBox || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION", "SLICE"].contains(n.p.type ?? "") || n.isShape) && n.p.resizeToFit != true && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) && abs(n.p.transform?.b ?? 0) < 1e-6 && (n.p.transform?.a ?? 1) > 0 && (n.p.transform?.d ?? 1) > 0 }
   /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
   func canPull(_ n: Node) -> Bool { arranger.scaling ? n.isLoose && engine?.scene.hindrance(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
   /// The innermost frame under a point, where something new should go. Every tool and drop asks here.
@@ -387,6 +387,8 @@ final class Canvas: NSView {
       guard n.p.visible != false, n.p.pinned != true, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
       // A line has no height, so a press close to it counts.
       let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = (n.p.type == "LINE" ? box.insetBy(dx: -near, dy: -near) : box).contains(q)
+      // What lies under a slice stays within reach: only its edge takes a click.
+      if n.isSlice { let r = 5 / zoom; return box.insetBy(dx: -r, dy: -r).contains(q) && !box.insetBy(dx: r, dy: r).contains(q) ? n : nil }
       if n.clips && !inside { return nil }
       if deep || n.isOpen {
         for k in n.stacked(kids(n)).reversed() { if let h = go(k, q) { return h } } }

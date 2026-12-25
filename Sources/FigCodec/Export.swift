@@ -65,7 +65,7 @@ extension Painter {
       if let g = scene.lineGeo(n) { for q in g where p.strokeSide != 1 { if let b = path(n, q)?.boundingBoxOfPath, !b.isNull { r = r.union(b) } } }
       else if Self.boxes.contains(p.type ?? ""), p.strokeSide != 1, let b = border(n) { r = r.union(b.path.boundingBoxOfPath) }
       if let l = scene.letterLine(n), l.side != 1 { let b = l.line.boundingBoxOfPath; if !b.isNull { r = r.union(b) } } }
-    if !n.clips, p.type != "BOOLEAN_OPERATION" { for k in n.children where k.p.visible != false && k.p.mask != true { r = r.union(painted(k).applying(k.p.transform ?? .identity)) } }
+    if !n.clips, p.type != "BOOLEAN_OPERATION" { for k in n.children where k.p.visible != false && k.p.mask != true && !k.isSlice { r = r.union(painted(k).applying(k.p.transform ?? .identity)) } }
     let whole = r
     for e in p.effects ?? [] where e.visible {
       if e.type == 1 { let d = e.radius + e.spread; r = r.union(whole.offsetBy(dx: e.offset.x, dy: e.offset.y).insetBy(dx: -d, dy: -d)) } else if e.type == 2 || e.type == 6 && e.extra?.clip != true { r = r.union(whole.insetBy(dx: -e.radius, dy: -e.radius)) } }
@@ -77,19 +77,19 @@ extension Painter {
     for e in g where !e.emoji.isEmpty { r = r.union(CGRect(x: e.position.x, y: e.position.y - e.size, width: e.size * 1.2, height: e.size * 1.2)) }; return r.isNull ? nil : r }
   /// What a file made from this layer covers, on the page.
   private func covers(_ n: Node, _ s: ExportSpec) -> CGRect {
-    if n.p.type == "CANVAS" { return n.children.filter { $0.p.visible != false }.reduce(CGRect.null) { $0.union(painted($1).applying($1.p.transform ?? .identity)) } }
-    if s.box { return n.pageFrame }
+    if n.p.type == "CANVAS" { return n.children.filter { $0.p.visible != false && !$0.isSlice }.reduce(CGRect.null) { $0.union(painted($1).applying($1.p.transform ?? .identity)) } }
+    if s.box || n.isSlice { return n.pageFrame }
     // Whole pixels, or the letters would come out soft.
     if n.p.type == "TEXT" || n.p.type == "TEXT_PATH" { return written(n).map { painted(n, from: $0).applying(n.toPage).integral } ?? .null }
     return painted(n).applying(n.toPage) }
   /// Makes one file. Use a painter of its own, so tiles being drawn are not disturbed.
   public func export(_ n: Node, _ s: ExportSpec, pause: (() -> Bool)? = nil) throws -> Exported {
-    let up = n.parent?.toPage ?? .identity, region = covers(n, s), k = s.scale(region); bare = scene.hidesFill(n) ? n : nil; taking = s.smooth ?? true ? .smooth : .hard; defer { bare = nil; taking = nil }
+    let what = subject(n, s), up = what.parent?.toPage ?? .identity, region = covers(n, s), k = s.scale(region); bare = scene.hidesFill(n) ? n : nil; taking = s.smooth ?? true ? .smooth : .hard; defer { bare = nil; taking = nil }
     guard region.width > 0, region.height > 0, region.width.isFinite, region.height.isFinite else { throw ExportProblem(message: "This layer has no size") }
-    if s.format.vector { return try vector(n, up, region, k, s, pause) }
+    if s.format.vector { return try vector(what, up, region, k, s, pause) }
     guard region.width * k * region.height * k < 100_000_000, max(region.width, region.height) * k < 20_000 else { throw ExportProblem(message: "Too large as a picture at this size") }
     var im: CGImage?
-    if s.alone, n.p.type != "CANVAS" { im = sheet(n, up, region, k, pause) } else { var top = n; while let u = top.parent { top = u }; im = render(top, region, scale: k, pause: pause) }
+    if s.alone, what.p.type != "CANVAS" { im = sheet(what, up, region, k, pause) } else { var top = n; while let u = top.parent { top = u }; im = render(top, region, scale: k, pause: pause) }
     guard var im else { throw ExportProblem(message: "It couldn’t be drawn") }
     if s.format == .jpg {   // there is nothing see-through in a JPG
       guard let c = CGContext(data: nil, width: im.width, height: im.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { throw ExportProblem(message: "There isn’t enough memory") }
@@ -101,7 +101,7 @@ extension Painter {
   public func preview(_ n: Node, _ s: ExportSpec, in most: CGSize, pause: (() -> Bool)? = nil) -> CGImage? {
     let r = covers(n, s); guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { return nil }; let k = min(most.width / r.width, most.height / r.height)
     bare = scene.hidesFill(n) ? n : nil; taking = s.smooth ?? true ? .smooth : .hard; defer { bare = nil; taking = nil }
-    if s.alone || s.format == .pdf, n.p.type != "CANVAS" { return sheet(n, n.parent?.toPage ?? .identity, r, k, pause) }; var top = n; while let u = top.parent { top = u }; return render(top, r, scale: k, pause: pause) }
+    let what = subject(n, s); if s.alone || s.format == .pdf, what.p.type != "CANVAS" { return sheet(what, what.parent?.toPage ?? .identity, r, k, pause) }; var top = n; while let u = top.parent { top = u }; return render(top, r, scale: k, pause: pause) }
   /// A layer as a picture, and the part of the page it covers.
   public func raster(_ n: Node, scale k: CGFloat, pause: (() -> Bool)? = nil) throws -> (photo: Photo, frame: CGRect) {
     let r = painted(n).applying(n.toPage).integral; guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { throw Refusal(message: "This layer has no size") }

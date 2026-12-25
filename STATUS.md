@@ -119,6 +119,8 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Spell check | Red lines while typing, up to 5 suggestions with a right-click, ⇥ takes the first. Language in Text > Spell check. The dictionary is the Mac's own |
 | Emoji | `:hea` opens a list at the caret, `:heart:` goes in at once. Names from gemoji (MIT) |
 | Editing points | Lasso (Q), Bend (hold ⌘), distances between points with ⌥, straight pencil lines with ⇧, another vector with a ⌘-click. Dragging the middle of a line no longer crashes. Shapes of about 4,000 points still take 8 to 22 ms for each move |
+| Scale tool | A menu of factors, width and height, and the point that stays. Main components, sections and grid frames still can't be scaled |
+| Slices | ⌃⇧S or Region tools: a region to export. A dashed line on the canvas that no file shows; only its edge takes a click. Ignore overlapping layers limits the file to the frame or group the slice is in |
 | Turning point | ⌥R shows the point a layer turns about, to drag anywhere; corners, sides and the middle attract it. The rotation field, the keys and the menu turn about it too. Kept until the file is closed: how Figma writes it into a file isn't known yet |
 | Snapping while resizing | To the proportions of the picture inside, to the height of the words, and to where the layers inside are centered. ⌃ switches it off |
 | Pictures | A file dropped on a fill or on the picture in the picker takes its place and keeps the crop. Rasterize selection. Pictures opened as files |

@@ -55,6 +55,7 @@ final class Hands {
     case ([], 27), ([], 78): editor.zoomOut(); return true
     case ([], 6): editor.canvas.arranger.zooming = true; return true
     case (.option, 37): editor.foldAll(); return true
+    case ([.control, .shift], 1): editor.tool(shape: "SLICE"); return true
     case ([.command, .shift], 0): editor.selectOthers(); return true
     case (.command, 37): editor.copyLink(); return true
     default: break }

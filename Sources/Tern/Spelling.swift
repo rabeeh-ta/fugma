@@ -78,6 +78,7 @@ extension Driver {
   func spellLine(_ w: [String]) -> Bool {
     switch w[0] {
     case "spell": log += "   marked: \((editor.texting?.spelling).map { s in s.marked.map { "\(s.words($0)) \($0): \(s.guesses($0).count) suggestions" } } ?? [])\n"
+    case "caret": if let k = Int(w[1]) { editor.texting?.choose(k..<k) }
     case "spellmenu": let m = SpellMenu.shared.item().submenu!; SpellMenu.shared.menuNeedsUpdate(m); log += "   \(m.items.prefix(4).map { ($0.state == .on ? "✓ " : "") + $0.title }), \(m.items.count > 5)\n"
     case "spellflip": SpellMenu.shared.flip()
     default: return false }

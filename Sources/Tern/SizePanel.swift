@@ -79,7 +79,9 @@ extension Arranger {
 
 /// The scale tool: dragging a corner or a side makes everything larger or smaller together.
 final class Scaler {
-  private unowned let editor: Editor
+  unowned let editor: Editor
+  /// The point that stays while a number is typed: 0 to 2 from the left and from the top.
+  var anchor = (x: 0, y: 0)
   var on: Bool { editor.canvas.arranger.scaling }
   init(_ e: Editor) { editor = e
     e.canvas.arranger.onScale = { [weak self] a, b in guard let self, a.width > 0 || a.height > 0 else { return }; let k = a.width >= a.height ? b.width / a.width : b.height / a.height; guard abs(k - 1) > 1e-6 else { return }
@@ -93,11 +95,4 @@ final class Scaler {
     let open = editor.picked.map { editor.layers.isItemExpanded($0) }; editor.act { g in let r = try g.scene.scale(editor.picked, by: k, about: about); return (r.0, r.1) }
     if editor.picked.count == open.count { for (n, o) in zip(editor.picked, open) where o { editor.layers.expandItem(n) } } }
   func canScale(_ n: Node) -> Bool { n.isLoose && editor.engine?.scene.unscalable(n) == nil }
-  /// The factor, typed or picked, from the top left corner.
-  func show() {
-    guard on, !editor.picked.isEmpty, editor.picked.allSatisfy(canScale) else { return }
-    let go = { [weak self] (k: CGFloat) in if let self, let f = editor.canvas.selectionFrame { run(k, f.origin) } }
-    let f = Field(icon: "multiply", range: 0.01...100, help: "Times as large"); f.value = "1"; f.commit = { t in if let v = Double(t), v != 1 { go(CGFloat(v)) } }; f.scrubbed = { go(CGFloat($0)) }
-    let half = Button("Half", .secondary, help: "Half as large") { go(0.5) }, double = Button("Double", .secondary, help: "Twice as large") { go(2) }, g = Group("Scale", [f, Group.pair(half, double)])
-    editor.extra.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: editor.extra.widthAnchor).isActive = true }
 }
