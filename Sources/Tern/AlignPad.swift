@@ -101,21 +101,24 @@ extension Editor {
   private static var asked: (layer: Int, codes: Set<Int>) = (-1, [])
   private func limits(_ n: Node) -> [CGFloat] { let a = n.p.flow?.least ?? .zero, b = n.p.flow?.most ?? .zero; return [a.width, b.width, a.height, b.height].map { $0.isFinite && $0 > 0 ? $0 : 0 } }
   func wireSizes(_ l: [Node]) {
-    let own = !l.isEmpty && l.count <= 200 && l.allSatisfy { $0.isLoose }, g = engine
+    // Layers in a copy can get their size another way too. Everything else about their place stays the component's.
+    let g = engine, inside = !l.isEmpty && l.count <= 40 && l.allSatisfy { !$0.isLoose } && g.map { g in g.sync { l.allSatisfy(g.scene.canSize) } } == true
+    if inside { for k in ["Width", "Height"] { fields[k]?.isEnabled = true }; note.stringValue = "Part of an instance. Its position comes from the main component." }
+    let own = inside || !l.isEmpty && l.count <= 200 && l.allSatisfy { $0.isLoose }
     // The fields of the limits stay only as long as the layer is selected. A press on the W or H brings them back.
     if l.count != 1 || l[0].index != Self.asked.layer { Self.asked = (l.count == 1 ? l[0].index : -1, []) }; markLimits(l)
     for (d, k) in ["Width", "Height"].enumerated() { guard let f = fields[k] else { continue }
-      let ways = own ? [Sizing.fixed, .hug, .fill].filter { w in l.allSatisfy { $0.sizings(d).contains(w) } } : [], loose = own && l.allSatisfy { g?.scene.hindrance($0) == nil }
+      let ways = own ? [Sizing.fixed, .hug, .fill].filter { w in l.allSatisfy { $0.sizings(d).contains(w) } } : [], loose = inside || own && l.allSatisfy { g?.scene.hindrance($0) == nil }
       guard loose, f.isEnabled, ways.count > 1 || l.allSatisfy({ $0.arranges }) else { f.options = nil; f.aside = nil; continue }
       let now = Set(l.map { $0.sizing(d) }), one = now.count == 1 ? now.first : nil; f.aside = one.flatMap { $0 == .fixed ? nil : Self.sizing[$0] }
       let say: [Sizing: (String, String)] = [.fixed: (d == 0 ? "Fixed width" : "Fixed height", "ruler"), .hug: ("Hug contents", "arrow.down.right.and.arrow.up.left"), .fill: ("Fill container", "arrow.up.left.and.arrow.down.right")]
       f.options = { [weak self] in
         var out = ways.map { w in MenuEntry(say[w]!.0, icon: say[w]!.1, checked: w == one) { self?.change { _ in [.flow(.size(d, w))] } } }
-        guard let self, l.count == 1 else { return out }; let has = limits(l[0]), word = d == 0 ? "width" : "height"
+        guard let self, l.count == 1, !inside else { return out }; let has = limits(l[0]), word = d == 0 ? "width" : "height"
         out.append(.separator)
         for (t, name) in ["min", "max"].enumerated() { let c = 24 + 2 * d + t; out.append(has[2 * d + t] > 0 ? MenuEntry("Remove \(name) \(word)") { [weak self] in Self.asked.codes.remove(c); self?.limit(c, 0) } : MenuEntry("Add \(name) \(word)…") { [weak self] in self?.ask(l[0], c) }) }
         return out } }
-    let n = l.count == 1 && own ? l[0] : nil, seat = n != nil && n?.parent?.arranges == true && g?.scene.hindrance(n!) == nil
+    let n = l.count == 1 && own && !inside ? l[0] : nil, seat = n != nil && n?.parent?.arranges == true && g?.scene.hindrance(n!) == nil
     inspector.limit([]); placed.isHidden = !seat; placed.chosen = n?.p.absolute == true; guard let n else { return }
     let has = limits(n), show = (0..<4).filter { Self.asked.codes.contains(24 + $0) }; guard !show.isEmpty, n.arranges || seat else { return }
     let f = show.map { k -> Field in let c = 24 + k, f = Field(["Min W", "Max W", "Min H", "Max H"][k], range: 0...1e6, help: ["Min width", "Max width", "Min height", "Max height"][k] + ". Empty is no limit"); f.value = has[k] > 0 ? Field.text(Double(has[k])) : ""; f.placeholder = "None"; f.codes = [c]

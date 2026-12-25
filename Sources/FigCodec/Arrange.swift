@@ -209,7 +209,7 @@ extension Scene {
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
-      if n.insideInstance { for e in edits { switch e { case .move, .resize, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in an instance can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in an instance can't be changed yet"); default: break } }; continue }
+      if n.insideInstance { for e in edits { switch e { case .resize: try maySize(n); case .move, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in an instance can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in an instance can't be changed yet"); default: break } }; continue }
       var turned = false      // what follows a new direction speaks of the frame as it is by then
       for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e, !turned { try mayFlow(n, c); switch c { case .direction, .start, .grid: turned = true; default: break } } }
     }
@@ -220,7 +220,7 @@ extension Scene {
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } } + soft, s); let flow = s.flow!
       for (n, edits) in list { note(n, s); for e in edits { let was = n.p.size ?? .zero
         switch e {
-        case .resize(let z): try resize(n, to: z, s)
+        case .resize(let z): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n); try resizeInside(n, to: z, s, flow) } else { try resize(n, to: z, s) }
         case .flow(let c): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n) }; try flowEdit(n, c, s, flow)
         default: try edit(n, e) }
         try loosen(n, e, from: was) } }

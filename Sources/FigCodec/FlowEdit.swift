@@ -40,7 +40,7 @@ extension Node {
   public func sizing(_ d: Int) -> Sizing { hugs(d) ? .hug : fills(d) ? .fill : .fixed }
   /// The ways a layer can get its width (0) or height (1).
   public func sizings(_ d: Int) -> [Sizing] {
-    var o: [Sizing] = [.fixed]; if p.type == "TEXT" || p.type != "INSTANCE" && lane != nil || hugs(d) { o.append(.hug) }
+    var o: [Sizing] = [.fixed]; if p.type == "TEXT" || lane != nil || hugs(d) { o.append(.hug) }
     if parent?.lane != nil, p.absolute != true { o.append(.fill) }; return o }
   /// left, top, right, bottom
   public var pads: [CGFloat] { p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0] }
@@ -63,7 +63,7 @@ extension Scene {
     var k: Node? = n.p.type == "INSTANCE" ? n : n.nearest; while let q = k { if abs((q.p.factor ?? 1) - 1) > 1e-4 { throw Refusal(message: "Spacing in a scaled instance can't be changed yet") }; k = q.insideInstance ? q.nearest : nil } }
   func mayFlow(_ n: Node, _ c: FlowChange) throws {
     if n.insideInstance || n.p.type == "INSTANCE" { switch c { case .gap, .pads, .align, .between, .auto: return try maySpace(n); default: break } }
-    if n.insideInstance { throw Refusal.instance }
+    if n.insideInstance { if case .size = c { return try maySize(n) }; throw Refusal.instance }
     switch c {
     case .size, .absolute: if let o = obstacle(n) { throw o }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
     case .hold, .limits: break
@@ -143,6 +143,7 @@ extension Scene {
     for d in 0...1 where n.p.type != "TEXT" || n.fills(d) { if abs(d == 0 ? z.width - was.width : z.height - was.height) > 0.005, n.sizing(d) != .fixed { try size(n, d, .fixed, s, reflow(s)) } } }
   func flowEdit(_ n: Node, _ c: FlowChange, _ s: Step, _ flow: Reflow) throws {
     switch c {
+    case .size(let d, let how) where n.insideInstance: try sizeInside(n, d, how, s, flow)
     case .size(let d, let how): try size(n, d, how, s, flow); if how == .hug, n.arranges { flow.insist(n) }
     case .start: if !n.arranges { try start(n, nil, s, flow) }
     case .direction(let m):

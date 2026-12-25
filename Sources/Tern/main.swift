@@ -528,7 +528,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
   }
   func commit(_ k: String, _ text: String) {
-    guard let one = canvas.selected, one.isLoose || ["Opacity", "Radius"].contains(k) else { return }
+    guard let one = canvas.selected, one.isLoose || ["Opacity", "Radius"].contains(k) || ["Width", "Height"].contains(k) && engine?.sync({ engine!.scene.canSize(one) }) == true else { return }
     if k == "Name" { rename(one, text); return }
     guard let d = Double(text) else { fill(one); return }
     change { [self] n in edits(k, CGFloat(d), n) }

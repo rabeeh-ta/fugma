@@ -9,6 +9,8 @@ final class Reflow {
   private var seen = Set<ObjectIdentifier>(), snug = Set<ObjectIdentifier>(), texts: [ObjectIdentifier: TextModel?] = [:]
   /// Layers inside component copies that got another place or size, by copy.
   private var inside: [ObjectIdentifier: (copy: Node, layers: [Node])] = [:]
+  /// Texts in copies are laid out again when they get another width, and take part with their new height.
+  var words = false; private var reset: [ObjectIdentifier: (node: Node, model: TextModel)] = [:]
   init(_ s: Scene, _ p: Step) {
     scene = s; step = p
     solver.measure = { [unowned self] n, w in self.measure(n, w) }
@@ -35,7 +37,7 @@ final class Reflow {
     for n in stirred { solver.touched.insert(ObjectIdentifier(n)); var k = n.parent, top: Node?
       func end() { if let t = top, once.insert(ObjectIdentifier(t)).inserted { tops.append(t) }; top = nil }
       while let q = k, q.insideInstance { solver.touched.insert(ObjectIdentifier(q)); if q.arranges, solver.trusts(q) { top = q } else { end() }; if q.p.absolute == true { end() }; k = q.parent }
-      if let h = k { if h.arranges && solver.trusts(h) { if top != nil { whole.append(h) } } else { end() } } }
+      if let h = k { if h.arranges && solver.trusts(h) { if top != nil || words { whole.append(h) } } else { end() } } }
     stirred = []; guard !tops.isEmpty else { return whole }
     for t in tops { let z = t.p.size ?? .zero, a = solver.solve(t, t.hugs(0) ? nil : z.width, t.hugs(1) ? nil : z.height)
       if abs(a.size.width - z.width) > Self.slack || abs(a.size.height - z.height) > Self.slack { try resize(t, a.size) }; for s in a.seats ?? [] { try place(s) } }
@@ -91,13 +93,14 @@ final class Reflow {
     let old = n.p.size ?? .zero, box = Painter.boxes.contains(n.p.type ?? "")
     if n.insideInstance {
       if n.slotted >= 0 { scene.note(n.slotted, step); try scene.patch(n.slotted, ["size": encoded(z.width, z.height)]) }
-      scene.note(n, step); n.p.size = z; if box { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type != "TEXT" { try scene.stretch(n, from: old, to: z, step) }; n.dirty(); gather(n); return }
+      scene.note(n, step); n.p.size = z; if n.p.type == "TEXT", words, var m = model(n) { m.box = z; reset[ObjectIdentifier(n)] = (n, m) }; if box { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type != "TEXT" { try scene.stretch(n, from: old, to: z, step) }; n.dirty(); gather(n); return }
     if n.p.type == "TEXT", var m = model(n) { scene.note(n, step); m.box = z; try scene.write(n, m); return }
     if n.p.type == "LINE" { try scene.setSize(n, z, step, keeping: true); try scene.redraw(line: n); return }
     if box { try scene.setSize(n, z, step) } else { try scene.setSize(n, z, step, keeping: true); if n.p.type != "TEXT" { try scene.stretch(n, from: old, to: z, step) } }
   }
   private func gather(_ n: Node) { var k = n; while k.insideInstance, let q = k.parent { k = q }; inside[ObjectIdentifier(k), default: (k, [])].layers.append(n) }
-  private func finish() throws { for v in inside.values { scene.note(v.copy, step); try scene.writeInside(v.copy, v.layers) }; inside = [:] }
+  private func finish() throws { for v in inside.values { scene.note(v.copy, step); try scene.writeInside(v.copy, v.layers) }; inside = [:]
+    for (n, m) in reset.values { try scene.reset(text: n, m) }; reset = [:] }
 
   // MARK: Text
   /// The text of a layer, if Tern lays it out exactly as the file does. Otherwise its lines stay as they are.
@@ -105,6 +108,7 @@ final class Reflow {
     let id = ObjectIdentifier(n); if let m = texts[id] { return m }
     var out: TextModel?
     func read() -> TextModel? { if let m = try? scene.textModel(n.index), let l = scene.relaid(m), abs(l.size.width - m.box.width) < 0.5, abs(l.size.height - m.box.height) < 0.5 { return m }; return nil }
+    if n.insideInstance, words, let q = try? scene.textModel(n), (try? scene.plainSize(n)) != nil, let l = scene.relaid(q), abs(l.size.width - q.box.width) < 0.5, abs(l.size.height - q.box.height) < 0.5 { out = q }
     if !n.insideInstance, let m = scene.shelf.map({ $0.model(n.index, scene, read) }) ?? read() { out = m }
     else if !n.insideInstance { step.kept.append(n) }
     texts[id] = .some(out); return out }
@@ -113,6 +117,8 @@ final class Reflow {
     renewed.insert(ObjectIdentifier(n)); guard var m = model(n) else { return }
     try scene.restyle(&m, nil, .autoSize(to)); texts[ObjectIdentifier(n)] = m }
   private var renewed = Set<ObjectIdentifier>()
+  /// The same for a text in a copy. How it sizes itself is kept with the copy, so only its measure changes here.
+  func renew(text n: Node, _ to: Int) { guard var m = model(n) else { return }; m.autoSize = to; texts[ObjectIdentifier(n)] = m }
   private func measure(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; if let w { m.box.width = w }; return scene.laid(m)?.size }
 }
 

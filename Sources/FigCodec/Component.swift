@@ -71,7 +71,8 @@ extension Scene {
     ("Fill", ["fillPaints", "styleIdForFill"]), ("Stroke", ["strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "dashPattern", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight"]),
     ("Corners", ["cornerRadius", "rectangleCornerRadiiIndependent", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "cornerSmoothing"]),
     ("Effects", ["effects", "styleIdForEffect"]), ("Opacity", ["opacity"]), ("Visibility", ["visible"]), ("Blend", ["blendMode"]), ("Component", ["overriddenSymbolID"]),
-    ("Spacing", ["stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackMode", "stackPrimaryAlignItems", "stackCounterAlignItems"])]
+    ("Spacing", ["stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackMode", "stackPrimaryAlignItems", "stackCounterAlignItems"]),
+    ("Size", ["size", "stackPrimarySizing", "stackCounterSizing", "stackChildPrimaryGrow", "stackChildAlignSelf"])]
   /// Everything on this layer that differs from the component, or for a copy, everything on it and inside it.
   public func differences(_ n: Node) -> [Difference] { (try? found(n)) ?? [] }
   private func home(_ n: Node) throws -> (host: Node, path: [GUID]) { if n.insideInstance { let s = try spot(n); return (s.host, s.path) }; return (n, []) }
@@ -97,7 +98,7 @@ extension Scene {
       guard let name = mine || here ? n.p.name ?? "" : try named(e.path.dropFirst(base.count), e.path) else { continue }
       let has = try fields("NodeChange", e.data)
       // A copy's own name is no change, and one that came with another component belongs to that.
-      for (what, set) in Self.kinds where what != "Name" || !(mine || has["overriddenSymbolID"] != nil) { let s = set.intersection(has.keys); if !s.isEmpty { if let i = out.firstIndex(where: { $0.path == e.path && $0.what == what }) { out[i] = Difference(layer: name, what: what, path: e.path, fields: out[i].fields.union(s), def: nil) } else { out.append(Difference(layer: name, what: what, path: e.path, fields: s, def: nil)) } } }
+      for (what, set) in Self.kinds where (what != "Name" || !(mine || has["overriddenSymbolID"] != nil)) && (what != "Size" || !mine) { let s = set.intersection(has.keys); if !s.isEmpty { if let i = out.firstIndex(where: { $0.path == e.path && $0.what == what }) { out[i] = Difference(layer: name, what: what, path: e.path, fields: out[i].fields.union(s), def: nil) } else { out.append(Difference(layer: name, what: what, path: e.path, fields: s, def: nil)) } } }
       try props(has["componentPropAssignments"], e.path, name, here && copy ? n : nil)
     }
     // Words and visibility can be decided by a property of the copy around the layer.
@@ -208,13 +209,13 @@ extension Scene {
         if !codes.isEmpty, let e = try overrides(own(host.index)).first(where: { $0.path == d.path }) {
           let from = component(of: n).flatMap { c in !n.insideInstance && (try? selves(c).contains(d.path)) == true ? c : nil } ?? (d.path == base ? n : below(n).first { ((try? spot($0))?.path ?? []) == d.path })?.index
           ties = try untied(fields("NodeChange", e.data), codes, as: from.map { try own($0) } ?? [:]) }
-        try relist(host.index) { a, b in try set(&a, d.path, Dictionary(uniqueKeysWithValues: d.fields.map { ($0, nil as Data?) }).merging(ties) { $1 }); if shape { try set(&b, d.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) } } }
+        try relist(host.index) { a, b in try set(&a, d.path, Dictionary(uniqueKeysWithValues: d.fields.map { ($0, nil as Data?) }).merging(ties) { $1 }); if shape || d.what == "Size" { try set(&b, d.path, ["fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]) }; if d.what == "Size" { try set(&b, d.path, ["size": nil as Data?]) } } }
       if let m = component(of: host) {
         // The record repeats what the copy looked like. Where the component says nothing, that would stay.
         var f = try own(host.index); let names = try selves(m)
         for d in list where names.contains(d.path) { for k in d.fields where !Self.placed.contains(k) { f[k] = nil }; if d.what == "Corners" || d.what == "Stroke" { f["fillGeometry"] = nil; f["strokeGeometry"] = nil } }
         try become(host.index, dressed(f, as: m)) }
-      try renew(host); if n.insideInstance, n.top !== host.top { return }
+      try renew(host); try unsize(list, host, s); if n.insideInstance, n.top !== host.top { return }
       for t in (n.p.type == "TEXT" ? (defs.isEmpty ? [n] : below(n.nearest ?? n)) : below(n)) where t.p.type == "TEXT" { guard let at = try? spot(t), texts.contains(at.path) || linked(t, "TEXT_DATA").map(defs.contains) == true else { continue }
         if try !relay(t) { try relist(host.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } } }
     }

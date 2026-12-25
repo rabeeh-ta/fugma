@@ -60,7 +60,8 @@ What the code does:
 
 - **Preferred values** of a swap property are shown but can't be set. Figma names them by a component key. The keys stored in A and B match no component in the same file, so it is not known which key to write for a component that was never published.
 - Slots and spacing in scaled copies are refused.
-- Width and height of layers inside a copy can't be switched between Hug, Fill and Fixed. Figma's files do hold such overrides.
+- Width and height of layers inside a copy can be Fixed, Hug or Fill, or a number, where the layer has auto layout or stands in a frame that has it (`SizeInside.swift`). The size of other layers in a copy stays the component's, and so do rows and columns. The squares on the canvas don't show for layers in a copy, and their width and height can't follow a variable yet.
+- Copies that arranged their own layers follow a new gap, padding, side or layer in the component, also when the component stays as large (`CopyLayout.swift`). That works for components with auto layout. In others, a frame with auto layout further inside keeps the places it had in such a copy.
 - Direction and wrap stay the component's. No copy in A or B overrides them.
 - The handles for gap and padding on the canvas don't show on copies.
 - "Paste Here" goes into the frame under the pointer, but to the end of its order, and moves up to the next frame without saying so when that one takes nothing.
