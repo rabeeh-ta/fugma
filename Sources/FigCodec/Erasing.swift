@@ -115,15 +115,16 @@ extension Shape {
     // The corners of the gap are sharp, whatever the others are.
     if look.radius > 0 || !look.radii.isEmpty { q.look.radii[Self.fresh] = 0; for i in r.new { q.net.points[i].style = Self.fresh } }; return q }
 }
+extension Shape { public var stylesForTests: Int { table.count } }
 extension Scene {
-  /// Gives the points an eraser made their style.
-  public func settle(_ q: inout Shape) throws { let l = q.net.points.indices.filter { q.net.points[$0].style == Shape.fresh }; guard !l.isEmpty else { return }; q.look.radii[Shape.fresh] = nil; for i in l { q.net.points[i].style = 0 }; try restyle(&q, l, radius: 0) }
+  /// Gives the points an eraser made their style, and drops the styles of what it took away.
+  public func settle(_ q: inout Shape) throws { defer { q.tidyTable() }; let l = q.net.points.indices.filter { q.net.points[$0].style == Shape.fresh }; guard !l.isEmpty else { return }; q.look.radii[Shape.fresh] = nil; for i in l { q.net.points[i].style = 0 }; try restyle(&q, l, radius: 0) }
   /// Takes what lies under the brush out of these layers, as one step. A layer nothing is left of goes. nil when the brush met none of them.
   public func erase(_ l: [Node], along way: [CGPoint], _ b: Eraser) throws -> (Step, [Node])? {
     var made: [(node: Node, made: Settled)] = [], gone: [Node] = []
     for n in l { if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; let t = n.toPage, k = abs(t.a * t.d - t.b * t.c); guard k > 1e-12 else { continue }; var u = t.inverted(); let q = try points(of: n), slack = b.slack
       guard let e = b.swath(way, slack: slack).copy(using: &u), var r = q.erased(e, closing: n.p.allFills.contains(where: \.visible), slack: slack / sqrt(k)) else { continue }
-      if r.net.pieces.isEmpty { gone.append(n) } else { try settle(&r); r.tidyTable(); made.append((n, Settled(r))) } }
+      if r.net.pieces.isEmpty { gone.append(n) } else { try settle(&r); made.append((n, Settled(r))) } }
     guard !made.isEmpty || !gone.isEmpty else { return nil }; return try setPoints(made, without: gone) }
 }
 extension Eraser { /// How far the points along the edge may lie from it, on the page.

@@ -12,7 +12,7 @@ final class VectorBar: FloatingCard {
     erase = Button("", icon: "tern.point.erase", .ghost, help: "Eraser (⇧E)") { [weak e] in e?.pointTool(.erase) }
     paint = Button("", icon: "tern.point.paint", .ghost, help: "Paint (⇧B)") { [weak e] in e?.pointTool(.paint) }; well.isHidden = true; well.changed = { [weak e] in e?.points?.retarget() }
     let done = Button("", icon: "xmark", .ghost, help: "Exit vector edit mode (Esc)") { [weak e] in e?.leavePoints() }; func line() -> NSView { let v = e.edge(); v.heightAnchor.constraint(equalToConstant: 40).isActive = true; return v }
-    let s = NSStackView(views: [move, pen, line(), cut, bend, lasso, paint, well, erase, join, line(), done]); s.spacing = 8; s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
+    let s = NSStackView(views: [move, pen, line(), cut, bend, erase, lasso, paint, well, join, line(), done]); s.spacing = 8; s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
     NSLayoutConstraint.activate([heightAnchor.constraint(equalToConstant: 40), s.centerYAnchor.constraint(equalTo: centerYAnchor), s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), s.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)])
     setAccessibilityElement(true); setAccessibilityRole(.toolbar); setAccessibilityLabel("Vector tools") }
   required init?(coder: NSCoder) { nil }

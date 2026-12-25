@@ -9,6 +9,8 @@ final class RubberWork {
   let ring = CAShapeLayer(), rim = CAShapeLayer(); var way: [CGPoint] = [], from = CGPoint.zero
   /// What is left after the last drag, as long as it is not in the file yet.
   var due: [(OpenShape, Once<(shape: Shape, made: Settled)>)]?
+  /// For tests: how long the main thread took to put the last drag into the file.
+  static var landing = 0.0
   init() { for l in [rim, ring] { l.fillColor = nil; l.actions = ["path": NSNull(), "hidden": NSNull(), "position": NSNull()] }; rim.strokeColor = NSColor.white.withAlphaComponent(0.9).cgColor; rim.lineWidth = 3; ring.strokeColor = NSColor(white: 0.12, alpha: 1).cgColor; ring.lineWidth = 1 }
 }
 
@@ -34,7 +36,7 @@ extension PointEditor {
     let e = swath, slack = RubberWork.brush.slack, l = parts.compactMap { q in rubbed(q, e, slack).map { f in (q, Once { () -> (shape: Shape, made: Settled) in let s = f(); return (s, Settled(s)) }) } }; rubber.way = []; rubber.due = l
     side.async { for (_, w) in l { _ = w.value }; DispatchQueue.main.async { [weak self] in if let self, let d = rubber.due, d.count == l.count, d.first?.1 === l.first?.1 { finishErase() } } } }
   func finishErase() {
-    guard let l = rubber.due, let g = editor.engine else { return }; rubber.due = nil
+    guard let l = rubber.due, let g = editor.engine else { return }; rubber.due = nil; let t0 = CACurrentMediaTime(); defer { RubberWork.landing = (CACurrentMediaTime() - t0) * 1000 }
     for (q, w) in l { q.shape = w.value.shape; q.ready = w.value }; still.path = nil; guard parts.contains(where: \.changed) else { unpaint(); show(); tell(); return }
     for q in parts where q.changed && !q.shape.net.pieces.isEmpty { do { try g.sync { try g.scene.settle(&q.shape) } } catch { cancel(); return } }; commit() }
 
