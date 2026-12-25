@@ -18,7 +18,7 @@ final class Playground: NSPanel {
   static let title = "Explore component behavior", side: CGFloat = 240, head: CGFloat = 40
   /// Everything the window shows, read in one go.
   private struct Look { var parts: [Tryout.Part] = [], choices: [Tryout.Choice] = [], names: [Int: String] = [:], homes: [Int: Int] = [:], changes: [Tryout.Change] = [], wrong: String? }
-  private weak var editor: Editor?; private weak var host: NSWindow?; private let engine: ObjectIdentifier, trial: Tryout, bench = Bench(), page = Board(), photo = Photo(), scroll = PanelScroll(), body = Flipped(); private var look = Look(), rows: NSStackView?, watch: [NSObjectProtocol] = [], drag: NSPoint?
+  private weak var editor: Editor?; private weak var host: NSWindow?; private let engine: ObjectIdentifier, inspects: Bool, trial: Tryout, bench = Bench(), page = Board(), photo = Photo(), scroll = PanelScroll(), body = Flipped(); private var look = Look(), rows: NSStackView?, watch: [NSObjectProtocol] = [], drag: NSPoint?
   /// What the last turn took, for the test driver.
   private(set) var slowest = 0.0, turns = 0, filling = 0.0
   override var canBecomeKey: Bool { true }
@@ -35,7 +35,7 @@ final class Playground: NSPanel {
     do { let t = try g.sync { try Tryout(g.scene, g.archive, n) }, w = Playground(t, e, g, inserts); current = w; w.show() } catch { e.say(error as? Refusal ?? Refusal("This component can’t be opened here")) } }
 
   private init(_ t: Tryout, _ e: Editor, _ g: Engine, _ inserts: Bool) {
-    trial = t; editor = e; host = e.window; engine = ObjectIdentifier(g); let room = Popup.room(e.window, e.window.frame), size = NSSize(width: min(760, room.width), height: min(480, room.height))
+    trial = t; editor = e; host = e.window; engine = ObjectIdentifier(g); inspects = !inserts; let room = Popup.room(e.window, e.window.frame), size = NSSize(width: min(760, room.width), height: min(480, room.height))
     super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isReleasedWhenClosed = false; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = e.window.level; hidesOnDeactivate = false; title = t.name; setAccessibilityRole(.window); setAccessibilitySubrole(.floatingWindow); setAccessibilityLabel(t.name + ", " + Self.title)
     let s = Surface(frame: NSRect(origin: .zero, size: size)); page.frame = s.bounds; s.addSubview(page); contentView = s; let foot: CGFloat = inserts ? 56 : 0, wide = size.width - Self.side
@@ -48,7 +48,7 @@ final class Playground: NSPanel {
     watch = [c.addObserver(forName: NSWindow.didResizeNotification, object: e.window, queue: .main) { [weak self] _ in if let self { place(frame.origin) } },
       // Another file, the start page and the player take the place of the design, and this goes with it.
       c.addObserver(forName: NSWindow.didUpdateNotification, object: e.window, queue: .main) { [weak self] _ in guard let self, isStale else { return }; DispatchQueue.main.async { [weak self] in self?.close() } }] }
-  private var isStale: Bool { guard let e = editor else { return true }; return e.engine.map(ObjectIdentifier.init) != engine || e.browser.showing != nil || e.browser.player != nil }
+  private var isStale: Bool { guard let e = editor else { return true }; return e.engine.map(ObjectIdentifier.init) != engine || e.browser.showing != nil || e.browser.player != nil || inspects && !e.handover.inspecting }
   private func show() {
     guard let w = host else { return }; let r = (editor?.canvas).map { w.convertToScreen($0.convert($0.visibleRect, to: nil)) } ?? w.frame; place(NSPoint(x: r.midX - frame.width / 2, y: r.midY - frame.height / 2)); if !Popup.silent { w.addChildWindow(self, ordered: .above); makeKeyAndOrderFront(nil) }; byKey = NSApp.currentEvent?.type == .keyDown
     photo.scale = w.backingScaleFactor; run { try $0.open() }; NSAccessibility.post(element: self, notification: .created) }
