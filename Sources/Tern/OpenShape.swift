@@ -6,7 +6,7 @@ import simd
 final class OpenShape {
   /// None before the first line of a new shape is drawn.
   var node: Node?, toPage = CGAffineTransform.identity, toOwn = CGAffineTransform.identity
-  var shape = Shape() { didSet { regions = nil } }
+  var shape = Shape() { didSet { regions = nil; way = nil } }
   /// The points in the file, and those at the start of a drag.
   var saved = Network(), base = Shape(), before = Set<Int>()
   var chosen = Set<Int>() { didSet { if chosen != oldValue { picks = [] } } }
@@ -22,6 +22,8 @@ final class OpenShape {
   var pressed: (shape: Shape, chosen: Set<Int>, picks: [PointEditor.Handle])?
   /// The closed parts of it, once the Paint tool asked for them.
   var regions: [Region]?
+  /// The way of its line for the Variable width tool, and the width points that are chosen.
+  var way: WidthWay?, stops = Set<Int>()
   init(_ n: Node?) { node = n }
   /// Whether its points differ from those in the file.
   var changed: Bool { shape.net != saved }

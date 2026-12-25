@@ -29,6 +29,7 @@ extension PointEditor {
       else if keys.contains(.shift), tool == .move, node != nil, boxSpot(at: p) == nil, handle(at: p) == nil, bendable(at: p) == nil, let n = neighbor(at: p, wait: false, others: false), !nodes.contains(where: { $0 === n }) || parts.count > 1 { other = n } }; boxCursor(); showBox()
     if tool == .paint { aimPaint(!bends && !canvas.hand && !canvas.space ? spotted.map(onPage) : nil) } else if brush.edge.path != nil { brush.clear() }
     aimErase(tool == .erase && !bends && !canvas.hand && !canvas.space ? spotted.map(onPage) : nil)
+    aimWidth(!bends && !canvas.hand && !canvas.space ? spotted.map(onPage) : nil)
     aimBuild(!bends && !canvas.hand && !canvas.space ? spotted.map(onPage) : nil)
     aimed = found; if canvas.hovered !== other { canvas.hover(other) }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
@@ -125,5 +126,5 @@ extension PointEditor {
 
 extension Editor {
   /// The tools that only work on a shape that is open.
-  func pointTool(_ t: PointEditor.Tool) { guard let p = points, p.node != nil, !t.draws else { return }; tool(); guard points === p else { return }; p.take(t); p.tell(); if t != .move { dock.show("") } }
+  func pointTool(_ t: PointEditor.Tool) { guard let p = points, p.node != nil, !t.draws else { return }; tool(); guard points === p else { return }; if t == .width { p.chooseNone() }; p.take(t); p.tell(); if t != .move { dock.show("") } }
 }

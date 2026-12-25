@@ -58,7 +58,7 @@ extension Scene {
       return seeded(["dynamicStrokeSettings": try rewrite("DynamicStrokeSettings", Data([0]), ["frequency": encoded(min(max(v.frequency, 0.01), 20)), "wiggle": encoded(max(v.wiggle, 0)), "smoothen": encoded(min(max(v.smoothen, 0), 1))]), "variableWidthPoints": nil, "strokeBrushGuid": nil, "scatterStrokeSettings": nil, "stretchStrokeSettings": nil])
     case .widths(let l): try need("variableWidthPoints"); guard let l, !l.isEmpty else { return ["variableWidthPoints": nil] }
       if let q = try points(forWidths: n), q.net.forks { throw Refusal(message: "A line that branches keeps one width") }
-      let stops: [Data] = try l.sorted { $0.at < $1.at }.map { (t: Rough.Stop) throws -> Data in let at = min(max(t.at, 0), 1), ch: [String: Data?] = ["position": encoded(at), "ascent": encoded(max(t.up, 0)), "descent": encoded(max(t.down, 0)), "segmentId": encoded(0)]; return try rewrite("VariableWidthPoint", Data([0]), ch) }
+      var old = try items("VariableWidthPoint", fields("NodeChange", doc.bytes(n.index))["variableWidthPoints"]); let stops = try l.sorted { $0.at < $1.at }.map { try widthPoint($0, &old) }
       return ["variableWidthPoints": encoded(list: stops), "dynamicStrokeSettings": nil, "strokeBrushGuid": nil, "scatterStrokeSettings": nil, "stretchStrokeSettings": nil]
     case .trim(let a, let b): try need("pathTrim"); return ["pathTrim": a <= 0 && b >= 1 ? nil : try rewrite("OptionalVector", Data([0]), ["value": encoded(min(max(a, 0), 1), min(max(b, 0), 1))])]
     case .brush(let g): try need("strokeBrushGuid"); guard let g else { return ["strokeBrushGuid": nil, "scatterStrokeSettings": nil, "stretchStrokeSettings": nil] }

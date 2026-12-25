@@ -60,5 +60,5 @@ func letterTest(_ dir: URL) throws -> Bool {
   let red = look(a).red, copy = look(inner).red; try s.export(from: g.archive, to: v); let h = try Engine(v), page = try h.scene.page(0); defer { h.stop() }; h.scene.shown = page
   check("the same when opened again", about(seen(h, page, a.pageFrame.insetBy(dx: -30, dy: -30)).red, red, 0.001) && about(seen(h, page, inner.pageFrame.insetBy(dx: -30, dy: -30)).red, copy, 0.001))
   // Made into shapes
-  let (_, shapes) = try s.outlineStroke([a]); check("the line as a shape", shapes.count == 1 && shapes[0].p.type == "VECTOR" && a.p.strokes?.isEmpty != false, "\(shapes.count)"); if let z = shapes.first { check("in the same place", about(look(z).red, red, 0.03), "\(look(z).red) \(red)") }
+  let (_, shapes) = try s.outlineStroke([a]); check("a shape for each letter, which keeps the line", shapes.count == 1 && shapes[0].isGroup && !shapes[0].children.isEmpty && shapes[0].children.allSatisfy { $0.p.type == "VECTOR" && $0.p.strokes?.isEmpty == false }, "\(shapes.count)"); if let z = shapes.first { check("in the same place", about(look(z).red, red, 0.03), "\(look(z).red) \(red)") }
   print("lettertest: \(ok) checks passed, \(bad) failed"); return withExtendedLifetime(g) { bad == 0 } }

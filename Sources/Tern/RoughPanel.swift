@@ -33,8 +33,8 @@ extension Editor {
           Setting("Rotation", sized(n, "", s.rotation, -180...180, "Turn of every mark", "°", with { $0.rotation = $1 })), Setting("Angular jitter", sized(n, "", s.turn, -180...180, "How differently marks are turned", "°", with { $0.turn = $1 })), Setting("Drawing", Button("Shuffle", .secondary, help: "Draw it again, a little different") { send([.again]) })]
       } else if at != nil { let way = Segmented([.init(icon: "arrow.right", help: "From start to end"), .init(icon: "arrow.left", help: "From end to start")], index: r.backward == true ? 1 : 0, help: "Which way the brush goes"); way.pick = { send([.backward($0 == 1)]) }; out.append(Setting("Direction", way, wide: 88)) }
     default: out += strokeRows(l)
-      let p = Dropdown(help: "How the width changes along the line"), s = Rough.shapes, at = r.hasWidths ? s.firstIndex { !$0.stops.isEmpty && $0.stops == r.stops } : 0; p.items = s.map(\.name) + (at == nil ? ["Own shape"] : []); p.index = at ?? s.count
-      p.pick = { if s.indices.contains($0) { send([.widths($0 == 0 ? nil : s[$0].stops)]) } }; tries(p, [n]) { s.indices.contains($0) ? [.shape(.rough(.widths($0 == 0 ? nil : s[$0].stops)))] : [] }
+      let p = Dropdown(help: "How the width changes along the line"), s = Rough.shapes, at = r.hasWidths ? s.firstIndex { !$0.stops.isEmpty && $0.stops == r.stops } : 0; p.items = s.map(\.name) + (at == nil || hasPoints(n) ? ["Custom"] : []); p.index = at ?? s.count
+      p.pick = { [weak self] in if s.indices.contains($0) { send([.widths($0 == 0 ? nil : s[$0].stops)]) } else { self?.editWidths(n) } }; tries(p, [n]) { s.indices.contains($0) ? [.shape(.rough(.widths($0 == 0 ? nil : s[$0].stops)))] : [] }
       let turn = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Swap the start and the end") { send([.widths((r.stops ?? []).map { .init(at: 1 - $0.at, up: $0.up, down: $0.down) }.reversed())]) }
       out.append(Setting("Width profile", p, wide: r.hasWidths ? 100 : 128, end: r.hasWidths ? turn : nil)) }
     let join = joinRows(n) + endSetting(n); if !join.isEmpty { out += [SideLine()] + join }
