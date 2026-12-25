@@ -31,12 +31,14 @@ extension LinkMode {
   /// Runs a change of one link, or a new one, as one undo step and shows it at once.
   func change(_ n: Node, _ id: Data?, _ c: LinkChange) { change([LinkSeat(n, id)]) { _, _ in [c] } }
   func change(_ l: [LinkPick], _ c: @escaping (Node, LinkItem?) throws -> [LinkChange]) { change(l.compactMap { p in p.node.map { LinkSeat($0, p.id) } }, c) }
-  func change(_ l: [LinkSeat], _ c: @escaping (Node, LinkItem?) throws -> [LinkChange]) {
-    let had = picks, new = l.contains { $0.id == nil }; var got: Scene.LinksChanged?, seen = Set<ObjectIdentifier>(); let on = l.map(\.node).filter { seen.insert(ObjectIdentifier($0)).inserted }
-    editor.act { g in let r = try g.scene.changeLinks(l, c); got = r; return (r.step, new ? on : nil) }
+  func change(_ l: [LinkSeat], _ c: @escaping (Node, LinkItem?) throws -> [LinkChange]) { change(on: l.map(\.node), new: l.contains { $0.id == nil }) { try $0.changeLinks(l, c) } }
+  /// `new`: what comes out of it is chosen, and with `open` its settings are shown.
+  func change(on l: [Node], new: Bool, open: Bool = true, _ f: @escaping (Scene) throws -> Scene.LinksChanged) {
+    let had = picks; var got: Scene.LinksChanged?, seen = Set<ObjectIdentifier>(); let nodes = l.filter { seen.insert(ObjectIdentifier($0)).inserted }
+    editor.act { g in let r = try f(g.scene); got = r; return (r.step, new ? nodes : nil) }
     guard let r = got else { arrows.place(); refill(); return }
-    if new { picks = zip(l, r.ids).compactMap { s, i in i.map { LinkPick(node: s.node, id: $0) } }; if !picks.isEmpty { editor.wantsAside = Self.windowKey } } else { picks = had }
-    again(on); editor.fill(editor.canvas.selected); stayed(r.refused) }
+    if !new { picks = had } else if on { picks = zip(r.nodes, r.ids).compactMap { n, i in i.map { LinkPick(node: n, id: $0) } }; if open, !picks.isEmpty { editor.wantsAside = Self.windowKey } }
+    again(nodes); editor.fill(editor.canvas.selected); stayed(r.refused) }
   /// Says that some of several stayed as they were, and why.
   private func stayed(_ l: [Refusal]) { guard let r = l.first else { return }; editor.say(Refusal("\(l.count == 1 ? "1 interaction" : "\(l.count) interactions") stayed: " + r.message.prefix(1).lowercased() + r.message.dropFirst())) }
   /// The delete key, while links are what was clicked last.
@@ -100,7 +102,7 @@ extension LinkMode {
       row.run = { [weak self, weak row] in if let row { self?.press(b.members, row) } }
       return Group.row(row, Button("", icon: "minus", .ghost, help: "Remove interaction") { [weak self] in self?.change(b.members) { _, _ in [.remove] } }) }
     if all.count > 40 { rows.append(words("And \(all.count - 40) more")) }; if !open, let c = closed.first ?? nil { rows.append(words(c)) }
-    add(Group("Interactions", rows, accessory: plus)); if let from { editor.offer(window(from)) }; light(); DispatchQueue.main.async { [weak self] in self?.light() }; return open }     // again once the window is open
+    add(Group("Interactions", rows, accessory: plus)); if let from { editor.offer(window(from)) }; light(); seekAlike(); DispatchQueue.main.async { [weak self] in self?.light() }; return open }     // again once the window is open
   /// While their settings are open, the rows of everything that is chosen show it.
   func light() {
     let open = SideWindow.current?.aside.key == Self.windowKey; func look(_ v: NSView) { for k in v.subviews { if let r = k as? LinkRow { r.glows = open && r.members.contains(where: picks.contains) } else { look(k) } } }; look(editor.handover.panel) }

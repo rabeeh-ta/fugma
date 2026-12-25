@@ -28,6 +28,8 @@ public enum LinkChange {
   case raw(String, Data)
   /// These keys of the keyboard, pressed together.
   case keys([Int])
+  /// All that a copied one does. `here`: it comes from this file, so what it leads to is there.
+  case paste(CopiedLink, here: Bool)
 }
 /// How a frame scrolls, how a layer behaves in one that does, and how a screen opens over another.
 public struct PlayTraits {
@@ -80,10 +82,15 @@ extension Scene {
         try fits(n, a); made = encoded(guid: fresh())
         let e = try event(nil, .click, 0, []), d = try self.made("PrototypeInteraction", known("PrototypeInteraction", ["id": made, "event": e, "actions": encoded(list: [try step(nil, a)]), "isDeleted": Data([0]), "stateManagementVersion": try version()]).compactMapValues { $0 })
         return try keep(n, made, d, all) }
+      if case .paste(let c, let here) = c {
+        for case .does(let a) in here ? c.item.steps : [] { try fits(n, a); if case .scroll = a.kind, let t = a.target, screen(of: t) != screen(of: n.outer?.index ?? n.index) { throw Refusal(message: "Only a layer in the same frame can be scrolled to") } }
+        var f = c.f; if !here { let l = c.item.link; f = try ["event": event(nil, l.event, l.wait, l.keys), "actions": encoded(list: carried(c.item).map { try step(nil, $0) }), "stateManagementVersion": version()].compactMapValues { $0 } }
+        if id == nil { made = encoded(guid: fresh()) }; f["id"] = made; f["isDeleted"] = Data([0]); if let was = all.first(where: { $0.id == made })?.f, was["event"] == f["event"], was["actions"] == f["actions"] { return }
+        return try keep(n, made, self.made("PrototypeInteraction", f), all) }
       guard let r = all.first(where: { $0.id == id }) else { throw Refusal(message: "That link isn't there any more") }
       var f = r.f; f["isDeleted"] = Data([0]); var acts = try items("PrototypeAction", f["actions"])
       switch c {
-      case .add, .plant: break
+      case .add, .plant, .paste: break
       case .raw(let k, let d): f[k] = d
       case .keys(let k): guard !k.isEmpty else { return }; f["event"] = try event(f["event"], .key, 0, k, fresh: true)
       case .remove: return try keep(n, made, nil, all)

@@ -4,12 +4,16 @@ import FigCodec
 /// Making prototypes: the third use of the right panel. Links are arrows over the canvas, and are changed in the panel.
 /// Nothing here runs, and nothing is read, while the panel is for editing or inspecting.
 final class LinkMode {
-  struct Row { weak var node: Node?; let items: [LinkItem], aims: [Int: Node] }
+  /// `alike`: for each item what it has in common with those that match it in other frames, nil on a frame itself.
+  struct Row { weak var node: Node?; let items: [LinkItem], aims: [Int: Node], alike: [Int?] }
+  private static func row(_ n: Node, _ l: [LinkItem], _ s: Scene, _ page: Node) -> Row { let w = l.isEmpty ? nil : s.likeness(n); return Row(node: n, items: l, aims: aims(n, l, s, page), alike: l.map { i in w.map { "\($0) \(i.way)".hashValue } }) }
   unowned let editor: Editor; private(set) var on = false; let arrows: LinkArrows
   /// Links by the screen they are on.
   private var read: [ObjectIdentifier: (top: Node, rows: [Row])] = [:], reading: ObjectIdentifier?, stale = Set<ObjectIdentifier>(), turn = 0
   /// The links that were clicked, on the canvas or in the panel. The keys mean them and not their layers. See `LinkPicks.swift`.
   var picks: [LinkPick] = []
+  /// Those that match them in other frames, and at which state of the file they were looked for. See `LinkClip.swift`.
+  var alike: (of: [LinkPick], stamp: Int, others: [LinkPick])?
   /// How the last link moved. The next one does the same. Those that scroll have their own.
   var last = Link.Action(kind: .go), lastScroll = Link.Action(kind: .scroll)
   /// Actions folded in the window, see `mark`.
@@ -41,7 +45,7 @@ final class LinkMode {
     let id = ObjectIdentifier(n), t = turn; reading = id; stale.remove(id); var todo = [n], out: [Row] = [], left = 5000; let memory = Scene.LinkMemory()
     func some() { g.run(urgent: false, keep: true) { [weak self] in
       let from = Date(), end = from.addingTimeInterval(0.005); while Date() < end, left > 0, let k = todo.popLast() { left -= 1; guard k.p.visible != false else { continue }
-        let i = g.scene.linkItems(k, memory); if !i.isEmpty { out.append(Row(node: k, items: i, aims: Self.aims(k, i, g.scene, page))) }; if k.hasChildren, k.p.type != "BOOLEAN_OPERATION" { todo += k.children } }
+        let i = g.scene.linkItems(k, memory); if !i.isEmpty { out.append(Self.row(k, i, g.scene, page)) }; if k.hasChildren, k.p.type != "BOOLEAN_OPERATION" { todo += k.children } }
       let took = Date().timeIntervalSince(from) * 1000, more = !todo.isEmpty && left > 0
       DispatchQueue.main.async { guard let self, self.on, self.turn == t else { return }
         // Another page came while this one was read: go on with that one.
@@ -63,8 +67,8 @@ final class LinkMode {
   /// Shows changed links at once. The rest of what was read is looked at again a moment later: copies follow their component.
   func again(_ l: [Node]) {
     guard let g = editor.engine, let page = editor.canvas.page else { return }
-    let new = g.sync { let memory = Scene.LinkMemory(); return l.map { n -> (Node, [LinkItem], [Int: Node]) in let i = g.scene.linkItems(n, memory); return (n, i, Self.aims(n, i, g.scene, page)) } }
-    for (n, i, aims) in new { let id = ObjectIdentifier(top(n)); if var r = read[id] { r.rows.removeAll { $0.node === n || $0.node == nil }; if !i.isEmpty { r.rows.append(Row(node: n, items: i, aims: aims)) }; read[id] = r } }
+    let new = g.sync { let memory = Scene.LinkMemory(); return l.map { n in Self.row(n, g.scene.linkItems(n, memory), g.scene, page) } }
+    for (n, row) in zip(l, new) { let id = ObjectIdentifier(top(n)); if var r = read[id] { r.rows.removeAll { $0.node === n || $0.node == nil }; if !row.items.isEmpty { r.rows.append(row) }; read[id] = r } }
     old(l); arrows.place(); look() }
   /// These may have other links than were read.
   func old(_ l: [Node]) { if l.contains(where: { $0.p.type == "SYMBOL" || $0.ancestor("SYMBOL") != nil }) { stale.formUnion(read.keys) }; for n in l { stale.insert(ObjectIdentifier(top(n))) } }

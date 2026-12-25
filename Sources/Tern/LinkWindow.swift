@@ -10,7 +10,7 @@ extension LinkMode {
 
   /// The settings of what is chosen. With several, what differs is Mixed, and a change goes to each of them and leaves the rest of it alone.
   func window(_ from: NSView) -> Aside {
-    var a = Aside(Self.windowKey, picks.count > 1 ? "\(picks.count) interactions" : "Interaction", from: from) { [weak self] in guard let self, let g = editor.engine else { return [] }; return details(live(g), g) }
+    var a = Aside(Self.windowKey, picks.count > 1 ? "\(picks.count) interactions" : "Interaction", from: from) { [weak self] in guard let self, let g = editor.engine else { return [] }; return details(live(g), g) + (matchButton().map { [SideLine(), $0] } ?? []) }
     a.more = { [weak self] in let b = Button("", icon: "plus", .ghost, help: "Add action") { [weak self] in guard let self else { return }; change(picks) { _, i in i.map { [.step($0.steps.count, .init(kind: .close))] } ?? [] } }
       let l = self.flatMap { m in m.editor.engine.map { m.live($0) } } ?? []; b.isEnabled = !l.isEmpty && l.allSatisfy { if case .nowhere? = $0.item.steps.last { return false }; return true }; return b }
     a.closed = { [weak self] in self?.light() }; return a }

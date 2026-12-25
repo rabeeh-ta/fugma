@@ -28,14 +28,14 @@ extension Scene {
 
   private func far(_ n: Node, _ top: Node, _ p: CGPoint) -> CGFloat { hypot(n.pageFrame.minX - top.pageFrame.minX - p.x, n.pageFrame.minY - top.pageFrame.minY - p.y) }
   /// The children of a frame that could stand for a layer: the same name, and at the end of the way the same kind.
-  private func alike(_ w: Node, in p: Node, last: Bool) -> [Node] {
+  func alike(_ w: Node, in p: Node, last: Bool) -> [Node] {
     guard last else { return p.children.filter { $0.p.name == w.p.name } }
     if namesItself(w) { let a = manner(w); return p.children.filter { $0.p.type == "TEXT" && namesItself($0) && manner($0) == a } }
     return p.children.filter { $0.p.name == w.p.name && $0.p.type == w.p.type } }
   /// A text that is still called what it says.
-  private func namesItself(_ n: Node) -> Bool { n.p.type == "TEXT" && ((try? own(n.index)["autoRename"]).flatMap { $0 }.map { $0 != Data([0]) } ?? false) }
+  func namesItself(_ n: Node) -> Bool { n.p.type == "TEXT" && ((try? own(n.index)["autoRename"]).flatMap { $0 }.map { $0 != Data([0]) } ?? false) }
   /// The text style, or font and size where there is none.
-  private func manner(_ n: Node) -> String { guard let m = try? textModel(n) else { return "" }; if m.sharesStyle, let d = m.sharedID { return d.base64EncodedString() }; return "\(m.base.family) \(m.base.style) \(m.base.size)" }
+  func manner(_ n: Node) -> String { guard let m = try? textModel(n) else { return "" }; if m.sharesStyle, let d = m.sharedID { return d.base64EncodedString() }; return "\(m.base.family) \(m.base.style) \(m.base.size)" }
 
   /// Layers of the other variants: ones with the same key, or else the same name in the same place.
   private func inVariants(_ n: Node, _ v: Node, _ set: Node) -> [Node] {

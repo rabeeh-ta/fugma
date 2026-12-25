@@ -37,8 +37,12 @@ final class LinkArrows: NSView {
     var frames = Dictionary<ObjectIdentifier, CGRect>(); func frame(_ n: Node) -> CGRect { let i = ObjectIdentifier(n); if let f = frames[i] { return f }; let f = canvas.screen(n.pageFrame); frames[i] = f; return f }
     // With connections chosen only those stand out, otherwise all of the selected layers.
     let picks = m.picks + boxed, moving: [LinkMode.End] = { if let d = drag, d.moved, case .ends(let l) = d.what { return l }; return [] }()
-    for r in m.rows { guard let n = r.node else { continue }; let f = frame(n), own = mine.contains(ObjectIdentifier(n)); guard f.width >= 1 || own else { continue }
-      for i in r.items { guard out.count < 700 else { break }
+    // Of those that match, only the first in view is there, until it or its layer is chosen.
+    let rows = m.rows; var first: [Int: ObjectIdentifier] = [:], at: [Int: CGFloat] = [:], loud = Set<Int>()     // two lists: an optional that holds both comes out wrong in quick builds
+    for r in rows { guard let n = r.node, r.alike.contains(where: { $0 != nil }) else { continue }; let f = frame(n), id = ObjectIdentifier(n), far = f.minX + f.minY + (f.intersects(v) ? 0 : 1e7)
+      for (i, k) in zip(r.items, r.alike) { guard let k else { continue }; if far < at[k] ?? .infinity { at[k] = far; first[k] = id }; if picks.isEmpty ? mine.contains(id) : picks.contains(where: { $0.id == i.id && $0.node === n }) { loud.insert(k) } } }
+    for r in rows { guard let n = r.node else { continue }; let f = frame(n), own = mine.contains(ObjectIdentifier(n)); guard f.width >= 1 || own else { continue }
+      for (i, k) in zip(r.items, r.alike) { guard out.count < 700 else { break }; if let k, !loud.contains(k), first[k] != ObjectIdentifier(n) { continue }
         // One arrow to every place that its actions lead to, whichever comes first.
         var ends: [(CGRect?, Node?, Int?)] = i.goals.compactMap { a in guard let t = a.target, let k = r.aims[t] ?? { if case .state = a.kind { return nil }; return tops[t] }() else { return nil }; return (frame(k), k, t) }; if ends.isEmpty { ends = [(nil, nil, nil)] }
         for (to, aim, goal) in ends {

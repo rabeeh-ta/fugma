@@ -203,8 +203,9 @@ extension Editor {
 
   // MARK: Copy and paste
 
-  @objc func copy(_ sender: Any?) { if !copyRows() { _ = copyPicked() } }
+  @objc func copy(_ sender: Any?) { if !linker.copyChosen(), !copyRows() { _ = copyPicked() } }
   @objc func cut(_ sender: Any?) {
+    if linker.cutChosen() { return }
     guard !picked.isEmpty, let g = engine else { return }; if copyRows() { _ = removeRows(); return }
     // Check first, so a refused cut leaves the clipboard alone.
     do { let l = g.sync { g.scene.tops(picked) }; for n in l { if let o = g.scene.hindrance(n) { throw o } } } catch { if let r = error as? Refusal { say(r) }; return }
@@ -221,6 +222,7 @@ extension Editor {
   }
   @objc func paste(_ sender: Any?) {
     if pasteStyles() { return }
+    if linker.pasteLinks() { return }
     if pasteRows() { return }; guard let g = engine, let page = canvas.page else { return }
     guard let c = Clip.ready else { if pasteWords(svg: true) || pastePictures() || pasteWords() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
     let here = c.engine === g; if pasteIntoEach(c) { return }

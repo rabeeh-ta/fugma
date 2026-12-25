@@ -31,6 +31,8 @@ extension Scene {
     for i in heads.indices where !isGone(i) { guard let f = try? own(i), let all = try? items("PrototypeInteraction", f["prototypeInteractions"]) else { continue }
       func ids(_ l: [Data]) -> Set<Data> { Set(l.compactMap { d in (try? fields("PrototypeInteraction", d))?["id"] }) }
       for d in all { if let e = (try? fields("PrototypeInteraction", d))?["event"], let k = (try? fields("PrototypeEvent", e))?["keyTrigger"], let t = try? fields("KeyTrigger", k), let l = try? link(fields("PrototypeInteraction", d), empty: true) { n["keys \(l.keys) device \(t["triggerDevice"].map { [UInt8]($0) } ?? [])", default: 0] += 1 } }
+      // What an action that leads nowhere looks like.
+      for d in all { for a in (try? items("PrototypeAction", fields("PrototypeInteraction", d)["actions"])) ?? [] { if let f = try? fields("PrototypeAction", a), f["transitionNodeID"] == nil, f["navigationType"] != nil || f["connectionType"] == nil { n["leads nowhere: \(f.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.count < 6 ? "\([UInt8]($0.value))" : "...")" })", default: 0] += 1 } } }
       guard kind(i) == "INSTANCE", let p = try? load(i), let s = p.symbol.flatMap({ byGUID[$0] }) else { continue }; if p.swapped != nil { n["copies swapped", default: 0] += 1; continue }
       let its = ids((try? items("PrototypeInteraction", own(s)["prototypeInteractions"])) ?? []), mine = ids(all), names = (try? selves(s)) ?? [], over = ids(((try? overrides(f)) ?? []).filter { names.contains($0.path) }.flatMap { (try? items("PrototypeInteraction", fields("NodeChange", $0.data)["prototypeInteractions"])) ?? [] })
       guard !its.isEmpty || !mine.isEmpty || !over.isEmpty else { continue }; n["copies with links", default: 0] += 1

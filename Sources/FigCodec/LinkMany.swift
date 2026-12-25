@@ -7,24 +7,26 @@ public struct LinkSeat { public let node: Node, id: Data?; public init(_ n: Node
 extension Scene {
   public struct LinksChanged { public let step: Step
     /// The link of every seat, as given. For a new one its id, or nil where there is none.
-    public let ids: [Data?]
+    public let nodes: [Node], ids: [Data?]
     /// Why some were left as they were.
     public let refused: [Refusal] }
 
   /// Changes links of any number of layers. `c` gets each link as it is at that moment. Links that can't take a change stay as they are, the others change; only when none can, it fails.
   /// Layers of a component come before its copies: what a copy has from there it needs to say nothing about.
-  public func changeLinks(_ l: [LinkSeat], _ c: (Node, LinkItem?) throws -> [LinkChange]) throws -> LinksChanged {
+  public func changeLinks(_ l: [LinkSeat], _ c: (Node, LinkItem?) throws -> [LinkChange]) throws -> LinksChanged { try changeLinks(l) { _, n, i in try c(n, i) } }
+  /// The same, told which of them it is.
+  func changeLinks(_ l: [LinkSeat], _ c: (Int, Node, LinkItem?) throws -> [LinkChange]) throws -> LinksChanged {
     func rank(_ n: Node) -> Int { n.insideInstance ? 2 : n.p.type == "INSTANCE" ? 1 : 0 }
     let order = l.indices.map { ($0, rank(l[$0].node)) }.sorted { ($0.1, $0.0) < ($1.1, $1.0) }.map(\.0); var ids = l.map(\.id), no: [Refusal] = [], done = 0
     let s = try recorded { for i in order { let n = l[i].node; do {
         let item = l[i].id.flatMap { id in linkItems(n).first { $0.id == id } }; if l[i].id != nil, item == nil { continue }
-        let todo = try c(n, item); guard !todo.isEmpty else { continue }
+        let todo = try c(i, n, item); guard !todo.isEmpty else { continue }
         // All or nothing for each of them.
         _ = try recorded { for k in todo { ids[i] = try changeLink(n, ids[i], k).id } }; done += 1
       } catch let r as Refusal { ids[i] = l[i].id; no.append(r) } }
       if done == 0, let r = no.first { throw r } }
     // Links that already were like this are no step to undo.
-    return LinksChanged(step: s.records.allSatisfy { doc.edits[$0.key] == $0.value.bytes } ? Step() : s, ids: ids, refused: no) }
+    return LinksChanged(step: s.records.allSatisfy { doc.edits[$0.key] == $0.value.bytes } ? Step() : s, nodes: l.map(\.node), ids: ids, refused: no) }
 }
 
 /// Which triggers a layer can have together: one of each, except for keys, drags and moments of a video. A click and While hovering don't go together.

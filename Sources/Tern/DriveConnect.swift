@@ -27,6 +27,11 @@ extension Driver {
     case "noodleset":  // noodleset 1 Dissolve : picks that from the nth list of the window
       func drops(_ v: NSView) -> [Dropdown] { v.subviews.flatMap { ($0 as? Dropdown).map { [$0] } ?? drops($0) } }; let l = SideWindow.current.map { drops($0.page) } ?? []; if w.count == 1 { log += "   lists: \(l.map { $0.isMixed ? "Mixed" : $0.items.indices.contains($0.index) ? $0.items[$0.index] : "-" })\n"; break }
       let i = Int(w[1]) ?? 0, name = w.dropFirst(2).joined(separator: " "); guard l.indices.contains(i), let k = l[i].items.firstIndex(of: name) else { log += "   no such choice: \(l.indices.contains(i) ? l[i].items : [])\n"; break }; l[i].pick(k); return 0.6
+    case "noodlerows": // what was read, and which of them match
+      log += m.rows.flatMap { r in zip(r.items, r.alike).map { i, k in "   \(title(r.node.map(m.top)))/\(title(r.node)) \(i.way) \(k.map { "\($0 & 0xffff)" } ?? "-") \(r.node.flatMap { n in e.engine?.sync { e.engine!.scene.likeness(n) } } ?? "-")\n" } }.joined()
+    case "noodlepress": // noodlepress Select matching : a button of the window or the panel, by the start of its name
+      func all(_ v: NSView) -> [Button] { v.subviews.flatMap { ($0 as? Button).map { [$0] } ?? all($0) } }; let name = w.dropFirst().joined(separator: " "), l = (SideWindow.current.map { all($0.contentView!) } ?? []) + all(e.handover.panel)
+      if let b = l.first(where: { $0.title.hasPrefix(name) || ($0.toolTip ?? "").hasPrefix(name) }) { _ = b.accessibilityPerformPress() } else { log += "   NOT FOUND button: \(l.map { $0.title.isEmpty ? $0.toolTip ?? "" : $0.title })\n" }; return 0.6
     case "noodle":     // noodle 2 [shift] : clicks that arrow
       let l = r.shown, i = Int(w[1]) ?? 0; guard l.indices.contains(i) else { log += "   NOT FOUND arrow\n"; break }; let p = r.convert(l[i].points[13], to: nil); if e.window.contentView?.hitTest(p) !== r { log += "   not on it\n" }; mouse(.leftMouseDown, p, f); mouse(.leftMouseUp, p, f); return 0.6
     case "noodledrag": // noodledrag 2 Home [stay|esc] : drags that arrow there
