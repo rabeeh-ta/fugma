@@ -44,8 +44,8 @@ extension Painter {
     guard let x = e.extra, let s = within ?? shape(n), x.density > 0 else { return }
     let gx = max(x.grain.x, 0.1), gy = max(x.grain.y, 0.1), cell = min(gx, gy) * px, many = x.noise == 0
     c.saveGState(); let open = plain; defer { c.restoreGState(); plain = open }; plain = nil; c.addPath(s); c.clip(using: rule(n))
-    if cell < 0.6 {   // finer than the screen: what is left is an even tint
-      let all = c.boundingBoxOfClipPath, share = many ? Grain.faded(x.density) : Grain.share(x.density); if many { tint(c, [0.06, 0.06, 0.06, 1], x.opacity * share, all) } else { tint(c, e.color, share, all) }
+    if max(gx, gy) * px < 0.6 {   // finer than the screen: what is left is an even tint
+      let all = c.boundingBoxOfClipPath, share = many ? Grain.faded(x.density) : Grain.share(x.density); if many { tint(c, [0.06, 0.06, 0.06, 1], x.opacity * share, all) } else { tint(c, e.color, x.noise == 2 ? min(share / max(1 - share * x.second[3], 0.001), 1) : share, all) }     // the second colour lies beside the first, not over it
       if x.noise == 2 { tint(c, x.second, share, all) }
       return
     }
@@ -56,13 +56,19 @@ extension Painter {
     // With two colours the second lies in the valleys and the first on the hills.
     let valley = two ? ink(x.second) : ink(e.color), hill = ink(e.color), strong = Float(min(max(x.opacity, 0), 1)) * 255, half = SIMD4<Float>(repeating: 0.5)
     let sx = Double(back.a / gx), sy = Double(back.b / gy)
+    // Grains finer than the screen on one side only are streaks: each pixel is the middle of what lies under it on that side.
+    let looks = cell < 0.6 ? min(Int((1 / cell).rounded(.up)), 8) : 1, thin = gx < gy
+    let spots: [(Double, Double)] = (0..<looks).map { let d = ((Double($0) + 0.5) / Double(looks) - 0.5) / Double(cell); return thin ? (d, 0) : (0, d) }
     Grain.field { f in for row in 0..<to.height {
       let line = (d + row * to.bytesPerRow).assumingMemoryBound(to: SIMD4<UInt8>.self), p = CGPoint(x: r.minX + 0.5, y: r.maxY - CGFloat(row) - 0.5).applying(back), px = Double((p.x - z.width / 2) / gx), py = Double((p.y - z.height / 2) / gy)
-      for i in 0..<to.width { let u = px + sx * Double(i), v = py + sy * Double(i), h = Grain.at(f, u, v), a = many ? min((middle - h) * fade + 0.5, 1) : min((low - h) * sharp + 0.5, 1); var o = SIMD4<Float>.zero
+      func paint(_ u: Double, _ v: Double) -> SIMD4<Float> { let h = Grain.at(f, u, v), a = many ? min((middle - h) * fade + 0.5, 1) : min((low - h) * sharp + 0.5, 1); var o = SIMD4<Float>.zero
         if a > 0 {
           // Many colours are all dark, change faster than the specks do, and fade out softly.
           if many { o = SIMD4(0.7 * max(Grain.at(f, u * 2 + 41, v * 2 + 17), 0), 0.7 * max(Grain.at(f, u * 2 + 73, v * 2 + 59), 0), 0.7 * max(Grain.at(f, u * 2 + 11, v * 2 + 97), 0), 1) * (strong * a) } else { o = valley * a } }
         if two { let b = min((h + low) * sharp + 0.5, 1); if b > 0 { o += hill * b } }
+        return o }
+      for i in 0..<to.width { let u = px + sx * Double(i), v = py + sy * Double(i); var o = SIMD4<Float>.zero
+        if looks == 1 { o = paint(u, v) } else { for s in spots { o += paint(u + s.0, v + s.1) }; o /= Float(looks) }
         if o.w > 0 { line[i] = SIMD4<UInt8>(truncatingIfNeeded: SIMD4<Int32>(o + half)) } } } }
     if let im = to.makeImage() { onDevice(c) { c.draw(im, in: r) } }
   }

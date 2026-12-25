@@ -17,6 +17,10 @@ enum EffectKnobs {
       let f = ColorField(); f.set(NSColor(c).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(c[3]) * 100); f.alpha.toolTip = "Opacity"; f.toolTip = help
       f.pick = { send(set(Array($0.parts.prefix(3)) + [c[3]])) }; f.preview = { preview(set($0.parts)) }; f.commit = { send(set($0.parts)) }; f.alpha.commit = { if let v = Double($0) { send(set(Array(c.prefix(3)) + [min(max(CGFloat(v) / 100, 0), 1)])) } }; return f }
     func row(_ t: String, _ v: NSView) -> Setting { Setting(t, v, wide: v is ColorField ? 144 : 128) }
+    /// Grains can be wider than high, so each side has a field.
+    func sides(_ title: String) -> [NSView] {
+      [row(title, number("X", x.grain.x, 0.1...100, "How wide the grains are", "") { .set(i, .grain(x: $0, y: nil)) }),
+       row("", number("Y", x.grain.y, 0.1...100, "How high the grains are", "") { .set(i, .grain(x: nil, y: $0)) })] }
     switch e.type {
     case 2, 3:
       let t = Segmented([.init("Uniform", help: "The same blur everywhere"), .init("Progressive", help: "Blur more and more from one point to another")], index: x.progressive ? 1 : 0, help: "Kind of blur"); t.pick = { send(.set(i, .progressive($0 == 1))) }
@@ -26,10 +30,10 @@ enum EffectKnobs {
       d.pick = { k in if ways.indices.contains(k) { send(.set(i, .line(ways[k].1, ways[k].2))) } }
       return [t, row("Start", number("", x.startRadius, 0...1000, "Blur at the start", "") { .set(i, .start($0)) }), row("End", number("", e.radius, 0...1000, "Blur at the end", "") { .radius(i, $0) }), row("Direction", d)]
     case 6:
-      return [row("Noise size", number("", max(x.grain.x, x.grain.y), 0.1...100, "Size of the grains", "") { .set(i, .grain($0)) }), row("Radius", number("", e.radius, 0...1000, "How far grains move", "") { .radius(i, $0) }), Setting.onOff("Clip to shape", x.clip, "Keep grains from leaving the outline") { send(.set(i, .clip($0))) }]
+      return sides("Size") + [row("Radius", number("", e.radius, 0...1000, "How far grains move", "") { .radius(i, $0) }), Setting.onOff("Clip to shape", x.clip, "Keep grains from leaving the outline") { send(.set(i, .clip($0))) }]
     case 7:
       let kind = Segmented([.init("Mono", help: "Grains of one color"), .init("Duo", help: "Grains of two colors"), .init("Multi", help: "Grains of all colors")], index: [2, 0, 1][min(max(x.noise, 0), 2)], help: "Colors of the noise"); kind.pick = { send(.set(i, .noise([1, 2, 0][$0]))) }
-      var out: [NSView] = [kind, row("Noise size", number("", max(x.grain.x, x.grain.y), 0.1...100, "Size of the grains", "") { .set(i, .grain($0)) }), row("Density", part("", x.density, "How much of the surface they cover") { .density($0) })]
+      var out: [NSView] = [kind] + sides("Noise size") + [row("Density", part("", x.density, "How much of the surface they cover") { .density($0) })]
       if x.noise == 0 { out.append(row("Opacity", part("", x.opacity, "Opacity") { .strength($0) })) } else { out.append(row("Color", colour(e.color, "Color of the grains") { .color(i, $0) })) }
       if x.noise == 2 { out.append(row("Second color", colour(x.second, "Second color") { .set(i, .second($0)) })) }
       return out

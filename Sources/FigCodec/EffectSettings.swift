@@ -2,7 +2,10 @@ import Foundation
 import CoreGraphics
 
 /// Settings of texture, noise, glass and blurs that grow. Each is written into the field the format keeps it in.
-public enum EffectSetting { case grain(CGFloat), density(CGFloat), strength(CGFloat), noise(Int), second([CGFloat]), clip(Bool), again
+public enum EffectSetting {
+  /// How wide and how high the grains are. nil leaves that side as it is.
+  case grain(x: CGFloat?, y: CGFloat?)
+  case density(CGFloat), strength(CGFloat), noise(Int), second([CGFloat]), clip(Bool), again
   case progressive(Bool), from(CGPoint), to(CGPoint), line(CGPoint, CGPoint), start(CGFloat)
   case depth(CGFloat), bend(CGFloat), parting(CGFloat), angle(CGFloat), light(CGFloat) }
 
@@ -28,7 +31,8 @@ extension Scene {
   func fields(_ s: EffectSetting, _ e: Effect) -> [String: Data?] {
     func part(_ v: CGFloat) -> Data { encoded(min(max(v, 0), 1)) }
     switch s {
-    case .grain(let v): let g = min(max(v, 0.1), 100); return ["noiseSize": encoded(g, g)]
+    case .grain(let x, let y): func side(_ v: CGFloat) -> CGFloat { min(max(v, 0.1), 100) }; let was = e.extra?.grain ?? CGPoint(x: 1, y: 1)
+      return ["noiseSize": encoded(x.map(side) ?? was.x, y.map(side) ?? was.y)]
     case .density(let v): return ["density": part(v)]
     case .strength(let v): return ["opacity": part(v)]
     case .noise(let v): return ["noiseType": encoded(v), "secondaryColor": v == 2 ? color(e.extra?.second ?? [1, 1, 1, 0.25]) : nil].filter { v == 2 || $0.key != "secondaryColor" }

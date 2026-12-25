@@ -83,7 +83,7 @@ extension Painter {
   func textured(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat, _ body: (CGContext) -> Void) -> Bool {
     let x = e.extra ?? EffectExtra(), far = e.radius * px; guard far >= 0.5 else { return false }; if job.stop != nil, job.around.contains(where: { $0 === n }) { return false }
     guard ready(n) else { return true }; let whole = n.extent.applying(c.ctm).integral, r = reachable(c).intersection(whole); guard !r.isNull, r.width >= 1, r.height >= 1 else { return true }
-    let gx = max(x.grain.x, 0.1), gy = max(x.grain.y, 0.1), fine = min(gx, gy) * px < 0.6, edge = ceil(far) + 2, q = r.insetBy(dx: -edge, dy: -edge)
+    let gx = max(x.grain.x, 0.1), gy = max(x.grain.y, 0.1), fine = max(gx, gy) * px < 0.6, edge = ceil(far) + 2, q = r.insetBy(dx: -edge, dy: -edge)
     guard let from = surface(q) else { return false }; from.saveGState(); from.concatenate(c.ctm); directly(from) { body(from) }; from.restoreGState(); if job.cancelled { return true }
     var im: CGImage?, at = r
     // Grains finer than the screen leave a soft edge.
