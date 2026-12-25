@@ -73,7 +73,7 @@ final class LinkArrows: NSView {
   private func carry(_ s: Int?, _ p: CGPoint) {
     guard let s, let t = tiles.first(where: { $0.screen == s })?.layer else { carried.isHidden = true; tiles.forEach { $0.layer.opacity = 1 }; return }
     if carried.superlayer == nil { layer!.addSublayer(carried) }; CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    carried.contents = t.contents; carried.contentsScale = 2; carried.bounds.size = t.bounds.size; carried.position = CGPoint(x: p.x + 4 + t.bounds.width / 2, y: p.y + 4 + t.bounds.height / 2); carried.isHidden = false; t.opacity = 0.4 }
+    carried.contents = t.contents; carried.contentsScale = UI.sharp; carried.bounds.size = t.bounds.size; carried.position = CGPoint(x: p.x + 4 + t.bounds.width / 2, y: p.y + 4 + t.bounds.height / 2); carried.isHidden = false; t.opacity = 0.4 }
   /// Where the name of the flow of a frame is, for typing another one.
   func label(of s: Int) -> CGRect? { tiles.first { $0.screen == s && !$0.layer.isHidden }?.layer.frame }
   private func labels(_ l: [(Start, CGRect)]) {
