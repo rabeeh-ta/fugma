@@ -21,6 +21,8 @@ final class Canvas: NSView {
   var only: CGRect? { didSet { curtain.isHidden = only == nil; hover(nil) } }
   var keepInside: () -> Void = {}, onAdvance: () -> Void = {}
   private let curtain = CAShapeLayer()
+  /// The color around the part that is shown.
+  func surround(_ c: NSColor) { CATransaction.begin(); CATransaction.setDisableActions(true); curtain.fillColor = c.cgColor; CATransaction.commit() }
   private var tiles: [Key: CALayer] = [:], pending: [Key: Int] = [:], ranks: [Key: Int] = [:], needed = Set<Key>(), ticket = 0, stale = Set<Key>(), generation = 0
   // Requests still worth drawing. Read by the drawing thread, which must never wait for the main thread.
   private let liveLock = NSLock(); private var live = Set<Int>()

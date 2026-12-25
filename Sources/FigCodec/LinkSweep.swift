@@ -54,7 +54,7 @@ extension Scene {
     var f = ["id": id, "isDeleted": Data([1])]; if (try? fieldID("PrototypeInteraction", "stateManagementVersion")) != nil { f["stateManagementVersion"] = encoded(1 << 1) }
     return try rewrite("PrototypeInteraction", Data([0]), f.mapValues { .some($0) }) }
   /// Work that only reads, side by side.
-  private func side<T>(_ n: Int, _ f: (Int) throws -> T) throws -> [T] {
+  func side<T>(_ n: Int, _ f: (Int) throws -> T) throws -> [T] {
     var out = [Result<T, Error>?](repeating: nil, count: n); let turns = min(n, 64)
     withoutActuallyEscaping(f) { f in out.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b, f = f; DispatchQueue.concurrentPerform(iterations: turns) { t in autoreleasepool { for k in n * t / turns..<n * (t + 1) / turns { b[k] = Result { try f(k) } } } } } }
     return try out.map { try $0!.get() } }

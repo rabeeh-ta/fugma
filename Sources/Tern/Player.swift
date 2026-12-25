@@ -7,7 +7,7 @@ import FigCodec
 /// the last ones are kept, so that a click only has to show what is there already.
 final class Player: NSView {
   /// One screen that is ready to be shown.
-  final class Screen { let stage: Stage, canvas: Canvas; var touched = false, used = 0, spots: [Spot] = [], looked = false, walked = false, told = false, start = Date()
+  final class Screen { let stage: Stage, canvas: Canvas; var used = 0, spots: [Spot] = [], looked = false, walked = false, told = false, start = Date()
     /// States that were only shown while the pointer was there, when the screen was left.
     fileprivate var held: [Held] = []
     /// How far the layers that stay in place were carried along.
@@ -18,8 +18,15 @@ final class Player: NSView {
   fileprivate struct Mark { let key: Stage.Key?; weak var node: Node?; func same(_ o: Mark) -> Bool { key != nil ? key == o.key : node != nil && node === o.node } }
   fileprivate struct Held { let mark: Mark, back: Int, to: Int, how: Link.Action }
   private(set) lazy var motion = PlayMotion(engine); private(set) lazy var gifs = GifShow(self)
+  /// What was done since the start, for screens that are shown again and for those that match them.
+  let memory = PlayMemory()
 
   let engine: Engine, ground: Int; private(set) var now: Screen!
+  /// Around the screens, where the page has no color for that.
+  static let dark = UI.c(20, 20, 22)
+  /// The color around the screens: the one the page has for prototypes, or dark.
+  private(set) var around = Player.dark
+  private func surround(_ c: NSColor) { around = c; for v in [self, area] { v.layer?.backgroundColor = c.cgColor }; for s in ready { s.canvas.surround(c) } }
   private let bar = NSView(), area = TopView(), back: Button, again: Button, lister: Button, side: PlaySide, hints = CALayer(), leading = CAShapeLayer(), looks = CAShapeLayer(), dead = CAShapeLayer(), name = NSTextField(labelWithString: "")
   private var ready: [Screen] = [], clock = 0, past: [Int] = [], first: Int, waits: [Timer] = [], moving = 0
   private var inside: [(mark: Mark, links: [Link])] = [], hovering: [Held] = [], pressing: [Held] = [], pressed: [Mark] = [], last: CGPoint?, linked = false
@@ -39,7 +46,7 @@ final class Player: NSView {
     engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, restart: () -> Void = {}, list: () -> Void = {}, whole: () -> Void = {}, pick: (Int) -> Void = { _ in }
     back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; again = Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { restart() }; lister = Button("", icon: "sidebar.squares.leading", .ghost, help: "Show sidebar") { list() }; side = PlaySide(s) { pick($0) }; full = Button("", icon: "arrow.up.left.and.arrow.down.right", .ghost, help: "Full screen (F)") { whole() }
     super.init(frame: .zero); go = { [weak self] in self?.goBack() }; restart = { [weak self] in self?.restart() }; list = { [weak self] in self?.toggleSide() }; whole = { [weak self] in self?.fullScreen() }; pick = { [weak self] in self?.restart(at: $0) }
-    fill(UI.c(20, 20, 22)); bar.fill(UI.panel); area.fill(UI.c(20, 20, 22)); area.layer?.masksToBounds = true
+    for v in [self, area] { v.wantsLayer = true; v.themed { [weak self] in $0.layer?.backgroundColor = self?.around.cgColor } }; bar.fill(UI.panel); area.layer?.masksToBounds = true
     for v in [area, side, bar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     var more: Button!; more = Button("", icon: "slider.horizontal.3", .ghost, help: "Options") { [weak self] in guard let self else { return }
       options(from: more) }
@@ -56,7 +63,7 @@ final class Player: NSView {
     touch.player = self; touch.autoresizingMask = [.width, .height]; touch.wantsLayer = true; area.addSubview(touch)
     for l in [looks, dead, leading] { l.fillColor = nil; l.strokeColor = UI.accent.cgColor; l.lineWidth = 1; hints.addSublayer(l) }
     leading.fillColor = UI.accent.withAlphaComponent(0.22).cgColor; dead.strokeColor = UI.danger.cgColor; dead.lineDashPattern = [4, 3]; hints.opacity = 0; touch.layer?.addSublayer(hints)
-    now = try make(i); let d = g.sync { g.scene.playSetting(p) }; (scale, good) = PlayScale.first(d, screen: now.stage.size); ways = PlayScale.all(d)
+    now = try make(i); let d = g.sync { g.scene.playSetting(p) }; if let c = d.ground { let l = Self.dark, own = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), mix = l.usingColorSpace(.sRGB)?.blended(withFraction: min(max(c[3], 0), 1), of: own) ?? own; surround(mix) }; (scale, good) = PlayScale.first(d, screen: now.stage.size); ways = PlayScale.all(d)
   }
   required init?(coder: NSCoder) { nil }
   /// Called once it is in the window and has its size.
@@ -69,26 +76,34 @@ final class Player: NSView {
   func arrange() { motion.settle(); frame(); layoutSubtreeIfNeeded(); if window?.firstResponder.map({ ($0 as? NSView)?.isHiddenOrHasHiddenAncestor == true }) ?? false { window?.makeFirstResponder(touch) }; refit() }
   func toggleKeys() { keysOff.toggle(); back.toolTip = keysOff ? "Back" : "Back (←)"; again.toolTip = keysOff ? "Restart" : "Restart (R)"; full.toolTip = keysOff ? "Full screen" : "Full screen (F)" }
   /// Another size of the window or the screen: what was at the top stays there.
-  func refit() { for s in ready { let y = s.canvas.origin.y; settle(s); scroll(s, to: y) }; unlight() }
+  func refit() { for s in ready { settle(s, at: s.canvas.origin) }; unlight() }
 
   // MARK: Screens
   private func make(_ i: Int) throws -> Screen {
     clock += 1
     let st = try engine.sync { guard engine.scene.pages.contains(ground) else { throw FigError.truncated }; return try Stage(engine.scene, screen: i, ground: ground) }, c = Canvas(frame: area.bounds)
-    c.autoresizingMask = [.width, .height]; c.budget = 48; c.names.hidden = true; c.isHidden = true; c.engine = engine; c.page = st.page; c.only = CGRect(origin: .zero, size: st.size); area.addSubview(c, positioned: .below, relativeTo: touch)
+    c.autoresizingMask = [.width, .height]; c.budget = 48; c.names.hidden = true; c.isHidden = true; c.engine = engine; c.page = st.page; c.only = CGRect(origin: .zero, size: st.size); c.surround(around); area.addSubview(c, positioned: .below, relativeTo: touch)
     let s = Screen(st, c); s.used = clock; ready.append(s); if area.bounds.width > 10 { settle(s) }
     while ready.count > 4, let k = ready.indices.filter({ ready[$0] !== now && ready[$0] !== s }).min(by: { ready[$0].used < ready[$1].used }) { drop(ready[k]) }
     return s
   }
   private func drop(_ s: Screen) { s.canvas.reset(); s.canvas.engine = nil; s.canvas.page = nil; s.canvas.removeFromSuperview(); ready.removeAll { $0 === s } }
-  /// A screen as the design has it, from the ones that are ready if possible.
-  private func screen(_ i: Int, asLeft: Bool = false) -> Screen? {
-    if let s = ready.last(where: { $0.stage.index == i && $0 !== now && (asLeft || !$0.touched) }) { clock += 1; s.used = clock; return s }
+  /// A screen from the ones that are ready if possible. How it should look by now is up to `dress`.
+  private func screen(_ i: Int) -> Screen? {
+    if let s = ready.filter({ $0.stage.index == i && $0 !== now }).max(by: { $0.used < $1.used }) { clock += 1; s.used = clock; return s }
     return try? make(i) }
-  private func settle(_ s: Screen) {
+  /// Brings a screen to what it shows when somebody gets there now: what is remembered of it and of its matches, or what the design has. `asLeft`: what was open over it still is.
+  private func dress(_ s: Screen, _ t: PlayMemory.Takes, asLeft: Bool = false) {
+    let from = now.stage.index, r = engine.sync { () -> PlayMemory.Arrived in let st = s.stage; var box = CGRect.null
+      if !asLeft, !st.over.isEmpty { box = st.over.reduce(box) { $0.union(st.area($1.node)).union($1.veil.map(st.area) ?? .null) }; st.close(st.over.count) }
+      var r = memory.arrive(st, t, from: from); r.area = r.area.union(box); if r.at.y > 0 || !st.moved.isEmpty { st.learn(in: st.screen, within: 0.004); r.area = r.area.union(st.stick()) }; return r }
+    if r.remade { s.looked = false; s.walked = false; s.spots = []; s.canvas.only = CGRect(origin: .zero, size: s.stage.size) }
+    if !r.area.isNull { motion.moved(); s.canvas.invalidate(r.area) }; settle(s, at: r.at) }
+  /// Puts it in the window at its scale, scrolled as far as `p` says or there is room for.
+  private func settle(_ s: Screen, at p: CGPoint = .zero) {
     let b = area.bounds.size, z = s.stage.size, c = s.canvas; guard z.width > 0, z.height > 0 else { return }
     let k = scale.zoom(z, in: b); c.zoom = k; let v = CGSize(width: b.width / k, height: b.height / k)
-    c.origin = CGPoint(x: z.width <= v.width + 0.5 ? z.width / 2 - v.width / 2 : 0, y: z.height <= v.height + 0.5 ? z.height / 2 - v.height / 2 : 0); let stay = carry(s); if !stay.isEmpty { c.invalidate(stay) }; c.arrange() }
+    c.origin = CGPoint(x: z.width <= v.width + 0.5 ? z.width / 2 - v.width / 2 : min(max(p.x, 0), z.width - v.width), y: z.height <= v.height + 0.5 ? z.height / 2 - v.height / 2 : min(max(p.y, 0), z.height - v.height)); let stay = carry(s); if !stay.isEmpty { c.invalidate(stay) }; c.arrange() }
   private func tall(_ s: Screen) -> Bool { s.stage.size.height * s.canvas.zoom > area.bounds.height + 0.5 }
   private func view(_ s: Screen) -> CGRect { s.canvas.visiblePage.intersection(CGRect(origin: .zero, size: s.stage.size)) }
   /// Moves the whole screen. What the designer pinned, and what is open over it, stays where it is in the window.
@@ -100,7 +115,7 @@ final class Player: NSView {
   /// Takes what stays in place along to where the window is now. Returns what has to be drawn again.
   private func carry(_ s: Screen) -> [CGRect] {
     let o = s.canvas.origin, to = CGPoint(x: max(o.x, 0), y: max(o.y, 0)), d = CGPoint(x: to.x - s.carried.x, y: to.y - s.carried.y); guard abs(d.x) + abs(d.y) > 0.001 else { return [] }; s.carried = to
-    return engine.sync { let st = s.stage, l = st.pinned() + st.over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return l.map { n in let a = st.area(n); st.move(n, by: d); return a.union(st.area(n)) } } }
+    return engine.sync { let st = s.stage, l = st.pinned() + st.over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return (l.map { n in let a = st.area(n); st.move(n, by: d); return a.union(st.area(n)) } + [st.stick(top: to.y)]).filter { !$0.isNull } } }
 
   /// The new screen is on show: look for what can be used on it, a little at a time, and get ready for where it leads.
   private func arrived(_ s: Screen) {
@@ -113,11 +128,11 @@ final class Player: NSView {
   private func look(_ s: Screen, _ inside: Node? = nil) {
     s.looked = true; var todo = inside.map { [$0] }, left = 40_000
     func some() { engine.run(urgent: false, keep: true) { [weak self, weak s] in
-      guard let self, let s else { return }; var out: [Spot] = []
+      guard let self, let s else { return }; var out: [Spot] = [], stuck = false
       var l = todo ?? s.stage.page.children.reversed()
-      let end = Date().addingTimeInterval(0.006); while Date() < end, left > 0, let n = l.popLast() { left -= 1; guard n.p.visible != false, s.stage.holds(n) else { continue }; if let q = self.spot(n, s) { out.append(q) }; if n.hasChildren, n.p.type != "BOOLEAN_OPERATION" { l += n.children.reversed() } }
-      todo = l; let more = !l.isEmpty && left > 0
-      DispatchQueue.main.async { guard self.window != nil else { return }; out.removeAll { q in s.spots.contains { $0.node === q.node } }; s.spots += out; if s === self.now { for q in out { self.arm(q.node, q.links, s) } }
+      let end = Date().addingTimeInterval(0.006); while Date() < end, left > 0, let n = l.popLast() { left -= 1; guard n.p.visible != false, s.stage.holds(n) else { continue }; if let q = self.spot(n, s) { out.append(q) }; stuck = s.stage.learn(n) || stuck; if n.hasChildren, n.p.type != "BOOLEAN_OPERATION" { l += n.children.reversed() } }
+      todo = l; let more = !l.isEmpty && left > 0, late = stuck ? s.stage.stick() : .null
+      DispatchQueue.main.async { guard self.window != nil else { return }; if !late.isNull { s.canvas.invalidate(late) }; out.removeAll { q in s.spots.contains { $0.node === q.node } }; s.spots += out; if s === self.now { for q in out { self.arm(q.node, q.links, s) } }
         if more { if s === self.now { some() } else { s.looked = false; s.walked = false; s.spots = [] } } else if s === self.now { if inside == nil { s.walked = true; self.greet(s) }; self.foresee(s) } } } }
     some() }
   private func spot(_ n: Node, _ s: Screen) -> Spot? { let l = s.stage.links(n), x = s.stage.lost(n); return l.isEmpty && x == nil ? nil : Spot(node: n, links: l, lost: x) }
@@ -132,20 +147,24 @@ final class Player: NSView {
   /// Draws the screens that most links lead to, once this one is done.
   private func foresee(_ s: Screen) {
     guard s === now, s.canvas.idle else { if s === now { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.foresee(s) } }; return }
-    var n: [Int: Int] = [:]; for q in s.spots { for l in q.links where l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { if let i = landing(t) { n[i, default: 0] += 1 } } } } }
-    for (i, _) in n.sorted(by: { ($0.value, $1.key) > ($1.value, $0.key) }).prefix(2) where !ready.contains(where: { $0.stage.index == i }) { _ = screen(i) } }
+    var n: [Int: Int] = [:], how: [Int: Link.Action] = [:]; for q in s.spots { for l in q.links where l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { if let i = landing(t) { n[i, default: 0] += 1; if how[i] == nil { how[i] = a } } } } } }
+    for (i, _) in n.sorted(by: { ($0.value, $1.key) > ($1.value, $0.key) }).prefix(2) where !ready.contains(where: { $0.stage.index == i }) { if let q = screen(i) { note(s); dress(q, how[i].map(PlayMemory.Takes.init) ?? .init()) } } }
+  /// How far things are scrolled on it now.
+  private func note(_ s: Screen) { engine.sync { memory.leave(s.stage, at: s.canvas.origin) } }
 
   // MARK: Going somewhere
   /// The screens that were shown since the start, for links to a section.
   private var seen: [Int] = []
   /// The screen that a link to this opens.
   private func landing(_ t: Int) -> Int? { engine.sync { engine.scene.opens(t, seen: seen) } }
-  private func go(_ i: Int, _ a: Link.Action? = nil, remember: Bool = true, asLeft: Bool = false) {
-    guard let to = screen(i, asLeft: asLeft) else { return }; let from = now!, t = Date(); guard to !== from else { return }
+  /// `fresh`: nothing is remembered from before.
+  private func go(_ i: Int, _ a: Link.Action? = nil, remember: Bool = true, asLeft: Bool = false, fresh: Bool = false) {
+    guard let to = screen(i) else { return }; let from = now!, t = Date(), takes = a.map(PlayMemory.Takes.init) ?? .init(); guard to !== from else { return }
+    note(from); if fresh { memory.clear() }
     // Cleared here and not on arrival: the pointer may light something up on the new screen before that is shown.
     from.held = hovering + pressing; hovering = []; pressing = []; inside = []; pressed = []
     if remember { past.append(from.stage.index); if past.count > 200 { past.removeFirst() } }
-    if !asLeft { settle(to); if a?.keepsPlace == true { scroll(to, to: from.canvas.origin.y) } }
+    dress(to, takes, asLeft: asLeft); engine.sync { memory.forget(to.stage, in: to.stage.screen, places: takes.resetsPlaces, states: takes.resetsStates) }
     now = to; moving += 1; let turn = moving; unlight(); Toast.clear(); motion.settle(); let smart = motion.turn(from, to, a)
     func show() {
       guard turn == moving else { return }
@@ -161,25 +180,25 @@ final class Player: NSView {
     func run(_ l: CALayer, _ k: String, _ from: CGFloat, _ to: CGFloat) { l.add(pace.animation(k, from, to), forKey: k) }
     let w = area.bounds.width, h = area.bounds.height, out = kind.contains("OUT_TO"), end = String(kind.split(separator: "_").last ?? "")
     if let (k, d) = ["LEFT": ("transform.translation.x", -w), "RIGHT": ("transform.translation.x", w), "TOP": ("transform.translation.y", -h), "BOTTOM": ("transform.translation.y", h)][end] {
-      if out { area.addSubview(old, positioned: .below, relativeTo: touch); run(x, k, 0, d) } else { run(y, k, d, 0); if kind.hasPrefix("PUSH") { run(x, k, 0, -d) } else if kind.hasPrefix("SLIDE") { run(x, k, 0, -d * 0.3) } }
+      if out { area.addSubview(old, positioned: .below, relativeTo: touch); run(x, k, 0, d); if kind.hasPrefix("SLIDE") { run(y, k, -d * 0.3, 0); run(y, "opacity", 0, 1) } } else { run(y, k, d, 0); if kind.hasPrefix("PUSH") { run(x, k, 0, -d) } else if kind.hasPrefix("SLIDE") { run(x, k, 0, -d * 0.3); run(x, "opacity", 1, 0) } }
     } else { run(y, "opacity", 0, 1) }
     CATransaction.commit() }
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false, asLeft: true) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
-  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; if now.stage.index == first { now.touched = true }; go(first, remember: false) }
+  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; go(first, remember: false, fresh: true) }
   func close() { gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says
   private func mark(_ n: Node) -> Mark { Mark(key: now.stage.key(n), node: n) }
   private func layer(_ m: Mark) -> Node? { if let k = m.key { return now.stage.copy(k) }; return m.node.flatMap { now.stage.holds($0) ? $0 : nil } }
   @discardableResult private func show(_ m: Node, _ to: Int, _ a: Link.Action? = nil) -> Bool {
-    let s = now!, t = Date(); var plan: PlayMotion.Plan?; guard let r = engine.sync({ plan = motion.before(s, m, a); return try? s.stage.show(m, to) }) ?? nil else { return false }
-    s.touched = true; s.canvas.only = CGRect(origin: .zero, size: s.stage.size); motion.change(s, r.area, plan); stateTimes.append(Date().timeIntervalSince(t) * 1000)
+    let s = now!, t = Date(); var plan: PlayMotion.Plan?; let done: (node: Node, area: CGRect)? = engine.sync { plan = motion.before(s, m, a); guard var r = (try? s.stage.change(m, to, a)) ?? nil else { return nil }; if a?.resetsStates != true { r.area = r.area.union(memory.inside(s.stage, r.node)) }; return r }; guard let r = done else { return false }
+    s.canvas.only = CGRect(origin: .zero, size: s.stage.size); motion.change(s, r.area, plan); stateTimes.append(Date().timeIntervalSince(t) * 1000)
     gifs.changed()
     // What can be used in the new state, and its timers, such as a turning wheel. The layers it replaced are gone.
     s.spots.removeAll { $0.node.map { !s.stage.holds($0) } ?? true }
-    engine.sync { var n = 0; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; let l = s.stage.links(k); if let q = spot(k, s) { s.spots.append(q) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s) }; for c in k.children { go(c) } }; go(r.node) }
-    return true }
+    let late: CGRect = engine.sync { var n = 0, stuck = false; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; stuck = s.stage.learn(k) || stuck; let l = s.stage.links(k); if let q = spot(k, s) { s.spots.append(q) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s) }; for c in k.children { go(c) } }; go(r.node); return stuck ? s.stage.stick() : .null }
+    if !late.isNull { s.canvas.invalidate(late) }; return true }
   private func arm(_ n: Node?, _ links: [Link], _ s: Screen) {
     guard let n, s === now else { return }
     for l in links where l.event == .wait { let m = mark(n), state = s.stage.state(n); waits.removeAll { !$0.isValid }; guard waits.count < 200 else { return }
@@ -193,14 +212,14 @@ final class Player: NSView {
       switch a.kind {
       case .state: guard now === home, let to = a.target, let c = engine.sync({ self.holder(n, to) }), now.stage.state(c) != to else { continue }
         let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; story += "state \(l.event)\n"
-        if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) }
+        if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) } else if let c = layer(m) { engine.sync { memory.forget(now.stage, in: c, places: a.resetsPlaces, states: a.resetsStates); memory.note(now.stage, c, to, byHand: l.event != .wait) } }
       case .go: guard let t = a.target else { continue }; guard let i = landing(t) else { say("There are no frames in this section"); continue }; go(i, a)
       case .over, .swap: guard let t = a.target else { continue }; let s = now!
         // With nothing open there is only the screen itself to swap.
         if case .swap = a.kind, s.stage.over.isEmpty { if let i = landing(t) { go(i, a, remember: false) }; break }
         let from = s === home ? layer(me) ?? n : nil
-        let r: CGRect? = engine.sync { let modes = s.stage.modes(at: from); var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: from, offset: a.offset, modes: modes) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
-        guard let r else { continue }; s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; gifs.changed(); story += "over #\(t)\n"
+        let takes = PlayMemory.Takes(a), r: CGRect? = engine.sync { let modes = s.stage.modes(at: from); var r = CGRect.null; memory.leave(s.stage); if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: from, offset: a.offset, modes: modes) else { return nil }; r = r.union(memory.arrive(s.stage, over: t, takes).area); if let n = s.stage.over.last?.node { memory.forget(s.stage, in: n, places: takes.resetsPlaces, states: takes.resetsStates) }; return r.union(s.stage.area(s.stage.over.last?.node ?? o.node)).union(o.veil.map(s.stage.area) ?? .null) }
+        guard let r else { continue }; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; gifs.changed(); story += "over #\(t)\n"
       case .close: guard closeOver() else { continue }
       case .back: goBack()
       case .scroll: guard let t = a.target, reveal(t, a) else { continue }
@@ -217,11 +236,11 @@ final class Player: NSView {
   private func moves(_ a: Link.Action) -> Bool { switch a.kind { case .back, .close, .url: return false; default: return a.move != "INSTANT_TRANSITION" && a.time > 0.01 && !UI.calm } }
   /// The copy that shows another state for this layer. A step before may have made it anew, and the layer with it.
   private func holder(_ n: Node, _ to: Int) -> Node? { let s = now.stage; return s.holder(n, to).flatMap { c in s.holds(c) ? c : s.key(c).flatMap(s.copy) } }
-  private func closeOver() -> Bool { let s = now!; guard let o = s.stage.over.last else { return false }; let r = engine.sync { let r = s.stage.area(o.node).union(o.veil.map(s.stage.area) ?? .null); s.stage.close(); return r }; motion.shut(s, o, r); story += "closed\n"; return true }
+  private func closeOver() -> Bool { let s = now!; guard let o = s.stage.over.last else { return false }; let r = engine.sync { memory.leave(s.stage); let r = s.stage.area(o.node).union(o.veil.map(s.stage.area) ?? .null); s.stage.close(); return r }; motion.shut(s, o, r); story += "closed\n"; return true }
   private func reveal(_ t: Int, _ a: Link.Action) -> Bool {
     let s = now!; guard let n = engine.sync({ () -> Node? in var f: Node?; s.stage.each { if $0.index == t { f = $0 }; return f == nil }; return f }) else { return false }
     if let (box, at) = engine.sync({ () -> (Node, CGPoint)? in var k = n.parent; while let c = k { if s.stage.room(c) != nil { let f = n.pageFrame, g = c.pageFrame, o = s.stage.offset(c); return (c, CGPoint(x: o.x + f.minX - g.minX, y: o.y + f.minY - g.minY)) }; k = c.parent }; return nil }) {
-      let o = engine.sync { s.stage.offset(box) }; s.touched = true
+      let o = engine.sync { s.stage.offset(box) }
       motion.glide(s, a) { [weak self, weak box] v in guard let self, let box, s === self.now else { return false }; if let r = self.engine.sync({ s.stage.scroll(box, to: CGPoint(x: o.x + (at.x - o.x) * v, y: o.y + (at.y - o.y) * v)) }) { s.canvas.invalidate(r) }; return true }
     } else { let o = s.canvas.origin.y, y = n.pageFrame.minY; motion.glide(s, a) { [weak self] v in guard let self, s === self.now else { return false }; self.scroll(s, to: o + (y - o) * v); return true } }
     return true }
@@ -248,7 +267,8 @@ final class Player: NSView {
           if l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { prepare(t, a) } } } } }
       linked = w.contains { $0.links.contains { [.click, .press, .down, .up, .drag].contains($0.event) } }; (linked ? NSCursor.pointingHand : NSCursor.arrow).set()
       if !changed { return } } }
-  private func prepare(_ t: Int, _ a: Link.Action) { guard let i = landing(t), i != now.stage.index else { return }; if !ready.contains(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { _ = screen(i) }; if let s = ready.last(where: { $0.stage.index == i && !$0.touched && $0 !== now }) { motion.foresee(now, s, a) } }
+  /// The pointer is on a link: the screen it leads to is made ready, unless that is still leaving.
+  private func prepare(_ t: Int, _ a: Link.Action) { guard let i = landing(t), i != now.stage.index, let s = screen(i), s.canvas.isHidden else { return }; note(now); dress(s, .init(a)); motion.foresee(now, s, a) }
   func leave() { last = nil; for h in pressing { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }; pressing = []; for h in hovering.reversed() { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }; hovering = []; inside = []; NSCursor.arrow.set() }
   func down(_ p: CGPoint) { unlight(); downAt = p; dragged = false; let before = moving
     // Some pointers, and a screen that was scrolled, get here without a move before it.
@@ -275,7 +295,7 @@ final class Player: NSView {
   func wheel(_ p: CGPoint, _ d: CGPoint) {
     motion.settle(); motion.moved(); unlight(); last = p; let s = now!, z = s.canvas.zoom, by = CGPoint(x: -d.x / z, y: -d.y / z)
     let r: (CGRect, Bool)? = engine.sync { for w in s.stage.ways(point(p), most: 3) { for n in w { if s.stage.room(n) != nil { let o = s.stage.offset(n); if let r = s.stage.scroll(n, to: CGPoint(x: o.x + by.x, y: o.y + by.y)) { return (r, true) } } } }; return nil }
-    if let r { s.touched = true; s.canvas.invalidate(r.0) } else { scroll(s, to: s.canvas.origin.y + by.y, x: s.canvas.origin.x + by.x) }
+    if let r { s.canvas.invalidate(r.0) } else { scroll(s, to: s.canvas.origin.y + by.y, x: s.canvas.origin.x + by.x) }
     // Something else is under the pointer once it rests.
     rests += 1; let n = rests; DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in if let self, self.rests == n, self.now === s, self.last == p, self.pressed.isEmpty { self.move(p) } } }
   private func unlight() { asked = nil; hints.removeAnimation(forKey: "flash") }

@@ -76,6 +76,24 @@ public final class Mover {
   /// `scale` is pixels for each unit of the page, `view` the part of the page in sight.
   public init(_ p: Painter, _ b: Before, scale s: CGFloat, view v: CGRect, shift d: CGPoint = .zero, pictures: Int = 160, within: Double = 0.12) { painter = p; was = b; scale = s; view = v; shift = d; left = pictures; until = Date().addingTimeInterval(within) }
 
+  /// Where a layer that is on only one of the screens comes from, or goes to. nil: it fades where it is.
+  public struct Slide { struct Way { var by: CGVector, alpha: CGFloat }; var comes: Way?, goes: Way?
+    /// `size` is the part of the screen in view. nil for a movement without a direction.
+    public init?(_ move: String, _ size: CGSize) {
+      guard let end = move.split(separator: "_").last, let v = ["LEFT": CGVector(dx: -size.width, dy: 0), "RIGHT": CGVector(dx: size.width, dy: 0), "TOP": CGVector(dx: 0, dy: -size.height), "BOTTOM": CGVector(dx: 0, dy: size.height)][String(end)] else { return nil }
+      let full = Way(by: v, alpha: 1), slow = Way(by: CGVector(dx: v.dx * -0.3, dy: v.dy * -0.3), alpha: 0), out = move.contains("_OUT_TO_"); if out { goes = full } else { comes = full }
+      if move.hasPrefix("SLIDE") { if out { comes = slow } else { goes = slow } } else if move.hasPrefix("PUSH") { goes = Way(by: CGVector(dx: -v.dx, dy: -v.dy), alpha: 1) } else if !move.hasPrefix("MOVE") { return nil } } }
+  /// Set where only matching layers move by themselves and the rest follows another movement.
+  /// https://help.figma.com/hc/en-us/articles/360039818874 (Smart animate matching layers)
+  public var slide: Slide?
+  /// Whether a layer stays in place while its frame scrolls. With a `slide`, those that match don't move and the others fade. The second value: it is one of the screen before.
+  public var fixed: (Node, Bool) -> Bool = { _, _ in false }
+  /// The other end of the way of a layer that is on one of the screens only. `way` goes from the layer around it to the page.
+  private func far(_ s: Piece.Seat, _ w: Slide.Way?, _ way: CGAffineTransform) -> Piece.Seat? {
+    guard let w, abs(way.a * way.d - way.b * way.c) > 1e-9 else { return nil }; let i = way.inverted(); var o = s; o.middle.x += w.by.dx * i.a + w.by.dy * i.c; o.middle.y += w.by.dx * i.b + w.by.dy * i.d; o.alpha *= w.alpha; return o }
+  /// The same place in the window, for a layer around it that is somewhere else at the other end.
+  private func held(_ s: Piece.Seat, _ here: CGAffineTransform, _ there: CGAffineTransform, _ alpha: CGFloat) -> Piece.Seat { var o = s; if abs(there.a * there.d - there.b * there.c) > 1e-9 { o.middle = s.middle.applying(here.concatenating(there.inverted())) }; o.alpha *= alpha; return o }
+
   // MARK: Comparing
   private func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.01 }
   private func near(_ a: CGSize?, _ b: CGSize?) -> Bool { near(a?.width ?? 0, b?.width ?? 0) && near(a?.height ?? 0, b?.height ?? 0) }
@@ -172,7 +190,7 @@ public final class Mover {
     let o = Piece(key), p = a.map(was.p), q = b?.p; o.from = p.map(seat); o.to = q.map(seat)
     let x = p.map { ($0.transform ?? .identity).concatenating(up) }, y = q.map { ($0.transform ?? .identity).concatenating(down) }, places = [x, y].compactMap { $0 }
     guard let a, let b, let p, let q, let x, let y else {      // comes or goes
-      guard let n = b ?? a, let s = shot(n, old: b == nil, places) else { return nil }; o.face = .picture(s.0, s.1); return o }
+      guard let n = b ?? a, let s = shot(n, old: b == nil, places) else { return nil }; o.face = .picture(s.0, s.1); if slide != nil { if let t = o.to, b != nil { o.from = fixed(n, false) ? held(t, down, up, 0) : far(t, slide?.comes, down) } else if let f = o.from { o.to = fixed(n, true) ? held(f, up, down, 0) : far(f, slide?.goes, up) } }; return o }
     if same(a, b) { guard let s = shot(b, old: false, places) else { return nil }; o.face = .picture(s.0, s.1); return o }
     let ka = shown(a.hasChildren ? was.kids(a) : [], true), kb = shown(b.hasChildren ? b.children : [], false)
     let whole = left <= 0 || deep > 24 || !opens(a, p, ka) || !opens(b, q, kb)
@@ -203,17 +221,18 @@ public final class Mover {
     for n in new { let k = kind(n.p); if let i = free.firstIndex(where: { was.p($0.element).name == n.p.name && kind(was.p($0.element)) == k }) { let o = free.remove(at: i); rows.append((o.element, n, o.offset)) } else { rows.append((nil, n, -1)) } }
     // What goes away stays just above what was under it.
     for f in free { let i = rows.lastIndex { $0.at >= 0 && $0.at < f.offset }.map { $0 + 1 } ?? 0; rows.insert((f.element, nil, f.offset), at: i) }
-    var out: [Piece] = [], run: [(old: Node?, new: Node?)] = [], sort = 0, seen: [String: Int] = [:]      // 1 keeps still, 2 comes, 3 goes
+    var out: [Piece] = [], run: [(old: Node?, new: Node?)] = [], sort = 0, seen: [String: Int] = [:]      // 1 keeps still, 2 comes, 3 goes, 4 and 5 the same for those that stay in place
     func close() {
       guard !run.isEmpty else { return }; defer { run = [] }
-      let isOld = sort == 3, l = run.map { isOld ? $0.old! : $0.new! }, k = key + "/" + ["", "still", "part", "part"][sort] + (l.first.map { "\($0.p.name ?? "")#\(run.count)" } ?? "")
+      let isOld = sort == 3 || sort == 5, l = run.map { isOld ? $0.old! : $0.new! }, k = key + "/" + ["", "still", "part", "part", "held", "held"][sort] + (l.first.map { "\($0.p.name ?? "")#\(run.count)" } ?? "")
       func mine(_ n: Node) -> Props { isOld ? was.p(n) : n.p }
       let box = l.reduce(CGRect.null) { $0.union(tight($1, mine($1), $1.hasChildren ? (isOld ? was.kids($1) : $1.children) : [], isOld).applying(mine($1).transform ?? .identity)) }
       guard let s = picture(l, box, sort == 1 ? [up, down] : isOld ? [up] : [down]) else { return }
-      let q = Piece(k), at = Piece.Seat(middle: CGPoint(x: s.1.midX, y: s.1.midY), size: s.1.size); q.from = sort == 2 ? nil : at; q.to = sort == 3 ? nil : at; q.face = .picture(s.0, CGRect(origin: .zero, size: s.1.size)); out.append(q) }
+      let q = Piece(k), at = Piece.Seat(middle: CGPoint(x: s.1.midX, y: s.1.midY), size: s.1.size); q.from = sort == 2 ? far(at, slide?.comes, down) : sort == 4 ? held(at, down, up, 0) : at; q.to = sort == 3 ? far(at, slide?.goes, up) : sort == 5 ? held(at, up, down, 0) : at; q.face = .picture(s.0, CGRect(origin: .zero, size: s.1.size)); out.append(q) }
     for r in rows { if late || pause?() == false { late = true; return [] }
       let name = (r.new?.p.name ?? r.old.map { was.p($0).name ?? "" } ?? "") + "|" + kind(r.new?.p ?? was.p(r.old!)); let n = seen[name, default: 0]; seen[name] = n + 1; var s = 0
       if let a = r.old, let b = r.new { if near(was.p(a).transform, b.p.transform), near(was.p(a).opacity ?? 1, b.p.opacity ?? 1), same(a, b), b.p.mask != true { s = 1 } } else if let b = r.new { s = b === r.new && b.p.mask != true ? 2 : 0 } else { s = was.p(r.old!).same(r.old!.p) ? 3 : 0 }
+      if slide != nil { if let b = r.new, r.old != nil, fixed(b, false) { close(); sort = 0; if let t = shot(b, old: false, [(b.p.transform ?? .identity).concatenating(down)]) { let q = Piece(key + "/" + name + "#\(n)"), at = seat(b.p); q.to = at; q.from = held(at, down, up, 1); q.face = .picture(t.0, t.1); out.append(q) }; continue }; if s > 1, fixed(r.new ?? r.old!, r.new == nil) { s += 2 } }
       if s == 0 || s != sort { close() }; sort = s
       if s > 0 { run.append((r.old, r.new)) } else if let q = pair(r.old, r.new, key + "/" + name + "#\(n)", up, down, deep) { out.append(q) } }
     close(); return out }

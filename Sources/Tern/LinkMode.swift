@@ -143,11 +143,14 @@ final class LinkMode {
     } else { add(Group("Flow starting point", [], accessory: Button("", icon: "plus", .ghost, help: "Add flow starting point") { [weak self] in guard let self else { return }; guard let g = editor.engine else { return }; apply(n, .start(g.sync { g.scene.nextFlow(self.editor.pageIndex) })) })) } }
   private func scrolls(_ n: Node, _ t: PlayTraits) {
     let boxes = ["FRAME", "SYMBOL", "INSTANCE"], frames = boxes.contains(n.p.type ?? "") && !n.isGroup; var rows: [NSView] = []; func row(_ s: String, _ v: NSView) -> NSView { let w = label(s, 11); w.setAccessibilityElement(false); return Group.pair(w, v) }
-    if !whole(n), n.parent.map({ boxes.contains($0.p.type ?? "") && !$0.isGroup && (t.stays == 1 || !$0.arranges || n.p.absolute == true) }) == true {
-      let d = Dropdown(help: "Position while the frame around it scrolls"); d.items = ["Scroll", "Fixed"] + (t.stays == 2 ? ["Sticky"] : []); d.index = min(max(t.stays, 0), d.items.count - 1); d.pick = { [weak self] in self?.apply(n, .stays($0)) }; rows.append(row("Position", d))
+    if !whole(n), let up = n.parent, boxes.contains(up.p.type ?? ""), !up.isGroup {
+      // What auto layout places can't be fixed, unless it is one of those that ignore auto layout.
+      let l = [("Scroll with parent", 0), ("Fixed", 1), ("Sticky", 2)].filter { $0.1 != 1 || t.stays == 1 || !up.arranges || n.p.absolute == true }, d = Dropdown(help: "Position while the frame around it scrolls")
+      d.items = l.map(\.0); d.index = l.firstIndex { $0.1 == t.stays } ?? 0; d.pick = { [weak self] in self?.apply(n, .stays(l[$0].1)) }; rows.append(row("Position", d))
       // On its own it does nothing: say so where it is chosen.
       if t.stays == 1, let up = n.parent, up !== top(up), let g = editor.engine, g.sync({ g.scene.playTraits(up).scrolls }) == 0 { rows.append(words("Works once the frame right around it, “\(up.p.name ?? "Frame")”, scrolls.")) } }
-    if frames { let d = Dropdown(help: "Overflow: which way the contents scroll"); d.items = ["None", "Horizontal", "Vertical", "Both"]; d.index = min(max(t.scrolls, 0), 3); d.pick = { [weak self] in self?.apply(n, .scrolls($0)) }; rows.append(row("Overflow", d)) }
+    if frames { let d = Dropdown(help: "Overflow: which way the contents scroll"); d.items = ["No scrolling", "Horizontal", "Vertical", "Both directions"]; d.index = min(max(t.scrolls, 0), 3); d.pick = { [weak self] in self?.apply(n, .scrolls($0)) }; rows.append(row("Overflow", d))
+      if t.scrolls > 0, let g = editor.engine, !g.sync({ g.scene.overflows(n, t.scrolls) }) { rows.append(words("For scrolling to work on this frame, the content needs to be bigger than the frame.")) } }
     if !rows.isEmpty { add(Group("Scroll behavior", rows)) } }
 }
 

@@ -30,7 +30,7 @@ extension Driver {
     case "linkclick": // linkclick n: clicks the nth arrow
       let l = r.shown.filter { $0.to != nil }, i = Int(w[1]) ?? 0; guard l.indices.contains(i) else { log += "   no such arrow\n"; break }; let q = l[i], p = CGPoint(x: (q.a.x + 3 * q.b.x + 3 * q.c.x + q.d.x) / 8, y: (q.a.y + 3 * q.b.y + 3 * q.c.y + q.d.y) / 8)
       mouse(.leftMouseDown, spot(p), []); mouse(.leftMouseUp, spot(p), []); return 0.6
-    case "linkset":  // linkset n words: picks that choice in the nth list of the panel
+    case "linkpick": // linkpick n words: picks that choice in the nth list of the panel
       let l = (drops(h.panel) + (SideWindow.current.map { drops($0.page) } ?? [])), i = Int(w[1]) ?? 0; guard l.indices.contains(i), let k = l[i].items.firstIndex(of: rest) else { log += "   no such choice\n"; break }; l[i].pick(k); return 0.6
     case "linkfield": let l = (fields(h.panel) + (SideWindow.current.map { fields($0.page) } ?? [])), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].commit(rest) } else { log += "   no such field\n" }; return 0.6
     case "linkswitch": let l = (toggles(h.panel) + (SideWindow.current.map { toggles($0.page) } ?? [])), i = Int(w[1]) ?? 0; if l.indices.contains(i) { l[i].changed(l[i].isOn != true) } else { log += "   no such switch\n" }; return 0.6

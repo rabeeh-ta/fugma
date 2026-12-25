@@ -16,6 +16,24 @@ func prototypeSurvey(_ doc: FigDocument, _ scene: Scene) throws {
   if tally.isEmpty { print("none") }
 }
 
+/// figtool file playfields : what links say about places and states they keep or reset, and what pages and layers say about playing. Counts only.
+func playFields(_ doc: FigDocument, _ scene: Scene) throws {
+  var tally: [String: Int] = [:]; func add(_ k: String) { tally[k, default: 0] += 1 }; func says(_ v: Any?) -> String { v.map { "\($0)" } ?? "-" }
+  let plainOnes: Set = ["prototypeBackgroundColor", "prototypeDevice", "scrollOffset", "scrollBehavior", "scrollDirection", "transitionPreserveScroll"]
+  func links(_ v: Any, _ at: String) { for q in (v as? [Any] ?? []).compactMap({ $0 as? Dict }) { for a in q.list("actions") where a["connectionType"] as? String == "INTERNAL_NODE" {
+    let move = (a["transitionType"] as? String ?? "-").split(separator: "_").prefix(2).joined(separator: "_")
+    add("\(at) version \(says(q["stateManagementVersion"])) \(says(a["navigationType"])): keep \(says(a["transitionPreserveScroll"])), reset scroll \(says(a["transitionResetScrollPosition"])), state \(says(a["transitionResetInteractiveComponents"])), video \(says(a["transitionResetVideoPosition"]))")
+    add("\(at) \(says(a["navigationType"])) \(move): matching \(says(a["transitionShouldSmartAnimate"])), jit \(says(a["enableJitSmartAnimate"])), overrides \(says(a["transitionOverridesEnabled"]))") } } }
+  func value(_ f: Field, _ r: inout Reader) throws -> Any { guard f.isArray else { return try plain(doc.schema, f.type, &r) }; return try (0..<(try r.varuint())).map { _ in try plain(doc.schema, f.type, &r) } }
+  for i in doc.nodes.indices { try autoreleasepool { let type = scene.kind(i); try doc.visit(i) { f, r in
+    if f.name == "prototypeInteractions" { links(try value(f, &r), "link") } else if f.name == "symbolData", let d = try plain(doc.schema, f.type, &r) as? Dict { for o in d.list("symbolOverrides") { if let v = o["prototypeInteractions"] { links(v, "in a copy") }; if let v = o["scrollBehavior"] { add("scrollBehavior \(v) in a copy") } } }
+    else if plainOnes.contains(f.name) { let v = try value(f, &r); add("\(f.name) on \(type)" + (v is String ? " \(v)" : v is Dict && f.name == "prototypeDevice" ? " \(says((v as! Dict)["type"]))" : f.name == "prototypeBackgroundColor" ? " \((v as? Dict)?.keys.sorted().joined() ?? "a \(Swift.type(of: v))")" : "")) } } } }
+  for (k, n) in tally.sorted(by: { $0.value > $1.value }) { print(n, k) }
+  // What "Update all" does to it, in memory only.
+  let old = scene.olderLinks(), here = scene.olderLinks(scene.pages.flatMap { scene.everything(in: $0) }); guard here > 0 else { return print("older \(old), none of them on a page") }; let edits = scene.doc.edits.count, t = Date(), r = try scene.updateLinks(), took = Date().timeIntervalSince(t) * 1000
+  print("older \(old), on pages \(here), updated \(r.count) in \(scene.doc.edits.count - edits) layers and \(Int(took)) ms, left \(scene.olderLinks())")
+}
+
 /// figtool file extras : which records hold grids, guides, notes, comments and variable modes, by name of the field and kind of layer
 func extras(_ doc: FigDocument, _ scene: Scene) throws {
   let word = ["grid", "guide", "comment", "annotation", "variablemode", "variablesets", "sticky"]

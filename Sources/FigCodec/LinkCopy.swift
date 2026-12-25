@@ -27,5 +27,5 @@ extension Scene {
   /// What goes to another file: when it happens and how it moves. The frames it leads to aren't there, so it leads nowhere until one is chosen.
   func carried(_ i: LinkItem) throws -> [Link.Action] {
     guard !i.link.pad else { throw Refusal(message: "Interactions for a gamepad can't go to another file yet") }
-    return try i.steps.map { s in switch s { case .nowhere: return Link.Action(kind: .go); case .other(let n): throw Refusal(message: "“\(n)” can't go to another file yet"); case .does(var a): a.target = nil; a.offset = nil; return a } } }
+    return try i.steps.map { s in switch s { case .nowhere: return Link.Action(kind: .go); case .other(let n): throw Refusal(message: "“\(n)” can't go to another file yet"); case .does(var a): a.target = nil; a.offset = nil; if case .go = a.kind, a.older { a.resetsPlaces = !a.keepsPlace }; a.keepsPlace = false; a.older = false; return a } } }
 }

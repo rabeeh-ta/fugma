@@ -14,6 +14,10 @@ public final class Stage {
   var shows: [Key: GUID] = [:]
   private var made: [ObjectIdentifier: (node: Weak, key: Key, again: () throws -> Node)] = [:], read: [ObjectIdentifier: (node: Weak, links: [Link], lost: Link.Lost?)] = [:]
   private var slid: [ObjectIdentifier: (node: Weak, at: CGPoint)] = [:]
+  /// Every frame that is scrolled, and how far.
+  public var moved: [(node: Node, at: CGPoint)] { slid.values.compactMap { s in s.node.node.flatMap { holds($0) ? ($0, s.at) : nil } } }
+  /// Layers that stick to the top, see `Sticky.swift`, and how far the whole screen is scrolled.
+  var sticky: [ObjectIdentifier: Stuck] = [:], stuckAt: CGFloat = 0
   private let memory = Scene.LinkMemory()
   /// `made`, `named` and `loosened` are filled while layers are built, which also happens on the drawing threads.
   private let tables = NSLock(); private func alone<T>(_ f: () throws -> T) rethrows -> T { tables.lock(); defer { tables.unlock() }; return try f() }
@@ -46,14 +50,22 @@ public final class Stage {
     guard let set = scene.setOf(to) else { return nil }; var k: Node? = n
     while let c = k { if let i = scene.component(of: c), scene.setOf(i) == set { return c }; k = c.parent }; return nil }
   public func state(_ n: Node) -> Int? { scene.component(of: n) }
+  /// The state that the design has a copy in, whatever it shows now.
+  public func design(_ n: Node) -> Int? { key(n).flatMap { k in shows[k] == nil ? nil : alone { from[k] } }.flatMap { scene.byGUID[$0] } ?? state(n) }
+  /// Every copy that shows another state than in the design.
+  public var turned: [Node] { shows.keys.compactMap(copy).filter { state($0) != design($0) } }
+  /// Copies of a frame that aren't on the screen now are in the state the design has them in when they are made.
+  func unseen(in i: Int) {
+    func inside(_ k: Int) -> Bool { var q = k; while q != i { guard let p = scene.parent(q), p != q, !scene.isPage(p) else { return false }; q = p }; return true }
+    for k in shows.keys where copy(k) == nil && inside(k.host) { shows[k] = nil; began[k] = nil } }
   /// Shows another state of a copy. Returns the new layer and what has to be drawn again.
   public func show(_ n: Node, _ to: Int) throws -> (node: Node, area: CGRect)? {
     guard let o = own(n), let up = n.parent, let at = up.children.firstIndex(where: { $0 === n }) else { return nil }
-    let at0 = rest(from: n), was = area(n)
+    let flat = stick(flat: true), at0 = rest(from: n), was = area(n)
     // Copies inside are made again, so where they and their neighbours were no longer counts.
     let inner = began.keys.filter { k in k != o.key && copy(k).map { var q = $0.parent; while let p = q { if p === n { return true }; q = p.parent }; return false } == true }
     let old = shows[o.key], first = began[o.key] ?? Began(size: n.p.size ?? .zero, at: n.p.transform ?? .identity); var box = was.union(area(n)); shows[o.key] = scene.guid(of: to)
-    let new: Node; do { new = try o.again() } catch { shows[o.key] = old; _ = back(at0, n, n); throw error }
+    let new: Node; do { new = try o.again() } catch { shows[o.key] = old; _ = back(at0, n, n); stick(); throw error }
     for k in inner { began[k] = nil }
     // Everything around it goes back to where the design has it, and is then arranged for the new size.
     if let top = first.top?.node { box = box.union(area(top)) }
@@ -70,7 +82,7 @@ public final class Stage {
       if let s = top.p.size, abs(s.width - a.size.width) + abs(s.height - a.size.height) > 0.02 { now.moved.append(Moved(top)); size(top, a.size) }; top.dirty() }
     began[o.key] = plain && now.moved.isEmpty ? nil : now
     if n === screen { screen = new }; if let k = over.firstIndex(where: { $0.node === n }) { over[k].node = new }; if alone({ made.count }) > 20_000 { sweep() }
-    box = box.union(back(at0, n, new))
+    box = box.union(back(at0, n, new)).union(flat); if !flat.isNull { learn(in: new) }; box = box.union(stick())
     return (new, box.union(area(new)).union(now.top?.node.map(area) ?? .null))
   }
   /// Frames scrolled around a layer, and layers held in place while the screen scrolled. All states are worked out as if nothing had moved.
@@ -84,9 +96,9 @@ public final class Stage {
     for h in r.held { let q = h.node === old ? new : h.node; nudge(q, h.by); if q !== h.node { carried[ObjectIdentifier(h.node)] = nil; carried[ObjectIdentifier(q)] = (Weak(q), h.by) }; box = box.union(area(q)) }
     for f in r.frames { box = box.union(area(f.node)) }; return box }
   private var carried: [ObjectIdentifier: (node: Weak, by: CGPoint)] = [:]
-  private func nudge(_ n: Node, _ d: CGPoint) { var t = n.p.transform ?? .identity; t.tx += d.x; t.ty += d.y; n.p.transform = t; (n.parent ?? n).dirty() }
+  func nudge(_ n: Node, _ d: CGPoint) { var t = n.p.transform ?? .identity; t.tx += d.x; t.ty += d.y; n.p.transform = t; (n.parent ?? n).dirty() }
   private func shift(_ n: Node, _ now: CGPoint) {
-    let was = offset(n); for c in n.children where !fixed(c) { nudge(c, CGPoint(x: was.x - now.x, y: was.y - now.y)) }; slid[ObjectIdentifier(n)] = now == .zero ? nil : (Weak(n), now); n.dirty() }
+    let was = offset(n); for c in n.children where !fixed(c) { nudge(c, CGPoint(x: was.x - now.x, y: was.y - now.y)) }; slid[ObjectIdentifier(n)] = now == .zero ? nil : (Weak(n), now); n.dirty(); stick(n) }
   /// Where a layer was before the copy next to it changed.
   private struct Moved { let node: Weak, size: CGSize?, at: CGAffineTransform?, fill: [PathRef]?, line: [PathRef]?; init(_ n: Node) { node = Weak(n); size = n.p.size; at = n.p.transform; fill = n.p.fillGeo; line = n.p.strokeGeo } }
   private struct Began { let size: CGSize, at: CGAffineTransform; var moved: [Moved] = [], top: Weak? }
@@ -133,7 +145,7 @@ public final class Stage {
   public func each(_ f: (Node) -> Bool) { func go(_ n: Node) { guard n.p.visible != false, f(n) else { return }; for k in n.children { go(k) } }; for k in page.children { go(k) } }
 
   // MARK: Scrolling
-  private func trait(_ n: Node, _ f: String) -> Int? { guard let d = try? scene.merged(n)[f] else { return nil }; return try? scene.read(d) { try $0.varuint() } }
+  func trait(_ n: Node, _ f: String) -> Int? { guard let d = try? scene.merged(n)[f] else { return nil }; return try? scene.read(d) { try $0.varuint() } }
   private var ways_: [Int: String] { [1: "HORIZONTAL", 2: "VERTICAL", 3: "BOTH"] }
   private var scrolls: [ObjectIdentifier: (node: Weak, x: Bool, y: Bool)] { get { known } set { known = newValue } }; private var known: [ObjectIdentifier: (node: Weak, x: Bool, y: Bool)] = [:]
   /// How far the contents of a frame can move, or nil if it doesn't scroll.
@@ -170,7 +182,7 @@ public final class Stage {
   /// Opens another frame over the screen. `view` is the part of the page in view, `from` the layer that was used.
   /// It takes over the modes of the frame that opens it, `modes`, except those it says itself.
   public func open(_ i: Int, view: CGRect, from: Node?, offset: CGPoint?, modes: [GUID: GUID]? = nil) throws -> Over {
-    lent[i] = modes ?? self.modes(at: from); let n = try scene.build(i, [], 1, self); scene.modes.settle(n); let f = try scene.own(i), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
+    unseen(in: i); lent[i] = modes ?? self.modes(at: from); let n = try scene.build(i, [], 1, self); scene.modes.settle(n); let f = try scene.own(i), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
     var at = CGPoint(x: view.midX - s.width / 2, y: view.midY - s.height / 2)
     switch number("overlayPositionType") { case 1, 4: at.x = view.minX; case 3, 6: at.x = view.maxX - s.width; case 7: if let b = from?.pageFrame { at = CGPoint(x: b.minX + (offset?.x ?? 0), y: b.minY + (offset?.y ?? 0)) }; default: break }
     switch number("overlayPositionType") { case 1, 2, 3: at.y = view.minY; case 4, 5, 6: at.y = view.maxY - s.height; default: break }

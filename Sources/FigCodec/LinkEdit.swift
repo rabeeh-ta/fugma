@@ -28,6 +28,12 @@ public enum LinkChange {
   case raw(String, Data)
   /// These keys of the keyboard, pressed together.
   case keys([Int])
+  /// An older one gets what links have now, see `LinkResets.swift`.
+  case update
+  /// For tests: as links were written before 24 May 2023.
+  case age(keeps: Bool)
+  /// For tests: layers that match move by themselves while the rest slides. Fugma shows it, and never writes it: no file to see how.
+  case matching
   /// All that a copied one does. `here`: it comes from this file, so what it leads to is there.
   case paste(CopiedLink, here: Bool)
 }
@@ -46,7 +52,7 @@ public enum PlayChange { case scrolls(Int), stays(Int), place(Int), closesOutsid
   case start(String?) }
 
 extension Scene {
-  private func word(_ type: String, _ name: String) throws -> Data {
+  func word(_ type: String, _ name: String) throws -> Data {
     guard let i = doc.schema.index[type], let f = doc.schema.defs[i].fields.first(where: { $0.name == name }) else { throw FigError.badSchema(name) }
     return encoded(f.id) }
   private func known(_ type: String, _ ch: [String: Data?]) -> [String: Data?] { ch.filter { (try? fieldID(type, $0.key)) != nil } }
@@ -58,7 +64,7 @@ extension Scene {
   public func linkItems(_ n: Node, _ memory: LinkMemory = LinkMemory()) -> [LinkItem] {
     let l = (try? rawLinks(n, memory, { try self.key($0.index) })) ?? []
     return l.compactMap { r in guard let id = r.id, let l = try? link(r.f, empty: true), let acts = try? items("PrototypeAction", r.f["actions"]) else { return nil }
-      return LinkItem(id: id, link: l, steps: acts.map { d in guard let f = try? fields("PrototypeAction", d) else { return .other("Unknown") }; if let a = try? action(f) { return .does(a) }
+      return LinkItem(id: id, link: l, steps: acts.map { d in guard let f = try? fields("PrototypeAction", d) else { return .other("Unknown") }; if var a = try? action(f) { a.older = l.older; return .does(a) }
         return f["connectionType"].map { d in ["INTERNAL_NODE", "NONE"].contains { (try? word("ConnectionType", $0)) == d } } ?? true ? .nowhere : .other(deed(f)) }, raw: acts) } }
   /// The states a layer can switch to: those of the copy it is part of, or its neighbours in a set of components.
   public func statesNear(_ n: Node) -> [Int] { stateSets(n).flatMap(\.states) }
@@ -86,7 +92,7 @@ extension Scene {
         guard try !c.item.link.event.video || here && hasVideo(n) else { throw Refusal(message: "This interaction waits for a video, which this layer doesn't have") }
         for case .does(let a) in here ? c.item.steps : [] { try fits(n, a); if case .scroll = a.kind, let t = a.target, screen(of: t) != screen(of: n.outer?.index ?? n.index) { throw Refusal(message: "Only a layer in the same frame can be scrolled to") } }
         var f = c.f; if !here { let l = c.item.link; f = try ["event": event(nil, l.event, l.wait, l.keys), "actions": encoded(list: carried(c.item).map { try step(nil, $0) }), "stateManagementVersion": version()].compactMapValues { $0 } }
-        if id == nil { made = encoded(guid: fresh()) }; f["id"] = made; f["isDeleted"] = Data([0]); if let was = all.first(where: { $0.id == made })?.f, was["event"] == f["event"], was["actions"] == f["actions"] { return }
+        if id == nil { made = encoded(guid: fresh()) }; f["id"] = made; f["isDeleted"] = Data([0]); if let was = all.first(where: { $0.id == made })?.f, was["event"] == f["event"], was["actions"] == f["actions"], was["stateManagementVersion"] == f["stateManagementVersion"] { return }
         return try keep(n, made, self.made("PrototypeInteraction", f), all) }
       guard let r = all.first(where: { $0.id == id }) else { throw Refusal(message: "That link isn't there any more") }
       if try link(r.f, empty: true)?.event.video == true { switch c { case .when, .keys: throw Refusal(message: "What starts this interaction can't be changed yet"); default: break } }
@@ -94,18 +100,21 @@ extension Scene {
       var f = r.f; f["isDeleted"] = Data([0]); var acts = try items("PrototypeAction", f["actions"])
       switch c {
       case .add, .plant, .paste: break
+      case .update: guard let new = try updated(f) else { return }; f = new
+      case .age(let keeps): f["stateManagementVersion"] = nil; f["actions"] = encoded(list: try acts.map { try rewrite("PrototypeAction", $0, ["transitionResetScrollPosition": nil as Data?, "transitionPreserveScroll": keeps ? Data([1]) : nil]) })
+      case .matching: f["actions"] = encoded(list: try acts.map { try rewrite("PrototypeAction", $0, ["transitionShouldSmartAnimate": Data([1])]) })
       case .raw(let k, let d): f[k] = d
       case .keys(let k): guard !k.isEmpty else { return }; f["event"] = try event(f["event"], .key, 0, k, fresh: true)
       case .remove: return try keep(n, made, nil, all)
       case .when(let e, let wait, let keys): f["event"] = try event(f["event"], e, wait, keys)
-      case .step(let i, let a): try fits(n, a); if acts.indices.contains(i) { let new = try step(acts[i], a); if new == acts[i] { return }; acts[i] = new } else { acts.append(try step(nil, a)) }; f["actions"] = encoded(list: acts)
+      case .step(let i, var a): a.older = try isOlder(r.f); try fits(n, a); if acts.indices.contains(i) { let new = try step(acts[i], a); if new == acts[i] { return }; acts[i] = new } else { acts.append(try step(nil, a)) }; f["actions"] = encoded(list: acts)
       case .removeStep(let i): guard acts.indices.contains(i) else { return }; if acts.count == 1 { return try keep(n, made, nil, all) }; acts.remove(at: i); f["actions"] = encoded(list: try spoken(n, acts))
       case .moveStep(let i, let to): guard acts.indices.contains(i), (0...acts.count).contains(to), to != i, to != i + 1 else { return }; let d = acts.remove(at: i); acts.insert(d, at: to > i ? to - 1 : to); f["actions"] = encoded(list: try spoken(n, acts)) }
       if case .plant(let l) = c { f["actions"] = encoded(list: acts + l) }
-      if f["event"] == r.f["event"], f["actions"] == r.f["actions"] { return }
+      if f["event"] == r.f["event"], f["actions"] == r.f["actions"], f["stateManagementVersion"] == r.f["stateManagementVersion"] { return }
       // The fields it had keep their order and bytes.
       let was = try sources(n).first { try linkID($0) == made }
-      let ch = f.filter { r.f[$0.key] != $0.value }.mapValues { Data?.some($0) }, d = try was.flatMap { try fields("PrototypeInteraction", $0).keys.count == r.f.keys.count ? rewrite("PrototypeInteraction", $0, ch) : nil } ?? self.made("PrototypeInteraction", f)
+      let ch = f.filter { r.f[$0.key] != $0.value }.mapValues { Data?.some($0) }.merging(r.f.keys.filter { f[$0] == nil }.map { ($0, nil) }) { a, _ in a }, d = try was.flatMap { try fields("PrototypeInteraction", $0).keys.count == r.f.keys.count ? rewrite("PrototypeInteraction", $0, ch) : nil } ?? self.made("PrototypeInteraction", f)
       try keep(n, made, d, all) }
     return (s, made) }
   /// Whether a layer shows a video.
@@ -152,7 +161,9 @@ extension Scene {
       if before?.curve != a.curve || was["easingType"] == nil { put("easingType", try word("EasingType", a.curve)) }
       if before?.bezier != a.bezier { put("easingFunction", a.bezier.isEmpty ? nil : encoded(list: a.bezier.map { encoded($0) })) } }
     if before?.offset != a.offset || !inner { put("overlayRelativePosition", inner ? a.offset.map { encoded($0.x, $0.y) } : nil) }
-    if case .go = a.kind { if before?.keepsPlace != a.keepsPlace { put("transitionPreserveScroll", a.keepsPlace ? Data([1]) : nil); if old == nil || was["transitionResetScrollPosition"] != nil { put("transitionResetScrollPosition", Data([a.keepsPlace ? 0 : 1])) } } } else { put("transitionPreserveScroll", nil) }
+    // Older links say that they keep the place. The others say what they put back; what was never said stays unsaid, as in Figma.
+    if case .go = a.kind { if a.older, (before?.keepsPlace ?? false) != a.keepsPlace { put("transitionPreserveScroll", a.keepsPlace ? Data([1]) : nil) } } else if case .go? = before?.kind { put("transitionPreserveScroll", nil) }
+    for (k, on, had) in [("transitionResetScrollPosition", a.resetsPlaces, before?.resetsPlaces), ("transitionResetInteractiveComponents", a.resetsStates, before?.resetsStates), ("transitionResetVideoPosition", a.resetsVideos, before?.resetsVideos)] where (had ?? false) != on { put(k, on ? Data([1]) : Data([0])) }
     if !inner { for k in ["transitionResetScrollPosition", "transitionResetVideoPosition", "transitionResetInteractiveComponents"] { put(k, nil) } }
     return try rewrite("PrototypeAction", old ?? Data([0]), known("PrototypeAction", ch)) }
 

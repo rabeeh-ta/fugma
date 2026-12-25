@@ -26,10 +26,19 @@ extension Scene {
   /// The device a designer chose for the prototypes of the first page.
   public func plant(device t: String, _ z: CGSize) throws -> Step {
     let k = doc.schema.defs[doc.schema.index["PrototypeDeviceType"]!].fields.first { $0.name == t }!.id; return try recorded { let i = pages[0]; if let r = recorder { note(i, r) }; try patch(i, ["prototypeDevice": rewrite("PrototypeDevice", Data([0]), ["type": encoded(k), "size": encoded(z.width, z.height)])]) } }
+  /// The color a designer chose for around the prototypes of the first page.
+  public func plant(ground c: [CGFloat]) throws -> Step { try recorded { let i = pages[0]; if let r = recorder { note(i, r) }; try patch(i, ["prototypeBackgroundColor": encoded(c[0], c[1], c[2], c[3])]) } }
   /// A trigger that waits for a video: for a second of it, or for its end.
   public func video(_ at: Double?) throws -> Data {
     func word(_ n: String) -> Data { encoded(doc.schema.defs[doc.schema.index["InteractionType"]!].fields.first { $0.name == n }!.id) }
     return try rewrite("PrototypeEvent", Data([0]), at.map { ["interactionType": word("ON_MEDIA_HIT"), "mediaHitTime": encoded(CGFloat($0))] } ?? ["interactionType": word("ON_MEDIA_END")]) }
+  /// A second entry of a copy for the layer that its first one with interactions is about, as copies inside copies have.
+  public func plant(twice n: Node) throws -> Step { try recorded { if let r = recorder { note(n.index, r) }; try relist(n.index) { l, _ in if let e = try l.first(where: { try fields("NodeChange", $0.data)["prototypeInteractions"] != nil }) { l.append(Change(path: e.path, data: try rewrite("NodeChange", e.data, ["overrideLevel": encoded(1)]))) } } } }
+  /// How many interactions of all records, or of these, and of what copies say are older ones.
+  public func olderLinks(_ among: [Int]? = nil) -> Int {
+    func count(_ d: Data?) -> Int { ((try? items("PrototypeInteraction", d)) ?? []).filter { d in (try? fields("PrototypeInteraction", d)).map { f in (f["isDeleted"].map { $0.first == 0 } ?? true) && ((try? isOlder(f)) ?? false) } ?? false }.count }
+    return (among ?? Array(heads.indices)).filter { !isGone($0) }.reduce(0) { n, i in guard let f = try? fields("NodeChange", doc.bytes(i)) else { return n }; let over = f["symbolData"].flatMap { try? fields("SymbolData", $0)["symbolOverrides"] }.flatMap { try? changes($0) } ?? []
+      return n + count(f["prototypeInteractions"]) + over.reduce(0) { $0 + count((try? fields("NodeChange", $1.data))?["prototypeInteractions"]) } } }
   /// Puts them after the steps a link has.
   public func plant(_ n: Node, _ id: Data, _ l: [Planted]) throws -> Step { try changeLink(n, id, .plant(try l.map { try plant($0) })).step }
   /// How real files keep the links of copies, and which keys they use. Only numbers, nothing of the design.

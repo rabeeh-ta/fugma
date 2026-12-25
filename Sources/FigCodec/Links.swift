@@ -9,9 +9,17 @@ public struct Link {
     public var video: Bool { self == .hit || self == .ended } }
   public enum Kind { case go, over, swap, state, scroll, back, close, url(String) }
   public struct Action { public var kind: Kind, target: Int? = nil, move = "INSTANT_TRANSITION", time = 0.0, curve = "OUT_CUBIC", bezier: [CGFloat] = [], offset: CGPoint? = nil, keepsPlace = false
+    /// Puts back how far things were scrolled, the states of components, and videos.
+    public var resetsPlaces = false, resetsStates = false, resetsVideos = false
+    /// Layers that are on both screens move by themselves, while the rest slides or is pushed.
+    public var matches = false
+    /// From before prototypes kept states and places by themselves. Then `keepsPlace` counts, else what is put back.
+    public var older = false
     public init(kind k: Kind, target t: Int? = nil) { kind = k; target = t } }
   public var event: Event, wait = 0.0, keys: [Int] = [], actions: [Action] = []
   public init(event e: Event) { event = e }
+  /// See `Action.older`.
+  public var older = false
   /// The keys are buttons of a gamepad, which have numbers of their own.
   public var pad = false
   /// A step that should lead to a screen and can't: the screen is gone from the file, or none was ever chosen.
@@ -87,8 +95,9 @@ extension Scene {
     guard let e = try f["event"].map({ try fields("PrototypeEvent", $0) }), let w = try word("InteractionType", e["interactionType"]), let on = Link.Event(rawValue: w) else { return nil }
     var l = Link(event: on); l.wait = try number(e["transitionTimeout"]); if l.wait == 0 { l.wait = try number(e["interactionDuration"]) }
     if on == .hit { l.wait = try number(e["mediaHitTime"]) }
+    l.older = try isOlder(f)
     if let k = e["keyTrigger"] { l.keys = try fields("KeyTrigger", k)["keyCodes"].map { try read($0) { try $0.list { let v = try $0.varuint(); return v >> 1 ^ -(v & 1) } } } ?? []; l.pad = try word("TriggerDevice", fields("KeyTrigger", k)["triggerDevice"]).map { $0 != "KEYBOARD" } ?? false }
-    for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if let x = try action(a) { l.actions.append(x) } else if l.lost != .gone, let why = try lost(a) { l.lost = why } }
+    for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if var x = try action(a) { x.older = l.older; l.actions.append(x) } else if l.lost != .gone, let why = try lost(a) { l.lost = why } }
     return l.actions.isEmpty && !empty ? nil : l
   }
   /// Why a step leads nowhere. nil for one that is no link to a screen.
@@ -115,7 +124,8 @@ extension Scene {
     default: return nil }
     var x = Link.Action(kind: kind, target: to); x.move = try word("TransitionType", a["transitionType"]) ?? x.move; x.time = try number(a["transitionDuration"]); x.curve = try word("EasingType", a["easingType"]) ?? x.curve
     x.bezier = try a["easingFunction"].map { try read($0) { try $0.list { try $0.float() } } } ?? []; x.offset = try a["overlayRelativePosition"].map { try read($0) { try $0.point() } }
-    x.keepsPlace = a["transitionPreserveScroll"]?.first == 1; return x
+    func on(_ k: String) -> Bool { a[k]?.first == 1 }; x.resetsPlaces = on("transitionResetScrollPosition"); x.resetsStates = on("transitionResetInteractiveComponents"); x.resetsVideos = on("transitionResetVideoPosition"); x.matches = on("transitionShouldSmartAnimate")
+    x.keepsPlace = on("transitionPreserveScroll"); return x
   }
 
   /// Where the prototypes of a page start, in the designer's order.

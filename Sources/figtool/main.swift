@@ -141,6 +141,7 @@ if a.count > 2, a[2] == "linksurvey" { let g = try Engine(URL(fileURLWithPath: a
   // Whether anything is written about flows, and with which signs. Never the words.
   for (k, _) in s.pages.enumerated() { for f in s.flows(k) where !f.about.isEmpty { print("flow text: \(f.about.count) characters, signs \(Set(f.about.filter { !$0.isLetter && !$0.isNumber && $0 != " " }).map { "\($0.unicodeScalars.first!.value)" }.sorted())") } }
   if a.count < 4 { print(s.linkSurvey().joined(separator: "\n")) }; exit(0) }
+if a.count > 2, a[2] == "playkeeptest" { exit(try playKeepTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
 if a.count > 2, a[2] == "connecttest" { exit(try connectTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
 if a.count > 2, a[2] == "prototest" { exit(try protoTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
 if a.count > 2, a[2] == "pointworktest" { exit(try pointWorkTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
@@ -207,6 +208,7 @@ if a.count > 2, a[2] == "sizesurvey" { try sizeSurvey(doc, scene, zip); exit(0) 
 if a.count > 3, a[2] == "scaletest" { try scaleTest(scene, zip, Int(a[3])!, a.count > 4 ? Int(a[4])! : 6); exit(0) }
 if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
+if a.count > 2, a[2] == "playfields" { try playFields(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "fxsurvey" { try effectSurvey(doc); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }

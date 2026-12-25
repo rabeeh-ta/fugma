@@ -32,7 +32,7 @@ extension LinkMode {
     if alike, i.link.event == .key { out.append(row("Key", keys(i.link, mixed: !same(Self.keyName)))) }
     guard l.allSatisfy({ $0.item.steps.count == i.steps.count }) else { return out + [SideLine(), row("Action", label("Mixed", 11))] + ends(l, g) + [words("These interactions have different actions. Choose fewer of them to change what they do.")] }
     for k in i.steps.indices { out.append(SideLine()); out += step(l, k, g) }
-    return out }
+    return out + older(l, g) }
 
   /// Where interactions with different actions lead. Each keeps what it does there.
   private func ends(_ l: [Live], _ g: Engine) -> [NSView] {
@@ -76,11 +76,10 @@ extension LinkMode {
     case .scroll: let t = label(aims.count > 1 ? "Mixed" : a.target.map { g.scene.title($0) } ?? "", 11, UI.ink); t.lineBreakMode = .byTruncatingTail; rows.append(row("Layer", t))
     case .url(let u): let f = Field("", numeric: false, help: "Web address"); f.value = u; if Set(all.map { "\($0?.kind ?? .go)" }).count > 1 { f.value = ""; f.isMixed = true }; f.commit = { [weak self] t in if t.trimmingCharacters(in: .whitespaces).isEmpty { self?.show() } else { put { $0.kind = .url(Self.whole(t)) } } }; rows.append(row("Link", f))
     default: break } }
-    if alike, case .go = a.kind, !nowhere { let on = Set(all.map { $0?.keepsPlace ?? false }), k = Toggle("Preserve scroll position", isOn: on.count == 1 ? a.keepsPlace : nil, help: "The next frame is scrolled as far as this one"); k.changed = { v in put { $0.keepsPlace = v } }; rows.append(k) }
     if l.contains(where: { $0.item.link.lost == .gone }), all.contains(where: { $0 == nil }) { rows.append(words(l.count == 1 ? "The frame this led to isn't in this file. Choose another one." : "Some of them led to a frame that isn't in this file. Choose another one.")) }
     if let over { rows.append(SideLine()); rows += overlay(over, g) }
     guard !all.contains(where: { $0 == nil }), numbers.isDisjoint(with: [2, 4, 7]), screens || alike else { return rows }
-    return rows + [SideLine()] + how(all.compactMap { $0 }, put) }
+    return rows + [SideLine()] + how(all.compactMap { $0 }, put) + (alike ? resets(all.compactMap { $0 }, g, put) : []) }
 
   /// Where the frame stands that opens over another, and what is behind it. It is kept in that frame.
   private func overlay(_ n: Node, _ g: Engine) -> [NSView] {
@@ -188,6 +187,6 @@ final class MoveSample: NSView {
     switch m {
     case _ where smart: go(new) { (($0 - 1) * 80, 0) }
     case "DISSOLVE", "FADE": fade(new) { $0 }
-    case _ where away: go(old) { (side.dx * $0, side.dy * $0) }; fade(old) { $0 < 0.98 ? 1 : 0 }; if m.hasPrefix("SLIDE") { go(new) { (-side.dx * 0.3 * (1 - $0), -side.dy * 0.3 * (1 - $0)) } }
-    default: go(new) { (side.dx * (1 - $0), side.dy * (1 - $0)) }; if m.hasPrefix("PUSH") || m.hasPrefix("SCROLL") { go(old) { (-side.dx * $0, -side.dy * $0) } } else if m.hasPrefix("SLIDE") { go(old) { (-side.dx * 0.3 * $0, -side.dy * 0.3 * $0) } } } }
+    case _ where away: go(old) { (side.dx * $0, side.dy * $0) }; fade(old) { $0 < 0.98 ? 1 : 0 }; if m.hasPrefix("SLIDE") { go(new) { (-side.dx * 0.3 * (1 - $0), -side.dy * 0.3 * (1 - $0)) }; fade(new) { $0 } }
+    default: go(new) { (side.dx * (1 - $0), side.dy * (1 - $0)) }; if m.hasPrefix("PUSH") || m.hasPrefix("SCROLL") { go(old) { (-side.dx * $0, -side.dy * $0) } } else if m.hasPrefix("SLIDE") { go(old) { (-side.dx * 0.3 * $0, -side.dy * 0.3 * $0) }; fade(old) { 1 - $0 } } } }
 }

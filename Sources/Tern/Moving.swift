@@ -101,7 +101,7 @@ final class PlayMotion {
   final class Plan { let before: Before, how: Link.Action; var area = CGRect.null, turn = 0; init(_ b: Before, _ a: Link.Action) { before = b; how = a } }
   final class Turn { var waiting = true, motion: Motion?, going = true }
   /// A change of screens that was made ready while the pointer was on its link. Good for as long as nothing moves.
-  private var next: (a: Player.Screen, b: Player.Screen, from: CGPoint, to: CGPoint, at: Int, turn: Turn)?; private var changes = 0
+  private var next: (a: Player.Screen, b: Player.Screen, from: CGPoint, to: CGPoint, at: Int, how: String, turn: Turn)?; private var changes = 0
   /// Something changed: what was made ready no longer fits, and stops at once to leave the document to the drawing.
   private func stir() { changes += 1; next?.turn.going = false; next = nil }
   private let engine: Engine; private(set) var running: [(show: Moving, screen: Player.Screen)] = []; private var asked: [Plan] = [], opened: [ObjectIdentifier: Link.Action] = [:], gliding: Glide?
@@ -109,6 +109,8 @@ final class PlayMotion {
   private(set) var spent: [Double] = [], skipped = 0, noted: [Double] = [], laid = 0.0; var held: Double?
   init(_ g: Engine) { engine = g }
   static let smart: Set<String> = ["SMART_ANIMATE", "MAGIC_MOVE"]
+  /// How a change of screens moves whose layers move by themselves: all of them, or with a movement for the rest. nil for the others.
+  private func style(_ a: Link.Action) -> String? { Self.smart.contains(a.move) ? "" : a.matches && Mover.Slide(a.move, .zero) != nil ? a.move : nil }
   private func moves(_ a: Link.Action?) -> Bool { a.map { $0.move != "INSTANT_TRANSITION" && $0.time > 0.02 } == true && !UI.calm }
   private func scale(_ c: Canvas) -> CGFloat { CanvasLevel.tile / CanvasLevel.size(CanvasLevel.level(c.zoom * c.density)) }
   private func view(_ s: Player.Screen) -> CGRect { s.canvas.visiblePage.intersection(CGRect(origin: .zero, size: s.stage.size)) }
@@ -150,18 +152,18 @@ final class PlayMotion {
   /// Gets a smart change of screens ready. nil when it isn't one.
   func turn(_ a: Player.Screen, _ b: Player.Screen, _ how: Link.Action?) -> Turn? {
     let n = next; next = nil
-    guard moves(how), let how, Self.smart.contains(how.move), abs(a.canvas.zoom - b.canvas.zoom) < 0.001, a.stage.over.isEmpty, b.stage.over.isEmpty else { n?.turn.going = false; return nil }
-    if let n, n.a === a, n.b === b, n.from == a.canvas.origin, n.to == b.canvas.origin, n.at == changes { return n.turn }
-    n?.turn.going = false; return ready(a, b, 0.16) }
+    guard moves(how), let how, let s = style(how), abs(a.canvas.zoom - b.canvas.zoom) < 0.001, a.stage.over.isEmpty, b.stage.over.isEmpty else { n?.turn.going = false; return nil }
+    if let n, n.a === a, n.b === b, n.from == a.canvas.origin, n.to == b.canvas.origin, n.at == changes, n.how == s { return n.turn }
+    n?.turn.going = false; return ready(a, b, 0.16, s) }
   /// The pointer is on a link that will do this.
   func foresee(_ a: Player.Screen, _ b: Player.Screen, _ how: Link.Action) {
-    guard moves(how), Self.smart.contains(how.move), held == nil else { return }; let c = changes
+    guard moves(how), let s = style(how), held == nil else { return }; let c = changes
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak a, weak b] in guard let self, let a, let b, c == self.changes, a.canvas.superview != nil, b.canvas.page != nil, abs(a.canvas.zoom - b.canvas.zoom) < 0.001, a.stage.over.isEmpty else { return }
-      if let n = self.next, n.a === a, n.b === b, n.at == c, n.from == a.canvas.origin { return }; self.next?.turn.going = false
-      self.next = (a, b, a.canvas.origin, b.canvas.origin, c, self.ready(a, b, 0.8, ahead: true)) } }
-  private func ready(_ a: Player.Screen, _ b: Player.Screen, _ most: Double, ahead: Bool = false) -> Turn {
-    let t = Turn(), k = scale(b.canvas), o = a.canvas.origin, w = b.canvas.origin, v = view(b).union(view(a).offsetBy(dx: w.x - o.x, dy: w.y - o.y)), start = Date()
-    engine.aside { [weak self, engine] in let q = Mover(engine.second, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: ahead ? most : max(most - Date().timeIntervalSince(start), 0.01)); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; let plain = q.turn(to: b.stage); var m: Motion?; engine.apart { m = Moving.ready(plain) }
+      if let n = self.next, n.a === a, n.b === b, n.at == c, n.how == s, n.from == a.canvas.origin { return }; self.next?.turn.going = false
+      self.next = (a, b, a.canvas.origin, b.canvas.origin, c, s, self.ready(a, b, 0.8, s, ahead: true)) } }
+  private func ready(_ a: Player.Screen, _ b: Player.Screen, _ most: Double, _ how: String, ahead: Bool = false) -> Turn {
+    let t = Turn(), k = scale(b.canvas), o = a.canvas.origin, w = b.canvas.origin, size = view(b).size, v = view(b).union(view(a).offsetBy(dx: w.x - o.x, dy: w.y - o.y)), start = Date()
+    engine.aside { [weak self, engine] in let q = Mover(engine.second, a.stage.asIs, scale: k, view: v, shift: CGPoint(x: w.x - o.x, y: w.y - o.y), pictures: 220, within: ahead ? most : max(most - Date().timeIntervalSince(start), 0.01)); q.pause = { [weak t] in engine.breathe(); return t?.going == true }; q.apart = engine.apart; q.slide = Mover.Slide(how, size); q.fixed = { [weak a, weak b] n, old in (old ? a : b)?.stage.fixed(n) ?? false }; let plain = q.turn(to: b.stage); var m: Motion?; engine.apart { m = Moving.ready(plain) }
       DispatchQueue.main.async { t.motion = m; t.waiting = false; self?.spent.append(Date().timeIntervalSince(start) * 1000); if m == nil { self?.skipped += 1 } } }
     return t }
   func play(_ m: Motion, on s: Player.Screen, _ a: Link.Action) { let g = s.stage.page.ground; lay(m, Pace(a), s, ground: NSColor(srgbRed: g[0], green: g[1], blue: g[2], alpha: 1).seen(in: m.profile).cgColor) }
