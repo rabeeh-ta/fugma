@@ -177,6 +177,20 @@ public func textTool(_ a: [String], _ zip: Archive, _ doc: FigDocument, _ scene:
         print(String(format: "  %@ adv %.3f  file kern %.3f  ours %.3f", c, g[k].1 * m.base.size * 64, (g[k + 1].0.x - g[k].0.x - sp - g[k].1 * m.base.size) * 64, (o - sp - g[k].1 * m.base.size) * 64), terminator: "") }
       print() }
     exit(0) }
+  if a[2] == "textlines" {   // lines under and through letters as the file keeps them, in numbers only: where they stand, how thick they are, and where they stop beside a letter
+    var t: [String: Int] = [:]; func add(_ k: String) { t[k, default: 0] += 1 }
+    for i in all { try autoreleasepool {
+      let f = try scene.fields("NodeChange", doc.bytes(i)); for q in try scene.items("TextLineData", scene.fields("TextData", f["textData"] ?? Data([0]))["lines"]) { let x = try scene.fields("TextLineData", q); add("directions " + ["sourceDirectionality", "directionality", "directionalityIntent"].map { x[$0].map { "\(Array($0))" } ?? "-" }.joined(separator: " ")) }
+      guard let dt = f["derivedTextData"] else { return }; let d = try scene.fields("DerivedTextData", dt)
+      let kept = try scene.items("Decoration", d["decorations"]).flatMap { try scene.fields("Decoration", $0)["rects"].map { try scene.read($0) { try $0.list { r in CGRect(x: try r.float(), y: try r.float(), width: try r.float(), height: try r.float()) } } } ?? [] }
+      guard !kept.isEmpty else { return }; let m = try scene.textModel(f), skip = f["textDecorationSkipInk"].map { Array($0) } ?? []
+      guard m.missingFonts.isEmpty, let l = TextLayout(m) else { add("not here"); return }; let own = l.decorations.flatMap(\.rects), kinds = Set(m.used.map(\.decoration)).sorted(); add("kinds \(kinds) skip \(skip) file \(kept.count == own.count ? "as ours" : kept.count > own.count ? "more parts" : "fewer parts")")
+      guard kept.count > 1, a.count > 3 else { return }
+      for y in Set(own.map(\.minY)).sorted() { let row = own.filter { $0.minY == y }, o = row.reduce(row[0]) { $0.union($1) }, r = kept.filter { abs($0.midY - o.midY) < 2 && $0.minX >= o.minX - 3 && $0.maxX <= o.maxX + 3 }.sorted { $0.minX < $1.minX }; guard r.count > 1 else { continue }
+        print("size \(m.base.size) line y \(r[0].minY - o.minY) height \(r[0].height) ours \(o.height) starts \(r[0].minX - o.minX) ends \(r.last!.maxX - o.maxX)")
+        for (x, y) in Swift.zip(r, r.dropFirst()) { let q = own.filter { abs($0.midY - o.midY) < 0.01 }.sorted { $0.minX < $1.minX }, m = (x.maxX + y.minX) / 2, a = q.last { $0.maxX < m }?.maxX, b = q.first { $0.minX > m }?.minX; print("  gap \(x.maxX) to \(y.minX), ours off by \(a.map { "\($0 - x.maxX)" } ?? "none") and \(b.map { "\($0 - y.minX)" } ?? "none")") } } } }
+    for (k, v) in t.sorted(by: { $0.value > $1.value }) { print(v, k) }
+    exit(0) }
   if a[2] == "textdump" { for i in a[3...] { print("#\(i)", try scene.dump(node: Int(i)!, skip: ["fillGeometry", "strokeGeometry", "pluginData", "editInfo"]), "\n") }; exit(0) }
 }
 extension Scene {

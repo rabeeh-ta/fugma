@@ -22,6 +22,9 @@ extension Effect {
 }
 /// A line drawn under or through text.
 public struct Decoration { public var rects: [CGRect] = [], style = 0 }
+/// What a text or a stretch of it says about the line under its letters: which line it is, solid, dotted or wavy, and its own paints.
+public struct LineLook { var line: Int?, kind: Int?, paints: [Paint]?
+  mutating func merge(_ o: LineLook) { if let v = o.line { line = v }; if let v = o.kind { kind = v }; if let v = o.paints { paints = v } } }
 
 extension PropsData {
   /// Every length times `k`. Outlines of boxes are worked out again, other outlines remember the difference.

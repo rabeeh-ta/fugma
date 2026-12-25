@@ -18,7 +18,7 @@ final class TextPanel: NSStackView {
   /// How the layer gets its size. It stands in Layout.
   let box = Segmented([.init(icon: "arrow.left.and.right", help: "Auto width"), .init(icon: "arrow.up.and.down", help: "Auto height"), .init(icon: "square", help: "Fixed size")], help: "Resizing")
   /// The row of a shared style in place of font, size and spacing, and its own settings under everything.
-  private let worn = Shelf(), below = NSStackView(); private var plainRows: [NSView] = [], gear: Button!, shown = ""
+  private let worn = Shelf(), below = NSStackView(); private var plainRows: [NSView] = [], gear: Button!, shown = "", way: Button!, wayRow: NSView!
   private let color = ColorField()
   private var styles: [String] = []
 
@@ -39,11 +39,12 @@ final class TextPanel: NSStackView {
       rows.append(Self.words((missing.count == 1 ? "\(missing[0]) isn't on this Mac." : missing.joined(separator: ", ") + " aren't on this Mac.") + " Add the font or choose another to edit this text."))
       let pick = Button("Choose font", .secondary, help: "Use another font instead") { [weak self] in self?.replace() }, add = Button("Add font file…", .secondary, help: "Use a font file you have") { [weak self] in self?.addFont() }
       rows.append(Group.pair(add, pick)); rows.append(Button("Replace in whole file…", .secondary, help: "Use another font everywhere this one is used") { [weak e] in e?.missingFonts() }) }; if closed ? crowd.contains(where: { !$0.model.missingFonts.isEmpty }) : !missing.isEmpty { family.icon = "tern.missing" }
-    let two = Group.pair(style, size); plainRows = [family, two, Captioned("Line height", "Letter spacing", row: Group.pair(line, tracking))]
+    way = Button("", icon: "tern.reads.left", .ghost, help: "Text direction") { [weak self] in guard let self else { return }; change(.side(model.side(editor?.texting?.selection ?? range) == 2 ? 1 : 2)) }
+    let two = Group.pair(style, size); plainRows = [family, two, Captioned("Line height", "Letter spacing", row: Group.pair(line, tracking))]; let turns = readsBack && instead == nil; way.isEnabled = missing.isEmpty && why == nil
     gear = Button("", icon: "slider.horizontal.3", .ghost, help: "Type settings") { [weak e] in if let e, let a = e.asides["type"] { SideWindow.toggle(a, e) } }
-    rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear)), color] : [])
+    rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear))] + (turns ? [Captioned("Text direction", row: Group.row(NSView(), way))] : []) + [color] : [])
     let g = Group("Typography", rows, accessory: instead == nil ? e.styling(.text, nil) : nil); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-    if crowd.isEmpty { let on = missing.isEmpty && why == nil, t = TextTools(e, on: on, styles: instead != nil) { [weak self] in self?.change($0) }, q = TextRoom(on: on, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; room = q; gear.isEnabled = on } else { gear.isEnabled = false }
+    do { let on = missing.isEmpty && why == nil, t = TextTools(e, on: on, styles: instead != nil) { [weak self] in self?.change($0) }, q = TextRoom(on: on, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; room = q; gear.isEnabled = on; t.again = { [weak self] in if let self { show(model, range) } } }
     below.orientation = .vertical; below.spacing = 0; addArrangedSubview(below); below.widthAnchor.constraint(equalTo: widthAnchor).isActive = true; wear()
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in var m = MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) }; if self?.instead == nil { m.tries = { self?.tryOut(.size(CGFloat(v))) } }; return m } }
@@ -67,9 +68,12 @@ final class TextPanel: NSStackView {
     show(m, nil); Self.warm { [weak self] in guard let self else { return }; self.show(self.model, self.range) }
   }
   required init?(coder: NSCoder) { nil }
+  /// Some letters in these texts are read from right to left. https://help.figma.com/hc/en-us/articles/4972283635863
+  var readsBack: Bool { model.hasRTL || crowd.contains { $0.model.hasRTL } }
+  private func showWay(_ m: TextModel, _ r: Range<Int>?) { let s = m.side(r); way.icon = s == 2 ? "tern.reads.right" : "tern.reads.left"; way.toolTip = s == 2 ? "Right to left. Click for left to right" : "Left to right. Click for right to left"; way.setAccessibilityLabel("Text direction"); way.setAccessibilityValue(s == 2 ? "Right to left" : "Left to right") }
   /// Lists, links, letter case, paragraphs and what the font offers come in a window behind the button at the end of the alignment row. A shared style has them under its font.
   private func unfold(_ m: TextModel) {
-    guard let t = tools, let q = room else { return }; let s = m.looks(range)[0], now = "\(q.axes.count) \(m.hasList) \(m.truncates) \(s.fontName) \(s.features)"; defer { shown = now }
+    guard let t = tools, let q = room else { return }; let s = m.looks(range)[0], now = "\(q.axes.count) \(m.hasList) \(m.truncates) \(s.fontName) \(s.features) \(t.shape)"; defer { shown = now }
     if instead != nil { guard shown.isEmpty || now != shown else { return }; below.arrangedSubviews.forEach { $0.removeFromSuperview() }; let g = Group("Type settings", t.inline + q.inline); below.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: below.widthAnchor).isActive = true; return }
     guard let e = editor, gear.isEnabled else { return }; let a = Aside("type", "Type settings", from: gear, tabs: [("Basics", { [weak t, weak q] in if let t, let q { return t.basics(q) }; return [] }), ("Details", { [weak t, weak q] in if let t, let q { return t.details(q) }; return [] })] + (q.axes.isEmpty ? [] : [("Variable", { [weak t, weak q] in if let t, let q { return t.variable(q) }; return [] })]))
     let again = !shown.isEmpty && now != shown; if shown.isEmpty { e.offer(a) } else { e.asides["type"] = a }; if again, SideWindow.current?.aside.key == "type" { e.settle() } }
@@ -108,7 +112,7 @@ final class TextPanel: NSStackView {
     // The Fill section below colours the whole layer. This row is for letters of their own colour.
     let own = editor?.texting != nil || node == nil, c = m.color(s); color.isHidden = !crowd.isEmpty || !m.missingFonts.isEmpty || m.untouchable != nil || !(own || !m.looks(nil).allSatisfy { m.color($0) == m.color(m.looks(nil)[0]) })
     if all.allSatisfy({ m.color($0) == c }) { color.set(NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1), enabled: true); color.alpha.value = Field.text(Double(c[3]) * 100) } else { color.setMixed() }
-    let at = instead == nil ? editor?.texting?.selection : nil; tools?.show(m, range, caret: at); room?.show(m, range); unfold(m); if at != nil, editor?.stylePanel?.typing(m, range) == true { wear() }
+    let at = instead == nil ? editor?.texting?.selection : nil; let rest = crowd.filter { $0.node !== (busy ?? crowd[0].node) }.map(\.model); tools?.show(m, range, caret: at, others: rest); room?.show(m, range, others: rest); showWay(m, at ?? range); unfold(m); if at != nil, editor?.stylePanel?.typing(m, range) == true { wear() }
   }
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
   /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.

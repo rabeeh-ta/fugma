@@ -305,11 +305,12 @@ public final class Painter {
     }
     guard n.p.glyphs != nil else { skipped["text without outlines", default: 0] += 1; return }
     let table = n.p.styleTable ?? [:], base = n.p.fills ?? []
-    if !quickText(n, c) { for (id, s) in runs(n).sorted(by: { $0.key < $1.key }) { fill(c, s, false, table[id] ?? base, size) } }
+    if !quickText(n, c) { for l in ownLines(n) { fill(c, l.path, false, l.paints, size) }; for (id, s) in runs(n, all: false).sorted(by: { $0.key < $1.key }) { fill(c, s, false, table[id] ?? base, size) } }
     for g in n.p.glyphs ?? [] where !g.emoji.isEmpty { emoji(g, c) }
   }
   /// Letters and the lines drawn with them, joined by style.
-  func runs(_ n: Node) -> [Int: CGMutablePath] {
+  /// `all`: with the lines that have paints of their own.
+  func runs(_ n: Node, all: Bool = true) -> [Int: CGMutablePath] {
     let gs = n.p.glyphs ?? [], ids = n.p.charStyles ?? [], table = n.p.styleTable ?? [:]
     var runs: [Int: CGMutablePath] = [:]
     for g in gs {
@@ -321,9 +322,15 @@ public final class Painter {
       if runs[key] == nil { runs[key] = CGMutablePath() }
       runs[key]!.addPath(s, transform: t)
     }
-    for d in n.p.decorations ?? [] { let key = table[d.style] == nil ? 0 : d.style; if runs[key] == nil { runs[key] = CGMutablePath() }; runs[key]!.addRects(d.rects) }
+    for d in n.p.decorations ?? [] { let key = table[d.style] == nil ? 0 : d.style, look = n.p.ruled(d.style); if !all, look.paints != nil { continue }
+      if runs[key] == nil { runs[key] = CGMutablePath() }; if look.kind > 0 { runs[key]!.addPath(Underline.path(d.rects, look.kind)) } else { runs[key]!.addRects(d.rects) } }
     return runs
   }
+  /// Lines under letters that have paints of their own. They lie behind the letters.
+  func ownLines(_ n: Node) -> [(path: CGPath, paints: [Paint])] {
+    guard n.p.lineLook != nil || n.p.lineLooks != nil else { return [] }
+    return (n.p.decorations ?? []).compactMap { d in let look = n.p.ruled(d.style); guard let l = look.paints else { return nil }
+      let p = CGMutablePath(); if look.kind > 0 { p.addPath(Underline.path(d.rects, look.kind)) } else { p.addRects(d.rects) }; return (p, l) } }
   func letters(_ n: Node) -> CGPath { let all = CGMutablePath(); for r in runs(n).values { all.addPath(r) }; return all }
   public static func bounds(_ n: Node) -> CGRect {
     n.children.filter { $0.p.visible != false }.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.p.transform ?? .identity)) }

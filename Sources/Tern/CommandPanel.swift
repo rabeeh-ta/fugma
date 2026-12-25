@@ -47,12 +47,12 @@ struct Command {
     guard let best = [a, b, c].compactMap({ $0 }).max() else { return nil }; if case .page = kind { return best - 25 }; return best }
 
   /// Other words people use for the same thing.
-  private static let also = ["newDesign": "create file", "browse": "import", "export": "save as download fig", "exportLayers": "download png svg pdf image", "undoEdit": "back", "duplicateLayer": "clone copy", "copyPicture": "image screenshot", "groupLayers": "combine", "frameLayers": "wrap", "autoLayout": "stack flex arrange",
+  private static let also = ["reads": "use text direction rtl ltr", "newDesign": "create file", "browse": "import", "export": "save as download fig", "exportLayers": "download png svg pdf image", "undoEdit": "back", "duplicateLayer": "clone copy", "copyPicture": "image screenshot", "groupLayers": "combine", "frameLayers": "wrap", "autoLayout": "stack flex arrange",
     "toFront": "top order", "toBack": "bottom order", "alignMiddleAcross": "center horizontal", "alignMiddleDown": "center vertical", "spaceAcross": "distribute horizontal", "spaceDown": "distribute vertical", "toggleShown": "visible hidden eye", "goToMain": "master source", "resetCopies": "revert overrides", "detachCopies": "unlink instance",
     "actual": "100% zoom", "fitPage": "show whole page", "zoomToSelection": "show selected layer fit", "across": "flip across mirror", "down": "flip down mirror", "remove": "delete layer erase", "pickColour": "eyedropper", "toggleSlim": "smaller panels", "light": "theme appearance", "dark": "theme night appearance", "system": "theme auto appearance", "searchFile": "find layers text", "shortcuts": "keyboard keys help", "present": "slideshow presentation", "play": "preview run", "togglePanels": "sidebar interface ui", "goTo": "jump navigate", "replaceAll": "change substitute swap color font text"]
   /// The keys the way menus write them.
   static func keys(_ i: NSMenuItem) -> String {
-    let f = i.keyEquivalentModifierMask, k = i.keyEquivalent; guard !k.isEmpty else { return MenuBar.keys[i.title] ?? "" }
+    let (k, f) = KeyMap.usual(i); guard !k.isEmpty else { return MenuBar.keys[i.title] ?? "" }
     let named = ["\t": "⇥", "\r": "↩", "=": "+", "-": "−", "\u{F702}": "←", "\u{F703}": "→"]; return (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + (named[k] ?? k.uppercased()) }
   /// Items macOS adds by itself, which need the menu bar or a text field.
   private static let foreign: Set<String> = ["startDictation:", "orderFrontCharacterPalette:"]
@@ -97,7 +97,7 @@ final class CommandPanel: NSView, NSTextFieldDelegate {
     guard shown.indices.contains(i) else { return QuickRow() }; guard let c = shown[i] else { return QuickRow(title: heads[i] ?? "") }
     // Under its own heading a row needs no menu name.
     let place = heads.isEmpty || heads.filter { $0.key < i }.max { $0.key < $1.key }?.value == "Recent" ? c.place : ""
-    return QuickRow(title: c.title, detail: [place, c.keys].filter { !$0.isEmpty }.joined(separator: "   "), icon: c.checked ? "checkmark" : { if case .page = c.kind { return "doc" }; return "" }(), dim: !c.on, words: FileSearch.split(input.stringValue)) }
+    return QuickRow(title: c.title, detail: [place, KeyMap.label(c.keys)].filter { !$0.isEmpty }.joined(separator: "   "), icon: c.checked ? "checkmark" : { if case .page = c.kind { return "doc" }; return "" }(), dim: !c.on, words: FileSearch.split(input.stringValue)) }
   private func act(_ i: Int) { guard shown.indices.contains(i), let c = shown[i] else { return }; if c.on { run(c) } else { NSSound.beep() } }
   func filter() {
     let q = Fuzzy.Query(input.stringValue); shown = []; heads = [:]; var kinds: [QuickRow.Kind] = []

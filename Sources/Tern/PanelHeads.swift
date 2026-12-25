@@ -41,7 +41,7 @@ final class FileHead: NSView {
   private unowned let editor: Editor; let name = FileName(); private let folder = label("", 11)
   init(_ e: Editor) {
     editor = e; super.init(frame: .zero); folder.lineBreakMode = .byTruncatingMiddle; folder.setContentCompressionResistancePriority(.init(1), for: .horizontal); folder.textColor = UI.dim
-    let hide = Button("", icon: "sidebar.squares.leading", .ghost, help: "Minimize UI (⇧⌘\\)") { [weak e] in e?.browser.toggleSlim() }, line = NSView(); line.fill(UI.line)
+    let hide = Button("", icon: "sidebar.squares.leading", .ghost, help: "Minimize UI (\(KeyMap.label("⇧⌘\\")))") { [weak e] in e?.browser.toggleSlim() }, line = NSView(); line.fill(UI.line)
     for v in [name, folder, hide, line] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     NSLayoutConstraint.activate([heightAnchor.constraint(equalToConstant: 65), name.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), name.centerYAnchor.constraint(equalTo: topAnchor, constant: 23), name.trailingAnchor.constraint(lessThanOrEqualTo: hide.leadingAnchor, constant: -4),
       hide.centerYAnchor.constraint(equalTo: name.centerYAnchor), hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), folder.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), folder.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16), folder.centerYAnchor.constraint(equalTo: topAnchor, constant: 44),
@@ -76,7 +76,7 @@ final class SlimHead: NSObject {
   /// Puts both over the corners of the canvas, beside it in the window like the tools.
   func attach(_ root: NSView, over c: NSView) {
     guard left == nil else { return }; let e = editor, mark = MarkButton(); mark.open = { [weak e] v in e?.openMain(v) }; name.entries = { [weak e] in e?.fileHead.menu() ?? [] }
-    left = card([mark, name, Button("", icon: "sidebar.squares.leading", .ghost, help: "Expand UI (⇧⌘\\)") { [weak e] in e?.browser.toggleSlim() }], 12)
+    left = card([mark, name, Button("", icon: "sidebar.squares.leading", .ghost, help: "Expand UI (\(KeyMap.label("⇧⌘\\")))") { [weak e] in e?.browser.toggleSlim() }], 12)
     zoom.run = { [weak self, weak e] in if let self { e?.zoomMenu(from: zoom) } }; keep = Button("Export .fig", .primary, size: .large, help: "Export a new .fig file") { [weak e] in guard let e else { return }; if e.own { e.save() } else { e.export() } }
     right = card([zoom, e.playButton(), keep], 8); for v in [left!, right!] { root.addSubview(v); v.topAnchor.constraint(equalTo: c.topAnchor, constant: 12).isActive = true }
     name.widthAnchor.constraint(lessThanOrEqualToConstant: 280).isActive = true

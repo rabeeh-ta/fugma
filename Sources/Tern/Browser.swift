@@ -317,7 +317,7 @@ final class Browser: NSObject {
     shell.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
   }
   @objc func togglePanels() { if let p = player { p.toggleUI(); return }; guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
-    if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press ⌘\\ to bring them back.", .info, in: r) } else { Toast.clear() } }
+    if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press \(KeyMap.label("⌘\\")) to bring them back.", .info, in: r) } else { Toast.clear() } }
   /// The design with as little as possible around it: the lists go, and the properties come with a selection.
   @objc func toggleSlim() { guard editor.ready, showing == nil else { return }; slim.toggle(); panelsHidden = false; frame(panels: true, strip: true); editor.window.makeFirstResponder(editor.canvas)
     Toast.clear() }
@@ -326,9 +326,6 @@ final class Browser: NSObject {
   /// After a new selection. The canvas doesn't change size under a finger that is still dragging.
   func trimmed() { guard slim, !panelsHidden, showing == nil, sides.count > 2, sides[2].isHidden != (editor.canvas.selected == nil) else { return }
     if NSEvent.pressedMouseButtons != 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.trimmed() }; return }; frame(panels: true, strip: true) }
-  @objc func shortcuts() { guard let r = editor.window.contentView, showing == nil else { return }; if Popup.current?.contentView?.subviews.first is TitledPanel { Popup.current?.close(); return }
-    let s = ShortcutSheet(), v = TitledPanel("Shortcuts", s), h = v.frame.height, b = r.bounds, y = b.midY + h / 2
-    Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s) }
   @objc func nextPage() { if editor.ready, !editor.pages.step(1) { NSSound.beep() } }
   @objc func previousPage() { if editor.ready, !editor.pages.step(-1) { NSSound.beep() } }
 
@@ -372,6 +369,6 @@ final class Browser: NSObject {
     let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 9 ? "Last Tab" : "Tab \(n)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
     let h = NSMenuItem(); h.submenu = go; bar.addItem(h)
     let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; for (t, a, k) in [("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k).target = editor.window }; bar.addItem(wi)
-    let help = NSMenu(title: "Help"); item(help, "Shortcuts", #selector(shortcuts), "?", [.control, .shift]); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
+    let help = NSMenu(title: "Help"); item(help, "Keyboard shortcuts", #selector(shortcuts), "?", [.control, .shift]); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
   }
 }

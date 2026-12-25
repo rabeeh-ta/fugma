@@ -5,7 +5,7 @@ import FigCodec
 /// https://help.figma.com/hc/en-us/articles/360039956634
 final class TypeSample: NSView {
   /// What to show for a setting. The number is the choice that is pointed at.
-  enum Show: Equatable { case align(Int), line(Int), letters(Int), trim(Int), list(Int), level, listGap, gap, indent, cut(Int), position(Int), hangMarks(Bool), hangList(Bool), feature(String, Bool), axis(FontAxis) }
+  enum Show: Equatable { case align(Int), line(Int), letters(Int), trim(Int), list(Int), level, listGap, gap, indent, cut(Int), wrap(Int), under(Underline), position(Int), hangMarks(Bool), hangList(Bool), feature(String, Bool), axis(FontAxis) }
   var style: TextStyle? { didSet { needsDisplay = true } }
   var show: Show? { didSet { guard show != oldValue else { return }; clock?.invalidate(); clock = nil; if case .axis = show, !UI.calm { from = CACurrentMediaTime(); let t = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }; RunLoop.main.add(t, forMode: .common); clock = t }; needsDisplay = true } }
   private var clock: Timer?, from = 0.0
@@ -40,6 +40,8 @@ final class TypeSample: NSView {
     case .indent: lines(words(Self.block + "\n" + "It is quiet when it has to be.", plain, small) { $0.firstLineHeadIndent = 18; $0.lineBreakMode = .byWordWrapping })
     case .cut(let i): let l = words(Self.block + " " + Self.block + " " + Self.block, plain, small) { $0.lineBreakMode = .byWordWrapping }
       l.draw(with: NSRect(x: 16, y: 22, width: bounds.width - 32, height: 68), options: i == 1 ? [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine] : [.usesLineFragmentOrigin, .usesFontLeading])
+    case .wrap(let i): set("Good type is felt before it is seen, and it sets the pace of the whole page", plain, 14) { $0.base.wrap = i }
+    case .under(let u): set("Typography", s, 28) { $0.base.decoration = 1; $0.base.under = u; if let k = [u.thickness, u.offset].compactMap({ $0 }).first(where: { $0.units == 1 }), k.value > 0 { let f = 28 / max(s.size, 1); if u.thickness?.units == 1 { $0.base.under.thickness!.value *= f }; if u.offset?.units == 1 { $0.base.under.offset!.value *= f } } }
     case .list(let i): list(["First", "Second", "Third"], i, [0, 0, 0], plain, 0)
     case .level: list(["First", "One deeper", "Second"], 1, [0, 1, 0], plain, 0)
     case .listGap: list(["First", "Second", "Third"], 1, [0, 0, 0], plain, 8)
@@ -55,6 +57,10 @@ final class TypeSample: NSView {
       func turned(_ v: CGFloat) -> TextStyle { var q = plain; q.variations.removeAll { $0.tag == a.tag }; q.variations.append(.init(tag: a.tag, value: v)); return q }
       if UI.calm { let w = (bounds.width - 40) / 2; line("Preview", turned(a.low), 18, at: 16, wide: w); line("Preview", turned(a.high), 18, at: 24 + w, wide: w) }
       else { let t = (CACurrentMediaTime() - from) / 2.4, k = (1 - cos(t * 2 * .pi)) / 2; line("Preview", turned(a.low + (a.high - a.low) * CGFloat(k))) } } }
+  /// Words set by our own layout, the way the canvas shows them.
+  private func set(_ t: String, _ s: TextStyle, _ size: CGFloat, _ f: (inout TextModel) -> Void) {
+    var m = TextModel(); m.base = s; m.base.size = size; m.base.line = .init(100, 2); let c = UI.ink.usingColorSpace(.sRGB) ?? .black; m.base.color = [c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent]; f(&m); m.autoSize = 2; m.box = CGSize(width: bounds.width - 32, height: 10); m.replace(0..<0, with: t, style: 0)
+    guard let l = TextLayout(m), let g = NSGraphicsContext.current?.cgContext else { line("Preview", s); return }; g.saveGState(); g.translateBy(x: 16, y: ((bounds.height - l.size.height) / 2).rounded()); l.draw(g, m); g.restoreGState() }
   /// Lines at an edge that shows, with what stands before it.
   private func beside(_ l: [String], _ front: [String], _ on: Bool, _ s: TextStyle) {
     let x: CGFloat = 48, all = l.map { words($0, s, 14) }, high = all.map { $0.size().height }.reduce(0, +), top = ((bounds.height - high) / 2).rounded(); var y = top

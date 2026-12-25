@@ -32,6 +32,7 @@ enum F: UInt8, CaseIterable {
   case seed, clipToShape, refractionRadius, refractionIntensity, specularAngle, specularIntensity, chromaticAberration
   case hangingPunctuation, hangingList
   case isStateGroup
+  case textDecoration, textDecorationStyle, textDecorationFillPaints
 }
 /// Messages the scene decodes. Case names match the schema.
 enum D: Int, CaseIterable {

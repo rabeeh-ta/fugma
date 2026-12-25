@@ -62,9 +62,11 @@ extension Optional {
     return self! }
 }
 /// Words and how they are set.
-struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, decorations: [Decoration]?, font: [String]?, fontSize: CGFloat?, hangs: Bool?
+struct WordPart: Part { var text: String?, charStyles: [Int]?, styleTable: [Int: [Paint]]?, glyphs: [Glyph]?, decorations: [Decoration]?, font: [String]?, fontSize: CGFloat?, hangs: Bool?, lineLook: LineLook?, lineLooks: [Int: LineLook]?
   mutating func merge(_ o: WordPart) {
     if let v = o.hangs { hangs = v }
+    if let v = o.lineLook { lineLook = lineLook.map { var l = $0; l.merge(v); return l } ?? v }
+    if let v = o.lineLooks { lineLooks = v } else if o.charStyles != nil || o.styleTable != nil { lineLooks = nil }
     if let v = o.font { font = v }
     if let v = o.fontSize { fontSize = v }
     if let v = o.decorations { decorations = v }
@@ -127,6 +129,8 @@ public struct PropsData {
   public var styleTable: [Int: [Paint]]? { @inline(__always) get { wordPart?.v.styleTable } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.styleTable = newValue } }
   public var glyphs: [Glyph]? { @inline(__always) get { wordPart?.v.glyphs } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.glyphs = newValue } }
   public var decorations: [Decoration]? { @inline(__always) get { wordPart?.v.decorations } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.decorations = newValue } }
+  var lineLook: LineLook? { @inline(__always) get { wordPart?.v.lineLook } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.lineLook = newValue } }
+  var lineLooks: [Int: LineLook]? { @inline(__always) get { wordPart?.v.lineLooks } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.lineLooks = newValue } }
   public var font: [String]? { @inline(__always) get { wordPart?.v.font } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.font = newValue } }
   public var fontSize: CGFloat? { @inline(__always) get { wordPart?.v.fontSize } set { if newValue == nil, wordPart == nil { return }; wordPart.own().v.fontSize = newValue } }
   /// Quotation marks, bullets or numbers may stand outside the box.
@@ -273,7 +277,7 @@ public final class Node {
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   private var base: CGRect {
     let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" || isWords ? 6 : 2))
-    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge); let out = hangs; if out > 0 { r.origin.x -= out; r.size.width += out }
+    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge); if isWords, let l = p.decorations { for d in l { for q in d.rects { r = r.union(q.insetBy(dx: -2, dy: -q.height * 2 - 2)) } } }; let out = hangs; if out > 0 { r.origin.x -= out; r.size.width += out }
     if let list = p.copies { let s = r; for t in Copies.all(list, p.size ?? .zero) { r = r.union(s.applying(t)) } }
     return r
   }
@@ -537,9 +541,9 @@ public final class Scene {
       case .characters: p.text = try r.string()
       case .characterStyleIDs: p.charStyles = try r.list { try $0.varuint() }
       case .styleOverrideTable:
-        var t: [Int: [Paint]] = [:]
-        for s in try r.list({ try self.props(&$0, src) }) { if let id = s.styleID, let f = self.styled(s.fillStyle) ?? s.fills { t[id] = f } }
-        p.styleTable = t
+        var t: [Int: [Paint]] = [:], u: [Int: LineLook] = [:]
+        for s in try r.list({ try self.props(&$0, src) }) { if let id = s.styleID { if let f = self.styled(s.fillStyle) ?? s.fills { t[id] = f }; if let l = s.lineLook { u[id] = l } } }
+        p.styleTable = t; p.lineLooks = u.isEmpty ? nil : u
       default: break } }
   }
   func style(_ r: inout Reader) throws -> GUID? { var g: GUID?; try each(.StyleId, &r) { n, r in if n == .guid { g = try r.guid() } }; return g }
@@ -589,6 +593,9 @@ public final class Scene {
       case .arcData: p.arc = try self.arc(&r)
       case .fontName: p.font = [try r.string(), try r.string(), try r.string()]
       case .fontSize: p.fontSize = try r.float()
+      case .textDecoration: let v = try r.varuint(); p.lineLook = p.lineLook.map { var l = $0; l.line = v; return l } ?? LineLook(line: v)
+      case .textDecorationStyle: let v = try r.varuint(); p.lineLook = p.lineLook.map { var l = $0; l.kind = v; return l } ?? LineLook(kind: v)
+      case .textDecorationFillPaints: let v = try r.list { try self.paint(&$0) }; p.lineLook = p.lineLook.map { var l = $0; l.paints = v; return l } ?? LineLook(paints: v)
       case .hangingPunctuation, .hangingList: if try r.bool() { p.hangs = true }
       case .stackMode: p.stack = try r.varuint()
       case .stackSpacing: p.gap = try r.float()

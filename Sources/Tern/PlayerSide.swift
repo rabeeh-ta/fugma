@@ -52,6 +52,6 @@ extension Player {
     l += [MenuEntry("Enable \(appName) shortcuts", checked: !keysOff) { [weak self] in self?.toggleKeys() }, MenuEntry("Show hints on click", checked: !hintsOff) { [weak self] in self?.hintsOff.toggle() }, .separator, MenuEntry("Hide UI", shortcut: key("⌘\\")) { [weak self] in self?.toggleUI() }]
     MenuList.show(l, from: b.bounds, in: b) }
   /// The bar and the list of flows, or the prototype alone.
-  func toggleUI() { uiHidden.toggle(); arrange(); if uiHidden { window?.makeFirstResponder(touch); say("Press ⌘\\ to show the UI again") } else { Toast.clear() } }
+  func toggleUI() { uiHidden.toggle(); arrange(); if uiHidden { window?.makeFirstResponder(touch); say("Press \(KeyMap.label("⌘\\")) to show the UI again") } else { Toast.clear() } }
   func toggleSide() { sideShown.toggle(); arrange() }
 }

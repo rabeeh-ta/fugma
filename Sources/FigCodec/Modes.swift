@@ -237,6 +237,7 @@ public final class Modes {
     if let f = paints(p.fills, w) { p.fills = f }
     if let f = paints(p.strokes, w) { p.strokes = f }
     if let t = p.styleTable { var u = t, hit = false; for (id, l) in t { if let f = paints(l, w) { u[id] = f; hit = true } }; if hit { p.styleTable = u } }
+    if var l = p.lineLook, let f = paints(l.paints, w) { l.paints = f; p.lineLook = l }; if let t = p.lineLooks { var u = t, hit = false; for (id, l) in t { if let f = paints(l.paints, w) { u[id]!.paints = f; hit = true } }; if hit { p.lineLooks = u } }
     if var e = p.effects { var hit = false
       for i in e.indices { for (f, g) in e[i].vars ?? [] {
         if f == 10 { if let t = drift(g, w) { var one: CGFloat = 1; e[i].color = Self.mix(e[i].color, t.was, t.now, &one); hit = true } }

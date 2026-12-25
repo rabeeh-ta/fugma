@@ -283,7 +283,7 @@ final class TextEditing: NSView, NSTextInputClient {
 }
 
 extension TextChange { /// For whole paragraphs: with only a caret it is about the one the caret is in.
-  var isParagraph: Bool { switch self { case .list, .listFrom, .indent: return true; default: return false } } }
+  var isParagraph: Bool { switch self { case .list, .listFrom, .indent, .side: return true; default: return false } } }
 extension TextEditing {
   /// Any other change to the text or the selected letters, as one step back.
   func alter(_ f: (Scene, inout TextModel, Range<Int>?) throws -> Void) {

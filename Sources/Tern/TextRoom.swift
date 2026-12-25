@@ -22,9 +22,11 @@ final class TextRoom {
   var axes: [NSView] { bars }
   /// Under one another in the panel, for a shared style.
   var inline: [NSView] { [gaps, indents, hangMarks, hangLists] + bars }
-  func show(_ m: TextModel, _ r: Range<Int>?) {
+  func show(_ m: TextModel, _ r: Range<Int>?, others: [TextModel] = []) {
     gap.value = Field.text(Double(m.paragraphGap)); first.value = Field.text(Double(m.indent)); items.value = Field.text(Double(m.listRoom)); marks.index = m.hangsMarks ? 1 : 0; signs.index = m.hangsList ? 1 : 0
-    let looks = m.looks(r), one = looks.allSatisfy { $0.fontName == looks[0].fontName }, axes = one && on ? Fonts.axes(looks[0]) : [], now = axes.map { "\($0.tag)" }.joined(separator: " ")
+    func shared<T: Equatable>(_ f: (TextModel) -> T) -> Bool { let v = f(m); return others.allSatisfy { f($0) == v } }
+    if !shared(\.paragraphGap) { gap.isMixed = true }; if !shared(\.indent) { first.isMixed = true }; if !shared(\.listRoom) { items.isMixed = true }; if !shared(\.hangsMarks) { marks.index = nil }; if !shared(\.hangsList) { signs.index = nil }
+    let looks = m.looks(r) + others.flatMap { $0.looks(nil) }, one = looks.allSatisfy { $0.fontName == looks[0].fontName }, axes = one && on ? Fonts.axes(looks[0]) : [], now = axes.map { "\($0.tag)" }.joined(separator: " ")
     if now != shape { shape = now; bars = axes.map { a in AxisBar(a) { [weak self] in self?.send(.axis(a.tag, $0)) } } }
     for (b, a) in zip(bars, axes) { b.show(a, mixed: !looks.allSatisfy { x in x.variations.first { $0.tag == a.tag }?.value == looks[0].variations.first { $0.tag == a.tag }?.value }) } }
 }
@@ -73,7 +75,8 @@ final class AxisBar: NSStackView {
 /// Keys that make text a little larger, heavier, looser or wider, and that align it.
 enum TextNudge {
   case align(Int), size(CGFloat), weight(Int), line(CGFloat), spacing(CGFloat)
-  init?(_ e: NSEvent) {
+  init?(_ raw: NSEvent) {
+    let e = KeyMap.turn(raw)
     let f = e.modifierFlags.intersection([.command, .option, .shift, .control]), up: CGFloat = e.keyCode == 47 ? 1 : -1
     if f == [.command, .option], let a = ["l": 0, "t": 1, "r": 2, "j": 3][e.charactersIgnoringModifiers?.lowercased() ?? ""] { self = .align(a); return }
     guard e.keyCode == 43 || e.keyCode == 47 else { return nil }     // the comma and the full stop, where < and > are

@@ -13,7 +13,9 @@ public struct Specs {
   public struct Shade { public let type: Int, offset: CGPoint, radius: CGFloat, spread: CGFloat, color: [CGFloat], token: Token? }
   public struct Beside { public let side: String, name: String, gap: CGFloat }
   public struct Length { public let value: CGFloat, unit: Int }                       // 0 times the size, 1 pixels, 2 percent
-  public struct Words { public var text = "", family = "", face = "", size: CGFloat = 12, line: Length?, spacing: Length?, align = "LEFT", casing = "ORIGINAL", decoration = "NONE", maxLines = 0, fixed = true, style: Token?, mixed = false
+  /// What CSS says about the ends of lines and the line under letters.
+  public struct Lines { public var wrap = "AUTO", kind = "SOLID", thickness: Length?, offset: Length?, skips = true, color: [CGFloat]? }
+  public struct Words { public var lines = Lines(), text = "", family = "", face = "", size: CGFloat = 12, line: Length?, spacing: Length?, align = "LEFT", casing = "ORIGINAL", decoration = "NONE", maxLines = 0, fixed = true, style: Token?, mixed = false
     /// 100 to 900, from the name of the face.
     public var weight: Int { Specs.weight(face) }
     public var italic: Bool { let f = face.lowercased(); return f.contains("italic") || f.contains("oblique") }
@@ -40,7 +42,7 @@ public struct Specs {
 }
 
 extension Scene {
-  private static let specFields: Set<String> = ["strokeAlign", "textAlignHorizontal", "textCase", "textDecoration", "lineHeight", "letterSpacing", "maxLines", "textAutoResize", "fontName", "fontSize", "styleIdForText", "styleIdForEffect", "blendMode", "effects",
+  private static let specFields: Set<String> = ["textWrapStyle", "textDecorationStyle", "textDecorationThickness", "textUnderlineOffset", "textDecorationSkipInk", "textDecorationFillPaints", "strokeAlign", "textAlignHorizontal", "textCase", "textDecoration", "lineHeight", "letterSpacing", "maxLines", "textAutoResize", "fontName", "fontSize", "styleIdForText", "styleIdForEffect", "blendMode", "effects",
     "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackPrimarySizing", "stackCounterSizing", "stackWrap", "stackCounterSpacing", "gridRowGap", "gridColumnGap", "stackChildPrimaryGrow", "stackChildAlignSelf"]
 
   /// The named fields of a layer as it is shown, including what every component copy around it changes.
@@ -129,9 +131,11 @@ extension Scene {
     if p.type == "TEXT" {
       var s = Specs.Words(); s.text = p.text ?? ""; s.style = token(link: raw["styleIdForText"])
       // A style chosen by a copy may come without the values it stands for.
-      var v = raw; if let g = s.style?.id, let i = position(g) { for (k, x) in try fields(i, ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration"]) { v[k] = x } }
+      var v = raw; if let g = s.style?.id, let i = position(g) { for (k, x) in try fields(i, ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "textWrapStyle"]) { v[k] = x } }
       let f = v["fontName"] as? [String: Any]; s.family = f?["family"] as? String ?? p.font?.first ?? ""; s.face = f?["style"] as? String ?? p.font?.dropFirst().first ?? ""; s.size = long(v["fontSize"]) ?? p.fontSize ?? 12
       func grown(_ l: Specs.Length?) -> Specs.Length? { l.map { $0.unit == 1 ? Specs.Length(value: $0.value * k, unit: 1) : $0 } }; s.line = grown(length(v["lineHeight"])); s.spacing = grown(length(v["letterSpacing"])); s.align = raw["textAlignHorizontal"] as? String ?? "LEFT"; s.casing = v["textCase"] as? String ?? "ORIGINAL"; s.decoration = v["textDecoration"] as? String ?? "NONE"
+      s.lines.wrap = v["textWrapStyle"] as? String ?? "AUTO"; s.lines.kind = raw["textDecorationStyle"] as? String ?? "SOLID"; s.lines.thickness = grown(length(raw["textDecorationThickness"])).flatMap { $0.unit == 0 ? nil : $0 }; s.lines.offset = grown(length(raw["textUnderlineOffset"])).flatMap { $0.unit == 0 ? nil : $0 }
+      if s.decoration == "UNDERLINE" { s.lines.skips = raw["textDecorationSkipInk"] as? Bool ?? false; s.lines.color = p.lineLook?.paints?.first { $0.visible && $0.type == 0 }.map { [$0.color[0], $0.color[1], $0.color[2], $0.color[3] * $0.opacity] } }
       s.maxLines = raw["maxLines"] as? Int ?? 0; s.fixed = (raw["textAutoResize"] as? String ?? "NONE") != "WIDTH_AND_HEIGHT"; s.mixed = Set(p.charStyles ?? []).union([0]).count > 1; o.words = s }
     if let m = p.stack, m > 0 {
       var s = Specs.Stack(); s.axis = min(m, 3); s.gap = p.gap ?? 0; let l = long(raw["stackHorizontalPadding"]) ?? 0, u = long(raw["stackVerticalPadding"]) ?? 0

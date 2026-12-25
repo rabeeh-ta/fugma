@@ -73,6 +73,9 @@ extension Specs {
       if w.align != "LEFT" { add("text-align", ["CENTER": "center", "RIGHT": "right", "JUSTIFIED": "justify"][w.align] ?? "left") }
       if let t = ["UPPER": "uppercase", "LOWER": "lowercase", "TITLE": "capitalize"][w.casing] { add("text-transform", t) } else if w.casing.hasPrefix("SMALL_CAPS") { add("font-variant-caps", w.casing.hasSuffix("FORCED") ? "all-small-caps" : "small-caps") }
       if let t = ["UNDERLINE": "underline", "STRIKETHROUGH": "line-through"][w.decoration] { add("text-decoration", t) }
+      if w.decoration == "UNDERLINE" { func size(_ l: Length) -> String { l.unit == 2 ? "\(n(l.value))%" : px(l.value) }
+        if w.lines.kind != "SOLID" { add("text-decoration-style", w.lines.kind.lowercased()) }; if let c = w.lines.color { add("text-decoration-color", css(c, c[3])) }; if let t = w.lines.thickness { add("text-decoration-thickness", size(t)) }; if let t = w.lines.offset { add("text-underline-offset", size(t)) }; if !w.lines.skips { add("text-decoration-skip-ink", "none") } }
+      if w.fixed, let t = ["BALANCE": "balance", "PRETTY": "pretty"][w.lines.wrap] { add("text-wrap", t) }
       if w.maxLines > 1 { add("display", "-webkit-box"); add("-webkit-box-orient", "vertical"); add("-webkit-line-clamp", "\(w.maxLines)"); add("overflow", "hidden") } else if w.maxLines == 1 { add("white-space", "nowrap"); add("overflow", "hidden"); add("text-overflow", "ellipsis") }
     } else if isShape { if !fills.isEmpty { o.append("/* Export this shape as SVG. Its fill: \(cssFills(fills)) */") } } else if !fills.isEmpty { add("background", cssFills(fills)) }
     if hasBorder, words == nil, !isShape, let s = strokes.last {

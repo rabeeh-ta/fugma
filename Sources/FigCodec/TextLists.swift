@@ -7,6 +7,8 @@ public struct TextParagraph: Equatable {
   public var kind = 0, level = 0
   /// How far the numbers start after one, and whether a list begins here.
   var start = 0, first = false
+  /// Which way it runs. 0: as its first letter does, 1: left to right, 2: right to left.
+  public var side = 0
   /// The entry as written in the file. nil for a new one.
   var raw: Data?
   init() {}
@@ -67,14 +69,14 @@ extension Scene {
     var out = try items("TextLineData", lines).prefix(need).map { d -> TextParagraph in
       let f = try fields("TextLineData", d); var p = TextParagraph(); p.raw = d
       if let v = f["lineType"] { p.kind = try read(v) { try $0.varuint() } }; if let v = f["indentationLevel"] { p.level = try read(v) { try $0.varint() } }
-      if let v = f["listStartOffset"] { p.start = try read(v) { try $0.varint() } }; if let v = f["isFirstLineOfList"] { p.first = v == Data([1]) }; return p }
+      if let v = f["listStartOffset"] { p.start = try read(v) { try $0.varint() } }; if let v = f["isFirstLineOfList"] { p.first = v == Data([1]) }; if let v = f["sourceDirectionality"] { p.side = min(try read(v) { try $0.varuint() }, 2) }; return p }
     while out.count < need { out.append(TextParagraph()) }
     return out
   }
   func line(_ p: TextParagraph) throws -> Data {
     if let r = p.raw { return r }
-    let auto = doc.schema.index["SourceDirectionality"].flatMap { doc.schema.defs[$0].fields.first { $0.name == "AUTO" }?.id } ?? 0
-    let f: [String: Data?] = ["lineType": value(p.kind), "styleId": signed(0), "indentationLevel": signed(p.level), "sourceDirectionality": value(auto), "listStartOffset": signed(p.start), "isFirstLineOfList": Data([p.first ? 1 : 0])]
+    let auto = doc.schema.index["SourceDirectionality"].flatMap { doc.schema.defs[$0].fields.first { $0.name == ["AUTO", "LTR", "RTL"][p.side] }?.id } ?? 0
+    let f: [String: Data?] = ["lineType": value(p.kind), "styleId": signed(0), "indentationLevel": signed(p.level), "sourceDirectionality": value(auto), "listStartOffset": signed(p.start), "isFirstLineOfList": Data([p.first ? 1 : 0]), "directionality": p.side == 0 ? nil : value(p.side - 1), "directionalityIntent": p.side == 0 ? nil : value(1)]
     return try rewrite("TextLineData", Data([0]), f.filter { (try? fieldID("TextLineData", $0.key)) != nil })
   }
 
@@ -87,6 +89,7 @@ extension Scene {
     case .listFrom(let n): for i in m.paragraphs(r).prefix(1) where m.paras[i].kind == 1 { m.paras[i].start = n - 1; m.paras[i].raw = nil }; m.number()
     case .indent(let by):
       for i in m.paragraphs(r) where m.paras[i].kind != 0 { let l = m.paras[i].level + by; if l < 1 { m.paras[i].kind = 0 }; m.paras[i].level = min(max(l, 0), 5); m.paras[i].raw = nil }; m.number()
+    case .side(let v): turn(&m, r, v)
     case .link(let to):
       let link = try to.map(link(to:))
       if link == nil, m.base.link != nil { m.base.link = nil; m.layer["hyperlink"] = .some(nil) }

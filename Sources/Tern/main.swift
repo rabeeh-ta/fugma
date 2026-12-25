@@ -151,7 +151,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// Takes a layer out of the arrangement of the frame around it, so that it is placed by hand.
   lazy var placed: Button = { let b = Button("", icon: "plus.viewfinder", .ghost, help: "Ignore auto layout") { [weak self] in if let self { place(byHand: placed.chosen) } }; b.toggles = true; b.isHidden = true; return b }()
   let extra = NSStackView(), kind = label("", 11, UI.dim, .medium), edited = label("Edited", 11, UI.accent, .medium), count = label("", 11), search = Field(icon: "magnifyingglass", numeric: false, help: "Find a screen or section")
-  var keepButton: Button?, pagePanel: PagePanel?
+  var keepButton: Button?, pagePanel: PagePanel?, keysPanel: ShortcutPanel?, floorTall: NSLayoutConstraint?
   var aligns: NSView!, spaces: NSView!
   var found: [Node]? { didSet { if found == nil, hands.kind != nil { hands.kind = nil } } }
 
@@ -164,8 +164,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     wireSelection()
     canvas.onMove = { [weak self] in self?.browser.resting.moved() }; canvas.onView = { [weak self] in self?.showStatus(); self?.nameTyping.follow(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
-    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-      guard let self else { return e }; if let p = self.browser.player, e.window === self.window { return p.takes(e) ? nil : e }
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] raw in
+      guard let self else { return raw }; if let p = self.browser.player, raw.window === self.window { return p.takes(raw) ? nil : raw }
+      guard let e = raw.window === self.window ? self.heard(raw) : raw else { return nil }
       if e.keyCode == 97, self.ready, e.window === self.window, Popup.current == nil, e.modifierFlags.intersection([.command, .option, .control]).isEmpty { self.hop(e.modifierFlags.contains(.shift) ? -1 : 1); return nil }
       guard self.ready, e.window === self.window, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing), r !== self.canvas else { return e }
       if let l = self.modes.list, let v = r as? NSView, v.isDescendant(of: l) { return l.takes(e) ? nil : e }
@@ -217,9 +218,11 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     let side = NSView(), top = panelTop(); for v in [right, top] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; side.addSubview(v) }
     for v in [left, side] as [NSView] { v.fill(UI.panel) }
     let root = NSView(), e1 = edge(), e2 = edge(); self.root = root
+    // What stands under everything, as high as the shortcuts panel when that is open.
+    let floor = NSLayoutGuide(), under = floor.heightAnchor.constraint(equalToConstant: 0); root.addLayoutGuide(floor); NSLayoutConstraint.activate([floor.bottomAnchor.constraint(equalTo: root.bottomAnchor), under]); floorTall = under
     leftWide = leftSide.widthAnchor.constraint(equalToConstant: min(520, max(230, Prefs.size("leftWidth") ?? Self.usual))); rightWide = side.widthAnchor.constraint(equalToConstant: min(520, max(Self.usual, Prefs.size("rightWidth") ?? 0)))
     for v in [left, canvas, side, e1, e2] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
-    for v in [left, canvas, side, e1, e2] as [NSView] { NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: root.topAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor)]) }
+    for v in [left, canvas, side, e1, e2] as [NSView] { NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: root.topAnchor), v.bottomAnchor.constraint(equalTo: floor.topAnchor)]) }
     NSLayoutConstraint.activate([// The first group's own line lies under the one that closes the top.
       top.topAnchor.constraint(equalTo: side.topAnchor), top.leadingAnchor.constraint(equalTo: side.leadingAnchor), top.trailingAnchor.constraint(equalTo: side.trailingAnchor), right.topAnchor.constraint(equalTo: top.bottomAnchor, constant: -1), right.leadingAnchor.constraint(equalTo: side.leadingAnchor), right.trailingAnchor.constraint(equalTo: side.trailingAnchor), right.bottomAnchor.constraint(equalTo: side.bottomAnchor),
       left.leadingAnchor.constraint(equalTo: root.leadingAnchor), leftWide, e1.leadingAnchor.constraint(equalTo: left.trailingAnchor), canvas.leadingAnchor.constraint(equalTo: e1.trailingAnchor), canvas.trailingAnchor.constraint(equalTo: e2.leadingAnchor),
@@ -636,8 +639,8 @@ extension Editor: NSMenuItemValidation {
   }
   /// Whether a key is one for layers, so that a window in front can keep it away from them.
   func isForLayers(_ e: NSEvent) -> Bool {
-    func look(_ m: NSMenu) -> Bool { m.items.contains { i in if let s = i.submenu { return look(s) }; guard !i.keyEquivalent.isEmpty, let a = i.action, Self.onLayers.contains(a) || a == #selector(paste(_:)) || a == #selector(selectAll(_:)) else { return false }
-      let c = i.keyEquivalent, up = c != c.lowercased() ? i.keyEquivalentModifierMask.union(.shift) : i.keyEquivalentModifierMask; return c.lowercased() == e.charactersIgnoringModifiers?.lowercased() && up == e.modifierFlags.intersection([.command, .option, .control, .shift]) } }
+    func look(_ m: NSMenu) -> Bool { m.items.contains { i in if let s = i.submenu { return look(s) }; let usual = KeyMap.usual(i); guard !usual.key.isEmpty, let a = i.action, Self.onLayers.contains(a) || a == #selector(paste(_:)) || a == #selector(selectAll(_:)) else { return false }
+      let c = usual.key, up = c != c.lowercased() ? usual.mods.union(.shift) : usual.mods; return c.lowercased() == e.charactersIgnoringModifiers?.lowercased() && up == e.modifierFlags.intersection([.command, .option, .control, .shift]) } }
     return NSApp.mainMenu.map(look) ?? false }
   private static let always: Set<Selector> = [#selector(newDesign), #selector(browse), #selector(commandPanel), #selector(light), #selector(dark), #selector(system)]
   private static let onLayers: Set<Selector> = [#selector(copyText), #selector(zoomToSelection), #selector(makeComponents), #selector(swapPaints), #selector(pasteOnTop), #selector(pasteInstead), #selector(copySVG), #selector(copyCSS), #selector(copyIOS), #selector(copyAndroid), #selector(tidyPicked), #selector(toggleLocked), #selector(selectOthers), #selector(copy(_:)), #selector(cut(_:)), #selector(exportLayers), #selector(duplicateLayer), #selector(copyPicture), #selector(groupLayers), #selector(ungroupLayers), #selector(frameLayers), #selector(toFront), #selector(toBack), #selector(bringForward), #selector(sendBackward), #selector(toggleShown), #selector(deleteLayer),
@@ -696,7 +699,7 @@ final class App: NSObject, NSApplicationDelegate {
     menu("View", [("Zoom in", #selector(Editor.zoomIn), "=", .command, editor), ("Zoom out", #selector(Editor.zoomOut), "-", .command, editor), ("Zoom to 100%", #selector(Editor.actual), "0", .command, editor), ("Memory usage", #selector(Editor.flipMemory), "", .command, editor), ("Light", #selector(Editor.light), "", .command, editor), ("Dark", #selector(Editor.dark), "", .command, editor), ("System theme", #selector(Editor.system), "", .command, editor)])
     editor.browser.menus(bar); editor.commandMenus(bar); bar.insertItem(editor.agents.menuItem(), at: bar.numberOfItems - 1); editor.agents.start()
     CompareMenu.add(to: bar, editor); editor.shapeMenus(bar); editor.handMenus(bar); Extras.add(to: bar, editor); editor.helpers.menus(bar)
-    MenuBar.arrange(bar, editor); NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    MenuBar.arrange(bar, editor); KeyMap.dress(bar); KeyMap.start(); NSApp.mainMenu = bar; if !Driver.hidden { editor.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     editor.updates.start(); driver = Driver(editor)
     if let s = editor.shot, waiting.isEmpty { editor.capture(s) } else {
       // A double-clicked design comes to the front of the ones from last time.

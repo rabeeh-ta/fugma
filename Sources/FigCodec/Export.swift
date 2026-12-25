@@ -230,7 +230,8 @@ final class VectorWalk {
   private func words(_ n: Node, _ size: CGSize) {
     guard let gs = n.p.glyphs else { if n.p.text?.isEmpty == false { different["text without outlines", default: 0] += 1 }; return }
     let table = n.p.styleTable ?? [:]; let l = painter.scene.letterLine(n), ink = n.p.strokes ?? [], under = l.map { $0.side == 2 && painter.hides(n) } ?? false; if let l, under { paint(l.line, .winding, ink, size) }
-    for (id, s) in painter.runs(n).sorted(by: { $0.key < $1.key }) { paint(s, .winding, table[id] ?? n.p.fills ?? [], size) }
+    for l in painter.ownLines(n) { paint(l.path, .winding, l.paints, size) }
+    for (id, s) in painter.runs(n, all: false).sorted(by: { $0.key < $1.key }) { paint(s, .winding, table[id] ?? n.p.fills ?? [], size) }
     for g in gs where !g.emoji.isEmpty { shot("emoji", CGRect(x: g.position.x - g.size * 0.2, y: g.position.y - g.size * 1.2, width: g.size * 1.7, height: g.size * 1.7)) { s, _ in painter.emoji(g, s) } }
     guard let l, !under else { return }; func line(_ left: ArraySlice<CGPath>) { if let q = left.first { pen.clipped(Painter.outside(q, l.line), .evenOdd) { line(left.dropFirst()) } } else { paint(l.line, .winding, ink, size) } }
     if l.side == 1 { pen.clipped(l.letters, .winding) { line([]) } } else { line(l.side == 2 ? l.parts[...] : []) }

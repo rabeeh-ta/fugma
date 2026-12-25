@@ -93,7 +93,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Frames | A click makes a frame of the last size. Double-click on a name on the canvas renames it. Resize to fit (⌥⇧⌘R) |
 | Fields | Sums with `^`, `x` and brackets, `Mixed+100`, dragging with ⌥ at four speeds |
 | Copies | ⌘D goes on in the same steps, turning too. ⌥⌘↑ and ↓ turn by 1°, with ⇧ by 15° |
-| Moving and resizing | The layers themselves go with the pointer, not only a frame around them. Moving shows a picture of them, so it stays quick with large screens; it lies over everything until they are let go. Scaling (K) still shows only the frame |
+| Moving and resizing | The layers themselves go with the pointer, not only a frame around them. Moving shows a picture of them, so it stays quick with large screens; it lies over everything until they are let go. Scaling (K) shows the layers growing too |
 | Resizing groups, turned layers and lines | A group takes everything in it along. The box of a turned or flipped layer stands as the layer does, and its squares pull along the layer's own sides. Lines and texts take part when several layers are resized. A turned layer doesn't snap while it is resized |
 | Smart selection | Layers with equal gaps have a ring each. A click marks one, ⇧ more, a double click all. Marked layers are moved, copied (⌘D), deleted and resized alone, and the others make room. In a grid a layer goes into a row or column, with ⌘ it changes places |
 | Find and replace | ⌘F and ⌥⌘F open it in the left sidebar: this page or all pages, kinds of layers, Match case, Whole words, results to step through, Replace and Replace all. Replacing colors and fonts has its own window in the Edit menu |
@@ -110,7 +110,12 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Strokes | Dash cap, Reverse triangle, miter angle. Dashes start and end with half a dash on every side and are stretched to fit, compared with real files by their pixels |
 | Shadows | Show behind transparent areas |
 | Text | Lists that begin at the typed number, arrows and signs from typed letters, smart quotes, a box for links (⇧⌘U), an address pasted over words links them, a press on another text goes on there, a picture pasted while typing, font filters. New text and pencil lines are white on dark |
-| Type settings | A sample at the top shows what the row or button under the pointer does. Small caps, superscript and subscript (made from smaller letters where the font has none), hanging quotes and hanging lists. ⌘B and ⌘I over a text style keep the style. Strokes on text: side, joins, dashes |
+| Type settings | A sample at the top shows what the row or button under the pointer does. Small caps, superscript and subscript (made from smaller letters where the font has none), hanging quotes and hanging lists. ⌘B and ⌘I over a text style keep the style. Strokes on text: side, joins, dashes. They also open for several texts at once and show Mixed where these differ |
+| Line under letters | Solid, dotted or wavy; thickness and distance in pixels or percent; its own color; gaps where letters cross it. The gaps match files made by Figma to a few hundredths of a pixel. What dots and waves look like in Figma was not compared |
+| Where lines end | Wrap style Auto, Balance or Pretty, also in text styles, for the whole text. A paragraph with its own wrap style needs a sample file |
+| Right to left | A button appears for texts with Arabic, Hebrew and the like, and two entries in the Text menu. It turns one paragraph or all |
+| Keyboard shortcuts | A panel along the bottom with a tab for each kind. It stays open while working, and shortcuts used already light up (those with the mouse don't yet) |
+| Keyboard layout | The 15 layouts of Figma, or Auto, which follows the Mac. Signs go by the table of Figma's help page, letters by letter, numbers by place. The tables there stand under the wrong headings, one place off; each was matched with the keyboard that has its signs. Pointing at a layout shows its keys |
 | Several texts | Return or "Multi-edit text" in the head of the panel: all selected texts take the words typed, each in its own look. One undo |
 | Links in text | The address shows at the pointer, a click opens it (a question first), a small card while typing. Links to a layer go there |
 | Missing fonts | One window for the whole file: every missing font with how many layers use it, a replacement for each, text styles changed too |
@@ -126,7 +131,12 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Trying fonts | Resting on a font, weight or size in its list shows it on the canvas; leaving puts everything back |
 | Spell check | Red lines while typing, up to 5 suggestions with a right-click, ⇥ takes the first. Language in Text > Spell check. The dictionary is the Mac's own |
 | Emoji | `:hea` opens a list at the caret, `:heart:` goes in at once. Names from gemoji (MIT) |
-| Editing points | Lasso (Q), Bend (hold ⌘), distances between points with ⌥, straight pencil lines with ⇧, another vector with a ⌘-click. Dragging the middle of a line no longer crashes. Shapes of about 4,000 points still take 8 to 22 ms for each move |
+| Editing points | Lasso (Q), Bend (hold ⌘), distances between points with ⌥, straight pencil lines with ⇧, another vector with a ⌘-click. Dragging the middle of a line no longer crashes |
+| Several points | A box to resize, turn and move them, Space moves them on the way, and `Mixed+10` in X and Y. Cut (X): a click breaks a line, a drag cuts the shape in two. Shapes of about 4,000 points are still slow on the first drag |
+| Simplify, Offset, Split vector | In the Vector menu and Actions, with a small bar and a preview on the canvas. One layer at a time so far. The entry in the toolbar's More menu is missing |
+| Pen and pencil | The stroke is chosen before drawing and remembered. ⌘-click with the pencil takes the look of another line. Own brushes from closed shapes (stretch and scatter); they can't be renamed or deleted in the list yet |
+| Interactions | Actions are moved with a grip or ⌥↑ and ⌥↓, and folded. Several keys pressed together. Remove all interactions of a page. Change to reaches the component around a copy. An overlay takes over the modes of the frame that opens it |
+| Playing | Flows with their descriptions beside the prototype. Options hide the bar (⌘\), the hints and the shortcuts |
 | Styles | Made from the panel with nothing selected, layout guide styles, several at once, folders and dragging |
 | Variables in and out | One mode as JSON, in and out, the way Figma writes it; files dropped on the variables window; the scope for the opacity of a color |
 | Inspect | A status with a note, a list of assets to download, units and unit scale, variable details and suggested variables. Links for developers are kept in Fugma's own data, so Figma doesn't show them yet. How Figma writes a status and a link has to be compared with a sample file |
@@ -212,7 +222,7 @@ With the next release, change the website too: `docs/index.html` still says that
 - Slots and spacing in scaled copies are refused.
 - Hug, Fill and Fixed can't be changed on layers inside a copy.
 - Double-click on a frame's name zooms to it; Figma renames it there.
-- Missing beside Figma: underline details, balanced wrapping, hanging quotes and lists; saved measurements; prototype actions with variables or conditions, sticky layers; paint bucket, shape builder, eraser and variable width for the pen.
+- Missing beside Figma: saved measurements; prototype actions with variables or conditions, sticky layers; paint bucket, shape builder, eraser and variable width for the pen.
 - A brush on a closed shape and the light line on glass were never compared with Figma.
 
 ## Speed and memory (M1, 8 GB)

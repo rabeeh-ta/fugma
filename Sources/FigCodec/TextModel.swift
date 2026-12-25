@@ -13,6 +13,10 @@ public struct TextStyle: Equatable {
   public var features: [String: Int] = [:], variations: [Axis] = []
   /// Red, green, blue and opacity, for text with a colour of its own. nil means the layer's.
   public var color: [CGFloat]?
+  /// The line under the letters, when it isn't the usual one.
+  public var under = Underline()
+  /// Where the lines of a paragraph end. 0: where a word no longer fits, 1: so that all are about as long, 2: no word alone on the last one.
+  public var wrap = 0
   /// A link, as it is written in the file.
   var link: Data?
   public init() {}
@@ -59,7 +63,9 @@ public struct TextModel {
 extension Scene {
   /// Text fields that a shared text style decides for the layers using it.
   static let textFields = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "toggledOnOTFeatures", "toggledOffOTFeatures", "fontVariations", "paragraphSpacing", "paragraphIndent", "listSpacing", "hangingPunctuation", "hangingList", "leadingTrim", "fontVersion",
-    "fontVariantCommonLigatures", "fontVariantContextualLigatures", "fontVariantDiscretionaryLigatures", "fontVariantHistoricalLigatures", "fontVariantOrdinal", "fontVariantSlashedZero", "fontVariantNumericFigure", "fontVariantNumericSpacing", "fontVariantNumericFraction", "fontVariantCaps", "fontVariantPosition"]
+    "fontVariantCommonLigatures", "fontVariantContextualLigatures", "fontVariantDiscretionaryLigatures", "fontVariantHistoricalLigatures", "fontVariantOrdinal", "fontVariantSlashedZero", "fontVariantNumericFigure", "fontVariantNumericSpacing", "fontVariantNumericFraction", "fontVariantCaps", "fontVariantPosition", "textWrapStyle"]
+  /// Fields of a text or a stretch of it that a shared text style never decides.
+  static let ownWords: Set<String> = ["hyperlink", "textDecorationStyle", "textDecorationThickness", "textUnderlineOffset", "textDecorationSkipInk", "textDecorationFillPaints"]
   /// The text fields in force for a layer or an override: those of its shared style when it has one, else its own.
   func settled(_ f: [String: Data]) throws -> [String: Data] {
     var own = f.filter { Self.textFields.contains($0.key) }
@@ -80,6 +86,9 @@ extension Scene {
     if let v = try code("textCase") { s.textCase = v; s.features["smcp"] = v == 4 || v == 5 ? 1 : nil; s.features["c2sc"] = v == 5 ? 1 : nil }
     if let v = try code("textDecoration") { s.decoration = v }
     if let d = f["hyperlink"] { s.link = d == Data([0]) ? nil : d }
+    if let v = try code("textWrapStyle") { s.wrap = min(v, 2) }; if let v = try code("textDecorationStyle") { s.under.kind = min(v, 2) }; if let d = f["textDecorationSkipInk"] { s.under.skips = d == Data([1]) }
+    if let m = try number("textDecorationThickness") { s.under.thickness = m.units == 0 ? nil : m }; if let m = try number("textUnderlineOffset") { s.under.offset = m.units == 0 ? nil : m }
+    if let d = f["textDecorationFillPaints"] { s.under.color = try color(["fillPaints": d]).flatMap { $0 == [0, 0, 0, 0] ? nil : $0 } }
     if let d = f["fontVariations"], let def = doc.schema.index["FontVariation"], doc.schema.defs[def].kind == .message {
       s.variations = try items("FontVariation", d).compactMap { let v = try fields("FontVariation", $0); guard let t = v["axisTag"], let x = v["value"] else { return nil }; return .init(tag: try read(t) { try $0.varuint() }, value: try read(x) { try $0.float() }) } }
     for (k, tag, off) in [("fontVariantCommonLigatures", "liga", 1), ("fontVariantContextualLigatures", "calt", 1), ("fontVariantDiscretionaryLigatures", "dlig", 0), ("fontVariantHistoricalLigatures", "hlig", 0), ("fontVariantOrdinal", "ordn", 0), ("fontVariantSlashedZero", "zero", 0)] {
@@ -94,7 +103,7 @@ extension Scene {
         for id in try read(d, { try $0.list { try $0.varuint() } }) { if let n = names[id] { s.features[n] = on } } } } }
   }
   /// One colour to show for a list of paints: the first visible one.
-  private func color(_ f: [String: Data]) throws -> [CGFloat]? {
+  func color(_ f: [String: Data]) throws -> [CGFloat]? {
     let shared = try f["styleIdForFill"].flatMap { styled(try read($0) { try self.style(&$0) }) }
     guard let all = try shared ?? f["fillPaints"].map({ try read($0) { try $0.list { try self.paint(&$0) } } }) else { return nil }
     guard let p = all.first(where: \.visible) else { return [0, 0, 0, 0] }
@@ -107,7 +116,7 @@ extension Scene {
     var m = TextModel(); let own = try settled(f)
     func code(_ k: String, _ d: [String: Data]) throws -> Int? { try d[k].map { try read($0) { try $0.varuint() } } }
     func float(_ k: String) throws -> CGFloat { try own[k].map { try read($0) { try $0.float() } } ?? 0 }
-    try apply(own.merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &m.base)
+    try apply(own.merging(f.filter { Self.ownWords.contains($0.key) }) { a, _ in a }, to: &m.base)
     if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), byGUID[g] != nil { m.sharesStyle = true; m.shared = own; m.sharedID = s }
     m.paints = f["fillPaints"]; m.base.color = colours ? try color(f) ?? [0, 0, 0, 1] : [0, 0, 0, 1]
     m.alignH = try code("textAlignHorizontal", f) ?? 0; m.alignV = try code("textAlignVertical", f) ?? 0; m.autoSize = try code("textAutoResize", f) ?? 0
@@ -121,7 +130,7 @@ extension Scene {
     m.ids = ids + Array(repeating: 0, count: m.chars.count - ids.count)
     for d in try items("NodeChange", t["styleOverrideTable"]) {
       let o = try fields("NodeChange", d); guard let id = try code("styleID", o), id != 0 else { continue }
-      var s = m.base; try apply(try settled(o).merging(o.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &s); s.color = colours ? try color(o) : nil; m.styles[id] = s; m.raw[id] = d }
+      var s = m.base; try apply(try settled(o).merging(o.filter { Self.ownWords.contains($0.key) }) { a, _ in a }, to: &s); s.color = colours ? try color(o) : nil; m.styles[id] = s; m.raw[id] = d }
     m.paras = try paragraphs(t["lines"], m.chars.reduce(1) { $0 + ($1 == "\n" ? 1 : 0) })
     m.hasLists = m.paras.contains { $0.kind > 2 }
     return m

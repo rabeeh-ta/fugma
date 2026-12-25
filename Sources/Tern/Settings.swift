@@ -78,7 +78,7 @@ final class SettingsSheet: NSView {
       var b: Button!; b = Button("Open in \(appName)", .secondary, help: "Open .fig files with \(appName) when they are double-clicked") { [weak e] in guard let type else { return }
         NSWorkspace.shared.setDefaultApplication(at: mine, toOpen: type) { err in DispatchQueue.main.async { if err == nil { b.title = "Done"; b.isEnabled = false } else if let v = e?.window.contentView { Popup.current?.close(); Toast.show("macOS didn’t allow that. In Finder, choose Get Info on a .fig file and set Open with.", .problem, in: v) } } } }
       row("Double-clicked .fig files", b) }
-    row("Shortcuts", Button("Show all", .secondary, help: "Every shortcut (⌃⇧?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
+    row("Keyboard shortcuts", Button("Show all", .secondary, help: "Every shortcut (⌃⇧?)") { [weak e] in Popup.current?.close(); e?.browser.shortcuts() })
     rule()
     let auto = Segmented([.init("Every day"), .init("Only when I ask")], index: Updates.automatic ? 0 : 1, help: "How often \(appName) looks for a newer version"); auto.pick = { Updates.automatic = $0 == 0 }
     row("Look for updates", auto)
@@ -167,7 +167,7 @@ extension Editor {
     return [flip("Snap to geometry", Prefs.snapsPoints) { Prefs.snapsPoints.toggle() }, flip("Snap to objects", Prefs.snapsLayers) { Prefs.snapsLayers.toggle() }, flip("Snap to pixel grid", Prefs.whole, "⇧⌘'") { [weak self] in self?.flipWhole() }, .separator,
       flip("Highlight layers on hover", Prefs.highlights) { [weak self] in Prefs.highlights.toggle(); self?.canvas.hover(nil) }, flip("Ctrl+click opens right click menus", Prefs.controlClicks) { Prefs.controlClicks.toggle() },
       flip("Use scroll wheel zoom", Prefs.wheelZooms) { Prefs.wheelZooms.toggle() }, flip("Right-click and drag to pan", Prefs.rightPans) { Prefs.rightPans.toggle() }, flip("Trackpad haptic feedback", Prefs.taps) { Prefs.taps.toggle() },
-      flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Accessibility settings…") { [weak self] in self?.accessWindow() }, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
+      flip("Use smart quotes/symbols", Prefs.smart) { Prefs.smart.toggle() }, flip("Use old shortcuts for outlines", Prefs.oldOutlines) { Prefs.oldOutlines.toggle() }, .separator, MenuEntry("Keyboard layout…") { [weak self] in self?.browser.keysPanel("Layout") }, MenuEntry("Accessibility settings…") { [weak self] in self?.accessWindow() }, MenuEntry("Nudge amount…") { [weak self] in self?.nudgeWindow() }] }
   /// The small words over the fields and under the buttons at the left.
   @objc func flipLabels() { Prefs.labels.toggle(); func go(_ v: NSView) { if let c = v as? Captioned { c.showWords() } else { (v as? Rail)?.needsLayout = true; (v as? RailItem)?.needsDisplay = true }; v.subviews.forEach(go) }; if let r = window.contentView { go(r) } }
   @objc func fitFrames() { act { g in (try g.scene.fit(g.scene.tops(picked)), nil) } }

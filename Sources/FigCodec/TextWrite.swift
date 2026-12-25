@@ -26,6 +26,10 @@ public enum TextChange {
   case feature(String, Bool), trim(Bool)
   /// Room between paragraphs, before the first line of each, and between list items. One axis of a font that can be varied, by its tag.
   case paragraphGap(CGFloat), firstLine(CGFloat), listGap(CGFloat), axis(Int, CGFloat)
+  /// Where lines end: 0 as usual, 1 balanced, 2 pretty. The way paragraphs run: 0 by their letters, 1 left to right, 2 right to left.
+  case wrap(Int), side(Int)
+  /// The line under letters: 0 solid, 1 dotted, 2 wavy. How thick and how far down, in pixels or in per cent of the font size, or nil for what the font says. Leaving gaps where letters cross it. Its color, or nil for the color of the letters.
+  case lineKind(Int), lineThickness(TextStyle.Measure?), lineOffset(TextStyle.Measure?), lineSkips(Bool), lineColor([CGFloat]?)
 }
 
 private func uint(_ v: Int) -> Data { var w = Writer(); w.uint(v); return w.d }
@@ -73,11 +77,12 @@ extension Scene {
       let usual = Lettering(tag: tag, name: "").isUsual; s.features[tag] = on == usual ? nil : on ? 1 : 0
       var f: [String: Data?] = ["toggledOnOTFeatures": switched(s, 1), "toggledOffOTFeatures": switched(s, 0)]; if on, let k = ["liga": "fontVariantCommonLigatures", "calt": "fontVariantContextualLigatures"][tag] { f[k] = Data([1]) }
       return (f.filter { has("NodeChange", $0.key) }, [])
-    case .alignH, .alignV, .autoSize, .list, .listFrom, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap, .hangMarks, .hangList: return ([:], [])
+    case .alignH, .alignV, .autoSize, .list, .listFrom, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap, .hangMarks, .hangList, .wrap, .side, .lineKind, .lineThickness, .lineOffset, .lineSkips, .lineColor: return ([:], [])
     case .axis(let tag, let v): return (try turned(&s, tag, v), ["FONT_VARIATIONS"]) }
   }
   /// The font's features that are on, or off, as the format lists them.
   private func switched(_ s: TextStyle, _ v: Int) -> Data { many(s.features.filter { $0.value == v && !["smcp", "c2sc"].contains($0.key) }.keys.sorted().compactMap { let c = code("OpenTypeFeature", $0.uppercased()); return c > 0 || $0 == "pcap" ? uint(c) : nil }) }
+  func lineInk(_ c: [CGFloat]) throws -> Data { try solid(c) }
   private func solid(_ c: [CGFloat]) throws -> Data { try rewrite("Paint", Data([0]), ["type": Data([0]), "color": floats(c[0], c[1], c[2], 1), "opacity": float(c.count > 3 ? c[3] : 1), "visible": Data([1]), "blendMode": Data([1])]) }
   /// Drops links to variables for fields that now have a value of their own.
   private func unlink(_ f: [String: Data], _ gone: Set<String>) throws -> [String: Data?] {
@@ -97,8 +102,8 @@ extension Scene {
   /// Changes the look of part of the text, or of all of it when `r` is nil.
   public func restyle(_ m: inout TextModel, _ r: Range<Int>?, _ c: TextChange) throws {
     // A caret stands for its own paragraph in lists, and for the whole text in the rest.
-    let lists: Bool; switch c { case .list, .indent: lists = true; default: lists = false }
-    if try adorn(&m, r?.isEmpty == true && !lists ? nil : r, c) { return }; if spaced(&m, c) { return }
+    let lists: Bool; switch c { case .list, .indent, .side: lists = true; default: lists = false }
+    if try adorn(&m, r?.isEmpty == true && !lists ? nil : r, c) { return }; if try spaced(&m, c) { return }; if try underline(&m, r?.isEmpty == true ? nil : r, c) { return }
     switch c {
     case .alignH(let v): m.alignH = v; m.layer["textAlignHorizontal"] = uint(v); return
     case .alignV(let v): m.alignV = v; m.layer["textAlignVertical"] = uint(v); return
@@ -340,6 +345,6 @@ extension TextLayout {
       if let f = g.shape?.font { CTFontDrawGlyphs(f, gs, ps, gs.count, c) }
       k = e
     }
-    for d in decorations { let q = m.color(m.style(d.style)); c.setFillColor(CGColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: q[3])); c.fill(d.rects) }
+    for d in decorations { let s = m.style(d.style), q = s.decoration == 1 ? s.under.color ?? m.color(s) : m.color(s); c.setFillColor(CGColor(srgbRed: q[0], green: q[1], blue: q[2], alpha: q[3])); if s.decoration == 1, s.under.kind > 0 { c.addPath(Underline.path(d.rects, s.under.kind)); c.fillPath() } else { c.fill(d.rects) } }
   }
 }

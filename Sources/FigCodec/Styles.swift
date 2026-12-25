@@ -113,7 +113,7 @@ extension Scene {
         let mine = k != 0 && !m.ids.indices.contains { m.ids[$0] == k && !r.contains($0) }, to = mine ? k : (m.raw.keys.max() ?? 0) + 1
         var ch: [String: Data?] = v.mapValues { .some($0) }; ch["styleIdForText"] = id; ch["styleID"] = encoded(to); if let track { ch["textTracking"] = track }
         let old = try bare(m.raw[k] ?? Data([0]), over: nil); if let d = try fields("NodeChange", old)["textDecoration"] { ch["textDecoration"] = d }
-        var look = m.base; look.color = m.styles[k]?.color; look.link = m.styles[k]?.link; try apply(ch.compactMapValues { $0 }.filter { Self.textFields.contains($0.key) }, to: &look)
+        var look = m.base; look.color = m.styles[k]?.color; look.link = m.styles[k]?.link; look.under = m.style(k).under; try apply(ch.compactMapValues { $0 }.filter { Self.textFields.contains($0.key) }, to: &look)
         m.raw[to] = try rewrite("NodeChange", old, ch); m.styles[to] = look; if !mine { m.fresh.insert(to); for i in r where m.ids[i] == k { m.ids[i] = to } } }
       return
     }
@@ -124,13 +124,13 @@ extension Scene {
   }
   /// Sets a whole text with these values, and with a link to the shared style they are from, if any.
   func clothe(_ m: inout TextModel, _ v: [String: Data], _ id: Data?, track: Data?) throws {
-    let color = m.base.color, was = m.base.link
+    let color = m.base.color, was = m.base.link, under = m.base.under
     for k in Self.textFields { m.layer[k] = .some(v[k]) }; m.layer["textTracking"] = .some(track); m.layer["styleIdForText"] = .some(id)
     m.shared = id == nil ? [:] : v; m.sharedID = id; m.sharesStyle = id != nil; m.unlinked.formUnion(Self.textVariables)
-    m.base = TextStyle(); m.base.color = color; m.base.link = was; try apply(v, to: &m.base)
+    m.base = TextStyle(); m.base.color = color; m.base.link = was; m.base.under = under; try apply(v, to: &m.base)
     func float(_ k: String) throws -> CGFloat? { try v[k].map { try read($0) { try $0.float() } } }
     m.paragraphGap = try float("paragraphSpacing") ?? 0; m.indent = try float("paragraphIndent") ?? 0; m.listGap = try float("listSpacing"); m.hangsMarks = v["hangingPunctuation"] == Data([1]); m.hangsList = v["hangingList"] == Data([1]); let trim = try v["leadingTrim"].map { try read($0) { try $0.varuint() } } ?? 0; m.snug = trim == 1; m.trims = trim > 1
-    for (k, raw) in m.raw { let new = try bare(raw, over: id, v), f = try fields("NodeChange", new); var look = m.base; look.color = m.styles[k]?.color; look.link = nil; try apply(try settled(f).merging(f.filter { $0.key == "hyperlink" }) { a, _ in a }, to: &look); m.raw[k] = new; m.styles[k] = look }
+    for (k, raw) in m.raw { let new = try bare(raw, over: id, v), f = try fields("NodeChange", new); var look = m.base; look.color = m.styles[k]?.color; look.link = nil; try apply(try settled(f).merging(f.filter { Self.ownWords.contains($0.key) }) { a, _ in a }, to: &look); m.raw[k] = new; m.styles[k] = look }
   }
   /// Leaves the shared text style. The text keeps looking as it does.
   public func leave(_ m: inout TextModel) throws {

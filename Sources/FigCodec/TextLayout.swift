@@ -44,7 +44,7 @@ public struct TextLayout {
     var at = 0; let signs = m.paras.contains { $0.kind != 0 } ? m.markers() : []
     while start <= m.chars.count, !m.chars.isEmpty {
       let end = m.chars[start...].firstIndex(of: "\n") ?? m.chars.count
-      let p = Self.shape(m, start..<end, faces, any), para: TextParagraph = m.para(at), listed: Bool = para.kind != 0 && at > 0 && m.para(at - 1).kind != 0
+      let p = Self.shape(m, start..<end, faces, any, side: m.para(at).side), para: TextParagraph = m.para(at), listed: Bool = para.kind != 0 && at > 0 && m.para(at - 1).kind != 0
       let top = m.ids.indices.contains(start) ? m.ids[start] : m.ids.last ?? 0, out = Self.out(m, para, m.style(top).size), inset = Self.inset(para, m.style(top).size) - (p.rtl ? 0 : out)
       // Marks that hang start as far before the edge as they are wide.
       let marks0 = p.rtl ? 0 : Self.hanging(m, start..<end, para), indent = (para.kind == 0 ? m.indent : 0) - (marks0 > 0 ? p.line(start..<(start + marks0 + 1)).spots[marks0].x : 0)
@@ -52,7 +52,7 @@ public struct TextLayout {
       paragraphs.append(p.rtl)
       // The line that ends in an ellipsis fills up letter by letter, not word by word.
       let tall = any.line, room = !m.truncates ? 0 : m.autoSize == 0 ? max(1, Int((m.box.height - (lines.last.map { $0.top + $0.height } ?? 0)) / max(tall, 1) + 0.5)) : m.maxLines > 0 ? m.maxLines - lines.count : 0
-      for (k, r) in p.breaks(max(wrap - inset, 1), indent, tight: room > 0 ? room - 1 : nil).enumerated() {
+      for (k, r) in p.breaks(max(wrap - inset, 1), indent, tight: room > 0 ? room - 1 : nil, style: m.style(top).wrap).enumerated() {
         let laid = p.line(r)
         // The first line sits by its own height; each later one is its line height below the one before. An empty line takes the style of its line break.
         var cap: CGFloat = 0, up = -CGFloat.infinity, step: CGFloat = 0, tall: CGFloat = 0, rise: CGFloat = 0
@@ -129,8 +129,8 @@ public struct TextLayout {
     for id in Set(m.ids).sorted() { let s = m.style(id), f = faces[id] ?? any
       var rects: [CGRect] = []
       for l in lines { for r in runs(l, { m.ids[$0] == id }) {
-        if s.decoration > 0 { let k = Self.rule(f.font, s.decoration == 2)
-          rects.append(CGRect(x: r.x, y: l.baseline.rounded() + k.y, width: r.width, height: k.height)) }
+        if s.decoration > 0 { let k = s.decoration == 1 ? s.under.place(Self.rule(f.font, false), s.size) : Self.rule(f.font, true), whole = CGRect(x: r.x, y: l.baseline.rounded() + k.y, width: r.width, height: k.height)
+          rects += s.decoration == 1 && s.under.skips ? gaps(whole, l) : [whole] }
         if let k = s.link { links.append((CGRect(x: r.x, y: l.baseline - f.ascent, width: r.width, height: f.natural), k)) } } }
       if !rects.isEmpty { decorations.append((rects, id)) } }
   }
@@ -193,7 +193,7 @@ public struct TextLayout {
       return (out.sorted { rtl ? false : ($0.char ?? 0) < ($1.char ?? 0) }, end, spots)
     }
     /// Splits the paragraph so each part fits. Spaces at the end of a line may stick out.
-    func breaks(_ wide: CGFloat, _ indent: CGFloat, tight: Int?) -> [Range<Int>] {
+    func breaks(_ wide: CGFloat, _ indent: CGFloat, tight: Int?, style: Int = 0) -> [Range<Int>] {
       guard wide.isFinite, !chars.isEmpty else { return [chars] }
       let spots = line(chars).spots, lo = chars.lowerBound; var gap = [CGFloat](repeating: 0, count: chars.count)
       for c in chars { gap[c - lo] = spots[c - lo].width + spacing(c) }
@@ -212,10 +212,12 @@ public struct TextLayout {
         else { x += (prev..<s).reduce(0) { $0 + gap[$1 - lo] } }
         prev = s
       }
-      out.append(a..<chars.upperBound); return out
+      out.append(a..<chars.upperBound)
+      guard style > 0, out.count > 1, tight.map({ out.count <= $0 + 1 }) ?? true else { return out }
+      var from = lo; return LineBreaks(parts: stops.filter { $0 > lo }.map { s in defer { from = s }; return LineBreaks.Part(range: from..<s, all: (from..<s).reduce(0) { $0 + gap[$1 - lo] }, ink: ink(from..<s)) }, wide: wide, indent: indent).set(out, style)
     }
   }
-  private static func shape(_ m: TextModel, _ r: Range<Int>, _ faces: [Int: Face], _ any: Face) -> Paragraph {
+  private static func shape(_ m: TextModel, _ r: Range<Int>, _ faces: [Int: Face], _ any: Face, side: Int) -> Paragraph {
     let s = NSMutableAttributedString(); var source: [Int] = [], first: [Int] = [], i = r.lowerBound
     while i < r.upperBound {
       let id = m.ids[i], st = m.style(id); var j = i, part = String.UnicodeScalarView()
@@ -229,15 +231,19 @@ public struct TextLayout {
       }
       s.append(NSAttributedString(string: String(part), attributes: [kCTFontAttributeName as NSAttributedString.Key: (faces[id] ?? any).font])); i = j
     }
-    first.append(source.count)
-    let setter = CTTypesetterCreateWithAttributedString(s), rtl = Self.rightToLeft(s.string)
+    first.append(source.count); let rtl = side == 0 ? Self.rightToLeft(s.string) : side == 2
+    if side > 0 { var way: CTWritingDirection = rtl ? .rightToLeft : .leftToRight
+      let p = withUnsafePointer(to: &way) { q in [CTParagraphStyleSetting(spec: .baseWritingDirection, valueSize: MemoryLayout<CTWritingDirection>.size, value: q)].withUnsafeBufferPointer { CTParagraphStyleCreate($0.baseAddress, 1) } }
+      s.addAttribute(kCTParagraphStyleAttributeName as NSAttributedString.Key, value: p, range: NSRange(location: 0, length: s.length)) }
+    let setter = CTTypesetterCreateWithAttributedString(s)
     return Paragraph(setter: setter, chars: r, m: m, faces: faces, any: any, rtl: rtl, source: source, first: first, string: s.string as NSString)
   }
   /// The direction of the first letter that has one.
   static func rightToLeft(_ s: String) -> Bool {
-    for u in s.unicodeScalars where u.properties.isAlphabetic { return (0x590...0x8FF).contains(u.value) || (0xFB1D...0xFDFF).contains(u.value) || (0xFE70...0xFEFF).contains(u.value) }
+    for u in s.unicodeScalars where u.properties.isAlphabetic { return isRTL(u) }
     return false
   }
+  static func isRTL(_ u: Unicode.Scalar) -> Bool { (0x590...0x8FF).contains(u.value) || (0xFB1D...0xFDFF).contains(u.value) || (0xFE70...0xFEFF).contains(u.value) || (0x10800...0x10FFF).contains(u.value) || (0x1E800...0x1EFFF).contains(u.value) }
 
   /// Where each character starts on its line, as the format lists it.
   var offsets: [CGFloat] { lines.flatMap { l in l.spots.map(\.x) + (l.next > l.range.upperBound ? [l.spots.last.map { $0.x + $0.width } ?? 0] : []) } }

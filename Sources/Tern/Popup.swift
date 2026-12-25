@@ -119,7 +119,7 @@ struct MenuEntry {
   /// Runs on Delete while the list is open: it takes something away from where the list was opened.
   var erases = false
   init(_ title: String, icon: String? = nil, shortcut: String = "", checked: Bool = false, enabled: Bool = true, destructive: Bool = false, run: @escaping () -> Void = {}) {
-    self.title = title; self.icon = icon; self.shortcut = shortcut; self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
+    self.title = title; self.icon = icon; self.shortcut = KeyMap.label(shortcut); self.checked = checked; self.enabled = enabled; self.destructive = destructive; self.run = run }
   private init(kind: Kind, _ title: String) { self.kind = kind; self.title = title }
   static let separator = MenuEntry(kind: .separator, "")
   static func header(_ t: String) -> MenuEntry { MenuEntry(kind: .header, t) }

@@ -513,7 +513,7 @@ final class Canvas: NSView {
   }
   /// The space bar was let go, for whoever takes the presses instead of the canvas.
   var onSpaceUp: () -> Void = {}
-  override func keyUp(with e: NSEvent) { if e.keyCode == 49 { onSpaceUp() }; if e.keyCode == 6 { arranger.zooming = false };  if e.keyCode == 49 { space = false; if arranger.isDragging { arranger.again(e.modifierFlags) } else { NSCursor.arrow.set() } } else { super.keyUp(with: e) } }
+  override func keyUp(with e: NSEvent) { if e.keyCode == 49 { onSpaceUp() }; if KeyMap.turn(e).keyCode == 6 { arranger.zooming = false };  if e.keyCode == 49 { space = false; if arranger.isDragging { arranger.again(e.modifierFlags) } else { NSCursor.arrow.set() } } else { super.keyUp(with: e) } }
 }
 
 extension Canvas {

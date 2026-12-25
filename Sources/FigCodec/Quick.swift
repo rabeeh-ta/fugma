@@ -54,6 +54,7 @@ extension Painter {
     func plain(_ l: [Paint]) -> Bool { l.allSatisfy { !$0.visible || $0.opacity <= 0 || $0.type == 0 && Self.blends[$0.blend] == nil } }
     var big: CGFloat = 0; for g in gs { big = max(big, g.size) }
     guard big * k <= Self.smallText, plain(base), table.values.allSatisfy(plain) else { return false }
+    if n.p.lineLook != nil || n.p.lineLooks != nil, (n.p.decorations ?? []).contains(where: { let l = n.p.ruled($0.style); return l.kind > 0 || l.paints != nil }) { return false }
     let seen = c.boundingBoxOfClipPath.applying(m).integral; guard seen.width >= 1, seen.height >= 1, seen.width < 8192, seen.height < 8192 else { return seen.isEmpty }
     // Find the letters that show, and where.
     var found: [(style: Int, s: Strokes, t: CGAffineTransform)] = []; found.reserveCapacity(gs.count); var area = CGRect.null, one = true

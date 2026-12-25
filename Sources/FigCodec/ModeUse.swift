@@ -69,6 +69,6 @@ extension Props {
     func effects(_ a: [Effect]?, _ b: [Effect]?) -> Bool { let a = a ?? [], b = b ?? []; return a.count == b.count && zip(a, b).allSatisfy { x, y in x.visible == y.visible && x.color == y.color && x.radius == y.radius && x.offset == y.offset && x.spread == y.spread } }
     let t = self.styleTable ?? [:], u = o.styleTable ?? [:]
     guard (visible ?? true) == (o.visible ?? true), (opacity ?? 1) == (o.opacity ?? 1), size == o.size, transform == o.transform, strokeWeight == o.strokeWeight, self.radii == o.radii else { return false }
-    guard self.text == o.text, self.fontSize == o.fontSize, self.glyphs?.count == o.glyphs?.count, paints(fills, o.fills), paints(strokes, o.strokes), effects(self.effects, o.effects), t.count == u.count else { return false }
+    guard self.text == o.text, self.fontSize == o.fontSize, self.glyphs?.count == o.glyphs?.count, paints(fills, o.fills), paints(strokes, o.strokes), effects(self.effects, o.effects), paints(self.lineLook?.paints, o.lineLook?.paints), t.count == u.count else { return false }
     return t.allSatisfy { k, v in u[k].map { paints(v, $0) } ?? false } }
 }

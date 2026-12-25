@@ -46,6 +46,7 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
       SpellMenu.shared.item(), item("Bold", #selector(bold), "b"), item("Italic", #selector(italic), "i"), item("Underline", #selector(line(_:)), "u", tag: 1), item("Strikethrough", #selector(line(_:)), "x", [.command, .shift], tag: 2), item("Create link", #selector(Editor.linkBox), "u", [.command, .shift], on: e), item("Bulleted list", #selector(list(_:)), "8", [.command, .shift], tag: 2), item("Numbered list", #selector(list(_:)), "7", [.command, .shift], tag: 1),
       item("Text align left", #selector(alignText(_:)), "l", [.command, .option], tag: 0), item("Text align center", #selector(alignText(_:)), "t", [.command, .option], tag: 1), item("Text align right", #selector(alignText(_:)), "r", [.command, .option], tag: 2), item("Text align justified", #selector(alignText(_:)), "j", [.command, .option], tag: 3),
       item("Text align top", #selector(alignText(_:)), tag: 10), item("Text align middle", #selector(alignText(_:)), tag: 11), item("Text align bottom", #selector(alignText(_:)), tag: 12),
+      item("Left to right", #selector(reads(_:)), tag: 1), item("Right to left", #selector(reads(_:)), tag: 2),
       item("Original case", #selector(letters(_:)), tag: 0), item("Uppercase", #selector(letters(_:)), tag: 1), item("Lowercase", #selector(letters(_:)), tag: 2), item("Title case", #selector(letters(_:)), tag: 3), item("Small caps", #selector(letters(_:)), tag: 4)] }
 
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
@@ -53,6 +54,7 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
     switch a {
     case #selector(Editor.linkBox): return texts
     case #selector(bold), #selector(italic), #selector(line(_:)), #selector(list(_:)), #selector(alignText(_:)), #selector(letters(_:)): return texts
+    case #selector(reads(_:)): i.state = texts && text?.readsBack == true && text?.model.side(text?.range) == i.tag ? .on : .off; return texts && text?.readsBack == true
     case #selector(pickColour): return true
     default: return !editor.picked.isEmpty } }
 
@@ -76,6 +78,7 @@ final class MenuDeeds: NSObject, NSMenuItemValidation {
   @objc private func line(_ i: NSMenuItem) { guard let t = text else { return }; t.change(.decoration(t.model.looks(t.range).allSatisfy { $0.decoration == i.tag } ? 0 : i.tag)) }
   @objc private func list(_ i: NSMenuItem) { guard let t = text else { return }; t.change(.list(t.model.list(t.range) == i.tag ? 0 : i.tag)) }
   @objc private func alignText(_ i: NSMenuItem) { text?.change(i.tag < 10 ? .alignH(i.tag) : .alignV(i.tag - 10)) }
+  @objc private func reads(_ i: NSMenuItem) { text?.change(.side(i.tag)) }
   @objc private func letters(_ i: NSMenuItem) { text?.change(.textCase(i.tag)) }
 }
 

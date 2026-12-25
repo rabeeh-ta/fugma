@@ -23,10 +23,14 @@ extension Scene {
     return ["fontVariations": encoded(list: try s.variations.map { x in try rewrite("FontVariation", Data([0]), ["axisTag": encoded(x.tag), "axisName": encoded(text: names[x.tag] ?? ""), "value": encoded(x.value)]) })]
   }
   /// Changes that belong to the whole layer, never to some of its letters.
-  func spaced(_ m: inout TextModel, _ c: TextChange) -> Bool {
+  func spaced(_ m: inout TextModel, _ c: TextChange) throws -> Bool {
     let field: String, value: CGFloat, variable: String?; var bytes: Data?
     switch c {
     case .hangMarks(let on): m.hangsMarks = on; value = 0; bytes = Data([on ? 1 : 0]); field = "hangingPunctuation"; variable = nil
+    case .wrap(let v):
+      guard (try? fieldID("NodeChange", "textWrapStyle")) != nil else { throw Refusal(message: "This file is too old for a wrap style") }
+      m.base.wrap = v; value = 0; bytes = encoded(v); field = "textWrapStyle"; variable = nil
+      for (k, d) in m.raw { m.styles[k]?.wrap = v; if try fields("NodeChange", d)[field] != nil { m.raw[k] = try rewrite("NodeChange", d, [field: nil as Data?]) } }
     case .hangList(let on): m.hangsList = on; value = 0; bytes = Data([on ? 1 : 0]); field = "hangingList"; variable = nil
     case .paragraphGap(let v): value = max(v, 0); m.paragraphGap = value; field = "paragraphSpacing"; variable = "PARAGRAPH_SPACING"
     case .firstLine(let v): value = max(v, 0); m.indent = value; field = "paragraphIndent"; variable = "PARAGRAPH_INDENT"
