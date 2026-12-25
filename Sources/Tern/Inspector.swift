@@ -83,7 +83,8 @@ final class Inspector {
 
   /// The part that takes a little longer: how a frame arranges what is in it. `size` is the row that says how a text gets its size.
   func arrange(_ l: [Node], size: NSView?) {
-    flow = l.count == 1 ? FlowPanel(e, l[0]) : nil; layout.title = (l.count == 1 ? l[0].p.stack ?? 0 : 0) > 0 ? "Auto layout" : "Layout"
+    let grids = l.count > 1 && l.count <= 200 && l.allSatisfy { $0.isGrid && !$0.insideInstance && $0.p.type != "INSTANCE" && !$0.gridColumns.isEmpty && !$0.gridRows.isEmpty }
+    flow = l.count == 1 ? FlowPanel(e, l[0]) : grids ? FlowPanel(e, l[0], with: l) : nil; layout.title = grids || (l.count == 1 ? l[0].p.stack ?? 0 : 0) > 0 ? "Auto layout" : "Layout"
     lead.fill(size.map { [Captioned("Resizing", row: $0)] } ?? flow?.lead ?? []); rest.fill(flow?.rest ?? []); limits.fill([]) }
   func limit(_ rows: [NSView]) { limits.fill(rows) }
   /// Nothing of the layers that were selected is kept.

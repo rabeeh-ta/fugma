@@ -129,6 +129,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   lazy var extras = Extras(self)
   lazy var shareOut = ShareOut(self)
   lazy var scaler = Scaler(self)
+  lazy var tracks = TrackDesk(self)
   lazy var hands = Hands(self)
   private(set) var slotMarks: SlotMarks?
   private(set) lazy var rail = Rail(self); private(set) lazy var fonts = FontWatch(self); var fontWindow: MissingFonts?

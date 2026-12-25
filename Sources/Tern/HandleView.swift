@@ -6,7 +6,8 @@ import FigCodec
 /// Everything else goes through to the canvas.
 final class HandleView: NSView {
   enum Spot: Equatable { case gap(Int), dot(Int), pad(Int), flow(Int) }
-  private struct Bar { let spot: Spot, area: CGRect, across: Bool, value: CGFloat }
+  /// `hold` is where its handle stands when that is not the middle of the whole area.
+  private struct Bar { let spot: Spot, area: CGRect, across: Bool, value: CGFloat; var hold: CGRect? = nil }
   private unowned let hands: Hands; private var editor: Editor { hands.editor }; private var canvas: Canvas { hands.editor.canvas }
   private var bars: [Bar] = [], dots: [CGRect] = [], layers: [Node] = [], frame_: Node?, spacing: Spacing?, over = false
   /// The frame of the selection, kept so that a move of the pointer costs nothing.
@@ -36,14 +37,21 @@ final class HandleView: NSView {
     defer { if !marks.isEmpty, spacing == nil { marks = [] }; if had || !marks.isEmpty { canvas.drawSelection() }; let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; if !none, let p = pointer { look(p) }; needsDisplay = true }
     around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200 else { return }; around = canvas.selectionFrame
     if l.count > 1 { guard let q = g.scene.spacing(l), q.spacing.isEven else { return }; layers = q.layers; lay(q.spacing); return }
-    let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
+    let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2 || n.isGrid, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
     frame_ = n; flow(n) }
   private func lay(_ s: Spacing) { spacing = s; dots = s.boxes; bars = s.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) } }
   private func flow(_ n: Node) {
     let f = n.pageFrame, p = n.pads, across = n.p.stack == 1; var out: [Bar] = []
     let areas = [CGRect(x: f.minX, y: f.minY, width: p[0], height: f.height), CGRect(x: f.minX, y: f.minY, width: f.width, height: p[1]), CGRect(x: f.maxX - p[2], y: f.minY, width: p[2], height: f.height), CGRect(x: f.minX, y: f.maxY - p[3], width: f.width, height: p[3])]
     for i in 0..<4 { out.append(Bar(spot: .pad(i), area: areas[i], across: i % 2 == 0, value: p[i])) }
-    if !n.spreads {
+    // In a grid the gaps are between its columns and its rows, which are counted on from a thousand.
+    if n.isGrid {
+      let l = Solver.lines(n), t = n.toPage, in_ = CGRect(x: f.minX + p[0], y: f.minY + p[1], width: max(f.width - p[0] - p[2], 0), height: max(f.height - p[1] - p[3], 0)); func x(_ v: CGFloat) -> CGFloat { f.minX + v * t.a }; func y(_ v: CGFloat) -> CGFloat { f.minY + v * t.d }
+      // Their handles stand in the first row and the first column, so that they are never on top of each other.
+      let row = l.rows.first.map { (y($0.lowerBound), y($0.upperBound)) } ?? (in_.minY, in_.maxY), column = l.columns.first.map { (x($0.lowerBound), x($0.upperBound)) } ?? (in_.minX, in_.maxX)
+      if l.columns.count <= 50 { for (i, (a, b)) in zip(l.columns, l.columns.dropFirst()).enumerated() { out.append(Bar(spot: .flow(i), area: CGRect(x: x(a.upperBound), y: in_.minY, width: max(x(b.lowerBound) - x(a.upperBound), 0), height: in_.height), across: true, value: n.gridGaps.column, hold: CGRect(x: x(a.upperBound), y: row.0, width: max(x(b.lowerBound) - x(a.upperBound), 0), height: row.1 - row.0))) } }
+      if l.rows.count <= 50 { for (i, (a, b)) in zip(l.rows, l.rows.dropFirst()).enumerated() { out.append(Bar(spot: .flow(1000 + i), area: CGRect(x: in_.minX, y: y(a.upperBound), width: in_.width, height: max(y(b.lowerBound) - y(a.upperBound), 0)), across: false, value: n.gridGaps.row, hold: CGRect(x: column.0, y: y(a.upperBound), width: column.1 - column.0, height: max(y(b.lowerBound) - y(a.upperBound), 0)))) } }
+    } else if !n.spreads {
       let k = n.children.filter { $0.p.visible != false && $0.p.absolute != true && $0.p.size != nil }.map(\.pageFrame).sorted { across ? ($0.minX, $0.minY) < ($1.minX, $1.minY) : $0.minY < $1.minY }, inner = CGRect(x: f.minX + p[0], y: f.minY + p[1], width: max(f.width - p[0] - p[2], 0), height: max(f.height - p[1] - p[3], 0))
       if n.p.flow?.wrap != true { for (i, (a, b)) in zip(k, k.dropFirst()).enumerated() { let lo = across ? min(a.maxX, b.minX) : min(a.maxY, b.minY), d = across ? abs(b.minX - a.maxX) : abs(b.minY - a.maxY)
         out.append(Bar(spot: .flow(i), area: across ? CGRect(x: lo, y: inner.minY, width: d, height: inner.height) : CGRect(x: inner.minX, y: lo, width: inner.width, height: d), across: across, value: n.p.gap ?? 0)) } } }
@@ -53,7 +61,7 @@ final class HandleView: NSView {
 
   /// Where the bar of a gap is on screen, or nil when there is no room for it.
   private func grip(_ b: Bar) -> NSRect? {
-    let r = canvas.screen(b.area), side = b.across ? r.height : r.width; guard side > 18 else { return nil }
+    let r = canvas.screen(b.hold ?? b.area), side = b.across ? r.height : r.width; guard side > 18 else { return nil }
     // Little or no padding: the bar stands inside the edge, clear of the square that resizes the frame. A small frame has no room for both.
     if case .pad(let i) = b.spot, (b.across ? r.width : r.height) < 2 * Self.clear {
       guard let f = frame_.map({ canvas.screen($0.pageFrame) }), min(f.width, f.height) >= 72 else { return nil }; let long = min(18, side * 0.5)
@@ -104,7 +112,7 @@ final class HandleView: NSView {
       place = s.slot(at: p, for: some, swaps: e.modifierFlags.contains(.command)).flatMap { s.moved(some, to: $0) == nil ? nil : $0 }
       if by != went { went = by; dots = s.boxes.indices.map { some.contains($0) ? s.boxes[$0].offsetBy(dx: by.x, dy: by.y) : s.boxes[$0] }; hands.attempt(layers, put(dots)) }; needsDisplay = true; return }
     guard let b = bars.first(where: { $0.spot == d.spot }) else { return }; var by = b.across ? p.x - d.from.x : p.y - d.from.y; if d.spot == .pad(2) || d.spot == .pad(3) { by = -by }
-    let step = CGFloat(e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small); var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) }
+    let step = CGFloat(e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small); var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) } else if frame_?.isGrid == true { v = max(v, 0) }
     guard v != now else { return }; now = v; hands.attempt(frame_.map { [$0] } ?? layers, change(d.spot, v, e.modifierFlags)); follow() }
   override func mouseUp(with e: NSEvent) {
     guard let d = pull else { return }; pull = nil; let t = place; place = nil
@@ -140,6 +148,7 @@ final class HandleView: NSView {
     switch s {
     case .gap(let i): let x = sp?.gaps[i].across ?? true; return { g in guard let sp else { throw Refusal("Nothing to space") }; return try g.scene.settle(l, from: sp.boxes, to: sp.spaced(across: x ? v : nil, down: x ? nil : v)) }
     case .pad(let i): return { g in guard let n else { throw Refusal("Nothing to space") }; return try g.scene.change([(n, [.flow(.pads((0..<4).map { all || $0 == i || both && $0 % 2 == i % 2 ? v : nil }))])]) }
+    case .flow(let i) where n?.isGrid == true: return { g in guard let n else { throw Refusal("Nothing to space") }; return try g.scene.change([(n, [.flow(.gridGap(row: i >= 1000 ? max(v, 0) : nil, column: i < 1000 ? max(v, 0) : nil))])]) }
     default: return { g in guard let n else { throw Refusal("Nothing to space") }; return try g.scene.change([(n, [.flow(.gap(v))])]) } } }
 
   // MARK: Typing
@@ -176,5 +185,5 @@ final class HandleView: NSView {
       Self.ink.setFill(); NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill(); t.draw(at: NSPoint(x: box.minX + 5, y: box.minY + 1)) } }
   private func isRing(_ s: Spot?) -> Bool { if case .dot? = s { return true }; return false }
   private func mates(_ a: Spot, _ b: Spot, _ k: NSEvent.ModifierFlags, _ same: Bool) -> Bool {
-    switch (a, b) { case (.gap, .gap): return same; case (.flow, .flow): return true; case (.pad(let i), .pad(let j)): return k.contains(.option) && (k.contains(.shift) || i % 2 == j % 2); default: return false } }
+    switch (a, b) { case (.gap, .gap): return same; case (.flow, .flow): return same; case (.pad(let i), .pad(let j)): return k.contains(.option) && (k.contains(.shift) || i % 2 == j % 2); default: return false } }
 }

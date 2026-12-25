@@ -37,6 +37,7 @@ final class Canvas: NSView {
   var onDraw: (String, CGRect, Node) -> Void = { _, _, _ in }, onKey: (NSEvent) -> Bool = { _ in false }, onEscape: () -> Bool = { false }, onPress: () -> Void = {}, onShape: (String?) -> Void = { _ in }
   private(set) var drawing: (start: CGPoint, parent: Node)?
   /// Points that can be dragged, over everything else. A line being drawn runs from the first point to the second.
+  weak var tracks: NSView?
   weak var handles: NSView?, knobs: NSView?, arrows: LinkArrows?; private var rule: (CGPoint, CGPoint)?; var onLine: (Bool, CGPoint, CGPoint, Node) -> Void = { _, _, _, _ in }
   private var ruling: Bool { shape == "LINE" || shape == "ARROW" }
   private var panning = false; private(set) var space = false; var ghost: CGRect?; private(set) lazy var ties = HoldTies(self)
@@ -332,6 +333,7 @@ final class Canvas: NSView {
   private(set) lazy var byKey = KeyCursor(self)
   func drawSelection() {
     defer { byKey.place() }
+    defer { if let t = tracks, !t.isHidden { t.needsDisplay = true } }
     defer { arranger.pivot.place(); onOverlay(); if shape != nil { onToolView() }; ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
     if hovered != nil { hover(hovered) }; if shifted || twinLine.path != nil { showTwins() }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }

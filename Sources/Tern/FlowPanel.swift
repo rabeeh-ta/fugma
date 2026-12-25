@@ -4,10 +4,13 @@ import FigCodec
 /// How a frame arranges its layers: the choice of a flow, and what belongs to it.
 final class FlowPanel {
   unowned let editor: Editor; let node: Node
+  /// Several grids share the panel for their size and gaps.
+  let nodes: [Node]
   /// Above the size of the layer, and below it. Nothing for layers that arrange nothing.
   private(set) var lead: [NSView] = [], rest: [NSView] = []
-  init(_ e: Editor, _ n: Node) {
-    editor = e; node = n; let frame = ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), m = n.p.stack ?? 0
+  init(_ e: Editor, _ n: Node, with l: [Node] = []) {
+    editor = e; node = n; nodes = l.isEmpty ? [n] : l; if l.count > 1 { rest = gridRows(); return }
+    let frame = ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), m = n.p.stack ?? 0
     if n.insideInstance || n.p.type == "INSTANCE" || m > 3 || m == 3 && (n.gridColumns.isEmpty || n.gridRows.isEmpty) { if m > 0 { rest = (n.insideInstance || n.p.type == "INSTANCE") && e.engine?.scene.canSpace(n) == true ? spacing() : reading() } }
     else if frame, !n.isGroup { lead = [flowRow(m)]; rest = m == 0 ? [] : m == 3 ? gridRows() : rows() }
     let placed = e.engine?.scene.seated(n) == true || n.parent?.arranges == true
@@ -21,7 +24,7 @@ final class FlowPanel {
       else if to == 3 { set(.grid) } else if to == 0 { set(.direction(0)) } else { set(.direction(to), .wrap(false)) } }
     let line = Button("", icon: "arrow.turn.down.left", .ghost, help: "Wrap") { [weak self] in self?.set(.wrap(!wrap)) }; line.chosen = wrap
     return Captioned("Flow", row: Group.row(way, m == 1 ? line : nil)) }
-  func set(_ c: FlowChange...) { editor.apply(flow: node, c) }
+  func set(_ c: FlowChange...) { let l = nodes; if l.count > 1 { editor.act { g in (try g.scene.change(l.map { ($0, c.map { .flow($0) }) }), nil) } } else { editor.apply(flow: node, c) } }
   func num(_ v: CGFloat) -> String { Field.text(Double(v)) }
 
   /// Only the values, for layers that can't be changed.

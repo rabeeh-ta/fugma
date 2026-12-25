@@ -17,6 +17,8 @@ public enum FlowChange {
   case borders(Bool), reversed(Bool)
   /// Whether wrapped lines share out the free room, instead of standing the gap apart.
   case lines(spread: Bool)
+  /// Rows that come and go with the layers; layers in the order of the list; a size for several tracks, where none keeps the size each has now.
+  case autoRows(Bool), flowing(Bool), tracks(row: Bool, [Int], Lattice.Kind, CGFloat?)
   /// Turns a frame into rows and columns, and changes how many there are. One row or column by its place: how it gets its size, and how much.
   case grid, columns(Int), rows(Int), track(row: Bool, Int, Lattice.Kind, CGFloat), gridGap(row: CGFloat?, column: CGFloat?)
   /// How many rows and columns a layer in a grid takes, and where in its cell it sits: 0 start, 1 middle, 2 end.
@@ -67,7 +69,7 @@ extension Scene {
     case .hold, .limits: break
     case .direction, .start, .grid: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack ?? 0 > 3 { throw Refusal(message: "Auto layout works on frames") }
     case .span, .cellSide: if let o = obstacle(n) { throw o }; guard seated(n), n.parent?.isGrid == true else { throw Refusal(message: "This layer doesn't stand in a grid") }
-    case .columns, .rows, .track, .gridGap: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.isGrid else { throw Refusal(message: "This frame has no rows and columns") }
+    case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.isGrid else { throw Refusal(message: "This frame has no rows and columns") }
     case .pads where n.isGrid, .borders where n.isGrid, .reversed where n.isGrid: if n.p.type == "INSTANCE" { throw Refusal.instance }
     default: if n.p.type == "INSTANCE" { throw Refusal.instance }; guard n.p.stack == 1 || n.p.stack == 2 else { throw Refusal(message: "This frame has no auto layout") } }
   }
@@ -106,7 +108,7 @@ extension Scene {
       func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
         if z.width == none, z.height == none { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
       if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
-    case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide: return }
+    case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide, .autoRows, .flowing, .tracks: return }
     try write(flow: ch, n); if n.insideInstance { shown(n, c) }
   }
   /// The same on the layer itself, for one in a copy, which has no record of its own to read back.
@@ -153,7 +155,7 @@ extension Scene {
       try setFlow(n, c); if m > 0 { flow.insist(n) }
     case .hold, .limits, .absolute: try setFlow(n, c)
     case .grid: guard !n.isGrid else { return }; if n.isGroup { note(n, s) }; try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
-    case .columns, .rows, .track, .gridGap: try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
+    case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
     case .span, .cellSide: try setGrid(n, c, s); if let q = n.parent { try seatGrid(q, s); flow.insist(q) }
     default: try setFlow(n, c); flow.insist(n) }
   }
@@ -209,7 +211,7 @@ extension Scene {
 extension Scene {
   /// The place among a frame's layers nearest to a point on the page, and the line that shows it.
   public func spot(in p: Node, at page: CGPoint, moving: [Node]) -> (index: Int, line: (CGPoint, CGPoint))? {
-    if p.isGrid { return cell(in: p, at: page) }
+    if p.isGrid { return p.gridFlows ? between(in: p, at: page, moving) : cell(in: p, at: page) }
     guard let m = p.p.stack, m == 1 || m == 2, let z = p.p.size else { return nil }
     let up = p.toPage; guard abs(up.a * up.d - up.b * up.c) > 1e-9 else { return nil }
     let across = m == 1, q = page.applying(up.inverted()), pad = p.pads, gap = min(max(p.p.gap ?? 0, 0), 40)
@@ -227,7 +229,7 @@ extension Scene {
   public func drop(_ nodes: [Node], into p: Node, at: Int, by d: CGPoint, copy: Bool, free: Bool = false) throws -> (Step, [Node]) {
     var l = tops(nodes); let from = l.map(\.pageFrame.origin)   // a copy takes a slot of its own first, so its place is counted from the original
     let s = try recorded {
-      if p.isGrid, !free { if copy { l = try duplicate(l, by: .zero).1 }; if l.contains(where: { $0.parent !== p }) { _ = try move(l, into: p, at: p.children.count) }; _ = try step { s in watch([p], s); try place(l, in: p, from: at, s); try refit([p], s) }; return }
+      if p.isGrid, !p.gridFlows, !free { if copy { l = try duplicate(l, by: .zero).1 }; if l.contains(where: { $0.parent !== p }) { _ = try move(l, into: p, at: p.children.count) }; _ = try step { s in watch([p], s); try place(l, in: p, from: at, s); try refit([p], s) }; return }
       var at = at
       if copy { let before = p.children.prefix(at).map(\.index); l = try duplicate(l, by: .zero).1; at = before.last.flatMap { b in p.children.firstIndex { $0.index == b } }.map { $0 + 1 } ?? 0 }
       let hand = free || !p.arranges, new = hand ? l.filter { room($0) !== p } : l; if hand { at = p.children.count }

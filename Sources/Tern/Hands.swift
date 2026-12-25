@@ -52,6 +52,7 @@ final class Hands {
 
   func key(_ e: NSEvent) -> Bool {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers?.lowercased() ?? "", any = !editor.picked.isEmpty
+    if e.keyCode == 53, editor.tracks.view.stop() { return true }
     if e.keyCode == 53, handles.stop() { return true }
     switch (f, Int(e.keyCode)) {
     case (.shift, 29): editor.actual(); return true

@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// Rows and columns. A frame has the tracks, a layer in it says in which ones it stands. What the file leaves out is nil.
+/// Rows and columns. What people do to them is in Tracks.swift. A frame has the tracks, a layer in it says in which ones it stands. What the file leaves out is nil.
 /// Never changed once it is shared.
 public final class Lattice {
   public enum Kind: Int { case flex, fixed, hug }
@@ -53,12 +53,12 @@ extension Node {
 /// Which cells a layer covers.
 public struct Cell: Equatable { public var row: Int, column: Int, rows = 1, columns = 1 }
 extension Lattice {
-  /// The cells of the layers in a grid. Those that say none, or one that is gone, take the first free ones, row after row.
+  /// The cells of the layers in a grid. Those that say none, or one that is gone, take the first free ones, row after row. With automatic positioning nobody's own word counts, only the order of the list.
   public static func cells(_ n: Node) -> [(node: Node, cell: Cell, stated: Bool)] {
-    let r = Dictionary(n.gridRows.enumerated().map { ($1.id, $0) }) { a, _ in a }, cols = n.gridColumns, c = Dictionary(cols.enumerated().map { ($1.id, $0) }) { a, _ in a }, wide = max(cols.count, 1)
+    let flowing = n.gridFlows, r = Dictionary(n.gridRows.enumerated().map { ($1.id, $0) }) { a, _ in a }, cols = n.gridColumns, c = Dictionary(cols.enumerated().map { ($1.id, $0) }) { a, _ in a }, wide = max(cols.count, 1)
     var taken = Set<Int>(), out: [(node: Node, cell: Cell, stated: Bool)] = []; func take(_ q: Cell) { for y in q.row..<(q.row + q.rows) { for x in q.column..<min(q.column + q.columns, wide) { taken.insert(y * wide + x) } } }
     for k in n.children where k.flows { let g = k.p.flow?.grid, s = k.spans; var q = Cell(row: 0, column: 0, rows: min(s.rows, 1000), columns: min(s.columns, wide)), told = false
-      if let a = g?.row.flatMap({ r[$0] }), let b = g?.column.flatMap({ c[$0] }) { q.row = a; q.column = b; q.columns = min(q.columns, wide - b); told = true; take(q) }; out.append((k, q, told)) }
+      if !flowing, let a = g?.row.flatMap({ r[$0] }), let b = g?.column.flatMap({ c[$0] }) { q.row = a; q.column = b; q.columns = min(q.columns, wide - b); told = true; take(q) }; out.append((k, q, told)) }
     var at = 0
     for i in out.indices where !out[i].stated { var q = out[i].cell
       while true { let y = at / wide, x = at % wide; if x + q.columns <= wide, !(y..<(y + q.rows)).contains(where: { y in (x..<(x + q.columns)).contains { taken.contains(y * wide + $0) } }) { q.row = y; q.column = x; break }; at += 1 }
@@ -99,21 +99,21 @@ extension Scene {
   // MARK: Writing
   static let gridFields = ["gridRows", "gridColumns", "gridRowsSizing", "gridColumnsSizing", "gridRowGap", "gridColumnGap", "gridAutoTracks", "gridReflowEnabled"]
   static let cellFields = ["gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildVerticalAlign", "gridChildHorizontalAlign"]
-  private func tracks(_ l: [Lattice.Track], rows: Bool) throws -> [String: Data?] {
+  func tracks(_ l: [Lattice.Track], rows: Bool) throws -> [String: Data?] {
     let order = try l.map { try rewrite("GUIDPositionMapEntry", Data([0]), ["id": encoded(guid: $0.id), "position": { var w = Writer(); w.string($0); return w.d }($0.order)]) }
     let sizes = try l.map { t -> Data in let z = try rewrite("GridTrackSizingFunction", Data([0]), ["type": encoded(t.kind.rawValue), "value": encoded(t.value)])
       return try rewrite("GUIDGridTrackSizeMapEntry", Data([0]), ["id": encoded(guid: t.id), "trackSize": rewrite("GridTrackSize", Data([0]), ["minSizing": z, "maxSizing": z])]) }
     return [rows ? "gridRows" : "gridColumns": try rewrite("GUIDPositionMap", Data([0]), ["entries": encoded(list: order)]), rows ? "gridRowsSizing" : "gridColumnsSizing": try rewrite("GUIDGridTrackSizeMap", Data([0]), ["entries": encoded(list: sizes)])] }
-  /// The list with this many tracks. New ones go at the end and are like the last.
-  private func counted(_ l: [Lattice.Track], _ n: Int, _ kind: Lattice.Kind) -> [Lattice.Track] {
+  /// The list with this many tracks. New ones go at the end and share the free space.
+  func counted(_ l: [Lattice.Track], _ n: Int, _ kind: Lattice.Kind = .flex) -> [Lattice.Track] {
     if n <= l.count { return Array(l.prefix(max(n, 1))) }; let keys = Self.spread(l.last?.order ?? "", nil, n - l.count)
-    return l + keys.map { Lattice.Track(id: fresh(), order: $0, kind: l.last?.kind ?? kind, value: l.last?.value ?? 1) } }
+    return l + keys.map { Lattice.Track(id: fresh(), order: $0, kind: kind, value: 1) } }
   /// Changes to a grid itself.
   func setGrid(_ n: Node, _ c: FlowChange, _ s: Step) throws {
     note(n, s); let g = n.p.flow?.grid
     switch c {
     case .grid:
-      let kids = n.children.filter(\.flows), old = n.p.stack ?? 0, gap = n.p.gap ?? 10, was = kids.map { CGRect(origin: .zero, size: $0.p.size!).applying($0.p.transform ?? .identity) }
+      let old = n.p.stack ?? 0; if old == 0 { try read(inOrder: n, s) }; let kids = n.children.filter(\.flows), gap = n.p.gap ?? 10, was = kids.map { CGRect(origin: .zero, size: $0.p.size!).applying($0.p.transform ?? .identity) }
       // As many columns as stand side by side now.
       var wide = 0; if old == 1, n.p.flow?.wrap != true { wide = kids.count } else if let top = was.first { wide = was.filter { $0.minY < top.maxY && $0.maxY > top.minY }.count }
       let columns = min(max(wide, 2), 12), rows = max(1, (kids.count + columns - 1) / columns), hug = old == 0 ? [false, false] : [n.hugs(0), n.hugs(1)]
@@ -121,39 +121,20 @@ extension Scene {
       var ch: [String: Data?] = ["stackMode": enumeration("StackMode", "GRID"), "stackPrimarySizing": enumeration("StackSize", hug[0] ? "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE" : "FIXED"), "stackCounterSizing": enumeration("StackSize", hug[1] ? "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE" : "FIXED")]
       for k in ["stackWrap", "stackSpacing", "stackCounterSpacing", "stackCounterAlignContent", "stackPrimaryAlignItems", "stackCounterAlignItems"] { ch[k] = .some(nil) }
       if old == 0 { ch["stackLayoutVersion"] = encoded(1); ch["resizeToFit"] = .some(nil) }
-      ch.merge(try tracks(counted([], columns, hug[0] ? .hug : .flex), rows: false)) { $1 }; ch.merge(try tracks(counted([], rows, .hug), rows: true)) { $1 }
+      ch.merge(try tracks(counted([], columns, hug[0] ? .hug : .flex), rows: false)) { $1 }; ch.merge(try tracks(counted([], rows), rows: true)) { $1 }; ch["gridAutoTracks"] = enumeration("GridAutoTracks", "ROWS"); ch["gridReflowEnabled"] = Data([1])
       ch["gridColumnGap"] = encoded(gap); ch["gridRowGap"] = encoded(n.p.flow?.wrap == true ? n.rowGap : gap); try write(flow: ch, n)
-    case .columns(let v): try write(flow: tracks(counted(n.gridColumns, min(max(v, 1), 50), .flex), rows: false), n)
-    case .rows(let v): try write(flow: tracks(counted(n.gridRows, min(max(v, 1), 200), .hug), rows: true), n)
+    case .columns(let v): try recount(n, rows: false, v, s)
+    case .rows(let v): try recount(n, rows: true, v, s)
+    case .autoRows, .flowing, .tracks: try setTracks(n, c, s)
     case .track(let isRow, let i, let kind, let v):
       var l = isRow ? n.gridRows : n.gridColumns; guard l.indices.contains(i) else { throw Refusal(message: isRow ? "That row isn't there any more" : "That column isn't there any more") }
       l[i].kind = kind; l[i].value = max(v, kind == .fixed ? 0 : 0.01); try write(flow: tracks(l, rows: isRow), n)
     case .gridGap(let r, let c): var ch: [String: Data?] = [:]; if let r { ch["gridRowGap"] = encoded(max(r, 0)) }; if let c { ch["gridColumnGap"] = encoded(max(c, 0)) }; try write(flow: ch, n)
     case .span(let r, let c):
       guard let q = n.parent, q.isGrid else { throw Refusal(message: "Only layers in a grid can take several cells") }; note(q, s); let now = Lattice.cells(q).first { $0.node === n }?.cell ?? Cell(row: 0, column: 0)
-      var ch: [String: Data?] = [:]; if let r { ch["gridRowSpan"] = r > 1 ? encoded(min(r, 200)) : nil as Data? }; if let c { let v = min(max(c, 1), q.gridColumns.count - now.column); ch["gridColumnSpan"] = v > 1 ? encoded(v) : nil as Data? }; try write(flow: ch, n)
+      var ch: [String: Data?] = [:]; if let r { ch["gridRowSpan"] = r > 1 ? encoded(min(r, 200)) : nil as Data? }; if let c { let v = min(max(c, 1), q.gridColumns.count - (q.gridFlows ? 0 : now.column)); ch["gridColumnSpan"] = v > 1 ? encoded(v) : nil as Data? }; try write(flow: ch, n); try clear(around: n, in: q, s)
     case .cellSide(let a, let d): var ch: [String: Data?] = [:]; let names = ["MIN", "CENTER", "MAX"]; if let a { ch["gridChildHorizontalAlign"] = enumeration("GridChildAlign", names[min(max(a, 0), 2)]) }; if let d { ch["gridChildVerticalAlign"] = enumeration("GridChildAlign", names[min(max(d, 0), 2)]) }; try write(flow: ch, n)
     default: _ = g } }
-  /// Writes down in which cell each layer stands, adding rows for the ones that don't fit. The format wants it said for every layer.
-  func seatGrid(_ n: Node, _ s: Step) throws {
-    guard n.isGrid, !n.insideInstance, n.p.type != "INSTANCE", !n.gridColumns.isEmpty else { return }
-    let all = Lattice.cells(n), need = all.map { $0.cell.row + $0.cell.rows }.max() ?? 0
-    if need > n.gridRows.count { note(n, s); try write(flow: tracks(counted(n.gridRows, need, .hug), rows: true), n) }
-    let r = n.gridRows, c = n.gridColumns
-    for a in all where !a.stated { note(a.node, s); try write(flow: ["gridRowAnchor": encoded(guid: r[a.cell.row].id), "gridColumnAnchor": encoded(guid: c[a.cell.column].id)], a.node) } }
-  /// Puts layers in cells one after another, from this one on. Whoever stands there takes the place that came free, or the next empty one.
-  func place(_ l: [Node], in p: Node, from first: Int, _ s: Step) throws {
-    let wide = max(p.gridColumns.count, 1), mine = Set(l.map(ObjectIdentifier.init)); let old = Lattice.cells(p), was = Dictionary(old.filter(\.stated).map { (ObjectIdentifier($0.node), $0.cell) }) { a, _ in a }
-    let need = (first + l.count - 1) / wide + 1; if need > p.gridRows.count { note(p, s); try write(flow: tracks(counted(p.gridRows, need, .hug), rows: true), p) }; let r = p.gridRows, c = p.gridColumns
-    func go(_ n: Node, _ q: Cell?) throws { note(n, s); try write(flow: ["gridRowAnchor": q.map { encoded(guid: r[$0.row].id) }, "gridColumnAnchor": q.map { encoded(guid: c[$0.column].id) }], n) }
-    for (i, n) in l.enumerated() { let at = Cell(row: (first + i) / wide, column: (first + i) % wide)
-      if let o = old.first(where: { $0.stated && !mine.contains(ObjectIdentifier($0.node)) && $0.cell.row == at.row && $0.cell.column == at.column }) { try go(o.node, l.count == 1 ? was[ObjectIdentifier(n)] : nil) }
-      try go(n, at) } }
-  /// Moves layers in a grid to the next cell. False when they are not all in one grid.
-  public func nudge(_ nodes: [Node], _ dx: Int, _ dy: Int) throws -> Step {
-    guard let n = nodes.first, nodes.count == 1, let p = n.parent, p.isGrid, let q = Lattice.cells(p).first(where: { $0.node === n })?.cell else { throw Refusal(message: "Move one layer at a time through a grid") }
-    let x = q.column + dx, y = q.row + dy; guard p.gridColumns.indices.contains(x), y >= 0, y <= p.gridRows.count else { return Step() }
-    return try step { s in watch([p], s); try place([n], in: p, from: y * p.gridColumns.count + x, s); try refit([p], s) } }
   /// The cell under a point, with a line at its side.
   func cell(in p: Node, at page: CGPoint) -> (index: Int, line: (CGPoint, CGPoint))? {
     let up = p.toPage; guard abs(up.a * up.d - up.b * up.c) > 1e-9 else { return nil }; let q = page.applying(up.inverted()), l = Solver.lines(p); guard !l.columns.isEmpty, !l.rows.isEmpty else { return nil }

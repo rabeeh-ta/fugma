@@ -178,7 +178,8 @@ extension Editor {
     guard let f = canvas.selectionFrame, let s = engine?.scene else { return }; var made = false; let was = s.tops(picked).map(CopyTrail.Place.init)
     act { g in var l: [Node] = []; let r = try g.scene.recorded { l = try g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
     if made { hands.copied(from: f, by: by, chosen: chosen, was: was) } }
-  func deletePicked() { guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }; act { g in (try g.scene.delete(picked), []) } }
+  func deletePicked() { if tracks.removePicked() { return }
+    guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }; act { g in (try g.scene.delete(picked), []) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
   @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
   @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
