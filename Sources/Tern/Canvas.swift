@@ -50,6 +50,8 @@ final class Canvas: NSView {
   /// The text being typed in, which draws its own frame.
   weak var typed: Node?
   var texting = false { didSet { hover(nil); drawSelection() } }
+  /// While the points of a shape are edited, their editor looks at what is under the pointer. Tracking goes on beneath it.
+  var pointing = false { willSet { hover(nil); measure(false) } }
   /// Guides in view, for lining layers up with.
   var guideEdges: () -> (x: [CGFloat], y: [CGFloat])? = { nil }
   /// Distances show without holding Option while the panel is for reading.
@@ -244,6 +246,7 @@ final class Canvas: NSView {
     guard let w = window, w.isKeyWindow, NSEvent.pressedMouseButtons == 0 else { return }; let p = w.mouseLocationOutsideOfEventStream
     guard let top = w.contentView?.superview?.hitTest(p) ?? w.contentView?.hitTest(p), top === self || top.isDescendant(of: self) else { hover(nil); return }; hover(nil); aim(p, NSEvent.modifierFlags) }
   private func aim(_ at: NSPoint, _ keys: NSEvent.ModifierFlags) {
+    if pointing { return }
     // Never wait for a drawing in progress just to show a hover outline.
     if shape != nil { onToolAt(convert(at, from: nil)) }
     guard !hand, !space, shape == nil, only == nil, let g = engine else { return }
@@ -271,6 +274,7 @@ final class Canvas: NSView {
   func receive(_ n: Node?) { hoverLine.path = n.map { CGPath(rect: screen($0.pageFrame), transform: nil) } }
   /// Horizontal and vertical distance between the selected layer and the one under the pointer.
   func measure(_ held: Bool) {
+    if pointing { return }
     let on = held || inspecting
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     distances = []; gapText.forEach { $0.isHidden = true }; gaps.path = nil

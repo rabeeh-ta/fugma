@@ -74,6 +74,7 @@ final class Driver {
     case "paint": log += "fill: \(editor.canvas.selected?.p.fills?.first.map { "\($0.color) \($0.opacity)" } ?? "none") undo=\(editor.undo.canUndo) trial=\(editor.trial != nil) colours=\(editor.colours.count)\n"
     case "live": if let n = editor.canvas.selected { for i in 0..<20 { editor.tryOut(n, [.paint(.fills, .color(0, [CGFloat(i) / 20, 0.2, 0.4]))]) } }
     case "wait": pause = Double(w[1]) ?? 0.5
+    case _ where vector(w): break
     case "export": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7)))); pause = 0.02
     case "shot": shot(w[1])
     case "limits": limitLine(w)

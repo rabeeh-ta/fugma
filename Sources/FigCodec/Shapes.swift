@@ -277,5 +277,7 @@ extension Scene {
   /// Gives a layer new points. A box, an ellipse or a star becomes a vector in the same place, which is then the one to go on with.
   public func setPoints(_ n: Node, _ q: Settled) throws -> (Step, Node) {
     if n.p.type == "VECTOR" { return (try change([(n, [.shape(.points(q))])]), n) }
-    var made: Node!; let s = try recorded { made = try flatten([n]).1; _ = try change([(made, [.shape(.points(q))])]) }; return (s, made) }
+    // The vector sits close around what shows, which for a star is not where the star's own box begins.
+    let o = Settled(try points(of: n)).origin; var x = q; if o != .zero { var m = q.shape; m.net.transform(CGAffineTransform(translationX: q.origin.x - o.x, y: q.origin.y - o.y)); x = Settled(m) }
+    var made: Node!; let s = try recorded { made = try flatten([n]).1; _ = try change([(made, [.shape(.points(x))])]) }; return (s, made) }
 }
