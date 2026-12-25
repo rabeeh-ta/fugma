@@ -217,13 +217,11 @@ public final class Painter {
     let before = veil; defer { veil = before }; veil = 1
     if simple { veil = Self.blends[p.blend ?? 0] != nil ? min(p.opacity ?? 1, 0.9999) : p.opacity ?? 1; c.setAlpha(veil) } else if group { plain = nil; timed("group") { c.setAlpha(p.opacity ?? 1); c.beginTransparencyLayer(in: n.extent, auxiliaryInfo: nil); c.setBlendMode(.normal) } }
     defer { if group, !simple { timed("group") { c.endTransparencyLayer() } } }
-    let fx = page ? [] : (p.effects ?? []).filter { $0.visible && (own || $0.type == 1 || $0.type == 2) }
+    let fx = page ? [] : (p.effects ?? []).filter { $0.visible && (own || $0.type == 1 || Self.isLast($0)) }
     if !own, fx.isEmpty { return contents(n, c, px) }
     // Copies lie over each other from the first up.
-    if let list = p.copies { for t in Copies.all(list, size) where !job.reached { c.saveGState(); c.concatenate(t); layers(n, c, px, fx); c.restoreGState() }; return }
-    if fx.isEmpty { return layers(n, c, px, fx) }
-    if let e = fx.first(where: { $0.type == 2 }), blurred(n, c, e, px, { self.layers(n, $0, px, fx) }) { return }
-    layers(n, c, px, fx)
+    if let list = p.copies { for t in Copies.all(list, size) where !job.reached { c.saveGState(); c.concatenate(t); finished(n, c, px, fx.filter { $0.type != 2 }); c.restoreGState() }; return }
+    finished(n, c, px, fx)
   }
   /// Painted in one go in one colour, so it can be faded without a picture of its own.
   private func plain(_ n: Node) -> Bool {
@@ -245,7 +243,6 @@ public final class Painter {
   func layers(_ n: Node, _ c: CGContext, _ scale: CGFloat, _ fx: [Effect]) {
     let p = n.p, size = p.size ?? .zero, page = p.type == "CANVAS", ctm = c.ctm, px = page ? scale : sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
     if !fx.isEmpty {
-      if let e = fx.first(where: { $0.type == 6 }), textured(n, c, e, px, { self.layers(n, $0, px, fx.filter { $0.type != 6 }) }) { return }
       if fx.contains(where: { $0.type == 1 }) {
         if contentsWithShadow(n, c, fx, px, { self.layers(n, $0, px, fx.filter { $0.type != 1 }) }) { return }
         timed("shadow") { dropShadows(n, c, fx, px) }
@@ -256,7 +253,8 @@ public final class Painter {
     let over = {
       if fx.isEmpty { return }
       self.timed("inner") { self.innerShadows(n, c, fx, px) }
-      for e in fx { if e.type == 7 { self.blending(e, n, c) { self.noise(n, $0, e, px) } } else if e.type == 8 { self.shine(n, c, e, px) } else if e.type == 4 || e.type == 5 || e.type == 9 { self.skipped["effect type \(e.type)", default: 0] += 1 } }
+      let through = fx.first { $0.type == 3 || $0.type == 8 }?.type     // of glass and background blur only the first one shows
+      for e in fx { if e.type == 8 { if through == 8 { self.shine(n, c, e, px) } } else if e.type == 4 || e.type == 5 || e.type == 9 { self.skipped["effect type \(e.type)", default: 0] += 1 } }
     }
     if isWords { words(n, c, size, over) } else { over() }
     contents(n, c, px)

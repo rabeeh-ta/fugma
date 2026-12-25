@@ -190,9 +190,8 @@ final class VectorWalk {
       for c in Copies.all(p.copies ?? [], p.size ?? .zero) { pen.moved(c) { body(n, fx) } } } }
   }
   private func body(_ n: Node, _ fx: [Effect]) {
-    if let e = fx.first(where: { $0.type == 2 && max($0.radius, $0.extra?.startRadius ?? 0) > 0 }) {
-      shot("blurred layer", area(n).insetBy(dx: -e.radius, dy: -e.radius)) { s, k in if !painter.blurred(n, s, e, k, { painter.layers(n, $0, k, fx) }) { painter.layers(n, s, k, fx) } }; return }
-    if fx.contains(where: { $0.type == 6 && $0.radius > 0 }) { shot("texture", area(n)) { painter.layers(n, $0, $1, fx) }; return }
+    if painter.needsPicture(n, fx) { let blur = fx.first { $0.type == 2 && max($0.radius, $0.extra?.startRadius ?? 0) > 0 }, wide = blur?.radius ?? 0
+      shot(blur != nil ? "blurred layer" : fx.contains { $0.type == 6 && $0.radius > 0 } ? "texture" : "noise", area(n).insetBy(dx: -wide, dy: -wide)) { painter.finished(n, $0, $1, fx) }; return }
     let p = n.p, size = p.size ?? .zero, here = painter.shape(n)?.boundingBoxOfPath ?? CGRect(origin: .zero, size: size), drops = fx.filter { $0.type == 1 }, inside = fx.filter { $0.type > 3 }
     // A soft shadow under a solid shape has no fine detail, and large ones would make the file big.
     let least = painter.paints(n).contains(where: \.solid) ? drops.map(\.radius).min() ?? 0 : 0
@@ -207,7 +206,8 @@ final class VectorWalk {
     else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, painter.paints(n), size) } } }
     else if Painter.boxes.contains(p.type ?? "") { paint(painter.box(n), .winding, painter.paints(n), size) }
     let inner = fx.filter { $0.type == 0 }; for l in inner.contains(where: \.mixes) ? inner.map({ [$0] }) : inner.isEmpty ? [] : [inner] { mixed(l[0].mixes ? l[0].blend : 1, 1) { shot("inner shadow", here) { painter.innerShadows(n, $0, l.map(\.unmixed), $1) } } }
-    for e in fx { if e.type == 7 { mixed(e.mixes ? e.blend : 1, 1) { shot("noise", here) { painter.noise(n, $0, e, $1) } } } else if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, e, $1) } } else if e.type > 3 { different["effect", default: 0] += 1 } }
+    for e in fx { if e.type == 8 { shot("glass edge", here) { painter.shine(n, $0, e, $1) } } else if e.type > 3, !Painter.isLast(e) { different["effect", default: 0] += 1 } }
+    defer { for e in fx where e.type == 7 { mixed(e.mixes ? e.blend : 1, 1) { shot("noise", here) { painter.noise(n, $0, e, $1) } } } }     // over the border and all that is inside
     if p.type != "BOOLEAN_OPERATION", n.hasChildren {
       if n.clips { pen.clipped(painter.shape(n) ?? CGPath(rect: CGRect(origin: .zero, size: size), transform: nil), painter.rule(n)) { contents(n) } } else { contents(n) } }
     if p.strokeGeo == nil, Painter.boxes.contains(p.type ?? ""), !(p.strokes ?? []).isEmpty, let b = painter.border(n) {

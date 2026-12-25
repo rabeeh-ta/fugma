@@ -170,6 +170,16 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Copying styles | ⌘C, ⌘X and ⌘V with styles chosen in the list, also into another file, with the variables that file has |
 | Variables on layout guides | Shown, followed, exchanged and taken off, on frames and in guide styles. A new link needs a sample file |
 | Timing and easing variables | Shown with icons of their own, read-only; kept when copied |
+| Crop mode | Double-click on a picture, the Image section or the fill mode: a box with handles, the picture moved, resized and turned under it, a slider, shapes. No smart guides while cropping |
+| Eyedropper | Our own, with a loupe, the color model and the style or variable below. Outside the window it is still the Mac's |
+| CSS colors | Color fields take `color()`, `oklab()` and `oklch()`. The typed form isn't kept |
+| Prototype, connections | Dragged to another frame or off it, chosen together, copied, cut and pasted, all that match selected. Sections can be where they lead |
+| Prototype, flows | The first connection starts one. Its name is typed, carried and played on the canvas |
+| Player, scaling | Actual size, Fit width, Fit width and height, Fill screen, as in Figma. It starts at actual size now. Open: Responsive, options for devices |
+| Triggers of videos | Shown and kept, but they can't be added and don't fire. Needs a sample file |
+| Brushes | 25 of our own instead of 5, stretched and scattered, with a picture of each in the list |
+| Pasting | A pasted layer keeps its distance from the left and from the top, each for itself, and is centered where that doesn't fit. A selected frame far out of view isn't used: the layer goes on the page in the middle of the view. The view follows a layer pasted just outside it |
+| Order of effects | Layer blur, noise and texture work one after the other as they stand in the list, over the border and the contents. Noise on a frame without a fill lies only on what is in it |
 | Slots | Limits with a warning, layers that fill, a line on empty slots, Add instances. The limits and switches can't be changed yet |
 | Assets | A click opens a window with a large preview, the description, and variants, properties and modes to try before Insert instance |
 
