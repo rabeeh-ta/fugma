@@ -62,3 +62,21 @@ public enum PartTrialChecks {
   }
 }
 private extension Scene { var guidsOnce: Bool { Set(heads.map(\.guid)).count == heads.count } }
+
+extension PartTrialChecks {
+  /// Every component that the list of a real file offers, looked at once as the window does: how many it refuses, how long the slowest takes, and that nothing stays behind. Counts only.
+  /// Then the file is written beside the others in the folder for passing files, and each record of it must be the one it was.
+  public static func survey(_ file: URL) throws -> Bool {
+    let g = try Engine(file), s = g.scene; defer { g.stop() }; let f = FileSearch(s); f.prepare(); let l = s.components(f), page = try s.page(0); s.shown = page
+    var blank = 0, refused = 0, wrong = 0, times: [Double] = [], large = CGSize.zero
+    for c in l { try autoreleasepool {
+      guard s.about(part: c.node) != nil else { blank += 1; return }; let sets = s.modeSets(of: c.node), t = Date()
+      do { let k = try s.look(PartTrial(c.node), on: page, g.archive, sets: sets); times.append(Date().timeIntervalSince(t) * 1000); if k.size.width * k.size.height > large.width * large.height { large = k.size }; s.forget(k) } catch is Refusal { refused += 1 }
+      if s.doc.edits.contains(where: { !$0.value.isEmpty }) { wrong += 1 } } }
+    let copy = FileManager.default.temporaryDirectory.appendingPathComponent("parts-\(UUID().uuidString).fig"); defer { try? FileManager.default.removeItem(at: copy) }
+    try s.export(from: g.archive, to: copy, changes: s.doc.changes); let e = try Engine(copy); defer { e.stop() }; let first = try Engine(file); defer { first.stop() }
+    let same = e.scene.doc.nodes.count == first.scene.doc.nodes.count && first.scene.doc.nodes.indices.allSatisfy { first.scene.doc.bytes($0) == e.scene.doc.bytes($0) }
+    times.sort(); func at(_ p: Double) -> String { times.isEmpty ? "-" : String(format: "%.1f", times[Int(Double(times.count - 1) * p)]) }
+    print("components \(l.count), without a window \(blank), refused \(refused), left something behind \(wrong); middle \(at(0.5)) ms, 95 of 100 within \(at(0.95)) ms, slowest \(at(1)) ms; largest \(Int(large.width)) x \(Int(large.height)); written again, every record the same: \(same)")
+    return blank + refused + wrong == 0 && same }
+}

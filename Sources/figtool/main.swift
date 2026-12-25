@@ -98,6 +98,7 @@ if a.count > 2, a[2] == "stylecopy" { exit(try StyleCopyChecks.run(URL(fileURLWi
 if a.count > 2, a[2] == "guidelinks" { exit(try GuideLinkChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "motionvars" { exit(try MotionValueChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "slotrules" { exit(try SlotRuleChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "parts" { exit(try PartTrialChecks.survey(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "parttrial" { exit(try PartTrialChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "stylemore" { exit(try StyleChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "linksurvey" { let g = try Engine(URL(fileURLWithPath: a[1])); let s = g.scene
