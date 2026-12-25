@@ -675,7 +675,7 @@ public final class Scene {
   /// With a `stage`, component copies show the state they are in while a prototype plays.
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage? = nil) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1; if modes.on, modes.check() { p = try load(i) }
-    let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty)
+    let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty, taken: stage?.lent[i])
     if grown != 1 { p.enlarge(grown) }
     let given0 = p.overrideKey ?? guid(of: i), key = scopes.last?.names?[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one

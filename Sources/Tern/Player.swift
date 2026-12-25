@@ -179,7 +179,8 @@ final class Player: NSView {
       case .over, .swap: guard let t = a.target else { continue }; let s = now!
         // With nothing open there is only the screen itself to swap.
         if case .swap = a.kind, s.stage.over.isEmpty { go(engine.sync { engine.scene.screen(of: t) }, a, remember: false); break }
-        let r: CGRect? = engine.sync { var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: s === home ? n : nil, offset: a.offset) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
+        let from = s === home ? layer(me) ?? n : nil
+        let r: CGRect? = engine.sync { let modes = s.stage.modes(at: from); var r = CGRect.null; if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: from, offset: a.offset, modes: modes) else { return nil }; return r.union(s.stage.area(o.node)).union(o.veil.map(s.stage.area) ?? .null) }
         guard let r else { continue }; s.touched = true; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; story += "over #\(t)\n"
       case .close: guard closeOver() else { continue }
       case .back: goBack()

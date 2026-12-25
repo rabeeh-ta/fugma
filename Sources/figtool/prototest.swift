@@ -112,5 +112,40 @@ func protoTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     try h.sync { let stage = try Stage(z, screen: first.index, ground: q.index), l = stage.links(stage.screen); var d = KeysDown(); d.press(40, 75, []); check("K plays its own link", l.filter { $0.answers(d) }.map(\.keys) == [[75]]); d.press(40, 75, [16]); check("⇧K plays the other", l.filter { $0.answers(d) }.map(\.keys) == [[16, 75]]) }
     if let kept { let u = kept.deletingLastPathComponent().appendingPathComponent("keys.fig"); try? fm.removeItem(at: u); try fm.copyItem(at: files.last!, to: u) }
   }
+  // MARK: An overlay takes over the mode of the frame that opens it
+  do {
+    let (g, p) = try fresh("modes"), s = g.scene, m = s.modes; defer { g.stop() }; func make(_ t: String, _ n: String, _ q: Node, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) throws -> Node { try s.create(t, name: n, in: q, frame: CGRect(x: x, y: y, width: w, height: h)) }
+    let theme = try m.addSet("Theme", modes: ["Light", "Dark"]).1, size = try m.addSet("Size", modes: ["Small", "Large"]).1, light = m.modes(of: theme)[0].id, dark = m.modes(of: theme)[1].id, large = m.modes(of: size)[1].id
+    let ground = try m.add([.init("ground", .color, [.color([1, 1, 1, 1]), .color([0, 0, 0, 1])])], to: theme).1[0], round = try m.add([.init("round", .number, [.number(2), .number(12)])], to: size).1[0]
+    func paint(_ n: Node) throws { _ = try s.edit(n, .paint(.fills, .follow(0, ground))) }
+    let day = try make("FRAME", "Day", p, 0, 0, 300, 400), night = try make("FRAME", "Night", p, 400, 0, 300, 400), both = try make("FRAME", "Both", p, 800, 0, 300, 400), inner = try make("ROUNDED_RECTANGLE", "Button", night, 20, 20, 60, 30), third = try make("ROUNDED_RECTANGLE", "Button", day, 20, 20, 60, 30)
+    let sheet = try make("FRAME", "Sheet", p, 0, 600, 200, 100), chip = try make("ROUNDED_RECTANGLE", "Chip", sheet, 10, 10, 40, 40), own = try make("FRAME", "Own", p, 300, 600, 200, 100); for n in [day, night, both, sheet, chip, own] { try paint(n) }; let more = try make("ROUNDED_RECTANGLE", "More", own, 5, 5, 20, 20); try paint(more)
+    _ = try m.choose(dark, for: theme, on: [night, both]); _ = try m.choose(large, for: size, on: [both]); _ = try m.choose(light, for: theme, on: [own])
+    // A copy that opens by itself, with two states.
+    let base = try s.makeComponent([make("FRAME", "Card", p, 900, 600, 100, 60)]).1; try paint(base); let other = try s.addVariant(base).1; let card = try s.duplicate([base], by: .zero).1[0]; _ = try s.move([card], into: p, at: 0)
+    func color(_ n: Node?) -> [CGFloat]? { n?.p.fills?.first.map { Array($0.color.prefix(3)) } }; let white: [CGFloat] = [1, 1, 1], black: [CGFloat] = [0, 0, 0]; _ = round
+    let was = s.doc.edits
+    func opened(_ z: Scene, _ page: Int, _ screen: Int, _ button: String?, _ over: Int, _ f: (Stage, Node) throws -> Void) throws { let st = try Stage(z, screen: screen, ground: page); var b: Node?; st.each { if $0.p.name == button { b = $0 }; return true }; let o = try st.open(over, view: CGRect(x: 0, y: 0, width: 300, height: 400), from: b, offset: nil); try f(st, o.node) }
+    func all(_ w: String, _ g: Engine, _ page: Int, _ i: (day: Int, night: Int, both: Int, sheet: Int, own: Int, card: Int, other: Int)) throws { try g.sync { let z = g.scene
+      try opened(z, page, i.day, "Button", i.sheet) { _, o in check("\(w): light over light", color(o) == white && color(o.children.first) == white, "\(color(o) ?? [])") }
+      try opened(z, page, i.night, "Button", i.sheet) { st, o in check("\(w): dark over dark, and what is in it", color(o) == black && color(o.children.first) == black, "\(color(o) ?? []) \(color(o.children.first) ?? [])"); check("\(w): the screen stays dark", color(st.screen) == black)
+        // One over the other: the second takes it from the first. Swapped, it is the same.
+        let two = try st.open(i.sheet, view: CGRect(x: 0, y: 0, width: 300, height: 400), from: o.children.first, offset: nil); check("\(w): from an overlay", color(two.node) == black); let held = st.modes(at: two.node.children.first); st.close(); let swapped = try st.open(i.card, view: .init(x: 0, y: 0, width: 300, height: 400), from: nil, offset: nil, modes: held); check("\(w): swapped", color(swapped.node) == black)
+        // It opens another state by itself and stays dark.
+        let shown = try st.show(swapped.node, i.other); check("\(w): in another state", shown.map { color($0.node) == black && st.state($0.node) == i.other } == true && color(st.over.last?.node) == black) }
+      try opened(z, page, i.night, nil, i.sheet) { _, o in check("\(w): after a delay on the screen", color(o) == black) }
+      try opened(z, page, i.night, "Button", i.own) { _, o in check("\(w): what it says itself stays", color(o) == white && color(o.children.first) == white, "\(color(o) ?? [])") }
+      try opened(z, page, i.day, "Button", i.sheet) { st, _ in st.close(); _ = try st.open(i.sheet, view: .init(x: 0, y: 0, width: 300, height: 400), from: nil, offset: nil); check("\(w): light again", color(st.over.last?.node) == white) }
+      check("\(w): two sets at once", try { let st = try Stage(z, screen: i.both, ground: page); return Set(st.modes(at: st.screen).values) == [dark, large] }()) } }
+    try all("now", g, p.index, (day.index, night.index, both.index, sheet.index, own.index, card.index, other.index)); check("playing writes nothing", s.doc.edits == was); check("the design stays light", color(sheet) == white); _ = (inner, third)
+    let (h, q) = try again(g, "modes"); defer { h.stop() }; func at(_ w: String) -> Int { layer(q, w)?.index ?? -1 }; let set = q.children.first { h.scene.isVariantSet($0) }
+    if let set, let copy = q.children.first(where: { $0.p.type == "INSTANCE" }) { let to = set.children.first { h.scene.component(of: copy) != $0.index }!.index; try all("after opening", h, q.index, (at("Day"), at("Night"), at("Both"), at("Sheet"), at("Own"), copy.index, to)) } else { check("a copy after opening", false) }
+    // A frame in a section takes the section's mode along, a page's mode is the same for both.
+    let room = try make("SECTION", "Room", p, 0, 1000, 600, 600); _ = try m.choose(dark, for: theme, on: [room]); let hall = try make("FRAME", "Hall", room, 20, 20, 300, 400), door = try make("ROUNDED_RECTANGLE", "Door", hall, 10, 10, 50, 50); try paint(hall); _ = door
+    try g.sync { try opened(s, p.index, hall.index, "Door", sheet.index) { _, o in check("from a frame in a dark section", color(o) == black, "\(color(o) ?? [])") } }
+    _ = try m.choose(dark, for: theme, on: [p]); try g.sync { try opened(s, p.index, day.index, "Button", sheet.index) { _, o in check("a dark page", color(o) == black) }; _ = try m.choose(light, for: theme, on: [day]); try opened(s, p.index, day.index, "Button", sheet.index) { _, o in check("a light frame on a dark page opens a light one", color(o) == white) } }
+    if let kept { _ = try m.choose(nil, for: theme, on: [p, day]); let id = try s.changeLink(inner, nil, .add({ var a = Link.Action(kind: .over, target: sheet.index); a.move = "INSTANT_TRANSITION"; return a }())).id; _ = id; _ = try s.changeLink(third, nil, .add(.init(kind: .over, target: sheet.index))); _ = try s.changeLink(chip, nil, .add(.init(kind: .swap, target: own.index)))
+      let u = kept.deletingLastPathComponent().appendingPathComponent("modes.fig"); try? fm.removeItem(at: u); try s.export(from: g.archive, to: u, changes: s.doc.changes) }
+  }
   print("\(ok) passed, \(bad) failed"); return bad == 0
 }

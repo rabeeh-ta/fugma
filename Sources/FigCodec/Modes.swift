@@ -95,6 +95,10 @@ public final class Modes {
     return way(list.reversed().reduce([:]) { $0.merging($1) { $1 } }) }
   /// For `Scene.build`: the way around the layer it is about to build. `first`: nothing around it is being built.
   func outside(_ i: Int, first: Bool) -> Way? { on ? (first ? around(i) : now) : nil }
+  /// The same for a frame that opens over another in a prototype: `taken` are the modes of that other frame, which come before those around it on the page.
+  func outside(_ i: Int, first: Bool, taken: @autoclosure () -> [GUID: GUID]?) -> Way? { guard on, first, let t = taken(), !t.isEmpty else { return outside(i, first: first) }; return way((around(i)?.picks ?? [:]).merging(t) { $1 }) }
+  /// The modes that a frame says itself, or takes from the sections around it. What the page says is the same for all its frames.
+  func said(_ i: Int, _ p: Props) -> [GUID: GUID] { guard on else { return [:] }; var out = p.modes ?? [:], k = scene.parent(i), n = 0; while let q = k, !scene.isPage(q), n < 256 { out.merge((try? scene.load(q))?.modes ?? [:]) { a, _ in a }; k = scene.parent(q); n += 1 }; return out }
   func inside(_ p: Props, _ w: Way?) -> Way? { guard on, let m = p.modes, !m.isEmpty else { return w }; if p.type == "CANVAS" { return way(m.merging(look) { $1 }) }; return way((w?.picks ?? [:]).merging(m) { $1 }) }
   /// The choice in force for a set at a layer, and whether the layer itself makes it.
   public func mode(of set: GUID, at n: Node) -> (id: GUID?, own: Bool) {

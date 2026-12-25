@@ -180,11 +180,18 @@ public final class Stage {
   public func move(_ n: Node, by d: CGPoint) { let id = ObjectIdentifier(n), was = carried[id].flatMap { $0.node.node === n ? $0.by : nil } ?? .zero; carried[id] = (Weak(n), CGPoint(x: was.x + d.x, y: was.y + d.y)); nudge(n, d) }
 
   // MARK: Over the screen
+  /// What the frames over the screen took over from the one that opened them. Kept, as they are built again when they change their state.
+  private(set) var lent: [Int: [GUID: GUID]] = [:]
+  /// The modes that something opened from a layer takes over: those of the screen, or of the frame open over it, that the layer is in.
+  public func modes(at n: Node?) -> [GUID: GUID] {
+    var k = n; while let q = k?.parent, q !== page { k = q }; let top = k.flatMap { $0.parent === page ? $0 : nil } ?? over.last?.node ?? screen
+    return (lent[top.index] ?? [:]).merging(scene.modes.said(top.index, top.p)) { $1 } }
   public struct Over { public internal(set) var node: Node; public let veil: Node?, closes: Bool, index: Int }
   public private(set) var over: [Over] = []
   /// Opens another frame over the screen. `view` is the part of the page in view, `from` the layer that was used.
-  public func open(_ i: Int, view: CGRect, from: Node?, offset: CGPoint?) throws -> Over {
-    let n = try scene.build(i, [], 1, self); scene.modes.settle(n); let f = try scene.own(i), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
+  /// It takes over the modes of the frame that opens it, `modes`, except those it says itself.
+  public func open(_ i: Int, view: CGRect, from: Node?, offset: CGPoint?, modes: [GUID: GUID]? = nil) throws -> Over {
+    lent[i] = modes ?? self.modes(at: from); let n = try scene.build(i, [], 1, self); scene.modes.settle(n); let f = try scene.own(i), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
     var at = CGPoint(x: view.midX - s.width / 2, y: view.midY - s.height / 2)
     switch number("overlayPositionType") { case 1, 4: at.x = view.minX; case 3, 6: at.x = view.maxX - s.width; case 7: if let b = from?.pageFrame { at = CGPoint(x: b.minX + (offset?.x ?? 0), y: b.minY + (offset?.y ?? 0)) }; default: break }
     switch number("overlayPositionType") { case 1, 2, 3: at.y = view.minY; case 4, 5, 6: at.y = view.maxY - s.height; default: break }
@@ -194,7 +201,7 @@ public final class Stage {
       var p = PropsData(); p.type = "FRAME"; p.size = view.size; p.transform = CGAffineTransform(translationX: view.minX, y: view.minY); var q = Paint(); q.color = try v["backgroundColor"].map { try scene.read($0) { try $0.color() } } ?? [0, 0, 0, 0.25]; q.opacity = q.color[3]; q.color[3] = 1; p.fills = [q]; veil = Node(Props(p), page.index) }
     let o = Over(node: n, veil: veil, closes: number("overlayBackgroundInteraction") == 1, index: i); over.append(o); page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return o
   }
-  public func close(_ n: Int = 1) { over.removeLast(min(n, over.count)); page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } } }
+  public func close(_ n: Int = 1) { over.removeLast(min(n, over.count)); lent = lent.filter { l in over.contains { $0.index == l.key } }; page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } } }
 }
 
 extension Props {
