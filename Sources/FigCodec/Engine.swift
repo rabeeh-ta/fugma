@@ -11,7 +11,7 @@ public final class Engine: @unchecked Sendable {
   public let access = NSRecursiveLock()
   private struct Square { let rank: Int, page: Node, region: CGRect, scale: CGFloat, held: Painter.Decoded, live: () -> Bool, done: (Tile) -> Void; var wires: Wires = [] }
   // All guarded by `lock`.
-  private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [(job: () -> Void, keep: Bool)] = [], squares: [Square] = [], stopped = false, spent = 0.0, turns = 0, builder = false
+  private let lock = NSCondition(); private var urgent: [() -> Void] = [], later: [(job: () -> Void, keep: Bool, page: ObjectIdentifier?)] = [], squares: [Square] = [], stopped = false, spent = 0.0, turns = 0, builder = false
   private let gate = NSCondition(); private var waiting = 0
   let reads = Reads()
   private var asides: [() -> Void] = [], besides = false, breath: UInt64 = 0
@@ -56,7 +56,7 @@ public final class Engine: @unchecked Sendable {
     return nil
   }
   /// `keep`: work for the whole file, which has to be done even when the page changes first.
-  public func run(urgent u: Bool, keep: Bool = false, _ job: @escaping () -> Void) { lock.lock(); if u { urgent.append(job) } else { later.append((job, keep)) }; lock.broadcast(); lock.unlock() }
+  public func run(urgent u: Bool, keep: Bool = false, for page: Node? = nil, _ job: @escaping () -> Void) { lock.lock(); if u { urgent.append(job) } else { later.append((job, keep, page.map(ObjectIdentifier.init))) }; lock.broadcast(); lock.unlock() }
   /// Squares are drawn in order of rank, lowest first. From `ahead` on one is only a preparation and waits until there is nothing else to do.
   public static let ahead = 8
   private func add(_ q: Square) {
@@ -64,7 +64,9 @@ public final class Engine: @unchecked Sendable {
     var a = 0, b = squares.count; while a < b { let m = (a + b) / 2; if squares[m].rank <= q.rank { a = m + 1 } else { b = m } }
     squares.insert(q, at: a)
   }
-  public func dropBackground() { lock.lock(); later.removeAll { !$0.keep }; squares.removeAll { $0.rank >= Self.ahead }; lock.unlock() }
+  /// What was to be read or drawn ahead isn't wanted any more. Pages that are shown elsewhere at the same time go on.
+  public func dropBackground(sparing pages: [Node] = []) {
+    let stay = Set(pages.map(ObjectIdentifier.init)); lock.lock(); later.removeAll { j in !j.keep && j.page.map(stay.contains) != true }; squares.removeAll { q in q.rank >= Self.ahead && !stay.contains(ObjectIdentifier(q.page)) }; lock.unlock() }
   public func stop() { lock.lock(); stopped = true; urgent = []; later = []; squares = []; lock.broadcast(); lock.unlock(); loader.cancelAllOperations() }
   /// For when the Mac is short of memory: everything that can be read or made again. Not on the main thread.
   public func ease() { sync { scene.trim() }; painter.ease() }

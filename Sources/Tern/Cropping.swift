@@ -26,7 +26,7 @@ final class CropView: NSView {
     e.canvas.pointing = true; e.canvas.addSubview(self); setAccessibilityElement(true); setAccessibilityRole(.layoutArea); setAccessibilityLabel("Crop image")
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     // The canvas has the keyboard, so keys that are only held are looked at here.
-    watch = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in if let self, e.window === self.window, self.grab != nil { self.dragged(self.last, e.modifierFlags) }; return e }; load() }
+    watch = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in if let self, e.window === self.window, pane === Desk.front, self.grab != nil { self.dragged(self.last, e.modifierFlags) }; return e }; load() }
   required init?(coder: NSCoder) { nil }
   deinit { if let w = watch { NSEvent.removeMonitor(w) } }
   func close() { if grab != nil { cancel() }; if let w = watch { NSEvent.removeMonitor(w) }; watch = nil; canvas.pointing = false; bar.close(); removeFromSuperview(); NSCursor.arrow.set() }

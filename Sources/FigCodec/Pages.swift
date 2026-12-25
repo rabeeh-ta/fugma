@@ -29,6 +29,10 @@ extension Scene {
   /// Steps keep the layers they changed, and with them everything inside. When a page is left they keep only records.
   public func loosenSteps() { for s in steps.allObjects { s.loosen() } }
   public func loosen(_ s: Step) { s.loosen() }
+  /// The same for steps that know layers of this page as it was read for one view. Another view has layers of its own.
+  public func loosenSteps(on page: Node) { for s in steps.allObjects where !s.isLoose && s.knows(page) { s.loosen() } }
+  /// Whether a step was made in another view of the file, so that its layers aren't the ones shown here.
+  public func isForeign(_ s: Step, to page: Node) -> Bool { !s.isLoose && s.hasLayers && !s.knows(page) }
   /// The page record above a layer, whether or not any of them are still there.
   private func home(_ i: Int) -> Int { var k = i, n = 0; while n < 512, !isPage(k), let up = byGUID[heads[k].parent] { k = up; n += 1 }; return k }
   private func top(_ i: Int) -> Int { var k = i, n = 0; while n < 512, let up = byGUID[heads[k].parent], !isPage(up) { k = up; n += 1 }; return k }

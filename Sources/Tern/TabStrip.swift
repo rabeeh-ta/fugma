@@ -20,6 +20,8 @@ final class TabStrip: Control {
   var tabs: [Tab] = [] { didSet { made = nil; reveal(); needsDisplay = true } }
   var groups: [TabGroup] = [] { didSet { if groups != oldValue { made = nil; turnFolds(from: oldValue); reveal(); needsDisplay = true } } }
   var index = 0 { didSet { reveal(); needsDisplay = true; setAccessibilityValue(tabs.indices.contains(index) ? tabs[index].title : "") } }
+  /// The other half of the tab in front, in a split. Both are lit, and stand side by side.
+  var mate: Int? { didSet { if mate != oldValue { needsDisplay = true } } }
   var pick: (Int) -> Void = { _ in }, close: (Int) -> Void = { _ in }, move: (Int, Int, String?) -> Int? = { _, _, _ in nil }, moveGroup: (String, Int) -> Void = { _, _ in }, fold: (String) -> Void = { _ in }, groupMenu: (NSEvent, String) -> Void = { _, _ in }, resized: () -> Void = {}, menuAt: (NSEvent, Int) -> Void = { _, _ in }; var add: (() -> Void)? { didSet { needsDisplay = true } }
   /// The picture of a file, asked for when the pointer rests on its tab.
   var picture: ((Int, @escaping (Any?) -> Void) -> Void)?
@@ -75,14 +77,14 @@ final class TabStrip: Control {
     let pins = pins, lead = lead
     for (i, t) in tabs.enumerated() {
       if i == pins, shift > 0 { NSRect(x: lead, y: 0, width: max(room - lead, 0), height: bounds.height).clip() }
-      let q = rect(i), on = i == index, over = spot == .tab(i) || spot == .close(i); guard q.intersects(r), q.width > 1 else { continue }
+      let q = rect(i), on = i == index || i == mate, pair = mate.map { min($0, index) }, over = spot == .tab(i) || spot == .close(i); guard q.intersects(r), q.width > 1 else { continue }
       // While a group folds, what is in a tab is cut off with it.
       let part = q.width < TabLayout.least - 1 && i >= pins; if part { NSGraphicsContext.saveGraphicsState(); q.clip() }; defer { if part { NSGraphicsContext.restoreGraphicsState() } }
       // The open one goes over into the panels below it. The others lie on the bar, with a line between them.
-      if on { UI.panel.setFill(); q.fill(); UI.line.setFill(); NSRect(x: q.minX, y: 0, width: 1, height: q.height).fill(); NSRect(x: q.maxX - 1, y: 0, width: 1, height: q.height).fill() }
-      else { if over { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); NSRect(x: q.minX, y: 0, width: q.width, height: q.height - 1).fill() }; if i + 1 != index { UI.line.setFill(); NSRect(x: q.maxX - 1, y: 12, width: 1, height: q.height - 24).fill() } }
-      if on, focused { UI.brand.setStroke(); NSBezierPath(roundedRect: q.insetBy(dx: 4.5, dy: 4.5), xRadius: UI.radius, yRadius: UI.radius).stroke() }
-      let place = NSRect(x: i < pins ? q.midX - 8 : q.minX + 10, y: q.midY - 8, width: 16, height: 16), ink = on || over ? UI.ink : UI.dim
+      if on { UI.panel.setFill(); q.fill(); UI.line.setFill(); if pair.map({ i == $0 }) ?? true { NSRect(x: q.minX, y: 0, width: 1, height: q.height).fill() }; if i == pair { NSRect(x: q.maxX - 1, y: 12, width: 1, height: q.height - 24).fill() } else { NSRect(x: q.maxX - 1, y: 0, width: 1, height: q.height).fill() } }
+      else { if over { (pressed ? UI.raisedDown : UI.raisedHover).setFill(); NSRect(x: q.minX, y: 0, width: q.width, height: q.height - 1).fill() }; if i + 1 != index, i + 1 != mate { UI.line.setFill(); NSRect(x: q.maxX - 1, y: 12, width: 1, height: q.height - 24).fill() } }
+      if i == index, focused { UI.brand.setStroke(); NSBezierPath(roundedRect: q.insetBy(dx: 4.5, dy: 4.5), xRadius: UI.radius, yRadius: UI.radius).stroke() }
+      let place = NSRect(x: i < pins ? q.midX - 8 : q.minX + 10, y: q.midY - 8, width: 16, height: 16), ink = i == index || over ? UI.ink : UI.dim
       if let m = t.emoji { write(m, UI.font(12), ink, in: place.insetBy(dx: -2, dy: 0), .center) } else { symbol("doc", 11, ink)?.paint(in: place) }
       if i < pins { if t.edited { UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: place.maxX - 1, y: place.minY - 3, width: 6, height: 6)).fill() }; continue }
       write(t.words, words, ink, in: NSRect(x: q.minX + 30, y: 0, width: max(q.width - 60, 0), height: bounds.height))
@@ -111,7 +113,7 @@ final class TabStrip: Control {
     switch s { case .tab(let i)?: rest(i); case .close(let i)?: Tooltip.schedule("Close (⌘W)", for: cross(i), in: self); case .group(let g)?: if let x = groups.first(where: { $0.id == g }) { let n = plan.members(g).count; Tooltip.schedule("\(named(x)), \(n) \(n == 1 ? "tab" : "tabs")", for: badge(g), in: self) }; case .add?: Tooltip.schedule("New design or open a file", for: plus, in: self); case nil: Tooltip.hide() } }
   /// Another file shows its picture and its whole name, the one in front only its name.
   private func rest(_ i: Int) {
-    let t = tabs[i], q = rect(i), name = t.title + (t.edited ? ", not saved yet" : ""); guard i != index, let f = picture else { Tooltip.schedule(name, for: q, in: self); return }
+    let t = tabs[i], q = rect(i), name = t.title + (t.edited ? ", not saved yet" : ""); guard i != index, i != mate, let f = picture else { Tooltip.schedule(name, for: q, in: self); return }
     Tooltip.schedule(name, for: q, in: self) { done in f(i) { p in done(p.map { TabCard(t, $0) }) } } }
   override func mouseExited(with e: NSEvent) { spot = nil; Tooltip.hide() }
   override func mouseDown(with e: NSEvent) {

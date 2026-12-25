@@ -8,12 +8,19 @@ final class Session {
   private static var made = 0
   /// Stays the same while the tab is open, asleep or not. Agents use it to say which file they mean.
   let id: Int
-  var url: URL; var title: String { url.deletingPathExtension().lastPathComponent }
-  var engine: Engine?, page: Node?, pageIndex = 0, pages: [String] = [], complete = false, reading = false, seen = false
+  /// The file itself, which another tab can show too.
+  let file: OpenFile
+  var url: URL { get { file.url } set { file.url = newValue } }; var title: String { url.deletingPathExtension().lastPathComponent }
+  var engine: Engine? { get { file.engine } set { file.engine = newValue } }; var undo: FileUndo { get { file.undo } set { file.undo = newValue } }
+  var unsaved: Bool { get { file.unsaved } set { file.unsaved = newValue } }; var exported: Bool { get { file.exported } set { file.exported = newValue } }; var exporting: Int { get { file.exporting } set { file.exporting = newValue } }
+  var stamp: Date? { get { file.stamp } set { file.stamp = newValue } }; var own: Bool { get { file.own } set { file.own = newValue } }; var savedAs: String? { get { file.savedAs } set { file.savedAs = newValue } }
+  /// The record of the page it shows, how far the file had been changed when the tab was last in front, and what waits for its page.
+  var pageMark: Int?, turn = 0, then: (() -> Void)?
+  var page: Node?, pageIndex = 0, pages: [String] = [], complete = false, reading = false, seen = false
   var origin = CGPoint.zero, zoom: CGFloat = 1, frameSize: CGSize?
   /// The picture this design was opened with, until it is placed.
   var arriving: URL?
-  var selected: [Node] = [], undo = FileUndo(), unsaved = false, exported = false, revision = 0, exporting = 0
+  var selected: [Node] = [], revision = 0
   var colours: [NSColor] = [], coloursOf: Node?
   /// Paths of layer indices, which survive a sleep: the selected layer and the open rows of the list.
   var chosen: [Int] = [], open: [[Int]] = [], listTop: CGFloat = 0
@@ -26,23 +33,25 @@ final class Session {
   let places = Places()
   /// Whether the file asks for fonts that aren't here, the state of the file and the number of its records when that was looked up.
   var lacks = false, fontsAt = -1, fontsOf = 0
-  var search: FileSearch?, searchAt = -1, library: LibraryData?, problem: Problem?, stamp: Date?,
-    /// Started in this app, so saving replaces the file. And the version on disk, once it is newer than the one that was opened.
-    own = false, savedAs: String?, lastSeen = Date()
+  var search: FileSearch?, searchAt = -1, library: LibraryData?, problem: Problem?, lastSeen = Date()
   /// The search in the panel at the left, once it was opened here.
   var finding: Finding?
   /// Layers copied from this file can still be pasted once it is closed or asleep.
   func packClip() { if let c = Clip.ready, c.engine === engine { c.pack() } }
   let queue = DispatchQueue(label: "tern.search", qos: .userInitiated)
-  init(_ u: URL) { url = u; Self.made += 1; id = Self.made }
+  init(_ u: URL) { file = OpenFile(u); Self.made += 1; id = Self.made }
+  /// Another tab of a file that is open.
+  init(beside s: Session) { file = s.file; file.twinned = true; Self.made += 1; id = Self.made }
   static func stamp(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
   /// Layer indices from the page down to a layer.
   static func path(_ n: Node) -> [Int] { var o: [Int] = [], k: Node? = n; while let q = k, q.p.type != "CANVAS" { o.append(q.index); k = q.parent }; return o.reversed() }
   /// The layer at a path, or the deepest one on the way. Call with the document to yourself.
   static func find(_ path: [Int], in page: Node, _ kids: (Node) -> [Node] = { $0.children }) -> Node? { var n: Node?; for i in path { guard let k = kids(n ?? page).first(where: { $0.index == i }) else { break }; n = k }; return n }
   /// Can be read from disk again without losing anything.
-  var canSleep: Bool { engine != nil && !unsaved && !undo.canUndo && !undo.canRedo && !reading && exporting == 0 && engine?.scene.doc.hasChanges != true }
-  func sleep() { if let n = selected.last { chosen = Self.path(n) }; packClip(); engine?.stop(); engine = nil; page = nil; selected = []; search = nil; searchAt = -1; library = nil; coloursOf = nil; undo.removeAllActions(); complete = false }
+  var canSleep: Bool { engine != nil && !isShared && !unsaved && !undo.canUndo && !undo.canRedo && !reading && exporting == 0 && engine?.scene.doc.hasChanges != true }
+  func sleep() { if let n = selected.last { chosen = Self.path(n) }; packClip(); engine?.stop(); engine = nil; page = nil; selected = []; search = nil; searchAt = -1; library = nil; coloursOf = nil; undo.removeAllActions(); complete = false; pageMark = nil }
+  /// The file was changed in another tab. The page is read again, at the same place and with the same layer selected.
+  func reread() { if let n = selected.last { chosen = Self.path(n) }; page = nil; selected = []; tiles = nil; complete = false; search = nil; searchAt = -1; turn = file.turn }
 }
 
 /// Why a file cannot be shown, in words, and what can be done about it.

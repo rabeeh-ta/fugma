@@ -36,11 +36,11 @@ final class ToolDock: FloatingCard {
     ("Annotations", [DockTool(id: "NOTE", name: "Annotation", icon: "text.bubble", key: "⇧T")]),
     ("Actions", [DockTool(id: "ACTIONS", name: "Actions", icon: "tern.actions", key: "⌘K")])]
   private static let gap: CGFloat = 12, tall: CGFloat = 48
-  unowned let editor: Editor; private(set) var groups: [DockGroup] = []; private let row = NSStackView(); private var full: CGFloat = 0, tight = false, watch: NSObjectProtocol?
+  unowned let editor: Editor; private(set) var groups: [DockGroup] = []; private let row = NSStackView(); private var wide: [CGFloat] = [], step = 0, watch: NSObjectProtocol?; private let line: NSView
   init(_ e: Editor) {
-    editor = e; super.init()
+    editor = e; line = e.edge(); super.init()
     groups = Self.sets.map { DockGroup($0.0, $0.1) { [weak self] in self?.use($0) } }
-    let line = e.edge(); line.heightAnchor.constraint(equalToConstant: Self.tall).isActive = true; e.handover.ways.tall = true
+    line.heightAnchor.constraint(equalToConstant: Self.tall).isActive = true; e.handover.ways.tall = true
     row.spacing = 8; for g in groups { row.addArrangedSubview(g) }; row.addArrangedSubview(line); row.addArrangedSubview(e.handover.ways)
     row.translatesAutoresizingMaskIntoConstraints = false; addSubview(row)
     NSLayoutConstraint.activate([row.centerYAnchor.constraint(equalTo: centerYAnchor), row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8), heightAnchor.constraint(equalToConstant: Self.tall)])
@@ -50,13 +50,14 @@ final class ToolDock: FloatingCard {
   deinit { watch.map(NotificationCenter.default.removeObserver) }
   /// Puts the bar over the middle of the canvas. It lies beside the canvas in the window, so the drawing of the design never waits for it.
   func attach(_ root: NSView, over c: NSView) {
-    translatesAutoresizingMaskIntoConstraints = false; root.addSubview(self); full = row.fittingSize.width + 16
+    translatesAutoresizingMaskIntoConstraints = false; root.addSubview(self); wide = [0, 1].map { lay($0); return row.fittingSize.width + 16 }; lay(0)
     NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: c.centerXAnchor), bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -Self.gap)])
     c.postsFrameChangedNotifications = true; watch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: c, queue: .main) { [weak self, weak c] _ in if let c { self?.fit(c.bounds.width) } }; fit(c.bounds.width) }
   /// Between wide panels in a small window only the tools themselves are left. The rest is in the menus and on the keys.
-  private func fit(_ w: CGFloat) {
-    let small = w > 0 && w < full + 2 * Self.gap; guard small != tight else { return }; tight = small
-    for g in groups { g.more?.isHidden = small; if ["NOTE", "ACTIONS"].contains(g.tools[0].id) { g.isHidden = small } }; row.spacing = small ? 2 : 8 }
+  /// In half of a window even the switch for Dev Mode can be too much.
+  private func fit(_ w: CGFloat) { guard w > 0 else { return }; let k = wide.firstIndex { w >= $0 + 2 * Self.gap } ?? wide.count; if k != step { step = k; lay(k) } }
+  private func lay(_ k: Int) {
+    for g in groups { g.more?.isHidden = k > 0; if ["NOTE", "ACTIONS"].contains(g.tools[0].id) { g.isHidden = k > 0 } }; line.isHidden = k > 1; editor.handover.ways.isHidden = k > 1; row.spacing = k > 0 ? 2 : 8 }
   /// How far from the lower edge a message has to stay to be clear of the bar.
   static func room(in host: NSView) -> CGFloat { host.subviews.contains { $0 is ToolDock && !$0.isHidden } ? gap + tall + 12 : 20 }
 

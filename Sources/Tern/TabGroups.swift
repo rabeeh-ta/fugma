@@ -24,11 +24,11 @@ extension Browser {
     guard let now = groups.first(where: { $0.id == g }) else { return }; let front = session
     guard !now.folded, front?.group == g, let id = front?.id else { arrange { $0.change(g) { $0.folded.toggle() } }; return }
     // The file in front goes away with its group, so another one takes over.
-    var p = tabPlan; p.change(g) { $0.folded = true }; if let n = p.heir(id), let k = sessions.firstIndex(where: { $0.id == n }) { activate(k) } else { goHome() }; arrange { $0.change(g) { $0.folded = true } } }
+    var p = tabPlan; p.change(g) { $0.folded = true }; if let k = place(p.heir(id)) { activate(k) } else { goHome() }; arrange { $0.change(g) { $0.folded = true } } }
   func groupMenu(_ e: NSEvent, _ g: String) { ContextMenu.show(entries(group: g), at: e, in: shell.tabs) }
   func entries(group g: String) -> [MenuEntry] {
     guard let now = groups.first(where: { $0.id == g }) else { return [] }; var c = MenuEntry("Change color"); c.more = TabGroup.colors.indices.map { i in var m = MenuEntry(TabGroup.colors[i], checked: i == now.color) { [weak self] in self?.arrange { $0.change(g) { $0.color = i } } }; m.swatch = TabStrip.shade(i); return m }
-    return [MenuEntry("Rename", icon: "pencil") { [weak self] in self?.nameGroup(g) }, c, .separator, MenuEntry("Ungroup") { [weak self] in self?.arrange { $0.ungroup(g) } }, MenuEntry("Delete", icon: "trash", destructive: true) { [weak self] in guard let self else { return }; shut(sessions.filter { $0.group == g }) }] }
+    return [MenuEntry("Rename", icon: "pencil") { [weak self] in self?.nameGroup(g) }, c, .separator, MenuEntry("Ungroup") { [weak self] in self?.arrange { $0.ungroup(g) } }, MenuEntry("Delete", icon: "trash", destructive: true) { [weak self] in guard let self else { return }; shut(tabs: strip.map(\.session).filter { self.lead($0).group == g }) }] }
   /// Asks for the name and the color. The tab bar shows both at once.
   func nameGroup(_ g: String) {
     guard let now = groups.first(where: { $0.id == g }) else { return }; shell.layoutSubtreeIfNeeded()

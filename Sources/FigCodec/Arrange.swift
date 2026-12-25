@@ -38,6 +38,11 @@ public final class Step {
   func shed() -> Any { let all = (props, lists, hosts, seats); props = [:]; seats = [:]; lists = [:]; hosts = [:]; snug = []; return all }
   /// Frames that arrange their layers and got a new one. They are put in order when the step is done.
   var arriving: [Node] = []
+  var hasLayers: Bool { !props.isEmpty || !lists.isEmpty || !hosts.isEmpty }
+  /// Whether any of its layers stands on this page.
+  func knows(_ page: Node) -> Bool {
+    func here(_ n: Node) -> Bool { var k = n; while let p = k.parent { k = p }; return k === page }
+    return lists.values.contains { here($0.node) } || props.values.contains { here($0.node) } || hosts.values.contains(where: here) }
   func loosen() {
     guard !isLoose else { return }; isLoose = true; props = [:]; seats = [:]; tops = []; lists = [:]; hosts = [:]; snug = []; kept = []
     paths = ((picks.before ?? []).map(\.path), (picks.after ?? []).map(\.path)); picks = (nil, nil)

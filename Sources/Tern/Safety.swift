@@ -11,7 +11,7 @@ final class Safety {
   /// The design a save was made of while something was only tried on the canvas. What was tried may be in it, so it is written again.
   private var tried = Set<Int>()
   /// Nothing is tried any more.
-  func settled(_ e: Editor) { guard let s = e.browser.session, tried.contains(s.id) || busy.contains(s.id) else { return }; tried.remove(s.id); changed(e) }
+  func settled(_ e: Editor) { guard let s = e.browser.session?.file, tried.contains(s.id) || busy.contains(s.id) else { return }; tried.remove(s.id); changed(e) }
 
   /// Called after every change, undo and export.
   func changed(_ e: Editor) {
@@ -24,17 +24,17 @@ final class Safety {
   func dropDraft(_ u: URL) { guard Drafts.has(u) else { return }; queue.async { if !SavedWork.waiting(for: u) { Drafts.drop(u) } } }
   private func save(_ s: Session, _ g: Engine, _ draft: FigDocument.Changes? = nil) {
     // Changes that arrive during a save are written together right after it.
-    if busy.contains(s.id) { again.insert(s.id); return }; busy.insert(s.id)
-    let w = works[s.id] ?? SavedWork(s.url, g.archive, saved: s.savedAs); works[s.id] = w
+    let id = s.file.id; if busy.contains(id) { again.insert(id); return }; busy.insert(id)
+    let w = works[id] ?? SavedWork(s.url, g.archive, saved: s.savedAs); works[id] = w
     queue.async { [weak self] in
       let c = draft ?? g.sync { g.scene.doc.changes }, t = CACurrentMediaTime(), r = Result { try w.save(c, images: g.archive.added) }, ms = (CACurrentMediaTime() - t) * 1000
       DispatchQueue.main.async { guard let self else { return }
-        let e = Desk.live(s); self.busy.remove(s.id); self.saves += 1; if let e, e.hands.isTrying || e.trial != nil { self.tried.insert(s.id) }
+        let e = Desk.live(s); self.busy.remove(id); self.saves += 1; if let e, e.hands.isTrying || e.trial != nil { self.tried.insert(id) }
         switch r {
         case .success(let n): self.note = String(format: "%d bytes in %.1f ms", n, ms); self.told = false
         case .failure(let e): self.note = "failed: \(e.localizedDescription)"
           if !self.told, let v = Desk.front.root { self.told = true; Toast.show("Your changes can’t be kept safe right now. Export them soon.", .problem, in: v) } }
-        if self.again.remove(s.id) != nil { if let e { self.changed(e) } else if s.unsaved { self.save(s, g) } } } }
+        if self.again.remove(id) != nil { if let e { self.changed(e) } else if s.unsaved { self.save(s, g) } } } }
   }
   /// While someone types, the text is kept every moment, although the design itself changes only when they are done.
   func typing(_ e: Editor) {
@@ -43,14 +43,14 @@ final class Safety {
       if let t = e?.texting, let s = e?.browser.session, let g = e?.engine, let c = t.draft() { self.save(s, g, c) } }
   }
   /// The changes were exported, undone or thrown away on purpose.
-  func forget(_ s: Session) { again.remove(s.id); guard let w = works.removeValue(forKey: s.id) else { return }; queue.async { w.discard() } }
+  func forget(_ s: Session) { again.remove(s.file.id); guard let w = works.removeValue(forKey: s.file.id) else { return }; queue.async { w.discard() } }
   func finish() { queue.sync {} }
   /// Puts the changes away until the design is opened again. False if they could not be written: then nothing may be closed.
   func keep(_ s: Session) -> Bool {
     guard let g = Desk.live(s)?.engine ?? s.engine else { return false }
-    again.remove(s.id); let w = works[s.id] ?? SavedWork(s.url, g.archive, saved: s.savedAs); works[s.id] = w
+    let id = s.file.id; again.remove(id); let w = works[id] ?? SavedWork(s.url, g.archive, saved: s.savedAs); works[id] = w
     let ok = queue.sync { () -> Bool in do { try w.save(g.settled(), images: g.archive.added); try w.keep(); return true } catch { return false } }
-    if ok { works[s.id] = nil; for f in later where f == w.file { later.remove(f) } }
+    if ok { works[id] = nil; for f in later where f == w.file { later.remove(f) } }
     return ok
   }
   enum Choice { case keep, stay, export, delete }
@@ -69,7 +69,7 @@ final class Safety {
 
   /// Looks for work left by a crash. Called once a design is on screen.
   func offer(_ s: Session, _ g: Engine) {
-    guard works[s.id] == nil else { return }
+    guard works[s.file.id] == nil, !s.isShared else { return }
     queue.async { [weak self] in
       let l = SavedWork.find(s.url, g.archive); guard !l.isEmpty else { return }
       // Not from inside the main queue, so everything else keeps going while the question is up.
@@ -92,9 +92,9 @@ final class Safety {
   private func restore(_ f: SavedWork.Found, _ s: Session, _ g: Engine, old: Bool = false) {
     guard let e = Desk.live(s) else { return }
     do {
-      try g.sync { try g.scene.restore(f, g.archive) }; works[s.id] = try? SavedWork(f)
-      if f.follows { s.savedAs = f.info.saved; s.exported = true; e.exported = true }; if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g) }
-      e.unsaved = true; e.window.isDocumentEdited = true; e.showStatus()
+      try g.sync { try g.scene.restore(f, g.archive) }; works[s.file.id] = try? SavedWork(f)
+      if f.follows { s.savedAs = f.info.saved; s.exported = true; e.exported = true }; if old { s.unsaved = true; e.browser.adopt(s) } else { e.showRestored(s, g); e.twins.forEach { t in if let k = t.browser.session { t.showRestored(k, g) } } }
+      e.unsaved = true; e.titled(); e.showStatus()
       if let v = e.root { Toast.show(old && !f.follows ? "This is the earlier version, with your changes" : "Your changes are back", .done, in: v) }
     } catch { later.insert(f.file); let a = NSAlert(); a.messageText = "Your changes couldn’t be brought back"; a.informativeText = "The design is as it was, and the changes are still kept."; a.ask() }
   }
@@ -103,6 +103,7 @@ final class Safety {
     DispatchQueue.global(qos: .userInitiated).async { let r = try? Engine(u)
       DispatchQueue.main.async { [self] in
         guard let r, Desk.live(s)?.engine === g, !g.scene.doc.hasChanges else { r?.stop(); NSSound.beep(); return }
+        for x in Desk.sessions where x.session !== s && x.session.file === s.file { if let i = x.editor.browser.sessions.firstIndex(where: { $0 === x.session }) { x.editor.browser.close(i) } }
         g.stop(); s.engine = r; s.search = nil; s.searchAt = -1; s.library = nil; restore(f, s, r, old: true) } }
   }
 }

@@ -53,7 +53,7 @@ extension Editor {
   func land(_ s: Step) {
     guard let g = engine, let ses = browser.session else { return }
     let (touched, back, listed) = g.sync { g.scene.reach(s) }, all = g.scene.pages, here = canvas.page?.index
-    unsaved = exported || g.scene.doc.hasChanges; window.isDocumentEdited = unsaved
+    unsaved = exported || g.scene.doc.hasChanges; titled()
     if listed { listPages(ses, g) }; showStatus()
     guard let here, let at = all.firstIndex(of: here) else { let i = min(pageIndex, all.count - 1), real = all.indices.filter { !PageList.isDivider(g.scene.title(all[$0])) }; open(page: real.first { $0 >= i } ?? real.last ?? i, g, nil); return }
     if let b = back.first(where: { !PageList.isDivider(g.scene.title($0)) }), let i = all.firstIndex(of: b) { if i != at { open(page: i, g, nil) }; return }
@@ -61,13 +61,13 @@ extension Editor {
     if let t = touched.compactMap({ all.firstIndex(of: $0) }).min() { open(page: t, g, g.sync { g.scene.trail(s, on: all[t]) }) }
   }
   /// Brings the window up to date after pages changed without anything on screen changing.
-  func pagesChanged() { guard let g = engine, let s = browser.session else { return }; unsaved = exported || g.scene.doc.hasChanges; window.isDocumentEdited = unsaved; listPages(s, g); showStatus() }
+  func pagesChanged() { guard let g = engine, let s = browser.session else { return }; unsaved = exported || g.scene.doc.hasChanges; titled(); listPages(s, g); showStatus() }
   /// The page list, the search and the library say the same as the file.
   /// Shows a design whose saved changes were just put back, on the same page if it is still there.
   func showRestored(_ s: Session, _ g: Engine) {
     let c = canvas, was = c.page?.index; listPages(s, g)
     if let i = was.flatMap(g.scene.pages.firstIndex(of:)) { load(i, LastView(page: i, x: c.origin.x, y: c.origin.y, zoom: c.zoom)) } else { load(min(pageIndex, g.scene.pages.count - 1)) } }
-  private func listPages(_ s: Session, _ g: Engine) {
+  func listPages(_ s: Session, _ g: Engine) {
     let names = g.sync { g.scene.pages.map(g.scene.title) }, here = canvas.page?.index
     agents.edits.forget(); s.pages = names; pages.items = names; s.search = nil; s.searchAt = -1
     if let i = here.flatMap(g.scene.pages.firstIndex(of:)) { pageIndex = i; s.pageIndex = i; pages.index = i }

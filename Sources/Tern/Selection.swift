@@ -55,7 +55,7 @@ extension Editor {
     endTrial(); guard let g = engine, !sizes || !modes.holds() else { Self.refusals += 1; return }
     let old = picked, was = areas(old)
     do {
-      let (s, new) = try g.sync { try fillSlots(fill(filling ? old + more : [], g, f), g) }; guard !s.isEmpty else { Self.refusals += 1; return }
+      let (s, new) = try g.sync { watch(g); return try fillSlots(fill(filling ? old + more : [], g, f), g) }; guard !s.isEmpty else { Self.refusals += 1; return }
       s.picks = (old, new ?? old); remember(s); show(s, was, select: new ?? old); warn(s); slotWarning(s)
     } catch let r as Refusal { Self.refusals += 1; say(r) } catch { Self.refusals += 1; if Driver.hidden { print("act failed:", error) } else { NSAlert(error: error).ask() } }
   }
@@ -64,11 +64,13 @@ extension Editor {
     styleStep(s)
     undo.registerUndo(withTarget: undo) { u in
       guard let me = u.editor, let g = me.engine else { return }
+      // Made in another tab of this file: the layers it knows aren't the ones here.
+      if me.browser.session?.file.twinned == true, let p = me.canvas.page { g.sync { me.watch(g); if g.scene.isForeign(s, to: p) { g.scene.loosen(s) } } }
       if s.isLoose { if let back = me.replay(s) { me.remember(back, name) }; return }
       let was = me.areas(me.touched(s)), back = g.sync { g.scene.revert(s, g.archive) }
       me.remember(back, name); me.show(back, was, select: back.picks.after ?? me.picked)
     }
-    if let name { undo.setActionName(name) }
+    if let name { undo.setActionName(name) }; echo(s)
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
   func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { e.painter.affected(l.filter(attached).map { $0.extent.applying($0.toPage) }) } } ?? [] }
@@ -78,7 +80,7 @@ extension Editor {
   private func show(_ s: Step, _ was: [CGRect], select l: [Node]) {
     highlight(nil)
     if linker.on { linker.old(s.changed) }     // their connections may be others now, also those of layers that aren't selected
-    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); window.isDocumentEdited = unsaved
+    unsaved = exported || (engine?.scene.doc.hasChanges ?? false); titled()
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
     fill(canvas.selected); canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s); layers.pointing.soon(canvas: true)

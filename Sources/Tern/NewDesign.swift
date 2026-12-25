@@ -27,6 +27,7 @@ extension Session {
 extension Browser {
   /// A new design named after the picture, with the picture in it.
   func open(picture u: URL) {
+    if let h = editor.host { h.browser.open(picture: u); return }
     do { let d = try Drafts.make(u.deletingPathExtension().lastPathComponent); open(d); session?.arriving = u } catch { NSAlert(error: error).ask() } }
   /// The new design is ready for its picture. It lies at 0, 0 in its own size.
   func arrive(_ s: Session) {
@@ -79,14 +80,14 @@ extension Editor {
   /// Another open design must not lose its file.
   func free(_ out: URL, for s: Session) -> Bool {
     func path(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
-    guard Desk.sessions.contains(where: { $0.session !== s && path($0.session.url) == path(out) }) else { return true }
+    guard Desk.sessions.contains(where: { $0.session.file !== s.file && path($0.session.url) == path(out) }) else { return true }
     let a = NSAlert(); a.messageText = "“\(out.deletingPathExtension().lastPathComponent)” is open in another tab"; a.informativeText = "Close it first, or choose a different name."; a.ask(); return false }
 
   /// The design has a file now, or a newer one.
   func saved(_ s: Session, _ out: URL, _ version: String?) {
     let old = s.url; s.url = out.standardizedFileURL; s.stamp = Session.stamp(out); s.savedAs = version
     Recent.add(s.url)
-    if browser.session === s { url = s.url; window.title = s.title }
+    for e in Desk.editors where e.browser.session?.file === s.file { e.url = s.url; e.titled() }
     // Work since the save started belongs to the new version.
     safety.renew(s); if old.path != s.url.path { safety.dropDraft(old) }; browser.showTabs()
   }

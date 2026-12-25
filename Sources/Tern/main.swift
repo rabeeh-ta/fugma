@@ -112,8 +112,10 @@ final class Bar: NSView { override var mouseDownCanMoveWindow: Bool { true }
   override func draw(_ r: NSRect) { UI.raised.setFill(); bounds.fill(); UI.line.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill() } }
 
 final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate {
-  let window: NSWindow, canvas = Canvas(frame: .zero), layers = LayerList(), pages = PageList(), status = ZoomButton()
-  var url: URL?, engine: Engine?, pageIndex = 0, revision = 0, exported = false, quiet = false, started = Date()
+  /// Its own window, and the one it works in: as the second half of a split that is the window of its host.
+  let frame: NSWindow; weak var host: Editor?; var window: NSWindow { host?.frame ?? frame }
+  let canvas = Canvas(frame: .zero), layers = LayerList(), pages = PageList(), status = ZoomButton()
+  var url: URL?, engine: Engine?, pageIndex = 0, revision = 0, quiet = false, started = Date()
   var undo = FileUndo() { didSet { undo.editor = self } }
   /// Where the keyboard goes back to after a field, while another window is used.
   weak var focusHome: NSView?; var seenLooks: [Bool]?
@@ -138,7 +140,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private(set) lazy var dock = ToolDock(self)
   private(set) lazy var vectorBar = VectorBar(self)
   private(set) lazy var fileHead = FileHead(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged(); safety.changed(self); Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed() } }
+  var unsaved = false { didSet { revision += 1; browser.editedChanged(); if !told { safety.changed(self) }; Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed(); alike() } }
+  var exported = false { didSet { alike() } }
+  /// What it says now comes from the same file in another tab.
+  var told = false
   var root: NSView?, colours: [NSColor] = [], coloursOf: Node?, trial: (node: Node, old: Snapshot)?, trials: [(node: Node, old: Snapshot)] = [], nextTry: (node: Node, edits: [Edit])?, borrowed: Step?
   /// The outline on the canvas shows a size that is still being dragged in the panel.
   let work = Paintwork()
@@ -163,7 +168,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   var found: [Node]? { didSet { if found == nil, hands.kind != nil { hands.kind = nil } } }
 
   override init() {
-    window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    frame = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init(); Desk.add(self); undo.editor = self
     window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; smallest(); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
     if Share.store === UserDefaults.standard { if Desk.editors.count == 1 { window.setFrameAutosaveName("Main") } }     // the size and place of last time, but not from tests
@@ -359,9 +364,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func load(_ i: Int, _ view: LastView? = nil) {
     guard let e = engine, let s = browser.session, i < e.scene.pages.count else { return }
     s.places.leave(self, s, to: e.scene.pages[i])
-    e.dropBackground(); s.library?.thumbs?.forget(); s.library?.large?.forget(); agents.edits.forget(); linker.forget(); complete = false; s.complete = false; pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
+    e.dropBackground(sparing: twins.compactMap(\.canvas.page)); s.library?.thumbs?.forget(); s.library?.large?.forget(); agents.edits.forget(); linker.forget(); complete = false; s.complete = false; pageIndex = i; pages.index = i; canvas.reset(); fill(nil)
     guard let (page, ids) = try? e.sync({ e.scene.trim(); e.painter.trim(); e.scene.loosenSteps(); return try e.scene.emptyPage(i) }) else { return }
-    window.makeFirstResponder(canvas)
+    if isHalf { window.makeFirstResponder(canvas) }
     canvas.page = page; s.page = page; s.pageIndex = i; found = nil; search.value = ""; layers.reloadData()
     if let v = view { canvas.origin = CGPoint(x: v.x, y: v.y); canvas.zoom = v.zoom }
     let known = view == nil && s.places.come(self, s, page.index)     // back on a page: where it was left
@@ -390,7 +395,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
           if left == 0 { me.linker.arrows.place() }
           me.showStatus()
         }
-        for k in order { e.run(urgent: false) {
+        for k in order { e.run(urgent: false, for: page) {
           let n = try? e.scene.layer(ids[k])
           DispatchQueue.main.async {
             guard s.page === page else { return }
@@ -585,12 +590,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { () -> String? in 
         let cover = s.own ? e.shared { pause in (try? e.scene.page(0)).flatMap { e.painter.cover($0, pause: pause) } } : nil
         try e.scene.export(from: e.archive, to: out, changes: now ?? e.settled(), cover: cover); return saving ? try Archive(out).version : nil }
-      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).ask() } else { if copy {} else if let e = Desk.live(s) { e.exported = true; if e.revision == at { e.unsaved = false; e.window.isDocumentEdited = false } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); Desk.holding(s)?.browser.showTabs() } }
+      DispatchQueue.main.async { s.exporting -= 1; if case .failure(let x) = r { NSAlert(error: x).ask() } else { if copy {} else if let e = Desk.live(s) { e.exported = true; if e.revision == at { e.unsaved = false; e.titled() } } else { s.exported = true; if s.revision == at { s.unsaved = false; self.safety.forget(s); Desk.holding(s)?.browser.showTabs() } }
         if saving, case .success(let v) = r { (Desk.holding(s) ?? self).saved(s, out, v) }
         if let r = Desk.front.root { Toast.show((saving ? "Saved " : "Exported ") + out.deletingPathExtension().lastPathComponent, .done, in: r, action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([out]) })) }; then?() }; self.showStatus() } }
   }
   func windowShouldClose(_ w: NSWindow) -> Bool { Desk.close(self); return false }
-  func windowDidBecomeKey(_ n: Notification) { Desk.came(self) }
+  func windowDidBecomeKey(_ n: Notification) { Desk.came(half) }
 
   // Layer list
   func kids(_ i: Any?) -> [Node] {
@@ -702,12 +707,12 @@ final class App: NSObject, NSApplicationDelegate {
   var waiting: [URL] = [], driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
     Theme.apply(); if Gallery.start() { return }
-    let last = Prefs.tabs, pins = Prefs.pins, groups = Prefs.groups, more = Prefs.windows, first = Editor()
+    let last = Prefs.tabs, pins = Prefs.pins, groups = Prefs.groups, more = Prefs.windows, split = Prefs.split, first = Editor()
     KeyMap.start(); Desk.came(first); first.agents.start(); if !Driver.hidden { first.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     first.updates.start(); driver = Driver()
     if let s = first.shot, waiting.isEmpty { first.capture(s) } else {
       // A double-clicked design comes to the front of the ones from last time.
-      let again = Updates.reopens(); if Prefs.reopens || again { Desk.restore(last, pins, groups, more, front: waiting.isEmpty) }; waiting.forEach(first.open); waiting = [] }
+      let again = Updates.reopens(); if Prefs.reopens || again { Desk.restore(last, pins, groups, more, split, front: waiting.isEmpty) }; waiting.forEach(first.open); waiting = [] }
   }
   /// The menu bar of a window. Its commands go to that window's editor.
   static func bar(_ editor: Editor) -> NSMenu {

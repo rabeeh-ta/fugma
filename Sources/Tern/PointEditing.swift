@@ -49,7 +49,7 @@ final class PointEditor: NSView {
     colour(); e.canvas.addSubview(self); setAccessibilityElement(true); setAccessibilityRole(.layoutArea); setAccessibilityLabel("Points")
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     // The canvas has the keyboard, so keys that are only held are looked at here.
-    watch = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in if let self, e.window === self.window { self.held(e.modifierFlags) }; return e }; load() }
+    watch = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in if let self, e.window === self.window, pane === Desk.front { self.held(e.modifierFlags) }; return e }; load() }
   required init?(coder: NSCoder) { nil }
   private func colour() {
     let a = Look.mark.cgColor, w = NSColor.white.cgColor

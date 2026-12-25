@@ -115,7 +115,7 @@ final class AgentEdits {
   // Bringing the window up to date without moving anything the person is using
   private var rows: [Node] = [], structure = false, waiting = false, stale = false
   private func settle(_ steps: [Touch], _ dirty: CGRect) {
-    let e = editor; e.unsaved = e.exported || (e.engine?.scene.doc.hasChanges ?? false); e.window.isDocumentEdited = e.unsaved
+    let e = editor; e.unsaved = e.exported || (e.engine?.scene.doc.hasChanges ?? false); e.titled()
     let mine = steps.filter { $0.page == e.pageIndex }
     if let g = e.engine, e.canvas.selection.contains(where: { g.scene.isGone($0.index) }) { e.canvas.select(e.canvas.selection.filter { !g.scene.isGone($0.index) }); e.fill(e.canvas.selected) }
     let more = e.fresher(); if !dirty.isNull || !more.isEmpty { e.canvas.invalidate((dirty.isNull ? [] : [dirty]) + more) }

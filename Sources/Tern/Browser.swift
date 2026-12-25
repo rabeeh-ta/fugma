@@ -9,22 +9,24 @@ final class Shell: NSView {
   /// Opens the list of all open and recently closed files.
   private(set) lazy var list = Button("", icon: "chevron.down", .ghost, size: .compact, help: "Tabs") { [weak self] in self?.onList() }
   var onList: () -> Void = {}
-  let bar = Bar(), tabs = TabStrip(), content = NSView(); var home: HomeTab!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
+  let bar = Bar(), tabs = TabStrip(), halves = Halves(); var content: NSView { halves.main }; weak var editor: Editor?; private var within = false; var home: HomeTab!, update: Button!; private var ends: NSStackView!; private var tall: NSLayoutConstraint!, wide: NSLayoutConstraint!, lead: NSLayoutConstraint!
   init(home run: @escaping () -> Void, renew: @escaping () -> Void) {
     super.init(frame: .zero); registerForDraggedTypes([.fileURL]); home = HomeTab(run)
     update = Button("Update", .primary, size: .compact, help: "Get the new version", run: renew); update.isHidden = true; ends = NSStackView(views: [update, list]); ends.spacing = 10
-    for v in [bar, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    for v in [bar, halves] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     for v in [home, tabs, ends] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(v) }
     tall = bar.heightAnchor.constraint(equalToConstant: 38); wide = tabs.widthAnchor.constraint(equalToConstant: 34); wide.priority = .init(400);     // weaker than the window's own size, so many tabs shrink instead of making the window wider
      lead = home.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 78)
     NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), tall,
-      content.topAnchor.constraint(equalTo: bar.bottomAnchor), content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
+      halves.topAnchor.constraint(equalTo: bar.bottomAnchor), halves.leadingAnchor.constraint(equalTo: leadingAnchor), halves.trailingAnchor.constraint(equalTo: trailingAnchor), halves.bottomAnchor.constraint(equalTo: bottomAnchor),
       lead, home.topAnchor.constraint(equalTo: bar.topAnchor), home.bottomAnchor.constraint(equalTo: bar.bottomAnchor), tabs.leadingAnchor.constraint(equalTo: home.trailingAnchor), tabs.topAnchor.constraint(equalTo: bar.topAnchor), tabs.bottomAnchor.constraint(equalTo: bar.bottomAnchor), wide, ends.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), ends.centerYAnchor.constraint(equalTo: bar.centerYAnchor), tabs.trailingAnchor.constraint(lessThanOrEqualTo: ends.leadingAnchor, constant: -12)])
   }
   required init?(coder: NSCoder) { nil }
   func show(_ v: NSView) { guard v.superview !== content else { return }; content.subviews.forEach { $0.removeFromSuperview() }; v.frame = content.bounds; v.autoresizingMask = [.width, .height]; v.translatesAutoresizingMaskIntoConstraints = true; content.addSubview(v) }
   func fitTabs() { wide.constant = tabs.wanted }
-  func strip(_ on: Bool) { tall.constant = on ? 38 : 0; bar.isHidden = !on }
+  func strip(_ on: Bool) { let on = on && !within; tall.constant = on ? 38 : 0; bar.isHidden = !on }
+  /// As the second half of another window, the tabs are in that window's strip.
+  func inside(_ on: Bool) { within = on; strip(true) }
   /// Window buttons are away in full screen.
   func buttons(_ on: Bool) { lead.constant = on ? 78 / UI.scale : 0 }
 }
@@ -33,6 +35,8 @@ final class Shell: NSView {
 final class Browser: NSObject {
   unowned let editor: Editor
   private(set) var sessions: [Session] = [], session: Session?, groups: [TabGroup] = []
+  /// The files that share the window with one of these, the pair that is shown, the file seen before this one, and whether tabs without a second half have as little as possible around them.
+  var splits: [Split] = [], paired: Split?, alone = false; weak var before: Session?
   private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, renew: { [weak self] in self?.editor.updates.press() })
   var closed: [URL] { get { Desk.closed } set { Desk.closed = newValue } }
   private var sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
@@ -45,19 +49,19 @@ final class Browser: NSObject {
 
   init(_ e: Editor) {
     editor = e; super.init()
-    shell.tabs.pick = { [weak self] in self?.activate($0) }; shell.tabs.close = { [weak self] in self?.close($0) }; shell.tabs.add = { [weak self] in self?.addMenu() }
-    shell.onList = { [weak self] in self?.tabList() }; shell.tabs.picture = { [weak self] in self?.picture($0, $1) }
-    shell.tabs.move = { [weak self] in self?.moveTab($0, $1, $2) }; shell.tabs.moveGroup = { [weak self] g, k in self?.arrange { $0.move(group: g, to: k) } }; shell.tabs.fold = { [weak self] in self?.fold($0) }; shell.tabs.groupMenu = { [weak self] in self?.groupMenu($0, $1) }; shell.tabs.lift = { [weak self] i in guard let self, sessions.indices.contains(i) else { return nil }; return TabLift(sessions[i], editor) }; shell.tabs.resized = { [weak self] in self?.shell.fitTabs() }; shell.tabs.menuAt = { [weak self] in self?.tabMenu($0, $1) }; shell.drop = { [weak self] in $0.forEach { self?.open($0) } }
+    shell.editor = e; shell.tabs.pick = { [weak self] in self?.pick($0) }; shell.tabs.close = { [weak self] in self?.drop(tab: $0) }; shell.tabs.add = { [weak self] in self?.addMenu() }
+    shell.onList = { [weak self] in self?.tabList() }; shell.tabs.picture = { [weak self] i, f in guard let self, strip.indices.contains(i) else { f(nil); return }; let x = strip[i]; if let k = x.browser.sessions.firstIndex(where: { $0 === x.session }) { x.browser.picture(k, f) } }
+    shell.tabs.move = { [weak self] in self?.moveTab($0, $1, $2) }; shell.tabs.moveGroup = { [weak self] g, k in self?.arrange { $0.move(group: g, to: k) } }; shell.tabs.fold = { [weak self] in self?.fold($0) }; shell.tabs.groupMenu = { [weak self] in self?.groupMenu($0, $1) }; shell.tabs.lift = { [weak self] i in guard let self, strip.indices.contains(i) else { return nil }; let x = strip[i]; return TabLift(x.session, x.browser.editor) }; shell.tabs.resized = { [weak self] in self?.shell.fitTabs() }; shell.tabs.menuAt = { [weak self] in self?.tabMenu($0, $1) }; shell.drop = { [weak self] in $0.forEach { self?.open($0) } }
     let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main); p.setEventHandler { [weak self] in self?.short() }; p.resume(); pressure = p; Self.saver.asyncAfter(deadline: .now() + 20) { LastView.tidy() }
     let c = NotificationCenter.default
-    c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(true); self?.stopPresenting() }
-    c.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: e.window, queue: .main) { [weak self] _ in self?.shell.buttons(false) }
+    c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] n in guard let self, n.object as? NSWindow === editor.window else { return }; shell.buttons(true); stopPresenting() }
+    c.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: nil, queue: .main) { [weak self] n in guard let self, n.object as? NSWindow === editor.window else { return }; shell.buttons(false) }
     c.addObserver(forName: NSView.frameDidChangeNotification, object: e.canvas, queue: .main) { [weak self] _ in if self?.showing != nil { self?.place() } }
     e.canvas.postsFrameChangedNotifications = true
     e.canvas.keepInside = { [weak self] in self?.keepInside() }; e.canvas.onAdvance = { [weak self] in self?.flip(1) }
     library.go = { [weak self] in self?.go(to: $0) }; library.editor = { [weak self] in self?.editor }; wireParts(); mode.pick = { [weak self] in self?.pickMode($0) }
   }
-  func show(_ v: NSView) { if editor.window.stage !== shell { shell.frame = NSRect(origin: .zero, size: editor.window.contentView.map { NSSize(width: $0.frame.width / UI.scale, height: $0.frame.height / UI.scale) } ?? .zero); editor.window.contentView = Magnifier(shell) }; shell.show(v); shell.layoutSubtreeIfNeeded() }
+  func show(_ v: NSView) { if editor.host == nil, editor.window.stage !== shell || shell.superview == nil { shell.frame = NSRect(origin: .zero, size: editor.window.contentView.map { NSSize(width: $0.frame.width / UI.scale, height: $0.frame.height / UI.scale) } ?? .zero); editor.window.contentView = Magnifier(shell) }; shell.show(v); shell.layoutSubtreeIfNeeded() }
   /// Called once, when the editor has built its panels. `panels` disappear when panels are hidden.
   func install(_ panels: [NSView]) { sides = panels }
   /// The left panel below the name of the file: the pages and layers, or the components. `mode` says which; the bar at the far left switches it.
@@ -70,19 +74,35 @@ final class Browser: NSObject {
 
   // Tabs
   func showTabs() {
-    shell.tabs.tabs = sessions.map { .init($0.title, edited: $0 === session ? editor.unsaved : $0.unsaved, pinned: $0.pinned, group: $0.group) }; shell.tabs.groups = groups; Desk.keep()
-    shell.tabs.index = session.flatMap { s in sessions.firstIndex { $0 === s } } ?? -1; shell.home.chosen = session == nil; shell.fitTabs(); editor.showOwn(); editor.fileHead.show(session)
+    editor.showOwn(); editor.fileHead.show(session); if let h = editor.host { h.browser.showTabs(); return }
+    shell.tabs.tabs = strip.map { b, s in let l = lead(s); return .init(s.title, edited: s === b.session ? b.editor.unsaved : s.unsaved, pinned: l.pinned, group: l.group) }; shell.tabs.groups = groups; Desk.keep()
+    light(); shell.home.chosen = session == nil; shell.fitTabs()
   }
+  /// Which tab is worked in, and which one is the other half beside it.
+  func light() {
+    let l = strip, s = editor.half.browser.session; shell.tabs.index = l.firstIndex { $0.session === s } ?? -1
+    shell.tabs.mate = split.flatMap { p in l.firstIndex { $0.session === (p.guestIn ? p.partner : p.guest.browser.session) } } }
   /// What this window has open, for the next start.
   var kept: Prefs.KeptWindow {
-    let l = sessions.filter { !$0.draft && $0.problem == nil }
-    return .init(files: l.map(\.url.path), at: l.firstIndex { $0 === session } ?? -1, pins: sessions.filter { $0.pinned && !$0.draft }.map(\.url.path),
-      groups: groups.map { g in .init(group: g, files: sessions.filter { $0.group == g.id && !$0.draft }.map(\.url.path)) }.filter { !$0.files.isEmpty }, frame: NSStringFromRect(editor.window.frame)) }
+    // A file that is in two tabs comes back once, or in both halves.
+    var seen = Set<Int>(); let l = strip.map(\.session).filter { !$0.draft && $0.problem == nil && seen.insert($0.file.id).inserted }; func kept(_ s: Session?) -> String? { l.first { $0.file === s?.file }?.url.path }
+    let two: Prefs.KeptSplit? = split.flatMap { p in guard let a = kept(p.guest.browser.session), let b = kept(p.partner) else { return nil }; return .init(file: a, beside: b, left: p.left, share: Double(p.share), used: p.guestIn) }
+    return .init(files: l.map(\.url.path), at: l.firstIndex { $0.file === session?.file } ?? -1, pins: l.filter { lead($0).pinned }.map(\.url.path),
+      groups: groups.map { g in .init(group: g, files: l.filter { lead($0).group == g.id }.map(\.url.path)) }.filter { !$0.files.isEmpty }, frame: NSStringFromRect(editor.window.frame), split: two) }
+  /// Puts the second half back that was there last time.
+  func halve(_ k: Prefs.KeptSplit?) {
+    guard let k, let m = session, m.url.path == k.beside else { return }; if k.file == k.beside { Desk.twin(m, in: editor, left: k.left, share: k.share, used: k.used); return }
+    guard let s = sessions.first(where: { $0.url.path == k.file }) else { return }; Desk.split(s, beside: m, in: editor, left: k.left, share: k.share); if !k.used { face(m) } }
+  /// Puts a file in at a place, pinned and grouped like the one beside it. It isn't shown yet.
+  func insert(_ s: Session, at i: Int, like m: Session) { s.pinned = m.pinned; s.group = m.group; sessions.insert(s, at: min(i, sessions.count)) }
+  /// The place among this window's own files of what is told by its number.
+  func place(_ id: Int?) -> Int? { strip.first { $0.session.id == id }.flatMap { x in let l = lead(x.session); return sessions.firstIndex { $0 === l } } }
   /// Lets go of a file that goes to another window. It keeps everything that was done to it.
   func release(_ s: Session) {
-    guard sessions.contains(where: { $0 === s }) else { return }; let active = s === session, heir = tabPlan.heir(s.id); if active { stash() }
+    guard sessions.contains(where: { $0 === s }) else { return }; if let p = splits.first(where: { $0.partner === s }) { Desk.separate(p, in: editor, front: p.guest.browser.session) }
+    let active = s === session, heir = place(tabPlan.heir(s.id)).map { sessions[$0] }; if active { stash() }
     sessions.removeAll { $0 === s }; s.group = nil; groups.removeAll { g in !sessions.contains { $0.group == g.id } }
-    if active { if let k = sessions.firstIndex(where: { $0.id == heir }) { activate(k) } else { goHome() } }; showTabs() }
+    if active { if let heir { activate(heir) } else { emptied() } }; showTabs() }
   /// Takes a file in that was open in another window, and shows it.
   func take(_ s: Session, at i: Int? = nil, group: String? = nil) {
     guard !sessions.contains(where: { $0 === s }) else { return }; let front = session?.id, pin = s.pinned; s.pinned = false; sessions.append(s)
@@ -92,15 +112,17 @@ final class Browser: NSObject {
   func arrange(_ f: (inout TabPlan) -> Void) {
     var p = tabPlan; f(&p); let by = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
     sessions = p.items.compactMap { t in guard let s = by[t.id] else { return nil }; s.pinned = t.pinned; s.group = t.group; return s }; groups = p.groups; showTabs() }
-  var tabPlan: TabPlan { TabPlan(sessions.map { .init($0.id, pinned: $0.pinned, group: $0.group) }, groups) }
+  var tabPlan: TabPlan { TabPlan(strip.map { let l = lead($0.session); return .init($0.session.id, pinned: l.pinned, group: l.group) }, groups) }
   /// Where the tab stands afterwards.
-  @discardableResult func moveTab(_ i: Int, _ to: Int, _ group: String? = nil) -> Int? { guard sessions.indices.contains(i) else { return nil }; let s = sessions[i]; arrange { $0.move(s.id, to: to, group) }; return sessions.firstIndex { $0 === s } }
+  @discardableResult func moveTab(_ i: Int, _ to: Int, _ group: String? = nil) -> Int? { guard strip.indices.contains(i) else { return nil }; let s = strip[i].session, m = lead(s); arrange { $0.move(m.id, to: to, group) }; return strip.firstIndex { $0.session === s } }
   /// What a right-click on a tab offers.
   func tabMenu(_ e: NSEvent, _ i: Int) {
-    guard sessions.indices.contains(i) else { return }; let s = sessions[i], t = shell.tabs
-    ContextMenu.show([MenuEntry(s.pinned ? "Unpin tab" : "Pin tab", icon: s.pinned ? "pin.slash" : "pin") { [weak self] in self?.pin(s, !s.pinned) }] + groupEntries(s) + [.separator, MenuEntry("Close tab", icon: "xmark") { [weak self] in self?.shut([s]) }, MenuEntry("Close other tabs", enabled: sessions.count > 1) { [weak self] in self?.shut(self?.sessions.filter { $0 !== s } ?? []) }, MenuEntry("Close all tabs") { [weak self] in self?.shut(self?.sessions ?? []) },
+    guard strip.indices.contains(i) else { return }; let s = strip[i].session, m = lead(s), t = shell.tabs, pair = splits.first { $0.partner === m }
+    let two = [MenuEntry.separator, pair.map { p in MenuEntry("Separate tabs") { [weak self] in guard let self else { return }; Desk.separate(p, in: editor) } } ?? MenuEntry("Open in Split Tab", enabled: s.problem == nil) { [weak self] in guard let self else { return }; Desk.twin(s, in: editor) }]
+    ContextMenu.show([MenuEntry(m.pinned ? "Unpin tab" : "Pin tab", icon: m.pinned ? "pin.slash" : "pin") { [weak self] in self?.pin(m, !m.pinned) }] + groupEntries(m) + two + [.separator, MenuEntry("Close tab", icon: "xmark") { [weak self] in self?.shut(tabs: [s]) }, MenuEntry("Close other tabs", enabled: strip.count > 1) { [weak self] in self?.shut(tabs: self?.strip.map(\.session).filter { $0 !== s } ?? []) }, MenuEntry("Close all tabs") { [weak self] in self?.shut(tabs: self?.strip.map(\.session) ?? []) },
       .separator, MenuEntry("Show in Finder", icon: "folder", enabled: !s.draft && FileManager.default.fileExists(atPath: s.url.path)) { NSWorkspace.shared.activateFileViewerSelecting([s.url]) }], at: e, in: t) }
-  func editedChanged() { guard let s = session, let i = sessions.firstIndex(where: { $0 === s }), shell.tabs.tabs.indices.contains(i), shell.tabs.tabs[i].edited != editor.unsaved else { return }; shell.tabs.tabs[i].edited = editor.unsaved }
+  func editedChanged() { let b = editor.top.browser, t = b.shell.tabs; guard let s = session, let i = b.strip.firstIndex(where: { $0.session === s }), t.tabs.indices.contains(i), t.tabs[i].edited != editor.unsaved else { return }; t.tabs[i].edited = editor.unsaved
+    if s.file.twinned { for w in Desk.windows { for (k, x) in w.browser.strip.enumerated() where x.session.file === s.file { let t = w.browser.shell.tabs; if t.tabs.indices.contains(k) { t.tabs[k].edited = editor.unsaved } } } } }
 
   /// The designs of last time. Only the one in front is read now, the others when they are shown.
   func restore(_ l: [URL], _ at: Int, pins: [String], _ kept: [Prefs.KeptGroup]) {
@@ -113,21 +135,23 @@ final class Browser: NSObject {
     Popup.show(v, from: NSRect(x: b.midX - v.frame.width / 2, y: r.isFlipped ? b.height - y : y, width: v.frame.width, height: 0), in: r, focus: s) }
 
   func open(_ u: URL) {
-    let u = u.standardizedFileURL
+    if let h = editor.host { h.browser.open(u); return }; let u = u.standardizedFileURL
     // A file is only open once. Two of them would write over each other.
-    if let h = Desk.holder(u) { let b = h.editor.browser; if h.editor !== editor { Desk.bring(h.editor) }; if h.session !== b.session { b.activate(h.session) } else if h.session.problem != nil { b.retry() }; return }
+    if let h = Desk.holder(u) { let b = h.editor.browser; if h.editor !== Desk.front { Desk.bring(h.editor) }; if h.session !== b.session { b.activate(h.session) } else if h.session.problem != nil { b.retry() }; return }
     // Behind the file in front, or behind the group that one is in.
     let s = Session(u), front = session?.id; sessions.append(s); arrange { $0.add(s.id, after: front) }; if let k = sessions.firstIndex(where: { $0 === s }) { activate(k) }
   }
   func activate(_ i: Int) {
     guard sessions.indices.contains(i), sessions[i] !== session else { return }
-    player?.close(); stash(); let s = sessions[i]; session = s; if let k = groups.firstIndex(where: { $0.id == s.group }), groups[k].folded { groups[k].folded = false }; resume(s); showTabs(); tidy()
+    let s = sessions[i], was = session, two = split(s), inner = two?.guestIn == true; player?.close(); stash(); session = s; before = was; halve(); if let k = groups.firstIndex(where: { $0.id == s.group }), groups[k].folded { groups[k].folded = false }; resume(s); two?.guestIn = inner; showTabs(); tidy(); settle()
   }
+  /// After another tab came to the front: the keys go to the half of it that was used last.
+  private func settle() { let h = editor.half; guard editor.host == nil, let f = Desk.front, f !== h, f.window === h.window else { return }; Desk.came(h); if h.ready { h.window.makeFirstResponder(h.canvas) } }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
     player?.close(); guard let s = session else { return }; Later.now("list", of: editor); Later.now("reopen", of: editor); Later.cancel("jump"); Later.cancel("reveal", of: editor); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); Dropper.current?.stop(nil); editor.leaveCrop(); editor.endTrial(); remember()
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
-    listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
+    listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.pageMark = c.page?.index; s.turn = s.file.turn; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.frameSize = c.frameSize; s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
     if s.complete { let l = editor.layers; s.open = (0..<l.numberOfRows).compactMap { l.item(atRow: $0) as? Node }.filter { l.isItemExpanded($0) }.map(Session.path); s.listTop = l.enclosingScrollView?.contentView.bounds.minY ?? 0 }
     if c.idle, s.complete, let k = c.keep() { s.tiles = k; s.picture = nil
@@ -140,9 +164,9 @@ final class Browser: NSObject {
     let e = editor; e.engine = nil; e.canvas.engine = nil; e.canvas.reset(); e.canvas.page = nil; e.canvas.show(preview: nil); e.found = nil; e.search.value = ""; e.colours = []; e.coloursOf = nil; e.trial = nil; e.nextTry = nil; e.complete = false; library.data = nil; e.agents.edits.forget()
   }
   private func resume(_ s: Session) {
-    let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.window.isDocumentEdited = s.unsaved; e.window.title = s.title
+    let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.titled()
     e.pages.items = s.pages; e.pages.index = s.pageIndex; library.pages = s.pages
-    if let p = s.problem { problem(p); return }
+    if let p = s.problem { problem(p); return }; if s.page != nil, s.turn != s.file.turn { s.reread() }
     e.canvas.frameSize = s.frameSize; e.layout(); defer { e.modes.switched() }
     defer { e.seekAgain(s) }
     if let p = s.page, let g = s.engine {
@@ -191,43 +215,46 @@ final class Browser: NSObject {
     s.own = g.archive.own; e.showOwn()
     s.pages = g.scene.pages.map(g.scene.title); e.pages.items = s.pages; library.pages = s.pages
     var view: LastView?
-    if s.seen { view = LastView(page: s.pageIndex, x: s.origin.x, y: s.origin.y, zoom: s.zoom); if !s.chosen.isEmpty, s.goal == nil { s.goal = s.chosen; s.goalFits = false } }
+    if s.seen { view = LastView(page: s.pageMark.flatMap(g.scene.pages.firstIndex(of:)) ?? s.pageIndex, x: s.origin.x, y: s.origin.y, zoom: s.zoom); if !s.chosen.isEmpty, s.goal == nil { s.goal = s.chosen; s.goalFits = false } }
     else if let b = LastView.base(s.url), let d = try? Data(contentsOf: b.appendingPathExtension("json")) { view = try? JSONDecoder().decode(LastView.self, from: d) }
     let first = g.scene.pages.indices.first { !PageList.isDivider(s.pages[$0]) } ?? 0
     s.seen = true; e.load(min(max(view?.page ?? first, 0), g.scene.pages.count - 1), view); showLibrary(); if !s.unsaved { editor.safety.offer(s, g) }
     if let id = s.linked { s.linked = nil; DispatchQueue.main.async { [weak self] in if self?.session === s { e.land(id) } } }
+    if let f = s.then { s.then = nil; f() }
   }
   private func problem(_ p: Problem) {
     editor.ready = false; show(ProblemView(p, again: { [weak self] in self?.retry() }, other: { [weak self] in self?.editor.browse() }, close: { [weak self] in self?.closeTab() })) }
   private func retry() { guard let s = session, !s.reading else { return }; s.problem = nil; resume(s) }
 
-  @objc func closeTab() { if let s = session, let i = sessions.firstIndex(where: { $0 === s }) { close(i) } else { Desk.close(editor) } }
+  @objc func closeTab() { if let s = session, let i = sessions.firstIndex(where: { $0 === s }) { close(i) } else { Desk.close(editor.top) } }
   /// False when the file stays open, because someone wants to keep or save it first.
   @discardableResult func close(_ i: Int) -> Bool {
-    guard sessions.indices.contains(i) else { return true }; let s = sessions[i]
-    // A save that is under way decides what is left to lose.
-    if s.own, s.exporting > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) }; return true }
+    guard sessions.indices.contains(i) else { return true }; let s = sessions[i], shared = s.isShared
+    // A save that is under way decides what is left to lose. With the file in another tab too, nothing is lost.
+    if !shared, s.own, s.exporting > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) }; return true }
     if s === session { editor.endTrial() }     // text still being typed counts too
-    if losing(s) {
-      if s !== session { activate(i) }     // show what this is about
+    if !shared, losing(s) {
+      if s !== session { activate(i) } else if editor.host != nil { Desk.bring(editor) }     // show what this is about
       switch Safety.ask([s.title], quit: false, own: s.own) {
       case .stay: return false
       case .export: if s.own { editor.save { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } } else { editor.exportFile { [weak self] in guard let self, let k = self.sessions.firstIndex(where: { $0 === s }) else { return }; self.close(k) } }; return false
       case .delete: break
       case .keep: if !editor.safety.keep(s) { Safety.sayNotKept(s.title); return false } }
     }
-    let active = s === session, heir = tabPlan.heir(s.id); if active { stash() }; editor.safety.forget(s)
-    s.packClip(); s.engine?.stop(); s.engine = nil; s.page = nil; s.selected = []; s.undo.removeAllActions(); sessions.removeAll { $0 === s }; groups.removeAll { g in !sessions.contains { $0.group == g.id } }; closed.removeAll { $0 == s.url }; closed.append(s.url); editor.safety.dropDraft(s.url)
-    if active { if let k = sessions.firstIndex(where: { $0.id == heir }) { activate(k) } else { goHome() } }; showTabs(); return true
+    if let p = splits.first(where: { $0.partner === s }) { Desk.separate(p, in: editor, front: p.guest.browser.session) }
+    let active = s === session, heir = place(tabPlan.heir(s.id)).map { sessions[$0] }; if active { stash() }
+    if shared { if let p = s.page, let g = s.engine { g.sync { g.scene.loosenSteps(on: p) } } } else { editor.safety.forget(s); s.packClip(); s.engine?.stop(); s.engine = nil; s.undo.removeAllActions() }; s.page = nil; s.selected = []; sessions.removeAll { $0 === s }; groups.removeAll { g in !sessions.contains { $0.group == g.id } }; if !shared { closed.removeAll { $0 == s.url }; closed.append(s.url); editor.safety.dropDraft(s.url) }
+    if active { if let heir { activate(heir) } else { emptied() } }; if editor.host != nil, sessions.isEmpty { Desk.part(editor) } else { showTabs() }; return true
   }
   /// Closing it now would lose something: changes that are neither exported nor undone.
   /// Undoing back past a save counts: the file has what was undone.
   func losing(_ s: Session) -> Bool { let here = s === session; return (here ? editor.unsaved : s.unsaved) && (s.savedAs != nil || (here ? editor.engine : s.engine)?.scene.doc.hasChanges == true) }
   @objc func reopenTab() { while let u = closed.popLast() { if FileManager.default.fileExists(atPath: u.path) { open(u); return } }; NSSound.beep() }
-  private func turn(_ d: Int) { guard let n = tabPlan.turn(session?.id, d), let i = sessions.firstIndex(where: { $0.id == n }) else { return }; activate(i) }
+  private func turn(_ d: Int) { let b = editor.top.browser; guard let n = b.tabPlan.turn(editor.half.browser.session?.id, d), let x = b.strip.first(where: { $0.session.id == n }) else { return }; b.face(x.session) }
   @objc func nextTab() { turn(1) }
   @objc func previousTab() { turn(-1) }
-  func goHome() { stash(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = FileUndo(); editor.window.isDocumentEdited = false; editor.window.title = appName; editor.home(); showTabs(); tidy() }
+  func goHome() { if let h = editor.host { h.browser.goHome() } else { emptied(); settle() } }
+  private func emptied() { stash(); halve(); clearEditor(); editor.url = nil; editor.unsaved = false; editor.undo = FileUndo(); editor.titled(); editor.home(); showTabs(); tidy() }
   /// Waits for the pictures that are still being written.
   static func finish() { saver.sync {} }
   /// The Mac is short of memory. Everything that can be made again goes, also of the design in view; what is on screen stays there.
@@ -318,14 +345,14 @@ final class Browser: NSObject {
   // Panels
   /// Shows or hides what surrounds the canvas, keeping the design where it is on screen.
   func frame(panels: Bool, strip: Bool) {
-    let c = editor.canvas, was = c.convert(NSPoint.zero, to: nil); shell.strip(strip)
+    let c = editor.canvas, was = c.convert(NSPoint.zero, to: nil), top = editor.top.browser.shell; top.strip(strip); top.halves.solo = strip || top.halves.other == nil ? nil : editor.host == nil ? shell.content : shell
     // They slide past the edge at their full size, so nothing inside them has to be laid out or drawn again.
     // Small: only the tools, and the properties while something is selected.
     let on = sides.indices.map { panels && (!slim || $0 == 0 || $0 != 1 && $0 != 3 && $0 < 5 && editor.canvas.selected != nil) }
     for (i, v) in sides.enumerated() { v.isHidden = !on[i] }; editor.slimHead.update()
     if sides.count > 2, let r = editor.root { for (i, a, d) in [(1, NSLayoutConstraint.Attribute.leading, -editor.leftWide.constant - Rail.wide - 1), (2, .trailing, editor.rightWide.constant + 1)] {
       r.constraints.first { $0.firstItem === sides[i] && $0.firstAttribute == a && $0.secondItem === r }?.constant = on[i] ? 0 : d } }
-    shell.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
+    top.layoutSubtreeIfNeeded(); let now = c.convert(NSPoint.zero, to: nil); c.origin.x += (now.x - was.x) / c.zoom; c.origin.y -= (now.y - was.y) / c.zoom; c.arrange()
   }
   @objc func togglePanels() { if let p = player { p.toggleUI(); return }; guard editor.ready, showing == nil else { return }; panelsHidden.toggle(); frame(panels: !panelsHidden, strip: true); editor.window.makeFirstResponder(editor.canvas)
     if panelsHidden, let r = editor.root { Toast.show("Panels hidden. Press \(KeyMap.label("⌘\\")) to bring them back.", .info, in: r) } else { Toast.clear() } }
@@ -356,15 +383,18 @@ final class Browser: NSObject {
     if f == [.control, .shift], e.keyCode == 44 { shortcuts(); return true }
     return false
   }
-  @objc func pickTab(_ i: NSMenuItem) { activate(i.tag == 9 ? sessions.count - 1 : i.tag - 1) }
+  @objc func pickTab(_ i: NSMenuItem) { let b = editor.top.browser; b.pick(i.tag == 9 ? b.strip.count - 1 : i.tag - 1) }
   @objc func validateMenuItem(_ i: NSMenuItem) -> Bool {
     guard let a = i.action else { return true }; if player != nil, !Self.whilePlaying.contains(a), a != #selector(pickTab(_:)) { return false }
+    let tabs = editor.top.browser.strip.count
     switch a {
     case #selector(Editor.flipIcons): i.state = Prefs.icons ? .on : .off; return editor.ready
-    case #selector(pickTab(_:)): return i.tag == 9 ? !sessions.isEmpty : sessions.indices.contains(i.tag - 1)
-    case #selector(nextTab), #selector(previousTab): return sessions.count > 1 || session == nil && !sessions.isEmpty
+    case #selector(pickTab(_:)): return i.tag == 9 ? tabs > 0 : i.tag <= tabs
+    case #selector(nextTab), #selector(previousTab): return tabs > 1 || session == nil && tabs > 0
     case #selector(reopenTab): return !closed.isEmpty
-    case #selector(tabToWindow): return session != nil && sessions.count > 1
+    case #selector(tabToWindow): return session != nil && tabs > 1
+    case #selector(separateTabs): return editor.top.browser.split != nil
+    case #selector(splitTab): let b = editor.top.browser; return b.split == nil && b.session != nil && b.session?.problem == nil
     case #selector(searchFile), #selector(goTo), #selector(lookFile), #selector(lookAssets), #selector(lookStyles), #selector(togglePanels), #selector(toggleSlim), #selector(play), #selector(present), #selector(nextScreen), #selector(previousScreen), #selector(nextPage), #selector(previousPage): return editor.ready || player != nil
     default: return true } }
   func menus(_ bar: NSMenu) {
@@ -380,7 +410,7 @@ final class Browser: NSObject {
     item(go, "Next Tab", #selector(nextTab), "\t", .control); item(go, "Previous Tab", #selector(previousTab), "\t", [.control, .shift])
     let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 9 ? "Last Tab" : "Tab \(n)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
     let h = NSMenuItem(); h.submenu = go; bar.addItem(h)
-    let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; item(win, "New Window", #selector(newWindow)); item(win, "Move Tab to New Window", #selector(tabToWindow)); for (t, a, k) in [("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k).target = editor.window }; bar.addItem(wi)
+    let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; item(win, "New Window", #selector(newWindow)); item(win, "Move Tab to New Window", #selector(tabToWindow)); item(win, "Open in Split Tab", #selector(splitTab)); item(win, "Separate Tabs", #selector(separateTabs)); for (t, a, k) in [("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k) }; bar.addItem(wi)
     let help = NSMenu(title: "Help"); item(help, "Keyboard shortcuts", #selector(shortcuts), "?", [.control, .shift]); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)
   }
 }

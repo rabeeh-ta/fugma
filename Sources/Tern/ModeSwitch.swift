@@ -49,7 +49,7 @@ final class ModeBoard: NSObject {
     // A mode the page has anyway is not a choice.
     let was = look; e.sync { let own = e.scene.modes.own(page); e.scene.modes.show(picks.filter { s, m in (own[s] ?? e.scene.modes.modes(of: s).first?.id) != m }) }
     let new = look.filter { was[$0.key] != $0.value }, names = Set(new.compactMap { s, m in sets.first { $0.id == s }.flatMap { g in g.modes.firstIndex { $0.id == m }.map { title(g, $0) } } }); ask = names.count == 1 ? (names.first!, Set(new.keys)) : nil
-    update(); refresh() }
+    update(); refresh(); for t in editor.twins { t.modes.update(); t.modes.refresh() } }
   /// Where a few layers changed, that is said once for each page and mode.
   private let told = NSMapTable<Engine, NSMutableSet>.weakToStrongObjects()
   /// Nothing in view changed, or so little that it looks as if the button did nothing.

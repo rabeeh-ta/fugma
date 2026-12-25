@@ -100,6 +100,7 @@ if a.count > 2, a[2] == "svgtest" { exit(try svgTest(URL(fileURLWithPath: a[1]))
 if a.count > 2, a[2] == "svgshots" { try svgShots(URL(fileURLWithPath: a[1])); exit(0) }     // see svgtest.swift
 if a.count > 2, a[2] == "filltest" { exit(try fillTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "gridtest" { exit(try gridTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "twintest" { exit(try twinTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "suggesttest" { exit(try suggestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "flextest" { exit(try flexTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insizetest" { exit(try insizeTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

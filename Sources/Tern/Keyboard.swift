@@ -3,6 +3,15 @@ import FigCodec
 
 /// Tab goes through everything that can be used, in the order it is seen: open files, the top bar, the left panel, the design, the right panel.
 final class MainWindow: NSWindow {
+  // With two halves, a press or the keyboard in the other one makes that the half that is worked in.
+  private var going = false
+  private func half(_ v: NSView?) -> Editor? { guard let h = delegate as? Editor, h.browser.split != nil, let v else { return nil }; return h.holder(of: v) }
+  override func sendEvent(_ e: NSEvent) {
+    if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(e.type), let c = contentView, let h = half(c.hitTest(c.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow)) { Desk.enter(h) }
+    super.sendEvent(e) }
+  override func makeFirstResponder(_ r: NSResponder?) -> Bool {
+    let ok = super.makeFirstResponder(r); guard ok, !going, let v = firstResponder as? NSView, let h = half(v), h !== Desk.front, Desk.front?.window === self else { return ok }
+    going = true; defer { going = false }; Desk.came(h); if firstResponder !== v, v.window === self { return super.makeFirstResponder(v) }; return ok }
   override func selectNextKeyView(_ s: Any?) { walk(1) }
   override func selectPreviousKeyView(_ s: Any?) { walk(-1) }
   override func selectKeyView(following v: NSView) { walk(1, from: v) }

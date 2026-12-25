@@ -36,7 +36,7 @@ extension Driver {
     case "screen": if let z = Editor.sizes.first(where: { $0.0 == w[1] }) { editor.addScreen(z.0, z.2) }
     case "file": log += "   asked \(Driver.asked) file: \(b.session.map { "\($0.title) own \($0.own) draft \($0.draft)" } ?? "none") button \(editor.keepButton?.title ?? "") drafts \((try? FileManager.default.contentsOfDirectory(atPath: Drafts.folder.path).count) ?? 0) recent \(Recent.all.first?.lastPathComponent ?? "")\n"
     case "open": editor.open(URL(fileURLWithPath: String(line.dropFirst(5)))); return 0.02
-    case "tab": b.activate(Int(w[1])!); return 0.02
+    case "tab": editor.top.browser.pick(Int(w[1])!); return 0.02
     case "closetab": let i = Int(w[1])!; RunLoop.main.perform { b.close(i) }     // outside the main queue, so the script goes on while an alert is up
     case "quit": RunLoop.main.perform { NSApp.terminate(nil) }
     case "pose":     // pose hover|press|focus Kind … : shows every control of these kinds that way

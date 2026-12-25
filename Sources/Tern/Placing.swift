@@ -44,7 +44,7 @@ extension Editor {
 
 /// Files dropped on the canvas. One picture let go over a shape fills it; anywhere else, or with Option held, pictures become layers of their own. An SVG always does.
 extension Canvas {
-  private var editor: Editor? { window?.pane }
+  private var editor: Editor? { pane }
   private static let shapes: Set<String> = ["ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE", "VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION"]
   func takeFiles() { registerForDraggedTypes(Outside.dragged) }
   private func page(_ s: NSDraggingInfo) -> CGPoint { let p = convert(s.draggingLocation, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }
@@ -63,6 +63,6 @@ extension Canvas {
     let l = s.designs; if !l.isEmpty { l.forEach(e.open); return true }
     return take(Outside.layers(on: b), at: page(s), apart: NSEvent.modifierFlags.contains(.option)) }
   func take(_ l: [Outside], at p: CGPoint, apart: Bool) -> Bool {
-    guard !l.isEmpty, let e = editor else { return false }; window?.makeFirstResponder(self)
+    guard !l.isEmpty, let e = editor else { return false }; Desk.enter(e); window?.makeFirstResponder(self)
     if !apart, !l[0].isDrawing, let n = shape(under: p, l.count) { let i = (n.p.fills ?? []).lastIndex { $0.type == 5 && $0.visible } ?? (n.p.fills ?? []).lastIndex { $0.visible }; e.fill([n], .fills, i, from: l[0]) } else if let home = taker(p) { e.place(l, at: p, in: home) }; return true }
 }
