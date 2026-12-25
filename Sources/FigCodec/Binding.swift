@@ -59,7 +59,7 @@ extension Scene {
 
   // MARK: Writing
   /// How records speak of a variable: by key when it came from a library, by id when it was made in this file.
-  private func variableID(_ g: GUID) throws -> Data {
+  func variableID(_ g: GUID) throws -> Data {
     guard let i = byGUID[g], !doc.bytes(i).isEmpty else { throw Refusal(message: "That variable isn't there any more") }; let f = try own(i)
     if let k = f["key"], f["sourceLibraryKey"] != nil, let s = try? read(k, { try $0.string() }), varKeys[s] == g { return try rewrite("VariableID", Data([0]), ["assetRef": rewrite("AssetRef", Data([0]), ["key": k, "version": f["version"] ?? encodedWord("")])]) }
     return try rewrite("VariableID", Data([0]), ["guid": encoded(guid: g)]) }
@@ -136,6 +136,12 @@ extension Scene {
         } else if codes == Bound.visible { if let b = worth.shows, (n.p.visible ?? true) != b { _ = try change([(n, [.visible(b)])]) }
         } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } }
         _ = try step { s in note(n, s); try link(n, set, to); if modes.numbers { var b = n.p.binds ?? [:]; for c in codes { b[UInt8(c)] = g }; n.p.binds = b }; if n.insideInstance, let h = n.outer { try renew(h) } } } } }
+  /// A text style whose links lead to variables of this file now takes over what they are worth here. `was`: what the values beside the links came from.
+  func catchUp(style i: Int, _ was: [GUID: Modes.Value]) throws {
+    let f = try own(i); for m in Self.maps { for l in try leads(f[m]) { guard let g = l.to, let v = modes.follow(g, [:]), v != was[g], Bound.written.contains(l.field), l.field != 11 else { continue }
+      let n = try layer(i), back = try own(i)[m]; var t = try textModel(i); do { try take(&t, l.field, v); if let f = t.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try write(n, t); try patch(i, [m: back]) }
+      // Without the font it keeps the one it came with.
+      catch is Refusal { let d = try rewrite("VariableDataMap", back ?? Data([0]), ["entries": encoded(list: items("VariableDataMapEntry", fields("VariableDataMap", back ?? Data([0]))["entries"]).filter { $0 != l.raw })]); try patch(i, [m: d]) } } } }
   /// What gives a text this value.
   private func take(_ m: inout TextModel, _ c: Int, _ v: Modes.Value) throws {
     let d: CGFloat = if case .number(let d) = v { CGFloat(d) } else { 0 }, t: String = if case .text(let t) = v { t } else { Modes.plain(Double(d)) }

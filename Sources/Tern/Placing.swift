@@ -15,7 +15,7 @@ enum Outside {
 }
 
 extension Editor {
-  var canPaste: Bool { Clip.ready != nil || RowClip.ready != nil || Outside.hasLayers(Share.board) || hasWords }
+  var canPaste: Bool { StyleClip.ready != nil || Clip.ready != nil || RowClip.ready != nil || Outside.hasLayers(Share.board) || hasWords }
   /// Makes pictures ready and hands them over, unless another design was opened meanwhile. Those that can't be read are named once.
   func read(_ l: [Outside], _ then: @escaping ([Photo]) -> Void) {
     guard !l.isEmpty, let g = engine else { return }; let page = canvas.page

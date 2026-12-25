@@ -79,12 +79,16 @@ public final class Parcel {
   public var componentCount: Int { components.count }
   /// The opened file it came from. Its components are added to another file only once, however often layers are pasted.
   let source: UUID
+  /// For styles: the variables they follow, in words another file understands, and what each is worth here.
+  fileprivate(set) var ends: [GUID: (end: Modes.End, worth: Modes.Value?)] = [:], records: [Data] = []
   init(_ s: Schema, _ t: [Int: String], from: UUID) { schema = s; types = t; source = from }
 }
 
 private final class Packer: Carrier {
   let scene: Scene, nodeDef: Int, paintDef: Int, slotDef: Int
   var blobs = Set<Int>(), hashes = Set<String>(), symbols: [Int] = [], seen = Set<Int>()
+  /// Whether links to variables come along. Then this has all of them.
+  var links = false, tied = Set<GUID>(); private lazy var idDef = from.index["VariableID"] ?? -1
   let styles = ["styleIdForFill": ("fillPaints", "fillPaints"), "styleIdForStrokeFill": ("fillPaints", "strokePaints"), "styleIdForEffect": ("effects", "effects"), "styleIdForGrid": ("layoutGrids", "layoutGrids"), "styleIdForText": ("", "")]
   static let words: Set<String> = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textCase", "textDecoration", "paragraphSpacing", "paragraphIndent"]
   static let bound: Set<String> = ["variableConsumptionMap", "variableModeBySetMap", "prototypeInteractions", "ancestorPathBeforeDeletion", "libraryMoveInfo"]
@@ -93,6 +97,7 @@ private final class Packer: Carrier {
   override func blob(_ i: Int) throws -> Int { blobs.insert(i); return i }
   override func picture(_ h: Data) { hashes.insert(h.map { String(format: "%02x", $0) }.joined()) }
   override func keeps(_ def: String, _ f: Field) -> Bool {
+    if links, f.name.hasSuffix("Var") || f.name == "variableConsumptionMap" || f.name == "parameterConsumptionMap" { return true }
     if def == "NodeChange", Self.bound.contains(f.name) { return false }
     // Whatever is tied to a variable also keeps its value of the moment beside it.
     return !(f.name.hasSuffix("Var") && f.type >= 0 && ["VariableData", "ColorStopVar"].contains(from.defs[f.type].name))
@@ -100,6 +105,8 @@ private final class Packer: Carrier {
   private func parts(_ def: Int, _ r: inout Reader) throws -> [(f: Field, at: Int)] {
     var out: [(Field, Int)] = []; while true { let id = try r.varuint(); if id == 0 { return out }; let f = try from.field(def, id); out.append((f, r.pos)); try from.skip(f, &r) } }
   override func special(_ def: Int, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws -> Bool {
+    if links, def == idDef {   // by its id here, whether it came from a library or not. One that is not in this file leaves an empty link.
+      let g = try scene.link(&r); if let g, let f = from.defs[def].fields.first(where: { $0.name == "guid" }) { tied.insert(g); w.uint(f.id); w.uint(Int(g >> 32)); w.uint(Int(g & 0xffffffff)) }; w.uint(0); return true }
     if def == paintDef {
       let all = try parts(def, &r); var color: [CGFloat]?, alpha: CGFloat = 1
       for (f, at) in all { var q = Reader(r.base, count: r.count, pos: at); if f.name == "colorVar", let g = try scene.alias(&q).alias { color = scene.variable(g) }; if f.name == "color" { alpha = try q.color()[3] } }
@@ -132,9 +139,36 @@ private final class Packer: Carrier {
     try d.withUnsafeBytes { raw in var r = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count), w = Writer(); try value(nodeDef, "", &r, &w, 0); return w.d } }
 }
 
+/// Which variables a piece of a record leads to. nil for one that isn't in its file.
+private final class Leads: Carrier {
+  var out: [GUID?] = []; private lazy var idDef = from.index["VariableID"] ?? -1
+  override func special(_ def: Int, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws -> Bool {
+    guard def == idDef else { return false }; var g: GUID?; while true { let id = try r.varuint(); if id == 0 { break }; let f = try from.field(def, id); if f.name == "guid" { g = try r.guid() } else { try from.skip(f, &r) } }; out.append(g); w.uint(0); return true }
+}
+
 private final class Unpacker: Carrier {
   let parcel: Parcel, scene: Scene, s: Step; var names: [GUID: GUID] = [:], blobs: [Int: Int] = [:]
-  init(_ p: Parcel, _ to: Scene, _ s: Step) { parcel = p; scene = to; self.s = s; super.init(p.schema, to.doc.schema) }
+  /// The variables here for those of the other file. A link without one goes, its plain value is stored beside it.
+  var twins: [GUID: GUID] = [:]
+  /// Only styles carry their links. Everything else goes on as it is.
+  var links = false; private let linkDefs: Set<Int>, mapDef: Int, idDef: Int
+  /// The variables behind one field that starts here.
+  private func leads(_ f: Field, _ r: Reader) throws -> [GUID?] { let l = Leads(from, from); var q = r, w = Writer(); try l.field(f, &q, &w, 0); return l.out }
+  override func put(_ f: Field, _ to: Int, _ wanted: Bool = true, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws {
+    if links, linkDefs.contains(f.type) { let l = try leads(f, r), here = l.filter { $0.flatMap { twins[$0] } != nil }.count, one = !f.isArray && f.type != mapDef
+      if !l.isEmpty, one ? here < l.count : here == 0 { try from.skip(f, &r); return } }
+    try super.put(f, to, wanted, &r, &w, depth) }
+  override func special(_ def: Int, _ r: inout Reader, _ w: inout Writer, _ depth: Int) throws -> Bool {
+    guard links else { return false }
+    if def == idDef { let l = Leads(from, from); var none = Writer(); _ = try l.special(def, &r, &none, 0); w.d.append(try l.out[0].flatMap { twins[$0] }.map { try scene.variableID($0) } ?? Data([0])); return true }
+    guard def == mapDef else { return false }
+    // Of a list only the entries whose variable is here.
+    while true { let id = try r.varuint(); if id == 0 { w.uint(0); return true }; let f = try from.field(def, id); guard f.isArray, f.name == "entries", let to = self.to.defs[self.to.index["VariableDataMap"] ?? 0].fields.first(where: { $0.name == "entries" }) else { try from.skip(f, &r); continue }
+      let n = try r.varuint(), entry = Field(name: "", type: f.type, isArray: false, id: 0); var kept = Writer(), many = 0
+      for _ in 0..<n { let l = try leads(entry, r); if l.contains(where: { $0.flatMap { twins[$0] } == nil }) { try from.skip(entry, &r) } else { try field(entry, &r, &kept, depth + 1); many += 1 } }
+      w.uint(to.id); w.uint(many); w.d.append(kept.d) } }
+  init(_ p: Parcel, _ to: Scene, _ s: Step) { parcel = p; scene = to; self.s = s
+    let at = p.schema.index; linkDefs = Set(["VariableData", "ColorStopVar", "VariableDataMap"].compactMap { at[$0] }); mapDef = at["VariableDataMap"] ?? -1; idDef = at["VariableID"] ?? -1; super.init(p.schema, to.doc.schema) }
   override func guid(_ g: GUID, _ field: String) throws -> GUID {
     if g >> 32 == 0 || g & 0xffffffff == 0xffffffff || field == "publishID" || field == "sourceNodeId" { return g }
     if let n = names[g] { return n }                  // same id in, same id out, so links inside the parcel keep working
@@ -167,6 +201,17 @@ extension Scene {
     for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
     return out
   }
+  /// Records of styles by themselves, with what they need. Their links to variables stay, so that a file with the same ones can go on using them.
+  func parcel(styles l: [Data], _ a: Archive) throws -> Parcel {
+    let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self); p.links = true; out.records = try l.map(p.pack)
+    for g in p.tied { if let v = modes.variable(g), !v.gone { out.ends[g] = (Modes.End(key: modes.key(g), set: v.set.flatMap(modes.name) ?? "", name: v.name, kind: v.kind), modes.follow(g, [:])) } }
+    for b in p.blobs { if let d = doc.blobRecord(b) { out.blobs[b] = Data(d) } }
+    for h in p.hashes { if let d = try? a.view("images/" + h) { out.images["images/" + h] = d } }
+    return out }
+  /// Those records as this file would write them, with their pictures. `twins`: which variable here stands for one of theirs. Only while a step is recorded.
+  func unpacked(styles c: Parcel, twins: [GUID: GUID], _ a: Archive) throws -> [Data] {
+    guard let s = recorder else { throw Refusal(message: "That couldn't be read") }; let u = Unpacker(c, self, s); u.links = true; u.twins = twins
+    let l = try c.records.map(u.unpack); for (n, d) in c.images { addImage(n, d, s, a) }; return l }
   func isSet(_ i: Int) throws -> Bool {
     guard let f = doc.schema.defs[doc.schema.index["NodeChange"]!].fields.first(where: { $0.name == "isStateGroup" }) else { return false }
     let d = doc.bytes(i), def = doc.schema.index["NodeChange"]!

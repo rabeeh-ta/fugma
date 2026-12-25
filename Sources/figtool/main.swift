@@ -94,6 +94,7 @@ if a.count > 2, a[2] == "svgtest" { exit(try svgTest(URL(fileURLWithPath: a[1]))
 if a.count > 2, a[2] == "svgshots" { try svgShots(URL(fileURLWithPath: a[1])); exit(0) }     // see svgtest.swift
 if a.count > 2, a[2] == "vectortest" { exit(try vectorTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "tokentest" { exit(try tokenTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "stylecopy" { exit(try StyleCopyChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "stylemore" { exit(try StyleChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "linksurvey" { let g = try Engine(URL(fileURLWithPath: a[1])); let s = g.scene
   // How long it takes to remove all interactions of a page, and whether undo brings back the same bytes. Nothing is saved.

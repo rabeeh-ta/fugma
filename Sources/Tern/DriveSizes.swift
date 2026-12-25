@@ -16,8 +16,11 @@ extension Driver {
   /// Copy, Cut, Paste and Select all go to whatever has the keyboard. Menus only find that in a window that is shown.
   private func loose(_ e: NSEvent, _ w: NSWindow) -> Bool {
     let f = e.modifierFlags.intersection([.command, .shift, .option, .control]); func find(_ m: NSMenu) -> NSMenuItem? { for i in m.items { if i.target == nil, i.submenu == nil, i.action != nil, i.keyEquivalent == e.charactersIgnoringModifiers, i.keyEquivalentModifierMask == f { return i }; if let s = i.submenu, let r = find(s) { return r } }; return nil }
-    guard let i = NSApp.mainMenu.flatMap(find), let a = i.action else { return false }; if !(w.firstResponder is NSTextView), !editor.validateMenuItem(i) { log += "   not possible now: \(i.title)\n"; return true }
+    guard let i = NSApp.mainMenu.flatMap(find), let a = i.action else { return false }; if !(w.firstResponder is NSTextView), !allows(i, a, w) { log += "   not possible now: \(i.title)\n"; return true }
     return w.firstResponder?.tryToPerform(a, with: i) == true || w.tryToPerform(a, with: i) || editor.responds(to: a) && editor.perform(a, with: i) != nil }
+  /// Asks the first one that would do it, as a menu does.
+  private func allows(_ i: NSMenuItem, _ a: Selector, _ w: NSWindow) -> Bool {
+    var r = w.firstResponder; while let q = r { if q.responds(to: a) { return (q as? NSMenuItemValidation)?.validateMenuItem(i) ?? true }; r = q.nextResponder }; return editor.validateMenuItem(i) }
   static var floats: [NSWindow] { ([Popup.current, PaintWindow.current?.side, PaintWindow.current, SideWindow.current] as [NSWindow?]).compactMap { $0 } }
   private func hand(_ e: NSEvent, _ w: NSWindow) {
       switch e.type {

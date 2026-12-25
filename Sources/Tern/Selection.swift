@@ -213,6 +213,7 @@ extension Editor {
     return false
   }
   @objc func paste(_ sender: Any?) {
+    if pasteStyles() { return }
     if pasteRows() { return }; guard let g = engine, let page = canvas.page else { return }
     guard let c = Clip.ready else { if pasteWords(svg: true) || pastePictures() || pasteWords() { return }; say(Refusal("Copy a layer first, then paste it here")); return }
     let here = c.engine === g; if pasteIntoEach(c) { return }

@@ -21,7 +21,7 @@ final class StyleBoard: Control {
 
   /// Where each row is.
   private let places: [StyleKind: [StylePick: Int]]
-  private let lines: [Line], desk: StyleDesk; private weak var editor: Editor?; private var wants = false
+  private let lines: [Line]; let desk: StyleDesk; private(set) weak var editor: Editor?; private var wants = false
   private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }
   private var held: (row: Int, from: NSPoint, many: Bool)?
   private var drop: Drop? { didSet { if drop != oldValue { needsDisplay = true } } }
@@ -45,7 +45,7 @@ final class StyleBoard: Control {
   /// The folder something is in.
   private func home(_ r: StyleRow) -> [String] { switch r { case .folder(let p, _, _): return Array(p.dropLast()); case .style(let s, _): return s.folders } }
   /// What is chosen and still there.
-  private var choice: StyleChoice? { desk.chosen.flatMap { c in let l = c.picks.filter { index(c.kind, $0) != nil }; return l.isEmpty ? nil : StyleChoice(kind: c.kind, picks: l, last: c.last) } }
+  var choice: StyleChoice? { desk.chosen.flatMap { c in let l = c.picks.filter { index(c.kind, $0) != nil }; return l.isEmpty ? nil : StyleChoice(kind: c.kind, picks: l, last: c.last) } }
   /// The rows that are chosen, and those that lie in a chosen folder.
   private func marks(_ c: StyleChoice?) -> (own: Set<Int>, inside: Set<Int>) {
     guard let c else { return ([], []) }; let own = Set(c.picks.compactMap { index(c.kind, $0) }); var inside = Set<Int>()
@@ -115,8 +115,8 @@ final class StyleBoard: Control {
     guard let c = choice, let e = editor else { return [] }; let one = c.picks.count == 1 ? row(index(c.kind, c.picks[0])) : nil, new = MenuEntry("Add new folder") { [weak self] in self?.group() }
     switch one?.row {
     case .folder(let p, _, _)?: return [new, MenuEntry("Rename") { [weak self] in self?.rename(c.kind, p) }, .separator, MenuEntry("Delete", destructive: true) { [weak self] in self?.remove() }]
-    case .style(let t, _)?: return [new, MenuEntry("Edit style") { [weak self] in self?.edit(t) }, MenuEntry("Duplicate style") { [weak self] in self?.copy() }, .separator] + e.searches(t, self, r) + [.separator, MenuEntry("Delete style", destructive: true) { [weak self] in self?.remove() }]
-    case nil: return [new, MenuEntry("Duplicate style") { [weak self] in self?.copy() }, .separator, MenuEntry("Delete style", destructive: true) { [weak self] in self?.remove() }] } }
+    case .style(let t, _)?: return [new, MenuEntry("Edit style") { [weak self] in self?.edit(t) }, MenuEntry("Copy style", shortcut: "⌘C") { [weak self] in self?.copy(nil) }, MenuEntry("Duplicate style") { [weak self] in self?.copy() }, .separator] + e.searches(t, self, r) + [.separator, MenuEntry("Delete style", destructive: true) { [weak self] in self?.remove() }]
+    case nil: return [new, MenuEntry("Copy style", shortcut: "⌘C") { [weak self] in self?.copy(nil) }, MenuEntry("Duplicate style") { [weak self] in self?.copy() }, .separator, MenuEntry("Delete style", destructive: true) { [weak self] in self?.remove() }] } }
   /// Puts what is chosen in a folder, whose name is there to type over at once.
   func group() {
     guard let c = choice else { return }; var to: [String] = []; editor?.styled { g in let r = try g.scene.group(styles: c.picks, c.kind); to = r.1; return (r.0, nil) }; guard !to.isEmpty else { return }
