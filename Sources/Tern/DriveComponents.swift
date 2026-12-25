@@ -24,6 +24,9 @@ extension Driver {
     case "swapin":        // swapin [title] : what "Swap instance" in the right-click menu offers, and choosing one
       guard let n = c.selected, let m = e.menu(n).entries().first(where: { $0.title == "Swap instance" }).map({ $0.later?() ?? $0.more }) else { log += "   no such entry\n"; break }; let name = w.dropFirst().joined(separator: " ")
       if name.isEmpty { log += "   swap: \(m.map { $0.title + ($0.enabled ? "" : " (off)") })\n" } else if let k = m.first(where: { $0.title == name }) { k.run() } else { log += "   no \(name)\n" }
+    case "putin":         // putin <place> <name> : lets go of what is selected on a row of the layers list. The list itself waits for a real pointer
+      guard w.count > 2, let g = e.engine, let p = c.page, let n = Self.named(w.dropFirst(2).joined(separator: " "), in: p, e) else { log += "   no such layer\n"; break }
+      if let r = g.sync({ g.scene.obstacle(into: n) ?? g.scene.unwelcome(e.picked, in: n) }) { log += "   refused: \(r.message)\n"; e.say(r) } else { e.place(e.picked, in: n, at: Int(w[1]) ?? 0) }
     default: log += "?? \(line)\n" }
     return 0.3 }
   static func named(_ t: String, in p: Node, _ e: Editor) -> Node? { for k in e.kids(p) { if k.p.name == t { return k }; if let n = named(t, in: k, e) { return n } }; return nil }

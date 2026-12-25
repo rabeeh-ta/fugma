@@ -10,5 +10,6 @@ extension Scene {
     let l = tops(nodes).filter { n in var k = n; while let q = k.parent { k = q }; return k.index != page }; guard !l.isEmpty else { return Step() }
     let to = Node(try load(page), page); guard to.p.type == "CANVAS" else { throw Refusal(message: "That isn't a page") }
     for n in l { if n.p.type == "CANVAS" { throw Refusal(message: "Select layers to move to another page") }; if let o = obstacle(n) { throw o }; try canLeave(n, for: to) }
+    if crosses(l, to) { return try step { s in try cross(l, into: to, at: (kids[holder(to)] ?? []).count, s) } }
     return try step { s in let old = l.compactMap(\.parent); watch(old, s); try put(l, in: to, at: (kids[holder(to)] ?? []).count, s); try refit(old, s) } }
 }

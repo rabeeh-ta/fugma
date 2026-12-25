@@ -188,7 +188,7 @@ extension Editor {
   @objc func groupLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
   @objc func frameLayers() { act { g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
   @objc func ungroupLayers() { act { g in let r = try g.scene.ungroup(picked); let rest = picked.filter { p in p.parent.map { q in q.children.contains { $0 === p } } ?? false && !r.1.contains { $0 === p } }; return (r.0, rest + r.1) } }
-  func place(_ l: [Node], in p: Node, at: Int) { act { g in (try g.scene.move(l, into: p, at: at), l) } }
+  func place(_ l: [Node], in p: Node, at: Int) { act { g in (try g.scene.place(l, into: p, at: at), l) } }
   @objc func bringForward() { orderPicked(up: true, all: false) }
   @objc func sendBackward() { orderPicked(up: false, all: false) }
   @objc func alignLeft() { alignPicked(0, -1) }

@@ -236,9 +236,9 @@ extension Scene {
   public func drop(_ nodes: [Node], into p: Node, at: Int, by d: CGPoint, copy: Bool, free: Bool = false) throws -> (Step, [Node]) {
     var l = tops(nodes); let from = l.map(\.pageFrame.origin)   // a copy takes a slot of its own first, so its place is counted from the original
     let s = try recorded {
-      if p.isGrid, !p.gridFlows, !free { if copy { l = try duplicate(l, by: .zero).1 }; if l.contains(where: { $0.parent !== p }) { _ = try move(l, into: p, at: p.children.count) }; _ = try step { s in watch([p], s); try place(l, in: p, from: at, s); try refit([p], s) }; return }
+      if p.isGrid, !p.gridFlows, !free { if copy { l = try copies(l, into: p) }; if l.contains(where: { $0.parent !== p }) { _ = try move(l, into: p, at: p.children.count) }; _ = try step { s in watch([p], s); try place(l, in: p, from: at, s); try refit([p], s) }; return }
       var at = at
-      if copy { let before = p.children.prefix(at).map(\.index); l = try duplicate(l, by: .zero).1; at = before.last.flatMap { b in p.children.firstIndex { $0.index == b } }.map { $0 + 1 } ?? 0 }
+      if copy { let before = p.children.prefix(at).map(\.index); l = try copies(l, into: p); at = before.last.flatMap { b in p.children.firstIndex { $0.index == b } }.map { $0 + 1 } ?? 0 }
       let hand = free || !p.arranges, new = hand ? l.filter { room($0) !== p } : l; if hand { at = p.children.count }
       if !new.isEmpty { _ = try move(new, into: p, at: at) }
       if free, p.arranges { let l = l.filter { $0.parent === p && $0.p.absolute != true }; if !l.isEmpty { _ = try change(l.map { ($0, [.flow(.absolute(true))]) }) } }

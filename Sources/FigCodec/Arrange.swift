@@ -8,7 +8,7 @@ public struct Refusal: Error, Equatable { public let message: String
   public static let stack = Refusal(message: "This frame decides where its layers go")
   static let grid = Refusal(message: "This frame arranges its layers in a way that can't be redone yet")
   public static let combined = Refusal(message: "Parts of a combined shape can't be changed yet")
-  static let variants = Refusal(message: "A component can't move in or out of its set yet")
+  static let variants = Refusal(message: "Component sets can only contain components")
   static let nested = Refusal(message: "A component can't be placed inside itself")
   public static let rough = Refusal(message: "This line has a hand-drawn look, which can't be redone yet")
   static let resize = Refusal(message: "This layer can't be resized by hand yet") }
@@ -216,7 +216,7 @@ extension Scene {
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
-      if n.insideInstance { for e in edits { switch e { case .resize: try maySize(n); case .move, .transform: throw Refusal.instance; case .line: throw Refusal(message: "Lines in an instance can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in an instance can't be changed yet"); default: break } }; continue }
+      if n.insideInstance { for e in edits { switch e { case .resize: try maySize(n); case .move, .transform: throw Refusal.instance; case .line: throw Refusal(message: "The ends and the length of a line in an instance can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in an instance can't be changed yet"); default: break } }; continue }
       var turned = false      // what follows a new direction speaks of the frame as it is by then
       for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e, !turned { try mayFlow(n, c); switch c { case .direction, .start, .grid: turned = true; default: break } } }
     }
@@ -304,7 +304,8 @@ extension Scene {
 
   /// Copies layers in front of the ones they came from. Returns the copies, back to front.
   public func duplicate(_ nodes: [Node], by d: CGPoint) throws -> (Step, [Node]) {
-    let l = tops(nodes); try copyable(l); if l.contains(where: { holdsMain($0.index) }) { return try duplicateMains(l, by: d) }
+    let l = tops(nodes); if allVariants(l) { return try twins(l, by: d == .zero ? nil : d) }
+    try copyable(l); if l.contains(where: { holdsMain($0.index) }) { return try duplicateMains(l, by: d) }
     for n in l { if let o = obstacle(n) { throw o } }
     var made: [Node] = []
     let s = try step { s in
@@ -319,7 +320,7 @@ extension Scene {
     return (s, made)
   }
   /// Copying a main component gives a copy of it. A copy can't go inside a set, so it lands on the page or frame around that.
-  private func duplicateMains(_ l: [Node], by d: CGPoint) throws -> (Step, [Node]) {
+  func duplicateMains(_ l: [Node], by d: CGPoint) throws -> (Step, [Node]) {
     let c = try copied(l); var into = l[0].parent!, above: Node? = l.last
     while try into.p.type == "SYMBOL" || (into.p.type == "FRAME" && isSet(into.index)) || obstacle(into: into) != nil, let p = into.parent { above = into; into = p }
     return try paste(c, into: into, above: above) { $0.concatenating(.init(translationX: d.x, y: d.y)) }
@@ -395,12 +396,12 @@ extension Scene {
       if n.parent !== parent, let o = obstacle(n) { throw o } else if n.insideInstance { throw Refusal.instance }
       if n.parent !== parent { try canLeave(n, for: parent) }
     }
+    if crosses(l, parent) { return try step { s in try cross(l, into: parent, at: at, s) } }
     return try step { s in
       try fill(parent, itself: true); let old = l.compactMap(\.parent); watch(old + [parent], s); try put(l, in: parent, at: at, s); try refit(old + [parent], s) }
   }
   func canLeave(_ n: Node, for parent: Node) throws {
-    let set = { (q: Node?) in q?.p.type == "FRAME" && q!.children.contains { $0.p.type == "SYMBOL" } }
-    if n.p.type == "SYMBOL", set(n.parent) || set(parent) { throw Refusal.variants }
+    if let o = unwelcome([n], in: parent) { throw o }
     guard let owner = parent.p.type == "SYMBOL" ? parent : parent.ancestor("SYMBOL") else { return }
     let all = family(n.index); if all.contains(where: { typed($0) == "SYMBOL" }) { throw Refusal(message: "A main component can't go inside another one") }
     if n.p.type == "SECTION" { throw Refusal(message: "A section can't go inside a component") }
@@ -468,7 +469,7 @@ extension Scene {
     let l = tops(nodes); guard let front = l.last, let p = front.parent else { throw Refusal.instance }
     for n in l { if let o = obstacle(n) { throw o }
       if n.parent !== p { try canLeave(n, for: p) }; if ["SECTION", "CANVAS"].contains(n.p.type ?? "") { throw Refusal(message: "Sections can't be grouped") }
-      if n.p.type == "SYMBOL", p.p.type == "FRAME" { throw Refusal.variants } }
+      if n.p.type == "SYMBOL", isVariantSet(p) || n.parent.map(isVariantSet) == true { throw Refusal.variants } }
     if let o = obstacle(into: p) { throw o }
     var made: Node!
     let s = try step { s in
@@ -489,7 +490,7 @@ extension Scene {
   public func ungroup(_ nodes: [Node]) throws -> (Step, [Node]) {
     let l = tops(nodes).filter { ($0.p.type == "FRAME" || $0.p.type == "TRANSFORM" || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
     guard !l.isEmpty else { throw Refusal(message: "Select a group or a frame to ungroup") }
-    for n in l { if let o = obstacle(n) { throw o }; if n.children.contains(where: { $0.p.type == "SYMBOL" }) { throw Refusal.variants } }
+    for n in l { if let o = obstacle(n) { throw o }; if isVariantSet(n) { throw Refusal(message: "Drag the variants out of the set to take it apart") } }
     var out: [Node] = []
     let s = try step { s in
       watch(l.compactMap(\.parent), s)

@@ -29,12 +29,13 @@ extension Scene {
     let z = moving.reduce(CGSize.zero) { CGSize(width: max($0.width, $1.p.size?.width ?? 0), height: max($0.height, $1.p.size?.height ?? 0)) }, mine = Set(moving.map(ObjectIdentifier.init)), areas = moving.contains { $0.p.type == "SECTION" }
     /// Among layers that are arranged, one that is hardly larger is a neighbour to move past.
     func larger(_ k: Node, _ s: CGSize) -> Bool { s.width >= z.width && s.height >= z.height && s != z && (!standing || k.parent !== home || s.width * s.height > z.width * z.height * 1.2) }
+    let mains = moving.allSatisfy { $0.p.type == "SYMBOL" }     // a set takes components, a component doesn't
     var best = page
     func go(_ n: Node, _ p: CGPoint) -> Bool {
-      for k in n.stacked(n.children).reversed() where k.p.visible != false && k.p.pinned != true && ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) {
+      for k in n.stacked(n.children).reversed() where k.p.visible != false && k.p.pinned != true && ["FRAME", "SECTION", "SYMBOL", "INSTANCE"].contains(k.p.type ?? "") && !mine.contains(ObjectIdentifier(k)) && !(mains && ["SYMBOL", "INSTANCE"].contains(k.p.type ?? "")) {
         guard let t = k.p.transform, let s = k.p.size, abs(t.a * t.d - t.b * t.c) > 1e-9 else { continue }; let q = p.applying(t.inverted()); guard CGRect(origin: .zero, size: s).contains(q) else { continue }
         // Of a copy only its slots take anything, whatever their size.
-        let takes = k === home || (k.insideInstance || k.p.type == "INSTANCE" ? canFill(k) : !k.isGroup && (!areas || k.p.type == "SECTION") && (larger(k, s) || any && k.arranges) && !isVariantSet(k))
+        let takes = k === home || (k.insideInstance || k.p.type == "INSTANCE" ? canFill(k) : !k.isGroup && (!areas || k.p.type == "SECTION") && (larger(k, s) || any && k.arranges) && (mains || !isVariantSet(k)))
         if takes { best = k }; if go(k, q) || takes { return true } }
       return false }
     _ = go(page, p); let here = homes.allSatisfy { $0 === best }

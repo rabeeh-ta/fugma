@@ -96,7 +96,8 @@ extension Scene {
   }
 
   /// Adds a variant like this one, or like the last of a set. A single component becomes a set first.
-  public func addVariant(_ n: Node) throws -> (Step, Node) {
+  /// `by` says how far from it, in the set. Without it the variant goes below, and the set grows around it.
+  public func addVariant(_ n: Node, by d: CGPoint? = nil) throws -> (Step, Node) {
     if n.insideInstance { throw Refusal.instance }; var made: Node!
     let s = try recorded {
       var from = n, set: Node
@@ -108,10 +109,10 @@ extension Scene {
           var g = try grid(set.index); guard let row = g.variants.first(where: { $0.index == from.index })?.values, !g.axes.isEmpty else { throw Refusal(message: "This set has no properties") }
           let gap: CGFloat = 16, z = from.p.size ?? .zero, t = from.p.transform ?? .identity, here = CGRect(origin: .zero, size: z).applying(t), others = set.children.compactMap { k in k.p.size.map { CGRect(origin: .zero, size: $0).applying(k.p.transform ?? .identity) } }
           var y = here.maxY + gap; if others.contains(where: { $0.intersects(here.offsetBy(dx: 0, dy: y - here.minY)) }) { y = (others.map(\.maxY).max() ?? here.maxY) + gap }
-          made = try clone([from.index], into: set, newOrders(in: set, above: from, 1), s) { $0.concatenating(.init(translationX: 0, y: y - here.minY)) }[0]
+          made = try clone([from.index], into: set, newOrders(in: set, above: from, 1), s) { $0.concatenating(.init(translationX: d?.x ?? 0, y: d?.y ?? y - here.minY)) }[0]
           var new = row, k = g.variants.count + 1; repeat { new[0] = "Variant\(k)"; k += 1 } while g.axes[0].values.contains(new[0])
           g.axes[0].values.append(new[0]); g.variants.append((made.index, new)); try write(g, set, s)
-          let box = here.offsetBy(dx: 0, dy: y - here.minY), size = set.p.size ?? .zero, need = CGSize(width: max(size.width, box.maxX + gap), height: max(size.height, box.maxY + gap)); if !set.arranges, need != size { try setSize(set, need, s) } } } } }
+          let box = here.offsetBy(dx: 0, dy: y - here.minY), size = set.p.size ?? .zero, need = CGSize(width: max(size.width, box.maxX + gap), height: max(size.height, box.maxY + gap)); if d == nil, !set.arranges, need != size { try setSize(set, need, s) } } } } }
     return (s, made)
   }
 
