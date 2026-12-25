@@ -28,7 +28,8 @@ final class Player: NSView {
   private(set) var around = Player.dark
   /// One that is partly clear lets the dark through.
   static func mixed(_ c: [CGFloat]?) -> NSColor { guard let c, c.count > 3 else { return dark }; let own = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1); return c[3] >= 1 ? own : dark.usingColorSpace(.sRGB)?.blended(withFraction: max(c[3], 0), of: own) ?? own }
-  private func surround(_ c: NSColor) { around = c; for v in [self, area] { v.layer?.backgroundColor = c.cgColor }; for s in ready { s.canvas.surround(c) } }
+  /// A color of the design, so it looks as the profile of its file says.
+  private func surround(_ c: NSColor) { let c = c == Self.dark ? c : c.seen(in: Desk.profile(of: self)); around = c; for v in [self, area] { v.layer?.backgroundColor = c.cgColor }; for s in ready { s.canvas.surround(c) } }
   private let bar = NSView(), area = PlayArea(), back: Button, again: Button, lister: Button, side: PlaySide, hints = CALayer(), leading = CAShapeLayer(), looks = CAShapeLayer(), dead = CAShapeLayer(), name = NSTextField(labelWithString: "")
   private var ready: [Screen] = [], clock = 0, past: [Int] = [], first: Int, waits: [Timer] = [], moving = 0
   private var inside: [(mark: Mark, links: [Link])] = [], hovering: [Held] = [], pressing: [Held] = [], pressed: [Mark] = [], last: CGPoint?, linked = false

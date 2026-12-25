@@ -12,6 +12,8 @@ public final class Stage {
   public private(set) var screen: Node
   public let index: Int
   var shows: [Key: GUID] = [:]
+  /// The state each of them has without that: the one in the design, or the one a variable leads to.
+  private var from: [Key: GUID] = [:]
   private var made: [ObjectIdentifier: (node: Weak, key: Key, again: () throws -> Node)] = [:], read: [ObjectIdentifier: (node: Weak, links: [Link], lost: Link.Lost?)] = [:]
   private var slid: [ObjectIdentifier: (node: Weak, at: CGPoint)] = [:]
   /// Every frame that is scrolled, and how far.
@@ -33,7 +35,7 @@ public final class Stage {
   private func key(_ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope]) -> Key { Key(host: scopes.first?.host ?? i, path: inner.first?.path.bits ?? 0) }
   /// Puts a copy into its state. Not nil when that has another size, so what was worked out for the first one doesn't fit.
   func turn(_ i: Int, _ p: inout Props, _ given: inout Props, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ grown: CGFloat, _ s: Scene) throws -> Standing? {
-    guard let to = shows[key(i, scopes, inner)].flatMap({ s.byGUID[$0] }) else { return nil }; return try s.turn(&p, &given, to: to, grown) }
+    let k = key(i, scopes, inner); guard let to = shows[k].flatMap({ s.byGUID[$0] }) else { return nil }; if let was = p.swapped ?? p.symbol { alone { from[k] = was } }; return try s.turn(&p, &given, to: to, grown) }
   /// The id that the copies around a layer know it by.
   private func name(_ n: Node) throws -> GUID { try scene.key(n) }
   func note(_ n: Node, _ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ depth: Int, _ loose: Bool, _ s: Scene) {

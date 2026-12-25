@@ -13,17 +13,17 @@ extension Scene {
   /// Whether a layer in a copy can be made fixed, as large as its contents, or as large as the room there is.
   public func canSize(_ n: Node) -> Bool { n.insideInstance && (try? maySize(n)) != nil }
 
-  private func word(_ type: String, _ name: String) throws -> (Data, Int) {
+  private func option(_ type: String, _ name: String) throws -> (Data, Int) {
     guard let i = doc.schema.index[type], let f = doc.schema.defs[i].fields.first(where: { $0.name == name }) else { throw FigError.badSchema(name) }; return (encoded(f.id), f.id) }
   func sizeInside(_ n: Node, _ d: Int, _ how: Sizing, _ s: Step, _ flow: Reflow) throws {
     note(n, s); flow.words = true; let f = n.p.flow?.copy() ?? Flow(); var ch: [String: Data?] = [:]
-    if let m = n.lane, n.hugs(d) != (how == .hug) { let v = try word("StackSize", how == .hug ? "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE" : "FIXED")
+    if let m = n.lane, n.hugs(d) != (how == .hug) { let v = try option("StackSize", how == .hug ? "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE" : "FIXED")
       if d == m - 1 { f.sizeMain = v.1; ch["stackPrimarySizing"] = v.0 } else { f.sizeCross = v.1; ch["stackCounterSizing"] = v.0 } }
     if n.p.type == "TEXT" { let a = f.autoSize ?? 0, to = d == 0 ? (how == .hug ? 1 : a == 1 ? 2 : a) : how == .hug ? (a == 1 ? 1 : 2) : 0
       if to != a { f.autoSize = to; ch["textAutoResize"] = encoded(to); flow.renew(text: n, to) } }
     if let q = n.parent, let m = q.lane, n.p.absolute != true {
       if d == m - 1 { if ((f.grow ?? 0) > 0) != (how == .fill) { f.grow = how == .fill ? 1 : 0; ch["stackChildPrimaryGrow"] = encoded(f.grow!) } }
-      else if (f.alignSelf == 3) != (how == .fill) { let v = try word("StackCounterAlign", how == .fill ? "STRETCH" : "AUTO"); f.alignSelf = v.1; ch["stackChildAlignSelf"] = v.0 }
+      else if (f.alignSelf == 3) != (how == .fill) { let v = try option("StackCounterAlign", how == .fill ? "STRETCH" : "AUTO"); f.alignSelf = v.1; ch["stackChildAlignSelf"] = v.0 }
       // A layer can't fill a frame that is as large as its layers, so the frame keeps the size it has now.
       if how == .fill, q.hugs(d) { if q.insideInstance { try sizeInside(q, d, .fixed, s, flow) } else { try flowEdit(q, .size(d, .fixed), s, flow) } } }
     guard !ch.isEmpty else { return }; if how == .fixed, let z = n.p.size { ch["size"] = encoded(z.width, z.height) }
