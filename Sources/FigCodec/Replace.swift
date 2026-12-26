@@ -349,7 +349,7 @@ extension Scene {
   private func map(parent i: Int) -> Int? { byGUID[heads[i].parent] }
   /// Why a text can't be written again, in words for people.
   func stuck(_ n: Node?, _ m: TextModel, _ missing: [String]) -> String? {
-    if m.hasLists { return "Text with bullets or numbers can't be edited yet" }; if m.trims { return "Text with trimmed line spacing can't be edited yet" }
+    if let why = m.untouchable { return why }
     if let n, let why = closed(n) { return why }
     return missing.isEmpty ? nil : missing.count == 1 ? "The font \(missing[0]) isn't on this Mac" : "The fonts \(missing.joined(separator: ", ")) aren't on this Mac"
   }

@@ -377,10 +377,6 @@ extension Editor {
     put(TextPanel(self, n, m)); return true
   }
 }
-extension TextModel {
-  /// Why this text can only be viewed, or nil.
-  var untouchable: String? { hasLists ? "Text with quotes or checklists can't be edited yet" : trims ? "Text with trimmed line spacing can't be edited yet" : nil }
-}
 
 // For the test driver
 extension Editor {

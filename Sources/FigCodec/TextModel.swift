@@ -43,6 +43,8 @@ public struct TextModel {
   func para(_ i: Int) -> TextParagraph { paras.indices.contains(i) ? paras[i] : TextParagraph() }
   /// Quoted lines and checklists, and ways of trimming the line height, which can't be laid out here yet.
   public var hasLists = false, trims = false
+  /// Why this text can only be viewed, or nil.
+  public var untouchable: String? { hasLists ? "Text with quotes or checklists can't be edited yet" : trims ? "Text with trimmed line spacing can't be edited yet" : nil }
   /// The box starts at the top of the capitals and ends at the last baseline. Distance between list items, if it differs from other paragraphs.
   var snug = false, listGap: CGFloat?
   public var text: String { get { var s = String.UnicodeScalarView(); s.append(contentsOf: chars); return String(s) } }
