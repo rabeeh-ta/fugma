@@ -4,6 +4,8 @@ import FigCodec
 /// Typing on the canvas. Lies over the canvas while a text layer is edited and draws that layer itself, so letters appear at once.
 /// The file changes once, when typing ends: one editing session is one undo step.
 final class TextEditing: NSView, NSTextInputClient {
+  /// What was selected when a new text was begun: it lands right above it.
+  static var beneath: [Node] = []
   private struct Moment { let model: TextModel, from: Int, to: Int, mates: [Mate], reworded: Bool, arrived: [Step] }
   /// Other texts that get the same words, see `ManyTexts`, and whether anything was typed.
   var mates: [Mate]; private(set) var reworded = false
@@ -374,8 +376,6 @@ extension Editor {
   }
   /// Milliseconds the last change held the main thread, for the test driver.
   static var cost = 0.0, wrote = 0.0
-  /// What was selected when a new text was begun: it lands right above it.
-  static var beneath: [Node] = []
   func put(_ p: TextPanel) { textPanel = p; extra.insertArrangedSubview(p, at: 0); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   /// The same for several texts.
   func showTexts(_ l: [Node]) {
