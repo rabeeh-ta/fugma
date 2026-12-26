@@ -48,13 +48,11 @@ extension Scene {
   /// `seed` is what chance started from while the line was only shown.
   public func draw(_ q: Settled, in parent: Node, look l: PenLook, ink: [CGFloat], seed: UInt64? = nil) throws -> Node {
     // Settled points lie at 0, 0; where they were drawn is kept beside them.
-    var s = q.shape, pen = l; s.net.transform(CGAffineTransform(translationX: q.origin.x, y: q.origin.y)); if pen.color == nil { pen.color = ink }; s.look.weight = l.weight; s.look.join = l.join; s.look.miter = l.miter; s.look.cap = 0; let plain = [0, 1, 2].contains(l.cap); if plain { s.look.cap = l.cap }
+    var s = q.shape, pen = l; s.net.transform(CGAffineTransform(translationX: q.origin.x, y: q.origin.y)); if pen.color == nil { pen.color = ink }; s.look = StrokeLook(); s.look.weight = l.weight; s.look.join = l.join; s.look.miter = l.miter; s.look.cap = 0; let plain = [0, 1, 2].contains(l.cap); if plain { s.look.cap = l.cap }
     // Set before the points, so that the outline is made only once.
     let n = try create(Settled(s), in: parent, pen: pen); if l.join == 0, l.miter != 4 { try edit(n, .shape(.miter(Miter.angle(l.miter)))) }; if !plain { try edit(n, .shape(.cap(l.cap))) }
     if let d = l.drawn, d.count == 3 { try edit(n, .shape(.rough(.drawn((frequency: d[0], wiggle: d[1], smoothen: d[2]))))) }
-    else if let b = brush(for: l) {
-      let g = try b.own.map { k -> GUID in var id: GUID = 0; _ = try step { s in id = try addBrush(k, s) }; return id } ?? b.id!; var t: Rough.Scatter?; if let m = l.marks, m.count == 5 { var x = Rough.Scatter(); (x.gap, x.wiggle, x.turn, x.rotation, x.sizes) = (m[0], m[1], m[2], m[3], m[4]); t = x }
-      try edit(n, .shape(.rough(.laid(brush: g, scatter: t, backward: l.backward, seed: seed)))) }
+    else if let c = try laid(l, seed) { try edit(n, .shape(.rough(c))) }
     else { if !l.dash.isEmpty { try edit(n, .look(.dash(l.dash))) }; if !l.stops.isEmpty, l.stops.allSatisfy({ $0.count == 3 }), !s.net.forks { try edit(n, .shape(.rough(.widths(l.stops.map { .init(at: $0[0], up: $0[1], down: $0[2]) })))) } }
     if let seed, let r = rough(n)?.seed, r != seed { try edit(n, .shape(.rough(.seed(seed)))) }
     return n }
@@ -71,6 +69,5 @@ extension Scene {
   /// For tests: which share of a line only one of them covers, the one in the file or the one that was shown while it was drawn. The points are where they were on the page.
   public func apartForTests(_ n: Node, _ net: Network, _ l: PenLook, seed: UInt64) -> CGFloat {
     var t = n.toPage; guard let a = n.p.strokeGeo.map({ outlines($0, n.p.geoScale ?? 1) })?.copy(using: &t), let b = net.stroke(CGSize(width: 1, height: 1), sketch(l, seed: seed)) else { return 1 }
-    func size(_ p: CGPath) -> CGFloat { var s: CGFloat = 0; for w in Way.all(p.normalized(using: .winding)) { for i in 1..<w.p.count { s += w.p[i - 1].x * w.p[i].y - w.p[i].x * w.p[i - 1].y } }; return abs(s / 2) }
-    return size(a.symmetricDifference(b, using: .winding)) / max(size(a), 1e-6) }
+    return Self.inkArea(a.symmetricDifference(b, using: .winding)) / max(Self.inkArea(a), 1e-6) }
 }

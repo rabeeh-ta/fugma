@@ -5,17 +5,19 @@ import FigCodec
 enum PenStroke {
   enum Kind: String, CaseIterable { case pen = "penStroke", pencil = "pencilStroke", brush = "brushStroke"
     var first: PenLook { switch self { case .pen: .pen; case .pencil: .pencil; case .brush: .brush } } }
-  private struct Last { weak var node: Node?; weak var engine: Engine?; let start: [CGFloat] }
+  private struct Last { weak var node: Node?; weak var engine: Engine?; let start: [CGFloat]
+    /// The widths the line would have without the pressure of the pen, when it was drawn with one.
+    var stops: [[CGFloat]]? }
   private static var last: [Kind: Last] = [:]
   private static func kept(_ k: Kind) -> PenLook { Share.store.data(forKey: k.rawValue).flatMap { try? JSONDecoder().decode(PenLook.self, from: $0) } ?? k.first }
-  static func look(_ k: Kind) -> PenLook { if let l = last[k], let n = l.node, let g = l.engine { save(g.sync { g.scene.penLook(n, start: l.start) }, k) }; return kept(k) }
+  static func look(_ k: Kind) -> PenLook { if let l = last[k], let n = l.node, let g = l.engine { var q = g.sync { g.scene.penLook(n, start: l.start) }; if let s = l.stops { q.stops = s }; save(q, k) }; return kept(k) }
   /// The same for a line in this file. A brush it doesn't have, made in another one, gives way to the first of our own.
   static func look(_ k: Kind, in g: Engine) -> PenLook { let l = look(k); return k == .brush && g.sync({ g.scene.brush(for: l) }) == nil ? l.painted(as: .brush) : l }
   /// Chosen in the panel, or taken from another line. The line drawn before no longer has a say.
   static func set(_ l: PenLook, _ k: Kind) { last[k] = nil; save(l, k) }
   /// The Brush tool always has a brush: a line without one gives it only its color and weight.
   private static func save(_ l: PenLook, _ k: Kind) { let l = k == .brush && l.brush == nil ? l.painted(as: kept(k)) : l; if let d = try? JSONEncoder().encode(l) { Share.store.set(d, forKey: k.rawValue) } }
-  static func drew(_ n: Node, _ g: Engine, ink: [CGFloat], _ k: Kind) { last[k] = Last(node: n, engine: g, start: ink) }
+  static func drew(_ n: Node, _ g: Engine, ink: [CGFloat], _ k: Kind, stops: [[CGFloat]]? = nil) { last[k] = Last(node: n, engine: g, start: ink, stops: stops) }
   /// Before the last line is let go of, so that what was changed about it is not lost.
   static func keep() { for k in Kind.allCases where last[k] != nil { _ = look(k) } }
 }

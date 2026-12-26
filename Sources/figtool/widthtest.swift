@@ -3,7 +3,7 @@ import CoreGraphics
 import FigCodec
 import simd
 
-/// figtool folder widthtest : lines whose width changes along the way: places on them, width points added, moved, widened and taken away, undo, written and opened again.
+/// figtool folder widthtest : lines whose width changes along the way: places on them, width points added, moved, widened and taken away, pen pressure, undo, written and opened again.
 func widthTest(_ dir: URL) throws -> Bool {
   setvbuf(stdout, nil, _IOLBF, 0); var ok = 0, bad = 0; func check(_ w: String, _ b: Bool, _ more: @autoclosure () -> String = "") { if b { ok += 1 } else { bad += 1; print("FAIL", w, more()) } }
   typealias V = SIMD2<Float>; func net(_ p: [V], _ l: [(Int, Int)]) -> Network { var n = Network(); n.points = p.map { .init(at: $0) }; for (a, b) in l { n.connect(a, b) }; return n }
@@ -21,6 +21,9 @@ func widthTest(_ dir: URL) throws -> Bool {
   var s = shape(line); check("one width at first", s.widths.isEmpty && s.reach(0.3) == (0.5, 0.5) && s.widthObstacle == nil); s.widths = [stop(0.5, 1), stop(0.2, 0.5)]; check("in order", s.widths.map(\.at) == [0.2, 0.5]); check("wide in the middle", near(s.reach(0.5).up, 1) && near(s.reach(0).up, 0.5) && s.reach(0.35).up > 0.5 && s.reach(0.35).up < 1); s.widths = []; check("none again", s.look.rough == nil)
   check("a line that branches", shape(net([V(0, 0), V(10, 0), V(20, 0), V(10, 10)], [(0, 1), (1, 2), (1, 3)])).widthObstacle != nil); do { var d = shape(line); d.look.dash = [4, 4]; check("a dashed one", d.widthObstacle != nil) }
 
+  // Pressure
+  check("pressed hard all the way it has its own weight", Rough.pressed((0...50).map { (CGFloat($0), 1) }).isEmpty && Rough.pressed([]).isEmpty)
+  do { let l = (0...200).map { i -> (CGFloat, CGFloat) in let t = CGFloat(i) / 200; return (t * 300, 0.2 + 0.6 * sin(t * .pi) + (i % 2 == 0 ? 0.01 : -0.01)) }, w = Rough.pressed(l); check("few points for a swelling line", w.count >= 3 && w.count <= 9 && w.first?.at == 0 && w.last?.at == 1, "\(w.count)"); check("and close to it", l.allSatisfy { p in let r = Rough.reachForTests(w, p.0 / 300); return abs(r * 2 - p.1) < 0.12 }); check("widest in the middle", near(w.max { $0.up < $1.up }!.at, 0.5, 0.15)) }
   // Measured in an outline that another app stored: how far the line reaches to each side, in parts of its weight
   let five = [stop(0.0551, 1.5), stop(0.4225, 0.5), stop(0.6012, 1), stop(0.8128, 0.5), stop(1, 0.5)], measured: [(CGFloat, CGFloat)] = [(0.001, 0.534), (0.01, 0.828), (0.02, 1.094), (0.03, 1.297), (0.045, 1.465), (0.0551, 1.5), (0.07, 1.495), (0.1, 1.459), (0.15, 1.334), (0.25, 0.956), (0.35, 0.601), (0.4225, 0.5), (0.5, 0.705), (0.55, 0.903), (0.6012, 1), (0.7, 0.777), (0.8128, 0.5), (0.9, 0.5), (1, 0.5)]
   let offs = measured.map { abs(Rough.reachForTests(five, $0.0) - $0.1) }; print("  furthest from the measured widths: \(String(format: "%.4f", offs.max()!))"); check("as wide as measured everywhere", offs.allSatisfy { $0 < 0.02 }, "\(Swift.zip(measured, offs).filter { $1 >= 0.02 })")

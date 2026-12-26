@@ -32,6 +32,9 @@ final class PointEditor: NSView {
   /// What the pencil or the brush paints while it moves.
   let wet = WetInk()
   /// The line of the pencil, in parts that are free or straight; what the lasso has gone around; the sides of a point that handles are pulled out to.
+  /// How hard the pen of a tablet is pressed, from 0 to 1. None for a mouse or a trackpad. Then how hard it was at every place of the line.
+  var force: CGFloat?; private(set) var forces: [[CGFloat?]] = []
+  private func feel(_ e: NSEvent) { force = e.subtype == .tabletPoint ? CGFloat(e.pressure) : nil }
   private(set) var runs: [(points: [CGPoint], straight: Bool)] = []; var lasso: Lasso?, sides: [(piece: Int, starts: Bool, side: Float)] = []
   var keys: NSEvent.ModifierFlags = [] { didSet { if keys.contains(.command) != oldValue.contains(.command) { if editor.points === self { editor.vectorBar.follow(self) }; window?.invalidateCursorRects(for: self) } } }
   /// Where the pointer is, in the view, and the keys that are held with it.
@@ -176,8 +179,8 @@ final class PointEditor: NSView {
 
   // MARK: Pointer
 
-  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if canvas.hand || canvas.space { forward = true; canvas.mouseDown(with: e); return }; down(canvas.pagePoint(e), e.modifierFlags, e.clickCount) }
-  override func mouseDragged(with e: NSEvent) { if forward { canvas.mouseDragged(with: e); return }; dragged(canvas.pagePoint(e), e.modifierFlags) }
+  override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(canvas); if canvas.hand || canvas.space { forward = true; canvas.mouseDown(with: e); return }; feel(e); down(canvas.pagePoint(e), e.modifierFlags, e.clickCount) }
+  override func mouseDragged(with e: NSEvent) { if forward { canvas.mouseDragged(with: e); return }; feel(e); dragged(canvas.pagePoint(e), e.modifierFlags) }
   override func mouseUp(with e: NSEvent) { if forward { forward = false; canvas.mouseUp(with: e); return }; up(canvas.pagePoint(e), e.modifierFlags) }
   override func mouseMoved(with e: NSEvent) { hover(canvas.pagePoint(e), e.modifierFlags) }
   override func rightMouseDown(with e: NSEvent) { let p = canvas.pagePoint(e); aimPart(at: p); latest = active; if let i = point(at: p), !chosen.contains(i) { only([i]); tell() }; ContextMenu.show(entries(), at: e, in: self) }
@@ -202,7 +205,7 @@ final class PointEditor: NSView {
     let first = !used; used = true; if first, clicks > 1, f.contains(.command) { return }
     if let b = boxSpot(at: p) { take(b); return }
     switch tool {
-    case .pencil, .brush: grab = .draw; runs = [([p], f.contains(.shift))]; wet.begin(self); return
+    case .pencil, .brush: grab = .draw; runs = [([p], f.contains(.shift))]; forces = [[force]]; wet.begin(self); return
     case .pen: if bends, let h = handle(at: p) { press(h, f); return }; if bends, bend(at: p) || from == nil && openOther(at: p) { return }; press(p, f); return
     case .lasso where !f.contains(.command): beginLasso(p, f); return
     case .cut where !f.contains(.command): grab = .slice; return
@@ -308,12 +311,28 @@ final class PointEditor: NSView {
   /// The pencil goes on. With Shift held one straight line runs from where that began to the pointer.
   private func draw(_ p: CGPoint, _ straight: Bool) {
     guard let l = runs.last, let q = l.points.last else { return }
-    if l.straight != straight { if l.points.count == 1 { runs[runs.count - 1].straight = straight } else { runs.append(([q], straight)) } }; let k = runs.count - 1
-    if straight { runs[k].points = [runs[k].points[0], p] } else { guard hypot(q.x - p.x, q.y - p.y) * canvas.zoom >= 1.5 else { show(); return }; runs[k].points.append(p) }; show() }
+    if l.straight != straight { if l.points.count == 1 { runs[runs.count - 1].straight = straight } else { runs.append(([q], straight)); forces.append([force]) } }; let k = runs.count - 1
+    if straight { runs[k].points = [runs[k].points[0], p]; forces[k] = [forces[k][0], force] } else { guard hypot(q.x - p.x, q.y - p.y) * canvas.zoom >= 1.5 else { show(); return }; runs[k].points.append(p); forces[k].append(force) }; show() }
   private func drawn() {
-    defer { runs = []; wet.dry(self); show() }; let all = runs.flatMap(\.points), ruled = runs.contains { $0.straight && $0.points.count > 1 }; guard moved, all.count > (ruled ? 1 : 2) else { return }
-    let t = home.toPage.inverted(); var net = Network(hand: runs, zoom: canvas.zoom); guard !net.pieces.isEmpty else { return }
-    net.transform(t); var s = Shape(); s.net = net; s.look.cap = 1; s.look.join = 2; let q = OpenShape(nil); q.shape = s; q.toPage = home.toPage; q.toOwn = t; parts = [q]; active = 0; latest = 0; commit() }
+    let all = runs.flatMap(\.points), ruled = runs.contains { $0.straight && $0.points.count > 1 }; defer { runs = []; forces = []; show() }
+    guard moved, all.count > (ruled ? 1 : 2), let g = editor.engine else { wet.wipe(); return }
+    let kind = tool.kind, look = PenStroke.look(kind, in: g), seed = wet.seed, sketch = wet.sketch ?? g.sync { g.scene.sketch(look, seed: seed) }, (runs, forces, zoom, t) = (runs, forces, canvas.zoom, home.toPage.inverted())
+    let l = FreeLine { var net = Network(hand: runs, zoom: zoom), look = look, sketch = sketch, own: [[CGFloat]]?; guard !net.pieces.isEmpty else { return nil }; net.transform(t)
+      // Pressure becomes width points, which a brush or a line drawn by hand can't have.
+      if kind == .pencil, look.isPlain { let w = Self.felt(runs, forces); if !w.isEmpty { own = look.stops; look.stops = w.map { [$0.at, $0.up, $0.down] }; look.dash = []; sketch = sketch.wide(w) } }
+      return (DrawnLine(net, look: look, sketch: sketch), own) }
+    ripe = l; guard wet.heavy else { l.run(); finishLine(); return }
+    // One with many marks is made ready beside the main thread. Until then what was painted stays.
+    side.async { l.run(); DispatchQueue.main.async { [weak self] in if let self, self.ripe === l { self.finishLine() } } } }
+  /// A line that was let go of and isn't in the file yet.
+  private var ripe: FreeLine?
+  private func finishLine() {
+    guard let l = ripe else { return }; let t0 = CACurrentMediaTime(), c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); defer { WetInk.landing = (CACurrentMediaTime() - t0) * 1000; WetInk.work = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - c0) / 1e6 }; if l.made == nil { side.sync {} }; ripe = nil; guard let (line, _) = l.made ?? nil else { wet.wipe(); return }
+    let q = OpenShape(nil); q.shape = line.settled.shape; q.toPage = home.toPage; q.toOwn = home.toPage.inverted(); parts = [q]; active = 0; latest = 0; landing = l; write([(q, line.settled)]); landing = nil; wet.dry(self) }
+  private var landing: FreeLine?
+  /// The widths the pressure of the pen gives a line that is drawn with it.
+  static func felt(_ runs: [(points: [CGPoint], straight: Bool)], _ forces: [[CGFloat?]]) -> [Rough.Stop] {
+    var l: [(along: CGFloat, force: CGFloat)] = [], at: CGFloat = 0, last: CGPoint?; for (r, f) in zip(runs, forces) { for (p, v) in zip(r.points, f) { if let q = last { at += hypot(p.x - q.x, p.y - q.y) }; last = p; if let v { l.append((at, v)) } } }; return Rough.pressed(l) }
 
   // MARK: Changing
 
@@ -351,7 +370,7 @@ final class PointEditor: NSView {
   func quietly(_ f: () -> Void) { finish(); busy = true; f(); busy = false }
   func settled(on l: [Node]) { for (p, n) in zip(parts, l) { p.node = n }; load(); tell() }
   /// Anything still being worked out is needed now.
-  func finish() { finishErase(); finishBuild(); if let s = late { late = nil; write(s.made.map { ($0.0, Settled($0.1)) }, s.gone) } }
+  func finish() { finishLine(); finishErase(); finishBuild(); if let s = late { late = nil; write(s.made.map { ($0.0, Settled($0.1)) }, s.gone) } }
   private func write(_ l: [(OpenShape, Settled)], _ gone: [OpenShape] = []) {
     guard let g = editor.engine else { return }; busy = true; defer { busy = false; parts.forEach { $0.ready = nil }; load(); tell() }
     // What was only shown goes first. A layer that ends up as it was is drawn again too.
@@ -362,14 +381,14 @@ final class PointEditor: NSView {
         return (r.0, parts.filter { q in !gone.contains { $0 === q } }.compactMap { new[ObjectIdentifier($0)] ?? $0.node }) }
       guard out.count == l.count else { return }; for (q, n) in zip(l, out) { q.0.node = n }; if !gone.isEmpty { let now = part; parts.removeAll { q in gone.contains { $0 === q } }; active = parts.firstIndex { $0 === now } ?? parts.count - 1; latest = active }; return }
     let m = l[0].1, home = home; var made: Node?
-    let kind = tool.kind, look = PenStroke.look(kind, in: g), ink = ink(g), seed = tool.free ? wet.seed : nil
-    editor.act { _ in try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try g.scene.draw(m, in: home, look: look, ink: ink, seed: seed) }; made = n; return (s, [n]) } }
-    if let made { PenStroke.drew(made, g, ink: ink, kind); node = made } }
+    let kind = tool.kind, look = PenStroke.look(kind, in: g), ink = ink(g), seed = wet.seed, line = landing?.made ?? nil
+    editor.act { _ in try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try line.map { try g.scene.draw($0.0, in: home, ink: ink, seed: seed) } ?? g.scene.draw(m, in: home, look: look, ink: ink) }; made = n; return (s, [n]) } }
+    if let made { PenStroke.drew(made, g, ink: ink, kind, stops: line?.1); node = made } }
   private func deleteAll() { let l = nodes; guard !l.isEmpty, let g = editor.engine else { return }; unpaint(); busy = true; parts = [OpenShape(nil)]; active = 0; latest = 0; editor.act { _ in (try g.scene.delete(l.flatMap(editor.multi.mates)), []) }; busy = false; if !tool.draws { editor.leavePoints() } else { load() } }
   /// Puts back what a drag that goes nowhere had changed.
   func cancel() {
     if case .width? = grab { for (q, b) in zip(parts, wides.from) { q.stops = wides.added ? [] : b.picks } }
-    late = nil; rubber.due = nil; builder.due = nil; builder.passed = []; guard grab != nil || parts.contains(where: { $0.put != nil }) else { return }; grab = nil; lasso = nil; haul = nil; runs = []; wet.wipe(); sides = []; onClick = nil; added = false; closes = false; quiet = false
+    late = nil; ripe = nil; rubber.due = nil; builder.due = nil; builder.passed = []; guard grab != nil || parts.contains(where: { $0.put != nil }) else { return }; grab = nil; lasso = nil; haul = nil; runs = []; wet.wipe(); sides = []; onClick = nil; added = false; closes = false; quiet = false
     each { live = nil; free = []; if let b = part.pressed { shape = b.shape; chosen = b.chosen; picks = b.picks } else { shape = base; chosen = chosen.filter { $0 < shape.net.points.count } } }; if let b = pressedOn { from = b.from; pulled = b.pulled }
     still.path = nil; band.path = nil; guides = []; unpaint(); show(); retarget() }
   func close() { endWidthTyping(); finish(); cancel(); if let w = watch { NSEvent.removeMonitor(w) }; watch = nil; canvas.hover(nil); canvas.pointing = false; canvas.onSpaceUp = {}; removeFromSuperview() }

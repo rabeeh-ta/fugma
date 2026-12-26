@@ -17,16 +17,19 @@ public struct Shape {
 }
 /// What is painted for a shape: one outline for each filled area, and the outline of its lines.
 public struct Drawing { public var fills: [(path: CGPath, evenOdd: Bool, style: UInt32)] = [], stroke: CGPath?
+  /// The bytes of the stroke for the file, when they were made beforehand.
+  var record: Data?
   public init() {}
   public init(_ s: Shape, _ z: CGSize) { let k = s.scale(z); fills = s.net.fills(k, s.look); stroke = s.net.stroke(k, s.look) } }
 
 /// Points put in order for the file: their box starts at zero and gives the layer its size. The outlines come with them, since they take the longest.
 /// Can be made on any thread.
 public struct Settled: @unchecked Sendable { public let shape: Shape, origin: CGPoint, drawing: Drawing
-  public init(_ q: Shape) {
+  /// `recorded` makes the bytes of the stroke here too, which takes a while for a brush with many marks.
+  public init(_ q: Shape, recorded: Bool = false) {
     var s = q; let r = s.net.lines(CGSize(width: 1, height: 1), StrokeLook()).boundingBoxOfPath
     let box = r.isNull || !r.minX.isFinite || !r.maxX.isFinite ? CGRect(origin: s.net.points.first.map { CGPoint(x: CGFloat($0.at.x), y: CGFloat($0.at.y)) } ?? .zero, size: .zero) : r
-    if box.origin != .zero { s.net.transform(CGAffineTransform(translationX: -box.minX, y: -box.minY)) }; s.unit = box.size; shape = s; origin = box.origin; drawing = Drawing(s, box.size) }
+    if box.origin != .zero { s.net.transform(CGAffineTransform(translationX: -box.minX, y: -box.minY)) }; s.unit = box.size; shape = s; origin = box.origin; var d = Drawing(s, box.size); if recorded, let p = d.stroke, !p.isEmpty { d.record = Scene.record(p, 1) }; drawing = d }
   func place(_ t: CGAffineTransform) -> CGAffineTransform { CGAffineTransform(translationX: origin.x, y: origin.y).concatenating(t) }
 }
 extension Snapshot { public var place: CGAffineTransform? { shown.transform } }

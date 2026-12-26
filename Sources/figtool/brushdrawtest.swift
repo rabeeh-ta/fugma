@@ -25,6 +25,14 @@ func brushDrawTest(_ dir: URL) throws -> Bool {
     let back = s.revert(st, g.archive); check("\(name): one step takes the line and the brush away", page.children.isEmpty && s.allBrushes().isEmpty); let again = s.revert(back, g.archive); check("\(name): and brings both back", page.children.count == 1 && s.rough(page.children[0])?.seed == seed); _ = s.revert(again, g.archive) } }
   print("  furthest apart: \(String(format: "%.4f", worst.0)) (\(worst.1)); slowest to show: \(String(format: "%.1f", slowest.0)) ms (\(slowest.1))")
 
+  // Made ready beside the main thread it is the same line, to the last byte
+  func ready(_ l: PenLook, _ p: [CGPoint], seed: UInt64) throws -> (Node, Double, Double, Step) { let net = Network(hand: [(p, false)], zoom: 1), k = s.sketch(l, seed: seed), t0 = Date(), d = DrawnLine(net, look: l, sketch: k), t1 = Date(); var n: Node!; let st = try s.recorded { n = try s.draw(d, in: page, ink: black, seed: seed) }; return (n, t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000, st) }
+  var looks: [(String, PenLook)] = Scene.ownBrushes.map { n in var l = PenLook(12); l.take(pick(n)); return (n, l) }
+  do { var l = PenLook(5); looks.append(("plain", l)); l.cap = 1; l.join = 2; looks.append(("round", l)); l.dash = [9, 5]; looks.append(("dashed", l)); l.dash = []; l.stops = [[0, 0.1, 0.1], [0.4, 0.7, 0.3], [1, 0, 0]]; looks.append(("with widths", l)); l.stops = []; l.drawn = [1.4, 0.3, 1]; looks.append(("by hand", l)); l.drawn = nil; l.cap = 4; looks.append(("with arrows", l)); l.cap = 0; l.join = 0; l.miter = 9; looks.append(("with sharp corners", l))
+    l = PenLook(18); l.take(pick("Comet")); l.backward = true; l.color = [0, 0.5, 1, 1]; l.opacity = 0.4; looks.append(("backward", l)); l.take(pick("Sand")); l.marks = [1, 0.2, 30, 10, 0.5]; looks.append(("with marks of its own", l)) }
+  for (name, l) in looks { let (a, _, s1) = try draw(l, hand(0), in: page, seed: 77), (b, _, _, s2) = try ready(l, hand(0), seed: 77); let d = try s.differForTests(a, b); check("\(name): the same when it was made ready before", d.isEmpty, "\(d)"); _ = s.revert(s2, g.archive); _ = s.revert(s1, g.archive) }
+  do { let long = (0...1500).map { i -> CGPoint in let t = CGFloat(i) / 1500; return CGPoint(x: t * 640, y: sin(t * 7) * 180) }; for name in ["Spray", "Bristle", "Chalk", "Charcoal", "Splash"] { var l = PenLook(10); l.take(pick(name)); let (_, away, here, st) = try ready(l, long, seed: 3); print("  \(name), long: made ready in \(String(format: "%.1f", away)) ms, put in the file in \(String(format: "%.1f", here)) ms"); _ = s.revert(st, g.archive) } }
+
   // Chance starts from the number that was shown
   do { var l = PenLook(12); l.take(pick("Confetti")); let (n, net, st) = try draw(l, hand(0), in: page, seed: 5); check("another number is another line", s.apartForTests(n, net, l, seed: 6) > 0.2, "\(s.apartForTests(n, net, l, seed: 6))"); _ = s.revert(st, g.archive) }
 

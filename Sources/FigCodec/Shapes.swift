@@ -118,8 +118,8 @@ extension Scene {
   func dropTrials() { guard !trials.isEmpty else { return }; for i in trials { doc.setBlob(i, Data()) }; trials = [] }
   /// The fields that hold an outline. Like in real files there is none for what isn't painted at all.
   func geometry(_ d: Drawing, _ n: Node) throws -> [String: Data?] {
-    func path(_ p: CGPath, _ odd: Bool, _ style: UInt32) throws -> (Data, PathRef) { let b = keep(Self.record(p, 1)); return (try rewrite("Path", Data([0]), ["windingRule": encoded(odd ? 1 : 0), "commandsBlob": encoded(b), "styleID": encoded(Int(style))]), PathRef(blob: b, evenOdd: odd, style: style)) }
-    let bare = (n.p.fills ?? []).isEmpty, f = try d.fills.filter { q in !q.path.isEmpty && (!bare || q.style != 0 && n.p.styleTable?[Int(q.style)]?.isEmpty == false) }.map { try path($0.path, $0.evenOdd, $0.style) }, s = try (n.p.strokes ?? []).isEmpty ? [] : d.stroke.flatMap { $0.isEmpty ? nil : [try path($0, false, 0)] } ?? []
+    func path(_ p: CGPath, _ odd: Bool, _ style: UInt32, _ d: Data? = nil) throws -> (Data, PathRef) { let b = keep(d ?? Self.record(p, 1)); return (try rewrite("Path", Data([0]), ["windingRule": encoded(odd ? 1 : 0), "commandsBlob": encoded(b), "styleID": encoded(Int(style))]), PathRef(blob: b, evenOdd: odd, style: style)) }
+    let bare = (n.p.fills ?? []).isEmpty, f = try d.fills.filter { q in !q.path.isEmpty && (!bare || q.style != 0 && n.p.styleTable?[Int(q.style)]?.isEmpty == false) }.map { try path($0.path, $0.evenOdd, $0.style) }, s = try (n.p.strokes ?? []).isEmpty ? [] : d.stroke.flatMap { $0.isEmpty ? nil : [try path($0, false, 0, d.record)] } ?? []
     n.p.fillGeo = f.map(\.1); n.p.strokeGeo = s.map(\.1); n.p.geoScale = nil; try centre(n)
     return ["fillGeometry": f.isEmpty ? nil : encoded(list: f.map(\.0)), "strokeGeometry": s.isEmpty ? nil : encoded(list: s.map(\.0))] }
   func redraw(shape n: Node, _ d: Drawing? = nil) throws { guard let d = try d ?? drawing(n) else { return }; let ch = try geometry(d, n), p = n.p; try patch(n.index, ch); n.p.fillGeo = p.fillGeo; n.p.strokeGeo = p.strokeGeo; n.dirty() }
