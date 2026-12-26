@@ -91,7 +91,7 @@ extension Scene {
   public func specs(_ n: Node, around: Bool = true) throws -> Specs {
     let p = n.p, raw = try shown(n, Self.specFields); var o = Specs()
     o.id = id(n); o.name = p.name ?? ""; o.type = p.type ?? ""; o.isGroup = p.type == "FRAME" && p.resizeToFit == true; o.inside = n.insideInstance; o.clips = n.clips && !o.isGroup
-    let t = p.transform ?? .identity; o.size = p.size ?? .zero; o.place = CGPoint(x: t.tx, y: t.ty); o.onPage = n.pageFrame; let turn = -atan2(Double(t.b), Double(t.a)) * 180 / .pi; o.turn = abs(turn) < 0.005 ? 0 : turn
+    let t = p.transform ?? .identity, at = n.framed; o.size = p.size ?? .zero; o.place = CGPoint(x: at.tx, y: at.ty); o.onPage = n.pageFrame; let turn = -atan2(Double(t.b), Double(t.a)) * 180 / .pi; o.turn = abs(turn) < 0.005 ? 0 : turn
     o.opacity = p.opacity ?? 1; if let b = raw["blendMode"] as? String, b != "PASS_THROUGH" { o.blend = b }
     if p.type == "INSTANCE", let c = (p.swapped ?? p.symbol).flatMap(position) { o.component = title(parent(c).flatMap { ((try? fields($0, ["isStateGroup"])) ?? [:])["isStateGroup"] as? Bool == true ? $0 : nil } ?? c) }
     o.children = n.children.count

@@ -60,8 +60,9 @@ extension Scene {
     /// Values with a unit. Only pixels grow; the others are parts of the font size.
     static let measured: Set<String> = ["lineHeight", "letterSpacing", "strokeCapSize", "textUnderlineOffset", "textDecorationThickness"]
 
-    private func float(_ d: Data) throws -> Data { encoded(try s.read(d) { try $0.float() } * k) }
-    private func point(_ d: Data) throws -> Data { let p = try s.read(d) { try $0.point() }; return encoded(p.x * k, p.y * k) }
+    /// Nothing stays nothing, and so do the signs for "automatic" and "no limit", which are not numbers and are read as 0: a gap between lines, or one side of a largest size.
+    private func float(_ d: Data) throws -> Data { let v = try s.read(d) { try $0.float() }; return v == 0 ? d : encoded(v * k) }
+    private func point(_ d: Data) throws -> Data { try s.read(d) { r in var o = Data(); for _ in 0..<2 { let a = r.pos, v = try r.float(); o += v == 0 ? Data(bytes: r.base + a, count: r.pos - a) : encoded(v * k) }; return o } }
     private func floats(_ d: Data) throws -> Data { encoded(list: try s.read(d) { try $0.list { try $0.float() } }.map { encoded($0 * k) }) }
     private func rect(_ d: Data) throws -> Data { try s.read(d) { r in encoded(try r.float() * k, try r.float() * k, try r.float() * k, try r.float() * k) } }
     /// Every message of a list with the named fields changed.

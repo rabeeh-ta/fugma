@@ -33,6 +33,6 @@ extension Scene {
   /// A new size for one layer, in its own measure, with whatever that means for its kind.
   func resize(_ n: Node, to size: CGSize, _ s: Step) throws {
     let fit = allowed(n, size), thin = Self.thinnest(n), z = CGSize(width: max(fit.width, thin), height: max(fit.height, thin)); try pin(n, z, s)
-    if n.isGroup { try stretch(group: n, to: z, s) } else if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, .resize(size)) }
+    if n.isGroup { try stretch(group: n, to: z, s) } else if n.p.type == "TEXT" { try resizeText(n, z) } else if n.isShape { try edit(n, .resize(z)) }
     else if n.hasChildren, n.p.type != "SECTION" { try reflow(s).resize(n, to: z) } else { try edit(n, .resize(z)) } }
 }

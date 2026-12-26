@@ -343,7 +343,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if let w = swapItem(n) { m.addItem(w) }
     for (t, a) in [("Flip horizontal", #selector(flipAcross)), ("Flip vertical", #selector(flipDown))] { item(t, a, on: own) }; return MenuBar.only(m, MenuPlan.layer)
   }
-  func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap(Painter.png) }
+  func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap { Painter.png($0, dots: 72 * scale) } }
   @objc func copyText() { if let t = canvas.selected?.p.text { Share.copy(t) } }
   @objc func copyPicture() { guard let d = picture(2) else { NSSound.beep(); return }; Share.board.clearContents(); Share.board.setData(d, forType: .png) }
   @objc func exportLayers() { shareOut.start() }
@@ -352,10 +352,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func toggleShown() { let hide = picked.contains { $0.p.visible != false }; if !picked.isEmpty { change { _ in [.visible(!hide)] } } }
   @objc func deleteLayer() { if linker.removeChosen() { return }; if picked.isEmpty, !pages.chosen.isEmpty { removePages(pages.chosen.sorted()) } else { deletePicked() } }
   @objc func zoomToSelection() { if let f = front.wholeFrame { front.fit(f) } }
-  @objc func duplicateLayer() { if duplicateRows() || hands.handles.copyMarked() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning()) }
+  @objc func duplicateLayer() { if duplicateRows() || hands.handles.copyMarked() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning(), growing: true) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
   private func besideScreens() -> CGPoint {
-    guard let p = canvas.page, !picked.isEmpty, picked.allSatisfy({ $0.parent === p && ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains($0.p.type ?? "") }) else { return .zero }
+    guard let p = picked.first?.parent, ["CANVAS", "SECTION"].contains(p.p.type ?? ""), picked.allSatisfy({ $0.parent === p && ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains($0.p.type ?? "") }) else { return .zero }
     let own = picked.reduce(CGRect.null) { $0.union($1.pageFrame) }, gap: CGFloat = own.width < 200 ? 20 : 100, others = kids(p).map(\.pageFrame); var x = own.width + gap
     while let hit = others.first(where: { $0.intersects(own.offsetBy(dx: x, dy: 0)) }) { x = hit.maxX - own.minX + gap }
     return CGPoint(x: x.rounded(), y: 0) }
@@ -501,7 +501,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if picked.count > 1 { fillMany(); onlyPoints(); return }
     panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs(); multi.panel() }; lineUp(canAlign(n))
     kind.stringValue = kindName(n)
-    let ok = n.isLoose, s = n.p.size ?? .zero, t = n.p.transform ?? .identity
+    let ok = n.isLoose, s = n.p.size ?? .zero, t = n.framed
     let v = ["Name": n.p.name ?? "", "X": Field.text(t.tx), "Y": Field.text(t.ty), "Width": Field.text(s.width), "Height": Field.text(s.height), "Rotation": Field.text(angle(t)), "Opacity": Field.text(Double(n.p.opacity ?? 1) * 100), "Radius": Field.text(Double(n.p.radii?.max() ?? 0))]
     let isBox = Painter.boxes.contains(n.p.type ?? "") && !["SECTION", "ELLIPSE"].contains(n.p.type ?? "") || n.isShape
     for (k, f) in fields { f.value = v[k]!; f.isEnabled = (ok || ["Opacity", "Radius"].contains(k) || k == "Name" && canRename(n)) && (!["Width", "Height"].contains(k) || canvas.canResize(n) && (k != "Height" || n.p.type != "LINE")) && (k != "Radius" || isBox) }
@@ -550,13 +550,14 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   /// What a new number in one of the main fields does to a layer.
   func edits(_ k: String, _ v: CGFloat, _ n: Node) -> [Edit] {
-    let t = n.p.transform ?? .identity, s = n.p.size ?? .zero
+    let t = n.framed, s = n.p.size ?? .zero
+    func at(_ x: CGFloat, _ y: CGFloat) -> [Edit] { var q = t; q.tx = x; q.ty = y; let o = n.written(q); return [.move(CGPoint(x: o.tx, y: o.ty))] }
     switch k {
-    case "X": return [.move(CGPoint(x: v, y: t.ty))]
-    case "Y": return [.move(CGPoint(x: t.tx, y: v))]
+    case "X": return at(v, t.ty)
+    case "Y": return at(t.tx, v)
     case "Width": return [.resize(CGSize(width: v, height: s.height))]
     case "Height": return [.resize(CGSize(width: s.width, height: v))]
-    case "Rotation": return [.transform(turned(t, s, v - CGFloat(angle(t)), about: canvas.arranger.pivot.share(n)))]
+    case "Rotation": return [.transform(n.written(turned(t, s, v - CGFloat(angle(t)), about: canvas.arranger.pivot.share(n))))]
     case "Radius": return [.radius(v)]
     default: return [.opacity(v / 100)] }
   }

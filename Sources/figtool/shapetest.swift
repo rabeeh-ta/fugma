@@ -19,7 +19,7 @@ func shapeTest(_ dir: URL) throws {
     return page.children.map { go($0, 0) }.joined() }
 
   // Combining
-  let areas: [(Combine, Double, CGRect)] = [(.union, 17500, rect(0, 0, 150, 150)), (.subtract, 7500, rect(0, 0, 150, 150)), (.intersect, 2500, rect(0, 0, 150, 150)), (.exclude, 15000, rect(0, 0, 150, 150))]
+  let areas: [(Combine, Double, CGRect)] = [(.union, 17500, rect(0, 0, 150, 150)), (.subtract, 7500, rect(0, 0, 100, 100)), (.intersect, 2500, rect(50, 50, 50, 50)), (.exclude, 15000, rect(0, 0, 150, 150))]
   var kept: Node!
   for (i, a) in areas.enumerated() { let x = CGFloat(i) * 300, l = [try box(x, 0), try box(x + 50, 50)], was = try state(); let (st, n) = try s.combine(l, a.0); steps.append(st)
     check("\(a.0.title) covers", abs(area(n) - a.1) < 40, "\(area(n))"); check("\(a.0.title) box", n.pageFrame.insetBy(dx: -0.01, dy: -0.01).contains(a.2.offsetBy(dx: x, dy: 0)) && near(n.pageFrame.width, a.2.width), "\(n.pageFrame)"); check("parts stay in place", near(l[1].pageFrame.minX, x + 50) && near(l[0].pageFrame.minY, 0))

@@ -67,7 +67,7 @@ extension Scene {
   public func covered(_ n: Node) -> CGPath {
     let p = n.p
     if n.isWords { let all = CGMutablePath(); for g in p.glyphs ?? [] { if let s = outline(g.blob) { all.addPath(s, transform: CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)) } }; let s = all.normalized(using: .winding); return bordered(n).map { s.union($0, using: .winding) } ?? s }
-    if n.isCombined { return filled(n) ?? combined(n) }
+    if n.isCombined { let f = filled(n) ?? combined(n); guard let line = bordered(n), !line.isEmpty else { return f }; return p.allFills.contains { $0.visible } ? f.union(line, using: .winding) : line }
     var out: CGPath = CGMutablePath(); let paint = p.allFills.contains { $0.visible }, line = bordered(n)
     // A shape with neither fill nor border still counts with its area.
     if let f = filled(n), !f.isEmpty, paint || (line == nil && !n.hasChildren) { out = f }
@@ -139,7 +139,7 @@ extension Scene {
     switch e { case .radius, .strokeWeight, .look(.side), .look(.dash): if isRough(n) { throw Refusal.rough }; default: break }
     switch e {
     case .resize(let z): try resize(shape: n, CGSize(width: max(z.width, 0), height: max(z.height, 0)))
-    case .radius(let r): try patch(n.index, ["cornerRadius": encoded(max(r, 0))]); try redraw(shape: n)
+    case .radius(let r): let v = max(r, 0); try patch(n.index, ["cornerRadius": encoded(v)]); n.p.radii = [v, v, v, v]; try redraw(shape: n)
     case .strokeWeight(let w): try patch(n.index, ["strokeWeight": encoded(max(w, 0))]); n.p.strokeWeight = max(w, 0); try redraw(shape: n)
     case .look(.side(let v)): try reshape(n, .align(min(max(v, 0), 2)))
     case .look(.dash(let d)): try reshape(n, .dash(d.contains { $0 > 0 } ? d.map { max($0, 0) } : []))
@@ -212,8 +212,9 @@ extension Scene {
     for n in l { var k: Node? = n, up: [Node] = []; while let q = k { up.append(q); k = q.parent }; for (d, q) in up.reversed().enumerated() where q.isCombined && !q.insideInstance && seen.insert(ObjectIdentifier(q)).inserted { all.append((q, d)) } }
     for (g, _) in all.sorted(by: { $0.1 > $1.1 }) { guard let up = g.parent else { continue }
       if g.children.isEmpty { try drop([g], s); try refitGroups([up], s); continue }
-      // Its box is that of its layers, also when little of them is left to see.
-      note(g, s); let r = box(g.children), z = g.p.size ?? .zero; guard !r.isNull, r.width.isFinite, r.height.isFinite else { continue }
+      // Its box is that of what they make together, as in all files: smaller than its layers after taking away, larger with strokes. Where nothing is left, or no layer has a color, it is that of the layers.
+      func painted(_ n: Node) -> Bool { n.p.visible != false && (n.p.allFills.contains { $0.visible } || (n.p.strokes ?? []).contains { $0.visible } || n.children.contains(where: painted)) }
+      let shape = g.children.contains(where: painted) ? combined(g).boundingBoxOfPath : .null; note(g, s); let r = shape.isNull || shape.isInfinite || shape.width + shape.height < 0.01 ? box(g.children) : shape, z = g.p.size ?? .zero; guard !r.isNull, r.width.isFinite, r.height.isFinite else { continue }
       if abs(r.minX) > 0.002 || abs(r.minY) > 0.002 { for k in g.children { try setTransform(k, (k.p.transform ?? .identity).concatenating(.init(translationX: -r.minX, y: -r.minY)), s) }; try setTransform(g, CGAffineTransform(translationX: r.minX, y: r.minY).concatenating(g.p.transform ?? .identity), s) }
       if abs(r.width - z.width) > 0.002 || abs(r.height - z.height) > 0.002 { try setSize(g, r.size, s) }
       try redraw(shape: g); try refitGroups([up], s) } }

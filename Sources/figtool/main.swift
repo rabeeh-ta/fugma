@@ -109,6 +109,10 @@ if a.count > 2, a[2] == "followtest" { exit(try followTest(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "followsurvey" { try followSurvey(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "scaledtest" { exit(try scaledTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidelines" { exit(try insideLines(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "combinedsurvey" { try combinedSurvey(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "chain" { exit(try chain(URL(fileURLWithPath: a[1]), steps: a.count > 3 ? Int(a[3])! : 60, seed: a.count > 4 ? UInt64(a[4])! : 1) ? 0 : 1) }
+if a.count > 2, a[2] == "sweep" { exit(try sweep(URL(fileURLWithPath: a[1]), each: a.count > 3 ? Int(a[3])! : 1, seed: a.count > 4 ? UInt64(a[4])! : 1, only: a.count > 5 ? a[5] : nil) ? 0 : 1) }     // see sweep.swift
+if a.count > 2, a[2] == "placestest" { exit(try placesTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sketchtest" { exit(try sketchTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 3, a[2] == "sketchshots" { try sketchShots(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3]), a.count > 4 ? CGFloat(Double(a[4]) ?? 1) : 1); exit(0) }     // see sketchtest.swift

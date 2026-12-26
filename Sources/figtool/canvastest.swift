@@ -28,7 +28,7 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
   check("stairs are no grid", Spacing([r(0, 0, 40, 40), r(60, 60, 40, 40), r(120, 120, 40, 40)]) == nil)
   check("on top of each other", Spacing([r(0, 0, 40, 40), r(5, 5, 40, 40)]) == nil)
   check("one alone", Spacing([r(0, 0, 40, 40)]) == nil)
-  check("tidy: even gaps, straight tops", same(Spacing([r(0, 0, 40, 40), r(58, 3, 40, 40), r(120, 0, 40, 40)])!.tidied(), [r(0, 0, 40, 40), r(60, 0, 40, 40), r(120, 0, 40, 40)]))
+  check("tidy: even gaps, the tops of a row stay", same(Spacing([r(0, 0, 40, 40), r(58, 3, 40, 40), r(120, 0, 40, 40)])!.tidied(), [r(0, 0, 40, 40), r(60, 3, 40, 40), r(120, 0, 40, 40)]))
   check("tidy: middles stay middles", same(Spacing([r(0, 0, 40, 40), r(50, 10, 20, 20), r(80, 0, 40, 40)])!.tidied(), [r(0, 0, 40, 40), r(50, 10, 20, 20), r(80, 0, 40, 40)]))
   let mess = Spacing.tidied([r(0, 0, 40, 40), r(60, 60, 40, 40), r(130, 7, 40, 40), r(10, 70, 40, 40)]); check("tidy: from no lines at all", Spacing(mess)?.isTidy == true && Spacing(mess)?.isGrid == true)
   check("first to last", same(odd.moved(0, to: 2), [r(130, 0, 40, 40), r(0, 0, 40, 40), r(60, 0, 40, 40)]))

@@ -36,8 +36,8 @@ extension Editor {
   func numbers(except k: String? = nil, by d: CGPoint = .zero, into home: Node? = nil, times s: CGFloat = 1, about c: CGPoint = .zero) {
     let l = picked; guard !l.isEmpty, l.count <= 300, !fields.isEmpty else { return }
     func set(_ w: String, _ v: (Node) -> Double) { guard w != k, let f = fields[w] else { return }; let a = Set(l.map { Field.text(v($0)) }); if a.count == 1 { if f.value != a.first! || f.isMixed { f.isMixed = false; f.value = a.first! } } else if !f.isMixed { f.value = ""; f.isMixed = true } }
-    func place(_ n: Node) -> CGPoint { let t = n.p.transform ?? .identity; if d == .zero && home == nil && s == 1 { return CGPoint(x: t.tx, y: t.ty) }; let o = CGPoint.zero.applying(n.toPage); return CGPoint(x: c.x + (o.x - c.x) * s + d.x, y: c.y + (o.y - c.y) * s + d.y).applying((home ?? n.parent)?.toPage.inverted() ?? .identity) }
-    set("X") { Double(place($0).x) }; set("Y") { Double(place($0).y) }; set("Width") { Double(($0.p.size?.width ?? 0) * s) }; set("Height") { Double(($0.p.size?.height ?? 0) * s) }; set("Rotation") { angle($0.p.transform ?? .identity) } }
+    func place(_ n: Node) -> CGPoint { let t = n.framed; if d == .zero && home == nil && s == 1 { return CGPoint(x: t.tx, y: t.ty) }; let o = CGPoint.zero.applying(n.toPage); return CGPoint(x: c.x + (o.x - c.x) * s + d.x, y: c.y + (o.y - c.y) * s + d.y).applying((home ?? n.holder?.frame ?? n.parent)?.toPage.inverted() ?? .identity) }
+    set("X") { Double(place($0).x) }; set("Y") { Double(place($0).y) }; set("Width") { Double(($0.p.size?.width ?? 0) * s) }; set("Height") { Double(($0.p.size?.height ?? 0) * s) }; set("Rotation") { angle($0.framed) } }
   /// Tries a number of the main fields while its label is dragged.
   func preview(_ k: String, _ v: CGFloat) {
     guard let n = canvas.selected else { return }; if k == "Opacity" || k == "Radius" { tryOut(n, edits(k, v, n)); canvas.drawSelection(); return }

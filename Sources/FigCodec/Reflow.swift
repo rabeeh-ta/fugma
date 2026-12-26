@@ -21,7 +21,7 @@ final class Reflow {
   // MARK: Before the change
   /// Looks at a frame and the ones whose size depends on it.
   func look(_ n: Node?) {
-    var k = n; while let q = k, q.arranges || q.isGroup, seen.insert(ObjectIdentifier(q)).inserted { if q.arranges { solver.vouch(q) } else if scene.fits(q) { snug.insert(ObjectIdentifier(q)) }; k = q.parent } }
+    var k = n; while let q = k, q.arranges || q.isBundle, seen.insert(ObjectIdentifier(q)).inserted { if q.arranges { solver.vouch(q) } else if q.isGroup, scene.fits(q) { snug.insert(ObjectIdentifier(q)) }; k = q.parent } }
   /// Arranges this frame even if the file had it differently, because someone just said how.
   func insist(_ n: Node) { solver.insist(n) }
 
@@ -52,7 +52,9 @@ final class Reflow {
     // Outside such frames a text takes its new size at once.
     for (id, m) in texts where renewed.contains(id) { if let m, let n = l.lazy.flatMap(\.children).first(where: { ObjectIdentifier($0) == id }), n.parent.map({ !orderly($0) }) ?? true { scene.note(n, step); try scene.write(n, m) } }
     for h in try calm() { add(h) }
-    for n in l where !n.insideInstance || n.slotted >= 0 { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) } }
+    for n in l where !n.insideInstance || n.slotted >= 0 { var k = n; while scene.isGone(k.index), let q = k.parent { k = q }; if orderly(k) { add(k) }
+      // Groups and combined shapes have been fitted to their layers by now, so the frame around them puts them in their place again.
+      if k.isBundle, !k.insideInstance { var q = k.parent; while let u = q, u.isBundle { q = u.parent }; if let q, q.arranges, orderly(q) { add(q) } } }
     while let i = todo.indices.max(by: { todo[$0].deep < todo[$1].deep }) {
       let n = todo.remove(at: i).node, z = n.p.size ?? .zero; if n.isGrid { try scene.seatGrid(n, step) }; solver.touched.insert(ObjectIdentifier(n))
       let a = solver.solve(n, n.isGroup || n.hugs(0) ? nil : z.width, n.isGroup || n.hugs(1) ? nil : z.height)
@@ -90,7 +92,7 @@ final class Reflow {
       if n.insideInstance { scene.note(n, step); n.p.transform = s.at; n.dirty(); gather(n) } else { try scene.setTransform(n, s.at, step) } }
     for q in a.seats ?? [] { try place(q) }
     // Its layers can have moved against each other, so what they make together is worked out again.
-    if n.isCombined, a.seats != nil, !n.insideInstance { try scene.redraw(shape: n) }
+    if n.isCombined, a.seats != nil, !n.insideInstance { scene.note(n, step); try scene.redraw(shape: n) }
   }
   private func resize(_ n: Node, _ z: CGSize) throws {
     // A text on a path keeps its size whatever its frame does: its letters would no longer stand on the line.

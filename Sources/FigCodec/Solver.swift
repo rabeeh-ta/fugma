@@ -131,31 +131,46 @@ public final class Solver {
 
   // MARK: Ordinary frames: layers follow the sides they are held to
   /// Where layers go when the box they are in changes size.
-  /// `start`: where the group that these layers are in begins in that box.
-  private func loose(_ n: Node, _ l: [Node], from a: CGSize, to b: CGSize, start: CGPoint = .zero) -> [Seat] {
-    let tracks = l.isEmpty ? [nil, nil] : (0...1).map { near(a[$0], b[$0]) ? nil : stretching(n, $0, a[$0], b[$0]) }
+  /// `base`: the way from the group that these layers are in to that box.
+  private func loose(_ n: Node, _ l: [Node], from a: CGSize, to b: CGSize, base: CGAffineTransform = .identity) -> [Seat] {
+    let tracks = l.isEmpty ? [nil, nil] : (0...1).map { near(a[$0], b[$0]) ? nil : stretching(n, $0, a[$0], b[$0]) }, plain = Self.straight(base)
     return l.compactMap { k in guard let z = k.p.size else { return nil }
-      let t = k.p.transform ?? .identity
-      // A group or a combined shape has no sides to be held by. What is in it is held to the frame, and it is the box around that.
-      if k.isBundle, k.hasChildren, abs(t.a - 1) + abs(t.b) + abs(t.c) + abs(t.d - 1) < 1e-5 {
-        let inner = loose(n, k.children, from: a, to: b, start: CGPoint(x: start.x + t.tx, y: start.y + t.ty)); var r = CGRect.null, hidden = false
+      let t = k.p.transform ?? .identity, full = t.concatenating(base)
+      // A group or a combined shape has no sides to be held by. What is in it is held to the frame, also when the group is turned, and it is the box around that.
+      if k.isBundle, k.hasChildren, abs(t.a * t.d - t.b * t.c) > 1e-6 {
+        let inner = loose(n, k.children, from: a, to: b, base: full); var r = CGRect.null, hidden = false
         for s in inner { if s.node.p.mask == true { hidden = true } else if hidden { continue }; r = r.union(CGRect(origin: .zero, size: s.size).applying(s.at)) }
+        // A combined shape is smaller or larger than the box of its layers. That difference grows with them.
+        if k.isCombined, !r.isNull { let u = k.children.reduce(CGRect.null) { $1.p.size == nil ? $0 : $0.union(CGRect(origin: .zero, size: $1.p.size!).applying($1.p.transform ?? .identity)) }, kx = u.width > 0 ? r.width / u.width : 1, ky = u.height > 0 ? r.height / u.height : 1
+          if [u.minX, u.minY, u.width, u.height, kx, ky].allSatisfy(\.isFinite) { r = CGRect(x: r.minX - u.minX * kx, y: r.minY - u.minY * ky, width: z.width * kx, height: z.height * ky) } }
         if !r.isNull, [r.minX, r.minY, r.width, r.height].allSatisfy(\.isFinite) {
           let o = CGPoint(x: abs(r.minX) > 0.002 ? r.minX : 0, y: abs(r.minY) > 0.002 ? r.minY : 0)
           memo[Key(n: ObjectIdentifier(k), w: r.width, h: r.height)] = Answer(size: r.size, seats: inner.map { var s = $0; s.at = s.at.concatenating(.init(translationX: -o.x, y: -o.y)); return s })
-          return Seat(node: k, size: r.size, at: CGAffineTransform(translationX: t.tx + o.x, y: t.ty + o.y), w: r.width, h: r.height) } }
-      var want: [CGFloat?] = [nil, nil], at = Self.box(k, z).offsetBy(dx: t.tx + start.x, dy: t.ty + start.y)
-      let was = at, side = Self.quarter(k)
+          return Seat(node: k, size: r.size, at: CGAffineTransform(translationX: o.x, y: o.y).concatenating(t), w: r.width, h: r.height) } }
+      let bare = CGAffineTransform(a: full.a, b: full.b, c: full.c, d: full.d, tx: 0, ty: 0); func around(_ z: CGSize) -> CGRect { plain ? Self.box(k, z) : CGRect(origin: .zero, size: z).applying(bare) }
+      var want: [CGFloat?] = [nil, nil], at = around(z).offsetBy(dx: full.tx, dy: full.ty)
+      let was = at, side = Self.quarter(bare)
       for d in 0...1 where !near(a[d], b[d]) {
         let c = d == 0 ? k.p.flow?.across ?? 0 : k.p.flow?.down ?? 0, lo = d == 0 ? was.minX : was.minY, len = was.size[d]; var s = len
         // The sides it is held to: those of the frame, or of the guide's columns or rows it stands in.
         let (p, q) = tracks[d].map { Self.held(lo, lo + len, $0) } ?? (0...a[d], 0...b[d]), old = p.upperBound - p.lowerBound, new = q.upperBound - q.lowerBound; var o = lo - p.lowerBound
         switch c { case 1: o += (new - old) / 2; case 2, 6: o += new - old; case 3: s = max(0, len + new - old); case 4: let q = old > 0 ? new / old : 1; o *= q; s = len * q; default: break }; o += q.lowerBound
-        if !near(s, len), Self.turn(k).map({ abs($0.b) < 1e-6 && abs($0.c) < 1e-6 }) ?? true || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
+        // What stood on a whole point still does, and a whole length stays one. Only layers that scale get fractions. So it is in all files.
+        if tracks[d] == nil { if Self.whole(lo) { if c == 1 { o = lo + Self.up(new / 2) - Self.up(old / 2) } else if c == 2 || c == 6 { o = lo + Self.up(new) - Self.up(old) } }; if c == 3, Self.whole(len) { s = max(0, len + Self.up(new) - Self.up(old)) } }
+        if !near(s, len), abs(bare.b) < 1e-6 && abs(bare.c) < 1e-6 || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
         at.origin[d] = o }
-      let got = solve(k, want[0], want[1]); let box = Self.box(k, got.size)
-      return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX + got.shift.x - start.x, ty: at.minY - box.minY + got.shift.y - start.y), w: want[0], h: want[1]) }
+      let got = solve(k, want[0], want[1]), box = around(got.size)
+      // One side follows the other in a layer that keeps its proportions. The middle, or the far side, stays where the frame holds it by that: 66 in the middle of 66 became 38.333 at -0.167 in a real file.
+      if k.p.flow?.ratio != nil { for d in 0...1 where want[side ? 1 - d : d] == nil { let c = d == 0 ? k.p.flow?.across ?? 0 : k.p.flow?.down ?? 0, less = was.size[d] - box.size[d]; at.origin[d] += c == 1 ? less / 2 : c == 2 || c == 6 ? less : 0 } }
+      var to = CGAffineTransform(a: bare.a, b: bare.b, c: bare.c, d: bare.d, tx: at.minX - box.minX, ty: at.minY - box.minY)
+      if plain { to = CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: to.tx - base.tx, ty: to.ty - base.ty) } else { to = to.concatenating(base.inverted()) }
+      to.tx += got.shift.x; to.ty += got.shift.y; return Seat(node: k, size: got.size, at: to, w: want[0], h: want[1]) }
   }
+  private static func straight(_ t: CGAffineTransform) -> Bool { abs(t.a - 1) + abs(t.b) + abs(t.c) + abs(t.d - 1) < 1e-5 }
+  private static func quarter(_ t: CGAffineTransform) -> Bool { abs(t.a) < 1e-6 && abs(t.d) < 1e-6 }
+  private static func whole(_ v: CGFloat) -> Bool { abs(v - v.rounded()) < 0.005 }
+  /// To the nearest whole point, a half up.
+  private static func up(_ v: CGFloat) -> CGFloat { (v + 0.5001).rounded(.down) }
 
   /// The columns or rows of a guide that stretches, before and after the frame gets another size. nil when it has none.
   private func stretching(_ n: Node, _ d: Int, _ a: CGFloat, _ b: CGFloat) -> [(ClosedRange<CGFloat>, ClosedRange<CGFloat>)]? {
@@ -226,7 +241,9 @@ public final class Solver {
       // A stretched layer counts with what its contents need, not with the size it was stretched to, so the frame can shrink again.
       // If all of them are stretched, the frame keeps the size it has, unless what is in one of them changed.
       let own = kids.filter { !$0.fillCross }.map { k in k.box.size[1 - d] + (top == nil ? 0 : top! - base(k)) }.max()
-      func needs(_ k: Kid) -> CGFloat { let v = k.box.size[1 - d]; guard let own else { return follows(k.node) ? natural(k.node, k.side ? d : 1 - d, k.side ? k.size[1 - d] : k.size[d]) ?? v : v }; guard k.fillCross else { return own }
+      /// Its smallest size counts too, for a layer that is stretched.
+      func needs(_ k: Kid) -> CGFloat { max(need(k), k.fillCross ? Self.limits(k.node, k.side ? d : 1 - d).lowerBound : 0) }
+      func need(_ k: Kid) -> CGFloat { let v = k.box.size[1 - d]; guard let own else { return follows(k.node) ? natural(k.node, k.side ? d : 1 - d, k.side ? k.size[1 - d] : k.size[d]) ?? v : v }; guard k.fillCross else { return own }
         return v > own + 0.005 || touched.contains(ObjectIdentifier(k.node)) ? natural(k.node, k.side ? d : 1 - d, k.side ? k.size[1 - d] : k.size[d]) ?? v : v }
       cross = Self.clamp((kids.map(needs).max() ?? 0) + both[1 - d], Self.limits(n, 1 - d)); if kids.contains(where: \.fillCross) { arrange(cross) } }
     let sum = kids.reduce(0) { $0 + $1.box.size[d] }

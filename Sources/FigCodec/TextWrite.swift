@@ -164,8 +164,9 @@ extension Scene {
   public func write(_ n: Node, _ m: TextModel) throws {
     try offPath(n); guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }; try open(toWords: n)
     if let r = recorder { note(n, r) }
-    let big = m.enlarged(by: n.grown); guard let l = laid(big) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
+    let big = m.enlarged(by: n.grown); guard let l = laid(big) else { throw m.missingFonts.first.map { Refusal(message: "\($0) isn't on this Mac, so this text can't be changed") as Error } ?? FigError.badSchema("font") }
     let f = try worded(n); try write(n, m, f, work(m, l, f, try textModel(f), drawn: big))
+    if m.maxLines > 0, !n.insideInstance, n.limits(1).most != nil { try setFlow(n, .limits(1, least: nil, most: 0)) }     // never both
   }
   /// What was changed in a text by hand: its words, and how they look.
   func said(_ m: TextModel, _ f: [String: Data], _ was: TextModel) throws -> [String: Data?] {
@@ -250,6 +251,8 @@ extension Scene {
     var m = try textModel(n); let old = n.p.size ?? .zero, tall = abs(s.height - old.height) > 0.005
     m.box = CGSize(width: max(s.width, 1), height: max(s.height, 1))
     if tall { try restyle(&m, nil, .autoSize(0)) } else if m.autoSize == 1 { try restyle(&m, nil, .autoSize(2)) }
+    // "If this node is a text node with a missing font, the text node will be resized but the text will not re-layout": https://developers.figma.com/docs/plugins/api/properties/nodes-resize/
+    if !n.insideInstance, !m.missingFonts.isEmpty { try offPath(n); var ch: [String: Data?] = ["size": encoded(m.box.width, m.box.height)]; if let v = m.layer["textAutoResize"] { ch["textAutoResize"] = v }; try patch(n.index, ch); try refresh(n); return }
     try write(n, m)
   }
 

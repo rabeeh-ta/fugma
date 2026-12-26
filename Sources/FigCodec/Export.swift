@@ -70,7 +70,8 @@ extension Painter {
       if let g = scene.lineGeo(n) { for q in g where p.strokeSide != 1 { if let b = path(n, q)?.boundingBoxOfPath, !b.isNull { r = r.union(b) } } }
       else if Self.boxes.contains(p.type ?? ""), p.strokeSide != 1, let b = border(n) { r = r.union(b.path.boundingBoxOfPath) }
       if let l = scene.letterLine(n), l.side != 1 { let b = l.line.boundingBoxOfPath; if !b.isNull { r = r.union(b) } } }
-    if !n.clips, p.type != "BOOLEAN_OPERATION" { for k in n.children where k.p.visible != false && k.p.mask != true && !k.isSlice { r = r.union(painted(k).applying(k.p.transform ?? .identity)) } }
+    if !n.clips, p.type != "BOOLEAN_OPERATION" { var mask: CGRect?     // what lies over a mask shows only inside it
+      for k in n.children where k.p.visible != false && !k.isSlice { let b = painted(k).applying(k.p.transform ?? .identity); if k.p.mask == true { mask = b; continue }; let seen = mask.map(b.intersection) ?? b; if !seen.isNull { r = r.union(seen) } } }
     let whole = r
     for e in p.effects ?? [] where e.visible {
       if e.type == 1 { let d = e.radius + e.spread; r = r.union(whole.offsetBy(dx: e.offset.x, dy: e.offset.y).insetBy(dx: -d, dy: -d)) } else if e.type == 2 || e.type == 6 && e.extra?.clip != true { r = r.union(whole.insetBy(dx: -e.radius, dy: -e.radius)) } }
@@ -100,7 +101,9 @@ extension Painter {
       guard let c = CGContext(data: nil, width: im.width, height: im.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { throw ExportProblem(message: "There isn’t enough memory") }
       let r = CGRect(x: 0, y: 0, width: im.width, height: im.height); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(r); c.draw(im, in: r); if let j = c.makeImage() { im = j } }
     im = turned(im, s.profile(in: profile))
-    guard let d = Self.file(im, s.format == .jpg ? "public.jpeg" : "public.png", s.quality) else { throw ExportProblem(message: "It couldn’t be written") }
+    // "Assets exported as images from Figma have a DPI of 72. To calculate the DPI of an image exported at scale, multiply 72 by the chosen scale": https://help.figma.com/hc/en-us/articles/13402894554519
+    var dots: CGFloat = 72; if case .times(let v) = s.size { dots *= v }
+    guard let d = Self.file(im, s.format == .jpg ? "public.jpeg" : "public.png", s.quality, dots: dots) else { throw ExportProblem(message: "It couldn’t be written") }
     return Exported(data: d, size: CGSize(width: im.width, height: im.height), pictures: [:], different: [:])
   }
   /// How the file will look, no larger than `most`. For the panel, so it never costs what the file itself does.
@@ -118,9 +121,10 @@ extension Painter {
     let r = painted(n).applying(n.toPage).integral; guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { throw Refusal(message: "This layer has no size") }
     let s = min(k, CGFloat(Photo.largest) / max(r.width, r.height)); guard let im = sheet(n, n.parent?.toPage ?? .identity, r, s, pause), let d = Self.file(im, "public.png") else { throw Refusal(message: "It couldn’t be drawn") }
     return (try Photo(d, name: n.p.name ?? "Image"), r) }
-  static func file(_ im: CGImage, _ type: String, _ quality: CGFloat = 0.9) -> Data? {
+  static func file(_ im: CGImage, _ type: String, _ quality: CGFloat = 0.9, dots: CGFloat? = nil) -> Data? {
     let d = NSMutableData(); guard let w = CGImageDestinationCreateWithData(d, type as CFString, 1, nil) else { return nil }
-    CGImageDestinationAddImage(w, im, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary); return CGImageDestinationFinalize(w) ? d as Data : nil
+    var look: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality]; if let dots { look[kCGImagePropertyDPIWidth] = dots; look[kCGImagePropertyDPIHeight] = dots }
+    CGImageDestinationAddImage(w, im, look as CFDictionary); return CGImageDestinationFinalize(w) ? d as Data : nil
   }
   /// Draws until every image it needs has been read.
   func complete<T>(_ n: Node, _ pause: (() -> Bool)?, _ f: () -> T?) -> T? {

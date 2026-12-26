@@ -68,7 +68,7 @@ extension Editor {
     let d = p.p.stack == 2 ? dy : dx; if d != 0 { act { g in (try g.scene.reorder(l, up: d > 0, all: false), nil) } }
     return true
   }
-  func dropPicked(_ d: Arranger.Drop, copy: Bool) { if multi.drop(d, copy: copy) { return }; let f = canvas.selectionFrame, was = engine?.scene.tops(picked).map(CopyTrail.Place.init) ?? []; var made = false; act { g in let r = try g.scene.drop(picked, into: d.into, at: d.at, by: d.by, copy: copy, free: d.free); made = true; return (r.0, r.1) }
+  func dropPicked(_ d: Arranger.Drop, copy: Bool) { if multi.drop(d, copy: copy) { return }; let f = canvas.selectionFrame, was = engine?.scene.tops(picked).map(CopyTrail.Place.init) ?? []; var made = false; let still = canvas.space; act { g in var l: [Node] = []; let s = try g.scene.recorded { l = try g.scene.drop(picked, into: d.into, at: d.at, by: d.by, copy: copy, free: d.free).1; if !still { try g.scene.settleSections(l, keys: false) } }; made = true; return (s, l) }
     if copy, made, !d.seated, let f { hands.copied(from: f, by: d.by, chosen: true, was: was) } }
   /// Says so when text kept its lines although the space for it changed.
   func warn(_ s: Step) { if let n = s.kept.first, let v = root { Toast.show(s.kept.count == 1 ? "“\((n.p.name ?? "Text").prefix(30))” kept its size, because its font isn't on this Mac" : "\(s.kept.count) texts kept their size, because their fonts aren't on this Mac", .info, in: v) } }

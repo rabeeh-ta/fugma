@@ -31,11 +31,13 @@ extension Editor {
     if spot == nil, Self.refusals == was { follow() }; return true }
 
   /// The same layers into every selected frame, where they were in the frame they came from. False when that isn't what is selected.
+  /// From several frames each gets those of one, over again where there are more, and the last one all that are left: https://help.figma.com/hc/en-us/articles/4409078832791
   func pasteIntoEach(_ c: Clip) -> Bool {
     let l = picked; guard let g = engine, l.count > 1, l.allSatisfy({ g.scene.holds($0) && !$0.isGroup && $0.p.type != "SECTION" && g.scene.obstacle(into: $0) == nil }) else { return false }; let here = c.engine === g
     guard !here || !l.contains(where: c.copied.isFrom) else { return false }
-    act { g in var made: [Node] = []; let s = try g.scene.recorded { for n in l { let f = n.pageFrame; let d = PastePlace.shift(c.box, from: c.home, into: f), t = CGAffineTransform(translationX: d.x, y: d.y)
-          made += try c.paste(g, into: n, above: nil) { $0.concatenating(t) }.1 } }
+    act { g in var made: [Node] = []; let s = try g.scene.recorded { let from = c.parts.isEmpty ? [c] : c.parts
+        for (i, n) in g.scene.tops(l).enumerated() { for c in i == l.count - 1 && from.count > l.count ? Array(from[i...]) : [from[i % from.count]] { let f = n.pageFrame, d = PastePlace.shift(c.box, from: c.home, into: f), t = CGAffineTransform(translationX: d.x, y: d.y)
+          made += try c.paste(g, into: n, above: nil) { $0.concatenating(t) }.1 } } }
       return (s, made) }; offerVariables(c); return true }
 
   // MARK: Locking
@@ -71,8 +73,8 @@ private final class ZoomSheet: NSView {
 extension Editor {
   /// The number a layer has in one of the main fields.
   func amount(of k: String, _ n: Node) -> Double {
-    switch k { case "X": return Double(n.p.transform?.tx ?? 0); case "Y": return Double(n.p.transform?.ty ?? 0); case "Width": return Double(n.p.size?.width ?? 0); case "Height": return Double(n.p.size?.height ?? 0)
-    case "Rotation": return angle(n.p.transform ?? .identity); case "Opacity": return Double(n.p.opacity ?? 1) * 100; default: return Double(n.p.radii?.max() ?? 0) } }
+    switch k { case "X": return Double(n.framed.tx); case "Y": return Double(n.framed.ty); case "Width": return Double(n.p.size?.width ?? 0); case "Height": return Double(n.p.size?.height ?? 0)
+    case "Rotation": return angle(n.framed); case "Opacity": return Double(n.p.opacity ?? 1) * 100; default: return Double(n.p.radii?.max() ?? 0) } }
   func wireSums() {
     for (k, f) in fields where f.numeric { let r = f.range; f.each = { [weak self] g in self?.change { [weak self] n in guard let self else { return [] }; return edits(k, CGFloat(min(max(g(amount(of: k, n)), r.lowerBound), r.upperBound)), n) } } }
     status.run = { [weak self] in self?.zoomMenu() } }

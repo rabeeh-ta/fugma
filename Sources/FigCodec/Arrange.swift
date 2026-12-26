@@ -244,7 +244,7 @@ extension Scene {
         try loosen(n, e, from: was) } }
       if !pulled.isEmpty { try keepSides(pulled, soft, s) }
       let around = list.filter { !$0.node.insideInstance && ($0.edits.contains(where: matters) || $0.node.parent?.isCombined == true) }
-      try refit(around.compactMap(\.node.parent) + around.map(\.node).filter { $0.arranges || $0.isCombined } + soft, s)
+      try refit(around.compactMap(\.node.parent) + around.filter { $0.node.arranges || $0.node.isCombined && $0.edits.contains { e in switch e { case .move, .transform, .visible, .flow: false; default: true } } }.map(\.node) + soft, s)
     }
   }
   /// Rewrites one text layer. Groups around it are fitted again.
@@ -452,7 +452,7 @@ extension Scene {
     let l = tops(nodes)
     for n in l { if n.insideInstance { throw Refusal.instance }; if let q = n.parent, q.arranges, !arranges(q) { throw Refusal.grid } }
     return try step { s in
-      watch(l.compactMap(\.parent).filter(\.arranges), s)
+      watch(l.compactMap(\.parent).filter { $0.arranges || $0.isBundle }, s)
       for p in unique(l.compactMap(\.parent)) {
         let old = kids[holder(p)] ?? [], mine = Set(l.filter { $0.parent === p }.map(\.index)); var new = old
         if all { let a = old.filter { mine.contains($0) }, b = old.filter { !mine.contains($0) }; new = up ? b + a : a + b }
@@ -471,7 +471,8 @@ extension Scene {
         }
         unlist(set); enlist(set); arrange(p)
       }
-      try s.flow?.settle(l.compactMap(\.parent).filter(\.arranges))
+      // What a mask hides, and what is taken away from what, goes by the order too.
+      try refit(unique(l.compactMap(\.parent)).filter { $0.arranges || $0.isBundle }, s)
     }
   }
 
@@ -482,7 +483,8 @@ extension Scene {
       if n.parent !== p { try canLeave(n, for: p) }; if ["SECTION", "CANVAS"].contains(n.p.type ?? "") { throw Refusal(message: "Sections can't be grouped") }
       if n.p.type == "SYMBOL", isVariantSet(p) || n.parent.map(isVariantSet) == true { throw Refusal.variants } }
     if let o = obstacle(into: p) { throw o }
-    var made: Node!
+    // What a frame with auto layout leaves alone stays where it is, so what is put around it is left alone too.
+    var made: Node!; let free = p.arranges && l.allSatisfy { $0.parent === p && $0.p.absolute == true }
     let s = try step { s in
       watch(l.compactMap(\.parent), s); let down = p.toPage.inverted(), r = l.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.toPage.concatenating(down))) }
       guard r.width.isFinite, r.height.isFinite, r.minX.isFinite, r.minY.isFinite else { throw Refusal(message: "These layers have no size, so they can't be grouped") }
@@ -493,27 +495,31 @@ extension Scene {
       let bytes = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(home, key), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d, "size": sz.d,
         "transform": matrix(CGAffineTransform(translationX: r.minX, y: r.minY)), "strokeWeight": one.d, "strokeAlign": Data([1]), "strokeJoin": Data([0]), "frameMaskDisabled": Data([0]), "resizeToFit": frame ? nil as Data? : Data([1])])
       made = try include([insert(bytes, Head(guid: id, parent: home, order: key, type: type, name: name), s)], in: p, s)[0]
-      note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); if stack { try wrap(made, l, s) }; try refit(old + (stack ? [made] : []), s)
+      note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); if free { try leaveAlone([made], s) }; if stack { try wrap(made, l, s) }; try refit(old + (stack ? [made] : []), s)
     }
     return (s, made)
   }
   /// Takes groups and frames away and leaves their layers where they are. Returns the layers.
   public func ungroup(_ nodes: [Node]) throws -> (Step, [Node]) {
-    let l = tops(nodes).filter { ($0.p.type == "FRAME" || $0.p.type == "TRANSFORM" || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
-    guard !l.isEmpty else { throw Refusal(message: "Select a group or a frame to ungroup") }
+    let l = tops(nodes).filter { (["FRAME", "TRANSFORM", "SECTION"].contains($0.p.type ?? "") || $0.isCombined) && $0.hasChildren && !$0.insideInstance }
+    guard !l.isEmpty else { throw Refusal(message: "Select a group, a frame or a section to ungroup") }
     for n in l { if let o = obstacle(n) { throw o }; if isVariantSet(n) { throw Refusal(message: "Drag the variants out of the set to take it apart") } }
     var out: [Node] = []
     let s = try step { s in
       watch(l.compactMap(\.parent), s)
       for g in l {
         guard let p = g.parent, let at = kids[holder(p)]?.firstIndex(of: g.index) else { continue }
-        let mine = g.children.filter { $0.p.size != nil }; note(list: g, s)
-        try put(mine, in: p, at: at + 1, s); try drop([g], s); out += mine
+        let mine = g.children.filter { $0.p.size != nil }, free = g.p.absolute == true && p.arranges; note(list: g, s)
+        try put(mine, in: p, at: at + 1, s); if free { try leaveAlone(mine, s) }; try drop([g], s); out += mine
       }
       try refit(l.compactMap(\.parent), s)
     }
     return (s, out)
   }
+}
+extension Scene {
+  /// The frame around these layers arranges the others, but not them.
+  func leaveAlone(_ l: [Node], _ s: Step) throws { for n in l where n.p.absolute != true { note(n, s); try setFlow(n, .absolute(true)) } }
 }
 private extension Node { var isGroupPart: Bool { parent?.isGroup == true } }
 

@@ -25,6 +25,8 @@ extension Painter {
   public func cover(_ page: Node, pause: (() -> Bool)? = nil) -> Data? {
     view(page, CGSize(width: 400, height: 300), pause: pause).flatMap(Self.png)
   }
+  /// With how many dots it has to an inch, so that other programs place it as large as it is in the design.
+  public static func png(_ im: CGImage, dots: CGFloat) -> Data? { file(im, "public.png", dots: dots) }
   public static func png(_ im: CGImage) -> Data? {
     let d = NSMutableData(); guard let w = CGImageDestinationCreateWithData(d, "public.png" as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(w, im, nil); return CGImageDestinationFinalize(w) ? d as Data : nil

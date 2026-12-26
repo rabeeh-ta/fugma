@@ -74,7 +74,7 @@ final class Hands {
     case ([.command, .shift], 37): editor.toggleLocked(); return true
     case ([.command, .shift], 15): editor.pasteOver(instead: true); return true
     case ([.command, .shift], 9): editor.pasteOver(instead: false); return true
-    case (.command, 51) where editor.picked.contains { ($0.p.type == "FRAME" || $0.isCombined) && $0.hasChildren }: editor.ungroupLayers(); return true
+    case (.command, 51) where editor.picked.contains { (["FRAME", "SECTION"].contains($0.p.type ?? "") || $0.isCombined) && $0.hasChildren }: editor.ungroupLayers(); return true
     case ([.control, .option], 17): editor.tidyPicked(); return true
     case (.shift, 7): editor.swapPaints(); return true
     case (.shift, 44): editor.change { n in (n.p.strokes ?? []).indices.reversed().map { .paint(.strokes, .remove($0)) } }; return true
@@ -151,10 +151,9 @@ extension Editor {
   func pasteOver(instead: Bool) {
     guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(FigmaBoard.trouble ?? Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
     actEach { [self] g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
-      if instead, let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { throw o }; if let o = g.scene.obstacle(into: p) { throw o }
-      let b = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, t = CGAffineTransform(translationX: b.minX - c.box.minX, y: b.minY - c.box.minY); var made: [Node] = []
-      let s = try g.scene.recorded { made = try c.paste(g, into: p, above: n) { $0.concatenating(t) }.1; if instead { _ = try g.scene.delete(l) } }
-      return (s, made) }; offerVariables(c) }
+      if instead { return try g.scene.replace(l, box: c.box) { p, n, d in let t = CGAffineTransform(translationX: d.x, y: d.y); return try c.paste(g, into: p, above: n) { $0.concatenating(t) }.1 } }
+      if let o = g.scene.obstacle(into: p) { throw o }
+      let b = l.reduce(CGRect.null) { $0.union($1.pageFrame) }, t = CGAffineTransform(translationX: b.minX - c.box.minX, y: b.minY - c.box.minY); return try c.paste(g, into: p, above: n) { $0.concatenating(t) } }; offerVariables(c) }
   @objc func pasteInstead() { pasteOver(instead: true) }
   @objc func pasteOnTop() { pasteOver(instead: false) }
   /// Fills become strokes and the other way round, whatever kind of paint they are.

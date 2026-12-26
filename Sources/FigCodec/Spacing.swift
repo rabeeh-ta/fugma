@@ -40,7 +40,12 @@ public struct Spacing: Equatable {
     return between(columns, true) + between(rows, false) }
   /// The gap in one direction, or nil when the gaps differ.
   public func gap(across: Bool) -> CGFloat? {
-    let l = across ? columns : rows, g = zip(l, l.dropFirst()).map { $1.lowerBound - $0.upperBound }; guard let a = g.first, g.allSatisfy({ abs($0 - a) < 0.05 }) else { return nil }; return (a * 100).rounded() / 100 }
+    let l = across ? columns : rows, g = zip(l, l.dropFirst()).map { $1.lowerBound - $0.upperBound }; guard let a = g.first else { return nil }
+    if g.allSatisfy({ abs($0 - a) < 0.05 }) { return (a * 100).rounded() / 100 }
+    // On whole points not every gap can be the same. Up to one point apart they count as equal, and the most frequent one is said: https://help.figma.com/hc/en-us/articles/360039956914
+    guard let lo = g.min(), let hi = g.max(), hi - lo < 1.005 else { return nil }; return Self.most(g.map { ($0 * 100).rounded() / 100 })?.value }
+  /// The value there is most of, the smallest of those when several are as frequent.
+  private static func most(_ l: [CGFloat]) -> (value: CGFloat, count: Int)? { var n: [CGFloat: Int] = [:]; for v in l { n[v, default: 0] += 1 }; return n.max { ($0.value, -$0.key) < ($1.value, -$1.key) }.map { ($0.key, $0.value) } }
 
   private func laid(_ l: [ClosedRange<CGFloat>], _ gap: CGFloat?) -> [CGFloat] {
     guard let gap else { return l.map { _ in 0 } }; var at = l[0].lowerBound, out: [CGFloat] = []
@@ -49,24 +54,24 @@ public struct Spacing: Equatable {
   public func spaced(across x: CGFloat?, down y: CGFloat?) -> [CGRect] {
     let dx = laid(columns, x), dy = laid(rows, y); return boxes.indices.map { boxes[$0].offsetBy(dx: dx[column[$0]], dy: dy[row[$0]]) } }
 
-  /// The gap most of them have already, or else their average, in whole points.
+  /// The gap most of them have already, or their average where all differ, in whole points.
   private static func usual(_ l: [ClosedRange<CGFloat>]) -> CGFloat {
     let g = zip(l, l.dropFirst()).map { $1.lowerBound - $0.upperBound }; guard !g.isEmpty else { return 0 }
-    var n: [CGFloat: Int] = [:]; for v in g { n[v.rounded(), default: 0] += 1 }
-    if let m = n.max(by: { ($0.value, -$0.key) < ($1.value, -$1.key) }), m.value * 2 > g.count { return m.key }
+    if let m = most(g.map { $0.rounded() }), m.count > 1 { return m.value }
     return (g.reduce(0, +) / CGFloat(g.count)).rounded() }
   /// Whether tidying up would change nothing.
   public var isTidy: Bool { zip(tidied(), boxes).allSatisfy { abs($0.minX - $1.minX) < 0.05 && abs($0.minY - $1.minY) < 0.05 } }
-  /// Equal gaps, and straight lines: a row is lined up along the side its boxes already share best.
+  /// Equal gaps. In rows and columns the lines get straight too, along the side the boxes already share best. A single row or column keeps its boxes as high or as far left as they stand.
+  /// "When you use tidy up on a one-dimensional selection, Figma won't automatically align the objects along both axes": https://help.figma.com/hc/en-us/articles/360039956914
   public func tidied() -> [CGRect] { Self.tidy(boxes, self) }
   private static func tidy(_ b: [CGRect], _ s: Spacing) -> [CGRect] {
     var out = b
     /// 0 start, 0.5 middle, 1 end: the one with the least left to do.
     func best(_ l: [ClosedRange<CGFloat>]) -> CGFloat { [0, 0.5, 1].min { off(l, $0) < off(l, $1) }! }
     func off(_ l: [ClosedRange<CGFloat>], _ k: CGFloat) -> CGFloat { let v = l.map { $0.lowerBound + $0.long * k }; return (v.max() ?? 0) - (v.min() ?? 0) }
-    if s.across { for r in s.rows.indices { let i = b.indices.filter { s.row[$0] == r }, k = best(i.map { out[$0].minY...out[$0].maxY }), lo = i.map { out[$0].minY }.min()!, hi = i.map { out[$0].maxY }.max()!
+    if s.isGrid { for r in s.rows.indices { let i = b.indices.filter { s.row[$0] == r }, k = best(i.map { out[$0].minY...out[$0].maxY }), lo = i.map { out[$0].minY }.min()!, hi = i.map { out[$0].maxY }.max()!
       for j in i { out[j].origin.y = lo + (hi - lo - out[j].height) * k } } }
-    if s.down { for c in s.columns.indices { let i = b.indices.filter { s.column[$0] == c }, k = best(i.map { out[$0].minX...out[$0].maxX }), lo = i.map { out[$0].minX }.min()!, hi = i.map { out[$0].maxX }.max()!
+    if s.isGrid { for c in s.columns.indices { let i = b.indices.filter { s.column[$0] == c }, k = best(i.map { out[$0].minX...out[$0].maxX }), lo = i.map { out[$0].minX }.min()!, hi = i.map { out[$0].maxX }.max()!
       for j in i { out[j].origin.x = lo + (hi - lo - out[j].width) * k } } }
     // Lines come first: a column that was crooked reaches further than one that is straight.
     let q = Spacing(out) ?? s; return q.spaced(across: q.across ? max(usual(q.columns), 0) : nil, down: q.down ? max(usual(q.rows), 0) : nil) }
@@ -95,6 +100,15 @@ public struct Spacing: Equatable {
     return out }
 }
 private extension ClosedRange where Bound == CGFloat { var long: CGFloat { upperBound - lowerBound }; var mid: CGFloat { (lowerBound + upperBound) / 2 } }
+
+/// Equal gaps between boxes in one direction. The outer two stay where they are. `whole`: on whole points, so gaps can differ by one, as with Snap to pixel grid.
+extension Spacing {
+  public static func distributed(_ b: [CGRect], across: Bool, whole: Bool) -> [CGRect] {
+    guard b.count > 2 else { return b }; func lo(_ r: CGRect) -> CGFloat { across ? r.minX : r.minY }; func long(_ r: CGRect) -> CGFloat { across ? r.width : r.height }
+    let order = b.indices.sorted { across ? b[$0].midX < b[$1].midX : b[$0].midY < b[$1].midY }, from = b.map(lo).min()!, to = b.map { lo($0) + long($0) }.max()!, gap = (to - from - b.reduce(0) { $0 + long($1) }) / CGFloat(b.count - 1); var at = from, out = b
+    for (k, i) in order.enumerated() { var v = at; if whole, k > 0, k < b.count - 1 { v = from + (at - from).rounded() }; if across { out[i].origin.x = v } else { out[i].origin.y = v }; at += long(b[i]) + gap }
+    return out }
+}
 
 extension Scene {
   /// The same move on the page for a layer, whatever its parent's own angle.

@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// A picture ready to go into a design: bytes in a kind the format knows, named after their sum. Making one takes a while, so do it away from the main thread.
 public struct Photo: Sendable {
   public let hash: String, data: Data, size: CGSize, name: String
+  /// How large it is placed. "Figma assumes that images with a DPI of 144 will be used in designs for high-density screens and automatically scales them in half": https://help.figma.com/hc/en-us/articles/13402894554519
+  public let placed: CGSize
   /// It came from a moving picture, of which only the first one is kept.
   public let stopped: Bool
   /// Longer sides than this are scaled down, as other apps do when they open the file.
@@ -31,6 +33,7 @@ public struct Photo: Sendable {
       CGImageDestinationAddImage(d, flat, exact ? nil : [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary); guard CGImageDestinationFinalize(d) else { throw bad }
       data = out as Data; size = CGSize(width: im.width, height: im.height)
     }
+    let dots = (p[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72; placed = abs(dots - 144) < 1 ? CGSize(width: size.width / 2, height: size.height / 2) : size
     hash = Insecure.SHA1.hash(data: data).map { String(format: "%02x", $0) }.joined()
   }
   public init(contentsOf u: URL) throws { try self.init(Data(contentsOf: u, options: .mappedIfSafe), name: u.deletingPathExtension().lastPathComponent) }
@@ -138,8 +141,8 @@ extension Scene {
     let s = try recorded(a) { try fitted(parent, recorder!) {
       var x: CGFloat = 0; let down = parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()
       for (k, p) in l.enumerated() {
-        if k == 0 { x = c.x - p.size.width / 2 }; let o = CGPoint(x: x.rounded(), y: (c.y - (l[0].size.height) / 2).rounded()).applying(down); x += p.size.width + 20
+        if k == 0 { x = c.x - p.placed.width / 2 }; let o = CGPoint(x: x.rounded(), y: (c.y - (l[0].placed.height) / 2).rounded()).applying(down); x += p.placed.width + 20
         addImage("images/" + p.hash, p.data, recorder!, a)
-        let n = try create("ROUNDED_RECTANGLE", name: p.name.isEmpty ? "Image" : p.name, in: parent, frame: CGRect(origin: o, size: p.size)); note(n, recorder!); try edit(n, .look(.picture(.fills, 0, .use(p)))); made.append(n) } } }
+        let n = try create("ROUNDED_RECTANGLE", name: p.name.isEmpty ? "Image" : p.name, in: parent, frame: CGRect(origin: o, size: p.placed)); note(n, recorder!); try edit(n, .look(.picture(.fills, 0, .use(p)))); made.append(n) } } }
     return (s, made) }
 }

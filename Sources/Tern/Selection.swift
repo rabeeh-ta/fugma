@@ -6,6 +6,8 @@ final class Clip {
   static var current: Clip?
   static let kind = NSPasteboard.PasteboardType("local.tern.layers")
   let ticket = UUID().uuidString, copied: Scene.Copied, box: CGRect, page: Int; var home: CGRect?
+  /// The same layers by the frame they come from, when that is more than one. Pasted into several frames, each gets those of one.
+  var parts: [Clip] = []
   weak var engine: Engine?
   private var parcel: Result<Parcel, Error>?, packing: DispatchGroup?
   init(_ c: Scene.Copied, _ e: Engine, _ b: CGRect, page: Int) { copied = c; engine = e; box = b; self.page = page }
@@ -55,7 +57,7 @@ extension Editor {
     canvas.arranger.onCarry = { [weak self] d, home in self?.numbers(by: d, into: home) }
     canvas.arranger.onTry = { [weak self] a, b in guard let self else { return }; self.hands.attempt(self.picked, self.fitting(a, b)) }; canvas.arranger.onStopTry = { [weak self] in self?.hands.stop() }
     canvas.arranger.onDrop = { [weak self] in self?.dropPicked($0, copy: $1) }
-    canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty, !self.stepSeated($0, $1) else { return }; self.shift($0, $1) }
+    canvas.onNudge = { [weak self] in guard let self, !self.picked.isEmpty, !self.stepSeated($0, $1) else { return }; self.shift($0, $1, keys: true) }
     layers.allowsMultipleSelection = true; layers.autoresizesOutlineColumn = false
     layers.drags = LayerDrag(self); wireTurning(); canvas.handles = hands.handles
   }
@@ -150,10 +152,12 @@ extension Editor {
   func moved(_ n: Node, _ dx: CGFloat, _ dy: CGFloat) -> Edit {
     var up = n.parent?.toPage ?? .identity; up.tx = 0; up.ty = 0; let v = CGPoint(x: dx, y: dy).applying(up.inverted()), t = n.p.transform ?? .identity
     return .move(CGPoint(x: t.tx + v.x, y: t.ty + v.y)) }
-  func shift(_ dx: CGFloat, _ dy: CGFloat) { act { g in (try g.scene.change(g.scene.tops(picked).map { ($0, [moved($0, dx, dy)]) }), nil) } }
+  /// Sections take in what comes to lie in them, unless Space is held.
+  func shift(_ dx: CGFloat, _ dy: CGFloat, keys: Bool = false) { let still = canvas.space && !keys; act { g in let l = g.scene.tops(picked); return (try g.scene.recorded { _ = try g.scene.change(l.map { ($0, [moved($0, dx, dy)]) }); if !still { try g.scene.settleSections(l, keys: keys) } }, nil) } }
   func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
   func fitPicked(from a: CGRect, to b: CGRect) {
-    let f = fitting(a, b); act { g in (try f(g), nil) } }
+    let f = fitting(a, b), l = picked, still = canvas.space; guard !still, l.contains(where: { $0.p.type == "SECTION" }) else { act { g in (try f(g), nil) }; return }
+    act { g in (try g.scene.recorded { _ = try f(g); try g.scene.settleSections(l, keys: false) }, nil) } }
   /// What the layers become when the box around them, or around the marked ones, goes from `a` to `b`.
   func fitting(_ a: CGRect, _ b: CGRect) -> (Engine) throws -> Step {
     let l = picked, still = canvas.arranger.staying, hold = hands.handles, fills = canvas.arranger.full.ways, cells = canvas.arranger.full.cells; if !canvas.lead.isEmpty { let all = multi.parts; return { [unowned self] g in let sets = multi.boxes(all, a, b); return try g.scene.recorded { for m in sets { _ = try fit(g, g.scene.tops(m.layers), still) { Arranger.fit($0, from: m.from, to: m.to) } } } } }
@@ -165,7 +169,7 @@ extension Editor {
       if !Scene.straight(t) { let r = Scene.stretched(t, s, from: f, to: q); return (n, (g.scene.seated(n) ? [] : [self.moved(n, r.at.tx - t.tx, r.at.ty - t.ty)]) + [.resize(r.size)]) }
       return (n, (g.scene.seated(n) ? [] : [self.moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }
     guard still, l.contains(where: { g.scene.canStay($0) || g.scene.canCrop($0) }) else { return try g.scene.change(l.map(plan)) }
-    return try g.scene.recorded { for n in l { if g.scene.canStay(n) { _ = try g.scene.resizeAlone(n, to: to(n.pageFrame)) } else if g.scene.canCrop(n) { _ = try g.scene.resizeCropping(n, to: to(n.pageFrame)) } else { _ = try g.scene.change([plan(n)]) } } } }
+    return try g.scene.recorded { for n in l { if g.scene.canStay(n), Scene.straight(n.toPage) { _ = try g.scene.resizeAlone(n, to: to(n.pageFrame)) } else if g.scene.canCrop(n) { _ = try g.scene.resizeCropping(n, to: to(n.pageFrame)) } else { _ = try g.scene.change([plan(n)]) } } } }
   /// Lines layers up with the box around all of them, or a single one with its parent.
   func alignPicked(_ h: Int, _ v: Int, own: Bool = false) {
     if own, picked.count > 1 { alignHome(h, v); return }
@@ -189,16 +193,16 @@ extension Editor {
   /// Makes the gaps between layers equal. The outer two stay where they are.
   func distribute(across: Bool) {
     actEach { [self] g in
-      let l = g.scene.tops(picked).map { ($0, $0.pageFrame) }.sorted { across ? $0.1.midX < $1.1.midX : $0.1.midY < $1.1.midY }; guard l.count > 2 else { throw Refusal("Select three or more layers to space them evenly") }
-      let lo = l.map { across ? $0.1.minX : $0.1.minY }.min()!, hi = l.map { across ? $0.1.maxX : $0.1.maxY }.max()!, sum = l.reduce(0) { $0 + (across ? $1.1.width : $1.1.height) }, gap = (hi - lo - sum) / CGFloat(l.count - 1)
-      var at = lo; return (try g.scene.change(l.map { n, f in defer { at += (across ? f.width : f.height) + gap }; return (n, [across ? moved(n, at - f.minX, 0) : moved(n, 0, at - f.minY)]) }), nil) }
+      let l = g.scene.tops(picked); guard l.count > 2 else { throw Refusal("Select three or more layers to space them evenly") }; let b = l.map(\.pageFrame)
+      return (try g.scene.settle(l, from: b, to: Spacing.distributed(b, across: across, whole: Prefs.whole)), nil) }
   }
 
   // MARK: Structure
 
-  func duplicatePicked(_ by: CGPoint, chosen: Bool = true, turn: (angle: CGFloat, about: CGPoint)? = nil) {
+  /// `growing`: a section around the copies grows with them, as it does for ⌘D.
+  func duplicatePicked(_ by: CGPoint, chosen: Bool = true, turn: (angle: CGFloat, about: CGPoint)? = nil, growing: Bool = false) {
     guard let f = canvas.selectionFrame, let s = engine?.scene else { return }; var made = false; let was = s.tops(picked).map(CopyTrail.Place.init)
-    act(repeating: false) { g in var l: [Node] = []; let r = try g.scene.recorded { l = try g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
+    act(repeating: false) { g in var l: [Node] = []; let r = try g.scene.recorded { l = try growing ? g.scene.duplicateGrowing(picked, by: by) : g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
     if made { hands.copied(from: f, by: by, chosen: chosen, was: was) } }
   func deletePicked() { if tracks.removePicked() { return }
     guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }; act { g in (try g.scene.delete(picked), []) } }
@@ -238,7 +242,10 @@ extension Editor {
   private func copyPicked() -> Bool {
     guard let g = engine, let f = canvas.selectionFrame else { return false }; let picked = led
     do {
-      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; if let p = picked.last?.parent, p.p.type != "CANVAS" { c.home = p.pageFrame }; let words = picked.compactMap(\.p.text), all = words.count == picked.count ? words.joined(separator: "\n") : nil
+      let c = Clip(try g.sync { try g.scene.copied(picked) }, g, f, page: pageIndex), b = Share.board; if let p = picked.last?.parent, p.p.type != "CANVAS" { c.home = p.pageFrame }
+      let tops = g.sync { g.scene.tops(picked) }; var homes: [Node] = []; for n in tops { if let p = n.parent, !homes.contains(where: { $0 === p }) { homes.append(p) } }
+      if homes.count > 1, !homes.contains(where: { $0.p.type == "CANVAS" }) { c.parts = try homes.map { p in let l = tops.filter { $0.parent === p }, q = Clip(try g.sync { try g.scene.copied(l) }, g, l.reduce(CGRect.null) { $0.union($1.pageFrame) }, page: pageIndex); q.home = p.pageFrame; return q } }
+      let words = picked.compactMap(\.p.text), all = words.count == picked.count ? words.joined(separator: "\n") : nil
       Clip.current = c; b.clearContents(); b.writeObjects([FigmaOffer.item(c, all)])
       return true
     } catch let r as Refusal { say(r) } catch { NSSound.beep() }
@@ -293,9 +300,9 @@ extension Editor {
     hands.showGaps(loose); lineUp(loose, spaces: loose)
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
     let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize); inspector.show(l, radius: boxes)
-    set("X", loose) { Double($0.p.transform?.tx ?? 0) }; set("Y", loose) { Double($0.p.transform?.ty ?? 0) }
+    set("X", loose) { Double($0.framed.tx) }; set("Y", loose) { Double($0.framed.ty) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
-    set("Rotation", loose) { angle($0.p.transform ?? .identity) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
+    set("Rotation", loose) { angle($0.framed) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
     panel { [self] in
       clearPanel(); showStyles(l)
       guard l.allSatisfy({ $0.p.type != "SECTION" && !$0.isSlice }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }

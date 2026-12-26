@@ -45,7 +45,7 @@ extension Node {
   /// The ways a layer can get its width (0) or height (1).
   public func sizings(_ d: Int) -> [Sizing] {
     var o: [Sizing] = [.fixed]; if p.type == "TEXT" || lane != nil || hugs(d) { o.append(.hug) }
-    if parent?.lane != nil, p.absolute != true { o.append(.fill) }; return o }
+    if parent?.lane != nil, p.absolute != true, !isBundle { o.append(.fill) }; return o }     // a group is only the box around its layers
   /// left, top, right, bottom
   public var pads: [CGFloat] { p.flow?.pads.map { $0 ?? 0 } ?? [0, 0, 0, 0] }
   public var spreads: Bool { autoGap != nil }
@@ -70,7 +70,7 @@ extension Scene {
     if n.insideInstance || n.p.type == "INSTANCE" { switch c { case .gap, .pads, .align, .between, .auto: return try maySpace(n); default: break } }
     if n.insideInstance { if case .size = c { return try maySize(n) }; throw Refusal.instance }
     switch c {
-    case .size, .absolute: if let o = obstacle(n) { throw o }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
+    case .size, .absolute: if let o = obstacle(n) { throw o }; if case .size(_, .fill) = c, n.isBundle { throw Refusal(message: n.isGroup ? "A group can’t fill the frame around it. Turn it into a frame first" : "A combined shape can’t fill the frame around it") }; if case .absolute = c, n.parent?.arranges != true { throw Refusal(message: "Only layers in a frame with auto layout can be taken out of it") }
     case .hold, .limits: break
     case .newer: if n.p.type == "INSTANCE" { throw Refusal(message: "The layout version of an instance comes from its main component") }; guard canSwitchLayout(n) else { throw Refusal(message: "This frame has no auto layout") }
     case .direction, .start, .grid: if !["FRAME", "SYMBOL"].contains(n.p.type ?? "") || n.p.stack ?? 0 > 3 { throw Refusal(message: "Auto layout works on frames") }
@@ -99,7 +99,7 @@ extension Scene {
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
     case .wrap(let on): ch["stackWrap"] = on ? try code("StackWrap", "WRAP") : nil as Data?; if on, n.p.flow?.crossGap == nil { ch["stackCounterSpacing"] = number(n.p.gap ?? 0) }
     case .between(let on): ch["stackPrimaryAlignItems"] = on ? try code("StackJustify", "SPACE_EVENLY") : copy ? try code("StackJustify", "MIN") : nil as Data?
-    case .auto(let g): ch["stackPrimaryAlignItems"] = try code("StackJustify", g == .between ? "SPACE_EVENLY" : g == .around ? "SPACE_AROUND" : "SPACE_EVENLY_CSS")
+    case .auto(let g): if g != .between, (try? code("StackJustify", "SPACE_EVENLY_CSS")) == nil { throw Refusal(message: "This file is too old for Around and Evenly. Between works") }; ch["stackPrimaryAlignItems"] = try code("StackJustify", g == .between ? "SPACE_EVENLY" : g == .around ? "SPACE_AROUND" : "SPACE_EVENLY_CSS")
     case .newer(let on): ch["stackLayoutVersion"] = on ? encoded(1) : nil as Data?; if n.p.flow?.borders == nil { ch["bordersTakeSpace"] = Data([0]) }     // what counted before still does
     case .borders(let on): ch["bordersTakeSpace"] = Data([on ? 1 : 0])
     case .reversed(let on): ch["stackReverseZIndex"] = .some(on ? Data([1]) : nil)
@@ -111,7 +111,10 @@ extension Scene {
     case .hold(let a, let b): let names = ["MIN", "CENTER", "MAX", "STRETCH", "SCALE"]
       if let a { ch["horizontalConstraint"] = a == 0 ? nil as Data? : try code("ConstraintType", names[a]) }; if let b { ch["verticalConstraint"] = b == 0 ? nil as Data? : try code("ConstraintType", names[b]) }
     case .limits(let d, let least, let most):
-      func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
+      func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if z.width <= 0 { z.width = none }; if z.height <= 0 { z.height = none }     // no limit is endless here, but read as 0
+        if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
+        // With locked proportions the other side gets a limit that goes with it: https://help.figma.com/hc/en-us/articles/360039956914
+        if n.p.type != "TEXT", let r = n.p.flow?.ratio, r.width > 0, r.height > 0 { if d == 0 { z.height = v > 0 ? v * r.height / r.width : none } else { z.width = v > 0 ? v * r.width / r.height : none } }
         if z.width == none, z.height == none, !copy { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
       if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
     case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide, .reach, .autoRows, .flowing, .tracks: return }
@@ -163,6 +166,8 @@ extension Scene {
       if m > 0, m != n.lane { for k in n.children { let a = (k.p.flow?.grow ?? 0) > 0, b = k.p.flow?.alignSelf == 3; guard a != b else { continue }; note(k, s)
         try write(flow: ["stackChildPrimaryGrow": b ? number(1) : nil as Data?, "stackChildAlignSelf": a ? try code("StackCounterAlign", "STRETCH") : nil as Data?], k) } }
       try setFlow(n, c); if m > 0 { flow.insist(n) }
+    // A text has a largest height or a number of lines, never both: https://help.figma.com/hc/en-us/articles/360040451373
+    case .limits(1, _, let most?) where most > 0 && n.p.type == "TEXT": var m = try textModel(n); if m.maxLines > 0 { try restyle(&m, nil, .maxLines(0)); try write(n, m) }; try setFlow(n, c)
     case .hold, .limits, .absolute, .newer: try setFlow(n, c)
     case .grid: guard !n.isGrid else { return }; if n.isGroup { note(n, s) }; try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
     case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)

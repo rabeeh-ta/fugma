@@ -43,7 +43,11 @@ extension Scene {
   /// A section keeps the room it had around its contents. It never gets smaller.
   private func grow(_ s: Node, from was: CGRect) throws {
     let now = inside(s); guard !now.isNull, !was.isNull, let z = s.p.size, let t = s.p.transform else { return }
-    let front = max(was.minX - now.minX, 0), back = max(now.maxX - was.maxX, 0); guard front + back > 0.01 else { return }
-    _ = try change([(s, [.resize(CGSize(width: z.width + front + back, height: z.height))])])
-    if front > 0 { _ = try change([(s, [.move(CGPoint(x: t.tx - front * t.a, y: t.ty - front * t.b))])] + s.children.map { k in let b = k.p.transform ?? .identity; return (k, [.move(CGPoint(x: b.tx + front, y: b.ty))]) }) } }
+    let front = max(was.minX - now.minX, 0), back = max(now.maxX - was.maxX, 0), top = max(was.minY - now.minY, 0), foot = max(now.maxY - was.maxY, 0); guard front + back + top + foot > 0.01 else { return }
+    _ = try change([(s, [.resize(CGSize(width: z.width + front + back, height: z.height + top + foot))])])
+    if front + top > 0 { let o = CGPoint(x: -front, y: -top).applying(t); _ = try change([(s, [.move(o)])] + s.children.map { k in let b = k.p.transform ?? .identity; return (k, [.move(CGPoint(x: b.tx + front, y: b.ty + top))]) }) } }
+  /// Copies of layers, and the sections around them grow with the copies. "If your frame is in a section, the section will resize to accommodate the new frame."
+  public func duplicateGrowing(_ nodes: [Node], by d: CGPoint) throws -> [Node] {
+    let homes = unique(tops(nodes).compactMap(\.parent).flatMap(sections)), was = homes.map(inside), l = try duplicate(nodes, by: d).1
+    for (s, w) in zip(homes, was) { try grow(s, from: w) }; return l }
 }
