@@ -176,7 +176,7 @@ extension Scene {
     case .maskKind(let v): try set(["maskType": encoded(v), "maskIsOutline": Data([v == 1 ? 1 : 0])], draw: false)
     case .rough(let c): guard own || n.p.type == "LINE", n.p.type != "BOOLEAN_OPERATION" || n.isShape else { break }; try set(gone.merging(try fields(n, c)) { $1 }); if n.p.type == "LINE" { try redraw(line: n) }
     case .points(let s): guard n.p.type == "VECTOR" else { throw Refusal(message: "Only vectors have points") }
-      let t = n.p.transform ?? .identity, f = try pointFields(s, t); n.p.size = s.shape.unit; n.p.transform = s.place(t); setRegions(n, s.shape)
+      let t = n.p.transform ?? .identity, f = try pointFields(s, t).merging(widthsMoved(n, to: s.shape)) { $1 }; n.p.size = s.shape.unit; n.p.transform = s.place(t); setRegions(n, s.shape)
       let ch = try geometry(s.drawing, n), p = n.p; try patch(n.index, f.merging(ch) { $1 }); n.p = p }
     n.dirty()
   }

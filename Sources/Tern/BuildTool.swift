@@ -43,6 +43,8 @@ extension PointEditor {
     let c = builder.removes ? UI.danger : Look.mark; builder.tone.path = l.isEmpty ? nil : l; builder.tone.fillColor = c.withAlphaComponent(0.25).cgColor; builder.tone.strokeColor = c.cgColor }
 
   func beginBuild(_ p: CGPoint, _ f: NSEvent.ModifierFlags) {
+    // One layer comes of several here, for which there is no place in each variant.
+    if editor.multi.set != nil { editor.say(Refusal("This doesn't work with Multi-edit variants. Press Q to leave it first")); return }
     chooseNone(); findParts(); if builder.made == nil { builder.made = builder.parts?.value }; builder.over = nil; builder.removes = f.contains(.option); builder.from = p; builder.passed = builder.made?.part(at: p).map { [$0] } ?? []; grab = .build; showBuild(); buildCursor.set() }
   /// Every part between here and the last place belongs to it too.
   func goBuild(_ p: CGPoint) {

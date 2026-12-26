@@ -98,10 +98,12 @@ extension PointEditor {
   func endWidth() { if !moved, !wides.added { onClick?(); onClick = nil; showWidths(); tell(); return }; keepWidths() }
   /// Puts them in the file, as one step.
   private func keepWidths() {
-    let l = widthsChanged.compactMap { q in q.node.map { ($0, q.shape.widths) } }, picks = parts.map(\.stops); guard !l.isEmpty else { unpaint(); showWidths(); tell(); return }
+    let l = widthsChanged.flatMap { q -> [(Node, [Rough.Stop])] in let w = q.shape.widths; return q.node.map { editor.multi.mates($0).map { ($0, w) } } ?? [] }, picks = parts.map(\.stops); guard !l.isEmpty else { unpaint(); showWidths(); tell(); return }
     var seen: [CGRect] = []; for q in parts { guard let p = q.put, let n = q.node, let g = editor.engine else { continue }; seen.append(editor.area(n)); q.put = nil; g.sync { g.scene.restore(n, p) } }
     // Only the outline changed as long as there were width points before and still are: then the panel stays as it is.
-    spares = SideWindow.current == nil && widthsChanged.allSatisfy { $0.node?.p.type == "VECTOR" && !$0.base.widths.isEmpty && !$0.shape.widths.isEmpty }; quietly { editor.act { g in (try g.scene.setWidths(l), nil) } }; spares = false; canvas.invalidate(seen); load(); for (q, s) in zip(parts, picks) { q.stops = s.filter { $0 < q.shape.widths.count } }; showWidths(); tell() }
+    spares = SideWindow.current == nil && widthsChanged.allSatisfy { $0.node?.p.type == "VECTOR" && !$0.base.widths.isEmpty && !$0.shape.widths.isEmpty }; var made: [ObjectIdentifier: Node] = [:]
+    quietly { editor.act { g in let r = try g.scene.setWidths(l); for (a, n) in zip(l, r.nodes) where a.0 !== n { made[ObjectIdentifier(a.0)] = n }; return (r.step, made.isEmpty ? nil : parts.compactMap { $0.node.map { made[ObjectIdentifier($0)] ?? $0 } }) } }; spares = false
+    for q in parts { if let n = q.node, let m = made[ObjectIdentifier(n)] { q.node = m } }; canvas.invalidate(seen); load(); for (q, s) in zip(parts, picks) { q.stops = s.filter { $0 < q.shape.widths.count } }; showWidths(); tell() }
 
   // MARK: Numbers and keys
 
