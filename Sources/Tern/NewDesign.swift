@@ -28,7 +28,7 @@ extension Browser {
   /// A new design named after the picture, with the picture in it.
   func open(picture u: URL) {
     if let h = editor.host { h.browser.open(picture: u); return }
-    if editor.handover.inspecting { editor.handover.choose(0) }
+    begins = 0; defer { begins = nil }
     do { let d = try Drafts.make(u.deletingPathExtension().lastPathComponent); open(d); session?.arriving = u } catch { NSAlert(error: error).ask() } }
   /// The new design is ready for its picture. It lies at 0, 0 in its own size.
   func arrive(_ s: Session) {
@@ -38,7 +38,7 @@ extension Browser {
   @objc func newDesign() {
     let used = Set(Desk.sessions.map(\.session.title) + Drafts.waiting.map { $0.deletingPathExtension().lastPathComponent }); var name = "Untitled", n = 2
     while used.contains(name) { name = "Untitled \(n)"; n += 1 }
-    if editor.handover.inspecting { editor.handover.choose(0) }     // an empty design is there to be filled
+    begins = 0; defer { begins = nil }     // an empty design is there to be filled. The tab before it keeps its mode
     do { open(try Drafts.make(name)) } catch { NSAlert(error: error).ask() }
   }
   /// What the plus beside the tabs offers.

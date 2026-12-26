@@ -42,6 +42,9 @@ final class Handover: NSObject {
     mode = i; Share.store.set(i == 1, forKey: "inspecting"); let e = editor; e.modes.closeList(); if i == 2, e.scaler.on { e.tool() }     // connections are made with the move tool
     e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); e.statusTags.place(); (panel.enclosingScrollView?.documentView)?.scroll(.zero)
   }
+  /// Another tab comes to the front: each keeps its own mode. What is shown is filled right after this.
+  func enter(_ i: Int) {
+    guard i != mode else { return }; mode = i; Share.store.set(i == 1, forKey: "inspecting"); editor.modes.closeList(); editor.canvas.inspecting = i == 1; if i != 1 { panel.isHidden = true; clear() }; editor.showLooking() }
   @objc func toggle() { guard editor.ready else { return }; choose(inspecting ? 0 : 1) }
   func clear() { assets.clear(); panel.arrangedSubviews.forEach { $0.removeFromSuperview() }; specs = nil; code = nil }
 

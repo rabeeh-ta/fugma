@@ -35,6 +35,8 @@ final class Shell: NSView {
 final class Browser: NSObject {
   unowned let editor: Editor
   private(set) var sessions: [Session] = [], session: Session?, groups: [TabGroup] = []
+  /// The mode a tab that is only now made begins with. Without it, the one that is on.
+  var begins: Int?
   /// The files that share the window with one of these, the pair that is shown, the file seen before this one, and whether tabs without a second half have as little as possible around them.
   var splits: [Split] = [], paired: Split?, alone = false; weak var before: Session?
   private(set) lazy var shell = Shell(home: { [weak self] in self?.goHome() }, renew: { [weak self] in self?.editor.updates.press() })
@@ -152,7 +154,7 @@ final class Browser: NSObject {
   /// Moves the live state of the active file out of the editor.
   private func stash() {
     player?.close(); preview?.close(); guard let s = session else { return }; Later.now("list", of: editor); Later.now("reopen", of: editor); Later.cancel("jump"); Later.cancel("reveal", of: editor); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); Dropper.current?.stop(nil); editor.leaveCrop(); editor.endTrial(); remember()
-    if let f = editor.focusBoard.leave() { s.focus = f }
+    if let f = editor.focusBoard.leave() { s.focus = f }; s.mode = editor.handover.mode
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.pageMark = c.page?.index; s.turn = s.file.turn; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
     s.frameSize = c.frameSize; s.undo = editor.undo; s.unsaved = editor.unsaved; s.exported = editor.exported; s.revision = editor.revision; s.complete = editor.complete; s.colours = editor.colours; s.coloursOf = editor.coloursOf
@@ -167,7 +169,7 @@ final class Browser: NSObject {
     let e = editor; e.engine = nil; e.canvas.engine = nil; e.canvas.reset(); e.canvas.page = nil; e.canvas.show(preview: nil); e.found = nil; e.search.value = ""; e.colours = []; e.coloursOf = nil; e.trial = nil; e.nextTry = nil; e.complete = false; library.data = nil; e.agents.edits.forget()
   }
   private func resume(_ s: Session) {
-    let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.titled()
+    let e = editor; e.started = Date(); clearEditor(); e.url = s.url; e.undo = s.undo; e.exported = s.exported; e.unsaved = s.unsaved; e.revision = s.revision; e.titled(); if let m = s.mode ?? begins { e.handover.enter(m) }
     e.pages.items = s.pages; e.pages.index = s.pageIndex; library.pages = s.pages
     if let p = s.problem { problem(p); return }; if s.page != nil, s.turn != s.file.turn { s.reread() }
     e.canvas.frameSize = s.frameSize; e.layout(); defer { e.modes.switched() }

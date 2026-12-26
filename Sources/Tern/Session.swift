@@ -18,6 +18,8 @@ final class Session {
   var pageMark: Int?, turn = 0, then: (() -> Void)?
   var page: Node?, pageIndex = 0, pages: [String] = [], complete = false, reading = false, seen = false
   var origin = CGPoint.zero, zoom: CGFloat = 1, frameSize: CGSize?
+  /// Design, Dev Mode or Prototype, as when the tab was last in front, see Handover.
+  var mode: Int?
   /// The picture this design was opened with, until it is placed.
   var arriving: URL?
   var selected: [Node] = [], revision = 0
