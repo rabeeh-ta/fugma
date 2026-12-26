@@ -16,7 +16,7 @@ extension Editor {
   /// Before the panel changes what it is for: what is being typed, dragged or drawn is finished while it still can be.
   func putDown(for mode: Int) {
     guard ready, engine != nil else { return }
-    texting?.finish(); if window.firstResponder is NSText { window.makeFirstResponder(canvas) }; nameTyping.end(); if points != nil { leavePoints() }; if cropping != nil { leaveCrop() }; endTrial(); if mode == 2, extras.tool != nil { tool(hand: canvas.hand) }; guard mode == 1 else { return }
+    texting?.finish(); if window.firstResponder is NSText { window.makeFirstResponder(canvas) }; nameTyping.end(); if points != nil { leavePoints() }; if cropping != nil { leaveCrop() }; endTrial(); if mode == 2, extras.tool != nil || scaler.on || canvas.shape != nil { tool(hand: canvas.hand) }; guard mode == 1 else { return }
     if multi.isOn { multi.end() }; renaming?.close(); PaintWindow.current?.close(); SideWindow.current?.close(); Dropper.current?.stop(nil); extras.view?.drop(); pages.chosen = []; canvas.ties.show([]); tool(hand: canvas.hand) }
   /// The rows, the pages and the selection lose what changes them, and get it back.
   func showLooking() {
