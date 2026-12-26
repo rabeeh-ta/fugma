@@ -27,6 +27,7 @@ func insideTest(_ dir: URL) throws -> Bool {
   func tell(_ n: Node) -> String { "\(n.p.type ?? "") \(n.p.name ?? "") \(n.p.stack ?? 0) \(n.p.gap ?? 0) \(n.pads) \(n.p.size ?? .zero) \(n.p.transform?.tx ?? 0),\(n.p.transform?.ty ?? 0)\n" + n.children.map(tell).joined() }
   try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let a = tell(p), c = tell(try e.scene.page(0)); check("the same after saving and opening", a == c, a + "---\n" + c)
   try insideParts(dir, check)
+  try setsAway(dir, check)
   print(bad == 0 ? "PASS" : "FAIL", "checks passed:", ok, "failed:", bad); return bad == 0
 }
 
@@ -102,4 +103,23 @@ func insideParts(_ dir: URL, _ tell: (String, Bool, @autoclosure () -> String) -
   // Everything back, everything again, and through a file
   let end = look(g, p); var back: [Step] = []; for k in steps.reversed() { back.append(s.revert(k, g.archive)) }; do { let a = look(g, p), b = try fresh(); check("undone, shown as written", a == b, a + "---\n" + b) }; for k in back.reversed() { _ = s.revert(k, g.archive) }; check("done again", look(g, p) == end, look(g, p) + "---\n" + end)
   try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let z = look(e, try e.scene.page(0)); check("the same after saving and opening", z == end, z + "---\n" + end)
+}
+
+/// A component, and a set of variants, copied to another file: each comes as a copy of itself, with the component behind it.
+private func setsAway(_ dir: URL, _ tell: (String, Bool, @autoclosure () -> String) -> Void) throws {
+  let u = dir.appendingPathComponent("sets.fig"), v = dir.appendingPathComponent("sets-two.fig"), w = dir.appendingPathComponent("sets-out.fig"); defer { for x in [u, v, w] { try? FileManager.default.removeItem(at: x) } }
+  func label(_ n: Node) -> Node? { n.isWords ? n : n.children.lazy.compactMap(label).first }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); defer { g.stop() }; s.shown = p
+  func part(_ name: String, _ y: CGFloat) throws -> (Node, GUID) { var m = TextModel(); m.base.size = 14; m.autoSize = 1; m.replace(0..<0, with: "Send", style: 0); let t = try s.createText(m, in: p, at: CGPoint(x: 0, y: y)), f = try s.autoLayout([t]).1, c = try s.makeComponent([f]).1; _ = try s.change([(c, [.rename(name)])]); return (c, try s.makeProperty(t, .text, name: "Label").1) }
+  let (one, a) = try part("One", 0), (two, b) = try part("Two", 200); let x = try s.placeCopy(of: one.index, in: p, at: CGPoint(x: 300, y: 0)).1, y = try s.placeCopy(of: two.index, in: p, at: CGPoint(x: 300, y: 200)).1; _ = try s.setProperty(x, a, .text("Mine")); _ = try s.setProperty(y, b, .text("Yours")); _ = try s.addVariant(two)
+  for (name, l) in [("a component", [one]), ("a component and a copy", [one, x]), ("a set", [two.parent!]), ("a set and a copy", [two.parent!, y])] {
+    try Blank.write(to: v); let e = try Engine(v), o = e.scene, q = try o.page(0); defer { e.stop() }; o.shown = q; let made = try o.paste(s.parcel(s.copied(l), g.archive), into: q, above: nil, e.archive) { $0 }.1
+    func told(_ s: Scene, _ l: [Node]) -> [String] { l.map { "\($0.p.type ?? "") \(label($0)?.p.text ?? "none") \(s.properties($0).count) \(s.component(of: $0) != nil)" } }
+    // Once more, and as Figma's clipboard would have it: the component still has its set, and its text still follows the property.
+    let one = o.mainForTests(made[0]); tell(name + ": an id of its own", made.allSatisfy { k in o.component(of: k).map { o.guidForTests($0) != k.p.guid } ?? false }, "")
+    for (how, c) in [("again", try o.parcel(o.copied(made), e.archive)), ("through the clipboard", try FigmaClip(FigmaClip.html(s.parcel(s.copied(l), g.archive))).parcel)] { let v2 = dir.appendingPathComponent("sets-three.fig"); try Blank.write(to: v2); let e2 = try Engine(v2), o2 = e2.scene, q2 = try o2.page(0); defer { e2.stop(); try? FileManager.default.removeItem(at: v2) }; o2.shown = q2
+      let m2 = try o2.paste(c, into: q2, above: nil, e2.archive) { $0 }.1; tell(name + ", " + how, told(o2, m2) == told(o, made) && o2.mainForTests(m2[0]) == one, "\(told(o2, m2)) \(o2.mainForTests(m2[0])) not \(one)") }
+    let want = [name.hasPrefix("a set") || name.hasPrefix("a component") ? "INSTANCE Send 1 true" : ""] + (l.count > 1 ? ["INSTANCE \(name.hasPrefix("a set") ? "Yours" : "Mine") 1 true"] : []); tell(name + ", in another file", told(o, made) == want, "\(told(o, made)) not \(want)")
+    tell(name + ": its words can change", (try? o.setProperty(made[0], o.properties(made[0]).first { $0.name == "Label" }?.id ?? 0, .text("New"))) != nil && label(made[0])?.p.text == "New", label(made[0])?.p.text ?? "none")
+    try o.export(from: e.archive, to: w); let z = try Engine(w), r = try z.scene.page(0); defer { z.stop() }; tell(name + ", saved and opened", r.children.count == made.count && told(z.scene, r.children)[0].hasPrefix("INSTANCE New") && Set(r.children.map(\.index)).count == made.count, "\(told(z.scene, r.children))") }
 }

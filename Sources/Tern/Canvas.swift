@@ -415,8 +415,7 @@ final class Canvas: NSView {
   private func find(_ p: CGPoint, deep: Bool, _ kids: (Node) -> [Node]) -> Node? {
     func go(_ n: Node, _ p: CGPoint) -> Node? {
       guard n.p.visible != false, n.p.pinned != true, let t = n.p.transform, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }
-      // A line has no height, so a press close to it counts.
-      let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = (n.p.type == "LINE" ? box.insetBy(dx: -near, dy: -near) : box).contains(q)
+      let q = p.applying(t.inverted()), box = CGRect(origin: .zero, size: n.p.size ?? .zero), near = max((n.p.strokeWeight ?? 1) / 2, 5 / zoom), inside = n.takes(q, near: near)
       // What lies under a slice stays within reach: only its edge takes a click.
       if n.isSlice { let r = 5 / zoom; return box.insetBy(dx: -r, dy: -r).contains(q) && !box.insetBy(dx: r, dy: r).contains(q) ? n : nil }
       if n.clips && !inside { return nil }

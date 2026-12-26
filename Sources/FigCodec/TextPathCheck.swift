@@ -15,4 +15,7 @@ extension Scene {
   /// Whether its name follows the words, as it does until somebody types another one. `on` sets that.
   public func namedAfterItself(_ n: Node, _ on: Bool? = nil) throws -> Bool { if let on { try patch(n.index, ["autoRename": Data([on ? 1 : 0])]); n.p = try load(n.index) }; return try own(n.index)["autoRename"] == Data([1]) }
   public func recordForTests(_ n: Node) -> Data { doc.bytes(n.index) }
+  /// What a copy's component is part of, and how many links and properties there are.
+  public func mainForTests(_ n: Node) -> String { guard let m = component(of: n) else { return "no component" }; let up = parent(m); return "in a \(up.map { (try? isSet($0)) == true } == true ? "set" : "page"), links \((try? family(m).reduce(0) { try $0 + (load($1).refs?.count ?? 0) }) ?? -1), properties \((try? items("ComponentPropDef", own(m)["componentPropDefs"]).count) ?? -1)" }
+  public func guidForTests(_ i: Int) -> GUID { guid(of: i) }
 }

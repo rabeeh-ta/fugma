@@ -7,8 +7,8 @@ import CryptoKit
 /// What can be worked out isn't in it (outlines, letters, what copies show), and neither are pictures: only their names come along.
 public final class FigmaClip {
   public let parcel: Parcel, copied: Scene.Copied, box: CGRect
-  /// How many pictures didn't come along, and the fonts that aren't on this Mac.
-  public let pictures: Int, fonts: [String]
+  /// How many pictures didn't come along, the fonts that aren't on this Mac, and how many texts on a path have no letters or those of other words: where they go on the line isn't known.
+  public let pictures: Int, fonts: [String], bare: Int
   private static func part(_ d: Data, _ name: String) -> Data? {
     guard let a = d.range(of: Data("(\(name))".utf8)), let b = d.range(of: Data("(/\(name))".utf8), in: a.upperBound..<d.endIndex) else { return nil }
     return Data(base64Encoded: d[a.upperBound..<b.lowerBound], options: .ignoreUnknownCharacters) }
@@ -22,7 +22,7 @@ public final class FigmaClip {
     let doc: FigDocument, s: Scene; do { doc = try FigDocument(canvas: d); s = try Scene(doc) } catch { throw odd }
     // The hidden page isn't among these.
     guard let at = try s.pages.indices.first(where: { try !s.page($0).children.isEmpty }) else { throw Refusal(message: "There are no layers in what was copied in Figma") }
-    let a = Archive(), gone = try s.complete(); fonts = gone
+    let a = Archive(); (fonts, bare) = try s.complete()
     // The layers as they were completed. They only know their page for as long as somebody holds it.
     let home = try s.page(at), l = home.children.filter { $0.p.size != nil }; defer { withExtendedLifetime((s, home)) {} }; guard !l.isEmpty else { throw Refusal(message: "There are no layers in what was copied in Figma") }
     copied = try s.copied(l); parcel = try s.parcel(copied, a); box = l.reduce(CGRect.null) { $0.union($1.pageFrame) }; pictures = parcel.absent.count
@@ -66,13 +66,15 @@ public final class FigmaClip {
 }
 
 extension Scene {
-  /// Works out what Figma leaves out when it copies: letters, outlines, and what copies show in their own size and words. Gives the fonts that aren't on this Mac.
-  func complete() throws -> [String] {
-    let all = heads.indices.filter { !isGone($0) }, kinds = Dictionary(grouping: all) { kind($0) }; var gone: [String] = []
+  /// Works out what Figma leaves out when it copies: letters, outlines, and what copies show in their own size and words. Gives the fonts that aren't on this Mac, and how many texts on a path are left without letters of their own.
+  func complete() throws -> (fonts: [String], bare: Int) {
+    let all = heads.indices.filter { !isGone($0) }, kinds = Dictionary(grouping: all) { kind($0) }; var gone: [String] = [], bald = 0
     func deep(_ i: Int) -> Int { var k = heads[i].parent, d = 0; while d < 512, let q = byGUID[k] { d += 1; k = heads[q].parent }; return d }
     func bare(_ i: Int) throws -> Bool { let f = try own(i); return f["fillGeometry"] == nil && f["strokeGeometry"] == nil }
     _ = try recorded { let s = recorder!
       for i in kinds["TEXT"] ?? [] { for f in try complete(text: i) where !gone.contains(f) { gone.append(f) } }
+      for i in kinds["TEXT_PATH"] ?? [] { let n = try layer(i); if n.p.glyphs?.isEmpty != false, n.p.text?.isEmpty == false { bald += 1 } }
+      for i in kinds["INSTANCE"] ?? [] where try derived(own(i)).isEmpty { bald += try reworded(layer(i)) { $0.isPathText }.count }
       for k in ["VECTOR", "STAR", "REGULAR_POLYGON"] { for i in kinds[k] ?? [] where try bare(i) { try? redraw(shape: layer(i)) } }
       for i in kinds["LINE"] ?? [] where try own(i)["strokeGeometry"] == nil { let n = try layer(i); if n.p.strokes?.isEmpty == false { try? redraw(line: n) } }
       // A combined shape is made of what is in it, so the innermost come first.
@@ -84,7 +86,7 @@ extension Scene {
       for i in kinds["INSTANCE"] ?? [] { try settle(i) }
       if copies { for i in mixed where family(i).contains(where: { kind($0) == "INSTANCE" }) { try? redraw(shape: layer(i)) } }
     }
-    return gone.sorted()
+    return (gone.sorted(), bald)
   }
   /// The letters of a text. Its box stays the one Figma worked out, unless the words really take another one here.
   private func complete(text i: Int) throws -> [String] {
@@ -117,15 +119,18 @@ extension Scene {
     let to = CGSize(width: abs(z.width - a.width * k) < 0.5 ? b.width * k : z.width, height: abs(z.height - a.height * k) < 0.5 ? b.height * k : z.height)
     guard abs(to.width - z.width) + abs(to.height - z.height) > 0.01 else { return false }; let at = try spot(t); try relist(at.host.index) { _, l in try set(&l, at.path, ["size": encoded(to.width, to.height)]) }; t.p.size = to; return true }
   /// What a copy shows, from its component, its own size and its own words. False when nothing had to be worked out.
+  /// The texts in a copy that have words or a font of their own there.
+  private func reworded(_ h: Node, _ which: (Node) -> Bool) throws -> [Node] {
+    let l = below(h).filter(which); if l.isEmpty { return [] }
+    let mine = Set(try overrides(own(h.index)).filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
+    return l.filter { t in linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } == true || (try? spot(t)).map { mine.contains($0.path) } == true } }
   private func complete(copy i: Int, _ s: Step) throws -> Bool {
     let f = try own(i); guard try derived(f).isEmpty else { return false }; let kept = fitsBare; fitsBare = false; defer { fitsBare = kept }
     var h = try layer(i); guard let main = component(of: h), let z = h.p.size, let one = try load(main).size else { return false }
     // One that was scaled shows its component that much larger. What it was made wider or higher by comes on top of that.
     let was = CGSize(width: one.width * (h.p.factor ?? 1), height: one.height * (h.p.factor ?? 1))
-    let mine = Set(try overrides(f).filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
     var hit = false
-    for t in below(h) where t.p.type == "TEXT" { let said = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false
-      guard let at = try? spot(t), said || mine.contains(at.path) else { continue }; hit = true; if (try? relay(t)) != true { try? stand(in: t) } }
+    for t in try reworded(h, { $0.p.type == "TEXT" }) where (try? spot(t)) != nil { hit = true; if (try? relay(t)) != true { try? stand(in: t) } }
     for t in below(h) where t.p.type == "INSTANCE" { if (try? resized(t, s)) == true { hit = true } }
     // What is hidden, shown or swapped in it can move the rest too.
     let stirs = try h.p.assigns?.isEmpty == false || overrides(f).contains { e in try parts("NodeChange", e.data).contains { ["visible", "size", "componentPropAssignments", "overriddenSymbolID", "strokeWeight"].contains($0.name) || $0.name.hasPrefix("stack") } }

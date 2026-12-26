@@ -16,11 +16,12 @@ final class Clip {
   /// Whether there are any, without reading them.
   static var waits: Bool { current.map { Share.board.string(forType: kind) == $0.ticket } == true || FigmaBoard.has }
   /// What Figma didn't copy along.
-  private(set) var short: (pictures: Int, fonts: [String])?
+  private(set) var short: (pictures: Int, fonts: [String], bare: Int)?
   var shortWords: [String] { guard let s = short else { return [] }; var o: [String] = []
     if s.pictures > 0 { o.append("Figma doesn’t copy pictures along, so \(s.pictures == 1 ? "one is" : "\(s.pictures) are") missing here") }
-    if !s.fonts.isEmpty { o.append("Not on this Mac: " + s.fonts.prefix(4).joined(separator: ", ") + (s.fonts.count > 4 ? " and \(s.fonts.count - 4) more" : "")) }; return o }
-  init(_ f: FigmaClip) { copied = f.copied; box = f.box; page = -1; parcel = .success(f.parcel); if f.pictures > 0 || !f.fonts.isEmpty { short = (f.pictures, f.fonts) } }
+    if !s.fonts.isEmpty { o.append("Not on this Mac: " + s.fonts.prefix(4).joined(separator: ", ") + (s.fonts.count > 4 ? " and \(s.fonts.count - 4) more" : "")) }
+    if s.bare > 0 { o.append(s.bare == 1 ? "Text on a path came without its letters and doesn’t show here yet" : "\(s.bare) texts on a path came without their letters and don’t show here yet") }; return o }
+  init(_ f: FigmaClip) { copied = f.copied; box = f.box; page = -1; parcel = .success(f.parcel); if f.pictures > 0 || !f.fonts.isEmpty || f.bare > 0 { short = (f.pictures, f.fonts, f.bare) } }
   /// Takes along what the layers need. Runs aside while the file is being closed.
   func pack() {
     guard parcel == nil, packing == nil, let e = engine else { return }

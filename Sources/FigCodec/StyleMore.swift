@@ -69,14 +69,14 @@ extension Scene {
   /// Whatever used `old` uses `new` from now on. The links change here; the looks follow the way they do after a style is edited.
   public func replaceStyle(_ old: SharedStyle, with new: SharedStyle) throws -> (step: Step, count: Int) {
     guard old.kind == new.kind, old.id != new.id else { throw Refusal(message: "Choose another style of the same kind") }
-    let from = try link(old), to = try link(new), mark = [needle(old)]; var n = 0
+    let from = try link(old), to = try link(new), mark = [needle(old)]; var n = 0, kept = 0
     let s = try step { s in
       let step = 1024, all = total(), parts = (all + step - 1) / step; var found = [[Int]](repeating: [], count: parts)
       found.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b; DispatchQueue.concurrentPerform(iterations: parts) { c in b[c] = (c * step..<min(all, (c + 1) * step)).filter { $0 != old.node && !isGone($0) && holds($0, mark) } } }
-      for i in found.joined() where old.kind != .text || kind(i) != "TEXT_PATH" { let d = doc.bytes(i)
+      for i in found.joined() { let d = doc.bytes(i)
         let same: (Data) throws -> Bool = { x in if x == from { return true }; return try self.styleRecord(x) == old.node }
-        guard let e = try links(d, { _, x in try same(x) ? to : nil }) else { continue }; note(i, s); doc.edits[i] = e; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; n += 1 }
+        guard let e = try links(d, { _, x in try same(x) ? to : nil }) else { continue }; if old.kind == .text, kind(i) == "TEXT_PATH" { kept += 1; continue }; note(i, s); doc.edits[i] = e; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; n += 1 }
       guard n > 0 else { return }
       let r = StyleSpread(new.id, new.kind); (recorder ?? s).spreads.append(r); r.step = recorder ?? s; styles.spreads.append(r); try spread(r, [], s); styles.wake?() }
-    if n == 0 { throw Refusal(message: "Nothing uses this style") }; return (s, n) }
+    if n == 0 { throw kept > 0 ? Refusal(message: "Only text on a path uses this style, and its style can't be replaced yet") : Refusal(message: "Nothing uses this style") }; return (s, n) }
 }

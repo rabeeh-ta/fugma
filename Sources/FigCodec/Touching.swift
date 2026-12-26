@@ -2,6 +2,15 @@ import Foundation
 import CoreGraphics
 import simd
 
+extension Node {
+  /// Whether a press at a place in the layer's own coordinates picks it: anywhere in its box. `near` is how far beside it a press still counts for what has no width or no height, like a line.
+  /// The letters of a text on a path stand on the line, mostly outside the box of that line, and count as well.
+  public func takes(_ q: CGPoint, near: CGFloat) -> Bool {
+    let z = p.size ?? .zero, line = p.type == "LINE", solid = !line && (hasChildren || Self.holding.contains(p.type ?? "")), x = line || !solid && z.width < 0.01 ? near : 0, y = line || !solid && z.height < 0.01 ? near : 0
+    if CGRect(origin: .zero, size: z).insetBy(dx: -x, dy: -y).contains(q) { return true }
+    return isPathText && (p.glyphs ?? []).contains { g in let c = cos(g.rotation), s = sin(g.rotation), d = CGPoint(x: q.x - g.position.x, y: q.y - g.position.y); return CGRect(x: -0.1, y: -0.8, width: 0.9, height: 1.1).contains(CGPoint(x: (d.x * c + d.y * s) / max(g.size, 0.01), y: (d.y * c - d.x * s) / max(g.size, 0.01))) } }
+  private static let holding: Set<String> = ["FRAME", "SYMBOL", "INSTANCE", "SECTION", "CANVAS"]
+}
 extension Scene {
   /// Whether a layer shows something at a place in its own coordinates, or has its outline within `reach` of it.
   public func touches(_ n: Node, at p: CGPoint, within reach: CGFloat) -> Bool {

@@ -250,14 +250,17 @@ extension Scene {
   /// Makes copied layers independent of this file.
   public func parcel(_ c: Copied, _ a: Archive) throws -> Parcel {
     let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self), around = modes.any ? force(c) : [:]; p.links = true
-    out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
+    // A component that is copied itself comes as a copy of itself, and the component behind it comes along too. The two can't go by one id, or neither could be told from the other.
+    let copyType = try typeID("INSTANCE"); var ids: [Int: GUID] = [:]; for r in c.records where r.head.type == copyType && kind(r.index) != "INSTANCE" { ids[r.index] = GUID(0x7ffffff0) << 32 | GUID(ids.count + 1) }
+    out.roots = c.roots.map { r in (ids[r.index] ?? c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records { let r = (head: r.head, bytes: try current(r.bytes, r.head), index: r.index)
+      var head = r.head; if let g = ids[r.index] { head.guid = g }
       var ch: [String: Data?] = ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "sectionStatusInfo": nil as Data?]; p.picks = around[r.head.guid] ?? [:]
       // Where it was is no longer true, and a component it was in must not come along: its layers have the same ids.
       if c.roots.contains(where: { $0.index == r.index }) { ch["parentIndex"] = .some(nil) }
-      let ties = try maps(steady(r.bytes, r.head)); for (k, d) in ties { ch[k] = .some(try unowned(d)) }; if modes.any { try late(ties, r.bytes, r.head, p.picks, out) }
+      let ties = try maps(steady(r.bytes, r.head)); for (k, d) in ties { ch[k] = .some(try unowned(d)) }; if modes.any { try late(ties, r.bytes, head, p.picks, out) }
       let own = try rewrite("NodeChange", besides(steady(r.bytes, r.head), p.picks), ch.filter { knows("NodeChange", $0.key) })
-      p.forced = [:]; out.layers.append(.init(bytes: try p.pack(own), head: r.head)); if !p.forced.isEmpty { out.forced[r.head.guid] = p.forced } }
+      p.forced = [:]; out.layers.append(.init(bytes: try p.pack(ids[r.index].map { try rewrite("NodeChange", own, ["guid": encoded(guid: $0)]) } ?? own), head: head)); if !p.forced.isEmpty { out.forced[head.guid] = p.forced } }
     var sets = Set<Int>(), k = 0; p.picks = [:]
     while k < p.symbols.count {
       let i = p.symbols[k]; k += 1
