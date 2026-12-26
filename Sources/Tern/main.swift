@@ -508,7 +508,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     endTrial(bar: true); tuning?.follow(n); browser.trimmed(); if let p = points, !p.follow(n) { leavePoints(); return }; if let c = cropping, !c.follow(n) { leaveCrop(); return }
     Later.cancel("panel", of: self); shareOut.fill(); guard ready, !handover.fill(n) else { work.knobs?.clear(); return }; if n == nil { asides = [:] } else if SideWindow.current?.aside.key.hasPrefix("export") == false, asides.isEmpty { settle() }
     for (i, g) in groups.enumerated() { g.isHidden = (n == nil) != (i == groups.count - 1) }
-    guard let n else { work.keep([]); inspector.clear(); clearPanel(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }
+    guard let n else { work.keep([]); inspector.clear(); clearPanel(); Self.forgetLimits(); canvas.ties.show([]); showKnobs(); pagePanel?.show(); loneStyle(); settle(); return }
     work.keep(picked); defer { showKnobs() }
     if picked.count > 1 { fillMany(); onlyPoints(); return }
     panel { [self] in details(n); copyPanel(n); makingPanel(n); handoffRow(n); extras.panel(n); modes.fill([n]); wireVariables([n]); helpers.panel([n]); showKnobs(); multi.panel() }; lineUp(canAlign(n))

@@ -62,5 +62,13 @@ func underTest(_ dir: URL) throws -> Bool {
   // Saved and opened again
   try s.export(from: g.archive, to: v); let g2 = try Engine(v), s2 = g2.scene, q = try s2.page(0); defer { g2.stop() }; s2.shown = q
   for n in p.children where n.p.type == "TEXT" { guard let o = q.children.first(where: { $0.p.guid == n.p.guid }) else { check("still there", false); continue }; let x = try s.textModel(n), y = try s2.textModel(o); check("as saved: \(x.text.prefix(12))", x.looks(nil).map(\.under) == y.looks(nil).map(\.under) && x.base.wrap == y.base.wrap && x.side(nil) == y.side(nil) && (n.p.decorations ?? []).flatMap(\.rects).count == (o.p.decorations ?? []).flatMap(\.rects).count, "\(y.looks(nil).map(\.under))") }
+  // Other words for a whole text: what stays at both ends keeps its look, and what is new looks like what it replaces.
+  do { let n = try text("Hello big world", y: 4000), look: [CGFloat] = Array(repeating: 20, count: 6) + Array(repeating: 40, count: 4); _ = try set(n, 6..<9, .size(40))
+    func now() throws -> (text: String, sizes: [CGFloat], lines: Int) { let m = try s.textModel(n); return (m.text, m.chars.indices.map { m.style(at: $0).size }, m.paras.count) }
+    func say(_ t: String) throws -> Step { try s.changeText(n) { k in var m = try k.textModel(n); m.say(t); try k.write(n, m) } }
+    let one = try say("Hello huge world"); var x = try now(); check("other words", x.text == "Hello huge world" && x.sizes == look + Array(repeating: 20, count: 6), "\(x)")
+    _ = try say("Hello huge\nworld"); x = try now(); check("a new line", x.text == "Hello huge\nworld" && x.lines == 2 && Array(x.sizes.prefix(10)) == look, "\(x)")
+    let two = try say(""); x = try now(); check("no words at all", x.text == "", "\(x)"); _ = s.revert(two, g.archive); x = try now(); check("back again", x.text == "Hello huge\nworld", "\(x)")
+    _ = s.revert(try say("Hello huge world"), g.archive); let b = try s.changeText(n) { k in var m = try k.textModel(n); m.say("Hello huge world"); try k.write(n, m) }; _ = b; x = try now(); check("one line again", x.lines == 1 && x.sizes == look + Array(repeating: 20, count: 6), "\(x)"); _ = one }
   print("undertest \(ok) right, \(bad) wrong"); return bad == 0
 }

@@ -376,14 +376,14 @@ extension Editor {
   func showTexts(_ l: [Node]) {
     canvas.textBox = nil; textPanel = nil
     guard l.count <= 500, l.allSatisfy({ $0.p.type == "TEXT" }), let g = engine, let m = g.sync({ () -> [TextModel]? in guard l.allSatisfy({ g.scene.closed($0) == nil }) else { return nil }; return try? l.map(g.scene.textModel) }), !m.isEmpty else { return }
-    put(TextPanel(self, nil, m[0], crowd: Array(zip(l, m)))) }
+    let p = TextPanel(self, nil, m[0], crowd: Array(zip(l, m))); put(p); inspector.words = TextWords(self, Array(zip(l, m)), on: p.targets != nil) }
   /// Shows the text settings of a layer. False if it is not a text layer, or one that can only be viewed.
   func showText(_ n: Node) -> Bool {
     canvas.textBox = nil; textPanel = nil
     guard n.p.type == "TEXT", let g = engine, g.sync({ g.scene.closed(n) }) == nil, let m = try? g.sync({ try g.scene.textModel(n) }) else { return false }
     // Its size can be typed as well as pulled.
     if m.untouchable == nil, m.missingFonts.isEmpty { canvas.textBox = n; for k in ["Width", "Height"] { fields[k]?.isEnabled = canvas.canResize(n) } }
-    put(TextPanel(self, n, m)); return true
+    let p = TextPanel(self, n, m), w = TextWords(self, [(n, m)], on: p.targets != nil); put(p); p.told = { [weak w] m in w?.tell([m]) }; inspector.words = w; return true
   }
 }
 

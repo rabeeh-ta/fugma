@@ -176,14 +176,17 @@ extension Editor {
     return try g.scene.recorded { for n in l { if g.scene.canStay(n), Scene.straight(n.toPage) { _ = try g.scene.resizeAlone(n, to: to(n.pageFrame)) } else if g.scene.canCrop(n) { _ = try g.scene.resizeCropping(n, to: to(n.pageFrame)) } else { _ = try g.scene.change([plan(n)]) } } } }
   /// Lines layers up with the box around all of them, or a single one with its parent.
   func alignPicked(_ h: Int, _ v: Int, own: Bool = false) {
-    if own, picked.count > 1 { alignHome(h, v); return }
+    if own, picked.count > 1, !celled(picked) { alignHome(h, v); return }
     actEach { [self] g in
       let l = g.scene.tops(picked); guard let first = l.first else { throw Refusal("Select a layer first") }
+      if celled(l) { return (try g.scene.change(l.map { ($0, [.flow(.cellSide(across: h < 0 ? nil : h, down: v < 0 ? nil : v))]) }), nil) }
       if l.count == 1, ["CANVAS", "SECTION"].contains(first.parent?.p.type ?? "CANVAS") { throw Refusal("Select two or more layers to align them") }
       let box = l.count == 1 ? CGRect(origin: .zero, size: first.parent!.p.size ?? .zero).applying(first.parent!.toPage) : pickedFrame!
       return (try g.scene.change(l.map { n in let f = n.pageFrame
         return (n, [moved(n, h < 0 ? 0 : box.minX + (box.width - f.width) * CGFloat(h) / 2 - f.minX, v < 0 ? 0 : box.minY + (box.height - f.height) * CGFloat(v) / 2 - f.minY)]) }), nil) }
   }
+  /// Whether all of these stand in cells of grids. Then each is lined up in its own cell. https://help.figma.com/hc/en-us/articles/31289469907863
+  func celled(_ l: [Node]) -> Bool { guard let s = engine?.scene, !l.isEmpty, l.count <= 500 else { return false }; return l.allSatisfy { $0.isLoose && !$0.isGroup && $0.parent?.isGrid == true && s.seated($0) && s.hindrance($0) == nil } }
   /// Every layer with the frame it is in, those of one frame together: the distances between them stay.
   private func alignHome(_ h: Int, _ v: Int) {
     act { g in
@@ -304,7 +307,7 @@ extension Editor {
     kind.stringValue = "\(l.count) selected"; let own = l.allSatisfy { $0.isLoose }, loose = own && l.allSatisfy { g.scene.hindrance($0) == nil && !g.scene.seated($0) }
     showEye(l.contains { $0.p.visible != false })
     note.stringValue = own ? "Some of these are placed by the frame around them, so they can't be moved by hand." : "Some of these are part of an instance. Their position and size come from the main component."; note.isHidden = loose
-    hands.showGaps(loose); lineUp(loose, spaces: loose)
+    hands.showGaps(loose); lineUp(loose || celled(l), spaces: loose)
     func set(_ k: String, _ on: Bool, _ v: (Node) -> Double) { let f = fields[k]!, a = l.map { Field.text(v($0)) }; f.isEnabled = on; if Set(a).count == 1 { f.value = a[0] } else { f.value = ""; f.isMixed = true } }
     let boxes = l.allSatisfy { Painter.boxes.contains($0.p.type ?? "") && !["SECTION", "ELLIPSE"].contains($0.p.type ?? "") || $0.isShape }, sized = l.allSatisfy(canvas.canResize); inspector.show(l, radius: boxes)
     set("X", loose) { Double($0.framed.tx) }; set("Y", loose) { Double($0.framed.ty) }
@@ -337,7 +340,7 @@ extension Editor {
     fields["Name"]!.isHidden = true; hands.showGaps(false)
     guard n.isLoose, let g = engine else { return }
     if g.scene.hindrance(n) == nil, g.scene.seated(n) {
-      for k in ["X", "Y"] { fields[k]!.isEnabled = false }; lineUp(false); note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }
+      for k in ["X", "Y"] { fields[k]!.isEnabled = false }; lineUp(celled([n])); note.isHidden = false; note.stringValue = "The frame around it sets its position. Drag it, or use the arrow keys, to change the order."; return }
     guard let o = g.scene.hindrance(n) else { return }
     for k in ["X", "Y", "Width", "Height", "Rotation"] { fields[k]!.isEnabled = false }; lineUp(false)
     note.isHidden = false; note.stringValue = o == .combined ? "Part of a boolean group, so it can't be moved yet." : "Its position is set by the frame around it, so it can't be moved by hand."

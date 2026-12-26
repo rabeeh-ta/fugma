@@ -58,48 +58,63 @@ extension Field {
 extension FlowPanel {
   /// All four sides stay in view once someone asked for them.
   private static var four = false
-  /// Two fields for the room inside a frame, or four. One number sets both sides, "8, 16" each its own, and four numbers go round from the top.
+  /// One field for all four sides, after a press with ⌘ on any of them and as long as it has the keyboard.
+  private static var whole = false, eager = false
+  /// Two fields for the room inside a frame, or four. One number sets both sides, "8, 16" each its own.
   func pads() -> [NSView] {
     let links = nodes.count > 40 ? [] : editor.engine.map { g in g.sync { nodes.map { g.scene.bindings($0) } } } ?? []
     func apart(_ a: Int, _ b: Int) -> Bool { links.contains { $0[Bound.pads[a][0]] != $0[Bound.pads[b][0]] } }
     let force = apart(0, 2) || apart(1, 3), open = Self.four || force
+    /// Like in CSS: all sides; top and bottom, left and right; top, both sides, bottom; or round from the top.
     func all(_ v: [CGFloat]) -> FlowChange { .pads(v.count == 4 ? [v[3], v[0], v[1], v[2]] : v.count == 3 ? [v[1], v[0], v[1], v[2]] : [v[1], v[0], v[1], v[0]]) }
     let more = Button("", icon: "tern.sides", .ghost, help: "Individual padding") { [weak self] in guard let self else { return }; Self.four.toggle(); editor.fill(node) }
     more.chosen = open; more.isEnabled = !force
     func row(_ a: NSView, _ b: NSView, _ end: NSView) -> NSStackView { let s = NSStackView(views: [Group.pair(a, b), end]); s.spacing = 8; end.setContentHuggingPriority(.required, for: .horizontal); s.distribution = .fill; end.widthAnchor.constraint(equalToConstant: UI.height).isActive = true; return s }
+    // https://help.figma.com/hc/en-us/articles/31289464393751
+    if Self.whole {
+      func css(_ p: [CGFloat]) -> String { (p[0] == p[2] ? p[1] == p[3] ? p[0] == p[1] ? [p[0]] : [p[1], p[0]] : [p[1], p[0], p[3]] : [p[1], p[2], p[3], p[0]]).map(num).joined(separator: ", ") }
+      let f = number("tern.pad.all", "Padding on all sides. 1, 2 is top and bottom, left and right. 1, 2, 3, 4 goes round from the top", Bound.pads.flatMap { $0 }, of: { $0.pads[0] }) { v in .pads([v, v, v, v]) }
+      if let t = shared({ css($0.pads) }) { f.value = t } else { f.value = ""; f.isMixed = true }
+      f.each = { [weak self] g in self?.set(each: { n in [.pads(n.pads.map { Self.fit(g(Double($0))) })] }) }
+      f.special = { [weak self] t in guard let v = Field.several(t) else { return false }; self?.set(all(v)); return true }
+      f.ended = { [weak self] in DispatchQueue.main.async { guard Self.whole else { return }; Self.whole = false; if let e = self?.editor { e.fill(e.canvas.selected) } } }; if Self.eager { Self.eager = false; DispatchQueue.main.async { [weak f] in f?.type() } }
+      let s = NSStackView(views: [f, more]); s.spacing = 8; more.isEnabled = false; more.widthAnchor.constraint(equalToConstant: UI.height).isActive = true; return [Captioned("Padding", row: s)] }
+    func join(_ f: Field) -> Field { f.commanded = { [weak self] in Self.whole = true; Self.eager = true; if let self { editor.fill(node) } }; return f }
     if open {
       func side(_ i: Int, _ icon: String, _ help: String) -> Field { let f = number(icon, help, Bound.pads[i], of: { $0.pads[i] }) { v in .pads((0..<4).map { $0 == i ? v : nil }) }
-        f.special = { [weak self] t in guard let v = Field.several(t) else { return false }; self?.set(all(v)); return true }; return f }
+        f.special = { [weak self] t in guard let v = Field.several(t) else { return false }; self?.set(all(v)); return true }; return join(f) }
       return [Captioned("Padding", row: row(side(0, "arrow.left.to.line", "Padding left"), side(2, "arrow.right.to.line", "Padding right"), more)), row(side(1, "arrow.up.to.line", "Padding top"), side(3, "arrow.down.to.line", "Padding bottom"), IconSlot())] }
     func both(_ a: Int, _ b: Int, _ icon: String, _ help: String) -> Field {
       let f = number(icon, help, Bound.pads[a] + Bound.pads[b], of: { $0.pads[a] }) { v in .pads((0..<4).map { $0 == a || $0 == b ? v : nil }) }
       if let t = shared({ n in let p = n.pads; return p[a] == p[b] ? num(p[a]) : num(p[a]) + ", " + num(p[b]) }) { f.value = t } else { f.value = ""; f.isMixed = true }
       f.each = { [weak self] g in self?.set(each: { n in let p = n.pads; return [.pads((0..<4).map { $0 == a || $0 == b ? Self.fit(g(Double(p[$0]))) : nil })] }) }
-      f.special = { [weak self] t in guard let v = Field.several(t) else { return false }; self?.set(v.count > 2 ? all(v) : .pads((0..<4).map { $0 == a ? v[0] : $0 == b ? v[1] : nil })); return true }; return f }
-    return [Captioned("Padding", row: row(both(0, 2, "arrow.left.and.right.square", "Horizontal padding. Two numbers set each side"), both(1, 3, "arrow.up.and.down.square", "Vertical padding. Two numbers set each side"), more))]
+      f.special = { [weak self] t in guard let v = Field.several(t) else { return false }; self?.set(v.count > 2 ? all(v) : .pads((0..<4).map { $0 == a ? v[0] : $0 == b ? v[1] : nil })); return true }; return join(f) }
+    return [Captioned("Padding", row: row(both(0, 2, "arrow.left.and.right.square", "Horizontal padding"), both(1, 3, "arrow.up.and.down.square", "Vertical padding"), more))]
   }
-  /// The gap between layers. "Auto" shares out the free space.
-  func gapField() -> Field {
+  /// The gap between layers, or with `side` the one between wrapped lines. "Auto" shares out the free space.
+  func gapField(side: Bool = false) -> Field {
     // nil: some have a number, some "Auto". A sum then only goes for the numbers.
-    let lane = shared(\.p.stack).flatMap { $0 }, on = shared(\.spreads), now = shared { num($0.p.gap ?? 0) } ?? "Mixed"
-    let f = number(Self.gapIcon(lane), Self.gapHelp(lane), low: -10_000, on == false ? Bound.gap : [], of: { $0.p.gap ?? 0 }) { .gap($0) }
-    if on != false { f.value = on == true ? "Auto" : ""; f.isMixed = on == nil; f.commit = { [weak self] in if let v = Double($0) { self?.set(.between(false), .gap(CGFloat(v))) } }; f.scrubbed = { _ in }
-      f.each = { [weak self] g in self?.set(each: { $0.spreads ? [] : [.gap(Self.fit(g(Double($0.p.gap ?? 0)), -10_000))] }) } }
-    f.special = { [weak self] t in guard t.trimmingCharacters(in: .whitespaces).lowercased() == "auto" else { return false }; if on != true { self?.set(.between(true)) }; return true }
-    f.options = { [weak self] in [MenuEntry(now, checked: on == false) { if on != false { self?.set(.between(false)) } }, MenuEntry("Auto", checked: on == true) { if on != true { self?.set(.between(true)) } }] }
+    func apart(_ n: Node) -> Bool { side ? n.p.flow?.spread == 1 : n.spreads }; func size(_ n: Node) -> CGFloat { side ? n.rowGap : n.p.gap ?? 0 }
+    func turn(_ on: Bool) -> FlowChange { side ? .lines(spread: on) : .between(on) }; func to(_ v: CGFloat) -> FlowChange { side ? .crossGap(v) : .gap(v) }; let low: Double = side ? 0 : -10_000
+    let lane = shared(\.p.stack).flatMap { $0 }, on = shared(apart), now = shared { num(size($0)) } ?? "Mixed"
+    let f = number(Self.gapIcon(lane, side: side), Self.gapHelp(lane, side: side), low: low, on == false ? side ? Bound.crossGap : Bound.gap : [], of: size, to)
+    if on != false { f.value = on == true ? "Auto" : ""; f.isMixed = on == nil; f.commit = { [weak self] in if let v = Double($0) { self?.set(turn(false), to(CGFloat(v))) } }; f.scrubbed = { _ in }
+      f.each = { [weak self] g in self?.set(each: { apart($0) ? [] : [to(Self.fit(g(Double(size($0))), low))] }) } }
+    f.special = { [weak self] t in guard t.trimmingCharacters(in: .whitespaces).lowercased() == "auto" else { return false }; if on != true { self?.set(turn(true)) }; return true }
+    f.options = { [weak self] in [MenuEntry(now, checked: on == false) { if on != false { self?.set(turn(false)) } }, MenuEntry("Auto", checked: on == true) { if on != true { self?.set(turn(true)) } }] }
     return f }
   /// The picture and the words of a gap between layers that run across (1), down (2), or in both ways. `side`: the one between wrapped lines.
   static func gapIcon(_ lane: Int?, side: Bool = false) -> String { lane == nil ? side ? "tern.gap.down" : "tern.gap.across" : (lane == 1) != side ? "arrow.left.and.right" : "arrow.up.and.down" }
   static func gapHelp(_ lane: Int?, side: Bool = false) -> String { lane == nil ? side ? "Gap between lines" : "Gap between items" : (lane == 1) != side ? "Horizontal gap between items" : "Vertical gap between items" }
   /// What is seldom changed, behind one button.
   func extras() -> Button {
-    var b: Button!; let top = shared { $0.p.flow?.reversed == true }, line = shared { $0.p.flow?.borders == true }, across = nodes.allSatisfy { $0.p.stack == 1 }, base = shared { $0.p.flow?.alignCross == 3 }, apart = shared { $0.p.flow?.spread == 1 }
-    let even = nodes.allSatisfy(\.spreads), auto = shared(\.autoGap).flatMap { $0 }, wrap = nodes.allSatisfy { $0.p.flow?.wrap == true }
+    var b: Button!; let top = shared { $0.p.flow?.reversed == true }, line = shared { $0.p.flow?.borders == true }, across = nodes.allSatisfy { $0.p.stack == 1 }, base = shared { $0.p.flow?.alignCross == 3 }
+    let even = nodes.allSatisfy(\.spreads), auto = shared(\.autoGap).flatMap { $0 }
     b = Button("", icon: "slider.horizontal.3", .ghost, help: "Auto layout settings") { [weak self] in
       func two(_ title: String, _ no: String, _ yes: String, _ now: Bool?, _ c: @escaping (Bool) -> FlowChange) -> [MenuEntry] { [.header(title)] + [(no, false), (yes, true)].map { t, v in MenuEntry(t, checked: now == v) { if now != v { self?.set(c(v)) } } } }
       let spacing: [MenuEntry] = even ? [.header("Auto spacing")] + AutoGap.allCases.map { g in MenuEntry(g.title, checked: g == auto) { if g != auto { self?.set(.auto(g)) } } } : []
-      let letters = across ? two("Text baseline alignment", "Off", "On", base) { .align(main: nil, cross: $0 ? 3 : 0) } : [], lines = wrap ? two("Wrapped lines", "Packed", "Space between", apart) { .lines(spread: $0) } : []
-      MenuList.show(spacing + letters + lines + two("Canvas stacking", "Last on top", "First on top", top) { .reversed($0) } + two("Strokes", "Excluded", "Included", line) { .borders($0) } + (self?.versions() ?? []), from: b.bounds, in: b) }
+      let letters = across ? two("Text baseline alignment", "Off", "On", base) { .align(main: nil, cross: $0 ? 3 : 0) } : []
+      MenuList.show(spacing + letters + two("Canvas stacking", "Last on top", "First on top", top) { .reversed($0) } + two("Inside stroke", "Excluded", "Included", line) { .borders($0) } + (self?.versions() ?? []), from: b.bounds, in: b) }
     return b }
 }
 
@@ -122,14 +137,16 @@ extension Editor {
     let me = l.count <= 200 ? l.map(\.index) : []; if me != Self.asked.layers { Self.asked = (me, []) }; markLimits(l)
     for (d, k) in ["Width", "Height"].enumerated() { guard let f = fields[k] else { continue }
       let ways = own ? [Sizing.fixed, .hug, .fill].filter { w in l.allSatisfy { $0.sizings(d).contains(w) } } : [], loose = inside || own && l.allSatisfy { g?.scene.hindrance($0) == nil }
-      guard loose, f.isEnabled, ways.count > 1 || l.allSatisfy({ $0.arranges }) else { f.options = nil; f.aside = nil; continue }
+      guard loose, f.isEnabled, ways.count > 1 || l.allSatisfy({ $0.arranges }) else { f.options = nil; f.unlisted = nil; f.aside = nil; continue }
       let now = Set(l.map { $0.sizing(d) }), one = now.count == 1 ? now.first : nil; f.aside = one.flatMap { $0 == .fixed ? nil : Self.sizing[$0] }
       let say: [Sizing: (String, String)] = [.fixed: (d == 0 ? "Fixed width" : "Fixed height", "ruler"), .hug: ("Hug contents", "arrow.down.right.and.arrow.up.left"), .fill: ("Fill container", "arrow.up.left.and.arrow.down.right")]
+      f.unlisted = { [weak self] in self?.hands.limits.sizes = [] }
       f.options = { [weak self] in
-        var out = ways.map { w in MenuEntry(say[w]!.0, icon: say[w]!.1, checked: w == one) { self?.change { _ in [.flow(.size(d, w))] } } }
+        var out = ways.map { w in var m = MenuEntry(say[w]!.0, icon: say[w]!.1, checked: w == one) { self?.change { _ in [.flow(.size(d, w))] } }; m.tries = { self?.foresee(l, d, w) }; return m }
         guard let self, !inside, l.allSatisfy(\.takesLimits) else { return out }; let all = l.map(limits), has = (0..<4).map { k in all.map { $0[k] }.max()! }, word = d == 0 ? "width" : "height"
         out.append(.separator)
-        for (t, name) in ["min", "max"].enumerated() { let c = 24 + 2 * d + t; out.append(has[2 * d + t] > 0 ? MenuEntry("Remove \(name) \(word)") { [weak self] in Self.asked.codes.remove(c); self?.limit(c, 0) } : MenuEntry("Add \(name) \(word)…") { [weak self] in self?.ask(l, c) }) }
+        for (t, name) in ["min", "max"].enumerated() where all.contains(where: { $0[2 * d + t] == 0 }) { out.append(MenuEntry("Add \(name) \(word)…") { [weak self] in self?.ask(l, 24 + 2 * d + t) }) }
+        if has[2 * d] > 0 || has[2 * d + 1] > 0 { out.append(MenuEntry("Remove min and max") { [weak self] in self?.unlimit(l, d) }) }
         return out } }
     let some = own && !inside, seat = some && l.allSatisfy { $0.parent?.arranges == true && g?.scene.hindrance($0) == nil }
     inspector.limit([]); placed.isHidden = !seat; placed.chosen = seat && l.allSatisfy { $0.p.absolute == true }; guard some else { return }
@@ -146,10 +163,20 @@ extension Editor {
   /// Shows a field for a limit. It starts at the size each layer has.
   private func ask(_ l: [Node], _ c: Int) { Self.asked.layers = l.map(\.index); Self.asked.codes.insert(c); if l.contains(where: { $0.proportions != nil }) { Self.asked.codes.insert(c < 26 ? c + 2 : c - 2) }; limit(c) { n in let z = n.p.size ?? .zero; return (c < 26 ? z.width : z.height).rounded() } }
   private func limit(_ c: Int, _ v: CGFloat) { limit(c) { _ in v } }
+  /// Takes both limits of a side away. With a locked aspect ratio those of the other side go too, which came with them.
+  private func unlimit(_ l: [Node], _ d: Int) {
+    let both = l.contains { $0.proportions != nil }; for c in 24...27 where both || (c - 24) / 2 == d { Self.asked.codes.remove(c) }
+    change { n in (n.proportions == nil ? [d] : [0, 1]).map { .flow(.limits($0, least: 0, most: 0)) } } }
+  /// Nothing is selected any more: the fields are away until somebody asks for them again. https://help.figma.com/hc/en-us/articles/360040451373
+  static func forgetLimits() { asked = ([], []) }
   /// Each layer its own limit.
   private func limit(_ c: Int, _ v: @escaping (Node) -> CGFloat) {
     func one(_ d: Int, _ v: CGFloat) -> Edit { .flow(.limits(d, least: c % 2 == 0 ? v : nil, most: c % 2 == 0 ? nil : v)) }; let d = (c - 24) / 2
     // With a locked aspect ratio the other side gets the limit that goes with it.
     change { n in let v = v(n); return [one(d, v)] + (n.proportions.map { r in [one(1 - d, v > 0 ? (d == 0 ? v * r.height / r.width : v * r.width / r.height).rounded() : 0)] } ?? []) } }
+  /// Lines where the sides of these layers would be with another way to get their size. Worked out and taken back at once, so nothing moves. https://help.figma.com/hc/en-us/articles/360040451373
+  func foresee(_ l: [Node], _ d: Int, _ w: Sizing) {
+    guard let g = engine else { return }
+    hands.limits.sizes = g.sync { guard let s = try? g.scene.change(l.map { ($0, [.flow(.size(d, w))]) }) else { return [] }; defer { _ = g.scene.revert(s, g.archive) }; return l.map { LimitLines.Side(at: $0.toPage, size: $0.p.size ?? .zero, axis: d) } } }
   func place(byHand on: Bool) { change { _ in [.flow(.absolute(on))] } }
 }

@@ -13,6 +13,8 @@ final class HandleView: NSView {
   /// The frame of the selection, kept so that a move of the pointer costs nothing.
   private var around: CGRect?
   private var hot: Spot? { didSet { if hot != oldValue { needsDisplay = true; cursor() } } }
+  /// A press on the room beside a bar. When it turns into a drag it belongs to the canvas, which copies the frame.
+  private var beside: NSEvent?, handed = false
   private var pull: (spot: Spot, from: CGPoint, at: NSPoint, value: CGFloat, moved: Bool)?, now: CGFloat = 0
   private var typing: Field?, watch: NSKeyValueObservation?
   /// The marked layers. They last as long as the selection does.
@@ -37,7 +39,8 @@ final class HandleView: NSView {
     defer { if !marks.isEmpty, spacing == nil { marks = [] }; if had || !marks.isEmpty { canvas.drawSelection() }; let none = bars.isEmpty; if isHidden != none { isHidden = none; if none { hot = nil; over = false } }; if !none, let p = pointer { look(p) }; needsDisplay = true }
     around = nil; guard let g = editor.engine, !l.isEmpty, l.count <= 200, canvas.lead.isEmpty else { return }; around = canvas.selectionFrame
     if l.count > 1 { guard let q = g.scene.spacing(l), q.spacing.isEven else { return }; layers = q.layers; lay(q.spacing); return }
-    let n = l[0]; guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance, n.p.stack == 1 || n.p.stack == 2 || n.isGrid, g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
+    // A copy can have its own gap and padding.
+    let n = l[0], copy = n.insideInstance || n.p.type == "INSTANCE"; guard ["FRAME", "SYMBOL", "INSTANCE"].contains(n.p.type ?? ""), n.p.stack == 1 || n.p.stack == 2 || n.isGrid && !copy, copy ? g.scene.canSpace(n) : g.scene.obstacle(n) == nil, n.children.count <= 200 else { return }; let t = n.toPage; guard abs(t.b) < 1e-6, abs(t.c) < 1e-6, t.a > 0, t.d > 0 else { return }
     frame_ = n; flow(n) }
   private func lay(_ s: Spacing) { spacing = s; dots = s.boxes; bars = s.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) } }
   private func flow(_ n: Node) {
@@ -77,16 +80,19 @@ final class HandleView: NSView {
   private static let clear: CGFloat = 15
   private var pointer: NSPoint? { window.flatMap { $0.isKeyWindow ? convert($0.mouseLocationOutsideOfEventStream, from: nil) : nil } }
   private func inside(_ p: NSPoint) -> Bool { !bars.isEmpty && usable && bounds.contains(p) && around.map { canvas.screen($0).insetBy(dx: -4, dy: -4).contains(p) } == true }
+  private var keys: NSEvent.ModifierFlags { Driver.held ?? NSEvent.modifierFlags }
   private func look(_ p: NSPoint) { let on = inside(p); if on != over { over = on; needsDisplay = true }; hot = on ? spot(p) : nil }
   /// What is under a point, worked out from the point alone: the selection can change while the pointer stands still.
-  private func spot(_ p: NSPoint) -> Spot? {
+  /// With Option all of the room inside a frame takes a press, not only the bar in it. https://help.figma.com/hc/en-us/articles/360040451373
+  private func spot(_ p: NSPoint) -> Spot? { bar(p) ?? (keys.contains(.option) && inside(p) && canvas.grip(at: onPage(p), squares: true) == nil ? bars.first { if case .pad = $0.spot { return canvas.screen($0.area).contains(p) }; return false }?.spot : nil) }
+  private func bar(_ p: NSPoint) -> Spot? {
     guard inside(p) else { return nil }; if canvas.grip(at: onPage(p), squares: true) != nil { return nil }
     if let i = dots.indices.first(where: { i in dot(i).map { hypot($0.x - p.x, $0.y - p.y) < 8 } ?? false }) { return .dot(i) }
     return bars.compactMap { b in grip(b).flatMap { $0.insetBy(dx: b.across ? -5 : -3, dy: b.across ? -3 : -5).contains(p) ? (b.spot, hypot($0.midX - p.x, $0.midY - p.y)) : nil } }.min { $0.1 < $1.1 }?.0 }
   override func hitTest(_ p: NSPoint) -> NSView? {
     let q = convert(p, from: superview); if let t = typing, t.frame.contains(q) { return super.hitTest(p) }
     guard !isHidden else { return nil }; if pull != nil { return self }
-    let keys = Driver.held ?? NSEvent.modifierFlags; if keys.contains(.command) { return ring(q, whole: false).map(on.contains) == true ? self : nil }; if keys.contains(.shift) { return ring(q, whole: true) != nil ? self : nil }
+    if keys.contains(.command) { return ring(q, whole: false).map(on.contains) == true ? self : nil }; if keys.contains(.shift), !keys.contains(.option) { return ring(q, whole: true) != nil ? self : nil }
     guard spot(q) != nil else { return nil }; if !over { over = true; needsDisplay = true }; return self }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) {
@@ -98,14 +104,16 @@ final class HandleView: NSView {
   // MARK: Dragging
 
   override func mouseDown(with e: NSEvent) {
-    window?.makeFirstResponder(canvas); let p = convert(e.locationInWindow, from: nil), shift = e.modifierFlags.contains(.shift); guard let s = ring(p, whole: shift).map(Spot.dot) ?? spot(p) else { return }
+    window?.makeFirstResponder(canvas); let p = convert(e.locationInWindow, from: nil), shift = e.modifierFlags.contains(.shift); guard let s = ring(p, whole: shift).map(Spot.dot) ?? spot(p) else { return }; handed = false; beside = nil; if case .pad = s, bar(p) == nil { beside = e }
     if case .dot(let i) = s {
       if e.clickCount == 2, let q = spacing { fresh = true; if shift || !q.isGrid { mark(q.more(i, prior)) } else if prior.isSuperset(of: q.more(i, [])) { mark(q.more(i, prior)) } }
       else { prior = on; fresh = !prior.contains(i); if fresh { mark(shift ? prior.union([i]) : [i]) } }
       place = nil; went = .zero }
     pull = (s, canvas.pagePoint(e), e.locationInWindow, bars.first { $0.spot == s }?.value ?? 0, false); now = pull!.value; hot = s; canvas.hover(nil) }
   override func mouseDragged(with e: NSEvent) {
-    guard var d = pull else { return }; if !d.moved, hypot(e.locationInWindow.x - d.at.x, e.locationInWindow.y - d.at.y) < 3 { return }; d.moved = true; pull = d
+    if handed { canvas.mouseDragged(with: e); return }
+    guard var d = pull else { return }; if !d.moved, hypot(e.locationInWindow.x - d.at.x, e.locationInWindow.y - d.at.y) < 3 { return }
+    if let first = beside { beside = nil; pull = nil; handed = true; canvas.mouseDown(with: first); canvas.mouseDragged(with: e); return }; d.moved = true; pull = d
     let p = canvas.pagePoint(e)
     if case .dot(let i) = d.spot, let s = spacing {
       NSCursor.closedHand.set(); if s.isGrid, on != [i] { mark([i]) }; let some = on, by = CGPoint(x: p.x - d.from.x, y: p.y - d.from.y)
@@ -115,7 +123,8 @@ final class HandleView: NSView {
     let step = CGFloat(e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small); var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) } else if frame_?.isGrid == true { v = max(v, 0) }
     guard v != now else { return }; now = v; hands.attempt(frame_.map { [$0] } ?? layers, change(d.spot, v, e.modifierFlags)); follow() }
   override func mouseUp(with e: NSEvent) {
-    guard let d = pull else { return }; pull = nil; let t = place; place = nil
+    if handed { handed = false; canvas.mouseUp(with: e); return }
+    guard let d = pull else { return }; pull = nil; beside = nil; let t = place; place = nil
     if case .dot(let i) = d.spot {
       if d.moved, let t, let s = spacing, let q = s.moved(on, to: t) { let f = put(q); editor.act { g in (try f(g), nil) } } else { hands.stop(); if !d.moved, !fresh { mark(e.modifierFlags.contains(.shift) ? on.subtracting([i]) : [i]) } }; refresh(); return }
     if !d.moved { refresh(); ask(d.spot, d.value, e.modifierFlags); return }
@@ -155,7 +164,7 @@ final class HandleView: NSView {
 
   /// A press without a drag opens a small field right there.
   private func ask(_ s: Spot, _ v: CGFloat, _ keys: NSEvent.ModifierFlags) {
-    guard let b = bars.first(where: { $0.spot == s }), let r = grip(b) else { return }; let isPad: Bool; if case .pad = s { isPad = true } else { isPad = false }
+    guard let b = bars.first(where: { $0.spot == s }) else { return }; let r = grip(b) ?? canvas.screen(b.area), isPad: Bool; if case .pad = s { isPad = true } else { isPad = false }
     let f = Field(range: isPad ? 0...100_000 : -100_000...100_000, help: isPad ? "Padding" : "Gap"); f.value = Field.text(Double(v)); f.translatesAutoresizingMaskIntoConstraints = true
     f.frame = NSRect(x: min(max(r.midX - 32, 4), max(bounds.width - 68, 4)), y: min(max(r.midY - 14, 4), max(bounds.height - 32, 4)), width: 64, height: 28); addSubview(f); typing = f
     f.commit = { [weak self] t in guard let self, let x = Double(t) else { return }; let go = change(s, CGFloat(x), keys); editor.act { g in (try go(g), nil) } }

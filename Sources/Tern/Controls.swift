@@ -262,7 +262,7 @@ private final class Input: NSTextField {
   var gained: () -> Void = {}
   override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { gained() }; return ok }
   /// Only the first click lands here, later ones go to the editor. The window may have given it the keyboard already.
-  override func mouseDown(with e: NSEvent) { guard isEnabled else { return super.mouseDown(with: e) }; if currentEditor() == nil, e.modifierFlags.contains(.shift), let f = superview as? Field, !f.codes.isEmpty { f.follow(); return }; if currentEditor() == nil { window?.makeFirstResponder(self) }; currentEditor()?.selectAll(nil) }
+  override func mouseDown(with e: NSEvent) { guard isEnabled else { return super.mouseDown(with: e) }; if e.modifierFlags.contains(.command), let go = (superview as? Field)?.commanded { go(); return }; if currentEditor() == nil, e.modifierFlags.contains(.shift), let f = superview as? Field, !f.codes.isEmpty { f.follow(); return }; if currentEditor() == nil { window?.makeFirstResponder(self) }; currentEditor()?.selectAll(nil) }
   override func resetCursorRects() { if let f = superview as? Field, f.pulls { addCursorRect(bounds, cursor: .resizeLeftRight) } else { super.resetCursorRects() } }
   /// Before anything is typed, a right click means the field, not its text.
   override func rightMouseDown(with e: NSEvent) { if currentEditor() == nil, let f = superview as? Field, f.variable != nil { f.rightMouseDown(with: e) } else { super.rightMouseDown(with: e) } }
@@ -297,6 +297,10 @@ final class Field: Control, NSTextFieldDelegate {
   func type() { window?.makeFirstResponder(input) }
   /// Return does this instead of leaving the field.
   var entered: (() -> Void)?
+  /// A press with Command does this instead, such as one field for all four sides.
+  var commanded: (() -> Void)?
+  /// The list at the end of the field was closed, or the pointer left its entries. For what only the entries show, not what the field tries itself.
+  var unlisted: (() -> Void)?
   /// Changes each of several different numbers in the same way.
   var each: ((@escaping (Double) -> Double) -> Void)?
   /// For a number that has its unit in the text, such as 150% or 20: the number, and how another one is written in the same unit. With it the field takes arrow keys and dragging like any other.
@@ -394,10 +398,10 @@ final class Field: Control, NSTextFieldDelegate {
   private func clamp(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
   private func show() { guard isEnabled, options != nil || variable != nil else { return }; if editing { window?.makeFirstResponder(nil) }
     if options == nil, let v = variable, v.name == nil { v.choose(self); return }
-    let number = variable?.name == nil ? [] : [MenuEntry("Type a Number", icon: "number") { [weak self] in guard let self else { return }; window?.makeKey(); window?.makeFirstResponder(input) }]
-    let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more + number, from: bounds, in: self) { [weak self] in self?.open = false; self?.untry?() }; openMenu?.rows.untry = untry }
+    let number = variable?.name == nil ? [] : [MenuEntry(numeric ? "Type a Number" : "Type text", icon: numeric ? "number" : "character") { [weak self] in guard let self else { return }; window?.makeKey(); window?.makeFirstResponder(input) }]
+    let more = variable?.entries { [weak self] in self } ?? []; open = true; openMenu = MenuList.show((options.map { $0() + (more.isEmpty ? [] : [.separator]) } ?? []) + more + number, from: bounds, in: self) { [weak self] in self?.open = false; self?.untry?(); self?.unlisted?() }; openMenu?.rows.untry = { [weak self] in self?.untry?(); self?.unlisted?() } }
   override func mouseDown(with e: NSEvent) {
-    guard isEnabled else { return }
+    guard isEnabled else { return }; if e.modifierFlags.contains(.command), let go = commanded { go(); return }
     let p = convert(e.locationInWindow, from: nil); if e.modifierFlags.contains(.shift), !codes.isEmpty, !editing, !grip.contains(p) { follow(); return }
     if arrow.contains(p) { if options == nil, let v = variable, v.name != nil { v.drop() } else { show() }; return }
     if named, chip.contains(p) { show(); return }

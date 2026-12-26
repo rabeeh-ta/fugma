@@ -19,7 +19,7 @@ final class Driver {
   func at(_ x: String, _ y: String) -> NSPoint { NSPoint(x: Double(x) ?? 0, y: editor.window.contentView!.frame.height - (Double(y) ?? 0)) }
   func flags(_ s: [String]) -> NSEvent.ModifierFlags { var f: NSEvent.ModifierFlags = []; for m in s { switch m { case "cmd": f.insert(.command); case "shift": f.insert(.shift); case "alt": f.insert(.option); case "ctrl": f.insert(.control); default: break } }; return f }
   /// The keys that go with a press in a test. The system knows nothing of them.
-  private(set) static var held: NSEvent.ModifierFlags?
+  static var held: NSEvent.ModifierFlags?
   func mouse(_ t: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags, _ n: Int = 1) {
     Self.held = f; defer { Self.held = nil }
     if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { send(e) }

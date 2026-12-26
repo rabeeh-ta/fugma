@@ -237,8 +237,9 @@ final class VariableTies {
         if tied.contains(where: { $0 != nil }) { m += (m.isEmpty ? [] : [.separator]) + [.detach { [weak self] in self?.bind(l, codes, nil) }] }; return m }) }
     if let p = place(Bound.visible, \.flag) { ed.eye.other = p.entries; ed.eye.chosen = p.name != nil; if let n = p.name { ed.eye.toolTip = (ed.eye.toolTip ?? "") + "\nFollows " + n } else { ed.eye.toolTip = (ed.eye.toolTip ?? "") + "\nRight-click to apply a variable" } }
     guard l.allSatisfy({ $0.p.type == "TEXT" }) else { return }
-    if let p = place(Bound.words, { ($0.kind == .text || $0.kind == .number) && $0.uses.contains("TEXT_CONTENT") }) { weak var b: Button?
-      let v = Button("", icon: p.name == nil ? "hexagon" : "hexagon.fill", .ghost, help: p.name.map { "Text follows " + $0 } ?? "Apply variable") { if let b { let m = p.entries(); MenuList.show(m, from: b.bounds, in: b, search: m.count > 12) } }; b = v; v.chosen = p.name != nil; v.identifier = .init("variable text"); ed.inspector.addAct(v) }
+    if let p = place(Bound.words, { ($0.kind == .text || $0.kind == .number) && $0.uses.contains("TEXT_CONTENT") }) {
+      if let w = ed.inspector.words { w.variable = .init(name: p.name, entries: { _ in p.entries() }) { [weak self] in self?.bind(l, Bound.words, nil) } } else { weak var b: Button?
+      let v = Button("", icon: p.name == nil ? "hexagon" : "hexagon.fill", .ghost, help: p.name.map { "Text follows " + $0 } ?? "Apply variable") { if let b { let m = p.entries(); MenuList.show(m, from: b.bounds, in: b, search: m.count > 12) } }; b = v; v.chosen = p.name != nil; v.identifier = .init("variable text"); ed.inspector.addAct(v) } }
     func lead(_ p: (name: String?, entries: () -> [MenuEntry])?) -> (name: String?, entries: () -> [MenuEntry])? {
       p.map { p in (p.name, { var a = MenuEntry("Apply variable", icon: "hexagon"); let l = p.entries(); a.more = l.filter { !$0.erases }; if a.more.last?.kind == .separator { a.more.removeLast() }; return [a] + l.filter(\.erases) + [.separator] }) } }
     ed.textPanel?.tie(lead(place(Bound.family) { $0.kind == .text && $0.uses.contains("FONT_FAMILY") }), lead(place(Bound.style) { ($0.kind == .text || $0.kind == .number) && $0.uses.contains("FONT_STYLE") })) }

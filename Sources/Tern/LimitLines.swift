@@ -6,6 +6,10 @@ final class LimitLines {
   struct Preview { let layers: [Node], axis: Int, least: Bool, most: Bool }
   private unowned let hands: Hands; private var canvas: Canvas { hands.editor.canvas }
   private let line = CAShapeLayer()
+  /// The sides a layer would have, across (0) or down (1): its place on the page and its size.
+  struct Side { let at: CGAffineTransform, size: CGSize, axis: Int }
+  /// While the pointer rests on another way to get a size.
+  var sizes: [Side] = [] { didSet { if !(sizes.isEmpty && oldValue.isEmpty) { update() } } }
   /// What the pointer rests on in the panel.
   var preview: Preview? { didSet { update() } }
   init(_ h: Hands) {
@@ -16,7 +20,8 @@ final class LimitLines {
 
   func update() {
     let p = CGMutablePath(); shown = []
-    if let v = preview { for n in v.layers where n.takesLimits { let l = n.limits(v.axis); mark(p, n, v.axis, [0] + (v.least ? [l.least] : []).compactMap { $0 } + (v.most ? [l.most] : []).compactMap { $0 }) } }
+    if !sizes.isEmpty { for s in sizes { mark(p, s.at, s.size, s.axis, [0, s.axis == 0 ? s.size.width : s.size.height]) } }
+    else if let v = preview { for n in v.layers where n.takesLimits { let l = n.limits(v.axis); mark(p, n, v.axis, [0] + (v.least ? [l.least] : []).compactMap { $0 } + (v.most ? [l.most] : []).compactMap { $0 }) } }
     else { for n in changing() { for d in 0...1 where n.stopped(d) { mark(p, n, d, [0, d == 0 ? n.p.size!.width : n.p.size!.height]) } } }
     if p.isEmpty { if line.path != nil { line.path = nil } } else { CATransaction.begin(); CATransaction.setDisableActions(true); line.path = p; CATransaction.commit() } }
   /// The layer whose contents change at this moment, and everything around it.
@@ -25,7 +30,9 @@ final class LimitLines {
     var out: [Node] = [], q: Node? = n; while let k = q, k.p.type != "CANVAS" { out.append(k); q = k.parent }; return out }
   /// A line across the layer at each of the places, which also holds for turned layers.
   private func mark(_ p: CGMutablePath, _ n: Node, _ d: Int, _ at: [CGFloat]) {
-    guard at.count > 1, let z = n.p.size else { return }; let t = n.toPage, end = d == 0 ? z.height : z.width
+    guard at.count > 1, let z = n.p.size else { return }; mark(p, n.toPage, z, d, at) }
+  private func mark(_ p: CGMutablePath, _ t: CGAffineTransform, _ z: CGSize, _ d: Int, _ at: [CGFloat]) {
+    let end = d == 0 ? z.height : z.width
     func point(_ a: CGFloat, _ b: CGFloat) -> CGPoint { canvas.screen(CGRect(origin: (d == 0 ? CGPoint(x: a, y: b) : CGPoint(x: b, y: a)).applying(t), size: .zero)).origin }
     for a in at { p.move(to: point(a, 0)); p.addLine(to: point(a, end)) }
     shown.append("\(d == 0 ? "width" : "height") \(at.map { Field.text(Double($0)) }.joined(separator: " "))") }

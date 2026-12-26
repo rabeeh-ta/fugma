@@ -60,6 +60,12 @@ public struct TextModel {
     if breaks > 0 || b > a { let p = paras[a]; paras.replaceSubrange(a...b, with: [p] + Array(repeating: p.next, count: breaks)); number() }
     chars.replaceSubrange(r, with: new); ids.replaceSubrange(r, with: repeatElement(id, count: new.count))
   }
+  /// Other words for all of it. Letters at the start and at the end that stay the same keep their look and their paragraphs. What comes between them looks like the letters it replaces, or like the one before it.
+  public mutating func say(_ t: String) {
+    let new = t.unicodeScalars.filter { $0 != "\0" && $0 != "\r" }.map { $0 }, most = min(new.count, chars.count); var a = 0, b = 0
+    while a < most, new[a] == chars[a] { a += 1 }; while b < most - a, new[new.count - 1 - b] == chars[chars.count - 1 - b] { b += 1 }
+    var s = String.UnicodeScalarView(); s.append(contentsOf: new[a..<(new.count - b)]); let end = chars.count - b
+    replace(a..<end, with: String(s), style: ids.indices.contains(a) && end > a ? ids[a] : a > 0 ? ids[a - 1] : ids.first ?? 0) }
 }
 
 extension Scene {

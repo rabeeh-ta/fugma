@@ -13,14 +13,13 @@ extension FlowPanel {
     let top = Group.pair(size, gaps); top.alignment = .top; size.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true; let row = Group.row(top, ends); row.alignment = .top
     return [Captioned("Grid", "Gap", row: row)] + pads() + (nodes.count == 1 ? [TrackList(node, false, editor), TrackList(node, true, editor)] : []) }
 
-  /// How many rows and columns a layer takes and where in them it sits.
-  func cell() -> Group {
-    let z = node.spans, at = node.cellSides
-    func span(_ icon: String, _ help: String, _ v: Int, _ c: @escaping (Int) -> FlowChange) -> Field { let f = Field(icon: icon, range: 1...50, help: help); f.value = String(v); f.commit = { [weak self] in if let v = Double($0) { self?.set(c(Int(v))) } }; f.scrubbed = { [weak self] in self?.set(c(Int($0))) }; return f }
-    let x = Segmented([.init(icon: "align.horizontal.left", help: "Left"), .init(icon: "align.horizontal.center", help: "Center"), .init(icon: "align.horizontal.right", help: "Right")], index: at.across, help: "Position across its cell")
-    let y = Segmented([.init(icon: "align.vertical.top", help: "Top"), .init(icon: "align.vertical.center", help: "Center"), .init(icon: "align.vertical.bottom", help: "Bottom")], index: at.down, help: "Position down its cell")
-    x.pick = { [weak self] in self?.set(.cellSide(across: $0, down: nil)) }; y.pick = { [weak self] in self?.set(.cellSide(across: nil, down: $0)) }
-    return Group("Cell", [Captioned("Column span", "Row span", row: Group.pair(span("rectangle.split.3x1", "Columns it takes", z.columns) { .span(rows: nil, columns: $0) }, span("rectangle.split.1x2", "Rows it takes", z.rows) { .span(rows: $0, columns: nil) })), Captioned("Alignment", row: Group.pair(x, y))]) }
+  /// How many rows and columns layers in a grid take. Where each of them sits in its cell is up to the buttons that line layers up.
+  static func cell(_ e: Editor, _ l: [Node]) -> Group {
+    func span(_ icon: String, _ help: String, _ get: @escaping (Node) -> Int, _ c: @escaping (Int) -> FlowChange) -> Field {
+      let f = Field(icon: icon, range: 1...50, help: help), v = Set(l.map(get)); if v.count == 1 { f.value = String(v.first!) } else { f.isMixed = true }
+      let to = { [weak e] (v: @escaping (Node) -> Double) in guard let e else { return }; let all = l.count > 1 ? l : e.multi.mates(l[0]); e.act { g in (try g.scene.change(all.map { ($0, [.flow(c(Int(min(max(v($0), 1), 50))))]) }), nil) } }
+      f.commit = { if let v = Double($0) { to { _ in v } } }; f.scrubbed = { v in to { _ in v } }; f.each = { g in to { g(Double(get($0))) } }; return f }
+    return Group("Cell", [Captioned("Column span", "Row span", row: Group.pair(span("rectangle.split.3x1", "Columns it takes", \.spans.columns) { .span(rows: nil, columns: $0) }, span("rectangle.split.1x2", "Rows it takes", \.spans.rows) { .span(rows: $0, columns: nil) }))]) }
 }
 
 /// The columns or the rows of a grid, one under the other: its number, its size, and a button that deletes it with what is in it.

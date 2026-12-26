@@ -3,8 +3,10 @@ import FigCodec
 
 /// The variable behind a number in the panel: its name, and how to choose another or let go.
 struct FieldVariable { var name: String?, about: Modes.About? = nil, choose: (NSView) -> Void, drop: () -> Void
+  /// Everything there is to choose here, where that is more than a variable.
+  var list: (() -> [MenuEntry])? = nil
   func entries(_ from: @escaping () -> NSView?) -> [MenuEntry] {
-    [MenuEntry("Apply variable…", icon: "hexagon") { if let v = from() { DispatchQueue.main.async { choose(v) } } }] + (name.map { _ in [.detach(drop)] } ?? []) }
+    if let list { return list() }; return [MenuEntry("Apply variable…", icon: "hexagon") { if let v = from() { DispatchQueue.main.async { choose(v) } } }] + (name.map { _ in [.detach(drop)] } ?? []) }
   /// The last part of a name like "space/large".
   static func short(_ s: String) -> String { s.split(separator: "/").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? s }
 }

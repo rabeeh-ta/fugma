@@ -20,6 +20,9 @@ final class Inspector {
   private unowned let e: Editor
   /// What belongs to a component stands right under the head.
   let above = NSStackView(), head = NSStackView(), acts = NSStackView()
+  /// The words of a text, before everything else.
+  private let wordy = NSStackView()
+  var words: TextWords? { didSet { wordy.arrangedSubviews.forEach { $0.removeFromSuperview() }; if let g = words?.group { wordy.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: wordy.widthAnchor).isActive = true } } }
   private(set) var position: Group!, layout: Group!, appearance: Group!
   private let pins = Shelf(), holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
   private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, snug: Button!, bind: Button!
@@ -30,7 +33,7 @@ final class Inspector {
   private var holding = false
 
   init(_ e: Editor) { self.e = e
-    for v in [above, head] { v.orientation = .vertical; v.alignment = .leading; v.spacing = 0 }
+    for v in [above, head, wordy] { v.orientation = .vertical; v.alignment = .leading; v.spacing = 0 }
     let f = e.fields; func button(_ icon: String, _ help: String, _ run: @escaping () -> Void) -> Button { Button("", icon: icon, .ghost, help: help, run: run) }
     // Head
     e.kind.font = UI.font(13, .semibold); e.kind.textColor = UI.ink; e.kind.lineBreakMode = .byTruncatingTail; e.kind.setContentCompressionResistancePriority(.init(1), for: .horizontal)
@@ -68,7 +71,7 @@ final class Inspector {
   /// A button that can be away without the fields beside it growing.
   private func slot(_ b: Button) -> IconSlot { let v = IconSlot(); b.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(b); NSLayoutConstraint.activate([b.centerXAnchor.constraint(equalTo: v.centerXAnchor), b.centerYAnchor.constraint(equalTo: v.centerYAnchor), b.widthAnchor.constraint(equalToConstant: 24)]); return v }
   /// What `Editor.groups` starts with. The rest of the panel and the page come after these.
-  var fixed: [NSView] { [head, above, position, layout, appearance] }
+  var fixed: [NSView] { [head, wordy, above, position, layout, appearance] }
 
   // MARK: What is selected
   /// The part that is there at once. `words` names the kind of layer, `radius` says whether there are corners.
@@ -89,11 +92,17 @@ final class Inspector {
   func arrange(_ l: [Node], size: NSView?) {
     let l = e.multi.single ?? l
     let some = FlowPanel.shares(l); flow = l.count == 1 ? FlowPanel(e, l[0]) : some ? FlowPanel(e, l[0], with: l) : nil; layout.title = (l.count == 1 || some) && l.allSatisfy(Self.flows) ? "Auto layout" : "Layout"
-    lead.fill(size.map { [Captioned("Resizing", row: $0)] } ?? flow?.lead ?? []); rest.fill(flow?.rest ?? []); limits.fill([]) }
+    lead.fill(size.map { [Captioned("Resizing", row: $0)] } ?? flow?.lead ?? []); rest.fill(flow?.rest ?? []); limits.fill([])
+    if e.celled(l) { let c = FlowPanel.cell(e, l); e.extra.addArrangedSubview(c); c.widthAnchor.constraint(equalTo: e.extra.widthAnchor).isActive = true }; markCells(l) }
+  /// Which of the buttons that line layers up is how layers sit in their cells. None where they aren't in a grid.
+  private func markCells(_ l: [Node]) {
+    let on = e.celled(l), at = [Set(l.map(\.cellSides.across)), Set(l.map(\.cellSides.down))]; var b: [Button] = []
+    func look(_ v: NSView) { if let x = v as? Button { if x !== spread { b.append(x) } } else { v.subviews.forEach(look) } }; look(e.aligns)
+    for (i, x) in b.enumerated() { x.chosen = on && at[min(i / 3, 1)] == [i % 3] } }
   private static func flows(_ n: Node) -> Bool { n.p.stack ?? 0 > 0 }
   func limit(_ rows: [NSView]) { limits.fill(rows) }
   /// Nothing of the layers that were selected is kept.
-  func clear() { nodes = []; flow = nil; for s in [pins, holds, lead, limits, rest, corners] { s.fill([]) }; above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  func clear() { nodes = []; flow = nil; words = nil; for s in [pins, holds, lead, limits, rest, corners] { s.fill([]) }; above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   /// Before the groups of a component or an instance are made anew, as after every change. Without this the old ones stayed beside them.
   func again() { above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   func add(_ g: NSView) { above.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: above.widthAnchor).isActive = true }
@@ -139,6 +148,7 @@ final class Inspector {
   func resets(_ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: "arrow.uturn.backward", .ghost, help: "Reset changes") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; v.identifier = .init("reset"); addAct(v) }
   /// Lets a component property decide whether a layer shows, what it says or which component it is. Where one does, its name stands in the section of that setting, and otherwise there is a button to apply one.
   func property(_ field: LinkField, _ now: String?, detach: @escaping () -> Void = {}, _ m: @escaping (NSView) -> [MenuEntry]) {
+    if field == .text, let words { words.property = .init(name: now, entries: m, drop: detach); return }
     let word = [LinkField.visible: "visibility", .text: "text", .component: "instance swap", .slot: "slot"][field] ?? "value", at = Spot(); if field == .visible { pins.fill([]) }
     acts.arrangedSubviews.filter { $0.identifier == .init("property " + word) }.forEach { $0.removeFromSuperview() }
     if let now, field != .slot {
@@ -159,7 +169,7 @@ extension Editor {
   func cornersDiffer(_ l: [Node]) -> Bool { l.contains { Set($0.p.radii ?? []).count > 1 } }
   /// Takes everything that belongs to the last selection out of the panel.
   /// Everything that is built anew each time the selection or what it shows changes.
-  func clearPanel() { inspector.above.arrangedSubviews.forEach { $0.removeFromSuperview() }; asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  func clearPanel() { inspector.words = nil; inspector.above.arrangedSubviews.forEach { $0.removeFromSuperview() }; asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Image", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Annotations", "Variables"]
   /// Brings the sections into the order they always have, however they came in.
   func sortPanel() {

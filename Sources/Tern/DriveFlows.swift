@@ -29,7 +29,7 @@ extension Driver {
         if let s = v as? Segmented { return "\(name(s)) = \(s.index.map { s.items[$0].help } ?? "Mixed")" }; if let p = v as? AlignPad { return "Pad = \(p.accessibilityValue() as? String ?? "?")" }
         if let b = v as? Button, !name(b).isEmpty { return "[\(name(b))\(b.chosen ? " on" : "")\(b.isEnabled ? "" : " off")]" }; return nil }.joined(separator: ", ") + "\n"
     case "clickon": let (s, f) = named(rest); if let c = control(s) { press(c, NSPoint(x: c.bounds.midX, y: c.bounds.midY), f) } else { log += "NOT FOUND \(s)\n" }
-    case "arrowon": if let c = control(rest) { press(c, NSPoint(x: c.bounds.maxX - 11, y: c.bounds.midY), []) } else { log += "NOT FOUND \(rest)\n" }
+    case "arrowon": if let c = control(rest) { c.hovering = true; press(c, NSPoint(x: c.bounds.maxX - 11, y: c.bounds.midY), []) } else { log += "NOT FOUND \(rest)\n" }
     case "hoveron": if let c = control(rest) { let q = c.convert(NSPoint(x: c.bounds.midX, y: c.bounds.midY), to: nil); mouse(.mouseMoved, q, []); c.hovering = true } else { log += "NOT FOUND \(rest)\n" }
     case "clickpart":   // clickpart Vertical : that part of a row of choices
       if let (v, i) = panel.lazy.compactMap({ v -> (Segmented, Int)? in guard let s = v as? Segmented, let i = s.items.firstIndex(where: { $0.help == rest }) else { return nil }; return (s, i) }).first { press(v, NSPoint(x: v.bounds.width * (CGFloat(i) + 0.5) / CGFloat(v.items.count), y: v.bounds.midY), []) } else { log += "NOT FOUND \(rest)\n" }
@@ -46,6 +46,12 @@ extension Driver {
         if w.contains("instance") { let m = try s.makeComponent([f]).1; _ = try s.placeCopy(of: m.index, in: page, at: CGPoint(x: x, y: y + 200)) } }, nil) }
     case "pickwhere": editor.pick(editor.kids(editor.canvas.page).filter { $0.p.type == rest })     // pickwhere INSTANCE
     case "pickkids": if let n = editor.canvas.selected { editor.pick(n.children) }
+    case "padpress", "paddrag":     // padpress 1 alt : a click on the room at that side (left, top, right, bottom), away from its bar. paddrag 1 60 40 alt : a drag from there. With "bar" on the bar itself
+      guard let n = editor.canvas.selected, w.count > 1, let i = Int(w[1]) else { log += "NOT FOUND\n"; break }; let c = editor.canvas, r = c.screen(n.pageFrame), q = n.pads[i] * c.zoom, along = w.contains("bar") ? 0.5 : 0.2
+      let p = c.convert([NSPoint(x: r.minX + q / 2, y: r.minY + r.height * along), NSPoint(x: r.minX + r.width * along, y: r.minY + q / 2), NSPoint(x: r.maxX - q / 2, y: r.minY + r.height * along), NSPoint(x: r.minX + r.width * along, y: r.maxY - q / 2)][i], to: nil), f = flags(w)
+      mouse(.mouseMoved, p, f); mouse(.leftMouseDown, p, f)
+      if w[0] == "paddrag", w.count > 3, let x = Double(w[2]), let y = Double(w[3]) { let e = NSPoint(x: p.x + x, y: p.y - y); for k in 1...8 { mouse(.leftMouseDragged, NSPoint(x: p.x + (e.x - p.x) * CGFloat(k) / 8, y: p.y + (e.y - p.y) * CGFloat(k) / 8), f) }; mouse(.leftMouseUp, e, f) } else { mouse(.leftMouseUp, p, f) }
+    case "barsee": let h = editor.hands.handles; log += "   bars: \(h.isHidden ? "none" : "there"), typing \(h.subviews.compactMap { $0 as? Field }.first?.value ?? "no")\n"
     default: return false }
     return true }
 }

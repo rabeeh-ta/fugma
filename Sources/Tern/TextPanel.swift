@@ -96,7 +96,10 @@ final class TextPanel: NSStackView {
   private weak var busy: Node?
   /// In a scaled instance lengths are shown, and typed, as large as they are drawn.
   private var drawn: CGFloat { (busy ?? node ?? crowd.first?.node)?.grown ?? 1 }
+  /// Whoever else shows the words of the text hears of new ones.
+  var told: ((TextModel) -> Void)?
   func show(_ m: TextModel, _ r: Range<Int>?) {
+    told?(m)
     model = m; range = r?.isEmpty == true ? nil : r; let m = m.enlarged(by: drawn), crowd = self.crowd.map { (node: $0.node, model: $0.model.enlarged(by: $0.node.grown)) }
     var all = m.looks(range); let s = all[0]; if !crowd.isEmpty { var seen = Set(all.indices.map { all[$0] }.map { "\($0)" }); for x in crowd where range == nil || x.node !== busy { for k in x.model.looks(nil) where seen.insert("\(k)").inserted { all.append(k) } } }
     func one<T: Equatable>(_ f: (TextStyle) -> T) -> Bool { all.allSatisfy { f($0) == f(s) } }

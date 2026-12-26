@@ -13,8 +13,6 @@ final class FlowPanel {
     let frame = ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), m = n.p.stack ?? 0
     if n.insideInstance || n.p.type == "INSTANCE" || m > 3 || m == 3 && (n.gridColumns.isEmpty || n.gridRows.isEmpty) { if m > 0 { rest = (n.insideInstance || n.p.type == "INSTANCE") && e.engine?.scene.canSpace(n) == true ? spacing() : reading() } }
     else if frame, !n.isGroup { lead = [flowRow(m)]; rest = m == 0 ? [] : m == 3 ? gridRows() : rows() }
-    let placed = e.engine?.scene.seated(n) == true || n.parent?.arranges == true
-    if n.isLoose, !n.isGroup, placed, n.parent?.isGrid == true, e.engine?.scene.hindrance(n) == nil { let c = cell(); e.extra.addArrangedSubview(c); c.widthAnchor.constraint(equalTo: e.extra.widthAnchor).isActive = true }
   }
   /// The most layers that share a panel.
   static let most = 200
@@ -71,9 +69,9 @@ final class FlowPanel {
     f.each = { [weak self] g in self?.set(each: { [change(Self.fit(g(Double(get($0))), low))] }) }; return f }
   static func fit(_ v: Double, _ low: Double = 0) -> CGFloat { CGFloat(min(max(v, low), 100_000)) }
   private func rows() -> [NSView] {
-    let lane = shared(\.p.stack).flatMap { $0 }, wrap = nodes.allSatisfy { $0.p.flow?.wrap == true }
+    let wrap = nodes.allSatisfy { $0.p.flow?.wrap == true }
     let pad = pad()
-    let column = NSStackView(views: [gapField()] + (wrap ? [number(Self.gapIcon(lane, side: true), Self.gapHelp(lane, side: true), Bound.crossGap, of: \.rowGap) { .crossGap($0) }] : [])); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
+    let column = NSStackView(views: [gapField()] + (wrap ? [gapField(side: true)] : [])); column.orientation = .vertical; column.spacing = 8; column.alignment = .leading
     for v in column.arrangedSubviews { v.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true }
     let top = Group.pair(pad, column); top.alignment = .top; pad.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true; let row = Group.row(top, extras()); row.alignment = .top
     return [Captioned("Alignment", "Gap", row: row)] + pads()

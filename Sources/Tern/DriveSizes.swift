@@ -23,6 +23,8 @@ extension Driver {
     var r = w.firstResponder; while let q = r { if q.responds(to: a) { return (q as? NSMenuItemValidation)?.validateMenuItem(i) ?? true }; r = q.nextResponder }; return editor.validateMenuItem(i) }
   static var floats: [NSWindow] { ([Popup.current, PaintWindow.current?.side, PaintWindow.current, SideWindow.current, Playground.current, PairWindow.current] as [NSWindow?]).compactMap { $0 } }
   private func hand(_ e: NSEvent, _ w: NSWindow) {
+      // The event comes later than the line that sent it, so its keys are held once more.
+      if [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .mouseMoved].contains(e.type), !e.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty { Self.held = e.modifierFlags }; defer { Self.held = nil }
       switch e.type {
       case .leftMouseDown: let v = w.contentView?.hitTest(e.locationInWindow); pressed = v
         // Buttons wait for the next event of their window, and none would come.
