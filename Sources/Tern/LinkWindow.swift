@@ -98,7 +98,7 @@ extension LinkMode {
     Popup.show(TitledPanel("Open link", box), from: from.bounds, in: from, focus: f) { [weak self] in self?.show() } }
 
   // MARK: How it moves
-  private static let styles: [(String, String)] = [("Instant", "INSTANT_TRANSITION"), ("Dissolve", "DISSOLVE"), ("Smart animate", "SMART_ANIMATE"), ("Move in", "MOVE_FROM_"), ("Move out", "MOVE_OUT_TO_"), ("Push", "PUSH_FROM_"), ("Slide in", "SLIDE_FROM_"), ("Slide out", "SLIDE_OUT_TO_")]
+  static let styles: [(String, String)] = [("Instant", "INSTANT_TRANSITION"), ("Dissolve", "DISSOLVE"), ("Smart animate", "SMART_ANIMATE"), ("Move in", "MOVE_FROM_"), ("Move out", "MOVE_OUT_TO_"), ("Push", "PUSH_FROM_"), ("Slide in", "SLIDE_FROM_"), ("Slide out", "SLIDE_OUT_TO_")]
   static let curves: [(String, String)] = [("Linear", "LINEAR"), ("Ease in", "IN_CUBIC"), ("Ease out", "OUT_CUBIC"), ("Ease in and out", "INOUT_CUBIC"), ("Ease in back", "IN_BACK_CUBIC"), ("Ease out back", "OUT_BACK_CUBIC"), ("Ease in and out back", "INOUT_BACK_CUBIC"), ("Custom bezier", "CUSTOM_CUBIC"), ("", ""),
     ("Gentle", "GENTLE_SPRING"), ("Quick", "SPRING_PRESET_ONE"), ("Bouncy", "SPRING_PRESET_TWO"), ("Slow", "SPRING_PRESET_THREE"), ("Custom spring", "CUSTOM_SPRING")]
   /// Where several differ, only what they share can be told, and what is chosen counts for each.
