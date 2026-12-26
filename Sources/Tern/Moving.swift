@@ -181,13 +181,16 @@ final class PlayMotion {
     let end = String(a.move.split(separator: "_").last ?? ""), at = l.position; var far = at
     switch end { case "LEFT": far.x -= l.frame.maxX - v.minX; case "RIGHT": far.x += v.maxX - l.frame.minX; case "TOP": far.y -= l.frame.maxY - v.minY; case "BOTTOM": far.y += v.maxY - l.frame.minY; default: m.move(l, "opacity", out ? 1 : 0, out ? 0 : 1); return }
     m.move(l, "position", out ? at : far, out ? far : at) }
-  func open(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect, _ a: Link.Action) {
+  func open(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect, _ a: Link.Action, bare: Bool = false) {
     let c = s.canvas; stir(); guard moves(a) else { c.invalidate(area); return }; opened[ObjectIdentifier(o.node)] = a; let k = scale(c), v = view(s), start = Date()
     engine.aside { [weak self, engine] in let pic = Mover(engine.second, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }
       DispatchQueue.main.async { guard let self, let pic, s.stage.holds(o.node), c.superview != nil else { c.invalidate(area); return }; self.spent.append(Date().timeIntervalSince(start) * 1000)
-        CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [p.veil, p.over].compactMap { $0 }); if let q = p.veil { m.move(q, "opacity", 0, 1) }; self.slide(m, p.over, a, v, out: false); if self.held != nil { m.layer.speed = 0 }; c.lay(m.layer); CATransaction.commit()
+        CATransaction.begin(); CATransaction.setDisableActions(true); let p = self.parts(s, o, pic), m = Moving(area: v, Pace(a), [bare ? nil : p.veil, p.over].compactMap { $0 }); if let q = p.veil, !bare { m.move(q, "opacity", 0, 1) }; self.slide(m, p.over, a, v, out: false); if self.held != nil { m.layer.speed = 0 }; c.lay(m.layer); CATransaction.commit()
         // The canvas keeps showing the screen without it until it has arrived.
         self.pendingOver[ObjectIdentifier(m)] = { c.invalidate(area) }; self.follow(m, s) { [weak self] in self?.pendingOver.removeValue(forKey: ObjectIdentifier(m))?() } } } }
+  /// Another frame took the place of one that was open. What there is of the background stays. `p` is how it was, see `before`.
+  func swap(_ s: Player.Screen, _ old: Stage.Over, _ o: Stage.Over, _ area: CGRect, _ p: Plan?, _ a: Link.Action) {
+    let how = opened.removeValue(forKey: ObjectIdentifier(old.node)); if Self.smart.contains(a.move) || a.move == "DISSOLVE" { change(s, area, p) } else { open(s, o, area, a, bare: true) }; opened[ObjectIdentifier(o.node)] = how }
   func shut(_ s: Player.Screen, _ o: Stage.Over, _ area: CGRect) {
     let c = s.canvas; guard let a = opened.removeValue(forKey: ObjectIdentifier(o.node)), moves(a) else { settle(); c.invalidate(area); return }; let k = scale(c), v = view(s)
     engine.aside { [weak self, engine] in let pic = Mover(engine.second, s.stage.asIs, scale: k, view: v, within: 0.2).look(engine).still(o.node).map { (Moving.sheet($0.0), $0.1) }

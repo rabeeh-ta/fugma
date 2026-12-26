@@ -50,6 +50,6 @@ extension Driver {
       guard let h = head(1) else { break }; side?.makeFirstResponder(h); key(w[2], flags(Array(w.dropFirst(3))), h); return 0.6
     case "stepfocus": log += "   keyboard: \((side?.firstResponder as? ActionHead).map { "action \($0.at) \($0.name)" } ?? side?.firstResponder.map { "\(type(of: $0))" } ?? "none")\n"
     case "stepdelete": guard let h = head(1), let b = h.subviews.first as? Button else { break }; _ = b.accessibilityPerformPress(); return 0.6
-    default: return keeping(w) }
+    default: return pointing(w) ?? keeping(w) }
     return 0.3 }
 }

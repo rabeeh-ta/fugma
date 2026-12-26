@@ -46,9 +46,9 @@ public final class Stage {
     let n = try s.build(index, [], 1, self); var t = n.p.transform ?? .identity; let f = CGRect(origin: .zero, size: n.p.size ?? .zero).applying(t); t.tx -= f.minX; t.ty -= f.minY; n.p.transform = t; n.p.visible = true; s.modes.settle(n, played: v != nil, rest: rest)
     var l: [Over] = []; for q in o.over { let k = try s.build(q.index, [], 1, self); s.modes.settle(k, played: v != nil, rest: rest); k.p.visible = true
       // It stays where it is held: in the middle, or at one of the sides.
-      let a = q.node.pageFrame, z = k.p.size ?? .zero, place = Int((try? s.own(q.index)["overlayPositionType"].map { try s.read($0) { try $0.varuint() } } ?? 0) ?? 0)
+      let a = q.node.pageFrame, z = k.p.size ?? .zero, place = Int((try? s.own(q.by)["overlayPositionType"].map { try s.read($0) { try $0.varuint() } } ?? 0) ?? 0)
       let x = [0, 2, 5].contains(place) ? a.midX - z.width / 2 : [3, 6].contains(place) ? a.maxX - z.width : a.minX, y = place == 0 ? a.midY - z.height / 2 : [4, 5, 6].contains(place) ? a.maxY - z.height : a.minY
-      k.p.transform = CGAffineTransform(translationX: z == a.size ? a.minX : x.rounded(), y: z == a.size ? a.minY : y.rounded()); l.append(Over(node: k, veil: q.veil.map { Node($0.p, $0.index) }, closes: q.closes, index: q.index)) }
+      k.p.transform = CGAffineTransform(translationX: z == a.size ? a.minX : x.rounded(), y: z == a.size ? a.minY : y.rounded()); l.append(Over(node: k, veil: q.veil.map { Node($0.p, $0.index) }, closes: q.closes, index: q.index, by: q.by)) }
     screen = n; over = l; fit(rest: rest); page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } } }
   /// Takes the place of the one before, on the page that is on show.
   public func take(_ o: Stage) { guard page !== o.page else { return }; let l = page.children; for k in o.page.children { k.parent = nil }; page = o.page; page.children = l }
@@ -215,25 +215,29 @@ public final class Stage {
   public func modes(at n: Node?) -> [GUID: GUID] {
     var k = n; while let q = k?.parent, q !== page { k = q }; let top = k.flatMap { $0.parent === page ? $0 : nil } ?? over.last?.node ?? screen
     return (lent[top.index] ?? [:]).merging(scene.modes.said(top.index, top.p)) { $1 } }
-  public struct Over { public internal(set) var node: Node; public let veil: Node?, closes: Bool, index: Int }
+  public struct Over { public internal(set) var node: Node; public let veil: Node?, closes: Bool, index: Int
+    /// Whose settings count: its own, or those of the one it took the place of.
+    public var by: Int }
   public internal(set) var over: [Over] = [] { didSet { changes += 1 } }
   /// Opens another frame over the screen. `view` is the part of the page in view, `from` the layer that was used.
   /// It takes over the modes of the frame that opens it, `modes`, except those it says itself.
-  public func open(_ i: Int, view: CGRect, from: Node?, offset: CGPoint?, modes: [GUID: GUID]? = nil) throws -> Over {
-    unseen(in: i); lent[i] = modes ?? self.modes(at: from); let n = try scene.build(i, [], 1, self); scene.modes.settle(n, played: values != nil); let f = try scene.own(i), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
-    let place = number("overlayPositionType"); var at = Self.spot(place, s, view); if place == 7, let b = from?.pageFrame { at = CGPoint(x: b.minX + (offset?.x ?? 0), y: b.minY + (offset?.y ?? 0)) }
+  /// `instead`: it takes the place of this one, with its place, its background and whether a click beside it closes it. https://help.figma.com/hc/en-us/articles/360039818254 (Swap between overlays)
+  public func open(_ i: Int, view: CGRect, from: Node?, offset: CGPoint?, modes: [GUID: GUID]? = nil, instead: Over? = nil) throws -> Over {
+    if let o = instead { over.removeAll { $0.node === o.node } }; let by = instead?.by ?? i
+    unseen(in: i); lent[i] = modes ?? self.modes(at: from); let n = try scene.build(i, [], 1, self); scene.modes.settle(n, played: values != nil); let f = try scene.own(by), s = n.p.size ?? .zero; func number(_ k: String) -> Int { f[k].flatMap { d in try? scene.read(d) { try $0.varuint() } } ?? 0 }
+    let place = number("overlayPositionType"); var at = Self.spot(place, s, view); if place == 7, let o = instead { at = o.node.pageFrame.origin } else if place == 7, let b = from?.pageFrame { at = CGPoint(x: b.minX + (offset?.x ?? 0), y: b.minY + (offset?.y ?? 0)) }
     n.p.transform = CGAffineTransform(translationX: at.x.rounded(), y: at.y.rounded()); n.p.visible = true
-    var veil: Node?
-    if let d = f["overlayBackgroundAppearance"], let v = try? scene.fields("OverlayBackgroundAppearance", d), let t = v["backgroundType"], try scene.read(t, { try $0.varuint() }) == 1 {
+    var veil = instead?.veil
+    if instead == nil, let d = f["overlayBackgroundAppearance"], let v = try? scene.fields("OverlayBackgroundAppearance", d), let t = v["backgroundType"], try scene.read(t, { try $0.varuint() }) == 1 {
       var p = PropsData(); p.type = "FRAME"; p.size = view.size; p.transform = CGAffineTransform(translationX: view.minX, y: view.minY); var q = Paint(); q.color = try v["backgroundColor"].map { try scene.read($0) { try $0.color() } } ?? [0, 0, 0, 0.25]; q.opacity = q.color[3]; q.color[3] = 1; p.fills = [q]; veil = Node(Props(p), page.index) }
-    let o = Over(node: n, veil: veil, closes: number("overlayBackgroundInteraction") == 1, index: i); over.append(o); page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return o
+    let o = Over(node: n, veil: veil, closes: number("overlayBackgroundInteraction") == 1, index: i, by: by); over.append(o); page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return o
   }
   /// Where a frame of this size stands in the part of the page in view: 0 in the middle, 1 to 6 at the top or the bottom.
   private static func spot(_ place: Int, _ s: CGSize, _ view: CGRect) -> CGPoint {
     CGPoint(x: [1, 4].contains(place) ? view.minX : [3, 6].contains(place) ? view.maxX - s.width : view.midX - s.width / 2, y: [1, 2, 3].contains(place) ? view.minY : [4, 5, 6].contains(place) ? view.maxY - s.height : view.midY - s.height / 2) }
   /// Another part of the page is in view, because the window is another size: what is open goes where it belongs in it, except what the designer put beside a layer. Returns what has to be drawn again.
   public func place(in view: CGRect) -> [CGRect] {
-    var out: [CGRect] = []; for q in over { let kind = (try? scene.own(q.index)["overlayPositionType"].map { try scene.read($0) { try $0.varuint() } } ?? 0) ?? 0
+    var out: [CGRect] = []; for q in over { let kind = (try? scene.own(q.by)["overlayPositionType"].map { try scene.read($0) { try $0.varuint() } } ?? 0) ?? 0
       if let v = q.veil, v.pageFrame != view { out.append(v.pageFrame); v.p.size = view.size; v.p.transform = CGAffineTransform(translationX: view.minX, y: view.minY); v.p.fillGeo = nil; v.cachedExtent = nil; v.dirty(); out.append(view) }
       let at = Self.spot(kind, q.node.p.size ?? .zero, view), now = q.node.pageFrame.origin; guard kind != 7, abs(now.x - at.x.rounded()) + abs(now.y - at.y.rounded()) > 0.5 else { continue }; out.append(area(q.node)); nudge(q.node, CGPoint(x: at.x.rounded() - now.x, y: at.y.rounded() - now.y)); q.node.cachedExtent = nil; out.append(area(q.node)) }
     return out }
