@@ -1,0 +1,26 @@
+new  ->  sel=none [0,0 0x0] zoom=100% edited=no focus=Canvas stall=77ms active=NO tool=move
+wait 1  ->  sel=none [0,0 0x0] zoom=100% edited=no focus=Canvas stall=8ms active=NO tool=move
+key f  ->  sel=none [0,0 0x0] zoom=100% edited=no focus=Canvas stall=6ms active=NO tool=FRAME
+drag 440 200 600 360  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=25ms active=NO tool=move
+wait 0.2  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=move
+key r  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=ROUNDED_RECTANGLE
+drag 460 220 500 260  ->  sel=ROUNDED_RECTANGLE 'Rectangle 1' [-228,-209 40x40] zoom=100% edited=yes focus=Canvas stall=13ms active=NO tool=move
+wait 0.2  ->  sel=ROUNDED_RECTANGLE 'Rectangle 1' [-228,-209 40x40] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=move
+key f  ->  sel=ROUNDED_RECTANGLE 'Rectangle 1' [-228,-209 40x40] zoom=100% edited=yes focus=Canvas stall=8ms active=NO tool=FRAME
+drag 660 200 820 360  ->  sel=FRAME 'Frame 2' [-28,-229 160x160] zoom=100% edited=yes focus=Canvas stall=30ms active=NO tool=move
+wait 0.2  ->  sel=FRAME 'Frame 2' [-28,-229 160x160] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=move
+key r  ->  sel=FRAME 'Frame 2' [-28,-229 160x160] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=ROUNDED_RECTANGLE
+drag 680 220 720 260  ->  sel=ROUNDED_RECTANGLE 'Rectangle 2' [-8,-209 40x40] zoom=100% edited=yes focus=Canvas stall=14ms active=NO tool=move
+wait 0.2  ->  sel=ROUNDED_RECTANGLE 'Rectangle 2' [-8,-209 40x40] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=move
+key esc  ->  sel=none [0,0 0x0] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=move
+key esc  ->  sel=none [0,0 0x0] zoom=100% edited=yes focus=Canvas stall=10ms active=NO tool=move
+inspect on  ->  sel=none [0,0 0x0] zoom=100% edited=yes focus=Canvas stall=8ms active=NO tool=move
+wait 0.3  ->  sel=none [0,0 0x0] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=move
+click 442 190  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=13ms active=NO tool=move
+wait 0.3  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=7ms active=NO tool=move
+   on: About Fugma, Check for Updates, Settings, Off, Read only, Read and write, Copy Setup Command for Claude Code, Copy Setup Command for Codex, Quit Fugma, New design file, New from Sketch file, Open, Save, Export selected, Export, Export .fig, Close Tab, Reopen Closed Tab, Compare with, Copy, Copy text, CSS, iOS, Android, Copy as SVG, Copy as PNG, Copy link to selection, Find, Copy properties, Pick color, Select all, Select none, Select inverse, Select all with same properties, Select all with same fill, Select all with same stroke, Select all with same effect, Select all with same text properties, Select all with same font, Select all with same instance, Select all with same variant, Select matching layers, Select layer, Variables, Pixel grid, Show pixel preview, Pixel preview at 1x, Pixel preview at 2x, Layout guides, Rulers, Show outlines, Include hidden layers, Include object bounds, Annotations, Additional labels, Memory usage, Reset to Default, Make Larger, Make Smaller, Show/Hide UI, Minimize UI, Zoom in, Zoom out, Zoom to 100%, Zoom to fit, Zoom to selection, Previous page, Next page, Previous frame, Next frame, Inspect, Show Full Screen, Always Show Tabs When Presenting, Light, Dark, System theme, Go to Page or Screen, All annotations, Preview, Show Hotspot Hints, Present, Automatically detect icons, Go to main component, Return to instance, Collapse layers, Mark as ready for dev, Check spelling, Automatic, Arabic, Arabic, Najdi, Bulgarian, Czech, Danish, Dutch, English, English (Australia), English (Canada), English (India), English (Japan), English (New Zealand), English (Philippines), English (Singapore), English (South Africa), English (United Kingdom), Finnish, French, German, Greek, Hebrew, Hindi, Hungarian, Icelandic, Indonesian, Irish, Italian, Korean, Lithuanian, Norwegian Bokmål, Norwegian Nynorsk, Polish, Portuguese (Brazil), Portuguese (Portugal), Punjabi, Romanian, Russian, Slovenian, Spanish, Swedish, Telugu, Turkish, Ukrainian, Vietnamese, New Window, Move Tab to New Window, Next Tab, Previous Tab, Home, Tab 1, Tab 2, Tab 3, Tab 4, Tab 5, Tab 6, Tab 7, Last Tab, Open in Split Tab, Separate Tabs, Keyboard shortcuts
+menuson  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=14ms active=NO tool=move
+   right click: Copy, Copy/Paste as[Copy as code[CSS, iOS, Android], Copy as SVG, Copy as PNG, Copy link to selection, |, Copy properties]
+rightmenu  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=5ms active=NO tool=move
+shot dev  ->  sel=FRAME 'Frame 1' [-248,-229 160x160] zoom=100% edited=yes focus=Canvas stall=135ms active=NO tool=move
+pressing Tab 1
