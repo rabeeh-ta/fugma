@@ -145,7 +145,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private(set) lazy var dock = ToolDock(self)
   private(set) lazy var vectorBar = VectorBar(self)
   private(set) lazy var fileHead = FileHead(self)
-  var unsaved = false { didSet { revision += 1; browser.preview?.edited(); browser.editedChanged(); if !told { safety.changed(self) }; Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed(); alike() } }
+  var unsaved = false { didSet { revision += 1; browser.preview?.changed(); browser.editedChanged(); if !told { safety.changed(self) }; Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed(); alike() } }
   var exported = false { didSet { alike() } }
   /// What it says now comes from the same file in another tab.
   var told = false

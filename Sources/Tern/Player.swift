@@ -29,7 +29,7 @@ final class Player: NSView {
   private(set) lazy var motion = PlayMotion(engine); private(set) lazy var gifs = GifShow(self)
   /// What variables are worth while this plays, and the modes of the page. nil is the design. It ends with a restart.
   private(set) var values: PlayValues?
-  private var plays = false; private let marks = NSHashTable<Mark>.weakObjects(); private(set) var renewTimes: [Double] = []; var putTimes: [Double] = []
+  private var plays = false; private let marks = NSHashTable<Mark>.weakObjects(); private(set) var renewTimes: [Double] = []; var putTimes: [Double] = [], failed = 0
   /// For screen readers and for Tab, see `PlayVoice.swift`.
   private(set) lazy var voice = PlayVoice(self); private(set) lazy var skip: Button = { let b = Button("Skip to content", .primary, help: "Adapt content for screen readers") { [weak self] in self?.voice.turn(true) }; b.translatesAutoresizingMaskIntoConstraints = true; b.isHidden = true; return b }(); var skipWatch: NSKeyValueObservation?
   /// What was done since the start, for screens that are shown again and for those that match them.
@@ -310,7 +310,7 @@ final class Player: NSView {
     design += 1; order = nil; let on = engine.sync { () -> Bool in guard engine.scene.stands(now.stage.index) else { return false }
       if now.stage.over.contains(where: { !engine.scene.stands($0.index) }) { now.stage.close(now.stage.over.count) }; return true }; guard on else { return false }
     for s in ready where s !== now && !stands(s.stage.index) { drop(s) }
-    if let p = engine.scene.pages.firstIndex(of: ground) { let d = engine.sync { engine.scene.playSetting(p) }; surround(Self.mixed(d.ground)); if d.shown != device { let had = device != nil; device = d.shown; if (device != nil) != had { scale = device != nil ? .actual : inline ? .width : .actual }; dim(); place(); refit(); onArrive() } }
+    if let p = engine.scene.pages.firstIndex(of: ground) { let d = engine.sync { engine.scene.playSetting(p) }; surround(Self.mixed(d.ground)); if d.shown != device { let had = device != nil; device = d.shown; if (device != nil) != had { scale = device != nil ? .actual : inline ? .width : .actual }; dim(); place(); refit() } }
     if begun { remakeNow(wait: false) }; return true }
   /// The pointer left what it had changed. `still`: without a movement.
   private func undo(_ h: Held, still: Bool = false) {

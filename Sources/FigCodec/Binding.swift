@@ -25,7 +25,7 @@ public enum Bound {
   static let corners: Set<Int> = [1, 14, 15, 16, 17]
   /// A copy's own size is its own. Everything else follows its component until the copy says otherwise.
   static let placed: Set<Int> = [12, 13, 24, 25, 26, 27]
-  /// The same with whether it shows: real files have all of these on the copy itself and among its changes.
+  /// The same with whether it shows. A public file has two copies that show by a variable, both with the link on the copy itself and among its changes.
   static let own: Set<Int> = placed.union([10])
   /// Which of them a field has the last word about.
   static let fields: [String: Set<Int>] = ["cornerRadius": corners, "rectangleTopLeftCornerRadius": [1, 14], "rectangleTopRightCornerRadius": [1, 15], "rectangleBottomLeftCornerRadius": [1, 16], "rectangleBottomRightCornerRadius": [1, 17], "opacity": [31], "visible": [10], "strokeWeight": [4],

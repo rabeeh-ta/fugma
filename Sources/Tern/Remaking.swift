@@ -38,7 +38,9 @@ extension Player {
     let mixed = j.design != design && j.took < 100 && s.misses < 3
     if let r = j.got, j.from === s.stage, j.seen == s.stage.changes, fits(j), !mixed { s.misses = 0; s.cost = j.took; put(r, on: s, j.design); putTimes.append((CACurrentMediaTime() - t) * 1000) }
     // Something on it moves all the time, so it is never the same at the end as at the beginning. Then here and now.
-    // Beside a design that is worked on it simply tries again: there the window must never stand still.
-    else { s.misses += 1; if s.misses > 3, !inline { s.misses = 0; renew(s) } else if !remake(s, wait: false) { return } }
+    // Beside a design that is worked on the window must not stand still for a large one, so that tries again a little later. If it can't be made at all, it stays as it was until something changes.
+    else if inline, j.got == nil, j.from === s.stage, j.seen == s.stage.changes, j.design == design, fits(j) { s.misses = 0; failed += 1 }
+    else if inline, s.misses > 0, s.misses < 4 || (s.cost ?? 100) > 30 { s.misses += 1; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak s] in guard let self, let s, kept(s), s.job == nil else { return }; if remake(s, wait: false) { let l = s.then; s.then = []; l.forEach { $0() } } }; return }
+    else { s.misses += 1; if s.misses > 3 { s.misses = 0; renew(s) } else if !remake(s, wait: false) { return } }
     let l = s.then; s.then = []; l.forEach { $0() }; if j.got != nil, isOld(s), s === now { remake(s, wait: false) } }
 }

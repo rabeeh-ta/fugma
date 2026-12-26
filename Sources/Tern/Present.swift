@@ -50,6 +50,7 @@ extension Browser {
   @objc func previousScreen() { screen(-1) }
 
   @objc func present() {
+    preview?.close()
     if showing != nil { stopPresenting(); return }
     guard editor.ready, let w = editor.window as NSWindow?, session?.problem == nil else { NSSound.beep(); return }
     let l = list(); guard let n = nearest(l) else { if let r = editor.root { Toast.show("There are no screens on this page to show", .info, in: r) }; return }

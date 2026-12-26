@@ -38,7 +38,7 @@ final class Preview: FloatingCard {
     guard let p = player, let s = p.now else { return }; name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; name.toolTip = name.stringValue; back.isEnabled = p.canGoBack || p.starts.isEmpty; if shapes { seat(frame.size) }
     if Self.follows { lead() } }
   /// The canvas goes along with the prototype. What is selected by that isn't a frame somebody clicked.
-  private func lead() { guard editor.ready, !leading, let i = player?.now.stage.index, editor.canvas.selected?.index != i else { return }; leading = true; defer { leading = false }; _ = editor.seek(i) }
+  private func lead() { guard editor.ready, !leading, let i = player?.now.stage.index, editor.canvas.selected.map({ editor.linker.top($0).index }) != i else { return }; leading = true; defer { leading = false }; _ = editor.seek(i) }
   /// A frame was clicked on the canvas, or something in it: the prototype goes there, and starts again from there. In the frame that plays it goes on as it was.
   func chosen(_ n: Node?) {
     guard let n, !leading else { return }; let t = editor.linker.top(n); guard ["FRAME", "SYMBOL", "INSTANCE"].contains(t.p.type ?? ""), engine.sync({ engine.scene.playable(t.index) }) else { return }; show(t.index) }
@@ -46,6 +46,9 @@ final class Preview: FloatingCard {
   func show(_ i: Int) {
     guard let page = engine.sync({ engine.scene.climb(i)?.page }) else { return }; if engine.scene.pages[page] == player.ground { player.begin(at: i); if player.now.stage.index != i { player.restart(at: i) }; return }
     guard let p = make(i) else { return }; let old = player; old?.onClose = {}; player = p; old?.close(); lay(); start(p) }
+  /// Something was changed. The editor is still in the middle of showing that, so the prototype follows right after it.
+  func changed() { guard !due else { return }; due = true; DispatchQueue.main.async { [weak self] in guard let self else { return }; due = false; if superview != nil { edited() } } }
+  private var due = false
   /// The design is another one now.
   func edited() {
     guard turn != engine.scene.doc.turn, player != nil else { return }; turn = engine.scene.doc.turn; if player.edited() { arrivedQuietly(); return }
