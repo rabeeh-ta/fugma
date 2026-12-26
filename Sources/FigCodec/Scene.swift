@@ -397,6 +397,7 @@ public final class Scene {
   var sheetAt: Int?, profileKnown: (edit: Data?, value: ColorProfile?)?
   /// A paint with a GIF was read. The player looks for them only then.
   public internal(set) var hasGifs = false
+  /// Variables and styles that have a key, as those from a library do.
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   /// Variables with more than one value, such as light and dark.
@@ -590,7 +591,8 @@ public final class Scene {
         p.styleTable = t; p.lineLooks = u.isEmpty ? nil : u
       default: break } }
   }
-  func style(_ r: inout Reader) throws -> GUID? { var g: GUID?; try each(.StyleId, &r) { n, r in if n == .guid { g = try r.guid() } }; return g }
+  /// The style a link leads to. One that came along from a library is named by its key.
+  func style(_ r: inout Reader) throws -> GUID? { var g: GUID?; try each(.StyleId, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { g = self.varKeys[try r.string()] } } } }; return g }
   func value(_ r: inout Reader) throws -> PropValue {
     var v = PropValue()
     try each(.ComponentPropValue, &r) { n, r in switch n {

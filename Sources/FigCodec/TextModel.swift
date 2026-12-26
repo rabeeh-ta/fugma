@@ -66,10 +66,13 @@ extension Scene {
     "fontVariantCommonLigatures", "fontVariantContextualLigatures", "fontVariantDiscretionaryLigatures", "fontVariantHistoricalLigatures", "fontVariantOrdinal", "fontVariantSlashedZero", "fontVariantNumericFigure", "fontVariantNumericSpacing", "fontVariantNumericFraction", "fontVariantCaps", "fontVariantPosition", "textWrapStyle"]
   /// Fields of a text or a stretch of it that a shared text style never decides.
   static let ownWords: Set<String> = ["hyperlink", "textDecorationStyle", "textDecorationThickness", "textUnderlineOffset", "textDecorationSkipInk", "textDecorationFillPaints"]
+  /// Fields that a style leaves out when they are as usual. What a layer still has stored for them is from before it wore the style, and doesn't count.
+  static let usual: Set<String> = ["leadingTrim", "textCase", "textDecoration"]
   /// The text fields in force for a layer or an override: those of its shared style when it has one, else its own.
   func settled(_ f: [String: Data]) throws -> [String: Data] {
     var own = f.filter { Self.textFields.contains($0.key) }
     if let s = f["styleIdForText"], let g = try read(s, { try self.style(&$0) }), let i = byGUID[g], !isGone(i) {
+      for k in Self.usual { own[k] = nil }
       for (k, v) in try shelf?.look(i, self) ?? fields("NodeChange", doc.bytes(i)) where Self.textFields.contains(k) { own[k] = v }
       // Some entries go over their style: what they say themselves counts.
       if f["isOverrideOverTextStyle"] == Data([1]) { for (k, v) in f where Self.textFields.contains(k) { own[k] = v }

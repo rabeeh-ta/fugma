@@ -26,7 +26,7 @@ enum F: UInt8, CaseIterable {
   case gridRows, gridColumns, gridRowsSizing, gridColumnsSizing, gridRowGap, gridColumnGap, gridAutoTracks, gridReflowEnabled, gridRowAnchor, gridColumnAnchor, gridRowSpan, gridColumnSpan, gridChildVerticalAlign, gridChildHorizontalAlign
   case variableSetID, variableDataValues, entries, modeID, variableData, variableSetModes, id, sortPosition
   case sourceNodeId, spacing, patternSpacing, patternTileType, horizontalAlignment, verticalAlignment
-  case variableModeBySetMap, variableModeID, variableConsumptionMap, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString, asFloat
+  case variableModeBySetMap, variableModeID, variableConsumptionMap, styleType, styleIdForText, stopsVar, radiusVar, spreadVar, xVar, yVar, fontStyleValue, asString, asFloat
   case backgroundOpacity, backgroundEnabled, locked
   case dynamicStrokeSettings, frequency, wiggle, smoothen, strokeBrushGuid, strokeSeed, scatterStrokeSettings, gap, angularJitter, sizeJitter, stretchStrokeSettings, orientation, variableWidthPoints, ascent, descent, pathTrim, skewX, skewY
   case seed, clipToShape, refractionRadius, refractionIntensity, specularAngle, specularIntensity, chromaticAberration

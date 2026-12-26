@@ -161,15 +161,15 @@ final class Packer: Carrier {
       return false }
     let all = try parts(def, &r); var swap: [String: Data] = [:], has = Set(all.map(\.f.name))
     // What a text has stored beside its style can be older than the style. It counts only where the text says that it goes over it.
-    var over = false; if let (_, at) = all.first(where: { $0.f.name == "isOverrideOverTextStyle" }) { var q = Reader(r.base, count: r.count, pos: at); over = try q.byte() == 1 }
+    var over = false, plain = false; if let (_, at) = all.first(where: { $0.f.name == "isOverrideOverTextStyle" }) { var q = Reader(r.base, count: r.count, pos: at); over = try q.byte() == 1 }
     for (f, at) in all { guard let (src, dst) = styles[f.name] else { continue }
       var q = Reader(r.base, count: r.count, pos: at)
       guard let g = try scene.style(&q), let i = scene.byGUID[g] else { continue }
-      let d = scene.doc.bytes(i)
+      let d = scene.doc.bytes(i); if f.name == "styleIdForText", !over { plain = true }
       try d.withUnsafeBytes { raw in var s = Reader(raw.bindMemory(to: UInt8.self).baseAddress!, count: raw.count)
         for (g, at) in try parts(nodeDef, &s) where g.name == src || (f.name == "styleIdForText" && Self.words.contains(g.name) && !(over && has.contains(g.name))) {
           var q = Reader(s.base, count: s.count, pos: at), v = Writer(); try field(g, &q, &v, depth + 1); swap[f.name == "styleIdForText" ? g.name : dst] = v.d } } }
-    for (f, at) in all where keeps("NodeChange", f) && swap[f.name] == nil {
+    for (f, at) in all where keeps("NodeChange", f) && swap[f.name] == nil && !(plain && Scene.usual.contains(f.name)) {
       if styles[f.name] != nil {   // by its id here. Only one from a library can be in another file as well.
         var q = Reader(r.base, count: r.count, pos: at); guard links, let g = try scene.style(&q), let i = scene.byGUID[g], try scene.own(i)["key"] != nil, let id = from.defs[f.type].fields.first(where: { $0.name == "guid" }) else { continue }
         worn.insert(g); w.uint(f.id); w.uint(id.id); w.uint(Int(g >> 32)); w.uint(Int(g & 0xffffffff)); w.uint(0); continue }

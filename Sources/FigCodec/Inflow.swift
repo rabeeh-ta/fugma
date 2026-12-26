@@ -79,18 +79,19 @@ struct Columns {
 struct NodeReader: @unchecked Sendable {
   let plan: Plan, def: Int, variable: Int32, base: Plan.Ptr
   func read(_ s: Plan.Ptr, _ end: Plan.Ptr, _ row: inout Columns.Row) throws -> Plan.Ptr {
-    var q = s, key = Columns.missing; row = Columns.Row()
+    var q = s, key = Columns.missing, style = false; row = Columns.Row()
     let text = Plan.Op(kind: .string)
     func id2() throws -> GUID { let a = try Plan.varuint(&q, end); return UInt64(a & 0xffffffff) << 32 | UInt64(try Plan.varuint(&q, end) & 0xffffffff) }
     while true {
       let id = try Plan.varuint(&q, end)
-      if id == 0 { if row.type == variable { row.key = key }; return q }
+      if id == 0 { if row.type == variable || style { row.key = key }; return q }
       let op = try plan.op(def, id)
       switch op.tag {
       case .guid: row.guid = try id2()
       case .type: row.type = Int32(truncatingIfNeeded: try Plan.varuint(&q, end))
       case .parentIndex: row.parent = try id2(); row.order = UInt32(q - base); q = try plan.value(text, q, end, 0)
       case .name: row.name = UInt32(q - base); q = try plan.value(text, q, end, 0)
+      case .styleType: style = try Plan.varuint(&q, end) != 0
       case .key: key = UInt32(q - base); q = try plan.value(text, q, end, 0)
       default: q = try plan.skip(op, q, end)
       }
