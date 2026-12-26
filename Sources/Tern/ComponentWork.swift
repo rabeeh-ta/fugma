@@ -54,18 +54,12 @@ extension Editor {
     if n.p.type == "SYMBOL" || set, cameFrom != nil { item("Return to instance", #selector(backToCopy), "", .command, true) } }
 
   // MARK: Panel
-  /// The note and link of a component, and variants nobody can reach.
+  /// Variants nobody can reach, and the way back to the instance somebody came from.
   func aboutGroup(_ n: Node) -> Group? {
-    guard let g = engine, let a = g.sync({ g.scene.about(n) }) else { return nil }; let twice = g.sync { g.scene.conflicts(n) }, note = NoteField(a.note), link = Field(icon: "link", numeric: false, help: "Where to read more"); var rows: [NSView] = []
-    note.setAccessibilityLabel("What this component is for"); note.commit = { [weak self] t in self?.act { g in (try g.scene.describe(n, note: t), nil) } }
-    link.value = a.link; link.placeholder = "Link to more about it"; link.commit = { [weak self] t in let s = t.trimmingCharacters(in: .whitespaces); if s != a.link { self?.act { g in (try g.scene.describe(n, link: s.isEmpty || s.contains(":") ? s : "https://" + s), nil) } } }
+    guard let g = engine else { return nil }; let twice = g.sync { g.scene.conflicts(n) }; var rows: [NSView] = []
     if !twice.isEmpty { let t = label("\(twice.count) variants have the same values, so instances can only show one of them.", 12, UI.danger); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 230; rows += [t, Button("Show Them", .secondary, help: "Select these variants") { [weak self] in self?.canvas.select(twice) }] }
-    rows += [note, link]; if cameFrom != nil { rows.append(Button("Return to instance", icon: "arrow.uturn.backward", .secondary, help: "Return to the instance you came from") { [weak self] in self?.backToCopy() }) }
-    return Group("About", rows) }
-  /// Switch for a copy inside a main component: its properties can be set on the copies of that component.
-  func exposeGroup(_ n: Node) -> Group? {
-    guard let g = engine, let on = g.sync({ g.scene.exposure(n) }) else { return nil }
-    let t = Toggle("Show its properties outside", isOn: on, help: "Instances of this component can set the properties of this part"); t.changed = { [weak self] x in self?.act { g in (try g.scene.expose(n, x), nil) } }; return Group("Inside a component", [t]) }
+    if cameFrom != nil { rows.append(Button("Return to instance", icon: "arrow.uturn.backward", .secondary, help: "Return to the instance you came from") { [weak self] in self?.backToCopy() }) }
+    return rows.isEmpty ? nil : Group("Component", rows) }
 }
 
 /// Lets what a button does find the button: while it is being made there is nothing yet to hold on to, and a weak capture stays empty.

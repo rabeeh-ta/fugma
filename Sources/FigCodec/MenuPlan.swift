@@ -32,7 +32,7 @@ public enum MenuPlan {
     "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", [.more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
     "Select layer", "Move to page", "", "Bring to front", "Send to back", "",
     "Group selection", "Frame selection", "Wrap in new section", "Ungroup", "Rename", "Rename layers", "Flatten", "Outline stroke", "Split vector", .more("Create brush", ["Stretch brush", "Scatter brush"]), "Use as mask", "Remove mask", "",
-    "Add auto layout", "Remove auto layout", .more("More layout options", ["Suggest auto layout", "Remove all auto layout"]), "Create component", "Add starting point", "Wrap in new slot", "Convert to slot", "Reset slot", "Detach instance", "Reset all changes", "Swap instance", .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "Return to instance", "Check designs", "",
+    "Add auto layout", "Remove auto layout", .more("More layout options", ["Suggest auto layout", "Remove all auto layout"]), "Create component", "Add starting point", "Wrap in new slot", "Convert to slot", "Delete contents", "Reset slot", "Detach instance", "Reset all changes", "Swap instance", .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "Return to instance", "Check designs", "",
     "Show/Hide", "Lock/Unlock", "", "Flip horizontal", "Flip vertical"]
 
   /// The menus of the app. What only this app has comes last in the menu it fits.
@@ -49,7 +49,7 @@ public enum MenuPlan {
       .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Return to instance"]), "Wrap in new slot", "Convert to slot", "Combine as variants", "Add variant", "", "Bring to front", "Bring forward", "Send backward", "Send to back", "",
       "Flip horizontal", "Flip vertical", "", "Rotate 180°", "Rotate 90° left", "Rotate 90° right", "", "Flatten", "Outline stroke", .more("Boolean groups", ["Union", "Subtract", "Intersect", "Exclude"]), "",
       "Show/Hide selection", "Lock/Unlock selection", "Unlock all objects", "", "Collapse layers", "Rename…", "Remove fill", "Remove stroke", "Swap fill and stroke", "",
-      "Mark as ready for dev", "Replace every use…", "Reset slot", .more("Repeat", ["Radial repeat", "Linear repeat, horizontal", "Linear repeat, vertical"])]),
+      "Mark as ready for dev", "Replace every use…", "Delete contents", "Reset slot", .more("Repeat", ["Radial repeat", "Linear repeat, horizontal", "Linear repeat, vertical"])]),
     ("Text", ["Bold", "Italic", "Underline", "Strikethrough", "Create link", "", "Bulleted list", "Numbered list", "", .more("Alignment", ["Text align left", "Text align center", "Text align right", "Text align justified", "", "Text align top", "Text align middle", "Text align bottom"]),
       .more("Text direction", ["Left to right", "Right to left"]), .more("Case", ["Original case", "Uppercase", "Lowercase", "Title case", "Small caps"]), "", "Spell check"]),
     ("Arrange", ["Align left", "Align horizontal centers", "Align right", "Align top", "Align vertical centers", "Align bottom", "", "Tidy up", "", "Distribute horizontal spacing", "Distribute vertical spacing"]),

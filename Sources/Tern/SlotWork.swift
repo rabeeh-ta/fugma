@@ -14,7 +14,9 @@ extension Editor {
   /// The filled slot that is selected.
   private var chosenSlot: Node? { picked.count == 1 && picked[0].isSlot && picked[0].insideInstance && picked[0].isFilled ? picked[0] : nil }
   @objc func resetSlot() { guard let n = chosenSlot else { say(Refusal("Select a slot that has its own layers")); return }; act(filling: false) { g in (try g.scene.resetSlot(n), nil) } }
-  func slotMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) { if n.isSlot, n.insideInstance { item("Reset slot", #selector(resetSlot), "", .command, chosenSlot != nil) } }
+  /// "Clearing a slot will remove all layers within the slot so that you can start fresh. Click More actions and choose Delete contents": https://help.figma.com/hc/en-us/articles/38231200344599
+  @objc func deleteContents() { guard picked.count == 1, let n = picked.first, n.isSlot, !n.children.isEmpty else { say(Refusal("Select a slot that has layers")); return }; let l = n.children; act(on: l) { g in (try g.scene.delete(l), [n]) } }
+  func slotMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) { if n.isSlot { item("Delete contents", #selector(deleteContents), "", .command, picked.count == 1 && !n.children.isEmpty) }; if n.isSlot, n.insideInstance { item("Reset slot", #selector(resetSlot), "", .command, chosenSlot != nil) } }
   func slotPanel(_ n: Node) -> Group? {
     guard n.isSlot, n.insideInstance else { return nil }
     let t = label(n.isFilled ? "This instance has its own layers here." : "Drop layers here, or change the ones it shows. The component stays as it is.", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 184

@@ -75,7 +75,7 @@ extension Scene {
     else {
       let parts = l.map { $0.split(separator: "/").map { Self.plainName(String($0)) }.filter { !$0.isEmpty } }; var same = 0
       while let first = parts.first, first.count > same + 1, parts.allSatisfy({ $0.count > same + 1 && $0[same] == first[same] }) { same += 1 }
-      if same > 0 { set = parts[0][..<same].joined(separator: "/"); let n = parts.map { $0.count - same }.max()!; axes = (1...n).map { "Property \($0)" }; rows = parts.map { p in (0..<n).map { same + $0 < p.count ? p[same + $0] : "Default" } } }
+      if same > 0 { set = parts[0][..<same].joined(separator: "/"); let n = parts.map { $0.count - same }.max()!; axes = (1...n).map { $0 == 1 ? "Variant" : "Property \($0)" }; rows = parts.map { p in (0..<n).map { same + $0 < p.count ? p[same + $0] : "Default" } } }
       else { set = l.first ?? ""; axes = ["Property 1"]; let alike = Set(l).count == 1; rows = l.enumerated().map { i, s in [alike || Self.plainName(s).isEmpty ? (i == 0 ? "Default" : "Variant\(i + 1)") : Self.plainName(s)] } } }
     // No two variants may be the same.
     var seen = Set<[String]>(); for i in rows.indices { let last = rows[i].count - 1, was = rows[i][last]; var n = 2; while !seen.insert(rows[i]).inserted { rows[i][last] = "\(was) \(n)"; n += 1 } }
@@ -142,7 +142,9 @@ extension Scene {
     if used.contains(new) { throw Refusal(message: "There is a property called “\(new)” already") }
     return try rework(n) { g in g.axes.append((new, ["Default"])); for i in g.variants.indices { g.variants[i].values.append("Default") }; return [:] } }
   public func removeAxis(_ n: Node, _ axis: String) throws -> Step {
-    try rework(n) { g in guard g.axes.count > 1 else { throw Refusal(message: "A set needs at least one variant property") }; guard let k = g.axes.firstIndex(where: { $0.name == axis }) else { return [:] }
+    // "If your component set only contains one variant property, deleting the property will delete the entire component set": https://help.figma.com/hc/en-us/articles/5579474826519
+    let set = try among(n); if try grid(set.index).axes.map(\.name) == [axis] { return try delete([set]) }
+    return try rework(n) { g in guard let k = g.axes.firstIndex(where: { $0.name == axis }) else { return [:] }
       g.axes.remove(at: k); for i in g.variants.indices { g.variants[i].values.remove(at: k) }; if g.doubled { throw Refusal(message: "Without \(axis) two variants would be the same") }; return [:] } }
   private func names(_ i: Int) throws -> Set<String> { Set(defs(i).filter { !$0.gone }.map(\.name)).union(try grid(i).axes.map(\.name)) }
   /// A new name typed for a variant sets its values. nil when the layer isn't one, so that it is renamed like any other.

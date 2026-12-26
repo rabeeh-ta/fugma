@@ -14,7 +14,7 @@ extension Editor {
     inspector.again()
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let (d, main) = g.sync { (g.scene.differences(n), g.scene.component(of: n).map(g.scene.componentName)) }
-    if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "", (g.sync { g.scene.canRestore(n) } ? [Button("Restore component", icon: "arrow.uturn.backward", .secondary, help: "Bring the deleted main component back") { [weak self] in self?.restoreMain() }] : []) + settings(n, g) + limitRows(n), lead: partName([n], main))) }
+    if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "", (docsNote(n).map { [$0] } ?? []) + (g.sync { g.scene.canRestore(n) } ? [Button("Restore component", icon: "arrow.uturn.backward", .secondary, help: "Bring the deleted main component back") { [weak self] in self?.restoreMain() }] : []) + settings(n, g) + limitRows(n), lead: partName([n], main))) }
     if let s = slotPanel(n) { inspector.add(s) }
     guard !d.isEmpty else { return }; let whole = n.insideInstance && n.p.type != "INSTANCE", most = 20
     // The name of a property keeps its letters: "Reset [slot name] property" (38231200344599).
@@ -25,6 +25,8 @@ extension Editor {
       var l = [MenuEntry("Reset all changes") { self?.takeBack(n, d) }, MenuEntry.separator]; for x in d.prefix(most) { l.append(MenuEntry(words(x)) { self?.takeBack(n, [x]) }) }
       if d.count > most { l.append(.header("And \(d.count - most) more")) }; return l }
   }
+  /// Lights up the layers that a property of an instance is about, and the instance itself for a variant property.
+  func glow(_ n: Node, _ id: GUID?, _ on: Bool) { guard on, let g = engine else { propertyGlow?.show([]); return }; propertyGlow?.show(id.map { i in g.sync { g.scene.layers(under: i, in: n) } } ?? [n]) }
   func takeBack(_ n: Node, _ d: [Difference]) { act(filling: false) { g in (try g.scene.reset(n, d), nil) } }
 
   func componentMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {

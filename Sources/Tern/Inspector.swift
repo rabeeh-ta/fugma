@@ -24,6 +24,8 @@ final class Inspector {
   private let pins = Shelf(), holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
   private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, snug: Button!, bind: Button!
   private var round: Captioned!, flow: FlowPanel?, nodes: [Node] = []
+  /// What they were when the head was made: a frame that became a component gets other buttons.
+  private var kinds: [String] = []
   /// Open for the next selection too, as long as it applies.
   private var holding = false
 
@@ -71,7 +73,7 @@ final class Inspector {
   // MARK: What is selected
   /// The part that is there at once. `words` names the kind of layer, `radius` says whether there are corners.
   func show(_ l: [Node], radius: Bool) {
-    let same = l.count == nodes.count && zip(l, nodes).allSatisfy { $0 === $1 }; nodes = l; let boxes = l.allSatisfy { ["FRAME", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup && !$0.insideInstance }
+    let same = l.count == nodes.count && zip(l, nodes).allSatisfy { $0 === $1 } && kinds == l.map { $0.p.type ?? "" }; nodes = l; kinds = l.map { $0.p.type ?? "" }; let boxes = l.allSatisfy { ["FRAME", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup && !$0.insideInstance }
     let section = l.contains { $0.p.type == "SECTION" }; e.kindMenu.opens = !e.holders.isEmpty || !e.resizable.isEmpty
     let cuts = l.allSatisfy { ["FRAME", "SYMBOL", "INSTANCE"].contains($0.p.type ?? "") && !$0.isGroup && !$0.insideInstance }; clip.isHidden = !cuts; if cuts { let on = Set(l.map { $0.p.noClip != true }); clip.isOn = on.count == 1 ? on.first : nil }
     lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT_PATH", "LINE", "SECTION", "SLICE"].contains($0.p.type ?? "") && !$0.sizesItself && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
@@ -119,11 +121,13 @@ final class Inspector {
     acts.arrangedSubviews.forEach { $0.removeFromSuperview() }; guard let n = l.last else { return }; let e = e, loose = l.allSatisfy { $0.isLoose && $0.p.type != "SECTION" }
     func put(_ icon: String, _ help: String, _ run: @escaping () -> Void) { acts.addArrangedSubview(Button("", icon: icon, .ghost, help: help, run: run)) }
     func menu(_ icon: String, _ help: String, _ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: icon, .ghost, help: help) { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; acts.addArrangedSubview(v) }
+    let set = l.count == 1 && n.p.type == "FRAME" && e.engine.map { g in g.sync { g.scene.isVariantSet(n) } } == true
     if l.count == 1, n.p.type == "INSTANCE" { put("scope", "Go to main component") { e.goToMain() } }
-    else if loose, l.count == 1, n.p.type == "SYMBOL" { put("plus.square.on.square", "Add variant") { e.addVariant() } }
+    else if loose, l.count == 1, n.p.type == "SYMBOL" || set { put("plus.square.on.square", "Add variant") { e.addVariant() } }
     else if loose, l.count == 1 { put("tern.layer.component", "Create component (⌥⌘K)") { e.makeComponent() } }
     else if loose, e.canvas.lead.isEmpty { menu("tern.layer.component", "Create component") { [MenuEntry("Create component", shortcut: "⌥⌘K") { e.makeComponent() }, MenuEntry("Create multiple components") { e.makeComponents() }, MenuEntry("Create component set") { e.combineVariants() }] } }
-    if l.count == 1 { put("link", "Copy link to selection (⌘L)") { e.copyLink() } }
+    // A set has so many buttons that this one stays among the other actions, or its name would be cut off.
+    if l.count == 1, !set { put("link", "Copy link to selection (⌘L)") { e.copyLink() } }
     if l.allSatisfy({ $0.isLoose && e.hasPoints($0) }) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }
     if loose, l.count > 1 { menu("square.on.square.intersection.dashed", "Boolean groups") { e.booleans } }
     if loose, l.count > 1 || n.p.mask == true { put("circle.lefthalf.filled", n.p.mask == true && l.count == 1 ? "Remove mask (⌃⌘M)" : "Use as mask (⌃⌘M)") { e.useAsMask() } }

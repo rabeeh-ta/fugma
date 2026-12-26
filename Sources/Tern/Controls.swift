@@ -544,7 +544,7 @@ final class Group: NSStackView {
     if let b = v as? Button { return b.title.isEmpty }; if v is IconSlot || v is Shelf || (v as? PropertyRow)?.hasGear == true { return true }; if let c = v as? Captioned { return ends(c.row) }
     guard let s = v as? NSStackView else { return false }; return s.orientation == .vertical ? s.arrangedSubviews.contains(where: ends) : s.arrangedSubviews.last.map(ends) ?? false }
   /// One more row, right under the title.
-  func lead(_ v: NSView) { insertArrangedSubview(v, at: 1); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -Self.left - Self.right - (Self.ends(v) ? 0 : Self.icons)).isActive = true }
+  func lead(_ v: NSView) { insertArrangedSubview(v, at: 1); edgeInsets.bottom = 16; setCustomSpacing(5, after: arrangedSubviews[0]); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -Self.left - Self.right - (Self.ends(v) ? 0 : Self.icons)).isActive = true }
   static func pair(_ a: NSView, _ b: NSView) -> NSStackView { let s = NSStackView(views: [a, b]); s.distribution = .fillEqually; s.spacing = 8; return s }
   /// Fields with one icon after them, which stands under those of the other rows.
   static func row(_ main: NSView, _ end: NSView?) -> NSStackView {
