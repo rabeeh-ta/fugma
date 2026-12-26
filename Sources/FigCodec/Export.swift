@@ -106,6 +106,32 @@ extension Painter {
     guard let d = Self.file(im, s.format == .jpg ? "public.jpeg" : "public.png", s.quality, dots: dots) else { throw ExportProblem(message: "It couldn’t be written") }
     return Exported(data: d, size: CGSize(width: im.width, height: im.height), pictures: [:], different: [:])
   }
+  /// Several layers in one file, each where it stands, from back to front: what Copy as PNG and Copy as SVG make of a selection.
+  public func export(together l: [Node], _ s: ExportSpec, pause: (() -> Bool)? = nil) throws -> Exported {
+    let l = scene.tops(l); guard let one = l.first else { throw ExportProblem(message: "Nothing is selected") }; if l.count == 1 { return try export(one, s, pause: pause) }
+    let r = l.reduce(CGRect.null) { let c = covers($1, s); return c.width > 0 && c.height > 0 ? $0.union(c) : $0 }, k = s.scale(r), ups = l.map { subject($0, s) }.map { ($0, $0.parent?.toPage ?? .identity) }
+    guard !r.isNull, r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { throw ExportProblem(message: "These layers have no size") }
+    taking = s.smooth ?? true ? .smooth : .hard; defer { taking = nil }
+    if s.format.vector {
+      let size = CGSize(width: r.width * k, height: r.height * k), to = CGAffineTransform(translationX: -r.minX, y: -r.minY).concatenating(CGAffineTransform(scaleX: k, y: k))
+      let made: Exported? = complete(one, pause) {
+        let svg = s.format == .svg ? SVGPen(size) : nil; svg?.ids = s.ids; guard let pen: Pen = svg ?? PDFPen(size) else { return nil }; pen.profiles = (profile, s.profile(in: profile)); var pictures: [String: Int] = [:], different: [String: Int] = [:]
+        for (n, up) in ups { job.root = n; let w = VectorWalk(self, pen, n, k); pen.moved(up.concatenating(to)) { w.layer(n) }; pictures.merge(w.pictures, uniquingKeysWith: +); different.merge(w.different, uniquingKeysWith: +) }
+        if let q = pen as? PDFPen, q.faded > 0 { pictures["gradient fade"] = q.faded }; return Exported(data: pen.finish(), size: size, pictures: pictures, different: different) }
+      guard let made else { throw ExportProblem(message: "It couldn’t be drawn") }; return made }
+    guard r.width * k * r.height * k < 100_000_000, max(r.width, r.height) * k < 20_000 else { throw ExportProblem(message: "Too large as a picture at this size") }
+    let w = max(Int((r.width * k - 0.01).rounded(.up)), 1), h = max(Int((r.height * k - 0.01).rounded(.up)), 1)
+    let im: CGImage? = complete(one, pause) {
+      guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+      c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: k, y: -k); c.translateBy(x: -r.minX, y: -r.minY)
+      for (n, up) in ups { c.saveGState(); c.concatenate(up); job.root = n; draw(n, c); c.restoreGState() }; return c.makeImage() }
+    var dots: CGFloat = 72; if case .times(let v) = s.size { dots *= v }
+    guard let im, let d = Self.file(turned(im, s.profile(in: profile)), s.format == .jpg ? "public.jpeg" : "public.png", s.quality, dots: dots) else { throw ExportProblem(message: "It couldn’t be drawn") }
+    return Exported(data: d, size: CGSize(width: w, height: h), pictures: [:], different: [:]) }
+  /// How large Copy as PNG makes a picture: as the largest export setting of these layers says, else as Pixel preview does while that is on, else twice the size.
+  /// "Copy As PNG now defaults to 2x … You can control the PNG copy multiplier by adding an export setting (the largest multiplier will be used), or by copying when in Pixel Preview mode": Figma's release notes, 15 October 2020.
+  public func copyScale(_ l: [Node], preview: Int) -> CGFloat {
+    let set = l.flatMap { n in scene.exports(n).filter { !$0.format.vector }.map { $0.scale(covers(n, $0)) } }.filter { $0.isFinite && $0 > 0 }; return set.max() ?? (preview > 0 ? CGFloat(preview) : 2) }
   /// How the file will look, no larger than `most`. For the panel, so it never costs what the file itself does.
   public func preview(_ n: Node, _ s: ExportSpec, in most: CGSize, pause: (() -> Bool)? = nil) -> CGImage? {
     let r = covers(n, s); guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { return nil }; let k = min(most.width / r.width, most.height / r.height)

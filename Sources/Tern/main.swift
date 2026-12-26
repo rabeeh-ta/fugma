@@ -345,7 +345,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func picture(_ scale: CGFloat) -> Data? { guard let g = engine, let n = canvas.selected else { return nil }; return g.sync { g.painter.picture(n, scale: scale) }.flatMap { Painter.png($0, dots: 72 * scale) } }
   @objc func copyText() { if let t = canvas.selected?.p.text { Share.copy(t) } }
-  @objc func copyPicture() { guard let d = picture(2) else { NSSound.beep(); return }; Share.board.clearContents(); Share.board.setData(d, forType: .png) }
+  @objc func copyPicture() { copyOut("PNG") { p, l, dots in try p.export(together: l, ExportSpec(.png, .times(p.copyScale(l, preview: dots)))) } }
   @objc func exportLayers() { shareOut.start() }
   @objc func toFront() { orderPicked(up: true, all: true) }
   @objc func toBack() { orderPicked(up: false, all: true) }

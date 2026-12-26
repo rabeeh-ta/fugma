@@ -113,6 +113,7 @@ if a.count > 2, a[2] == "combinedsurvey" { try combinedSurvey(URL(fileURLWithPat
 if a.count > 2, a[2] == "carry" { exit(try carry(URL(fileURLWithPath: a[1]), count: a.count > 3 ? Int(a[3])! : 20, seed: a.count > 4 ? UInt64(a[4])! : 1) ? 0 : 1) }
 if a.count > 2, a[2] == "chain" { exit(try chain(URL(fileURLWithPath: a[1]), steps: a.count > 3 ? Int(a[3])! : 60, seed: a.count > 4 ? UInt64(a[4])! : 1) ? 0 : 1) }
 if a.count > 2, a[2] == "sweep" { exit(try sweep(URL(fileURLWithPath: a[1]), each: a.count > 3 ? Int(a[3])! : 1, seed: a.count > 4 ? UInt64(a[4])! : 1, only: a.count > 5 ? a[5] : nil) ? 0 : 1) }     // see sweep.swift
+if a.count > 2, a[2] == "copyouttest" { exit(try copyOutTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "placestest" { exit(try placesTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "rowtest" { exit(try rowTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sketchtest" { exit(try sketchTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

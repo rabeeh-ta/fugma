@@ -4,10 +4,18 @@ import FigCodec
 /// Copying layers for other apps, and pasting what other apps copy: drawings as SVG, and words.
 extension Editor {
   @objc func copySVG() {
-    guard let g = engine, let n = canvas.selected else { NSSound.beep(); return }; let r = root
-    // A large screen can take a while to describe, so it is done beside the window.
-    DispatchQueue.global(qos: .userInitiated).async { let d = g.sync { try? g.painter.export(n, ExportSpec(.svg, .times(1))) }
-      DispatchQueue.main.async { guard let d, let t = String(data: d.data, encoding: .utf8) else { NSSound.beep(); return }; Share.copy(t); if let r { Toast.show("Copied as SVG", .done, in: r) } } } }
+    copyOut("SVG") { p, l, _ in try p.export(together: l, ExportSpec(.svg, .times(1))) } }
+  /// Copies everything that is selected as one picture or one drawing, and says so.
+  func copyOut(_ name: String, _ make: @escaping (Painter, [Node], Int) throws -> Exported) {
+    guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let l = picked, r = root, dots = canvas.dots, b = Share.board
+    // What was copied before goes at once: a paste right after this one must not bring that. A large screen can take a while to draw, so it is done beside the window.
+    b.clearContents(); let mark = b.changeCount
+    DispatchQueue.global(qos: .userInitiated).async { let d = Result { try g.sync { try make(g.painter, l, dots) } }
+      DispatchQueue.main.async {
+        // Something else was copied in the meantime.
+        guard b.changeCount == mark else { return }
+        switch d { case .success(let d): if name == "SVG", let t = String(data: d.data, encoding: .utf8) { Share.copy(t) } else { b.setData(d.data, forType: .png) }; if let r { Toast.show("Copied as \(name)", .done, in: r) }
+          case .failure(let e): if let r { Toast.show((e as? ExportProblem)?.message ?? "This can’t be copied as \(name)", .problem, in: r) } else { NSSound.beep() } } } } }
   @objc func copyCSS() { copy(code: .css, "CSS") }
   @objc func copyIOS() { copy(code: Handover.language == .uiKit ? .uiKit : .swiftUI, "iOS code") }
   @objc func copyAndroid() { copy(code: Handover.language == .xml ? .xml : .compose, "Android code") }
