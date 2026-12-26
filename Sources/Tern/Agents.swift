@@ -219,6 +219,8 @@ struct AgentRefusal: Error { let text: String; init(_ t: String) { text = t } }
 extension Editor {
   /// Undo and Redo say what they will change and who changed it. Nil for any other menu item.
   func undoItem(_ i: NSMenuItem) -> Bool? {
+    // While typing they are about the letters, also in a file where nothing else was changed yet.
+    if let t = texting, i.action == #selector(undoEdit) || i.action == #selector(redoEdit) { let on = i.action == #selector(undoEdit); i.title = on ? "Undo" : "Redo"; return on ? t.canGoBack : t.canGoForward }
     if i.action == #selector(undoEdit) { i.title = undo.undoMenuItemTitle; return undo.canUndo }
     if i.action == #selector(redoEdit) { i.title = undo.redoMenuItemTitle; return undo.canRedo }
     return nil }

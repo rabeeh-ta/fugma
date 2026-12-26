@@ -109,6 +109,7 @@ final class TextPanel: NSStackView {
     if !crowd.isEmpty { style.isEnabled = style.isEnabled && one(\.family) }     // a weight belongs to one font
     func set(_ f: Field, _ v: String, _ same: Bool) { if same { f.value = v } else { f.isMixed = true } }
     set(size, Field.text(Double(s.size)), one(\.size)); set(line, Self.lineText(s.line), one(\.line)); set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), one(\.spacing))
+    if let p = editor?.texting?.pair { let s = m.looks(p)[0]; set(tracking, Field.text(Double(s.spacing.value)) + (s.spacing.units == 1 ? "" : "%"), true) }
     across.index = m.alignH < 3 ? m.alignH : nil; down.index = min(m.alignV, 2); box.index = [2, 0, 1][min(m.autoSize, 2)]
     func differ(_ f: (TextModel) -> Int) -> Bool { crowd.contains { f($0.model) != f(m) } }
     if differ(\.alignH) { across.index = nil }; if differ(\.alignV) { down.index = nil }; if differ(\.autoSize) { box.index = nil }
@@ -120,13 +121,13 @@ final class TextPanel: NSStackView {
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
   /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.
   private func setLine(_ t: String) { if let m = Self.line(t) { change(.line(m)) } else { NSSound.beep(); show(model, range) } }
-  private func setSpacing(_ t: String) { if let m = Self.spacing(t, now: model.looks(range)[0].spacing.units) { change(.spacing(m)) } else { NSSound.beep(); show(model, range) } }
+  private func setSpacing(_ t: String) { if let m = Self.spacing(t, now: model.looks(editor?.texting?.pair ?? range)[0].spacing.units) { change(.spacing(m)) } else { NSSound.beep(); show(model, range) } }
   /// Arrow keys, dragging and sums for size, line height and letter spacing. The canvas follows each step.
   private func count(_ f: Field, _ k: LayerNumber) {
     f.each = { [weak self] in self?.sum(k, $0) }; switch k {
     case .lineHeight: f.trying = { [weak self] t in if let m = Self.line(t) { self?.tryOut(.line(m)) } }
       f.measure = { [weak self] t in Self.measure(t) { guard let self, let s = self.model.looks(self.range).first else { return nil }; return Double(Fonts.lineHeight(s.enlarged(by: self.drawn)).rounded()) } }
-    case .letterSpacing: f.trying = { [weak self] t in guard let self, let m = Self.spacing(t, now: model.looks(range)[0].spacing.units) else { return }; tryOut(.spacing(m)) }; f.measure = { t in Self.measure(t) { 0 } }
+    case .letterSpacing: f.trying = { [weak self] t in guard let self, let m = Self.spacing(t, now: model.looks(editor?.texting?.pair ?? range)[0].spacing.units) else { return }; tryOut(.spacing(m)) }; f.measure = { t in Self.measure(t) { 0 } }
     default: f.scrubbing = { [weak self] in self?.tryOut(.size(CGFloat($0))) } } }
   /// Shows a font, a weight or a size on the canvas while the pointer rests on it in a list: of the letters selected while typing, or of the selected texts in view.
   private func tryOut(_ c: TextChange) {
@@ -136,7 +137,7 @@ final class TextPanel: NSStackView {
     func outer(_ n: Node) -> Node { var k = n; while let p = k.parent, p.arranges || p.isGroup { k = p }; return k }
     e.hands.attempt(l.map(outer)) { g in try g.scene.changeTexts(l) { _ in c } } }
   func change(_ c: TextChange) {
-    guard let e = editor else { return }; if let instead { instead(c); return }
+    guard let e = editor else { return }; if let instead { instead(c); return }; if case .alignH(let v) = c { e.lastAlignment = v }
     if let t = e.texting { t.change(c); return }
     if e.tooSoon(c, crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node)) { show(model, range); return }
     if !crowd.isEmpty { many { _ in c }; return }

@@ -12,6 +12,8 @@ final class TextEditing: NSView, NSTextInputClient {
   private(set) var model: TextModel
   let first: TextModel; private let base: CGAffineTransform, size0: CGSize
   private var layout: TextLayout, from = 0, to = 0        // selection; `to` is where the caret is
+  /// The dot of Option 8 just began a list, so a space right after it says nothing more.
+  private var dot = false
   private var marked: Range<Int>?, goal: CGFloat?, past: [Moment] = [], future: [Moment] = [], lastKind = "", lastTime = Date.distantPast
   private var lit = true, blink: Timer?, over = false, before: TextModel?
   var selection: Range<Int> { min(from, to)..<max(from, to) }
@@ -45,7 +47,7 @@ final class TextEditing: NSView, NSTextInputClient {
   /// Ends the session and writes the text if it changed.
   func finish() {
     guard !over else { return }; over = true; spelling?.stop(); card?.close(); marked = nil; blink?.invalidate(); inputContext?.discardMarkedText()
-    let e = editor, c = e.canvas; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
+    let e = editor, c = e.canvas; e.lastAlignment = model.alignH; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
     live?.stop(); e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
     if !mates.isEmpty { let l = results; if l.isEmpty { c.invalidate(node.map(e.area) ?? .null); e.fill(c.selected) } else { e.changeTexts(l) } }
     else if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
@@ -115,6 +117,9 @@ final class TextEditing: NSView, NSTextInputClient {
     model.replace(r, with: s, style: id); reworded = true; arrange(); let end = r.upperBound + model.chars.count - n; from = end; to = end; goal = nil; moved()
   }
   private func go(_ m: Moment) { fresh = nil; model = m.model; mates = m.mates; reworded = m.reworded; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
+  /// Several changes that are one step back.
+  func keep(steps n: Int) { if past.count > n { past.removeLast(past.count - n) }; lastKind = "" }
+  var canGoBack: Bool { !past.isEmpty }; var canGoForward: Bool { !future.isEmpty }
   func back() { guard let m = past.popLast() else { NSSound.beep(); return }; future.append(moment); go(m) }
   func forward() { guard let m = future.popLast() else { NSSound.beep(); return }; past.append(moment); go(m) }
   /// Changes the look of the selected letters, or of all of the text when only the caret shows. `live` draws a colour that is still being picked. Lengths are as large as they are drawn.
@@ -122,7 +127,7 @@ final class TextEditing: NSView, NSTextInputClient {
     if editor.tooSoon(c, [node].compactMap { $0 } + mates.map(\.node), quiet: live) { tell(); return }
     guard let g = editor.engine else { return }
     if live { if before == nil { before = model }; model = before! } else { if let b = before { model = b; before = nil }; note("") }
-    let r = selection.isEmpty && !c.isParagraph ? nil : selection
+    let r = selection.isEmpty && !c.isParagraph ? c.isGap ? pair : nil : selection
     do { try g.sync { try g.scene.restyle(&model, r, c.written(at: node?.grown ?? 1)); if !live, !mates.isEmpty { spread(c, r, g.scene) } } } catch { NSSound.beep() }
     arrange(); if live { needsDisplay = true } else { moved() }
   }
@@ -164,10 +169,9 @@ final class TextEditing: NSView, NSTextInputClient {
   }
 
   // MARK: Keys
-  override func keyDown(with e: NSEvent) { if e.keyCode == 36, e.modifierFlags.contains(.command) { finish() } else { NSCursor.setHiddenUntilMouseMoves(true); interpretKeyEvents([e]) } }
+  override func keyDown(with e: NSEvent) { if deeper(e) || nudged(e) { return }; if e.keyCode == 36, e.modifierFlags.contains(.command) { finish() } else { NSCursor.setHiddenUntilMouseMoves(true); interpretKeyEvents([e]) } }
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
-    // Without letters selected, Option with a comma or full stop types a sign.
-    if window?.firstResponder === self, !selection.isEmpty || e.modifierFlags.contains(.command), editor.textPanel?.nudge(e) == true { return true }
+    if nudged(e) { return true }
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if window?.firstResponder === self, f.contains(.option), !f.contains(.command), !f.contains(.control) { keyDown(with: e); return true }     // accents
     if window?.firstResponder === self, f == [.command, .shift], shortcut(e) { return true }
     guard window?.firstResponder === self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return super.performKeyEquivalent(with: e) }
@@ -201,7 +205,7 @@ final class TextEditing: NSView, NSTextInputClient {
   /// The address that was pasted last, while it is untouched.
   private var fresh: Range<Int>?
   /// One letter as people see it may be several characters: accents, flags, families.
-  private func beside(_ i: Int, _ way: Int) -> Int {
+  func beside(_ i: Int, _ way: Int) -> Int {
     let c = model.chars; if way > 0 ? i >= c.count : i <= 0 { return i }
     if c[way > 0 ? i : i - 1] == "\n" { return i + way }
     let a = c[..<i].lastIndex(of: "\n").map { $0 + 1 } ?? 0, b = c[i...].firstIndex(of: "\n") ?? c.count
@@ -254,10 +258,11 @@ final class TextEditing: NSView, NSTextInputClient {
   private func target(_ r: NSRange) -> Range<Int> { r.location != NSNotFound ? narrow(r.location)..<narrow(r.location + r.length) : marked ?? selection }
   func insertText(_ s: Any, replacementRange r: NSRange) {
     let t = plain(s).replacingOccurrences(of: "\r", with: "\n"), at = target(r); guard !t.unicodeScalars.contains(where: { $0.value < 32 && $0 != "\n" && $0 != "\t" || (0xF700...0xF8FF).contains($0.value) }) else { return }
-    if t == " ", marked == nil, startList() { return }
+    let dotted = dot; dot = false; if t == " ", dotted, marked == nil { return }     // "• " is one way to begin, like "- "
     let was = marked != nil; marked = nil; put(t, in: at, was ? "compose" : t == " " || !selection.isEmpty ? "" : "type"); if t == " " { lastKind = "type" }
+    if !was, t == " " || t == "•", startList(t) { dot = t == "•"; return }
     // Undo gives back the letters as they were typed.
-    if !was, Prefs.smart, t.unicodeScalars.count == 1, let s = model.smart(before: to) { put(s.sign, in: s.range, "") }
+    if !was, t.unicodeScalars.count == 1, let s = model.sign(before: to) ?? (Prefs.smart ? model.smart(before: to) : nil) { put(s.sign, in: s.range, "") }
     if !was, t.unicodeScalars.count == 1 { lookForEmoji() }
   }
   func setMarkedText(_ s: Any, selectedRange q: NSRange, replacementRange r: NSRange) {
@@ -302,11 +307,12 @@ extension TextEditing {
   private func leaveList(anywhere: Bool) -> Bool {
     guard selection.isEmpty, model.list(selection) != 0 else { return false }; let p = around(to, 3)
     guard anywhere ? p.isEmpty : to == p.lowerBound else { return false }; change(anywhere ? .indent(-1) : .list(0)); return true }
-  /// "- ", "1. " or "1) " at the start of a paragraph begins a list. A numbered one starts with the number that was typed.
-  private func startList() -> Bool {
-    guard selection.isEmpty, model.list(selection) == 0 else { return false }; let p = around(to, 3); guard to > p.lowerBound, to - p.lowerBound < 7 else { return false }
-    let s = String(String.UnicodeScalarView(model.chars[p.lowerBound..<to])); guard let l = TextModel.listStart(s) else { return false }
-    put("", in: p.lowerBound..<to, ""); change(.list(l.kind)); if l.from != 1 { change(.listFrom(l.from)) }; return true }
+  /// "- ", "1. " or "1) " at the start of a paragraph begins a list, and so does the dot of Option 8 alone. A numbered one starts with the number that was typed.
+  /// One undo step, which gives back what was typed.
+  private func startList(_ t: String) -> Bool {
+    guard selection.isEmpty, model.list(selection) == 0 else { return false }; let p = around(to, 3); guard to > p.lowerBound, to - p.lowerBound < 8 else { return false }
+    let s = String(String.UnicodeScalarView(model.chars[p.lowerBound..<(t == " " ? to - 1 : to)])); guard t == " " || s == "•", let l = TextModel.listStart(s) else { return false }
+    let steps = past.count; put("", in: p.lowerBound..<to, ""); change(.list(l.kind)); if l.from != 1 { change(.listFrom(l.from)) }; keep(steps: steps + 1); return true }
 }
 
 extension Editor {
@@ -329,7 +335,8 @@ extension Editor {
   func newText(_ f: CGRect, _ parent: Node) {
     tool(); var m = TextModel(); m.base = TextPanel.lastStyle; if !TextPanel.inked, let g = engine { m.base.color = g.sync { g.scene.ink(on: parent) } }; let l = m.base.size * 1.2
     let drawn = f.width >= 4, o = drawn ? f.origin : CGPoint(x: f.minX, y: (f.minY - l / 2).rounded())
-    m.autoSize = drawn ? 2 : 1; m.box = CGSize(width: f.width, height: f.height)
+    // "This creates a layer with text resizing set to Fixed size": https://help.figma.com/hc/en-us/articles/360039956434. One that is only wide holds a line.
+    m.autoSize = drawn ? 0 : 1; m.box = CGSize(width: f.width, height: f.height >= 4 ? f.height : l.rounded()); m.alignH = lastAlignment
     canvas.selected = nil; reveal(nil); fill(nil)
     guard let t = TextEditing(self, nil, in: parent, m, first: m, at: CGAffineTransform(translationX: o.x, y: o.y)) else { NSSound.beep(); return }
     // There is no layer yet, so only the text settings show.

@@ -48,7 +48,7 @@ extension TextModel {
   public var marks: [String] { markers() }
   /// What typing these letters and a space begins: 1 a numbered list, 2 one with dots.
   public static func listStart(_ s: String) -> (kind: Int, from: Int)? {
-    if s == "-" || s == "*" { return (2, 1) }; guard let e = s.last, e == "." || e == ")", s.count < 7, s.dropLast().allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(s.dropLast()) else { return nil }; return (1, n) }
+    if s == "-" || s == "*" || s == "•" { return (2, 1) }; guard let e = s.last, e == "." || e == ")", s.count < 7, s.dropLast().allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(s.dropLast()) else { return nil }; return (1, n) }
   /// 1, 2, 3, then a, b, c, then i, ii, iii.
   static func count(_ n: Int, _ level: Int) -> String {
     guard n > 0 else { return String(n) }

@@ -4,6 +4,8 @@ import CoreGraphics
 /// What typed letters turn into: arrows, signs and curly quotation marks.
 extension TextModel {
   private static let signs: [([Unicode.Scalar], String)] = [("->", "→"), ("<-", "←"), ("vv", "↓"), ("^^", "↑"), ("(c)", "©"), ("(r)", "®"), ("(tm)", "™"), ("[ ]", "▢")].map { (Array($0.0.unicodeScalars), $0.1) }
+  /// <= and >= become signs whatever the setting says: the keys that write them on a Mac, Option and a comma or a full stop, change the letter spacing.
+  public func sign(before at: Int) -> (range: Range<Int>, sign: String)? { guard at > 1, at <= chars.count, chars[at - 1] == "=", let s = ["<": "≤", ">": "≥"][chars[at - 2]] else { return nil }; return (at - 2..<at, s) }
   /// The letters before a place that become a sign, and that sign. nil when they stay as they are.
   public func smart(before at: Int) -> (range: Range<Int>, sign: String)? {
     guard at > 0, at <= chars.count else { return nil }; let last = chars[at - 1]

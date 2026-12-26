@@ -49,6 +49,9 @@ func eachTest(_ dir: URL) throws -> Bool {
       check("\(k) \(t): not one number for all", k == .maxLines || Set(now.filter { !$0.isEmpty }.map { $0.map { ($0 * 100).rounded() } }).count > 1, "\(now)")
       _ = s.revert(step, g.archive); let back = try l.map { try s.numbers(k, $0) }; check("\(k) \(t): one undo brings it back", near(back, was) && Set(s.doc.edits.keys) == Set(before.keys) && before.allSatisfy { s.doc.edits[$0.key] == $0.value }, "\(back)") } }
 
+  // Signs and lists while typing
+  for (w, sign) in [("a <=", "≤"), ("a >=", "≥"), ("a =", nil), ("=", nil), ("a <", nil)] as [(String, String?)] { var m = TextModel(); m.replace(0..<0, with: w, style: 0); let q = m.sign(before: m.chars.count); check("\(w) becomes \(sign ?? "nothing")", q?.sign == sign && (q == nil || q!.range == m.chars.count - 2..<m.chars.count)) }
+  check("the dot of Option 8 begins a list, like - and *", ["•", "-", "*"].allSatisfy { TextModel.listStart($0)?.kind == 2 } && TextModel.listStart("·") == nil)
   // Layers without the number, limits, and layers in a scaled copy
   let plain = made["box"]![3], even = made["drawn"]![2]; let none = try s.numbers(.dash, plain) + s.numbers(.stroke, plain) + s.numbers(.wiggle, even); check("a layer without a stroke has no dashes", none.isEmpty, "\(none)")
   let old = s.doc.edits[plain.index]; _ = try s.each(.dash, made["box"]!) { $0 + 1 }; check("and isn't written", s.doc.edits[plain.index] == old)

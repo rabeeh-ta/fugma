@@ -98,7 +98,7 @@ enum TextNudge {
 extension TextPanel {
   /// Works on whole layers and on the letters selected while typing. Letters of different sizes each take one step.
   func nudge(_ e: NSEvent) -> Bool {
-    guard let k = TextNudge(e), let l = targets else { return false }
-    if let t = editor?.texting { let by = t.node?.grown ?? 1; t.alter { s, m, r in try s.nudge(&m, r) { k.change($0.enlarged(by: by))?.written(at: by) } }; return true }
+    guard let k = TextNudge(e), let l = targets else { return false }; if case .align(let v) = k { editor?.lastAlignment = v }
+    if let t = editor?.texting { let by = t.node?.grown ?? 1, two = k.isGap ? t.pair : nil; t.alter { s, m, r in try s.nudge(&m, r ?? two) { k.change($0.enlarged(by: by))?.written(at: by) } }; return true }
     editor?.act { g in (try g.scene.nudge(l, k.change), nil) }; return true }
 }
