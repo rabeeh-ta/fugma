@@ -5,7 +5,7 @@ import CoreGraphics
 /// The lines lie over everything in view and are only on the screen, never in what is exported.
 extension Painter {
   /// The outline of a mask on the page, and the frames that cut it off.
-  struct Rim { let path: CGPath, within: [CGPath] }
+  struct MaskRim { let path: CGPath, within: [CGPath] }
   /// Keeps the outline of a mask for later. "If all layers being masked are hidden or have zero percent opacity, then the object's mask outlines won't appear."
   func keepRim(_ k: Node, over l: ArraySlice<Node>) {
     guard job.stop == nil, job.weaving.isEmpty, !lifted.contains(k.serial) else { return }
@@ -13,7 +13,7 @@ extension Painter {
     var t = CGAffineTransform.identity, around: [CGPath] = []
     for n in job.trail { t = (n.p.transform ?? .identity).concatenating(t); if n.clips, n.p.type != "CANVAS", let s = shape(n)?.copy(using: &t) { around.append(s) } }
     t = (k.p.transform ?? .identity).concatenating(t); guard let s = whole(k)?.copy(using: &t) else { return }
-    let b = s.boundingBoxOfPath; rims.append(Rim(path: s, within: around.filter { var r = CGRect.zero; return !($0.isRect(&r) && r.insetBy(dx: 0.01, dy: 0.01).contains(b)) }))
+    let b = s.boundingBoxOfPath; rims.append(MaskRim(path: s, within: around.filter { var r = CGRect.zero; return !($0.isRect(&r) && r.insetBy(dx: 0.01, dy: 0.01).contains(b)) }))
   }
   /// Draws the kept outlines on a picture of `region`, `width` pixels wide.
   func ink(_ c: CGContext, _ region: CGRect, _ scale: CGFloat, _ width: CGFloat) {

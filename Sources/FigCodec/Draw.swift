@@ -31,7 +31,7 @@ public final class Painter {
   /// Layers that are being dragged, by their serial number. The window shows a picture of them.
   public var lifted = Set<UInt64>()
   /// Outlines of masks met in the picture being drawn, and whether someone looks at them at all, see MaskLines.
-  var rims: [Rim] = []; nonisolated(unsafe) public static var showsRims = false
+  var rims: [MaskRim] = []; nonisolated(unsafe) public static var showsRims = false
   func path(_ blob: Int) -> CGPath? {
     if let p = desk.paths[blob] { return p }
     if let p = stores.path(blob) { if job.fetch != nil { desk.paths[blob] = p }; return p }
