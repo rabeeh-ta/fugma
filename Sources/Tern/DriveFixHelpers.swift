@@ -17,8 +17,8 @@ extension Driver {
     case "picked": log += String(format: "   %d picked, %d in copies, same took %.0f ms\n", c.selection.count, c.selection.filter(\.insideInstance).count, h.times["same"] ?? -1)
     case "colours":
       let s = h.colours.survey, took = h.times["colours"] ?? -1; var l: [String] = []
-      for k in s?.colours.prefix(8) ?? [] { l.append(ColorField.hex(NSColor(srgbRed: k.rgb[0], green: k.rgb[1], blue: k.rgb[2], alpha: 1)) + " x\(k.layers)") }
-      log += "   \(s?.colours.count ?? -1) colours in \(s?.seen ?? 0) layers" + (s?.cut == true ? ", cut" : "") + String(format: ", %.0f ms: ", took) + l.joined(separator: ", ") + "\n"
+      for k in s?.fills.prefix(8) ?? [] { l.append((k.source == nil ? "" : "linked ") + (k.paint.isGradient ? "gradient " + k.paint.stops.map { ColorField.hex(NSColor($0.0)) }.joined(separator: "-") : ColorField.hex(NSColor(k.paint.color))) + " \(Field.text(Double(k.paint.opacity) * 100))% x\(k.holders.count)") }
+      log += "   \(s?.fills.count ?? -1) colours in \(s?.seen ?? 0) layers" + (s?.cut == true ? ", cut" : "") + String(format: ", %.0f ms: ", took) + l.joined(separator: ", ") + "\n"
     case "recolour": if let x = ColorField.parse(w[2]) { h.colours.change(Int(w[1])!, x); log += String(format: "   took %.0f ms\n", h.times["recolour"] ?? -1); NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: false) }; return 1
     case "renamer":
       guard let r = editor.renaming else { log += "   no rename panel\n"; break }

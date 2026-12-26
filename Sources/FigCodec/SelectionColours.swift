@@ -46,13 +46,15 @@ extension Scene {
   public func recolour(_ c: ColourSurvey.Colour, to: [CGFloat]) throws -> (step: Step, count: Int, stayed: [Refusal]) { try recolour(c, to, nil) }
   /// The same, but a variable decides the colour from now on.
   public func recolour(_ c: ColourSurvey.Colour, follow g: GUID) throws -> (step: Step, count: Int, stayed: [Refusal]) { try recolour(c, nil, g) }
-  private func recolour(_ c: ColourSurvey.Colour, _ to: [CGFloat]?, _ follow: GUID?) throws -> (step: Step, count: Int, stayed: [Refusal]) {
+  private func recolour(_ c: ColourSurvey.Colour, _ to: [CGFloat]?, _ follow: GUID?) throws -> (step: Step, count: Int, stayed: [Refusal]) { try repainting(c.nodes) { try repaint($0, c, to, follow) } }
+  /// Writes other paints on layers, also in instances, as one step. `f` says what each layer has to say for it, or nothing.
+  func repainting(_ l: [Node], _ f: (Node) throws -> [String: Data?]) throws -> (step: Step, count: Int, stayed: [Refusal]) {
     var count = 0, no: [Refusal] = []
     let s = try Memo.during(self) { try step { s in
       var inside: [ObjectIdentifier: (host: Node, work: [(Spot, Node, [String: Data?])])] = [:], order: [ObjectIdentifier] = [], own: [(Node, [String: Data?])] = []
       // Everything is worked out before anything is written, as writing in a copy builds its layers again.
-      for n in c.nodes {
-        let ch: [String: Data?]; do { ch = try repaint(n, c, to, follow) } catch let r as Refusal { no.append(r); continue }; if ch.isEmpty { continue }
+      for n in l {
+        let ch: [String: Data?]; do { ch = try f(n) } catch let r as Refusal { no.append(r); continue }; if ch.isEmpty { continue }
         guard n.insideInstance else { own.append((n, ch)); continue }
         do { let at = try spot(n), id = ObjectIdentifier(at.host); if inside[id] == nil { inside[id] = (at.host, []); order.append(id) }; inside[id]!.work.append((at, n, ch)) } catch let r as Refusal { no.append(r) } }
       for (n, ch) in own { note(n, s); try patch(n.index, ch); if n.p.type == "INSTANCE" { hold(n, s); if inside[ObjectIdentifier(n)] == nil { try renew(n) } } else { try refresh(n) }; count += 1 }

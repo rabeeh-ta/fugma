@@ -44,11 +44,11 @@ extension Editor {
     r.open = { [weak r] in if let r { PaintWindow.open(r, library: true) } } } }
 
   /// Makes a colour variable and lets what `use` names follow it, as one step. The set with the most colours takes it; finding that reads every variable, so it is done beside the window.
-  func makeVariable(_ name: String?, _ c: [CGFloat], _ use: @escaping (GUID) -> [(Node, [Edit])], then: @escaping (GUID) -> Void = { _ in }) {
+  func makeVariable(_ name: String?, _ c: [CGFloat], _ use: @escaping (GUID) -> [(Node, [Edit])], also: ((Scene, GUID) throws -> Void)? = nil, then: @escaping (GUID) -> Void = { _ in }) {
     helpers.beside("new variable", { g, _ -> (GUID?, String) in let m = g.scene.modes, h = m.home(for: .color); return (h, name ?? h.map { m.freeName("Color", in: $0) } ?? "Color") }) { [weak self] home, title in
       guard let self else { return }; var made: GUID?
       act { g in let m = g.scene.modes; var id: GUID?
-        let s = try g.scene.recorded { let to = try home ?? m.addSet("Variables").1, new = try m.add([.init(title, .color, [.color(c.count > 3 ? c : c + [1])])], to: to).1[0]; id = new; let l = use(new); if !l.isEmpty { _ = try g.scene.change(l) } }; made = id; return (s, nil) }
+        let s = try g.scene.recorded { let to = try home ?? m.addSet("Variables").1, new = try m.add([.init(title, .color, [.color(c.count > 3 ? c : c + [1])])], to: to).1[0]; id = new; let l = use(new); if !l.isEmpty { _ = try g.scene.change(l) }; try also?(g.scene, new) }; made = id; return (s, nil) }
       guard let made else { return }; if let r = root { Toast.show("Made the variable “\(title)”", .done, in: r) }; then(made) } }
 
   /// Opens the picker for a paint that something else than its row asked for, such as a double-click on a picture. The panel may follow a moment later.

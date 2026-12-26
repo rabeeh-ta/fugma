@@ -123,6 +123,8 @@ struct PickSpot {
 }
 /// A paint that is only in hand so far: the fill of the Paint tool, or the stroke the next line gets. `plain` takes a color or a gradient and nothing else.
 protocol LoosePaint: AnyObject { var fill: LooseFill? { get }; var plain: Bool { get }; func change(_ c: PaintChange); func change(picture c: PictureChange) }
+/// Whether it lies on layers already, so that it can be tried on the canvas and made into a style.
+extension LoosePaint { var onLayers: Bool { (self as? SelectionPaint) != nil }; func attempt(_ c: PaintChange) { if let s = self as? SelectionPaint { s.attempt(c) } else { change(c) } } }
 /// Something in the panel a picker can open from.
 protocol Pickable: NSView { var spot: PickSpot { get }; var source: ColourTag? { get }; var chosen: NSColor { get }; var glows: Bool { get set }
   func show(picked c: NSColor); func finish(picked c: NSColor, from old: NSColor); var sees: Bool { get } }

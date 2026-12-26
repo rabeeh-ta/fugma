@@ -5,7 +5,7 @@ import FigCodec
 extension Driver {
   private func all<T: NSView>(_ v: NSView) -> [T] { ((v as? T).map { [$0] } ?? []) + v.subviews.flatMap { all($0) as [T] } }
   /// Every field in the panel and in the window beside it.
-  private var shownFields: [Field] { let l: [Field] = (editor.root.map { all($0) } ?? []) + (SideWindow.current?.contentView.map { all($0) } ?? []); return l.filter { !$0.isHiddenOrHasHiddenAncestor } }
+  private var shownFields: [Field] { let l: [Field] = (editor.root.map { all($0) } ?? []) + (SideWindow.current?.contentView.map { all($0) } ?? []) + (PaintWindow.current?.contentView.map { all($0) } ?? []); return l.filter { !$0.isHiddenOrHasHiddenAncestor } }
   private func named(_ s: String) -> Field? { shownFields.first { $0.toolTip == s || $0.toolTip?.hasPrefix(s) == true } }
   private func settlePanel() { for n in ["panel", "inspect", "code", "export"] { Later.now(n, of: editor) }; editor.settle(); editor.root?.layoutSubtreeIfNeeded() }
   /// nil when the command isn't one of these.
@@ -28,6 +28,17 @@ extension Driver {
         log += "\(good ? "   ok" : "FAIL") \(h): \(was.map { $0.map(Field.text) ?? "-" }) \(sum) \(now.map { $0.map(Field.text) ?? "-" })\n"; if !good { bad += 1 }
         if editor.revision != before { editor.undo.undo() }; settlePanel() }
       log += "mixed \(sum): \(names.count) fields, \(bad) failed\n"; return 0.5
+    case "panelat":      // panelat Selection colors : scrolls the panel to this section
+      if let g: Group = editor.root.map({ all($0) as [Group] })?.first(where: { $0.title == rest && !$0.isHiddenOrHasHiddenAncestor }) { g.scrollToVisible(g.bounds.insetBy(dx: 0, dy: -8)) } else { log += "NOT FOUND section \(rest)\n" }; return 0.2
+    case "openfill":     // openfill 0 [library] : opens the color window from a row of the selection colors
+      let l = editor.root.map { PaintWindow.places($0) }?.filter { $0.spot.role.hasPrefix("selection fill") } ?? []; guard w.count > 1, let i = Int(w[1]), l.indices.contains(i) else { log += "NOT FOUND fill, there are \(l.count)\n"; return 0.1 }; PaintWindow.open(l[i], library: w.count > 2); return 0.5
+    case "mix":          // mix FF8800 60 [hold] : drags to a color in the open color window, in five steps
+      guard let p = PaintWindow.current?.picker.picker, w.count > 2, let c = ColorField.parse(w[1])?.withAlphaComponent(CGFloat(Double(w[2]) ?? 100) / 100) else { log += "NOT FOUND color window\n"; return 0.1 }; let old = PaintWindow.current!.from.chosen; for k in 1...5 { p.preview(old.blended(withFraction: CGFloat(k) / 5, of: c) ?? c) }; if w.count < 4 { p.commit(c, old) }; return 0.5
+    case "rowsof":       // rowsof : the settings window beside the panel, in words
+      func say(_ v: NSView) -> [String] { if v.isHidden { return [] }; if let f = v as? Field { return ["\(f.toolTip ?? "")=\(f.isMixed ? "Mixed" : f.value)"] }; if let d = v as? Dropdown { return ["\(d.toolTip ?? "")=\(d.isMixed ? "Mixed" : d.items.indices.contains(d.index) ? d.items[d.index] : "?")"] }; if let s = v as? Segmented { return ["\(s.toolTip ?? "")=\(s.index.map { String($0) } ?? "Mixed")"] }; if let b = v as? Button { return ["[\(b.toolTip ?? "")]"] }; return v.subviews.flatMap(say) }
+      log += "   \(SideWindow.current.map { "\($0.aside.title): " + ($0.contentView.map(say) ?? []).joined(separator: ", ") } ?? "no window")\n"; return 0.05
+    case "titled":       // titled Create style : presses the button with these words, in the color window, the settings window or the panel
+      let homes = [PaintWindow.current?.contentView, SideWindow.current?.contentView, editor.root].compactMap { $0 }; guard let b = homes.lazy.compactMap({ v in (self.all(v) as [Button]).first { $0.title == rest && !$0.isHiddenOrHasHiddenAncestor } }).first else { log += "NOT FOUND button \(rest)\n"; return 0.1 }; _ = b.accessibilityPerformPress(); return 0.5
     case "letters":      // how the letters of the text look, stretch by stretch
       guard let g = editor.engine, let m = editor.texting?.model ?? editor.canvas.selected.flatMap({ n in try? g.sync { try g.scene.textModel(n) } }) else { log += "NOT FOUND a text\n"; return 0.05 }
       var out: [String] = [], i = 0; while i < m.chars.count { var j = i; while j < m.chars.count, m.ids[j] == m.ids[i] { j += 1 }; let k = m.style(m.ids[i]), c = m.color(k).map { Field.text(Double($0)) }.joined(separator: " ")

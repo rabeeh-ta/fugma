@@ -37,6 +37,8 @@ extension Scene {
     var raw = v[slot.values]; if slot == .grid, let i = styleRecord(v[slot.link]), style(at: i) != nil { raw = try own(i)[slot.values] ?? raw }
     guard let d = raw, try !items(slot.kind == .effect ? "Effect" : slot == .grid ? "LayoutGrid" : "Paint", d).isEmpty else { throw Refusal(message: slot == .effect ? "This layer has no effects to make a style from" : slot == .grid ? "This frame has no layout guide to make a style from" : "This layer has no \(slot == .fill ? "fill" : "stroke") to make a style from") }
     return try drafted(slot.kind, d) }
+  /// A new style with one fill.
+  public func draft(_ f: LooseFill) throws -> StyleDraft { try drafted(.fill, encoded(list: [f.data])) }
   private func drafted(text set: [String: Data], _ v: [String: Data]) throws -> StyleDraft {
     var x = SharedStyle(node: -1, id: 0, kind: .text, name: "", note: "", key: nil, version: "", order: ""); let own = set.filter { Self.textFields.contains($0.key) }; try apply(own, to: &x.text)
     var m = try textModel(own); m.replace(0..<0, with: "Ag", style: 0); m.autoSize = 1; var all = own; if let t = v["textTracking"] { all["textTracking"] = t }

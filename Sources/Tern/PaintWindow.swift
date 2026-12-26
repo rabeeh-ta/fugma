@@ -153,14 +153,14 @@ final class PaintPicker: NSView {
   private var follows: GUID? { isGradient && from.source == nil ? paint?.link(stop: editor?.work.stop ?? 0) : from.source?.id }
   private func edit(_ c: PaintChange) -> Edit? { spot.paint.map { .paint($0.list, c) } }
   private func apply(_ c: PaintChange) { if let w = spot.loose { w.change(c); back(); return }; if let n = spot.node, let e = edit(c) { editor?.apply(n, e) } }
-  private func attempt(_ c: PaintChange) { if let w = spot.loose { w.change(c); return }; if let n = spot.node, let e = edit(c) { editor?.tryOut(n, [e]); editor?.work.knobs?.needsDisplay = true } }
+  private func attempt(_ c: PaintChange) { if let w = spot.loose { w.attempt(c); return }; if let n = spot.node, let e = edit(c) { editor?.tryOut(n, [e]); editor?.work.knobs?.needsDisplay = true } }
   /// The canvas shows the handles of what is open here.
-  private func enter() {
-    if spot.loose != nil { editor?.work.stop = 0; picker.sync(colour); return }
+  private func enter(again: Bool = false) {
+    if spot.loose != nil { editor?.work.stop = again ? min(max(editor?.work.stop ?? 0, 0), max((paint?.stops.count ?? 1) - 1, 0)) : 0; picker.sync(colour); return }
     guard let e = editor, spot.paint != nil else { return }; if e.work.open.map({ $0.list == spot.paint!.list && $0.at == spot.paint!.at }) != true { e.work.stop = 0 }; e.work.open = spot.paint
     if let p = paint, p.isGradient { e.work.stop = min(max(e.work.stop, 0), p.stops.count - 1) }; picker.sync(colour); e.showKnobs() }
   func take(_ v: any Pickable) {
-    let was = spot.node; from = v; spot = v.spot; enter(); asked = false; if was !== spot.node { ground = nil }
+    let was = spot.node, again = spot.role == v.spot.role; from = v; spot = v.spot; enter(again: again); asked = false; if was !== spot.node { ground = nil }
     if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; if !entries.isEmpty { offer() }; picker.sync(colour); weigh(); sized() }
   /// What a new color style is for. The words stay while the page for a variable takes the place.
   private var note: NoteField?, reason = ""
@@ -183,7 +183,7 @@ final class PaintPicker: NSView {
     func put(_ v: NSView, _ x: CGFloat, _ w: CGFloat, _ h: CGFloat = 24) { v.frame = NSRect(x: x, y: (Self.head - h) / 2, width: w, height: h); top.addSubview(v) }
     if mode == .make { put(Button("", icon: "chevron.left", .ghost, help: "Back") { [weak self] in self?.mode = .custom }, 8, 24); put(title(makes == 0 ? "New color style" : "New color variable"), 36, 150, 16) }
     else if hasLibrary { let t = Segmented([.init("Custom"), .init("Libraries")], index: mode == .custom ? 0 : 1, help: "Where the color comes from"); t.tabs = true; t.pick = { [weak self] i in self?.mode = i == 0 ? .custom : .library }; put(t, 8, t.intrinsicContentSize.width) } else { put(title("Color"), 16, 150, 16) }
-    if mode != .make, hasLibrary, spot.loose == nil { put(Button("", icon: "plus", .ghost, help: "Create style or variable") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 60, 24) }
+    if mode != .make, hasLibrary, spot.loose?.onLayers != false { put(Button("", icon: "plus", .ghost, help: "Create style or variable") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 60, 24) }
     put(Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.window?.close() }, Self.wide - 32, 24)
     if mode != .custom || !isGradient { unmix() }
     if picker.superview === body, mode != .custom || isGradient { picker.removeFromSuperview() }; body.subviews.filter { $0 !== picker }.forEach { $0.removeFromSuperview() }; rows = nil; strip = nil; places = []; line = nil; library = nil; name = nil; note = nil; if mode != .make { reason = "" }
@@ -234,7 +234,7 @@ final class PaintPicker: NSView {
         ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak self, weak e] in if let w = self?.spot.loose { e?.choosePicture(for: w) } else { e?.choosePicture(n, list, at) } })]
       var l: [NSView] = []; for (icon, help, on, run) in kinds.prefix(spot.loose?.plain == true ? 2 : 4) { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
       let gap = NSView(); var mix: Button!; mix = Button("", icon: "drop", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
-        MenuList.show(BlendMenu.entries([max(p.blend, 1)], tries: { [weak self] i in guard self?.spot.loose == nil else { return }; let l = e.meant(n); e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.paint(list, .blend(at, i))]) }) } }, pick: { self?.apply(.blend(at, $0)) }), from: mix.bounds, in: mix) { [weak e] in e?.hands.stop() } }; mix.chosen = p.blend > 1
+        MenuList.show(BlendMenu.entries([max(p.blend, 1)], tries: { [weak self] i in if let w = self?.spot.loose { if w.onLayers { w.attempt(.blend(at, i)) }; return }; let l = e.meant(n); e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.paint(list, .blend(at, i))]) }) } }, pick: { self?.apply(.blend(at, $0)) }), from: mix.bounds, in: mix) { [weak e] in e?.hands.stop() } }; mix.chosen = p.blend > 1
       l += [gap, mix]; if spot.seen, p.type == 0 { l.append(sight()) }; out += [Self.inset(Self.bar(l, wide: gap, 4), top: 8, 8, 8, bottom: 7), Self.thin()] }
     else if spot.seen, spot.node != nil { let t = title("Contrast"); out += [Self.inset(Self.bar([t, sight()], wide: t), top: 8, 16, 8, bottom: 7), Self.thin()] }
     if isOnSight, !isGradient { out.append(contrast()) }
@@ -336,13 +336,14 @@ final class PaintPicker: NSView {
     let c = colour, p = paint, whole = makes == 0, source = NameTag(); source.isEnabled = false; source.alphaValue = 1; source.source = ColourTag(id: 0, name: whole && isGradient ? "Gradient" : whole && p?.type == 5 ? "Image" : whole && p?.type == 8 ? "Pattern" : ColourCode.text(c.parts, c.alphaComponent, .hex))
     source.toolTip = "Its value"; source.sample = { r in if whole, let p, p.isGradient { Editor.paintSample(p, r) } else { let o = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4); Checker.split(c, o, r); UI.lineHover.setStroke(); o.stroke() } }; l.append(Setting(whole ? "Color" : "Value", source, wide: 144))
     let go = Button(whole ? "Create style" : "Create variable", .primary) { [weak self] in self?.create() }, gap = NSView(); l.append(Self.bar([gap, go], wide: gap, 8))
-    if whole, let e = editor, let at = spot.paint, e.paints(spot.node!, at.list).count > 1 { let t = NSTextField(wrappingLabelWithString: "The style takes all \(e.paints(spot.node!, at.list).count) \(at.list == .fills ? "fills" : "strokes") of this layer."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 208; l.insert(t, at: l.count - 1) }
+    if whole, spot.loose == nil, let e = editor, let at = spot.paint, e.paints(spot.node!, at.list).count > 1 { let t = NSTextField(wrappingLabelWithString: "The style takes all \(e.paints(spot.node!, at.list).count) \(at.list == .fills ? "fills" : "strokes") of this layer."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 208; l.insert(t, at: l.count - 1) }
     let s = Self.column(l, 8); body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 15), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: 208)])
     note?.grew = { [weak self, weak s] in guard let self, let s else { return }; let y = s.fittingSize.height + 28; body.frame.size.height = y; wanted.height = Self.head + y + 1; sized() }
     DispatchQueue.main.async { [weak self] in if let n = self?.name { self?.window?.makeFirstResponder(n) } }
     return s.fittingSize.height + 28 }
   private func create() {
     let t = (name?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { NSSound.beep(); if let n = name { window?.makeFirstResponder(n) }; return }; guard let e = editor else { return }
+    if let h = spot.loose as? SelectionPaint { let words = note?.written ?? "", k = e.work.stop, at = isGradient ? k : nil, c = colour.parts; mode = .custom; if makes == 0 { h.style(t, words) } else { h.variable(t, c, stop: at) }; return }
     if makes == 0, let n = spot.node, let p = spot.paint { let words = note?.written ?? ""; mode = .custom; let rest = e.picked.filter { $0 !== n }, slot: StyleSlot = p.list == .fills ? .fill : .stroke; e.styled { g in var d = try g.scene.draft(slot, from: n); d.name = t; d.note = words; return (try g.scene.newStyle(d, for: [n] + rest, slot).0, nil) }; StyleDesk.of(e)?.read {} }
     else { let c = colour.parts, l = e.picked, at = spot.paint, k = e.work.stop, grad = isGradient, follow = spot.follow; mode = .custom
       if let at { e.makeVariable(t, c) { g in l.map { ($0, [.paint(at.list, grad ? .followStop(at.at, k, g) : .follow(at.at, g))]) } } } else { e.makeVariable(t, c, { _ in [] }) { follow?($0) } } } }
