@@ -135,7 +135,7 @@ extension Scene {
   // MARK: Steps
 
   /// A record remembered in `plain` was changed before: what it held then counts, not what it holds now.
-  func note(_ i: Int, _ s: Step) { if s.records[i] == nil { let h = heads[i], first = s.plain.removeValue(forKey: i) ?? doc.edits[i]; s.records[i] = .init(bytes: first, parent: h.parent, order: h.order, type: h.type) }; if let r = recorder, r !== s { note(i, r) } }
+  func note(_ i: Int, _ s: Step) { doc.touched[i] = UInt32(Date().timeIntervalSince1970); if s.records[i] == nil { let h = heads[i], first = s.plain.removeValue(forKey: i) ?? doc.edits[i]; s.records[i] = .init(bytes: first, parent: h.parent, order: h.order, type: h.type) }; if let r = recorder, r !== s { note(i, r) } }
   func note(_ n: Node, _ s: Step) { if n.insideInstance, let h = n.outer { note(h.index, s); hold(h, s) } else { note(n.index, s) }; let id = ObjectIdentifier(n); if s.props[id] == nil { s.props[id] = (n, n.p) }; if let r = recorder, r !== s { note(n, r) } }
   func note(list n: Node, _ s: Step) { let id = ObjectIdentifier(n); if s.lists[id] == nil { s.lists[id] = (n, n.children) }; if let r = recorder, r !== s { note(list: n, r) } }
   /// A copy whose contents have to be built again when this step is undone.

@@ -100,7 +100,7 @@ final class Handover: NSObject {
 
   private func one(_ s: Specs) {
     let kinds = ["FRAME": "Frame", "TEXT": "Text", "TEXT_PATH": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
-    let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type), more: options()))
+    let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type), more: options(), edited: editor.canvas.selected.flatMap { n in editor.engine?.sync { editor.engine?.scene.edited(n) } }))
     if let n = editor.canvas.selected, let v = playLine(n) { add(v) }
     if let n = editor.canvas.selected, let v = pairLine(n) { add(v) }
     if let n = editor.canvas.selected, let v = editor.markLines(n) { add(v) }
@@ -200,15 +200,19 @@ final class CodeBox: NSView {
 /// The name of what is selected, and what kind of layer it is.
 final class NameHead: NSView {
   private let name: String, kind: String?, icon: String?, end: CGFloat
-  init(_ n: String, _ k: String?, _ i: String?, more: Button? = nil) { name = n; kind = k; icon = i; end = more == nil ? 32 : 56; super.init(frame: .zero)
+  /// "Edited yesterday", under what kind of layer it is.
+  private let edited: String?
+  private static let ago: RelativeDateTimeFormatter = { let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named; return f }()
+  init(_ n: String, _ k: String?, _ i: String?, more: Button? = nil, edited t: Date? = nil) { edited = t.map { "Edited " + ($0.timeIntervalSinceNow > -60 ? "just now" : Self.ago.localizedString(for: $0, relativeTo: Date())) }; name = n; kind = k; icon = i; end = more == nil ? 32 : 56; super.init(frame: .zero)
     if let m = more { m.translatesAutoresizingMaskIntoConstraints = false; addSubview(m); NSLayoutConstraint.activate([m.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8), m.topAnchor.constraint(equalTo: topAnchor, constant: 11), m.widthAnchor.constraint(equalToConstant: 24), m.heightAnchor.constraint(equalToConstant: 24)]) }
-    setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityValue(k.map { "\(n), \($0)" } ?? n) }
+    setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityValue([n, k, edited].compactMap { $0 }.joined(separator: ", ")); toolTip = t.map { "Last edited " + $0.formatted(date: .long, time: .shortened) } }
   required init?(coder: NSCoder) { nil }
   override var isFlipped: Bool { true }
-  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: kind == nil ? 48 : 68) }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: kind == nil ? 48 : edited == nil ? 68 : 86) }
   override func draw(_ r: NSRect) {
     let cut = NSMutableParagraphStyle(); cut.lineBreakMode = .byTruncatingTail; NSAttributedString(string: name, attributes: [.font: UI.font(13, .semibold), .foregroundColor: UI.ink, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: 14, width: bounds.width - end - 8, height: 18)); guard let kind else { return }
-    if let icon { UI.symbol(icon, 12, UI.dim)?.paint(in: NSRect(x: 12, y: 34, width: 24, height: 24)) }; NSAttributedString(string: kind, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: icon == nil ? 16 : 38, y: 39, width: bounds.width - 54, height: 15)) }
+    if let icon { UI.symbol(icon, 12, UI.dim)?.paint(in: NSRect(x: 12, y: 34, width: 24, height: 24)) }; NSAttributedString(string: kind, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: icon == nil ? 16 : 38, y: 39, width: bounds.width - 54, height: 15))
+    if let edited { NSAttributedString(string: edited, attributes: [.font: UI.font(11), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 16, y: 58, width: bounds.width - 32, height: 15)) } }
 }
 
 /// A section with a menu as its title, and another at the right.

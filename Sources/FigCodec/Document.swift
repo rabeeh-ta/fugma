@@ -201,9 +201,13 @@ public final class FigDocument {
     }
   }
 
+  /// When records were changed since the file was opened, in seconds since 1970.
+  var touched: [Int: UInt32] = [:]
   /// Everything that has changed. Taking one is instant, and it can be written out while editing goes on.
-  public struct Changes: Sendable { let edits: [Int: Data], added: Int, blobs: [Data] }
-  public var changes: Changes { var b = hasChanges ? newBlobs : []; while b.last?.isEmpty == true { b.removeLast() }; return Changes(edits: edits, added: added, blobs: b) }
+  public struct Changes: Sendable { let edits: [Int: Data], added: Int, blobs: [Data]
+    /// When each record was changed, in seconds since 1970.
+    var touched: [Int: UInt32] = [:] }
+  public var changes: Changes { var b = hasChanges ? newBlobs : []; while b.last?.isEmpty == true { b.removeLast() }; return Changes(edits: edits, added: added, blobs: b, touched: touched) }
   public func encodeMessage(_ c: Changes? = nil) -> Data {
     var out = Data(capacity: message.count); try? pieces(c ?? changes) { out.append(contentsOf: $0) }; return out
   }

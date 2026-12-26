@@ -5,7 +5,7 @@ import FigCodec
 /// figtool folder devviewtest : what Dev Mode says about a layer: the variables on the colors of a gradient, the box model, and links to the focus view.
 func devViewTest(_ dir: URL) throws -> Bool {
   setvbuf(stdout, nil, _IOLBF, 0); let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let t = DevCheck(dir)
-  for (name, f) in [("gradient variables", stopTest), ("box model", boxTest), ("links to the focus view", focusLinkTest)] { let was = (t.ok, t.bad); try f(t); print("\(name): \(t.ok - was.0) passed, \(t.bad - was.1) failed") }
+  for (name, f) in [("gradient variables", stopTest), ("box model", boxTest), ("links to the focus view", focusLinkTest), ("last edited", editedTest)] { let was = (t.ok, t.bad); try f(t); print("\(name): \(t.ok - was.0) passed, \(t.bad - was.1) failed") }
   print("dev view: \(t.ok) checks passed, \(t.bad) failed"); return t.bad == 0
 }
 
