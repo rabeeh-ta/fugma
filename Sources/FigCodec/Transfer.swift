@@ -326,7 +326,7 @@ extension Scene {
         return try add(l, parent: home, order: keys[k], own: true) { try self.rewrite("NodeChange", $0, ["transform": self.matrix(places[k])]) }
       }
       for (n, d) in c.images { addImage(n, d, s, a) }
-      try fitted(p, s) { made = try include(at, in: p, s); if modes.numbers { made.forEach(modes.settle) } }
+      try fitted(p, s) { made = try include(at, in: p, s); if modes.numbers { made.forEach { modes.settle($0) } } }
       freshen(c, known, u.names, made)
     }
     if c.ends.contains(where: { known.variables[$0.key] == nil && $0.value.direct }) { c.unlinked = Unlinked(c, used, made, twinned ?? []) }

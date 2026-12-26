@@ -102,6 +102,8 @@ if a.count > 2, a[2] == "effectmore" { exit(try effectMore(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "inserttest" { exit(try insertTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "settest" { exit(try setTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "multitest" { exit(try multiTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "playagain" { try playAgain(URL(fileURLWithPath: a[1]), a.count > 3 && a[3] == "tell"); exit(0) }
+if a.count > 2, a[2] == "playvaluetest" { exit(try playValueTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
 if a.count > 2, a[2] == "followtest" { exit(try followTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "followsurvey" { try followSurvey(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "scaledtest" { exit(try scaledTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
@@ -214,6 +216,7 @@ if a.count > 3, a[2] == "scaletest" { try scaleTest(scene, zip, Int(a[3])!, a.co
 if a.count > 2, a[2] == "extras" { try extras(doc, scene); exit(0) }
 if a.count > 2, a[2] == "prototypes" { try prototypeSurvey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "playfields" { try playFields(doc, scene); exit(0) }
+if a.count > 2, a[2] == "actionshapes" { try actionShapes(doc, scene); exit(0) }
 if a.count > 2, a[2] == "survey" { try survey(doc, scene); exit(0) }
 if a.count > 2, a[2] == "fxsurvey" { try effectSurvey(doc); exit(0) }
 if a.count > 2, a[2] == "parts" { try parts(scene); exit(0) }

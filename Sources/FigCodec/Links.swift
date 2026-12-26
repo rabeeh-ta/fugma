@@ -7,7 +7,9 @@ public struct Link {
     /// Moments of a video, which Fugma shows but can't change or play.
     case hit = "ON_MEDIA_HIT", ended = "ON_MEDIA_END"
     public var video: Bool { self == .hit || self == .ended } }
-  public enum Kind { case go, over, swap, state, scroll, back, close, url(String) }
+  public enum Kind { case go, over, swap, state, scroll, back, close, url(String)
+    /// A variable gets a value, a set of variables another mode, or something happens only when a condition is met, see `LinkVariables.swift`. These are played, never written.
+    case set(GUID, Modes.Value), mode(GUID, GUID), when([Block]) }
   public struct Action { public var kind: Kind, target: Int? = nil, move = "INSTANT_TRANSITION", time = 0.0, curve = "OUT_CUBIC", bezier: [CGFloat] = [], offset: CGPoint? = nil, keepsPlace = false
     /// Puts back how far things were scrolled, the states of components, and videos.
     public var resetsPlaces = false, resetsStates = false, resetsVideos = false
@@ -26,7 +28,7 @@ public struct Link {
   public enum Lost { case gone, unset }
   public var lost: Lost?
   /// Whether it does more than change how something looks.
-  public var leads: Bool { actions.contains { if case .state = $0.kind { return false }; return true } }
+  public var leads: Bool { every.contains { switch $0.kind { case .state, .set, .mode, .when: return false; default: return true } } }
   /// Done with a finger or the mouse button, so someone would try it.
   public var pushed: Bool { [.click, .press, .down, .up, .drag].contains(event) }
 }
@@ -97,7 +99,7 @@ extension Scene {
     if on == .hit { l.wait = try number(e["mediaHitTime"]) }
     l.older = try isOlder(f)
     if let k = e["keyTrigger"] { l.keys = try fields("KeyTrigger", k)["keyCodes"].map { try read($0) { try $0.list { let v = try $0.varuint(); return v >> 1 ^ -(v & 1) } } } ?? []; l.pad = try word("TriggerDevice", fields("KeyTrigger", k)["triggerDevice"]).map { $0 != "KEYBOARD" } ?? false }
-    for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if var x = try action(a) { x.older = l.older; l.actions.append(x) } else if l.lost != .gone, let why = try lost(a) { l.lost = why } }
+    for d in try items("PrototypeAction", f["actions"]) { let a = try fields("PrototypeAction", d); if var x = try action(a) ?? played(a) { x.older = l.older; l.actions.append(x) } else if l.lost != .gone, let why = try lost(a) { l.lost = why } }
     return l.actions.isEmpty && !empty ? nil : l
   }
   /// Why a step leads nowhere. nil for one that is no link to a screen.
@@ -107,7 +109,7 @@ extension Scene {
   /// Whether anything on a screen leads to another one. Reads the records only, builds nothing.
   public func leadsOn(_ i: Int) -> Bool {
     var seen = Set<Int>(), todo = [i]
-    func live(_ d: Data?) -> Bool { d != nil && ((try? list(d)) ?? []).contains { r in !gone(r) && (try? link(r.f))?.actions.contains { switch $0.kind { case .go, .over, .swap: return $0.target.map { screen(of: $0) != i } ?? false; default: return false } } == true } }
+    func live(_ d: Data?) -> Bool { d != nil && ((try? list(d)) ?? []).contains { r in !gone(r) && (try? link(r.f))?.every.contains { switch $0.kind { case .go, .over, .swap: return $0.target.map { screen(of: $0) != i } ?? false; default: return false } } == true } }
     while let k = todo.popLast() { guard seen.insert(k).inserted, let f = try? own(k) else { continue }; if live(f["prototypeInteractions"]) { return true }
       if kind(k) == "INSTANCE" { for e in (try? overrides(f)) ?? [] { if let g = try? fields("NodeChange", e.data), live(g["prototypeInteractions"]) { return true } }
         if let s = (try? load(k)).flatMap({ $0.swapped ?? $0.symbol }).flatMap({ byGUID[$0] }) { todo.append(s) } }

@@ -52,14 +52,16 @@ public final class Modes {
       func text(_ k: String) -> String { m[k].flatMap { try? scene.read($0) { try $0.string() } } ?? "" }; out.append((g, text("name"), text("sortPosition"))) } }
     let l = out.sorted { $0.order.utf8.lexicographicallyPrecedes($1.order.utf8) }.map { ($0.id, $0.name) }; sets[set] = l; return l }
   /// Follows a variable to a value, each set it passes through with its own mode. `hot`: what a layer has stored may be something else.
-  private func resolve(_ g: GUID, _ picks: [GUID: GUID], _ depth: Int = 0) -> (value: Value, hot: Bool)? {
+  private func resolve(_ g: GUID, _ picks: [GUID: GUID], _ depth: Int = 0, _ play: PlayValues? = nil) -> (value: Value, hot: Bool)? {
     guard depth < 16, let v = variable(g) else { return nil }
     let l = v.set.map(modes) ?? [], mode = v.set.flatMap { picks[$0] } ?? l.first?.id; var hot = l.count > 1 || edited[g] != nil
+    // A running prototype gave it another value in this mode.
+    if let own = play?.worth[g] { if let x = own[mode ?? 0] { return (x, true) }; hot = true }
     guard let x = (v.values.first { $0.mode == mode } ?? v.values.first { $0.mode == l.first?.id } ?? v.values.first)?.value else { return nil }
-    guard let r = worked(x, picks, depth) else { return nil }; hot = hot || r.hot; return (r.value, hot) }
-  private func worked(_ x: Value, _ picks: [GUID: GUID], _ depth: Int) -> (value: Value, hot: Bool)? {
-    switch x { case .link(let to): return resolve(to, picks, depth + 1)
-    case .formula(let f): guard f.whole, depth < 16 else { return nil }; var l: [Value] = [], hot = false; for a in f.args { guard let r = worked(a, picks, depth + 1) else { return nil }; l.append(r.value); hot = hot || r.hot }; return f.result(l).map { ($0, hot) }
+    guard let r = worked(x, picks, depth, play) else { return nil }; hot = hot || r.hot; return (r.value, hot) }
+  func worked(_ x: Value, _ picks: [GUID: GUID], _ depth: Int, _ play: PlayValues? = nil) -> (value: Value, hot: Bool)? {
+    switch x { case .link(let to): return resolve(to, picks, depth + 1, play)
+    case .formula(let f): guard f.whole, depth < 16 else { return nil }; var l: [Value] = [], hot = false; for a in f.args { guard let r = worked(a, picks, depth + 1, play) else { return nil }; l.append(r.value); hot = hot || r.hot }; return f.result(l).map { ($0, hot) }
     default: return (x, false) } }
   func follow(_ g: GUID, _ picks: [GUID: GUID]) -> Value? { resolve(g, picks)?.value }
   /// Whether layers can have something else stored than what this is worth.
@@ -70,15 +72,22 @@ public final class Modes {
   // MARK: The modes in force
   /// One choice of modes, with what has been worked out for it.
   final class Way {
-    let picks: [GUID: GUID]; var seen: [GUID: (value: Value, hot: Bool)?] = [:], tints: [GUID: (was: [CGFloat], now: [CGFloat])?] = [:], done: [Int: (from: Props, to: Props)] = [:], turns: [Turn: Int?] = [:]
+    let picks: [GUID: GUID]
+    /// Set while a prototype plays. What is built inside keeps it.
+    let play: PlayValues?; var seen: [GUID: (value: Value, hot: Bool)?] = [:], tints: [GUID: (was: [CGFloat], now: [CGFloat])?] = [:], done: [Int: (from: Props, to: Props)] = [:], turns: [Turn: Int?] = [:]
     struct Turn: Hashable { let from: Int, names: [String], to: [GUID?] }
-    init(_ p: [GUID: GUID]) { picks = p }
+    init(_ p: [GUID: GUID], _ v: PlayValues? = nil) { picks = p; play = v }
   }
   private var ways: [[GUID: GUID]: Way] = [:]
   /// Some layer may show something else than it has stored.
   public internal(set) var on = false
   /// Numbers, words and switches can differ too, not just colours. Then more is read, and frames are arranged again.
   public private(set) var numbers = false
+  /// More is read, because of that or because a prototype plays that changes variables. The design itself is then still built as before.
+  private(set) var reads = false
+  private var players = 0
+  /// Called when a prototype that changes variables begins, and when it ends.
+  public func play(_ on: Bool) { players = max(players + (on ? 1 : -1), 0); let was = reads; reads = numbers || players > 0; if reads, !was { scene.trim() } }
   private var counted = (records: -1, any: false)
   /// Whether the file has variables at all. Looked up once, and again when records were added.
   public var any: Bool { if counted.records != scene.heads.count { counted = (scene.heads.count, !scene.records(of: "VARIABLE").isEmpty) }; return counted.any }
@@ -89,20 +98,22 @@ public final class Modes {
   /// Called now and then during long work, to let others in.
   var breathe: (() -> Void)?
 
-  private func way(_ p: [GUID: GUID]) -> Way? { if p.isEmpty && !numbers && edited.isEmpty { return nil }; if let w = ways[p] { return w }; let w = Way(p); ways[p] = w; return w }
-  func within<T>(_ w: Way?, _ f: () throws -> T) rethrows -> T { if !on { return try f() }; let was = now; now = w; defer { now = was }; return try f() }
+  func way(_ p: [GUID: GUID], _ v: PlayValues? = nil) -> Way? { if let v { if let w = v.ways[p] { return w }; let w = Way(p, v); v.ways[p] = w; return w }; if p.isEmpty && !numbers && edited.isEmpty { return nil }; if let w = ways[p] { return w }; let w = Way(p); ways[p] = w; return w }
+  func within<T>(_ w: Way?, _ f: () throws -> T) rethrows -> T { if !on && w == nil && now == nil { return try f() }; let was = now; now = w; defer { now = was }; return try f() }
   /// The modes in force around a record, from the page inwards.
-  func around(_ i: Int) -> Way? {
+  func around(_ i: Int, _ play: PlayValues? = nil) -> Way? {
+    // What a running prototype chose for the page comes before the page and before what is only looked at.
+    let look = play.map { self.look.merging($0.modes) { $1 } } ?? self.look
     var list: [[GUID: GUID]] = [], k = scene.parent(i), n = 0
     while let q = k, n < 256 { let page = scene.isPage(q); if let m = (try? scene.load(q))?.modes { list.append(page ? m.merging(look) { $1 } : m) } else if page, !look.isEmpty { list.append(look) }; if page { break }; k = scene.parent(q); n += 1 }
-    return way(list.reversed().reduce([:]) { $0.merging($1) { $1 } }) }
+    return way(list.reversed().reduce([:]) { $0.merging($1) { $1 } }, play) }
   /// For `Scene.build`: the way around the layer it is about to build. `first`: nothing around it is being built.
-  func outside(_ i: Int, first: Bool) -> Way? { on ? (first ? around(i) : now) : nil }
+  func outside(_ i: Int, first: Bool, _ play: PlayValues? = nil) -> Way? { on || play != nil || now != nil ? (first ? around(i, play) : now) : nil }
   /// The same for a frame that opens over another in a prototype: `taken` are the modes of that other frame, which come before those around it on the page.
-  func outside(_ i: Int, first: Bool, taken: @autoclosure () -> [GUID: GUID]?) -> Way? { guard on, first, let t = taken(), !t.isEmpty else { return outside(i, first: first) }; return way((around(i)?.picks ?? [:]).merging(t) { $1 }) }
+  func outside(_ i: Int, first: Bool, taken: @autoclosure () -> [GUID: GUID]?, _ play: PlayValues? = nil) -> Way? { guard on || play != nil, first, let t = taken(), !t.isEmpty else { return outside(i, first: first, play) }; return way((around(i, play)?.picks ?? [:]).merging(t) { $1 }, play) }
   /// The modes that a frame says itself, or takes from the sections around it. What the page says is the same for all its frames.
   func said(_ i: Int, _ p: Props) -> [GUID: GUID] { guard on else { return [:] }; var out = p.modes ?? [:], k = scene.parent(i), n = 0; while let q = k, !scene.isPage(q), n < 256 { out.merge((try? scene.load(q))?.modes ?? [:]) { a, _ in a }; k = scene.parent(q); n += 1 }; return out }
-  func inside(_ p: Props, _ w: Way?) -> Way? { guard on, let m = p.modes, !m.isEmpty else { return w }; if p.type == "CANVAS" { return way(m.merging(look) { $1 }) }; return way((w?.picks ?? [:]).merging(m) { $1 }) }
+  func inside(_ p: Props, _ w: Way?) -> Way? { guard on || w?.play != nil, let m = p.modes, !m.isEmpty else { return w }; if p.type == "CANVAS" { return way(m.merging(look) { $1 }) }; return way((w?.picks ?? [:]).merging(m) { $1 }, w?.play) }
   /// The choice in force for a set at a layer, and whether the layer itself makes it.
   public func mode(of set: GUID, at n: Node) -> (id: GUID?, own: Bool) {
     if let mine = n.p.modes?[set] { return (mine, true) }
@@ -151,7 +162,7 @@ public final class Modes {
   @discardableResult func check() -> Bool { guard stale else { return false }; stale = false; let was = numbers; count(); return numbers != was }
   private func count() {
     let now = plainNumbers || (!look.isEmpty || !explicit.isEmpty) && !numericSets().isDisjoint(with: Set(look.keys).union(explicit)); guard now != numbers else { return }
-    numbers = now; ways = [:]; scene.trim() }
+    numbers = now; reads = now || players > 0; ways = [:]; scene.trim() }
 
   // MARK: Variables changed here
   /// Values that were changed in Fugma, with the opacity a colour had before. Layers all over the file still have the old value stored next to the link,
@@ -206,7 +217,7 @@ public final class Modes {
   /// The value to show and the one layers have stored, for a colour.
   private func tint(_ g: GUID, _ w: Way) -> (was: [CGFloat], now: [CGFloat])? {
     if let t = w.tints[g] { return t }; var out: (was: [CGFloat], now: [CGFloat])?
-    if let r = resolve(g, w.picks), case .color(let c) = r.value, let d = scene.variable(g), d != c { out = (d, c) }
+    if let r = resolve(g, w.picks, 0, w.play), case .color(let c) = r.value, let d = scene.variable(g), d != c { out = (d, c) }
     w.tints[g] = .some(out); return out }
   /// The same for what is stored without being read through its variable: stops and effects.
   private func drift(_ g: GUID, _ w: Way) -> (was: [CGFloat], now: [CGFloat])? {
@@ -245,10 +256,10 @@ public final class Modes {
     if var e = p.effects { var hit = false
       for i in e.indices { for (f, g) in e[i].vars ?? [] {
         if f == 10 { if let t = drift(g, w) { var one: CGFloat = 1; e[i].color = Self.mix(e[i].color, t.was, t.now, &one); hit = true } }
-        else if numbers, let q = EffectNumber(rawValue: f), q.isKnown, case .number(let v)? = fresh(g, w) { hit = true; q.put(q.kept(CGFloat(v)) * (q.grows ? k : 1), in: &e[i]) } } }
+        else if numbers || w.play != nil, let q = EffectNumber(rawValue: f), q.isKnown, case .number(let v)? = fresh(g, w) { hit = true; q.put(q.kept(CGFloat(v)) * (q.grows ? k : 1), in: &e[i]) } } }
       if hit { p.effects = e } }
-    if numbers { fit(&p, w, k) } }
-  private func fresh(_ g: GUID, _ w: Way) -> Value? { let r: (value: Value, hot: Bool)?; if let s = w.seen[g] { r = s } else { r = resolve(g, w.picks); w.seen[g] = .some(r) }; return r.flatMap { $0.hot ? $0.value : nil } }
+    if numbers || w.play != nil { fit(&p, w, k) } }
+  func fresh(_ g: GUID, _ w: Way) -> Value? { let r: (value: Value, hot: Bool)?; if let s = w.seen[g] { r = s } else { r = resolve(g, w.picks, 0, w.play); w.seen[g] = .some(r) }; return r.flatMap { $0.hot ? $0.value : nil } }
 
   /// The variant that these links lead to in the modes in force, if that isn't `i`.
   func followed(_ l: [VariantLink], from i: Int, _ w: Way) -> Int? {
@@ -295,11 +306,11 @@ public final class Modes {
     if let b = p.size, old.size != nil, binds[12] != nil || binds[13] != nil { var a = old.size!
       if p.sizeStands { let usual = w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * k }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
       if abs(a.width - b.width) + abs(a.height - b.height) > 0.001 { p.sizeWas = a } }
-    if !words.isEmpty { p.words = words }; if moved || !words.isEmpty { p.moved = true } }
+    if !words.isEmpty { p.words = (p.words ?? [:]).merging(words) { $1 } }; if moved || !words.isEmpty { p.moved = true } }
 
   /// After layers were given other numbers or words: sets the texts again and arranges the frames around them. Only for layers nobody else has yet.
-  func settle(_ n: Node) {
-    guard numbers else { return }; var touched: [Node] = [], models: [ObjectIdentifier: TextModel] = [:], count = 0
+  func settle(_ n: Node, played: Bool = false) {
+    guard numbers || played else { return }; var touched: [Node] = [], models: [ObjectIdentifier: TextModel] = [:], count = 0
     func model(_ n: Node) -> TextModel? {
       if let m = models[ObjectIdentifier(n)] { return m }; guard n.p.type == "TEXT", let f = try? scene.merged(n), var m = try? scene.textModel(f) else { return nil }
       if let w = n.p.words { let old = m.base

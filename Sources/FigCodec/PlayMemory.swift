@@ -67,7 +67,7 @@ public final class PlayMemory {
     var out = Arrived(); let s = st.scene; func root() -> Node? { over == nil ? st.screen : st.over.last { $0.index == over }?.node }
     guard let first = root() else { return out }; let id = first.index
     func wants(_ n: Node, _ r: Node, _ was: Int) -> Int { guard let l = Self.steps(n, from: r) else { return was }
-      let g = (t.sharedStates ? shared[way(r, l, s)] : nil) ?? (t.ownStates ? states[Own(top: id, steps: l)] : nil); guard let i = g.flatMap({ s.byGUID[$0] }), !s.isGone(i), let set = s.setOf(i), s.setOf(was) == set else { return was }; return i }
+      let g = (t.sharedStates ? shared[way(r, l, s)] : nil) ?? (t.ownStates ? states[Own(top: id, steps: l)] : nil); guard let i = g.flatMap({ s.byGUID[$0] }), !s.isGone(i), let set = s.setOf(i), s.setOf(was) == set else { return st.fitting(n, was) }; return st.fitting(n, i) }
     // From the outside in: another state of a component may be what holds the next one.
     let ways = ((t.sharedStates ? shared.keys.filter { $0.root == nil || $0.root == Self.kin(s.title(id)) }.map(\.steps) : []) + (t.ownStates ? states.keys.filter { $0.top == id }.map(\.steps) : [])).sorted { $0.count < $1.count }
     for _ in 0..<6 { var did = false

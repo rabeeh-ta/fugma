@@ -116,6 +116,10 @@ final class PlayMotion {
   private func view(_ s: Player.Screen) -> CGRect { s.canvas.visiblePage.intersection(CGRect(origin: .zero, size: s.stage.size)) }
 
   // MARK: States
+  /// A movement was asked for and doesn't have its pictures yet. `later` is called once it has them.
+  var isBusy: Bool { !asked.isEmpty }; private var after: [() -> Void] = []
+  func later(_ f: @escaping () -> Void) { after.append(f) }
+  private func calm() { guard asked.isEmpty, !after.isEmpty else { return }; let l = after; after = []; l.forEach { $0() } }
   /// Called with the document in hand, just before a copy changes.
   func before(_ s: Player.Screen, _ n: Node, _ a: Link.Action?) -> Plan? {
     stir(); guard moves(a), let a else { return nil }; let t = CACurrentMediaTime(); defer { noted.append((CACurrentMediaTime() - t) * 1000) }; guard let b = s.stage.before(n) else { return nil }
@@ -128,7 +132,7 @@ final class PlayMotion {
     engine.aside { [weak self, engine] in
       let m = Mover(engine.second, p.before, scale: k, view: v, within: max(0.15 - Date().timeIntervalSince(start), 0.02)), plain = m.look(engine).change(smart: smart, over: pace.over); var out: Motion?; engine.apart { out = Moving.ready(plain) }; let took = Date().timeIntervalSince(start) * 1000
       DispatchQueue.main.async { guard let self, self.asked.contains(where: { $0 === p }) else { return }; self.asked.removeAll { $0 === p }; self.spent.append(took)
-        if let out, c.superview != nil { self.lay(out, pace, s, ground: nil) } else { self.skipped += 1 }; c.invalidate(p.area) } } }
+        if let out, c.superview != nil { self.lay(out, pace, s, ground: nil) } else { self.skipped += 1 }; c.invalidate(p.area); self.calm() } } }
   private func lay(_ m: Motion, _ pace: Pace, _ s: Player.Screen, ground: CGColor?) {
     let t = CACurrentMediaTime(); defer { laid = max(laid, (CACurrentMediaTime() - t) * 1000) }; let root = m.pieces.first?.key, cut = running.filter { $0.screen === s && ($0.show.root == root || m.area.insetBy(dx: -1, dy: -1).contains($0.show.area)) }
     let l = Moving(m, pace, ground: ground, before: cut.last { $0.show.root == root }?.show)
@@ -143,7 +147,7 @@ final class PlayMotion {
     if !s.canvas.idle, Date().timeIntervalSince(since) < 2 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.end(l, s, since) }; return }
     running.removeAll { $0.show === l }; CATransaction.begin(); CATransaction.setDisableActions(true); s.canvas.lift(l.layer); CATransaction.commit() }
   /// Cuts everything short, because the layers are about to move in another way.
-  func settle() { if gliding != nil || !running.isEmpty { stir() }; gliding?.stop(); gliding = nil; let l = running; for r in l where !r.show.ended { if let t = pendingOver.removeValue(forKey: ObjectIdentifier(r.show)) { t() }; end(r.show, r.screen, Date()) } }
+  func settle() { if gliding != nil || !running.isEmpty { stir() }; gliding?.stop(); gliding = nil; let l = running; for r in l where !r.show.ended { if let t = pendingOver.removeValue(forKey: ObjectIdentifier(r.show)) { t() }; end(r.show, r.screen, Date()) }; calm() }
 
   /// Something on the screen was scrolled.
   func moved() { stir() }

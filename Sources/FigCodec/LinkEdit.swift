@@ -14,6 +14,8 @@ public struct LinkItem {
     case other(String) }
   /// The same steps, still encoded.
   public let raw: [Data]
+  /// What steps do that Fugma can play but not change, by their place in the list.
+  public var played: [Int: Link.Action] = [:]
 }
 /// One change to the links of a layer.
 public enum LinkChange {
@@ -65,7 +67,7 @@ extension Scene {
     let l = (try? rawLinks(n, memory, { try self.key($0.index) })) ?? []
     return l.compactMap { r in guard let id = r.id, let l = try? link(r.f, empty: true), let acts = try? items("PrototypeAction", r.f["actions"]) else { return nil }
       return LinkItem(id: id, link: l, steps: acts.map { d in guard let f = try? fields("PrototypeAction", d) else { return .other("Unknown") }; if var a = try? action(f) { a.older = l.older; return .does(a) }
-        return f["connectionType"].map { d in ["INTERNAL_NODE", "NONE"].contains { (try? word("ConnectionType", $0)) == d } } ?? true ? .nowhere : .other(deed(f)) }, raw: acts) } }
+        return f["connectionType"].map { d in ["INTERNAL_NODE", "NONE"].contains { (try? word("ConnectionType", $0)) == d } } ?? true ? .nowhere : .other(deed(f)) }, raw: acts, played: Dictionary(uniqueKeysWithValues: acts.enumerated().compactMap { k, d in (try? fields("PrototypeAction", d)).flatMap { f in (try? played(f)) ?? nil }.map { (k, $0) } })) } }
   /// The states a layer can switch to: those of the copy it is part of, or its neighbours in a set of components.
   public func statesNear(_ n: Node) -> [Int] { stateSets(n).flatMap(\.states) }
   /// Every screen of a page, also those in sections.
@@ -124,6 +126,7 @@ extension Scene {
     switch a.kind {
     case .url(let u): guard !u.trimmingCharacters(in: .whitespaces).isEmpty else { throw Refusal(message: "Type a web address first") }
     case .back, .close: break
+    case .set, .mode, .when: throw Refusal(message: "Fugma can't write this action yet")
     case .state: guard let t = a.target, statesNear(n).contains(t) else { throw Refusal(message: "Choose one of the states of this component") }
     case .scroll: guard let t = a.target, t != n.index else { throw Refusal(message: "Choose a layer to scroll to") }
     case .go, .over, .swap:
@@ -147,7 +150,7 @@ extension Scene {
     func put(_ k: String, _ v: Data?) { if was[k] != v { ch[k] = .some(v) } }
     let kinds: (String, String?); var inner = true
     switch a.kind { case .go: kinds = ("INTERNAL_NODE", "NAVIGATE"); case .over: kinds = ("INTERNAL_NODE", "OVERLAY"); case .swap: kinds = ("INTERNAL_NODE", "SWAP"); case .state: kinds = ("INTERNAL_NODE", "SWAP_STATE"); case .scroll: kinds = ("INTERNAL_NODE", "SCROLL_TO")
-    case .back: kinds = ("BACK", nil); inner = false; case .close: kinds = ("CLOSE", nil); inner = false; case .url: kinds = ("URL", nil); inner = false }
+    case .back: kinds = ("BACK", nil); inner = false; case .close: kinds = ("CLOSE", nil); inner = false; case .url: kinds = ("URL", nil); inner = false; case .set, .mode, .when: throw Refusal(message: "Fugma can't write this action yet") }
     put("connectionType", try word("ConnectionType", kinds.0)); put("navigationType", try kinds.1.map { try word("NavigationType", $0) })
     put("transitionNodeID", inner ? a.target.map { encoded(guid: guid(of: $0)) } : nil)
     if case .url(let u) = a.kind { var w = Writer(); w.string(u.trimmingCharacters(in: .whitespacesAndNewlines)); put("connectionURL", w.d); if was["openUrlInNewTab"] == nil { put("openUrlInNewTab", Data([1])) } } else { put("connectionURL", nil); put("openUrlInNewTab", nil) }

@@ -9,6 +9,8 @@ public struct Formula: Equatable, Sendable {
   let raw: Data?, whole: Bool
   public static func == (a: Formula, b: Formula) -> Bool { a.name == b.name && a.args == b.args && (a.whole && b.whole || a.raw == b.raw) }
   init(_ name: String, _ args: [Modes.Value], raw: Data? = nil, whole: Bool = true) { self.name = name; self.args = args; self.raw = raw; self.whole = whole }
+  /// One of the functions the format has, by its name there.
+  public static func of(_ name: String, _ args: [Modes.Value]) -> Formula { Formula(name, args) }
   /// A colour, by itself or another variable's, at an opacity from 0 to 100.
   public static func tint(_ c: Modes.Value, _ percent: Modes.Value) -> Formula { Formula("COMPOSE_COLOR", [c, percent]) }
   /// The colour and the opacity of one of those.
@@ -19,18 +21,22 @@ public struct Formula: Equatable, Sendable {
     func num(_ i: Int) -> Double? { if v.indices.contains(i), case .number(let d) = v[i] { d } else { nil } }
     func yes(_ i: Int) -> Bool? { if v.indices.contains(i), case .bool(let b) = v[i] { b } else { nil } }
     func truthy(_ x: Modes.Value) -> Bool? { switch x { case .bool(let b): b; case .number(let d): d != 0; case .text(let s): !s.isEmpty; default: nil } }
+    // The file keeps numbers with about seven digits, so 0.1 + 0.2 is 0.3.
+    func equal(_ a: Modes.Value, _ b: Modes.Value) -> Bool { if case .number(let x) = a, case .number(let y) = b { return Float(x) == Float(y) }; return a == b }
     func fine(_ d: Double) -> Modes.Value? { d.isFinite ? .number(d) : nil }
     func sum(_ f: (Double, Double) -> Double) -> Modes.Value? { guard v.count > 1 else { return nil }; var t: Double?; for i in v.indices { guard let d = num(i) else { return nil }; t = t.map { f($0, d) } ?? d }; return t.flatMap(fine) }
     func than(_ f: (Double, Double) -> Bool) -> Modes.Value? { guard v.count == 2, let a = num(0), let b = num(1) else { return nil }; return .bool(f(a, b)) }
     switch name {
     case "COMPOSE_COLOR": guard v.count == 2, case .color(let c) = v[0], let p = num(1) else { return nil }; return .color([c[0], c[1], c[2], (c.count > 3 ? c[3] : 1) * CGFloat(min(max(p / 100, 0), 1))])
-    case "ADDITION": let words = v.compactMap { if case .text(let s) = $0 { s } else { nil } }; return words.count == v.count && v.count > 1 ? .text(words.joined()) : sum(+)
+    // A number can be added to a text, in either order. https://help.figma.com/hc/en-us/articles/15253194385943
+    case "ADDITION": let words = v.compactMap { switch $0 { case .text(let s): s; case .number(let d): Modes.plain(d); default: nil } }
+      return words.count == v.count && v.count > 1 && v.contains { if case .text = $0 { true } else { false } } ? .text(words.joined()) : sum(+)
     case "SUBTRACTION": return sum(-)
     case "MULTIPLY": return sum(*)
     case "DIVIDE": return sum(/)
     case "NEGATE": return v.count == 1 ? num(0).flatMap { fine(-$0) } : nil
-    case "EQUALS": return v.count == 2 ? .bool(v[0] == v[1]) : nil
-    case "NOT_EQUAL": return v.count == 2 ? .bool(v[0] != v[1]) : nil
+    case "EQUALS": return v.count == 2 ? .bool(equal(v[0], v[1])) : nil
+    case "NOT_EQUAL": return v.count == 2 ? .bool(!equal(v[0], v[1])) : nil
     case "LESS_THAN": return than(<)
     case "LESS_THAN_OR_EQUAL": return than(<=)
     case "GREATER_THAN": return than(>)

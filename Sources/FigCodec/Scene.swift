@@ -13,7 +13,8 @@ public struct Effect { public init() {}; public var type = 0, offset = CGPoint.z
 public struct PathRef { public var blob = -1, evenOdd = false, style: UInt32 = 0 }
 public struct Glyph { public var blob = -1, position = CGPoint.zero, size: CGFloat = 0, char = 0, style = -1, rotation: CGFloat = 0, emoji: [Int] = [] }
 public struct PropRef { var def: GUID = 0, field = "" }
-public struct PropValue { var bool: Bool?, text: String?, guid: GUID?, glyphs: [Glyph]?, styles: [Int]?, table: [Int: [Paint]]? }
+public struct PropValue { /// The variable that decides it.
+  var follow: GUID?, bool: Bool?, text: String?, guid: GUID?, glyphs: [Glyph]?, styles: [Int]?, table: [Int: [Paint]]? }
 
 /// Copy-on-write handle: thousands of copies of one component share a single record until one differs.
 @dynamicMemberLookup public struct Props {
@@ -663,9 +664,9 @@ public final class Scene {
       case .derivedSymbolData: p.derived = try self.raw(&r, src)
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
         if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } else if n == .uniformScaleFactor { p.factor = try r.float() } }
-      case .parameterConsumptionMap: self.sawLinks = true; let at = r.pos; newer = try self.links(&r); if self.modes.numbers { let end = r.pos; r.pos = at; let (b, v) = try self.binds(&r); if let b { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; if let v { p.follows = v }; r.pos = end }
-      case .variableConsumptionMap: self.sawLinks = true; if self.modes.numbers { let (b, v) = try self.binds(&r); if let b { p.binds = b.merging(p.binds ?? [:]) { $1 } }; if let v, p.follows == nil { p.follows = v } }
-      case .styleIdForText: if self.modes.numbers { p.textStyle = try self.style(&r) }
+      case .parameterConsumptionMap: self.sawLinks = true; let at = r.pos; newer = try self.links(&r); if self.modes.reads { let end = r.pos; r.pos = at; let (b, v) = try self.binds(&r); if let b { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; if let v { p.follows = v }; r.pos = end }
+      case .variableConsumptionMap: self.sawLinks = true; if self.modes.reads { let (b, v) = try self.binds(&r); if let b { p.binds = b.merging(p.binds ?? [:]) { $1 } }; if let v, p.follows == nil { p.follows = v } }
+      case .styleIdForText: if self.modes.reads { p.textStyle = try self.style(&r) }
       case .variableModeBySetMap: if let m = try self.ownModes(&r) { p.modes = m }
       case .textData: try self.textData(&r, src, &p)
       case .vectorData: try self.regionFills(&r, src, &p)
@@ -682,6 +683,7 @@ public final class Scene {
             case .varValue: try self.each(.VariableData, &r) { n, r in if n == .value { try self.each(.VariableAnyValue, &r) { n, r in switch n {
               case .boolValue: v.bool = try r.bool()
               case .textValue: v.text = try r.string()
+              case .alias: v.follow = try self.link(&r)
               case .textDataValue: var q = PropsData(); try self.textData(&r, nil, &q); v.text = q.text; v.styles = q.charStyles; v.table = q.styleTable
               case .slotContentIdValue: try self.each(.SlotContentId, &r) { n, r in if n == .guid { v.guid = try r.guid() } }
               case .symbolIdValue: try self.each(.SymbolId, &r) { n, r in if n == .guid { v.guid = try r.guid() } }
@@ -725,13 +727,17 @@ public final class Scene {
   /// With a `stage`, component copies show the state they are in while a prototype plays.
   func build(_ i: Int, _ scopes: [Scope], _ depth: Int, _ stage: Stage? = nil) throws -> Node {
     var p = try load(i); let grown = scopes.last?.inside ?? 1; if modes.on, modes.check() { p = try load(i) }
-    let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty, taken: stage?.lent[i])
+    let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty, taken: stage?.lent[i], stage?.values), played = out?.play != nil
     if grown != 1 { p.enlarge(grown) }
     let given0 = p.overrideKey ?? guid(of: i), stands = scopes.last?.stands, key = stands?.names[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
     for s in inner.reversed() { if var o = said(s, stands, key, i) { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, !o.sizeStands, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
       guard let v = scopes.last?.assigns[r.def] else { continue }
+      // Both kinds of properties can follow a variable, with the modes in force at the copy.
+      if let g = v.follow, let w = out, w.play != nil, let now = modes.fresh(g, w) {
+        if r.field == "VISIBLE", let b = now.shows { p.visible = b; p.moved = true; continue }
+        if r.field == "TEXT_DATA", let t = Self.value(now) { p.text = t; p.words = (p.words ?? [:]).merging([11: .text(t)]) { $1 }; p.moved = true; continue } }
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
       case "TEXT_DATA": if let t = v.text { if t != p.text { p.charStyles = v.styles; p.styleTable = v.table }; p.text = t; if let g = v.glyphs { p.glyphs = g; p.decorations = [] } }
       case "OVERRIDDEN_SYMBOL_ID": if let g = v.guid, byGUID[g] != nil { p.swapped = g }
@@ -744,9 +750,9 @@ public final class Scene {
     if let f = styled(p.strokeStyle) { p.strokes = f }
     var loose = false, now: Standing?
     // The variant a copy follows a variable to, and over that the state it is in while a prototype plays.
-    if p.type == "INSTANCE", modes.numbers, !modes.still, let l = p.follows, let w = modes.inside(p, out), let at = (p.swapped ?? p.symbol).flatMap({ byGUID[$0] }), let to = modes.followed(l, from: at, w), let t = try turn(&p, &given, to: to, grown) { now = t; loose = true; p.moved = true }
+    if p.type == "INSTANCE", modes.numbers || played, !modes.still, let l = p.follows, let w = modes.inside(p, out), let at = (p.swapped ?? p.symbol).flatMap({ byGUID[$0] }), let to = modes.followed(l, from: at, w), let t = try turn(&p, &given, to: to, grown) { now = t; loose = true; p.moved = true }
     // Words that a copy says itself were arranged for the other variant.
-    if stands != nil, modes.numbers, p.type == "TEXT", p.glyphs != nil { p.words = p.words ?? [:]; p.moved = true }
+    if stands != nil, modes.numbers || played, p.type == "TEXT", p.glyphs != nil { p.words = p.words ?? [:]; p.moved = true }
     if let stage, p.type == "INSTANCE" { if let t = try stage.turn(i, &p, &given, scopes, inner, grown, self) { now = t; loose = true } }
     var way = modes.inside(p, out); if let way, p.type != "INSTANCE" { modes.dress(&p, way, grown, record: i) }
     let node = Node(p, i); node.tally = tally; tally.add(1)
@@ -764,7 +770,7 @@ public final class Scene {
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
       q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
-      if modes.on { q.settleVars(p) }; if let w = p.stood { q.stood = w; q.moved = p.moved }
+      if modes.on || played { q.settleVars(p) }; if let w = p.stood { q.stood = w; q.moved = p.moved }
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived, worked: true))
       tables[i] = t; q.size = p.size
       // What a copy says about itself goes by the variant that the file has.
@@ -779,7 +785,7 @@ public final class Scene {
       q.shed(given); q.merge(given); (q.name, q.visible, q.size, q.transform) = (p.name, p.visible, p.size, p.transform)     // overrides give the size before scaling
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
-      if modes.on { way = modes.inside(q, out); if let way { modes.dress(&q, way, inside, record: i) } }
+      if modes.on || played { way = modes.inside(q, out); if let way { modes.dress(&q, way, inside, record: i) } }
       node.p = q
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns

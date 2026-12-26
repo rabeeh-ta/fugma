@@ -120,12 +120,12 @@ final class LinkMode {
   static let whens: [(String, Link.Event)] = [("On click", .click), ("On drag", .drag), ("While hovering", .hover), ("While pressing", .press), ("Key", .key), ("Mouse enter", .enter), ("Mouse leave", .leave), ("Mouse down", .down), ("Mouse up", .up), ("After delay", .wait)]
   static func place(_ e: Link.Event) -> Int { whens.firstIndex { $0.1 == e } ?? (e == .mouseIn ? 5 : 6) }
   static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : l.event == .hit ? "When video hits \(Field.text(l.wait))s" : l.event == .ended ? "When video ends" : whens[place(l.event)].0 }
-  static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.lead { return "exclamationmark.triangle" }; guard case .does(let a)? = i.lead else { return "arrow.right" }; switch a.kind { case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
+  static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.lead { return "exclamationmark.triangle" }; guard case .does(let a)? = i.lead else { return "arrow.right" }; switch a.kind { case .set, .mode, .when: return "arrow.right"; case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
   func goal(_ i: LinkItem, _ g: Engine) -> String {
     guard let s = i.lead else { return "Nowhere" }; if case .other(let w) = s { return w }; return goal(s, i, g) }
   func goal(_ s: LinkItem.Step, _ i: LinkItem, _ g: Engine) -> String {
     switch s { case .nowhere: return i.link.lost == .gone ? "Not in this file" : "Nowhere"; case .other: return ""
-    case .does(let a): switch a.kind { case .back: return "Back"; case .close: return "Close"; case .url(let u): return u; case .state: return a.target.map { Self.short(g.scene.title($0)) } ?? ""; default: return a.target.map { g.scene.title($0) } ?? "" } } }
+    case .does(let a): switch a.kind { case .back: return "Back"; case .close: return "Close"; case .url(let u): return u; case .set, .mode, .when: return ""; case .state: return a.target.map { Self.short(g.scene.title($0)) } ?? ""; default: return a.target.map { g.scene.title($0) } ?? "" } } }
   /// "Size=Small, State=Hover" as "Small, Hover".
   static func short(_ s: String) -> String { let p = s.split(separator: ","); return p.allSatisfy { $0.contains("=") } && !p.isEmpty ? p.map { $0.split(separator: "=", maxSplits: 1).last!.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ") : s }
 

@@ -5,7 +5,7 @@ import FigCodec
 extension LinkMode {
   private static let wide: CGFloat = 136
   static let kinds: [(String, String, Link.Kind)] = [("Navigate to", "arrow.right", .go), ("Change to", "diamond", .state), ("Back", "chevron.left", .back), ("Scroll to", "arrow.down", .scroll), ("Open link", "link", .url("")), ("Open overlay", "square.on.square", .over), ("Swap overlay", "square.on.square", .swap), ("Close overlay", "xmark", .close)]
-  static func number(_ k: Link.Kind) -> Int { switch k { case .go: return 0; case .state: return 1; case .back: return 2; case .scroll: return 3; case .url: return 4; case .over: return 5; case .swap: return 6; case .close: return 7 } }
+  static func number(_ k: Link.Kind) -> Int { switch k { case .go: return 0; case .state: return 1; case .back: return 2; case .scroll: return 3; case .url: return 4; case .over: return 5; case .swap: return 6; case .close: return 7; case .set, .mode, .when: return 0 } }
   private func row(_ s: String, _ v: NSView) -> Setting { Setting(s, v, wide: Self.wide) }
 
   /// The settings of what is chosen. With several, what differs is Mixed, and a change goes to each of them and leaves the rest of it alone.
@@ -46,6 +46,7 @@ extension LinkMode {
     // With several, each has a line of its own, can be moved, folded, and can go on its own.
     if i.steps.count > 1 { let h = head(l, k, g); rows.append(h); if !h.open { return rows } }
     if l.contains(where: { if case .other = $0.item.steps[k] { return true }; return false }) { let names = Set(l.map { Self.title($0.item.steps[k]) }); if i.steps.count == 1 { rows.append(row("Action", label(names.count == 1 ? names.first! : "Mixed", 11, UI.ink))) }
+      if l.count == 1, let a = i.played[k] { rows += told(a, g) }
       return rows + [words(l.count == 1 ? "Fugma can't change this action. It stays in the file as it is." : "Fugma can't change all of these actions. They stay in the file as they are.")] }
     let a = all.lazy.compactMap { $0 }.first ?? Link.Action(kind: .go), nowhere = all.allSatisfy { $0 == nil }, numbers = Set(all.map { Self.number($0?.kind ?? .go) }), alike = numbers.count == 1
     func put(_ f: @escaping (inout Link.Action) -> Void) { change(picks) { _, i in guard let i, i.steps.indices.contains(k) else { return [] }; var b = Link.Action(kind: .go); if case .does(let x) = i.steps[k] { b = x }; f(&b); return [.step(k, b)] }; var b = a; f(&b); remember(b) }

@@ -45,9 +45,9 @@ func protoTest(_ dir: URL, _ kept: URL?) throws -> Bool {
     let (h, q) = try again(g, "order"); defer { h.stop() }; let z = h.scene
     for (w, n) in [("One/Card", card), ("One/Plate", main)] { let m = layer(q, w); check("\(w) after opening", m.map { z.linkItems($0).map(\.raw) } == s.linkItems(n).map(\.raw)) }
     let copies = layer(q, "One")!.children.filter { $0.p.type == "INSTANCE" }; check("the copy after opening", copies.count == 1 && z.linkItems(copies[0]).map(\.raw) == s.linkItems(copy).map(\.raw) && z.linkItems(copies[0].children[0]).map(\.raw) == s.linkItems(leaf).map(\.raw))
-    // The player gets them in the same order, without those it can't do.
+    // The player gets them in the same order, without those it can't do. Conditions it can.
     let stage = try h.sync { try Stage(z, screen: layer(q, "One")!.index, ground: z.pages[0]) }; var c: Node?; h.sync { stage.each { if $0.p.name == "Card" { c = $0 }; return true } }
-    check("played in that order", c.map { n in h.sync { stage.links(n) }.first?.actions.map { "\("\($0.kind)".prefix(3))" } } == ["url", "go"], "\(c.map { n in h.sync { stage.links(n) }.first?.actions.map { "\($0.kind)" } ?? [] } ?? [])")
+    check("played in that order", c.map { n in h.sync { stage.links(n) }.first?.actions.map { "\("\($0.kind)".prefix(3))" } } == ["whe", "set", "url", "go"], "\(c.map { n in h.sync { stage.links(n) }.first?.actions.map { "\($0.kind)" } ?? [] } ?? [])")
     if let kept { try? fm.removeItem(at: kept); try fm.copyItem(at: files.last!, to: kept) }
   }
   // MARK: States of the components around a layer

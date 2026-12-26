@@ -7,17 +7,25 @@ import FigCodec
 /// the last ones are kept, so that a click only has to show what is there already.
 final class Player: NSView {
   /// One screen that is ready to be shown.
-  final class Screen { let stage: Stage, canvas: Canvas; var used = 0, spots: [Spot] = [], looked = false, walked = false, told = false, start = Date()
+  final class Screen { fileprivate(set) var stage: Stage; let canvas: Canvas; var used = 0, spots: [Spot] = [], looked = false, walked = false, told = false, start = Date()
     /// States that were only shown while the pointer was there, when the screen was left.
     fileprivate var held: [Held] = []
+    /// Its layers were made again on the way to it, so what was drawn before is out of date.
+    fileprivate var late = false
     /// How far the layers that stay in place were carried along.
     var carried = CGPoint.zero
+    /// How often its layers were made again. The stage before is kept until the next time: something may still move that belongs to it.
+    fileprivate var turn = 0, former: Stage?
     init(_ s: Stage, _ c: Canvas) { stage = s; canvas = c } }
   struct Spot { weak var node: Node?; let links: [Link], lost: Link.Lost? }
   /// A layer the pointer is on or a timer belongs to. Copies are known by their key, since another state means other layers.
-  fileprivate struct Mark { let key: Stage.Key?; weak var node: Node?; func same(_ o: Mark) -> Bool { key != nil ? key == o.key : node != nil && node === o.node } }
+  /// All of them are told when a screen is made again, so there is one object for as long as anybody remembers it.
+  fileprivate final class Mark { let key: Stage.Key?; weak var node: Node?; init(key k: Stage.Key?, node n: Node?) { key = k; node = n }; func same(_ o: Mark) -> Bool { key != nil ? key == o.key : node != nil && node === o.node } }
   fileprivate struct Held { let mark: Mark, back: Int, to: Int, how: Link.Action }
   private(set) lazy var motion = PlayMotion(engine); private(set) lazy var gifs = GifShow(self)
+  /// What variables are worth while this plays, and the modes of the page. nil is the design. It ends with a restart.
+  private(set) var values: PlayValues?
+  private var plays = false; private let marks = NSHashTable<Mark>.weakObjects(); private(set) var renewTimes: [Double] = []
   /// What was done since the start, for screens that are shown again and for those that match them.
   let memory = PlayMemory()
 
@@ -84,7 +92,7 @@ final class Player: NSView {
   // MARK: Screens
   private func make(_ i: Int) throws -> Screen {
     clock += 1
-    let st = try engine.sync { guard engine.scene.pages.contains(ground) else { throw FigError.truncated }; return try Stage(engine.scene, screen: i, ground: ground) }, c = Canvas(frame: area.bounds)
+    let st = try engine.sync { guard engine.scene.pages.contains(ground) else { throw FigError.truncated }; return try Stage(engine.scene, screen: i, ground: ground, values: values) }, c = Canvas(frame: area.bounds)
     c.autoresizingMask = [.width, .height]; c.budget = 48; c.names.hidden = true; c.isHidden = true; c.engine = engine; c.page = st.page; c.only = CGRect(origin: .zero, size: st.size); c.surround(around); area.addSubview(c, positioned: .below, relativeTo: touch)
     let s = Screen(st, c); s.used = clock; ready.append(s); if area.bounds.width > 10 { settle(s) }
     while ready.count > 4, let k = ready.indices.filter({ ready[$0] !== now && ready[$0] !== s }).min(by: { ready[$0].used < ready[$1].used }) { drop(ready[k]) }
@@ -98,6 +106,7 @@ final class Player: NSView {
   /// Brings a screen to what it shows when somebody gets there now: what is remembered of it and of its matches, or what the design has. Nothing is open over it.
   /// https://help.figma.com/hc/en-us/articles/360039818254 (Back leads to the screen before, not to an overlay)
   private func dress(_ s: Screen, _ t: PlayMemory.Takes) {
+    s.late = s.stage.values !== values; if s.late { engine.sync { s.stage.close(s.stage.over.count) }; renew(s); s.looked = false; s.walked = false; s.spots = [] }
     let from = now.stage.index, r = engine.sync { () -> PlayMemory.Arrived in let st = s.stage; var box = CGRect.null
       if !st.over.isEmpty { box = st.over.reduce(box) { $0.union(st.area($1.node)).union($1.veil.map(st.area) ?? .null) }; st.close(st.over.count) }
       var r = memory.arrive(st, t, from: from); r.area = r.area.union(box); if r.at.y > 0 || !st.moved.isEmpty { st.learn(in: st.screen, within: 0.004); r.area = r.area.union(st.stick()) }; return r }
@@ -119,30 +128,30 @@ final class Player: NSView {
   /// Takes what stays in place along to where the window is now. Returns what has to be drawn again.
   private func carry(_ s: Screen) -> [CGRect] {
     let o = s.canvas.origin, to = CGPoint(x: max(o.x, 0), y: max(o.y, 0)), d = CGPoint(x: to.x - s.carried.x, y: to.y - s.carried.y); guard abs(d.x) + abs(d.y) > 0.001 else { return [] }; s.carried = to
-    return engine.sync { let st = s.stage, l = st.pinned() + st.over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return (l.map { n in let a = st.area(n); st.move(n, by: d); return a.union(st.area(n)) } + [st.stick(top: to.y)]).filter { !$0.isNull } } }
+    return engine.sync { let st = s.stage; st.window = to; let l = st.pinned() + st.over.flatMap { [$0.veil, $0.node].compactMap { $0 } }; return (l.map { n in let a = st.area(n); st.move(n, by: d); return a.union(st.area(n)) } + [st.stick(top: to.y)]).filter { !$0.isNull } } }
 
   /// The new screen is on show: look for what can be used on it, a little at a time, and get ready for where it leads.
   private func arrived(_ s: Screen) {
     seen.removeAll { $0 == s.stage.index }; seen.append(s.stage.index); s.start = Date(); name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; back.isEnabled = !past.isEmpty; back.isOn = !past.isEmpty
-    waits.forEach { $0.invalidate() }; waits = []; if s.looked { for q in s.spots { arm(q.node, q.links, s) } } else { look(s) }
+    waits.forEach { $0.invalidate() }; waits = []; armed = []; if s.looked { for q in s.spots { arm(q.node, q.links, s) } } else { look(s) }
     // Coming back to a screen, nothing is lit up by a pointer that has long gone.
-    let old = s.held; s.held = []; for h in old.reversed() { if let n = layer(h.mark), s.stage.state(n) == h.to { show(n, h.back) } }
+    let old = s.held; s.held = []; for h in old.reversed() { undo(h, still: true) }
     gifs.arrive(s); if let p = last { move(p) }; NSAccessibility.post(element: self, notification: .layoutChanged) }
   /// `inside` is something that was opened over the screen; else everything on it.
   private func look(_ s: Screen, _ inside: Node? = nil) {
-    s.looked = true; var todo = inside.map { [$0] }, left = 40_000
+    s.looked = true; var todo = inside.map { [$0] }, left = 40_000; let turn = s.turn
     func some() { engine.run(urgent: false, keep: true) { [weak self, weak s] in
       guard let self, let s else { return }; var out: [Spot] = [], stuck = false
       var l = todo ?? s.stage.page.children.reversed()
       let end = Date().addingTimeInterval(0.006); while Date() < end, left > 0, let n = l.popLast() { left -= 1; guard n.p.visible != false, s.stage.holds(n) else { continue }; if let q = self.spot(n, s) { out.append(q) }; stuck = s.stage.learn(n) || stuck; if n.hasChildren, n.p.type != "BOOLEAN_OPERATION" { l += n.children.reversed() } }
       todo = l; let more = !l.isEmpty && left > 0, late = stuck ? s.stage.stick() : .null
-      DispatchQueue.main.async { guard self.window != nil else { return }; if !late.isNull { s.canvas.invalidate(late) }; out.removeAll { q in s.spots.contains { $0.node === q.node } }; s.spots += out; if s === self.now { for q in out { self.arm(q.node, q.links, s) } }
+      DispatchQueue.main.async { guard self.window != nil, s.turn == turn else { return }; if !late.isNull { s.canvas.invalidate(late) }; out.removeAll { q in s.spots.contains { $0.node === q.node } }; s.spots += out; if s === self.now { for q in out { self.arm(q.node, q.links, s) } }
         if more { if s === self.now { some() } else { s.looked = false; s.walked = false; s.spots = [] } } else if s === self.now { if inside == nil { s.walked = true; self.greet(s) }; self.foresee(s) } } } }
     some() }
   private func spot(_ n: Node, _ s: Screen) -> Spot? { let l = s.stage.links(n), x = s.stage.lost(n); return l.isEmpty && x == nil ? nil : Spot(node: n, links: l, lost: x) }
   /// All links of the screen are known now. Whoever starts on one that leads nowhere should know why nothing happens.
   private func greet(_ s: Screen) {
-    if let t = asked { asked = nil; flash(t) } else if !greeted, !s.spots.contains(where: { $0.links.contains(where: \.leads) }) { say(s.spots.contains { $0.lost != nil } ? "The links on this screen lead to screens that aren't in this file" : "Nothing on this screen leads to another one"); s.told = true }
+    if let t = asked { asked = nil; flash(t) } else if !greeted, !s.spots.contains(where: { $0.links.contains { $0.leads || $0.sets } }) { say(s.spots.contains { $0.lost != nil } ? "The links on this screen lead to screens that aren't in this file" : "Nothing on this screen leads to another one"); s.told = true }
     greeted = true }
   func tell(_ s: String) { story += s + "\n" }
   /// A few words at the bottom of the prototype.
@@ -151,7 +160,7 @@ final class Player: NSView {
   /// Draws the screens that most links lead to, once this one is done.
   private func foresee(_ s: Screen) {
     guard s === now, s.canvas.idle else { if s === now { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.foresee(s) } }; return }
-    var n: [Int: Int] = [:], how: [Int: Link.Action] = [:]; for q in s.spots { for l in q.links where l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { if let i = landing(t) { n[i, default: 0] += 1; if how[i] == nil { how[i] = a } } } } } }
+    var n: [Int: Int] = [:], how: [Int: Link.Action] = [:]; for q in s.spots { for l in q.links where l.event == .click { for a in l.every { if case .go = a.kind, let t = a.target { if let i = landing(t) { n[i, default: 0] += 1; if how[i] == nil { how[i] = a } } } } } }
     for (i, _) in n.sorted(by: { ($0.value, $1.key) > ($1.value, $0.key) }).prefix(2) where !ready.contains(where: { $0.stage.index == i }) { if let q = screen(i) { note(s); dress(q, how[i].map(PlayMemory.Takes.init) ?? .init()) } } }
   /// How far things are scrolled on it now.
   private func note(_ s: Screen) { engine.sync { memory.leave(s.stage, at: s.canvas.origin) } }
@@ -173,7 +182,7 @@ final class Player: NSView {
     func show() {
       guard turn == moving else { return }
       // Whatever is there already is shown at once. Otherwise the old screen stays for a moment, never a blank one.
-      if to.canvas.coverage.any < 0.99 && Date().timeIntervalSince(t) < 0.4 || smart?.waiting == true && Date().timeIntervalSince(t) < 0.18 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { show() }; return }
+      if to.canvas.coverage.any < 0.99 && Date().timeIntervalSince(t) < 0.4 || to.late && !to.canvas.idle && Date().timeIntervalSince(t) < 0.15 || smart?.waiting == true && Date().timeIntervalSince(t) < 0.18 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { show() }; return }
       switchTimes.append(Date().timeIntervalSince(t) * 1000); to.canvas.isHidden = false; for s in ready where s !== to && s !== from { s.canvas.isHidden = true; s.canvas.layer?.removeAllAnimations() }
       smart?.going = false; if let m = smart?.motion { from.canvas.isHidden = true; area.addSubview(to.canvas, positioned: .below, relativeTo: touch); motion.play(m, on: to, a!); arrived(to); return }
       area.addSubview(to.canvas, positioned: .below, relativeTo: touch); animate(from.canvas, to.canvas, a) { [weak self] in guard let self, self.now === to else { return }; from.canvas.isHidden = true }; arrived(to) }
@@ -189,11 +198,11 @@ final class Player: NSView {
     CATransaction.commit() }
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
-  func restart(at i: Int? = nil) { queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; surround(Self.mixed(engine.sync { engine.scene.pages.firstIndex(of: ground).flatMap { engine.scene.playSetting($0).ground } })); go(first, remember: false, fresh: true) }
-  func close() { gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
+  func restart(at i: Int? = nil) { values = nil; queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; surround(Self.mixed(engine.sync { engine.scene.pages.firstIndex(of: ground).flatMap { engine.scene.playSetting($0).ground } })); go(first, remember: false, fresh: true) }
+  func close() { if plays { plays = false; engine.sync { engine.scene.modes.play(false) } }; gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says
-  private func mark(_ n: Node) -> Mark { Mark(key: now.stage.key(n), node: n) }
+  private func mark(_ n: Node) -> Mark { let m = Mark(key: now.stage.key(n), node: n); if m.key == nil { marks.add(m) }; return m }
   private func layer(_ m: Mark) -> Node? { if let k = m.key { return now.stage.copy(k) }; return m.node.flatMap { now.stage.holds($0) ? $0 : nil } }
   @discardableResult private func show(_ m: Node, _ to: Int, _ a: Link.Action? = nil) -> Bool {
     let s = now!, t = Date(); var plan: PlayMotion.Plan?; let done: (node: Node, area: CGRect)? = engine.sync { plan = motion.before(s, m, a); guard var r = (try? s.stage.change(m, to, a)) ?? nil else { return nil }; if a?.resetsStates != true { r.area = r.area.union(memory.inside(s.stage, r.node)) }; return r }; guard let r = done else { return false }
@@ -201,32 +210,58 @@ final class Player: NSView {
     gifs.changed()
     // What can be used in the new state, and its timers, such as a turning wheel. The layers it replaced are gone.
     s.spots.removeAll { $0.node.map { !s.stage.holds($0) } ?? true }
-    let late: CGRect = engine.sync { var n = 0, stuck = false; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; stuck = s.stage.learn(k) || stuck; let l = s.stage.links(k); if let q = spot(k, s) { s.spots.append(q) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s) }; for c in k.children { go(c) } }; go(r.node); return stuck ? s.stage.stick() : .null }
+    let late: CGRect = engine.sync { var n = 0, stuck = false; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; stuck = s.stage.learn(k) || stuck; let l = s.stage.links(k); if let q = spot(k, s) { s.spots.append(q) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s, again: true) }; for c in k.children { go(c) } }; go(r.node); return stuck ? s.stage.stick() : .null }
     if !late.isNull { s.canvas.invalidate(late) }; return true }
-  private func arm(_ n: Node?, _ links: [Link], _ s: Screen) {
-    guard let n, s === now else { return }
+  /// Those that wait since this screen came, so that none is started twice when the screen is looked through again.
+  private var armed: [(mark: Mark, state: Int?)] = []
+  private func arm(_ n: Node?, _ links: [Link], _ s: Screen, again: Bool = false) {
+    guard let n, s === now else { return }; if !again, links.contains(where: { $0.event == .wait }) { let m = mark(n), state = s.stage.state(n); if armed.contains(where: { $0.mark.same(m) && $0.state == state }) { return }; armed.append((m, state)) }
     for l in links where l.event == .wait { let m = mark(n), state = s.stage.state(n); waits.removeAll { !$0.isValid }; guard waits.count < 200 else { return }
       waits.append(Timer.scheduledTimer(withTimeInterval: max(l.wait, 0.05), repeats: false) { [weak self] _ in guard let self, self.now === s, let k = self.layer(m), s.stage.state(k) == state else { return }; self.run(l, k) }) } }
+  // MARK: Variables
+  /// Other values from now on. The screen follows with the next step that needs its layers, or at the end of the list.
+  private func take(_ v: PlayValues) { values = v; if !plays { plays = true; engine.sync { engine.scene.modes.play(true) } } }
+  /// A copy shows another state: variables that decide its properties follow.
+  private func tell(_ m: Mark, _ was: Int) { if let n = layer(m), let v = engine.sync({ now.stage.tell(n, was: was, values) }) { take(v); renew() } }
+  /// The screen on show, as soon as a movement that begins has its pictures of how it was.
+  private func renew() { guard now.stage.values !== values else { return }; if motion.isBusy { motion.later { [weak self] in self?.renew() } } else { renew(now) } }
+  /// Makes the layers of a screen again for what the variables are worth now. States, scrolled frames, what is open over it, the pointer and the timers stay as they are.
+  private func renew(_ s: Screen) {
+    let t = CACurrentMediaTime(); guard s.stage.values !== values, let r = engine.sync({ try? s.stage.again(values) }) else { return }
+    s.former = s.stage; s.stage = r.stage; s.turn += 1; motion.moved(); s.canvas.only = CGRect(origin: .zero, size: r.stage.size)
+    for m in marks.allObjects { if let n = m.node, let h = r.heirs[ObjectIdentifier(n)] { m.node = h } }
+    if s === now { if s.walked { engine.sync { s.spots = s.spots.compactMap { q in q.node.flatMap { r.heirs[ObjectIdentifier($0)] }.flatMap { spot($0, s) } }; var n = 0, known = Set(s.spots.compactMap { $0.node.map(ObjectIdentifier.init) })
+        // What wasn't there before can be used too, and its timers begin.
+        func go(_ k: Node) { n += 1; guard n < 2000, k.p.visible != false else { return }; if let q = spot(k, s) { if known.insert(ObjectIdentifier(k)).inserted { s.spots.append(q) }; if q.links.contains(where: { $0.event == .wait }) { arm(k, q.links, s, again: true) } }; for c in k.children { go(c) } }; r.new.forEach(go) } } else { s.spots = []; look(s) } }
+    if !r.areas.isEmpty { s.canvas.invalidate(r.areas) }; if s === now { gifs.changed(); story += "values\n" }; renewTimes.append((CACurrentMediaTime() - t) * 1000) }
+  /// The pointer left what it had changed. `still`: without a movement.
+  private func undo(_ h: Held, still: Bool = false) {
+    guard let n = layer(h.mark), let was = now.stage.state(n), let to = engine.sync({ now.stage.returning(was, from: h.to, to: h.back) }), show(n, to, still ? nil : h.how) else { return }; tell(h.mark, was) }
   /// Does one link. True when something happened.
   @discardableResult func run(_ l: Link, _ n: Node) -> Bool { run(l, n, l.actions[...]) }
   /// Its steps one after the other, the whole list, also after one that leads to another screen. A step that moves something is over before the next one begins, as in Figma.
   private func run(_ l: Link, _ n: Node, _ list: ArraySlice<Link.Action>) -> Bool {
-    var did = false; let home = now!, me = mark(n)
+    var did = false; let home = now!, me = mark(n); defer { renew() }
+    // The layer as it is now: a step before may have made the screen again.
+    var here: Node { now === home ? layer(me) ?? n : me.node ?? n }
     for (i, a) in Swift.zip(list.indices, list) {
       switch a.kind {
-      case .state: guard now === home, let to = a.target, let c = engine.sync({ self.holder(n, to) }), now.stage.state(c) != to else { continue }
-        let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; story += "state \(l.event)\n"
+      case .set(let g, let v): did = true; if let x = engine.sync({ home.stage.set(g, to: v, at: here, values) }) { take(x) }; continue
+      case .mode(let g, let m): did = true; if let x = engine.sync({ home.stage.choose(m, for: g, values) }) { take(x) }; continue
+      case .when(let l2): let l1 = engine.sync { home.stage.chosen(l2, at: here, values) }; story += "condition: \(l1.count) of \(l2.map(\.actions.count))\n"; guard !l1.isEmpty else { did = true; continue }; _ = run(l, here, (l1 + list[(i + 1)...])[...]); return true
+      case .state: renew(); guard now === home, let to = a.target, let c = engine.sync({ self.holder(here, to) }), now.stage.state(c) != to else { continue }
+        let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; story += "state \(l.event)\n"; tell(m, was)
         if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) } else if let c = layer(m) { engine.sync { memory.forget(now.stage, in: c, places: a.resetsPlaces, states: a.resetsStates); memory.note(now.stage, c, to, byHand: l.event != .wait) } }
       case .go: guard let t = a.target else { continue }; guard let i = landing(t) else { say("There are no frames in this section"); continue }; go(i, a)
-      case .over, .swap: guard let t = a.target else { continue }; let s = now!
+      case .over, .swap: guard let t = a.target else { continue }; renew(); let s = now!
         // With nothing open there is only the screen itself to swap.
         if case .swap = a.kind, s.stage.over.isEmpty { if let i = landing(t) { go(i, a, remember: false) }; break }
-        let from = s === home ? layer(me) ?? n : nil
+        let from = s === home ? here : nil
         let takes = PlayMemory.Takes(a), r: CGRect? = engine.sync { let modes = s.stage.modes(at: from); var r = CGRect.null; memory.leave(s.stage); if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: from, offset: a.offset, modes: modes) else { return nil }; r = r.union(memory.arrive(s.stage, over: t, takes).area); if let n = s.stage.over.last?.node { memory.forget(s.stage, in: n, places: takes.resetsPlaces, states: takes.resetsStates) }; return r.union(s.stage.area(s.stage.over.last?.node ?? o.node)).union(o.veil.map(s.stage.area) ?? .null) }
         guard let r else { continue }; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; gifs.changed(); story += "over #\(t)\n"
       case .close: guard closeOver() else { continue }
       case .back: goBack()
-      case .scroll: guard let t = a.target, reveal(t, a) else { continue }
+      case .scroll: renew(); guard let t = a.target, reveal(t, a) else { continue }
       case .url(let u): guard let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") else { continue }; if Driver.hidden { story += "link \(u)\n" } else { NSWorkspace.shared.open(x) } }
       did = true
       if i + 1 < list.endIndex, moves(a) { let turn = moving, rest = list[(i + 1)...]
@@ -237,7 +272,7 @@ final class Player: NSView {
   private var queued: [Timer] = []
   /// The keys that are down, see `answer`.
   var keysDown = KeysDown()
-  private func moves(_ a: Link.Action) -> Bool { switch a.kind { case .back, .close, .url: return false; default: return a.move != "INSTANT_TRANSITION" && a.time > 0.01 && !UI.calm } }
+  private func moves(_ a: Link.Action) -> Bool { switch a.kind { case .back, .close, .url, .set, .mode, .when: return false; default: return a.move != "INSTANT_TRANSITION" && a.time > 0.01 && !UI.calm } }
   /// The copy that shows another state for this layer. A step before may have made it anew, and the layer with it.
   private func holder(_ n: Node, _ to: Int) -> Node? { let s = now.stage; return s.holder(n, to).flatMap { c in s.holds(c) ? c : s.key(c).flatMap(s.copy) } }
   private func closeOver() -> Bool { let s = now!; guard let o = s.stage.over.last else { return false }; let r = engine.sync { memory.leave(s.stage); let r = s.stage.area(o.node).union(o.veil.map(s.stage.area) ?? .null); s.stage.close(); return r }; motion.shut(s, o, r); story += "closed\n"; return true }
@@ -263,17 +298,17 @@ final class Player: NSView {
       // Never wait for a drawing just to follow the pointer: the next move comes soon enough.
       guard let w = engine.brief(round == 0 ? 0.01 : 0.03, { way(p) { $0 != .wait && $0 != .key } }) else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in if let self, self.last == p { self.move(p) } }; return }
       let marks = w.map { (mark($0.node), $0.links) }; let turn = moving
-      for h in hovering where !marks.contains(where: { $0.0.same(h.mark) }) { hovering.removeAll { $0.mark.same(h.mark) }; if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }
+      for h in hovering where !marks.contains(where: { $0.0.same(h.mark) }) { hovering.removeAll { $0.mark.same(h.mark) }; undo(h) }
       for i in inside where !marks.contains(where: { $0.0.same(i.mark) }) { inside.removeAll { $0.mark.same(i.mark) }; if let n = layer(i.mark) { for l in i.links where l.event == .leave || l.event == .mouseOut { run(l, n); if turn != moving { return } } } }
       var changed = false
       for (m, links) in marks.reversed() where !links.isEmpty && !inside.contains(where: { $0.mark.same(m) }) {
         inside.append((m, links)); for l in links { if [.hover, .enter, .mouseIn].contains(l.event), let n = layer(m) { changed = run(l, n) || changed; if turn != moving { return } }
-          if l.event == .click { for a in l.actions { if case .go = a.kind, let t = a.target { prepare(t, a) } } } } }
+          if l.event == .click { for a in l.every.prefix(6) { if case .go = a.kind, let t = a.target { prepare(t, a) } } } } }
       linked = w.contains { $0.links.contains { [.click, .press, .down, .up, .drag].contains($0.event) } }; (linked ? NSCursor.pointingHand : NSCursor.arrow).set()
       if !changed { return } } }
   /// The pointer is on a link: the screen it leads to is made ready, unless that is still leaving.
   private func prepare(_ t: Int, _ a: Link.Action) { guard let i = landing(t), i != now.stage.index, let s = screen(i), s.canvas.isHidden else { return }; note(now); dress(s, .init(a)); motion.foresee(now, s, a) }
-  func leave() { last = nil; for h in pressing { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }; pressing = []; for h in hovering.reversed() { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }; hovering = []; inside = []; NSCursor.arrow.set() }
+  func leave() { last = nil; let l = pressing; pressing = []; l.forEach { undo($0) }; let k = hovering; hovering = []; k.reversed().forEach { undo($0) }; inside = []; NSCursor.arrow.set() }
   func down(_ p: CGPoint) { unlight(); downAt = p; dragged = false; let before = moving
     // Some pointers, and a screen that was scrolled, get here without a move before it.
     move(p); guard before == moving else { pressed = []; return }
@@ -283,17 +318,19 @@ final class Player: NSView {
     guard !dragged, !pressed.isEmpty, hypot(p.x - downAt.x, p.y - downAt.y) > 6 else { return }; dragged = true
     for m in pressed { if let n = layer(m), let l = engine.sync({ now.stage.links(n) }).first(where: { $0.event == .drag }) { run(l, n); return } } }
   func up(_ p: CGPoint) {
-    last = p; let held = pressing; pressing = []; for h in held { if let n = layer(h.mark), now.stage.state(n) == h.to { show(n, h.back, h.how) } }
+    last = p; let held = pressing; pressing = []; held.forEach { undo($0) }
     let was = pressed; pressed = []; let st = now.stage
     if let o = st.over.last, o.closes, !engine.sync({ st.ways(point(p)).contains { $0.last === o.node } }) { _ = closeOver(); move(p); return }
     let (w, lost, under) = engine.sync { let w = way(p) { $0 == .click || $0 == .up }; return (w, w.map { st.lost($0.node) }, stack(p).lazy.compactMap { $0.lazy.compactMap { st.lost($0) }.first }.first) }
     var did = false, dead = hypot(p.x - downAt.x, p.y - downAt.y) < 12 && !was.isEmpty ? under : nil
-    for (i, (n, l)) in w.enumerated() { let m = mark(n); guard was.contains(where: { $0.same(m) }) else { continue }; let mine = l.filter { $0.event == .click || $0.event == .up }; guard !mine.isEmpty else { continue }
+    // Known before any of them does something, which may make all layers anew.
+    let marked = w.map { mark($0.node) }
+    for (i, (_, l)) in w.enumerated() { let m = marked[i]; guard was.contains(where: { $0.same(m) }) else { continue }; let mine = l.filter { $0.event == .click || $0.event == .up }; guard !mine.isEmpty else { continue }
       let turn = moving; for k in mine { if let q = layer(m) { did = run(k, q) || did }; if turn != moving { return } }
       // A layer that did something and also has a link to a missing screen is told about; one further out is not what was meant.
       if did { let leads = mine.contains(where: \.leads); dead = leads ? nil : lost[...i].lazy.compactMap { $0 }.first
         // Said once while playing: a menu item that lights up and stays where it is looks broken, a tick box doesn't.
-        if !leads, dead == nil, !shown { shown = true; say("This only changes its look, it leads to no screen") }; break } }
+        if !leads, dead == nil, !shown, !mine.contains(where: \.sets) { shown = true; say("This only changes its look, it leads to no screen") }; break } }
     if let dead { say(dead) } else if !did, held.isEmpty, !dragged, !hintsOff { flash(0.5) }
     move(p) }
   func wheel(_ p: CGPoint, _ d: CGPoint) {
