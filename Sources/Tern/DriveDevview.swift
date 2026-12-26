@@ -81,6 +81,8 @@ extension Driver {
     case "golink":        // golink : opens the link on the clipboard, as a click on it elsewhere does. golink ? only says what it is
       let u = Share.board.string(forType: .string).flatMap(URL.init(string:)); log += "   link \(u.flatMap(LayerLink.init).map { "layer \($0.layer != nil), focus \($0.focus), plays \($0.plays)" } ?? "none")\n"; if w.count == 1, let u { e.open(u) }
     case "focussed": log += "   focus view \(e.focusBoard.view.map { "of \($0.node?.p.name ?? "?")" } ?? "closed"), list \(e.readyBoard.view == nil ? "closed" : "open"), \(e.handover.inspecting ? "Dev Mode" : "Design")\n"
+    case "strip":         // strip [full|small] : whether the tabs show, as in a window that is as large as the screen or not
+      if w.count > 1 { Browser.pretends = w[1] == "full"; if e.browser.player != nil { e.browser.stripAgain() } }; log += "   tabs \(e.top.browser.shell.bar.isHidden ? "away" : "shown"), playing \(e.browser.player != nil), presenting \(e.browser.showing != nil), wanted \(Prefs.tabsPresenting)\n"
     case "wholemark":     // wholemark a : remembers everything about the design. wholesame a : whether it is the same
       Self.marks[w[1]] = whole()
     case "wholesame": let o = opened(); log += "   \(Self.marks[w[1]] == whole() ? "the same" : "CHANGED"), \(e.handover.inspecting ? "Dev Mode" : "Design"), open: \(o.isEmpty ? "nothing" : o.joined(separator: "+")), said: \(e.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "nothing")\n"

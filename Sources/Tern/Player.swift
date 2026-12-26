@@ -573,7 +573,7 @@ final class PlayTouch: NSView {
 extension Browser {
   /// Plays from the selected screen, or from where the designer lets the prototype start.
   /// Menu items that leave the design alone.
-  static let whilePlaying: Set<Selector> = [#selector(hotspotHints), #selector(Editor.commandPanel), #selector(togglePanels), #selector(openSettings), #selector(closeTab), #selector(nextTab), #selector(previousTab), #selector(reopenTab), #selector(Editor.browse), #selector(Editor.newDesign), #selector(Editor.newFromSketch), #selector(Editor.light), #selector(Editor.dark), #selector(Editor.system)]
+  static let whilePlaying: Set<Selector> = [#selector(hotspotHints), #selector(flipTabs), #selector(Editor.commandPanel), #selector(togglePanels), #selector(openSettings), #selector(closeTab), #selector(nextTab), #selector(previousTab), #selector(reopenTab), #selector(Editor.browse), #selector(Editor.newDesign), #selector(Editor.newFromSketch), #selector(Editor.light), #selector(Editor.dark), #selector(Editor.system)]
   /// The frame that is selected, or something in it, else where the first flow starts, else a screen near by.
   func startScreen() -> Int? {
     guard let g = editor.engine, let page = editor.canvas.page else { return nil }
@@ -591,8 +591,8 @@ extension Browser {
   func start(playing from: Int?) {
     guard player == nil, showing == nil, editor.ready, let g = editor.engine, let r = editor.root, editor.canvas.page != nil, session?.problem == nil else { if player == nil { NSSound.beep() }; return }
     guard let i = from ?? startScreen(), let k = g.sync({ g.scene.climb(i)?.page }), let p = try? Player(g, page: k, screen: i, starts: g.sync { g.scene.flows(k) }) else { Toast.show("There are no screens on this page to play", .info, in: r); return }
-    preview?.close(); Popup.current?.close(); Tooltip.hide(); editor.endTrial(); p.frame = r.bounds; p.autoresizingMask = [.width, .height]; r.addSubview(p); player = p; r.layoutSubtreeIfNeeded(); p.begin()
-    p.onClose = { [weak self] in guard let self else { return }; self.player = nil; self.editor.window.makeFirstResponder(self.editor.canvas) }
+    preview?.close(); Popup.current?.close(); Tooltip.hide(); editor.endTrial(); p.frame = r.bounds; p.autoresizingMask = [.width, .height]; r.addSubview(p); player = p; r.layoutSubtreeIfNeeded(); p.begin(); stripAgain()
+    p.onClose = { [weak self] in guard let self else { return }; self.player = nil; self.stripAgain(); self.editor.window.makeFirstResponder(self.editor.canvas) }
   }
 }
 

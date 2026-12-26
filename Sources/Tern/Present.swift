@@ -56,7 +56,7 @@ extension Browser {
     let l = list(); guard let n = nearest(l) else { if let r = editor.root { Toast.show("There are no screens on this page to show", .info, in: r) }; return }
     let c = editor.canvas; Popup.current?.close(); Tooltip.hide(); editor.focusBoard.close(); editor.readyBoard.close()
     showing = Showing(screens: l, at: n.at, origin: c.origin, zoom: c.zoom, selected: c.selected, full: w.styleMask.contains(.fullScreen))
-    editor.endTrial(); c.selected = nil; editor.reveal(nil); c.names.hidden = true; frame(panels: false, strip: false)
+    editor.endTrial(); c.selected = nil; editor.reveal(nil); c.names.hidden = true; frame(panels: false, strip: Prefs.tabsPresenting)
     if caption.superview == nil, let r = editor.root { caption.translatesAutoresizingMaskIntoConstraints = false; r.addSubview(caption); NSLayoutConstraint.activate([caption.centerXAnchor.constraint(equalTo: r.centerXAnchor), caption.bottomAnchor.constraint(equalTo: r.bottomAnchor, constant: -22)]) }
     caption.isHidden = false; w.makeFirstResponder(c); flip(0); caption.say("← →  to move between screens, Esc to leave", for: 3)
     if !showing!.full, !Self.windowed { w.toggleFullScreen(nil) }

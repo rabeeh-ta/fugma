@@ -56,6 +56,7 @@ final class Browser: NSObject {
     let c = NotificationCenter.default
     c.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] n in guard let self, n.object as? NSWindow === editor.window else { return }; shell.buttons(true); stopPresenting() }
     c.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: nil, queue: .main) { [weak self] n in guard let self, n.object as? NSWindow === editor.window else { return }; shell.buttons(false) }
+    for t in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] { c.addObserver(forName: t, object: nil, queue: .main) { [weak self] n in if let self, n.object as? NSWindow === editor.window, player != nil { stripAgain() } } }
     c.addObserver(forName: NSView.frameDidChangeNotification, object: e.canvas, queue: .main) { [weak self] _ in if self?.showing != nil { self?.place() } }
     e.canvas.postsFrameChangedNotifications = true
     e.canvas.keepInside = { [weak self] in self?.keepInside() }; e.canvas.onAdvance = { [weak self] in self?.flip(1) }
@@ -351,7 +352,7 @@ final class Browser: NSObject {
   // Panels
   /// Shows or hides what surrounds the canvas, keeping the design where it is on screen.
   func frame(panels: Bool, strip: Bool) {
-    let c = editor.canvas, was = c.convert(NSPoint.zero, to: nil), top = editor.top.browser.shell; top.strip(strip); top.halves.solo = strip || top.halves.other == nil ? nil : editor.host == nil ? shell.content : shell
+    let c = editor.canvas, was = c.convert(NSPoint.zero, to: nil), top = editor.top.browser.shell; top.strip(strip); top.halves.solo = showing == nil || top.halves.other == nil ? nil : editor.host == nil ? shell.content : shell
     // They slide past the edge at their full size, so nothing inside them has to be laid out or drawn again.
     // Small: only the tools, and the properties while something is selected.
     let on = sides.indices.map { panels && (!slim || $0 == 0 || $0 != 1 && $0 != 3 && $0 < 5 && editor.canvas.selected != nil) }
@@ -396,6 +397,7 @@ final class Browser: NSObject {
     let tabs = editor.top.browser.strip.count
     switch a {
     case #selector(hotspotHints): return player != nil || preview != nil
+    case #selector(flipTabs): i.state = Prefs.tabsPresenting ? .on : .off; return true
     case #selector(Editor.flipIcons): i.state = Prefs.icons ? .on : .off; return editor.ready
     case #selector(pickTab(_:)): return i.tag == 1 || (i.tag == 9 ? tabs > 0 : i.tag <= tabs + 1)
     case #selector(nextTab), #selector(previousTab): return tabs > 1 || session == nil && tabs > 0
@@ -411,7 +413,7 @@ final class Browser: NSObject {
     let file = bar.items.first { $0.submenu?.title == "File" }?.submenu, edit = bar.items.first { $0.submenu?.title == "Edit" }?.submenu, view = bar.items.first { $0.submenu?.title == "View" }?.submenu
     if let m = file { m.addItem(.separator()); item(m, "Close Tab", #selector(closeTab), "w"); item(m, "Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]) }
     if let m = edit { m.addItem(.separator()); item(m, "Find…", #selector(searchFile), "f") }
-    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Preview", #selector(previewPrototype), at: 0); item(m, "Present", #selector(play), "\r", [.command, .option], at: 1); editor.modes.menus(m); item(m, "Show Full Screen", #selector(present), at: 2); item(m, "Show Hotspot Hints", #selector(hotspotHints), at: 3); item(m, "Minimize UI", #selector(toggleSlim), "\\", [.command, .shift], at: 0); item(m, "Show/Hide UI", #selector(togglePanels), "\\", at: 0) }
+    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Preview", #selector(previewPrototype), at: 0); item(m, "Present", #selector(play), "\r", [.command, .option], at: 1); editor.modes.menus(m); item(m, "Show Full Screen", #selector(present), at: 2); item(m, "Always Show Tabs When Presenting", #selector(flipTabs), at: 3); item(m, "Show Hotspot Hints", #selector(hotspotHints), at: 3); item(m, "Minimize UI", #selector(toggleSlim), "\\", [.command, .shift], at: 0); item(m, "Show/Hide UI", #selector(togglePanels), "\\", at: 0) }
     let go = NSMenu(title: "Go"); item(go, "Go to Page or Screen…", #selector(goTo), "p"); go.addItem(.separator())
     // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.
     item(go, "Next frame", #selector(nextScreen)); item(go, "Previous frame", #selector(previousScreen)); item(go, "Next page", #selector(nextPage)); item(go, "Previous page", #selector(previousPage)); go.addItem(.separator())

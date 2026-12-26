@@ -43,6 +43,8 @@ enum Prefs {
   static var wheelZooms: Bool { get { Share.store.bool(forKey: "wheelZooms") } set { Share.store.set(newValue, forKey: "wheelZooms") } }
   /// Dragging with the right button moves the view.
   static var rightPans: Bool { get { Share.store.bool(forKey: "rightPans") } set { Share.store.set(newValue, forKey: "rightPans") } }
+  /// The tabs stay in full screen while something is presented.
+  static var tabsPresenting: Bool { get { Share.store.bool(forKey: "tabsPresenting") } set { Share.store.set(newValue, forKey: "tabsPresenting") } }
   /// Open the designs of last time at the start.
   static var reopens: Bool { get { Share.store.bool(forKey: "reopens") } set { Share.store.set(newValue, forKey: "reopens") } }
   /// The open files, in order, and which one was in front.
