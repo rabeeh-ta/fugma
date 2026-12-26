@@ -87,13 +87,15 @@ public struct LayerLink: Equatable {
   public static let scheme = "fugma"; public let file: String, layer: GUID?
   /// The prototype starts at the layer.
   public let plays: Bool
-  public init(file: String, layer: GUID?, plays: Bool = false) { self.file = file; self.layer = layer; self.plays = plays && layer != nil }
+  /// The layer opens alone, in the focus view.
+  public let focus: Bool
+  public init(file: String, layer: GUID?, plays: Bool = false, focus: Bool = false) { self.file = file; self.layer = layer; self.plays = plays && layer != nil; self.focus = focus && !plays && layer != nil }
   /// Only whole paths of design files. Links come from anywhere.
   public init?(_ u: URL) {
     guard u.scheme?.lowercased() == Self.scheme, u.host?.lowercased() == "open", let l = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems, let f = l.first(where: { $0.name == "file" })?.value else { return nil }
     guard f.hasPrefix("/"), f.lowercased().hasSuffix(".fig"), !f.contains("\0"), f.utf8.count < 4096 else { return nil }
-    file = URL(fileURLWithPath: f).standardizedFileURL.path; layer = l.first { $0.name == "layer" }?.value.flatMap { Scene.guid($0) }; plays = layer != nil && l.contains { $0.name == "play" && $0.value == "1" } }
-  public var url: URL? { var c = URLComponents(); c.scheme = Self.scheme; c.host = "open"; c.path = ""; c.queryItems = [URLQueryItem(name: "file", value: file)] + (layer.map { [URLQueryItem(name: "layer", value: Scene.name($0))] } ?? []) + (plays ? [URLQueryItem(name: "play", value: "1")] : []); return c.url }
+    file = URL(fileURLWithPath: f).standardizedFileURL.path; layer = l.first { $0.name == "layer" }?.value.flatMap { Scene.guid($0) }; plays = layer != nil && l.contains { $0.name == "play" && $0.value == "1" }; focus = !plays && layer != nil && l.contains { $0.name == "focus" && $0.value == "1" } }
+  public var url: URL? { var c = URLComponents(); c.scheme = Self.scheme; c.host = "open"; c.path = ""; c.queryItems = [URLQueryItem(name: "file", value: file)] + (layer.map { [URLQueryItem(name: "layer", value: Scene.name($0))] } ?? []) + (plays ? [URLQueryItem(name: "play", value: "1")] : []) + (focus ? [URLQueryItem(name: "focus", value: "1")] : []); return c.url }
 }
 
 /// Bringing a layer into view after it was picked from a list.

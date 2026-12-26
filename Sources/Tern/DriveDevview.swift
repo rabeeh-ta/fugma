@@ -78,6 +78,9 @@ extension Driver {
       let had = e.canvas.selected.flatMap { n in e.engine.map { g in g.sync { g.scene.notes(n.index).map { "“\($0.text)” \($0.pins)\($0.category == nil ? "" : " filed")" } } } } ?? []
       log += "   card \(v.flatMap(desk)?.report ?? (v.flatMap(read).map { "to read, at \($0.at)" } ?? "closed")), tool \(e.extras.tool == nil ? "off" : "on"), dock \(e.dock.groups.filter { !$0.isHidden && $0.main.chosen }.map { $0.tools[$0.at].name }), \(e.handover.inspecting ? "Dev Mode" : "Design"), has \(had)\n"
     case "hint": log += "   \(e.canvas.hints.report)\n"     // hint : what the layer under the pointer says about itself
+    case "golink":        // golink : opens the link on the clipboard, as a click on it elsewhere does. golink ? only says what it is
+      let u = Share.board.string(forType: .string).flatMap(URL.init(string:)); log += "   link \(u.flatMap(LayerLink.init).map { "layer \($0.layer != nil), focus \($0.focus), plays \($0.plays)" } ?? "none")\n"; if w.count == 1, let u { e.open(u) }
+    case "focussed": log += "   focus view \(e.focusBoard.view.map { "of \($0.node?.p.name ?? "?")" } ?? "closed"), list \(e.readyBoard.view == nil ? "closed" : "open"), \(e.handover.inspecting ? "Dev Mode" : "Design")\n"
     case "wholemark":     // wholemark a : remembers everything about the design. wholesame a : whether it is the same
       Self.marks[w[1]] = whole()
     case "wholesame": let o = opened(); log += "   \(Self.marks[w[1]] == whole() ? "the same" : "CHANGED"), \(e.handover.inspecting ? "Dev Mode" : "Design"), open: \(o.isEmpty ? "nothing" : o.joined(separator: "+")), said: \(e.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "nothing")\n"

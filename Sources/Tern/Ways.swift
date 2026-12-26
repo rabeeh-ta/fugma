@@ -22,9 +22,14 @@ extension Editor {
     var n = canvas.selected; while let k = n, k.insideInstance { n = k.parent }; link(to: (n ?? canvas.page)?.index) }
   /// To a page, whichever one is open.
   func linkPage(_ i: Int) { link(to: engine.flatMap { g in g.sync { g.scene.pages.indices.contains(i) ? g.scene.pages[i] : nil } }) }
-  private func link(to i: Int?) {
-    guard let g = engine, let u = url, let l = LayerLink(file: u.standardizedFileURL.path, layer: i.map { k in g.sync { g.scene.guid(of: k) } }).url else { NSSound.beep(); return }
+  private func link(to i: Int?, focus: Bool = false) {
+    guard let g = engine, let u = url, let l = LayerLink(file: u.standardizedFileURL.path, layer: i.map { k in g.sync { g.scene.guid(of: k) } }, focus: focus).url else { NSSound.beep(); return }
     Share.copy(l.absoluteString); if let r = root { Toast.show("Copied a link that works on this Mac", .done, in: r) } }
+  /// To a design alone in the focus view.
+  func copyFocusLink(_ n: Node) { link(to: n.index, focus: true) }
+  /// Opens the focus view from a link: closing it leads to the list of designs, as there is nothing else to go back to.
+  func showFocus(_ id: GUID) {
+    guard let g = engine, let (i, p) = g.sync({ g.scene.position(id).flatMap { i in g.scene.climb(i).map { (i, $0.page) } } }) else { say(Refusal("The layer this link was made for is gone")); return }; if !handover.inspecting { handover.choose(1) }; focusBoard.open(i, page: p, from: .list) }
   func go(link l: LayerLink) {
     let name = (l.file as NSString).lastPathComponent, all = Desk.sessions.map(\.session)
     // A design that was moved can still be found when it is open.
@@ -32,7 +37,9 @@ extension Editor {
     else if FileManager.default.fileExists(atPath: l.file) { browser.open(URL(fileURLWithPath: l.file)) }
     else { say(Refusal("“\(name)” isn't where the link says")); return }
     // It may be open in another window, which is in front now.
-    guard let id = l.layer, let e = Desk.front, let s = e.browser.session else { return }; if s.engine != nil, e.engine === s.engine { e.land(id); if l.plays { e.play(from: id) } } else { s.linked = id; if l.plays { let was = s.then; s.then = { [weak e] in was?(); DispatchQueue.main.async { e?.play(from: id) } } } } }
+    guard let id = l.layer, let e = Desk.front, let s = e.browser.session else { return }
+    if l.focus { if s.engine != nil, e.engine === s.engine, e.complete { e.showFocus(id) } else { let was = s.then; s.then = { [weak e] in was?(); DispatchQueue.main.async { e?.showFocus(id) } } }; return }
+    if s.engine != nil, e.engine === s.engine { e.land(id); if l.plays { e.play(from: id) } } else { s.linked = id; if l.plays { let was = s.then; s.then = { [weak e] in was?(); DispatchQueue.main.async { e?.play(from: id) } } } } }
   /// Shows a layer by its id, on whatever page it is.
   func land(_ id: GUID) {
     guard let g = engine else { return }; let way = g.sync { g.scene.position(id).flatMap(g.scene.climb) }
