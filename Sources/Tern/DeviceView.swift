@@ -38,7 +38,7 @@ extension Player {
     let b = yard.bounds; guard b.width > 10 else { return }; shell.isHidden = device == nil || !framed; guard let d = device else { area.frame = b; area.layer?.cornerRadius = 0; return }
     let rim = framed ? d.rim : 0, z = CGSize(width: d.size.width + 2 * rim, height: d.size.height + 2 * rim), k = deviceScale.zoom(z, in: b.size), at = CGPoint(x: ((b.width - z.width * k) / 2).rounded(), y: max((b.height - z.height * k) / 2, 0).rounded())
     deviceZoom = k; shell.device = d; shell.frame = CGRect(x: at.x, y: at.y, width: z.width * k, height: z.height * k); area.frame = CGRect(x: at.x + rim * k, y: at.y + rim * k, width: d.size.width * k, height: d.size.height * k); area.layer?.cornerRadius = framed ? d.round * k : 0 }
-  private func change(_ f: () -> Void) { f(); motion.settle(); place(); refit() }
+  private func change(_ f: () -> Void) { f(); motion.settle(); dim(); place(); refit() }
   func pick(device s: DeviceScale) { if s != deviceScale { change { deviceScale = s } } }
   /// The options for a page with a device: what its contents do, how large it is, and whether its body shows.
   func deviceOptions(_ key: (String) -> String) -> [MenuEntry] {

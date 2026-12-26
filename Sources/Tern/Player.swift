@@ -39,7 +39,10 @@ final class Player: NSView {
   /// One that is partly clear lets the dark through.
   static func mixed(_ c: [CGFloat]?) -> NSColor { guard let c, c.count > 3 else { return dark }; let own = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1); return c[3] >= 1 ? own : dark.usingColorSpace(.sRGB)?.blended(withFraction: max(c[3], 0), of: own) ?? own }
   /// A color of the design, so it looks as the profile of its file says.
-  private func surround(_ c: NSColor) { let c = c == Self.dark ? c : c.seen(in: Desk.profile(of: self)); around = c; for v in [self, yard, area] { v.layer?.backgroundColor = c.cgColor }; for s in ready { s.canvas.surround(c) } }
+  private func surround(_ c: NSColor) { let c = c == Self.dark ? c : c.seen(in: Desk.profile(of: self)); around = c; for v in [self, yard] { v.layer?.backgroundColor = c.cgColor }; dim() }
+  /// Around a screen that is smaller than the glass of a device it is dark, whatever is behind the device.
+  private var glass: NSColor { device != nil && framed ? .black : around }
+  func dim() { area.layer?.backgroundColor = glass.cgColor; for s in ready { s.canvas.surround(glass) } }
   /// All the room there is, the body of a device in it, and the part that shows the screens: the glass of the device, or everything.
   let yard = PlayArea(), shell = DeviceView(), area = PlayArea()
   /// See `DeviceView.swift`.
@@ -63,7 +66,7 @@ final class Player: NSView {
     engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, restart: () -> Void = {}, list: () -> Void = {}, whole: () -> Void = {}, pick: (Int) -> Void = { _ in }
     back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; again = Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { restart() }; lister = Button("", icon: "sidebar.squares.leading", .ghost, help: "Show sidebar") { list() }; side = PlaySide(s) { pick($0) }; full = Button("", icon: "arrow.up.left.and.arrow.down.right", .ghost, help: "Full screen (F)") { whole() }
     super.init(frame: .zero); go = { [weak self] in self?.goBack() }; restart = { [weak self] in self?.restart() }; list = { [weak self] in self?.toggleSide() }; whole = { [weak self] in self?.fullScreen() }; pick = { [weak self] in self?.restart(at: $0) }
-    for v in [self, yard, area] { v.wantsLayer = true; v.themed { [weak self] in $0.layer?.backgroundColor = self?.around.cgColor } }; bar.fill(UI.panel); area.layer?.masksToBounds = true; yard.layer?.masksToBounds = true; area.layer?.cornerCurve = .continuous; shell.isHidden = true; yard.addSubview(shell); yard.addSubview(area)
+    for v in [self, yard] { v.wantsLayer = true; v.themed { [weak self] in $0.layer?.backgroundColor = self?.around.cgColor } }; area.wantsLayer = true; area.themed { [weak self] in $0.layer?.backgroundColor = self?.glass.cgColor }; bar.fill(UI.panel); area.layer?.masksToBounds = true; yard.layer?.masksToBounds = true; area.layer?.cornerCurve = .continuous; shell.isHidden = true; yard.addSubview(shell); yard.addSubview(area)
     for v in [yard, side, bar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     var more: Button!; more = Button("", icon: "slider.horizontal.3", .ghost, help: "Options") { [weak self] in guard let self else { return }
       options(from: more) }
@@ -80,7 +83,7 @@ final class Player: NSView {
     touch.player = self; touch.autoresizingMask = [.width, .height]; touch.wantsLayer = true; area.addSubview(touch)
     for l in [looks, dead, leading] { l.fillColor = nil; l.strokeColor = UI.accent.cgColor; l.lineWidth = 1; hints.addSublayer(l) }
     leading.fillColor = UI.accent.withAlphaComponent(0.22).cgColor; dead.strokeColor = UI.danger.cgColor; dead.lineDashPattern = [4, 3]; hints.opacity = 0; touch.layer?.addSublayer(hints)
-    now = try make(i); let d = g.sync { g.scene.playSetting(p) }; surround(Self.mixed(d.ground)); (scale, good) = PlayScale.first(d, screen: now.stage.size); ways = PlayScale.all(d); device = d.shown; if device != nil { scale = .actual }
+    now = try make(i); let d = g.sync { g.scene.playSetting(p) }; surround(Self.mixed(d.ground)); (scale, good) = PlayScale.first(d, screen: now.stage.size); ways = PlayScale.all(d); device = d.shown; if device != nil { scale = .actual; dim() }
   }
   required init?(coder: NSCoder) { nil }
   /// Called once it is in the window and has its size.
@@ -93,16 +96,18 @@ final class Player: NSView {
   func arrange() { motion.settle(); frame(); layoutSubtreeIfNeeded(); place(); if window?.firstResponder.map({ ($0 as? NSView)?.isHiddenOrHasHiddenAncestor == true }) ?? false { window?.makeFirstResponder(touch) }; refit() }
   func toggleKeys() { keysOff.toggle(); back.toolTip = keysOff ? "Back" : "Back (←)"; again.toolTip = keysOff ? "Restart" : "Restart (R)"; full.toolTip = keysOff ? "Full screen" : "Full screen (F)" }
   /// Another size of the window or the screen: what was at the top stays there.
-  func refit() { for s in ready { settle(s, at: s.canvas.origin) }; unlight(); guard now != nil, isOld(now) else { return }; fitting?.invalidate()
+  func refit() { for s in ready { settle(s, at: s.canvas.origin); spread(s) }; unlight(); guard now != nil, isOld(now) else { return }; fitting?.invalidate()
     // While somebody pulls at the window it follows as fast as it can be laid out, never slower than that.
     fitting = Timer(timeInterval: renewTimes.last.map { min($0 / 1000, 0.1) } ?? 0.001, repeats: false) { [weak self] _ in self?.renew() }; RunLoop.main.add(fitting!, forMode: .common) }
   private var fitting: Timer?
+  /// What is open over a screen stands in the middle or at the edge of the window as it is now, and what covers the screen is as large as that.
+  private func spread(_ s: Screen) { guard !s.stage.over.isEmpty else { return }; let v = view(s), l = engine.sync { engine.painter.affected(s.stage.place(in: v)) }; if !l.isEmpty { s.canvas.invalidate(l) } }
 
   // MARK: Screens
   private func make(_ i: Int) throws -> Screen {
     clock += 1
     let st = try engine.sync { guard engine.scene.pages.contains(ground) else { throw FigError.truncated }; return try Stage(engine.scene, screen: i, ground: ground, values: values, room: room) }, c = Canvas(frame: area.bounds)
-    c.autoresizingMask = [.width, .height]; c.budget = 48; c.names.hidden = true; c.isHidden = true; c.engine = engine; c.page = st.page; c.only = CGRect(origin: .zero, size: st.size); c.surround(around); area.addSubview(c, positioned: .below, relativeTo: touch)
+    c.autoresizingMask = [.width, .height]; c.budget = 48; c.names.hidden = true; c.isHidden = true; c.engine = engine; c.page = st.page; c.only = CGRect(origin: .zero, size: st.size); c.surround(glass); area.addSubview(c, positioned: .below, relativeTo: touch)
     let s = Screen(st, c); s.used = clock; ready.append(s); if area.bounds.width > 10 { settle(s) }
     while ready.count > 4, let k = ready.indices.filter({ ready[$0] !== now && ready[$0] !== s }).min(by: { ready[$0].used < ready[$1].used }) { drop(ready[k]) }
     return s
@@ -208,19 +213,19 @@ final class Player: NSView {
   func goBack() { guard let i = past.popLast() else { say("There is no screen to go back to"); return }; go(i, remember: false) }
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
   func restart(at i: Int? = nil) { values = nil; queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; seen = []; surround(Self.mixed(engine.sync { engine.scene.pages.firstIndex(of: ground).flatMap { engine.scene.playSetting($0).ground } })); go(first, remember: false, fresh: true) }
-  func close() { if plays { plays = false; engine.sync { engine.scene.modes.play(false) } }; gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
+  func close() { fitting?.invalidate(); if plays { plays = false; engine.sync { engine.scene.modes.play(false) } }; gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
   // MARK: Doing what a link says
   func mark(_ n: Node) -> Mark { let m = Mark(key: now.stage.key(n), node: n); if m.key == nil { marks.add(m) }; return m }
-  private func layer(_ m: Mark) -> Node? { if let k = m.key { return now.stage.copy(k) }; return m.node.flatMap { now.stage.holds($0) ? $0 : nil } }
+  func layer(_ m: Mark) -> Node? { if let k = m.key { return now.stage.copy(k) }; return m.node.flatMap { now.stage.holds($0) ? $0 : nil } }
   @discardableResult private func show(_ m: Node, _ to: Int, _ a: Link.Action? = nil) -> Bool {
     let s = now!, t = Date(); var plan: PlayMotion.Plan?; let done: (node: Node, area: CGRect)? = engine.sync { plan = motion.before(s, m, a); guard var r = (try? s.stage.change(m, to, a)) ?? nil else { return nil }; if a?.resetsStates != true { r.area = r.area.union(memory.inside(s.stage, r.node)) }; if !r.area.isNull { r.area = engine.painter.affected(r.area) }; return r }; guard let r = done else { return false }
     s.canvas.only = CGRect(origin: .zero, size: s.stage.size); motion.change(s, r.area, plan); stateTimes.append(Date().timeIntervalSince(t) * 1000)
-    gifs.changed(); voice.changed()
+    gifs.changed()
     // What can be used in the new state, and its timers, such as a turning wheel. The layers it replaced are gone.
     s.spots.removeAll { $0.node.map { !s.stage.holds($0) } ?? true }
     let late: CGRect = engine.sync { var n = 0, stuck = false; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; stuck = s.stage.learn(k) || stuck; let l = s.stage.links(k); if let q = spot(k, s) { s.spots.append(q) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s, again: true) }; for c in k.children { go(c) } }; go(r.node); return stuck ? s.stage.stick() : .null }
-    redraw(s, [late]); return true }
+    voice.changed(); redraw(s, [late]); return true }
   /// Those that wait since this screen came, so that none is started twice when the screen is looked through again.
   private var armed: [(mark: Mark, state: Int?)] = []
   private func arm(_ n: Node?, _ links: [Link], _ s: Screen, again: Bool = false) {
@@ -248,7 +253,7 @@ final class Player: NSView {
   private func renew(_ s: Screen) {
     let t = CACurrentMediaTime(); guard isOld(s), let r = engine.sync({ () -> Stage.Remade? in guard var r = try? s.stage.again(values, room: room) else { return nil }; r.areas = engine.painter.affected(r.areas.filter { !$0.isNull }); return r }) else { return }
     let large = s.stage.size; s.former = s.stage; s.stage = r.stage; s.turn += 1; motion.moved(); s.canvas.only = CGRect(origin: .zero, size: r.stage.size)
-    if r.stage.size != large { settle(s, at: s.canvas.origin); s.canvas.invalidate([.infinite]) }
+    if r.stage.size != large { settle(s, at: s.canvas.origin); spread(s); s.canvas.invalidate([.infinite]) }
     for m in marks.allObjects { if let n = m.node, let h = r.heirs[ObjectIdentifier(n)] { m.node = h } }
     if s === now { if s.walked { engine.sync { s.spots = s.spots.compactMap { q in q.node.flatMap { r.heirs[ObjectIdentifier($0)] }.flatMap { spot($0, s) } }; var n = 0, known = Set(s.spots.compactMap { $0.node.map(ObjectIdentifier.init) })
         // What wasn't there before can be used too, and its timers begin.
@@ -402,11 +407,14 @@ final class Player: NSView {
     // The letters are ours only by themselves, so that Cmd+Z is no Z.
     default: guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }; switch e.charactersIgnoringModifiers?.lowercased() { case "r": restart(); case "f": fullScreen(); case "z": nextScale(); case "l": flash(2); default: return false } }
     return true }
+  func inBar(_ c: NSView) -> Bool { c.isDescendant(of: bar) || c.isDescendant(of: side) }
   /// Every key pressed in the window while a prototype plays comes here first: nothing may reach the design behind it.
   func takes(_ e: NSEvent) -> Bool {
-    let r = window?.firstResponder; if r === skip, !skip.isHidden, [36, 48, 49, 76].contains(e.keyCode) { return false }; if r !== touch, let c = r as? Control, c.isDescendant(of: bar) || c.isDescendant(of: side), [36, 48, 49, 76].contains(e.keyCode) || c is SideFlow && [125, 126].contains(e.keyCode), !e.modifierFlags.contains(.command) { return false }     // a button in the bar, or a flow
+    let r = window?.firstResponder; if r === skip, !skip.isHidden, [36, 49, 76].contains(e.keyCode) { return false }; if e.keyCode == 48, let c = r as? Control, c === skip || inBar(c) { pass(from: c, back: e.modifierFlags.contains(.shift)); return true }; if r !== touch, let c = r as? Control, inBar(c), [36, 49, 76].contains(e.keyCode) || c is SideFlow && [125, 126].contains(e.keyCode), !e.modifierFlags.contains(.command) { return false }     // a button in the bar, or a flow
     if e.modifierFlags.contains(.command) { guard PlayTouch.swallows(e) else { return false }; if !struck(e), e.charactersIgnoringModifiers == "\\", uiHidden || !keysOff { toggleUI() }; return true }
-    if r !== touch { window?.makeFirstResponder(touch) }; if e.keyCode == 48 { return tabbed(back: e.modifierFlags.contains(.shift)) }; if [36, 49, 76].contains(e.keyCode), voice.press() { return true }
+    if r !== touch { window?.makeFirstResponder(touch) }; // The prototype may have a use for Tab itself. If not, it goes through what can be used, and then on to the bar.
+    if e.keyCode == 48 { let back = e.modifierFlags.contains(.shift); if !struck(e), !tabbed(back: back) { pass(from: nil, back: back) }; return true }
+    if [36, 49, 76].contains(e.keyCode), voice.press() { return true }
     _ = key(e); return true }
   var isReady: Bool { now.canvas.idle }
   var kept: [Int] { ready.map(\.stage.index) }
