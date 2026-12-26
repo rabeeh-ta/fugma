@@ -53,10 +53,10 @@ final class FocusBoard {
 
   // MARK: What may be written
   /// Whether a menu item is off while the view is open.
-  func bars(_ i: NSMenuItem) -> Bool { view != nil && i.action.map { Editor.making.contains(NSStringFromSelector($0)) } == true }
-  /// Everything that would change the design is refused while the view is open. What developers write about it, and how it is exported, goes through `writes`.
-  var refuses: Bool { view != nil && !writing }
-  private var writing = false
+  func bars(_ i: NSMenuItem) -> Bool { view != nil ? i.action.map { Editor.making.contains(NSStringFromSelector($0)) } == true : editor.handover.inspecting && Editor.changes(i) }
+  /// Everything that would change the design is refused in Dev Mode, and so while the view is open. What developers write about it, and how it is exported, goes through `writes`.
+  var refuses: Bool { (view != nil || editor.handover.inspecting) && !writing }
+  private(set) var writing = false
   func writes(_ f: () -> Void) { let was = writing; writing = true; f(); writing = was }
 
   // MARK: For the panel

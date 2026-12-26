@@ -461,6 +461,7 @@ extension Editor {
   func hasPoints(_ n: Node) -> Bool { !n.hasChildren && ["VECTOR", "STAR", "REGULAR_POLYGON", "ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE"].contains(n.p.type ?? "") }
   func editPoints(_ n: Node) { editPoints([n]) }
   func editPoints(_ l: [Node]) {
+    if looksOnly() { return }
     endTrial(); guard engine != nil, let n = l.last, let p = l[0].parent else { return }; if let o = l.lazy.compactMap({ self.closed($0) }).first { say(o); return }
     leavePoints(); canvas.select(l); canvas.texting = true; points = PointEditor(self, l, in: p, .move); tool(); fill(n) }
   func leavePoints() { tuning?.close(); leaveCrop(); guard let p = points else { return }; PenStroke.keep(); points = nil; p.close(); canvas.texting = false; if canvas.shape.map({ PointEditor.Tool.drawing[$0] != nil }) == true { tool() }; fill(canvas.selected) }

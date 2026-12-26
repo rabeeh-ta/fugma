@@ -14,10 +14,12 @@ final class DockGroup: NSStackView {
   }
   required init?(coder: NSCoder) { nil }
   private static func help(_ t: DockTool) -> String { t.key.isEmpty ? t.name : "\(t.name) (\(t.key))" }
+  /// Tools that are away for now.
+  var without: Set<String> = []
   /// In a narrow window the arrow is away. Then a second press on the tool in use shows the others.
   private func press() { if tools.count > 1, more?.isHidden == true, main.chosen { open() } else { use(tools[at].id) } }
   func open() { let from: NSView = more?.isHidden == false ? more! : main, now = main.chosen ? tools[at].id : ""
-    MenuList.show(tools.map { t in MenuEntry(t.name, icon: t.icon, shortcut: t.key, checked: t.id == now) { [weak self] in self?.use(t.id) } }, from: from.bounds, in: from) }
+    MenuList.show(tools.filter { !without.contains($0.id) }.map { t in MenuEntry(t.name, icon: t.icon, shortcut: t.key, checked: t.id == now) { [weak self] in self?.use(t.id) } }, from: from.bounds, in: from) }
   override func rightMouseDown(with e: NSEvent) { if tools.count > 1 { open() } }
   /// Shows which tool is in use. The group keeps showing the last one it had.
   func show(_ id: String) {
@@ -50,14 +52,19 @@ final class ToolDock: FloatingCard {
   deinit { watch.map(NotificationCenter.default.removeObserver) }
   /// Puts the bar over the middle of the canvas. It lies beside the canvas in the window, so the drawing of the design never waits for it.
   func attach(_ root: NSView, over c: NSView) {
-    translatesAutoresizingMaskIntoConstraints = false; root.addSubview(self); wide = [0, 1].map { lay($0); return row.fittingSize.width + 16 }; lay(0)
+    translatesAutoresizingMaskIntoConstraints = false; root.addSubview(self); cloth = c; widths()
     NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: c.centerXAnchor), bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -Self.gap)])
     c.postsFrameChangedNotifications = true; watch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: c, queue: .main) { [weak self, weak c] _ in if let c { self?.fit(c.bounds.width) } }; fit(c.bounds.width) }
   /// Between wide panels in a small window only the tools themselves are left. The rest is in the menus and on the keys.
   /// In half of a window even the switch for Dev Mode can be too much.
   private func fit(_ w: CGFloat) { guard w > 0 else { return }; let k = wide.firstIndex { w >= $0 + 2 * Self.gap } ?? wide.count; if k != step { step = k; lay(k) } }
+  private weak var cloth: NSView?
+  private func widths() { wide = [0, 1].map { lay($0); return row.fittingSize.width + 16 }; lay(0); step = 0 }
+  /// In Dev Mode there is nothing to draw with: moving, annotations and actions are left.
+  var looks = false { didSet { guard looks != oldValue else { return }; groups[0].without = looks ? ["SCALE"] : []; widths(); if let c = cloth { fit(c.bounds.width) } } }
+  private static let kept: Set<String> = ["MOVE", "NOTE", "ACTIONS"]
   private func lay(_ k: Int) {
-    for g in groups { g.more?.isHidden = k > 0; if ["NOTE", "ACTIONS"].contains(g.tools[0].id) { g.isHidden = k > 0 } }; line.isHidden = k > 1; editor.handover.ways.isHidden = k > 1; row.spacing = k > 0 ? 2 : 8 }
+    for g in groups { g.more?.isHidden = k > 0; let id = g.tools[0].id; g.isHidden = looks && !Self.kept.contains(id) || k > 0 && ["NOTE", "ACTIONS"].contains(id) }; line.isHidden = k > 1; editor.handover.ways.isHidden = k > 1; row.spacing = k > 0 ? 2 : 8 }
   /// How far from the lower edge a message has to stay to be clear of the bar.
   static func room(in host: NSView) -> CGFloat { host.subviews.contains { $0 is ToolDock && !$0.isHidden || $0 is FocusView } ? gap + tall + 12 : 20 }
 

@@ -221,6 +221,7 @@ extension Editor {
   func undoItem(_ i: NSMenuItem) -> Bool? {
     // While typing they are about the letters, also in a file where nothing else was changed yet.
     if let t = texting, i.action == #selector(undoEdit) || i.action == #selector(redoEdit) { let on = i.action == #selector(undoEdit); i.title = on ? "Undo" : "Redo"; return on ? t.canGoBack : t.canGoForward }
+    if onlyLooks, i.action == #selector(undoEdit) || i.action == #selector(redoEdit), !mayTakeBack(again: i.action == #selector(redoEdit)) { i.title = i.action == #selector(undoEdit) ? "Undo" : "Redo"; return false }
     if i.action == #selector(undoEdit) { i.title = undo.undoMenuItemTitle; return undo.canUndo }
     if i.action == #selector(redoEdit) { i.title = undo.redoMenuItemTitle; return undo.canRedo }
     return nil }

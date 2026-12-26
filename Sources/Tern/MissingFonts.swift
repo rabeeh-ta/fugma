@@ -111,6 +111,7 @@ final class MissingFonts: NSView {
       var n = known[top]; for k in w.dropFirst() { n = n?.children.first { $0.index == k } }; if let n { out.append(n) } }
     return out }
   func replace() {
+    if editor.looksOnly() { return }
     guard go.isEnabled, !busy, let g = editor.engine, let s = editor.browser.session, let root = editor.root, seen == editor.revision else { NSSound.beep(); return }
     let map = Dictionary(rows.compactMap { r in r.chosen.map { (r.gap.face, $0) } }) { a, _ in a }, (f, prepare) = editor.browser.fileSearch(s, g), e = editor; editor.endTrial(); prepare()
     let wait = Waiting(gaps.reduce(0) { $0 + $1.count }); var next = Date().addingTimeInterval(0.35); defer { wait.removeFromSuperview() }

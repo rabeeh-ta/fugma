@@ -20,6 +20,7 @@ final class Handover: NSObject {
   private(set) var mode = 0 { didSet { tabs.isHidden = mode == 1; title.isHidden = mode != 1; head.edgeInsets.left = mode == 1 ? 16 : 8; tabs.index = mode == 2 ? 1 : 0; ways.index = mode == 1 ? 1 : 0 } }
   let head = NSStackView(), panel = NSStackView()
   private(set) lazy var assets = AssetList(self)
+  private(set) lazy var steps = FrameSteps(editor)
   /// Counts what was asked about variables, and the mode the open details show.
   var asked = 0, told: (id: GUID, mode: GUID?)?
   /// The layer a link is being written for.
@@ -37,6 +38,7 @@ final class Handover: NSObject {
     tabs.pick = { [weak self] in self?.choose($0 == 1 ? 2 : 0) }; ways.pick = { [weak self] in self?.choose($0) }
   }
   func choose(_ i: Int) {
+    if i != mode { editor.putDown(for: i) }; defer { editor.showLooking() }
     mode = i; Share.store.set(i == 1, forKey: "inspecting"); let e = editor; e.modes.closeList()
     e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); e.statusTags.place(); (panel.enclosingScrollView?.documentView)?.scroll(.zero)
   }
@@ -57,7 +59,7 @@ final class Handover: NSObject {
   private var turn = 0
   func show(_ n: Node?) {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }
-    clear()
+    clear(); defer { steps.follow() }
     guard let g = editor.engine, let n else { add(Group("Inspect", [words("Select a layer to see its code, size, spacing and colors.\n\nPoint at another layer to measure the distance to it. Double-click or ⌘ click to reach layers inside.")])); if editor.engine != nil { add(preferences()); add(variablesGroup()) }; return }
     if editor.picked.count > 1 { many(editor.picked, g) } else if case let (h, l) = editor.focusBoard.tried([n], g), let s = try? h.sync({ try h.scene.specs(l[0]) }) { read = (CACurrentMediaTime() - t0) * 1000; specs = s; one(s); editor.extras.inspect(n, add) } else { add(Group("Inspect", [words("This layer can’t be read.")])) }
     assets.fill(editor.picked)

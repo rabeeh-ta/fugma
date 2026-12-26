@@ -35,6 +35,7 @@ extension Editor {
     guard let v = root else { return }; let c = canvas.convert(canvas.bounds, to: v)
     browser.parts { [weak self] l in MenuList.show(l.filter { $0.node != from }.map { p in MenuEntry(p.name) { self?.replaceUses(of: from, with: p.node) } }, from: NSRect(x: c.midX - 120, y: c.midY + (v.isFlipped ? -160 : 160), width: 240, height: 1), in: v, search: true) } }
   func replaceUses(of from: Int, with to: Int) {
+    if looksOnly() { return }
     guard let g = engine, let root else { return }; endTrial(); let start = Date(); var next = start.addingTimeInterval(0.35), wait: Waiting?; defer { wait?.removeFromSuperview() }
     let back: (title: String, run: () -> Void) = ("Undo", { [weak self] in self?.undoEdit() })
     do {

@@ -42,6 +42,8 @@ final class PageList: NSView {
     setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { nil }
+  /// Pages can only be looked at.
+  var still: () -> Bool = { false }
   /// The page that is open was pressed.
   var again: () -> Void = {}
   /// Pages that hold something developers wait for.
@@ -59,7 +61,7 @@ final class PageList: NSView {
   }
   /// Types a new name in the row itself.
   func edit(_ p: Int) {
-    endNaming(); if folded { folded = false; show() }; guard items.indices.contains(p), let i = shown.firstIndex(of: p) else { return }
+    if still() { return }; endNaming(); if folded { folded = false; show() }; guard items.indices.contains(p), let i = shown.firstIndex(of: p) else { return }
     let l = box.list, f = Field(numeric: false, help: "Page name"); l.show(i); f.value = items[p]; f.translatesAutoresizingMaskIntoConstraints = true
     let r = l.rect(i); f.frame = NSRect(x: 8, y: r.midY - 12, width: l.bounds.width - 12, height: 24); f.autoresizingMask = [.width]; l.addSubview(f); naming = f
     f.commit = { [weak self] in self?.rename(p, $0) }

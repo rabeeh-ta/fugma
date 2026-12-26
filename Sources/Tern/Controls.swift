@@ -581,11 +581,13 @@ final class LayerRow: NSTableRowView {
   /// The layer is hidden, so its eye always shows.
   var forced = false { didSet { showEye() } }
   private(set) var eye: Button?
+  /// In Dev Mode the rows only say what there is.
+  private var still: Bool { (superview as? LayerList)?.drags?.editor.handover.inspecting == true }
   /// Most rows are never pointed at, so the button is made when it is first needed.
   private func showEye() {
-    let on = toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, size: .compact, help: "Show/hide") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
+    let on = !still && toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, size: .compact, help: "Show/hide") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
     eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye"
-    let shut = lockable && (hover || locked); if shut, lock == nil { let b = Button("", icon: "lock.open", .ghost, size: .compact, help: "Lock or unlock layer (⇧⌘L)") {}; addSubview(b); lock = b; needsLayout = true }; lock?.isHidden = !shut; lock?.icon = locked ? "lock" : "lock.open" }
+    let shut = !still && lockable && (hover || locked); if shut, lock == nil { let b = Button("", icon: "lock.open", .ghost, size: .compact, help: "Lock or unlock layer (⇧⌘L)") {}; addSubview(b); lock = b; needsLayout = true }; lock?.isHidden = !shut; lock?.icon = locked ? "lock" : "lock.open" }
   override func layout() { super.layout(); lock?.frame = NSRect(x: bounds.width - 52, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24); eye?.frame = NSRect(x: bounds.width - 28, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24) }
   override func drawBackground(in r: NSRect) {
     let list = superview as? LayerList, r = list?.row(for: self) ?? -1, inside = !isSelected && r >= 0 && list?.holds(r) == true; guard hover || isSelected || inside else { return }

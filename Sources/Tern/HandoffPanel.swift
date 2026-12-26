@@ -39,7 +39,7 @@ final class StatusCard: NSView {
     func to(_ h: Scene.Handoff, _ t: String) -> Button { Button(t, .secondary) { [weak e] in Popup.current?.close(); e?.mark([n], h) } }
     // Not in the focus view itself.
     let alone = e.focusBoard.view?.design == n.index ? [] : [Button("Show in focus view", .secondary) { [weak e] in Popup.current?.close(); e?.showFocus(n) }]
-    let s = NSStackView(views: [title, note] + alone + (can ? [m.status == .done ? to(.ready, "Mark as ready for dev") : to(.done, "Mark as completed")] : []) + [to(.none, "Remove status")] + (n.p.type == "SECTION" ? [Button("Check designs", .secondary) { [weak e] in Popup.current?.close(); e?.pick([n]); e?.checkDesigns() }] : []))
+    let s = NSStackView(views: [title, note] + alone + (can ? [m.status == .done ? to(.ready, "Mark as ready for dev") : to(.done, "Mark as completed")] : []) + [to(.none, "Remove status")] + (n.p.type == "SECTION" && !e.handover.inspecting ? [Button("Check designs", .secondary) { [weak e] in Popup.current?.close(); e?.pick([n]); e?.checkDesigns() }] : []))
     s.orientation = .vertical; s.alignment = .leading; s.spacing = 8; s.setCustomSpacing(12, after: note); s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
     for v in s.arrangedSubviews { v.widthAnchor.constraint(equalToConstant: 208).isActive = true }; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), s.topAnchor.constraint(equalTo: topAnchor, constant: 12)])
     s.layoutSubtreeIfNeeded(); note.setFrameSize(NSSize(width: 208, height: note.frame.height)); fit(s); note.grew = { [weak self, weak s] in if let self, let s { fit(s) } } }

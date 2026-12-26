@@ -69,8 +69,8 @@ extension Editor {
   /// `sizes`: whether it can write down sizes of layers. A look with other sizes only stands in the way of those.
   /// `repeating`: with Multi-edit variants, what is new in one variant comes into the others.
   func act(sizes: Bool = true, filling: Bool = true, on more: [Node] = [], repeating: Bool = true, _ f: (Engine) throws -> (Step, [Node]?)) {
-    // However it was asked for: alone in the focus view a design isn't changed.
-    if focusBoard.refuses { Self.refusals += 1; say(Refusal("A design can’t be changed in the focus view")); return }
+    // However it was asked for: in Dev Mode and alone in the focus view a design isn't changed.
+    if looksOnly() { return }
     endTrial(); guard let g = engine, !sizes || !modes.holds() else { Self.refusals += 1; return }
     let old = picked, was = areas(old)
     do {
@@ -84,16 +84,16 @@ extension Editor {
       let s = try g.scene.recorded { _ = try g.scene.settle(t); let r = try f(g); out = r.1; any = !r.0.isEmpty }; if !any { _ = g.scene.revert(s, g.archive); return (Step(), nil) }; return (s, out) }
   /// Puts a step on the undo list. It carries what was selected before and after; without that, the selection stays as it is.
   func remember(_ s: Step, _ name: String? = nil) {
-    styleStep(s)
+    styleStep(s); let aside = focusBoard.writing || undo.aside
     undo.registerUndo(withTarget: undo) { u in
-      guard let me = u.editor, let g = me.engine else { return }
+      guard let me = u.editor, let g = me.engine else { return }; u.aside = aside; defer { u.aside = false }
       // Made in another tab of this file: the layers it knows aren't the ones here.
       if me.browser.session?.file.twinned == true, let p = me.canvas.page { g.sync { me.watch(g); if g.scene.isForeign(s, to: p) { g.scene.loosen(s) } } }
       if s.isLoose { if let back = me.replay(s) { me.remember(back, name) }; return }
       let was = me.areas(me.touched(s)), back = g.sync { g.scene.revert(s, g.archive) }
       me.remember(back, name); me.show(back, was, select: back.picks.after ?? me.picked)
     }
-    if let name { undo.setActionName(name) }; echo(s)
+    if let name { undo.setActionName(name) }; note(aside: aside); echo(s)
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
   func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { e.painter.affected(l.filter(attached).map(\.reach)) } } ?? [] }

@@ -97,7 +97,9 @@ enum Desk {
 }
 
 /// The undo list of a file. It goes with the file from window to window and works in the editor that shows it.
-final class FileUndo: UndoManager { weak var editor: Editor? }
+final class FileUndo: UndoManager { weak var editor: Editor?
+  /// What is taken back now is about the design, not a change to its layers.
+  var aside = false }
 
 extension NSWindow {
   /// The editor that works in this window.

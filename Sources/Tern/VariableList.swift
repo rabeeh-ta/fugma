@@ -270,6 +270,7 @@ final class VariableList: NSView {
   func point(at id: GUID) { if read, !loading { go(id); renameItem(id) } else { then = { [weak self] in self?.go(id); self?.renameItem(id) } } }
   func go(_ id: GUID) { guard let i = groups.firstIndex(where: { $0.items.contains { $0.id == id } }) else { return }; open(i); table.chosen = (id, -1); footer(); reveal(id) }
   func menu(_ i: Int?, _ column: Int) -> [MenuEntry] {
+    if fixed, i == nil { return [] }
     guard let i, table.rows.indices.contains(i) else { return set?.library == false || groups.isEmpty ? [.header("Create variable")] + kinds("") + [.separator, MenuEntry("Paste", icon: "doc.on.clipboard", shortcut: "⌘V", enabled: VariableClip.ready != nil) { [weak self] in self?.pasteVariables() }] : [] }; let r = table.rows[i], g = groups[r.set]
     if fixed { guard let v = r.item else { return [] }; table.chosen = (v.id, column); footer(); return [MenuEntry("Copy name", icon: "doc.on.doc") { [weak self] in self?.copyCell(i, -1) }] + (column >= 0 ? [MenuEntry("Copy value", icon: "doc.on.doc") { [weak self] in self?.copyCell(i, column) }] : []) + [MenuEntry("Variable details", icon: "slider.horizontal.3") { [weak self] in if let self { details(v, from: NSRect(x: 8, y: CGFloat(i) * VariableTable.tall, width: table.first - 16, height: VariableTable.tall), in: table) } }] }
     if r.head { guard !g.library, !r.path.isEmpty, query.isEmpty else { return [] }; let n = inside(r).count

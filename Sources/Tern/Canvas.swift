@@ -406,7 +406,7 @@ final class Canvas: NSView {
   /// Frames in a grid that comes out differently here keep their size.
   func canResize(_ n: Node) -> Bool { n.isLoose && engine?.scene.hindrance(n) == nil && (n === textBox || n.p.type == "TEXT" && selection.count > 1 || ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "ELLIPSE", "INSTANCE", "SECTION", "SLICE", "LINE"].contains(n.p.type ?? "") || n.isShape) && (n.p.stack != 3 || n.p.type == "INSTANCE" || engine?.scene.arranges(n) == true) }
   /// Whether the squares around it can be dragged. The scale tool takes nearly everything.
-  func canPull(_ n: Node) -> Bool { arranger.scaling ? n.isLoose && engine?.scene.hindrance(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
+  func canPull(_ n: Node) -> Bool { inspecting ? false : arranger.scaling ? n.isLoose && engine?.scene.hindrance(n) == nil && engine?.scene.unscalable(n) == nil : canResize(n) }
   /// The innermost frame under a point, where something new should go. Every tool and drop asks here.
   func container(_ p: CGPoint) -> Node? { guard let g = engine, let r = page else { return page }; landed = p; return g.sync { g.scene.landing(p, in: r) } }
   /// The same for what is about to be made. Says why when nothing can go there, instead of putting it somewhere else.
@@ -446,7 +446,7 @@ final class Canvas: NSView {
     if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
     if shape != nil { if let c = shape == "SECTION" ? container(p) : taker(p) { drawnOver = selection; selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount == 2 { selected = title; onSelect(title); onName(title); return }     // twice on a name changes it
-    let side = title == nil && !arranger.scaling && selection.count == 1 && canResize(selection[0]) ? grip(at: p).flatMap { ($0.x == 0.5) != ($0.y == 0.5) ? $0 : nil } : nil
+    let side = title == nil && !inspecting && !arranger.scaling && selection.count == 1 && canResize(selection[0]) ? grip(at: p).flatMap { ($0.x == 0.5) != ($0.y == 0.5) ? $0 : nil } : nil
     if e.clickCount == 2, let side, let was = edged, was.side == side, was.layer === selection[0] { edged = nil; onEdge(was.layer, side.y == 0.5 ? 0 : 1, e.modifierFlags.contains(.option)); return }
     if e.clickCount == 1 { edged = side.map { ($0, selection[0]) } }
     linkDown = title == nil && e.clickCount == 1 && e.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty && !onHandle(p) ? link(at: p).map { ($0.spot.goal, e.locationInWindow) } : nil

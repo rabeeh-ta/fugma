@@ -35,7 +35,7 @@ extension Editor {
     guard let g = engine, let root, !picked.isEmpty else { NSSound.beep(); return }; let l = g.sync { g.scene.tops(picked) }, page = canvas.page; if l.contains(where: \.insideInstance) { Toast.show("Layers in an instance can't be rasterized", .info, in: root); return }
     DispatchQueue.global(qos: .userInitiated).async { let p = Painter(g.scene, g.archive); let r = Result { try l.map { n in let x = try g.shared { _ in try p.raster(n, scale: 2) }; return (node: n, photo: x.photo, frame: x.frame) } }
       DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; switch r { case .success(let all): self.act { g in try g.scene.rasterize(all, g.archive) as (Step, [Node]?) }; case .failure(let e): self.say(e as? Refusal ?? Refusal("That couldn't be drawn")) } } } }
-  @objc func placeImages() { let l = ask(many: true); if !l.isEmpty { placeInView(l.map { .file($0) }) } }
+  @objc func placeImages() { if looksOnly() { return }; let l = ask(many: true); if !l.isEmpty { placeInView(l.map { .file($0) }) } }
   /// In the middle of the selected frame, or of what is in view.
   func placeInView(_ l: [Outside]) {
     guard canvas.page != nil else { return }
@@ -70,6 +70,7 @@ extension Canvas {
   private func aim(_ s: NSDraggingInfo) -> NSDragOperation {
     guard let e = editor, e.ready, only == nil, e.browser.player == nil else { return [] }; let b = s.draggingPasteboard, files = (b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     if files.contains(where: Drafts.isDesign) { hover(nil); return .copy }
+    if e.onlyLooks { return [] }
     guard files.isEmpty ? Outside.hasLayers(b) : files.contains(where: { Outside.isPicture($0) || Outside.isDrawing($0) }) else { return [] }
     let p = page(s), n = NSEvent.modifierFlags.contains(.option) || files.first.map(Outside.isDrawing) ?? !Outside.has(b) ? nil : shape(under: p, max(files.count, 1)); hover(n ?? container(p).flatMap { $0 === self.page ? nil : $0 }); return .copy }
   override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { aim(s) }
@@ -80,6 +81,6 @@ extension Canvas {
     let l = s.designs; if !l.isEmpty { l.forEach(e.open); return true }
     return take(Outside.layers(on: b), at: page(s), apart: NSEvent.modifierFlags.contains(.option)) }
   func take(_ l: [Outside], at p: CGPoint, apart: Bool) -> Bool {
-    guard !l.isEmpty, let e = editor else { return false }; Desk.enter(e); window?.makeFirstResponder(self)
+    guard !l.isEmpty, let e = editor, !e.onlyLooks else { return false }; Desk.enter(e); window?.makeFirstResponder(self)
     if !apart, !l[0].isDrawing, let n = shape(under: p, l.count) { let i = (n.p.fills ?? []).lastIndex { $0.type == 5 && $0.visible } ?? (n.p.fills ?? []).lastIndex { $0.visible }; e.fill([n], .fills, i, from: l[0]) } else if let home = taker(p) { e.place(l, at: p, in: home) }; return true }
 }

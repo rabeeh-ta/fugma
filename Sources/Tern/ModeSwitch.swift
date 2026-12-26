@@ -143,7 +143,7 @@ final class ModeBoard: NSObject {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if e.keyCode == 53, list != nil { closeList(); return true }
     guard f.isEmpty, e.charactersIgnoringModifiers?.lowercased() == "m" else { return false }; if !sets.isEmpty { flip() }; return true }
   func menus(_ m: NSMenu) { for (t, a) in [("Variables…", #selector(variables)), ("Change variable mode", #selector(flip))] { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; m.insertItem(i, at: 1) } }
-  @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { editor.ready && editor.browser.player == nil && (i.action != #selector(flip) || !sets.isEmpty && editor.focusBoard.view == nil) }
+  @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { !editor.focusBoard.bars(i) && editor.ready && editor.browser.player == nil && (i.action != #selector(flip) || !sets.isEmpty && editor.focusBoard.view == nil) }
   @objc func variables() {
     if list != nil { closeList(); return }; guard editor.ready, let e = editor.engine, let root = editor.root, editor.browser.showing == nil else { return }; editor.focusBoard.close(); editor.readyBoard.close()
     let b = editor.canvas.convert(editor.canvas.bounds, to: root), size = NSSize(width: min(840, b.width - 24), height: min(600, b.height - 24)), v = VariableList(self, e, frame: NSRect(x: (b.midX - size.width / 2).rounded(), y: (b.midY - size.height / 2).rounded(), width: size.width, height: size.height))

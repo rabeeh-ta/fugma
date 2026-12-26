@@ -266,11 +266,12 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     _ = statusTags; readyBoard.install(in: file, pages: pages, layers: layerHead)
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
     dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if !pages.chosen.isEmpty { pages.chosen = []; return true }; if work.rows != nil { highlight(nil); return true }; if pagePanel?.guides.on == true { pagePanel?.guides.close(); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil); self?.pages.chosen = [] }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.cropping?.bar.covers($0) == true || self?.slimHead.covers($0) == true || self?.browser.preview?.covers($0) == true }
+    wireLooking()
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
   func edge() -> NSView { let v = NSView(); v.fill(UI.line); v.widthAnchor.constraint(equalToConstant: 1).isActive = true; return v }
-  func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { handover.toggle() }; canvas.hand = hand; canvas.shape = shape; dock.show(hand ? "HAND" : shape ?? "MOVE"); scaler.use(false); showSizes(); toolChanged(shape, hand: hand) }
+  func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { return }; canvas.hand = hand; canvas.shape = shape; dock.show(hand ? "HAND" : shape ?? "MOVE"); scaler.use(false); showSizes(); toolChanged(shape, hand: hand) }
 
   // Adding, copying, removing and ordering layers
   private(set) lazy var framePlus = FramePlus(self)
@@ -298,6 +299,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
     if let d = Dropper.current { if d.key(e) { return true } } else if cropping?.key(e) == true { return true }
     if points == nil, canvas.byKey.key(e) { return true }
+    if handover.inspecting { return lookKey(e) }
     if tuning?.key(e) == true { return true }
     if points?.key(e) == true || browser.key(e) || extras.key(e) || helpers.key(e) || hands.key(e) || menuKey(e) { return true }
     let cmd = e.modifierFlags.contains(.command), alt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift), c = e.charactersIgnoringModifiers?.lowercased() ?? "", n = canvas.selected
@@ -475,6 +477,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func area(_ n: Node) -> CGRect { engine.map { e in e.sync { e.painter.affected(n.reach) } } ?? n.pageFrame }
   /// Draws an edit while a colour is being dragged. Nothing is recorded: `endTrial` puts the layer back, then the final edit is applied once.
   func tryOut(_ n: Node, _ edits: [Edit]) {
+    if onlyLooks { return }
     guard let g = engine else { return }
     // One drawing at a time. While it is busy only the newest colour is kept, so the pointer never waits.
     if !canvas.idle { nextTry = (n, edits); return }
@@ -583,8 +586,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   @objc func flipAcross() { flip(true) }
   @objc func flipDown() { flip(false) }
-  @objc func undoEdit() { if let t = texting { t.back(); return }; points?.finish(); endTrial(); undo.undo() }
-  @objc func redoEdit() { if let t = texting { t.forward(); return }; endTrial(); undo.redo() }
+  @objc func undoEdit() { if let t = texting { t.back(); return }; if !mayTakeBack(again: false) { NSSound.beep(); return }; points?.finish(); endTrial(); undo.undo() }
+  @objc func redoEdit() { if let t = texting { t.forward(); return }; if !mayTakeBack(again: true) { NSSound.beep(); return }; endTrial(); undo.redo() }
   @objc func zoomIn() { let c = front; c.setZoom(c.zoom * 1.5, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
   @objc func zoomOut() { let c = front; c.setZoom(c.zoom / 1.5, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }
   @objc func actual() { let c = front; c.setZoom(1, at: CGPoint(x: c.bounds.midX, y: c.bounds.midY)) }

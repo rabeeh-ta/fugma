@@ -195,6 +195,7 @@ extension Editor {
 
   /// One change and one step to undo. A long one shows how far it is and can be stopped with Esc, which leaves everything as it was. nil when nothing could be done.
   func swap(_ l: [Place], _ what: Swap, _ name: String, took: (Double) -> Void = { _ in }) -> SwapResult? {
+    if looksOnly() { return nil }
     guard let g = engine, let root else { return nil }; endTrial(); let start = Date(), wait = Waiting(l.filter { $0.reason == nil && !$0.linked }.count); var next = start.addingTimeInterval(0.35); defer { wait.removeFromSuperview() }
     do {
       let (step, r) = try g.sync { try g.scene.swap(l, what) { n in guard Date() > next else { return true }; next = Date().addingTimeInterval(0.06); return wait.show(n, over: root) } }; took(Date().timeIntervalSince(start) * 1000)

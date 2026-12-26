@@ -1,0 +1,82 @@
+import AppKit
+import FigCodec
+
+/// Test commands for looking at a design without changing it, and for the annotation tool.
+extension Driver {
+  /// Everything a person could have changed: what would be written, what is only tried, the pages, and what is open for editing.
+  private func whole() -> String {
+    guard let g = editor.engine, let p = editor.canvas.page else { return "nothing open" }
+    let l = g.sync { p.children.map { n in "\(n.p.name ?? "") \(n.p.transform ?? .identity) \(n.p.size ?? .zero) \(n.p.opacity ?? 1) \(n.p.visible != false) \(n.p.pinned == true) \(n.p.text ?? "") \((n.p.fills ?? []).map { "\($0.color)" })" } + g.scene.pages.map(g.scene.title) }
+    return ([g.sync { g.scene.fingerprint(written: true) }] + l).joined(separator: "\n") }
+  /// What is open that would change the design with the next press.
+  private func opened() -> [String] {
+    let e = editor; return [e.texting != nil ? "typing" : nil, e.points != nil ? "points" : nil, e.cropping != nil ? "crop" : nil, e.canvas.shape.flatMap { $0 == "NOTE" ? nil : "tool \($0)" }, e.nameTyping.isOpen ? "name" : nil, e.hands.isTrying || e.trial != nil ? "trying" : nil, e.renaming != nil ? "renaming" : nil, e.tuning != nil ? "bar" : nil, e.canvas.arranger.scaling ? "scale" : nil, e.multi.isOn ? "every variant" : nil].compactMap { $0 } }
+  /// Back to the layers that were selected, with nothing open and the keyboard on the canvas.
+  private func settleSweep(_ l: [Node], _ page: Int) {
+    let e = editor; Popup.current?.close(); PaintWindow.current?.close(); SideWindow.current?.close(); Tooltip.hide(); if e.browser.showing != nil { e.browser.present() }; if e.browser.player != nil { e.browser.player?.close() }; if e.browser.preview != nil { e.browser.preview?.close() }; Dropper.current?.stop(nil)
+    if e.texting != nil { e.texting?.finish() }; if e.points != nil { e.leavePoints() }; if e.cropping != nil { e.leaveCrop() }; e.nameTyping.end(); e.endTrial(); e.renaming?.close(); e.exportWindow?.close(); e.modes.closeList(); if e.extras.list != nil { e.extras.toggleList() }; Comparison.current?.close(); if e.multi.isOn { e.multi.toggle() }
+    if e.canvas.shape != nil || e.canvas.hand { e.canvas.hand = false; e.canvas.shape = nil; e.dock.show("MOVE") }; e.canvas.arranger.zooming = false; e.canvas.byKey.stop(); e.readyBoard.close(); e.focusBoard.close()
+    if !e.handover.inspecting { e.handover.choose(1) }; if e.browser.panelsHidden { e.browser.togglePanels() }
+    if e.pageIndex == page { e.canvas.select(l); e.fill(l.last) }; e.window.makeFirstResponder(e.canvas) }
+  /// Items that lead out of the design: other files, windows and the system.
+  private static let away: Set<String> = ["New design file", "New from Sketch file…", "New from Sketch file", "Open…", "Open", "Close Tab", "Reopen Closed Tab", "New Window", "Move Tab to New Window", "Open in Split Tab", "Separate Tabs", "Next Tab", "Previous Tab", "Go to Tab", "Home", "Last Tab", "Tab 1", "Tab 2", "Tab 3", "Tab 4", "Tab 5", "Tab 6", "Tab 7", "Minimize", "Zoom", "Save", "Export…", "Export .fig…", "Export .fig", "Export selected", "Compare with", "Check for Updates", "Report a Problem"]
+
+  /// One line of a test, or false.
+  func devview(_ w: [String], _ line: String) -> Bool {
+    let e = editor
+    switch w[0] {
+    case "sweepkeys":     // sweepkeys 0 60 : every key from the first to the last with every set of modifiers, while inspecting. Says which of them changed something
+      let from = Int(w[1])!, to = Int(w[2])!, l = e.picked, page = e.pageIndex; held = true; var base = whole(), todo: [(Int, NSEvent.ModifierFlags)] = [], sent = 0, bad: [String] = [], left: [String] = []
+      for k in from...to where !(54...63).contains(k) { for m in 0..<16 { var f: NSEvent.ModifierFlags = []; if m & 1 != 0 { f.insert(.shift) }; if m & 2 != 0 { f.insert(.option) }; if m & 4 != 0 { f.insert(.command) }; if m & 8 != 0 { f.insert(.control) }; todo.append((k, f)) } }
+      // Home and the tabs lead away as well.
+      todo.removeAll { k, f in f == .command && [18, 19, 20, 21, 22, 23, 25, 26, 28].contains(k) }
+      // Quit, hide, close, new, open, save, minimize and full screen lead out of the design.
+      todo.removeAll { k, f in f.contains(.command) && [12, 4, 13, 45, 31, 1, 46, 3, 36, 48, 50].contains(k) && !(k == 31 && f == [.command, .shift]) && !(k == 1 && f == [.command, .shift]) || f.contains(.control) && k == 48 || k == 53 && f.contains([.command, .option]) }
+      settleSweep(l, page)
+      func step() {
+        guard !todo.isEmpty else { settleSweep(l, page); log += "keys \(from) to \(to) on \(l.count) layers: \(sent) sent, \(bad.count) changed the design: \(bad.joined(separator: ", ")); \(left.count) opened something: \(left.joined(separator: ", "))\n"; held = false; return }
+        let (k, f) = todo.removeFirst(); sent += 1; func name() -> String { (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + KeyTurner.writes(KeyPress(UInt16(k))).uppercased() + "(\(k))" }
+        guard let g = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(k), keyDown: true) else { step(); return }; g.flags = CGEventFlags(rawValue: UInt64(f.rawValue)); guard let ev = NSEvent(cgEvent: g) else { step(); return }
+        send(ev); if let u = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(k), keyDown: false), let x = NSEvent(cgEvent: u) { send(x) }
+        DispatchQueue.main.async { DispatchQueue.main.async { [self] in
+          let now = whole(), o = opened(); if e.pageIndex == page, now != base { bad.append(name()); e.undo.undo(); base = whole() }; if !o.isEmpty { left.append(name() + " " + o.joined(separator: "+")) }
+          if !e.handover.inspecting, !(f == .shift && (k == 2 || k == 14)), !o.isEmpty || now != base { left.append(name() + " left Dev Mode") }
+          if e.pageIndex != page { e.changePage(page); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.settleSweep(l, page); base = self.whole(); step() }; return }
+          settleSweep(l, page); if e.canvas.page != nil, whole() != base { bad.append(name() + " after"); e.undo.undo(); base = whole() }; step() } } }
+      step()
+    case "sweepmenus":    // every item of the menu bar that is on, while inspecting
+      let l = e.picked, page = e.pageIndex; held = true; settleSweep(l, page); var base = whole(), bad: [String] = [], left: [String] = [], n = 0
+      var todo = Command.menus(NSApp.mainMenu ?? NSMenu(), focus: e.canvas, bars: e.focusBoard.bars).filter { $0.on && !Self.away.contains($0.title) && $0.place != appName }
+      func step() {
+        guard !todo.isEmpty else { settleSweep(l, page); log += "menu items on \(l.count) layers: \(n) pressed, \(bad.count) changed the design: \(bad.joined(separator: ", ")); \(left.count) opened something: \(left.joined(separator: ", "))\n"; held = false; return }
+        let c = todo.removeFirst(); guard case .menu(let i, let t) = c.kind, let a = i.action else { step(); return }; n += 1; try? (log + "pressing \(c.title)\n").write(toFile: base + ".log", atomically: true, encoding: .utf8); NSApp.sendAction(a, to: t, from: i)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [self] in
+          let now = whole(), o = opened(); if e.pageIndex == page, now != base { bad.append(c.title); e.undo.undo(); base = whole() }; if !o.isEmpty { left.append(c.title + " " + o.joined(separator: "+")) }
+          if e.pageIndex != page { e.changePage(page); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.settleSweep(l, page); base = self.whole(); step() }; return }
+          settleSweep(l, page); if whole() != base { bad.append(c.title + " after"); e.undo.undo(); base = whole() }; step() } }
+      step()
+    case "menuson":       // the items of the menu bar that are on now
+      log += "   on: " + Command.menus(NSApp.mainMenu ?? NSMenu(), focus: e.canvas, bars: e.focusBoard.bars).filter { $0.on }.map(\.title).joined(separator: ", ") + "\n"
+    case "baritem":       // baritem Mark as ready for dev : presses that item of the menu bar, as long as it is on
+      let t = w.dropFirst().joined(separator: " "); if let c = Command.menus(NSApp.mainMenu ?? NSMenu(), focus: e.canvas, bars: e.focusBoard.bars).first(where: { $0.title == t }), case .menu(let i, let to) = c.kind, let a = i.action { if c.on { NSApp.sendAction(a, to: to, from: i) } else { log += "   \(t) is off\n" } } else { log += "   NOT FOUND item \(t)\n" }
+    case "popbutton":     // popbutton Remove status : presses the button with that title in the open popup
+      let t = w.dropFirst().joined(separator: " "); func find(_ v: NSView) -> Button? { (v as? Button).flatMap { $0.title == t ? $0 : nil } ?? v.subviews.lazy.compactMap(find).first }; if let b = Popup.current?.contentView.flatMap(find) { _ = b.accessibilityPerformPress() } else { log += "   NOT FOUND button \(t)\n" }
+    case "leftmenu":      // leftmenu style|part : what a right click on the first style of the Styles panel offers
+      guard let d = StyleDesk.of(e) else { log += "   no styles\n"; break }; for (k, l) in d.lists { if let t = l.first { log += "   \(k): \(e.entries(t, e.canvas, .zero).map(\.title))\n" } }
+    case "devlink":       // devlink https://example.com : adds a link for developers to the layer, as the field in Inspect does. devlink off takes the first one away
+      if let n = e.canvas.selected, let g = e.engine { if w[1] == "off" { if let u = g.sync({ g.scene.devLinks(n).first?.url }) { e.focusBoard.writes { e.act { g in (try g.scene.remove(devLink: u, from: n), nil) } } } } else { e.focusBoard.writes { e.act { g in (try g.scene.add(devLink: w[1], to: n), nil) } } } }
+    case "category":      // category New : gives the first category of one's own another name
+      if let g = e.engine, let c = g.sync({ g.scene.noteCategories() }).first(where: { $0.preset == nil }) { e.extras.edit(.name(c, w[1])) } else { log += "   no category of one's own\n" }
+    case "typename":      // typename : asks for a new name of the selected layer, in the list and on the canvas, as a double click there does
+      if let n = e.canvas.selected { log += "   in the list \(e.layers.drags?.rename(n) == true ? "typing" : "no"), "; e.canvas.onName(n); log += "on the canvas \(e.nameTyping.isOpen ? "typing" : "no"), its page "; e.pages.edit(e.pageIndex); log += "\(e.window.firstResponder is NSText ? "typing" : "no")\n"; e.window.makeFirstResponder(e.canvas); e.nameTyping.end() }
+    case "rightmenu":     // what a right click on the canvas offers, for the layer that is selected
+      func words(_ m: NSMenu) -> String { m.items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.submenu.map { "[" + words($0) + "]" } ?? "") + ($0.isEnabled ? "" : " (off)") }.joined(separator: ", ") }
+      log += "   right click: " + ((e.canvas.selected.map(e.canvas.menuFor) ?? e.canvas.emptyMenu()).map(words) ?? "nothing") + "\n"
+    case "framesteps": if w.count > 1 { e.handover.steps.press(Int(w[1])!) }; log += "   \(e.handover.steps.report)\n"     // steps : the arrows at the sides. steps 1 : presses the one at the right
+    case "wholemark":     // wholemark a : remembers everything about the design. wholesame a : whether it is the same
+      Self.marks[w[1]] = whole()
+    case "wholesame": let o = opened(); log += "   \(Self.marks[w[1]] == whole() ? "the same" : "CHANGED"), \(e.handover.inspecting ? "Dev Mode" : "Design"), open: \(o.isEmpty ? "nothing" : o.joined(separator: "+")), said: \(e.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "nothing")\n"
+    default: return false }
+    return true }
+  nonisolated(unsafe) private static var marks: [String: String] = [:]
+}

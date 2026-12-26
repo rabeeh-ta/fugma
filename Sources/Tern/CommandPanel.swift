@@ -182,6 +182,7 @@ extension Editor {
     if ready { own("Duplicate file", "File", "", "copy of this design") { [weak self] in self?.duplicateFile() }; own("Rename file", "File", "", "name of this design") { [weak self] in self?.fileHead.menu().first { $0.title == "Rename" }?.run() } }
     for p in profileEntries() where p.enabled && !p.checked { own(p.title, "File", "", "color profile sRGB Display P3 assign convert", p.run) }
     for p in preferences() where p.usable && p.title != "Snap to pixel grid" { own(p.title, "Preferences", p.shortcut, "setting " + (p.checked ? "on" : "off"), p.run) }
+    if handover.inspecting { out = lookCommands(out) }
     // Menus stay together, whoever adds to them.
     var order: [String] = []; for c in out where !order.contains(c.place) { order.append(c.place) }; for t in ["Agent Access", appName] { if let i = order.firstIndex(of: t) { order.append(order.remove(at: i)) } };     // About and Quit are not what people come for
      let by = Dictionary(grouping: out, by: \.place); out = order.flatMap { by[$0]! }

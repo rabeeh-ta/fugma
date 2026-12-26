@@ -86,6 +86,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
 
   // MARK: Renaming
   @objc func renamePicked() {
+    if editor.looksOnly() { return }
     if editor.picked.isEmpty, !editor.pages.chosen.isEmpty { editor.renamePages(editor.pages.chosen.sorted()); return }
     guard open, let g = editor.engine, !editor.picked.isEmpty else { NSSound.beep(); return }; Popup.current?.close(); editor.endTrial()
     let l = g.sync { g.scene.listed(editor.picked.filter(g.scene.canRename)) }; guard !l.isEmpty else { editor.say(Refusal("These layers can't have other names")); return }

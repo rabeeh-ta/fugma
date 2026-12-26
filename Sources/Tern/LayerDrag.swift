@@ -40,7 +40,7 @@ final class LayerDrag {
         if dragging { drop() } else if let later { list.selectRowIndexes(later, byExtendingSelection: false) }
         return }
       if !dragging {
-        guard hypot(where_.x - from.x, where_.y - from.y) > 4, editor.found == nil else { continue }
+        guard hypot(where_.x - from.x, where_.y - from.y) > 4, editor.found == nil, !editor.onlyLooks else { continue }
         dragging = true; NSEvent.startPeriodicEvents(afterDelay: 0.2, withPeriod: 0.05); list.addSubview(mark) }
       if q.type == .periodic { scroll(list.convert(where_, from: nil)) }
       let p = list.convert(where_, from: nil); aim(p)
@@ -74,13 +74,13 @@ final class LayerDrag {
   /// A press on an eye or a lock, drawn over the rows below or above, does the same to all of them.
   private func sweep(_ e: NSEvent, _ r: Int) -> Bool {
     let p = list.convert(e.locationInWindow, from: nil), x = list.bounds.width - p.x; guard x < 53, x >= 9, let n = node(r), let row = list.rowView(atRow: r, makeIfNecessary: false) as? LayerRow else { return false }; let locks = x >= 31
-    guard locks ? row.lockable : row.toggle != nil else { return false }; let on = locks ? n.p.pinned != true : n.p.visible == false; var l: [Node] = []
+    guard !editor.onlyLooks, locks ? row.lockable : row.toggle != nil else { return false }; let on = locks ? n.p.pinned != true : n.p.visible == false; var l: [Node] = []
     func add(_ i: Int) { guard let k = node(i), !l.contains(where: { $0 === k }), !locks || k.isLoose else { return }; l.append(k); if let w = list.rowView(atRow: i, makeIfNecessary: false) as? LayerRow { if locks { w.locked = on } else { w.forced = !on } } }
     add(r); while let q = list.window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let i = list.row(at: NSPoint(x: 10, y: list.convert(q.locationInWindow, from: nil).y)); if i >= 0 { add(i) }; if q.type == .leftMouseUp { break } }
     editor.sweep(l, locks: locks, to: on); return true }
   func menu(_ e: NSEvent) {
     let r = list.row(at: list.convert(e.locationInWindow, from: nil)); guard r >= 0, let n = node(r) else { return }
-    if !list.selectedRowIndexes.contains(r) { list.selectRowIndexes([r], byExtendingSelection: false) }; ContextMenu.show(editor.menu(n).entries(), at: e, in: list) }
+    if !list.selectedRowIndexes.contains(r) { list.selectRowIndexes([r], byExtendingSelection: false) }; if let m = editor.canvas.menuFor(n) { ContextMenu.show(m.entries(), at: e, in: list) } }
   private func endNaming() { naming?.removeFromSuperview(); naming = nil; if let n = named { NotificationCenter.default.removeObserver(n) }; named = nil }
   private func scroll(_ p: NSPoint) {
     let v = list.visibleRect, edge: CGFloat = 24, d: CGFloat = p.y < v.minY + edge ? -10 : p.y > v.maxY - edge ? 10 : 0; guard d != 0, let c = list.enclosingScrollView?.contentView else { return }

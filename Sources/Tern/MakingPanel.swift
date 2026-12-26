@@ -8,7 +8,7 @@ extension Editor {
   @objc func makeComponent() { if multi.stops() { return }; let l = picked; act { g in let (s, n) = try g.scene.makeComponent(l); return (s, [n]) } }
   @objc func combineVariants() { if multi.stops() { return }; let l = picked, plain = l.contains { $0.p.type != "SYMBOL" }; act { g in let (s, n) = try plain ? g.scene.makeSet(l) : g.scene.combine(l); return (s, [n]) } }
   @objc func addVariant() { guard let n = canvas.selected else { say(Refusal("Select a component first")); return }; act { g in let (s, v) = try g.scene.addVariant(n); return (s, [v]) } }
-  func canRename(_ n: Node) -> Bool { n.isLoose || engine.map { g in g.sync { g.scene.canRename(n) } } == true }
+  func canRename(_ n: Node) -> Bool { onlyLooks ? false : n.isLoose || engine.map { g in g.sync { g.scene.canRename(n) } } == true }
   /// A new name from the panel. A variant's name sets its values.
   /// "-> and <- switch to → and ← in section and frame titles": Figma's release notes, September 2023.
   func rename(_ n: Node, _ name: String) { let name = ["FRAME", "SECTION"].contains(n.p.type ?? "") && !n.isGroup ? name.replacingOccurrences(of: "->", with: "→").replacingOccurrences(of: "<-", with: "←") : name, l = multi.mates(n); act(on: l) { g in (try g.scene.renameVariant(n, name) ?? g.scene.change(l.map { ($0, [.rename(name)]) }), nil) } }

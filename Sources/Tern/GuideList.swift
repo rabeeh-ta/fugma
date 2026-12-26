@@ -43,6 +43,6 @@ final class GuideList: NSStackView {
 
 extension Editor {
   @objc func adjustGuides() {
-    guard canvas.page != nil, let l = pagePanel?.guides else { NSSound.beep(); return }; if handover.inspecting { handover.toggle() }; if handover.linking { handover.choose(0) }
+    guard canvas.page != nil, let l = pagePanel?.guides else { NSSound.beep(); return }; if looksOnly() { return }; if handover.linking { handover.choose(0) }
     if canvas.shape != nil { tool() }; if canvas.selected != nil || !picked.isEmpty { canvas.selected = nil; canvas.onSelect(nil) }; pagePanel?.show(); settle(); l.open() }
 }

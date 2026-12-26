@@ -11,6 +11,7 @@ extension Editor {
   func record(_ i: Int) -> Int? { engine.flatMap { $0.scene.pages.indices.contains(i) ? $0.scene.pages[i] : nil } }
   /// One change to the pages, as one undo step.
   @discardableResult func turn(_ name: String, _ f: (Engine) throws -> Step) -> Bool {
+    if looksOnly() { return false }
     endTrial(); guard let g = engine else { return false }
     do { let s = try g.sync { try f(g) }; guard !s.isEmpty else { return false }; g.sync { g.scene.loosen(s) }; remember(s, name); land(s); return true }
     catch let r as Refusal { say(r) } catch { NSAlert(error: error).ask() }
@@ -29,6 +30,7 @@ extension Editor {
   func movePage(_ i: Int, _ to: Int) { guard let p = record(i) else { return }; turn("Move Page") { try $0.scene.movePage(p, to: to) } }
   /// A page can hold thousands of layers, so the copy is made aside and only put in place here.
   func copyPage(_ i: Int) {
+    if looksOnly() { return }
     guard let p = record(i), let g = engine, let s = browser.session else { return }; endTrial()
     DispatchQueue.global(qos: .userInitiated).async { let r = Result { () -> PageCopy in let c = try g.sync { try PageCopy(g.scene, p) }; try c.make(); return c }
       DispatchQueue.main.async { [self] in
@@ -103,6 +105,7 @@ extension Browser {
 /// Page rows: a click opens, a second one renames, and a drag moves the page.
 extension PageList {
   func menu(_ e: NSEvent, _ p: Int?) {
+    if still() { chosen = []; if let p, !Self.isDivider(items[p]) { ContextMenu.show([MenuEntry("Copy link to page") { [weak self] in self?.link(p) }], at: e, in: self) }; return }
     if let p, chosen.contains(p), let l = groupMenu() { ContextMenu.show(l, at: e, in: self); return }; if !chosen.isEmpty { chosen = [] }
     if let p, Self.isDivider(items[p]) { ContextMenu.show([MenuEntry("Move Up", icon: "arrow.up", enabled: p > 0) { [weak self] in self?.move(p, p - 1) }, MenuEntry("Move Down", icon: "arrow.down", enabled: p < items.count - 1) { [weak self] in self?.move(p, p + 1) }, .separator, MenuEntry("Remove Divider", icon: "trash", destructive: true) { [weak self] in self?.remove(p) }], at: e, in: self); return }
     guard let p else { ContextMenu.show([MenuEntry("Add new page") { [weak self] in self?.add() }], at: e, in: self); return }
@@ -116,7 +119,7 @@ extension PageList {
       if q.type == .keyDown { if q.keyCode == 53, dragging { return }; continue }
       if q.type == .leftMouseDragged || q.type == .leftMouseUp { at = q.locationInWindow }
       if q.type == .leftMouseUp { if dragging { if chosen.contains(p) { moveAll(chosen.sorted(), gap) } else { chosen = []; if to != p { move(p, to) } } } else if e.clickCount == 2 { edit(p) } else { chosen = []; if list.kinds[row] == .item { list.act(row) } }; return }
-      if !dragging { guard hypot(at.x - from.x, at.y - from.y) > 4, !filtered, shown.count > 1 else { continue }; dragging = true; list.hot = nil; Tooltip.hide(); NSEvent.startPeriodicEvents(afterDelay: 0.2, withPeriod: 0.05); list.addSubview(mark) }
+      if !dragging { guard hypot(at.x - from.x, at.y - from.y) > 4, !filtered, shown.count > 1, !still() else { continue }; dragging = true; list.hot = nil; Tooltip.hide(); NSEvent.startPeriodicEvents(afterDelay: 0.2, withPeriod: 0.05); list.addSubview(mark) }
       let y = list.convert(at, from: nil).y
       if q.type == .periodic { let v = list.visibleRect, d: CGFloat = y < v.minY + 16 ? -8 : y > v.maxY - 16 ? 8 : 0; if d != 0 { list.scrollToVisible(NSRect(x: 0, y: d < 0 ? v.minY + d : v.maxY + d, width: 1, height: 1)) } }
       // Rows are marked by the gap nearest to the pointer.

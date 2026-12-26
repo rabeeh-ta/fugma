@@ -24,6 +24,7 @@ final class Hands {
   private var rest = 0.0
   /// Shows a change while something is dragged. It is taken back before the next one, and before anything is recorded.
   func attempt(_ around: [Node], all: Bool = false, tuning k: String? = nil, _ f: @escaping (Engine) throws -> Step) {
+    if editor.onlyLooks { return }
     guard let g = editor.engine else { return }; let c = editor.canvas
     // One drawing at a time. While it is busy only the newest is kept, so the pointer never waits.
     // A change that takes long gets a pause after it, so the pointer goes on.
