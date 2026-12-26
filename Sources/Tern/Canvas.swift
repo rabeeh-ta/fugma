@@ -295,6 +295,7 @@ final class Canvas: NSView {
     let on = held || inspecting
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     distances = []; gapText.forEach { $0.isHidden = true }; gaps.path = nil
+    hints.show(inspecting && ghost == nil && drawing == nil && only == nil && (selection.isEmpty || selection.count == 1 && hovered === selected) ? hovered : nil)
     guard on, ghost == nil, let a = selectionFrame, let n = hovered, !selection.contains(where: { $0 === n }) else { return }
     let b = n.pageFrame, p = CGMutablePath(), tint = NSColor(srgbRed: 0.78, green: 0.2, blue: 0.36, alpha: 1).cgColor
     p.addRect(screen(b)); var k = 0
@@ -340,6 +341,7 @@ final class Canvas: NSView {
   }
   /// Choosing and placing with the keyboard.
   private(set) lazy var byKey = KeyCursor(self)
+  private(set) lazy var hints = LookHints(self)
   /// "Parent components are now highlighted on the canvas with a dotted line when selected": the frame around what is selected.
   private func showParent() {
     var f: Node?; if !texting, drawing == nil, shape == nil, !arranger.isDragging, let p = selection.first?.parent, ["FRAME", "SYMBOL", "INSTANCE"].contains(p.p.type ?? ""), !p.isGroup, selection.prefix(2000).allSatisfy({ $0.parent === p }) { f = p }
@@ -347,7 +349,7 @@ final class Canvas: NSView {
     let t = f.toPage, l = CGMutablePath(); l.addLines(between: [CGPoint.zero, CGPoint(x: z.width, y: 0), CGPoint(x: z.width, y: z.height), CGPoint(x: 0, y: z.height)].map { let q = $0.applying(t); return CGPoint(x: (q.x - origin.x) * zoom, y: (q.y - origin.y) * zoom) }); l.closeSubpath()
     CATransaction.begin(); CATransaction.setDisableActions(true); parentLine.strokeColor = marking([f], dark: names.darkPage).cgColor; parentLine.path = l; CATransaction.commit() }
   func drawSelection() {
-    defer { byKey.place(); showParent() }
+    defer { byKey.place(); showParent(); hints.follow() }
     defer { if let t = tracks, !t.isHidden { t.needsDisplay = true } }
     defer { arranger.pivot.place(); onOverlay(); if shape != nil { onToolView() }; ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
     if hovered != nil { hover(hovered) } else if !glowing.isEmpty { glow(glowing) }; if shifted || twinLine.path != nil { showTwins() }
