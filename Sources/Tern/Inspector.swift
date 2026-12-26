@@ -61,8 +61,7 @@ final class Inspector {
     // Appearance
     e.eye = button("eye", "Show or hide (⇧⌘H)") { [weak e] in e?.toggleShown() }
     blend = button("drop", "Blend mode") { [weak self] in self?.blends() }; bind = button("diamond", "Apply component property") {}; bind.isHidden = true
-    apart = button("viewfinder", "Individual corners") { [weak self] in guard let self else { return }; let l = self.nodes, differ = self.e.cornersDiffer(l)
-      if Editor.cornersApart || differ { Editor.cornersApart = false; if differ { self.e.change { n in [.radius(n.p.radii?.max() ?? 0)] } } else { self.fillCorners() } } else { Editor.cornersApart = true; self.fillCorners() } }
+    apart = button("viewfinder", "Individual corners") { [weak e] in if let e, let a = e.asides["corners"] { SideWindow.toggle(a, e) } }
     let radius = NSView(), r = f["Radius"]!; r.translatesAutoresizingMaskIntoConstraints = false; radius.addSubview(r)
     NSLayoutConstraint.activate([r.topAnchor.constraint(equalTo: radius.topAnchor), r.bottomAnchor.constraint(equalTo: radius.bottomAnchor), r.leadingAnchor.constraint(equalTo: radius.leadingAnchor), r.trailingAnchor.constraint(equalTo: radius.trailingAnchor)])
     round = Captioned("Opacity", "Corner radius", row: Group.row(Group.pair(f["Opacity"]!, radius), slot(apart)))
@@ -123,7 +122,8 @@ final class Inspector {
     let row = Group.pair(two, box); row.alignment = .top; box.heightAnchor.constraint(equalToConstant: 56).isActive = true; holds.fill([Captioned("Constraints", row: row)]) }
 
   private func fillCorners() {
-    guard !apart.isHidden else { corners.fill([]); return }; let on = Editor.cornersApart || e.cornersDiffer(nodes); apart.chosen = on; corners.fill(on ? e.cornerRows(nodes) : []) }
+    corners.fill([]); guard !apart.isHidden else { e.asides["corners"] = nil; return }; let l = nodes
+    e.offer(Aside("corners", "Corner radius", from: apart) { [weak e] in e?.cornerRows(l) ?? [] }); apart.chosen = SideWindow.current?.aside.key == "corners" }
 
   // MARK: Head
   private func buttons(_ l: [Node]) {
@@ -169,7 +169,7 @@ extension Editor {
   func cornersDiffer(_ l: [Node]) -> Bool { l.contains { Set($0.p.radii ?? []).count > 1 } }
   /// Takes everything that belongs to the last selection out of the panel.
   /// Everything that is built anew each time the selection or what it shows changes.
-  func clearPanel() { inspector.words = nil; inspector.above.arrangedSubviews.forEach { $0.removeFromSuperview() }; asides = asides.filter { $0.key.hasPrefix("export") }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  func clearPanel() { inspector.words = nil; inspector.above.arrangedSubviews.forEach { $0.removeFromSuperview() }; asides = asides.filter { $0.key.hasPrefix("export") || $0.key == "corners" }; extra.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   private static let places = ["Scale", "Point", "Star", "Polygon", "Arc", "Mask", "Repeat", "Cell", "Variable modes", "Typography", "Image", "Fill", "Stroke", "Effects", "Selection colors", "Layout guide", "Annotations", "Variables"]
   /// Brings the sections into the order they always have, however they came in.
   func sortPanel() {

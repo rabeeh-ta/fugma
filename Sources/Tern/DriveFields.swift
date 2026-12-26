@@ -37,6 +37,12 @@ extension Driver {
     case "rowsof":       // rowsof : the settings window beside the panel, in words
       func say(_ v: NSView) -> [String] { if v.isHidden { return [] }; if let f = v as? Field { return ["\(f.toolTip ?? "")=\(f.isMixed ? "Mixed" : f.value)"] }; if let d = v as? Dropdown { return ["\(d.toolTip ?? "")=\(d.isMixed ? "Mixed" : d.items.indices.contains(d.index) ? d.items[d.index] : "?")"] }; if let s = v as? Segmented { return ["\(s.toolTip ?? "")=\(s.index.map { String($0) } ?? "Mixed")"] }; if let b = v as? Button { return ["[\(b.toolTip ?? "")]"] }; return v.subviews.flatMap(say) }
       log += "   \(SideWindow.current.map { "\($0.aside.title): " + ($0.contentView.map(say) ?? []).joined(separator: ", ") } ?? "no window")\n"; return 0.05
+    case "sides":        // sides Top : the menu of the strokes on single sides
+      guard let s = StrokeSide.allCases.first(where: { $0.title == rest }) else { log += "NOT FOUND side\n"; return 0.1 }; StrokeSide.opened = s == .custom; editor.change { n in [s.edit(n)] }; editor.fill(editor.canvas.selected); return 0.4
+    case "dropset", "segset":      // dropset End point = Line arrow, segset Look of the line = 2 : chooses in a list or a row of parts, by its help text
+      guard parts.count == 2 else { return 0.1 }; let homes = [PaintWindow.current?.contentView, SideWindow.current?.contentView, editor.root].compactMap { $0 }
+      if w[0] == "segset" { guard let s = homes.lazy.compactMap({ v in (self.all(v) as [Segmented]).first { $0.toolTip == parts[0] || $0.accessibilityLabel() == parts[0] } }).first, let i = Int(parts[1]) else { log += "NOT FOUND parts \(parts[0])\n"; return 0.1 }; s.pick(i); return 0.5 }
+      guard let d = homes.lazy.compactMap({ v in (self.all(v) as [Dropdown]).first { $0.toolTip == parts[0] } }).first, let i = d.items.firstIndex(of: parts[1]) else { log += "NOT FOUND list \(parts[0])\n"; return 0.1 }; d.pick(i); return 0.5
     case "titled":       // titled Create style : presses the button with these words, in the color window, the settings window or the panel
       let homes = [PaintWindow.current?.contentView, SideWindow.current?.contentView, editor.root].compactMap { $0 }; guard let b = homes.lazy.compactMap({ v in (self.all(v) as [Button]).first { $0.title == rest && !$0.isHiddenOrHasHiddenAncestor } }).first else { log += "NOT FOUND button \(rest)\n"; return 0.1 }; _ = b.accessibilityPerformPress(); return 0.5
     case "letters":      // how the letters of the text look, stretch by stretch

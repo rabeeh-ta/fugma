@@ -313,6 +313,7 @@ extension Editor {
     set("X", loose) { Double($0.framed.tx) }; set("Y", loose) { Double($0.framed.ty) }
     set("Width", sized) { Double($0.p.size?.width ?? 0) }; set("Height", sized) { Double($0.p.size?.height ?? 0) }
     set("Rotation", loose) { angle($0.framed) }; set("Opacity", true) { Double($0.p.opacity ?? 1) * 100 }; set("Radius", boxes) { Double($0.p.radii?.max() ?? 0) }
+    if boxes, l.contains(where: { Set($0.p.radii ?? []).count > 1 }), let f = fields["Radius"] { f.value = ""; f.isMixed = true }     // corners that differ say so here, as for one layer
     panel { [self] in
       clearPanel(); showStyles(l)
       sharedPanel(l)
