@@ -201,6 +201,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Prototype, connections | Dragged to another frame or off it, chosen together, copied, cut and pasted, all that match selected. Sections can be where they lead |
 | Prototype, state | Screens keep component states and scroll positions and share them with matching layers; State management with resets, Update and Update all for older interactions; Sticky; the color around the screens in the Prototype tab. Animate matching layers plays but can’t be set yet (needs a sample file). Videos don’t remember their place |
 | Prototype, preview | A small window over the canvas (⇧Space) that follows the design while it is worked on, with Follow prototype, Responsive and the device; Present (⌘⌥↩) is the full player. Forward and back in the order of the canvas |
+| Prototype, player | →, Space and N go on, ← goes back, with and without a flow; the arrows and Restart stand below the prototype. Hints on a click are one blue box, as in Figma; other kinds are in Actions. While hovering and While pressing also go back from another screen, an overlay and a scroll; Swap overlay keeps the place and the background; movements up to ten seconds |
 | Prototype, still missing | Video actions and gamepad buttons (both need a sample file; a real gamepad to test with) |
 | Prototype, devices | Responsive lays the screen out for the window. A page can have an iPhone 16, 16 Plus, 15 Pro or Presentation around it, drawn by us, with its own scaling. Not yet: other devices, Custom size, turning it, the switcher (needs a sample file) |
 | Prototype, screen readers | Tab goes through what can be used, with a ring; Options › Accessibility settings adapts the content. Not yet: links and lists inside a text. VoiceOver itself not tried |
@@ -213,9 +214,11 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Pasting from Figma | Layers copied in Figma are pasted as layers, with components, variants, styles and variables. Lines, outlines and what instances show are worked out here, because Figma leaves them out. Components that were pasted before are used again as long as they are the same. Pictures aren’t on the clipboard, only their names: a message says how many are missing. |
 | Copying to Figma | Layers copied with ⌘C can also be pasted in Figma, as layers with their components; a copied text is pasted as words in other apps. The form for Figma is made only when another app asks for it. Pictures don’t come along. To try with Figma itself |
 | Sketch files | Version 43 and later open as new designs: File › New from Sketch file, Open, or drop. What can’t be carried over is counted in a message. Not yet: smart layout, prototype links, shared styles, color variables. To try by hand: the Dock icon, a drop on the start page, a file with a password |
+| Moving and grouping | Layers held by a frame land on whole points, also in turned groups. Grouping, framing, auto layout, masks and combined shapes work on layers from several frames, one for each. A section takes in what it is moved over, and can be ungrouped. Locked layers aren't moved or scaled with the keys |
 | Order of effects | Layer blur, noise and texture work one after the other as they stand in the list, over the border and the contents. Noise on a frame without a fill lies only on what is in it |
 | Auto layout: grids | Automatic positioning, Auto rows, a size picker, columns and rows sized, moved, added and deleted on the canvas. A layer that fills can span more cells from its right and lower edge, not yet from the left or the top |
 | Auto layout: wrap and fill | Wrapping for frames that run down too, Fill by dragging a layer to the full space, layout guides that stretch take their layers along |
+| 3D transform | A layer with a 3D transform, perspective or children kept in one space says so under Effects, to read only. It is shown flat, and its settings are kept. Needs a sample file |
 | Sizes in copies | Layers in a copy can be Hug, Fill, Fixed or a number. No canvas handles and no variables for these sizes yet |
 | Layout version | New frames use the newer rules. The Object menu updates older ones and first says which frames would look different. Built without a sample file |
 | Suggest auto layout | ⌃⇧A. Our own rules, without AI. What auto layout can't keep in place is refused and stays as it is |
@@ -223,13 +226,17 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Multi-edit variants | Q, or the button at the top of the panel: what is selected in one variant is selected in all of them, and every change, new layer or typed word reaches all. Q or a double click outside the set ends it |
 | Quick insert | ⇧I opens Actions on its Assets: search, arrow keys, pictures or a list; ⌥ swaps the selected copy. Swap instance lists related components |
 | Variant sets | A component dragged into a set becomes a variant, one dragged out a component of its own |
-| Lines inside copies | Their width and dashes can be changed. Line ends and the settings of stars, polygons and arcs belong to the component |
+| Shapes inside copies | Lines, vectors, stars, polygons and combined shapes in an instance take a stroke, its position, dashes, joins, ends, corners, width profile and brush of their own. The number of points and the arc belong to the component |
 | Scaled copies | Everything in them can be changed: words, fonts, sizes, gaps, padding, effects, properties. Numbers are shown and typed as large as they are drawn; the file keeps them in the measure of the component, as real files from Figma do. Refused until there is a sample file: what is in a filled slot, and sizes where a copy was scaled inside another one |
 | Assets | A click opens a window with a large preview, the description, and variants, properties and modes to try before Insert instance |
 
 **Speed:** selecting a layer in the release build, on a small file, took 8 to 17 ms for most clicks and up to 28 ms for some. The goal is 16 ms. In two builds without optimization, selecting a frame went from 9–14 ms on `main` to 17–25 ms here. ⬜ Measure on a large design, and bring it down.
 
 **Also fixed on this branch:**
+- Instances are written as in real files from Figma: the variables and modes in force stand on the instance and among its changes, and a value of its own lets go of the variable. Compared with the instances in the public sample files.
+- Hiding or growing a layer in an auto layout that shrinks left its old picture behind.
+- A gradient, a pattern, grain or glass in something 0 wide ran over everything around it.
+- An instance pasted into another file couldn't be pasted again once the first paste was undone.
 - The code builds with Swift 6.3 as well as 6.1.
 - Six tests (`sizestest`, `shapetest`, `extrastest`, `helperstest`, `newtest`, `makingtest`) ended as passed even when a check in them failed. They fail now.
 - Lines kept their old picture on the canvas after a change of their dash cap, until something else changed.
