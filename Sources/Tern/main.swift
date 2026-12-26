@@ -708,6 +708,7 @@ final class LayerList: NSOutlineView {
   deinit { watched.map(NotificationCenter.default.removeObserver) }
   /// Where the part of the list that is in view ends.
   var sightEnd: CGFloat { enclosingScrollView.map { min($0.contentView.bounds.maxX, bounds.width) } ?? bounds.width }
+  var sightStart: CGFloat { max(enclosingScrollView?.contentView.bounds.minX ?? 0, 0) }
   func wide() { guard let c = enclosingScrollView?.contentView else { return }; c.postsBoundsChangedNotifications = true; c.postsFrameChangedNotifications = true
     watched = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: c, queue: nil) { [weak self, weak c] _ in guard let self, let c else { return }
       if c.bounds.minX != sideways || c.bounds.width != lastWide { sideways = c.bounds.minX; lastWide = c.bounds.width; enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } }; measureSoon() } }

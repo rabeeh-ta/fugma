@@ -93,7 +93,7 @@ final class LayerDrag {
     var r = list.row(at: NSPoint(x: 10, y: p.y)); if r < 0 { r = p.y < 0 ? 0 : list.numberOfRows - 1 }
     let box = list.rect(ofRow: r), part = (p.y - box.minY) / max(box.height, 1); guard let n = node(r) else { return }
     let moving = editor.picked, bad = { (k: Node) in moving.contains { $0 === k || k.isInside($0) } }
-    if part > 0.28, part < 0.72, g.scene.holds(n) { spot = (n, editor.kids(n).count); mark.into = true; mark.frame = box.insetBy(dx: 4, dy: 0) }
+    if part > 0.28, part < 0.72, g.scene.holds(n) { spot = (n, editor.kids(n).count); mark.into = true; mark.frame = NSRect(x: list.sightStart + 4, y: box.minY, width: list.sightEnd - list.sightStart - 8, height: box.height) }
     else {
       var above = part < 0.5 ? r - 1 : r, y = part < 0.5 ? box.minY : box.maxY; if above < 0 { above = -1; y = box.minY + 1 }
       let next = node(above + 1); var parent = page, at = editor.kids(page).count, level = 0
@@ -104,7 +104,7 @@ final class LayerDrag {
           var c = a; level = list.level(forRow: above); let least = next.map { _ in list.level(forRow: above + 1) } ?? 0, want = Int(((p.x - 16) / list.indentationPerLevel).rounded(.down))
           while level > max(least, want), let up = c.parent, up !== page { c = up; level -= 1 }
           parent = c.parent ?? page; at = editor.kids(parent).firstIndex { $0 === c } ?? 0 } }
-      spot = (parent, at); mark.into = false; let x = 12 + CGFloat(level) * list.indentationPerLevel; mark.frame = NSRect(x: x, y: y - 4, width: list.bounds.width - x - 4, height: 8)
+      spot = (parent, at); mark.into = false; let x = 12 + CGFloat(level) * list.indentationPerLevel; let from = min(max(x, list.sightStart + 4), list.sightEnd - 32); mark.frame = NSRect(x: from, y: y - 4, width: list.sightEnd - from - 4, height: 8)     // in the part that is in view
     }
     if let s = spot {
       if bad(s.parent) { refusal = Refusal("A layer can't go inside itself") } else { refusal = g.sync { g.scene.obstacle(into: s.parent) ?? g.scene.unwelcome(moving, in: s.parent) ?? moving.lazy.filter { $0.parent !== s.parent }.compactMap { g.scene.hindrance($0) }.first } } }
