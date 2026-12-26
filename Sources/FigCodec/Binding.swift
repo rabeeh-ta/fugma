@@ -74,16 +74,16 @@ extension Scene {
   func follows(_ g: GUID, _ kind: String) throws -> Data {
     try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["alias": variableID(g)]), "dataType": enumeration("VariableDataType", "ALIAS"), "resolvedDataType": enumeration("VariableResolvedDataType", kind)]) }
   /// Takes links away for these numbers and, with `to`, puts new ones in their place.
-  /// Every link stands in both lists, as in all real files. `spelled`: says that these follow nothing, where the component does. Such an entry names the number and nothing else.
+  /// Every link stands in both lists; where the file has the newer one alone the other is left out in the end, see `lean`. `spelled`: says that these follow nothing, where the component does. Such an entry names the number and nothing else.
   private func relink(_ f: [String: Data], _ codes: Set<Int>, _ to: Data?, spelled: Bool) throws -> [String: Data?] {
-    var out: [String: Data?] = [:]; let known = Self.maps.filter { knows("NodeChange", $0) }; guard to == nil || !known.isEmpty else { throw Refusal(message: "This file is too old for variables") }
+    var out: [String: Data?] = [:]; let known = Self.maps.filter { knows("NodeChange", $0) }; guard to == nil || !known.isEmpty else { throw Refusal(message: "This file is too old for variables") }; let f = try both(f)
     for m in known { let d = f[m], all = try d.map { try items("VariableDataMapEntry", fields("VariableDataMap", $0)["entries"]) } ?? [], gone = Set(try leads(d, bare: true).filter { codes.contains($0.field) }.map(\.raw)); var l = all.filter { !gone.contains($0) }
       if to != nil || spelled { for c in codes.sorted() { var e: [String: Data?] = ["variableField": encoded(c)]; if let to { e["variableData"] = to }; l.append(try rewrite("VariableDataMapEntry", Data([0]), e)) } } else if gone.isEmpty { continue }
       if Set(l) == Set(all), l.count == all.count { continue }; out[m] = .some(l.isEmpty ? nil : try rewrite("VariableDataMap", d ?? Data([0]), ["entries": encoded(list: l)])) }
     return out }
   /// What a copy says about variables once it says nothing of its own about these numbers any more. `base` is the layer it copies.
   func untied(_ f: [String: Data], _ codes: Set<Int>, as base: [String: Data]) throws -> [String: Data?] {
-    var out: [String: Data?] = [:]
+    var out: [String: Data?] = [:]; let base = try both(base)
     for m in Self.maps { guard let d = f[m] else { continue }
       let gone = Set(try leads(d, bare: true).filter { codes.contains($0.field) }.map(\.raw)), theirs = try base[m].map { try items("VariableDataMapEntry", fields("VariableDataMap", $0)["entries"]) } ?? []
       let l = try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).filter { !gone.contains($0) } + leads(base[m]).filter { codes.contains($0.field) }.map(\.raw)
@@ -164,7 +164,7 @@ extension Scene {
   func ownLinks(_ d: Data, _ h: Head) throws -> Set<Int>? {
     guard typeNames[h.type] == "INSTANCE" else { return nil }; let f = try fields("NodeChange", d)
     guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return nil }; let names = try selves(s)
-    return try overrides(f).filter { names.contains($0.path) }.reduce(into: Bound.own) { o, e in let c = try fields("NodeChange", e.data); for m in Self.maps { let its = Set(try ties(own(s)[m]).map(\.raw)); for l in try ties(c[m]) where !l.bare && !l.prop && !its.contains(l.raw) { o.insert(l.field) } } } }
+    return try overrides(f).filter { names.contains($0.path) }.reduce(into: Bound.own) { o, e in let c = try fields("NodeChange", e.data); for m in Self.maps { let its = Set(try ties(both(own(s))[m]).map(\.raw)); for l in try ties(c[m]) where !l.bare && !l.prop && !its.contains(l.raw) { o.insert(l.field) } } } }
   /// What gives a text this value.
   private func take(_ m: inout TextModel, _ c: Int, _ v: Modes.Value) throws {
     let d: CGFloat = if case .number(let d) = v { CGFloat(d) } else { 0 }, t: String = if case .text(let t) = v { t } else { Modes.plain(Double(d)) }

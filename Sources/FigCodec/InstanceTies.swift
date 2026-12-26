@@ -15,7 +15,21 @@ extension Scene {
     guard !l.isEmpty else { return nil }
     for d in all { if let d, try Set(items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"])) == Set(l) { return d } }
     return try rewrite("VariableDataMap", Data([0]), ["entries": encoded(list: l)]) }
-  /// The variable and the number in a link that multiplies. The record of a scaled copy has its own width and height that way (988 of 988 such links in real files: 16 times 0.875 for one drawn 14 wide),
+  /// Files of format 110 have the newer of the two lists alone, on all 55,026 components and instances with links in a real one. Files of 101 and 106 have both, and both say the same.
+  var newerAlone: Bool { doc.version >= 110 && knows("NodeChange", Self.maps[1]) }
+  /// What a record or a change says about links, in both lists, whichever it has them in. Where they differ the newer one counts, as in drawing.
+  func both(_ f: [String: Data]) throws -> [String: Data] {
+    let m = Self.maps; guard f[m[0]] != nil || f[m[1]] != nil else { return f }; let a = try ties(f[m[0]]).filter { !$0.prop }, b = try ties(f[m[1]]), plain = b.filter { !$0.prop }, all = Set(b.map(\.field)), some = Set(plain.map(\.field)); var out = f
+    out[m[0]] = try list((plain + a.filter { !some.contains($0.field) }).map(\.raw), like: [f[m[0]]]); out[m[1]] = try list((b + a.filter { !all.contains($0.field) }).map(\.raw), like: [f[m[1]]]); return out }
+  /// Changes to a record or an entry that has the fields `has`, without the older list where the file writes only the newer one. A list that is there stays, and says the same.
+  func lean(_ ch: [String: Data?], _ has: [String: Data]) throws -> [String: Data?] {
+    let m = Self.maps; guard newerAlone else { return ch }
+    if let old = has[m[0]] { guard !ch.keys.contains(m[0]), let n = ch[m[1]] else { return ch }; let same = try list(ties(n).filter { !$0.prop }.map(\.raw), like: [old]); return same == old ? ch : ch.merging([m[0]: same]) { $1 } }
+    guard let v = ch[m[0]], let v else { return ch }; let new: Data? = if let n = ch[m[1]] { n } else { has[m[1]] }, there = Set(try ties(new).map(\.field))
+    guard try ties(v).allSatisfy({ there.contains($0.field) }) else { return ch }; var out = ch; out.removeValue(forKey: m[0]); return out }
+  /// Numbers that grow with a scaled copy. Its limits aren't among them: no real file has a link for one there.
+  static let lengths: Set<Int> = [1, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23]
+  /// The variable and the number in a link that multiplies. The record of a scaled copy has its lengths that way: size, corners, padding and gap (1,225 of 1,225 such links in real files: 16 times 0.875 for one drawn 14 wide),
   /// while the copy itself names the variable alone, which speaks of the component's measure.
   func times(_ any: [String: Data]) throws -> (alias: Data, by: CGFloat)? {
     guard let e = any["expressionValue"] else { return nil }; let x = try fields("Expression", e); guard x["expressionFunction"] == enumeration("ExpressionFunction", "MULTIPLY") else { return nil }; var a: Data?, by: CGFloat?
@@ -23,14 +37,14 @@ extension Scene {
     return a.flatMap { a in by.map { (a, $0) } } }
   /// The same entry for a record drawn `k` times as large as its component, or with 1 the plain one.
   func scaled(tie raw: Data, _ k: CGFloat) throws -> Data {
-    let f = try fields("VariableDataMapEntry", raw); guard let c = f["variableField"], [12, 13].contains(try read(c) { try $0.varuint() }), let d = f["variableData"], let v = try fields("VariableData", d)["value"] else { return raw }
+    let f = try fields("VariableDataMapEntry", raw); guard let c = f["variableField"], Self.lengths.contains(try read(c) { try $0.varuint() }), let d = f["variableData"], let v = try fields("VariableData", d)["value"] else { return raw }
     let any = try fields("VariableAnyValue", v), was = try times(any); guard let a = any["alias"] ?? was?.alias else { return raw }; if let was, abs(was.by - k) < 1e-5 { return raw }; if was == nil, abs(k - 1) < 1e-6 { return raw }
     let plain = try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["alias": a]), "dataType": enumeration("VariableDataType", "ALIAS"), "resolvedDataType": enumeration("VariableResolvedDataType", "FLOAT")]); if abs(k - 1) < 1e-6 { return try rewrite("VariableDataMapEntry", raw, ["variableData": plain]) }
     guard doc.schema.index["ExpressionFunction"].flatMap({ doc.schema.defs[$0].id("MULTIPLY") }) != nil else { return raw }
     let by = try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["floatValue": encoded(k)]), "dataType": enumeration("VariableDataType", "FLOAT"), "resolvedDataType": enumeration("VariableResolvedDataType", "FLOAT")])
     let e = try rewrite("Expression", Data([0]), ["expressionFunction": enumeration("ExpressionFunction", "MULTIPLY"), "expressionArguments": encoded(list: [by, plain])])
     return try rewrite("VariableDataMapEntry", raw, ["variableData": rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["expressionValue": e]), "dataType": enumeration("VariableDataType", "EXPRESSION"), "resolvedDataType": enumeration("VariableResolvedDataType", "FLOAT")])]) }
-  /// A list with its sizes for a record drawn `k` times as large. What is there already in that way keeps its bytes.
+  /// A list with its lengths for a record drawn `k` times as large. What is there already in that way keeps its bytes.
   func scaled(ties d: Data?, _ k: CGFloat, like has: [Data?] = []) throws -> Data? {
     guard let d else { return nil }; let l = try ties(d).map(\.raw), new = try l.map { try scaled(tie: $0, k) }; return new == l ? d : try list(new, like: has) }
   static let linkLists: Set<String> = Set(maps + ["variableModeBySetMap"])
@@ -48,8 +62,9 @@ extension Scene {
     var out = f; for m in Self.maps { guard let d = f[m] else { continue }; let l = try ties(d); if l.contains(where: { $0.field == 10 && !$0.prop }) { out[m] = try list(l.filter { $0.field != 10 || $0.prop }.map(\.raw), like: []) } }; return out }
   /// All three lists on a record `out`, from the component's and what the copy says: `said` has all of that. `f` is the record as it was.
   func stand(_ out: inout [String: Data], _ main: [String: Data], _ said: [String: Data], _ f: [String: Data]) throws {
-    let m = Self.maps, main = try handed(main); out[m[0]] = try inForce(silenced(main[m[0]], said, m[0]), said[m[0]]); out[m[1]] = try inForce(silenced(main[m[1]], said, m[1]), said[m[1]], f[m[1]]); out["variableModeBySetMap"] = try modesInForce(main["variableModeBySetMap"], said["variableModeBySetMap"])
-    let k = try factor(f); if abs(k - 1) > 1e-6 { for n in m { out[n] = try scaled(ties: out[n], k, like: [f[n]]) } } }
+    let m = Self.maps, base = try both(handed(main)), own = try both(said), now = try both(f); for n in m { out[n] = try inForce(silenced(base[n], own, n), own[n], n == m[1] ? now[n] : nil) }; out["variableModeBySetMap"] = try modesInForce(main["variableModeBySetMap"], said["variableModeBySetMap"])
+    let k = try factor(f); if abs(k - 1) > 1e-6 { for n in m { out[n] = try scaled(ties: out[n], k, like: [f[n]]) } }
+    if newerAlone, f[m[0]] == nil { out[m[0]] = nil } }
   /// What copy `f` says about itself.
   func saidLinks(_ f: [String: Data], _ s: Int) throws -> [String: Data] {
     let names = try selves(s); return try overrides(f).filter { names.contains($0.path) }.reduce(into: [:]) { o, e in for (n, v) in try fields("NodeChange", e.data) { o[n] = v } } }
@@ -61,8 +76,9 @@ extension Scene {
   func says(_ ch: [String: Data?], _ f: [String: Data], _ main: [String: Data], _ was: [String: Data], valued: Set<String> = []) throws -> [String: Data?] {
     var out: [String: Data?] = [:]; let m = "variableModeBySetMap"; if let v = ch[m] { out[m] = .some(try modesToSay(v, over: main[m], was[m])) }
     // Properties of the component around it stand in the second list alone. When only those change, nothing about variables does.
-    if ch[Self.maps[0]] != nil { let scale = try factor(f); var f = f; if abs(scale - 1) > 1e-6 { for n in Self.maps { f[n] = try scaled(ties: f[n], 1, like: [main[n], was[n]]) } }
-      let codes = Set(valued.flatMap { Bound.fields[$0] ?? [] }), main = try handed(main)
+    guard ch.keys.contains(where: Self.maps.contains) else { return out }; let scale = try factor(f); do { let main = try both(handed(main)), was = try both(was); var f = try both(f); if abs(scale - 1) > 1e-6 { for n in Self.maps { f[n] = try scaled(ties: f[n], 1, like: [main[n], was[n]]) } }
+      let codes = Set(valued.flatMap { Bound.fields[$0] ?? [] }), k = Self.maps[0]
+      if ch[k] == nil, try codes.isDisjoint(with: ties(main[k]).map(\.field)), try Set(ties(inForce(main[k], was[k])).map(\.raw)) == Set(ties(f[k]).map(\.raw)) { return out }
       for n in Self.maps where knows("NodeChange", n) { var l = try toSay(f[n], over: main[n], was[n])
         // Beside a value of its own the same variable as the component's has to be named, or the value would stand for itself.
         if l == nil, !codes.isEmpty { let now = try ties(f[n]).filter { !$0.bare && !$0.prop }; if now.contains(where: { codes.contains($0.field) }) { l = try list(now.map(\.raw), like: [was[n]]) } }
@@ -72,13 +88,13 @@ extension Scene {
   func tiesSize(_ said: Data?, over base: Data?) throws -> Bool { let b = Set(try ties(base).map(\.raw)); return try ties(said).contains { ($0.field == 12 || $0.field == 13) && !b.contains($0.raw) } }
   /// The links a copy says itself about component `a`, for when it shows `b` instead: what it only repeated goes. `off`: numbers it says nothing about any more.
   func rebased(_ e: [String: Data], from a: [String: Data], to b: [String: Data], without off: Set<Int> = []) throws -> [String: Data?] {
-    var out: [String: Data?] = [:]
+    var out: [String: Data?] = [:]; let had = e, e = try both(e), a = try both(a), b = try both(b)
     for n in Self.maps where knows("NodeChange", n) { let v = e[n], old = try ties(a[n]).filter { !$0.bare && !$0.prop }, raws = Set(old.map(\.raw)), has = Set(old.map(\.field))
       let mine = try ties(v).filter { !$0.prop && !off.contains($0.field) && ($0.bare ? has.contains($0.field) : !raws.contains($0.raw)) }.map(\.raw)
       // A value of its own stays, whatever the new component has a variable for.
       let said = try list(mine, like: []); var g = e; g[n] = said; let now = try inForce(silenced(b[n], g, n), said), codes = Set(e.keys.flatMap { Bound.fields[$0] ?? [] }); var new = try toSay(now, over: b[n], v)
       if new == nil, try ties(said).contains(where: { !$0.bare && codes.contains($0.field) }) { new = now }; if new != v { out[n] = .some(new) } }
-    return out }
+    return try lean(out, had) }
   /// What a copy has to say itself so that `now` is in force. nil when that is what its component has. Like in real files it names every link then, not only its own.
   func toSay(_ now: Data?, over base: Data?, _ was: Data?) throws -> Data? {
     let a = try ties(now).filter { !$0.bare && !$0.prop }, b = try ties(base).filter { !$0.bare && !$0.prop }, there = Set(a.map(\.field)); if Set(a.map(\.raw)) == Set(b.map(\.raw)) { return nil }
@@ -118,13 +134,13 @@ extension Scene {
   /// What a layer in copy `host` has before that one says anything: its links alone.
   func merged(_ n: Node, without host: Node) throws -> [String: Data] {
     var f = try own(n.index), path = [try key(n)], k = n.nearest; if let s = component(of: n), n.p.symbol == guid(of: s) { f = try dressed(f, as: s) }
-    var out = f.filter { Self.linkLists.contains($0.key) }
-    while let c = k, c !== host { for e in try overrides(own(c.index)) where e.path == path { let g = try fields("NodeChange", e.data); for m in Self.maps { out[m] = try silenced(out[m], g, m); if let v = g[m] { out[m] = try inForce(out[m], v, bare: true) } } }; path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
+    var out = try both(f).filter { Self.linkLists.contains($0.key) }
+    while let c = k, c !== host { for e in try overrides(own(c.index)) where e.path == path { let g = try both(fields("NodeChange", e.data)); for m in Self.maps { out[m] = try silenced(out[m], g, m); if let v = g[m] { out[m] = try inForce(out[m], v, bare: true) } } }; path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
     return out }
 
   /// The links of a main component's layer `f` once it takes over what a copy says in `e` about these numbers.
   func taken(over e: [String: Data], _ codes: Set<Int>, by f: [String: Data]) throws -> [String: Data?] {
-    var out: [String: Data?] = [:]
+    var out: [String: Data?] = [:]; let e = try both(e), f = try both(f)
     for m in Self.maps { let said = try ties(e[m]).filter { codes.contains($0.field) && !$0.prop }; guard !said.isEmpty else { continue }; let gone = Set(said.map(\.field))
       out[m] = .some(try list(ties(f[m]).filter { $0.prop || !gone.contains($0.field) }.map(\.raw) + said.filter { !$0.bare }.map(\.raw), like: [f[m]])) }
     return out }
@@ -141,11 +157,11 @@ extension Scene {
     guard n.insideInstance || component(of: n) != nil else { return Set(bindings(n).keys) }
     let m = Self.maps[0]; var out: [Tie] = []
     if n.insideInstance { let at = try spot(n); out = try ties(merged(n, without: at.host)[m]) + saidEntries(n).flatMap { try ties($0[m]) } }
-    else if let s = component(of: n) { out = try ties(handed(own(s))[m]) + ties(own(n.index)[m]) + saidEntries(n).flatMap { try ties($0[m]) } }
+    else if let s = component(of: n) { out = try ties(both(handed(own(s)))[m]) + ties(both(own(n.index))[m]) + saidEntries(n).flatMap { try ties($0[m]) } }
     return Set(out.filter { !$0.bare && !$0.prop }.map(\.field)) }
   private func saidEntries(_ n: Node) throws -> [[String: Data]] {
-    if n.insideInstance { let at = try spot(n); return try overrides(own(at.host.index)).filter { $0.path == at.path }.map { try fields("NodeChange", $0.data) } }
-    guard let s = component(of: n) else { return [] }; let names = try selves(s); return try overrides(own(n.index)).filter { names.contains($0.path) }.map { try fields("NodeChange", $0.data) } }
+    if n.insideInstance { let at = try spot(n); return try overrides(own(at.host.index)).filter { $0.path == at.path }.map { try both(fields("NodeChange", $0.data)) } }
+    guard let s = component(of: n) else { return [] }; let names = try selves(s); return try overrides(own(n.index)).filter { names.contains($0.path) }.map { try both(fields("NodeChange", $0.data)) } }
 
   // MARK: Name and size
   /// Lets a copy say its name and size itself where they are its own, after its record was written as a whole.
@@ -160,7 +176,7 @@ extension Scene {
   /// One that follows from its contents needn't be (423 of 995 are not), and neither does one that a variable decides.
   func saysSize(_ z: Data, _ f: [String: Data], _ main: [String: Data], _ k: CGFloat) throws -> Bool {
     guard let a = try? read(z, { try $0.point() }), let b = try main["size"].map({ try read($0) { try $0.point() } }) else { return false }
-    let way = try main["stackMode"].map { try read($0) { try $0.varuint() } } ?? 0, tied = Set(try ties(f["variableConsumptionMap"] ?? main["variableConsumptionMap"]).filter { !$0.bare }.map(\.field))
+    let way = try main["stackMode"].map { try read($0) { try $0.varuint() } } ?? 0, tied = Set(try ties(both(f)[Self.maps[0]] ?? both(main)[Self.maps[0]]).filter { !$0.bare }.map(\.field))
     func hugs(_ d: Int) throws -> Bool { guard way == 1 || way == 2 else { return false }; let main1 = d == way - 1, v = f[main1 ? "stackPrimarySizing" : "stackCounterSizing"] ?? main[main1 ? "stackPrimarySizing" : "stackCounterSizing"]
       return try v.map { try read($0) { try $0.varuint() } != 0 } ?? main1 }
     return try abs(a.x - b.x * k) > 0.05 && !hugs(0) && !tied.contains(12) || abs(a.y - b.y * k) > 0.05 && !hugs(1) && !tied.contains(13) }

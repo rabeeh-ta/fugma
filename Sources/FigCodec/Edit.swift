@@ -68,7 +68,7 @@ extension Scene {
   func patch(_ i: Int, _ changes: [String: Data?]) throws {
     // The step that is being made hears of it too: what isn't noted stays changed after undo.
     if let r = making ?? recorder { note(i, r) }
-    let def = doc.schema.index["NodeChange"]!; var d: Data
+    let changes = try changes.keys.contains(where: Self.maps.contains) ? lean(changes, own(i)) : changes, def = doc.schema.index["NodeChange"]!; var d: Data
     if let e = doc.edits[i] { d = try e.withUnsafeBytes { try spliced(def, $0, changes) } }
     else { let n = doc.nodes[i]; d = try doc.message.withUnsafeBytes { try spliced(def, UnsafeRawBufferPointer(rebasing: $0[n]), changes) } }
     d = try alsoOwn(i, d, changes)

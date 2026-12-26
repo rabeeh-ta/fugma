@@ -85,7 +85,7 @@ extension Scene {
   }
   /// Sets or removes fields for one path. A path can have a second entry that belongs to a nested copy; the same field there would win, so it goes.
   func set(_ list: inout [Change], _ path: [GUID], _ ch: [String: Data?]) throws {
-    let at = list.indices.filter { list[$0].path == path }, main = try at.first { try fields("NodeChange", list[$0].data)["overrideLevel"] == nil }, some = ch.filter { $0.value != nil }
+    let at = list.indices.filter { list[$0].path == path }, main = try at.first { try fields("NodeChange", list[$0].data)["overrideLevel"] == nil }, ch = try ch.keys.contains(where: Self.maps.contains) ? lean(ch, main.map { try fields("NodeChange", list[$0].data) } ?? [:]) : ch, some = ch.filter { $0.value != nil }
     for k in at { let has = Set(try parts("NodeChange", list[k].data).map(\.name)); if k == main || !has.isDisjoint(with: ch.keys) { list[k].data = try rewrite("NodeChange", list[k].data, k == main ? ch : ch.mapValues { _ in nil as Data? }) } }
     if main == nil, !some.isEmpty { list.append(Change(path: path, data: try rewrite("NodeChange", Data([0]), some.merging(["guidPath": try pathField(path)]) { $1 }))) }
     // An entry that says nothing any more goes too.
@@ -108,11 +108,12 @@ extension Scene {
     // From the nearest copy out: the outermost has the last word. New paint takes the place of an old style.
     var path = [try key(n)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
     while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
-    for a in around { for e in try overrides(a.f) where e.path == a.path { var g = try fields("NodeChange", e.data); for m in Self.maps { f[m] = try silenced(f[m], g, m) }; g.merge(try supplied(g, base: f)) { a, _ in a }
+    f = try both(f)
+    for a in around { for e in try overrides(a.f) where e.path == a.path { var g = try both(fields("NodeChange", e.data)); for m in Self.maps { f[m] = try silenced(f[m], g, m) }; g.merge(try supplied(g, base: f)) { a, _ in a }
       if g["fillPaints"] != nil { f["styleIdForFill"] = nil }; if g["strokePaints"] != nil { f["styleIdForStrokeFill"] = nil }; for (k, v) in g where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) { f[k] = Self.maps.contains(k) ? try inForce(f[k], v, bare: true) : k == "variableModeBySetMap" ? try modesInForce(f[k], v, bare: true) : v } } }
     if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
     if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" && !Self.worked.contains(k) { f[k] = v } } } }
-    if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }
+    if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }; if newerAlone { f[Self.maps[0]] = nil }
     return f
   }
   /// A copy's record with the look of component `s`, and then the copy's own changes to itself.
@@ -181,7 +182,7 @@ extension Scene {
     if let n = ch["name"], let n, same["name"] == nil, try ownName(n, s, main) { same["name"] = n }
     if let z = ch["size"], let z, same["size"] == nil, try saysSize(z, f, main, factor(f)) { same["size"] = z }
     if ch.keys.contains(where: Self.linkLists.contains) { let was = try mine.reduce(into: [String: Data]()) { o, k in for (n, v) in try fields("NodeChange", list[k].data) where Self.linkLists.contains(n) { o[n] = v } }, new = try says(ch, f, main, was, valued: has.union(same.filter { $0.value != nil }.keys))
-      for (n, v) in new where v != was[n] { same[n] = v }; if let v = new[Self.maps[0]], try tiesSize(v, over: main[Self.maps[0]]), let z = f["size"] { same["size"] = z } }
+      for (n, v) in new where v != was[n] { same[n] = v }; if let v = new[Self.maps[0]], try tiesSize(v, over: both(handed(main))[Self.maps[0]]), let z = f["size"] { same["size"] = z } }
     // What it doesn't have though the component does has to be said. (Written as one expression with `??` the missing value counts as one, and nothing is said.)
     for (k, v) in look { var w: Data? = v; if w == nil, main[k] != nil { w = Self.undone.contains(k) ? Data([0]) : k.hasPrefix("styleId") ? try nobody() : nil }; same[k] = .some(w) }
     guard !same.isEmpty else { return d }

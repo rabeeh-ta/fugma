@@ -3,7 +3,9 @@ import CoreGraphics
 import FigCodec
 
 /// figtool folder partsvars [words]: variables, collections, modes and styles on instances, in instances and around them, and all of it pasted into another file.
-func partsVars(_ dir: URL, _ only: [String]) throws -> Bool {
+/// All of it is done once in the newest format, where links stand in one list, and once in an older one, where they stand in two.
+func partsVars(_ dir: URL, _ only: [String]) throws -> Bool { let new = try partsVarsOnce(dir, only); PartsKit.format = 106; return try partsVarsOnce(dir.appendingPathComponent("older"), only) && new }
+private func partsVarsOnce(_ dir: URL, _ only: [String]) throws -> Bool {
   let b = try PartsBench("partsvars", dir), k = b.k, s = b.s, p = b.p, m = s.modes; func wanted(_ w: String) -> Bool { only.allSatisfy { w.contains($0) } }
   func color(_ n: Node, _ q: PaintList = .fills) -> [CGFloat] { let l = (q == .fills ? n.p.fills : n.p.strokes) ?? []; guard let f = l.first else { return [] }; return f.color.prefix(3).map { ($0 * 100).rounded() / 100 } }
   // Base: one mode. Theme: two, its colors lead to Base. Size: three.
@@ -114,6 +116,17 @@ func partsVars(_ dir: URL, _ only: [String]) throws -> Bool {
       q.k.check("each link names its version", (1...2).allSatisfy { k in Set(j.versions(at("Box \(k)"))) == ["1:\(k)"] && j.versions(at("Words \(k)")).contains("1:\(k)") } && Set(j.versions(at("Other 1"))) == ["1:1", "1:2"], "\((1...2).map { j.versions(at("Box \($0)")) + j.versions(at("Words \($0)")) }) \(j.versions(at("Other 1")))")
       let n = VariableSearch(w).count(), l = [type(w, 20), type(w, 30)], c = w.styleUses(of: l); q.k.check("counted apart", (1...2).allSatisfy { n[item(w, "round \($0)")].layers == 1 } && l.map(c.count) == [2, 2], "\((1...2).map { n[item(w, "round \($0)")].layers }) \(l.map(c.count))") }
     k.check("two versions: all of it", q.k.end()) }
+
+  // Links in a file of the newest format: in the newer list alone, on the record and in its changes. In older ones they are in both, and where a file has both they go on saying the same
+  if wanted("lists") {
+    let (new, old) = ("parameterConsumptionMap", "variableConsumptionMap"), only = b.j.formatNumber >= 110, want = only ? [new, "own " + new] : [old, "own " + old, new, "own " + new]
+    try did("lists: another gap", { try s.recorded { _ = try s.bind([a], Bound.gap, to: more); _ = try s.bind([box], Bound.radius, to: z[1]) } }) { [("where they are", "\(b.j.lists(a).sorted())", "\(want.sorted())"), ("a layer", "\(b.j.lists(box).sorted())", "\((only ? [new] : [new, old]).sorted())"), ("for developers and agents", "\(b.j.inspected(a).contains("STACK_SPACING")) \(b.j.inspected(box).contains("RECTANGLE_TOP_LEFT_CORNER_RADIUS"))", "true true")] }
+    try did("lists: a value beside the component's variable", { try s.change([(a, [.flow(.gap(33))])]) }) { [("follows nothing", "\(s.bindings(a)[5] == nil) \(s.bindings(a)[14] == z[1])", "true true")] }
+    try did("lists: a value beside it, then large", { try s.recorded { _ = try s.change([(a, [.flow(.gap(33))])]); _ = try m.choose(lg, for: size, on: [a]) } }) { [("only the corners go on", looks(a), "\(red) 33.0 12.0 Day true")] }
+    let u = dir.appendingPathComponent("lists.fig"); defer { try? FileManager.default.removeItem(at: u) }; let tied = try s.bind([held], Bound.gap, to: more); try s.export(from: b.g.archive, to: u); _ = s.revert(tied, b.g.archive); _ = b.tell()
+    if !only { try PartsCheck.format(u, 110); let q = try PartsBench("both lists in a newer file", dir.appendingPathComponent("lists"), from: u), i = { q.p.children.first { $0.p.type == "INSTANCE" && abs(($0.p.transform?.tx ?? 0) - (a.p.transform?.tx ?? 1)) < 1 }! }; q.k.check("both there", q.j.lists(i()).contains(old), "\(q.j.lists(i()))"); q.settle(); let g = q.s.modes.groups(items: true).flatMap(\.items).first { $0.kind == .number }!.id
+      try q.one("another opacity by variable", check: i()) { try q.s.bind([i()], Bound.opacity, to: g) }; try q.one("a gap of its own") { try q.s.change([(i(), [.flow(.gap(33))])]) }; try q.one("no corners by variable") { try q.s.bind([i()], Bound.radius, to: nil) }; let h = { q.p.children.first { $0.p.type == "INSTANCE" && abs(($0.p.transform?.tx ?? 0) - (o.p.transform?.tx ?? 1)) < 1 }! }
+      try q.one("inside, then detached") { try q.s.recorded { _ = try q.s.bind([q.kid(h(), "Card")], Bound.opacity, to: g); _ = try q.s.detach([h()]) } }; k.check("lists: both in a newer file", q.k.end()) } }
 
   // Into another file: what arrives is written as in real files too
   if wanted("another file") {

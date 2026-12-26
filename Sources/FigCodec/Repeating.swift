@@ -26,9 +26,9 @@ extension Scene {
     guard s.records.count <= 5000 else { return }; let sized = Bound.placed; var seen: [Int: Node]?; let were = recorder; recorder = s; defer { recorder = were }
     for (i, r) in s.records where kind(i) == "SYMBOL" && !isGone(i) && (r.type ?? heads[i].type) == heads[i].type {
       guard let was = r.bytes ?? (inFile(i) ? doc.message.subdata(in: doc.nodes[i]) : nil), !was.isEmpty else { continue }; let main = try handed(own(i)), old = try handed(fields("NodeChange", was))
-      func placed(_ f: [String: Data]) throws -> Set<Data> { Set(try ties(f[Self.maps[0]]).filter { sized.contains($0.field) && !$0.bare }.map(\.raw)) }
+      func placed(_ f: [String: Data]) throws -> Set<Data> { Set(try ties(both(f)[Self.maps[0]]).filter { sized.contains($0.field) && !$0.bare }.map(\.raw)) }
       guard try placed(old) != placed(main) else { continue }; let names = try selves(i)
-      for u in users(of: i) { guard let d = try restated(doc.bytes(u), main, Set(Self.maps), names, before: old, gained: Set(ties(main[Self.maps[0]]).map(\.field)).subtracting(ties(old[Self.maps[0]]).map(\.field))) else { continue }; if seen == nil { seen = inView(s) }; if let n = seen![u] { note(n, s); hold(n, s) } else { note(u, s) }; doc.edits[u] = d; cache[u] = nil; tables[u] = nil; reshaped[u] = nil } } }
+      for u in users(of: i) { guard let d = try restated(doc.bytes(u), main, Set(Self.maps), names, before: old, gained: Set(ties(both(main)[Self.maps[0]]).map(\.field)).subtracting(ties(both(old)[Self.maps[0]]).map(\.field))) else { continue }; if seen == nil { seen = inView(s) }; if let n = seen![u] { note(n, s); hold(n, s) } else { note(u, s) }; doc.edits[u] = d; cache[u] = nil; tables[u] = nil; reshaped[u] = nil } } }
 
   // MARK: Looks, when the file is written
   /// Copies of components that were changed here still repeat how those looked before. They get what the component has now, but for what they say themselves.
@@ -41,7 +41,7 @@ extension Scene {
     for (i, d) in c.edits where !d.isEmpty { let f = try handed(fields("NodeChange", d)); guard number(f["type"]) == one, let g = id(f["guid"]) else { continue }
       let was = i < n ? try handed(fields("NodeChange", doc.message.subdata(in: doc.nodes[i]))) : [:], fresh = number(was["type"]) != one
       let l = Set(f.keys).union(was.keys).filter { Self.repeated($0) && f[$0] != was[$0] }
-      let codes = { (q: [String: Data]) throws -> Set<Int> in Set(try self.ties(q[Self.maps[0]]).filter { !$0.bare && !$0.prop }.map(\.field)) }
+      let codes = { (q: [String: Data]) throws -> Set<Int> in Set(try self.ties(self.both(q)[Self.maps[0]]).filter { !$0.bare && !$0.prop }.map(\.field)) }
       if fresh || !l.isEmpty { mains[g] = Main(f: f, fields: fresh ? nil : l, names: [[g], [id(f["overrideKey"]).flatMap { $0 == .max ? nil : $0 } ?? g], []], gained: try codes(f).subtracting(fresh ? [] : codes(was)), redrawn: fresh || ["fillGeometry", "strokeGeometry"].contains { f[$0] != was[$0] }) } }
     guard !mains.isEmpty else { return c }
     let kinds = doc.columns.type, all = (0..<n).filter { kinds[$0] == Int32(truncatingIfNeeded: copy) && c.edits[$0] == nil } + c.edits.keys.filter { c.edits[$0]!.isEmpty == false }, step = 256; var out = [(Int, Data)?](repeating: nil, count: all.count)
@@ -57,7 +57,7 @@ extension Scene {
   /// The record of a copy as it would be written to the file now, with what its component has become since. Any other record is what it is.
   func current(_ d: Data, _ h: Head) throws -> Data {
     guard typeNames[h.type] == "INSTANCE", let g = try read(d, { try shownSymbol(&$0) }), let s = byGUID[g], doc.edits[s]?.isEmpty == false else { return d }
-    let main = try own(s), was = inFile(s) ? try fields("NodeChange", doc.message.subdata(in: doc.nodes[s])) : [:]; func codes(_ f: [String: Data]) throws -> Set<Int> { Set(try ties(f[Self.maps[0]]).filter { !$0.bare && !$0.prop }.map(\.field)) }
+    let main = try own(s), was = inFile(s) ? try fields("NodeChange", doc.message.subdata(in: doc.nodes[s])) : [:]; func codes(_ f: [String: Data]) throws -> Set<Int> { Set(try ties(both(f)[Self.maps[0]]).filter { !$0.bare && !$0.prop }.map(\.field)) }
     return try restated(d, main, nil, selves(s), gained: codes(main).subtracting(codes(was)), redrawn: ["fillGeometry", "strokeGeometry"].contains { main[$0] != was[$0] }) ?? d }
   /// The sides on which a copy is as large as it says, and not as its component.
   private func own(size f: [String: Data], _ main: [String: Data], _ k: CGFloat) -> [Int] {
@@ -66,7 +66,7 @@ extension Scene {
   private func restated(_ d: Data, _ main: [String: Data], _ some: Set<String>?, _ names: [[GUID]], before: [String: Data]? = nil, gained: Set<Int>? = nil, redrawn: Bool = false) throws -> Data? {
     let f = try fields("NodeChange", d); guard let raw = f["symbolData"] else { return nil }; let sd = try fields("SymbolData", raw), k = sd["uniformScaleFactor"].flatMap { self.number($0) } ?? 1; var said: [String: Data] = [:], links: [Data] = []
     for e in try changes(sd["symbolOverrides"]) where names.contains(e.path) { let g = try fields("NodeChange", e.data); said.merge(g) { $1 }; if let v = g["prototypeInteractions"] { links += try items("PrototypeInteraction", v) } }
-    var want: [String: Data?] = [:]; let l = some ?? Set(main.keys).union(f.keys).filter(Self.repeated)
+    said = try both(said); let main = try both(main); var want: [String: Data?] = [:], l = some ?? Set(main.keys).union(f.keys).filter(Self.repeated); if !l.isDisjoint(with: Self.maps) { l.formUnion(Self.maps.filter { knows("NodeChange", $0) }) }
     // A number the copy has a value of its own for follows nothing, though the component got a variable for it since. Real files say that each time for widths and heights (608 of 608);
     // for other numbers there is no example, and they are taken to be the same. What the file already had stays as it was: there are 11 widths that keep the link beside an own value.
     if l.contains(Self.maps[0]) { let known = Set(try ties(said[Self.maps[0]]).map(\.field)), mine = Set(said.keys.flatMap { Bound.fields[$0] ?? [] }).union(said["size"] == nil ? [] : own(size: f, before ?? main, k)), mute = Set(try ties(main[Self.maps[0]]).filter { !$0.bare && !$0.prop }.map(\.field)).intersection(mine).intersection(gained ?? Set(0..<200)).subtracting(known)
@@ -80,6 +80,7 @@ extension Scene {
       default: if said[n] == nil { want[n] = .some(main[n]) } } }
     if abs(k - 1) > 1e-6 { for (n, v) in try grow(want.filter { !Self.linkLists.contains($0.key) && $0.key != "symbolData" }.compactMapValues { $0 }, by: k) { want[n] = .some(v) } }
     if abs(k - 1) > 1e-6 { for n in Self.maps { if let v = want[n] { want[n] = .some(try scaled(ties: v, k, like: [f[n]])) } } }
+    want = try lean(want, f)
     // Outlines drawn for the component as it was. Without them they are drawn from the size, the corners and the stroke.
     if redrawn { for n in ["fillGeometry", "strokeGeometry"] where f[n] != nil && f[n] != main[n] { want[n] = .some(nil) } }
     want = want.filter { f[$0.key] != $0.value }; return want.isEmpty ? nil : try rewrite("NodeChange", d, want) }

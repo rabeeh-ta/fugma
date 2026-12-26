@@ -46,7 +46,15 @@ extension Scene {
     "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems", "stackPrimarySizing", "stackCounterSizing", "stackWrap", "stackCounterSpacing", "gridRowGap", "gridColumnGap", "stackChildPrimaryGrow", "stackChildAlignSelf"]
 
   /// The named fields of a layer as it is shown, including what every component copy around it changes.
-  func shown(_ n: Node, _ wanted: Set<String>) throws -> [String: Any] {
+  func shown(_ n: Node, _ some: Set<String>) throws -> [String: Any] {
+    // Links are told in the older of the two lists, whichever the file has them in.
+    let m = Self.maps, ties = some.contains(m[0]), wanted = ties ? some.union(m) : some
+    func fields(_ i: Int, _ w: Set<String>) throws -> [String: Any] { together(try self.fields(i, w)) }
+    func overridden(_ l: RawList?, _ p: PathKey, _ w: Set<String>) -> [String: Any] { together(self.overridden(l, p, w)) }
+    func together(_ d: [String: Any]) -> [String: Any] {
+      func list(_ k: String) -> [[String: Any]] { (d[k] as? [String: Any])?["entries"] as? [[String: Any]] ?? [] }; guard ties, d[m[1]] != nil else { return d }
+      let new = list(m[1]).filter { (($0["variableData"] as? [String: Any])?["value"] as? [String: Any])?["propRefValue"] == nil }, names = Set(new.compactMap { $0["variableField"] as? String }), all = list(m[0]).filter { !names.contains($0["variableField"] as? String ?? "") } + new
+      var out = d; out[m[1]] = nil; out[m[0]] = all.isEmpty ? nil : ["entries": all]; return out }
     // What belongs to one layer adds up; bound variables are merged one by one.
     func over(_ a: inout [String: Any], _ b: [String: Any]) {
       for (k, v) in b {

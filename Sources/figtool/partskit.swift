@@ -6,9 +6,11 @@ import FigCodec
 /// What the tests for components have in common: a file to work in, layers told as text, and every change checked with undo.
 final class PartsKit {
   private(set) var ok = 0, bad = 0; let name: String, dir: URL, g: Engine, s: Scene, p: Node
+  /// The format of empty designs, where it isn't the newest.
+  nonisolated(unsafe) static var format = ProcessInfo.processInfo.environment["PARTS_FORMAT"].flatMap { UInt32($0) }
   /// `from`: a design to work in, instead of an empty one.
   init(_ name: String, _ dir: URL, from: URL? = nil) throws {
-    setvbuf(stdout, nil, _IOLBF, 0); self.name = name; self.dir = dir; try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("in.fig"); if let from { try? FileManager.default.removeItem(at: u); try FileManager.default.copyItem(at: from, to: u) } else { try Blank.write(to: u) }; g = try Engine(u); s = g.scene; p = try s.page(0); s.shown = p }
+    setvbuf(stdout, nil, _IOLBF, 0); self.name = name; self.dir = dir; try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("in.fig"); if let from { try? FileManager.default.removeItem(at: u); try FileManager.default.copyItem(at: from, to: u) } else { try Blank.write(to: u); if let v = Self.format { try PartsCheck.format(u, v) } }; g = try Engine(u); s = g.scene; p = try s.page(0); s.shown = p }
   func check(_ w: String, _ b: Bool, _ more: @autoclosure () -> String = "") { if b { ok += 1 } else { bad += 1; print("FAIL", w, more()) } }
   func refused(_ w: String, _ f: () throws -> Void) { do { try f(); check(w + ": refused", false) } catch { check(w, error is Refusal, "\(error)") } }
   static func text(_ n: Node, _ e: Scene, _ d: Int = 0) -> String {

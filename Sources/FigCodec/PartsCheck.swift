@@ -26,22 +26,23 @@ public struct PartsCheck {
   public func faults(_ i: Int) -> [String] {
     guard !s.doc.bytes(i).isEmpty, let f = try? s.own(i) else { return [] }; var out: [String] = []
     if s.kind(i) != "INSTANCE" {
-      let a = links(f["variableConsumptionMap"]), b = links(f["parameterConsumptionMap"]); if a != b { out.append("links: \(a.keys.sorted()) and \(b.keys.sorted())") }; return out }
+      let a = links(f["variableConsumptionMap"]), b = links(f["parameterConsumptionMap"]); if a != b, !s.newerAlone || f["variableConsumptionMap"] != nil { out.append("links: \(a.keys.sorted()) and \(b.keys.sorted())") }; return out }
     guard let raw = f["symbolData"], let g = try? s.fields("SymbolData", raw)["symbolID"].map({ try s.read($0) { try $0.guid() } }), let m = s.byGUID[g], !s.doc.bytes(m).isEmpty, let main = try? s.own(m), let names = try? s.selves(m), let list = try? s.overrides(f) else { return [] }
     let k = (try? s.factor(f)) ?? 1; var own: [String: Data] = [:]
     for e in list { guard let v = try? s.fields("NodeChange", e.data) else { out.append("unreadable"); continue }
-      let a = links(v["variableConsumptionMap"]), b = links(v["parameterConsumptionMap"]); if a != b { out.append("links in a change: \(a.keys.sorted()) and \(b.keys.sorted())") }
+      let a = links(v["variableConsumptionMap"]), b = links(v["parameterConsumptionMap"]); if a != b, !s.newerAlone || v["variableConsumptionMap"] != nil { out.append("links in a change: \(a.keys.sorted()) and \(b.keys.sorted())") }
       if names.contains(e.path) { own.merge(v) { $1 } } }
-    // How much larger the record says that its size is than the variable, against how much larger the copy is drawn.
-    for t in (try? s.ties(f["variableConsumptionMap"])) ?? [] where t.field == 12 || t.field == 13 { let any = (try? s.fields("VariableDataMapEntry", t.raw)["variableData"].flatMap { try s.fields("VariableData", $0)["value"] }.map { try s.fields("VariableAnyValue", $0) }) ?? nil
-      let by = any.flatMap { (try? s.times($0))?.by } ?? 1; if abs(by - k) > 1e-4 { out.append("a size: \(by) times its variable in a copy drawn \(k) times as large") } }
-    for n in ["variableConsumptionMap", "parameterConsumptionMap"] { var want = links(main[n]); want[10] = nil; for (a, b) in links(own[n]) { want.updateValue(b, forKey: a) }; let has = links(f[n]), there = want.compactMapValues { $0 }
+    let main2 = (try? s.both(main)) ?? main, own2 = (try? s.both(own)) ?? own, f2 = (try? s.both(f)) ?? f
+    // How much larger the record says that a length is than the variable, against how much larger the copy is drawn.
+    for t in (try? s.ties(f2["variableConsumptionMap"])) ?? [] where !t.bare && Scene.lengths.contains(t.field) { let any = (try? s.fields("VariableDataMapEntry", t.raw)["variableData"].flatMap { try s.fields("VariableData", $0)["value"] }.map { try s.fields("VariableAnyValue", $0) }) ?? nil
+      let by = any.flatMap { (try? s.times($0))?.by } ?? 1; if abs(by - k) > 1e-4 { out.append("a length: \(by) times its variable in a copy drawn \(k) times as large") } }
+    for n in ["variableConsumptionMap", "parameterConsumptionMap"] where !s.newerAlone || n != "variableConsumptionMap" || f[n] != nil { var want = links(main2[n]); want[10] = nil; for (a, b) in links(own2[n]) { want.updateValue(b, forKey: a) }; let has = links(f[n]), there = want.compactMapValues { $0 }
       if has.compactMapValues({ $0 }) != there { out.append("\(n): has \(has.keys.sorted()), should have \(there.keys.sorted())") } }
     var want = modes(main["variableModeBySetMap"]); want.merge(modes(own["variableModeBySetMap"])) { $1 }; want = want.filter { !$0.value.isEmpty }
     if modes(f["variableModeBySetMap"]).filter({ !$0.value.isEmpty }) != want { out.append("variableModeBySetMap") }
     // Beside a link stands what the variable is worth, in some mode, in the measure of the component.
-    for e in list { if let v = try? s.fields("NodeChange", e.data) { for (c, g) in links(v["variableConsumptionMap"]) { if let g, let q = Bound.said[c], !["visible", "textData", "minSize", "maxSize", "fontName", "letterSpacing", "lineHeight"].contains(q), let x = s.number(v[q]), !s.modes.ever(g, c == 31 ? x * 100 : x) { out.append("\(q): \(x) beside a variable that is worth something else") } } } }
-    for (c, g) in links(main["variableConsumptionMap"]) where g != nil && links(own["variableConsumptionMap"])[c] == nil { if let q = Bound.said[c], q != "visible", let v = own[q], v != main[q] { out.append("\(q): its own, but the component's variable isn't let go of") } }
+    for e in list { if let v = try? s.both(s.fields("NodeChange", e.data)) { for (c, g) in links(v["variableConsumptionMap"]) { if let g, let q = Bound.said[c], !["visible", "textData", "minSize", "maxSize", "fontName", "letterSpacing", "lineHeight"].contains(q), let x = s.number(v[q]), !s.modes.ever(g, c == 31 ? x * 100 : x) { out.append("\(q): \(x) beside a variable that is worth something else") } } } }
+    for (c, g) in links(main2["variableConsumptionMap"]) where g != nil && links(own2["variableConsumptionMap"])[c] == nil { if let q = Bound.said[c], q != "visible", let v = own[q], v != main[q] { out.append("\(q): its own, but the component's variable isn't let go of") } }
     // A name or a size of its own stands in its changes, or the next change of the component would take it away.
     if own["name"] == nil, let n = f["name"], (try? s.ownName(n, m, main)) == true { out.append("name: its own, but not said") }
     if own["size"] == nil, let z = f["size"], (try? s.saysSize(z, f, main, k)) == true { out.append("size: its own, but not said") }
@@ -100,6 +101,14 @@ public struct PartsCheck {
   public func versions(_ i: Int) -> [String] {
     func all(_ v: Any) -> [String] { if let l = v as? [Any] { return l.flatMap(all) }; guard let m = v as? [String: Any] else { return [] }; return (m["assetRef"] as? [String: Any])?["version"].map { ["\($0)"] } ?? m.keys.sorted().flatMap { all(m[$0]!) } }
     return (try? s.fields(i, ["fillPaints", "strokePaints", "effects", "styleIdForText", "styleIdForFill", "variableConsumptionMap", "symbolData"])).map { d in d.keys.sorted().flatMap { all(d[$0]!) } } ?? [] }
+  /// The numbers that follow a variable as the panel for developers and agents hear of them.
+  public func inspected(_ n: Node) -> [String] { ((((try? s.shown(n, ["variableConsumptionMap"])) ?? [:])["variableConsumptionMap"] as? [String: Any])?["entries"] as? [[String: Any]] ?? []).filter { $0["variableData"] != nil }.compactMap { $0["variableField"] as? String }.sorted() }
+  /// Writes another number of the format into a file: what is written about links goes by it.
+  public static func format(_ u: URL, _ v: UInt32) throws {
+    let a = try Archive(u); try Bundled.zip(a.entries.keys.sorted().compactMap { k in try a.read(k).map { d in var d = d; if k == "canvas.fig" { for n in 0..<4 { d[8 + n] = UInt8(truncatingIfNeeded: v >> (8 * UInt32(n))) } }; return (k, d) } }).write(to: u, options: .atomic) }
+  public var formatNumber: UInt32 { s.doc.version }
+  /// Which of the two lists of links a record has, and what it says about itself.
+  public func lists(_ n: Node) -> [String] { let f = (try? s.own(n.index)) ?? [:], g = (try? s.component(of: n).map { try s.saidLinks(f, $0) }) ?? nil; return Scene.maps.flatMap { m in [f[m] == nil ? nil : m, g?[m] == nil ? nil : "own " + m].compactMap { $0 } } }
   /// How many collections a record names a mode for, or none.
   public func modeSets(_ n: Node) -> Int { modes((try? s.own(n.index))?["variableModeBySetMap"]).count }
   /// The copies of a component on a page, as they are in the window.
