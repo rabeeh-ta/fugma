@@ -190,6 +190,7 @@ final class Arranger {
     guard begun else { if let l = onClick { pick(l) } else if case .marquee = job, !e.modifierFlags.contains(.shift), !canvas.selection.isEmpty { pick([]) }; return }
     if case .marquee = job { canvas.onSelect(canvas.selected); canvas.arrows?.boxDone(); return }
     if case .turn = job { turnDone(); return }
+    if case .pivot = job { pivot.drop(); return }
     if case .lean(_, let s) = job { lift.land(); staying = e.modifierFlags.contains(.command); onLean(s, leaning, true); return }
     guard let g = canvas.ghost else { return }; canvas.ghost = nil; lift.land()
     if case .move = job, let d = drop { drop = nil; onDrop(d, e.modifierFlags.contains(.option)); return }

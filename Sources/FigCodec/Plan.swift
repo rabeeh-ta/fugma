@@ -35,6 +35,7 @@ enum F: UInt8, CaseIterable {
   case textDecoration, textDecorationStyle, textDecorationFillPaints
   case vectorData
   case animatedImage, animationFrame
+  case rotationOrigin
   case startRadiusVar, refractionRadiusVar, refractionIntensityVar, specularAngleVar, specularIntensityVar, chromaticAberrationVar, noiseSizeXVar, noiseSizeYVar, densityVar, effectOpacityVar
 }
 /// Messages the scene decodes. Case names match the schema.

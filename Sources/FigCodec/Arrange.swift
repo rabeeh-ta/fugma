@@ -214,6 +214,13 @@ extension Scene {
   /// Whether the layers around this one, or in it, may have to move.
   private func matters(_ e: Edit) -> Bool { switch e { case .opacity, .rename, .radius, .fill, .effect: return false; case .paint(let l, _): return l == .strokes; case .look(.side), .look(.sides): return true; case .look: return false; case .line(.ends): return true; case .line: return false; case .shape(.maskKind): return false; default: return true } }
   private func moves(_ e: Edit) -> Bool { switch e { case .move, .resize, .transform, .line(.ends): return true; default: return false } }
+  /// Keeps the point a layer is turned about in the file, as Figma does: as a share of its width and height. The middle is what a layer has without that.
+  /// Layers in copies and files of an older kind have none of their own.
+  public func canKeepTurningPoint(_ n: Node) -> Bool { !n.insideInstance && n.p.type != "CANVAS" && knows("NodeChange", "rotationOrigin") }
+  public func setTurningPoint(_ n: Node, _ q: CGPoint?) throws -> Step {
+    guard canKeepTurningPoint(n) else { throw Refusal(message: "The point this layer turns about can’t be kept") }
+    let q = q.flatMap { abs($0.x - 0.5) < 1e-6 && abs($0.y - 0.5) < 1e-6 ? nil : $0 }; guard q != n.p.turnsAbout else { return Step() }
+    return try step { s in note(n, s); try patch(n.index, ["rotationOrigin": q.map { encoded($0.x, $0.y) }]); n.p.turnsAbout = q } }
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {

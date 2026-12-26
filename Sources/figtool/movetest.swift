@@ -10,6 +10,7 @@ func moveTest(_ dir: URL) throws -> Bool {
   func tell(_ n: Node, _ deep: Int = 0) -> String { let f = n.pageFrame; return String(repeating: " ", count: deep) + String(format: "%@ %@ %.1f,%.1f %.1fx%.1f%@\n", n.p.type ?? "", n.p.name ?? "", f.minX, f.minY, f.width, f.height, n.p.absolute == true ? " free" : "") + n.children.map { tell($0, deep + 1) }.joined() }
   func box(_ name: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat = 40, _ h: CGFloat = 40, in home: Node? = nil, _ type: String = "ROUNDED_RECTANGLE") throws -> Node { var n: Node!; _ = try s.recorded { n = try s.create(type, name: name, in: home ?? p, frame: CGRect(x: x, y: y, width: w, height: h)) }; return n }
   func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+  func refused(_ w: String, _ f: () throws -> Void) { do { try f(); check(w, false, "was not refused") } catch { check(w, error is Refusal, "\(error)") } }
   func to(_ q: CGPoint, _ l: [Node], free: Bool = false, keep: Bool = false, any: Bool = false) -> Node? { s.destination(q, l, in: p, free: free, keep: keep, any: any)?.into }
   /// Drags from the middle of the first one to a point, as the canvas does, and looks at everything that has to hold.
   func drag(_ w: String, _ l: [Node], to q: CGPoint, into want: Node, copy: Bool = false, free: Bool = false, undone: Bool = true) throws {
@@ -60,5 +61,13 @@ func moveTest(_ dir: URL) throws -> Bool {
   let set = try s.makeSet([try s.makeComponent([try box("V1", 0, 4000, 100, 100, "FRAME")]).1, try s.makeComponent([try box("V2", 0, 4200, 100, 100, "FRAME")]).1]).1, one = set.children[0]; check("into a variant", to(at(one.pageFrame.midX, one.pageFrame.midY), [loose]) === one); check("not between variants", to(at(set.pageFrame.minX + 1, set.pageFrame.minY + 1), [loose]) == nil)
 
   _ = try s.drop([r], into: b, at: b.children.count, by: at(600, 0), copy: false); _ = try s.drop([g3], into: a, at: a.children.count, by: at(100, -1400), copy: false); let end = tell(p); try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let there = tell(try e.scene.page(0)); check("saved and opened again", there == end, there + "---\n" + end)
+  // The point a layer turns about is kept with it, as a share of its size
+  do { let one = try box("Hand", 0, 6000, 40, 200), was = s.doc.edits; check("in the middle to begin with", one.p.turnsAbout == nil); let st = try s.setTurningPoint(one, CGPoint(x: 0.5, y: 1)); check("at its foot", one.p.turnsAbout == CGPoint(x: 0.5, y: 1)); check("the same again is no step", try s.setTurningPoint(one, CGPoint(x: 0.5, y: 1)).isEmpty)
+    let back = s.revert(st, g.archive); check("one undo", one.p.turnsAbout == nil && s.doc.edits == was); _ = s.revert(back, g.archive); check("and again", one.p.turnsAbout == CGPoint(x: 0.5, y: 1))
+    _ = try s.change([(one, [.resize(CGSize(width: 80, height: 100))])]); check("a share, so it stays at the foot of a larger layer", one.p.turnsAbout == CGPoint(x: 0.5, y: 1)); let two = try s.duplicate([one], by: at(200, 0)).1[0]; check("a copy has it too", two.p.turnsAbout == CGPoint(x: 0.5, y: 1))
+    _ = try s.setTurningPoint(two, CGPoint(x: 0.5, y: 0.5)); check("back in the middle nothing is kept", two.p.turnsAbout == nil)
+    let f = try box("Dial", 400, 6000, 100, 100, "FRAME"), hand = try box("Pointer", 440, 6010, 20, 40, in: f); _ = try s.setTurningPoint(hand, CGPoint(x: 0.5, y: 1)); let m = try s.makeComponent([f]).1, c = try s.placeCopy(of: m.index, in: p, at: at(700, 6050)).1
+    check("a layer in an instance has the one of its component", c.children.first?.p.turnsAbout == CGPoint(x: 0.5, y: 1)); refused("but none of its own") { _ = try s.setTurningPoint(c.children[0], .zero) }
+    try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let q = try e.scene.page(0); check("written and opened again", q.children.first { $0.p.name == "Hand" && $0.p.turnsAbout != nil }?.p.turnsAbout == CGPoint(x: 0.5, y: 1) && q.children.filter { $0.p.name == "Hand" }.count == 2); withExtendedLifetime(q) {} }
   print(bad == 0 ? "PASS" : "FAIL", "checks passed:", ok, "failed:", bad); return bad == 0
 }

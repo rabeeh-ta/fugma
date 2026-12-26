@@ -106,7 +106,7 @@ struct SeatPart: Part { var stack: Int?, gap: CGFloat?, flow: Flow?
 /// Outlines from the file.
 struct ShapePart: Part { var fillGeo: [PathRef]?, strokeGeo: [PathRef]?, geoScale: CGFloat? }
 /// What only component copies, main components and pages have. Merging takes just three of these along.
-struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>? }
+struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>?, turnsAbout: CGPoint? }
 /// Modes a layer chooses for sets of variables, and the variables that decide its numbers and words. See Modes.
 struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false
   /// Variant properties that follow variables, and the component the file has for a copy that shows another one now.
@@ -178,6 +178,8 @@ public struct PropsData {
   public var background: [CGFloat]? { @inline(__always) get { copyPart?.v.background } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.background = newValue } }
   public var copies: [Copies]? { @inline(__always) get { copyPart?.v.copies } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.copies = newValue } }
   /// How much larger an instance shows its component.
+  /// The point it is turned about, as a share of its width and height. nil is its middle.
+  public var turnsAbout: CGPoint? { get { copyPart?.v.turnsAbout } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.turnsAbout = newValue } }
   public var factor: CGFloat? { @inline(__always) get { copyPart?.v.factor } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.factor = newValue } }
   public var assigns: [GUID: PropValue]? { @inline(__always) get { copyPart?.v.assigns } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.assigns = newValue } }
   public var refs: [PropRef]? { @inline(__always) get { copyPart?.v.refs } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.refs = newValue } }
@@ -614,6 +616,7 @@ public final class Scene {
       case .borderTopWeight, .borderRightWeight, .borderBottomWeight, .borderLeftWeight:
         p.sides = p.sides ?? [.nan, .nan, .nan, .nan]; p.sides![Int(n.rawValue - F.borderTopWeight.rawValue)] = try r.float()
       case .cornerSmoothing: p.smoothing = Float(try r.float())
+      case .rotationOrigin: p.turnsAbout = try r.point()
       case .maskType: p.maskType = UInt8(truncatingIfNeeded: try r.varuint())
       case .maskIsOutline: p.maskOutline = try r.bool()
       case .backgroundColor: if p.type == "CANVAS" || p.type == nil { p.background = try r.color() }

@@ -102,20 +102,25 @@ extension Scene {
   /// The words of a text in a copy whose font isn't here. Or it would go on showing those of the component.
   private func stand(in t: Node) throws { let m = try textModel(worded(t)).enlarged(by: t.grown); guard !m.missingFonts.isEmpty, !m.text.isEmpty, let (q, l) = instead(m) else { return }; let at = try spot(t)
     let ch = try moved(t, m.box, l.size, m, finished(draft(q, l, fontFacts(q, nil)))); try relist(at.host.index) { _, b in try set(&b, at.path, ch) } }
-  /// A copy in a copy that shows another component than the one it was made of is as large as that one, unless somebody gave it a size.
-  private func resized(_ t: Node) throws -> Bool {
+  /// A copy in a copy that shows another component than the one it was made of. Picked by hand, it is as large as that one, unless somebody gave it a size.
+  /// Picked through a property it keeps the room of the one it takes the place of, and what is in it fits itself to that. Real files show both.
+  private func resized(_ t: Node, _ s: Step) throws -> Bool {
     guard t.p.type == "INSTANCE", let now = component(of: t), let was = try load(t.index).symbol.flatMap({ byGUID[$0] }), was != now, let a = try load(was).size, let b = try load(now).size, let z = t.p.size else { return false }
-    let k = t.enlargement * (t.insideInstance ? t.p.factor ?? 1 : 1), to = CGSize(width: abs(z.width - a.width * k) < 0.5 ? b.width * k : z.width, height: abs(z.height - a.height * k) < 0.5 ? b.height * k : z.height)
+    let k = t.enlargement * (t.insideInstance ? t.p.factor ?? 1 : 1)
+    if keepsRoom(t, now), t.nearest?.p.assigns?[linked(t, "OVERRIDDEN_SYMBOL_ID")!] != nil { return try fit(t, from: CGSize(width: b.width * k, height: b.height * k), to: z, s) }
+    let to = CGSize(width: abs(z.width - a.width * k) < 0.5 ? b.width * k : z.width, height: abs(z.height - a.height * k) < 0.5 ? b.height * k : z.height)
     guard abs(to.width - z.width) + abs(to.height - z.height) > 0.01 else { return false }; let at = try spot(t); try relist(at.host.index) { _, l in try set(&l, at.path, ["size": encoded(to.width, to.height)]) }; t.p.size = to; return true }
   /// What a copy shows, from its component, its own size and its own words. False when nothing had to be worked out.
   private func complete(copy i: Int, _ s: Step) throws -> Bool {
     let f = try own(i); guard try derived(f).isEmpty else { return false }
-    var h = try layer(i); guard let main = component(of: h), let z = h.p.size, let was = try load(main).size else { return false }
+    var h = try layer(i); guard let main = component(of: h), let z = h.p.size, let one = try load(main).size else { return false }
+    // One that was scaled shows its component that much larger. What it was made wider or higher by comes on top of that.
+    let was = CGSize(width: one.width * (h.p.factor ?? 1), height: one.height * (h.p.factor ?? 1))
     let mine = Set(try overrides(f).filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
     var hit = false
     for t in below(h) where t.p.type == "TEXT" { let said = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false
       guard let at = try? spot(t), said || mine.contains(at.path) else { continue }; hit = true; if (try? relay(t)) != true { try? stand(in: t) } }
-    for t in below(h) where t.p.type == "INSTANCE" { if (try? resized(t)) == true { hit = true } }
+    for t in below(h) where t.p.type == "INSTANCE" { if (try? resized(t, s)) == true { hit = true } }
     // What is hidden, shown or swapped in it can move the rest too.
     let stirs = try h.p.assigns?.isEmpty == false || overrides(f).contains { e in try parts("NodeChange", e.data).contains { ["visible", "size", "componentPropAssignments", "overriddenSymbolID", "strokeWeight"].contains($0.name) || $0.name.hasPrefix("stack") } }
     let moved = abs(z.width - was.width) > 0.01 || abs(z.height - was.height) > 0.01; guard hit || stirs || moved else { return false }; h = try layer(i)

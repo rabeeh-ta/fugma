@@ -5,7 +5,7 @@ import CoreGraphics
 /// The main thread takes turns with them through `sync`, and never waits for a square to be drawn: only for a layer to be read.
 public final class Engine: @unchecked Sendable {
   public let archive: Archive, scene: Scene, painter: Painter
-  /// Points that layers are turned about, by their index, as a share of width and height. Only where someone moved one, and only for the app's own thread.
+  /// Points that layers are turned about, by their index, as a share of width and height: while one is being moved, and for layers that can't keep one in the file. Only for the app's own thread.
   public var pivots: [Int: CGPoint] = [:]
   /// Protects the scene and its layers. Whoever holds it must never wait for the main thread, nor for a drawing thread.
   public let access = NSRecursiveLock()

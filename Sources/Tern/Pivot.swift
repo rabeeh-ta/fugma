@@ -22,21 +22,28 @@ final class Pivot {
   func hide() { ids = []; place() }
 
   /// Its share of a layer's width and height.
-  func share(_ n: Node) -> CGPoint { canvas.engine?.pivots[n.index] ?? CGPoint(x: 0.5, y: 0.5) }
+  func share(_ n: Node) -> CGPoint { canvas.engine?.pivots[n.index] ?? n.p.turnsAbout ?? CGPoint(x: 0.5, y: 0.5) }
+  /// Writes a moved point into the file.
+  var onMoved: (Node, CGPoint) -> Void = { _, _ in }
   /// Where it is on the page now.
   var spot: CGPoint? {
     let l = canvas.selection; if l.count == 1, let n = l.first, let z = n.p.size { let s = share(n); return CGPoint(x: z.width * s.x, y: z.height * s.y).applying(n.toPage) }
     guard l.count > 1, let f = canvas.selectionFrame else { return nil }; let s = many.flatMap { $0.ids == chosen ? $0.at : nil } ?? CGPoint(x: 0.5, y: 0.5); return CGPoint(x: f.minX + f.width * s.x, y: f.minY + f.height * s.y) }
   private func set(_ p: CGPoint) {
     let l = canvas.selection; if l.count == 1, let n = l.first, let z = n.p.size, z.width > 0, z.height > 0 {
-      let q = p.applying(n.toPage.inverted()), s = CGPoint(x: q.x / z.width, y: q.y / z.height), middle = abs(s.x - 0.5) < 1e-6 && abs(s.y - 0.5) < 1e-6; canvas.engine?.pivots[n.index] = middle ? nil : s }
+      let q = p.applying(n.toPage.inverted()), s = CGPoint(x: q.x / z.width, y: q.y / z.height); canvas.engine?.pivots[n.index] = s }
     else if l.count > 1, let f = canvas.selectionFrame, f.width > 0, f.height > 0 { many = (chosen, CGPoint(x: (p.x - f.minX) / f.width, y: (p.y - f.minY) / f.height)) } }
   /// The box around several layers changes while they turn. The point doesn't.
   func keep(_ p: CGPoint) { if canvas.selection.count > 1, many?.ids == chosen { set(p) }; place() }
 
   func contains(_ p: CGPoint) -> Bool { guard isShown, let s = spot else { return false }; return hypot(p.x - s.x, p.y - s.y) * canvas.zoom <= 10 }
-  func take() { before = spot }
-  func putBack() { if let b = before { set(b) }; before = nil; place() }
+  func take() { before = spot; held = canvas.selection.first.flatMap { canvas.engine?.pivots[$0.index] } }
+  private var held: CGPoint?
+  func putBack() { if canvas.selection.count == 1, let n = canvas.selection.first { canvas.engine?.pivots[n.index] = held } else if let b = before { set(b) }; before = nil; place() }
+  /// Let go of: a layer keeps it in the file. Where it can't, it lasts until the file is closed.
+  func drop() {
+    before = nil; guard canvas.selection.count == 1, let n = canvas.selection.first, let g = canvas.engine, let s = g.pivots[n.index] else { return }
+    guard g.sync({ g.scene.canKeepTurningPoint(n) }) else { return }; g.pivots[n.index] = nil; onMoved(n, s); place() }
   /// Corners, sides and the middle attract it. ⌃ lets it go anywhere.
   func drag(_ p: CGPoint, free: Bool) {
     var q = p; if !free { var best = 6 / canvas.zoom
@@ -50,7 +57,7 @@ final class Pivot {
   func place() {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     if !ids.isEmpty, ids != chosen { ids = [] }; if let m = many, m.ids != chosen { many = nil }
-    let turning = canvas.arranger.turnedBy != 0, moved = canvas.selection.count == 1 ? canvas.selection.first.flatMap { canvas.engine?.pivots[$0.index] } != nil : many != nil
+    let turning = canvas.arranger.turnedBy != 0, moved = canvas.selection.count == 1 ? canvas.selection.first.flatMap { canvas.engine?.pivots[$0.index] ?? $0.p.turnsAbout }.map { $0 != CGPoint(x: 0.5, y: 0.5) } == true : many != nil
     guard isShown || turning && moved, let s = spot else { ring.isHidden = true; halo.isHidden = true; return }
     let q = canvas.screen(CGRect(origin: s, size: .zero)).origin, path = CGMutablePath(); path.addEllipse(in: CGRect(x: q.x - 5, y: q.y - 5, width: 10, height: 10))
     for (x, y) in [(1, 0), (-1, 0), (0, 1), (0, -1)] as [(CGFloat, CGFloat)] { path.move(to: CGPoint(x: q.x + x * 5, y: q.y + y * 5)); path.addLine(to: CGPoint(x: q.x + x * 9, y: q.y + y * 9)) }

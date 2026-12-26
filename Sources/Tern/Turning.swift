@@ -35,6 +35,7 @@ extension Editor {
     wireLeaning()
     layers.pointing.onAim = { [weak self] new, old in guard let c = self?.canvas, new != nil || c.hovered === old else { return }; c.hover(new) }; layers.pointing.onCanvas = { [weak self] in self?.canvas.aimAgain() }
     canvas.onJump = { [weak self] in self?.leaving() }; canvas.onSide = { [weak self] in self?.travel($0) }
+    canvas.arranger.pivot.onMoved = { [weak self] n, p in self?.act(sizes: false, repeating: false) { g in (try g.scene.setTurningPoint(n, p), nil) } }
     canvas.arranger.onTurn = { [weak self] a, c, done in guard let self else { return }; let l = picked; guard let a else { hands.stop(); canvas.drawSelection(); return }
       let sets = multi.turns(l, about: c), go = { (g: Engine) throws -> Step in try g.scene.change(sets.flatMap { g.scene.turned($0.layers, by: a, about: $0.about) }) }
       if done { act { g in (try go(g), nil) }; canvas.arranger.pivot.keep(c) } else { hands.attempt(l, go); let all = Set(l.map { Field.text(angle($0.p.transform ?? .identity)) }); fields["Rotation"]!.value = all.count == 1 ? all.first! : "" } } }

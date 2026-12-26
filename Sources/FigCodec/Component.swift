@@ -149,12 +149,18 @@ extension Scene {
     let from = allDefs(a); var out: [GUID: GUID] = [:]
     for d in allDefs(b) { if let o = from.first(where: { $0.up != nil && $0.up == d.up }) ?? from.first(where: { $0.id == d.id }) ?? from.first(where: { $0.name == d.name && $0.type == d.type }) { out[d.id] = o.id } }
     return out }
+  /// Whether a layer in a copy that a property swaps stays as large as it is. Components that arrange what is in them get the size of that.
+  func keepsRoom(_ n: Node, _ to: Int) -> Bool { n.insideInstance && linked(n, "OVERRIDDEN_SYMBOL_ID") != nil && ((try? load(to))?.stack ?? 0) == 0 }
+  /// Fits what a copy shows to its size `z`, from the size its component has. False when they are the same.
+  @discardableResult func fit(_ n: Node, from b: CGSize, to z: CGSize, _ s: Step) throws -> Bool {
+    guard abs(b.width - z.width) + abs(b.height - z.height) > 0.01, z.width > 0, z.height > 0 else { return false }
+    n.p.size = b; let flow = Reflow(self, s); flow.words = true; try flow.resize(n, to: z); return true }
   /// `from`: the component the file has, when the copy shows `to` already because it follows a variable.
   func exchange(_ n: Node, _ to: Int, from: Int? = nil) throws {
     guard let shown = component(of: n), case let old = from ?? shown, old != to else { return }; let links = variantLinks(n), follower = try !links.isEmpty || n.insideInstance && variantLinks(record: n.index) != nil; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
     let (host, base) = try home(n); if let owner = host.p.type == "SYMBOL" ? host : host.ancestor("SYMBOL") { if owner.index == to { throw Refusal.nested }; try notNested([copyRecord(of: to)], in: owner) }
     let map = try pairs(old, to), k = n.p.factor ?? 1, was = try load(shown).size ?? .zero, new = try load(to).size ?? .zero, now = n.p.size ?? .zero, scale = k * (n.insideInstance ? host.p.factor ?? 1 : 1)
-    let follows = abs(now.width - was.width * scale) + abs(now.height - was.height * scale) < 0.5, size = follows ? CGSize(width: new.width * scale, height: new.height * scale) : now
+    let room = keepsRoom(n, to), follows = !room && abs(now.width - was.width * scale) + abs(now.height - was.height * scale) < 0.5, size = follows ? CGSize(width: new.width * scale, height: new.height * scale) : now
     // Values of properties that both have.
     let from = allDefs(old), into = allDefs(to); var kept: [Data] = []
     for (d, _) in n.p.assigns ?? [:] { guard let a = from.first(where: { $0.id == d }), let b = into.first(where: { $0.up != nil && $0.up == a.up }) ?? into.first(where: { $0.id == d }) ?? into.first(where: { $0.name == a.name && $0.type == a.type }), let raw = try assigned(n, d) else { continue }
@@ -184,6 +190,7 @@ extension Scene {
     // Another variant picked by hand no longer follows the variable that says something else.
     if follower { try write(staying(links, n, old, to), to: n, shows: to) }
     try renew(host)
+    if room, let s = making { try fit(n, from: CGSize(width: new.width * scale, height: new.height * scale), to: size, s) }
     // Words and text styles that carried over need their letters arranged for the new place.
     let over = try overrides(own(host.index)), mine = Set(try over.filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
     for t in below(n) where t.p.type == "TEXT" { let set = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false
