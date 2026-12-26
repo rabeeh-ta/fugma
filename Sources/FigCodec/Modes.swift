@@ -101,12 +101,14 @@ public final class Modes {
   func way(_ p: [GUID: GUID], _ v: PlayValues? = nil) -> Way? { if let v { if let w = v.ways[p] { return w }; let w = Way(p, v); v.ways[p] = w; return w }; if p.isEmpty && !numbers && edited.isEmpty { return nil }; if let w = ways[p] { return w }; let w = Way(p); ways[p] = w; return w }
   func within<T>(_ w: Way?, _ f: () throws -> T) rethrows -> T { if !on && w == nil && now == nil { return try f() }; let was = now; now = w; defer { now = was }; return try f() }
   /// The modes in force around a record, from the page inwards.
-  func around(_ i: Int, _ play: PlayValues? = nil) -> Way? {
+  func around(_ i: Int, _ play: PlayValues? = nil) -> Way? { way(force(from: scene.parent(i), play), play) }
+  /// The same for what lies straight in this record.
+  func force(from first: Int?, _ play: PlayValues? = nil) -> [GUID: GUID] {
     // What a running prototype chose for the page comes before the page and before what is only looked at.
     let look = play.map { self.look.merging($0.modes) { $1 } } ?? self.look
-    var list: [[GUID: GUID]] = [], k = scene.parent(i), n = 0
+    var list: [[GUID: GUID]] = [], k = first, n = 0
     while let q = k, n < 256 { let page = scene.isPage(q); if let m = (try? scene.load(q))?.modes { list.append(page ? m.merging(look) { $1 } : m) } else if page, !look.isEmpty { list.append(look) }; if page { break }; k = scene.parent(q); n += 1 }
-    return way(list.reversed().reduce([:]) { $0.merging($1) { $1 } }, play) }
+    return list.reversed().reduce([:]) { $0.merging($1) { $1 } } }
   /// For `Scene.build`: the way around the layer it is about to build. `first`: nothing around it is being built.
   func outside(_ i: Int, first: Bool, _ play: PlayValues? = nil) -> Way? { on || play != nil || now != nil ? (first ? around(i, play) : now) : nil }
   /// The same for a frame that opens over another in a prototype: `taken` are the modes of that other frame, which come before those around it on the page.
@@ -192,12 +194,15 @@ public final class Modes {
     // A set that came or went with a library's key can be what other variables were looking for.
     else if homes.contains(where: { !scene.inFile($0) && (scene.doc.bytes($0).isEmpty || (try? scene.own($0))?["key"] != nil) }) { forget() } else { forgetSets() }; start() }
   /// After a step: layers hold what their records say again, and take the values of their modes on top.
-  func redress(_ s: Step) {
-    guard on else { return }; check(); var hosts: [ObjectIdentifier: Node] = [:]
-    for v in s.props.values { let n = v.node
+  /// What was moved into a frame of another mode takes its values with everything in it. `was` tells where the layers were, where that isn't the step itself.
+  func redress(_ s: Step, was: Step? = nil) {
+    guard on else { return }; check(); var hosts: [ObjectIdentifier: Node] = [:], all = s.props.values.map(\.node), seen = Set(all.map(ObjectIdentifier.init))
+    for n in all where !n.insideInstance { guard let r = (was ?? s).records[n.index], let a = scene.byGUID[r.parent], let b = scene.parent(n.index), a != b, force(from: a) != force(from: b) else { continue }
+      func deep(_ n: Node) { if n.p.type == "INSTANCE" { hosts[ObjectIdentifier(n)] = n; return }; guard n.hasChildren, n.loaded else { return }; for k in n.children { if seen.insert(ObjectIdentifier(k)).inserted { all.append(k) }; deep(k) } }; deep(n) }
+    for n in all {
       if n.insideInstance { if let h = n.outer { hosts[ObjectIdentifier(h)] = h }; continue }
       guard n.p.type != "CANVAS", scene.doc.edits[n.index]?.isEmpty != true, let p = try? scene.again(n).p else { continue }     // what is in a slot of a larger copy stays as large as it is drawn there
-      if numbers { var q = p; q.size = n.p.size; q.transform = n.p.transform; if n.p.type == "TEXT" { q.glyphs = n.p.glyphs; q.decorations = n.p.decorations }; n.p = q } else { n.p = p }; n.touch() }
+      if numbers { var q = p; q.size = n.p.size; q.transform = n.p.transform; if n.p.type == "TEXT" { q.glyphs = n.p.glyphs; q.decorations = n.p.decorations }; n.p = q } else { n.p = p }; n.dirty() }
     for h in hosts.values { try? scene.renew(h) } }
   /// Whether a step made or changed variables or sets of them.
   public func about(_ s: Step) -> Bool { s.records.keys.contains { ["VARIABLE", "VARIABLE_SET"].contains(scene.kind($0)) } }

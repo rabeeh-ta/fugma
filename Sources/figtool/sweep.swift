@@ -24,7 +24,7 @@ func sweepApart(_ a: [String], _ b: [String], _ most: Int = 2) -> String {
 
 final class Sweep {
   let g: Engine, s: Scene; var rng: Steady, page: Node!, pageAt = 0, only: String?
-  var tried: [String: Int] = [:], refused: [String: Int] = [:], bad: [String: (count: Int, say: [String])] = [:], broken = Set<Int>(), loud = false, there0 = true, before = "", choosing = false, ways: [(String, () throws -> (Step, (() -> String?)?))] = []
+  var tried: [String: Int] = [:], refused: [String: Int] = [:], bad: [String: (count: Int, say: [String])] = [:], broken = Set<Int>(), loud = false, there0 = true, before = "", choosing = false, start: [Int: Data] = [:], ways: [(String, () throws -> (Step, (() -> String?)?))] = []
   init(_ g: Engine, _ seed: UInt64, _ only: String?) { self.g = g; s = g.scene; rng = Steady(seed); self.only = only }
   func fail(_ what: String, _ say: String) { var b = bad[what] ?? (0, []); b.count += 1; if b.say.count < 4 { b.say.append(say) }; bad[what] = b }
 
@@ -89,6 +89,9 @@ final class Sweep {
       edit("no auto layout", [.flow(.direction(0))]); edit("across", [.flow(.direction(1))]); edit("down", [.flow(.direction(2))]); edit("grid", [.flow(.grid)]); edit("gap", [.flow(.gap((n.p.gap ?? 0) + 5))]); edit("negative gap", [.flow(.gap(-12))]); edit("padding", [.flow(.pads([20, 3, nil, 8]))])
       for a in 0...2 { edit("align \(a)", [.flow(.align(main: a, cross: 2 - a))]) }; edit("wrap", [.flow(.wrap(n.p.flow?.wrap != true))]); edit("auto gap", [.flow(.between(true))]); edit("evenly", [.flow(.auto(.evenly))]); edit("first on top", [.flow(.reversed(n.p.flow?.reversed != true))]); edit("strokes count", [.strokeWeight(4), .paint(.strokes, .add), .flow(.borders(n.p.flow?.borders != true))])
     } else if n.p.type == "FRAME", !n.isGroup { edit("auto layout", [.flow(.start)]) }
+    if up.isGrid, n.p.absolute != true { edit("two columns", [.flow(.span(rows: nil, columns: 2))]); edit("two rows", [.flow(.span(rows: 2, columns: nil))]); edit("one cell", [.flow(.span(rows: 1, columns: 1))]); edit("end of the cell", [.flow(.cellSide(across: 2, down: 1))]) }
+    if n.isGrid, !n.insideInstance { for c in [1, 3, 5] { edit("\(c) columns", [.flow(.columns(c))]) }; edit("2 rows", [.flow(.rows(2))]); edit("rows come and go", [.flow(.autoRows(!n.gridAutoRows))]); edit("in order or not", [.flow(.flowing(!n.gridFlows))]); edit("gaps", [.flow(.gridGap(row: 7, column: 3))]); edit("a track", [.flow(.track(row: false, 0, .fixed, 77))])
+      go("add a row", n) { (try s.addTrack(rows: true, at: 1, of: n), nil) }; go("add a column", n) { (try s.addTrack(rows: false, at: 0, of: n), nil) }; if n.gridColumns.count > 1 { go("take a column out", n) { (try s.removeTracks([0], rows: false, of: n), nil) }; go("move a column", n) { (try s.moveTracks([0], rows: false, to: n.gridColumns.count, of: n).step, nil) } }; if n.gridRows.count > 1 { go("take a row out", n) { (try s.removeTracks([0], rows: true, of: n), nil) } } }
     if n.p.type == "TEXT" { func words(_ w: String, _ c: TextChange) { go("text " + w, n) { (try s.changeTexts([n]) { _ in c }, nil) } }
       words("size", .size((n.p.fontSize ?? 12) + 3)); words("line height", .line(.init(150, 2))); words("letters apart", .spacing(.init(5, 2))); words("upper case", .textCase(1)); words("centered", .alignH(1)); words("bottom", .alignV(2)); for a in 0...2 { words("sizing \(a)", .autoSize(a)) }; words("dots", .truncate(true)); words("two lines", .maxLines(2)); words("list", .list(2)); words("trim", .trim(true)); words("paragraphs", .paragraphGap(8))
       go("text words", n) { var m = try s.textModel(n); m.replace(0..<0, with: "More ", style: m.ids.first ?? 0); let q = m; return (try s.changeText(n) { try $0.write(n, q) }, nil) } }
@@ -131,7 +134,7 @@ func chain(_ u: URL, steps: Int, seed: UInt64) throws -> Bool {
   let end = s.doc.edits; func same(_ a: [Int: Data], _ b: [Int: Data]) -> Bool { a.filter { !$0.value.isEmpty || $0.key < s.doc.nodes.count } == b.filter { !$0.value.isEmpty || $0.key < s.doc.nodes.count } }
   var back: [(String, Step, [String])] = []; for (k, d) in done.enumerated().reversed() { let r = s.revert(d.1, g.archive); settle(); back.append((d.0, r, d.2)); let want = k == 0 ? first : done[k - 1].2, now = sweepTold(p); if now != want { fail("taking back \(d.0)\n        " + sweepApart(want, now)); break } }
   if back.count == done.count { if !same(s.doc.edits, start) { fail("everything taken back, but the file isn’t as it was") }; if s.doc.hasChanges { fail("it still counts as changed") } }
-  for (t, r, want) in back.reversed() { _ = s.revert(r, g.archive); settle(); let now = sweepTold(p); if now != want { fail("doing again \(t)\n        " + sweepApart(want, now)); break } }; if back.count == done.count, !same(s.doc.edits, end) { fail("done again, but the file is another one") }; try saved("at the end")
+  for (t, r, want) in back.reversed() { _ = s.revert(r, g.archive); settle(); let now = sweepTold(p); if now != want { fail("doing again \(t)\n        " + sweepApart(want, now)); break } }; if back.count == done.count, !same(s.doc.edits, end) { fail("done again, but the file is another one") }; try saved("at the end"); if let o = ProcessInfo.processInfo.environment["CHAIN_OUT"] { try s.export(from: g.archive, to: URL(fileURLWithPath: o)) }
   print("chain on page \(i), seed \(seed): \(done.count) changes, \(refused) refused, \(bad) failed"); return bad == 0 }
 /// figtool file carry [count] [seed]   layers of a real design pasted into the same file, onto another page and into an empty one: they have to say the same there, also after saving.
 func carry(_ u: URL, count: Int, seed: UInt64) throws -> Bool {
@@ -156,13 +159,17 @@ func sweep(_ u: URL, each: Int, seed: UInt64, only: String?) throws -> Bool {
   let most = Int(ProcessInfo.processInfo.environment["SWEEP_LAYERS"] ?? "") ?? 3000, end = Date().addingTimeInterval(Double(ProcessInfo.processInfo.environment["SWEEP_TIME"] ?? "") ?? 600), start = s.doc.edits
   let pages = ProcessInfo.processInfo.environment["SWEEP_PAGE"].flatMap { Int($0) }.map { [$0] } ?? Array(s.pages.indices)
   for i in pages where Date() < end { s.trim(); let p = try s.page(i); s.shown = p; w.page = p; w.pageAt = i; var by: [String: [Node]] = [:], n = 0; w.every(p) { k in guard k !== p, k.p.size != nil else { return }; n += 1; for t in w.kinds(k) + [w.kinds(k).joined(separator: ", ")] { by[t, default: []].append(k) } }
+    // Grids are rare in files, so some frames become one first, with layers that take several cells or fill them. Then only those are tried.
+    if ProcessInfo.processInfo.environment["SWEEP_GRID"] != nil { var l: [Node] = []; w.every(p) { if $0 !== p, !$0.insideInstance, $0.p.type == "FRAME", !$0.isGroup, (2...12).contains($0.children.count), s.obstacle($0) == nil, !s.isVariantSet($0) { l.append($0) } }
+      for k in 0..<12 { guard let f = w.rng.pick(l), !f.isGrid else { continue }; do { _ = try s.change([(f, [.flow(.grid), .flow(.columns(1 + k % 4))])]); if let c = w.rng.pick(f.children.filter { $0.p.absolute != true }) { _ = try? s.change([(c, [.flow(.span(rows: k % 2 + 1, columns: 2))])]); _ = try? s.change([(c, [.flow(.size(0, .fill))])]) }; if k % 3 == 0 { _ = try? s.change([(f, [.flow(.flowing(false))])]) } } catch let e as Refusal { print("  no grid: \(e.message)") } catch { print("FAIL no grid", error) } }
+      while s.catchUp(for: 1) {}; s.renewed = []; by = [:]; w.every(p) { k in guard k !== p, k.p.size != nil, k.isGrid || k.parent?.isGrid == true else { return }; for t in w.kinds(k) + [w.kinds(k).joined(separator: ", ")] { by[t, default: []].append(k) } }; w.start = s.doc.edits }
     // One layer alone, with everything a change does to it and what is around it.
     if let q = ProcessInfo.processInfo.environment["SWEEP_NODE"].flatMap({ Int($0) }) { var hit: Node?; w.every(p) { if $0.index == q, hit == nil { hit = $0 } }; guard let hit else { continue }; w.loud = true; w.all(on: hit); break }
     guard n > 0 else { continue }; if n > most { print("page \(i): \(n) layers, left out"); continue }
     var l: [Node] = [], seen = Set<ObjectIdentifier>(); for t in by.keys.sorted() { for _ in 0..<each { if let k = w.rng.pick(by[t]!), seen.insert(ObjectIdentifier(k)).inserted { l.append(k) } } }
     let t = Date(); var done = 0; for k in l where Date() < end { if w.all(on: k) { done += 1 } }
     print("page \(i): \(n) layers, \(done) of \(l.count) tried in \(Int(Date().timeIntervalSince(t))) s") }
-  if s.doc.edits.filter({ !$0.value.isEmpty }) != start { print("FAIL something is left at the end") }
+  if s.doc.edits.filter({ !$0.value.isEmpty }) != (w.start.isEmpty ? start : w.start.filter { !$0.value.isEmpty }) { print("FAIL something is left at the end") }
   print("tried: " + w.tried.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")); print("refused:"); for (k, v) in w.refused.sorted(by: { $0.key < $1.key }) { print("  \(v) \(k)") }
   for (k, v) in w.bad.sorted(by: { $0.key < $1.key }) { print("FAIL \(k): \(v.count)"); v.say.forEach { print("      " + $0) } }
   return w.bad.isEmpty }

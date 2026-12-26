@@ -175,7 +175,7 @@ extension Scene {
     if all.count > 300, let view = near?() { let l = sorted(all, view); all = l.now; waiting += l.later }
     for h in all { let free = many && !tied.contains(ObjectIdentifier(h)) && held?(h) == false; try? refresh(h, free: free, own: s.records[h.index] != nil || component(of: h).map { s.records[$0] != nil } ?? true, &old) }
     if s.records.keys.contains(where: isPage) { findPages() }
-    modes.redress(s); return back
+    modes.redress(s, was: back); return back
   }
   /// Copies that some step still knows a layer inside of.
   func remembered() -> Set<ObjectIdentifier> {

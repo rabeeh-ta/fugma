@@ -207,8 +207,8 @@ extension Editor {
   func deletePicked() { if tracks.removePicked() { return }
     guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }; act { g in (try g.scene.delete(picked), []) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
-  @objc func groupLayers() { actEach { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
-  @objc func frameLayers() { actEach { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
+  @objc func groupLayers() { actHomes { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
+  @objc func frameLayers() { actHomes { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }
   @objc func ungroupLayers() { act { g in let r = try g.scene.ungroup(picked); let rest = picked.filter { p in p.parent.map { q in q.children.contains { $0 === p } } ?? false && !r.1.contains { $0 === p } }; return (r.0, rest + r.1) } }
   func place(_ l: [Node], in p: Node, at: Int) { if multi.place(l, in: p, at: at) { return }; act { g in (try g.scene.place(l, into: p, at: at), l) } }
   @objc func bringForward() { orderPicked(up: true, all: false) }

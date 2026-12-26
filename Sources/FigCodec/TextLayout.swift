@@ -47,7 +47,7 @@ public struct TextLayout {
       let p = Self.shape(m, start..<end, faces, any, side: m.para(at).side), para: TextParagraph = m.para(at), listed: Bool = para.kind != 0 && at > 0 && m.para(at - 1).kind != 0
       let top = m.ids.indices.contains(start) ? m.ids[start] : m.ids.last ?? 0, out = Self.out(m, para, m.style(top).size), inset = Self.inset(para, m.style(top).size) - (p.rtl ? 0 : out)
       // Marks that hang start as far before the edge as they are wide.
-      let marks0 = p.rtl ? 0 : Self.hanging(m, start..<end, para), indent = (para.kind == 0 ? m.indent : 0) - (marks0 > 0 ? p.line(start..<(start + marks0 + 1)).spots[marks0].x : 0)
+      let marks0 = p.rtl ? 0 : Self.hanging(m, start..<end, para), indent = (para.kind == 0 && m.alignH == 0 ? m.indent : 0) - (marks0 > 0 ? p.line(start..<(start + marks0 + 1)).spots[marks0].x : 0)
       let gap: CGFloat = listed ? (m.listGap ?? m.paragraphGap) : m.paragraphGap, sign: String = signs.indices.contains(at) ? signs[at] : ""; at += 1
       paragraphs.append(p.rtl)
       // The line that ends in an ellipsis fills up letter by letter, not word by word.

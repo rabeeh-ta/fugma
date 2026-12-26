@@ -4,14 +4,14 @@ import FigCodec
 /// Everything about shapes outside the canvas: menus, shortcuts and the panel.
 extension Editor {
   // MARK: Actions
-  private func joined(_ how: Combine) { actEach { [self] g in let r = try g.scene.combine(picked, how); return (r.0, [r.1]) } }
+  private func joined(_ how: Combine) { actHomes(2) { [self] g in let r = try g.scene.combine(picked, how); return (r.0, [r.1]) } }
   @objc func combineUnion() { joined(.union) }
   @objc func combineSubtract() { joined(.subtract) }
   @objc func combineIntersect() { joined(.intersect) }
   @objc func combineExclude() { joined(.exclude) }
   @objc func flattenShapes() { actEach { [self] g in let r = try g.scene.flatten(picked); return (r.0, [r.1]) } }
   @objc func outlineBorders() { actEach { [self] g in let r = try g.scene.outlineStroke(picked); return (r.0, r.1) } }
-  @objc func useAsMask() { actEach { [self] g in let r = try g.scene.useAsMask(picked); return (r.0, [r.1]) } }
+  @objc func useAsMask() { actHomes { [self] g in let r = try g.scene.useAsMask(picked); return (r.0, [r.1]) } }
   @objc func editPicked() { if pickedHavePoints { editPoints(pointed) } else { say(Refusal("Select one or more shapes to change their points")) } }
   private static let ways: [(Combine, Selector, String)] = [(.union, #selector(combineUnion), "U"), (.subtract, #selector(combineSubtract), "S"), (.intersect, #selector(combineIntersect), "I"), (.exclude, #selector(combineExclude), "E")]
   func shapeMenus(_ bar: NSMenu) {

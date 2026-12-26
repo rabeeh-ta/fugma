@@ -91,6 +91,14 @@ final class MultiEdit {
       let s = try g.scene.recorded { for l in all { part = l; made.append(try f(g).1 ?? l) }; try g.scene.sameNames(made, since: n) }
       return (s, made.dropFirst().flatMap { $0 } + made[0]) } }
 
+  /// Runs a command once for each frame, group or section that has selected layers in it, as one step. "Grouping, masking, boolean operations, adding auto layout frames": "these actions work even if the selected
+  /// objects live in different types of containers". Where one of those lies in another, or has fewer layers than it takes, everything goes together: https://help.figma.com/hc/en-us/articles/21635177948567
+  func homes(_ least: Int = 1, _ f: @escaping (Engine) throws -> (Step, [Node]?)) {
+    guard canvas.lead.isEmpty, let g = editor.engine else { each(f); return }; var by: [(home: Node, l: [Node])] = []
+    for n in g.sync({ g.scene.tops(editor.picked) }) { guard let p = n.parent else { continue }; if let i = by.firstIndex(where: { $0.home === p }) { by[i].l.append(n) } else { by.append((p, [n])) } }
+    guard by.count > 1, by.allSatisfy({ $0.l.count >= least }), !by.contains(where: { a in by.contains { a.home.isInside($0.home) } }) else { each(f); return }
+    editor.act { [self] g in var made: [Node] = []; defer { part = nil }; let s = try g.scene.recorded { for b in by { part = b.l; made += try f(g).1 ?? b.l } }; return (s, made) } }
+
   private func box(_ l: [Node]) -> CGRect { l.reduce(CGRect.null) { $0.union($1.pageFrame) } }
   /// The box around the layers of every variant, before and after the one of the lead goes from `a` to `b`: moved and stretched by as much. Asked when nothing is tried on them any more.
   func boxes(_ all: [[Node]], _ a: CGRect, _ b: CGRect) -> [(layers: [Node], from: CGRect, to: CGRect)] {
@@ -154,4 +162,6 @@ final class MultiEdit {
 extension Editor {
   /// A change that makes something of the selected layers. With Multi-edit variants each variant gets its own.
   func actEach(_ f: @escaping (Engine) throws -> (Step, [Node]?)) { multi.each(f) }
+  /// The same, and layers from several frames get one in each of those.
+  func actHomes(_ least: Int = 1, _ f: @escaping (Engine) throws -> (Step, [Node]?)) { multi.homes(least, f) }
 }

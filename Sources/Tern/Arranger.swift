@@ -214,7 +214,8 @@ final class Arranger {
 
   /// Whole points, unless that is switched off. Frames, sections and components always land on them.
   var landsWhole: Bool { Prefs.whole || ["FRAME", "SECTION"].contains(canvas.shape ?? "") || moved.contains { ["FRAME", "SECTION", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup } }
-  private func whole(_ v: CGFloat) -> CGFloat { landsWhole ? v.rounded() : (v * 100).rounded() / 100 }
+  /// A half always goes the same way, also left of 0 and above it: 100 points drawn are 100 wide wherever they are drawn.
+  private func whole(_ v: CGFloat) -> CGFloat { landsWhole ? (v + 0.5).rounded(.down) : (v * 100).rounded() / 100 }
   // Drawing a new shape
   func startDrawing(_ p: CGPoint, in home: Node, free: Bool) -> CGPoint { snapper = snaps(home, without: []); let q = corner(p, free: free); show([]); return q }
   func corner(_ p: CGPoint, free: Bool) -> CGPoint {
