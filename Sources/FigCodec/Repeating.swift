@@ -8,6 +8,11 @@ extension Scene {
   /// their name are called like their component or its set. "Change the layer name" is one of the changes an instance can have: https://help.figma.com/hc/en-us/articles/360039150733
   func named(_ s: Step) throws {
     guard s.records.count <= 5000 else { return }; var todo: [(mains: [Int], old: String, new: String)] = []
+    func before(_ i: Int) -> String? { (s.records[i]?.bytes ?? (inFile(i) ? doc.message.subdata(in: doc.nodes[i]) : nil)).flatMap { $0.isEmpty ? nil : (try? fields("NodeChange", $0))?["name"].flatMap { try? read($0) { try $0.string() } } } }
+    // One that came into a set is known by the name of that from now on, and one that left it by its own.
+    for (i, r) in s.records where !isGone(i) && r.type == heads[i].type && r.parent != heads[i].parent && kind(i) == "SYMBOL" && r.bytes?.isEmpty != true && mainPlace(i) != .deleted {
+      let from = byGUID[r.parent].flatMap { kind($0) == "FRAME" && (try? isSet($0)) == true ? $0 : nil }; guard setOf(i) != from, from != nil || setOf(i) != nil, let old = before(i) else { continue }; let new = componentName(i)
+      for t in Set([old, from.flatMap { before($0) ?? title($0) }].compactMap { $0 }) where t != new { todo.append(([i], t, new)) } }
     for (i, r) in s.records where !isGone(i) && (r.type ?? heads[i].type) == heads[i].type && r.parent == heads[i].parent && ["SYMBOL", "FRAME"].contains(kind(i)) {
       guard let was = r.bytes ?? (inFile(i) ? doc.message.subdata(in: doc.nodes[i]) : nil), !was.isEmpty, let d = try? fields("NodeChange", was), d["type"] == encoded(heads[i].type), let old = try? d["name"].map({ try read($0) { try $0.string() } }), old != title(i) else { continue }
       if kind(i) == "SYMBOL" { todo.append(([i], old, title(i))) } else if try isSet(i) { todo.append((inside(i).filter { kind($0) == "SYMBOL" }, old, title(i))) } }
