@@ -150,6 +150,10 @@ extension Scene {
   func pin(_ n: Node, _ z: CGSize, _ s: Step) throws {
     let was = n.p.size ?? .zero
     for d in 0...1 where n.p.type != "TEXT" || n.fills(d) { if abs(d == 0 ? z.width - was.width : z.height - was.height) > 0.005, n.sizing(d) != .fixed { try size(n, d, .fixed, s, reflow(s)) } } }
+  /// A side of a set size goes as far as its limits ask for: "Object size is equal to or greater than the minimum". Sides that hug or fill are worked out with them anyway. https://help.figma.com/hc/en-us/articles/360040451373
+  private func within(_ n: Node, _ d: Int, _ s: Step) throws {
+    guard n.takesLimits, n.sizing(d) == .fixed, obstacle(n) == nil, var z = n.p.size else { return }; let l = n.limits(d), now = d == 0 ? z.width : z.height, to = max(min(now, l.most ?? .infinity), l.least ?? 0)
+    guard abs(to - now) > 0.005 else { return }; if d == 0 { z.width = to } else { z.height = to }; try resize(n, to: z, s) }
   func flowEdit(_ n: Node, _ c: FlowChange, _ s: Step, _ flow: Reflow) throws {
     // A group takes no constraint of its own: the layers in it get it.
     if case .hold = c, n.isBundle { for k in n.held { note(k, s); try setFlow(k, c) }; return }
@@ -165,8 +169,9 @@ extension Scene {
         try write(flow: ["stackChildPrimaryGrow": b ? number(1) : nil as Data?, "stackChildAlignSelf": a ? try code("StackCounterAlign", "STRETCH") : nil as Data?], k) } }
       try setFlow(n, c); if m > 0 { flow.insist(n) }
     // A text has a largest height or a number of lines, never both: https://help.figma.com/hc/en-us/articles/360040451373
-    case .limits(1, _, let most?) where most > 0 && n.p.type == "TEXT": var m = try textModel(n); if m.maxLines > 0 { try restyle(&m, nil, .maxLines(0)); try write(n, m) }; try setFlow(n, c)
-    case .hold, .limits, .absolute, .newer: try setFlow(n, c)
+    case .limits(1, _, let most?) where most > 0 && n.p.type == "TEXT": var m = try textModel(n); if m.maxLines > 0 { try restyle(&m, nil, .maxLines(0)); try write(n, m) }; try setFlow(n, c); try within(n, 1, s)
+    case .limits(let d, _, _): try setFlow(n, c); try within(n, d, s)
+    case .hold, .absolute, .newer: try setFlow(n, c)
     case .grid: guard !n.isGrid else { return }; if n.isGroup { note(n, s) }; try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
     case .columns, .rows, .track, .gridGap, .autoRows, .flowing, .tracks: try setGrid(n, c, s); try seatGrid(n, s); flow.insist(n)
     case .span, .cellSide, .reach: try setGrid(n, c, s); if let q = n.parent { try seatGrid(q, s); flow.insist(q) }

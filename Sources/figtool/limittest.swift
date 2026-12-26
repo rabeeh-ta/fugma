@@ -47,9 +47,31 @@ func limitTest(_ dir: URL) throws -> Bool {
   // A group takes the size of its text
   let one = try text("In a group"); var group: Node!; group = try s.group([one], frame: false).1; check("a group makes room", one.stirs === group, one.stirs?.p.name ?? "nothing"); let gw = w(group), k = try type(one, long); check("and grows", w(group) > gw + 50, "\(w(group)) \(gw)"); _ = s.revert(k, g.archive); check("and back", abs(w(group) - gw) < 0.01)
 
+  // A set size goes as far as a new limit asks for, and one undo brings it back
+  func size(_ n: Node) -> String { "\(Int(w(n).rounded()))x\(Int(h(n).rounded()))" }
+  func lines(_ n: Node) throws { _ = try s.change([(n, [.flow(.start)])]); _ = try s.change([(n, [.flow(.direction(1)), .flow(.gap(10)), .flow(.pads([10, 10, 10, 10])), .flow(.size(0, .fixed)), .flow(.size(1, .fixed))])]) }
+  func boxes(_ n: Node, _ k: Int) throws { _ = try s.recorded { for i in 0..<k { _ = try s.create("ROUNDED_RECTANGLE", name: "Box \(i)", in: n, frame: CGRect(x: 10 + CGFloat(i) * 50, y: 10, width: 40, height: 20)) } } }
+  let set = try frame("Set", 2000, 0, 200, 100), next = try frame("Next", 2000, 400, 300, 50); for n in [set, next] { try boxes(n, 2); try lines(n) }
+  func tried(_ name: String, _ want: String, _ l: [Node], _ e: Edit...) throws {
+    let was = l.map(size).joined(separator: " "), before = s.doc.edits.filter { !$0.value.isEmpty }, st = try s.change(l.map { ($0, e) }), now = l.map(size).joined(separator: " "); check(name, now == want, "\(now), should be \(want)")
+    try s.export(from: g.archive, to: v); let e2 = try Engine(v); defer { e2.stop() }; let q = try e2.scene.page(0); check(name + ", opened again", l.map { n in find(q, n.p.name ?? "").map(size) ?? "gone" }.joined(separator: " ") == now)
+    let back = s.revert(st, g.archive); check(name + ", undone", l.map(size).joined(separator: " ") == was && s.doc.edits.filter { !$0.value.isEmpty } == before, l.map(size).joined(separator: " ")); _ = s.revert(back, g.archive); check(name + ", done again", l.map(size).joined(separator: " ") == now); _ = s.revert(st, g.archive) }
+  func find(_ n: Node, _ name: String) -> Node? { n.p.name == name ? n : n.children.lazy.compactMap { find($0, name) }.first }
+  try tried("a smallest height", "200x120", [set], .flow(.limits(1, least: 120, most: nil))); try tried("a largest width", "150x100", [set], .flow(.limits(0, least: nil, most: 150))); try tried("a limit it keeps already", "200x100", [set], .flow(.limits(0, least: 50, most: 400)))
+  try tried("both sides", "300x150", [set], .flow(.limits(0, least: 300, most: nil)), .flow(.limits(1, least: 150, most: nil))); try tried("several frames", "250x100 300x50", [set, next], .flow(.limits(0, least: 250, most: nil))); try tried("no limits any more", "200x100", [set], .flow(.limits(0, least: 0, most: 0)))
+  // Children: set, filling along the frame and across it, and what stands beside them
+  let kid = set.children[0], twin = set.children[1]; _ = try s.change([(kid, [.rename("Kid")]), (twin, [.rename("Twin")])]); func least(_ v: CGFloat) -> Edit { .flow(.limits(0, least: v, most: nil)) }
+  try tried("a child of a set size", "90x20", [kid], least(90)); do { let st = try s.change([(kid, [least(90)])]); check("the next one makes room", abs((twin.p.transform?.tx ?? 0) - 110) < 0.01, "\(twin.p.transform?.tx ?? 0)"); _ = s.revert(st, g.archive) }
+  _ = try s.change([(kid, [.flow(.size(0, .fill))]), (twin, [.flow(.size(0, .fill))])]); check("two that fill", size(kid) == "85x20" && size(twin) == "85x20", size(kid) + " " + size(twin)); try tried("one that fills", "120x20", [kid], least(120)); do { let st = try s.change([(kid, [least(120)])]); check("the other has the rest", size(twin) == "50x20", size(twin)); _ = s.revert(st, g.archive) }
+  try tried("a largest size of one that fills", "30x20", [kid], .flow(.limits(0, least: nil, most: 30))); _ = try s.change([(kid, [.flow(.size(1, .fill))])]); check("across", h(kid) == 80, size(kid)); try tried("a largest height across", "85x60", [kid], .flow(.limits(1, least: nil, most: 60)))
+  // Instances: their own limit is their own size, and the component keeps its
+  _ = try s.change([(next, [.rename("Main")])]); let main = try s.makeComponent([next]).1; let i1 = try s.placeCopy(of: main.index, in: p, at: CGPoint(x: 2600, y: 500)).1, i2 = try s.placeCopy(of: main.index, in: p, at: CGPoint(x: 2600, y: 700)).1; _ = try s.change([(i1, [.rename("First")]), (i2, [.rename("Second")]), (main, [.rename("Main")])])
+  try tried("an instance", "350x50", [i1], least(350)); do { let st = try s.change([(i1, [least(350)])]); check("only that one", size(main) == "300x50" && size(i2) == "300x50", size(main) + " " + size(i2)); _ = s.revert(st, g.archive) }
+  try tried("two instances", "350x50 350x50", [i1, i2], least(350)); do { let st = try s.change([(main, [least(350)])]); check("instances go with their component", [main, i1, i2].map(size) == ["350x50", "350x50", "350x50"], "\([main, i1, i2].map(size))"); _ = s.revert(st, g.archive); check("and back with it", [main, i1, i2].map(size) == ["300x50", "300x50", "300x50"], "\([main, i1, i2].map(size))") }
+  // Text of a set width gets its lines again
+  let note = try text(long); _ = try s.move([note], into: set, at: 2); _ = try s.change([(note, [.rename("Note"), .flow(.size(0, .fixed))])]); _ = try s.change([(note, [.resize(CGSize(width: 100, height: 100))])]); let tall = h(note); do { let st = try s.change([(note, [least(300)])]); check("a text", w(note) == 300 && h(note) <= tall, size(note)); _ = s.revert(st, g.archive); check("a text, undone", w(note) == 100 && h(note) == tall, size(note)) }
   // Written and opened again
   _ = try type(word, long); try s.export(from: g.archive, to: v); let g2 = try Engine(v), q = try g2.scene.page(0); defer { g2.stop() }
-  func find(_ n: Node, _ name: String) -> Node? { n.p.name == name ? n : n.children.lazy.compactMap { find($0, name) }.first }
   if let b = find(q, "Button") { check("limits after opening", b.limits(0).most == 200 && b.limits(0).least == 150 && b.limits(1).least == 80 && b.stopped(0), "\(b.limits(0)) \(b.limits(1)) \(w(b))") } else { check("the button is there", false) }
   print(bad == 0 ? "PASS" : "FAIL", "checks passed: \(ok) failed: \(bad)"); return bad == 0
 }
