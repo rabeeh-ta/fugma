@@ -67,7 +67,7 @@ extension Editor {
   func keeps(_ k: UInt16, _ r: NSResponder) -> Bool {
     switch r {
     case is LayerList: return [48, 123, 124, 125, 126].contains(k)
-    case is SpacingMap: return [36, 48, 49, 76, 123, 124, 125, 126].contains(k)
+    case is BoxModel: return [36, 48, 49, 76, 123, 124, 125, 126].contains(k)
     case is QuickList: return [36, 48, 49, 76, 125, 126].contains(k)
     case is StyleBoard: return [36, 48, 49, 51, 53, 76, 117, 123, 124, 125, 126].contains(k)
     case is Segmented: return [48, 123, 124].contains(k)

@@ -36,6 +36,10 @@ public struct Specs {
   /// What the code counts in. nil: what the language usually does.
   var unit: Unit?
 
+  /// What the box model shows, each from the top round to the left. `margin` is the space to the frame around it, nil on the page itself.
+  public struct Box: Equatable { public let margin: [CGFloat]?, border: [CGFloat], padding: [CGFloat]; public init(margin: [CGFloat]?, border: [CGFloat], padding: [CGFloat]) { self.margin = margin; self.border = border; self.padding = padding } }
+  public var box: Box { Box(margin: insets, border: strokes.isEmpty ? [0, 0, 0, 0] : strokeWidths, padding: stack?.padding ?? [0, 0, 0, 0]) }
+
   public static func weight(_ face: String) -> Int {
     let f = face.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
     if let n = Int(f.prefix { $0.isNumber }), (1...1000).contains(n) { return n }

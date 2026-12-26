@@ -108,14 +108,14 @@ final class Handover: NSObject {
     let how = WordMenu(listing ? "List" : "Code", bold: true, help: "Show code or a list of values") { [weak self] in ["Code", "List"].enumerated().map { i, t in MenuEntry(t, checked: (i == 1) == self?.listing) { self?.listing = i == 1; self?.again() } } }
     if !listing {
       let word = WordMenu(language.rawValue, help: "Language") { [weak self] in self?.languages() ?? [] }, tools = NSStackView(views: [word, inspectSettings()]), box = NSStackView(); box.orientation = .vertical; box.spacing = 8; box.alignment = .leading; hold = box
-      tools.spacing = 8; add(CodeGroup(how, tools, (s.insets.map { [SpacingMap($0, parent: s.parent ?? "", size: s.size)] } ?? []) + [box])); if let w = s.words { let b = CodeBox(nil, w.text); add(Group("Content", [b], accessory: Button("", icon: "doc.on.doc", .ghost, help: "Copy text") { [weak b] in b?.copyAll() })) }
+      tools.spacing = 8; add(CodeGroup(how, tools, [s.words.map { LetterPreview($0) as NSView } ?? BoxModel(s.box, parent: s.parent, size: s.size)] + [box])); if let w = s.words { let b = CodeBox(nil, w.text); add(Group("Content", [b], accessory: Button("", icon: "doc.on.doc", .ghost, help: "Copy text") { [weak b] in b?.copyAll() })) }
       let spot = editor.canvas.selected.map(Modes.fill(of:)), tints = s.fills.reversed().flatMap { tint($0.kind == 0 ? "" : "Fill", $0, spot) } + s.strokes.reversed().flatMap { tint($0.kind == 0 ? "" : "Stroke", $0, "STROKE") } + s.shades.filter { $0.type < 2 }.map { e in ValueRow("Shadow", Specs.hex(e.color) + "  \(num(e.color[3] * 100))%", tint: colour(e.color, e.color[3]), copy: Specs.hex(e.color)) }; add("Colors", tints); if let n = editor.canvas.selected, let v = interactions(n) { add(v) }
       let t = turn; Later.run("code", of: editor) { [weak self] in if let self, self.turn == t, self.specs != nil { self.codes(s) } }; return }
     let look = (s.opacity < 0.995 ? [ValueRow("Opacity", num(s.opacity * 100) + "%")] : []) + (s.blend != "NORMAL" ? [ValueRow("Blend", s.blend.replacingOccurrences(of: "_", with: " ").capitalized)] : [])
     var size = bound(s, "Width", s.size.width, "WIDTH") + bound(s, "Height", s.size.height, "HEIGHT") + [row("X", [s.place.x]), row("Y", [s.place.y])]
     if s.turn != 0 { size.append(ValueRow("Rotation", num(CGFloat(s.turn)) + "°")) }
     if s.radii.contains(where: { $0 > 0 }) { size += Set(s.radii.map(num)).count == 1 ? bound(s, "Corner radius", s.radii[0], "CORNER_RADIUS", "RECTANGLE_TOP_LEFT_CORNER_RADIUS") : zip(["Top left", "Top right", "Bottom right", "Bottom left"], zip(s.radii, ["RECTANGLE_TOP_LEFT_CORNER_RADIUS", "RECTANGLE_TOP_RIGHT_CORNER_RADIUS", "RECTANGLE_BOTTOM_RIGHT_CORNER_RADIUS", "RECTANGLE_BOTTOM_LEFT_CORNER_RADIUS"])).flatMap { bound(s, $0, $1.0, $1.1) } }
-    var layout: [NSView] = s.insets.map { [SpacingMap($0, parent: s.parent ?? "", size: s.size)] } ?? []; layout += size + look
+    var layout: [NSView] = s.words == nil ? [BoxModel(s.box, parent: s.parent, size: s.size)] : s.insets == nil ? [] : [BoxModel(s.box, parent: s.parent, size: s.size, whole: false)]; layout += size + look
 
     layout += s.beside.map { b in ValueRow("\(b.side)", "\(len(b.gap))  to  \(b.name.prefix(40))", copy: len(b.gap).replacingOccurrences(of: " ", with: "")) }
     add(CodeGroup(how, inspectSettings(), layout))
@@ -156,39 +156,6 @@ final class Handover: NSObject {
         guard x.contains(":") else { plain = false; break }; at = type.contains(where: x.hasPrefix) ? 1 : place.contains(where: x.hasPrefix) ? 0 : 2; l[at] += x + "\n" }
       if plain { parts = zip(names, l).filter { !$0.1.isEmpty }.map { ($0, String($1.dropLast())) } } }
     hold.arrangedSubviews.forEach { $0.removeFromSuperview() }; let names = s.mentions(language); for (n, t) in parts { let b = CodeBox(n, t, names: names); b.opened = { [weak self, weak b] g, r in if let self, let b { self.tell(variable: g, from: b, spot: r) } }; hold.addArrangedSubview(b); b.widthAnchor.constraint(equalTo: hold.widthAnchor).isActive = true }; code = hold.arrangedSubviews.first as? CodeBox }
-}
-
-/// The space between a layer and the four sides of the frame it is in. Click a number to copy it.
-final class SpacingMap: Control {
-  private let v: [CGFloat], parent: String, size2: CGSize; private var hot: Int? { didSet { if hot != oldValue { needsDisplay = true } } }; private var copied: Int?
-  private static let names = ["Top", "Right", "Bottom", "Left"]
-  init(_ v: [CGFloat], parent: String, size: CGSize) { self.v = v; self.parent = parent; size2 = size; super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Space to \(parent)") }
-  required init?(coder: NSCoder) { nil }
-  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 124) }
-  private var outer: NSRect { NSRect(x: 0.5, y: 20.5, width: bounds.width - 1, height: bounds.height - 21) }
-  private var inner: NSRect { outer.insetBy(dx: 58, dy: 28) }
-  private func zone(_ i: Int) -> NSRect { let o = outer, n = inner; return [NSRect(x: n.minX, y: o.minY + 3, width: n.width, height: n.minY - o.minY - 6), NSRect(x: n.maxX + 3, y: n.midY - 12, width: o.maxX - n.maxX - 6, height: 24), NSRect(x: n.minX, y: n.maxY + 3, width: n.width, height: o.maxY - n.maxY - 6), NSRect(x: o.minX + 3, y: n.midY - 12, width: n.minX - o.minX - 6, height: 24)][i] }
-  override func draw(_ r: NSRect) {
-    write("Inside \(parent)", UI.font(11), UI.dim, in: NSRect(x: 0, y: 0, width: bounds.width, height: 16))
-    let o = NSBezierPath(roundedRect: outer, xRadius: 6, yRadius: 6); UI.field.setFill(); o.fill(); (focused ? UI.accent : UI.line).setStroke(); o.lineWidth = focused ? 2 : 1; o.stroke()
-    let n = NSBezierPath(roundedRect: inner, xRadius: 4, yRadius: 4); UI.tint.setFill(); n.fill(); UI.accent.withAlphaComponent(0.5).setStroke(); n.stroke()
-    write("\(Handover.brief(size2.width)) × \(Handover.brief(size2.height))\(Handover.unitName)", UI.font(11, .medium), UI.accent, in: inner.insetBy(dx: 4, dy: 0), .center)
-    for i in 0..<4 { let q = zone(i); if hot == i { UI.raisedHover.setFill(); let w = min(q.width, 48); NSBezierPath(roundedRect: NSRect(x: q.midX - w / 2, y: q.midY - 10, width: w, height: 20), xRadius: 5, yRadius: 5).fill() }
-      write(copied == i ? "Copied" : Handover.brief(v[i]), UI.font(11, .medium), copied == i ? UI.accent : UI.ink, in: q, .center) }
-  }
-  private func at(_ e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return (0..<4).first { zone($0).contains(p) } }
-  override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
-  override func mouseMoved(with e: NSEvent) { let h = at(e); if h != hot { hot = h; if let h { Tooltip.schedule("\(Self.names[h]). Click to copy", for: zone(h), in: self) } } }
-  override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }
-  private func press(_ i: Int) { Share.copy(Handover.length(v[i]).replacingOccurrences(of: " ", with: "")); copied = i; needsDisplay = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.copied = nil; self?.needsDisplay = true } }
-  override func mouseDown(with e: NSEvent) { if let i = at(e) { press(i) } }
-  // The arrows go to the side they point at. Return or Space copies.
-  override var acceptsFirstResponder: Bool { takesFocus }
-  override func becomeFirstResponder() -> Bool { if hot == nil { hot = 0 }; return super.becomeFirstResponder() }
-  override func resignFirstResponder() -> Bool { hot = nil; return super.resignFirstResponder() }
-  override func keyDown(with e: NSEvent) {
-    switch e.keyCode { case 126: hot = 0; case 124: hot = 1; case 125: hot = 2; case 123: hot = 3; case 36, 49, 76: if let i = hot { press(i) }; default: super.keyDown(with: e) } }
-  override func accessibilityChildren() -> [Any]? { kept((0..<4).map { i in Part(self, .button, "\(Self.names[i]) \(Handover.length(v[i])), copy", { [weak self] in self?.zone(i) ?? .zero }) { [weak self] in self?.press(i) } }) }
 }
 
 /// Code in a box, under what it is about. The text can be selected; the button copies all of it.
@@ -278,7 +245,7 @@ extension Driver {
     switch w[0] {
     case "inspect": // what the panel shows, or a switch with "inspect on" and "inspect off"
       if w.count > 1 { if h.inspecting != (w[1] == "on") { h.toggle() } } else {
-        func rows(_ v: NSView) -> [String] { v.subviews.flatMap { s -> [String] in (s as? ValueRow).map { ["\($0.name)=\($0.value)"] } ?? (s is SpacingMap ? ["[spacing map]"] : rows(s)) } }
+        func rows(_ v: NSView) -> [String] { v.subviews.flatMap { s -> [String] in (s as? ValueRow).map { ["\($0.name)=\($0.value)"] } ?? ((s as? BoxModel).map { ["[\($0.report)]"] } ?? (s as? LetterPreview).map { ["[Ag \($0.detail)]"] } ?? rows(s)) } }
         let t = CACurrentMediaTime(); editor.window.stage?.layoutSubtreeIfNeeded(); let l = CACurrentMediaTime(); h.show(editor.canvas.selected); let f = CACurrentMediaTime(); editor.window.stage?.layoutSubtreeIfNeeded(); let m = CACurrentMediaTime(); editor.window.displayIfNeeded(); let d = CACurrentMediaTime()
         log += String(format: "cost: before %.1f, fill %.1f (read %.1f), layout %.1f, draw %.1f ms\n", (l - t) * 1000, (f - l) * 1000, h.read, (m - f) * 1000, (d - m) * 1000)
         log += "inspect: \(h.inspecting ? "on" : "off") " + rows(h.panel).joined(separator: "; ") + "\n" }
