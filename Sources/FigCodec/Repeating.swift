@@ -25,7 +25,7 @@ extension Scene {
   func tiedAlong(_ s: Step) throws {
     guard s.records.count <= 5000 else { return }; let sized = Bound.placed; var seen: [Int: Node]?; let were = recorder; recorder = s; defer { recorder = were }
     for (i, r) in s.records where kind(i) == "SYMBOL" && !isGone(i) && (r.type ?? heads[i].type) == heads[i].type {
-      guard let was = r.bytes ?? (inFile(i) ? doc.message.subdata(in: doc.nodes[i]) : nil), !was.isEmpty else { continue }; let main = try own(i), old = try fields("NodeChange", was)
+      guard let was = r.bytes ?? (inFile(i) ? doc.message.subdata(in: doc.nodes[i]) : nil), !was.isEmpty else { continue }; let main = try handed(own(i)), old = try handed(fields("NodeChange", was))
       func placed(_ f: [String: Data]) throws -> Set<Data> { Set(try ties(f[Self.maps[0]]).filter { sized.contains($0.field) && !$0.bare }.map(\.raw)) }
       guard try placed(old) != placed(main) else { continue }; let names = try selves(i)
       for u in users(of: i) { guard let d = try restated(doc.bytes(u), main, Set(Self.maps), names, before: old, gained: Set(ties(main[Self.maps[0]]).map(\.field)).subtracting(ties(old[Self.maps[0]]).map(\.field))) else { continue }; if seen == nil { seen = inView(s) }; if let n = seen![u] { note(n, s); hold(n, s) } else { note(u, s) }; doc.edits[u] = d; cache[u] = nil; tables[u] = nil; reshaped[u] = nil } } }
@@ -38,8 +38,8 @@ extension Scene {
     func number(_ d: Data?) -> Int? { d.flatMap { try? read($0) { try $0.varuint() } } }; func id(_ d: Data?) -> GUID? { d.flatMap { try? read($0) { try $0.guid() } } }
     struct Main { let f: [String: Data], fields: Set<String>?, names: [[GUID]], gained: Set<Int>, redrawn: Bool }     // no fields: all of them
     var mains: [GUID: Main] = [:]
-    for (i, d) in c.edits where !d.isEmpty { let f = try fields("NodeChange", d); guard number(f["type"]) == one, let g = id(f["guid"]) else { continue }
-      let was = i < n ? try fields("NodeChange", doc.message.subdata(in: doc.nodes[i])) : [:], fresh = number(was["type"]) != one
+    for (i, d) in c.edits where !d.isEmpty { let f = try handed(fields("NodeChange", d)); guard number(f["type"]) == one, let g = id(f["guid"]) else { continue }
+      let was = i < n ? try handed(fields("NodeChange", doc.message.subdata(in: doc.nodes[i]))) : [:], fresh = number(was["type"]) != one
       let l = Set(f.keys).union(was.keys).filter { Self.repeated($0) && f[$0] != was[$0] }
       let codes = { (q: [String: Data]) throws -> Set<Int> in Set(try self.ties(q[Self.maps[0]]).filter { !$0.bare && !$0.prop }.map(\.field)) }
       if fresh || !l.isEmpty { mains[g] = Main(f: f, fields: fresh ? nil : l, names: [[g], [id(f["overrideKey"]).flatMap { $0 == .max ? nil : $0 } ?? g], []], gained: try codes(f).subtracting(fresh ? [] : codes(was)), redrawn: fresh || ["fillGeometry", "strokeGeometry"].contains { f[$0] != was[$0] }) } }

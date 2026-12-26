@@ -174,7 +174,7 @@ extension Scene {
     // Variants of one set: what they didn't agree on to begin with doesn't carry over.
     let sisters = parent(old) != nil && parent(old) == parent(to) && isVariants(parent(old)!), twins = sisters ? (Dictionary(try family(old).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a }), Dictionary(try family(to).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a })) : ([:], [:])
     // A name of its own stays, one it took from the component goes with that. Links it only repeated give way to those of the new one.
-    let ownNamed = title(host.index) != componentName(old) && title(host.index) != title(old), under = try n.insideInstance ? merged(n, without: host).merging(own(old).filter { Self.maps.contains($0.key) }) { a, _ in a } : own(old), into2 = try own(to)
+    let ownNamed = title(host.index) != componentName(old) && title(host.index) != title(old), under = try n.insideInstance ? merged(n, without: host).merging(handed(own(old)).filter { Self.maps.contains($0.key) }) { a, _ in a } : handed(own(old)), into2 = try handed(own(to))
     try relist(host.index) { a, b in
       // So do those of the layers in it, which stand for layers of the new one.
       var kin: ([GUID: Int], [GUID: Int])?

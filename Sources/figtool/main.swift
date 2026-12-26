@@ -178,6 +178,7 @@ if a.count > 2, a[2] == "partsvars" { exit(try partsVars(URL(fileURLWithPath: a[
 if a.count > 2, a[2] == "partsbig" { exit(try partsBig(URL(fileURLWithPath: a[1]), a.count > 3 ? Int(a[3]) ?? 1 : 1) ? 0 : 1) }
 if a.count > 2, a[2] == "partsreal" { try partsReal(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "partscheck" { exit(try partsCheck(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
+if a.count > 2, let i = ["partscheck1", "partscheck2", "partscheck3"].firstIndex(of: a[2]) { exit(try partsCheck(URL(fileURLWithPath: a[1]), [], part: i + 1) ? 0 : 1) }     // the three thirds of partscheck
 if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "suggestbig" { try suggestBig(URL(fileURLWithPath: a[1])); exit(0) }

@@ -38,7 +38,8 @@ final class PartsBench {
 }
 
 /// figtool folder partscheck [words]: every change to an instance, on instances of many kinds. With words, only cells whose name has them all (", " gives all of them); and what was refused is told.
-func partsCheck(_ dir: URL, _ only: [String]) throws -> Bool {
+/// `part` 1, 2 or 3: a third of the cases, so that three can run beside each other. All three together are all of it.
+func partsCheck(_ dir: URL, _ only: [String], part: Int? = nil) throws -> Bool {
   let b = try PartsBench("partscheck", dir), k = b.k, s = b.s, p = b.p, m = s.modes
   // Variables: numbers and colors with two modes, and colors that lead to another collection.
   let base = try m.addSet("Base", modes: ["Value"]).1, set = try m.addSet("Theme", modes: ["Light", "Dark"]).1, dark = m.modes(of: set)[1].id
@@ -92,8 +93,8 @@ func partsCheck(_ dir: URL, _ only: [String]) throws -> Bool {
     ("line: thicker", inner("Row", "Line") { try s.change([($0, [.strokeWeight(4)])]) }), ("ellipse: fill", inner("Row", "R2") { try s.change([($0, [.fill([1, 0, 0])])]) }), ("in small: words", inner("Small", "Word") { try k.say("Other words", $0) }), ("in small: fill", inner("Small", "Dot") { try s.change([($0, [.fill([1, 0, 0])])]) })]
   func wanted(_ w: String) -> Bool { only.allSatisfy { w.contains($0) } }
   // All of it takes three minutes: without words, only some kinds of instances get every change, and the file is opened again after every fifth.
-  let full = Set(["an instance", "one in an instance", "a tied one"]); var turn = 0
-  func due(_ where_: String, _ w: String) -> Bool { only.isEmpty ? full.contains(where_) || !w.contains(": ") : true }; func opens() -> Bool { turn += 1; return !only.isEmpty || turn % 5 == 0 }
+  let full = Set(["an instance", "one in an instance", "a tied one"]); var turn = 0, nth = 0
+  func due(_ where_: String, _ w: String) -> Bool { guard only.isEmpty ? full.contains(where_) || !w.contains(": ") : true else { return false }; nth += 1; return part == nil || nth % 3 == part! - 1 }; func opens() -> Bool { turn += 1; return !only.isEmpty || turn % 5 == 0 }
   for (where_, _, n) in spots { for (w, f) in acts { let name = "\(where_), \(w)"; guard due(where_, w), wanted(name) else { continue }; let q = n(), alone = q.p.type == "INSTANCE" && !q.insideInstance && !["detached", "deleted"].contains(w); try b.one(name, open: opens(), check: alone ? q : nil) { try f(q) } } }
   // The same on an instance that has many changes of its own already
   func dress(_ n: Node) throws { _ = try s.change([(n, [.fill([0.2, 0.4, 0.6]), .radius(20), .opacity(0.5), .flow(.gap(17)), .flow(.pads([9, 9, 9, 9])), .strokeWeight(3), .look(.dash([2, 2])), .effect(.radius(0, 12))])]); let c = b.kid(n, "Box"); _ = try s.change([(c, [.fill([0.3, 0.1, 0.9]), .radius(9), .opacity(0.7)])]); _ = try k.say("My own words", b.kid(n, "Label")) }

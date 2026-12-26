@@ -43,7 +43,7 @@ func partsFollow(_ dir: URL, _ only: [String]) throws -> Bool {
   try did("a mode of its own", { try s.recorded { _ = try s.bind([main], Bound.opacity, to: half); _ = try m.choose(dark, for: set, on: [main]) } }) { [("follows", abs((plain.p.opacity ?? 1) - 0.25) < 0.001, "\(plain.p.opacity ?? 1)")] }
   try did("described", { try s.describe(main, note: "What it is for", link: "https://example.org") })
   // Sizes: instances grow along, also when the same step gives the component a variable for its size or another name. In a design without modes, so that nothing but the size counts.
-  do { let q = try PartsBench("partsfollow, sizes", dir.appendingPathComponent("sizes")), s = q.s, only1 = try s.modes.addSet("Plain", modes: ["Value"]).1, w = try s.modes.add([.init("wide", .number, [.number(140)]), .init("high", .number, [.number(90)])], to: only1).1
+  do { let q = try PartsBench("partsfollow, sizes", dir.appendingPathComponent("sizes")), s = q.s, only1 = try s.modes.addSet("Plain", modes: ["Value"]).1, w = try s.modes.add([.init("wide", .number, [.number(140)]), .init("high", .number, [.number(90)]), .init("seen", .bool, [.bool(false)])], to: only1).1
     let f = try q.k.make("FRAME", "Card", (0, 0, 100, 60)); _ = try q.k.make("ROUNDED_RECTANGLE", "Box", (10, 10, 20, 20), in: f); let main = try s.makeComponent([f]).1; let h = try q.k.make("FRAME", "Hold", (0, 200, 200, 200)); _ = try s.placeCopy(of: main.index, in: h, at: CGPoint(x: 100, y: 300)); let hold = try s.makeComponent([h]).1
     func copy(_ i: Int, _ x: CGFloat) throws -> Node { try s.placeCopy(of: i, in: q.p, at: CGPoint(x: x, y: 100)).1 }; let a = try copy(main.index, 400), big = try s.scale([try copy(main.index, 700)], by: 2, about: .zero).1[0], o = try copy(hold.index, 1800), own = try copy(main.index, 2200); _ = try s.change([(own, [.resize(CGSize(width: 77, height: 60))])]); q.lags = true; q.settle()
     func sizes() -> String { [a, big, hold.children[0], o.children[0], own].map { "\(Int(($0.p.size?.width ?? 0).rounded()))x\(Int(($0.p.size?.height ?? 0).rounded()))" }.joined(separator: " ") }
@@ -54,6 +54,13 @@ func partsFollow(_ dir: URL, _ only: [String]) throws -> Bool {
     try grows("larger and another name", "150x60 300x120 150x60 150x60 77x60") { try s.recorded { _ = try s.change([(main, [.resize(CGSize(width: 150, height: 60))])]); _ = try s.rename([(main, "Tile")]) } }
     _ = try s.bind([main], Bound.width, to: w[0]); _ = q.tell(); q.settle(); k.check("sizes, tied", sizes() == "140x60 280x120 140x60 140x60 77x60", sizes())
     try grows("let go, then larger", "160x60 320x120 160x60 160x60 77x60") { try s.change([(main, [.resize(CGSize(width: 160, height: 60))])]) }
+    // Whether it shows is each instance's own, as whether it is hidden is: a component that follows a variable there takes no instance along, also not when the file is written.
+    func shows() -> [Bool] { [main, a, big, hold.children[0], o.children[0], own].map { $0.p.visible != false } }; let all = [true, true, true, true, true, true], alone = [false, true, true, true, true, true]; k.check("sizes, all of them show", shows() == all, "\(shows())")
+    try q.one("a variable for the visibility", keep: true) { try s.bind([main], [10], to: w[2]) }; k.check("sizes, only the component is hidden", shows() == alone, "\(shows())"); k.check("sizes, no instance follows it", [a, big, own].allSatisfy { s.bindings($0)[10] == nil })
+    _ = try s.bind([main], Bound.width, to: w[0]); _ = q.tell(); k.check("sizes, nor with the next variable", shows() == alone && s.bindings(a)[10] == nil && s.bindings(a)[12] != nil, "\(shows())")
+    try q.again("sizes, visibility", q.tell()) { e, page in let l = page.children.map { "\($0.p.type ?? "") \($0.p.visible != false)" }; k.check("sizes, only the component is hidden after saving", !l.contains("INSTANCE false") && l.contains("INSTANCE true") && l.contains("SYMBOL false"), "\(l)") }
+    _ = try s.bind([a], [10], to: w[2]); k.check("sizes, an instance can follow one itself", shows() == [false, false, true, true, true, true] && s.bindings(a)[10] == w[2], "\(shows())")
+    _ = try s.bind([main], [10], to: nil); k.check("sizes, and stays with it", s.bindings(a)[10] == w[2] && s.bindings(main)[10] == nil); _ = q.tell(); q.settle()
     k.check("sizes: the rest", q.k.end()) }
   // Its layers
   try did("box: fill", edit(box, .fill([0.5, 0.5, 0]))) { [("follows", color(b.kid(plain, "Box")) == [0.5, 0.5, 0], ""), ("own", color(b.kid(own, "Box")) == [0, 1, 1], "")] }

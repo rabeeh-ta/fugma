@@ -42,9 +42,13 @@ extension Scene {
   func silenced(_ base: Data?, _ g: [String: Data], _ m: String) throws -> Data? {
     let codes = Set(g.keys.flatMap { Bound.fields[$0] ?? [] }); guard base != nil, !codes.isEmpty else { return base }; let named = Set(try ties(g[m]).map(\.field)), all = try ties(base), stay = all.filter { !codes.contains($0.field) || named.contains($0.field) || $0.prop }
     return stay.count == all.count ? base : try list(stay.map(\.raw), like: []) }
+  /// What component `f` hands on to its copies: all its links but the one for whether it shows. That is each copy's own, as whether it is hidden is: in real files 410 copies are hidden
+  /// beside a component that shows, and none of them says so among its changes. No real file has a component that follows a variable there.
+  func handed(_ f: [String: Data]) throws -> [String: Data] {
+    var out = f; for m in Self.maps { guard let d = f[m] else { continue }; let l = try ties(d); if l.contains(where: { $0.field == 10 && !$0.prop }) { out[m] = try list(l.filter { $0.field != 10 || $0.prop }.map(\.raw), like: []) } }; return out }
   /// All three lists on a record `out`, from the component's and what the copy says: `said` has all of that. `f` is the record as it was.
   func stand(_ out: inout [String: Data], _ main: [String: Data], _ said: [String: Data], _ f: [String: Data]) throws {
-    let m = Self.maps; out[m[0]] = try inForce(silenced(main[m[0]], said, m[0]), said[m[0]]); out[m[1]] = try inForce(silenced(main[m[1]], said, m[1]), said[m[1]], f[m[1]]); out["variableModeBySetMap"] = try modesInForce(main["variableModeBySetMap"], said["variableModeBySetMap"])
+    let m = Self.maps, main = try handed(main); out[m[0]] = try inForce(silenced(main[m[0]], said, m[0]), said[m[0]]); out[m[1]] = try inForce(silenced(main[m[1]], said, m[1]), said[m[1]], f[m[1]]); out["variableModeBySetMap"] = try modesInForce(main["variableModeBySetMap"], said["variableModeBySetMap"])
     let k = try factor(f); if abs(k - 1) > 1e-6 { for n in m { out[n] = try scaled(ties: out[n], k, like: [f[n]]) } } }
   /// What copy `f` says about itself.
   func saidLinks(_ f: [String: Data], _ s: Int) throws -> [String: Data] {
@@ -58,7 +62,7 @@ extension Scene {
     var out: [String: Data?] = [:]; let m = "variableModeBySetMap"; if let v = ch[m] { out[m] = .some(try modesToSay(v, over: main[m], was[m])) }
     // Properties of the component around it stand in the second list alone. When only those change, nothing about variables does.
     if ch[Self.maps[0]] != nil { let scale = try factor(f); var f = f; if abs(scale - 1) > 1e-6 { for n in Self.maps { f[n] = try scaled(ties: f[n], 1, like: [main[n], was[n]]) } }
-      let codes = Set(valued.flatMap { Bound.fields[$0] ?? [] })
+      let codes = Set(valued.flatMap { Bound.fields[$0] ?? [] }), main = try handed(main)
       for n in Self.maps where knows("NodeChange", n) { var l = try toSay(f[n], over: main[n], was[n])
         // Beside a value of its own the same variable as the component's has to be named, or the value would stand for itself.
         if l == nil, !codes.isEmpty { let now = try ties(f[n]).filter { !$0.bare && !$0.prop }; if now.contains(where: { codes.contains($0.field) }) { l = try list(now.map(\.raw), like: [was[n]]) } }
@@ -137,7 +141,7 @@ extension Scene {
     guard n.insideInstance || component(of: n) != nil else { return Set(bindings(n).keys) }
     let m = Self.maps[0]; var out: [Tie] = []
     if n.insideInstance { let at = try spot(n); out = try ties(merged(n, without: at.host)[m]) + saidEntries(n).flatMap { try ties($0[m]) } }
-    else if let s = component(of: n) { out = try ties(own(s)[m]) + ties(own(n.index)[m]) + saidEntries(n).flatMap { try ties($0[m]) } }
+    else if let s = component(of: n) { out = try ties(handed(own(s))[m]) + ties(own(n.index)[m]) + saidEntries(n).flatMap { try ties($0[m]) } }
     return Set(out.filter { !$0.bare && !$0.prop }.map(\.field)) }
   private func saidEntries(_ n: Node) throws -> [[String: Data]] {
     if n.insideInstance { let at = try spot(n); return try overrides(own(at.host.index)).filter { $0.path == at.path }.map { try fields("NodeChange", $0.data) } }

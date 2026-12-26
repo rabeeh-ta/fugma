@@ -35,7 +35,7 @@ public struct PartsCheck {
     // How much larger the record says that its size is than the variable, against how much larger the copy is drawn.
     for t in (try? s.ties(f["variableConsumptionMap"])) ?? [] where t.field == 12 || t.field == 13 { let any = (try? s.fields("VariableDataMapEntry", t.raw)["variableData"].flatMap { try s.fields("VariableData", $0)["value"] }.map { try s.fields("VariableAnyValue", $0) }) ?? nil
       let by = any.flatMap { (try? s.times($0))?.by } ?? 1; if abs(by - k) > 1e-4 { out.append("a size: \(by) times its variable in a copy drawn \(k) times as large") } }
-    for n in ["variableConsumptionMap", "parameterConsumptionMap"] { var want = links(main[n]); for (a, b) in links(own[n]) { want.updateValue(b, forKey: a) }; let has = links(f[n]), there = want.compactMapValues { $0 }
+    for n in ["variableConsumptionMap", "parameterConsumptionMap"] { var want = links(main[n]); want[10] = nil; for (a, b) in links(own[n]) { want.updateValue(b, forKey: a) }; let has = links(f[n]), there = want.compactMapValues { $0 }
       if has.compactMapValues({ $0 }) != there { out.append("\(n): has \(has.keys.sorted()), should have \(there.keys.sorted())") } }
     var want = modes(main["variableModeBySetMap"]); want.merge(modes(own["variableModeBySetMap"])) { $1 }; want = want.filter { !$0.value.isEmpty }
     if modes(f["variableModeBySetMap"]).filter({ !$0.value.isEmpty }) != want { out.append("variableModeBySetMap") }
