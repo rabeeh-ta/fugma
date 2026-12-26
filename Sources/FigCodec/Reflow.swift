@@ -93,6 +93,8 @@ final class Reflow {
     if n.isCombined, a.seats != nil, !n.insideInstance { try scene.redraw(shape: n) }
   }
   private func resize(_ n: Node, _ z: CGSize) throws {
+    // A text on a path keeps its size whatever its frame does: its letters would no longer stand on the line.
+    if n.isPathText { return }
     let old = n.p.size ?? .zero, box = Painter.boxes.contains(n.p.type ?? "")
     if n.insideInstance {
       if n.slotted >= 0 { scene.note(n.slotted, step); try scene.patch(n.slotted, ["size": encoded(z.width, z.height)]) }

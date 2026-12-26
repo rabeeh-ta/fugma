@@ -78,7 +78,7 @@ extension Scene {
       _ = try step { s in for (n, name) in l where n.p.type != "SYMBOL" {
         note(n, s); try edit(n, .rename(name))
         // A text named by hand no longer takes its words as its name.
-        if n.p.type == "TEXT", !n.insideInstance, try own(n.index)["autoRename"] == Data([1]) { try patch(n.index, ["autoRename": Data([0])]) } } }
+        if n.isWords, !n.insideInstance, try own(n.index)["autoRename"] == Data([1]) { try patch(n.index, ["autoRename": Data([0])]) } } }
       for (n, name) in l where n.p.type == "SYMBOL" { if try renameVariant(n, name) == nil { _ = try change([(n, [.rename(name)])]) } } }
   }
 }

@@ -74,7 +74,7 @@ final class Inspector {
     let same = l.count == nodes.count && zip(l, nodes).allSatisfy { $0 === $1 }; nodes = l; let boxes = l.allSatisfy { ["FRAME", "SYMBOL"].contains($0.p.type ?? "") && !$0.isGroup && !$0.insideInstance }
     let section = l.contains { $0.p.type == "SECTION" }; e.kindMenu.opens = !e.holders.isEmpty || !e.resizable.isEmpty
     clip.isHidden = !boxes; if boxes { let on = Set(l.map { $0.p.noClip != true }); clip.isOn = on.count == 1 ? on.first : nil }
-    lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT", "LINE", "SECTION", "SLICE"].contains($0.p.type ?? "") && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
+    lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT", "TEXT_PATH", "LINE", "SECTION", "SLICE"].contains($0.p.type ?? "") && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
     snug.isHidden = !boxes || !l.contains { $0.hasChildren }; flowMenu.isHidden = l.count != 1 || !boxes; if let n = l.first, boxes, l.count == 1 { let on = (n.p.stack ?? 0) > 0; flowMenu.icon = on ? "minus" : "plus.rectangle.on.rectangle"; flowMenu.toolTip = on ? "Remove auto layout" : "Use auto layout (⇧A)" }
     e.fields["Radius"]!.isHidden = !radius; round.words[1].isHidden = !radius; apart.isHidden = !radius || !l.allSatisfy(\.isSquare)
     let mix = Set(l.map { $0.p.blend ?? 0 }); blend.isHidden = section; blend.chosen = mix.contains { $0 > 1 }; blend.toolTip = "Blend mode" + (mix.count == 1 ? ": " + (mix.first! == 0 ? "Pass through" : Blend.name(mix.first!)) : "")
@@ -144,7 +144,7 @@ extension Editor {
   /// Figma's words for the kinds of layers.
   func kindName(_ n: Node) -> String {
     if n.isGroup { return "Group" }; if n.p.type == "BOOLEAN_OPERATION" { return engine.map { g in g.sync { g.scene.operation(n) }.title } ?? "Union" }
-    return ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Instance", "SYMBOL": "Component", "SECTION": "Section", "SLICE": "Slice", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "TRANSFORM": "Repeat group"][n.p.type ?? ""] ?? "Layer" }
+    return ["FRAME": "Frame", "TEXT": "Text", "TEXT_PATH": "Text", "INSTANCE": "Instance", "SYMBOL": "Component", "SECTION": "Section", "SLICE": "Slice", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "TRANSFORM": "Repeat group"][n.p.type ?? ""] ?? "Layer" }
   func quarter() { change { [self] n in let t = n.p.transform ?? .identity; return [.transform(turned(t, n.p.size ?? .zero, -90))] } }
   func cornersDiffer(_ l: [Node]) -> Bool { l.contains { Set($0.p.radii ?? []).count > 1 } }
   /// Takes everything that belongs to the last selection out of the panel.

@@ -82,6 +82,7 @@ extension Scene {
       default: break } }
     switch e { case .opacity, .rename, .fill, .paint(.fills, _): break; default: if n.inScaledSlot { throw Refusal.slotted } }
     if n.isSlice { switch e { case .fill, .paint, .effect, .radius: throw Refusal(message: "A slice has no color, stroke or effects of its own"); default: break } }
+    if case .resize = e { try offPath(n) }
     if let r = recorder { note(n, r) }
     let old = state(n)
     if try shaped(n, e) { n.dirty(); return old }     // or the canvas keeps the picture it has
@@ -102,7 +103,7 @@ extension Scene {
     case .visible(let v): w.d.append(v ? 1 : 0); try put(n, ["visible": w.d]); n.p.visible = v
     case .rename(let s): w.string(s); var ch = ["name": w.d]
       // A text with a name of its own isn't named after its words any more.
-      if n.p.type == "TEXT", !n.insideInstance, let a = try own(n.index)["autoRename"], a != Data([0]) { ch["autoRename"] = Data([0]) }
+      if n.isWords, !n.insideInstance, let a = try own(n.index)["autoRename"], a != Data([0]) { ch["autoRename"] = Data([0]) }
       try put(n, ch); n.p.name = s
     case .transform(let t):
       for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }

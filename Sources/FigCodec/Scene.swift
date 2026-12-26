@@ -301,7 +301,10 @@ public final class Node {
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   private var base: CGRect {
     let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" || isWords ? 6 : 2))
-    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge); if isWords, let l = p.decorations { for d in l { for q in d.rects { r = r.union(q.insetBy(dx: -2, dy: -q.height * 2 - 2)) } } }; let out = hangs; if out > 0 { r.origin.x -= out; r.size.width += out }
+    var r = CGRect(origin: .zero, size: p.size ?? .zero).insetBy(dx: -edge, dy: -edge); if isWords, let l = p.decorations { for d in l { for q in d.rects { r = r.union(q.insetBy(dx: -2, dy: -q.height * 2 - 2)) } } }
+    // On a path the letters stand on the line, which can be the edge of the box itself.
+    if isPathText { for g in p.glyphs ?? [] { r = r.union(CGRect(origin: g.position, size: .zero).insetBy(dx: -g.size * 1.5, dy: -g.size * 1.5)) } }
+    let out = hangs; if out > 0 { r.origin.x -= out; r.size.width += out }
     if let list = p.copies { let s = r; for t in Copies.all(list, p.size ?? .zero) { r = r.union(s.applying(t)) } }
     return r
   }

@@ -6,6 +6,8 @@ import CoreGraphics
 extension Node {
   /// Made of letters, along lines or along a path.
   public var isWords: Bool { p.type == "TEXT" || p.type == "TEXT_PATH" }
+  /// Text that runs along a line. It is shown as it is stored: how its letters find their places when the words, the font or the line change isn't known yet.
+  public var isPathText: Bool { p.type == "TEXT_PATH" }
   /// Where the line around this layer lies: 0 on the edge, 1 inside, 2 outside. Text has it outside when nothing is said, everything else inside.
   public var strokeSpot: Int { Int(p.strokeSide ?? (isWords ? 2 : 1)) }
 }

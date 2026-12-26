@@ -99,7 +99,7 @@ extension Scene {
 
   /// Cuts a shape along a straight line on the page. A part that comes loose becomes a layer of its own above it. nil when the line runs through nothing.
   public func cut(_ n: Node, from a: CGPoint, to b: CGPoint) throws -> (step: Step, left: Node, loose: Node?)? {
-    if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; guard let p = n.parent else { throw Refusal.instance }; let t = n.toPage; guard abs(t.a * t.d - t.b * t.c) > 1e-12 else { return nil }; let own = t.inverted()
+    try offPath(n); if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; guard let p = n.parent else { throw Refusal.instance }; let t = n.toPage; guard abs(t.a * t.d - t.b * t.c) > 1e-12 else { return nil }; let own = t.inverted()
     var q = try points(of: n); let base = n.p.transform ?? .identity, closing = n.p.allFills.contains(where: \.visible); guard let r = q.net.cut(from: a.applying(own), to: b.applying(own), closing: closing) else { return nil }
     // The corners of a cut are sharp, whatever the others are.
     if q.look.radius > 0 || !q.look.radii.isEmpty { try restyle(&q, r.new.sorted(), radius: 0) }

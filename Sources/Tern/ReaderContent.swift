@@ -9,10 +9,10 @@ final class ReaderContent {
     unowned let home: ReaderContent; weak var node: Node?
     init(_ h: ReaderContent, _ n: Node) { home = h; node = n; super.init() }
     private var opens: Bool { node.map { $0.hasChildren && $0.p.type != "BOOLEAN_OPERATION" } ?? false }
-    override func accessibilityRole() -> NSAccessibility.Role? { opens ? .group : node?.p.type == "TEXT" ? .staticText : .image }
+    override func accessibilityRole() -> NSAccessibility.Role? { opens ? .group : node?.isWords == true ? .staticText : .image }
     override func accessibilityRoleDescription() -> String? { node.flatMap { home.editor?.kindName($0) } }
     override func accessibilityLabel() -> String? { node?.p.name }
-    override func accessibilityValue() -> Any? { node?.p.type == "TEXT" ? node?.p.text : nil }
+    override func accessibilityValue() -> Any? { node?.isWords == true ? node?.p.text : nil }
     override func accessibilityParent() -> Any? { guard let n = node?.parent, n !== home.canvas.page else { return home.canvas }; return home.part(n) }
     override func accessibilityChildren() -> [Any]? { guard opens, let n = node else { return [] }; return home.parts(in: n) }
     override func accessibilityFrame() -> NSRect { guard let n = node, let w = home.canvas.window else { return .zero }; return w.convertToScreen(home.canvas.convert(home.canvas.screen(n.pageFrame), to: nil)) }

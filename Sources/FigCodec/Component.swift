@@ -124,6 +124,7 @@ extension Scene {
       if case .component(let to) = v { let l = layers.filter { $0.nearest === n && linked($0, "OVERRIDDEN_SYMBOL_ID") == id }; if !l.isEmpty { for k in l { try exchange(k, to) }; return } }
       // What it hides gives up its room, also in a copy in a copy. The frames around it are looked at while they are still in order.
       if case .bool(let on) = v { for k in layers where k.nearest === n && linked(k, "VISIBLE") == id && (k.p.visible != false) != on { s.flow?.words = true; s.flow?.stir(k) } }
+      if case .text = v { for k in layers where k.nearest === n && linked(k, "TEXT_DATA") == id { try offPath(k) } }
       try assign(n, id, v); guard case .text = v else { return }
       try renew(host); try plain(layers.filter { $0.nearest === n && $0.p.type == "TEXT" && linked($0, "TEXT_DATA") == id })
     }
@@ -193,8 +194,8 @@ extension Scene {
     if room, let s = making { try fit(n, from: CGSize(width: new.width * scale, height: new.height * scale), to: size, s) }
     // Words and text styles that carried over need their letters arranged for the new place.
     let over = try overrides(own(host.index)), mine = Set(try over.filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
-    for t in below(n) where t.p.type == "TEXT" { let set = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false
-      guard let at = try? spot(t), set || mine.contains(at.path) else { continue }
+    for t in below(n) where t.isWords { let set = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false
+      guard let at = try? spot(t), set || mine.contains(at.path) else { continue }; try offPath(t)
       if try !relay(t), let d = letters[at.path] { try relist(host.index) { _, b in try set_(&b, at.path, d) } } }
   }
   private func set_(_ l: inout [Change], _ p: [GUID], _ d: Data) throws { try set(&l, p, ["derivedTextData": d]) }
@@ -228,7 +229,7 @@ extension Scene {
         for d in list where names.contains(d.path) { for k in d.fields where !Self.placed.contains(k) { f[k] = nil }; if d.what == "Corners" || d.what == "Stroke" { f["fillGeometry"] = nil; f["strokeGeometry"] = nil } }
         try become(host.index, dressed(f, as: m)) }
       try renew(host); try unsize(list, host, s); if n.insideInstance, n.top !== host.top { return }
-      for t in (n.p.type == "TEXT" ? (defs.isEmpty ? [n] : below(n.nearest ?? n)) : below(n)) where t.p.type == "TEXT" { guard let at = try? spot(t), texts.contains(at.path) || linked(t, "TEXT_DATA").map(defs.contains) == true else { continue }
+      for t in (n.isWords ? (defs.isEmpty ? [n] : below(n.nearest ?? n)) : below(n)) where t.isWords { guard let at = try? spot(t), texts.contains(at.path) || linked(t, "TEXT_DATA").map(defs.contains) == true else { continue }; try offPath(t)
         if try !relay(t) { try relist(host.index) { _, b in try set(&b, at.path, ["derivedTextData": nil as Data?, "size": nil as Data?]) } } }
     }
   }

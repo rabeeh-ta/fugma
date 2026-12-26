@@ -109,7 +109,7 @@ extension Shape {
 extension Scene {
   /// Gives a shape its simpler or moved outline. A box, an ellipse or a star becomes a vector.
   public func remake(_ n: Node, _ m: Remake) throws -> (Step, Node) {
-    if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; let old = try points(of: n); if case .offset = m, !old.isClosed { throw Refusal(message: "Only closed shapes can be offset") }
+    try offPath(n); if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; let old = try points(of: n); if case .offset = m, !old.isClosed { throw Refusal(message: "Only closed shapes can be offset") }
     guard var r = old.remade(m) else { throw Refusal(message: "Nothing would be left of this shape") }
     if case .offset = m, old.look.radius > 0 || !old.look.radii.isEmpty { try restyle(&r.shape, Array(r.shape.net.points.indices), radius: 0) }
     try restyle(&r.shape, r.smooth, mirror: 1); return try setPoints(n, Settled(r.shape)) }

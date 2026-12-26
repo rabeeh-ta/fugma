@@ -122,7 +122,7 @@ extension Scene {
   /// Takes what lies under the brush out of these layers, as one step. A layer nothing is left of goes. nil when the brush met none of them.
   public func erase(_ l: [Node], along way: [CGPoint], _ b: Eraser) throws -> (Step, [Node])? {
     var made: [(node: Node, made: Settled)] = [], gone: [Node] = []
-    for n in l { if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; let t = n.toPage, k = abs(t.a * t.d - t.b * t.c); guard k > 1e-12 else { continue }; var u = t.inverted(); let q = try points(of: n), slack = b.slack
+    for n in l { try offPath(n); if let o = obstacle(n) { throw o }; if isRough(n) { throw Refusal.rough }; let t = n.toPage, k = abs(t.a * t.d - t.b * t.c); guard k > 1e-12 else { continue }; var u = t.inverted(); let q = try points(of: n), slack = b.slack
       guard let e = b.swath(way, slack: slack).copy(using: &u), var r = q.erased(e, closing: n.p.allFills.contains(where: \.visible), slack: slack / sqrt(k)) else { continue }
       if r.net.pieces.isEmpty { gone.append(n) } else { try settle(&r); made.append((n, Settled(r))) } }
     guard !made.isEmpty || !gone.isEmpty else { return nil }; return try setPoints(made, without: gone) }

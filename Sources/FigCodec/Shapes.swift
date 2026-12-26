@@ -61,10 +61,12 @@ extension Scene {
   func filled(_ n: Node) -> CGPath? {
     if let g = n.p.fillGeo, !g.isEmpty { return outlines(g, n.p.geoScale ?? 1) }
     return Painter.boxes.contains(n.p.type ?? "") ? boxed(n) : nil }
+  /// Refuses what can't be done to a text on a path without losing the text, or its letters their places.
+  func offPath(_ n: Node) throws { if n.isPathText { throw Refusal.onPath } }
   /// Everything a layer covers, as one area in its own coordinates.
   public func covered(_ n: Node) -> CGPath {
     let p = n.p
-    if p.type == "TEXT" { let all = CGMutablePath(); for g in p.glyphs ?? [] { if let s = outline(g.blob) { all.addPath(s, transform: CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)) } }; let s = all.normalized(using: .winding); return bordered(n).map { s.union($0, using: .winding) } ?? s }
+    if n.isWords { let all = CGMutablePath(); for g in p.glyphs ?? [] { if let s = outline(g.blob) { all.addPath(s, transform: CGAffineTransform(translationX: g.position.x, y: g.position.y).rotated(by: g.rotation).scaledBy(x: g.size, y: -g.size)) } }; let s = all.normalized(using: .winding); return bordered(n).map { s.union($0, using: .winding) } ?? s }
     if n.isCombined { return filled(n) ?? combined(n) }
     var out: CGPath = CGMutablePath(); let paint = p.allFills.contains { $0.visible }, line = bordered(n)
     // A shape with neither fill nor border still counts with its area.
@@ -271,9 +273,9 @@ extension Scene {
   static func first(_ n: Node) -> Node? { for k in n.children where k.p.visible != false { if !k.hasChildren || k.isCombined { if !(k.p.fills ?? []).isEmpty || !(k.p.strokes ?? []).isEmpty { return k } } else if let f = first(k) { return f } }; return nil }
   /// Turns borders into shapes that are filled the way the borders were, and a text into its letters. A layer that is filled too stays below, without its border.
   public func outlineStroke(_ nodes: [Node]) throws -> (Step, [Node]) {
-    let l = try shapes(nodes, 1).filter { $0.p.type == "TEXT" || bordered($0) != nil }; guard !l.isEmpty else { throw Refusal(message: "Select a layer with a border") }; if l.contains(where: isRough) { throw Refusal.rough }; var out: [Node] = []
+    let l = try shapes(nodes, 1).filter { $0.isWords || bordered($0) != nil }; guard !l.isEmpty else { throw Refusal(message: "Select a layer with a border") }; if l.contains(where: isRough) { throw Refusal.rough }; var out: [Node] = []
     let s = try step { s in for n in l { let p = n.parent!; try fitted(p, s) {
-      if n.p.type == "TEXT" { out.append(try letterShapes(n, s)); return }
+      if n.isWords { out.append(try letterShapes(n, s)); return }
       let stays = n.p.allFills.contains { $0.visible } && n.p.fillGeo?.isEmpty != true && n.p.type != "LINE" || n.hasChildren
       var q = Shape(); q.net = Network(bordered(n)!.normalized(using: .winding)); guard !q.net.areas.isEmpty else { return }; q.net.areas[0].evenOdd = false; let r = Settled(q), f = try fields("NodeChange", doc.bytes(n.index))
       let made = try record("VECTOR", n.p.name ?? "Vector", like: n, ["opacity", "blendMode"] + (stays ? [] : Self.seats), in: p, above: n, pointFields(r, n.p.transform ?? .identity).merging(["fillPaints": f["strokePaints"], "styleIdForFill": f["styleIdForStrokeFill"]]) { $1 }, s); try redraw(shape: made, r.drawing); out.append(made)
@@ -299,7 +301,7 @@ extension Scene {
     try edit(n, .shape(.points(q))); return n }
   /// Gives a layer new points. A box, an ellipse or a star becomes a vector in the same place, which is then the one to go on with.
   public func setPoints(_ n: Node, _ q: Settled) throws -> (Step, Node) {
-    if n.p.type == "VECTOR" { return (try change([(n, [.shape(.points(q))])]), n) }
+    if n.p.type == "VECTOR" { return (try change([(n, [.shape(.points(q))])]), n) }; try offPath(n)
     // The vector sits close around what shows, which for a star is not where the star's own box begins.
     let o = Settled(try points(of: n)).origin; var x = q; if o != .zero { var m = q.shape; m.net.transform(CGAffineTransform(translationX: q.origin.x - o.x, y: q.origin.y - o.y)); x = Settled(m) }
     var made: Node!; let s = try recorded { made = try flatten([n]).1; _ = try change([(made, [.shape(.points(x))])]) }; return (s, made) }

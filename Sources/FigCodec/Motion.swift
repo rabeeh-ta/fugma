@@ -108,11 +108,11 @@ public final class Mover {
     let x = (a ?? []).filter(\.visible), y = (b ?? []).filter(\.visible)
     return x.count == y.count && zip(x, y).allSatisfy { $0.type == $1.type && $0.offset == $1.offset && near($0.radius, $1.radius) && near($0.spread, $1.spread) && $0.behind == $1.behind && $0.blend == $1.blend && same($0.color, $1.color) && $0.extra == nil && $1.extra == nil } }
   private func same(_ a: [PathRef]?, _ b: [PathRef]?) -> Bool { a == nil && b == nil || a?.count == b?.count && zip(a!, b!).allSatisfy { x, y in if x.evenOdd != y.evenOdd { return false }; if x.blob == y.blob { return true }; guard let p = painter.path(x.blob), let q = painter.path(y.blob) else { return false }; return p == q } }
-  private func sameLetters(_ a: Props, _ b: Props) -> Bool { let x = a.glyphs ?? [], y = b.glyphs ?? []; return x.count == y.count && zip(x, y).allSatisfy { $0.blob == $1.blob && near($0.position.x, $1.position.x) && near($0.position.y, $1.position.y) && near($0.size, $1.size) && $0.emoji == $1.emoji } && (a.decorations ?? []).count == (b.decorations ?? []).count && (a.styleTable?.count ?? 0) == 0 && (b.styleTable?.count ?? 0) == 0 }
+  private func sameLetters(_ a: Props, _ b: Props) -> Bool { let x = a.glyphs ?? [], y = b.glyphs ?? []; return x.count == y.count && zip(x, y).allSatisfy { $0.blob == $1.blob && near($0.position.x, $1.position.x) && near($0.position.y, $1.position.y) && near($0.size, $1.size) && $0.rotation == $1.rotation && $0.emoji == $1.emoji } && (a.decorations ?? []).count == (b.decorations ?? []).count && (a.styleTable?.count ?? 0) == 0 && (b.styleTable?.count ?? 0) == 0 }
   /// The outline alone, whatever its colour.
   private func sameShape(_ a: Props, _ b: Props) -> Bool {
     guard a.type == b.type, near(a.size, b.size), same(a.radii, b.radii), near(a.strokeWeight ?? 0, b.strokeWeight ?? 0), a.strokeSide == b.strokeSide, a.strokeCap == b.strokeCap, a.strokeJoin == b.strokeJoin, a.miter == b.miter, a.sided == b.sided, same(a.sides, b.sides), same(a.dash, b.dash), same(a.arc, b.arc), a.smoothing == b.smoothing, near(a.geoScale ?? 1, b.geoScale ?? 1) else { return false }
-    if a.type == "TEXT" { return sameLetters(a, b) }
+    if a.type == "TEXT" || a.type == "TEXT_PATH" { return sameLetters(a, b) }
     return Painter.boxes.contains(a.type ?? "") && a.type != "ELLIPSE" || same(a.fillGeo, b.fillGeo) && same(a.strokeGeo, b.strokeGeo) }
   /// The layer itself, apart from its place, its fading and what is in it.
   private func sameFace(_ a: Props, _ b: Props) -> Bool { a.same(b) || sameShape(a, b) && same(a.fills, b.fills) && same(a.strokes, b.strokes) && same(a.effects, b.effects) && (a.blend ?? 1) == (b.blend ?? 1) && a.copies == nil && b.copies == nil }

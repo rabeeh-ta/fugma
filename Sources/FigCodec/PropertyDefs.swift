@@ -109,7 +109,7 @@ extension Scene {
   private func show(_ v: Value, _ k: Node, _ field: String) throws {
     switch v {
     case .bool(let b): if field == LinkField.visible.rawValue, (k.p.visible != false) != b { _ = try change([(k, [.visible(b)])]) }
-    case .text(let t): guard field == LinkField.text.rawValue, k.p.type == "TEXT", k.p.text != t else { return }; var m = try textModel(k)
+    case .text(let t): guard field == LinkField.text.rawValue, k.isWords, k.p.text != t else { return }; try offPath(k); var m = try textModel(k)
       if let f = m.missingFonts.first { throw Refusal(message: "\(f) isn't on this Mac, so this text can't be changed") }
       m.replace(0..<m.chars.count, with: t, style: m.ids.first ?? 0); let new = m; _ = try changeText(k) { try $0.write(k, new) }
     case .component(let i): if field == LinkField.component.rawValue, component(of: k) != i { _ = try swap(k, to: i) } }

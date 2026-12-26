@@ -97,7 +97,7 @@ final class Handover: NSObject {
   private func bound(_ s: Specs, _ name: String, _ v: CGFloat, _ fields: String...) -> [NSView] { let r = row(name, [v]); if let k = fields.lazy.compactMap({ s.bound[$0] }).first { return [r, token("Variable", k)] }; return [raw(r, .number(Double(v)), fields.first.flatMap(Modes.use(field:)))] }
 
   private func one(_ s: Specs) {
-    let kinds = ["FRAME": "Frame", "TEXT": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
+    let kinds = ["FRAME": "Frame", "TEXT": "Text", "TEXT_PATH": "Text", "INSTANCE": "Instance", "SYMBOL": "Main component", "SECTION": "Section", "ROUNDED_RECTANGLE": "Rectangle", "RECTANGLE": "Rectangle", "ELLIPSE": "Ellipse", "VECTOR": "Vector", "LINE": "Line", "STAR": "Star", "REGULAR_POLYGON": "Polygon", "BOOLEAN_OPERATION": "Boolean group"]
     let kind = s.isGroup ? "Group" : kinds[s.type] ?? "Layer"; add(NameHead(s.name, s.component.map { kind + " of " + $0 } ?? kind, SearchPanel.icon(s.type), more: options()))
     if let n = editor.canvas.selected, let v = playLine(n) { add(v) }
     if let n = editor.canvas.selected, let v = pairLine(n) { add(v) }

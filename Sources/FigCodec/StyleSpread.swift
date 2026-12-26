@@ -199,6 +199,8 @@ final class StyleTurn {
   /// The record with the new values, or nil if nothing in it follows the style. `whole` also works out the lines of a text, for records no layer is at hand for.
   func turned(_ d: Data, whole: Bool, _ i: Int) throws -> Data? {
     guard d.range(of: mark) != nil else { return nil }
+    // A text on a path keeps the font it was written with: its letters can't be put on the line again yet, and they have to match what the record says.
+    if kind == .text, scene.kind(i) == "TEXT_PATH" { return nil }
     guard let new = try entry(d, scene.kind(i) == "TEXT" ? .layer : .other) else { return nil }
     guard whole, kind == .text, scene.kind(i) == "TEXT" else { return new }
     let m = try scene.textModel(scene.fields("NodeChange", new)); guard !m.hasLists, !m.trims, let l = TextLayout(m) else { return new }

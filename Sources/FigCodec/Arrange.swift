@@ -11,7 +11,8 @@ public struct Refusal: Error, Equatable { public let message: String
   static let variants = Refusal(message: "Component sets can only contain components")
   static let nested = Refusal(message: "A component can't be placed inside itself")
   public static let rough = Refusal(message: "This line has a hand-drawn look, which can't be redone yet")
-  static let resize = Refusal(message: "This layer can't be resized by hand yet") }
+  static let resize = Refusal(message: "This layer can't be resized by hand yet")
+  static let onPath = Refusal(message: "Text on a path can't be changed like this yet") }
 
 /// Everything one action touched, as it was before. Reverting gives back the opposite step.
 public final class Step {
@@ -235,7 +236,7 @@ extension Scene {
       watch(list.filter { !$0.node.insideInstance }.flatMap { [$0.node.parent, $0.node].compactMap { $0 } } + soft, s); let flow = s.flow!
       for (n, edits) in list { note(n, s); for e in edits { let was = n.p.size ?? .zero
         switch e {
-        case .resize(let z): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n); try resizeInside(n, to: z, s, flow) } else { try resize(n, to: z, s) }
+        case .resize(let z): try offPath(n); if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n); try resizeInside(n, to: z, s, flow) } else { try resize(n, to: z, s) }
         case .flow(let c): if n.insideInstance { flow.stir(n.children.first(where: \.flows) ?? n) }; try flowEdit(n, c, s, flow)
         // In a copy too, what is hidden gives up its room.
         case .visible(let v): if n.insideInstance, v != (n.p.visible != false) { flow.words = true; flow.stir(n) }; try edit(n, e)

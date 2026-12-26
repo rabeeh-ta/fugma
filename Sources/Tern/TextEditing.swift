@@ -311,6 +311,7 @@ extension Editor {
   func editText(_ n: Node, at p: CGPoint? = nil) -> Bool {
     Later.now("panel", of: self); guard let g = engine, let parent = n.parent, let root, !handover.inspecting else { return false }
     if let why = g.sync({ g.scene.closed(n) }) { Toast.show(why, .info, in: root); return true }
+    if n.isPathText { say(Refusal("Text on a path can't be edited yet")); return true }
     guard let m = try? g.sync({ try g.scene.textModel(n) }) else { NSSound.beep(); return false }
     if let why = m.untouchable { Toast.show(why, .info, in: root); return true }
     func start(_ m2: TextModel) { endTrial(); let t0 = CACurrentMediaTime(); defer { Self.cost = (CACurrentMediaTime() - t0) * 1000 }; guard let t = TextEditing(self, n, in: parent, m2, first: m, at: n.toPage) else { NSSound.beep(); return }

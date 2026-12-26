@@ -310,7 +310,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     switch e.keyCode {
     case 51, 117: if !linker.removeChosen() { deleteLayer() }; return true
     case 36 where !shift && !cmd && manyTexts != nil: editTexts(); return true
-    case 36 where !shift && n.p.type == "TEXT": _ = editText(n); return true
+    case 36 where !shift && n.isWords: _ = editText(n); return true
     case 36 where !shift && !cmd && pickedHavePoints: editPoints(pointed); return true
     case 36: let to = shift ? n.parent : kids(n).last; if let to, to.p.type != "CANVAS" { canvas.selected = to; reveal(to); fill(to) }; return true
     case 48: if let s = n.parent.map({ kids($0) }), let i = s.firstIndex(where: { $0 === n }) { let to = s[(i + (shift ? 1 : s.count - 1)) % s.count]; canvas.selected = to; reveal(to); fill(to) }; return true
@@ -526,7 +526,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       let names = [1: "Linear gradient", 2: "Radial gradient", 3: "Angular gradient", 4: "Diamond gradient", 5: "Image", 7: "Video", 8: "Pattern", 10: "Shader"]
       let hexes = p.stops.map { "#" + ColorField.hex(NSColor(srgbRed: $0.0[0], green: $0.0[1], blue: $0.0[2], alpha: 1)) }
       return ValueRow(names[p.type] ?? "Other", hexes.isEmpty ? (pct.isEmpty ? "100%" : pct) : hexes.joined(separator: " → ")) }
-    showStyles([n]); let words = showText(n); inspector.arrange([n], size: words ? textPanel?.box : nil); if words {} else if let f = n.p.font, n.p.type == "TEXT" { add("Typography", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
+    showStyles([n]); let words = showText(n); inspector.arrange([n], size: words ? textPanel?.box : nil); if words {} else if let f = n.p.font, n.isWords { add("Typography", [ValueRow("Font", f[0]), ValueRow("Style", f[1])] + (n.p.fontSize.map { [ValueRow("Size", num($0))] } ?? []) + (n.p.text.map { [ValueRow("Content", $0)] } ?? [])) }
     if n.isSlice { return }
     scaler.show(); showVector(n); showRepeat(n)
     let plain = n.p.type == "SECTION", canEdit = true

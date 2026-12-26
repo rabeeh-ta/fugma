@@ -445,7 +445,7 @@ final class Canvas: NSView {
     if e.clickCount == 2, let side, let was = edged, was.side == side, was.layer === selection[0] { edged = nil; onEdge(was.layer, side.y == 0.5 ? 0 : 1, e.modifierFlags.contains(.option)); return }
     if e.clickCount == 1 { edged = side.map { ($0, selection[0]) } }
     linkDown = title == nil && e.clickCount == 1 && e.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty && !onHandle(p) ? link(at: p).map { ($0.spot.goal, e.locationInWindow) } : nil
-    if title == nil, e.clickCount == 2, let n = press(p, deep: e.modifierFlags.contains(.command), deeper: true), n.p.type == "TEXT" { selected = n; onSelect(n); if onText(n, p) { return } }
+    if title == nil, e.clickCount == 2, let n = press(p, deep: e.modifierFlags.contains(.command), deeper: true), n.isWords { selected = n; onSelect(n); if onText(n, p) { return } }
     if title == nil, e.clickCount == 2, selection.count == 1, let n = hit(p, deep: true), n === selected, onPoints(n) { return }
     arranger.down(e, p, on: title)
   }

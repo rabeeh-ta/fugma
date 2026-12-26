@@ -162,7 +162,7 @@ extension Scene {
   /// Writes changed text: the characters and their styles, and everything that is worked out from them. Other fields are copied as they were.
   /// A component's text keeps its property, whose default words follow. So copies with their own words keep those.
   public func write(_ n: Node, _ m: TextModel) throws {
-    guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }; try open(toWords: n)
+    try offPath(n); guard n.p.type == "TEXT" else { throw FigError.badSchema("text") }; try open(toWords: n)
     if let r = recorder { note(n, r) }
     let big = m.enlarged(by: n.grown); guard let l = laid(big) else { throw FigError.badSchema("font " + m.missingFonts.joined(separator: ", ")) }
     let f = try worded(n); try write(n, m, f, work(m, l, f, try textModel(f), drawn: big))

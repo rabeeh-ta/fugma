@@ -29,7 +29,7 @@ final class SearchPanel: NSView, NSTextFieldDelegate {
   }
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) { UI.symbol("magnifyingglass", 15, UI.dim)?.paint(in: NSRect(x: 12, y: 12, width: 24, height: 24)); UI.line.setFill(); NSRect(x: 1, y: 85, width: bounds.width - 2, height: 1).fill() }
-  static func icon(_ t: String) -> String { "tern.layer." + (["TEXT": "text", "INSTANCE": "instance", "SYMBOL": "component", "SECTION": "section", "FRAME": "frame", "ELLIPSE": "ellipse", "VECTOR": "vector", "LINE": "line"][t] ?? "rectangle") }
+  static func icon(_ t: String) -> String { "tern.layer." + (["TEXT": "text", "TEXT_PATH": "text", "INSTANCE": "instance", "SYMBOL": "component", "SECTION": "section", "FRAME": "frame", "ELLIPSE": "ellipse", "VECTOR": "vector", "LINE": "line"][t] ?? "rectangle") }
   private func row(_ i: Int) -> QuickRow {
     guard lines.indices.contains(i) else { return QuickRow() }
     if let h = heads[i] { return QuickRow(title: h.0, detail: h.1) }

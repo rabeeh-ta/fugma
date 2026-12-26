@@ -134,6 +134,7 @@ extension Scene {
     return ["stackPrimarySizing": a ? (copy ? fit : nil as Data?) : set, "stackCounterSizing": b ? fit : (copy ? set : nil as Data?)] }
   /// Gives a side of a layer a new way to get its size.
   private func size(_ n: Node, _ d: Int, _ how: Sizing, _ s: Step, _ flow: Reflow) throws {
+    if how != .fixed { try offPath(n) }
     note(n, s); var ch: [String: Data?] = [:]
     if let m = n.lane { var h = [n.hugs(0), n.hugs(1)]; if h[d] != (how == .hug) { h[d] = how == .hug; ch = try own(h, m, n); flow.look(n) } }
     if let q = n.parent, let m = q.lane {

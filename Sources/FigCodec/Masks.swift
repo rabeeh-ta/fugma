@@ -41,7 +41,7 @@ extension Painter {
     for k in kids(n) where k.p.visible != false {
       var u = (k.p.transform ?? .identity).concatenating(t)
       let own = !k.hasChildren || k.p.allFills.contains { $0.visible } || k.p.type == "BOOLEAN_OPERATION"
-      let q = own ? (k.p.type == "TEXT" ? letters(k) : shape(k))?.copy(using: &u) : outline(k, u, depth + 1)
+      let q = own ? (k.isWords ? letters(k) : shape(k))?.copy(using: &u) : outline(k, u, depth + 1)
       if let q, !q.isEmpty { out = out.isEmpty ? q : out.union(q, using: own ? rule(k) : .winding) }
     }
     return out

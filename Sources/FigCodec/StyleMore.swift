@@ -73,7 +73,7 @@ extension Scene {
     let s = try step { s in
       let step = 1024, all = total(), parts = (all + step - 1) / step; var found = [[Int]](repeating: [], count: parts)
       found.withUnsafeMutableBufferPointer { b in nonisolated(unsafe) let b = b; DispatchQueue.concurrentPerform(iterations: parts) { c in b[c] = (c * step..<min(all, (c + 1) * step)).filter { $0 != old.node && !isGone($0) && holds($0, mark) } } }
-      for i in found.joined() { let d = doc.bytes(i)
+      for i in found.joined() where old.kind != .text || kind(i) != "TEXT_PATH" { let d = doc.bytes(i)
         let same: (Data) throws -> Bool = { x in if x == from { return true }; return try self.styleRecord(x) == old.node }
         guard let e = try links(d, { _, x in try same(x) ? to : nil }) else { continue }; note(i, s); doc.edits[i] = e; cache[i] = nil; tables[i] = nil; reshaped[i] = nil; n += 1 }
       guard n > 0 else { return }
