@@ -152,6 +152,10 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Several vectors at once | ↩ with several vectors selected opens all of them. ⇧-click adds or takes away a shape, ⌘-click goes to one. Points of different shapes are moved, resized, cut and deleted together, as one step |
 | Paint and Eraser | While editing points: Paint (⇧B) gives a region of a shape its own fill by click or drag, with stripes that show what will happen; Eraser (⇧E) with a weight and a round or square brush. The color window for it also has shared styles, variables, pictures and patterns, and a region follows them |
 | Small rules of layout | A layer can be 0 wide or high; mirrored layers follow their constraints; a text that fills a row with a smallest width is as wide as its words; older auto layout counts the outer strokes of rectangles where strokes are included; letters are as wide as the font file says, also in SF Pro |
+| Gradient before drawing | Pencil and brush take a gradient and a blend mode before the line is drawn. The blend mode shows once the line lands |
+| Text on a path | Shown as it is stored and exported unchanged; changes to its words, font, size or points are refused with a message. Shared text styles don’t reach it yet. Making and editing one needs a sample file |
+| Styles from a library | Found by their key for texts, fills, strokes, shadows and blurs. Another size or font takes a text style off |
+| Locks | Read and written as newer files do (`lockMode`), and as older ones |
 | Pen pressure | The pencil follows the pressure of a tablet’s pen, stored as width points. Not tried with a real pen yet |
 | Several points | A box to resize, turn and move them, Space moves them on the way, and `Mixed+10` in X and Y. Cut (X): a click breaks a line, a drag cuts the shape in two. Shapes of about 4,000 points are still slow on the first drag |
 | Simplify, Offset, Split vector | In the Vector menu and Actions, with a small bar and a preview on the canvas. Works for several layers at once. The entry in the toolbar's More menu is missing |
