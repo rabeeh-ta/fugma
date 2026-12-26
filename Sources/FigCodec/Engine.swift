@@ -66,7 +66,15 @@ public final class Engine: @unchecked Sendable {
   /// Squares are drawn in order of rank, lowest first. From `ahead` on one is only a preparation and waits until there is nothing else to do.
   public static let ahead = 8
   private func add(_ q: Square) {
-    lock.lock(); defer { lock.broadcast(); lock.unlock() }
+    if Thread.isMainThread, gathered != nil { gathered!.append(q); return }
+    lock.lock(); defer { lock.broadcast(); lock.unlock() }; line(q) }
+  /// Only the main thread's: what it asks for within `together`.
+  private var gathered: [Square]?
+  /// Squares that are asked for in here are handed over at once. One by one, each would wake all drawing threads, and the next would have to wait for them.
+  public func together(_ f: () -> Void) {
+    guard Thread.isMainThread, gathered == nil else { return f() }; gathered = []; f(); let l = gathered ?? []; gathered = nil
+    guard !l.isEmpty else { return }; lock.lock(); for q in l { line(q) }; lock.broadcast(); lock.unlock() }
+  private func line(_ q: Square) {
     var a = 0, b = squares.count; while a < b { let m = (a + b) / 2; if squares[m].rank <= q.rank { a = m + 1 } else { b = m } }
     squares.insert(q, at: a)
   }
@@ -76,6 +84,8 @@ public final class Engine: @unchecked Sendable {
   public func stop() { lock.lock(); stopped = true; urgent = []; later = []; squares = []; lock.broadcast(); lock.unlock(); loader.cancelAllOperations() }
   /// For when the Mac is short of memory: everything that can be read or made again. Not on the main thread.
   public func ease() { sync { scene.trim() }; painter.ease() }
+  /// Whether somebody waits for the document. Work that comes in pieces makes room then.
+  public var isWanted: Bool { gate.lock(); defer { gate.unlock() }; return waiting > 0 }
   private var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
 
   /// Runs `f` with the document to itself. A layer being read stops at its next part to make room.

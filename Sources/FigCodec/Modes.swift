@@ -313,8 +313,9 @@ public final class Modes {
     if !words.isEmpty { p.words = (p.words ?? [:]).merging(words) { $1 } }; if moved || !words.isEmpty { p.moved = true } }
 
   /// After layers were given other numbers or words: sets the texts again and arranges the frames around them. Only for layers nobody else has yet.
-  func settle(_ n: Node, played: Bool = false) {
-    guard numbers || played else { return }; var touched: [Node] = [], models: [ObjectIdentifier: TextModel] = [:], count = 0
+  /// `rest` is asked before every piece of the work: it gives up the document for a moment, and false means that nobody needs the result any more.
+  func settle(_ n: Node, played: Bool = false, rest: (() -> Bool)? = nil) {
+    guard numbers || played else { return }; var going = true; func on() -> Bool { if let rest { going = going && rest() }; return going }; var touched: [Node] = [], models: [ObjectIdentifier: TextModel] = [:], count = 0
     func model(_ n: Node) -> TextModel? {
       if let m = models[ObjectIdentifier(n)] { return m }; guard n.p.type == "TEXT", let f = try? scene.merged(n), var m = try? scene.textModel(f) else { return nil }
       if let w = n.p.words { let old = m.base
@@ -334,32 +335,32 @@ public final class Modes {
       let k = grown(n); if let z = n.p.size { m.box = CGSize(width: z.width / k, height: z.height / k) }; models[ObjectIdentifier(n)] = m; return m }
     // In a copy that shows its component larger, text is set at the size it has there.
     func grown(_ n: Node) -> CGFloat { var k: CGFloat = 1, u = n.parent; while let q = u { if q.p.type == "INSTANCE" { k *= q.p.factor ?? 1 }; u = q.parent }; return k == 0 ? 1 : k }
-    func measured(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; let k = grown(n); if w == .infinity { m.autoSize = 1 } else if let w { m.box.width = w / k }; return TextLayout(m.enlarged(by: k))?.size }
+    func measured(_ n: Node, _ w: CGFloat?) -> CGSize? { guard on(), var m = model(n) else { return nil }; let k = grown(n); if w == .infinity { m.autoSize = 1 } else if let w { m.box.width = w / k }; return TextLayout(m.enlarged(by: k))?.size }
     func letters(_ n: Node, width: CGFloat? = nil) {
-      guard var m = model(n) else { return }; let k = grown(n); if let width { m.box.width = width / k }; m = m.enlarged(by: k)
+      guard on(), var m = model(n) else { return }; let k = grown(n); if let width { m.box.width = width / k }; m = m.enlarged(by: k)
       guard let l = TextLayout(m), let d = try? scene.derived(m, l, nil) else { return }; var lines: [Decoration] = []
       guard let g = try? scene.read(d, { try self.scene.glyphs(.DerivedTextData, &$0) { lines = $0 } }) else { return }
       var q = PropsData(); q.glyphs = g; q.decorations = lines; q.size = m.autoSize == 1 ? l.size : m.autoSize == 2 ? CGSize(width: m.box.width, height: l.size.height) : m.box
       n.p.text = m.text; n.p.glyphs = q.glyphs; n.p.decorations = q.decorations; n.p.size = q.size }
     func go(_ n: Node) {
-      count += 1; if count % 32 == 0 { breathe?() }
+      count += 1; if rest != nil { guard on(), n.load(pause: on) else { return } } else if count % 32 == 0 { breathe?() }
       if n.p.words != nil { letters(n) }; if n.p.moved { touched.append(n) }; if n.hasChildren { for c in n.children { go(c) } } }
-    go(n); guard !touched.isEmpty else { return }
+    go(n); guard going, !touched.isEmpty else { return }
     /// A layer in its new size, with its outline. Boxes draw their own.
     func put(_ q: Solver.Seat) { let n = q.node, o = n.p.size ?? .zero; n.p.transform = q.at; n.cachedExtent = nil; guard abs(o.width - q.size.width) + abs(o.height - q.size.height) > 0.02 else { return }; n.p.size = q.size
       if Painter.boxes.contains(n.p.type ?? "") { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type == "TEXT" { if n.p.flow?.autoSize != 1 { letters(n, width: q.size.width); n.p.size = q.size } } else { scene.stretchLook(n, from: o, to: q.size) } }
     // What is in a layer whose own size a variable decides follows it by its constraints, as when somebody pulls at its corner. An icon grows with its box.
     for t in touched where t.p.type != "TEXT" { guard let a = t.p.sizeWas, let b = t.p.size, a.width > 0 || a.height > 0 else { continue }; t.p.sizeWas = nil; if !t.hasChildren { if !Painter.boxes.contains(t.p.type ?? "") { scene.stretchLook(t, from: a, to: b) }; continue }
-      guard (t.p.stack ?? 0) == 0 else { continue }; let s = Solver(); s.careful = false; s.measure = measured; s.enter = { [unowned scene] n in !scene.showsSlot(n) }; s.guides = { [unowned scene] n in scene.grids(n).list }; func down(_ l: [Solver.Seat]) { for q in l { let inner = s.solve(q.node, q.w, q.h).seats ?? []; put(q); down(inner) } }; down(s.fitted(t, from: a, to: b)); t.dirty() }
+      guard (t.p.stack ?? 0) == 0 else { continue }; let s = Solver(); s.careful = false; s.measure = measured; s.enter = { [unowned scene] n in _ = on(); return !scene.showsSlot(n) }; s.guides = { [unowned scene] n in scene.grids(n).list }; func down(_ l: [Solver.Seat]) { for q in l { guard on() else { return }; let inner = s.solve(q.node, q.w, q.h).seats ?? []; put(q); down(inner) } }; down(s.fitted(t, from: a, to: b)); t.dirty() }
     // Every frame that arranges its layers and stands in one that doesn't is worked out by itself, from the inside out.
     var tops: [ObjectIdentifier: (node: Node, deep: Int, touched: [Node])] = [:]
     for t in touched { var k: Node? = t, best: Node?; while let q = k { if q.arranges { best = q } else if q !== t { break }; if q === n { break }; k = q.parent }
       guard let b = best else { continue }; var deep = 0; var u: Node? = b; while let q = u, q !== n { deep += 1; u = q.parent }; let id = ObjectIdentifier(b); tops[id] = (b, deep, (tops[id]?.touched ?? []) + [t]) }
-    for t in tops.values.sorted(by: { $0.deep > $1.deep }) { breathe?(); let f = t.node
-      let a = scene.layout(f, width: f.hugs(0) ? nil : f.p.size?.width, height: f.hugs(1) ? nil : f.p.size?.height, touched: t.touched, careful: false, measure: measured)
+    for t in tops.values.sorted(by: { $0.deep > $1.deep }) { if rest == nil { breathe?() }; guard on() else { return }; let f = t.node
+      let a = scene.layout(f, width: f.hugs(0) ? nil : f.p.size?.width, height: f.hugs(1) ? nil : f.p.size?.height, touched: t.touched, careful: false, rest: rest == nil ? nil : on, measure: measured)
       func size(_ n: Node, _ z: CGSize) { guard let o = n.p.size, z.width.isFinite, z.height.isFinite, abs(o.width - z.width) + abs(o.height - z.height) > 0.02 else { return }; n.p.size = z
         if Painter.boxes.contains(n.p.type ?? "") { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type != "TEXT" { scene.stretchLook(n, from: o, to: z) }; if n.p.type == "TEXT", abs(o.width - z.width) > 0.02, n.p.flow?.autoSize != 1 { letters(n, width: z.width); n.p.size = z } }
-      for q in a.layers { size(q.node, q.size); q.node.p.transform = q.at; q.node.cachedExtent = nil }; size(f, a.size); f.dirty() } }
+      guard going else { return }; for q in a.layers { size(q.node, q.size); q.node.p.transform = q.at; q.node.cachedExtent = nil }; size(f, a.size); f.dirty() } }
 
   // MARK: Changing them
   /// Sets, or with nil clears, the mode that pages, frames and copies use for a set.

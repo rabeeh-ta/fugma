@@ -71,25 +71,29 @@ extension Stage {
   /// The same screen with other values, on the same page: states, scrolled frames and what is open over it stay as they are. The layers are other ones.
   public func again(_ v: PlayValues?) throws -> Remade { try again(v, room: room) }
   /// The same for a window of another size, see `Responsive.swift`.
-  public func again(_ v: PlayValues?, room r: CGSize?) throws -> Remade {
-    let new = try Stage(after: self, v, r); var out = Remade(stage: new)
+  public func again(_ v: PlayValues?, room r: CGSize?) throws -> Remade { let m = try remade(v, room: r); m.stage.take(self); return m }
+  /// This one was changed while another was made from it, or nobody needs that any more.
+  struct Outdated: Error {}
+  /// The same, but the new one isn't on show yet: `take` does that. `rest` is asked often, so that the work can go on beside the window: it gives up the document for a moment, and says whether to go on.
+  public func remade(_ v: PlayValues?, room r: CGSize?, rest: (() -> Bool)? = nil) throws -> Remade {
+    let then = changes; func on() throws { if let rest, !rest() || changes != then { throw Outdated() } }
+    let new = try Stage(after: self, v, r, rest: rest); try on(); var out = Remade(stage: new)
     /// The names that lead to each copy in another state and to each scrolled frame, by the frame they are in.
     let tops = [screen] + over.map(\.node); func way(_ n: Node) -> (top: Int, steps: [PlayMemory.Step])? { for (k, t) in tops.enumerated() where PlayMemory.within(n, t) { return PlayMemory.steps(n, from: t).map { (k, $0) } }; return nil }
     let states = turned.compactMap { n in way(n).flatMap { w in state(n).map { (w.top, w.steps, $0) } } }.sorted { $0.1.count < $1.1.count }, slid = moved.compactMap { m in way(m.node).map { ($0.top, $0.steps, m.at) } }
-    new.seat()
-    for (k, steps, to) in states { let top = k == 0 ? new.screen : new.over[k - 1].node, f = PlayMemory.find(steps, top); guard f.whole, let now = new.state(f.node), scene.setOf(now) == scene.setOf(to) else { continue }; let s = new.fitting(f.node, to); if s != now { _ = try? new.show(f.node, s) } }
+    for (k, steps, to) in states { try on(); let top = k == 0 ? new.screen : new.over[k - 1].node, f = PlayMemory.find(steps, top); guard f.whole, let now = new.state(f.node), scene.setOf(now) == scene.setOf(to) else { continue }; let s = new.fitting(f.node, to); if s != now { _ = try? new.show(f.node, s) } }
     for (k, steps, at) in slid { let f = PlayMemory.find(steps, k == 0 ? new.screen : new.over[k - 1].node); if f.whole { _ = new.scroll(f.node, to: at) } }
     new.hold(like: self)
     var fresh: [Node] = []
-    func pair(_ a: Node, _ b: Node, _ seen: Bool) {
-      out.heirs[ObjectIdentifier(a)] = b; new.inherit(a, b, from: self); let was = a.p.visible != false, now = b.p.visible != false, here = seen && was && now
+    func pair(_ a: Node, _ b: Node, _ seen: Bool) throws {
+      try on(); out.heirs[ObjectIdentifier(a)] = b; new.inherit(a, b, from: self); let was = a.p.visible != false, now = b.p.visible != false, here = seen && was && now
       if seen, was != now { out.areas.append(was ? area(a) : new.area(b)); if now { fresh.append(b) } }
       let same = state(a) == state(b)
       if here, !same { out.areas += [area(a), new.area(b)]; fresh.append(b) } else if here, !a.p.looksLike(b.p) || a.p.words != b.p.words { out.areas += [area(a), new.area(b)] }
       guard same, a.loaded, a.hasChildren || b.hasChildren else { return }; let x = a.children, y = b.children
-      if x.count == y.count, Swift.zip(x, y).allSatisfy({ $0.index == $1.index }) { for (p, q) in Swift.zip(x, y) { pair(p, q, here) }; return }
-      if here { out.areas += [area(a), new.area(b)] }; var spare = Dictionary(grouping: x, by: \.index); for q in y { if let p = spare[q.index]?.popLast() { pair(p, q, here) } else if here { fresh.append(q) } } }
-    for (a, b) in Swift.zip(tops, [new.screen] + new.over.map(\.node)) { pair(a, b, true) }
+      if x.count == y.count, Swift.zip(x, y).allSatisfy({ $0.index == $1.index }) { for (p, q) in Swift.zip(x, y) { try pair(p, q, here) }; return }
+      if here { out.areas += [area(a), new.area(b)] }; var spare = Dictionary(grouping: x, by: \.index); for q in y { if let p = spare[q.index]?.popLast() { try pair(p, q, here) } else if here { fresh.append(q) } } }
+    for (a, b) in Swift.zip(tops, [new.screen] + new.over.map(\.node)) { try pair(a, b, true) }
     out.new = fresh; new.learned(fresh, like: self, out.heirs); return out }
 }
 
@@ -103,4 +107,12 @@ extension PlayValues {
   /// For tests: "count = 3 (Day)", and the page's modes.
   public func words(_ m: Modes) -> [String] {
     worth.flatMap { g, l in l.map { k, v in "\(m.name(g) ?? "?") = \(m.say(v))" + (m.variable(g)?.set.flatMap { s in m.modes(of: s).count > 1 ? m.modes(of: s).first { $0.id == k }.map { " (\($0.name))" } : nil } ?? "") } }.sorted() + modes.map { s, k in "\(m.name(s) ?? "?"): \(m.modes(of: s).first { $0.id == k }?.name ?? "?")" }.sorted() }
+}
+
+extension Painter {
+  /// What looks different, with everything blurred that it shows through. Nothing when the screen has another size now: then all of it is drawn again.
+  public func widened(_ r: Stage.Remade, from o: Stage) -> Stage.Remade {
+    var r = r; guard r.stage.size == o.size else { r.areas = []; return r }; var l = r.areas.filter { !$0.isNull }
+    // Looking that up for hundreds of small areas takes longer than drawing one large one.
+    if l.count > 32 { l = [l.reduce(CGRect.null) { $0.union($1) }] }; r.areas = affected(l); return r }
 }

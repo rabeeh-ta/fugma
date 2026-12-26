@@ -154,7 +154,7 @@ final class Canvas: NSView {
     let far = wanted.map { $0.key.level == wide ? 0 : away($0.key) }
     wanted = wanted.indices.sorted { (wanted[$0].rank, far[$0]) < (wanted[$1].rank, far[$1]) }.map { wanted[$0] }
     let hold = Set(wanted.map(\.key))
-    for (k, rank) in wanted where tiles[k] == nil || stale.contains(k) {
+    engine.together { for (k, rank) in wanted where tiles[k] == nil || stale.contains(k) {
       // Something being prepared has come into view: ask again, ahead of the rest.
       if pending[k] != nil { if rank < (ranks[k] ?? 0) { pending[k] = nil } else { continue } }
       ticket += 1; let t = ticket
@@ -172,7 +172,7 @@ final class Canvas: NSView {
           }
         }
       }
-    }
+    } }
     let wantedNow = Set(pending.filter { hold.contains($0.key) }.values)
     liveLock.lock(); live = wantedNow; liveLock.unlock()
     // Other zoom levels stay underneath until the sharp tiles have arrived.

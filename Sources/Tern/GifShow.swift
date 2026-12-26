@@ -24,9 +24,9 @@ final class GifShow {
   /// Looks for GIFs beside the window. In a design without any there is nothing to do.
   private func look() {
     guard !read, Self.allowed, let s = on else { return }; let g = player.engine, now = turn
-    g.run(urgent: false, keep: true) { [weak self] in
+    g.aside { [weak self] in
       guard g.scene.hasGifs else { return }; var out: [Turning] = [], left = 40_000
-      s.stage.each { n in left -= 1; guard left > 0 else { return false }; let l = ((n.p.fills ?? []) + (n.p.strokes ?? [])).filter { $0.isGif && $0.visible }.compactMap { p in p.gif.flatMap { x in g.time(of: x).map { (x, $0) } } }.filter { $0.1.ends.count > 1 }; if !l.isEmpty { out.append(Turning(n, l)) }; return true }
+      s.stage.each { n in g.breathe(); left -= 1; guard left > 0 else { return false }; let l = ((n.p.fills ?? []) + (n.p.strokes ?? [])).filter { $0.isGif && $0.visible }.compactMap { p in p.gif.flatMap { x in g.time(of: x).map { (x, $0) } } }.filter { $0.1.ends.count > 1 }; if !l.isEmpty { out.append(Turning(n, l)) }; return true }
       DispatchQueue.main.async { guard let self, self.turn == now, self.on === s else { return }; self.read = true; self.list = out; self.step() } } }
   private func again(_ t: Double) { timer?.invalidate(); let x = Timer(timeInterval: max(t, 1.0 / 60), repeats: false) { [weak self] _ in self?.step() }; RunLoop.main.add(x, forMode: .common); timer = x }
   private func step() {
