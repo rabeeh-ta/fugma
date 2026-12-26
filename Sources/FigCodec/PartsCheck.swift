@@ -81,11 +81,12 @@ public struct PartsCheck {
     func stored(_ f: String) -> [CGFloat] { ((try? s.fields(i, [f]))?[f] as? [[String: Any]] ?? []).filter { $0["visible"] as? Bool != false }.flatMap { p -> [CGFloat] in guard p["type"] as? String ?? "SOLID" == "SOLID" else { return [CGFloat(((p["stops"] as? [Any]) ?? []).count) + 10] }
       let c = p["color"] as? [String: Any] ?? [:]; func v(_ k: String) -> CGFloat { CGFloat(c[k] as? Double ?? 0) }; return [0, v("r"), v("g"), v("b"), v("a") * CGFloat(p["opacity"] as? Double ?? 1)] } }
     func drawn(_ l: [Paint]?) -> [CGFloat] { (l ?? []).filter(\.visible).flatMap { p in p.type == 0 ? [0, p.color[0], p.color[1], p.color[2], p.color[3] * p.opacity] : [CGFloat(p.stops.count) + 10] } }
-    if r.fillStyle == nil, !near(stored("fillPaints"), drawn(q.fills)) { out.append("fills") }; if r.strokeStyle == nil, !near(stored("strokePaints"), drawn(q.strokes)) { out.append("strokes") }
+    func apart(_ w: String, _ a: [CGFloat], _ b: [CGFloat]) { if !near(a, b) { out.append("\(w): \(a.map { ($0 * 1000).rounded() / 1000 }) and \(b.map { ($0 * 1000).rounded() / 1000 })") } }
+    if r.fillStyle == nil { apart("fills", stored("fillPaints"), drawn(q.fills)) }; if r.strokeStyle == nil { apart("strokes", stored("strokePaints"), drawn(q.strokes)) }
     if let a = r.size, let b = q.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.1 { out.append("size") }
-    if !near(r.radii ?? [0, 0, 0, 0], q.radii ?? [0, 0, 0, 0]) { out.append("radii") }; if !near([r.strokeWeight ?? 0, r.gap ?? 0, r.opacity ?? 1], [q.strokeWeight ?? 0, q.gap ?? 0, q.opacity ?? 1]) { out.append("weight, gap or opacity") }
+    apart("radii", r.radii ?? [0, 0, 0, 0], q.radii ?? [0, 0, 0, 0]); apart("weight, gap or opacity", [r.strokeWeight ?? 0, r.gap ?? 0, r.opacity ?? 1], [q.strokeWeight ?? 0, q.gap ?? 0, q.opacity ?? 1])
     if !near((r.flow?.pads ?? [0, 0, 0, 0]).map { $0 ?? 0 }, (q.flow?.pads ?? [0, 0, 0, 0]).map { $0 ?? 0 }) { out.append("padding") }; if r.modes ?? [:] != q.modes ?? [:] { out.append("modes") }
-    if (r.effects ?? []).filter(\.visible).map(\.radius) != (q.effects ?? []).filter(\.visible).map(\.radius) { out.append("effects") }
+    apart("effects", (r.effects ?? []).filter(\.visible).map(\.radius), (q.effects ?? []).filter(\.visible).map(\.radius))
     let a = r.binds ?? [:], b = q.binds ?? [:]; if s.modes.numbers, Set(a.filter { $0.value != PropsData.noVariable }.keys) != Set(b.filter { $0.value != PropsData.noVariable }.keys) { out.append("links") }
     return out }
 

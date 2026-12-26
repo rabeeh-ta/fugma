@@ -109,11 +109,11 @@ func partsCheck(_ dir: URL, _ only: [String], part: Int? = nil) throws -> Bool {
 
 /// figtool file partsreal : a real file, untouched. Whether instances are written and read as this program expects. Counts and names of fields only.
 func partsReal(_ from: URL) throws {
-  let g = try Engine(from), s = g.scene, j = PartsCheck(s); defer { withExtendedLifetime(g) { g.stop() } }; var wrote: [String: Int] = [:], read: [String: Int] = [:], n = 0, first: [String: Int] = [:]
+  let g = try Engine(from), s = g.scene, j = PartsCheck(s); defer { withExtendedLifetime(g) { g.stop() } }; var wrote: [String: Int] = [:], read: [String: Int] = [:], n = 0, first: [String: String] = [:]
   for (_, l) in j.faults() { for x in l { wrote[String(x.prefix { $0 != ":" }), default: 0] += 1 } }
   for i in 0..<s.total() where s.kind(i) == "INSTANCE" { autoreleasepool { _ = j.reads(i) } }     // modes are met while layers are read
-  for i in 0..<s.total() where s.kind(i) == "INSTANCE" { autoreleasepool { n += 1; for x in j.reads(i) { read[x, default: 0] += 1; if first[x] == nil { first[x] = i } } } }
-  print("instances", n, "| written otherwise:", wrote.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", "), "| read otherwise:", read.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) (#\(first[$0.key]!))" }.joined(separator: ", "), "| sets:", j.sets().count) }
+  for i in 0..<s.total() where s.kind(i) == "INSTANCE" { autoreleasepool { n += 1; for y in j.reads(i) { let x = String(y.prefix { $0 != ":" }); read[x, default: 0] += 1; if first[x] == nil { first[x] = "#\(i)" + y.dropFirst(x.count) } } } }
+  print("instances", n, "| written otherwise:", wrote.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", "), "| read otherwise:", read.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) (\(first[$0.key]!))" }.joined(separator: ", "), "| sets:", j.sets().count) }
 
 /// figtool file partsbig [seed] : the same changes on instances of a real file, taken by chance, every one looked at with undo. The file isn't written to. Counts, names of changes and of fields only.
 func partsBig(_ from: URL, _ seed: Int) throws -> Bool {
