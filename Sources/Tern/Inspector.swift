@@ -21,8 +21,6 @@ final class Inspector {
   /// What belongs to a component stands right under the head.
   let above = NSStackView(), head = NSStackView(), acts = NSStackView()
   private(set) var position: Group!, layout: Group!, appearance: Group!
-  /// What belongs to the kind of layer that is selected, beside the fields every layer has.
-  var shelves: [NSView] { [lead, limits, rest, corners] }
   private let holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
   private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, snug: Button!, bind: Button!
   private var round: Captioned!, flow: FlowPanel?, nodes: [Node] = []
@@ -51,7 +49,7 @@ final class Inspector {
     position = Group("Position", [lines, e.hands.gapRow, place, holds, Captioned("Rotation", row: Group.row(Group.pair(f["Rotation"]!, turn), nil))], accessory: e.placed)
     // Layout
     snug = button("arrow.down.right.and.arrow.up.left", "Resize to fit (⌥⇧⌘R)") { [weak e] in e?.fitFrames() }
-    flowMenu = button("plus.rectangle.on.rectangle", "Use auto layout (⇧A)") { [weak self] in guard let self else { return }; if let n = self.flow?.node, (n.p.stack ?? 0) > 0 { self.e.apply(flow: n, [.direction(0)]) } else { self.e.autoLayout() } }
+    flowMenu = button("plus.rectangle.on.rectangle", "Use auto layout (⇧A)") { [weak self] in guard let self else { return }; if nodes.allSatisfy(Self.flows), let f = flow { f.set(.direction(0)) } else { e.autoLayout() } }
     lock = button("tern.ratio", "Lock aspect ratio") { [weak self] in guard let self else { return }; let on = !self.nodes.allSatisfy { $0.proportions != nil }; self.e.change { _ in [.look(.locked(on))] } }
     clip.changed = { [weak self] on in guard let self else { return }; let l = self.nodes; self.e.act { g in (try g.scene.recorded { for n in l { try g.scene.setClip(n, on) } }, nil) } }
     layout = Group("Layout", [lead, Captioned("Dimensions", row: Group.row(Group.pair(f["Width"]!, f["Height"]!), slot(lock))), limits, rest, clip], accessory: { let s = NSStackView(views: [snug, flowMenu]); s.spacing = 4; return s }())
@@ -77,7 +75,9 @@ final class Inspector {
     let section = l.contains { $0.p.type == "SECTION" }; e.kindMenu.opens = !e.holders.isEmpty || !e.resizable.isEmpty
     let cuts = l.allSatisfy { ["FRAME", "SYMBOL", "INSTANCE"].contains($0.p.type ?? "") && !$0.isGroup && !$0.insideInstance }; clip.isHidden = !cuts; if cuts { let on = Set(l.map { $0.p.noClip != true }); clip.isOn = on.count == 1 ? on.first : nil }
     lock.isHidden = !l.allSatisfy { $0.isLoose && !["TEXT_PATH", "LINE", "SECTION", "SLICE"].contains($0.p.type ?? "") && !$0.sizesItself && !$0.isGroup }; let kept = !lock.isHidden && l.allSatisfy { $0.proportions != nil }; lock.chosen = kept; lock.toolTip = kept ? "Unlock aspect ratio" : "Lock aspect ratio"
-    snug.isHidden = !boxes || !l.contains { $0.hasChildren }; flowMenu.isHidden = l.count != 1 || !boxes; if let n = l.first, boxes, l.count == 1 { let on = (n.p.stack ?? 0) > 0; flowMenu.icon = on ? "minus" : "plus.rectangle.on.rectangle"; flowMenu.toolTip = on ? "Remove auto layout" : "Use auto layout (⇧A)" }
+    snug.isHidden = !boxes || !l.contains { $0.hasChildren }; let on = boxes && l.count <= FlowPanel.most && l.allSatisfy(Self.flows)
+    // Any layers can have it: what is no frame, and several at once, come into a new one, as with ⇧A.
+    flowMenu.isHidden = !on && !(l.count == 1 && boxes) && !l.allSatisfy { $0.isLoose && $0.p.type != "SECTION" && !$0.isSlice }; flowMenu.icon = on ? "minus" : "plus.rectangle.on.rectangle"; flowMenu.toolTip = on ? "Remove auto layout" : "Use auto layout (⇧A)"
     e.fields["Radius"]!.isHidden = !radius; round.words[1].isHidden = !radius; apart.isHidden = !radius || !l.allSatisfy(\.isSquare)
     let mix = Set(l.map { $0.p.blend ?? 0 }); blend.isHidden = section; blend.chosen = mix.contains { $0 > 1 }; blend.toolTip = "Blend mode" + (mix.count == 1 ? ": " + (mix.first! == 0 ? "Pass through" : Blend.name(mix.first!)) : "")
     appearance.isHidden = l.contains(where: \.isSlice); if !same { buttons(l); above.arrangedSubviews.forEach { $0.removeFromSuperview() }; bind.isHidden = true }
@@ -86,9 +86,9 @@ final class Inspector {
   /// The part that takes a little longer: how a frame arranges what is in it. `size` is the row that says how a text gets its size.
   func arrange(_ l: [Node], size: NSView?) {
     let l = e.multi.single ?? l
-    let grids = l.count > 1 && l.count <= 200 && l.allSatisfy { $0.isGrid && !$0.insideInstance && $0.p.type != "INSTANCE" && !$0.gridColumns.isEmpty && !$0.gridRows.isEmpty }
-    flow = l.count == 1 ? FlowPanel(e, l[0]) : grids ? FlowPanel(e, l[0], with: l) : nil; layout.title = grids || (l.count == 1 ? l[0].p.stack ?? 0 : 0) > 0 ? "Auto layout" : "Layout"
+    let some = FlowPanel.shares(l); flow = l.count == 1 ? FlowPanel(e, l[0]) : some ? FlowPanel(e, l[0], with: l) : nil; layout.title = (l.count == 1 || some) && l.allSatisfy(Self.flows) ? "Auto layout" : "Layout"
     lead.fill(size.map { [Captioned("Resizing", row: $0)] } ?? flow?.lead ?? []); rest.fill(flow?.rest ?? []); limits.fill([]) }
+  private static func flows(_ n: Node) -> Bool { n.p.stack ?? 0 > 0 }
   func limit(_ rows: [NSView]) { limits.fill(rows) }
   /// Nothing of the layers that were selected is kept.
   func clear() { nodes = []; flow = nil; for s in [holds, lead, limits, rest, corners] { s.fill([]) }; above.arrangedSubviews.forEach { $0.removeFromSuperview() } }

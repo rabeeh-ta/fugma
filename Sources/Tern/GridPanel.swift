@@ -5,16 +5,13 @@ import FigCodec
 extension FlowPanel {
   /// How many columns and rows, the gaps between them, the room around them. With one grid also its columns and rows one by one.
   func gridRows() -> [NSView] {
-    func shared<T: Equatable>(_ f: (Node) -> T) -> T? { let v = f(node); return nodes.allSatisfy { f($0) == v } ? v : nil }
     let size = GridBox(columns: shared { $0.gridColumns.count }, rows: shared { $0.gridRows.count }, auto: shared(\.gridAutoRows) == true), l = nodes, e = editor; size.open = { [weak size] in if let b = size { GridPicker.show(l, e, from: b) } }
-    let across = number("arrow.left.and.right", "Gap between columns", node.gridGaps.column, Bound.columnGap) { .gridGap(row: nil, column: $0) }, down = number("arrow.up.and.down", "Gap between rows", node.gridGaps.row, Bound.rowGap) { .gridGap(row: $0, column: nil) }
-    if shared({ $0.gridGaps.column }) == nil { across.value = ""; across.isMixed = true }; if shared({ $0.gridGaps.row }) == nil { down.value = ""; down.isMixed = true }
-    across.each = editor.sums(.columnGap, nodes); down.each = editor.sums(.rowGap, nodes)
+    let across = number("arrow.left.and.right", "Gap between columns", Bound.columnGap, of: { $0.gridGaps.column }) { .gridGap(row: nil, column: $0) }, down = number("arrow.up.and.down", "Gap between rows", Bound.rowGap, of: { $0.gridGaps.row }) { .gridGap(row: $0, column: nil) }
     let gaps = NSStackView(views: [across, down]); gaps.orientation = .vertical; gaps.spacing = 8; gaps.alignment = .leading; for v in gaps.arrangedSubviews { v.widthAnchor.constraint(equalTo: gaps.widthAnchor).isActive = true }
     let flowing = shared(\.gridFlows) == true, own = Button("", icon: "tern.grid.flow", .ghost, help: "Toggle automatic positioning") { [weak self] in self?.set(.flowing(!flowing)) }; own.chosen = flowing; own.setAccessibilityRole(.checkBox); own.setAccessibilityValue(flowing ? 1 : 0)
     let ends = NSStackView(views: [extras(), own]); ends.orientation = .vertical; ends.spacing = 8; ends.alignment = .centerX; for b in ends.arrangedSubviews { b.widthAnchor.constraint(equalToConstant: 24).isActive = true; b.heightAnchor.constraint(equalToConstant: UI.height).isActive = true }
     let top = Group.pair(size, gaps); top.alignment = .top; size.heightAnchor.constraint(equalToConstant: UI.height * 2 + 8).isActive = true; let row = Group.row(top, ends); row.alignment = .top
-    return [Captioned("Grid", "Gap", row: row)] + (nodes.count == 1 ? pads() + [TrackList(node, false, editor), TrackList(node, true, editor)] : []) }
+    return [Captioned("Grid", "Gap", row: row)] + pads() + (nodes.count == 1 ? [TrackList(node, false, editor), TrackList(node, true, editor)] : []) }
 
   /// How many rows and columns a layer takes and where in them it sits.
   func cell() -> Group {

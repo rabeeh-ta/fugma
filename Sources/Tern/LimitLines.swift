@@ -63,5 +63,5 @@ extension Editor {
   func markLimits(_ l: [Node]) {
     for (d, k) in ["Width", "Height"].enumerated() { guard let f = fields[k] else { continue }
       let some = l.count <= 200 ? l.filter { $0.takesLimits && ($0.limits(d).least != nil || $0.limits(d).most != nil) } : []
-      LimitMark.put(on: f, hands, some.isEmpty ? nil : LimitLines.Preview(layers: some, axis: d, least: true, most: true)); f.tapped = some.isEmpty || l.count != 1 ? nil : { [weak self] in self?.revealLimits(l[0], d) } } }
+      LimitMark.put(on: f, hands, some.isEmpty ? nil : LimitLines.Preview(layers: some, axis: d, least: true, most: true)); f.tapped = some.isEmpty ? nil : { [weak self] in self?.revealLimits(l, d) } } }
 }

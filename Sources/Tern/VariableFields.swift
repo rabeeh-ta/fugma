@@ -38,8 +38,8 @@ extension Editor {
     wireSizes(l)
     for (k, c) in Self.top { fields[k]?.codes = c }
     if l.contains(where: { !$0.isLoose }) { for k in ["Width", "Height"] { fields[k]?.codes = [] } }     // the size of a layer in a copy can't follow a variable yet
-    var all = Array(fields.values)
-    func look(_ v: NSView) { if let f = v as? Field { if f.codes.first ?? 0 < 1000 { all.append(f) } } else { v.subviews.forEach(look) } }; look(extra); inspector.shelves.forEach(look)     // gap, padding, limits and the four corners stand on shelves of their own
+    var all = Array(fields.values); let own = Set(all.map(ObjectIdentifier.init))
+    func look(_ v: NSView) { if let f = v as? Field { if f.codes.first ?? 0 < 1000, !own.contains(ObjectIdentifier(f)) { all.append(f) } } else { v.subviews.forEach(look) } }; for v in [inspector.layout, inspector.appearance, extra] as [NSView] { look(v) }
     guard let g = engine, let n = l.first, texting == nil, g.sync({ g.scene.modes.any }) else { for f in all { f.variable = nil }; return }
     let links: [Int: GUID] = l.count > 40 ? [:] : g.sync { var o = g.scene.bindings(n); for k in l.dropFirst() where !o.isEmpty { let q = g.scene.bindings(k); o = o.filter { q[$0.key] == $0.value } }; return o }
     for f in all { guard !f.codes.isEmpty, f.isEnabled else { f.variable = nil; continue }; let codes = f.codes, now = links[codes[0]]
