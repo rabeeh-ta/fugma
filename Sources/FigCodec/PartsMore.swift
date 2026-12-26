@@ -25,6 +25,4 @@ extension Scene {
   /// The layers of an instance that a property of it decides something about.
   public func layers(under id: GUID, in n: Node) -> [Node] { below(n).filter { k in k.nearest === n && k.p.refs?.contains { $0.def == id } == true } }
 
-  /// The interactions an instance has from the variant it shows. The others are its own.
-  public func givenInteractions(_ n: Node) -> Set<Data> { guard n.p.type == "INSTANCE", let i = component(of: n), let l = try? items("PrototypeInteraction", own(i)["prototypeInteractions"]) else { return [] }; return Set(l.compactMap { try? linkID($0) }) }
 }
