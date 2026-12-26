@@ -807,10 +807,11 @@ public final class Scene {
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { scope.loose = loose; scope.stands = now; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } })
         // Figma works nothing out for layers nobody sees, such as an icon that is switched off. When one is shown, what is in it has to fit the size it has here.
-        if own.derived?.entries.isEmpty ?? true, now == nil, !loose, let a = sym.size, let b = p.size, a.width > 0 || a.height > 0, abs(a.width * inside - b.width) + abs(a.height * inside - b.height) > 0.5, let plain = node.loader {
+        // The same goes for a copy that shows another variant than the file has: its contents come as they are in that one.
+        if now != nil || (own.derived?.entries.isEmpty ?? true) && !loose, let a = sym.size, let b = p.size, a.width > 0 || a.height > 0, abs(a.width * inside - b.width) + abs(a.height * inside - b.height) > 0.5, let plain = node.loader {
           var made: [Node]?; let from = CGSize(width: a.width * inside, height: a.height * inside)
           node.loader = (plain.count, { [weak self, weak node] k in guard let self else { throw FigError.truncated }
-            if made == nil { let l = try (0..<plain.count).map(plain.make); made = node.map { self.fit(bare: l, in: $0, from: from, to: b, inside) } ?? l }; return made![k] }) } }
+            if made == nil { let l = try (0..<plain.count).map(plain.make); made = node.map { self.fit(bare: l, in: $0, from: from, to: b, inside, sure: now != nil) } ?? l }; return made![k] }) } }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
@@ -826,8 +827,9 @@ public final class Scene {
     return node
   }
   /// Layers just made for a copy that has another size than its component, while the file says nothing about them. Only for showing: the file stays as it is.
-  private func fit(bare l: [Node], in n: Node, from a: CGSize, to b: CGSize, _ k: CGFloat) -> [Node] {
-    guard fitsBare else { return l }; let box = Node(n.p, n.index); box.insideInstance = n.insideInstance; box.parent = n.parent; box.children = l; guard untouched(box, k) else { return l }
+  /// `sure`: nothing can have put them in order before.
+  private func fit(bare l: [Node], in n: Node, from a: CGSize, to b: CGSize, _ k: CGFloat, sure: Bool = false) -> [Node] {
+    guard fitsBare else { return l }; let box = Node(n.p, n.index); box.insideInstance = n.insideInstance; box.parent = n.parent; box.children = l; guard sure || untouched(box, k) else { return l }
     let late = box.p.sizeWas; box.p.size = b; box.p.sizeWas = a; box.p.moved = true; modes.settle(box, played: true); _ = late; return box.children }
   public func paints(_ i: Int) throws -> [Paint] {
     var out: [Paint] = []

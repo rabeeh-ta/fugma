@@ -158,7 +158,7 @@ extension Scene {
     try (l.source ?? doc.message).withUnsafeBytes { raw in
       guard l.end <= raw.count, let b = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
       var r = Reader(b, count: l.end, pos: at); sawLinks = false; var p = try props(&r, l.source); guard supply, sawLinks else { return p }
-      let f = try fields("NodeChange", Data(bytes: b + at, count: r.pos - at)), add = try supplied(f); if !add.isEmpty { p.merge(try read(rewrite("NodeChange", Data([0]), add.mapValues { .some($0) })) { try props(&$0, nil) }) }
+      let f = try fields("NodeChange", Data(bytes: b + at, count: r.pos - at)), add = try supplied(f); if !add.isEmpty { let links = p.binds; p.merge(try read(rewrite("NodeChange", Data([0]), add.mapValues { .some($0) })) { try props(&$0, nil) }); p.binds = links }     // a value that comes from a variable doesn't take its place
       if let z = try sized(f), let w = z.w ?? p.size?.width, let h = z.h ?? p.size?.height { let said = try f["size"] == nil ? nil : p.size; p.size = CGSize(width: w, height: h); p.sizeStands = true; p.sizeSaid = said }; return p }
   }
   func entryData(_ l: RawList, _ at: Int) throws -> Data {

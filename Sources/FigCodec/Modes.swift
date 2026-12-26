@@ -432,7 +432,8 @@ public final class Modes {
 extension Props {
   /// For a copy that took everything from its component: its own size and modes.
   mutating func settleVars(_ p: Props) {
-    let placed: [UInt8] = [12, 13, 24, 25, 26, 27]; if self.binds != nil || p.binds != nil { var b = self.binds ?? [:]; for k in placed { b[k] = p.binds?[k] }; self.binds = b }
+    // Where it is, how large, and whether it shows is said by its own record.
+    let placed: [UInt8] = [10, 12, 13, 24, 25, 26, 27]; if self.binds != nil || p.binds != nil { var b = self.binds ?? [:]; for k in placed { b[k] = p.binds?[k] }; self.binds = b }
     if let m = p.modes { self.modes = (self.modes ?? [:]).merging(m) { $1 } } }
 }
 extension Scene {

@@ -25,6 +25,8 @@ public enum Bound {
   static let corners: Set<Int> = [1, 14, 15, 16, 17]
   /// A copy's own size is its own. Everything else follows its component until the copy says otherwise.
   static let placed: Set<Int> = [12, 13, 24, 25, 26, 27]
+  /// The same with whether it shows: real files have all of these on the copy itself and among its changes.
+  static let own: Set<Int> = placed.union([10])
   /// Which of them a field has the last word about.
   static let fields: [String: Set<Int>] = ["cornerRadius": corners, "rectangleTopLeftCornerRadius": [1, 14], "rectangleTopRightCornerRadius": [1, 15], "rectangleBottomLeftCornerRadius": [1, 16], "rectangleBottomRightCornerRadius": [1, 17], "opacity": [31], "visible": [10], "strokeWeight": [4],
     "borderTopWeight": [18], "borderBottomWeight": [19], "borderLeftWeight": [20], "borderRightWeight": [21], "stackSpacing": [5], "stackHorizontalPadding": [6], "stackVerticalPadding": [7], "stackPaddingRight": [8], "stackPaddingBottom": [9], "stackCounterSpacing": [23],
@@ -51,7 +53,7 @@ extension Scene {
     func all() throws -> [Int: GUID?] {
       let own = try own(n.index); var o = try links(own)
       if let s = component(of: n) {
-        let mine = o.filter { Bound.placed.contains($0.key) }; o = try links(self.own(s)).filter { !Bound.placed.contains($0.key) }; let names = try selves(s)
+        let mine = o.filter { Bound.own.contains($0.key) }; o = try links(self.own(s)).filter { !Bound.own.contains($0.key) }; let names = try selves(s)
         for e in try overrides(own) where names.contains(e.path) { try over(&o, fields("NodeChange", e.data)) }; o.merge(mine) { $1 } }
       guard n.insideInstance else { return o }
       var path = [try key(n)], k = n.nearest
@@ -87,8 +89,8 @@ extension Scene {
   func link(_ n: Node, _ codes: Set<Int>, _ to: Data?) throws {
     if n.insideInstance { let ch = try relink(merged(n, drawn: false), codes, to, spelled: true); if !ch.isEmpty { try put(n, ch) }; return }
     let f = try own(n.index); guard let s = component(of: n) else { let ch = try relink(f, codes, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) }; return }
-    // A copy keeps its size on itself, and the rest in what it says about its component.
-    let mine = codes.intersection(Bound.placed), rest = codes.subtracting(mine)
+    // A copy keeps its size, and whether it shows, on itself, and the rest in what it says about its component.
+    let mine = codes.intersection(Bound.own), rest = codes.subtracting(mine)
     if !mine.isEmpty { let ch = try relink(f, mine, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) } }
     let names = try selves(s), was = try overrides(own(n.index)).filter { names.contains($0.path) }, first = try was.first { try fields("NodeChange", $0.data)["overrideLevel"] == nil }
     // Figma says the size it ties in both places, also that it isn't tied where the component is.
@@ -155,7 +157,7 @@ extension Scene {
   func ownLinks(_ d: Data, _ h: Head) throws -> Set<Int>? {
     guard typeNames[h.type] == "INSTANCE" else { return nil }; let f = try fields("NodeChange", d)
     guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return nil }; let names = try selves(s)
-    return try overrides(f).filter { names.contains($0.path) }.reduce(into: Bound.placed) { o, e in let c = try fields("NodeChange", e.data); for m in Self.maps { for l in try leads(c[m]) { o.insert(l.field) } } } }
+    return try overrides(f).filter { names.contains($0.path) }.reduce(into: Bound.own) { o, e in let c = try fields("NodeChange", e.data); for m in Self.maps { for l in try leads(c[m]) { o.insert(l.field) } } } }
   /// What gives a text this value.
   private func take(_ m: inout TextModel, _ c: Int, _ v: Modes.Value) throws {
     let d: CGFloat = if case .number(let d) = v { CGFloat(d) } else { 0 }, t: String = if case .text(let t) = v { t } else { Modes.plain(Double(d)) }

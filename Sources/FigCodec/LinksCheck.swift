@@ -88,3 +88,7 @@ extension Scene {
       n["in the component, missing from the record", default: 0] += its.subtracting(mine).subtracting(over).count; n["in the own entry, missing from the record", default: 0] += over.subtracting(mine).count }
     return n.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" } }
 }
+extension Scene {
+  /// For tests: a copy as Figma writes one that nobody sees, without what was worked out for its contents.
+  public func bare(_ n: Node) throws -> Step { try recorded { try put(n, ["derivedSymbolData": nil as Data?]) } }
+}
