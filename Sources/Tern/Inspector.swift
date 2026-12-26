@@ -99,11 +99,9 @@ final class Inspector {
     MenuList.show(BlendMenu.entries(now, pass: group || now.contains(0), tries: { i in e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.look(.blend(i))]) }) } }, pick: { i in e.change { _ in [.look(.blend(i))] } }), from: blend.bounds, in: blend) { [weak e] in e?.hands.stop() } }
 
   // MARK: Constraints
-  /// The layers that are held: those in a group stand for it.
-  static func held(_ l: [Node]) -> [Node] { l.flatMap { n -> [Node] in n.isGroup ? held(n.children) : [n] } }
   private func fillHolds() {
     let can = !nodes.isEmpty && nodes.allSatisfy(\.holdable); hold.isHidden = !can; hold.chosen = can && holding; e.canvas.ties.show(can ? nodes : []); guard can, holding else { holds.fill([]); return }
-    let l = nodes.contains(where: \.isGroup) ? e.engine?.sync { Self.held(nodes) } ?? [] : nodes; guard let first = l.first else { holds.fill([]); return }
+    let l = nodes.contains(where: \.isBundle) ? e.engine?.sync { nodes.flatMap(\.held) } ?? [] : nodes; guard let first = l.first else { holds.fill([]); return }
     func same(_ d: Int) -> Int? { let v = first.hold(d); return l.allSatisfy { $0.hold(d) == v } ? v : nil }
     let v = [same(0), same(1)], box = HoldBox(v[0], v[1]), set = { [weak self] (a: Int?, b: Int?) in self?.e.act { g in (try g.scene.change(l.map { ($0, [.flow(.hold(across: a, down: b))]) }), nil) }; return () }; box.pick = set
     let menus = (0...1).map { d in let m = Dropdown(help: d == 0 ? "Horizontal constraint" : "Vertical constraint"); m.icon = d == 0 ? "arrow.left.and.right" : "arrow.up.and.down"
@@ -162,15 +160,16 @@ extension Editor {
 
 /// Dotted lines from a layer to the sides of the frame it is held to.
 final class HoldTies {
-  private let line = CAShapeLayer(); private unowned let canvas: Canvas; private var nodes: [Node] = []
+  private let line = CAShapeLayer(); private unowned let canvas: Canvas; private var nodes: [Node] = [], ways: [Int?] = [nil, nil]
   init(_ c: Canvas) { canvas = c; line.fillColor = nil; line.lineWidth = 1; line.lineDashPattern = [2, 2]; line.strokeColor = UI.c(13, 153, 255).cgColor }
-  func show(_ l: [Node]) { nodes = l.count == 1 ? l : []; place() }
+  func show(_ l: [Node]) {
+    nodes = l.count == 1 ? l : []; if let n = nodes.first { let all = n.isBundle ? canvas.engine?.sync { n.held } ?? [] : [n]; ways = [0, 1].map { d in let v = all.first?.hold(d); return all.allSatisfy { $0.hold(d) == v } ? v : nil } }; place() }
   /// Follows the view and the layer.
   func place() {
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    guard let n = nodes.first, canvas.selected === n, !canvas.arranger.moving, canvas.ghost == nil, let up = n.parent, up.p.size != nil else { line.path = nil; return }
+    guard let n = nodes.first, canvas.selected === n, !canvas.arranger.moving, canvas.ghost == nil, let up = n.holder?.frame, up.p.size != nil else { line.path = nil; return }
     if line.superlayer == nil { canvas.layer?.addSublayer(line) }
-    let a = canvas.screen(n.pageFrame), b = canvas.screen(up.pageFrame), p = CGMutablePath(), x = n.hold(0), y = n.hold(1); func go(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat) { p.move(to: CGPoint(x: x0, y: y0)); p.addLine(to: CGPoint(x: x1, y: y1)) }
+    let a = canvas.screen(n.pageFrame), b = canvas.screen(up.pageFrame), p = CGMutablePath(), x = ways[0], y = ways[1]; func go(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat) { p.move(to: CGPoint(x: x0, y: y0)); p.addLine(to: CGPoint(x: x1, y: y1)) }
     if x == 0 || x == 3 { go(b.minX, a.midY, a.minX, a.midY) }; if x == 2 || x == 3 { go(a.maxX, a.midY, b.maxX, a.midY) }
     if y == 0 || y == 3 { go(a.midX, b.minY, a.midX, a.minY) }; if y == 2 || y == 3 { go(a.midX, a.maxY, a.midX, b.maxY) }
     if x == 1 { go(b.midX, b.minY, b.midX, b.maxY) }; if y == 1 { go(b.minX, b.midY, b.maxX, b.midY) }

@@ -88,6 +88,8 @@ final class Reflow {
     if abs(t.tx - s.at.tx) > Self.slack || abs(t.ty - s.at.ty) > Self.slack {
       if n.insideInstance { scene.note(n, step); n.p.transform = s.at; n.dirty(); gather(n) } else { try scene.setTransform(n, s.at, step) } }
     for q in a.seats ?? [] { try place(q) }
+    // Its layers can have moved against each other, so what they make together is worked out again.
+    if n.isCombined, a.seats != nil, !n.insideInstance { try scene.redraw(shape: n) }
   }
   private func resize(_ n: Node, _ z: CGSize) throws {
     let old = n.p.size ?? .zero, box = Painter.boxes.contains(n.p.type ?? "")

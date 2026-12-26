@@ -90,8 +90,8 @@ public final class Solver {
     let now = n.p.size ?? .zero, dirty = everything || touched.contains(ObjectIdentifier(n))
     // Its stored size answers for a direction it decides itself, but not for one its parent stretched it in.
     func fits(_ v: CGFloat?, _ d: Int) -> Bool { v.map { near($0, now[d]) } ?? true }
-    if !dirty, fits(w, 0), fits(h, 1) { return Answer(size: now, seats: nil) }
     let key = Key(n: ObjectIdentifier(n), w: w, h: h); if let a = memo[key] { return a }
+    if !dirty, fits(w, 0), fits(h, 1) { return Answer(size: now, seats: nil) }
     let a = work(n, w, h, now, dirty); memo[key] = a; return a
   }
   private func work(_ n: Node, _ w: CGFloat?, _ h: CGFloat?, _ now: CGSize, _ dirty: Bool) -> Answer {
@@ -125,10 +125,20 @@ public final class Solver {
 
   // MARK: Ordinary frames: layers follow the sides they are held to
   /// Where layers go when the box they are in changes size.
-  private func loose(_ n: Node, _ l: [Node], from a: CGSize, to b: CGSize) -> [Seat] {
+  /// `start`: where the group that these layers are in begins in that box.
+  private func loose(_ n: Node, _ l: [Node], from a: CGSize, to b: CGSize, start: CGPoint = .zero) -> [Seat] {
     let tracks = l.isEmpty ? [nil, nil] : (0...1).map { near(a[$0], b[$0]) ? nil : stretching(n, $0, a[$0], b[$0]) }
     return l.compactMap { k in guard let z = k.p.size else { return nil }
-      let t = k.p.transform ?? .identity; var want: [CGFloat?] = [nil, nil], at = Self.box(k, z).offsetBy(dx: t.tx, dy: t.ty)
+      let t = k.p.transform ?? .identity
+      // A group or a combined shape has no sides to be held by. What is in it is held to the frame, and it is the box around that.
+      if k.isBundle, k.hasChildren, abs(t.a - 1) + abs(t.b) + abs(t.c) + abs(t.d - 1) < 1e-5 {
+        let inner = loose(n, k.children, from: a, to: b, start: CGPoint(x: start.x + t.tx, y: start.y + t.ty)); var r = CGRect.null, hidden = false
+        for s in inner { if s.node.p.mask == true { hidden = true } else if hidden { continue }; r = r.union(CGRect(origin: .zero, size: s.size).applying(s.at)) }
+        if !r.isNull, [r.minX, r.minY, r.width, r.height].allSatisfy(\.isFinite) {
+          let o = CGPoint(x: abs(r.minX) > 0.002 ? r.minX : 0, y: abs(r.minY) > 0.002 ? r.minY : 0)
+          memo[Key(n: ObjectIdentifier(k), w: r.width, h: r.height)] = Answer(size: r.size, seats: inner.map { var s = $0; s.at = s.at.concatenating(.init(translationX: -o.x, y: -o.y)); return s })
+          return Seat(node: k, size: r.size, at: CGAffineTransform(translationX: t.tx + o.x, y: t.ty + o.y), w: r.width, h: r.height) } }
+      var want: [CGFloat?] = [nil, nil], at = Self.box(k, z).offsetBy(dx: t.tx + start.x, dy: t.ty + start.y)
       let was = at, side = Self.quarter(k)
       for d in 0...1 where !near(a[d], b[d]) {
         let c = d == 0 ? k.p.flow?.across ?? 0 : k.p.flow?.down ?? 0, lo = d == 0 ? was.minX : was.minY, len = was.size[d]; var s = len
@@ -138,7 +148,7 @@ public final class Solver {
         if !near(s, len), Self.turn(k) == nil || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
         at.origin[d] = o }
       let got = solve(k, want[0], want[1]); let box = Self.box(k, got.size)
-      return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX + got.shift.x, ty: at.minY - box.minY + got.shift.y), w: want[0], h: want[1]) }
+      return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX + got.shift.x - start.x, ty: at.minY - box.minY + got.shift.y - start.y), w: want[0], h: want[1]) }
   }
 
   /// The columns or rows of a guide that stretches, before and after the frame gets another size. nil when it has none.

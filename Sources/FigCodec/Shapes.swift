@@ -18,6 +18,8 @@ public enum ShapeChange { case align(Int), join(Int), miter(CGFloat), cap(Int), 
 
 extension Node {
   public var isCombined: Bool { p.type == "BOOLEAN_OPERATION" }
+  /// Only the box around its layers: a group or a combined shape.
+  public var isBundle: Bool { isGroup || isCombined }
   /// Its outline is made from points, so it has to be made again whenever something about it changes.
   public var isShape: Bool { ["VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION"].contains(p.type ?? "") }
 }

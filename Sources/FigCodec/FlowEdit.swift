@@ -149,6 +149,8 @@ extension Scene {
     let was = n.p.size ?? .zero
     for d in 0...1 where n.p.type != "TEXT" || n.fills(d) { if abs(d == 0 ? z.width - was.width : z.height - was.height) > 0.005, n.sizing(d) != .fixed { try size(n, d, .fixed, s, reflow(s)) } } }
   func flowEdit(_ n: Node, _ c: FlowChange, _ s: Step, _ flow: Reflow) throws {
+    // A group takes no constraint of its own: the layers in it get it.
+    if case .hold = c, n.isBundle { for k in n.held { note(k, s); try setFlow(k, c) }; return }
     switch c {
     case .size(let d, let how) where n.insideInstance: try sizeInside(n, d, how, s, flow)
     case .size(let d, let how): try size(n, d, how, s, flow); if how == .hug, n.arranges { flow.insist(n) }

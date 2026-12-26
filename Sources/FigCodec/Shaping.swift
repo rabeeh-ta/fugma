@@ -29,7 +29,11 @@ extension Node {
     if let r = p.flow?.ratio, r.width > 0, r.height > 0 { return r }
     guard p.flow?.locked == true, let z = p.size, z.width > 0, z.height > 0 else { return nil }; return z }
   /// The frame around it holds this layer by its sides, so it can say what the layer follows.
-  public var holdable: Bool { guard !insideInstance, let q = parent, ["FRAME", "SYMBOL"].contains(q.p.type ?? ""), !q.isGroup else { return false }; return !q.arranges || p.absolute == true }
+  public var holdable: Bool { guard !insideInstance, let (q, top) = holder, ["FRAME", "SYMBOL"].contains(q.p.type ?? "") else { return false }; return !q.arranges || top.p.absolute == true }
+  /// The frame that holds this layer, past any groups and combined shapes it is in, and the layer of that frame it is or is in.
+  public var holder: (frame: Node, top: Node)? { var top = self; while let q = top.parent { if !q.isBundle { return (q, top) }; top = q }; return nil }
+  /// The layers that are held: those in a group or a combined shape stand for it. Needs the engine.
+  public var held: [Node] { isBundle ? children.flatMap(\.held) : [self] }
   /// What the layer follows when the frame around it changes size: 0 start, 1 middle, 2 end, 3 both sides, 4 in proportion.
   public func hold(_ d: Int) -> Int { let v = (d == 0 ? p.flow?.across : p.flow?.down) ?? 0; return v == 5 ? 0 : v == 6 ? 2 : v }
   /// Has four corners and sides that can differ.
