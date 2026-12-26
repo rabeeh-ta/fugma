@@ -29,6 +29,9 @@ extension Driver {
       for i in 1...10 { let k = Double(i) / 10; mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), []) }; if w.last != "hold" { mouse(.leftMouseUp, b, []) }
     case "sel": let l = c.selection.prefix(12).map(describe); log += "selected \(c.selection.count): \(l.joined(separator: "; "))\n"
     case "guides": log += "guides: \(c.arranger.guideText)\n"
+    case "cells":     // cells : where the names in the layers list are, and how wide everything around them is
+      let l = editor.layers, clip = l.enclosingScrollView?.contentView.bounds ?? .zero; log += "list \(l.frame.width), column \(l.tableColumns.first?.width ?? 0), seen \(clip.minX)...\(clip.maxX), rows \(l.numberOfRows)\n"
+      l.enumerateAvailableRowViews { v, r in let q = l.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView; log += "   \(r) row \(v.frame.width) cell \(q?.frame ?? .zero) name \(q?.textField?.frame ?? .zero) “\(q?.textField?.stringValue ?? "none")” hidden \(q?.isHiddenOrHasHiddenAncestor == true)\n" }
     case "fields":
       var l: [String] = []; for k in ["X", "Y", "Width", "Height", "Rotation", "Opacity", "Radius"] { let f = editor.fields[k]!, v = f.isMixed ? "Mixed" : f.value, off = f.isEnabled ? "" : " (off)"; l.append("\(k)=\(v)\(off)") }
       log += "fields: \(l.joined(separator: ", ")) | \(editor.kind.stringValue)\n"

@@ -718,7 +718,8 @@ final class LayerList: NSOutlineView {
   private func measure() {
     guard let c = enclosingScrollView?.contentView, c.bounds.width > 0, let col = tableColumns.first else { return }; let l = rows(in: visibleRect); var w = c.bounds.width
     if l.length > 0 { for r in l.location..<l.location + l.length { guard let v = view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = v.textField else { continue }; let tag = v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.intrinsicContentSize.width ?? 0; w = max(w, start(r) + 39 + t.intrinsicContentSize.width + (tag > 0 ? tag + 8 : 0) + max(v.subviews.first { $0.identifier == Weigher.id }?.intrinsicContentSize.width ?? 0, 0) + 60) } }
-    if c.bounds.minX > 0 { w = max(w, c.bounds.maxX) }; if abs(col.width - w) > 0.5 { col.width = w; tile(); enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } }
+    // What is in view stays there, but the list never gets wider by this, or it would grow with every look.
+    if c.bounds.minX > 0 { w = max(w, min(c.bounds.maxX, col.width)) }; if abs(col.width - w) > 0.5 { col.width = w; tile(); enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } }
     // Rows that are there already keep their old room for the name until they are told.
     enumerateAvailableRowViews { [self] v, r in guard r >= 0, let c = v.view(atColumn: 0) as? NSView else { return }; let f = frameOfCell(atColumn: 0, row: r); if abs(c.frame.width - f.width) > 0.5 || abs(c.frame.minX - f.minX) > 0.5 { c.frame = NSRect(x: f.minX, y: c.frame.minY, width: f.width, height: c.frame.height); c.needsLayout = true } } }
   /// A layer so deep in others that nothing of its name shows is brought into view sideways too. Otherwise the names of what it is in stay in sight.
