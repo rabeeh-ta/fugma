@@ -156,7 +156,7 @@ final class MultiEdit {
     guard on, let n = single?.first, n.p.type == "INSTANCE", let g = editor.engine else { return }; let l = mates(n).filter { $0.p.type == "INSTANCE" }
     // Only while they are of one component: the properties of another one would be others.
     guard let name = g.sync({ () -> String? in guard let m = g.scene.component(of: n), l.allSatisfy({ g.scene.component(of: $0) == m }) else { return nil }; return g.scene.componentName(m) }) else { return }
-    editor.inspector.add(Group(name, editor.settings(n, g), accessory: editor.swapButton(n))) }
+    editor.inspector.add(Group(name, editor.settings(n, g), lead: editor.partName(l, name))) }
 }
 
 extension Editor {

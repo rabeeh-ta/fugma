@@ -291,6 +291,10 @@ final class Field: Control, NSTextFieldDelegate {
   var typed: ((String) -> Void)?
   /// The label was pressed without a drag.
   var tapped: (() -> Void)?
+  /// Typing is over, whatever came of it.
+  var ended: (() -> Void)?
+  /// Gives it the keyboard, with everything in it selected.
+  func type() { window?.makeFirstResponder(input) }
   /// Return does this instead of leaving the field.
   var entered: (() -> Void)?
   /// Changes each of several different numbers in the same way.
@@ -435,6 +439,7 @@ final class Field: Control, NSTextFieldDelegate {
     for i in 1...10 { let v = i == 10 ? to : clamp((start + d * Double(i) / 10).rounded()); input.stringValue = v == start ? first : write(v); show(trial: v, input.stringValue) }; if hold { return input.stringValue }
     let k = Editor.refusals; if measure != nil { commit(input.stringValue) } else { scrubbed(to) }; if k != Editor.refusals { input.stringValue = first }; return input.stringValue }
   func controlTextDidEndEditing(_ n: Notification) {
+    defer { ended?() }
     caret = (n.userInfo?["NSFieldEditor"] as? NSText).map { NSMaxRange($0.selectedRange) }
     let was = editing, sent = Double(original); editing = false; var kept = false
     defer { if stepped, !kept, sent != nil || measure != nil { if let untry { untry() } else { show(trial: sent ?? 0, original) } }; stepped = false }     // nothing changed after all, so the design goes back
@@ -515,10 +520,10 @@ final class Group: NSStackView {
   static let left: CGFloat = 16, right: CGFloat = 8, icons: CGFloat = 32
   private let name = NSTextField(labelWithString: "")
   var title: String { get { name.stringValue } set { if newValue != name.stringValue { name.stringValue = newValue; setAccessibilityLabel(newValue) } } }
-  init(_ title: String, _ rows: [NSView], accessory: NSView? = nil) {
+  init(_ title: String, _ rows: [NSView], accessory: NSView? = nil, lead: NSView? = nil) {
     super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 8; edgeInsets = NSEdgeInsets(top: 8, left: Self.left, bottom: rows.isEmpty ? 8 : 16, right: Self.right)
     name.stringValue = title; name.font = UI.font(11, .semibold); name.textColor = rows.isEmpty ? UI.dim : UI.ink; name.lineBreakMode = .byTruncatingTail; name.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-    let head = NSStackView(views: [name, NSView()] + (accessory.map { [$0] } ?? [])); head.spacing = 4; head.heightAnchor.constraint(equalToConstant: 32).isActive = true
+    let head = NSStackView(views: [lead ?? name, NSView()] + (accessory.map { [$0] } ?? [])); head.spacing = 4; head.heightAnchor.constraint(equalToConstant: 32).isActive = true
     for v in [head] + rows { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -Self.left - Self.right - (v === head || Self.ends(v) ? 0 : v is ValueRow || v is CodeBox || v is BoxModel || v is SizeRow ? 8 : Self.icons)).isActive = true }
     if !rows.isEmpty { setCustomSpacing(5, after: head) }; for (a, b) in zip(rows, rows.dropFirst()) where b is Captioned { setCustomSpacing(5, after: a) }
     setAccessibilityRole(.group); setAccessibilityLabel(title)
@@ -536,8 +541,10 @@ final class Group: NSStackView {
   override func mouseUp(with e: NSEvent) { hand?.up() }
   /// Whether something in this row belongs into the column of icons.
   static func ends(_ v: NSView) -> Bool {
-    if let b = v as? Button { return b.title.isEmpty }; if v is IconSlot || v is Shelf { return true }; if let c = v as? Captioned { return ends(c.row) }
+    if let b = v as? Button { return b.title.isEmpty }; if v is IconSlot || v is Shelf || (v as? PropertyRow)?.hasGear == true { return true }; if let c = v as? Captioned { return ends(c.row) }
     guard let s = v as? NSStackView else { return false }; return s.orientation == .vertical ? s.arrangedSubviews.contains(where: ends) : s.arrangedSubviews.last.map(ends) ?? false }
+  /// One more row, right under the title.
+  func lead(_ v: NSView) { insertArrangedSubview(v, at: 1); v.widthAnchor.constraint(equalTo: widthAnchor, constant: -Self.left - Self.right - (Self.ends(v) ? 0 : Self.icons)).isActive = true }
   static func pair(_ a: NSView, _ b: NSView) -> NSStackView { let s = NSStackView(views: [a, b]); s.distribution = .fillEqually; s.spacing = 8; return s }
   /// Fields with one icon after them, which stands under those of the other rows.
   static func row(_ main: NSView, _ end: NSView?) -> NSStackView {

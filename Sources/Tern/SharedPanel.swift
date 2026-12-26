@@ -4,13 +4,13 @@ import FigCodec
 /// Several instances selected: the settings all of them have, with Mixed where they differ. A change goes to every one of them, as one step.
 extension Editor {
   func sharedPanel(_ l: [Node]) {
-    inspector.again(); guard let g = engine, l.count > 1, l.allSatisfy({ $0.p.type == "INSTANCE" }) else { return }
+    inspector.again(); guard let g = engine, l.count > 1, !(multi.isOn && multi.single != nil), l.allSatisfy({ $0.p.type == "INSTANCE" }) else { return }
     // While variants are edited together, what matches in all of them has this group already.
     if multi.isOn, multi.single != nil { return }
     let names = Set(g.sync { l.map { g.scene.component(of: $0).map(g.scene.componentName) ?? "Missing component" } }); var rows = shared(l, g)
     // Instances inside them that show their settings here, each under its own name.
     for (name, nodes) in g.sync({ g.scene.sharedInside(l) }) { let r = shared(nodes, g); if !r.isEmpty { let t = label(name, 12, UI.part, .medium); t.lineBreakMode = .byTruncatingTail; rows.append(t); rows += r } }
-    inspector.add(Group(names.count == 1 ? names.first! : "Mixed", rows, accessory: swapButton(l[0])))
+    let name = names.count == 1 ? names.first! : "Mixed"; inspector.add(Group(name, rows, lead: partName(l, name)))
   }
   private func shared(_ l: [Node], _ g: Engine) -> [NSView] {
     let (q, parts) = g.sync { (g.scene.shared(l), Set(l.map { g.scene.component(of: $0) })) }

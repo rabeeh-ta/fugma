@@ -76,15 +76,10 @@ extension Editor {
     return out
   }
   private func turn(_ n: Node, _ axis: String, _ value: String) { let l = multi.mates(n); act { g in guard let i = g.scene.variant(n, axis, value) else { throw Refusal("No variant has \(axis) set to \(value)") }; return (try g.scene.swap(l.filter { $0.p.type == "INSTANCE" }, to: i), nil) } }
-  /// A button with a component's name, which opens a list of all components.
+  /// A button with a component's name, which opens the Instance menu. The ones the component's maker chose come first there.
   private func chooser(_ now: Int?, _ help: String, _ g: Engine, for part: (part: Int, def: GUID)? = nil, _ pick: @escaping (Int) -> Void) -> NSView {
-    let name = now.map { i in g.sync { g.scene.componentName(i) } } ?? "None"; var b: Button!
-    b = Button(name, icon: "square.on.square.dashed", .secondary, help: help) { [weak self] in guard let self else { return }
-      self.browser.parts(for: part) { [weak b] l, first in guard let b, b.window != nil else { return }; let home = now.map { i in g.sync { g.scene.parent(i) } }
-        func one(_ c: Library.Component) -> MenuEntry { MenuEntry(c.name, checked: c.node == now || c.node == home) { let i = c.variants > 0 ? g.sync { g.scene.counterpart(now, in: c.node) } : c.node; if c.node != now, i != now { pick(i) } } }
-        // The ones the component's maker chose come first.
-        let few = first.compactMap { i -> MenuEntry? in if let c = l.first(where: { $0.node == i }) { return one(c) }; let name = g.sync { g.scene.title(i) }; return MenuEntry(name, checked: i == now) { if i != now { pick(i) } } }
-        MenuList.show(few.isEmpty ? l.map(one) : [.header("Preferred")] + few + [.header("All components")] + l.map(one), from: b.bounds, in: b, search: true) } }
+    let name = now.map { i in g.sync { g.scene.componentName(i) } } ?? "None", key = "swap \(help)", b = Button(name, icon: "square.on.square.dashed", .secondary, help: help) { [weak self] in guard let self, let a = asides[key] else { return }; SideWindow.toggle(a, self) }
+    b.chosen = SideWindow.current?.aside.key == key; offer(instanceMenu(key, now: now, near: part == nil ? now : nil, at: part, from: b, pick: pick))
     b.setContentCompressionResistancePriority(.init(1), for: .horizontal); b.setContentHuggingPriority(.init(1), for: .horizontal); return b
   }
 
@@ -92,41 +87,42 @@ extension Editor {
   private func mainGroup(_ n: Node, _ set: Bool, _ g: Engine) -> Group {
     let (axes, props) = g.sync { (g.scene.variantGrid(n), g.scene.mainProperties(n)) }; var out: [NSView] = []
     func step(_ f: @escaping (Scene) throws -> Step) -> () -> Void { { [weak self] in self?.act { g in (try f(g.scene), nil) } } }
+    // Variant properties always stand above the others, and each kind changes places among its own.
+    var ways: [PropertyRow] = [], rest: [PropertyRow] = []
+    func open(_ r: PropertyRow, _ key: String, _ rows: @escaping () -> [NSView]) { r.opened(SideWindow.current?.aside.key == key) { b in var a = Aside(key, "Edit property", from: b, rows: rows); a.wide = 296; offer(a) } }
+    func toggle(_ key: String) -> () -> Void { { [weak self] in guard let self, let a = asides[key] else { return }; SideWindow.toggle(a, self) } }
     for a in axes {
       if set {
-        out.append(row([line(a.name, help: "Name of this variant property") { [weak self] t in self?.act { g in (try g.scene.renameAxis(n, a.name, to: t), nil) } }, rowMenu(a.name, first: a.name == axes.first?.name, last: a.name == axes.last?.name, up: step { try $0.moveAxis(n, a.name, by: -1) }, down: step { try $0.moveAxis(n, a.name, by: 1) }, gone: step { try $0.removeAxis(n, a.name) })]))
-        for v in a.values.prefix(12) { let gap = wide(NSView(), 10); out.append(row([gap, line(v, help: "Value of \(a.name)") { [weak self] t in self?.act { g in (try g.scene.renameValue(n, a.name, v, to: t), nil) } }, rowMenu(v, first: v == a.values.first, last: v == a.values.last, up: step { try $0.moveValue(n, a.name, v, by: -1) }, down: step { try $0.moveValue(n, a.name, v, by: 1) }, gone: nil)])) }
-        if a.values.count > 12 { out.append(label("And \(a.values.count - 12) more values", 12)) }
+        let key = "axis \(a.name)", r = PropertyRow(a.name, a.values.joined(separator: ", "), icon: "square.grid.2x2", edit: toggle(key), rename: { [weak self] t in self?.act { g in (try g.scene.renameAxis(n, a.name, to: t), nil) } },
+          move: axes.count > 1 ? { [weak self] to in self?.act { g in (try g.scene.moveAxis(n, a.name, to: to), nil) } } : nil, erase: step { try $0.removeAxis(n, a.name) })
+        open(r, key) { [weak self] in self?.axisSheet(n, a.name) ?? [] }; ways.append(r); out.append(r)
       } else {
         let f = line(a.now, help: a.name) { [weak self] t in self?.act { g in (try g.scene.setValue(n, a.name, t), nil) } }
         f.options = { a.values.map { v in MenuEntry(v, checked: v == a.now) { [weak self] in if v != a.now { self?.act { g in (try g.scene.setValue(n, a.name, v), nil) } } } } }; out.append(row([wide(caption(a.name), 84), f])) } }
     for p in props {
-      let name = line(p.name, help: "Name of this property") { [weak self] t in self?.act { g in (try g.scene.renameProperty(n, p.id, to: t), nil) } }, v: NSView
-      let store: (Scene.Value) -> Void = { [weak self] x in self?.act { g in (try g.scene.setStandard(n, p.id, x), nil) } }
-      switch p.value {
-      case .bool(let b): let t = Toggle("", isOn: b, help: "What instances show unless they say otherwise"); t.changed = { store(.bool($0)) }; v = t
-      case .text(let s): v = line(s, help: "What instances say unless they say otherwise") { store(.text($0)) }
-      case .component(let i): v = chooser(i, "What instances show unless they say otherwise", g) { store(.component($0)) }
-      case nil: v = label(p.kind == .slot ? "Slot" : "Missing", 12) }
-      let r = row([v is Toggle || v is NSTextField ? name : wide(name, 92), v] + (p.kind == .slot || p.kind == .component ? [slotOpener(n, p)] : []) + [rowMenu(p.name, first: p.id == props.first?.id, last: p.id == props.last?.id, up: step { try $0.moveProperty(n, p.id, by: -1) }, down: step { try $0.moveProperty(n, p.id, by: 1) }, gone: step { try $0.deleteProperty(n, p.id) })]); if p.links == 0 { name.toolTip = "\(p.name). No layer follows it yet" }; out.append(r) }
+      let now: String; switch p.value { case .bool(let b): now = b ? "True" : "False"; case .text(let s): now = s; case .component(let i): now = g.sync { g.scene.componentName(i) }; case nil: now = p.kind == .slot ? "" : "Missing" }
+      let key = "slot \(Scene.name(p.id))", r = PropertyRow(p.name, now, icon: [.text: "character", .bool: "switch.2", .component: "square.on.square.dashed", .slot: "square.dashed"][p.kind] ?? "diamond", edit: toggle(key), rename: { [weak self] t in self?.act { g in (try g.scene.renameProperty(n, p.id, to: t), nil) } },
+        move: props.count > 1 ? { [weak self] to in self?.act { g in (try g.scene.moveProperty(n, p.id, to: to), nil) } } : nil, erase: step { try $0.deleteProperty(n, p.id) })
+      if p.links == 0 { r.toolTip = "\(p.name). No layer follows it yet" }; open(r, key) { [weak self] in self?.propertySheet(n, p) ?? [] }; rest.append(r); out.append(r) }
+    for r in ways { r.peers = { ways } }; for r in rest { r.peers = { rest } }
     if out.isEmpty { let t = label("Properties let each instance show other words, hide a part or swap one.", 12); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.setContentCompressionResistancePriority(.init(1), for: .horizontal); out.append(t) }
     out.append(Button("Add variant", icon: "plus", .secondary, help: "Another version of this component") { [weak self] in self?.addVariant() })
-    var plus: Button!; plus = Button("", icon: "plus", .ghost, help: "Add a property") { [weak self] in guard let self else { return }
-      func add(_ name: String, _ v: Scene.Value) { self.act { g in (try g.scene.addProperty(n, name, v).0, nil) } }
-      var l = [MenuEntry("Boolean", icon: "switch.2") { add("Show", .bool(true)) }, MenuEntry("Text", icon: "character") { add("Text", .text("Text")) }, MenuEntry("Instance swap", icon: "square.on.square.dashed") { [weak self] in guard let self else { return }; self.browser.parts { l in guard let v = self.root else { return }
-        MenuList.show(l.map { c in MenuEntry(c.name) { add("Component", .component(c.variants > 0 ? c.picture : c.node)) } }, from: v.convert(plus.bounds, from: plus), in: v, search: true) } }]
-      if g.sync({ g.scene.canHaveSlots }) { l.append(MenuEntry("Slot", icon: "square.dashed") { [weak self] in self?.act { g in (try g.scene.addProperty(n, "Slot", nil, slot: true).0, nil) } }) }
-      do { l += [.separator, MenuEntry("Variant", icon: "square.grid.2x2") { [weak self] in self?.act { g in (try g.scene.addAxis(n), nil) } }] }
-      MenuList.show(l, from: plus.bounds, in: plus) }
+    let at = Spot(), plus = Button("", icon: "plus", .ghost, help: "Create component property") { [weak self] in guard let self, let v = at.view else { return }
+      func make(_ k: NewProperty) -> () -> Void { { [weak self] in DispatchQueue.main.async { self?.newProperty(k, for: n, beside: v) } } }
+      var l = [MenuEntry("Variant", icon: "square.grid.2x2", run: make(.variant)), MenuEntry("Text", icon: "character", run: make(.plain(.text("Text")))), MenuEntry("Boolean", icon: "switch.2", run: make(.plain(.bool(true)))), MenuEntry("Instance swap", icon: "square.on.square.dashed") { [weak self] in
+        // It starts with a component of this file; without one there is nothing to swap to.
+        self?.browser.parts { [weak self] l in guard let c = l.first(where: { $0.node != n.index }) else { self?.say(Refusal("There are no other components in this file yet")); return }; self?.newProperty(.plain(.component(c.variants > 0 ? c.picture : c.node)), for: n, beside: v) } }]
+      if g.sync({ g.scene.canHaveSlots }) { l.append(MenuEntry("Slot", icon: "square.dashed", run: make(.slot))) }
+      MenuList.show(l, from: v.bounds, in: v) }; at.view = plus
     return Group("Properties", out, accessory: plus)
   }
   /// A button at each setting that a property of the component around the layer can decide.
   private func follows(_ n: Node, _ l: [(field: LinkField, now: GUID?)], _ g: Engine) {
     guard !l.isEmpty else { return }; let props = g.sync { g.scene.mainProperties(n) }
     for x in l { let fit = props.filter { $0.kind == x.field.kind }, set = { [weak self] (p: GUID?) in self?.act { g in (try g.scene.connect(n, x.field, p), nil) }; return () }
-      inspector.property(x.field, fit.first { $0.id == x.now }?.name) { [weak self] in
+      inspector.property(x.field, fit.first { $0.id == x.now }?.name, detach: { set(nil) }) { [weak self] v in
         (fit.isEmpty ? [] : [.header("Apply property")] + fit.map { p in MenuEntry(p.name, checked: p.id == x.now) { set(p.id) } } + [.separator]) + (x.now == nil ? [] : [MenuEntry("Detach property") { set(nil) }])
-          + [MenuEntry("Create property") { self?.act { g in (try g.scene.makeProperty(n, x.field).0, nil) } }] } } }
+          + [MenuEntry("Create property…") { DispatchQueue.main.async { self?.newProperty(.from(x.field), for: n, beside: v) } }] } } }
 
   // MARK: Copies from the list
   /// Puts a copy of a component in the middle of the view, or where it was dropped.

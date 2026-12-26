@@ -26,7 +26,7 @@ extension Driver {
       switch e.type {
       case .leftMouseDown: let v = w.contentView?.hitTest(e.locationInWindow); pressed = v
         // Buttons wait for the next event of their window, and none would come.
-        if let c = v as? Control, !(c is DragControl), !(c is Field), !(c is StyleBoard) { pressed = nil; if let s = c as? Segmented { s.press(at: s.convert(e.locationInWindow, from: nil)) } else { _ = c.accessibilityPerformPress() } } else { v?.mouseDown(with: e) }
+        if let c = v as? Control, !(c is DragControl), !(c is Field), !(c is StyleBoard), !(c is PropertyRow) { pressed = nil; if let s = c as? Segmented { s.press(at: s.convert(e.locationInWindow, from: nil)) } else { _ = c.accessibilityPerformPress() } } else { v?.mouseDown(with: e) }
       case .rightMouseDown: w.contentView?.hitTest(e.locationInWindow)?.rightMouseDown(with: e)
       case .leftMouseDragged: pressed?.mouseDragged(with: e)
       case .leftMouseUp: pressed?.mouseUp(with: e); pressed = nil

@@ -93,9 +93,9 @@ public struct PartsCheck {
 
   /// Records that differ in another version of the file though nobody changed them here, but for copies of `main`. There must be none.
   public func strays(_ o: Scene, main: Int) -> [String] {
-    let g = s.guid(of: main); var out: [String] = []
+    let g = s.guid(of: main), layers = Set(s.family(main).compactMap { try? s.key($0) }); var out: [String] = []
     for i in s.heads.indices where s.doc.edits[i] == nil { let a = s.doc.bytes(i); guard !a.isEmpty else { continue }; guard let k = o.byGUID[s.guid(of: i)] else { out.append("\(s.kind(i)) is gone"); continue }
-      if o.doc.bytes(k) != a, !(s.kind(i) == "INSTANCE" && (try? s.load(i))?.symbol == g) { out.append("\(s.kind(i)): " + s.fieldsApart(i, a, o.doc.bytes(k))) } }
+      if o.doc.bytes(k) != a, !(s.kind(i) == "INSTANCE" && ((try? s.load(i))?.symbol == g || held(a, o.doc.bytes(k), layers))) { out.append("\(s.kind(i)): " + s.fieldsApart(i, a, o.doc.bytes(k))) } }
     return out }
   /// The versions of library variables and styles that a record names.
   public func versions(_ i: Int) -> [String] {
@@ -113,6 +113,11 @@ public struct PartsCheck {
   public func lists(inside n: Node) -> [String] { let own = (try? s.component(of: n).map(s.selves)) ?? nil ?? [], l = ((try? s.overrides(s.own(n.index))) ?? []).filter { !own.contains($0.path) }.flatMap { ((try? s.fields("NodeChange", $0.data)) ?? [:]).keys }; return Scene.maps.filter(l.contains) }
   /// Which of the two lists of links a record has, and what it says about itself.
   public func lists(_ n: Node) -> [String] { let f = (try? s.own(n.index)) ?? [:], g = (try? s.component(of: n).map { try s.saidLinks(f, $0) }) ?? nil; return Scene.maps.flatMap { m in [f[m] == nil ? nil : m, g?[m] == nil ? nil : "own " + m].compactMap { $0 } } }
+  /// Whether all that an instance lost is what was worked out for the layers of a component that stands in it: outlines, letters and lengths from before the component changed.
+  private func held(_ a: Data, _ b: Data, _ layers: Set<GUID>) -> Bool {
+    guard let x = try? s.fields("NodeChange", a), let y = try? s.fields("NodeChange", b), Set(x.keys).union(y.keys).filter({ x[$0] != y[$0] }) == ["derivedSymbolData"], let p = try? s.changes(x["derivedSymbolData"]), let q = try? s.changes(y["derivedSymbolData"]) else { return false }; let new = Dictionary(q.map { ($0.path, $0.data) }, uniquingKeysWith: { a, _ in a })
+    return p.allSatisfy { e in guard new[e.path] != e.data else { return true }; guard e.path.count > 1, let l = e.path.last, layers.contains(l) else { return false }; let u = (try? s.fields("NodeChange", e.data)) ?? [:], v = new[e.path].flatMap { try? s.fields("NodeChange", $0) } ?? [:]
+      return u.allSatisfy { n, d in v[n] == d || v[n] == nil && (["fillGeometry", "strokeGeometry", "derivedTextData", "size", "guidPath"].contains(n) || Scene.worked.contains(n)) } && Set(v.keys).isSubset(of: u.keys) } && q.count <= p.count }
   /// How many collections a record names a mode for, or none.
   public func modeSets(_ n: Node) -> Int { modes((try? s.own(n.index))?["variableModeBySetMap"]).count }
   /// The copies of a component on a page, as they are in the window.
@@ -129,6 +134,11 @@ public struct PartsCheck {
 
   /// Every record as it is written, with its place. For undo: the same means every byte.
   public func bytes() -> [Int: Data] { var o: [Int: Data] = [:]; for i in s.heads.indices { let h = s.heads[i], d = s.doc.bytes(i); guard !d.isEmpty else { continue }; o[i] = d + encoded(guid: h.parent) + Data(h.order.utf8) + encoded(h.type) }; return o }
+  /// The same for a large file: only the records that aren't as they came in the file. What isn't named is as it came.
+  public func changes() -> [Int: Data] {
+    let n = s.doc.nodes.count, now = s.heads, then = Scene.Heads(doc: s.doc, more: [], moved: [:], parents: [:], types: [:]); var o: [Int: Data] = [:]
+    func told(_ d: Data, _ h: Scene.Head) -> Data { d.isEmpty ? d : d + encoded(guid: h.parent) + Data(h.order.utf8) + encoded(h.type) }
+    for i in Set(s.doc.edits.keys).union(s.movedHeads).union(n..<now.count) { let d = told(s.doc.bytes(i), now[i]); if i < n ? d != told(s.doc.message.subdata(in: s.doc.nodes[i]), then[i]) : !d.isEmpty { o[i] = d } }; return o }
   public func apart(_ a: [Int: Data], _ b: [Int: Data]) -> String {
     Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.sorted().prefix(6).map { "\(s.kind($0)) \($0): \(a[$0] == nil ? "came" : b[$0] == nil ? "went" : s.fieldsApart($0, a[$0], b[$0]))" }.joined(separator: " | ") }
   /// What a layer says about variables, modes and changes, to compare a file with itself after it was opened again.

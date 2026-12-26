@@ -21,7 +21,7 @@ final class Inspector {
   /// What belongs to a component stands right under the head.
   let above = NSStackView(), head = NSStackView(), acts = NSStackView()
   private(set) var position: Group!, layout: Group!, appearance: Group!
-  private let holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
+  private let pins = Shelf(), holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
   private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, snug: Button!, bind: Button!
   private var round: Captioned!, flow: FlowPanel?, nodes: [Node] = []
   /// Open for the next selection too, as long as it applies.
@@ -61,7 +61,7 @@ final class Inspector {
     let radius = NSView(), r = f["Radius"]!; r.translatesAutoresizingMaskIntoConstraints = false; radius.addSubview(r)
     NSLayoutConstraint.activate([r.topAnchor.constraint(equalTo: radius.topAnchor), r.bottomAnchor.constraint(equalTo: radius.bottomAnchor), r.leadingAnchor.constraint(equalTo: radius.leadingAnchor), r.trailingAnchor.constraint(equalTo: radius.trailingAnchor)])
     round = Captioned("Opacity", "Corner radius", row: Group.row(Group.pair(f["Opacity"]!, radius), slot(apart)))
-    let two = NSStackView(views: [bind, e.modes.layerButton, e.eye, blend]); two.spacing = 4; appearance = Group("Appearance", [round, corners], accessory: two)
+    let two = NSStackView(views: [bind, e.modes.layerButton, e.eye, blend]); two.spacing = 4; appearance = Group("Appearance", [pins, round, corners], accessory: two)
   }
   /// A button that can be away without the fields beside it growing.
   private func slot(_ b: Button) -> IconSlot { let v = IconSlot(); b.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(b); NSLayoutConstraint.activate([b.centerXAnchor.constraint(equalTo: v.centerXAnchor), b.centerYAnchor.constraint(equalTo: v.centerYAnchor), b.widthAnchor.constraint(equalToConstant: 24)]); return v }
@@ -91,7 +91,7 @@ final class Inspector {
   private static func flows(_ n: Node) -> Bool { n.p.stack ?? 0 > 0 }
   func limit(_ rows: [NSView]) { limits.fill(rows) }
   /// Nothing of the layers that were selected is kept.
-  func clear() { nodes = []; flow = nil; for s in [holds, lead, limits, rest, corners] { s.fill([]) }; above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  func clear() { nodes = []; flow = nil; for s in [pins, holds, lead, limits, rest, corners] { s.fill([]) }; above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   /// Before the groups of a component or an instance are made anew, as after every change. Without this the old ones stayed beside them.
   func again() { above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   func add(_ g: NSView) { above.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: above.widthAnchor).isActive = true }
@@ -133,10 +133,14 @@ final class Inspector {
   func addAct(_ b: Button) { if let i = b.identifier { acts.arrangedSubviews.filter { $0.identifier == i }.forEach { $0.removeFromSuperview() } }; acts.insertArrangedSubview(b, at: max(acts.arrangedSubviews.count - 1, 0)) }
   /// What can be reset in a copy.
   func resets(_ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: "arrow.uturn.backward", .ghost, help: "Reset changes") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; v.identifier = .init("reset"); addAct(v) }
-  /// Lets a component property decide whether a layer shows, what it says or which component it is. The button is where that is set.
-  func property(_ field: LinkField, _ now: String?, _ m: @escaping () -> [MenuEntry]) {
-    let word = [LinkField.visible: "visibility", .text: "text", .component: "instance swap", .slot: "slot"][field] ?? "value"; weak var b: Button?
-    let v = Button("", icon: "diamond", .ghost, help: now.map { "Component property for \(word): \($0)" } ?? "Apply \(word) property") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; v.chosen = now != nil; v.identifier = .init("property " + word)
+  /// Lets a component property decide whether a layer shows, what it says or which component it is. Where one does, its name stands in the section of that setting, and otherwise there is a button to apply one.
+  func property(_ field: LinkField, _ now: String?, detach: @escaping () -> Void = {}, _ m: @escaping (NSView) -> [MenuEntry]) {
+    let word = [LinkField.visible: "visibility", .text: "text", .component: "instance swap", .slot: "slot"][field] ?? "value", at = Spot(); if field == .visible { pins.fill([]) }
+    acts.arrangedSubviews.filter { $0.identifier == .init("property " + word) }.forEach { $0.removeFromSuperview() }
+    if let now, field != .slot {
+      let r = PropertyPill.row(now, word, menu: { at.view.map(m) ?? [] }, detach: detach); at.view = r.arrangedSubviews.first
+      switch field { case .visible: pins.fill([r]); bind.isHidden = true; case .component: if let g = above.arrangedSubviews.lazy.compactMap({ $0 as? Group }).first { g.lead(r) } else { add(Group("Instance", [r])) }; default: add(Group("Text", [r])) }; return }
+    let v = Button("", icon: "diamond", .ghost, help: now.map { "Component property for \(word): \($0)" } ?? "Apply \(word) property") { if let b = at.view { MenuList.show(m(b), from: b.bounds, in: b) } }; at.view = v; v.chosen = now != nil; v.identifier = .init("property " + word)
     guard field == .visible, let s = bind.superview as? NSStackView else { addAct(v); return }; s.insertArrangedSubview(v, at: 0); bind.removeFromSuperview(); bind = v }
 }
 

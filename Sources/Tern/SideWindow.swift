@@ -117,7 +117,7 @@ final class SidePage: NSView {
     if tabs.count > 1 { let t = Segmented(tabs.map { .init($0) }, index: at, help: title); t.tabs = true; t.pick = { [weak self] in self?.turn(tabs[$0]) }; put(t, 8, t.intrinsicContentSize.width, 24) }
     else { let t = NSTextField(labelWithString: title); t.font = UI.font(11, .semibold); t.textColor = UI.ink; t.lineBreakMode = .byTruncatingTail; put(t, Self.edge, right - Self.edge - 8, 16) }
     rows?.removeFromSuperview(); let s = NSStackView(views: l), inner = wide - Self.edge * 2; s.orientation = .vertical; s.alignment = .centerX; s.spacing = 8; body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false
-    for v in l { v.fix(v is SideLine || v is TextPanel || v is ActionHead ? wide - 2 : inner) }
+    for v in l { v.fix(v is SideLine || v is TextPanel || v is ActionHead || v is PartPane ? wide - 2 : inner) }
     NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor), s.topAnchor.constraint(equalTo: body.topAnchor, constant: 12), s.widthAnchor.constraint(equalToConstant: wide - 2)]); rows = s; measure(); needsDisplay = true }
   func measure() {
     guard let s = rows else { return }; let h = 12 + s.fittingSize.height + 16; body.frame = NSRect(x: 0, y: 0, width: wide - 2, height: h); wanted = NSSize(width: wide, height: Self.head + h + 1); lay() }

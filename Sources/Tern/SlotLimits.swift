@@ -36,11 +36,7 @@ extension Editor {
   private func put(_ c: Int, into n: Node) { act(on: n.children) { g in (try g.scene.placeCopy(of: c, in: n, at: .zero).0, [n]) } }
 
   // MARK: On main components
-  /// The button that opens the settings of a slot, or of a property that swaps an instance.
-  func slotOpener(_ n: Node, _ p: MainProperty) -> Button {
-    let key = "slot \(Scene.name(p.id))"; var b: Button!; b = Button("", icon: "slider.horizontal.3", .ghost, help: "Edit property") { [weak self] in guard let self, let a = asides[key] else { return }; SideWindow.toggle(a, self) }; b.chosen = SideWindow.current?.aside.key == key
-    var a = Aside(key, "Edit property", from: b) { [weak self] in self?.slotSheet(n, p) ?? [] }; a.wide = 296; offer(a); return b }     // wide enough for the longest of its lines
-  private func slotSheet(_ n: Node, _ p: MainProperty) -> [NSView] {
+  func slotSheet(_ n: Node, _ p: MainProperty) -> [NSView] {
     guard let g = engine else { return [] }; let s = g.sync { g.scene.slotSettings(n, p.id) }, r = s.rules
     let name = Field(numeric: false, help: "Name of this property"); name.value = p.name; name.commit = { [weak self] t in if t != p.name { self?.act { g in (try g.scene.renameProperty(n, p.id, to: t), nil) } } }
     let note = NoteField(s.note, blank: "What’s it for?"); note.setAccessibilityLabel("What this slot is for"); note.commit = { [weak self] t in if t != s.note { self?.act { g in (try g.scene.describeProperty(n, p.id, t), nil) } } }

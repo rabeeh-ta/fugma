@@ -458,6 +458,8 @@ public final class Scene {
   private(set) lazy var letterFields = LetterFields(doc.schema)
   var lineBlobs: [Data: Int] = [:], making: Step?, trials: [Int] = []
   func appendHead(_ h: Head) { newHeads.append(h) }
+  /// Records of the file that stand somewhere else than they did, or are of another type.
+  var movedHeads: Set<Int> { Set(newParent.keys).union(newOrder.keys).union(newType.keys) }
   func setHeadOrder(_ i: Int, _ o: String) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].order = o } else { newOrder[i] = o } }
 
   func setHeadType(_ i: Int, _ t: Int) { let n = doc.columns.guid.count; if i >= n { newHeads[i - n].type = t } else { newType[i] = t == Int(doc.columns.type[i]) ? nil : t } }

@@ -66,11 +66,6 @@ extension Editor {
   func exposeGroup(_ n: Node) -> Group? {
     guard let g = engine, let on = g.sync({ g.scene.exposure(n) }) else { return nil }
     let t = Toggle("Show its properties outside", isOn: on, help: "Instances of this component can set the properties of this part"); t.changed = { [weak self] x in self?.act { g in (try g.scene.expose(n, x), nil) } }; return Group("Inside a component", [t]) }
-  /// A small menu for one row of a main component's properties.
-  func rowMenu(_ what: String, first: Bool, last: Bool, up: @escaping () -> Void, down: @escaping () -> Void, gone: (() -> Void)?) -> Button {
-    let at = Spot(), b = Button("", icon: "ellipsis", .ghost, size: .compact, help: "Move or delete \(what)") { guard let b = at.view else { return }
-      MenuList.show([MenuEntry("Move Up", icon: "arrow.up", enabled: !first, run: up), MenuEntry("Move Down", icon: "arrow.down", enabled: !last, run: down)] + (gone.map { [.separator, MenuEntry("Delete", icon: "minus.circle", destructive: true, run: $0)] } ?? []), from: b.bounds, in: b) }
-    at.view = b; return b }
 }
 
 /// Lets what a button does find the button: while it is being made there is nothing yet to hold on to, and a weak capture stays empty.

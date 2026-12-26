@@ -49,7 +49,7 @@ extension Scene {
   /// Puts components together in one set.
   public func combine(_ nodes: [Node]) throws -> (Step, Node) {
     let l = tops(nodes); guard l.count > 1 else { throw Refusal(message: "Select two or more components to combine") }; return try gather(l) }
-  private func gather(_ l: [Node]) throws -> (Step, Node) {
+  func gather(_ l: [Node]) throws -> (Step, Node) {
     for n in l { guard n.p.type == "SYMBOL", !n.insideInstance else { throw Refusal(message: "Only components can be combined. Make these into components first") }
       if let p = n.parent, isVariantSet(p) { throw Refusal(message: "These are variants of a set already") }; if let o = obstacle(n) { throw o } }
     guard let front = l.last, let p = front.parent else { throw Refusal.instance }; if let o = obstacle(into: p) { throw o }
