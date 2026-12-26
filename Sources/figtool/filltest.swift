@@ -105,6 +105,10 @@ func fillTest(_ dir: URL) throws -> Bool {
       if flip == "mirrored" { _ = try s.change([(k, [.transform(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 50, ty: 10))])]) }; if flip == "upside down" { _ = try s.change([(k, [.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 10, ty: 30))])]) }
       try b.set(k, .hold(across: how, down: 0)); try b.whole("\(flip), held by \(how)") { try s.change([(f, [.resize(CGSize(width: 200, height: 100))])]) }; let c = CGRect(origin: .zero, size: k.p.size!).applying(k.p.transform!)
       check("\(flip), held by \(how): where it is", abs(c.width - wide) < 0.01 && abs(c.minX - left) < 0.01 && abs(c.minY - 10) < 0.01 && abs(c.height - 20) < 0.01, "\(c)"); _ = try s.delete([f]) } } }
+  // Rows that wrap, with automatic spacing: one that is alone on the last line stands at the start.
+  do {
+    let l = try (0..<3).map { try b.box("W\($0)", 60, 20, x: 2000 + CGFloat($0) * 70, y: 5000) }, row = try b.frame("Wraps", 180, 100, x: 2000, y: 5100, way: 1, gap: 10, pad: 10, l); try b.set(row, .newer(false)); try b.set(row, .align(main: nil, cross: 0), .wrap(true), .crossGap(10), .auto(.between))
+    func at() -> [CGPoint] { row.children.map { CGPoint(x: $0.p.transform!.tx, y: $0.p.transform!.ty) }.sorted { ($0.y, $0.x) < ($1.y, $1.x) } }; let p = at(); check("two on a line, one below at the start", p.count == 3 && near([p[0].x, p[1].x, p[2].x], [10, 110, 10]) && p[2].y > p[0].y + 20, "\(p)"); check("in order as wrapped", b.tidy(row)) }
   // Where strokes count, older frames count those that reach out of the layers in them. Newer ones count only what is inside.
   do {
     let l = [try b.box("S1", 30, 30, x: 1600, y: 5000), try b.box("S2", 30, 30, x: 1640, y: 5000)]; _ = try s.change(l.map { ($0, [.paint(.strokes, .add), .strokeWeight(4), .look(.side(0))]) }); let row = try b.frame("Strokes", 100, 40, x: 1600, y: 5100, way: 1, gap: 10, pad: 0, l); try b.set(row, .align(main: 0, cross: 0), .size(0, .hug), .size(1, .hug)); try b.set(row, .newer(false)); try b.set(row, .borders(false))

@@ -73,8 +73,9 @@ public struct TextLayout {
     }
     let deep = lines.last.map { m.snug ? $0.baseline : $0.top + $0.height } ?? any.line
     // Widths and heights go up to whole pixels.
+    // Widths and heights are whole numbers, never too small. Only a text trimmed to its capitals takes the nearest one.
     func whole(_ v: CGFloat) -> CGFloat { (v - 0.001).rounded(.up) }
-    content = CGSize(width: m.autoSize == 1 ? whole(wide) : m.box.width, height: m.autoSize == 0 ? m.box.height : whole(deep)); size = content
+    content = CGSize(width: m.autoSize == 1 ? whole(wide) : m.box.width, height: m.autoSize == 0 ? m.box.height : m.snug ? deep.rounded() : whole(deep)); size = content
     align(m); if m.truncates { shorten(m, faces, any) }
     decorate(m, faces, any)
   }
@@ -122,7 +123,7 @@ public struct TextLayout {
     while cut > first { let q = marks[cut - 1], blank = q.char.map { m.chars[$0] == " " } ?? false; if !blank, x + a.width <= room + 0.01 { break }; cut -= 1; x = q.at.x }
     let size = m.style(id).size * (f.script?.scale ?? 1)
     marks.insert(Mark(shape: Shape(font: f.font, glyph: g), at: CGPoint(x: x, y: l.baseline - (f.script?.rise ?? 0) * m.style(id).size), size: size, char: nil, advance: a.width / size, style: id), at: cut)
-    shown = cut + 1; shownHeight = ((m.snug ? l.baseline : l.top + l.height - lines[0].top) - 0.001).rounded(.up)
+    shown = cut + 1; shownHeight = m.snug ? l.baseline.rounded() : (l.top + l.height - lines[0].top - 0.001).rounded(.up)
     if m.autoSize != 0 { self.size.height = shownHeight }
   }
   private mutating func decorate(_ m: TextModel, _ faces: [Int: Face], _ any: Face) {

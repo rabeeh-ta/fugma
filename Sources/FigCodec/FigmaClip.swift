@@ -105,7 +105,7 @@ extension Scene {
   /// A copy in a copy that shows another component than the one it was made of. Picked by hand, it is as large as that one, unless somebody gave it a size.
   /// Picked through a property it keeps the room of the one it takes the place of, and what is in it fits itself to that. Real files show both.
   /// Whether what a copy shows still has the size and the place it has in the component. If not, a copy further in has fitted it already.
-  private func untouched(_ t: Node, _ k: CGFloat) -> Bool {
+  func untouched(_ t: Node, _ k: CGFloat) -> Bool {
     t.children.allSatisfy { c in guard let r = try? load(c.index), let a = r.size, let b = c.p.size, let v = r.transform, let w = c.p.transform else { return true }; return [a.width * k - b.width, a.height * k - b.height, v.tx * k - w.tx, v.ty * k - w.ty].allSatisfy { abs($0) < 0.02 } } }
   private func resized(_ t: Node, _ s: Step) throws -> Bool {
     guard t.p.type == "INSTANCE", let now = component(of: t), let was = try load(t.index).symbol.flatMap({ byGUID[$0] }) else { return false }
@@ -118,7 +118,7 @@ extension Scene {
     guard abs(to.width - z.width) + abs(to.height - z.height) > 0.01 else { return false }; let at = try spot(t); try relist(at.host.index) { _, l in try set(&l, at.path, ["size": encoded(to.width, to.height)]) }; t.p.size = to; return true }
   /// What a copy shows, from its component, its own size and its own words. False when nothing had to be worked out.
   private func complete(copy i: Int, _ s: Step) throws -> Bool {
-    let f = try own(i); guard try derived(f).isEmpty else { return false }
+    let f = try own(i); guard try derived(f).isEmpty else { return false }; let kept = fitsBare; fitsBare = false; defer { fitsBare = kept }
     var h = try layer(i); guard let main = component(of: h), let z = h.p.size, let one = try load(main).size else { return false }
     // One that was scaled shows its component that much larger. What it was made wider or higher by comes on top of that.
     let was = CGSize(width: one.width * (h.p.factor ?? 1), height: one.height * (h.p.factor ?? 1))

@@ -34,15 +34,17 @@ public enum Bound {
 extension Scene {
   static let maps = ["variableConsumptionMap", "parameterConsumptionMap"]
   /// The entries of one map that lead to a variable. `to` is nil when that variable is not in this file.
-  func leads(_ d: Data?) throws -> [(field: Int, to: GUID?, raw: Data)] {
+  /// `bare`: also those that say that a number follows nothing, though the component's does.
+  func leads(_ d: Data?, bare: Bool = false) throws -> [(field: Int, to: GUID?, raw: Data)] {
     guard let d else { return [] }
     return try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).compactMap { e in
-      let f = try fields("VariableDataMapEntry", e); guard let k = f["variableField"], let v = f["variableData"], let any = try fields("VariableData", v)["value"], let a = try styled(fields("VariableAnyValue", any)) else { return nil }
+      let f = try fields("VariableDataMapEntry", e); guard let k = f["variableField"] else { return nil }; guard let v = f["variableData"] else { return bare ? (try read(k) { try $0.varuint() }, nil, e) : nil }
+      guard let any = try fields("VariableData", v)["value"], let a = try styled(fields("VariableAnyValue", any)) else { return nil }
       return (try read(k) { try $0.varuint() }, try read(a) { try self.link(&$0) }, e) } }
   /// The link in a value. For the style of a font it stands one level deeper.
   private func styled(_ f: [String: Data]) throws -> Data? {
     if let a = try f["alias"] ?? asked(f) { return a }; guard let s = f["fontStyleValue"], let g = try fields("VariableFontStyle", s)["asString"] ?? fields("VariableFontStyle", s)["asFloat"], let v = try fields("VariableData", g)["value"] else { return nil }; return try fields("VariableAnyValue", v)["alias"] }
-  private func links(_ f: [String: Data]) throws -> [Int: GUID?] { var o: [Int: GUID?] = [:]; for m in Self.maps where f[m] != nil { for l in try leads(f[m]) { o.updateValue(l.to, forKey: l.field) } }; return o }
+  private func links(_ f: [String: Data]) throws -> [Int: GUID?] { var o: [Int: GUID?] = [:]; for m in Self.maps where f[m] != nil { for l in try leads(f[m], bare: true) { o.updateValue(l.to, forKey: l.field) } }; return o }
   /// Which variables decide the numbers of a layer. A copy follows its component, except where it has a value of its own.
   public func bindings(_ n: Node) -> [Int: GUID] {
     func over(_ o: inout [Int: GUID?], _ f: [String: Data]) throws { for k in f.keys { for c in Bound.fields[k] ?? [] { o[c] = nil } }; for (k, v) in try links(f) { o.updateValue(v, forKey: k) } }
@@ -67,20 +69,18 @@ extension Scene {
   func follows(_ g: GUID, _ kind: String) throws -> Data {
     try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["alias": variableID(g)]), "dataType": enumeration("VariableDataType", "ALIAS"), "resolvedDataType": enumeration("VariableResolvedDataType", kind)]) }
   /// Takes links away for these numbers and, with `to`, puts new ones in their place.
+  /// Every link stands in both lists, as in all real files. `spelled`: says that these follow nothing, where the component does. Such an entry names the number and nothing else.
   private func relink(_ f: [String: Data], _ codes: Set<Int>, _ to: Data?, spelled: Bool) throws -> [String: Data?] {
-    var out: [String: Data?] = [:], home: String?
-    for m in Self.maps { guard let d = f[m], knows("NodeChange", m) else { continue }; let all = try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]), mine = try leads(d), gone = Set(mine.filter { codes.contains($0.field) }.map(\.raw))
-      if !mine.isEmpty { home = m }; guard !gone.isEmpty else { continue }; let stay = all.filter { !gone.contains($0) }
-      out[m] = .some(stay.isEmpty && !spelled ? nil : try rewrite("VariableDataMap", d, ["entries": encoded(list: stay)])) }
-    guard let to else { return out }; let m = home ?? (knows("NodeChange", Self.maps[1]) ? Self.maps[1] : Self.maps[0]); guard knows("NodeChange", m) else { throw Refusal(message: "This file is too old for variables") }
-    let now = out[m].flatMap { $0 } ?? f[m] ?? Data([0]); var l = try items("VariableDataMapEntry", fields("VariableDataMap", now)["entries"])
-    for c in codes.sorted() { l.append(try rewrite("VariableDataMapEntry", Data([0]), ["variableField": encoded(c), "variableData": to])) }
-    out[m] = try rewrite("VariableDataMap", now, ["entries": encoded(list: l)]); return out }
+    var out: [String: Data?] = [:]; let known = Self.maps.filter { knows("NodeChange", $0) }; guard to == nil || !known.isEmpty else { throw Refusal(message: "This file is too old for variables") }
+    for m in known { let d = f[m], all = try d.map { try items("VariableDataMapEntry", fields("VariableDataMap", $0)["entries"]) } ?? [], gone = Set(try leads(d, bare: true).filter { codes.contains($0.field) }.map(\.raw)); var l = all.filter { !gone.contains($0) }
+      if to != nil || spelled { for c in codes.sorted() { var e: [String: Data?] = ["variableField": encoded(c)]; if let to { e["variableData"] = to }; l.append(try rewrite("VariableDataMapEntry", Data([0]), e)) } } else if gone.isEmpty { continue }
+      if Set(l) == Set(all), l.count == all.count { continue }; out[m] = .some(l.isEmpty ? nil : try rewrite("VariableDataMap", d ?? Data([0]), ["entries": encoded(list: l)])) }
+    return out }
   /// What a copy says about variables once it says nothing of its own about these numbers any more. `base` is the layer it copies.
   func untied(_ f: [String: Data], _ codes: Set<Int>, as base: [String: Data]) throws -> [String: Data?] {
     var out: [String: Data?] = [:]
     for m in Self.maps { guard let d = f[m] else { continue }
-      let gone = Set(try leads(d).filter { codes.contains($0.field) }.map(\.raw)), theirs = try base[m].map { try items("VariableDataMapEntry", fields("VariableDataMap", $0)["entries"]) } ?? []
+      let gone = Set(try leads(d, bare: true).filter { codes.contains($0.field) }.map(\.raw)), theirs = try base[m].map { try items("VariableDataMapEntry", fields("VariableDataMap", $0)["entries"]) } ?? []
       let l = try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).filter { !gone.contains($0) } + leads(base[m]).filter { codes.contains($0.field) }.map(\.raw)
       out[m] = .some(l.isEmpty || Set(l) == Set(theirs) ? nil : try rewrite("VariableDataMap", d, ["entries": encoded(list: l)])) }
     return out }
@@ -90,7 +90,11 @@ extension Scene {
     // A copy keeps its size on itself, and the rest in what it says about its component.
     let mine = codes.intersection(Bound.placed), rest = codes.subtracting(mine)
     if !mine.isEmpty { let ch = try relink(f, mine, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) } }
-    guard !rest.isEmpty else { return }; let names = try selves(s), was = try overrides(own(n.index)).filter { names.contains($0.path) }, first = try was.first { try fields("NodeChange", $0.data)["overrideLevel"] == nil }
+    let names = try selves(s), was = try overrides(own(n.index)).filter { names.contains($0.path) }, first = try was.first { try fields("NodeChange", $0.data)["overrideLevel"] == nil }
+    // Figma says the size it ties in both places, also that it isn't tied where the component is.
+    if !mine.isEmpty { let theirs = try links(own(s)), tied = mine.filter { theirs[$0] != nil }; var ch = try relink(first.map { try fields("NodeChange", $0.data) } ?? [:], to == nil && !tied.isEmpty ? tied : mine, to, spelled: to == nil && !tied.isEmpty)
+      if !ch.isEmpty, !mine.isDisjoint(with: [12, 13]), let z = n.p.size { let k = max(try factor(f), 1e-6); ch["size"] = encoded(z.width / k, z.height / k) }; if !ch.isEmpty { try relist(n.index) { l, _ in try set(&l, first?.path ?? [key(s)], ch) } } }
+    guard !rest.isEmpty else { return }
     let ch = try relink(first.map { try fields("NodeChange", $0.data) } ?? [:], rest, to, spelled: false); guard !ch.isEmpty else { return }
     try relist(n.index) { l, _ in try set(&l, first?.path ?? [key(s)], ch) } }
 
@@ -142,10 +146,16 @@ extension Scene {
     } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } } }
   /// A text style whose links lead to variables of this file now takes over what they are worth here. `was`: what the values beside the links came from.
   func catchUp(style i: Int, _ was: [GUID: Modes.Value]) throws {
-    let f = try own(i); for m in Self.maps { for l in try leads(f[m]) { guard let g = l.to, let v = modes.follow(g, [:]), v != was[g], Bound.written.contains(l.field), l.field != 11 else { continue }
-      let n = try layer(i), back = try own(i)[m]; var t = try textModel(i); do { try take(&t, l.field, v); if let f = t.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try write(n, t); try patch(i, [m: back]) }
+    // Each link stands in both lists. Taking a value over lets go of all links of the style, so both lists are put back.
+    let f = try own(i); var done = Set<Int>(); for l in try Self.maps.flatMap({ try leads(f[$0]) }) { guard done.insert(l.field).inserted, let g = l.to, let v = modes.follow(g, [:]), v != was[g], Bound.written.contains(l.field), l.field != 11 else { continue }
+      let n = try layer(i), back = try own(i).filter { Self.maps.contains($0.key) }; var t = try textModel(i); do { try take(&t, l.field, v); if let f = t.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try write(n, t); try patch(i, back.mapValues { .some($0) }) }
       // Without the font it keeps the one it came with.
-      catch is Refusal { let d = try rewrite("VariableDataMap", back ?? Data([0]), ["entries": encoded(list: items("VariableDataMapEntry", fields("VariableDataMap", back ?? Data([0]))["entries"]).filter { $0 != l.raw })]); try patch(i, [m: d]) } } } }
+      catch is Refusal { try patch(i, back.mapValues { .some($0) }.merging(relink(back, [l.field], nil, spelled: false)) { $1 }) } } }
+  /// What of the links on a record is the copy's own: its size, its limits and what it says in its changes. The rest repeats the component. nil for any other layer.
+  func ownLinks(_ d: Data, _ h: Head) throws -> Set<Int>? {
+    guard typeNames[h.type] == "INSTANCE" else { return nil }; let f = try fields("NodeChange", d)
+    guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return nil }; let names = try selves(s)
+    return try overrides(f).filter { names.contains($0.path) }.reduce(into: Bound.placed) { o, e in let c = try fields("NodeChange", e.data); for m in Self.maps { for l in try leads(c[m]) { o.insert(l.field) } } } }
   /// What gives a text this value.
   private func take(_ m: inout TextModel, _ c: Int, _ v: Modes.Value) throws {
     let d: CGFloat = if case .number(let d) = v { CGFloat(d) } else { 0 }, t: String = if case .text(let t) = v { t } else { Modes.plain(Double(d)) }

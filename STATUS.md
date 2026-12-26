@@ -156,6 +156,8 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Text on a path | Shown as it is stored and exported unchanged; changes to its words, font, size or points are refused with a message. Shared text styles don’t reach it yet. Making and editing one needs a sample file |
 | Styles from a library | Found by their key for texts, fills, strokes, shadows and blurs. Another size or font takes a text style off |
 | Locks | Read and written as newer files do (`lockMode`), and as older ones |
+| Instances, as files have them | What an instance has of its own (absolute position, mask, clip content, proportions, limits, line ends, annotations, a size tied to a variable) stands on it and in its changes; limits follow the variant; the contents of a layer that was switched off fit when it is shown. Clip content works on instances |
+| Links to variables | Stand in both lists of a layer, and an instance that doesn’t follow what its component follows says so |
 | Pen pressure | The pencil follows the pressure of a tablet’s pen, stored as width points. Not tried with a real pen yet |
 | Several points | A box to resize, turn and move them, Space moves them on the way, and `Mixed+10` in X and Y. Cut (X): a click breaks a line, a drag cuts the shape in two. Shapes of about 4,000 points are still slow on the first drag |
 | Simplify, Offset, Split vector | In the Vector menu and Actions, with a small bar and a preview on the canvas. Works for several layers at once. The entry in the toolbar's More menu is missing |

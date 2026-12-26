@@ -409,6 +409,8 @@ public final class Scene {
   public weak var shown: Node?
   /// Which copy each filled slot seen so far belongs to.
   var holders: [GUID: Int] = [:]
+  /// Off while a change puts the contents of copies in order itself. It starts from what is stored.
+  var fitsBare = true
   /// Whether the window is using layers inside a copy, so that they have to stay the same objects. Without an answer they stay.
   public var held: ((Node) -> Bool)?
   /// Copies drawn anew since somebody last asked, with where they were and are.
@@ -782,13 +784,13 @@ public final class Scene {
       // A copy's record repeats the look of its component as it was when the file was saved. What really differs is among its overrides,
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
-      q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
+      q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { if p.swapped != nil, p.swapped != p.symbol { f.least = nil; f.most = nil }; q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
       if modes.on || played { q.settleVars(p) }; if let w = p.stood { q.stood = w; q.moved = p.moved }
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived, worked: true))
       tables[i] = t; q.size = p.size
       // What a copy says about itself goes by the variant that the file has.
       let selves = [PathKey(), PathKey(sid), PathKey(sym.overrideKey ?? sid)] + (now.map { w in [PathKey(guid(of: w.from))] + ((try? load(w.from))?.overrideKey.map { [PathKey($0)] } ?? []) } ?? [])
-      for key in selves { if var o = now == nil ? t.over[key] : try t.over.left(key, { f in try self.disagreed(f, now!.from, now!.to) }) { if inside != 1 { o.enlarge(inside) }; o.size = nil
+      for key in selves { if var o = now == nil ? t.over[key] : try t.over.left(key, { f in try self.disagreed(f, now!.from, now!.to) }) { if inside != 1 { o.enlarge(inside) }; o.size = nil; o.sizeStands = false; o.sizeSaid = nil     // the record says how large it is
         // Colours that follow a variable are written down twice, and the copy's own record has the newer value.
         func same(_ a: [Paint]?, _ b: [Paint]?) -> Bool { guard sid == p.symbol, let a, let b, a.count == b.count else { return false }; return zip(a, b).allSatisfy { $0.colorVar != nil && $0.colorVar == $1.colorVar } }
         if same(o.fills, own.fills) { o.fills = own.fills }; if same(o.strokes, own.strokes) { o.strokes = own.strokes }
@@ -803,7 +805,12 @@ public final class Scene {
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { scope.loose = loose; scope.stands = now; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } }) }
+      if !ids.isEmpty { scope.loose = loose; scope.stands = now; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } })
+        // Figma works nothing out for layers nobody sees, such as an icon that is switched off. When one is shown, what is in it has to fit the size it has here.
+        if own.derived?.entries.isEmpty ?? true, now == nil, !loose, let a = sym.size, let b = p.size, a.width > 0, a.height > 0, abs(a.width * inside - b.width) + abs(a.height * inside - b.height) > 0.5, let plain = node.loader {
+          var made: [Node]?; let from = CGSize(width: a.width * inside, height: a.height * inside)
+          node.loader = (plain.count, { [weak self, weak node] k in guard let self else { throw FigError.truncated }
+            if made == nil { let l = try (0..<plain.count).map(plain.make); made = node.map { self.fit(bare: l, in: $0, from: from, to: b, inside) } ?? l }; return made![k] }) } }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
@@ -818,6 +825,10 @@ public final class Scene {
     }
     return node
   }
+  /// Layers just made for a copy that has another size than its component, while the file says nothing about them. Only for showing: the file stays as it is.
+  private func fit(bare l: [Node], in n: Node, from a: CGSize, to b: CGSize, _ k: CGFloat) -> [Node] {
+    guard fitsBare else { return l }; let box = Node(n.p, n.index); box.insideInstance = n.insideInstance; box.parent = n.parent; box.children = l; guard untouched(box, k) else { return l }
+    let late = box.p.sizeWas; box.p.size = b; box.p.sizeWas = a; box.p.moved = true; modes.settle(box, played: true); _ = late; return box.children }
   public func paints(_ i: Int) throws -> [Paint] {
     var out: [Paint] = []
     try node(i) { f, r in if f == .fillPaints || f == .strokePaints { out += try r.list { try self.paint(&$0) } } }

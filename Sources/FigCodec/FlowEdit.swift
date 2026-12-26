@@ -112,7 +112,7 @@ extension Scene {
       if let a { ch["horizontalConstraint"] = a == 0 ? nil as Data? : try code("ConstraintType", names[a]) }; if let b { ch["verticalConstraint"] = b == 0 ? nil as Data? : try code("ConstraintType", names[b]) }
     case .limits(let d, let least, let most):
       func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
-        if z.width == none, z.height == none { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
+        if z.width == none, z.height == none, !copy { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
       if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
     case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide, .reach, .autoRows, .flowing, .tracks: return }
     try write(flow: ch, n); if n.insideInstance { shown(n, c) }

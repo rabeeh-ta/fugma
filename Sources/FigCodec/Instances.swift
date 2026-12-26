@@ -24,13 +24,16 @@ extension Scene {
   /// What a copy's record says about the copy itself. Everything else on it repeats the component.
   static let placed: Set<String> = ["guid", "phase", "parentIndex", "type", "name", "visible", "transform", "size", "symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "componentPropRefs", "overrideKey",
     "parameterConsumptionMap", "propsAreBubbled", "stackChildPrimaryGrow", "stackChildAlignSelf", "stackPositioning", "horizontalConstraint", "verticalConstraint", "mask", "locked", "lockMode", "editInfo", "pluginData", "pluginRelaunchData", "annotations",
-    "minSize", "maxSize", "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename", "scrollBehavior"]
+    "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename", "scrollBehavior"]
   /// What only a main component has.
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
     "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "libraryMoveHistory", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleCornerRadiiIndependent",
     "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing", "variableModeBySetMap",
-    "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems"]
+    "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems", "minSize", "maxSize",
+    "stackPositioning", "mask", "maskType", "frameMaskDisabled", "targetAspectRatio", "proportionsConstrained", "strokeCap", "annotations"]
+  /// How a copy says that it doesn't have what its component has. Zero stands for the usual choice, and for an empty message.
+  static let undone: Set<String> = ["stackPositioning", "mask", "targetAspectRatio", "proportionsConstrained", "strokeCap"]
 
   func key(_ i: Int) throws -> GUID { try load(i).overrideKey ?? guid(of: i) }
   /// The component a copy shows now.
@@ -169,7 +172,7 @@ extension Scene {
     var list = try overrides(f); let names = try selves(s), mine = list.indices.filter { names.contains(list[$0].path) }, has = Set(try mine.flatMap { try parts("NodeChange", list[$0].data).map(\.name) })
     let main = try main ?? own(s), look = ch.filter { Self.looks.contains($0.key) && ($0.value != nil || has.contains($0.key) || main[$0.key] != nil) }
     var same = ch.filter { has.contains($0.key) && !Self.looks.contains($0.key) }
-    for (k, v) in look { same[k] = try v ?? (k.hasPrefix("styleId") && main[k] != nil ? try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) : nil) }
+    for (k, v) in look { same[k] = try v ?? (Self.undone.contains(k) && main[k] != nil ? Data([0]) : k.hasPrefix("styleId") && main[k] != nil ? try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) : nil) }
     guard !same.isEmpty else { return d }
     // The record says how large something is drawn, and the entry how large it is in the component.
     let k = try factor(f); if abs(k - 1) > 1e-6 { for (n, v) in try grow(same.compactMapValues { $0 }, by: 1 / k, size: true) { same[n] = v } }

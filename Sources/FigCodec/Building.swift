@@ -28,7 +28,7 @@ extension Scene {
 
   /// Whether a frame hides what lies outside it.
   public func setClip(_ n: Node, _ on: Bool) throws {
-    guard ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.insideInstance else { throw Refusal(message: "Only frames can cut off what lies outside them") }
+    guard ["FRAME", "SYMBOL", "INSTANCE"].contains(n.p.type ?? ""), !n.insideInstance else { throw Refusal(message: "Only frames can cut off what lies outside them") }
     if let r = recorder { note(n, r) }; try put(n, ["frameMaskDisabled": Data([on ? 0 : 1])]); n.p.noClip = !on; n.dirty() }
   /// One radius per corner: top left, top right, bottom right, bottom left.
   public func setCorners(_ n: Node, _ r: [CGFloat]) throws {

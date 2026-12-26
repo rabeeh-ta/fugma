@@ -241,13 +241,18 @@ final class Unpacker: Carrier {
 }
 
 extension Scene {
+  /// Notes what linked numbers are worth where a layer was. Each once, though both lists have them, and for a copy of a component only its own.
+  private func late(_ maps: [String: Data], _ d: Data, _ h: Head, _ picks: [GUID: GUID], _ out: Parcel) throws {
+    let own = try ownLinks(d, h); var l = out.late[h.guid] ?? []
+    for (_, x) in maps.sorted(by: { $0.key < $1.key }) { for v in try stale(x, picks) where own?.contains(v.field) != false && !l.contains(where: { $0.field == v.field }) { l.append(v) } }
+    if !l.isEmpty { out.late[h.guid] = l } }
   /// Makes copied layers independent of this file.
   public func parcel(_ c: Copied, _ a: Archive) throws -> Parcel {
     let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self), around = modes.any ? force(c) : [:]; p.links = true
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records {
       var ch: [String: Data?] = ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "sectionStatusInfo": nil as Data?]; p.picks = around[r.head.guid] ?? [:]
-      for (k, d) in try maps(steady(r.bytes, r.head)) { ch[k] = .some(try unowned(d)); if modes.any { let l = try stale(d, p.picks); if !l.isEmpty { out.late[r.head.guid, default: []] += l } } }
+      let ties = try maps(steady(r.bytes, r.head)); for (k, d) in ties { ch[k] = .some(try unowned(d)) }; if modes.any { try late(ties, r.bytes, r.head, p.picks, out) }
       let own = try rewrite("NodeChange", besides(steady(r.bytes, r.head), p.picks), ch.filter { knows("NodeChange", $0.key) })
       p.forced = [:]; out.layers.append(.init(bytes: try p.pack(own), head: r.head)); if !p.forced.isEmpty { out.forced[r.head.guid] = p.forced } }
     var sets = Set<Int>(), k = 0; p.picks = [:]
@@ -258,7 +263,7 @@ extension Scene {
       var way: [GUID: [GUID: GUID]] = [:]
       for j in family(i) { let h = heads[j]; var d = try steady(doc.bytes(j), h)
         if modes.any { p.picks = (j == i ? p.using[i] ?? [:] : way[h.parent] ?? [:]).merging(try load(j).modes ?? [:]) { $1 }; way[h.guid] = p.picks; let m = try maps(d); if !m.isEmpty { d = try rewrite("NodeChange", d, m.mapValues { $0 }) }
-          for (_, x) in m { let l = try stale(x, p.picks); if !l.isEmpty { out.late[h.guid, default: []] += l } } }
+          try late(m, d, h, p.picks, out) }
         d = try besides(d, p.picks); p.forced = [:]; out.components.append(.init(bytes: try p.pack(d), head: h)); if !p.forced.isEmpty { out.forced[h.guid] = p.forced } }
       p.picks = [:]
       guard out.components.count + out.layers.count < 40_000 else { throw Refusal(message: "That's too much to copy to another file at once") }

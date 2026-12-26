@@ -198,6 +198,7 @@ private func effectNumbers(_ x: PaintLab) throws {
   _ = try s.change(kept(), .effect(.blend(0, 7))); x.check("a style with a blend mode", kept().effects[0].blend == 7)
 
   // Saved and opened, also in the other mode.
+  s.finishStyles()     // as saving does: a changed style has reached every layer that wears it
   func all(_ n: Node) -> [String] { [look(n)] + n.children.flatMap(all) }; let here = all(x.page)
   try x.again { e, p in x.check("links are kept", all(p) == here, "\(Swift.zip(all(p), here).filter { $0 != $1 }.prefix(2))"); let h = p.children.first { $0.pageFrame.minY == 2000 && $0.p.type == "FRAME" }!, k = h.children[6]
     let sets = e.scene.modes.groups(items: false); _ = try e.scene.modes.choose(sets[0].modes[1].id, for: sets[0].id, on: [h]); Relook.all(e.scene, p); x.check("and followed", near(h.children.last!.p.effects![0].extra?.depth ?? 0, 18) || near(k.p.effects![0].extra?.depth ?? 0, 18), look(k)) }

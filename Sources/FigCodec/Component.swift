@@ -158,6 +158,7 @@ extension Scene {
     n.p.size = b; let flow = Reflow(self, s); flow.words = true; try flow.resize(n, to: z); return true }
   /// `from`: the component the file has, when the copy shows `to` already because it follows a variable.
   func exchange(_ n: Node, _ to: Int, from: Int? = nil) throws {
+    let fits = fitsBare; fitsBare = false; defer { fitsBare = fits }
     guard let shown = component(of: n), case let old = from ?? shown, old != to else { return }; let links = variantLinks(n), follower = try !links.isEmpty || n.insideInstance && variantLinks(record: n.index) != nil; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
     let (host, base) = try home(n); if let owner = host.p.type == "SYMBOL" ? host : host.ancestor("SYMBOL") { if owner.index == to { throw Refusal.nested }; try notNested([copyRecord(of: to)], in: owner) }
     let map = try pairs(old, to), k = n.p.factor ?? 1, was = try load(shown).size ?? .zero, new = try load(to).size ?? .zero, now = n.p.size ?? .zero, scale = k * (n.insideInstance ? host.p.factor ?? 1 : 1)

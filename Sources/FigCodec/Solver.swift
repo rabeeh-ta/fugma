@@ -286,7 +286,8 @@ public final class Solver {
     var y = pad[1] + (f?.spread == 1 ? 0 : f?.alignCross == 1 ? spare / 2 : f?.alignCross == 2 ? spare : 0), seats: [Seat] = []
     for (r, t) in zip(rows, tall) {
       for i in r where kids[i].fillCross { size(&kids[i], main: d, kids[i].fillMain ? kids[i].box.size[d] : nil, Self.clamp(t, limits(kids[i], c))) }
-      let left = wide - pad[0] - pad[2] - r.reduce(0) { $0 + kids[$1].box.size[d] }, auto = Self.shares(f?.alignMain, left, r.count, new || r.count > 1), step = auto?.step ?? gap, slack = left - step * CGFloat(r.count - 1)
+      // A layer that is alone on a line stands at the start of it. Only one that is alone in the whole frame is in the middle.
+      let left = wide - pad[0] - pad[2] - r.reduce(0) { $0 + kids[$1].box.size[d] }, auto = Self.shares(f?.alignMain, left, r.count, new || r.count > 1 || rows.count > 1), step = auto?.step ?? gap, slack = left - step * CGFloat(r.count - 1)
       var x = pad[0] + (auto != nil ? auto!.edge : f?.alignMain == 1 ? slack / 2 : f?.alignMain == 2 ? slack : 0); let line = letters ? r.map { base(kids[$0]) }.max() ?? 0 : 0
       for i in r { var o = CGPoint.zero; o[d] = x; o[c] = y + cross0(kids[i], t - kids[i].box.size[c], letters || f?.alignCross != 3 ? f?.alignCross ?? 0 : 0, line); seats.append(seat(kids[i], o)); x += kids[i].box.size[d] + step }
       y += t + apart }
