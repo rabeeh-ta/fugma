@@ -42,7 +42,22 @@ func restSweep(_ u: URL, seed: UInt64) throws -> Bool {
 
 /// figtool file dragtime page record [steps]   how long each step takes while the right edge of a layer is dragged, as the app does it: one step replaces the one before.
 func dragTime(_ u: URL, page: Int, _ i: Int, steps: Int) throws {
-  let g = try Engine(u), s = g.scene, p = try s.page(page); defer { g.stop() }; s.shown = p; var hit: Node?; func go(_ n: Node) { if n.index == i, !n.insideInstance { hit = n }; n.children.forEach(go) }; go(p); guard let n = hit, let z = n.p.size else { print("not there"); return }
-  var texts = 0; func count(_ n: Node) { if n.p.type == "TEXT", n.insideInstance { texts += 1 }; n.children.forEach(count) }; count(n); var ms: [Double] = [], last: Step?
-  for k in 1...steps { let t = Date(); if let l = last { _ = s.revert(l, g.archive) }; last = try s.change([(n, [.resize(CGSize(width: z.width - CGFloat(k) * z.width / CGFloat(steps * 2), height: z.height))])]); ms.append(Date().timeIntervalSince(t) * 1000) }
-  let l = ms.dropFirst(3).sorted(); print(String(format: "%d texts in instances: first %.1f, usual %.1f, slowest %.1f ms", texts, ms[0], l[l.count / 2], l.last!)) }
+  let g = try Engine(u), s = g.scene, p = try s.page(page); defer { g.stop() }; s.shown = p; var hit: Node?; func go(_ n: Node) { if n.index == i, !n.insideInstance { hit = n }; n.children.forEach(go) }; go(p); guard let n = hit else { print("not there"); return }
+  try dragTime(g, n, steps)
+  // Again in the same run: what the first step has to load is there by now.
+  try dragTime(g, n, steps) }
+/// figtool folder dragmany count [steps]   the same with a frame made here: that many instances of a card, each with a heading and lines of its own, which fill the frame.
+func dragMany(_ dir: URL, _ count: Int, steps: Int) throws {
+  let u = dir.appendingPathComponent("dragmany.fig"); try Blank.write(to: u); defer { try? FileManager.default.removeItem(at: u) }; let g = try Engine(u), s = g.scene, p = try s.page(0); s.shown = p; defer { g.stop() }
+  func words(_ t: String, _ z: CGFloat) throws -> Node { var m = TextModel(); m.base.size = z; m.autoSize = 1; m.replace(0..<0, with: t, style: 0); return try s.createText(m, in: p, at: .zero) }
+  func frame(_ kids: [Node], _ w: CGFloat, gap: CGFloat) throws -> Node { var f: Node!; _ = try s.recorded { f = try s.create("FRAME", name: "Frame", in: p, frame: CGRect(x: 0, y: 0, width: w, height: 50)) }; _ = try s.move(kids, into: f, at: 0); _ = try s.change([(f, [.flow(.direction(2)), .flow(.gap(gap)), .flow(.pads([12, 12, 12, 12])), .flow(.size(0, .fixed)), .flow(.size(1, .hug))])]); for k in f.children { _ = try s.change([(k, [.flow(.size(0, .fill))])]) }; return f }
+  let main = try s.makeComponent([frame([words("Heading", 16), words("Lines of text", 12)], 320, gap: 4)]).1, list = ["design", "layer", "frame", "color", "button", "with", "a", "the", "of", "long", "short", "words", "under", "over"]; var made: [Node] = []
+  for k in 0..<count { let c = try s.placeCopy(of: main.index, in: p, at: CGPoint(x: 1000, y: CGFloat(k) * 80)).1; for (j, t) in c.children.enumerated() { _ = try s.changeText(t) { var m = try $0.textModel(t); m.replace(0..<m.chars.count, with: (0..<(j == 0 ? 6 : 24)).map { list[($0 * 5 + k * 3 + k / 7 * $0) % list.count] }.joined(separator: " ") + " \(k)", style: 0); try $0.write(t, m) } }; made.append(c) }
+  try dragTime(g, frame(made, 360, gap: 8), steps) }
+private func dragTime(_ g: Engine, _ n: Node, _ steps: Int) throws {
+  let s = g.scene, z = n.p.size ?? .zero; var texts = 0; func count(_ n: Node) { if n.p.type == "TEXT", n.insideInstance { texts += 1 }; n.children.forEach(count) }; count(n); let e = ProcessInfo.processInfo.environment; if e["DRAG_WARM"] != nil { let t = Date(); Warmth.load(Warmth.fonts(in: [n])); print(String(format: "fonts loaded in %.1f ms", Date().timeIntervalSince(t) * 1000)) }; if let v = e["DRAG_VIEW"].flatMap(Double.init) { s.glance = CGRect(x: n.pageFrame.minX - 100, y: n.pageFrame.minY - 100, width: n.pageFrame.width + 200, height: v) }; defer { s.glance = nil }
+  var ms: [Double] = [], back: [Double] = [], last: Step?
+  for k in 1...steps { let t = Date(); if let l = last { _ = s.revert(l, g.archive) }; let t2 = Date(); last = try s.change([(n, [.resize(CGSize(width: z.width - CGFloat(k) * z.width / CGFloat(steps * 2), height: z.height))])]); back.append(t2.timeIntervalSince(t) * 1000); ms.append(Date().timeIntervalSince(t) * 1000) }
+  let l = ms.dropFirst(3).sorted(), b = back.dropFirst(3).sorted(); print(String(format: "%d texts in instances: first %.1f, usual %.1f (%.1f of it taking back), one in twenty over %.1f, slowest %.1f ms", texts, ms[0], l[l.count / 2], b[b.count / 2], l[l.count * 95 / 100], l.last!)) }
+/// figtool file shows page record   an instance and what is in it, in numbers.
+func showsLayer(_ u: URL, page: Int, _ i: Int) throws { let g = try Engine(u), p = try g.scene.page(page); defer { g.stop() }; g.scene.shown = p; func go(_ n: Node) { if n.index == i { sweepTold(n, 0, 3).forEach { print(String($0.prefix(150))) } } else { n.children.forEach(go) } }; go(p) }

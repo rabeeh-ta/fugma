@@ -122,7 +122,7 @@ extension Scene {
       try pulse?(); guard q.keys != nil || says(h.index, q.ids), try wordy(h, q.texts, q.keys) else { continue }
       try renew(h); try reword(h, q.texts, s) } }
   /// Whether a record mentions any of these ids at all.
-  private func says(_ i: Int, _ keys: [Data]) -> Bool {
+  func says(_ i: Int, _ keys: [Data]) -> Bool {
     func look(_ b: UnsafeRawPointer?, _ n: Int) -> Bool { guard let b else { return false }; return keys.contains { k in k.withUnsafeBytes { memmem(b, n, $0.baseAddress!, $0.count) != nil } } }
     if let e = doc.edits[i] { return e.withUnsafeBytes { look($0.baseAddress, $0.count) } }; let r = doc.nodes[i]; return doc.message.withUnsafeBytes { look($0.baseAddress.map { $0 + r.lowerBound }, r.count) } }
   /// Whether a copy has its own arrangement of one of these texts, and not its own words.

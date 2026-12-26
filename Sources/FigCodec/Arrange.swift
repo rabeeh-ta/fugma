@@ -181,7 +181,7 @@ extension Scene {
   func remembered() -> Set<ObjectIdentifier> {
     var out = Set<ObjectIdentifier>()
     func add(_ n: Node) { if n.insideInstance, let h = n.outer { out.insert(ObjectIdentifier(h)) } }
-    for s in steps.allObjects { s.props.values.forEach { add($0.node) }; s.lists.values.forEach { add($0.node) }; s.picks.before?.forEach(add); s.picks.after?.forEach(add); s.kept.forEach(add) }
+    for s in steps.allObjects { out.formUnion(s.hosts.keys); if s.hosts.isEmpty { s.props.values.forEach { add($0.node) } }; s.lists.values.forEach { add($0.node) }; s.picks.before?.forEach(add); s.picks.after?.forEach(add); s.kept.forEach(add) }
     return out
   }
   /// Takes layers out of their parents' lists.

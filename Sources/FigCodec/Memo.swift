@@ -44,5 +44,5 @@ extension Scene {
 }
 extension Scene {
   /// Texts that are alike are arranged once while `f` runs.
-  func shelved<T>(_ f: () throws -> T) rethrows -> T { guard shelf == nil else { return try f() }; shelf = Shelf(); defer { shelf = nil }; return try f() }
+  func shelved<T>(_ f: () throws -> T) rethrows -> T { guard shelf == nil else { return try f() }; let s = Shelf(after: shelfBefore); shelf = s; defer { shelf = nil; if let l = s.left() { shelfBefore = l } }; return try f() }
 }

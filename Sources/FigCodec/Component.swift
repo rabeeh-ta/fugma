@@ -164,6 +164,8 @@ extension Scene {
     let fits = fitsBare; fitsBare = false; defer { fitsBare = fits }
     guard let shown = component(of: n), case let old = from ?? shown, old != to else { return }; let links = variantLinks(n), follower = try !links.isEmpty || n.insideInstance && variantLinks(record: n.index) != nil; guard kind(to) == "SYMBOL" else { throw Refusal(message: "Choose a component") }
     let (host, base) = try home(n); if let owner = host.p.type == "SYMBOL" ? host : host.ancestor("SYMBOL") { if owner.index == to { throw Refusal.nested }; try notNested([copyRecord(of: to)], in: owner) }
+    // An instance in an instance that is as large as its contents gets the size of the new ones, and what is around it makes room.
+    if n.insideInstance, n.hugs(0) || n.hugs(1), let flow = making?.flow { flow.words = true; flow.stir(n.children.first(where: \.flows) ?? n) }
     let map = try pairs(old, to), k = n.p.factor ?? 1, was = try load(shown).size ?? .zero, new = try load(to).size ?? .zero, now = n.p.size ?? .zero, scale = k * (n.insideInstance ? host.p.factor ?? 1 : 1)
     let room = keepsRoom(n, to), follows = !room && abs(now.width - was.width * scale) + abs(now.height - was.height * scale) < 0.5, size = follows ? CGSize(width: new.width * scale, height: new.height * scale) : now
     // Values of properties that both have.

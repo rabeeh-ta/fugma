@@ -353,3 +353,7 @@ extension Editor {
 extension LayerList {
   override func selectAll(_ sender: Any?) { if let e = delegate as? Editor { e.selectAll(sender) } }
 }
+extension Editor {
+  /// The fonts of the texts that were just selected are loaded beside everything else, so that the first step of a drag doesn't wait for them.
+  func warmFonts() { Later.run("fonts", of: self) { [weak self] in guard let self else { return }; let l = Warmth.fonts(in: picked); guard !l.isEmpty else { return }; DispatchQueue.global(qos: .utility).async { Warmth.load(l) } } }
+}

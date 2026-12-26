@@ -113,7 +113,9 @@ struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, times: [
   /// The size it had before a variable gave it another one: what is in it was put in place for that.
   var sizeWas: CGSize?
   /// Variant properties that follow variables, and the component the file has for a copy that shows another one now.
-  var follows: [VariantLink]?, stood: GUID? }
+  var follows: [VariantLink]?, stood: GUID?
+  /// The copies around it know it as the variant that shows.
+  var agreed = false }
 
 /// Every field is optional so the same type describes nodes, overrides and derived data.
 public struct PropsData {
@@ -206,6 +208,7 @@ public struct PropsData {
   var moved: Bool { get { vars?.v.moved ?? false } set { if !newValue, vars == nil { return }; vary { $0.moved = newValue } } }
   var sizeWas: CGSize? { get { vars?.v.sizeWas } set { if newValue == nil, vars == nil { return }; vary { $0.sizeWas = newValue } } }
   var follows: [VariantLink]? { get { vars?.v.follows } set { if newValue == nil, vars == nil { return }; vary { $0.follows = newValue } } }
+  var agreed: Bool { get { vars?.v.agreed ?? false } set { if !newValue, vars == nil { return }; vary { $0.agreed = newValue } } }
   var stood: GUID? { get { vars?.v.stood } set { if newValue == nil, vars == nil { return }; vary { $0.stood = newValue } } }
   /// A value of its own takes the place of a variable, unless it comes with one.
   private mutating func rebind(_ o: PropsData) {
@@ -455,6 +458,10 @@ public final class Scene {
   var outlineNumbers: [Int: Int] = [:], letterFonts: [ObjectIdentifier: LetterFont] = [:], letterNames: [String: Int] = [:]
   /// Set while one piece of work goes through many texts.
   var shelf: Shelf?
+  /// The part of the page that is seen, while a change is only being tried. Letters of texts in instances outside it stay as they are then: the change is taken back before anything is kept.
+  public var glance: CGRect?
+  /// What the last step that arranged texts used of it.
+  var shelfBefore: Shelf?
   private(set) lazy var letterFields = LetterFields(doc.schema)
   var lineBlobs: [Data: Int] = [:], making: Step?, trials: [Int] = []
   func appendHead(_ h: Head) { newHeads.append(h) }
@@ -757,6 +764,10 @@ public final class Scene {
     var loose = false
     /// In another state, layers go by the ids they had in the first one, so that what a copy changes still reaches them.
     var stands: Standing?
+    /// This copy speaks of the layers by their own ids, though they are those of another variant than the one inside it has in the file: Figma worked it out for the variant that shows.
+    /// So does an instance in an instance about itself: its changes are about the layers of its own variant, and another one shown there has other layers. In real files they aren't carried over
+    /// (5 of 5 texts with words of their own; a line that was hidden shows again).
+    var exact = false
     /// What the outermost copy itself says about the properties of this one. Contents of a slot named there are that copy's own.
     var own: [GUID: PropValue]?
     /// The layers below were put in a slot by the copy, so they are ordinary layers.
@@ -770,8 +781,8 @@ public final class Scene {
     let out = modes.outside(i, first: depth <= 1 && scopes.isEmpty, taken: stage?.lent[i], stage?.values), played = out?.play != nil
     if grown != 1 { p.enlarge(grown) }
     let given0 = p.overrideKey ?? guid(of: i), stands = scopes.last?.stands, key = stands?.names[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
-    let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
-    for s in inner.reversed() { if var o = said(s, stands, key, i) { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, !o.sizeStands, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
+    let inner = scopes.map { s in var s = s; s.path.append(s.exact ? given0 : key); return s }; var given = Props()   // what enclosing instances change on this one
+    for s in inner.reversed() { if var o = s.exact ? s.over[s.path] : said(s, stands, key, i) { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, !o.sizeStands, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     // Only a scaled copy that stands by itself multiplies what the variable is worth. In a copy of the component around it, it is as large as the variable says (15 of 15 in real files).
     if scopes.count > base, p.times != nil { p.times = nil }
     for r in p.refs ?? [] {
@@ -790,9 +801,12 @@ public final class Scene {
     for s in inner.reversed() { if var d = s.derived[s.path] { if s.loose { drawnAt = d.size; d = d.lettersOnly() }; if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d); if d.size != nil, p.sizeStands { p.sizeStands = false } } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
-    var loose = false, now: Standing?
+    var loose = false, now: Standing?, exact: [Bool]?
     // The variant a copy follows a variable to, and over that the state it is in while a prototype plays.
-    if p.type == "INSTANCE", modes.numbers || played, !modes.still, let l = p.follows, let w = modes.inside(p, out), let at = (p.swapped ?? p.symbol).flatMap({ byGUID[$0] }), let to = modes.followed(l, from: at, w), let t = try turn(&p, &given, to: to, grown) { now = t; loose = true; p.moved = true }
+    if p.type == "INSTANCE", modes.numbers || played, !modes.still, let l = p.follows, let w = modes.inside(p, out), let at = (p.swapped ?? p.symbol).flatMap({ byGUID[$0] }), let to = modes.followed(l, from: at, w) {
+      // Copies around it that were worked out for this variant already, as Figma leaves them.
+      let new = scopes.count > base ? try standing(p.stood.flatMap { byGUID[$0] } ?? at, to).fresh : [], known = new.isEmpty ? [] : inner.map { s in new.contains { k in var w = s.path; w.append(k); return s.derived[w] != nil || s.over[w] != nil } }, ready = known.contains(true)
+      if let t = try turn(&p, &given, to: to, grown, ready: ready) { now = t; loose = !ready; p.moved = true; if ready { p.agreed = true; exact = known } } }
     // Words that a copy says itself were arranged for the other variant.
     if stands != nil, modes.numbers || played, p.type == "TEXT", p.glyphs != nil { p.words = p.words ?? [:]; p.moved = true }
     if let stage, p.type == "INSTANCE" { if let t = try stage.turn(i, &p, &given, scopes, inner, grown, self, modes.inside(p, out)) { now = t; loose = true } }
@@ -812,7 +826,7 @@ public final class Scene {
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
       if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g; if q.fillGeo?.isEmpty != false { q.geoScale = p.geoScale } } }
       q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { if p.swapped != nil, p.swapped != p.symbol { f.least = nil; f.most = nil }; q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
-      if modes.on || played { q.settleVars(p) }; if let w = p.stood { q.stood = w; q.moved = p.moved }
+      if modes.on || played { q.settleVars(p) }; if let w = p.stood { q.stood = w; q.moved = p.moved; q.agreed = p.agreed }
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived, worked: true))
       tables[i] = t; q.size = p.size
       // What a copy says about itself goes by the variant that the file has.
@@ -832,13 +846,15 @@ public final class Scene {
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
-      if !ids.isEmpty { scope.loose = loose; scope.stands = now; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } })
+      if !ids.isEmpty { scope.loose = loose; scope.stands = now; scope.exact = now != nil && node.insideInstance; var below = inner + [scope]; if let exact { for (k, e) in exact.enumerated() where e { below[k].exact = true } }; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } })
         // Figma works nothing out for layers nobody sees, such as an icon that is switched off. When one is shown, what is in it has to fit the size it has here.
         // The same goes for a copy that shows another variant than the file has: its contents come as they are in that one.
-        if now != nil || (own.derived?.entries.isEmpty ?? true) && !loose, let a = sym.size, let b = p.size, a.width > 0 || a.height > 0, abs(a.width * inside - b.width) + abs(a.height * inside - b.height) > 0.5, let plain = node.loader {
+        // Not where a copy around it says how they are there.
+        let bare = now != nil && exact == nil
+        if bare || (own.derived?.entries.isEmpty ?? true) && !loose, let a = sym.size, let b = p.size, a.width > 0 || a.height > 0, abs(a.width * inside - b.width) + abs(a.height * inside - b.height) > 0.5, let plain = node.loader {
           var made: [Node]?; let from = CGSize(width: a.width * inside, height: a.height * inside)
           node.loader = (plain.count, { [weak self, weak node] k in guard let self else { throw FigError.truncated }
-            if made == nil { let l = try (0..<plain.count).map(plain.make); made = node.map { self.fit(bare: l, in: $0, from: from, to: b, inside, sure: now != nil) } ?? l }; return made![k] }) } }
+            if made == nil { let l = try (0..<plain.count).map(plain.make); made = node.map { self.fit(bare: l, in: $0, from: from, to: b, inside, sure: bare) } ?? l }; return made![k] }) } }
     } else {
       // Paths address layers by their own key, so plain frames do not add a path step.
       // A slot shows the layers that were put into this copy; those belong to whatever holds the copy.
@@ -870,7 +886,7 @@ public final class Scene {
   static let plenty = 120_000
   /// During work on a whole file: what was read is let go of now and then, or it would all be held at once. Only between two pieces of work.
   func lighten() { guard cache.count > 40_000 else { return }; Leftovers.drop((cache, tables)); cache = [:]; tables = [:] }
-  public func trim() { if cache.count > 1000 { Leftovers.drop((cache, tables)) }; cache = [:]; tables = [:]; reshaped = [:]; modes.trim() }
+  public func trim() { shelfBefore = nil; if cache.count > 1000 { Leftovers.drop((cache, tables)) }; cache = [:]; tables = [:]; reshaped = [:]; modes.trim() }
   public func layer(_ i: Int) throws -> Node { try build(i, [], 1) }
   public func page(_ n: Int) throws -> Node { try build(pages[n], [], 0) }
 }

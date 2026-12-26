@@ -10,12 +10,19 @@ final class Shelf: @unchecked Sendable {
     init(_ q: TextModel) {
       var m = TextModel(); m.chars = q.chars; m.ids = q.ids; m.base = q.base; m.styles = q.styles; m.base.color = nil; for (k, v) in m.styles where v.color != nil { m.styles[k]!.color = nil }
       m.alignH = q.alignH; m.alignV = q.alignV; m.autoSize = q.autoSize; m.box = CGSize(width: q.autoSize == 1 ? 0 : q.box.width, height: q.autoSize == 0 ? q.box.height : 0)
-      m.paragraphGap = q.paragraphGap; m.indent = q.indent; m.maxLines = q.maxLines; m.truncates = q.truncates; m.paras = q.paras; m.snug = q.snug; m.listGap = q.listGap; self.m = m }
+      m.paragraphGap = q.paragraphGap; m.indent = q.indent; m.maxLines = q.maxLines; m.truncates = q.truncates; m.paras = q.paras; m.snug = q.snug; m.listGap = q.listGap; m.hangsMarks = q.hangsMarks; m.hangsList = q.hangsList; self.m = m }
+    /// The same text in any box.
+    init(shapeOf q: TextModel) { var m = Laid(q).m; m.box = .zero; m.autoSize = 0; m.alignH = 0; m.alignV = 0; m.maxLines = 0; m.truncates = false; m.paragraphGap = 0; m.indent = 0; m.snug = false; m.listGap = nil; m.hangsMarks = false; m.hangsList = false; self.m = m }
     static func == (a: Laid, b: Laid) -> Bool { let a = a.m, b = b.m
-      return a.chars == b.chars && a.ids == b.ids && a.base == b.base && a.styles == b.styles && a.alignH == b.alignH && a.alignV == b.alignV && a.autoSize == b.autoSize && a.box == b.box && a.paragraphGap == b.paragraphGap && a.indent == b.indent && a.maxLines == b.maxLines && a.truncates == b.truncates && a.paras == b.paras && a.snug == b.snug && a.listGap == b.listGap }
+      return a.chars == b.chars && a.ids == b.ids && a.base == b.base && a.styles == b.styles && a.alignH == b.alignH && a.alignV == b.alignV && a.autoSize == b.autoSize && a.box == b.box && a.paragraphGap == b.paragraphGap && a.indent == b.indent && a.maxLines == b.maxLines && a.truncates == b.truncates && a.paras == b.paras && a.snug == b.snug && a.listGap == b.listGap && a.hangsMarks == b.hangsMarks && a.hangsList == b.hangsList }
     func hash(into h: inout Hasher) { h.combine(m.chars.count); for c in m.chars.prefix(24) { h.combine(c.value) }; h.combine(m.base.size); h.combine(m.base.style); h.combine(m.box.width); h.combine(m.box.height) }
   }
-  private let lock = NSLock(); private var laid: [Laid: TextLayout?] = [:], letters = 0
+  private let lock = NSLock(); private var laid: [Laid: TextLayout?] = [:], letters = 0, shapes: [Laid: TextLayout.Shaped] = [:]
+  /// What the step before used. While something is dragged each step needs most of it again.
+  private var before: Shelf?
+  init(after s: Shelf? = nil) { before = s }
+  /// At the end of a step: what the next one may use, or nil if there is nothing or far too much.
+  func left() -> Shelf? { lock.lock(); defer { lock.unlock() }; before = nil; return laid.isEmpty || letters > 60_000 ? nil : self }
   private struct Facts: Hashable { let old: Data?, used: [String], sizes: [CGFloat], axes: [[TextStyle.Axis]] }
   private var facts: [Facts: Data] = [:]
   private var looks: [Int: (edit: Data?, f: [String: Data])] = [:]
@@ -23,9 +30,19 @@ final class Shelf: @unchecked Sendable {
   private var models: [Int: (edit: Data?, style: Int, styleEdit: Data?, m: TextModel?)] = [:]
 
   func layout(_ m: TextModel) -> TextLayout? {
-    let k = Laid(m); lock.lock(); let known = laid[k]; lock.unlock(); if let known { return known }
-    let l = TextLayout(m); lock.lock(); defer { lock.unlock() }
-    letters += m.chars.count; if letters > 150_000 { laid = [:]; letters = m.chars.count }; laid[k] = .some(l); return l }
+    let k = Laid(m), q = Laid(shapeOf: m); lock.lock(); let known = laid[k], old = before; var shape = shapes[q]; lock.unlock(); if let known { return known }
+    var l: TextLayout?; if let old { old.lock.lock(); l = old.laid[k] ?? nil; if shape == nil { shape = old.shapes[q] }; old.lock.unlock() }
+    if l == nil { let used = shape; used?.busy.lock(); l = TextLayout(m, known: used) { shape = $0 }; used?.busy.unlock() }; lock.lock(); defer { lock.unlock() }
+    letters += m.chars.count; if letters > 150_000 { laid = [:]; shapes = [:]; letters = m.chars.count }; laid[k] = .some(l); if let shape { shapes[q] = shape }; return l }
+  /// Texts in instances, with the records each was read from. While something is dragged every step begins with the same ones, so they are read once.
+  private var insides: [UInt64: (from: [Data?], m: TextModel?)] = [:]
+  func inside(_ n: Node, _ s: Scene, _ f: () -> TextModel?) -> TextModel? {
+    // What a variable decides can change without any of these records.
+    guard n.p.binds?.isEmpty != false, s.modes.reads || !s.sawLinks else { return f() }
+    var deps = [n.index], key = PathKey(), k = n.nearest; key.append(s.guid(of: n.index)); while let c = k { deps.append(c.index); key.append(s.guid(of: c.index)); k = c.insideInstance ? c.nearest : nil }
+    if let i = n.p.textStyle.flatMap({ s.byGUID[$0] }) { guard (try? s.load(i))?.binds?.isEmpty != false else { return f() }; deps.append(i) }
+    let now = deps.map { s.doc.edits[$0] }; lock.lock(); let old = before; var known = insides[key.bits]; lock.unlock(); if known == nil, let old { old.lock.lock(); known = old.insides[key.bits]; old.lock.unlock() }
+    let m = known.map { $0.from == now } == true ? known!.m : f(); lock.lock(); if insides.count > 4000 { insides = [:] }; insides[key.bits] = (now, m); lock.unlock(); return m }
   /// The text fields of a shared style.
   func look(_ i: Int, _ s: Scene) throws -> [String: Data] {
     let e = s.doc.edits[i]; lock.lock(); let known = looks[i]; lock.unlock(); if let known, known.edit == e { return known.f }

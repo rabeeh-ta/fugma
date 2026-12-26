@@ -110,8 +110,9 @@ extension Scene {
     if let s = component(of: n) { f = try dressed(f, as: s) }
     guard n.insideInstance else { return f }
     // From the nearest copy out: the outermost has the last word. New paint takes the place of an old style.
-    var path = [try key(n)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
-    while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
+    var path = [try key(n)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest, below = n
+    // An instance in an instance that shows another variant says nothing about the layers of that one, see `Scope.exact`.
+    while let c = k { around.append((c, c.insideInstance && c.p.stood != nil ? [try key(below.index)] + path.dropFirst() : path, try own(c.index))); path.insert(try key(c), at: 0); below = c; k = c.insideInstance ? c.nearest : nil }
     f = try both(f)
     for a in around { for e in try overrides(a.f) where e.path == a.path { var g = try both(fields("NodeChange", e.data)); for m in Self.maps { f[m] = try silenced(f[m], g, m) }; g.merge(try supplied(g, base: f)) { a, _ in a }
       if g["fillPaints"] != nil { f["styleIdForFill"] = nil }; if g["strokePaints"] != nil { f["styleIdForStrokeFill"] = nil }; for (k, v) in g where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) { f[k] = Self.maps.contains(k) ? try inForce(f[k], v, bare: true) : k == "variableModeBySetMap" ? try modesInForce(f[k], v, bare: true) : v } } }

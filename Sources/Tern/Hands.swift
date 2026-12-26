@@ -30,7 +30,7 @@ final class Hands {
     // A change that takes long gets a pause after it, so the pointer goes on.
     let now = CACurrentMediaTime(); if !c.idle || now < rest { waiting = { [weak self] in self?.attempt(around, all: all, tuning: k, f) }; if c.idle { DispatchQueue.main.asyncAfter(deadline: .now() + rest - now) { [weak self] in self?.again() } }; return }; waiting = nil
     defer { let end = CACurrentMediaTime(); rest = end - now > 0.012 ? end + min((end - now) * 2, 0.25) : 0 }
-    let was = all ? [] : editor.areas(around); var back: Step?; g.sync { if let h = held { back = g.scene.revert(h.step, g.archive) }; held = (try? f(g)).map { ($0, around, all) } }
+    let was = all ? [] : editor.areas(around); var back: Step?; let view = c.visiblePage; g.sync { g.scene.glance = view.insetBy(dx: -view.width / 2, dy: -view.height / 2); defer { g.scene.glance = nil }; if let h = held { back = g.scene.revert(h.step, g.archive) }; held = (try? f(g)).map { ($0, around, all) } }
     // Others may have moved with it, and back again.
     let moved = all ? [] : [back, held?.step].compactMap { $0 }.filter { $0.changed.count < 500 }.flatMap { editor.left($0) + editor.areas($0.changed) }
     c.invalidate((all ? [.infinite] : was + editor.areas(around) + moved) + editor.fresher()); c.drawSelection(); editor.numbers(except: k) }

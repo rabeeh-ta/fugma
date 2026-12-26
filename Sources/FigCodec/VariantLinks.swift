@@ -13,9 +13,9 @@ final class Standing {
   let from: Int, to: Int
   /// New to old, where they differ.
   let names: [GUID: GUID], defs: [GUID: GUID]
-  /// The layers of the first one.
-  let old: [GUID: Int]
-  init(_ a: Int, _ b: Int, _ n: [GUID: GUID], _ d: [GUID: GUID], _ o: [GUID: Int]) { from = a; to = b; names = n; defs = d; old = o }
+  /// The layers of the first one, and the ids that only the second one has.
+  let old: [GUID: Int], fresh: [GUID]
+  init(_ a: Int, _ b: Int, _ n: [GUID: GUID], _ d: [GUID: GUID], _ o: [GUID: Int], _ f: [GUID]) { from = a; to = b; names = n; defs = d; old = o; fresh = f }
 }
 
 extension Scene {
@@ -71,12 +71,12 @@ extension Scene {
 
   // MARK: Showing it
   /// Lets a layer that is being built show another component of its set. Says how the one stands for the other.
-  func turn(_ p: inout Props, _ given: inout Props, to b: Int, _ grown: CGFloat) throws -> Standing? {
+  func turn(_ p: inout Props, _ given: inout Props, to b: Int, _ grown: CGFloat, ready: Bool = false) throws -> Standing? {
     guard let was = p.swapped ?? p.symbol, let a = byGUID[was], a != b else { return nil }
     let k = grown * (p.factor ?? 1), x = try load(a).size ?? .zero, y = try load(b).size ?? .zero; var z = p.size ?? .zero
     if abs(z.width - x.width * k) < 0.5 { z.width = y.width * k }; if abs(z.height - x.height * k) < 0.5 { z.height = y.height * k }
     // By what the file has, whatever came in between: its changes go by the ids of that one.
-    let first = p.stood ?? was, t = try standing(byGUID[first] ?? a, b); p.size = z; p.swapped = guid(of: b); p.stood = first; given.size = nil; given.swapped = nil; given.fillGeo = nil; given.strokeGeo = nil
+    let first = p.stood ?? was, t = try standing(byGUID[first] ?? a, b); if !ready || given.size == nil { p.size = z; given.size = nil; given.fillGeo = nil; given.strokeGeo = nil }; p.swapped = guid(of: b); p.stood = first; given.swapped = nil
     if let has = p.assigns { var l = has; for (new, old) in t.defs where new != old { l[new] = has[old] }; p.assigns = l }
     return t }
   func standing(_ a: Int, _ b: Int) throws -> Standing {
@@ -87,14 +87,14 @@ extension Scene {
     var x = try rest(a, Set(known.keys)), y = try rest(b, Set(known.values))
     for q in y { if let k = x.firstIndex(where: { $0.name == q.name }) { l[q.key] = x.remove(at: k).key } }
     y.removeAll { l[$0.key] != nil || !$0.text }; x.removeAll { !$0.text }; if x.count == y.count { for (o, n) in Swift.zip(x, y) { l[n.key] = o.key } }
-    let s = Standing(a, b, l, alikeDefs(a, b), Dictionary(try family(a).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a })); modes.standings[a, default: [:]][b] = s; return s }
+    let first = Dictionary(try family(a).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a }), s = Standing(a, b, l, alikeDefs(a, b), first, try family(b).dropFirst().map(key).filter { first[$0] == nil }); modes.standings[a, default: [:]][b] = s; return s }
   /// What a copy around says about layer `i`, which stands for another one here: without what the two didn't agree on to begin with.
   func said(_ s: Scope, _ t: Standing?, _ key: GUID, _ i: Int) -> Props? {
     guard let t, let o = t.old[key], o != i, s.over[s.path] != nil else { return s.over[s.path] }
     return try? s.over.left(s.path) { f in try self.disagreed(f, o, i) } }
   /// What the copies around a layer know it by. Where a copy shows another variant than the file has, that is the id of the layer in that one.
   func key(_ n: Node) throws -> GUID {
-    let k = try key(n.index); guard let c = n.nearest, let was = c.p.stood.flatMap({ byGUID[$0] }), let now = component(of: c), was != now else { return k }
+    let k = try key(n.index); guard let c = n.nearest, let was = c.p.stood.flatMap({ byGUID[$0] }), let now = component(of: c), was != now, !c.p.agreed else { return k }
     return try standing(was, now).names[k] ?? k }
 
   // MARK: Writing

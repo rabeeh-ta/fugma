@@ -23,7 +23,7 @@ public struct TextLayout {
   var listed: ArraySlice<Line> { lines.last?.range.isEmpty == true ? lines.dropLast() : lines[...] }
 
   /// `script`: letters made smaller and moved, for superscript and subscript the font has no glyphs for.
-  private struct Face { var font: CTFont; let up: CGFloat, down: CGFloat, line: CGFloat, spacing: CGFloat, natural: CGFloat, ascent: CGFloat; var script: TextScript? }
+  fileprivate struct Face { var font: CTFont; let up: CGFloat, down: CGFloat, line: CGFloat, spacing: CGFloat, natural: CGFloat, ascent: CGFloat; var script: TextScript? }
   private static func face(_ s: TextStyle) -> Face? {
     guard let f = Fonts.font(s) else { return nil }
     let a = CTFontGetAscent(f), d = CTFontGetDescent(f), g = CTFontGetLeading(f), natural = a + d + g
@@ -32,11 +32,16 @@ public struct TextLayout {
     let up = (line - natural) / 2 + a + g / 2
     return Face(font: f, up: up, down: line - up, line: line, spacing: s.spacing.units == 1 ? s.spacing.value : s.spacing.value / 100 * s.size, natural: natural, ascent: a)
   }
+  /// The letters of a text and how wide they are, which doesn't depend on where its lines end. While a layer is dragged wider or narrower only the lines are cut anew.
+  /// Core Text lets only one thread at a time use what is in here, so whoever does holds `busy`.
+  final class Shaped { let busy = NSLock(); fileprivate var faces: [Int: Face] = [:], paragraphs: [Paragraph] = [] }
   /// nil when a font it needs is not on this Mac.
-  public init?(_ m: TextModel) {
-    var faces: [Int: Face] = [:]
-    for id in Set(m.ids).union([0]) { if let f = Self.face(m.style(id)) { faces[id] = f } else if id != 0 || m.ids.isEmpty || m.ids.contains(0) { return nil } }
-    for (id, k) in TextScript.needed(m) { if let f = k.font(m.style(id)) { faces[id]?.script = k; faces[id]?.font = f } }
+  public init?(_ m: TextModel) { self.init(m, known: nil) }
+  /// `known`: from the same text in another box. `keep` gets what can serve again.
+  init?(_ m: TextModel, known: Shaped?, keep: (Shaped) -> Void = { _ in }) {
+    var faces: [Int: Face] = known?.faces ?? [:]; let made = Shaped()
+    if known == nil { for id in Set(m.ids).union([0]) { if let f = Self.face(m.style(id)) { faces[id] = f } else if id != 0 || m.ids.isEmpty || m.ids.contains(0) { return nil } }
+      for (id, k) in TextScript.needed(m) { if let f = k.font(m.style(id)) { faces[id]?.script = k; faces[id]?.font = f } } }
     guard let any = faces[0] ?? faces.values.first else { return nil }
     func face(_ i: Int) -> Face { m.ids.indices.contains(i) ? faces[m.ids[i]] ?? any : m.ids.last.flatMap { faces[$0] } ?? any }
     let wrap = m.autoSize == 1 ? CGFloat.infinity : m.box.width
@@ -44,7 +49,7 @@ public struct TextLayout {
     var at = 0; let signs = m.paras.contains { $0.kind != 0 } ? m.markers() : []
     while start <= m.chars.count, !m.chars.isEmpty {
       let end = m.chars[start...].firstIndex(of: "\n") ?? m.chars.count
-      let p = Self.shape(m, start..<end, faces, any, side: m.para(at).side), para: TextParagraph = m.para(at), listed: Bool = para.kind != 0 && at > 0 && m.para(at - 1).kind != 0
+      let p = known.flatMap { $0.paragraphs.indices.contains(at) ? $0.paragraphs[at] : nil } ?? Self.shape(m, start..<end, faces, any, side: m.para(at).side); if known == nil { made.paragraphs.append(p) }; let para: TextParagraph = m.para(at), listed: Bool = para.kind != 0 && at > 0 && m.para(at - 1).kind != 0
       let top = m.ids.indices.contains(start) ? m.ids[start] : m.ids.last ?? 0, out = Self.out(m, para, m.style(top).size), inset = Self.inset(para, m.style(top).size) - (p.rtl ? 0 : out)
       // Marks that hang start as far before the edge as they are wide.
       let marks0 = p.rtl ? 0 : Self.hanging(m, start..<end, para), indent = (para.kind == 0 && m.alignH == 0 ? m.indent : 0) - (marks0 > 0 ? p.line(start..<(start + marks0 + 1)).spots[marks0].x : 0)
@@ -77,7 +82,7 @@ public struct TextLayout {
     func whole(_ v: CGFloat) -> CGFloat { (v - 0.001).rounded(.up) }
     content = CGSize(width: m.autoSize == 1 ? whole(wide) : m.box.width, height: m.autoSize == 0 ? m.box.height : m.snug ? deep.rounded() : whole(deep)); size = content
     align(m); if m.truncates { shorten(m, faces, any) }
-    decorate(m, faces, any)
+    decorate(m, faces, any); if known == nil { made.faces = faces; keep(made) }
   }
   private mutating func align(_ m: TextModel) {
     let room = m.autoSize == 1 ? content.width : m.box.width, low = lines.isEmpty ? nil : lines[(visible(m) ?? lines.count) - 1], dy = m.autoSize == 0 && low != nil ? (m.box.height - (m.snug ? low!.baseline : low!.top + low!.height)) * [0, 0.5, 1][min(m.alignV, 2)] : 0
@@ -155,7 +160,11 @@ public struct TextLayout {
   }
 
   // MARK: Shaping one paragraph
-  private struct Paragraph {
+  fileprivate struct Paragraph {
+    /// Where lines may end, and how much room each letter takes. Worked out once, when the first line has to be cut.
+    final class Cuts { private let lock = NSLock(); private var made: (gap: [CGFloat], stops: [Int])?
+      func get(_ f: () -> (gap: [CGFloat], stops: [Int])) -> (gap: [CGFloat], stops: [Int]) { lock.lock(); defer { lock.unlock() }; if let made { return made }; let q = f(); made = q; return q } }
+    let cuts = Cuts()
     let setter: CTTypesetter, chars: Range<Int>, m: TextModel, faces: [Int: Face], any: Face, rtl: Bool
     let source: [Int]        // UTF-16 position in the shaped string -> character
     let first: [Int]         // character, from the paragraph's start -> UTF-16 position
@@ -196,11 +205,12 @@ public struct TextLayout {
     /// Splits the paragraph so each part fits. Spaces at the end of a line may stick out.
     func breaks(_ wide: CGFloat, _ indent: CGFloat, tight: Int?, style: Int = 0) -> [Range<Int>] {
       guard wide.isFinite, !chars.isEmpty else { return [chars] }
-      let spots = line(chars).spots, lo = chars.lowerBound; var gap = [CGFloat](repeating: 0, count: chars.count)
-      for c in chars { gap[c - lo] = spots[c - lo].width + spacing(c) }
-      var stops: [Int] = []; let t = CFStringTokenizerCreate(nil, string, CFRange(location: 0, length: string.length), kCFStringTokenizerUnitLineBreak, nil)!
-      while CFStringTokenizerAdvanceToNextToken(t) != [] { let r = CFStringTokenizerGetCurrentTokenRange(t), e = r.location + r.length; stops.append(e < source.count ? source[e] : chars.upperBound) }
-      if stops.last != chars.upperBound { stops.append(chars.upperBound) }
+      let lo = chars.lowerBound, (gap, stops) = cuts.get {
+        let spots = line(chars).spots; var gap = [CGFloat](repeating: 0, count: chars.count)
+        for c in chars { gap[c - lo] = spots[c - lo].width + spacing(c) }
+        var stops: [Int] = []; let t = CFStringTokenizerCreate(nil, string, CFRange(location: 0, length: string.length), kCFStringTokenizerUnitLineBreak, nil)!
+        while CFStringTokenizerAdvanceToNextToken(t) != [] { let r = CFStringTokenizerGetCurrentTokenRange(t), e = r.location + r.length; stops.append(e < source.count ? source[e] : chars.upperBound) }
+        if stops.last != chars.upperBound { stops.append(chars.upperBound) }; return (gap, stops) }
       var out: [Range<Int>] = [], a = lo, x: CGFloat = indent, prev = lo
       func ink(_ r: Range<Int>) -> CGFloat { var e = r.upperBound; while e > r.lowerBound, m.chars[e - 1] == " " { e -= 1 }; guard e > r.lowerBound else { return 0 }; return (r.lowerBound..<e).reduce(0) { $0 + gap[$1 - lo] } - spacing(e - 1) }
       for s in stops where s > prev {
