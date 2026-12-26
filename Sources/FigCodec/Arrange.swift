@@ -229,7 +229,7 @@ extension Scene {
   /// Changes any number of layers. Groups around them are fitted again.
   public func change(_ list: [(node: Node, edits: [Edit])]) throws -> Step {
     for (n, edits) in list {
-      if n.insideInstance { for e in edits { switch e { case .resize: try maySize(n); case .move, .transform: throw Refusal.instance; case .line(.dash): break; case .line: throw Refusal(message: "The ends and the length of a line in an instance can't be changed yet"); case .flow(let c): try mayFlow(n, c); case .shape: throw Refusal(message: "Shapes in an instance can't be changed yet"); default: break } }; continue }
+      if n.insideInstance { for e in edits { switch e { case .resize: try maySize(n); case .move, .transform: throw Refusal.instance; case .line(.dash): break; case .line: throw Refusal(message: "The ends and the length of a line in an instance can't be changed yet"); case .flow(let c): try mayFlow(n, c); default: break } }; continue }
       var turned = false      // what follows a new direction speaks of the frame as it is by then
       for e in edits { if moves(e) { if let o = obstacle(n) { throw o }; if case .move = e, seated(n) { throw Refusal.stack } }; if case .visible = e, let o = obstacle(n), o == .combined, !n.isGroupPart { throw o }; if case .flow(let c) = e, !turned { try mayFlow(n, c); switch c { case .direction, .start, .grid: turned = true; default: break } } }
     }

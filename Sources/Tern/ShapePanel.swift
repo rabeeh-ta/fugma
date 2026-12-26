@@ -56,7 +56,7 @@ extension Editor {
   func pointRows(_ n: Node) { guard let p = points, p.nodes.contains(where: { $0 === n }) else { return }; let s = NSStackView(); s.orientation = .vertical; s.alignment = .leading; s.spacing = 0; add(s); p.host = s; showPointPanel() }
   /// How the border of a shape runs, for the stroke group.
   func joinRows(_ n: Node) -> [NSView] {
-    guard n.isLoose, n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
+    guard n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? ""), let g = engine else { return [] }; let look = g.sync { g.scene.look(n) }
     let join = Segmented([.init(icon: "tern.join.miter", help: "Miter"), .init(icon: "tern.join.bevel", help: "Bevel"), .init(icon: "tern.join.round", help: "Round")], index: (0...2).contains(look.join) ? look.join : nil, help: "Join"); join.pick = { [weak self] v in self?.apply(n, .shape(.join(v))) }; tries(join, [n]) { [.shape(.join($0))] }
     var l: [NSView] = [Setting("Join", join, wide: 88)]; guard look.join == 0 else { return l }
     let angle = Miter.angle(look.miter), f = Field("", suffix: "°", range: 1...180, help: "Corners sharper than this are cut off"); f.value = Field.text(Double(angle))

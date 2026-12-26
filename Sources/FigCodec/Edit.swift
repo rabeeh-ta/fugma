@@ -86,7 +86,7 @@ extension Scene {
     if case .resize = e { try offPath(n) }
     if let r = recorder { note(n, r) }
     let old = state(n)
-    if try shaped(n, e) { n.dirty(); return old }     // or the canvas keeps the picture it has
+    if try shaped(n, e) { if let h = old.host { try renew(h) }; n.dirty(); return old }     // or the canvas keeps the picture it has
     var w = Writer()
     switch e {
     case .move(let o):
@@ -147,7 +147,7 @@ extension Scene {
       try put(n, ch)
       if list == .fills { n.p.fills = shownPaints(n, .fills) ?? []; n.p.fillStyle = nil }
       else { n.p.strokes = shownPaints(n, .strokes) ?? []; n.p.strokeStyle = nil; if isBox { n.p.fillGeo = nil; n.p.strokeGeo = nil } }
-      if n.isShape, !n.insideInstance, (list == .fills ? n.p.fillGeo : n.p.strokeGeo)?.isEmpty ?? true { try redraw(shape: n) }
+      if n.isShape, (list == .fills ? n.p.fillGeo : n.p.strokeGeo)?.isEmpty ?? true { if n.insideInstance { try redraw(inside: n) } else { try redraw(shape: n) } }
     case .flow(let c): try setFlow(n, c)
     case .shape: break
     case .look(let c): try change(n, c)
@@ -165,7 +165,7 @@ extension Scene {
       if let at, at < paints.count { paints[at] = p.d } else { paints.append(p.d) }
       w.uint(paints.count); for q in paints { w.d.append(q) }
       try put(n, ["fillPaints": w.d, "styleIdForFill": nil as Data?])
-      n.p.fills = shownPaints(n, .fills); n.p.fillStyle = nil; if n.isShape, !n.insideInstance, n.p.fillGeo?.isEmpty ?? true { try redraw(shape: n) }
+      n.p.fills = shownPaints(n, .fills); n.p.fillStyle = nil; if n.isShape, n.p.fillGeo?.isEmpty ?? true { if n.insideInstance { try redraw(inside: n) } else { try redraw(shape: n) } }
     }
     if let h = old.host { try renew(h) }; n.dirty(); return old
   }

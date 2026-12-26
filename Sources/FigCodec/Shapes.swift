@@ -36,7 +36,7 @@ extension Scene {
         case 3: let a = pt(); p.addQuadCurve(to: pt(), control: a); default: let a = pt(), b = pt(); p.addCurve(to: pt(), control1: a, control2: b) } }
       return p } }
   /// How the border of a layer is to be drawn.
-  public func look(_ n: Node) -> StrokeLook { (try? strokeLook(fields("NodeChange", doc.bytes(n.index)))) ?? StrokeLook() }
+  public func look(_ n: Node) -> StrokeLook { (try? strokeLook(n.insideInstance ? merged(n, drawn: false) : fields("NodeChange", doc.bytes(n.index)))) ?? StrokeLook() }
   func outlines(_ l: [PathRef], _ k: CGFloat = 1) -> CGPath {
     let all = l.compactMap { g in outline(g.blob).map { g.evenOdd ? $0.normalized(using: .evenOdd) : $0 } }; var t = CGAffineTransform(scaleX: k, y: k)
     let p = all.count == 1 ? all[0] : all.reduce(into: CGMutablePath()) { $0.addPath($1) }; return k == 1 ? p : p.copy(using: &t) ?? p }
@@ -135,7 +135,7 @@ extension Scene {
   /// Settings of a shape that its outline depends on. Returns false for everything that is not about shapes.
   func shaped(_ n: Node, _ e: Edit) throws -> Bool {
     if case .shape(let c) = e { try reshape(n, c); return true }
-    guard n.isShape, !n.insideInstance else { return false }
+    guard n.isShape else { return false }; if n.insideInstance { return try shaped(inside: n, e) }
     switch e { case .radius, .strokeWeight, .look(.side), .look(.dash): if isRough(n) { throw Refusal.rough }; default: break }
     switch e {
     case .resize(let z): try resize(shape: n, CGSize(width: max(z.width, 0), height: max(z.height, 0)))
@@ -147,7 +147,7 @@ extension Scene {
     return true }
   private func reshape(_ n: Node, _ c: ShapeChange) throws {
     let own = n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? "")
-    if n.insideInstance { throw Refusal(message: "Shapes in an instance can't be changed yet") }
+    if n.insideInstance { return try reshape(inside: n, c) }
     // With what shared styles and the component give it, not only with what the record says.
     func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try layer(n.index).p; if draw { try centre(n) }; if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
     if case .align(let v) = c, v != 0, n.p.centred { throw Refusal.centred }

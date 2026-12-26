@@ -39,13 +39,13 @@ extension Editor {
 
   /// Inside, center or outside. nil for layers that have no sides to choose from.
   func sideMenu(_ l: [Node]) -> Dropdown? {
-    guard l.allSatisfy({ $0.p.type != "LINE" && ($0.isBox || $0.isWords || $0.isShape && $0.isLoose) }) else { return nil }
+    guard l.allSatisfy({ $0.p.type != "LINE" && ($0.isBox || $0.isWords || $0.isShape) }) else { return nil }
     let s = Dropdown(help: "Stroke position"); s.items = ["Inside", "Center", "Outside"]; if let i = same(l, \.strokeSpot).flatMap({ [1, 0, 2].firstIndex(of: $0) }) { s.index = i } else { s.isMixed = true }
     if l.contains(where: \.p.centred) { s.isEnabled = false; s.toolTip = Refusal.centred.message }
     s.pick = { [weak self] i in self?.change { _ in [.look(.side([1, 0, 2][i]))] } }; tries(s, l) { [.look(.side([1, 0, 2][$0]))] }; return s }
   /// The dashes of the stroke.
   func strokeRows(_ l: [Node]) -> [NSView] {
-    guard l.allSatisfy({ $0.isBox || $0.isWords || $0.p.type == "LINE" || $0.isShape && $0.isLoose }) else { return [] }; var out: [NSView] = []
+    guard l.allSatisfy({ $0.isBox || $0.isWords || $0.p.type == "LINE" || $0.isShape }) else { return [] }; var out: [NSView] = []
     let d = same(l) { $0.p.dash ?? [] }, style = Dropdown(help: "Stroke style"); style.items = ["Solid", "Dashed", "Custom"]; if let d { style.index = d.allSatisfy { $0 == 0 } ? 0 : d.count > 2 ? 2 : 1 } else { style.isMixed = true }
     let dashes = { (k: Int) -> [Edit] in let a = max(d?.first ?? 0, 0) > 0 ? d![0] : 10, b = (d?.count ?? 0) > 1 ? d![1] : a; return [.look(.dash(k == 0 ? [] : k == 1 ? [a, b] : [a, b, a, b]))] }
     style.pick = { [weak self] k in self?.change { _ in dashes(k) } }; tries(style, l, edits: dashes)
@@ -57,7 +57,8 @@ extension Editor {
       let on = d?.first ?? 0, off = (d?.count ?? 0) > 1 ? d![1] : on
       let a = amount(icon: nil, d == nil ? nil : on, 0...1000, "Length of a dash. 0 is a solid line") { .look(.dash($0 > 0 ? [$0, off > 0 ? off : $0] : [])) }
       let b = amount(icon: nil, d == nil ? nil : off, 0...1000, "Gap between dashes") { .look(.dash($0 > 0 ? [on > 0 ? on : $0, $0] : [])) }; out += [Setting("Dash", a, wide: 128), Setting("Gap", b, wide: 128)] }
-    if l.contains(where: { $0.insideInstance }) { return out }     // what the dashes end in belongs to the component
+    // The dashes of an open line in an instance end like the line itself.
+    if l.contains(where: { n in n.insideInstance && (n.p.type == "LINE" || engine?.sync { engine!.scene.openEnds(n).isEmpty } == false) }) { return out }
     let cap = Dropdown(help: "Dash cap"); cap.items = ["None", "Round", "Square"]; if let c = same(l, { $0.p.dashCap }) { cap.index = c } else { cap.isMixed = true }; cap.pick = { [weak self] v in self?.change { _ in [.shape(.dashCap(v))] } }; tries(cap, l) { [.shape(.dashCap($0))] }; out.append(Setting("Dash cap", cap, wide: 128))
     return out
   }

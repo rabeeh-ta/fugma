@@ -22,11 +22,10 @@ extension Scene {
     try relist(at.host.index) { _, b in try set(&b, at.path, ["strokeGeometry": d]) }
     var g = PathRef(); g.blob = k; n.p.strokeGeo = [g]; n.p.geoScale = nil; n.dirty() }
 
-  /// After lines in a component changed: instances with a width or dashes of their own for one of them get their outline anew.
+  /// After lines or shapes in a component changed: instances with a stroke or corners of their own for one of them get their outline anew.
   func reline(_ l: [Node], _ s: Step) throws {
-    let lines = s.records.keys.filter { kind($0) == "LINE" && !isGone($0) }; guard !lines.isEmpty else { return }
-    let keys = Set(try lines.map(key)), own: Set = ["strokeWeight", "dashPattern", "strokeCap"]
+    let some = s.records.keys.filter { Self.shaped.contains(kind($0)) && !isGone($0) }; guard !some.isEmpty else { return }; let keys = Set(try some.map(key))
     for h in l where doc.edits[h.index] != nil || !h.insideInstance {
-      guard let f = try? self.own(h.index), let mine = try? overrides(f), case let paths = Set(try mine.filter { e in try e.path.last.map(keys.contains) == true && parts("NodeChange", e.data).contains { own.contains($0.name) } }.map(\.path)), !paths.isEmpty else { continue }
-      note(h.index, s); hold(h, s); try renew(h); for n in below(h) where n.p.type == "LINE" { if let at = try? spot(n), at.host === h, paths.contains(at.path) { try redraw(lineInside: n) } } } }
+      guard let f = try? self.own(h.index), let mine = try? overrides(f), try mine.contains(where: { e in try e.path.last.map(keys.contains) == true && parts("NodeChange", e.data).contains { Self.shapedBy.contains($0.name) } }) else { continue }
+      note(h.index, s); hold(h, s); try renew(h); try reoutline(h, only: keys) } }
 }

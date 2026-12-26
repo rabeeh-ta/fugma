@@ -7,9 +7,9 @@ extension Editor {
     let f = Field(c, suffix: suffix, range: r, help: help), send = { (x: Double) in Edit.shape(.rough(e(CGFloat(x)))) }; f.value = Field.text(Double(v)); f.commit = { [weak self] in if let x = Double($0) { self?.apply(n, send(x)) } }
     f.scrubbing = { [weak self] in self?.tryOut(n, [send($0)]) }; f.scrubbed = { [weak self] in self?.apply(n, send($0)) }; return f }
   /// Whether the look of this line can be changed: hand-drawn, made with a brush, or with a changing width.
-  private func canRough(_ n: Node) -> Bool { !n.insideInstance && (n.isShape && !n.isCombined || n.p.type == "LINE" || n.isWords || Painter.boxes.contains(n.p.type ?? "") && n.p.sided != true) && n.p.strokes?.isEmpty == false }
+  private func canRough(_ n: Node) -> Bool { (n.isShape && !n.isCombined || n.p.type == "LINE" || n.isWords || Painter.boxes.contains(n.p.type ?? "") && n.p.sided != true) && n.p.strokes?.isEmpty == false }
   /// Whether the button for the window belongs beside the weight.
-  func hasStrokeSettings(_ l: [Node]) -> Bool { l.allSatisfy { $0.p.type != "SECTION" && ($0.isBox || $0.isWords || $0.p.type == "LINE" || $0.isShape && $0.isLoose) } }
+  func hasStrokeSettings(_ l: [Node]) -> Bool { l.allSatisfy { $0.p.type != "SECTION" && ($0.isBox || $0.isWords || $0.p.type == "LINE" || $0.isShape) } }
 
   /// Everything about a stroke that isn't its color, position and weight, for the window beside the panel.
   func strokeSettings(_ l: [Node]) -> [NSView] {

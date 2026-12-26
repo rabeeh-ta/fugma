@@ -131,6 +131,7 @@ extension Scene {
     let was = CGSize(width: one.width * (h.p.factor ?? 1), height: one.height * (h.p.factor ?? 1))
     var hit = false
     for t in try reworded(h, { $0.p.type == "TEXT" }) where (try? spot(t)) != nil { hit = true; if (try? relay(t)) != true { try? stand(in: t) } }
+    let drawn = try own(i)["derivedSymbolData"]; try? reoutline(h); if try own(i)["derivedSymbolData"] != drawn { hit = true }
     for t in below(h) where t.p.type == "INSTANCE" { if (try? resized(t, s)) == true { hit = true } }
     // What is hidden, shown or swapped in it can move the rest too.
     let stirs = try h.p.assigns?.isEmpty == false || overrides(f).contains { e in try parts("NodeChange", e.data).contains { ["visible", "size", "componentPropAssignments", "overriddenSymbolID", "strokeWeight"].contains($0.name) || $0.name.hasPrefix("stack") } }

@@ -214,6 +214,8 @@ extension Scene {
     for t in below(n) where t.isWords { let set = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false
       guard let at = try? spot(t), set || mine.contains(at.path) else { continue }; try offPath(t)
       if try !relay(t), let d = letters[at.path] { try relist(host.index) { _, b in try set_(&b, at.path, d) } } }
+    // A stroke of its own that carried over goes around the shapes of the new one.
+    try reoutline(host)
   }
   private func set_(_ l: inout [Change], _ p: [GUID], _ d: Data) throws { try set(&l, p, ["derivedTextData": d]) }
   /// Writes a record so that it has exactly these fields. Ones that stay the same keep their bytes and place.
