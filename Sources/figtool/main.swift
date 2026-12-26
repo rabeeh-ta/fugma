@@ -195,6 +195,8 @@ if a.count > 2, a[2] == "partsfollow" { exit(try partsFollow(URL(fileURLWithPath
 if a.count > 2, a[2] == "partsprops" { exit(try partsProps(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
 if a.count > 2, a[2] == "partsvars" { exit(try partsVars(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
 if a.count > 2, a[2] == "partsmany" { exit(try partsMany(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
+// figtool file fontnames : families and styles as the file writes them, with how many texts use each. Nothing else of the design.
+if a.count > 2, a[2] == "fontnames" { let g = try Engine(URL(fileURLWithPath: a[1])), s = g.scene; var n: [String: Int] = [:]; for i in 0..<s.total() where s.kind(i) == "TEXT" && !s.isGone(i) { if let f = s.fontNames(i) { n[f, default: 0] += 1 } }; for (k, v) in n.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }).prefix(60) { print(v, k) }; g.stop(); exit(0) }
 if a.count > 2, a[2] == "partsbig" { exit(try partsBig(URL(fileURLWithPath: a[1]), a.count > 3 ? Int(a[3]) ?? 1 : 1, record: a.count > 4 ? Int(a[4]) : nil) ? 0 : 1) }
 if a.count > 2, a[2] == "partsreal" { try partsReal(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "partscheck" { exit(try partsCheck(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }

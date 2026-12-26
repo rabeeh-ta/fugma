@@ -3,6 +3,8 @@ import Foundation
 /// For the checks of replacing: what really changed, compared with the file that was opened.
 extension Scene {
   /// Every record that differs from how it was with the edits `before`, with the fields that do. A new record says "new".
+  /// Family and style of a text as its record writes them.
+  public func fontNames(_ i: Int) -> String? { var s = TextStyle(); guard let d = (try? own(i)["fontName"]).flatMap({ $0 }), (try? apply(["fontName": d], to: &s)) != nil else { return nil }; return s.family + " | " + s.style }
   /// Every record that was changed since the file was opened, as it is now.
   public func records() -> [Int: Data] { doc.edits }
   public func differences(since before: [Int: Data]) throws -> [Int: Set<String>] {

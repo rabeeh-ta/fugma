@@ -46,6 +46,6 @@ extension Editor {
   /// The ready sizes, with a check at the one all chosen frames have. One choice is one step, and what is inside follows its constraints.
   func sizeEntries() -> [MenuEntry] {
     let l = resizable, has = Set(l.map { [($0.p.size?.width ?? 0).rounded(), ($0.p.size?.height ?? 0).rounded()] })
-    return Self.sizes.map { n, _, z in var m = MenuEntry(n, checked: has == [[z.width, z.height]]) { [weak self] in guard let self, !self.resizable.isEmpty else { return }; self.change { _ in [.resize(z)] } }
-      m.shortcut = "\(Int(z.width)) × \(Int(z.height))"; return m } }
+    return Self.sizes.map { group, l in var e = MenuEntry(group); e.more = l.map { n, z in var m = MenuEntry(n, checked: has == [[z.width, z.height]]) { [weak self] in guard let self, !self.resizable.isEmpty else { return }; self.change { _ in [.resize(z)] } }
+      m.shortcut = "\(Int(z.width)) × \(Int(z.height))"; return m }; return e } }
 }

@@ -76,7 +76,7 @@ final class HandleView: NSView {
     guard !dots.isEmpty, usable, canvas.grip(at: onPage(p), squares: true) == nil else { return nil }
     return dots.indices.first { i in dot(i).map { hypot($0.x - p.x, $0.y - p.y) < 8 } ?? false } ?? (whole && !marks.isEmpty ? dots.indices.last { canvas.screen(dots[$0]).contains(p) } : nil) }
   private func onPage(_ p: NSPoint) -> CGPoint { CGPoint(x: canvas.origin.x + p.x / canvas.zoom, y: canvas.origin.y + p.y / canvas.zoom) }
-  private func dot(_ i: Int) -> NSPoint? { let r = canvas.screen(dots[i]); return min(r.width, r.height) < 34 ? nil : NSPoint(x: r.midX, y: r.midY) }
+  private func dot(_ i: Int) -> NSPoint? { let r = canvas.screen(dots[i]); return min(r.width, r.height) < 16 ? nil : NSPoint(x: r.midX, y: r.midY) }
   private static let clear: CGFloat = 15
   private var pointer: NSPoint? { window.flatMap { $0.isKeyWindow ? convert($0.mouseLocationOutsideOfEventStream, from: nil) : nil } }
   private func inside(_ p: NSPoint) -> Bool { !bars.isEmpty && usable && bounds.contains(p) && around.map { canvas.screen($0).insetBy(dx: -4, dy: -4).contains(p) } == true }

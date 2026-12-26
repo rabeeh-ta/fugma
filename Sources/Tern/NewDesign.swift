@@ -97,12 +97,24 @@ extension Editor {
   }
 
   // Ready sizes for a first screen, kept behind one button
-  static let sizes: [(String, String, CGSize)] = [("Phone", "iphone", CGSize(width: 402, height: 874)), ("Tablet", "ipad", CGSize(width: 834, height: 1194)), ("Laptop", "laptopcomputer", CGSize(width: 1440, height: 900)), ("Desktop", "desktopcomputer", CGSize(width: 1920, height: 1080))]
+  /// In the groups the help lists (360041539473). It doesn't give the sizes: these are the ones generally known, to be compared with Figma's own list.
+  static let sizes: [(group: String, sizes: [(name: String, size: CGSize)])] = {
+    func g(_ n: String, _ l: [(String, CGFloat, CGFloat)]) -> (group: String, sizes: [(name: String, size: CGSize)]) { (n, l.map { ($0.0, CGSize(width: $0.1, height: $0.2)) }) }
+    return [
+      g("Phone", [("iPhone 17", 402, 874), ("iPhone 17 Pro", 402, 874), ("iPhone 17 Pro Max", 440, 956), ("iPhone Air", 420, 912), ("iPhone 16", 393, 852), ("iPhone 16 Pro", 402, 874), ("iPhone 16 Pro Max", 440, 956), ("iPhone 16 Plus", 430, 932), ("iPhone 14 & 15 Pro Max", 430, 932), ("iPhone 14 & 15 Pro", 393, 852), ("iPhone 13 & 14", 390, 844), ("iPhone 14 Plus", 428, 926), ("Android Compact", 412, 917), ("Android Medium", 700, 840)]),
+      g("Tablet", [("Surface Pro 8", 1440, 960), ("iPad mini 8.3", 744, 1133), ("iPad Pro 11\"", 834, 1194), ("iPad Pro 12.9\"", 1024, 1366), ("Android Expanded", 1280, 800)]),
+      g("Desktop", [("MacBook Air", 1280, 832), ("MacBook Pro 14\"", 1512, 982), ("MacBook Pro 16\"", 1728, 1117), ("Desktop", 1440, 1024), ("Wireframe", 1440, 1024), ("TV", 1280, 720)]),
+      g("Presentation", [("Slide 16:9", 1920, 1080), ("Slide 4:3", 1024, 768)]),
+      g("Watch", [("Apple Watch 46mm", 208, 248), ("Apple Watch 45mm", 198, 242), ("Apple Watch 44mm", 184, 224), ("Apple Watch 42mm", 187, 223), ("Apple Watch 41mm", 176, 215), ("Apple Watch 40mm", 162, 197)]),
+      g("Paper", [("A4", 595, 842), ("A5", 420, 595), ("A6", 297, 420), ("Letter", 612, 792), ("Tabloid", 792, 1224)]),
+      g("Social Media", [("Twitter post", 1200, 675), ("Twitter header", 1500, 500), ("Facebook post", 1200, 630), ("Facebook cover", 820, 312), ("Instagram post", 1080, 1350), ("Instagram story", 1080, 1920), ("Dribbble shot", 400, 300), ("Dribbble shot HD", 800, 600), ("LinkedIn cover", 1584, 396)]),
+      g("Figma Community", [("Profile banner", 1680, 240), ("Plugin icon", 128, 128), ("Plugin / file cover", 1920, 1080)]),
+      g("Archive", [("iPhone 13 mini", 375, 812), ("iPhone 11 Pro Max", 414, 896), ("iPhone 11 Pro / X", 375, 812), ("iPhone 8 Plus", 414, 736), ("iPhone 8", 375, 667), ("iPhone SE", 320, 568), ("Android Small", 360, 640), ("Android Large", 360, 800)])] }()
   /// Beside what is already there, or in the middle of an empty page.
   func addScreen(_ name: String, _ z: CGSize) {
     guard let p = canvas.page, let g = engine else { return }; let all = g.sync { Painter.bounds(p) }, none = p.children.isEmpty || all.isNull || all.isEmpty
     let at = none ? CGPoint.zero : CGPoint(x: (all.maxX + 80).rounded(), y: all.minY.rounded()), f = CGRect(origin: at, size: z)
-    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create("FRAME", name: name, in: p, frame: f) }; return (s, [n]) }; canvas.frameSize = z; tool(); canvas.fit(f)
+    act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create("FRAME", name: g.scene.numbered(name + " -", near: p), in: p, frame: f) }; return (s, [n]) }; canvas.frameSize = z; tool(); canvas.fit(f)
   }
   /// On an empty page, and while the frame tool is chosen.
   func showSizes() {

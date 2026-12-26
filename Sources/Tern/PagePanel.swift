@@ -6,7 +6,7 @@ final class PagePanel: NSStackView {
   private unowned let editor: Editor; private let page: Group, presets: Group, vars: Group; private var pen: Group?, styles: Group?, shown = "", seen: [Int] = [], asked: ObjectIdentifier?; private(set) var board: StyleBoard?, plus: Button?; let guides: GuideList
   init(_ e: Editor) {
     editor = e; guides = GuideList(e); page = Group("Page", [e.hands.pageRow], accessory: e.modes.pageButton)
-    presets = Group("Frame", Editor.sizes.map { n, _, z in SizeRow(n, z) { [weak e] in e?.addScreen(n, z) } }); presets.spacing = 0
+    presets = Group("Frame", [SizeList(e)])
     vars = Group("Variables", [], accessory: Button("", icon: "slider.horizontal.3", .ghost, help: "Open variables") { [weak e] in e?.modes.variables() })
     super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0; for v in [guides, page, presets, vars] { put(v, arrangedSubviews.count) } }
   required init?(coder: NSCoder) { nil }
@@ -32,6 +32,18 @@ final class PagePanel: NSStackView {
   func place(_ id: GUID) -> (NSView, NSRect)? { guard let b = board, let r = b.rect(id) else { return nil }; return (b, r) }
 }
 
+/// The ready sizes in groups that open and close, as while the frame tool is chosen. What is open stays so until the app quits.
+final class SizeList: NSStackView {
+  private static var open: Set<String> = ["Phone"]
+  init(_ e: Editor) {
+    super.init(frame: .zero); orientation = .vertical; alignment = .leading; spacing = 0
+    for (name, l) in Editor.sizes {
+      let box = NSStackView(views: l.map { n, z in SizeRow(n, z) { [weak e] in e?.addScreen(n, z) } }); box.orientation = .vertical; box.alignment = .leading; box.spacing = 0; for r in box.arrangedSubviews { r.widthAnchor.constraint(equalTo: box.widthAnchor).isActive = true }
+      weak var row: ListHead?; let head = ListHead(name, []) { [weak box] in guard let row, let box else { return }; row.folded.toggle(); box.isHidden = row.folded; if row.folded { Self.open.remove(name) } else { Self.open.insert(name) } }
+      row = head; head.folded = !Self.open.contains(name); box.isHidden = head.folded; for v in [head, box] as [NSView] { addArrangedSubview(v); v.widthAnchor.constraint(equalTo: widthAnchor).isActive = true } } }
+  required init?(coder: NSCoder) { nil }
+}
+
 /// A ready size: its name, and how wide and tall it is.
 final class SizeRow: Control {
   private let name: String, detail: String, run: () -> Void
@@ -41,7 +53,7 @@ final class SizeRow: Control {
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) {
     if hovering || pressed || focused { let p = NSBezierPath(roundedRect: NSRect(x: 0, y: 4, width: bounds.width, height: 24), xRadius: UI.radius, yRadius: UI.radius); (pressed ? UI.raisedDown : UI.field).setFill(); p.fill(); if focused { UI.brand.setStroke(); p.stroke() } }
-    let inset: CGFloat = hovering || pressed || focused ? 8 : 0; write(name, UI.font(), UI.ink, in: NSRect(x: inset, y: 0, width: 110, height: bounds.height)); write(detail, UI.font(11), UI.dim, in: NSRect(x: bounds.width - 100 - inset, y: 0, width: 100, height: bounds.height), .right) }
+    let inset: CGFloat = hovering || pressed || focused ? 8 : 0; write(name, UI.font(), UI.ink, in: NSRect(x: inset, y: 0, width: bounds.width - 76 - inset, height: bounds.height)); write(detail, UI.font(11), UI.dim, in: NSRect(x: bounds.width - 100 - inset, y: 0, width: 100, height: bounds.height), .right) }
   override func mouseDown(with e: NSEvent) { if press(in: bounds, { pressed = $0 }) { run() } }
   override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { run(); return true }

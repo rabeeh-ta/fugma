@@ -105,9 +105,12 @@ final class ColorField: NSStackView {
   }
   static func hex(_ c: NSColor) -> String { let s = c.usingColorSpace(.sRGB) ?? c; return String(format: "%02X%02X%02X", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded())) }
   /// A colour that says how see-through it is: eight digits, rgba() and the like.
-  static func deep(_ s: String) -> NSColor? { ColourCode.parse(s, in: Desk.profile).flatMap { f in f.alpha.map { NSColor(f.rgb + [$0]) } } }
+  static func deep(_ s: String) -> NSColor? { ColourCode.parse(long(s), in: Desk.profile).flatMap { f in f.alpha.map { NSColor(f.rgb + [$0]) } } }
   /// A colour that doesn't.
-  static func parse(_ s: String) -> NSColor? { ColourCode.parse(s, in: Desk.profile).flatMap { $0.alpha == nil ? NSColor($0.rgb) : nil } }
+  /// "Figma will take the single F we entered, and assume we want to set the hex code to #FFFFFF": https://help.figma.com/hc/en-us/articles/30981948843927. Two letters are repeated the same way.
+  static func long(_ s: String) -> String {
+    let t = s.trimmingCharacters(in: .whitespacesAndNewlines), h = t.hasPrefix("#") ? String(t.dropFirst()) : t; guard (1...2).contains(h.count), h.allSatisfy(\.isHexDigit) else { return s }; return String(repeating: h, count: 6 / h.count) }
+  static func parse(_ s: String) -> NSColor? { ColourCode.parse(long(s), in: Desk.profile).flatMap { $0.alpha == nil ? NSColor($0.rgb) : nil } }
 }
 
 /// What an open picker has to know about the place it changes, beyond a colour.

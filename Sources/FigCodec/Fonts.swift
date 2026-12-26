@@ -47,7 +47,7 @@ public enum Fonts {
     let m: [(style: Style, face: CTFontDescriptor)] = got.compactMap { d in
       guard let n = CTFontDescriptorCopyAttribute(d, kCTFontStyleNameAttribute) as? String, seen.insert(plain(n)).inserted else { return nil }
       let t = CTFontDescriptorCopyAttribute(d, kCTFontTraitsAttribute) as? [CFString: Any] ?? [:]
-      return (Style(name: n, weight: t[kCTFontWeightTrait] as? CGFloat ?? 0, italic: (t[kCTFontSlantTrait] as? CGFloat ?? 0) != 0), d)
+      return (Style(name: called(n, family), weight: t[kCTFontWeightTrait] as? CGFloat ?? 0, italic: (t[kCTFontSlantTrait] as? CGFloat ?? 0) != 0), d)
     }.sorted { ($0.style.italic ? 1 : 0, $0.style.weight, $0.style.name) < ($1.style.italic ? 1 : 0, $1.style.weight, $1.style.name) }
     members[family] = m; return m
   }
@@ -65,6 +65,10 @@ public enum Fonts {
     let w = faces(old).first { plain($0.style.name) == p }?.style.weight ?? known.first { p.contains($0.0) }?.1 ?? 0
     return all.min { (($0.italic == italic) ? 0 : 1, abs($0.weight - w)) < (($1.italic == italic) ? 0 : 1, abs($1.weight - w)) }?.name
   }
+  /// Styles have the names Figma knows them by, or it would miss the font. Its own Inter says "Semi Bold" and "Extra Bold", as 1,329 of 1,331 texts in real files do;
+  /// the fonts from Google, such as Poppins and Open Sans, say "SemiBold".
+  static func called(_ style: String, _ family: String) -> String {
+    guard family == "Inter" else { return style }; return ["Semi", "Extra"].reduce(style) { s, w in s.replacingOccurrences(of: w + "Bold", with: w + " Bold").replacingOccurrences(of: w + "Light", with: w + " Light") } }
   /// "Semi Bold" and "SemiBold" are the same style; so are "Regular Italic" and "Italic".
   private static func plain(_ s: String) -> String {
     let t = String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })

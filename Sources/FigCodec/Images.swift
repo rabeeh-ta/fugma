@@ -143,6 +143,6 @@ extension Scene {
       for (k, p) in l.enumerated() {
         if k == 0 { x = c.x - p.placed.width / 2 }; let o = CGPoint(x: x.rounded(), y: (c.y - (l[0].placed.height) / 2).rounded()).applying(down); x += p.placed.width + 20
         addImage("images/" + p.hash, p.data, recorder!, a)
-        let n = try create("ROUNDED_RECTANGLE", name: p.name.isEmpty ? "Image" : p.name, in: parent, frame: CGRect(origin: o, size: p.placed)); note(n, recorder!); try edit(n, .look(.picture(.fills, 0, .use(p)))); made.append(n) } } }
+        let n = try create("ROUNDED_RECTANGLE", name: p.name.isEmpty || p.name == "Image" ? numbered("image", near: parent) : p.name, in: parent, frame: CGRect(origin: o, size: p.placed)); note(n, recorder!); try edit(n, .look(.picture(.fills, 0, .use(p)))); made.append(n) } } }
     return (s, made) }
 }

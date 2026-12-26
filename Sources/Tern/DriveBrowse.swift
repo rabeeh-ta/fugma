@@ -33,7 +33,7 @@ extension Driver {
     case "remove": editor.deleteLayer()
     case "save": editor.save(); return 0.3
     case "saveas": editor.write(to: URL(fileURLWithPath: String(line.dropFirst(7))), saving: true); return 0.3
-    case "screen": if let z = Editor.sizes.first(where: { $0.0 == w[1] }) { editor.addScreen(z.0, z.2) }
+    case "screen": let n = w.dropFirst().joined(separator: " "); if let z = Editor.sizes.flatMap(\.sizes).first(where: { $0.name == n }) ?? Editor.sizes.first(where: { $0.group == n })?.sizes.first { editor.addScreen(z.name, z.size) }
     case "file": log += "   asked \(Driver.asked) file: \(b.session.map { "\($0.title) own \($0.own) draft \($0.draft)" } ?? "none") button \(editor.keepButton?.title ?? "") drafts \((try? FileManager.default.contentsOfDirectory(atPath: Drafts.folder.path).count) ?? 0) recent \(Recent.all.first?.lastPathComponent ?? "")\n"
     case "open": editor.open(URL(fileURLWithPath: String(line.dropFirst(5)))); return 0.02
     case "tab": editor.top.browser.pick(Int(w[1])!); return 0.02
