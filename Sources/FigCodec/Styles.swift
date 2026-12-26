@@ -162,7 +162,7 @@ extension Scene {
   func fit(_ n: Node, _ m: TextModel, _ s: Step) throws {
     if let f = m.missingFonts.first { throw Refusal(message: "\(f) isn't on this Mac") }; if m.hasLists || m.trims { throw Refusal(message: "This text can't be laid out here yet") }
     func go() throws { note(n, s); do { try write(n, m) } catch let r as Refusal { throw r } catch { throw Refusal(message: "This text couldn't be changed") } }
-    if let p = n.parent, !n.insideInstance { try fitted(p, s, go) } else { try go() }
+    if let p = n.parent { try fitted(p, s) { if n.insideInstance { s.flow!.words = true }; try go() } } else { try go() }
   }
   /// Gives layers a style.
   public func wear(_ l: [Node], _ slot: StyleSlot, _ st: SharedStyle) throws -> Step { try step { s in for n in l { try wear(n, slot, st, s) } } }

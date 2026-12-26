@@ -16,13 +16,13 @@ extension Scene {
       case 12, 13: if let x { size[l.field] = max(x, 0) }
       case 28, 29: font[l.field] = v
       case 31: if f["opacity"] == nil, let x { out["opacity"] = encoded(min(max(x / 100, 0), 1)) }
-      case 34, 36: let k = l.field == 34 ? "letterSpacing" : "lineHeight"; if f[k] == nil, let x { out[k] = try rewrite("Number", Data([0]), ["value": encoded(l.field == 36 ? max(x, 0.01) : x), "units": enumeration("NumberUnits", "PIXELS")]) }
+      case 34, 36: let k = l.field == 34 ? "letterSpacing" : "lineHeight"; if f[k] == nil, let x { out[k] = encoded(l.field == 36 ? max(x, 0.01) : x) + enumeration("NumberUnits", "PIXELS") }     // a plain pair, without field numbers
       case 1: if let x { for k in ["cornerRadius", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius"] where f[k] == nil { out[k] = encoded(max(x, 0)) } }
       default: if let k = Self.plain[l.field], f[k] == nil, let x { out[k] = encoded(x) } } } }
     if f["size"] == nil, !size.isEmpty { let has = try base["size"].map { try read($0) { try $0.point() } }; if let w = size[12] ?? has?.x, let h = size[13] ?? has?.y { out["size"] = encoded(w, h) } }
-    if f["fontName"] == nil, !font.isEmpty, let was = base["fontName"], let q = try? fields("FontName", was) {
-      func word(_ v: Modes.Value?) -> String? { if case .text(let t)? = v, !t.isEmpty { return t }; return nil }; let family = try word(font[28]) ?? q["family"].map { try read($0) { try $0.string() } } ?? "", style: String? = if case .number(let w)? = font[29] { Self.weight(w) } else { word(font[29]) }
-      let face = try style ?? q["style"].map { try read($0) { try $0.string() } } ?? "Regular"; let now = try rewrite("FontName", was, ["family": encoded(text: family), "style": encoded(text: face), "postscript": encoded(text: "")]); if now != was { out["fontName"] = now } }
+    if f["fontName"] == nil, !font.isEmpty, let was = base["fontName"], let q = try? read(was, { [try $0.string(), try $0.string()] }) {     // three words, without field numbers
+      func word(_ v: Modes.Value?) -> String? { if case .text(let t)? = v, !t.isEmpty { return t }; return nil }; let family = word(font[28]) ?? q[0], style: String? = if case .number(let w)? = font[29] { Self.weight(w) } else { word(font[29]) }
+      let face = style ?? q[1]; if [family, face] != q { out["fontName"] = encoded(text: family) + encoded(text: face) + encoded(text: "") } }
     return out }
   /// The width and the height that variables decide in these fields, nil when none does. Such a size counts as it stands, however much larger the layer shows its component:
   /// in real files an icon drawn at 0.875 of its component is 16 wide where the variable says 16. Any other size there is in the measure of the component.

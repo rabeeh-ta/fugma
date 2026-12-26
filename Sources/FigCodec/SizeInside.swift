@@ -36,11 +36,12 @@ extension Scene {
     let thin = Self.thinnest(n), to = CGSize(width: max(Solver.clamp(z.width, Solver.limits(n, 0)), thin), height: max(Solver.clamp(z.height, Solver.limits(n, 1)), thin)); try put(n, ["size": encoded(to.width, to.height)]); try flow.resize(n, to: to) }
 }
 extension Scene {
-  /// Lays out a text in a copy for the box it has now, and shows it.
-  func reset(text n: Node, _ m: TextModel) throws {
-    guard let l = laid(m) else { return }; let at = try spot(n), f = try merged(n), d = finished(try draft(m, l, fontFacts(m, f["derivedTextData"])))
-    try relist(at.host.index) { _, b in try set(&b, at.path, ["derivedTextData": d]) }
-    let r = try rewrite("NodeChange", Data([0]), ["derivedTextData": d]), p = try read(r) { try props(&$0, r) }; n.p.glyphs = p.glyphs; n.p.decorations = p.decorations; n.dirty() }
+  /// Lays out texts in copies for the boxes they have now, and shows them. Each copy is read and written once, however many texts there are in it: this happens with every step of a drag.
+  func reset(texts l: [(node: Node, model: TextModel)]) throws {
+    guard !l.isEmpty else { return }; var out: [Int: [([GUID], Data)]] = [:]
+    try Memo.during(self) { for (n, m) in l { guard let q = laid(m) else { continue }; let at = try spot(n), d = finished(try draft(m, q, fontFacts(m, merged(n)["derivedTextData"]))); out[at.host.index, default: []].append((at.path, d))
+      let r = try rewrite("NodeChange", Data([0]), ["derivedTextData": d]), p = try read(r) { try props(&$0, r) }; n.p.glyphs = p.glyphs; n.p.decorations = p.decorations; n.dirty() } }
+    for (i, new) in out { try relist(i) { _, b in for (path, d) in new { try set(&b, path, ["derivedTextData": d]) } } } }
 }
 extension Scene {
   /// Layers that got the component's way to size themselves back: the copy is put in order as a whole.
