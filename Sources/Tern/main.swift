@@ -718,7 +718,7 @@ final class LayerList: NSOutlineView {
   private func measure() {
     guard let c = enclosingScrollView?.contentView, c.bounds.width > 0, let col = tableColumns.first else { return }; let l = rows(in: visibleRect); var w = c.bounds.width
     if l.length > 0 { for r in l.location..<l.location + l.length { guard let v = view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = v.textField else { continue }; let tag = v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.intrinsicContentSize.width ?? 0; w = max(w, start(r) + 39 + t.intrinsicContentSize.width + (tag > 0 ? tag + 8 : 0) + max(v.subviews.first { $0.identifier == Weigher.id }?.intrinsicContentSize.width ?? 0, 0) + 60) } }
-    if c.bounds.minX > 0 { w = max(w, c.bounds.maxX) }; if abs(col.width - w) > 0.5 { col.width = w; enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } }
+    if c.bounds.minX > 0 { w = max(w, c.bounds.maxX) }; if abs(col.width - w) > 0.5 { col.width = w; tile(); enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } }
     // Rows that are there already keep their old room for the name until they are told.
     enumerateAvailableRowViews { [self] v, r in guard r >= 0, let c = v.view(atColumn: 0) as? NSView else { return }; let f = frameOfCell(atColumn: 0, row: r); if abs(c.frame.width - f.width) > 0.5 || abs(c.frame.minX - f.minX) > 0.5 { c.frame = NSRect(x: f.minX, y: c.frame.minY, width: f.width, height: c.frame.height); c.needsLayout = true } } }
   /// A layer so deep in others that nothing of its name shows is brought into view sideways too. Otherwise the names of what it is in stay in sight.
@@ -730,7 +730,7 @@ final class LayerList: NSOutlineView {
   // The arrow stands before the lit part of the row, the picture 16 points after it.
   private func start(_ r: Int) -> CGFloat { CGFloat(max(level(forRow: r), 0)) * indentationPerLevel }
   override func frameOfOutlineCell(atRow r: Int) -> NSRect { guard r >= 0, let i = item(atRow: r), isExpandable(i) else { return .zero }; let q = rect(ofRow: r); return NSRect(x: start(r), y: q.minY, width: 16, height: q.height) }
-  override func frameOfCell(atColumn c: Int, row r: Int) -> NSRect { let q = rect(ofRow: r), x = start(r) + 16; return NSRect(x: x, y: q.minY, width: max(0, q.width - x), height: q.height) }
+  override func frameOfCell(atColumn c: Int, row r: Int) -> NSRect { let q = rect(ofRow: r), x = start(r) + 16; return NSRect(x: x, y: q.minY, width: max(0, max(q.width, tableColumns.first?.width ?? 0) - x), height: q.height) }     // the column is wider at once, the rows only after the next layout
   override func makeView(withIdentifier id: NSUserInterfaceItemIdentifier, owner: Any?) -> NSView? {
     let v = super.makeView(withIdentifier: id, owner: owner); if id == NSOutlineView.disclosureButtonIdentifier, let b = v as? NSButton { b.image = LayerIcon.image("chevron.right"); b.alternateImage = LayerIcon.image("chevron.down"); b.imagePosition = .imageOnly; b.isBordered = false; b.contentTintColor = UI.faint }; return v }
   /// Layers inside a selected one are lit too, more softly.

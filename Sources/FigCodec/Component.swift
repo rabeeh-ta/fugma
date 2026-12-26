@@ -277,6 +277,21 @@ extension Scene {
       for (i, l) in Dictionary(grouping: ways.filter { !$0.isEmpty }, by: { $0[0] }).sorted(by: { $0.key < $1.key }) { guard n.children.indices.contains(i) else { throw Refusal.instance }; try open(n.children[i], l.map { Array($0.dropFirst()) }, s) } }
     let s = try step { s in for h in hosts { try open(h.top, h.ways, s) } }; return (s, out)
   }
+  /// Copies layers of instances as layers of their own that look the same. An instance in an instance stays one.
+  /// They only have records of their own while the instances around them are taken apart, so that is done and taken back at once: nothing in the file changes.
+  func takenOut(_ nodes: [Node]) throws -> Copied {
+    let l = tops(nodes); var hosts: [(top: Node, ways: [(way: [Int], at: Int)])] = [], out = l
+    for (at, n) in l.enumerated() where n.insideInstance {
+      var q = n; while q.insideInstance, let up = q.nearest { if component(of: up) == nil { throw Refusal(message: "This instance's main component isn't in the file") }; if up.inScaledSlot { throw Refusal.slotted }; if abs((up.p.factor ?? 1) - 1) > 1e-6, up.isFilledCopy { throw Refusal(message: "Layers of a scaled instance with a filled slot can't be copied yet") }; q = up }
+      var way: [Int] = [], k = n; while k.insideInstance, let p = k.parent { guard let i = p.children.firstIndex(where: { $0 === k }) else { throw Refusal.instance }; way.insert(i, at: 0); k = p }
+      if let h = hosts.firstIndex(where: { $0.top === k }) { hosts[h].ways.append((way, at)) } else { hosts.append((k, [(way, at)])) } }
+    func open(_ n: Node, _ ways: [(way: [Int], at: Int)], _ s: Step) throws {
+      if let here = ways.first(where: { $0.way.isEmpty }) { out[here.at] = n; return }
+      let n = n.p.type == "INSTANCE" ? try loosen(n, s) : n
+      for (i, w) in Dictionary(grouping: ways, by: { $0.way[0] }).sorted(by: { $0.key < $1.key }) { guard n.children.indices.contains(i) else { throw Refusal.instance }; try open(n.children[i], w.map { (Array($0.way.dropFirst()), $0.at) }, s) } }
+    let s = try step { s in for h in hosts { try open(h.top, h.ways, s) } }; defer { _ = revert(s) }
+    guard !out.contains(where: \.insideInstance) else { throw Refusal.instance }; let c = try copied(out); let place = Dictionary(zip(out.map(\.index), l.map(\.toPage)), uniquingKeysWith: { a, _ in a })
+    return Copied(records: c.records, roots: c.roots.map { ($0.index, $0.home, $0.owner, place[$0.index] ?? $0.toPage) }) }
   /// Turns layers of a copy into records of their own that look the same. `q` is the record they are in now, `over` and `drawn` are what the copy around them changes and worked out.
   /// `k`: how much larger than its component that copy is. What it worked out is as it is drawn, everything else in the component's measure.
   private func bake(_ l: [Node], _ up: GUID, from q: GUID, _ over: [Change], _ drawn: [Change], _ made: inout [Int], _ s: Step, by k: CGFloat = 1) throws -> [Int: Int] {

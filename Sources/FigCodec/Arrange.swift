@@ -387,6 +387,7 @@ extension Scene {
   public func copied(_ nodes: [Node]) throws -> Copied {
     // What a slot shows from its component has records of its own only while they are read here.
     if canTake(nodes) { var out: Copied!; let s = try recorded { for n in nodes { try fill(n) }; out = try copied(nodes) }; _ = revert(s); return out }
+    if nodes.contains(where: \.insideInstance) { return try takenOut(nodes) }
     let l = tops(nodes); try copyable(l)
     return Copied(records: try l.flatMap { try taken($0.index) }, roots: l.map { ($0.index, $0.parent!.index, Self.main(around: $0.parent!), $0.toPage) })
   }

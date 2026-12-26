@@ -47,5 +47,12 @@ func partsMany(_ dir: URL, _ only: [String]) throws -> Bool {
     try did("an instance and a layer in it", { try s.reset([o, inner(o, "Button")]) }) { [(left([o]), "0")] }
     _ = s.revert(first, b.g.archive); _ = b.tell() }
   do { let l = [try copy(button[0].index, 1500, 100), try copy(button[0].index, 1500, 200)]; _ = b.tell(); try b.one("nothing to take back") { try s.reset(l) }; k.check("says so", b.refused.last?.contains("Nothing here differs") == true, "\(b.refused.last ?? "")") }
+  // Layers of instances are copied as they look, and the instances stay as they are
+  do { let first = try s.setShared([a], prop([a], "Words"), .text("Mine")); _ = b.tell(); let was = b.j.bytes(), label = b.kid(a, "Label"), deep = inner(o, "Button"), kids = a.children.map(ObjectIdentifier.init), frame = label.pageFrame, far = deep.pageFrame
+    let c = try s.copied([label, deep]); k.check("copying changes nothing in the file", b.j.bytes() == was, b.j.apart(was, b.j.bytes())); k.check("the same layers are still there", a.children.map(ObjectIdentifier.init) == kids && label.parent != nil && label.p.text == "Mine")
+    let (st, made) = try s.paste(c, into: p, above: nil) { $0 }; let t = made.first { $0.p.type == "TEXT" }, i = made.first { $0.p.type == "INSTANCE" }
+    k.check("a text of its own with the words of the instance", t?.p.text == "Mine" && t?.insideInstance == false && t.map { abs($0.pageFrame.minX - frame.minX) < 0.01 && abs($0.pageFrame.minY - frame.minY) < 0.01 && $0.pageFrame.size == frame.size } == true, "\(String(describing: t?.p.text)) \(String(describing: t?.pageFrame)) \(frame)")
+    k.check("an instance inside one stays an instance", i.map { s.component(of: $0) == button[0].index && abs($0.pageFrame.minX - far.minX) < 0.01 && $0.pageFrame.size == far.size } == true, "\(made.map { $0.p.type ?? "" })"); k.check("the bench finds nothing wrong", b.news(b.j).isEmpty, "\(b.news(b.j).prefix(3))")
+    _ = s.revert(st, b.g.archive); _ = s.revert(first, b.g.archive); _ = b.tell() }
   return k.end()
 }
