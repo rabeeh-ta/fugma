@@ -29,8 +29,8 @@ final class PlayVoice {
   init(_ p: Player) { player = p; ring.fillColor = nil; ring.lineWidth = 2; ring.isHidden = true }
   private(set) var on = false
   func turn(_ v: Bool) {
-    guard v != on else { return }; on = v; focus = nil; wishes = []; tops = nil; changed(); let t = v ? "Now adapting content for screen readers" : "No longer adapting content for screen readers"; player.say(t)
-    NSAccessibility.post(element: player.window ?? player, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]); if v { player.window?.makeFirstResponder(player.touch) } }
+    guard v != on else { return }; on = v; focus = nil; wishes = []; tops = nil; changed(); guard v else { return }; let t = "Now adapting content for screen readers"; player.say(t)
+    NSAccessibility.post(element: player.window ?? player, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]); player.window?.makeFirstResponder(player.touch) }
 
   // MARK: What there is
   /// What was found last. It is looked for beside the window, so this never waits.

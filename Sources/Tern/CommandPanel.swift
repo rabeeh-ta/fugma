@@ -49,7 +49,7 @@ struct Command {
   /// Other words people use for the same thing.
   private static let also = ["reads": "use text direction rtl ltr", "newDesign": "create file", "newFromSketch": "import open", "browse": "import", "export": "save as download fig", "exportLayers": "download png svg pdf image", "undoEdit": "back", "duplicateLayer": "clone copy", "copyPicture": "image screenshot", "groupLayers": "combine", "frameLayers": "wrap", "autoLayout": "stack flex arrange",
     "toFront": "top order", "toBack": "bottom order", "alignMiddleAcross": "center horizontal", "alignMiddleDown": "center vertical", "spaceAcross": "distribute horizontal", "spaceDown": "distribute vertical", "toggleShown": "visible hidden eye", "goToMain": "master source", "resetCopies": "revert overrides", "detachCopies": "unlink instance",
-    "actual": "100% zoom", "fitPage": "show whole page", "zoomToSelection": "show selected layer fit", "across": "flip across mirror", "down": "flip down mirror", "remove": "delete layer erase", "pickColour": "eyedropper", "toggleSlim": "smaller panels", "light": "theme appearance", "dark": "theme night appearance", "system": "theme auto appearance", "searchFile": "find layers text", "shortcuts": "keyboard keys help", "present": "slideshow presentation", "play": "preview run", "togglePanels": "sidebar interface ui", "goTo": "jump navigate", "replaceAll": "change substitute swap color font text"]
+    "hotspotHints": "clickable areas links outlines prototype", "actual": "100% zoom", "fitPage": "show whole page", "zoomToSelection": "show selected layer fit", "across": "flip across mirror", "down": "flip down mirror", "remove": "delete layer erase", "pickColour": "eyedropper", "toggleSlim": "smaller panels", "light": "theme appearance", "dark": "theme night appearance", "system": "theme auto appearance", "searchFile": "find layers text", "shortcuts": "keyboard keys help", "present": "slideshow presentation", "play": "preview run", "togglePanels": "sidebar interface ui", "goTo": "jump navigate", "replaceAll": "change substitute swap color font text"]
   /// The keys the way menus write them.
   static func keys(_ i: NSMenuItem) -> String {
     let (k, f) = KeyMap.usual(i); guard !k.isEmpty else { return MenuBar.keys[i.title] ?? "" }
@@ -187,7 +187,7 @@ extension Editor {
   @objc func commandPanel() { actions(assets: false) }
   func actions(assets: Bool) {
     if Popup.current?.stage?.subviews.first is CommandPanel { Popup.current?.close(); return }
-    let root = browser.shell.content; guard browser.showing == nil, browser.player == nil, root.window != nil else { NSSound.beep(); return }
+    let root = browser.shell.content; guard browser.showing == nil, root.window != nil else { NSSound.beep(); return }
     let f = window.firstResponder, focus = (f === window || f == nil) ? canvas : f, b = root.bounds
     let v = CommandPanel(allCommands(focus: focus), recent: Self.recentActions, height: min(440, b.height - 110)); v.run = { [weak self] in self?.run($0) }; v.editor = self; if assets { v.turn(1) }
     Popup.show(v, from: NSRect(x: b.midX - CommandPanel.wide / 2, y: root.isFlipped ? 60 : b.height - 60, width: CommandPanel.wide, height: 0), in: root, focus: v.input)

@@ -16,7 +16,7 @@ final class Preview: FloatingCard {
 
   init?(_ e: Editor, from i: Int, in root: NSView) {
     guard let g = e.engine else { return nil }; editor = e; engine = g; canvas = e.canvas; super.init(); setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Preview")
-    back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { [weak self] in self?.player.goBack() }; on = Button("", icon: "chevron.right", .ghost, help: "Forward (→)") { [weak self] in self?.player.goOn() }
+    back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { [weak self] in self?.player.previous() }; on = Button("", icon: "chevron.right", .ghost, help: "Forward (→)") { [weak self] in self?.player.goOn() }
     let again = Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { [weak self] in self?.player.restart() }, full = Button("", icon: "arrow.up.right", .ghost, help: "Open in presentation view") { [weak self] in self?.present() }, shut = Button("", icon: "xmark", .ghost, help: "Close") { [weak self] in self?.close() }
     more = Button("", icon: "ellipsis", .ghost, help: "More options") { [weak self] in guard let self else { return }; MenuList.show(self.menuEntries(), from: self.more.bounds, in: self.more) }
     buttons = [back, on, again, more, full, shut]; name.font = UI.font(11, .medium); name.textColor = UI.ink; name.lineBreakMode = .byTruncatingMiddle; name.alignment = .center; name.setContentCompressionResistancePriority(.init(1), for: .horizontal); name.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -35,7 +35,7 @@ final class Preview: FloatingCard {
   required init?(coder: NSCoder) { nil }
   private func start(_ p: Player) { p.layoutSubtreeIfNeeded(); p.begin(); arrived() }
   private func arrived() {
-    guard let p = player, let s = p.now else { return }; name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; name.toolTip = name.stringValue; back.isEnabled = p.canGoBack || p.starts.isEmpty; if shapes { seat(frame.size) }
+    guard let p = player, let s = p.now else { return }; name.stringValue = engine.sync { engine.scene.title(s.stage.index) }; name.toolTip = name.stringValue; back.isEnabled = p.canGoBack; if shapes { seat(frame.size) }
     if Self.follows { lead() } }
   /// The canvas goes along with the prototype. What is selected by that isn't a frame somebody clicked.
   private func lead() { guard editor.ready, !leading, let i = player?.now.stage.index, editor.canvas.selected.map({ editor.linker.top($0).index }) != i else { return }; leading = true; defer { leading = false }; _ = editor.seek(i) }

@@ -19,7 +19,7 @@ enum PlayScale: CaseIterable {
 
 extension Player {
   /// Z goes on to the next one.
-  func nextScale() { if device != nil { nextDeviceScale(); return }; let l = ways; pick(l[(l.firstIndex(of: scale)! + 1) % l.count]); say(scale.name) }
+  func nextScale() { if device != nil { nextDeviceScale(); return }; let l = ways; pick(l[(l.firstIndex(of: scale)! + 1) % l.count]) }
   func pick(_ s: PlayScale) { guard s != scale else { return }; scale = s; motion.settle(); refit() }
   /// The whole screen of the Mac, and back.
   func fullScreen() { if Driver.hidden { tell("full screen") } else { window?.toggleFullScreen(nil) } }

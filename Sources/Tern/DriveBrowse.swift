@@ -75,7 +75,7 @@ extension Driver {
     case "playback": b.player?.goBack()
     case "playtiles": log += "   squares: \(b.player?.now.canvas.held ?? "")\n"
     case "playsize": b.player?.nextScale()
-    case "playflash": b.player?.flash(2)
+    case "playflash": b.player?.showKinds()
     case "playclose": b.player?.close()
     case "playstate": if let p = b.player { log += "   on #\(p.now.stage.index), kept \(p.kept), spots \(p.now.spots.count), sharp \(p.isReady) \(p.now.canvas.coverage), states \(p.stateTimes.map { String(format: "%.1f", $0) }), switches \(p.switchTimes.map { String(format: "%.1f", $0) })\n\(p.story)" } else { log += "   not playing\n" }
     case "answer": if let v = NSApp.modalWindow?.contentView { func all(_ v: NSView) -> [NSButton] { v.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? all($0) } }; log += "   alert: \(all(v).map(\.title))\n"; all(v).first { $0.title == w.dropFirst().joined(separator: " ") }?.performClick(nil)

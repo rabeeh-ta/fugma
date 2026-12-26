@@ -67,18 +67,21 @@ extension Stage {
     /// Layers that weren't there or weren't shown before, or show another state.
     public var new: [Node] = []
     /// Where something looks different now.
-    public var areas: [CGRect] = [] }
+    public var areas: [CGRect] = []
+    /// How far the one before had come when its states and places were taken over, see `changes`.
+    public internal(set) var seen = 0 }
   /// The same screen with other values, on the same page: states, scrolled frames and what is open over it stay as they are. The layers are other ones.
   public func again(_ v: PlayValues?) throws -> Remade { try again(v, room: room) }
   /// The same for a window of another size, see `Responsive.swift`.
   public func again(_ v: PlayValues?, room r: CGSize?) throws -> Remade { let m = try remade(v, room: r); m.stage.take(self); return m }
   /// This one was changed while another was made from it, or nobody needs that any more.
-  struct Outdated: Error {}
+  public struct Outdated: Error {}
   /// The same, but the new one isn't on show yet: `take` does that. `rest` is asked often, so that the work can go on beside the window: it gives up the document for a moment, and says whether to go on.
   /// `fresh`: the design was changed. Then everything is drawn and its links are read again, and only the layers in `keep` get an heir: the others aren't even built until something draws them.
   public func remade(_ v: PlayValues?, room r: CGSize?, fresh anew: Bool = false, keep: [Node] = [], rest: (() -> Bool)? = nil) throws -> Remade {
-    let then = changes; func on() throws { if let rest, !rest() || changes != then { throw Outdated() } }
-    let new = try Stage(after: self, v, r, rest: rest); try on(); var out = Remade(stage: new)
+    let lay = over.map(\.index), new = try Stage(after: self, v, r, rest: rest); if let rest, !rest() || over.map(\.index) != lay { throw Outdated() }
+    // That was the long part, and states may have changed meanwhile. They are taken over from here on, as they are now.
+    let then = changes; func on() throws { if let rest, !rest() || changes != then { throw Outdated() } }; var out = Remade(stage: new); out.seen = then
     /// The names that lead to each copy in another state and to each scrolled frame, by the frame they are in.
     let tops = [screen] + over.map(\.node); func way(_ n: Node) -> (top: Int, steps: [PlayMemory.Step])? { for (k, t) in tops.enumerated() where PlayMemory.within(n, t) { return PlayMemory.steps(n, from: t).map { (k, $0) } }; return nil }
     let states = turned.compactMap { n in way(n).flatMap { w in state(n).map { (w.top, w.steps, $0) } } }.sorted { $0.1.count < $1.1.count }, slid = moved.compactMap { m in way(m.node).map { ($0.top, $0.steps, m.at) } }

@@ -45,7 +45,7 @@ extension Player {
     let l = DeviceScale.allCases, next = l[(l.firstIndex(of: deviceScale)! + 1) % l.count]
     return [.header("Content"), MenuEntry("Responsive", checked: scale == .responsive) { [weak self] in self?.pick(.responsive) }, MenuEntry("Fixed size", checked: scale != .responsive) { [weak self] in self?.pick(.actual) }, .header("Device")]
       + l.map { s in MenuEntry(s.name, shortcut: s == next ? key("Z") : "", checked: s == deviceScale) { [weak self] in self?.pick(device: s) } } + [MenuEntry("Show device frame", checked: framed) { [weak self] in guard let self else { return }; change { self.framed.toggle() } }, .separator] }
-  func nextDeviceScale() { let l = DeviceScale.allCases; pick(device: l[(l.firstIndex(of: deviceScale)! + 1) % l.count]); say(deviceScale.name) }
+  func nextDeviceScale() { let l = DeviceScale.allCases; pick(device: l[(l.firstIndex(of: deviceScale)! + 1) % l.count]) }
 }
 
 /// The device of a page, in the Prototype tab when nothing is selected.
