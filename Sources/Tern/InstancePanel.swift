@@ -32,7 +32,7 @@ extension Editor {
   func componentMenu(_ n: Node, _ item: (String, Selector, String, NSEvent.ModifierFlags, Bool) -> Void) {
     makingMenu(n, item); workMenu(n, item); slotMenu(n, item); partMenu(n, item)
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
-    let differs = g.sync { !g.scene.differences(n).isEmpty }
+    let all = picked.filter { $0.insideInstance || $0.p.type == "INSTANCE" }, differs = all.count > 40 || g.sync { (all.isEmpty ? [n] : all).contains { !g.scene.differences($0).isEmpty } }
     if n.p.type == "INSTANCE" || n.nearest != nil, picked.count == 1, g.sync({ g.scene.canRestore(n) }) { item("Restore main component", #selector(restoreMain), "", .command, true) } else { item("Go to main component", #selector(goToMain), "", .command, true) }; item("Reset all changes", #selector(resetCopies), "", .command, differs)
     item("Detach instance", #selector(detachCopies), "b", [.command, .option], n.p.type == "INSTANCE")
   }
@@ -48,8 +48,8 @@ extension Editor {
     case .deleted: say(Refusal("The main component was deleted")) }
   }
   @objc func resetCopies() {
-    let l = picked.filter { $0.insideInstance || $0.p.type == "INSTANCE" }; guard l.count == 1 else { say(Refusal(l.isEmpty ? "Select an instance first" : "Select one instance to reset")); return }
-    act(filling: false) { g in (try g.scene.reset(l[0], g.scene.differences(l[0])), nil) }
+    let l = picked.filter { $0.insideInstance || $0.p.type == "INSTANCE" }; guard !l.isEmpty else { say(Refusal("Select an instance first")); return }
+    act(filling: false) { g in (try g.scene.reset(l), nil) }
   }
   @objc func detachCopies() { let l = copies; act { g in let (s, n) = try g.scene.detach(l); return (s, n) } }
 }

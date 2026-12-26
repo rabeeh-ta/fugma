@@ -39,5 +39,13 @@ func partsMany(_ dir: URL, _ only: [String]) throws -> Bool {
   // Already so on one of them: that one keeps its bytes. And what one of them doesn't have is refused as a whole
   do { let was = b.j.bytes()[c.index]; let st = try s.turn([a, c], "Size", "Large"); k.check("one that has it already isn't touched", b.j.bytes()[c.index] == was && size(a) == "Large"); _ = s.revert(st, b.g.archive); _ = b.tell() }
   try b.one("a size that one doesn't have") { try s.turn([a, d], "Size", "Medium") }; k.check("refused as a whole", b.refused.last?.contains("No variant has Size") == true && size(a) == "Small", "\(b.refused)")
+  // Everything taken back from several at once: whole instances, and two layers of one instance
+  do { let first = try s.recorded { _ = try s.setShared([a, d, e], prop([a, d, e], "Words"), .text("All")); _ = try s.change([(a, [.opacity(0.4)]), (b.kid(o, "Button"), [.opacity(0.3)]), (b.kid(o, "Second"), [.opacity(0.6)]), (o2, [.opacity(0.5)])]) }; _ = b.tell()
+    func left(_ l: [Node]) -> String { l.map { "\(s.differences($0).count)" }.joined(separator: " ") }
+    k.check("they differ before", !left([a, d, e, inner(o, "Button"), inner(o, "Second"), o2]).components(separatedBy: " ").contains("0"), left([a, d, e, inner(o, "Button"), inner(o, "Second"), o2]))
+    try did("all taken back at once", { try s.reset([a, d, e, inner(o, "Button"), inner(o, "Second")]) }) { [(left([a, d, e, inner(o, "Button"), inner(o, "Second")]), "0 0 0 0 0"), ([a, d, e].map { b.kid($0, "Label").p.text ?? "" }.joined(separator: " "), "Go Tag Plain"), ("\([a.p.opacity ?? 1, inner(o, "Button").p.opacity ?? 1, inner(o, "Second").p.opacity ?? 1])", "[1.0, 1.0, 1.0]"), (left([o2]), "1")] }
+    try did("an instance and a layer in it", { try s.reset([o, inner(o, "Button")]) }) { [(left([o]), "0")] }
+    _ = s.revert(first, b.g.archive); _ = b.tell() }
+  do { let l = [try copy(button[0].index, 1500, 100), try copy(button[0].index, 1500, 200)]; _ = b.tell(); try b.one("nothing to take back") { try s.reset(l) }; k.check("says so", b.refused.last?.contains("Nothing here differs") == true, "\(b.refused.last ?? "")") }
   return k.end()
 }

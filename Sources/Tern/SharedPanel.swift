@@ -11,6 +11,8 @@ extension Editor {
     // Instances inside them that show their settings here, each under its own name.
     for (name, nodes) in g.sync({ g.scene.sharedInside(l) }) { let r = shared(nodes, g); if !r.isEmpty { let t = label(name, 12, UI.part, .medium); t.lineBreakMode = .byTruncatingTail; rows.append(t); rows += r } }
     let name = names.count == 1 ? names.first! : "Mixed"; inspector.add(Group(name, rows, lead: partName(l, name)))
+    // With many of them it isn't looked up beforehand whether one differs.
+    if l.count > 40 || g.sync({ l.contains { !g.scene.differences($0).isEmpty } }) { inspector.resets { [weak self] in [MenuEntry("Reset all changes") { self?.resetCopies() }] } }
   }
   private func shared(_ l: [Node], _ g: Engine) -> [NSView] {
     let (q, parts) = g.sync { (g.scene.shared(l), Set(l.map { g.scene.component(of: $0) })) }

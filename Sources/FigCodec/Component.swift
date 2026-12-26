@@ -225,6 +225,13 @@ extension Scene {
     if ch["symbolData"] == nil, let s = f["symbolData"] { ch["symbolData"] = s }; try patch(i, ch) }
 
   // MARK: Taking changes back
+  /// Takes everything back that differs in these instances, or in layers of them, as one step. Each one at the top is written once, for all that was chosen in it.
+  public func reset(_ l: [Node]) throws -> Step {
+    if l.count == 1 { return try reset(l[0], differences(l[0])) }; var hosts: [(node: Node, list: [Difference])] = []
+    for n in l { let d = differences(n); guard !d.isEmpty else { continue }; let h = try home(n).host; if !hosts.contains(where: { $0.node === h }) { hosts.append((h, [])) }
+      let i = hosts.firstIndex { $0.node === h }!; for x in d where !hosts[i].list.contains(where: { $0.path == x.path && $0.what == x.what && $0.def == x.def && $0.fields == x.fields }) { hosts[i].list.append(x) } }
+    guard !hosts.isEmpty else { throw Refusal(message: "Nothing here differs from the component") }
+    return try recorded { for h in hosts { _ = try reset(h.node, h.list) } } }
   public func reset(_ n: Node, _ list: [Difference]) throws -> Step {
     guard !list.isEmpty else { throw Refusal(message: "Nothing here differs from the component") }
     return try hostStep(n) { s, host in
