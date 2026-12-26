@@ -38,6 +38,8 @@ final class Sweep {
     if n.isGroup { o.append("a group") } else if (n.p.stack ?? 0) > 0 { o.append(["", "a row", "a column", "a grid"][min(n.p.stack ?? 0, 3)] + (n.p.flow?.wrap == true ? " that wraps" : "")) } else { o.append((n.p.type ?? "").lowercased()) }
     return o }
   func every(_ n: Node, _ f: (Node) -> Void) { f(n); for k in n.children { every(k, f) } }
+  /// The same with the way there: a layer of a component is there once in each of its instances.
+  func each(_ n: Node, _ way: [Int] = [], _ f: (Node, [Int]) -> Void) { f(n, way); for k in n.children { each(k, way + [k.index], f) } }
 
   /// Runs one change, looks at it from all sides and takes it back.
   func go(_ what: String, _ n: Node, keep: Bool = false, _ f: @escaping () throws -> (Step, (() -> String?)?)) {
@@ -48,16 +50,16 @@ final class Sweep {
     /// The layer of the page that this one is in, and what is new on the page.
     var root = n; while let q = root.parent, q !== page { root = q }; let there = Set(page.children.map(\.index)); func told(_ p: Node) -> [String] { ["page " + p.children.map { "\($0.index)" }.joined(separator: "/")] + p.children.filter { $0.index == root.index || !there.contains($0.index) }.flatMap { sweepTold($0) } }
     let edits = s.doc.edits, was = told(page), tag = "\(what) | \(kinds(n).joined(separator: ", "))"; tried[what, default: 0] += 1
-    var frames: [Int: Bool] = [:]; every(root) { k in if (k.p.stack ?? 0) > 0 { frames[k.index] = Solver.agrees(k) } else if k.isGroup, !k.insideInstance { frames[k.index] = s.fits(k) } }
-    let r: (Step, (() -> String?)?); do { r = try f() } catch let e as Refusal { refused["\(what): \(e.message)", default: 0] += 1
+    var frames: [[Int]: Bool] = [:]; each(page) { k, way in if (k.p.stack ?? 0) > 0 { frames[way] = Solver.agrees(k) } else if k.isGroup, !k.insideInstance { frames[way] = s.fits(k) } }; var all: [Int: Bool] = [:]; for (way, ok) in frames { if let i = way.last { all[i] = (all[i] ?? true) && ok } }     // for layers that went elsewhere
+    let r: (Step, (() -> String?)?), clock = Date(); do { r = try f(); if loud { print(String(format: "%@: %.1f ms", what, Date().timeIntervalSince(clock) * 1000)) } } catch let e as Refusal { refused["\(what): \(e.message)", default: 0] += 1
       if s.doc.edits.filter({ !$0.value.isEmpty || edits[$0.key] != nil }) != edits { fail("refused, but something changed", tag) }; if told(page) != was { fail("refused, but it looks different", tag + "\n        " + sweepApart(was, told(page))) }; return
-    } catch { fail("stopped with an error", tag + " \(error)"); return }
+    } catch { fail("stopped with an error", tag + " #\(n.index) page \(pageAt) \(error)"); return }
     while s.catchUp(for: 1) {}; s.renewed = []; let now = told(page); if loud { print("== \(what): \(s.doc.edits.count) records changed\n        " + sweepApart(was, now, 60)) }; let id = "#\(n.index) page \(pageAt)"
     if let say = r.1?() { fail("rule: " + what, "\(tag) \(id): \(say)") }
     if let q = try? s.page(pageAt) { let read = told(q); if read != now { fail("shown and written differ", "\(tag) \(id)\n        " + sweepApart(now, read)) }
       /// What is in a hidden layer is put in order only when it is shown.
       func seen(_ n: Node) -> Bool { var u: Node? = n; while let q = u { if q.p.visible == false { return false }; u = q.parent }; return true }
-      every(page) { k in guard frames[k.index] == true, !broken.contains(k.index), seen(k) else { return }; if (k.p.stack ?? 0) > 0 { if let o = Solver.off(k) { if loud { print(Solver.show(k).replacingOccurrences(of: "'[^']*'", with: "", options: .regularExpression)); var u = k.parent; while let q = u, q !== page { print("      in #\(q.index) \(q.p.type ?? "") \(q.p.size ?? .zero) stack \(q.p.stack ?? 0) k \(q.p.factor ?? 1)"); u = q.parent } }; fail("a frame is out of order", "\(tag) \(id): \(kinds(k).joined(separator: ", ")) #\(k.index) \(o)") } } else if k.isGroup, !s.fits(k) { fail("a group doesn’t fit", "\(tag) \(id): #\(k.index)") } } }
+      each(page) { k, way in guard frames[way] ?? all[k.index] == true, !broken.contains(k.index), seen(k) else { return }; if (k.p.stack ?? 0) > 0 { if let o = Solver.off(k) { if loud { print(Solver.show(k).replacingOccurrences(of: "'[^']*'", with: "", options: .regularExpression)); var u = k.parent; while let q = u, q !== page { print("      in #\(q.index) \(q.p.type ?? "") \(q.p.size ?? .zero) stack \(q.p.stack ?? 0) k \(q.p.factor ?? 1)"); u = q.parent } }; fail("a frame is out of order", "\(tag) \(id): \(kinds(k).joined(separator: ", ")) #\(k.index) \(o)") } } else if k.isGroup, !s.fits(k) { fail("a group doesn’t fit", "\(tag) \(id): #\(k.index)") } } }
     let after = s.doc.edits, back = s.revert(r.0, g.archive); while s.catchUp(for: 1) {}; s.renewed = []
     func same(_ a: [Int: Data], _ b: [Int: Data]) -> [Int] { Set(a.keys).union(b.keys).filter { i in let x = a[i], y = b[i]; if x == y { return false }; return !((x ?? Data()).isEmpty && (y ?? Data()).isEmpty && i >= s.doc.nodes.count) } }
     let left = same(edits, s.doc.edits); if !left.isEmpty { fail("undo leaves something", "\(tag) \(id): \(left.count) records, first #\(left[0]) \(left[0] < s.heads.count ? s.kind(left[0]) : "") \(edits[left[0]] == nil ? "untouched before" : "") \(s.fieldsApart(left[0], edits[left[0]], s.doc.edits[left[0]]))") }
@@ -114,21 +116,26 @@ final class Sweep {
     if two.count > 1, two.allSatisfy({ s.shiftable($0) }) { go("two at once, twice as large", n) { let l = two.map { k in (k, [Edit.resize(CGSize(width: (k.p.size?.width ?? 0) * 2, height: (k.p.size?.height ?? 0) * 2))]) }; return (try s.change(l), nil) } }
     return true }
 }
+/// What a written file says about the layers nobody touched. They are there byte for byte, but for copies of a component that changed: those say what it has become, and lose what was worked out for the old one.
+func untouched(_ s: Scene, _ e: Scene) throws -> (other: [String], known: [String: Int], gone: Int) {
+  var now: [UInt64: Int] = [:]; for (k, h) in e.heads.enumerated() { now[h.guid] = k }; var other: [String] = [], gone = 0, known: [String: Int] = [:]; let edited = s.editedForTests()
+  for k in s.doc.nodes.indices where s.doc.edits[k] == nil { guard let j = now[s.heads[k].guid] else { gone += 1; continue }; let a = s.doc.message.subdata(in: s.doc.nodes[k]), b = e.doc.message.subdata(in: e.doc.nodes[j]); if a == b { continue }
+    if s.kind(k) == "INSTANCE" { for r in try s.apartForTests(a, b, edited: edited) { if r.hasPrefix("?") { other.append("#\(k) \(r)") } else { known[r, default: 0] += 1 } } } else { other.append("#\(k) \(s.kind(k))") } }
+  return (other, known, gone) }
 /// figtool file chain [steps] [seed]   one change after the other, any of them on any layer, with the file saved and opened again in between. Then everything is taken back, and done again.
 func chain(_ u: URL, steps: Int, seed: UInt64) throws -> Bool {
   setvbuf(stdout, nil, _IOLBF, 0); let g = try Engine(u), w = Sweep(g, seed, nil), s = g.scene; defer { g.stop() }; let start = s.doc.edits, tmp = FileManager.default.temporaryDirectory.appendingPathComponent("chain-\(getpid()).fig"); defer { try? FileManager.default.removeItem(at: tmp) }
   var pages: [Int] = [], bad = 0, done: [(String, Step, [String])] = [], refused = 0; func fail(_ t: String) { bad += 1; if bad < 25 { print("FAIL", t) } }
-  for i in s.pages.indices { let n = s.everything(in: i).count; if n > 3, n < 6000 { pages.append(i) } }; if let v = ProcessInfo.processInfo.environment["SWEEP_PAGE"].flatMap({ Int($0) }) { pages = [v] }; guard let i = w.rng.pick(pages) else { print("no page to work on"); return true }
+  for i in s.pages.indices { let n = s.everything(in: s.pages[i]).count; if n > 3, n < 6000 { pages.append(i) } }; if let v = ProcessInfo.processInfo.environment["SWEEP_PAGE"].flatMap({ Int($0) }) { pages = [v] }; guard let i = w.rng.pick(pages) else { print("no page to work on"); return true }
   let p = try s.page(i); s.shown = p; w.page = p; w.pageAt = i; w.choosing = true
   /// Layers get other numbers when a file is opened again.
   func bare(_ n: Node) -> [String] { sweepTold(n).map { l in var l = l; if let a = l.firstIndex(of: "#"), let b = l[a...].firstIndex(of: " ") { l.removeSubrange(a..<b) }; if let r = l.range(of: " of ") { let k = l.range(of: " k ").map { String(l[$0.lowerBound...]) } ?? ""; l = String(l[..<r.lowerBound]) + k }; return l } }
   func settle() { while s.catchUp(for: 1) {}; s.renewed = [] }
   func saved(_ at: String) throws { try s.export(from: g.archive, to: tmp); let e = try Engine(tmp); defer { e.stop() }; let q = try e.scene.page(i), a = bare(p), b = bare(q); if a != b { fail("\(at): saved and opened again it is another page\n        " + sweepApart(a, b)) }
     // What nobody touched is there byte for byte.
-    var now: [UInt64: Int] = [:]; for (k, h) in e.scene.heads.enumerated() { now[h.guid] = k }; var other = 0, gone = 0
-    for k in s.doc.nodes.indices where s.doc.edits[k] == nil { guard let j = now[s.heads[k].guid] else { gone += 1; continue }; if s.kind(k) != "INSTANCE", s.doc.message[s.doc.nodes[k]] != e.scene.doc.message[e.scene.doc.nodes[j]] { other += 1 } }
-    if other + gone > 0 {     // copies of a component that changed lose what was worked out for the old one
-       fail("\(at): \(other) layers nobody touched have other bytes, \(gone) are gone") }; if e.scene.doc.blobs.count < s.doc.blobs.count { fail("\(at): outlines are missing") }; withExtendedLifetime(e) {} }
+    let (other, known, gone) = try untouched(s, e.scene)
+    if !known.isEmpty { print("  \(at): copies follow their component: " + known.sorted { $0.key < $1.key }.map { "\($0.value) x \($0.key)" }.joined(separator: "; ")) }
+    if !other.isEmpty || gone > 0 { fail("\(at): \(other.count) differences in layers nobody touched, \(gone) are gone: " + other.prefix(6).joined(separator: " | ")) }; if e.scene.doc.blobs.count < s.doc.blobs.count { fail("\(at): outlines are missing") }; withExtendedLifetime(e) {} }
   let first = sweepTold(p); try saved("before anything")
   for k in 1...steps { var l: [Node] = []; w.every(p) { if $0 !== p, $0.p.size != nil { l.append($0) } }; guard let n = w.rng.pick(l) else { break }; w.ways = []; w.all(on: n); guard let (what, f) = w.rng.pick(w.ways) else { continue }
     let tag = "\(k) \(what) | \(w.kinds(n).joined(separator: ", ")) #\(n.index)", was = s.doc.edits
@@ -167,7 +174,7 @@ func sweep(_ u: URL, each: Int, seed: UInt64, only: String?) throws -> Bool {
       for k in 0..<12 { guard let f = w.rng.pick(l), !f.isGrid else { continue }; do { _ = try s.change([(f, [.flow(.grid), .flow(.columns(1 + k % 4))])]); if let c = w.rng.pick(f.children.filter { $0.p.absolute != true }) { _ = try? s.change([(c, [.flow(.span(rows: k % 2 + 1, columns: 2))])]); _ = try? s.change([(c, [.flow(.size(0, .fill))])]) }; if k % 3 == 0 { _ = try? s.change([(f, [.flow(.flowing(false))])]) } } catch let e as Refusal { print("  no grid: \(e.message)") } catch { print("FAIL no grid", error) } }
       while s.catchUp(for: 1) {}; s.renewed = []; by = [:]; w.every(p) { k in guard k !== p, k.p.size != nil, k.isGrid || k.parent?.isGrid == true else { return }; for t in w.kinds(k) + [w.kinds(k).joined(separator: ", ")] { by[t, default: []].append(k) } }; w.start = s.doc.edits }
     // One layer alone, with everything a change does to it and what is around it.
-    if let q = ProcessInfo.processInfo.environment["SWEEP_NODE"].flatMap({ Int($0) }) { var hit: Node?; w.every(p) { if $0.index == q, hit == nil { hit = $0 } }; guard let hit else { continue }; w.loud = true; var u: Node? = hit; while let q = u, q !== p { print("#\(q.index) \(q.p.type ?? "") \(q.p.size ?? .zero) stack \(q.p.stack ?? 0) \(q.sizing(0))/\(q.sizing(1)) \(q.insideInstance ? "in a copy" : "") \(q.p.visible == false ? "hidden" : "") in order \((q.p.stack ?? 0) == 0 || Solver.agrees(q))"); u = q.parent }; w.all(on: hit); break }
+    if let q = ProcessInfo.processInfo.environment["SWEEP_NODE"].flatMap({ Int($0) }) { var hit: Node?; w.every(p) { if $0.index == q, hit == nil || hit!.insideInstance && !$0.insideInstance { hit = $0 } }; guard let hit else { continue }; w.loud = true; var u: Node? = hit; while let q = u, q !== p { print("#\(q.index) \(q.p.type ?? "") \(q.p.size ?? .zero) stack \(q.p.stack ?? 0) \(q.sizing(0))/\(q.sizing(1)) \(q.insideInstance ? "in a copy" : "") \(q.p.visible == false ? "hidden" : "") in order \((q.p.stack ?? 0) == 0 || Solver.agrees(q))"); u = q.parent }; w.all(on: hit); break }
     guard n > 0 else { continue }; if n > most { print("page \(i): \(n) layers, left out"); continue }
     var l: [Node] = [], seen = Set<ObjectIdentifier>(); for t in by.keys.sorted() { for _ in 0..<each { if let k = w.rng.pick(by[t]!), seen.insert(ObjectIdentifier(k)).inserted { l.append(k) } } }
     let t = Date(); var done = 0; for k in l where Date() < end { if w.all(on: k) { done += 1 } }

@@ -116,6 +116,8 @@ if a.count > 2, a[2] == "followtest" { exit(try followTest(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "followsurvey" { try followSurvey(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "scaledtest" { exit(try scaledTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidelines" { exit(try insideLines(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 4, a[2] == "dragtime" { try dragTime(URL(fileURLWithPath: a[1]), page: Int(a[3])!, Int(a[4])!, steps: a.count > 5 ? Int(a[5]) ?? 40 : 40); exit(0) }
+if a.count > 2, a[2] == "rest" { exit(try restSweep(URL(fileURLWithPath: a[1]), seed: a.count > 3 ? UInt64(a[3]) ?? 1 : 1) ? 0 : 1) }
 if a.count > 2, a[2] == "combinedsurvey" { try combinedSurvey(URL(fileURLWithPath: a[1])); exit(0) }
 if a.count > 2, a[2] == "carry" { exit(try carry(URL(fileURLWithPath: a[1]), count: a.count > 3 ? Int(a[3])! : 20, seed: a.count > 4 ? UInt64(a[4])! : 1) ? 0 : 1) }
 if a.count > 2, a[2] == "chain" { exit(try chain(URL(fileURLWithPath: a[1]), steps: a.count > 3 ? Int(a[3])! : 60, seed: a.count > 4 ? UInt64(a[4])! : 1) ? 0 : 1) }
