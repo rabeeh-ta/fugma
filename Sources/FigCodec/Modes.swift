@@ -251,7 +251,7 @@ public final class Modes {
     return hit ? l : nil }
   /// Gives a layer the values of the modes in force. `k` is how much larger its copy shows it.
   /// Whether a number is worth this in any of the modes of its set, or can have been before it was changed here.
-  private func ever(_ g: GUID, _ v: CGFloat) -> Bool { guard let q = variable(g) else { return false }; if stale(g) { return true }; return q.values.contains { m, _ in if case .number(let d)? = follow(g, q.set.map { [$0: m] } ?? [:]) { return abs(CGFloat(d) - v) < 0.01 }; return false } }
+  func ever(_ g: GUID, _ v: CGFloat) -> Bool { guard let q = variable(g) else { return false }; if stale(g) { return true }; return q.values.contains { m, _ in if case .number(let d)? = follow(g, q.set.map { [$0: m] } ?? [:]) { return abs(CGFloat(d) - v) < 0.01 }; return false } }
   /// `place`: how much larger the copy around it shows it, without what it is itself: its own size and its limits are in that measure. An icon drawn at half its component is 16 wide where the variable says 16.
   func dress(_ p: inout Props, _ w: Way, _ k: CGFloat, place: CGFloat? = nil, record i: Int) {
     // Copies of one component share a record's values, and go on sharing them.
@@ -284,7 +284,7 @@ public final class Modes {
   // MARK: Numbers, words and switches
   static let wordy: Set<UInt8> = [2, 3, 11, 28, 29, 32, 34, 36]
   private func fit(_ p: inout Props, _ w: Way, _ k: CGFloat, _ place: CGFloat) {
-    var binds = p.binds ?? [:]; if let t = p.textStyle, let i = scene.byGUID[t], let b = (try? scene.load(i))?.binds { binds = b.merging(binds) { $1 } }
+    var binds = p.binds ?? [:]; if let t = p.textStyle, let i = scene.byGUID[t], let b = (try? scene.load(i))?.binds { binds = b.merging(binds) { $1 } }; binds = binds.filter { $0.value != PropsData.noVariable }
     guard !binds.isEmpty else { return }; let old = p; var words: [UInt8: Value] = [:], moved = false, flow: Flow?
     func open() -> Flow { if let f = flow { return f }; let f = p.flow?.copy() ?? Flow(); flow = f; return f }
     for (f, g) in binds.sorted(by: { $0.key < $1.key }) { guard let v = fresh(g, w) else { continue }
@@ -373,12 +373,7 @@ public final class Modes {
     guard mode == nil || modes(of: set).contains(where: { $0.id == mode }) else { throw Refusal(message: "That mode isn't there any more") }
     let id = try reference(set)
     return try scene.step { s in for n in l {
-      let f = try n.insideInstance ? scene.merged(n) : scene.own(n.index), was = f["variableModeBySetMap"] ?? Data([0])
-      var list = try scene.items("VariableModeBySetMapEntry", scene.fields("VariableModeBySetMap", was)["entries"]); let at = list.firstIndex { target("VariableSetID", (try? scene.fields("VariableModeBySetMapEntry", $0))?["variableSetID"]) == set }
-      if let mode { let v = encoded(guid: mode); if let at { list[at] = try scene.rewrite("VariableModeBySetMapEntry", list[at], ["variableModeID": v]) } else { list.append(try scene.rewrite("VariableModeBySetMapEntry", Data([0]), ["variableSetID": id, "variableModeID": v])) } }
-      else if let at { list.remove(at: at) } else { continue }
-      scene.note(n, s); let now: Data? = list.isEmpty ? nil : try scene.rewrite("VariableModeBySetMap", was, ["entries": encoded(list: list)])
-      let ch: [String: Data?] = ["variableModeBySetMap": now]; if n.insideInstance { try scene.put(n, ch) } else { try scene.patch(n.index, ch) }
+      scene.note(n, s); guard try scene.pick(mode.map { encoded(guid: $0) }, of: id, { self.target("VariableSetID", $0) == set }, n) else { continue }
       var m = n.p.modes ?? [:]; m[set] = mode; n.p.modes = m.isEmpty ? nil : m; if mode != nil { met(m) } }; check(); try scene.exchangeFollowers(l, s) } }
   /// How records point to a set: as its own variables do, which is by key when it comes from a library.
   func reference(_ set: GUID) throws -> Data {
@@ -439,7 +434,7 @@ extension Props {
   mutating func settleVars(_ p: Props) {
     // Where it is, how large, and whether it shows is said by its own record.
     let placed: [UInt8] = [10, 12, 13, 24, 25, 26, 27]; if self.binds != nil || p.binds != nil { var b = self.binds ?? [:]; for k in placed { b[k] = p.binds?[k] }; self.binds = b }
-    if let m = p.modes { self.modes = (self.modes ?? [:]).merging(m) { $1 } } }
+    if let m = p.saidModes { self.modes = (self.saidModes ?? [:]).merging(m) { $1 } } }
 }
 extension Scene {
   func fields(i: Int) throws -> [String: Data] { try own(i) }
@@ -453,20 +448,22 @@ extension Scene {
       try self.each(.VariableModeBySetMapEntry, &r) { f, r in
         if f == .variableModeID { m = try r.guid() }
         if f == .variableSetID { try self.each(.VariableSetID, &r) { f, r in if f == .guid { s = try r.guid() } else if f == .assetRef { try self.each(.AssetRef, &r) { f, r in if f == .key { s = self.modes.set(key: try r.string()) } } } } } }
-      if let s, let m { out[s] = m } } } }
-    if out.isEmpty { return nil }; modes.met(out); return out }
+      // A set without a mode says that the one around counts, though the component has one.
+      if let s { out[s] = m ?? PropsData.noMode } } } }
+    if out.isEmpty { return nil }; let some = out.filter { $0.value != PropsData.noMode }; if !some.isEmpty { modes.met(some) }; return out }
   /// Which variables decide the numbers, words and switches of a layer.
   func binds(_ r: inout Reader) throws -> (plain: [UInt8: GUID]?, variants: [VariantLink]?) {
     var out: [UInt8: GUID] = [:], variants: [VariantLink]?
-    try each(.VariableDataMap, &r) { f, r in if f == .entries { _ = try r.list { r in var k = 0, g: GUID?; let from = r.pos
+    try each(.VariableDataMap, &r) { f, r in if f == .entries { _ = try r.list { r in var k = 0, g: GUID?, says = false; let from = r.pos
       try self.each(.VariableDataMapEntry, &r) { f, r in
         if f == .variableField { k = try r.varuint() }
-        if f == .variableData { try self.each(.VariableData, &r) { f, r in if f == .value { try self.each(.VariableAnyValue, &r) { f, r in
+        if f == .variableData { says = true; try self.each(.VariableData, &r) { f, r in if f == .value { try self.each(.VariableAnyValue, &r) { f, r in
           if f == .alias { g = try self.link(&r) } else if f == .fontStyleValue { try self.each(.VariableFontStyle, &r) { f, r in if f == .asString || f == .asFloat { g = try self.alias(&r).alias } } } } } } } }
       // Figma writes these two as a question and as a search, a little deeper.
       if g == nil, k == 10 || k == Scene.variants { let d = Data(bytes: r.base + from, count: r.pos - from)
         if k == 10 { if let v = try self.fields("VariableDataMapEntry", d)["variableData"], let any = try self.fields("VariableData", v)["value"], let a = try self.asked(self.fields("VariableAnyValue", any)) { g = try self.read(a) { try self.link(&$0) } } } else if let l = try self.variantLinks(entry: d) { variants = l } }
-      if let g, k > 0, k < 200 { out[UInt8(k)] = g } } } }
+      // A number with nothing behind it follows nothing, though the component's does.
+      if let g = says ? g : PropsData.noVariable, k > 0, k < 200 { out[UInt8(k)] = g } } } }
     return (out.isEmpty ? nil : out, variants) }
   func link(_ r: inout Reader) throws -> GUID? {
     var g: GUID?; try each(.VariableID, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { g = self.varKeys[try r.string()] } } } }; return g }

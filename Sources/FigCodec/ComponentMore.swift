@@ -97,7 +97,7 @@ extension Scene {
           if d.fields.contains("overriddenSymbolID"), let to = try f["overriddenSymbolID"].map({ try read($0) { try $0.guid() } }).flatMap({ byGUID[$0] }) { note(t, s); hold(t, s); try exchange(t, to); try renew(t) }
           var ch: [String: Data?] = [:]; for k in d.fields where !["overriddenSymbolID", "componentPropAssignments", "guidPath"].contains(k) { ch[k] = f[k] }
           // Ties to variables go along with the values they decide.
-          let codes = d.fields.reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? []) }; if !codes.isEmpty { for k in ["variableConsumptionMap", "parameterConsumptionMap"] { if let v = f[k] { ch[k] = v } } }
+          let codes = d.fields.reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? []) }; if !codes.isEmpty { ch.merge(try taken(over: f, codes, by: own(t.index))) { $1 } }
           let size = ch.removeValue(forKey: "size") ?? nil
           if !ch.isEmpty { try place(t, ch, s) }
           if let size { let z = try read(size) { CGSize(width: try $0.float(), height: try $0.float()) }; if t.p.type != "TEXT" { try setSize(t, z, s) } }

@@ -145,7 +145,7 @@ extension Scene {
 
   /// Runs `f`; if it fails part of the way, everything goes back as it was.
   func step(_ a: Archive? = nil, _ f: (Step) throws -> Void) throws -> Step {
-    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try pinFront(s); try agree(s); try grown(s); try follow(s); modes.redress(s) } } } catch {
+    let s = Step(), was = making; making = s; defer { making = was }; steps.add(s); do { try shelved { try f(s); s.flow = nil; if recorder == nil || recorder === s { modes.changed(s); try pinFront(s); try agree(s); try named(s); try tiedAlong(s); try grown(s); try follow(s); modes.redress(s) } } } catch {
       // Nothing of it is left, so a larger step around it must not hear of it: it would remember the half-changed records as they were in the middle.
       s.flow = nil; let around = recorder; recorder = nil; _ = revert(s, a); recorder = around; throw error }
     if let r = recorder, r !== s { r.kept += s.kept }; return s

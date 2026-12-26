@@ -29,9 +29,11 @@ extension Scene {
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",
     "isStateGroup", "stateGroupPropertyValueOrders", "symbolDescription", "symbolLinks", "description", "isPublishable", "componentOrStateGroupKey", "componentOrStateGroupVersion", "libraryMoveInfo", "libraryMoveHistory", "simplifyInstancePanels", "key", "handoffStatusMap", "sectionStatusInfo"]
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleCornerRadiiIndependent",
-    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing", "variableModeBySetMap",
+    "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing",
     "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems", "minSize", "maxSize",
     "stackPositioning", "mask", "maskType", "frameMaskDisabled", "targetAspectRatio", "proportionsConstrained", "strokeCap", "annotations"]
+  /// What a copy's record has from its component, or from what it changes, and never by itself.
+  static let repeats: Set<String> = looks.union(kinds.reduce(into: Set<String>()) { $0.formUnion($1.1) }).union(linkLists).union(["fillGeometry", "strokeGeometry", "guidPath", "overrideLevel", "componentPropDefs", "variantPropSpecs", "isStateGroup", "stateGroupPropertyValueOrders"])
   /// How a copy says that it doesn't have what its component has. Zero stands for the usual choice, and for an empty message.
   static let undone: Set<String> = ["stackPositioning", "mask", "targetAspectRatio", "proportionsConstrained", "strokeCap"]
 
@@ -105,26 +107,28 @@ extension Scene {
     // From the nearest copy out: the outermost has the last word. New paint takes the place of an old style.
     var path = [try key(n)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
     while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
-    for a in around { for e in try overrides(a.f) where e.path == a.path { var g = try fields("NodeChange", e.data); g.merge(try supplied(g, base: f)) { a, _ in a }
-      if g["fillPaints"] != nil { f["styleIdForFill"] = nil }; if g["strokePaints"] != nil { f["styleIdForStrokeFill"] = nil }; for (k, v) in g where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) { f[k] = v } } }
+    for a in around { for e in try overrides(a.f) where e.path == a.path { var g = try fields("NodeChange", e.data); for m in Self.maps { f[m] = try silenced(f[m], g, m) }; g.merge(try supplied(g, base: f)) { a, _ in a }
+      if g["fillPaints"] != nil { f["styleIdForFill"] = nil }; if g["strokePaints"] != nil { f["styleIdForStrokeFill"] = nil }; for (k, v) in g where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) { f[k] = Self.maps.contains(k) ? try inForce(f[k], v, bare: true) : k == "variableModeBySetMap" ? try modesInForce(f[k], v, bare: true) : v } } }
     if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
     if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" && !Self.worked.contains(k) { f[k] = v } } } }
     if let v = n.p.visible { f["visible"] = Data([v ? 1 : 0]) }
     return f
   }
   /// A copy's record with the look of component `s`, and then the copy's own changes to itself.
-  func dressed(_ f: [String: Data], as s: Int, new: Bool = false, follows: Bool = true) throws -> [String: Data] {
+  func dressed(_ f: [String: Data], as s: Int, from: Int? = nil, new: Bool = false, follows: Bool = true) throws -> [String: Data] {
     var out = f.filter { Self.placed.contains($0.key) }
-    for (k, v) in try own(s) where !Self.placed.contains(k) && !Self.mainOnly.contains(k) { out[k] = v }
+    // What it has beside its component's look stays too: export settings, the start of a flow, and whatever this program doesn't know.
+    let its = try own(s), was = try from.map { try own($0) } ?? its; for (k, v) in f where !Self.placed.contains(k) && !Self.repeats.contains(k) && (Self.mainOnly.contains(k) || its[k] == nil && was[k] == nil) { out[k] = v }
+    for (k, v) in its where !Self.placed.contains(k) && !Self.mainOnly.contains(k) { out[k] = v }
     if let a = number(f["size"]), let b = number(out["size"]), a != b { out["fillGeometry"] = nil; out["strokeGeometry"] = nil }
-    let names = try selves(s)
+    let names = try selves(s); var ties: [String: Data] = [:]
     // New paint, also none at all, takes the place of the component's style, as in `merged` and when drawing.
-    for e in try overrides(f) where names.contains(e.path) { var g = try fields("NodeChange", e.data); g.merge(try supplied(g, base: out)) { a, _ in a }
+    for e in try overrides(f) where names.contains(e.path) { var g = try fields("NodeChange", e.data); for (n, v) in g { ties[n] = v }; g.merge(try supplied(g, base: out)) { a, _ in a }; for m in Self.linkLists { g[m] = nil }
       for (p, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill")] where g[p] != nil { out[st] = nil }
       for (k, v) in g where !["guidPath", "overrideLevel", "size", "name", "visible"].contains(k) { out[k] = v } }
     // Up to here in the component's measure. A scaled copy's record has the lengths it is drawn with.
     let k = try factor(f); if abs(k - 1) > 1e-6 { out = out.filter { Self.placed.contains($0.key) }.merging(try grow(out.filter { !Self.placed.contains($0.key) }, by: k, follows: follows)) { $1 } }
-    guard !new else { return out }
+    try stand(&out, own(s), ties, f); guard !new else { return out }
     // The same exceptions as when drawing: values that follow a variable, and ones only the record has.
     func vars(_ d: Data?) -> [GUID]? { let l = try? items("Paint", d).map { d in try read(d) { try self.paint(&$0) }.colorVar }; guard let l, !l.isEmpty, !l.contains(nil) else { return nil }; return l.compactMap { $0 } }
     for k in ["fillPaints", "strokePaints"] { if let v = f[k], let a = vars(v), a == vars(out[k]) { out[k] = v } }
@@ -167,12 +171,18 @@ extension Scene {
   }
   /// Changes to a copy itself are kept twice: on its record, and in an entry addressed to its component. Both have to say the same.
   func alsoOwn(_ i: Int, _ d: Data, _ ch: [String: Data?], _ known: [String: Data]? = nil, main: [String: Data]? = nil) throws -> Data {
-    guard kind(i) == "INSTANCE", ch["symbolData"] == nil, ch.keys.contains(where: { $0 != "derivedSymbolData" }) else { return d }
+    guard kind(i) == "INSTANCE", ch["symbolData"] == nil, ch.keys.contains(where: { !["derivedSymbolData", "transform", "parentIndex"].contains($0) }) else { return d }
     let f = try known ?? fields("NodeChange", d); guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return d }
     var list = try overrides(f); let names = try selves(s), mine = list.indices.filter { names.contains(list[$0].path) }, has = Set(try mine.flatMap { try parts("NodeChange", list[$0].data).map(\.name) })
     let main = try main ?? own(s), look = ch.filter { Self.looks.contains($0.key) && ($0.value != nil || has.contains($0.key) || main[$0.key] != nil) }
-    var same = ch.filter { has.contains($0.key) && !Self.looks.contains($0.key) }
-    for (k, v) in look { same[k] = try v ?? (Self.undone.contains(k) && main[k] != nil ? Data([0]) : k.hasPrefix("styleId") && main[k] != nil ? try rewrite("StyleId", Data([0]), ["guid": encoded(guid: Self.noStyle)]) : nil) }
+    var same = ch.filter { has.contains($0.key) && !Self.looks.contains($0.key) && !Self.linkLists.contains($0.key) }
+    // Its name and its size stand there too once they are its own, or the component's next change would take them away.
+    if let n = ch["name"], let n, same["name"] == nil, try ownName(n, s, main) { same["name"] = n }
+    if let z = ch["size"], let z, same["size"] == nil, try saysSize(z, f, main, factor(f)) { same["size"] = z }
+    if ch.keys.contains(where: Self.linkLists.contains) { let was = try mine.reduce(into: [String: Data]()) { o, k in for (n, v) in try fields("NodeChange", list[k].data) where Self.linkLists.contains(n) { o[n] = v } }, new = try says(ch, f, main, was, valued: has.union(same.filter { $0.value != nil }.keys))
+      for (n, v) in new where v != was[n] { same[n] = v }; if let v = new[Self.maps[0]], try tiesSize(v, over: main[Self.maps[0]]), let z = f["size"] { same["size"] = z } }
+    // What it doesn't have though the component does has to be said. (Written as one expression with `??` the missing value counts as one, and nothing is said.)
+    for (k, v) in look { var w: Data? = v; if w == nil, main[k] != nil { w = Self.undone.contains(k) ? Data([0]) : k.hasPrefix("styleId") ? try nobody() : nil }; same[k] = .some(w) }
     guard !same.isEmpty else { return d }
     // The record says how large something is drawn, and the entry how large it is in the component.
     let k = try factor(f); if abs(k - 1) > 1e-6 { for (n, v) in try grow(same.compactMapValues { $0 }, by: 1 / k, size: true) { same[n] = v } }

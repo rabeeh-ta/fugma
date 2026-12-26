@@ -45,5 +45,7 @@ final class PartsKit {
     // Modes are met while the page is read. The window then brings it up to date, and so does this.
     _ = PartsKit.text(q, e.scene); if e.scene.modes.on { try e.scene.rebuild(q) }
     let u = PartsKit.text(q, e.scene); check("written and opened again", bare(u) == bare(t), "\n" + PartsKit.apart(u, t)); let d = PartsKit.differs(seen, PartsKit.picture(e, q, r)); check("the picture after opening again", d == 0 && !seen.isEmpty, "\(d)"); try more(e, q); e.stop() }
-  func end() -> Bool { withExtendedLifetime(g) { g.stop() }; for x in ["in.fig", "out.fig"] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(x)) }; print("\(name): \(ok) ok, \(bad) bad"); return bad == 0 }
+  func end() -> Bool { if let f = ProcessInfo.processInfo.environment["KEEP"] { try? s.export(from: g.archive, to: URL(fileURLWithPath: f)) }     // for looking at it with other tools
+    return finish() }
+  private func finish() -> Bool { withExtendedLifetime(g) { g.stop() }; for x in ["in.fig", "out.fig"] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(x)) }; print("\(name): \(ok) ok, \(bad) bad"); return bad == 0 }
 }

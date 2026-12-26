@@ -199,7 +199,7 @@ extension Scene {
         if name == "canvas.fig" {
           // Its size and checksum are known only once it is written, so the header is filled in afterwards.
           try send(head()); let start = written; var first: Data?, rest = Checksum()
-          let s = try doc.stream(tidied(changes ?? doc.changes)) { if first == nil { first = $0 } else { rest.add($0) }; try send($0) }; size = s.size
+          let s = try doc.stream(tidied(restated(changes ?? doc.changes))) { if first == nil { first = $0 } else { rest.add($0) }; try send($0) }; size = s.size
           var n = Data(); put(&n, s.length, 4); try file.seek(toOffset: UInt64(start + s.lengthAt)); try file.write(contentsOf: n)
           // The first piece is as it was before the length went in; everything after it has been summed on the way.
           var top = first ?? Data(); top.replaceSubrange(top.startIndex + s.lengthAt..<top.startIndex + s.lengthAt + 4, with: n); sum.add(top); sum.add(rest)

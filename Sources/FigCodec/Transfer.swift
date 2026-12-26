@@ -202,7 +202,8 @@ final class Unpacker: Carrier {
     try d.withUnsafeBytes { b in var r = Reader(b.bindMemory(to: UInt8.self).baseAddress!, count: b.count)
       for (f, k) in try parts(modesDef, &r) where f.isArray && f.name == "entries" { var q = at(r, k); for _ in 0..<(try q.varuint()) { var set: GUID?, mode: GUID?
         for (e, k) in try parts(f.type, &q) { var v = at(q, k); if e.name == "variableModeID" { mode = try v.guid() } else if e.name == "variableSetID" { for (g, k) in try parts(e.type, &v) where g.name == "guid" { var x = at(v, k); set = try x.guid() } } }
-        guard let set, let mode else { continue }
+        // A set without a mode is Auto: what the component chose doesn't count.
+        guard let set else { continue }; guard let mode else { for t in known.sets[set] ?? [] { out.append(try scene.rewrite("VariableModeBySetMapEntry", Data([0]), ["variableSetID": scene.modes.reference(t.to)])) }; continue }
         for t in known.sets[set] ?? [] { if let m = t.modes[mode] { out.append(try scene.rewrite("VariableModeBySetMapEntry", Data([0]), ["variableSetID": scene.modes.reference(t.to), "variableModeID": encoded(guid: m)])) } } } } }
     return out.isEmpty ? nil : try scene.rewrite("VariableModeBySetMap", Data([0]), ["entries": encoded(list: out)]) }
   /// The variables behind one field that starts here.
@@ -250,7 +251,7 @@ extension Scene {
   public func parcel(_ c: Copied, _ a: Archive) throws -> Parcel {
     let out = Parcel(doc.schema, typeNames, from: id), p = Packer(self), around = modes.any ? force(c) : [:]; p.links = true
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
-    for r in c.records {
+    for r in c.records { let r = (head: r.head, bytes: try current(r.bytes, r.head), index: r.index)
       var ch: [String: Data?] = ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "sectionStatusInfo": nil as Data?]; p.picks = around[r.head.guid] ?? [:]
       // Where it was is no longer true, and a component it was in must not come along: its layers have the same ids.
       if c.roots.contains(where: { $0.index == r.index }) { ch["parentIndex"] = .some(nil) }
@@ -263,7 +264,7 @@ extension Scene {
       // A variant needs the set that names it, though not the other variants in it.
       if let q = byGUID[heads[i].parent], typeNames[heads[q].type] == "FRAME", try load(q).size != nil, sets.insert(q).inserted, try isSet(q) { out.components.append(.init(bytes: try p.pack(doc.bytes(q)), head: heads[q])) }
       var way: [GUID: [GUID: GUID]] = [:]
-      for j in family(i) { let h = heads[j]; var d = try steady(doc.bytes(j), h)
+      for j in family(i) { let h = heads[j]; var d = try steady(current(doc.bytes(j), h), h)
         if modes.any { p.picks = (j == i ? p.using[i] ?? [:] : way[h.parent] ?? [:]).merging(try load(j).modes ?? [:]) { $1 }; way[h.guid] = p.picks; let m = try maps(d); if !m.isEmpty { d = try rewrite("NodeChange", d, m.mapValues { $0 }) }
           try late(m, d, h, p.picks, out) }
         d = try besides(d, p.picks); p.forced = [:]; out.components.append(.init(bytes: try p.pack(d), head: h)); if !p.forced.isEmpty { out.forced[h.guid] = p.forced } }

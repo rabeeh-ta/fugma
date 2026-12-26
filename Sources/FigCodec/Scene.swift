@@ -193,7 +193,11 @@ public struct PropsData {
   public var defs: [GUID: PropValue]? { @inline(__always) get { copyPart?.v.defs } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.defs = newValue } }
   private var vars: Shared<VarPart>? { @inline(__always) get { copyPart?.v.vars } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.vars = newValue } }
   private mutating func vary(_ f: (inout VarPart) -> Void) { var v = vars?.v ?? VarPart(); f(&v); vars = Shared(v) }
-  public internal(set) var modes: [GUID: GUID]? { get { vars?.v.modes } set { if newValue == nil, vars == nil { return }; vary { $0.modes = newValue } } }
+  /// Stand in what a copy says for "nothing", where its component has a mode or a variable.
+  static let noMode: GUID = 0, noVariable: GUID = 0
+  public internal(set) var modes: [GUID: GUID]? { get { guard let m = vars?.v.modes else { return nil }; guard m.values.contains(Self.noMode) else { return m }; let l = m.filter { $0.value != Self.noMode }; return l.isEmpty ? nil : l } set { if newValue == nil, vars == nil { return }; vary { $0.modes = newValue } } }
+  /// With the sets for which it says that none of the component's modes counts.
+  var saidModes: [GUID: GUID]? { get { vars?.v.modes } set { modes = newValue } }
   var binds: [UInt8: GUID]? { get { vars?.v.binds } set { if newValue == nil, vars == nil { return }; vary { $0.binds = newValue } } }
   var textStyle: GUID? { get { vars?.v.textStyle } set { if newValue == nil, vars == nil { return }; vary { $0.textStyle = newValue } } }
   var words: [UInt8: Modes.Value]? { get { vars?.v.words } set { if newValue == nil, vars == nil { return }; vary { $0.words = newValue } } }
@@ -211,7 +215,7 @@ public struct PropsData {
     binds = b.merging(new ?? [:]) { $1 }; if let t = o.textStyle { textStyle = t }
   }
   mutating func merge(_ o: PropsData) {
-    if copyPart?.v.vars != nil || o.copyPart?.v.vars != nil { rebind(o); if let m = o.modes { modes = (modes ?? [:]).merging(m) { $1 } } }
+    if copyPart?.v.vars != nil || o.copyPart?.v.vars != nil { rebind(o); if let m = o.vars?.v.modes { modes = (saidModes ?? [:]).merging(m) { $1 } } }
     if let p = o.wordPart { if wordPart == nil { wordPart = p } else if wordPart !== p { wordPart.own().v.merge(p.v) } }
     if let p = o.linePart { if linePart == nil { linePart = p } else if linePart !== p { linePart.own().v.merge(p.v) } }
     if let p = o.seatPart { if seatPart == nil { seatPart = p } else if seatPart !== p { seatPart.own().v.merge(p.v) } }
@@ -224,7 +228,8 @@ public struct PropsData {
       if let v = p.v.swapped { swapped = v }
       if let a = p.v.assigns { assigns = (assigns ?? [:]).merging(a) { $1 } } }
     if let v = o.absolute { absolute = v }
-    if let v = o.radii { radii = v }
+    // A copy can change two corners and leave the others to its component.
+    if let v = o.radii { if v.contains(where: \.isNaN) { var r = radii ?? (type == nil ? [.nan, .nan, .nan, .nan] : [0, 0, 0, 0]); for i in v.indices where !v[i].isNaN { r[i] = v[i] }; radii = r } else { radii = v } }
     if let v = o.strokeWeight { strokeWeight = v }
     if let v = o.name { name = v }
     if let v = o.visible { visible = v }
@@ -395,6 +400,8 @@ public final class Scene {
   let centres = CentredLines(), letterLines = LetterLines()
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
+  /// What is being read is a change in a copy, which says nothing about what it leaves out.
+  var partly = false
   /// The record or change read last had links to variables.
   var sawLinks = false
   var sheetAt: Int?, profileKnown: (edit: Data?, value: ColorProfile?)?
@@ -609,7 +616,7 @@ public final class Scene {
   /// `src` owns the bytes when they are not the document's message.
   func props(_ r: inout Reader, _ src: Data?) throws -> Props { var p = PropsData(); try props(&r, src, &p); return Props(p) }
   private func props(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
-    let fields = propFields; var newer: [PropRef] = [], veil: CGFloat = 1, glow: GUID?, lock: Int?
+    let fields = propFields, unsaid: [CGFloat] = partly ? [.nan, .nan, .nan, .nan] : [0, 0, 0, 0]; var newer: [PropRef] = [], veil: CGFloat = 1, glow: GUID?, lock: Int?
     // Newer files say it here, and then this counts: 1 is the whole layer. 2 is only the background of a section, whose layers stay free.
     defer { if let lock { p.pinned = lock == 1 } }
     // Shadows and blurs that a shared style decides. Often nothing is stored on the layer itself.
@@ -623,10 +630,10 @@ public final class Scene {
       case .visible: p.visible = try r.bool()
       case .opacity: p.opacity = try r.float()
       case .cornerRadius: let v = try r.float(); if p.radii == nil { p.radii = [v, v, v, v] }
-      case .rectangleTopLeftCornerRadius: p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![0] = try r.float()
-      case .rectangleTopRightCornerRadius: p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![1] = try r.float()
-      case .rectangleBottomRightCornerRadius: p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![2] = try r.float()
-      case .rectangleBottomLeftCornerRadius: p.radii = p.radii ?? [0, 0, 0, 0]; p.radii![3] = try r.float()
+      case .rectangleTopLeftCornerRadius: p.radii = p.radii ?? unsaid; p.radii![0] = try r.float()
+      case .rectangleTopRightCornerRadius: p.radii = p.radii ?? unsaid; p.radii![1] = try r.float()
+      case .rectangleBottomRightCornerRadius: p.radii = p.radii ?? unsaid; p.radii![2] = try r.float()
+      case .rectangleBottomLeftCornerRadius: p.radii = p.radii ?? unsaid; p.radii![3] = try r.float()
       case .rectangleCornerRadiiIndependent: p.ownCorners = try r.bool()
       case .strokeWeight: p.strokeWeight = try r.float()
       case .strokeAlign: p.strokeAlign = UInt8(truncatingIfNeeded: try r.varuint())

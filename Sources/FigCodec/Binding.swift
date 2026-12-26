@@ -21,6 +21,9 @@ public enum Bound {
   static let written: Set<Int> = [2, 3, 11, 28, 29, 32, 34, 36]
   /// What kinds of variables can decide these.
   public static func kinds(_ codes: [Int]) -> [Modes.Kind] { codes == [10] ? [.bool, .text] : codes == [11] ? [.text, .number] : codes == [28] ? [.text] : codes == [29] ? [.text, .number] : [.number] }
+  /// The field that holds the value beside a link.
+  static let said: [Int: String] = [2: "paragraphSpacing", 3: "paragraphIndent", 4: "strokeWeight", 5: "stackSpacing", 6: "stackHorizontalPadding", 7: "stackVerticalPadding", 8: "stackPaddingRight", 9: "stackPaddingBottom", 10: "visible", 11: "textData", 14: "rectangleTopLeftCornerRadius", 15: "rectangleTopRightCornerRadius",
+    16: "rectangleBottomLeftCornerRadius", 17: "rectangleBottomRightCornerRadius", 18: "borderTopWeight", 19: "borderBottomWeight", 20: "borderLeftWeight", 21: "borderRightWeight", 24: "minSize", 25: "maxSize", 26: "minSize", 27: "maxSize", 28: "fontName", 29: "fontName", 31: "opacity", 32: "fontSize", 34: "letterSpacing", 36: "lineHeight"]
   /// Every kind of rounding, when all corners change.
   static let corners: Set<Int> = [1, 14, 15, 16, 17]
   /// A copy's own size is its own. Everything else follows its component until the copy says otherwise.
@@ -88,17 +91,10 @@ extension Scene {
     return out }
   func link(_ n: Node, _ codes: Set<Int>, _ to: Data?) throws {
     if n.insideInstance { let ch = try relink(merged(n, drawn: false), codes, to, spelled: true); if !ch.isEmpty { try put(n, ch) }; return }
-    let f = try own(n.index); guard let s = component(of: n) else { let ch = try relink(f, codes, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) }; return }
-    // A copy keeps its size, and whether it shows, on itself, and the rest in what it says about its component.
-    let mine = codes.intersection(Bound.own), rest = codes.subtracting(mine)
-    if !mine.isEmpty { let ch = try relink(f, mine, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) } }
-    let names = try selves(s), was = try overrides(own(n.index)).filter { names.contains($0.path) }, first = try was.first { try fields("NodeChange", $0.data)["overrideLevel"] == nil }
-    // Figma says the size it ties in both places, also that it isn't tied where the component is.
-    if !mine.isEmpty { let theirs = try links(own(s)), tied = mine.filter { theirs[$0] != nil }; var ch = try relink(first.map { try fields("NodeChange", $0.data) } ?? [:], to == nil && !tied.isEmpty ? tied : mine, to, spelled: to == nil && !tied.isEmpty)
-      if !ch.isEmpty, !mine.isDisjoint(with: [12, 13]), let z = n.p.size { let k = max(try factor(f), 1e-6); ch["size"] = encoded(z.width / k, z.height / k) }; if !ch.isEmpty { try relist(n.index) { l, _ in try set(&l, first?.path ?? [key(s)], ch) } } }
-    guard !rest.isEmpty else { return }
-    let ch = try relink(first.map { try fields("NodeChange", $0.data) } ?? [:], rest, to, spelled: false); guard !ch.isEmpty else { return }
-    try relist(n.index) { l, _ in try set(&l, first?.path ?? [key(s)], ch) } }
+    let f = try own(n.index); guard component(of: n) != nil else { let ch = try relink(f, codes, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) }; return }
+    // The record of a copy holds what is in force. What it has to say for that itself follows from there, see `alsoOwn`.
+    let now = try standingLinks(f), new = now.merging(try relink(now, codes, to, spelled: false).compactMapValues { $0 ?? Data() }) { $1 }
+    let ch = Self.maps.reduce(into: [String: Data?]()) { o, m in let v = new[m].flatMap { $0.isEmpty ? nil : $0 }; if v != f[m] { o[m] = .some(v) } }; if !ch.isEmpty { try patch(n.index, ch) } }
 
   /// Numbers a change gives a value of its own, so no variable decides them any more.
   private func freed(_ e: Edit, from was: CGSize, to now: CGSize) -> Set<Int> {
@@ -122,15 +118,16 @@ extension Scene {
     default: return [] } }
   /// After a change by hand: the layer lets go of the variables behind what was changed.
   func loosen(_ n: Node, _ e: Edit, from was: CGSize) throws {
-    let codes = freed(e, from: was, to: n.p.size ?? .zero); guard !codes.isEmpty else { return }
+    var codes = freed(e, from: was, to: n.p.size ?? .zero); guard !codes.isEmpty else { return }
     let f = try own(n.insideInstance ? (n.outer?.index ?? n.index) : n.index); guard n.insideInstance || component(of: n) != nil || Self.maps.contains(where: { f[$0] != nil }) else { return }
-    if n.insideInstance || component(of: n) != nil { guard bindings(n).keys.contains(where: codes.contains) else { return } }
+    // What the component follows counts too: a copy has to say that this number of its own doesn't.
+    if n.insideInstance || component(of: n) != nil { codes.formIntersection(try beneath(n)); guard !codes.isEmpty else { return } }
     try link(n, codes, nil); if n.p.binds != nil { for c in codes { n.p.binds?[UInt8(c)] = nil } } }
 
   /// Lets a variable decide numbers of these layers, see `Bound`, and gives them its value. nil lets go: they keep the value they have.
   public func bind(_ l: [Node], _ codes: [Int], to g: GUID?) throws -> Step {
     guard !l.isEmpty, !codes.isEmpty else { return Step() }; let set = Set(codes)
-    guard let g else { return try step { s in for n in l { note(n, s); try link(n, set, nil); for c in codes { n.p.binds?[UInt8(c)] = nil }; if n.insideInstance, let h = n.outer { try renew(h) } } } }
+    guard let g else { return try recorded { for n in l { try letGo(n, codes) } } }
     guard let kind = modes.variable(g)?.kind, Bound.kinds(codes).contains(kind) else { throw Refusal(message: "That variable holds something else") }
     let plain = try follows(g, kind == .bool ? "BOOLEAN" : kind == .text ? "STRING" : "FLOAT"), to = codes == Bound.style ? try styled(plain, kind) : plain
     return try recorded {
@@ -144,8 +141,18 @@ extension Scene {
     if codes.allSatisfy(Bound.written.contains) {
       guard n.p.type == "TEXT" else { throw Refusal(message: "Only text has that") }
       _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.take(&m, c, worth) }; if let f = m.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try s.write(n, m) }
-    } else if codes == Bound.visible { if let b = worth.shows, (n.p.visible ?? true) != b { _ = try change([(n, [.visible(b)])]) }
-    } else { let e = try values(n, codes, v); if !e.isEmpty { _ = try change([(n, e)]) } } }
+    } else if codes == Bound.visible { if let b = worth.shows { _ = try change([(n, [.visible(b)])]) }
+    } else {
+      // In a scaled copy everything but its own size and its limits is drawn larger than the variable says.
+      let k = codes.contains { Bound.placed.contains($0) || $0 == 31 } ? 1 : n.enlargement, e = try values(n, codes, v * k); if !e.isEmpty { _ = try change([(n, e)]) } } }
+  /// Layers that follow a variable no longer keep what it is worth where they are. In a copy that value is written out, or the component's would count, which goes on following.
+  private func letGo(_ n: Node, _ codes: [Int]) throws {
+    let now = bindings(n); guard codes.contains(where: { now[$0] != nil }) else { return }
+    for (g, l) in Dictionary(grouping: codes.filter { now[$0] != nil }, by: { now[$0]! }).sorted(by: { $0.value[0] < $1.value[0] }) { if let w = modes.worth(g, at: n) { for c in l.contains(where: { !Bound.corners.contains($0) }) && l.count > 1 && !l.allSatisfy(Bound.pads.joined().contains) ? l.map({ [$0] }) : [l] { try give(n, c, w) } } }
+    let codes = codes.filter { now[$0] != nil }; _ = try step { s in note(n, s); try link(n, Set(codes), nil); for c in codes { n.p.binds?[UInt8(c)] = nil }
+      if n.insideInstance || component(of: n) != nil { let f = try merged(n), names = Set(codes.filter { now[$0] != nil }.compactMap { Bound.said[$0] }), has = Set(try saidFields(n)); let ch = f.filter { names.contains($0.key) && !has.contains($0.key) }.mapValues { Data?.some($0) }
+        if !ch.isEmpty { try n.insideInstance ? put(n, atDrawn(ch, n)) : patch(n.index, ch) } }
+      if n.insideInstance, let h = n.outer { try renew(h) } } }
   /// A text style whose links lead to variables of this file now takes over what they are worth here. `was`: what the values beside the links came from.
   func catchUp(style i: Int, _ was: [GUID: Modes.Value]) throws {
     // Each link stands in both lists. Taking a value over lets go of all links of the style, so both lists are put back.
@@ -157,7 +164,7 @@ extension Scene {
   func ownLinks(_ d: Data, _ h: Head) throws -> Set<Int>? {
     guard typeNames[h.type] == "INSTANCE" else { return nil }; let f = try fields("NodeChange", d)
     guard let raw = f["symbolData"], let g = try fields("SymbolData", raw)["symbolID"].map({ try read($0) { try $0.guid() } }), let s = byGUID[g] else { return nil }; let names = try selves(s)
-    return try overrides(f).filter { names.contains($0.path) }.reduce(into: Bound.own) { o, e in let c = try fields("NodeChange", e.data); for m in Self.maps { for l in try leads(c[m]) { o.insert(l.field) } } } }
+    return try overrides(f).filter { names.contains($0.path) }.reduce(into: Bound.own) { o, e in let c = try fields("NodeChange", e.data); for m in Self.maps { let its = Set(try ties(own(s)[m]).map(\.raw)); for l in try ties(c[m]) where !l.bare && !l.prop && !its.contains(l.raw) { o.insert(l.field) } } } }
   /// What gives a text this value.
   private func take(_ m: inout TextModel, _ c: Int, _ v: Modes.Value) throws {
     let d: CGFloat = if case .number(let d) = v { CGFloat(d) } else { 0 }, t: String = if case .text(let t) = v { t } else { Modes.plain(Double(d)) }

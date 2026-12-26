@@ -203,8 +203,8 @@ extension Scene {
   // MARK: Copying and deleting main components
   /// A new copy of a component, as a record. It has no place in the file yet.
   func copyRecord(of s: Int, named name: String? = nil) throws -> Data {
-    let f = try own(s).filter { !Self.mainOnly.contains($0.key) && !["componentPropRefs", "parameterConsumptionMap", "overrideKey", "prototypeInteractions"].contains($0.key) }
-    var ch: [String: Data?] = f.mapValues { .some($0) }; ch["type"] = encoded(try typeID("INSTANCE"))
+    let f = try own(s).filter { !Self.mainOnly.contains($0.key) && !["componentPropRefs", "parameterConsumptionMap", "overrideKey"].contains($0.key) }
+    var ch: [String: Data?] = f.mapValues { .some($0) }; ch["parameterConsumptionMap"] = try unowned(own(s)["parameterConsumptionMap"]); ch["type"] = encoded(try typeID("INSTANCE"))
     ch["symbolData"] = try rewrite("SymbolData", Data([0]), ["symbolID": encoded(guid: guid(of: s)), "symbolOverrides": encoded(0), "uniformScaleFactor": encoded(1.0 as CGFloat)])
     // Its component is still asked for its links and its mark, so neither is written down twice.
     ch["developerRelatedLinks"] = nil; ch["sectionStatusInfo"] = nil; if let d = f["pluginData"] { ch["pluginData"] = try withoutDevLinks(d) }

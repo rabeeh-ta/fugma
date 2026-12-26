@@ -100,7 +100,7 @@ extension Scene {
   /// A component got another size: copies that had its size get it too. Ones that were made wider or narrower stay as they are on that side.
   /// A copy with something of its own in it, such as its own words, is as large as what it holds, not as large as the component.
   /// Copies on the page in the window and on those this step reached.
-  private func inView(_ s: Step) -> [Int: Node] {
+  func inView(_ s: Step) -> [Int: Node] {
     var out: [Int: Node] = [:], todo: [Node] = shown.map { [$0] } ?? []; for t in s.props.values.map(\.node.top) where !todo.contains(where: { $0 === t }) { todo.append(t) }
     while let n = todo.popLast() { if n.p.type == "INSTANCE" { out[n.index] = n } else if n.loaded { todo += n.children } }; return out }
   func grown(_ s: Step) throws {

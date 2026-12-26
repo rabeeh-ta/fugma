@@ -35,7 +35,7 @@ extension Scene {
     if Set(r).count == 1 { try edit(n, .radius(r[0])); return }; if let s = recorder { note(n, s) }; let r = r.map { max($0, 0) }
     var ch: [String: Data?] = ["cornerRadius": nil as Data?, "rectangleCornerRadiiIndependent": Data([1]), "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?]
     for (k, v) in zip(["TopLeft", "TopRight", "BottomRight", "BottomLeft"], r) { ch["rectangle\(k)CornerRadius"] = encoded(v) }
-    try put(n, ch); n.p.radii = r; n.p.fillGeo = nil; n.p.strokeGeo = nil; n.dirty() }
+    try put(n, ch); n.p.radii = r; n.p.fillGeo = nil; n.p.strokeGeo = nil; if try !Bound.corners.isDisjoint(with: beneath(n)) { try link(n, Bound.corners, nil) }; n.dirty() }
   /// A name given to a text by hand stays when the words change.
   public func nameText(_ n: Node, _ name: String) throws { if let r = recorder { note(n, r) }; try patch(n.index, ["name": encoded(text: name), "autoRename": Data([0])]); n.p.name = name; n.dirty() }
 

@@ -342,7 +342,7 @@ extension Scene {
         if let v = d["initialValue"], let t = try fields("ComponentPropValue", v)["textValue"] { some = true; if try same(t) { ch["initialValue"] = try rewrite("ComponentPropValue", v, ["textValue": new]) } }
         if let v = d["varValue"], let a = try fields("VariableData", v)["value"], let t = try fields("VariableAnyValue", a)["textDataValue"] { some = true; if try same(t) { ch["varValue"] = try rewrite("VariableData", v, ["value": try rewrite("VariableAnyValue", a, ["textDataValue": new])]) } }
         if !ch.isEmpty { all[k] = try rewrite(type, all[k], ch); hit = true }
-        if some { if hit { try patch(i, ["componentPropDefs": encoded(list: all)]) }; return }
+        if some { if hit { if let s = making ?? recorder { note(i, s) }; try patch(i, ["componentPropDefs": encoded(list: all)]) }; return }
         if let u = d["parentPropDefId"] { want = try read(u) { try $0.guid() } } }
     }
   }

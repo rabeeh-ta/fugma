@@ -167,6 +167,12 @@ if a.count > 2, a[2] == "widthtest" { exit(try widthTest(URL(fileURLWithPath: a[
 if a.count > 2, a[2] == "glyphshapestest" { exit(try glyphShapesTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "buildtest" { exit(try buildTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "parttest" { exit(try partTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "partsfollow" { exit(try partsFollow(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
+if a.count > 2, a[2] == "partsprops" { exit(try partsProps(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
+if a.count > 2, a[2] == "partsvars" { exit(try partsVars(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
+if a.count > 2, a[2] == "partsbig" { exit(try partsBig(URL(fileURLWithPath: a[1]), a.count > 3 ? Int(a[3]) ?? 1 : 1) ? 0 : 1) }
+if a.count > 2, a[2] == "partsreal" { try partsReal(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "partscheck" { exit(try partsCheck(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
 if a.count > 2, a[2] == "ownwords" { exit(try ownWords(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "nesttest" { exit(try nestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "suggestbig" { try suggestBig(URL(fileURLWithPath: a[1])); exit(0) }

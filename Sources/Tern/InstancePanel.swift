@@ -28,7 +28,7 @@ extension Editor {
     guard n.insideInstance || n.p.type == "INSTANCE", let g = engine else { return }
     let differs = g.sync { !g.scene.differences(n).isEmpty }
     if n.p.type == "INSTANCE" || n.nearest != nil, picked.count == 1, g.sync({ g.scene.canRestore(n) }) { item("Restore main component", #selector(restoreMain), "", .command, true) } else { item("Go to main component", #selector(goToMain), "", .command, true) }; item("Reset all changes", #selector(resetCopies), "", .command, differs)
-    item("Detach instance", #selector(detachCopies), "b", [.command, .option], n.p.type == "INSTANCE" && n.isLoose)
+    item("Detach instance", #selector(detachCopies), "b", [.command, .option], n.p.type == "INSTANCE")
   }
   @objc func restoreMain() {
     guard let n = canvas.selected, n.p.type == "INSTANCE" else { say(Refusal("Select an instance first")); return }; var back: Int?

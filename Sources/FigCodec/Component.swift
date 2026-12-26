@@ -67,12 +67,14 @@ extension Scene {
     var k: Int? = i; while let c = k { if let f = try? fields(c, ["ancestorPathBeforeDeletion"]), f["ancestorPathBeforeDeletion"] != nil { return .deleted }; k = parent(c) }; return .library
   }
   static let kinds: [(String, Set<String>)] = [("Text", ["textData"]), ("Name", ["name"]),
-    ("Text style", ["fontName", "fontSize", "lineHeight", "letterSpacing", "textTracking", "textCase", "textDecoration", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize", "paragraphSpacing", "paragraphIndent", "listSpacing", "hangingPunctuation", "hangingList", "fontVersion", "fontVariations", "textTruncation", "maxLines"]),
+    ("Text style", Set(textFields).union(ownWords).union(["textTracking", "styleIdForText", "textAlignHorizontal", "textAlignVertical", "textAutoResize", "textTruncation", "maxLines"])),
     ("Fill", ["fillPaints", "styleIdForFill"]), ("Stroke", ["strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeCap", "dashPattern", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight"]),
     ("Corners", ["cornerRadius", "rectangleCornerRadiiIndependent", "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "cornerSmoothing"]),
     ("Effects", ["effects", "styleIdForEffect"]), ("Opacity", ["opacity"]), ("Visibility", ["visible"]), ("Blend", ["blendMode"]), ("Component", ["overriddenSymbolID"]),
     ("Spacing", ["stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackMode", "stackPrimaryAlignItems", "stackCounterAlignItems"]),
-    ("Size", ["size", "stackPrimarySizing", "stackCounterSizing", "stackChildPrimaryGrow", "stackChildAlignSelf"])]
+    ("Size", ["size", "stackPrimarySizing", "stackCounterSizing", "stackChildPrimaryGrow", "stackChildAlignSelf"]),
+    // "Figma only lists properties that have changes applied": https://help.figma.com/hc/en-us/articles/360039150733. These can be changed on an instance as well.
+    ("Limits", ["minSize", "maxSize"]), ("Clip content", ["frameMaskDisabled"]), ("Layout guides", ["layoutGrids", "styleIdForGrid"]), ("Mask", ["mask", "maskType", "maskIsOutline"]), ("Mode", ["variableModeBySetMap"])]
   /// Everything on this layer that differs from the component, or for a copy, everything on it and inside it.
   public func differences(_ n: Node) -> [Difference] { (try? found(n)) ?? [] }
   private func home(_ n: Node) throws -> (host: Node, path: [GUID]) { if n.insideInstance { let s = try spot(n); return (s.host, s.path) }; return (n, []) }
@@ -171,13 +173,27 @@ extension Scene {
     if n.insideInstance, let d = linked(n, "OVERRIDDEN_SYMBOL_ID"), let near = n.nearest { try assign(near, d, .component(to)) }
     // Variants of one set: what they didn't agree on to begin with doesn't carry over.
     let sisters = parent(old) != nil && parent(old) == parent(to) && isVariants(parent(old)!), twins = sisters ? (Dictionary(try family(old).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a }), Dictionary(try family(to).map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a })) : ([:], [:])
+    // A name of its own stays, one it took from the component goes with that. Links it only repeated give way to those of the new one.
+    let ownNamed = title(host.index) != componentName(old) && title(host.index) != title(old), under = try n.insideInstance ? merged(n, without: host).merging(own(old).filter { Self.maps.contains($0.key) }) { a, _ in a } : own(old), into2 = try own(to)
     try relist(host.index) { a, b in
+      // So do those of the layers in it, which stand for layers of the new one.
+      var kin: ([GUID: Int], [GUID: Int])?
+      for i in a.indices where a[i].path.count == base.count + 1 && Array(a[i].path.prefix(base.count)) == base && !selfOld.contains(a[i].path) { let e = try fields("NodeChange", a[i].data); guard Self.maps.contains(where: { e[$0] != nil }) else { continue }
+        if kin == nil { kin = (Dictionary(try family(old).dropFirst().map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a }), Dictionary(try family(to).dropFirst().map { (try key($0), $0) }, uniquingKeysWith: { a, _ in a })) }
+        guard let x = kin!.0[a[i].path[base.count]], let y = map[a[i].path[base.count]].flatMap({ kin!.1[$0] }) else { continue }
+        let off = sisters ? try disagreed(e, x, y).reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? []) } : [], ch = try rebased(e, from: own(x), to: own(y), without: off); if !ch.isEmpty { a[i].data = try rewrite("NodeChange", a[i].data, ch) } }
+      for i in a.indices where selfOld.contains(a[i].path) || n.insideInstance && a[i].path == base { let e = try fields("NodeChange", a[i].data)
+        let off = sisters ? try disagreed(e, old, to).reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? []) } : []; a[i].data = try rewrite("NodeChange", a[i].data, rebased(e, from: under, to: into2, without: off)) }
       if sisters { for i in a.indices { let own = selfOld.contains(a[i].path) || n.insideInstance && a[i].path == base, k = a[i].path.count == base.count + 1 && Array(a[i].path.prefix(base.count)) == base ? a[i].path.last : nil
           guard let x = own ? old : k.flatMap({ twins.0[$0] }), let y = own ? to : k.flatMap({ map[$0] }).flatMap({ twins.1[$0] }) else { continue }; let off = try disagreed(try fields("NodeChange", a[i].data), x, y).subtracting(own ? ["overriddenSymbolID"] : [])
           if !off.isEmpty { a[i].data = try rewrite("NodeChange", a[i].data, Dictionary(uniqueKeysWithValues: off.map { ($0, nil as Data?) })) } }
+        // The same for layers in copies that the variants hold: there the two can differ by what each variant changes in its copy.
+        for i in a.indices where a[i].path.count > base.count + 1 && Array(a[i].path.prefix(base.count)) == base { let way = Array(a[i].path.dropFirst(base.count))
+          guard let m = map[way[0]], let x = try reached(way, in: old), let y = try reached([m] + way.dropFirst(), in: to) else { continue }
+          let off = try withExtendedLifetime((x.top, y.top)) { try disagreed(try fields("NodeChange", a[i].data), merged(x.layer), merged(y.layer), component(of: x.layer) == component(of: y.layer)) }; if !off.isEmpty { a[i].data = try rewrite("NodeChange", a[i].data, Dictionary(uniqueKeysWithValues: off.map { ($0, nil as Data?) })) } }
         a.removeAll { e in (try? parts("NodeChange", e.data).allSatisfy { ["guidPath", "overrideLevel"].contains($0.name) }) == true } }
       for i in a.indices {
-        if selfOld.contains(a[i].path) { a[i] = Change(path: [try key(to)], data: try rewrite("NodeChange", a[i].data, ["guidPath": try pathField([key(to)]), "name": nil as Data?].merging(follows ? ["size": nil as Data?] : [:]) { $1 })) }
+        if selfOld.contains(a[i].path) { a[i] = Change(path: [try key(to)], data: try rewrite("NodeChange", a[i].data, ["guidPath": try pathField([key(to)])].merging(ownNamed ? [:] : ["name": nil as Data?]) { $1 }.merging(follows ? ["size": nil as Data?] : [:]) { $1 })) }
         else if a[i].path.count > base.count, Array(a[i].path.prefix(base.count)) == base, let m = map[a[i].path[base.count]], m != a[i].path[base.count] { a[i].path[base.count] = m; a[i].data = try rewrite("NodeChange", a[i].data, ["guidPath": try pathField(a[i].path)]) } }
       for e in b where e.path.count > base.count && Array(e.path.prefix(base.count)) == base { if let m = map[e.path[base.count]], let t = try fields("NodeChange", e.data)["derivedTextData"] { var p = e.path; p[base.count] = m; letters[p] = t } }
       b.removeAll { $0.path.count > base.count && Array($0.path.prefix(base.count)) == base }
@@ -188,7 +204,7 @@ extension Scene {
     if !n.insideInstance {
       var f = try own(host.index); f["symbolData"] = try rewrite("SymbolData", f["symbolData"] ?? Data([0]), ["symbolID": me]); f["componentPropAssignments"] = props; f["size"] = encoded(size.width, size.height)
       if title(host.index) == componentName(old) || title(host.index) == title(old) { var w = Writer(); w.string(componentName(to)); f["name"] = w.d }
-      try become(host.index, dressed(f, as: to, new: true)) }
+      f["prototypeInteractions"] = try played(f, as: to); try become(host.index, dressed(f, as: to, from: old, new: true)); try avow(host.index) }
     // Another variant picked by hand no longer follows the variable that says something else.
     if follower { try write(staying(links, n, old, to), to: n, shows: to) }
     try renew(host)
@@ -219,7 +235,7 @@ extension Scene {
           if d.path.isEmpty { try assign(host, g, nil) } else { try relist(host.index) { a, _ in for e in a where e.path == d.path { if let x = try fields("NodeChange", e.data)["componentPropAssignments"] { try set(&a, d.path, ["componentPropAssignments": try replacing(x, g, with: nil)]); break } } } }; continue }
         let shape = d.what == "Corners" || d.what == "Stroke"; if d.what.hasPrefix("Text") { texts.insert(d.path) }
         // A variable tied here goes too, and the component's own tie is back.
-        let codes = d.fields.reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? []) }; var ties: [String: Data?] = [:]
+        let codes = d.fields.reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? ($1 == "size" ? [12, 13] : [])) }; var ties: [String: Data?] = [:]
         if !codes.isEmpty, let e = try overrides(own(host.index)).first(where: { $0.path == d.path }) {
           let from = component(of: n).flatMap { c in !n.insideInstance && (try? selves(c).contains(d.path)) == true ? c : nil } ?? (d.path == base ? n : below(n).first { ((try? spot($0))?.path ?? []) == d.path })?.index
           ties = try untied(fields("NodeChange", e.data), codes, as: from.map { try own($0) } ?? [:]) }
@@ -236,12 +252,18 @@ extension Scene {
   }
 
   // MARK: Detaching
-  /// Turns copies into plain frames that look the same. Copies inside them stay copies.
+  /// Turns copies into plain frames that look the same. Copies inside them stay copies. One that is in another copy takes those around it along:
+  /// "For nested instances (instances inside of other instances), also detaches all ancestors nodes that are instances." (detachInstance in the plugin documentation)
   public func detach(_ nodes: [Node]) throws -> (Step, [Node]) {
     let l = tops(nodes).filter { $0.p.type == "INSTANCE" }; guard !l.isEmpty else { throw Refusal(message: "Select an instance to detach") }
-    for n in l { if n.insideInstance { throw Refusal(message: "Detach the component around this one first") }; if component(of: n) == nil { throw Refusal(message: "This instance's main component isn't in the file") }; if n.inScaledSlot { throw Refusal.slotted }; if abs((n.p.factor ?? 1) - 1) > 1e-6, n.isFilledCopy { throw Refusal(message: "A scaled instance with a filled slot can't be detached yet") } }
-    var out: [Node] = []
-    let s = try step { s in for n in l { out.append(try loosen(n, s)) } }; return (s, out)
+    for n in l.flatMap({ n -> [Node] in var up = [n], k = n; while k.insideInstance, let q = k.nearest { up.append(q); k = q }; return up }) { if component(of: n) == nil { throw Refusal(message: "This instance's main component isn't in the file") }; if n.inScaledSlot { throw Refusal.slotted }; if abs((n.p.factor ?? 1) - 1) > 1e-6, n.isFilledCopy { throw Refusal(message: "A scaled instance with a filled slot can't be detached yet") } }
+    var out: [Node] = [], hosts: [(top: Node, ways: [[Int]])] = []
+    for n in l { var way: [Int] = [], k = n; while k.insideInstance, let q = k.parent { guard let i = q.children.firstIndex(where: { $0 === k }) else { throw Refusal.instance }; way.insert(i, at: 0); k = q }
+      if let h = hosts.firstIndex(where: { $0.top === k }) { hosts[h].ways.append(way) } else { hosts.append((k, [way])) } }
+    // The layers of a frame that was a copy come in the same order as they had in it.
+    func open(_ n: Node, _ ways: [[Int]], _ s: Step) throws { var n = n; let copy = n.p.type == "INSTANCE"; if copy { n = try loosen(n, s) }; if ways.contains([]), copy { out.append(n) }
+      for (i, l) in Dictionary(grouping: ways.filter { !$0.isEmpty }, by: { $0[0] }).sorted(by: { $0.key < $1.key }) { guard n.children.indices.contains(i) else { throw Refusal.instance }; try open(n.children[i], l.map { Array($0.dropFirst()) }, s) } }
+    let s = try step { s in for h in hosts { try open(h.top, h.ways, s) } }; return (s, out)
   }
   /// Turns layers of a copy into records of their own that look the same. `q` is the record they are in now, `over` and `drawn` are what the copy around them changes and worked out.
   /// `k`: how much larger than its component that copy is. What it worked out is as it is drawn, everything else in the component's measure.
@@ -266,12 +288,12 @@ extension Scene {
         for e in over where e.path.count > 1 && e.path[0] == way[0] { try set(&mine, Array(e.path.dropFirst()), try moved(fields("NodeChange", e.data)).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
         for e in drawn where e.path.count > 1 && e.path[0] == way[0] { try set(&my, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
         var sd = try with(r["symbolData"], mine); sd = try rewrite("SymbolData", sd, ["symbolID": encoded(guid: guid(of: now))]); r["symbolData"] = sd; r["derivedSymbolData"] = my.isEmpty ? nil : encoded(list: my.map(\.data))
-        r = try dressed(r, as: now, new: first != now); r["overrideKey"] = nil; r["componentPropRefs"] = nil; r["parameterConsumptionMap"] = nil
+        r = try dressed(r, as: now, new: first != now); r["overrideKey"] = nil; r["componentPropRefs"] = nil; r["parameterConsumptionMap"] = try unowned(r["parameterConsumptionMap"])
         if let z = c.p.size { r["size"] = encoded(z.width, z.height) }; if let t = c.p.transform { r["transform"] = matrix(t) }; r["visible"] = Data([c.p.visible == false ? 0 : 1]); if c.p.fillGeo == nil { r["fillGeometry"] = nil }; if c.p.strokeGeo == nil { r["strokeGeometry"] = nil }
         for e in drawn where e.path == way { for (k, v) in try fields("NodeChange", e.data) where k.hasSuffix("Geometry") { r[k] = v } }
-        _ = try add(joined(r), [:], up, h.order, "INSTANCE", h.name); at[c.index] = made.last!; return
+        _ = try add(joined(r), [:], up, h.order, "INSTANCE", h.name); at[c.index] = made.last!; try avow(made.last!); return
       }
-      var r = try enlarge(merged(c, drawn: k == 1), by: k, s); r["overrideKey"] = nil; r["componentPropRefs"] = nil
+      var r = try enlarge(merged(c, drawn: k == 1), by: k, s); r["overrideKey"] = nil; r["componentPropRefs"] = nil; try plainLinks(&r)
       if k != 1 { let way = [try key(c)]; for e in drawn where e.path == way { for (n, v) in try fields("NodeChange", e.data) where n != "guidPath" { r[n] = v } } }
       if let m = r["parameterConsumptionMap"] { let all = try items("VariableDataMapEntry", fields("VariableDataMap", m)["entries"]), stay = try all.filter { e in try fields("VariableDataMapEntry", e)["variableData"].flatMap { try fields("VariableData", $0)["value"] }.map { try fields("VariableAnyValue", $0)["propRefValue"] == nil } ?? true }
         r["parameterConsumptionMap"] = stay.isEmpty ? nil : try rewrite("VariableDataMap", m, ["entries": encoded(list: stay)]) }
@@ -288,7 +310,7 @@ extension Scene {
       for e in try derived(f) where e.path.count > path.count && Array(e.path.prefix(path.count)) == path { try set(&drawn, Array(e.path.dropFirst(path.count)), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
       k = up }
     let g = fresh(), type = try typeID("FRAME"), name = heads[p.index].name; var r = try merged(p); for k in ["overrideKey", "prototypeInteractions", "exportSettings", "pluginData"] { r[k] = nil }
-    if let m = r["parameterConsumptionMap"] { r["parameterConsumptionMap"] = try settledParameters(m) }
+    if let m = r["parameterConsumptionMap"] { r["parameterConsumptionMap"] = try settledParameters(m) }; try plainLinks(&r)
     r["guid"] = encoded(guid: g); r["parentIndex"] = parentField(away, order); r["type"] = encoded(type); r["componentPropRefs"] = encoded(0); r["isSlotContent"] = Data([1]); r["visible"] = Data([1])
     if let z = p.p.size { r["size"] = encoded(z.width, z.height) }; if let t = p.p.transform { r["transform"] = matrix(t) }
     var made = [insert(try rewrite("NodeChange", Data([0]), r.mapValues { .some($0) }), Head(guid: g, parent: away, order: order, type: type, name: name), s)]
@@ -300,8 +322,8 @@ extension Scene {
   private func loosen(_ n: Node, _ s: Step) throws -> Node {
     guard let p = n.parent, let main = component(of: n) else { throw Refusal.instance }
     let f = try own(n.index), over = try overrides(f), drawn = try derived(f), keep = n.ancestor("SYMBOL") != nil, times = try factor(f), scaled = abs(times - 1) > 1e-6; var made: [Int] = []
-    let h = heads[n.index]; var r = try dressed(f, as: main, follows: !scaled); for k in ["symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "propsAreBubbled"] + (keep ? [] : ["componentPropRefs", "parameterConsumptionMap", "overrideKey"]) { r[k] = nil }
-    if !keep, let l = try standing(n, as: main) { r["parameterConsumptionMap"] = l }
+    let h = heads[n.index]; var r = try dressed(f, as: main, follows: !scaled); for k in ["symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "propsAreBubbled"] + Self.mainOnly.subtracting(["exportSettings", "sectionStatusInfo"]) + (keep ? [] : ["componentPropRefs", "overrideKey"]) { r[k] = nil }
+    if !keep { r["parameterConsumptionMap"] = try unowned(r["parameterConsumptionMap"]) }
     if scaled { for k in ["variableConsumptionMap", "parameterConsumptionMap"] { r[k] = try withoutLengths(r[k]) } }
     if (try? fieldID("NodeChange", "detachedSymbolId")) != nil { r["detachedSymbolId"] = try rewrite("SymbolId", Data([0]), ["guid": encoded(guid: guid(of: main))]) }
     let g = fresh(), t = try typeID("FRAME"); r["guid"] = encoded(guid: g); r["parentIndex"] = parentField(h.parent, h.order); r["type"] = encoded(t)

@@ -53,10 +53,16 @@ extension Scene {
 
   // MARK: Between variants
   /// Fields of a copy's change that can't stay when variant `b` takes the place of `a`: the two didn't agree on them to begin with. Words always stay.
-  func disagreed(_ e: [String: Data], _ a: Int, _ b: Int) throws -> Set<String> {
-    let f = try own(a), g = try own(b); var out = Set<String>()
+  func disagreed(_ e: [String: Data], _ a: Int, _ b: Int) throws -> Set<String> { try disagreed(e, own(a), own(b), load(a).symbol == load(b).symbol) }
+  /// The layer of a component that a change at this path is about, as that component shows it.
+  /// `top` has to be kept for as long as the layer is used: a layer doesn't hold on to those around it.
+  func reached(_ way: [GUID], in main: Int) throws -> (top: Node, layer: Node)? {
+    let top = try layer(main); var n = top; for g in way { var todo = n.children, hit: Node?; while let k = todo.popLast() { if try key(k) == g { hit = k; break }; if k.p.type != "INSTANCE" { todo += k.children } }; guard let hit else { return nil }; n = hit }; return (top, n) }
+  /// `same`: whether both show the same component, where they are copies.
+  func disagreed(_ e: [String: Data], _ f: [String: Data], _ g: [String: Data], _ same: Bool) throws -> Set<String> {
+    var out = Set<String>(); func differ(_ k: String) -> Bool { k == "visible" ? (f[k] ?? Data([1])) != (g[k] ?? Data([1])) : f[k] != g[k] }
     for (what, set) in Self.kinds where !["Text", "Name"].contains(what) { let has = set.intersection(e.keys); guard !has.isEmpty else { continue }
-      if what == "Component" { let x = try load(a).symbol, y = try load(b).symbol; if x != y { out.formUnion(has) } } else if set.contains(where: { f[$0] != g[$0] }) { out.formUnion(has) } }
+      if what == "Component" { if !same { out.formUnion(has) } } else if set.contains(where: differ) { out.formUnion(has) } }
     return out }
 
   // MARK: Slots

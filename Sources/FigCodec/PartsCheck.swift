@@ -1,0 +1,105 @@
+import Foundation
+import CoreGraphics
+
+/// For figtool: whether what is written about copies is what real files hold. Counted in public files: the record of a copy is its component's, field by field,
+/// with what the copy says itself in the place of that (4,036 of 4,036 lists of links, 357 of 357 lists of modes), and both lists of links lead to the same variables.
+public struct PartsCheck {
+  let s: Scene; public init(_ s: Scene) { self.s = s }
+
+  /// A value as text that is the same for the same meaning: numbers to a hundredth, nothing for zero, empty and off.
+  private func told(_ field: String, _ d: Data?) -> String? {
+    guard let d, !d.allSatisfy({ $0 == 0 }), let t = s.doc.schema.index["NodeChange"], let f = s.doc.schema.defs[t].fields.first(where: { $0.name == field }), let v = ((try? s.read(d) { r -> [Any] in [try s.value(f, &r)] }) ?? []).first else { return nil }
+    func say(_ v: Any) -> String {
+      if let l = v as? [Any] { return "[" + l.map(say).joined(separator: ",") + "]" }
+      if let m = v as? [String: Any] { let tied = m["colorVar"] != nil; return "{" + m.keys.sorted().filter { !["authoredColor", "authoredStops"].contains($0) && !(tied && ["color", "opacity"].contains($0)) }.compactMap { k in let t = say(m[k]!); return ["0", "false", "[]", "{}", ""].contains(t) ? nil : k + ":" + t }.joined(separator: ",") + "}" }
+      if let b = v as? Bool { return b ? "true" : "false" }; if let n = v as? Double { let r = (n * 50).rounded() / 50; return r == r.rounded() ? "\(Int(r))" : "\(r)" }; return "\(v)" }
+    let t2 = say(v); if t2 == "{guid:4294967295:4294967295}" || t2 == "[]" || t2 == "{}" { return nil }
+    // What a record leaves out, because it is what a layer has anyway.
+    if ["blendMode": "PASS_THROUGH", "stackPrimarySizing": "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE", "stackCounterSizing": "FIXED", "maskType": "ALPHA", "strokeCap": "NONE", "opacity": "1"][field] == t2 { return nil }
+    return t2 }
+  private func links(_ d: Data?) -> [Int: GUID?] { var o: [Int: GUID?] = [:]; for l in (try? s.leads(d, bare: true)) ?? [] { o.updateValue(l.to, forKey: l.field) }; return o }
+  private func modes(_ d: Data?) -> [String: String] {
+    var o: [String: String] = [:]; for e in (try? s.items("VariableModeBySetMapEntry", d.map { try s.fields("VariableModeBySetMap", $0)["entries"] } ?? nil)) ?? [] { guard let f = try? s.fields("VariableModeBySetMapEntry", e), let k = f["variableSetID"] else { continue }; o[k.base64EncodedString()] = f["variableModeID"]?.base64EncodedString() ?? "" }; return o }
+  static let outlines: Set<String> = ["fillGeometry", "strokeGeometry", "guidPath", "overrideLevel", "variableConsumptionMap", "parameterConsumptionMap", "variableModeBySetMap", "componentPropAssignments", "developerRelatedLinks", "detachedSymbolId", "stackCounterSpacing"]
+
+  /// What is wrong with one record. Empty when nothing is.
+  public func faults(_ i: Int) -> [String] {
+    guard !s.doc.bytes(i).isEmpty, let f = try? s.own(i) else { return [] }; var out: [String] = []
+    if s.kind(i) != "INSTANCE" {
+      let a = links(f["variableConsumptionMap"]), b = links(f["parameterConsumptionMap"]); if a != b { out.append("links: \(a.keys.sorted()) and \(b.keys.sorted())") }; return out }
+    guard let raw = f["symbolData"], let g = try? s.fields("SymbolData", raw)["symbolID"].map({ try s.read($0) { try $0.guid() } }), let m = s.byGUID[g], !s.doc.bytes(m).isEmpty, let main = try? s.own(m), let names = try? s.selves(m), let list = try? s.overrides(f) else { return [] }
+    let k = (try? s.factor(f)) ?? 1; var own: [String: Data] = [:]
+    for e in list { guard let v = try? s.fields("NodeChange", e.data) else { out.append("unreadable"); continue }
+      let a = links(v["variableConsumptionMap"]), b = links(v["parameterConsumptionMap"]); if a != b { out.append("links in a change: \(a.keys.sorted()) and \(b.keys.sorted())") }
+      if names.contains(e.path) { own.merge(v) { $1 } } }
+    for n in ["variableConsumptionMap", "parameterConsumptionMap"] { var want = links(main[n]); for (a, b) in links(own[n]) { want.updateValue(b, forKey: a) }; let has = links(f[n]), there = want.compactMapValues { $0 }
+      if has.compactMapValues({ $0 }) != there { out.append("\(n): has \(has.keys.sorted()), should have \(there.keys.sorted())") } }
+    var want = modes(main["variableModeBySetMap"]); want.merge(modes(own["variableModeBySetMap"])) { $1 }; want = want.filter { !$0.value.isEmpty }
+    if modes(f["variableModeBySetMap"]).filter({ !$0.value.isEmpty }) != want { out.append("variableModeBySetMap") }
+    // Beside a link stands what the variable is worth, in some mode, in the measure of the component.
+    for e in list { if let v = try? s.fields("NodeChange", e.data) { for (c, g) in links(v["variableConsumptionMap"]) { if let g, let q = Bound.said[c], !["visible", "textData", "minSize", "maxSize", "fontName", "letterSpacing", "lineHeight"].contains(q), let x = s.number(v[q]), !s.modes.ever(g, c == 31 ? x * 100 : x) { out.append("\(q): \(x) beside a variable that is worth something else") } } } }
+    for (c, g) in links(main["variableConsumptionMap"]) where g != nil && links(own["variableConsumptionMap"])[c] == nil { if let q = Bound.said[c], q != "visible", let v = own[q], v != main[q] { out.append("\(q): its own, but the component's variable isn't let go of") } }
+    // A name or a size of its own stands in its changes, or the next change of the component would take it away.
+    if own["name"] == nil, let n = f["name"], (try? s.ownName(n, m, main)) == true { out.append("name: its own, but not said") }
+    if own["size"] == nil, let z = f["size"], (try? s.saysSize(z, f, main, k)) == true { out.append("size: its own, but not said") }
+    for n in Set(f.keys).union(main.keys).union(own.keys).sorted() where !Self.outlines.contains(n) && !Scene.mainOnly.contains(n) && (!Scene.placed.contains(n) || own[n] != nil && !["size", "name", "visible", "prototypeInteractions"].contains(n)) {
+      var v = own[n] ?? main[n]; if abs(k - 1) > 1e-6, let d = v { v = (try? s.grow([n: d], by: k)[n]) ?? d }
+      let a = told(n, f[n]), b = told(n, v); if a != b { out.append("\(n): \(a?.prefix(90) ?? "nothing"), should be \(b?.prefix(90) ?? "nothing")\(own[n] == nil ? "" : " as said")") } }
+    return out }
+  /// All of them, by record. `only`: those of this file that were changed or made since it was opened.
+  public func faults(changed only: Bool = false) -> [String: [String]] {
+    var out: [String: [String]] = [:]; for i in s.heads.indices where !only || s.doc.edits[i] != nil { let l = faults(i); if !l.isEmpty { out["\(Scene.name(s.guid(of: i))) \(s.kind(i))"] = l } }; return out }
+
+  /// Whether sets, their variants and properties hold together as in real files: the orders name the properties of variants (504 of 504 sets), every variant has a value for each (5,323 of 5,325)
+  /// and an id of its own for every other property (5,261 of 5,325), none for one that is gone, and layers follow only properties their component has (10,569 of 10,569).
+  public func sets() -> [String] {
+    var out: [String] = []
+    for i in s.heads.indices where s.kind(i) == "SYMBOL" && !s.isGone(i) { let ids = Set(s.defs(i).map(\.id)), name = Scene.name(s.guid(of: i))
+      if Set(s.defs(i).map(\.id)).count != s.defs(i).count { out.append("\(name): an id twice") }
+      for k in s.family(i) { for r in (try? s.load(k))?.refs ?? [] where !ids.contains(r.def) { out.append("\(name): a layer follows a property that isn't there") } } }
+    for i in s.heads.indices where s.kind(i) == "FRAME" && !s.isGone(i) && s.isVariants(i) {
+      let name = Scene.name(s.guid(of: i)), all = s.defs(i).filter { !$0.gone }, axes = all.filter { $0.type == "VARIANT" }, rest = Set(all.filter { $0.type != "VARIANT" }.map(\.id))
+      let orders = ((try? s.fields(i, ["stateGroupPropertyValueOrders"]))?["stateGroupPropertyValueOrders"] as? [[String: Any]] ?? []); if Set(orders.compactMap { $0["property"] as? String }) != Set(axes.map(\.name)) { out.append("\(name): orders of \(orders.count) for \(axes.count) properties") }
+      if Set(all.map(\.name)).count != all.count { out.append("\(name): two properties of one name") }
+      var seen = Set<[String]>()
+      for v in s.inside(i) where s.kind(v) == "SYMBOL" { let ups = s.defs(v).compactMap(\.up); if Set(ups) != rest || ups.count != rest.count { out.append("\(name): variant with \(ups.count) of \(rest.count) properties") }
+        let specs = Dictionary(((try? s.fields(v, ["variantPropSpecs"]))?["variantPropSpecs"] as? [[String: Any]] ?? []).compactMap { d in (d["propDefId"] as? String).flatMap(Scene.guid).map { ($0, d["value"] as? String ?? "") } }, uniquingKeysWith: { a, _ in a }); if Set(specs.keys) != Set(axes.map(\.id)) { out.append("\(name): values for \(specs.count) of \(axes.count)") }
+        let told = Dictionary(Scene.variant(s.title(v)), uniquingKeysWith: { a, _ in a }); for a in axes where told[a.name] != specs[a.id] { out.append("\(name): called \(told[a.name] ?? "-") and is \(specs[a.id] ?? "-")") }
+        for a in axes { if let o = orders.first(where: { $0["property"] as? String == a.name })?["values"] as? [String], !o.contains(specs[a.id] ?? "") { out.append("\(name): a value that isn't in the order") } }
+        if !seen.insert(axes.map { specs[$0.id] ?? "" }).inserted { out.append("\(name): two variants alike") } } }
+    return out }
+
+  /// What a copy shows beside what its record says it looks like. Figma wrote both, so on a file nobody changed they are the same. The names of what differs.
+  public func reads(_ i: Int) -> [String] {
+    guard let r = try? s.load(i), let n = try? s.layer(i) else { return ["unreadable"] }; let q = n.p; var out: [String] = []
+    func near(_ a: [CGFloat], _ b: [CGFloat]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 0.012 || $0.isNaN && $1.isNaN } }
+    func tone(_ l: [Paint]?) -> [CGFloat] { (l ?? []).filter(\.visible).flatMap { p in p.type == 0 ? [0, p.color[0], p.color[1], p.color[2], p.color[3] * p.opacity] : [CGFloat(p.type), CGFloat(p.stops.count)] } }
+    // Colors as they are stored, not as the variable behind them says: that is what is looked at here.
+    func stored(_ f: String) -> [CGFloat] { ((try? s.fields(i, [f]))?[f] as? [[String: Any]] ?? []).filter { $0["visible"] as? Bool != false }.flatMap { p -> [CGFloat] in guard p["type"] as? String ?? "SOLID" == "SOLID" else { return [CGFloat(((p["stops"] as? [Any]) ?? []).count) + 10] }
+      let c = p["color"] as? [String: Any] ?? [:]; func v(_ k: String) -> CGFloat { CGFloat(c[k] as? Double ?? 0) }; return [0, v("r"), v("g"), v("b"), v("a") * CGFloat(p["opacity"] as? Double ?? 1)] } }
+    func drawn(_ l: [Paint]?) -> [CGFloat] { (l ?? []).filter(\.visible).flatMap { p in p.type == 0 ? [0, p.color[0], p.color[1], p.color[2], p.color[3] * p.opacity] : [CGFloat(p.stops.count) + 10] } }
+    if r.fillStyle == nil, !near(stored("fillPaints"), drawn(q.fills)) { out.append("fills") }; if r.strokeStyle == nil, !near(stored("strokePaints"), drawn(q.strokes)) { out.append("strokes") }
+    if !near(r.radii ?? [0, 0, 0, 0], q.radii ?? [0, 0, 0, 0]) { out.append("radii") }; if !near([r.strokeWeight ?? 0, r.gap ?? 0, r.opacity ?? 1], [q.strokeWeight ?? 0, q.gap ?? 0, q.opacity ?? 1]) { out.append("weight, gap or opacity") }
+    if !near((r.flow?.pads ?? [0, 0, 0, 0]).map { $0 ?? 0 }, (q.flow?.pads ?? [0, 0, 0, 0]).map { $0 ?? 0 }) { out.append("padding") }; if r.modes ?? [:] != q.modes ?? [:] { out.append("modes") }
+    if (r.effects ?? []).filter(\.visible).map(\.radius) != (q.effects ?? []).filter(\.visible).map(\.radius) { out.append("effects") }
+    let a = r.binds ?? [:], b = q.binds ?? [:]; if s.modes.numbers, Set(a.filter { $0.value != PropsData.noVariable }.keys) != Set(b.filter { $0.value != PropsData.noVariable }.keys) { out.append("links") }
+    return out }
+
+  /// What an instance says about itself and could take back: neither its place, name and size nor what stands for nothing.
+  public func own(_ n: Node) -> [String] {
+    guard let f = try? s.own(n.index), let m = s.component(of: n), let names = try? s.selves(m), let list = try? s.overrides(f) else { return [] }
+    let main = (try? s.own(m)) ?? [:]
+    return list.flatMap { e -> [String] in guard let v = try? s.fields("NodeChange", e.data) else { return ["?"] }; let mine = names.contains(e.path)
+      return v.keys.filter { k in !["guidPath", "overrideLevel"].contains(k) && !(mine && ["name", "size", "visible", "stackPositioning", "stackPrimarySizing", "stackCounterSizing"].contains(k)) && !(mine && Scene.maps.contains(k) && links(v[k]).allSatisfy { [10, 12, 13].contains($0.key) || links(main[k])[$0.key] ?? nil == $0.value }) }.map { (mine ? "" : "in it: ") + $0 } }.sorted() }
+
+  /// Every record as it is written, with its place. For undo: the same means every byte.
+  public func bytes() -> [Int: Data] { var o: [Int: Data] = [:]; for i in s.heads.indices { let h = s.heads[i], d = s.doc.bytes(i); guard !d.isEmpty else { continue }; o[i] = d + encoded(guid: h.parent) + Data(h.order.utf8) + encoded(h.type) }; return o }
+  public func apart(_ a: [Int: Data], _ b: [Int: Data]) -> String {
+    Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.sorted().prefix(6).map { "\(s.kind($0)) \($0): \(a[$0] == nil ? "came" : b[$0] == nil ? "went" : s.fieldsApart($0, a[$0], b[$0]))" }.joined(separator: " | ") }
+  /// What a layer says about variables, modes and changes, to compare a file with itself after it was opened again.
+  public func ties(_ n: Node, _ deep: Int = 0) -> String {
+    let b = s.bindings(n).sorted { $0.key < $1.key }.map { "\($0.key)>\(s.title(s.byGUID[$0.value] ?? 0))" }.joined(separator: " "), m = (n.p.modes ?? [:]).map { a, c in "\(s.modes.name(a) ?? "?")=\(s.modes.modes(of: a).first { $0.id == c }?.name ?? "?")" }.sorted().joined(separator: " ")
+    let c = n.p.type == "INSTANCE" ? s.differences(n).map { "\($0.layer)/\($0.what)" }.sorted().joined(separator: ",") : "", l = n.p.flow, r = l.map { "\($0.pads.map { $0.map { ($0 * 100).rounded() / 100 } ?? -1 }) \(($0.crossGap ?? 0)) \($0.least ?? .zero) \($0.most ?? .zero)" } ?? "", x = l == nil || (l!.pads.allSatisfy { ($0 ?? 0) == 0 } && (l!.crossGap ?? 0) == 0 && l!.least == nil && l!.most == nil) ? "" : r
+    let u = s.styleUses(n).sorted { $0.key.rawValue < $1.key.rawValue }.map { k, v in switch v { case .none: ""; case .lost: "\(k) lost"; case .one(let q): "\(k)=\(q.name)" } }.filter { !$0.isEmpty }.joined(separator: " ")
+    return String(repeating: " ", count: deep) + "\(n.p.name ?? "") b[\(b)] m[\(m)] c[\(c)] \(n.p.gap.map { "\(($0 * 100).rounded() / 100)" } ?? "") \(x) \((n.p.radii ?? []).map { ($0 * 100).rounded() / 100 }) s[\(u)] \((n.p.fills ?? []).map { "\($0.type) \($0.color.map { ($0 * 100).rounded() / 100 }) \(($0.opacity * 100).rounded() / 100) \($0.visible)" }) \(n.p.noClip ?? false) \(n.p.blend ?? 0) \(n.p.sides?.map { "\($0)" } ?? []) \(n.p.smoothing ?? 0)\n" + n.children.map { ties($0, deep + 1) }.joined() }
+}

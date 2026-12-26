@@ -214,7 +214,8 @@ final class StyleTurn {
     func set(_ k: String, _ v: Data?) { guard f[k] != v, place != .change || f[k] != nil else { return }; ch[k] = .some(v) }
     switch kind {
     case .fill: let v = values["fillPaints"] ?? Data([0]); if mine(f["styleIdForFill"]) { set("fillPaints", v) }; if mine(f["styleIdForStrokeFill"]) { set("strokePaints", v) }
-    case .effect: if mine(f["styleIdForEffect"]) { set("effects", values["effects"] ?? Data([0])) }
+    // The record of a scaled copy has everything as large as it is drawn.
+    case .effect: if mine(f["styleIdForEffect"]) { let v = values["effects"] ?? Data([0]), k = place == .other ? try scene.factor(f) : 1; set("effects", abs(k - 1) > 1e-6 && v != Data([0]) ? try scene.grow(["effects": v], by: k)["effects"] ?? v : v) }
     case .grid: if mine(f["styleIdForGrid"]) { set("layoutGrids", values["layoutGrids"] ?? Data([0])) }
     case .text: if mine(f["styleIdForText"]), f["isOverrideOverTextStyle"] != Data([1]) { for k in Scene.textFields { set(k, values[k]) }; set("textTracking", track) }
       // Bold letters over the style get the bold of its new font.

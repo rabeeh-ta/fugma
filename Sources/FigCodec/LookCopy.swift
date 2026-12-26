@@ -74,6 +74,11 @@ extension Scene {
       ch[slot.values] = slot == .effect && k.links[slot.link] == nil ? try written([slot.values: v], for: n, in: n)[slot.values] ?? v : v; ch[slot.link] = .some(k.links[slot.link]) }
     if to != .text, k.fields["blendMode"] != nil || n.p.blend != nil { ch["blendMode"] = k.fields["blendMode"] ?? Data([1]) }
     let stroked = many(k.fields["strokePaints"]) && ch["strokePaints"] != nil, around = [n.parent, n].compactMap { $0 }
+    let was = (radii: n.p.radii, weight: n.p.strokeWeight, sides: n.p.sides, opacity: n.p.opacity ?? 1)
+    /// A variable no longer decides a number that got another value.
+    func free(_ n: Node, _ was: (radii: [CGFloat]?, weight: CGFloat?, sides: [CGFloat]?, opacity: CGFloat)) throws {
+      var c = Set<Int>(); if n.p.radii != was.radii { c.formUnion(Bound.corners) }; if n.p.strokeWeight != was.weight { c.insert(4) }; if (n.p.sides ?? []).map({ $0.isNaN ? -1 : $0 }) != (was.sides ?? []).map({ $0.isNaN ? -1 : $0 }) { c.formUnion([18, 19, 20, 21]) }; if n.p.opacity ?? 1 != was.opacity { c.insert(31) }
+      c.formIntersection(try beneath(n)); if !c.isEmpty { try link(n, c, nil); for k in c { n.p.binds?[UInt8(k)] = nil }; if n.insideInstance, let h = n.outer { try renew(h) } } }
     func go() throws {
       note(n, s)
       if to == .text, ch["fillPaints"] != nil { try oneColour(n, s) }
@@ -88,7 +93,7 @@ extension Scene {
         if !v.isEmpty { try put(n, v) } }
       if n.isShape || to == .line, k.opacity != n.p.opacity ?? 1 { try edit(n, .opacity(k.opacity)) }
       if n.insideInstance { for slot in [StyleSlot.fill, .stroke, .effect] where ch.keys.contains(slot.link) && ch[slot.link]! == nil { if try merged(n)[slot.link] != nil { ch[slot.link] = try nobody() } } }
-      try place(n, ch, s)
+      try place(n, ch, s); try free(n, was)
       if !n.insideInstance { if n.isShape { try redraw(shape: n) } else if to == .line { try redraw(line: n) } } }
     if n.insideInstance { try go() } else { try fitted(around, s, go) }
   }
