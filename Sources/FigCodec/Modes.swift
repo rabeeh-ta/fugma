@@ -245,7 +245,10 @@ public final class Modes {
       for (k, g) in l[i].stopVars ?? [] where l[i].stops.indices.contains(k) { if let t = drift(g, w) { var one: CGFloat = 1; l[i].stops[k].0 = Self.mix(l[i].stops[k].0, t.was, t.now, &one); hit = true } } }
     return hit ? l : nil }
   /// Gives a layer the values of the modes in force. `k` is how much larger its copy shows it.
-  func dress(_ p: inout Props, _ w: Way, _ k: CGFloat, record i: Int) {
+  /// Whether a number is worth this in any of the modes of its set, or can have been before it was changed here.
+  private func ever(_ g: GUID, _ v: CGFloat) -> Bool { guard let q = variable(g) else { return false }; if stale(g) { return true }; return q.values.contains { m, _ in if case .number(let d)? = follow(g, q.set.map { [$0: m] } ?? [:]) { return abs(CGFloat(d) - v) < 0.01 }; return false } }
+  /// `place`: how much larger the copy around it shows it, without what it is itself: its own size and its limits are in that measure. An icon drawn at half its component is 16 wide where the variable says 16.
+  func dress(_ p: inout Props, _ w: Way, _ k: CGFloat, place: CGFloat? = nil, record i: Int) {
     // Copies of one component share a record's values, and go on sharing them.
     let whole = scene.cache[i].map { $0.same(p) } ?? false; if whole, let d = w.done[i], d.from.same(p) { p = d.to; return }
     let from = p; defer { if whole { w.done[i] = (from, p) } }
@@ -258,7 +261,7 @@ public final class Modes {
         if f == 10 { if let t = drift(g, w) { var one: CGFloat = 1; e[i].color = Self.mix(e[i].color, t.was, t.now, &one); hit = true } }
         else if numbers || w.play != nil, let q = EffectNumber(rawValue: f), q.isKnown, case .number(let v)? = fresh(g, w) { hit = true; q.put(q.kept(CGFloat(v)) * (q.grows ? k : 1), in: &e[i]) } } }
       if hit { p.effects = e } }
-    if numbers || w.play != nil { fit(&p, w, k) } }
+    if numbers || w.play != nil { fit(&p, w, k, place ?? k) } }
   func fresh(_ g: GUID, _ w: Way) -> Value? { let r: (value: Value, hot: Bool)?; if let s = w.seen[g] { r = s } else { r = resolve(g, w.picks, 0, w.play); w.seen[g] = .some(r) }; return r.flatMap { $0.hot ? $0.value : nil } }
 
   /// The variant that these links lead to in the modes in force, if that isn't `i`.
@@ -275,14 +278,14 @@ public final class Modes {
 
   // MARK: Numbers, words and switches
   static let wordy: Set<UInt8> = [2, 3, 11, 28, 29, 32, 34, 36]
-  private func fit(_ p: inout Props, _ w: Way, _ k: CGFloat) {
+  private func fit(_ p: inout Props, _ w: Way, _ k: CGFloat, _ place: CGFloat) {
     var binds = p.binds ?? [:]; if let t = p.textStyle, let i = scene.byGUID[t], let b = (try? scene.load(i))?.binds { binds = b.merging(binds) { $1 } }
     guard !binds.isEmpty else { return }; let old = p; var words: [UInt8: Value] = [:], moved = false, flow: Flow?
     func open() -> Flow { if let f = flow { return f }; let f = p.flow?.copy() ?? Flow(); flow = f; return f }
     for (f, g) in binds.sorted(by: { $0.key < $1.key }) { guard let v = fresh(g, w) else { continue }
       if Self.wordy.contains(f) { if p.type == "TEXT" { words[f] = v }; continue }
       if f == 10 { if let b = v.shows, (p.visible ?? true) != b { p.visible = b; moved = true }; continue }
-      guard case .number(let d) = v else { continue }; let x = CGFloat(d) * k
+      guard case .number(let d) = v else { continue }; let x = CGFloat(d) * (Bound.placed.contains(Int(f)) ? place : k)
       func pad(_ n: Int) { if open().pads[n] != x { open().pads[n] = x; moved = true } }
       func corner(_ n: Int) { var r = p.radii ?? [0, 0, 0, 0]; if r[n] != x { r[n] = x; p.radii = r } }
       func side(_ n: Int) { var s = p.sides ?? [.nan, .nan, .nan, .nan]; if s[n] != x { s[n] = x; p.sides = s; moved = true } }
@@ -304,7 +307,8 @@ public final class Modes {
     if Painter.boxes.contains(p.type ?? ""), p.radii != old.radii || p.size != old.size { p.fillGeo = nil; p.strokeGeo = nil } else if p.strokeWeight != old.strokeWeight || p.sides.map({ "\($0)" }) != old.sides.map({ "\($0)" }) { p.strokeGeo = nil }
     // What is in it was put in place for the size it has in the file. Where only the variable says that, it is what that is worth without a look at another mode.
     if let b = p.size, old.size != nil, binds[12] != nil || binds[13] != nil { var a = old.size!
-      if p.sizeStands { let usual = w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * k }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
+      if p.sizeStands, let s = p.sizeSaid, [(UInt8(12), s.width), (13, s.height)].allSatisfy({ f, v in binds[f].map { ever($0, v) } ?? true }) { a = CGSize(width: s.width * place, height: s.height * place) }
+      else if p.sizeStands { let usual = w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * place }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
       if abs(a.width - b.width) + abs(a.height - b.height) > 0.001 { p.sizeWas = a } }
     if !words.isEmpty { p.words = (p.words ?? [:]).merging(words) { $1 } }; if moved || !words.isEmpty { p.moved = true } }
 

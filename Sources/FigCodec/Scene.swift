@@ -107,7 +107,7 @@ struct SeatPart: Part { var stack: Int?, gap: CGFloat?, flow: Flow?
 /// Outlines from the file.
 struct ShapePart: Part { var fillGeo: [PathRef]?, strokeGeo: [PathRef]?, geoScale: CGFloat? }
 /// What only component copies, main components and pages have. Merging takes just three of these along.
-struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>?, turnsAbout: CGPoint?, sizeStands = false }
+struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>?, turnsAbout: CGPoint?, sizeStands = false, sizeSaid: CGSize? }
 /// Modes a layer chooses for sets of variables, and the variables that decide its numbers and words. See Modes.
 struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false
   /// The size it had before a variable gave it another one: what is in it was put in place for that.
@@ -183,6 +183,8 @@ public struct PropsData {
   /// How much larger an instance shows its component.
   /// In a change of an instance: a variable decides the size, so it counts as it stands, see `sized`.
   var sizeStands: Bool { get { copyPart?.v.sizeStands ?? false } set { if !newValue, copyPart == nil { return }; copyPart.own().v.sizeStands = newValue } }
+  /// With that: the size that is written beside the variable, which is what the layer was put in order for.
+  var sizeSaid: CGSize? { get { copyPart?.v.sizeSaid } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.sizeSaid = newValue } }
   /// The point it is turned about, as a share of its width and height. nil is its middle.
   public var turnsAbout: CGPoint? { get { copyPart?.v.turnsAbout } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.turnsAbout = newValue } }
   public var factor: CGFloat? { @inline(__always) get { copyPart?.v.factor } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.factor = newValue } }
@@ -218,7 +220,7 @@ public struct PropsData {
       if let v = p.v.strokeGeo { shapePart.own().v.strokeGeo = v } }
     if let p = o.copyPart {
       if let v = p.v.factor { factor = v }
-      if p.v.sizeStands { sizeStands = true }
+      if p.v.sizeStands { sizeStands = true; sizeSaid = p.v.sizeSaid }
       if let v = p.v.swapped { swapped = v }
       if let a = p.v.assigns { assigns = (assigns ?? [:]).merging(a) { $1 } } }
     if let v = o.absolute { absolute = v }
@@ -785,7 +787,7 @@ public final class Scene {
       q.shed(given); q.merge(given); (q.name, q.visible, q.size, q.transform) = (p.name, p.visible, p.size, p.transform)     // overrides give the size before scaling
       if let f = styled(q.fillStyle) { q.fills = f }
       if let f = styled(q.strokeStyle) { q.strokes = f }
-      if modes.on || played { way = modes.inside(q, out); if let way { modes.dress(&q, way, inside, record: i) } }
+      if modes.on || played { way = modes.inside(q, out); if let way { modes.dress(&q, way, inside, place: grown, record: i) } }
       node.p = q
       var scope = Scope(over: t.over, derived: t.derived, path: PathKey(), assigns: p.assigns ?? [:], host: i, inside: inside, outside: grown, open: open + [sid])
       scope.own = scopes.count > base ? inner[base].over[inner[base].path]?.assigns : p.assigns
