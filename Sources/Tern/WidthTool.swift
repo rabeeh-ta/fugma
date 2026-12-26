@@ -10,6 +10,8 @@ final class WidthWork {
   /// Lines across, the new one a press would make, hints for the middle of a line, points and handles, and the chosen ones.
   let bars = CAShapeLayer(), ghost = CAShapeLayer(), hints = CAShapeLayer(), free = CAShapeLayer(), held = CAShapeLayer(); var all: [CAShapeLayer] { [hints, ghost, bars, free, held] }
   var hit: Hit?, lead = (part: 0, stop: 0, way: 0), from = [(stops: [Rough.Stop], picks: Set<Int>)](), added = false
+  /// The number in the panel.
+  weak var row: Field?
   /// The number that is being typed beside a width point.
   var field: Field?, watch: NSObjectProtocol?, typedAt = (part: 0, stop: 0)
   init() {
@@ -144,8 +146,9 @@ extension PointEditor {
 
   /// The width of the chosen width points, in the panel while the tool is in hand.
   func widthRows() -> NSView {
-    let now = chosenWidth, f = Field("", icon: "lineweight", range: 0...10_000, help: "Width"); f.isEnabled = now.count > 0; f.value = now.value.map { Field.text($0) } ?? ""; f.isMixed = now.count > 0 && now.value == nil
+    let f = Field("", icon: "lineweight", range: 0...10_000, help: "Width"); wides.row = f; showWidthRow()
     f.each = { [weak self] in self?.setWidth(each: $0) }; f.commit = { [weak self] in if let v = Double($0) { self?.setWidth(v) } }; f.scrubbing = { [weak self] in self?.setWidth($0, trying: true) }; f.scrubbed = { [weak self] in self?.setWidth($0) }; return Captioned("Variable width", row: Group.pair(f, NSView())) }
+  func showWidthRow() { guard tool == .width, let f = wides.row else { return }; let now = chosenWidth; f.isEnabled = now.count > 0; f.value = now.value.map { Field.text($0) } ?? ""; f.isMixed = now.count > 0 && now.value == nil }
 }
 private extension Rough.Stop {
   /// The same place, `v` wide on a line of this weight. What it reaches to both sides keeps its share.

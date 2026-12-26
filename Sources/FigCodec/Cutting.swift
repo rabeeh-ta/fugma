@@ -95,7 +95,7 @@ extension Scene {
   private func piece(_ q: Shape, like n: Node, _ base: CGAffineTransform, above: Node, _ s: Step) throws -> Node { var q = q; try restyle(&q, []); return try piece(Settled(q), like: n, base, above: above, s) }
   func piece(_ r: Settled, like n: Node, _ base: CGAffineTransform, above: Node, _ s: Step) throws -> Node {
     let p = above.parent!
-    let made = try record("VECTOR", n.p.name ?? "Vector", like: n, Self.dress + Self.seats + ["cornerRadius", "cornerSmoothing", "handleMirroring"], in: p, above: above, pointFields(r, base), s); try redraw(shape: made, r.drawing); return made }
+    let made = try record("VECTOR", n.p.name ?? "Vector", like: n, Self.dress + Self.seats + ["cornerRadius", "cornerSmoothing", "handleMirroring"], in: p, above: above, pointFields(r, base).merging(widthsCopied(n, onto: r.shape)) { $1 }, s); try redraw(shape: made, r.drawing); return made }
 
   /// Cuts a shape along a straight line on the page. A part that comes loose becomes a layer of its own above it. nil when the line runs through nothing.
   public func cut(_ n: Node, from a: CGPoint, to b: CGPoint) throws -> (step: Step, left: Node, loose: Node?)? {

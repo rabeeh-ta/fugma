@@ -233,7 +233,7 @@ extension Scene {
     let s = try step { s in try fitted(p, s) {
       // Subtracting shows the look of the lowest layer, everything else that of the highest.
       let r = l.reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size ?? .zero).applying($1.toPage.concatenating(p.toPage.inverted()))) }, like = how == .subtract ? l[0] : l.last!
-      made = try record("BOOLEAN_OPERATION", how.title, like: like, Self.dress, in: p, above: l.last, ["booleanOperation": encoded(how.rawValue), "size": encoded(r.width, r.height), "transform": matrix(CGAffineTransform(translationX: r.minX, y: r.minY))], s)
+      made = try record("BOOLEAN_OPERATION", how.title, like: like, Self.dress, in: p, above: l.last, ["booleanOperation": encoded(how.rawValue), "size": encoded(r.width, r.height), "transform": matrix(CGAffineTransform(translationX: r.minX, y: r.minY))].merging(widthsCopied(like, onto: nil)) { $1 }, s)
       note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); try refitGroups(old, s); try recombine(around: [made], s) } }
     return (s, made) }
   /// Turns layers into one vector. What was combined stays as it looks, but can't be taken apart any more.
@@ -262,7 +262,7 @@ extension Scene {
       for o in own where o.fill.style == nil && o.fill.shown.contains(where: \.isGradient) { if let i = all.table.firstIndex(where: { $0.id == o.id }) { all.table[i].data = try rewrite("NodeChange", all.table[i].data, ["fillPaints": moved(o.fill.paints, way(o.part))]) } }
       if main.style == nil, main.shown.contains(where: \.isGradient), let k = parts.lastIndex(where: { $0.fill.looks(like: main) }) { fill = try moved(fill, way(k)) }
       if own.contains(where: { $0.fill.shown.contains(where: \.isGradient) }) { q = Settled(all) }
-      let more = try pointFields(q, base).merging(["cornerRadius": all.look.radius > 0 ? encoded(all.look.radius) : nil, "strokeWeight": encoded(all.look.weight), "fillPaints": fill, "styleIdForFill": main.style]) { $1 }
+      let more = try pointFields(q, base).merging(["cornerRadius": all.look.radius > 0 ? encoded(all.look.radius) : nil, "strokeWeight": encoded(all.look.weight), "fillPaints": fill, "styleIdForFill": main.style]) { $1 }.merging(widthsCopied(like, onto: q.shape)) { $1 }
       made = try record("VECTOR", l.count == 1 ? top.p.name ?? "Vector" : "Vector", like: like, Self.dress + (l.count == 1 ? Self.seats : []), in: p, above: top, more, s); setRegions(made, q.shape); try redraw(shape: made, q.drawing)
       let old = l.compactMap(\.parent); try drop(l, s); try refitGroups(old, s); try recombine(around: old, s) } }
     return (s, made) }

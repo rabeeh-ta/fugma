@@ -18,6 +18,7 @@ public struct WidthWay {
     if k.count > 2, s.look.radius > 0 || !s.look.radii.isEmpty, let r = s.net.runs().first { for i in 1..<k.count - 1 { let p = s.net.points[r.corners[i]].at; if let q = nearest(CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)), only: 0) { k[i] = q.at } }; knots = k } }
   public var count: Int { ways.count }
   /// On which segments a place lies: one, or the two that meet there, the one that ends there first.
+  public func piecesForTests(at t: CGFloat) -> [Int] { pieces(at: t) }
   func pieces(at t: CGFloat) -> [Int] { guard knots.count == pieces.count + 1 else { return [] }; let l = pieces.indices.filter { knots[$0] <= t + 1e-4 && knots[$0 + 1] >= t - 1e-4 }.map { pieces[$0] }; return l.isEmpty ? [pieces[t < 0.5 ? 0 : pieces.count - 1]] : l }
   /// The nearest place on the line.
   public func nearest(_ p: CGPoint, only: Int? = nil) -> Spot? {
@@ -55,7 +56,7 @@ extension Scene {
   private func coded(_ k: Int) -> Data { encoded(k * 2) }
   /// A width point as it is written in a file. Nothing else writes one.
   /// `position` goes over the whole line, from 0 to 1; `segmentId` is the segment of the vector it lies on; `ascent` and `descent` say how far it reaches to both sides, in parts of the stroke's weight.
-  /// NOT SEEN in a file yet: a point just where two segments meet (here the one that ends there), a closed line, and several lines in one vector (here the segments of the first).
+  /// NOT SEEN in a file yet: whether segments count as they stand in the drawing (as here) or in the order they are passed, which differ when a line was made longer at its start; a point just where two of them meet (here the one that ends there); a closed line; several lines in one vector (here the segments of the first).
   /// A point that is still as it was in the file keeps its record to the last byte. One that is only made wider or narrower where it is keeps its segment. `old` are those that aren't taken yet.
   func widthPoint(_ t: Rough.Stop, on way: WidthWay?, _ old: inout [Data]) throws -> Data {
     func same(_ d: Data, _ l: [(String, CGFloat)]) -> Bool { guard let f = try? fields("VariableWidthPoint", d) else { return false }; return l.allSatisfy { abs((number(f[$0.0]) ?? 0) - $0.1) < 1e-5 } }
@@ -65,10 +66,14 @@ extension Scene {
     return try rewrite("VariableWidthPoint", Data([0]), wide.merging(["position": encoded(min(max(t.at, 0), 1)), "segmentId": coded(way?.pieces(at: t.at).first ?? 0)]) { $1 }) }
   /// The width points of a vector after its line was changed, when some lie on another segment now. A number that didn't fit the line before isn't understood here and stays.
   func widthsMoved(_ n: Node, to q: Shape) throws -> [String: Data?] {
-    let l = try items("VariableWidthPoint", fields("NodeChange", doc.bytes(n.index))["variableWidthPoints"]); guard !l.isEmpty, let was = try shape(n.index), !was.net.forks, !q.net.forks else { return [:] }
+    let l = try items("VariableWidthPoint", fields("NodeChange", doc.bytes(n.index))["variableWidthPoints"]); guard !l.isEmpty, let was = try shape(n.index) else { return [:] }
     let a = WidthWay(was), b = WidthWay(q); var some = false
     let new = try l.map { d -> Data in let at = number(try fields("VariableWidthPoint", d)["position"]) ?? 0, to = b.pieces(at: at); guard let k = segment(d), a.pieces(at: at).contains(k), !to.contains(k), let j = to.first else { return d }; some = true; return try rewrite("VariableWidthPoint", d, ["segmentId": coded(j)]) }
     return some ? ["variableWidthPoints": encoded(list: new)] : [:] }
+  /// The width points of a layer for a shape that is made after it. Each gets the segment it lies on there. A combined shape has no segments of its own.
+  func widthsCopied(_ n: Node, onto q: Shape?) throws -> [String: Data?] {
+    let l = try items("VariableWidthPoint", merged(n)["variableWidthPoints"]); guard !l.isEmpty else { return [:] }; let way = q.map { WidthWay($0) }
+    return ["variableWidthPoints": encoded(list: try l.map { d in try rewrite("VariableWidthPoint", d, ["segmentId": coded(way?.pieces(at: number(try fields("VariableWidthPoint", d)["position"]) ?? 0).first ?? 0)]) })] }
   public func widthSegmentsForTests(_ n: Node) throws -> [Int] { try widthRecordsForTests(n).map { segment($0) ?? -1 } }
   /// For tests: the width points as they are in the file, first with other numbers for `segmentId` if there are some.
   public func widthRecordsForTests(_ n: Node, segments: [Int]? = nil) throws -> [Data] {

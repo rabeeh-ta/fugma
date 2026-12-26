@@ -47,7 +47,7 @@ extension Scene {
     let blurs = try [f["strokePaints"]].contains { d in try items("Paint", d).contains { try read($0) { try self.paint(&$0) }.isGradient } } && f["styleIdForStrokeFill"].map { $0 == (try? nobody()) } ?? true
     for (i, l) in all.enumerated() { let id = fresh(), way = Self.way(from: seats[i], .identity, to: size); var ch = same; ch["guid"] = encoded(guid: id); ch["parentIndex"] = parentField(up, keys[i]); var nm = Writer(); nm.string(l.name); ch["name"] = nm.d
       ch.merge(l.fill) { $1 }; if let v = l.fill["fillPaints"], let v, try fillData(l.fill.compactMapValues { $0 }).style == nil { ch["fillPaints"] = try moved(v, way) }; if blurs { ch["strokePaints"] = try moved(f["strokePaints"], way) }
-      ch.merge(try pointFields(l.q, CGAffineTransform(translationX: l.at.x - box.minX, y: l.at.y - box.minY))) { $1 }
+      ch.merge(try pointFields(l.q, CGAffineTransform(translationX: l.at.x - box.minX, y: l.at.y - box.minY))) { $1 }; ch.merge(try widthsCopied(n, onto: l.q.shape)) { $1 }
       new.append(insert(try rewrite("NodeChange", Data([0]), ch), Head(guid: id, parent: up, order: keys[i], type: type, name: l.name), s)) }
     for (k, l) in Swift.zip(try include(new, in: made, s), all) { try redraw(shape: k, l.q.drawing) }
     try drop([n], s); return made }

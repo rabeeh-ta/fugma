@@ -70,9 +70,9 @@ extension Editor {
   func showPointPanel() {
     guard let p = points, let h = p.host, p.node != nil else { return }; let c = p.chosenSpots, at = p.spotText, some = !c.isEmpty, r = p.radii; kind.stringValue = some ? "\(c.count) selected" : p.title; vectorBar.follow(p)
     // Built once. After that only what the rows say changes, since this follows every press and every change.
-    let brush = RubberWork.brush, key = "\(ObjectIdentifier(h))" + (p.tool == .erase ? " eraser \(brush.weight) \(brush.square)" : p.tool == .width ? " width \(p.chosenWidth)" : ""), l = p.rows?.key == key ? p.rows! : pointRows(p, h, key); p.rows = l
+    let brush = RubberWork.brush, key = "\(ObjectIdentifier(h))" + (p.tool == .erase ? " eraser \(brush.weight) \(brush.square)" : p.tool == .width ? " width" : ""), l = p.rows?.key == key ? p.rows! : pointRows(p, h, key); p.rows = l
     func put(_ f: Field, _ v: Double?) { f.value = v.map { Field.text($0) } ?? ""; f.isMixed = some && v == nil; f.isEnabled = some }
-    put(l.x, at.x); put(l.y, at.y); put(l.round, r.count == 1 ? Double(r.first!) : nil); l.way.index = some ? p.kindOfChosen : nil; l.way.isEnabled = some }
+    put(l.x, at.x); put(l.y, at.y); put(l.round, r.count == 1 ? Double(r.first!) : nil); l.way.index = some ? p.kindOfChosen : nil; l.way.isEnabled = some; p.showWidthRow() }
   private func pointRows(_ p: PointEditor, _ h: NSStackView, _ key: String) -> PointRows {
     h.arrangedSubviews.forEach { $0.removeFromSuperview() }; func f(_ cap: String, _ help: String, icon: String? = nil, _ set: @escaping (CGFloat) -> Void) -> Field { let f = Field(cap, icon: icon, help: help); f.commit = { if let x = Double($0) { set(CGFloat(x)) } }; f.scrubbed = { set(CGFloat($0)) }; return f }
     let way = Segmented([.init(icon: "tern.point.corner", help: "No curve"), .init(icon: "tern.point.free", help: "No mirroring"), .init(icon: "tern.point.angle", help: "Mirror angle"), .init(icon: "tern.point.equal", help: "Mirror angle and length")], index: nil, help: "Mirroring"); way.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
