@@ -30,6 +30,8 @@ public final class Painter {
   public weak var hiding: Node?
   /// Layers that are being dragged, by their serial number. The window shows a picture of them.
   public var lifted = Set<UInt64>()
+  /// Outlines of masks met in the picture being drawn, and whether someone looks at them at all, see MaskLines.
+  var rims: [Rim] = []; nonisolated(unsafe) public static var showsRims = false
   func path(_ blob: Int) -> CGPath? {
     if let p = desk.paths[blob] { return p }
     if let p = stores.path(blob) { if job.fetch != nil { desk.paths[blob] = p }; return p }
@@ -73,7 +75,9 @@ public final class Painter {
     /// For copies: gets the contents of one, or says that its layer has changed. Layers being drawn, from the page down, and those around `stop`.
     var fetch: ((Node) -> Bool)?, trail: [Node] = [], around: [Node] = [], claims = 0
     /// For patterns: the layers being repeated just now, and for copies how to get a layer that is repeated, with what it is a copy of.
-    var weaving: [GUID] = [], source: ((GUID) -> (live: Node, copy: Node)?)?, sources: [GUID: (live: Node, copy: Node)] = [:] }
+    var weaving: [GUID] = [], source: ((GUID) -> (live: Node, copy: Node)?)?, sources: [GUID: (live: Node, copy: Node)] = [:]
+    /// How wide the lines around masks are, see MaskLines. 0: they are drawn later. nil: not wanted.
+    var rims: CGFloat? }
   /// Has the contents of a layer at hand. False means the picture is given up.
   func ready(_ n: Node) -> Bool {
     if n.isCopy { if !n.opened, job.fetch?(n) != true { job.cancelled = true } } else if !n.prepare(job.pause ?? { true }) { job.cancelled = true }
@@ -285,9 +289,10 @@ public final class Painter {
         if !seen.isEmpty { for s in spots where !s.misses(seen, d) { draw(list[s.at], c); if job.cancelled { break } } }
         c.restoreGState(); return
       }
-      for k in n.stacked(list) {
+      let order = n.stacked(list)
+      for (i, k) in order.enumerated() {
         if k.p.mask == true, k.p.visible != false {
-          if let m = masked { end(m, c) }
+          if let m = masked { end(m, c) }; if job.rims != nil { keepRim(k, over: order[(i + 1)...]) }
           masked = begin(k, c)
         } else if let m = masked { if let into = m.into { if into === c { draw(k, c) } else { directly(into) { draw(k, into) } } } } else { draw(k, c) }
       }
@@ -357,8 +362,8 @@ public final class Painter {
   }
   /// Renders with the images at hand and reports the ones that are not decoded yet.
   /// `fetch` gets the contents of a copied layer. `wanted` hears of each missing image at once, so its decoding need not wait for the rest of the picture.
-  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil, wanted: ((ImageRequest) -> Void)? = nil, wires: Wires = []) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
-    pass(page, region, scale, Job(slices: fetch != nil, wires: wires, held: held, wanted: wanted, pause: pause, fetch: fetch, source: source))
+  public func draft(_ page: Node, _ region: CGRect, scale: CGFloat, with held: Decoded = [:], pause: (() -> Bool)? = nil, fetch: ((Node) -> Bool)? = nil, source: ((GUID) -> (live: Node, copy: Node)?)? = nil, wanted: ((ImageRequest) -> Void)? = nil, wires: Wires = [], rims: CGFloat? = nil) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
+    pass(page, region, scale, Job(slices: fetch != nil, wires: wires, held: held, wanted: wanted, pause: pause, fetch: fetch, source: source, rims: rims))
   }
   func pass(_ page: Node, _ region: CGRect, _ scale: CGFloat, _ j: Job) -> (image: CGImage, missing: Set<ImageRequest>, held: Decoded)? {
     if j.fetch == nil { wear(scene.profile) }     // for copies the engine has done it
@@ -367,13 +372,14 @@ public final class Painter {
     let slab = j.fetch != nil && !Self.exactPlains ? stores.slabs.get(w, h, space) : nil; var kept = false; defer { if let slab, !kept { stores.slabs.back(slab) } }
     guard w > 0, h > 0, w * h < 100_000_000, let c = slab?.canvas ?? CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
     // A pause can let another picture be drawn in the middle of this one.
-    let outer = job; job = j; defer { job = outer }
+    let outer = job, old = rims; job = j; if j.rims != nil { rims = [] }; defer { job = outer; if outer.rims != nil { rims = old } }
     let era = stores.era; if desk.era != era { desk.era = era; desk.strokes = [:]; desk.paths = [:] }     // only filled by painters that draw copies
     let ground = page === bare ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0) : color(page.ground); job.root = page; job.ground = ground
     c.saveGState(); defer { c.restoreGState() }
     c.setFillColor(ground); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -region.minX, y: -region.minY)
     directly(c) { draw(page, c) }; if job.cancelled { return nil }
+    if let e = job.rims, e > 0 { c.restoreGState(); c.saveGState(); ink(c, region, scale, e) }
     if let im = slab?.image() { kept = true; return (im, job.missing, job.held) }; return c.makeImage().map { ($0, job.missing, job.held) }
   }
 }

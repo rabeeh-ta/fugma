@@ -151,8 +151,8 @@ public final class Engine: @unchecked Sendable {
       // nil also when a layer changed after the copy was made: then again, with a new copy.
       // As pixels only when a pixel is larger than one on the screen.
       let dots = q.wires.dots.flatMap { $0 < q.scale ? $0 : nil }, area = dots.map { PixelLook.area(q.region, dots: $0) } ?? q.region
-      func whole(_ im: CGImage) -> CGImage { dots == nil ? im : PixelLook.enlarge(im, of: area, to: q.region, scale: q.scale) ?? im }
-      guard let d = painter.draft(page, area, scale: dots ?? q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }, source: { [unowned self] in source($0) }, wanted: { [unowned self] in loadLock.lock(); start($0, q.rank); loadLock.unlock() }, wires: q.wires.lines) else { continue }
+      func whole(_ im: CGImage) -> CGImage { dots == nil ? im : PixelLook.enlarge(im, of: area, to: q.region, scale: q.scale) { if let w = q.wires.rims { painter.ink($0, q.region, q.scale, w) } } ?? im }
+      guard let d = painter.draft(page, area, scale: dots ?? q.scale, with: q.held, pause: going, fetch: { [unowned self] in fetch($0, going) }, source: { [unowned self] in source($0) }, wanted: { [unowned self] in loadLock.lock(); start($0, q.rank); loadLock.unlock() }, wires: q.wires.lines, rims: q.wires.rims.map { dots == nil ? $0 : 0 }) else { continue }
       if d.missing.isEmpty { return q.done(.final(whole(d.image))) }
       if q.held.isEmpty { q.done(.draft(whole(d.image))) }
       // `held` keeps every image of the earlier passes, so each pass needs fewer and this ends.

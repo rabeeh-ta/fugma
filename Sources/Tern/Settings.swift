@@ -12,6 +12,8 @@ enum Prefs {
   static var snapsLayers: Bool { get { on("snapsLayers") } set { Share.store.set(newValue, forKey: "snapsLayers") } }
   /// Lines between the pixels, close up.
   static var pixelGrid: Bool { get { on("pixelGrid") } set { Share.store.set(newValue, forKey: "pixelGrid") } }
+  /// Green lines around masks.
+  static var maskLines: Bool { get { Share.store.bool(forKey: "maskLines") } set { Share.store.set(newValue, forKey: "maskLines"); Painter.showsRims = newValue } }
   /// A layer under the pointer gets an outline.
   static var highlights: Bool { get { on("highlights") } set { Share.store.set(newValue, forKey: "highlights") } }
   static var labels: Bool { get { on("labels") } set { Share.store.set(newValue, forKey: "labels") } }

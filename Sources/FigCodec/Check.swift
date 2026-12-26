@@ -52,6 +52,22 @@ extension Painter {
     px = masked(layer(full, "FRAME", [], [layer(mid, "RECTANGLE", [solid(red, 0.2)])]), 1); out.append(("mask by outline ignores opacity", px(50, 50)[0] == 0 && px(10, 10)[0] == 255))
     px = masked(layer(full, "FRAME", [solid(black)], [layer(mid, "RECTANGLE", [solid(white)])]), 2); out.append(("mask by brightness", px(50, 50)[0] < 3 && px(10, 10)[0] > 252))
 
+    // View > Mask outlines: green around every mask that has something to show, over all that is in view, and cut off by the frames it is in.
+    func rimmed(_ kids: [Node], rims: CGFloat? = 2) -> (Int, Int) -> [Int] {
+      guard let im = painter.draft(layer(.zero, "CANVAS", [], kids) { $0.background = [1, 1, 1, 1] }, full, scale: 1, rims: rims)?.image, let d = im.dataProvider?.data as Data? else { return { _, _ in [0, 0, 0] } }
+      return { x, y in let o = y * im.bytesPerRow + x * 4; return [Int(d[o + 2]), Int(d[o + 1]), Int(d[o])] } }
+    func mask(_ r: CGRect, _ type: UInt8? = nil) -> Node { layer(r, "RECTANGLE", [solid(red)]) { $0.mask = true; $0.maskType = type } }
+    func green(_ c: [Int]) -> Bool { c[1] > c[0] + 60 && c[1] > c[2] + 40 }
+    func inked(_ kids: [Node]) -> Bool { let q = rimmed(kids); return green(q(30, 50)) && green(q(50, 69)) }
+    let shown = [layer(full, "FRAME", [], [mask(mid), layer(full, "RECTANGLE", [solid(black)])]), layer(CGRect(x: 0, y: 40, width: 100, height: 20), "RECTANGLE", [solid(blue)])]
+    px = rimmed(shown); out.append(("mask outlines lie over everything", green(px(30, 35)) && green(px(30, 50)) && green(px(69, 50)) && green(px(50, 30)) && px(50, 35)[0] == 0 && near(px(50, 50), [0, 0, 255])))
+    px = rimmed(shown, rims: nil); let plain = look(shown); out.append(("no mask outlines unless asked for", !green(px(30, 35)) && !green(px(30, 50)) && !green(plain(30, 35)) && !green(plain(30, 50))))
+    out.append(("mask outlines for every kind of mask", inked([layer(full, "FRAME", [], [mask(mid, 1), layer(full, "RECTANGLE", [solid(black)])])]) && inked([layer(full, "FRAME", [], [mask(mid, 2), layer(full, "RECTANGLE", [solid(black)])])])))
+    out.append(("no mask outline when nothing masked can be seen", !inked([layer(full, "FRAME", [], [mask(mid), layer(full, "RECTANGLE", [solid(black)]) { $0.visible = false }, layer(full, "RECTANGLE", [solid(black)]) { $0.opacity = 0 }])]) && !inked([layer(full, "FRAME", [], [mask(mid)])])))
+    out.append(("what the next mask hides doesn't count for the first", !inked([layer(full, "FRAME", [], [mask(mid), mask(CGRect(x: 0, y: 0, width: 10, height: 10)), layer(full, "RECTANGLE", [solid(black)])])])))
+    px = rimmed([layer(CGRect(x: 20, y: 20, width: 30, height: 60), "FRAME", [], [mask(CGRect(x: 10, y: 10, width: 40, height: 40)), layer(full, "RECTANGLE", [solid(black)])]) { $0.noClip = false }])
+    out.append(("a mask outline is cut off by its frame", green(px(30, 50)) && green(px(45, 30)) && !green(px(60, 30)) && near(px(70, 50), [255, 255, 255])))
+
     func bordered(_ f: @escaping (inout PropsData) -> Void) -> (Int, Int) -> [Int] { look([layer(mid, "FRAME", [solid(white)]) { $0.strokes = [solid(black)]; $0.strokeWeight = 4; f(&$0) }]) }
     let inside = bordered { _ in }, centre = bordered { $0.strokeAlign = 0 }, outside = bordered { $0.strokeAlign = 2 }
     out.append(("stroke inside, centred and outside", inside(33, 50)[0] == 0 && inside(28, 50)[0] == 255 && centre(29, 50)[0] == 0 && centre(33, 50)[0] == 255 && outside(27, 50)[0] == 0 && outside(31, 50)[0] == 255))

@@ -64,7 +64,7 @@ final class Canvas: NSView {
   var wires = false { didSet { if wires != oldValue { invalidate(.infinite) } } }
   /// Pixel preview: 1 or 2 pixels for each point of the design, 0 for as sharp as the screen allows.
   var dots = 0 { didSet { if dots != oldValue { invalidate(.infinite) } } }
-  var wireLook: Wires { var w: Wires = wires ? [.on, Prefs.wiresHidden ? .hidden : [], Prefs.wiresBoxes ? .boxes : []] : []; if dots == 1 { w.insert(.once) }; if dots == 2 { w.insert(.twice) }; return w }
+  var wireLook: Wires { var w: Wires = wires ? [.on, Prefs.wiresHidden ? .hidden : [], Prefs.wiresBoxes ? .boxes : []] : []; if dots == 1 { w.insert(.once) }; if dots == 2 { w.insert(.twice) }; if Prefs.maskLines, !wires { w.insert(.masks); if density >= 2 { w.insert(.fine) } }; return w }
   let tile = CanvasLevel.tile; var budget = 120
 
   override init(frame: NSRect) {
@@ -107,6 +107,7 @@ final class Canvas: NSView {
   func reset() { generation += 1; hovered = nil; glowing = []; hoverLine.path = nil; twins = []; twinsOf = []; twinLine.path = nil; parentLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
   func invalidate(_ r: CGRect) { invalidate([r]) }
   func invalidate(_ list: [CGRect]) {
+    let list = Prefs.maskLines ? list.map { $0.isInfinite ? $0 : $0.insetBy(dx: -2 / zoom, dy: -2 / zoom) } : list     // half of the line around a mask is outside it
     for k in Set(tiles.keys).union(pending.keys) where list.contains(where: rect(k).intersects) { stale.insert(k); pending[k] = nil }
     names.changed(); refresh()
   }

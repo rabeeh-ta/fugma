@@ -4,7 +4,8 @@ import CoreGraphics
 extension Node {
   /// Where the page can look different when this layer changes, in the coordinates of the page. A mask decides what shows of every layer above it, so their places belong to it.
   public var reach: CGRect {
-    var r = extent.applying(toPage); guard p.mask == true, let q = parent, let i = q.children.firstIndex(where: { $0 === self }) else { return r }
+    var r = extent.applying(toPage); if Painter.showsRims, let m = masker { r = r.union(m.extent.applying(m.toPage)) }     // its outline comes and goes with what it masks
+    guard p.mask == true, let q = parent, let i = q.children.firstIndex(where: { $0 === self }) else { return r }
     let t = q.toPage; for k in q.children[(i + 1)...] where k.p.visible != false { r = r.union(k.extent.applying((k.p.transform ?? .identity).concatenating(t))) }; return r }
 }
 
@@ -53,6 +54,10 @@ extension Painter {
       !k.hasChildren || k.clips, let s = shape(k) else { return nil }
     return (s, rule(k))
   }
+  /// The outline of any mask, whatever it hides by.
+  func whole(_ k: Node) -> CGPath? {
+    let own = !k.hasChildren || k.clips || k.p.type == "BOOLEAN_OPERATION" || k.p.allFills.contains { $0.visible }, s = own ? (k.isWords ? letters(k) : shape(k)) : outline(k, .identity, 0)
+    if let s, !s.isEmpty { return s }; return k.p.size.map { CGPath(rect: CGRect(origin: .zero, size: $0), transform: nil) } }
   /// Everything a group of shapes covers, as one outline.
   private func outline(_ n: Node, _ t: CGAffineTransform, _ depth: Int) -> CGPath {
     var out: CGPath = CGMutablePath(); guard depth < 32 else { return out }

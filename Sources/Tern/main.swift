@@ -757,7 +757,7 @@ final class App: NSObject, NSApplicationDelegate {
   var editor: Editor! { Desk.front }
   var waiting: [URL] = [], driver: Driver?
   func applicationDidFinishLaunching(_ n: Notification) {
-    Theme.apply(); ColorProfile.preferred = Prefs.profile; if Gallery.start() { return }
+    Theme.apply(); ColorProfile.preferred = Prefs.profile; Painter.showsRims = Prefs.maskLines; if Gallery.start() { return }
     let last = Prefs.tabs, pins = Prefs.pins, groups = Prefs.groups, more = Prefs.windows, split = Prefs.split, first = Editor()
     KeyMap.start(); Desk.came(first); first.agents.start(); if !Driver.hidden { first.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     first.updates.start(); driver = Driver()

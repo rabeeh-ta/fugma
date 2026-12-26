@@ -63,7 +63,7 @@ extension Editor {
   /// What stays on in the menus: getting things out, selecting, looking, files and the window.
   static let looking: Set<String> = Set(["copyText", "copy:", "copyPicture", "copySVG", "copyCSS", "copyIOS", "copyAndroid", "copyLink", "exportLayers", "exportPage", "export", "zoomToSelection", "fitPage", "zoomIn", "zoomOut", "actual", "selectAll:", "none", "selectOthers", "selectMatching", "selectSame:", "chooseSame", "chooseUnder", "pickUnder:",
     "goToMain", "backToCopy", "markReady", "commandPanel", "light", "dark", "system", "flipMemory", "flipLabels", "flipIcons", "largerInterface", "smallerInterface", "usualInterface", "newDesign", "newFromSketch", "browse", "save", "saveAs", "undoEdit", "redoEdit", "foldAll", "lookForUpdates", "profileSettings", "filterLayers", "showFonts", "pickColour",
-    "flipPixelLook", "pixelsOnce", "pixelsTwice", "pixelsOff", "flipPixels", "outlines", "flipWires", "flipWiresHidden", "flipWiresBoxes", "variables", "copyLook"])
+    "flipPixelLook", "pixelsOnce", "pixelsTwice", "pixelsOff", "flipPixels", "outlines", "flipWires", "flipWiresHidden", "flipWiresBoxes", "flipMaskLines", "variables", "copyLook"])
   /// Whether an item would change the design.
   static func changes(_ i: NSMenuItem) -> Bool {
     guard let a = i.action, i.target == nil || i.target is Editor || i.target is MenuDeeds || i.target is Helpers || i.target is ModeBoard else { return false }; return !looking.contains(NSStringFromSelector(a)) }

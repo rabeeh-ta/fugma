@@ -75,6 +75,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
   /// What outlines show besides what can be seen. Choosing one doesn't switch outlines on.
   @objc func flipWiresHidden() { Prefs.wiresHidden.toggle(); if editor.canvas.wires { editor.canvas.invalidate(.infinite) } }
   @objc func flipWiresBoxes() { Prefs.wiresBoxes.toggle(); if editor.canvas.wires { editor.canvas.invalidate(.infinite) } }
+  @objc func flipMaskLines() { guard draws else { return }; Prefs.maskLines.toggle(); for e in Desk.editors { e.canvas.invalidate(.infinite) } }
   @objc func flipPixels() { guard draws else { return }; Prefs.pixelGrid.toggle(); editor.canvas.refresh() }
   /// Also while one screen is shown, or it would be stuck there.
   private var draws: Bool { editor.ready && editor.engine != nil && editor.browser.player == nil }
@@ -119,11 +120,12 @@ final class Helpers: NSObject, NSMenuItemValidation {
       for a in Alike.allCases { let i = item("Select all with same " + a.title.lowercased(), #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
       for (k, i) in [item("Copy properties", #selector(copyLook), "c", [.command, .option]), item("Paste properties", #selector(pasteLook), "v", [.command, .option]), item("Rename…", #selector(renamePicked), "r"), h].enumerated() { m.insertItem(i, at: at + k) } }
     if let m = menu("File") { m.insertItem(item("Export…", #selector(exportPage), "e", [.command, .shift]), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
-    if let m = menu("View") { for i in [item("Show pixel preview", #selector(flipPixelLook)), item("Pixel preview at 1x", #selector(pixelsOnce)), item("Pixel preview at 2x", #selector(pixelsTwice)), item("Pixel grid", #selector(flipPixels)), item("Show outlines", #selector(outlines)), item("Include hidden layers", #selector(flipWiresHidden)), item("Include object bounds", #selector(flipWiresBoxes))] { m.addItem(i) } }
+    if let m = menu("View") { for i in [item("Show pixel preview", #selector(flipPixelLook)), item("Pixel preview at 1x", #selector(pixelsOnce)), item("Pixel preview at 2x", #selector(pixelsTwice)), item("Pixel grid", #selector(flipPixels)), item("Show outlines", #selector(outlines)), item("Include hidden layers", #selector(flipWiresHidden)), item("Include object bounds", #selector(flipWiresBoxes)), item("Mask outlines", #selector(flipMaskLines))] { m.addItem(i) } }
   }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
     if editor.focusBoard.bars(i) { return false }
     if i.action == #selector(outlines) { i.state = editor.canvas.wires ? .on : .off; return draws }
+    if i.action == #selector(flipMaskLines) { i.state = Prefs.maskLines ? .on : .off; return draws }
     if i.action == #selector(flipPixels) { i.state = Prefs.pixelGrid ? .on : .off; return draws }
     if let on = [#selector(flipPixelLook): editor.canvas.dots > 0, #selector(pixelsOnce): editor.canvas.dots == 1, #selector(pixelsTwice): editor.canvas.dots == 2][i.action ?? #selector(outlines)] { i.state = on ? .on : .off; return draws }
     if i.action == #selector(flipWiresHidden) { i.state = Prefs.wiresHidden ? .on : .off; return draws }; if i.action == #selector(flipWiresBoxes) { i.state = Prefs.wiresBoxes ? .on : .off; return draws }
