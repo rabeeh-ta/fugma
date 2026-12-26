@@ -11,7 +11,7 @@ extension Editor {
   private var cameFrom: Int? { guard let g = engine, let i = ways.object(forKey: g)?.intValue, i < g.scene.total(), !g.scene.isGone(i) else { return nil }; return i }
   @objc func backToCopy() { if let i = cameFrom { browser.visit(i) } else { say(Refusal("Go to a main component from an instance first")) } }
 
-  @objc func makeComponents() { if multi.stops() { return }; let l = picked; act { g in try g.scene.makeComponents(l) } }
+  @objc func makeComponents() { if multi.stops() { return }; let l = picked; act { g in let r = try g.scene.makeComponents(l); if r.0.isEmpty { throw Refusal(l.count == 1 ? "This is a component already" : "These are components already") }; return r } }
   @objc func pushToMain() { guard let n = canvas.selected else { say(Refusal("Select an instance first")); return }; act { g in (try g.scene.push(n), nil) } }
   @objc func selectMatching() {
     guard let g = engine, !picked.isEmpty else { return }; let l = g.sync { g.scene.matching(picked) }; guard l.count > picked.count else { say(Refusal("No other frame has a layer like this")); return }

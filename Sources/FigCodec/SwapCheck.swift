@@ -3,6 +3,8 @@ import Foundation
 /// For the checks of replacing: what really changed, compared with the file that was opened.
 extension Scene {
   /// Every record that differs from how it was with the edits `before`, with the fields that do. A new record says "new".
+  /// Every record that was changed since the file was opened, as it is now.
+  public func records() -> [Int: Data] { doc.edits }
   public func differences(since before: [Int: Data]) throws -> [Int: Set<String>] {
     var out: [Int: Set<String>] = [:]
     for (i, d) in doc.edits { guard let was = before[i] ?? (i < doc.nodes.count ? doc.message.subdata(in: doc.nodes[i]) : nil), !was.isEmpty, !d.isEmpty else { out[i] = ["new"]; continue }

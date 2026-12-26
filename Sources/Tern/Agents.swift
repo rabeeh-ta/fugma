@@ -205,7 +205,7 @@ final class Agents: NSObject, NSMenuDelegate {
   static func setup(_ c: String) -> String { c + "'" + helper.replacingOccurrences(of: "'", with: "'\\''") + "'" }
   @objc private func copySetup(_ i: NSMenuItem) {
     guard let c = i.representedObject as? String else { return }
-    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.setup(c), forType: .string)
+    Share.board.clearContents(); Share.board.setString(Self.setup(c), forType: .string)
     if let r = editor.root, editor.ready { Toast.show("Copied. Paste it into Terminal and press Return.", .done, in: r) }
   }
   func pick(_ title: String) -> Bool {     // used by the test driver

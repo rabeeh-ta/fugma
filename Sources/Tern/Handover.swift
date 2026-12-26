@@ -3,7 +3,7 @@ import FigCodec
 
 /// Everything Tern copies goes through here. The test driver has its own, so it never replaces what the user copied.
 enum Share {
-  static let board = ProcessInfo.processInfo.environment["TERN_DRIVE"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("tern.test.share"))
+  static let board = ProcessInfo.processInfo.environment["TERN_DRIVE"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("tern.test.share." + (ProcessInfo.processInfo.environment["TERN_SETTINGS"] ?? "")))
   /// TERN_SETTINGS=<name> keeps test runs out of the person's own settings.
   static let store = ProcessInfo.processInfo.environment["TERN_SETTINGS"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
   static func copy(_ s: String) { board.clearContents(); board.setString(s, forType: .string) }

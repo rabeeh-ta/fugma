@@ -7,16 +7,17 @@ extension Driver {
   private func whole() -> String {
     guard let g = editor.engine, let p = editor.canvas.page else { return "nothing open" }
     let l = g.sync { p.children.map { n in "\(n.p.name ?? "") \(n.p.transform ?? .identity) \(n.p.size ?? .zero) \(n.p.opacity ?? 1) \(n.p.visible != false) \(n.p.pinned == true) \(n.p.text ?? "") \((n.p.fills ?? []).map { "\($0.color)" })" } + g.scene.pages.map(g.scene.title) }
-    return ([g.sync { g.scene.fingerprint(written: true) }] + l).joined(separator: "\n") }
+    // The part before the colon is what the layers say. The rest also counts outlines that nothing uses any more, such as letters that were taken back.
+    return ([g.sync { String(g.scene.fingerprint(written: true).prefix { $0 != ":" }) }] + l).joined(separator: "\n") }
   /// What is open that would change the design with the next press.
   private func opened() -> [String] {
     let e = editor; return [e.texting != nil ? "typing" : nil, e.points != nil ? "points" : nil, e.cropping != nil ? "crop" : nil, e.canvas.shape.flatMap { $0 == "NOTE" ? nil : "tool \($0)" }, e.nameTyping.isOpen ? "name" : nil, e.hands.isTrying || e.trial != nil ? "trying" : nil, e.renaming != nil ? "renaming" : nil, e.tuning != nil ? "bar" : nil, e.canvas.arranger.scaling ? "scale" : nil, e.multi.isOn ? "every variant" : nil].compactMap { $0 } }
   /// Back to the layers that were selected, with nothing open and the keyboard on the canvas.
-  private func settleSweep(_ l: [Node], _ page: Int) {
+  private func settleSweep(_ l: [Node], _ page: Int, mode: Int = 1) {
     let e = editor; Popup.current?.close(); PaintWindow.current?.close(); SideWindow.current?.close(); Tooltip.hide(); if e.browser.showing != nil { e.browser.present() }; if e.browser.player != nil { e.browser.player?.close() }; if e.browser.preview != nil { e.browser.preview?.close() }; Dropper.current?.stop(nil)
     if e.texting != nil { e.texting?.finish() }; if e.points != nil { e.leavePoints() }; if e.cropping != nil { e.leaveCrop() }; e.nameTyping.end(); e.endTrial(); e.renaming?.close(); e.exportWindow?.close(); e.modes.closeList(); if e.extras.list != nil { e.extras.toggleList() }; Comparison.current?.close(); if e.multi.isOn { e.multi.toggle() }
     if e.canvas.shape != nil || e.canvas.hand { e.canvas.hand = false; e.canvas.shape = nil; e.dock.show("MOVE") }; e.canvas.arranger.zooming = false; e.canvas.byKey.stop(); e.readyBoard.close(); e.focusBoard.close()
-    if !e.handover.inspecting { e.handover.choose(1) }; if e.browser.panelsHidden { e.browser.togglePanels() }
+    if e.handover.mode != mode { e.handover.choose(mode) }; if e.browser.panelsHidden { e.browser.togglePanels() }
     if e.pageIndex == page { e.canvas.select(l); e.fill(l.last) }; e.window.makeFirstResponder(e.canvas) }
   /// Items that lead out of the design: other files, windows and the system.
   private static let away: Set<String> = ["New design file", "New from Sketch file…", "New from Sketch file", "Open…", "Open", "Close Tab", "Reopen Closed Tab", "New Window", "Move Tab to New Window", "Open in Split Tab", "Separate Tabs", "Next Tab", "Previous Tab", "Go to Tab", "Home", "Last Tab", "Tab 1", "Tab 2", "Tab 3", "Tab 4", "Tab 5", "Tab 6", "Tab 7", "Minimize", "Zoom", "Save", "Export…", "Export .fig…", "Export .fig", "Export selected", "Compare with", "Check for Updates", "Report a Problem"]
@@ -54,6 +55,21 @@ extension Driver {
           let now = whole(), o = opened(); if e.pageIndex == page, now != base { bad.append(c.title); e.undo.undo(); base = whole() }; if !o.isEmpty { left.append(c.title + " " + o.joined(separator: "+")) }
           if e.pageIndex != page { e.changePage(page); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.settleSweep(l, page); base = self.whole(); step() }; return }
           settleSweep(l, page); if whole() != base { bad.append(c.title + " after"); e.undo.undo(); base = whole() }; step() } }
+      step()
+    case "sweepedit":     // sweepedit : every item of the menu bar on what is selected, while designing. Says what each one did, and whether undo brought everything back
+      let page = e.pageIndex; func way(_ n: Node) -> [Int] { var w: [Int] = [], k = n; while let p = k.parent { w.insert(p.children.firstIndex { $0 === k } ?? -1, at: 0); k = p }; return w }
+      let ways = e.picked.map(way); func back() -> [Node] { ways.compactMap { w in var n = e.canvas.page; for i in w { n = n.flatMap { $0.children.indices.contains(i) ? $0.children[i] : nil } }; return n } }
+      func words() -> String? { e.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last }; func quiet() { e.root?.subviews.forEach { if $0 is Toast { $0.removeFromSuperview() } } }
+      held = true; settleSweep(back(), page, mode: 0); quiet(); func records() -> [Int: Data] { e.engine.map { g in g.sync { g.scene.records() } } ?? [:] }; var base = whole(), kept = records(), out: [String] = []; let far: Set<String> = Self.away.union(["Place image…", "Place image", "Settings…", "Use Brush File…", "Preferences…", "Hide Others", "Hide Fugma", "Show All", "Quit Fugma", "About Fugma", "Undo", "Redo", "Duplicate file", "Rename file", "New design", "Save", "Save Local Copy…"])
+      var todo = Command.menus(NSApp.mainMenu ?? NSMenu(), focus: e.canvas, bars: e.focusBoard.bars).filter { $0.on && !far.contains($0.title) && $0.place != appName && $0.place != "Window" && !$0.place.hasPrefix("File") && !$0.title.localizedCaseInsensitiveContains("page") && !$0.title.hasPrefix("Copy Setup") }
+      if w.count > 1 { let q = w.dropFirst().joined(separator: " "); todo = todo.filter { $0.title.localizedCaseInsensitiveContains(q) } }
+      func step() {
+        guard !todo.isEmpty else { settleSweep(back(), page, mode: 0); log += "tried \(out.count) on \(ways.count) layers\n" + out.map { "   " + $0 + "\n" }.joined(); held = false; return }
+        let c = todo.removeFirst(); guard case .menu(let i, let t) = c.kind, let a = i.action else { step(); return }; try? (log + "pressing \(c.title)\n").write(toFile: self.base + ".log", atomically: true, encoding: .utf8); quiet(); let steps = e.undo.canUndo; NSApp.sendAction(a, to: t, from: i)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [self] in
+          let said = words(), o = opened(), pop = Popup.current != nil || SideWindow.current != nil; settleSweep(e.picked, page, mode: 0); let now = whole(); var r = now != base ? "changed, now \(e.picked.count) selected" : !o.isEmpty ? "opened " + o.joined(separator: "+") : pop ? "opened a window" : "nothing"; if let said { r += " | says: " + said }
+          if now != base { e.undo.undo(); if case let left = whole(), left != base { let a = base.components(separatedBy: "\n"), b = left.components(separatedBy: "\n"); r += " | UNDO LEFT " + (a[0] != b[0] ? "what is written: " + (e.engine.flatMap { g in try? g.sync { try g.scene.differences(since: kept).map { "#\($0.key) \($0.value.sorted().prefix(8).joined(separator: " "))" }.sorted().prefix(3).joined(separator: "; ") } } ?? "") : "") + (a.dropFirst() != b.dropFirst() ? " layers or pages, \(a.count) and now \(b.count)" : ""); base = left; kept = records() } }; _ = steps
+          out.append(c.place + " > " + c.title + ": " + r); if e.pageIndex != page { e.changePage(page) }; settleSweep(back(), page, mode: 0); step() } }
       step()
     case "menuson":       // the items of the menu bar that are on now
       log += "   on: " + Command.menus(NSApp.mainMenu ?? NSMenu(), focus: e.canvas, bars: e.focusBoard.bars).filter { $0.on }.map(\.title).joined(separator: ", ") + "\n"

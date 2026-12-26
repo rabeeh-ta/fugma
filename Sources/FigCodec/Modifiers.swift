@@ -40,7 +40,7 @@ extension Scene {
   /// Shows layers several times: around a middle, across or down. They stay layers of their own inside a new group.
   /// `far` is the width of the circle the copies stand on, or how far one copy is from the next. nil finds a fitting one.
   public func repeated(_ nodes: [Node], _ c: Copies, far: CGFloat? = nil) throws -> (Step, Node) {
-    guard (try? typeID("TRANSFORM")) != nil, knows("NodeChange", "transformModifiers") else { throw Refusal(message: "This file is too old for repeated layers") }; var made: Node!
+    guard (try? typeID("TRANSFORM")) != nil, knows("NodeChange", "transformModifiers") else { throw Refusal(message: "This file is too old for repeated layers") }; guard !nodes.isEmpty else { throw Refusal(message: "Select the layers to repeat first") }; var made: Node!
     let s = try recorded { let (_, g) = try group(nodes, frame: false); made = g; let z = g.p.size ?? .zero; var c = c; let d = far ?? (c.radial ? max(z.width, z.height) * 1.6 : (c.axis == 1 ? z.height : z.width) * 1.2)
       c.step = CGPoint(x: d, y: 0)
       _ = try step { s in note(g, s); let t = try typeID("TRANSFORM"); setHeadType(g.index, t); try patch(g.index, ["type": encoded(t), "layoutGrids": nil, "frameMaskDisabled": nil, "strokeWeight": nil, "strokeAlign": nil, "strokeJoin": nil]); g.p = try load(g.index); try edit(g, .rename("Repeat group")); try arrange(g, c, s) } }

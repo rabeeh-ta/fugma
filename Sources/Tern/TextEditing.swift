@@ -195,7 +195,7 @@ final class TextEditing: NSView, NSTextInputClient {
   }
   override func selectAll(_ x: Any?) { from = 0; to = model.chars.count; moved() }
   /// The test driver has its own, so it never replaces what the user copied.
-  static let board = ProcessInfo.processInfo.environment["TERN_DRIVE"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("tern.test"))
+  static let board = ProcessInfo.processInfo.environment["TERN_DRIVE"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("tern.test." + (ProcessInfo.processInfo.environment["TERN_SETTINGS"] ?? "")))
   private var picked: String { var s = String.UnicodeScalarView(); s.append(contentsOf: model.chars[selection]); return String(s) }
   @objc func copy(_ x: Any?) { guard !selection.isEmpty else { return }; Self.board.clearContents(); Self.board.setString(picked, forType: .string); keepLook() }
   @objc func cut(_ x: Any?) { guard !selection.isEmpty else { return }; copy(x); put("", in: selection, "") }
