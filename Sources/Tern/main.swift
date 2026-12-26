@@ -540,7 +540,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     paints("Stroke", .strokes, n.p.strokes ?? [], n.p.strokes?.isEmpty != false ? [] : n.isBox || n.p.type == "LINE" || n.isShape || n.isWords ? strokeGroup([n], plain ? [] : endRows(n)) : [ValueRow("Weight", num(n.p.strokeWeight ?? 1))])
     if !plain { effects([n]); return }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
-    add("Effects", (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
+    add("Effects", inSpace([n]) + (n.p.effects ?? []).filter(\.visible).map { e in ValueRow(names[e.type] ?? "Effect", e.type < 2 ? "\(num(e.offset.x)), \(num(e.offset.y)), \(num(e.radius))" : num(e.radius), tint: e.type < 2 ? NSColor(srgbRed: e.color[0], green: e.color[1], blue: e.color[2], alpha: e.color[3]) : nil) })
   }
   func commit(_ k: String, _ text: String) {
     guard let one = canvas.selected, one.isLoose || ["Opacity", "Radius"].contains(k) || ["Width", "Height"].contains(k) && engine?.sync({ engine!.scene.canSize(one) }) == true else { return }

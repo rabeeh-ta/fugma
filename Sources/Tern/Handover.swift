@@ -135,7 +135,7 @@ final class Handover: NSObject {
     if !s.strokes.isEmpty { let w = s.strokeWidths, side = ["INSIDE": "Inside", "OUTSIDE": "Outside", "CENTER": "Center"][s.strokeAlign] ?? ""
       add("Stroke", style(s.strokeStyle) + s.strokes.reversed().flatMap { tint($0.kind == 0 ? "Color" : "Stroke", $0, "STROKE") } + [row("Weight", Set(w.map(num)).count == 1 ? [w[0]] : w), ValueRow("Position", side)] + (s.dash.isEmpty ? [] : [row("Dashes", s.dash)])) }
     let names = [0: "Inner shadow", 1: "Drop shadow", 2: "Layer blur", 3: "Background blur"]
-    add("Effects", style(s.effectStyle) + s.shades.reversed().flatMap { e -> [NSView] in
+    add("Effects", editor.inSpace(editor.canvas.selected.map { [$0] } ?? []) + style(s.effectStyle) + s.shades.reversed().flatMap { e -> [NSView] in
       guard e.type < 2 else { return [row(names[e.type] ?? "Effect", [e.radius])] }; let h = Specs.hex(e.color)
       return [ValueRow(names[e.type]!, h + "  \(num(e.color[3] * 100))%", tint: colour(e.color, e.color[3]), copy: h)] + (e.token.map { [token("Variable", $0)] } ?? []) + [row("X, Y", [e.offset.x, e.offset.y]), row("Blur, spread", [e.radius, e.spread])] })
   }

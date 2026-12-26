@@ -67,10 +67,21 @@ extension Editor {
     let plus = Button("", icon: "plus", .ghost, help: same ? "Add an effect" : "Replace with one effect") { [weak self] in guard let self else { return }; let t = types.first { !same || EffectChange.fits($0, list) } ?? 1
       if same { apply(n, .effect(.add(t))) } else { change { _ in [.effect(.clear), .effect(.add(t))] } } }
     guard same else {
-      let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows(Group("Effects", [t], accessory: styling(.effect, plus))); return }
-    if let l = stylePanel?.rows(.effect) { rows(Group("Effects", l, accessory: styling(.effect, plus))); return }
-    rows(Group("Effects", list.enumerated().reversed().map { effect(n, $0, $1) }, accessory: styling(.effect, plus)))
+      let t = label("Click + to replace mixed content", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 180; rows(Group("Effects", inSpace(l) + [t], accessory: styling(.effect, plus))); return }
+    let space = inSpace(l); if let l = stylePanel?.rows(.effect) { rows(Group("Effects", space + l, accessory: styling(.effect, plus))); return }
+    rows(Group("Effects", space + list.enumerated().reversed().map { effect(n, $0, $1) }, accessory: styling(.effect, plus)))
   }
+  /// 3D transform and perspective, to read only: the layer is drawn flat, and this says so. Many layers at once aren't looked through.
+  func inSpace(_ l: [Node]) -> [NSView] {
+    guard l.count <= 50, let g = engine else { return [] }; let all = g.sync { l.map(g.scene.inSpace) }; guard let s = all.first, !s.isEmpty, all.allSatisfy({ $0 == s }) else { return [] }
+    func row(_ title: String, _ icon: String, _ on: Bool) -> NSView {
+      let kind = Dropdown(help: "\(title), which can’t be changed here yet"), mark = Button("", icon: icon, .ghost, help: "\(title), which can’t be changed here yet") {}; kind.items = [title]; kind.isEnabled = false; mark.isEnabled = false; kind.alphaValue = 0.5; var l: [NSView] = [mark, kind]
+      if !on { let off = Button("", icon: "eye.slash", .ghost, help: "Hidden") {}; off.isEnabled = false; l.append(off) }; for b in l where b !== kind { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; kind.setContentHuggingPriority(.init(1), for: .horizontal); let r = NSStackView(views: l); r.distribution = .fill; r.spacing = 4
+      r.setAccessibilityElement(true); r.setAccessibilityRole(.group); r.setAccessibilityLabel(on ? title : "\(title), hidden"); return r }
+    var out: [NSView] = []; if s.turned { out.append(row("3D transform", "tern.space", s.shown)) }; if s.perspective { out.append(row("Perspective", "tern.perspective", s.looks)) }; if s.keeps { out.append(row("Keep nested layers 3D", "tern.space", true)) }
+    // Switched off it is flat in Figma as well.
+    guard s.turned && s.shown || s.perspective && s.looks || s.keeps else { return out }
+    let t = label(l.count > 1 ? "Fugma shows these layers flat for now" : "Fugma shows this layer flat for now", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.toolTip = "The 3D settings stay in the file as they are"; return out + [t] }
   private func effect(_ n: Node, _ i: Int, _ e: Effect) -> NSView {
     let known = EffectChange.names[e.type] != nil, title = EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass", 9: "Shader"][e.type] ?? "Effect", order = EffectChange.order, kind = Dropdown(help: "Effect type")
     if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }; tries(kind, meant(n)) { [.effect(.kind(i, order[$0]))] }
