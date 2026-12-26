@@ -114,6 +114,8 @@ extension Modes {
     let lo = at > 0 ? scene.heads[l[at - 1]].order : "", hi = at + 1 < l.count ? scene.heads[l[at + 1]].order : nil
     func place(_ i: Int, _ o: String, _ s: Step) throws { scene.note(i, s); scene.unlist([i]); try amend(i, ["parentIndex": scene.parentField(scene.heads[i].parent, o)], s); scene.setHeadOrder(i, o); scene.enlist([i]) }
     return try work { s in if hi.map({ lo.utf8.lexicographicallyPrecedes($0.utf8) }) ?? true { try place(h.i, Scene.between(lo, hi), s) } else { for (i, o) in zip(l, Scene.spread("", nil, l.count)) { try place(i, o, s) } }; return [] } }
+  /// Puts sets in this order, in one step.
+  public func order(sets l: [GUID]) throws -> Step { try scene.recorded { for g in l { _ = try move(set: g, before: nil) } } }
 
   // MARK: Modes
   private func list(_ f: [String: Data]) throws -> [(id: GUID, name: String, order: String, raw: Data)] {

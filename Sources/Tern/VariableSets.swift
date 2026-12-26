@@ -70,9 +70,9 @@ extension VariableList {
   // MARK: Moving by hand
   func copySet(_ g: GUID) { make({ try $0.duplicate(set: g) }) { [weak self] id in guard let self, let i = self.groups.firstIndex(where: { $0.id == id }) else { return }; self.open(i); self.renameSet(i) } }
   /// Follows the mouse until it is let go. `at` says where a line should show for a point. Nil when it hardly moved.
-  private func pull(_ e: NSEvent, in v: NSView, _ at: (NSPoint) -> NSRect?) -> NSPoint? {
+  fileprivate func pull(_ e: NSEvent, in v: NSView, _ at: (NSPoint) -> NSRect?) -> NSPoint? {
     let from = v.convert(e.locationInWindow, from: nil), line = VariableDropLine(); var moved = false, last = from; defer { line.removeFromSuperview() }
-    while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
+    while let n = (v.window ?? window)?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
       if n.type == .keyDown { if n.keyCode == 53 { return nil }; continue }; last = v.convert(n.locationInWindow, from: nil); if n.type == .leftMouseUp { return moved ? last : nil }
       if !moved, hypot(last.x - from.x, last.y - from.y) < 5 { continue }; moved = true; v.autoscroll(with: n); if let r = at(last) { line.frame = r; if line.superview == nil { v.addSubview(line) } } else { line.removeFromSuperview() } }
     return nil }
@@ -211,6 +211,37 @@ final class SwapPanel: NSView {
           if let v = editor.root { Toast.show(s, .done, in: v, stay: 12, action: ("Undo", { [weak editor] in editor?.undoEdit() })) }; list.count() } } }
     t.stackSize = 16 << 20; t.qualityOfService = .userInitiated; t.start() }
   private func reset() { busy = false; run.isEnabled = true; look.isEnabled = true; pick.isEnabled = true; scope.isEnabled = true; tell() }
+}
+
+extension VariableList {
+  /// A small window with the file's own collections: dragged to another place, or all of them by name. https://help.figma.com/hc/en-us/articles/15145852043927
+  func reorder() { finish(); let v = SetOrder(self); order = v; Popup.show(TitledPanel("Collections", v), from: rect(set: at), in: setList, side: .right, focus: v.list) }
+}
+
+/// The order collections have here and wherever modes and variables are chosen.
+final class SetOrder: NSView {
+  private weak var board: VariableList?; private let rows = QuickScroll(); private var sort: Button!; private var ids: [GUID] = []; var list: QuickList { rows.list }
+  override var isFlipped: Bool { true }
+  init(_ b: VariableList) {
+    board = b; let n = b.groups.filter { !$0.library }.count, tall = CGFloat(min(max(n, 2), 10)) * 32; super.init(frame: NSRect(x: 0, y: 0, width: 240, height: tall + 48))
+    rows.frame = NSRect(x: 0, y: 0, width: 240, height: tall); addSubview(rows); sort = Button("Sort A to Z", .secondary, help: "Put collections in the order of their names") { [weak self] in self?.byName() }; sort.frame = NSRect(x: 16, y: tall + 10, width: 208, height: UI.height); addSubview(sort)
+    let l = rows.list; l.name = "Collections"; l.rowHeight = 32; l.plain = true; l.make = { [weak self] i in guard let self, let g = group(i) else { return QuickRow() }; return QuickRow(title: g.name, detail: "\(g.items.count)", icon: "line.3.horizontal") }
+    l.help = { _ in "Drag it to another place, or press ⌥↑ or ⌥↓" }; l.press = { [weak self] e, i in self?.drag(e, i) }
+    l.menuFor = { [weak self] i in self?.menu(i) ?? [] }; l.menuAt = { [weak self] e, i in guard let self, let i else { return }; ContextMenu.show(menu(i), at: e, in: rows.list) }
+    l.keys = { [weak self] e in guard let self, e.modifierFlags.contains(.option), [125, 126].contains(e.keyCode) else { return false }; if let i = rows.list.hot { shift(i, e.keyCode == 125 ? 1 : -1) }; return true }; show() }
+  required init?(coder: NSCoder) { nil }
+  private func group(_ i: Int) -> Modes.Group? { ids.indices.contains(i) ? board?.groups.first { $0.id == ids[i] } : nil }
+  /// Reads them again, as after every change.
+  func show() { let l = rows.list, was = l.hot.flatMap { ids.indices.contains($0) ? ids[$0] : nil }; ids = board?.groups.filter { !$0.library }.map(\.id) ?? []; l.set(ids.map { _ in .item }); l.hot = was.flatMap(ids.firstIndex); sort.isEnabled = ids != sorted() }
+  private func sorted() -> [GUID] { (board?.groups.filter { !$0.library } ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map(\.id) }
+  private func byName() { let l = sorted(); board?.act { try $0.order(sets: l) } }
+  private func menu(_ i: Int) -> [MenuEntry] { [MenuEntry("Move up", icon: "arrow.up", shortcut: "⌥↑", enabled: i > 0) { [weak self] in self?.shift(i, -1) }, MenuEntry("Move down", icon: "arrow.down", shortcut: "⌥↓", enabled: i + 1 < ids.count) { [weak self] in self?.shift(i, 1) }] }
+  private func shift(_ i: Int, _ d: Int) { guard ids.indices.contains(i), ids.indices.contains(i + d) else { return }; put(i, d < 0 ? i - 1 : i + 2) }
+  /// Puts one in front of the row `to`, or at the end.
+  private func put(_ i: Int, _ to: Int) { let id = ids[i], before = ids.indices.contains(to) ? ids[to] : nil; guard to != i, to != i + 1 else { return }; board?.act { try $0.move(set: id, before: before) } }
+  private func drag(_ e: NSEvent, _ i: Int) {
+    let l = rows.list, n = ids.count; func gap(_ p: NSPoint) -> Int { (0..<n).first { p.y < l.rect($0).midY } ?? n }
+    guard e.type == .leftMouseDown, let p = board?.pull(e, in: l, { p in let k = gap(p); return NSRect(x: 8, y: (k < n ? l.rect(k).minY : l.rect(n - 1).maxY) - 1, width: l.bounds.width - 16, height: 2) }) else { return }; put(i, gap(p)) }
 }
 
 /// Words, fonts and visibility that follow a variable. They are chosen where the panel has them: a right click on the eye, a button beside the name of a text, and the lists of fonts and weights.

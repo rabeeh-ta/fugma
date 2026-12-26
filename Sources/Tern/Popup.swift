@@ -102,7 +102,10 @@ final class TitledPanel: NSView {
 /// The ground of everything that floats: dark under a menu, the color of the panels under anything else.
 final class Surface: NSView {
   override var isFlipped: Bool { true }
+  /// Fills its place to the edges, without corners and a line around it.
+  var flat = false { didSet { if flat != oldValue { needsDisplay = true } } }
   override func draw(_ r: NSRect) {
+    if flat { UI.popover.setFill(); bounds.fill(); return }
     let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.big, yRadius: UI.big), menu = subviews.contains { ($0 as? MenuList)?.isDark == true }
     (menu ? UI.menu : UI.popover).setFill(); p.fill(); (menu ? UI.menuEdge : UI.popoverEdge).setStroke(); p.stroke()
   }

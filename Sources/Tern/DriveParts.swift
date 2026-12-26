@@ -16,6 +16,7 @@ extension Driver {
     // What follows the press waits in the queue before it begins, or the app would take it for itself.
     case "assetclick", "assetdrag":
       guard let list, let n = Int(w[1]) else { log += "FAILED: no list\n"; return 0.1 }; let r = list.rect(n), p = list.convert(NSPoint(x: r.midX, y: r.midY), to: nil)
+      Self.held = flags(w); defer { Self.held = nil }     // assetdrag n x y alt cmd : with these keys down
       if w[0] == "assetclick" { let up = event(.leftMouseUp, p, editor.window); NSApp.postEvent(up, atStart: false); list.mouseDown(with: event(.leftMouseDown, p, editor.window)) } else { let q = at(w[2], w[3]); for i in 1...6 { NSApp.postEvent(event(.leftMouseDragged, NSPoint(x: p.x + (q.x - p.x) * CGFloat(i) / 6, y: p.y + (q.y - p.y) * CGFloat(i) / 6), editor.window), atStart: false) }; NSApp.postEvent(event(.leftMouseUp, q, editor.window), atStart: false); list.mouseDown(with: event(.leftMouseDown, p, editor.window)) }
     case "partdrag":
       guard let s = SideWindow.current, let v = s.contentView.map(all)?.compactMap({ $0 as? PartStage }).first else { log += "FAILED: no window\n"; return 0.1 }

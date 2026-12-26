@@ -75,23 +75,30 @@ extension Browser {
       s.queue.async { let first = g.shared { _ in g.scene.preferred(p.part, p.def) }; DispatchQueue.main.async { [weak self] in if self?.session === s { then(l, first) } } } } }
 }
 
-/// The components of a file as a list with folders. A name like "Forms/Input/Text" lies in two folders.
+/// The components of a page as a list with folders: its sections and the frames at the top, and in them a folder for each part of a name like "Forms/Input/Text".
+/// https://help.figma.com/hc/en-us/articles/360038663994
 struct PartShelf {
   enum Line { case folder(path: String, name: String, count: Int, deep: Int, open: Bool), part(Library.Component, name: String, deep: Int) }
-  static func lines(_ l: [Library.Component], page: Int, open: Set<String>) -> [Line] {
-    let split = l.map { ($0, $0.name.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }) }; var out: [Line] = []
-    func go(_ l: ArraySlice<(Library.Component, [String])>, _ deep: Int, _ way: String) {
-      var order: [String] = [], by: [String: [(Library.Component, [String])]] = [:], own: [(Library.Component, [String])] = []
-      for x in l { if x.1.count > deep + 1 { if by[x.1[deep]] == nil { order.append(x.1[deep]) }; by[x.1[deep], default: []].append(x) } else { own.append(x) } }
-      for f in order { let k = by[f]!, path = way + "/" + f, on = open.contains(path); out.append(.folder(path: path, name: f, count: k.count, deep: deep, open: on)); if on { go(k[...], deep + 1, path) } }
-      out += own.map { .part($0.0, name: $0.1.last ?? $0.0.name, deep: deep) } }
-    go(split[...], 0, "\(page)"); return out }
+  /// Without `folders` everything stands in one row, under its whole name.
+  static func lines(_ l: [Library.Component], page: Int, open: Set<String>, folders: Bool = true) -> [Line] {
+    if !folders { return l.map { .part($0, name: $0.name, deep: 0) } }
+    typealias Way = [(key: String, name: String)]; var out: [Line] = []
+    let split = l.map { c -> (Library.Component, Way) in let parts = c.name.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+      return (c, c.rooms.map { ("#\($0.node)", $0.name) } + (parts.isEmpty ? [("", c.name)] : parts.map { ($0, $0) })) }
+    func go(_ l: [(Library.Component, Way)], _ deep: Int, _ way: String) {
+      var names: [String: String] = [:], by: [String: [(Library.Component, Way)]] = [:], own: [(Library.Component, Way)] = []
+      for x in l { if x.1.count > deep + 1 { let f = x.1[deep]; names[f.key] = f.name; by[f.key, default: []].append(x) } else { own.append(x) } }
+      let order = names.keys.sorted { let c = names[$0]!.localizedStandardCompare(names[$1]!); return c == .orderedSame ? $0 < $1 : c == .orderedAscending }
+      for f in order { let k = by[f]!, path = way + "/" + f, on = open.contains(path); out.append(.folder(path: path, name: names[f]!, count: k.count, deep: deep, open: on)); if on { go(k, deep + 1, path) } }
+      out += own.map { .part($0.0, name: $0.1.last?.name ?? $0.0.name, deep: deep) } }
+    go(split, 0, "\(page)"); return out }
 }
 
 extension Editor {
-  /// Shows another component in the copy under a point of the page.
-  func swapUnder(_ p: CGPoint, _ c: Int) {
-    var k = canvas.hit(p, deep: false); while let n = k, n.p.type != "INSTANCE" { k = n.parent }; guard let n = k else { say(Refusal("Drop it on an instance to swap it")); return }
+  /// Shows another component in the instance under a point of the page. `deep`: the innermost one, also inside frames and other instances. https://help.figma.com/hc/en-us/articles/360039150413
+  func swapUnder(_ p: CGPoint, _ c: Int, deep: Bool = false) {
+    var k = canvas.hit(p, deep: deep); while let n = k, n.p.type != "INSTANCE" { k = n.parent }
+    guard let n = k else { say(Refusal(deep ? "Drop it on an instance to swap it" : "Drop it on an instance to swap it. Hold ⌘ too for one inside a frame")); return }
     canvas.select([n]); swapPicked(c) }
   func swapPicked(_ c: Int) {
     let l = picked.filter { $0.p.type == "INSTANCE" }; guard !l.isEmpty else { say(Refusal("Select an instance first")); return }

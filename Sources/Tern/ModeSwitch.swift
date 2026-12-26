@@ -36,6 +36,13 @@ final class ModeBoard: NSObject {
     guard let m = scene?.modes else { return (nil, false) }; let isPage = n.p.type == "CANVAS"; if !isPage, let mine = m.own(n)[s.id] { return (mine, true) }
     var k = isPage ? Optional(n) : n.parent; while let q = k { if q.p.type == "CANVAS" { return (m.look[s.id] ?? m.own(q)[s.id] ?? s.modes.first?.id, isPage && m.own(q)[s.id] != nil) }; if let o = m.own(q)[s.id] { return (o, false) }; k = q.parent }
     return (s.modes.first?.id, false) }
+  /// The modes a layer has for itself, each with its collection.
+  func tags(_ n: Node) -> [(home: String, mode: String)] {
+    guard n.p.type != "CANVAS", !sets.isEmpty, let own = scene?.modes.own(n), !own.isEmpty else { return [] }
+    return sets.compactMap { s in own[s.id].flatMap { m in s.modes.firstIndex { $0.id == m } }.map { (home: s.home, mode: title(s, $0)) } } }
+  /// The tag in the row of a layer, and in all rows in view.
+  func mark(_ v: NSView, _ n: Node) { v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.show(tags(n)) }
+  private func markRows() { let l = editor.layers; l.enumerateAvailableRowViews { [weak self] _, r in if let self, let n = l.item(atRow: r) as? Node, let v = l.view(atColumn: 0, row: r, makeIfNecessary: false) { mark(v, n) } } }
   func title(_ s: Modes.Group, _ i: Int) -> String { let n = s.modes[i].name.trimmingCharacters(in: .whitespaces); return n.isEmpty ? "Mode \(i + 1)" : n }
 
   /// One press: the next mode, in every set that has the same ones.
@@ -74,7 +81,7 @@ final class ModeBoard: NSObject {
       for i in s.modes.indices { out.append(MenuEntry(title(s, i), checked: i == now) { [weak self] in guard let self else { return }; var p = self.look; p[s.id] = s.modes[i].id; self.show(p) }) } }
     out.append(.separator); out.append(MenuEntry("As designed", enabled: !look.isEmpty) { [weak self] in self?.show([:]) }); out.append(MenuEntry("Variables…") { [weak self] in self?.variables() }); return out }
   func update() {
-    let l = family; bar.isHidden = l.isEmpty; if let s = l.first { let t = title(s, shown(s)); if flipButton.title != t { flipButton.title = t }; flipButton.chosen = !look.isEmpty }; updatePage() }
+    markRows(); let l = family; bar.isHidden = l.isEmpty; if let s = l.first { let t = title(s, shown(s)); if flipButton.title != t { flipButton.title = t }; flipButton.chosen = !look.isEmpty }; updatePage() }
 
   /// A page is complete. Only now is anything looked up.
   func ready() {
@@ -146,8 +153,7 @@ final class ModeBoard: NSObject {
   @objc func validateMenuItem(_ i: NSMenuItem) -> Bool { !editor.focusBoard.bars(i) && editor.ready && editor.browser.player == nil && (i.action != #selector(flip) || !sets.isEmpty && editor.focusBoard.view == nil) }
   @objc func variables() {
     if list != nil { closeList(); return }; guard editor.ready, let e = editor.engine, let root = editor.root, editor.browser.showing == nil else { return }; editor.focusBoard.close(); editor.readyBoard.close()
-    let b = editor.canvas.convert(editor.canvas.bounds, to: root), size = NSSize(width: min(840, b.width - 24), height: min(600, b.height - 24)), v = VariableList(self, e, frame: NSRect(x: (b.midX - size.width / 2).rounded(), y: (b.midY - size.height / 2).rounded(), width: size.width, height: size.height))
-    v.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]; root.addSubview(v); list = v; v.start(); editor.rail.update() }
+    let v = VariableList(self, e, frame: VariableList.room(editor, in: root)); root.addSubview(v); list = v; v.settle(); v.start(); editor.rail.update() }
   /// Opens the list at one variable, ready to be renamed.
   func show(variable g: GUID) { if list == nil { variables() }; list?.point(at: g) }
   func closeList() { guard let v = list else { return }; list = nil; editor.rail.update(); Field.returnFocus = editor.canvas; Popup.current?.close(); v.removeFromSuperview(); if editor.canvas.window != nil { editor.window.makeFirstResponder(editor.canvas) } }

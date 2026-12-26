@@ -158,7 +158,7 @@ extension Browser {
     let (f, prep) = fileSearch(s, g); s.queue.async { prep(); let l = g.scene.components(f); DispatchQueue.main.async { [weak self] in if self?.session === s { then(l) } } } }
   func wireParts() {
     library.drop = { [weak self] c, p in guard let e = self?.editor else { return }; let v = e.canvas, q = v.convert(p, from: nil); guard v.bounds.contains(q), v.window?.contentView?.hitTest(p).map({ $0 === v || $0.isDescendant(of: v) }) != false else { return }; self?.library.used(c)
-      if NSEvent.modifierFlags.contains(.option) { e.swapUnder(CGPoint(x: v.origin.x + q.x / v.zoom, y: v.origin.y + q.y / v.zoom), c); return }; e.place(c, at: CGPoint(x: v.origin.x + q.x / v.zoom, y: v.origin.y + q.y / v.zoom)) }
+      let keys = Driver.held ?? NSEvent.modifierFlags; if keys.contains(.option) { e.swapUnder(CGPoint(x: v.origin.x + q.x / v.zoom, y: v.origin.y + q.y / v.zoom), c, deep: keys.contains(.command)); return }; e.place(c, at: CGPoint(x: v.origin.x + q.x / v.zoom, y: v.origin.y + q.y / v.zoom)) }
     library.open = { [weak self] c, v, r in self?.editor.tell(part: c, from: v, spot: r) }
     library.insert = { [weak self] in self?.library.used($0); self?.editor.place($0) }
   }

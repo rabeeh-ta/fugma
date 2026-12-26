@@ -3,7 +3,7 @@ import AppKit
 /// One line of a QuickList. Made only when it is about to be drawn, so a list can be very long.
 struct QuickRow {
   enum Kind: UInt8 { case item, header, divider }
-  var title = "", detail = "", icon: String?, swatch: NSColor?, checked = false, dim = false, blue = false, strong = false, inset: CGFloat = 0
+  var title = "", detail = "", icon: String?, swatch: NSColor?, round = false, checked = false, dim = false, blue = false, strong = false, inset: CGFloat = 0
   /// Words to mark in the title.
   var words: [String] = []
   /// Shown at the left on a light card. `card` keeps the space while the picture is on its way.
@@ -86,14 +86,14 @@ final class QuickList: NSView {
       else if i == hot { let b = NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius); UI.raised.setFill(); b.fill(); if window?.firstResponder === self { UI.brand.setStroke(); NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: UI.radius, yRadius: UI.radius).stroke() } } else if r.checked { UI.raised.setFill(); NSBezierPath(roundedRect: body, xRadius: UI.radius, yRadius: UI.radius).fill() }
       var x: CGFloat = 16 + r.inset, right = q.width - 16
       if r.card {
-        let s = q.height - 10, c = NSRect(x: 12, y: q.minY + 5, width: s, height: s), p = NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6)
+        let s = q.height - 10, c = NSRect(x: 12 + r.inset, y: q.minY + 5, width: s, height: s), p = NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6)
         UI.c(230, 230, 230).setFill(); p.fill()
         paint(r.picture, in: c.insetBy(dx: 3, dy: 3))
         UI.popoverEdge.setStroke(); p.lineWidth = 1; p.stroke(); x = c.maxX + 10
       } else if let s = r.swatch {
-        let p = NSBezierPath(roundedRect: NSRect(x: 12.5, y: q.midY - 8, width: 16, height: 16), xRadius: 4, yRadius: 4)
+        let p = NSBezierPath(roundedRect: NSRect(x: 12.5, y: q.midY - 8, width: 16, height: 16), xRadius: r.round ? 8 : 4, yRadius: r.round ? 8 : 4)
         if s.alphaComponent < 1 { UI.c(255, 255, 255).setFill(); p.fill() }; s.setFill(); p.fill(); UI.lineHover.setStroke(); p.lineWidth = 1; p.stroke(); x = 37
-      } else if let n = r.icon { UI.symbol(n, 11, r.checked ? UI.accent : UI.dim)?.paint(in: NSRect(x: 12, y: q.minY, width: 16, height: q.height)); x = 34 }
+      } else if let n = r.icon { UI.symbol(n, 11, r.checked ? UI.accent : UI.dim)?.paint(in: NSRect(x: 12 + r.inset, y: q.minY, width: 16, height: q.height)); x = 34 + r.inset }
       let ink = r.dim ? UI.dim : UI.ink, mine = i == hot ? tool?(i) : nil, said = copied == i ? "Copied" : mine != nil && !below(i) ? "" : r.detail
       if let mine { UI.symbol(mine, 11, UI.dim)?.paint(in: NSRect(x: q.maxX - 34, y: q.minY, width: 22, height: q.height)); right -= 24 }
       if let m = r.mark { UI.symbol(m, 9, UI.dim)?.paint(in: NSRect(x: right - 14, y: q.minY, width: 16, height: q.height)); right -= 22 }
@@ -130,7 +130,10 @@ final class QuickList: NSView {
   /// One row up or down, also among pictures.
   func go(_ d: Int) { step(jump(d)) }
   func choose() { if let i = hot { act(i) } }
+  /// Keys of its own, before the usual ones. True when it took one.
+  var keys: ((NSEvent) -> Bool)?
   override func keyDown(with e: NSEvent) {
+    if keys?(e) == true { return }
     switch e.keyCode { case 125: step(jump(1)); case 126: step(jump(-1)); case 124 where hot.map(isTile) == true: step(1); case 123 where hot.map(isTile) == true: step(-1); case 36, 49, 76: choose(); default: super.keyDown(with: e) } }
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .list }

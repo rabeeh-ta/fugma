@@ -67,7 +67,7 @@ final class LibraryTab: NSView, NSTextFieldDelegate {
     else { list.list.empty = none; list.list.set(lines.map { $0 == nil ? .header : .item }); if let i = lines.firstIndex(where: { $0 != nil && (w.isEmpty ? $0!.id == now : true) }) { list.list.hot = i; list.list.show(i) } } }
   private func row(_ i: Int) -> QuickRow {
     guard lines.indices.contains(i) else { return QuickRow() }; guard let x = lines[i] else { return QuickRow(title: heads[i] ?? "") }
-    var q = QuickRow(title: x.title, detail: x.words, words: FileSearch.split(input.stringValue)); q.checked = x.id == now; if let c = x.color ?? x.paint?.stops.first.map({ NSColor($0.0) }) { q.swatch = c.seen(in: Desk.profile) } else { q.icon = x.isStyle ? "photo" : "function" }; return q }
+    var q = QuickRow(title: x.title, detail: x.words, words: FileSearch.split(input.stringValue)); q.checked = x.id == now; if let c = x.color ?? x.paint?.stops.first.map({ NSColor($0.0) }) { q.swatch = c.seen(in: Desk.profile); q.round = x.isStyle } else { q.icon = x.isStyle ? "photo" : "function" }; return q }
   func controlTextDidChange(_ n: Notification) { fill() }
   func control(_ c: NSControl, textView t: NSTextView, doCommandBy s: Selector) -> Bool {
     switch s { case #selector(moveUp(_:)): list.list.step(-1); case #selector(moveDown(_:)): list.list.step(1); case #selector(insertNewline(_:)): if Self.tiles { if let x = grid.parts.first?.1.first, !input.stringValue.isEmpty { use(x) } } else { list.list.choose() }; case #selector(cancelOperation(_:)): window?.close(); default: return false }; return true }
@@ -87,10 +87,11 @@ final class SwatchGrid: NSView {
     if parts.isEmpty { NSAttributedString(string: empty, attributes: [.font: UI.font(11), .foregroundColor: UI.dim]).draw(in: NSRect(x: 14, y: 12, width: bounds.width - 28, height: 64)); return }
     for i in parts.indices { let end = i + 1 < tops.count ? tops[i + 1] : tall; guard end > r.minY, tops[i] < r.maxY else { continue }
       NSAttributedString(string: parts[i].0, attributes: [.font: UI.font(11, .semibold), .foregroundColor: UI.dim, .paragraphStyle: cut]).draw(in: NSRect(x: 14, y: tops[i] + 6, width: bounds.width - 28, height: 15))
-      for (k, x) in parts[i].1.enumerated() { let q = rect(i, k); guard q.insetBy(dx: -3, dy: -3).intersects(r) else { continue }; let p = NSBezierPath(roundedRect: q, xRadius: 3, yRadius: 3)
-        if let c = x.color { Checker.split(c, p, q) } else if let g = x.paint, g.isGradient { Editor.paintSample(g, q, radius: 3) } else { UI.raised.setFill(); p.fill(); UI.symbol(x.isStyle ? "photo" : "function", 11, UI.dim)?.paint(in: q) }
-        let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 2.5, yRadius: 2.5); UI.popoverEdge.setStroke(); e.stroke()
-        let over = hot.map { $0 == (i, k) } ?? false; if x.id == now || over { let o = NSBezierPath(roundedRect: q.insetBy(dx: -2.25, dy: -2.25), xRadius: 5, yRadius: 5); o.lineWidth = 1.5; (x.id == now ? UI.accent : UI.lineHover).setStroke(); o.stroke() } } } }
+      for (k, x) in parts[i].1.enumerated() { let q = rect(i, k); guard q.insetBy(dx: -3, dy: -3).intersects(r) else { continue }; // Styles are round and variables square. https://help.figma.com/hc/en-us/articles/15343107263511
+        let bow: CGFloat = x.isStyle ? 8 : 3, p = NSBezierPath(roundedRect: q, xRadius: bow, yRadius: bow)
+        if let c = x.color { Checker.split(c, p, q) } else if let g = x.paint, g.isGradient { Editor.paintSample(g, q, radius: bow) } else { UI.raised.setFill(); p.fill(); UI.symbol(x.isStyle ? "photo" : "function", 11, UI.dim)?.paint(in: q) }
+        let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: bow - 0.5, yRadius: bow - 0.5); UI.popoverEdge.setStroke(); e.stroke()
+        let over = hot.map { $0 == (i, k) } ?? false; if x.id == now || over { let o = NSBezierPath(roundedRect: q.insetBy(dx: -2.25, dy: -2.25), xRadius: bow + 2, yRadius: bow + 2); o.lineWidth = 1.5; (x.id == now ? UI.accent : UI.lineHover).setStroke(); o.stroke() } } } }
   override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
   override func mouseMoved(with e: NSEvent) { let h = at(e); if h?.0 != hot?.0 || h?.1 != hot?.1 { hot = h; if let h { Tooltip.schedule(help(parts[h.0].1[h.1]), for: rect(h.0, h.1), in: self) } else { Tooltip.hide() } } }
   override func mouseExited(with e: NSEvent) { hot = nil; Tooltip.hide() }

@@ -630,8 +630,10 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   func outlineView(_ o: NSOutlineView, viewFor c: NSTableColumn?, item: Any) -> NSView? {
     let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(), s = label("", 11, UI.dim); t.allowsExpansionToolTips = true; s.identifier = Weigher.id; s.setContentCompressionResistancePriority(.required, for: .horizontal); s.setContentHuggingPriority(.required, for: .horizontal); v.addSubview(t); v.addSubview(i); v.addSubview(s); v.textField = t; v.imageView = i
       for q in [t, i, s] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
-      NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), t.trailingAnchor.constraint(equalTo: s.leadingAnchor), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -52)]); return v }()
+      NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -52)])
+      let rest = t.trailingAnchor.constraint(equalTo: s.leadingAnchor), m = ModeTag(); rest.isActive = true; v.addSubview(m); m.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true; m.stand(after: t, before: s, instead: rest); return v }()
     let weight = weigher.text(n); Weigher.mark(v, weight.isEmpty && stays(n) ? "Fixed" : weight)
+    modes.mark(v, n)
     let (icon, word) = Self.look(n), part = Self.isComponent(n, engine), ink = part ? UI.part : Look.ink
     v.textField!.stringValue = Self.shown(name: n).split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? ink.withAlphaComponent(0.4) : ink
     v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = n.p.visible == false ? 0.4 : 1; return v
@@ -714,7 +716,7 @@ final class LayerList: NSOutlineView {
   /// As wide as the widest row in view, but never narrower than the panel. While it is scrolled sideways nothing in view goes away.
   private func measure() {
     guard let c = enclosingScrollView?.contentView, c.bounds.width > 0, let col = tableColumns.first else { return }; let l = rows(in: visibleRect); var w = c.bounds.width
-    if l.length > 0 { for r in l.location..<l.location + l.length { guard let v = view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = v.textField else { continue }; w = max(w, start(r) + 39 + t.intrinsicContentSize.width + 60) } }
+    if l.length > 0 { for r in l.location..<l.location + l.length { guard let v = view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = v.textField else { continue }; let tag = v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.intrinsicContentSize.width ?? 0; w = max(w, start(r) + 39 + t.intrinsicContentSize.width + (tag > 0 ? tag + 8 : 0) + 60) } }
     if c.bounds.minX > 0 { w = max(w, c.bounds.maxX) }; if abs(col.width - w) > 0.5 { col.width = w; enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } } }
   /// A layer so deep in others that nothing of its name shows is brought into view sideways too. Otherwise the names of what it is in stay in sight.
   override func scrollRowToVisible(_ r: Int) {

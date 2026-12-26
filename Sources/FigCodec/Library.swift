@@ -3,7 +3,10 @@ import CoreGraphics
 
 /// Components, styles and variables of a file, as plain lists. Reads only the few records it needs.
 public struct Library: Sendable {
-  public struct Component: Sendable { public let node: Int, name: String, page: Int, place: String, variants: Int, picture: Int }
+  public struct Component: Sendable { public let node: Int, name: String, page: Int, place: String, variants: Int, picture: Int
+    /// The sections it lies in, from the page inward, and after them the frame at the top. The way to it in a list of components.
+    public var rooms: [Room] = [] }
+  public struct Room: Sendable, Equatable { public let node: Int, name: String }
   public enum Value: Sendable { case color([CGFloat], CGFloat), gradient([[CGFloat]]), text(family: String, style: String, size: CGFloat, line: String), effect(String), number(Double), string(String), bool(Bool), image }
   /// `id` is only there for shared styles.
   public struct Style: Sendable { public let name: String, value: Value; public var id: GUID = 0 }
@@ -16,14 +19,15 @@ extension Scene {
   public func components(_ s: FileSearch) -> [Library.Component] {
     let all = heads, symbol = Set(typeNames.filter { $0.value == "SYMBOL" }.map(\.key)); var sets: [Int: (first: Int, count: Int)] = [:], out: [Library.Component] = [], isSet: [Int: Bool] = [:]
     func place(_ i: Int) -> String { s.path(i).dropLast().first.map(s.name) ?? "" }
+    func rooms(_ i: Int) -> [Library.Room] { var out: [Library.Room] = []; for k in s.path(i).dropLast() { out.append(.init(node: k, name: s.name(k))); if s.type(k) != "SECTION" { break } }; return out }
     for i in all.indices where symbol.contains(all[i].type) {
       guard let p = s.page(i) else { continue }
       if let up = s.parent(i) {
         if isSet[up] == nil { var v = false; if let k = s.isSet(up) { v = k } else if up < doc.nodes.count { try? doc.visit(up) { f, r in if f.name == "isStateGroup" { v = try r.bool() } } }; isSet[up] = v }
         if isSet[up] == true { if let q = sets[up] { sets[up] = (q.first, q.count + 1) } else { sets[up] = (i, 1) }; continue } }
-      out.append(.init(node: i, name: s.name(i), page: p, place: place(i), variants: 0, picture: i))
+      out.append(.init(node: i, name: s.name(i), page: p, place: place(i), variants: 0, picture: i, rooms: rooms(i)))
     }
-    for (up, q) in sets { if let p = s.page(up) { out.append(.init(node: up, name: s.name(up), page: p, place: place(up), variants: q.count, picture: q.first)) } }
+    for (up, q) in sets { if let p = s.page(up) { out.append(.init(node: up, name: s.name(up), page: p, place: place(up), variants: q.count, picture: q.first, rooms: rooms(up))) } }
     return out.sorted { a, b in a.page != b.page ? a.page < b.page : a.name.localizedStandardCompare(b.name) == .orderedAscending }
   }
   /// Styles and variables. Call with the document to yourself.
