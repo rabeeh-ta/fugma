@@ -73,9 +73,11 @@ final class Arranger {
     let has = n.map { n in chosen.contains { $0 === n } } ?? false
     if shift {
       // A matching layer is taken at once, however deep it is.
+      // Several layers keep their proportions too: a drag from a square resizes them, a click there still takes the layer under it out. https://help.figma.com/hc/en-us/articles/4402723791511
+      let square = title == nil && (has || n == nil) && canvas.gripped.allSatisfy(canvas.canPull) ? canvas.grip(at: p, squares: true) : nil; func hold(_ g: CGPoint) { base = canvas.gripFrame ?? base; if let s = canvas.slant { job = .lean(g, s) } else { job = .resize(g) } }
       if title == nil, !deep, !has, let t = twins.last(where: { $0.pageFrame.contains(p) }) { pick(chosen + [t]); job = .move; return }
-      guard let n else { job = canvas.page.map { .marquee($0, deep: deep) }; return }
-      if has { onClick = without(chosen, n) }
+      guard let n else { if let square { hold(square); return }; job = canvas.page.map { .marquee($0, deep: deep) }; return }
+      if has { onClick = without(chosen, n); if let square { hold(square); return } }
       else if plain(n), !deep { onClick = joined(chosen, n); job = .marquee(n, deep: false); return }
       else { pick(joined(chosen, n)) }
       job = .move; return
