@@ -83,8 +83,9 @@ final class Moving {
     for k in q.kids { into.addSublayer(make(k)) }; return h }
   private func paint(_ l: CALayer, _ key: String, _ a: CGColor, _ b: [CGFloat]) { let c = color(b); l.setValue(c, forKeyPath: key); if a != c { move(l, key, a, c) } }
   func finish() { ended = true }
-  /// How many layers move by themselves. For tests.
+  /// How many layers move by themselves, and where they are at this moment. For tests.
   var count: Int { parts.count }
+  var places: String { parts.sorted { $0.key < $1.key }.map { let h = $0.value.holder, p = (h.presentation() ?? h).position; let a = h.animation(forKey: "position") as? CABasicAnimation; return "\(Int(p.x.rounded())),\(Int(p.y.rounded()))" + (a == nil ? " still" : "") }.joined(separator: " ") + " at \(Int(layer.timeOffset * 1000)) ms, \(layer.superlayer?.sublayers?.firstIndex { $0 === layer } ?? -1) of \(layer.superlayer?.sublayers?.count ?? 0)" }
   /// Holds everything at one moment, so it can be looked at. For tests.
   func freeze(_ t: Double) { layer.speed = 0; layer.timeOffset = 0; CATransaction.flush(); layer.timeOffset = t }
 }
@@ -108,6 +109,9 @@ final class PlayMotion {
   /// Milliseconds spent on preparing, and how often there was nothing to move, for tests. `held` keeps every movement at one moment.
   private(set) var spent: [Double] = [], skipped = 0, noted: [Double] = [], laid = 0.0; var held: Double?
   init(_ g: Engine) { engine = g }
+  /// For tests: from where to where each part of the last change goes.
+  private(set) var told = ""
+  private static func tell(_ m: Motion?) -> String { func all(_ l: [Piece]) -> [Piece] { l.flatMap { [$0] + all($0.kids) } }; func at(_ s: Piece.Seat?) -> String { s.map { "\(Int($0.middle.x)),\(Int($0.middle.y))" } ?? "none" }; return all(m?.pieces ?? []).map { "\(at($0.from)) to \(at($0.to))" }.joined(separator: "; ") }
   static let smart: Set<String> = ["SMART_ANIMATE", "MAGIC_MOVE"]
   /// How a change of screens moves whose layers move by themselves: all of them, or with a movement for the rest. nil for the others.
   private func style(_ a: Link.Action) -> String? { Self.smart.contains(a.move) ? "" : a.matches && Mover.Slide(a.move, .zero) != nil ? a.move : nil }
@@ -121,8 +125,9 @@ final class PlayMotion {
   func later(_ f: @escaping () -> Void) { after.append(f) }
   private func calm() { guard asked.isEmpty, !after.isEmpty else { return }; let l = after; after = []; l.forEach { $0() } }
   /// Called with the document in hand, just before a copy changes.
-  func before(_ s: Player.Screen, _ n: Node, _ a: Link.Action?) -> Plan? {
-    stir(); guard moves(a), let a else { return nil }; let t = CACurrentMediaTime(); defer { noted.append((CACurrentMediaTime() - t) * 1000) }; guard let b = s.stage.before(n) else { return nil }
+  /// `showing`: the state that is about to be shown, for the copy around `n` that has it.
+  func before(_ s: Player.Screen, _ n: Node, _ a: Link.Action?, showing: Int? = nil) -> Plan? {
+    stir(); guard moves(a), let a else { return nil }; let t = CACurrentMediaTime(); defer { noted.append((CACurrentMediaTime() - t) * 1000) }; guard let b = showing.map({ s.stage.before(n, showing: $0) }) ?? s.stage.before(n) else { return nil }
     // The last change here isn't on the screen yet: then this one starts from what is.
     if let i = asked.firstIndex(where: { $0.before.root === b.root }) { let p = asked.remove(at: i), q = Plan(p.before, a); q.area = p.area; return q }
     return Plan(b, a) }
@@ -131,7 +136,7 @@ final class PlayMotion {
     p.area = p.area.union(area); asked.append(p); let k = scale(c), v = view(s), start = Date(), pace = Pace(p.how), smart = Self.smart.contains(p.how.move)
     engine.aside { [weak self, engine] in
       let m = Mover(engine.second, p.before, scale: k, view: v, within: max(0.15 - Date().timeIntervalSince(start), 0.02)), plain = m.look(engine).change(smart: smart, over: pace.over); var out: Motion?; engine.apart { out = Moving.ready(plain) }; let took = Date().timeIntervalSince(start) * 1000
-      DispatchQueue.main.async { guard let self, self.asked.contains(where: { $0 === p }) else { return }; self.asked.removeAll { $0 === p }; self.spent.append(took)
+      DispatchQueue.main.async { guard let self, self.asked.contains(where: { $0 === p }) else { return }; self.asked.removeAll { $0 === p }; self.spent.append(took); if Driver.hidden { self.told = Self.tell(plain) }
         if let out, c.superview != nil { self.lay(out, pace, s, ground: nil) } else { self.skipped += 1 }; c.invalidate(p.area); self.calm() } } }
   private func lay(_ m: Motion, _ pace: Pace, _ s: Player.Screen, ground: CGColor?) {
     let t = CACurrentMediaTime(); defer { laid = max(laid, (CACurrentMediaTime() - t) * 1000) }; let root = m.pieces.first?.key, cut = running.filter { $0.screen === s && ($0.show.root == root || m.area.insetBy(dx: -1, dy: -1).contains($0.show.area)) }
@@ -149,6 +154,18 @@ final class PlayMotion {
   /// Cuts everything short, because the layers are about to move in another way.
   func settle() { if gliding != nil || !running.isEmpty { stir() }; gliding?.stop(); gliding = nil; let l = running; for r in l where !r.show.ended { if let t = pendingOver.removeValue(forKey: ObjectIdentifier(r.show)) { t() }; end(r.show, r.screen, Date()) }; calm() }
 
+  /// Every movement of the moment stands at this share of its time, also those that begin now.
+  func scrub(_ k: Double) { held = k; for r in running { r.show.freeze(r.show.pace.time * k) } }
+  /// They go on from there to the end, or back to where they began. `step` is told the share as well.
+  func finish(from a: Double, to b: Double, step: @escaping (Double) -> Void, _ done: @escaping () -> Void) {
+    let start = CACurrentMediaTime(), time = max(min((running.map(\.show.pace.time).max() ?? 0.3) * abs(b - a), 0.6), 0.02); clock?.invalidate()
+    let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] t in guard let self else { t.invalidate(); return }; let x = min((CACurrentMediaTime() - start) / time, 1), k = a + (b - a) * (1 - (1 - x) * (1 - x)); self.scrub(k); step(k); if x >= 1 { done() } }
+    RunLoop.main.add(t, forMode: .common); clock = t }
+  private var clock: Timer?
+  /// Nothing holds the movements any longer.
+  func loose() { clock?.invalidate(); clock = nil; held = nil }
+  /// Closing this frame doesn't move.
+  func forget(_ o: Stage.Over) { opened[ObjectIdentifier(o.node)] = nil }
   /// Something on the screen was scrolled.
   func moved() { stir() }
 

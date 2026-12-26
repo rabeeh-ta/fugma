@@ -215,10 +215,22 @@ public final class Mover {
     let s = shot(a, old: true, [places[0]]), t = shot(b, old: false, [places[1]]); guard s != nil || t != nil else { return nil }
     o.face = .fade(s?.0, s?.1 ?? .zero, t?.0, t?.1 ?? .zero, covers: false, stretch: stretch); return o }
 
+  /// Texts that are called what they say have no name to go by: the nearest one in the same style is the same text. By new layer.
+  /// https://help.figma.com/hc/en-us/articles/21523793229463 (Text layers)
+  private func texts(_ new: [Node], _ old: [Node], _ up: CGAffineTransform, _ down: CGAffineTransform) -> [ObjectIdentifier: ObjectIdentifier] {
+    let s = painter.scene, l = new.filter { $0.p.type == "TEXT" }, m = old.filter { was.p($0).type == "TEXT" }; guard !l.isEmpty, !m.isEmpty, l.count * m.count <= 900 else { return [:] }
+    func place(_ p: Props, _ t: CGAffineTransform) -> CGPoint { CGPoint.zero.applying((p.transform ?? .identity).concatenating(t)) }
+    let a = l.filter(s.namesItself).map { ($0, s.manner($0), place($0.p, down)) }, b = m.filter(s.namesItself).map { ($0, s.manner($0), place(was.p($0), up)) }
+    var all: [(Int, Int, Int)] = []; for i in a.indices { for k in b.indices where a[i].1 == b[k].1 { all.append((i, k, Int(min(hypot(a[i].2.x - b[k].2.x, a[i].2.y - b[k].2.y), 1e9) * 100))) } }
+    // Of two that are equally far the one that says the same.
+    all.sort { x, y in (x.2, a[x.0].0.p.name == was.p(b[x.1].0).name ? 0 : 1, x.0, x.1) < (y.2, a[y.0].0.p.name == was.p(b[y.1].0).name ? 0 : 1, y.0, y.1) }
+    var out: [ObjectIdentifier: ObjectIdentifier] = [:], used = Set<Int>(); for (i, k, _) in all where out[ObjectIdentifier(a[i].0)] == nil && !used.contains(k) { out[ObjectIdentifier(a[i].0)] = ObjectIdentifier(b[k].0); used.insert(k) }; return out }
+
   private func match(_ new: [Node], _ old: [Node], _ key: String, _ up: CGAffineTransform, _ down: CGAffineTransform, _ deep: Int) -> [Piece] {
     func kind(_ p: Props) -> String { boxy(p) ? "box" : ["ROUNDED_RECTANGLE", "RECTANGLE"].contains(p.type ?? "") ? "rectangle" : p.type ?? "" }
     var free = Array(old.enumerated()), rows: [(old: Node?, new: Node?, at: Int)] = []
-    for n in new { let k = kind(n.p); if let i = free.firstIndex(where: { was.p($0.element).name == n.p.name && kind(was.p($0.element)) == k }) { let o = free.remove(at: i); rows.append((o.element, n, o.offset)) } else { rows.append((nil, n, -1)) } }
+    let named = texts(new, old, up, down)
+    for n in new { let k = kind(n.p); if let i = named[ObjectIdentifier(n)].flatMap({ o in free.firstIndex { ObjectIdentifier($0.element) == o } }) ?? free.firstIndex(where: { o in !named.values.contains(ObjectIdentifier(o.element)) && was.p(o.element).name == n.p.name && kind(was.p(o.element)) == k }) { let o = free.remove(at: i); rows.append((o.element, n, o.offset)) } else { rows.append((nil, n, -1)) } }
     // What goes away stays just above what was under it.
     for f in free { let i = rows.lastIndex { $0.at >= 0 && $0.at < f.offset }.map { $0 + 1 } ?? 0; rows.insert((f.element, nil, f.offset), at: i) }
     var out: [Piece] = [], run: [(old: Node?, new: Node?)] = [], sort = 0, seen: [String: Int] = [:]      // 1 keeps still, 2 comes, 3 goes, 4 and 5 the same for those that stay in place

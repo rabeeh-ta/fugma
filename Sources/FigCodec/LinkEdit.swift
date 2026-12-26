@@ -158,11 +158,13 @@ extension Scene {
     if before?.move != a.move || !inner || old == nil { put("transitionType", inner ? try word("TransitionType", a.move) : nil) }
     // Numbers are compared as they were read, so one that only looks rounded stays as it is.
     // A variable for the time or the curve goes when somebody gives another one, or it would win over what was typed.
-    if !moves { for k in ["transitionDuration", "easingType", "easingFunction", "transitionDurationVar", "easingVar"] { put(k, nil) } } else {
-      if before?.time != a.time || was["transitionDuration"] == nil { put("transitionDuration", encoded(CGFloat(a.time))); put("transitionDurationVar", nil) }
+    if !inner { for k in ["transitionDuration", "easingType", "easingFunction", "transitionDurationVar", "easingVar"] { put(k, nil) } } else {
+      // One without a movement keeps its time and curve for when it moves again. In real files every one has them, so a new one gets them too.
+      let new = old == nil, all = moves || new, time = moves || a.time > 0.01 ? a.time : new ? 0.3 : before?.time ?? 0, curve = a.bezier.isEmpty && new ? Pace.curves[a.curve] ?? Pace.springs[a.curve] ?? [] : a.bezier
+      if before?.time != time || all && was["transitionDuration"] == nil { put("transitionDuration", encoded(CGFloat(time))); put("transitionDurationVar", nil) }
       if before?.curve != a.curve || before?.bezier != a.bezier { put("easingVar", nil) }
-      if before?.curve != a.curve || was["easingType"] == nil { put("easingType", try word("EasingType", a.curve)) }
-      if before?.bezier != a.bezier { put("easingFunction", a.bezier.isEmpty ? nil : encoded(list: a.bezier.map { encoded($0) })) } }
+      if before?.curve != a.curve || all && was["easingType"] == nil { put("easingType", try word("EasingType", a.curve)) }
+      if before?.bezier ?? [] != curve, moves || !curve.isEmpty { put("easingFunction", curve.isEmpty ? nil : encoded(list: curve.map { encoded($0) })) } }
     if before?.offset != a.offset || !inner { put("overlayRelativePosition", inner ? a.offset.map { encoded($0.x, $0.y) } : nil) }
     // Older links say that they keep the place. The others say what they put back; what was never said stays unsaid, as in Figma.
     if case .go = a.kind { if a.older, (before?.keepsPlace ?? false) != a.keepsPlace { put("transitionPreserveScroll", a.keepsPlace ? Data([1]) : nil) } } else if case .go? = before?.kind { put("transitionPreserveScroll", nil) }

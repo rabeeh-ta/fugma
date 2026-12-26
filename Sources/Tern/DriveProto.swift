@@ -20,10 +20,11 @@ extension Driver {
       func find(_ v: NSView) -> Button? { if let b = v as? Button, b.toolTip == "Choose other keys" { return b }; for k in v.subviews { if let b = find(k) { return b } }; return nil }
       guard let b = side.flatMap({ find($0.page) }) else { log += "   NOT FOUND keys\n"; break }; if w.count > 1 { _ = b.accessibilityPerformPress(); for e in strokes(Array(w.dropFirst()), up: false, side) { _ = m.keyWait?.hear(e) } }; log += "   keys: \(b.title), waiting \(m.keyWait != nil)\n"; return 0.5
     case "playkeys":  // playkeys shift k | playkeys down k | playkeys up k | playkeys away : keys while a prototype plays
-      guard let p = editor.browser.player, let v = editor.window.firstResponder else { log += "   not playing\n"; break }; let was = p.now.stage.index
+      // Also in the small window, once that has the keyboard.
+      guard let p = editor.browser.player ?? editor.browser.preview.flatMap({ $0.hasKeys ? $0.player : nil }), let v = editor.window.firstResponder else { log += "   not playing\n"; break }; let was = p.now.stage.index
       if w[1] == "away" { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: editor.window); break }; let one = w.count > 2 && (w[1] == "down" || w[1] == "up"), l = Array(w.dropFirst(one ? 2 : 1))
       for e in strokes(l, up: !one || w[1] != "down", editor.window) where !(one && w[1] == "up" && e.type == .keyDown) { switch e.type { case .keyDown: if !p.takes(e) { v.keyDown(with: e) }; case .keyUp: v.keyUp(with: e); default: v.flagsChanged(with: e) } }
-      log += "   \(l.joined(separator: " ")): from #\(was) to \(editor.browser.player.map { "#\($0.now.stage.index)" } ?? "nothing")\n"; return 0.6
+      log += "   \(l.joined(separator: " ")): from #\(was) to \((editor.browser.player ?? editor.browser.preview?.player).map { "#\($0.now.stage.index)" } ?? "nothing")\n"; return 0.6
     case "playui":    // playui side | ui | keys | hints | options | flow 1 | tab 1 : what stands around a prototype, and what the options switch
       guard let p = editor.browser.player else { log += "   not playing\n"; break }; func all<T: NSView>(_ v: NSView, _ t: T.Type) -> [T] { v.subviews.flatMap { ($0 as? T).map { [$0] } ?? all($0, t) } }; let l = all(p, SideFlow.self), b = all(p, Button.self)
       switch w.count > 1 ? w[1] : "" { case "side": p.toggleSide(); case "ui": p.toggleUI(); case "keys": p.toggleKeys(); case "hints": p.hintsOff.toggle(); case "options": _ = b.first { $0.toolTip == "Options" }?.accessibilityPerformPress()
