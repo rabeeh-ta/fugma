@@ -103,9 +103,10 @@ extension Scene {
   func inView(_ s: Step) -> [Int: Node] {
     var out: [Int: Node] = [:], todo: [Node] = shown.map { [$0] } ?? []; for t in s.props.values.map(\.node.top) where !todo.contains(where: { $0 === t }) { todo.append(t) }
     while let n = todo.popLast() { if n.p.type == "INSTANCE" { out[n.index] = n } else if n.loaded { todo += n.children } }; return out }
-  func grown(_ s: Step) throws {
-    guard s.records.count <= 5000 else { return }
-    let before = Set(s.records.keys), were = recorder; recorder = s; defer { recorder = were }; var done = Set<Int>(), seen: [Int: Node]?, patched = Set<Int>(), known: Users?
+  /// `before`: the records the change itself was about. Copies that only got another name or link since then still have to grow.
+  func grown(_ s: Step, _ before: Set<Int>) throws {
+    guard before.count <= 5000 else { return }
+    let were = recorder; recorder = s; defer { recorder = were }; var done = Set<Int>(), seen: [Int: Node]?, patched = Set<Int>(), known: Users?
     // A component can stay as large while a text in it doesn't.
     var set: [Node] = []; for v in s.props.values where v.node.p.type == "TEXT" && !v.node.insideInstance && s.records[v.node.index] != nil && resized(v.p, v.node.p) { if let m = v.node.ancestor("SYMBOL"), m.arranges || v.node.inRow(of: m), !isGone(m.index), !set.contains(where: { $0 === m }), s.props[ObjectIdentifier(m)].map({ !resized($0.p, m.p) }) ?? true { set.append(m) } }
     for m in rearranged(s, resized) where !set.contains(where: { $0 === m }) { set.append(m) }

@@ -109,7 +109,7 @@ struct ShapePart: Part { var fillGeo: [PathRef]?, strokeGeo: [PathRef]?, geoScal
 /// What only component copies, main components and pages have. Merging takes just three of these along.
 struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>?, turnsAbout: CGPoint?, sizeStands = false, sizeSaid: CGSize? }
 /// Modes a layer chooses for sets of variables, and the variables that decide its numbers and words. See Modes.
-struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false
+struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, times: [UInt8: CGFloat]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false
   /// The size it had before a variable gave it another one: what is in it was put in place for that.
   var sizeWas: CGSize?
   /// Variant properties that follow variables, and the component the file has for a copy that shows another one now.
@@ -196,6 +196,8 @@ public struct PropsData {
   /// Stand in what a copy says for "nothing", where its component has a mode or a variable.
   static let noMode: GUID = 0, noVariable: GUID = 0
   public internal(set) var modes: [GUID: GUID]? { get { guard let m = vars?.v.modes else { return nil }; guard m.values.contains(Self.noMode) else { return m }; let l = m.filter { $0.value != Self.noMode }; return l.isEmpty ? nil : l } set { if newValue == nil, vars == nil { return }; vary { $0.modes = newValue } } }
+  /// How much larger than its variable says the width or the height of a scaled copy is.
+  var times: [UInt8: CGFloat]? { get { vars?.v.times } set { if newValue == nil, vars == nil { return }; vary { $0.times = newValue } } }
   /// With the sets for which it says that none of the component's modes counts.
   var saidModes: [GUID: GUID]? { get { vars?.v.modes } set { modes = newValue } }
   var binds: [UInt8: GUID]? { get { vars?.v.binds } set { if newValue == nil, vars == nil { return }; vary { $0.binds = newValue } } }
@@ -207,7 +209,7 @@ public struct PropsData {
   var stood: GUID? { get { vars?.v.stood } set { if newValue == nil, vars == nil { return }; vary { $0.stood = newValue } } }
   /// A value of its own takes the place of a variable, unless it comes with one.
   private mutating func rebind(_ o: PropsData) {
-    if o.follows != nil || o.swapped != nil { follows = o.follows }
+    if o.follows != nil || o.swapped != nil { follows = o.follows }; if times != nil, let l = o.binds { for k in [12, 13] as [UInt8] where l[k] != nil { times?[k] = o.times?[k] } } else if let t = o.times { times = t }
     let new = o.binds; guard var b = binds else { if let new { binds = new }; if let t = o.textStyle { textStyle = t }; return }
     func own(_ yes: Bool, _ l: UInt8...) { if yes { for k in l { b[k] = nil } } }
     own(o.radii != nil, 1, 14, 15, 16, 17); own(o.opacity != nil, 31); own(o.visible != nil, 10); own(o.strokeWeight != nil, 4); own(o.sides != nil, 18, 19, 20, 21); own(o.gap != nil, 5); own(o.text != nil, 11); own(o.font != nil, 28, 29); own(o.fontSize != nil, 32)
@@ -687,8 +689,8 @@ public final class Scene {
       case .derivedSymbolData: p.derived = try self.raw(&r, src)
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
         if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } else if n == .uniformScaleFactor { p.factor = try r.float() } }
-      case .parameterConsumptionMap: self.sawLinks = true; let at = r.pos; newer = try self.links(&r); if self.modes.reads { let end = r.pos; r.pos = at; let (b, v) = try self.binds(&r); if let b { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; if let v { p.follows = v }; r.pos = end }
-      case .variableConsumptionMap: self.sawLinks = true; if self.modes.reads { let (b, v) = try self.binds(&r); if let b { p.binds = b.merging(p.binds ?? [:]) { $1 } }; if let v, p.follows == nil { p.follows = v } }
+      case .parameterConsumptionMap: self.sawLinks = true; let at = r.pos; newer = try self.links(&r); if self.modes.reads { let end = r.pos; r.pos = at; let (b, v, t) = try self.binds(&r); if let t { p.times = t }; if let b { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; if let v { p.follows = v }; r.pos = end }
+      case .variableConsumptionMap: self.sawLinks = true; if self.modes.reads { let (b, v, t) = try self.binds(&r); if let t { p.times = t }; if let b { p.binds = b.merging(p.binds ?? [:]) { $1 } }; if let v, p.follows == nil { p.follows = v } }
       case .styleIdForText: if self.modes.reads { p.textStyle = try self.style(&r) }
       case .variableModeBySetMap: if let m = try self.ownModes(&r) { p.modes = m }
       case .textData: try self.textData(&r, src, &p)
@@ -755,6 +757,8 @@ public final class Scene {
     let given0 = p.overrideKey ?? guid(of: i), stands = scopes.last?.stands, key = stands?.names[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
     for s in inner.reversed() { if var o = said(s, stands, key, i) { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, !o.sizeStands, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
+    // Only a scaled copy that stands by itself multiplies what the variable is worth. In a copy of the component around it, it is as large as the variable says (15 of 15 in real files).
+    if scopes.count > base, p.times != nil { p.times = nil }
     for r in p.refs ?? [] {
       guard let v = scopes.last?.assigns[r.def] else { continue }
       // Both kinds of properties can follow a variable, with the modes in force at the copy.
@@ -803,7 +807,7 @@ public final class Scene {
         func same(_ a: [Paint]?, _ b: [Paint]?) -> Bool { guard sid == p.symbol, let a, let b, a.count == b.count else { return false }; return zip(a, b).allSatisfy { $0.colorVar != nil && $0.colorVar == $1.colorVar } }
         if same(o.fills, own.fills) { o.fills = own.fills }; if same(o.strokes, own.strokes) { o.strokes = own.strokes }
         if sid == p.symbol, o.ownCorners != nil, o.radii == nil { o.radii = own.radii }     // set by a variable: only the record has the number
-        q.shed(o); q.merge(o) } }
+        q.shed(o); q.merge(o); if p.times != nil { q.settleVars(p) } } }     // the record says how large it is, also by which variable
       if sid == p.symbol { q.fills = q.fills ?? own.fills; q.strokes = q.strokes ?? own.strokes; q.radii = q.radii ?? own.radii; q.noClip = q.noClip ?? own.noClip }
       q.shed(given); q.merge(given); (q.name, q.visible, q.size, q.transform) = (p.name, p.visible, p.size, p.transform)     // overrides give the size before scaling
       if let f = styled(q.fillStyle) { q.fills = f }

@@ -122,6 +122,9 @@ extension Scene {
         let all = try s.items("VariableDataMapEntry", s.fields("VariableDataMap", v)["entries"])
         // Where an entry doesn't say the value itself, it may have been a length, so the link goes.
         func stays(_ id: Int) -> Bool { guard drops.contains(id) else { return true }; guard let q = says[id], let was = f[q] else { return false }; guard let new = ch[q] else { return true }; return new == was }
+        // A copy goes on following what it and its component do: everything in it is drawn that much larger, and for its width and height its record says so. Only its limits stand as they are.
+        if let d = f["symbolData"], try !follows(f, d) { let now = try s.factor(f) * k, new = try all.map { try s.scaled(tie: $0, now) }, ids = try new.map { try s.fields("VariableDataMapEntry", $0)["variableField"].map { try s.read($0) { try $0.varuint() } } ?? 0 }
+          let stay = Swift.zip(new, ids).filter { !(24...27).contains($0.1) || stays($0.1) }.map(\.0); if stay != all { ch[n] = .some(stay.isEmpty ? nil : try s.rewrite("VariableDataMap", v, ["entries": encoded(list: stay)])) }; continue }
         let stay = try all.filter { try s.fields("VariableDataMapEntry", $0)["variableField"].map { stays(try s.read($0) { try $0.varuint() }) } ?? true }
         if stay.count != all.count { ch[n] = .some(stay.isEmpty ? nil : try s.rewrite("VariableDataMap", v, ["entries": encoded(list: stay)])) } }
       return ch.filter { $0.value == nil ? f[$0.key] != nil : true }

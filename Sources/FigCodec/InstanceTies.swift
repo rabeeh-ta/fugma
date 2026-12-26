@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 /// Links to variables and modes on copies, as real files have them. The record of a copy holds what is in force: its component's, with what the copy says itself in the place
-/// of that (4,036 of 4,036 copies in public files that say something about variables, and 357 of 357 that say something about modes). What the copy says is among its changes,
+/// of that (4,036 of 4,036 copies in real files that say something about variables, and 357 of 357 that say something about modes). What the copy says is among its changes,
 /// where a number or a set without anything behind it stands for "nothing decides this here".
 extension Scene {
   /// One entry of a list of links: the number it is about, whether it leads nowhere, and whether a property of the component around it decides, which is no link to a variable.
@@ -15,18 +15,37 @@ extension Scene {
     guard !l.isEmpty else { return nil }
     for d in all { if let d, try Set(items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"])) == Set(l) { return d } }
     return try rewrite("VariableDataMap", Data([0]), ["entries": encoded(list: l)]) }
+  /// The variable and the number in a link that multiplies. The record of a scaled copy has its own width and height that way (988 of 988 such links in real files: 16 times 0.875 for one drawn 14 wide),
+  /// while the copy itself names the variable alone, which speaks of the component's measure.
+  func times(_ any: [String: Data]) throws -> (alias: Data, by: CGFloat)? {
+    guard let e = any["expressionValue"] else { return nil }; let x = try fields("Expression", e); guard x["expressionFunction"] == enumeration("ExpressionFunction", "MULTIPLY") else { return nil }; var a: Data?, by: CGFloat?
+    for d in try items("VariableData", x["expressionArguments"]) { guard let v = try fields("VariableData", d)["value"] else { return nil }; let f = try fields("VariableAnyValue", v); if let q = f["alias"] { a = q } else if let q = f["floatValue"] { by = number(q) } }
+    return a.flatMap { a in by.map { (a, $0) } } }
+  /// The same entry for a record drawn `k` times as large as its component, or with 1 the plain one.
+  func scaled(tie raw: Data, _ k: CGFloat) throws -> Data {
+    let f = try fields("VariableDataMapEntry", raw); guard let c = f["variableField"], [12, 13].contains(try read(c) { try $0.varuint() }), let d = f["variableData"], let v = try fields("VariableData", d)["value"] else { return raw }
+    let any = try fields("VariableAnyValue", v), was = try times(any); guard let a = any["alias"] ?? was?.alias else { return raw }; if let was, abs(was.by - k) < 1e-5 { return raw }; if was == nil, abs(k - 1) < 1e-6 { return raw }
+    let plain = try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["alias": a]), "dataType": enumeration("VariableDataType", "ALIAS"), "resolvedDataType": enumeration("VariableResolvedDataType", "FLOAT")]); if abs(k - 1) < 1e-6 { return try rewrite("VariableDataMapEntry", raw, ["variableData": plain]) }
+    guard doc.schema.index["ExpressionFunction"].flatMap({ doc.schema.defs[$0].id("MULTIPLY") }) != nil else { return raw }
+    let by = try rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["floatValue": encoded(k)]), "dataType": enumeration("VariableDataType", "FLOAT"), "resolvedDataType": enumeration("VariableResolvedDataType", "FLOAT")])
+    let e = try rewrite("Expression", Data([0]), ["expressionFunction": enumeration("ExpressionFunction", "MULTIPLY"), "expressionArguments": encoded(list: [by, plain])])
+    return try rewrite("VariableDataMapEntry", raw, ["variableData": rewrite("VariableData", Data([0]), ["value": rewrite("VariableAnyValue", Data([0]), ["expressionValue": e]), "dataType": enumeration("VariableDataType", "EXPRESSION"), "resolvedDataType": enumeration("VariableResolvedDataType", "FLOAT")])]) }
+  /// A list with its sizes for a record drawn `k` times as large. What is there already in that way keeps its bytes.
+  func scaled(ties d: Data?, _ k: CGFloat, like has: [Data?] = []) throws -> Data? {
+    guard let d else { return nil }; let l = try ties(d).map(\.raw), new = try l.map { try scaled(tie: $0, k) }; return new == l ? d : try list(new, like: has) }
   static let linkLists: Set<String> = Set(maps + ["variableModeBySetMap"])
   /// What stands on a copy's record. `has`: what is there now, whose properties stay. `bare` keeps what leads nowhere, for a layer in a copy, which has no record of its own.
   func inForce(_ base: Data?, _ said: Data?, _ has: Data? = nil, bare: Bool = false) throws -> Data? {
     let own = try ties(said).filter { !$0.prop }, gone = Set(own.map(\.field)); return try list(ties(base).filter { (bare || !$0.bare && !$0.prop) && !gone.contains($0.field) }.map(\.raw) + own.filter { bare || !$0.bare }.map(\.raw) + ties(has).filter(\.prop).map(\.raw), like: [has, base, said]) }
-  /// The links `base` without those of numbers that a change `g` gives a value and doesn't name a variable for: such a number follows nothing. Real files say so each time (608 of 608),
+  /// The links `base` without those of numbers that a change `g` gives a value and doesn't name a variable for: such a number follows nothing. Real files say so each time for widths and heights (608 of 608), and have no other case;
   /// older versions of this program didn't.
   func silenced(_ base: Data?, _ g: [String: Data], _ m: String) throws -> Data? {
     let codes = Set(g.keys.flatMap { Bound.fields[$0] ?? [] }); guard base != nil, !codes.isEmpty else { return base }; let named = Set(try ties(g[m]).map(\.field)), all = try ties(base), stay = all.filter { !codes.contains($0.field) || named.contains($0.field) || $0.prop }
     return stay.count == all.count ? base : try list(stay.map(\.raw), like: []) }
   /// All three lists on a record `out`, from the component's and what the copy says: `said` has all of that. `f` is the record as it was.
   func stand(_ out: inout [String: Data], _ main: [String: Data], _ said: [String: Data], _ f: [String: Data]) throws {
-    let m = Self.maps; out[m[0]] = try inForce(silenced(main[m[0]], said, m[0]), said[m[0]]); out[m[1]] = try inForce(silenced(main[m[1]], said, m[1]), said[m[1]], f[m[1]]); out["variableModeBySetMap"] = try modesInForce(main["variableModeBySetMap"], said["variableModeBySetMap"]) }
+    let m = Self.maps; out[m[0]] = try inForce(silenced(main[m[0]], said, m[0]), said[m[0]]); out[m[1]] = try inForce(silenced(main[m[1]], said, m[1]), said[m[1]], f[m[1]]); out["variableModeBySetMap"] = try modesInForce(main["variableModeBySetMap"], said["variableModeBySetMap"])
+    let k = try factor(f); if abs(k - 1) > 1e-6 { for n in m { out[n] = try scaled(ties: out[n], k, like: [f[n]]) } } }
   /// What copy `f` says about itself.
   func saidLinks(_ f: [String: Data], _ s: Int) throws -> [String: Data] {
     let names = try selves(s); return try overrides(f).filter { names.contains($0.path) }.reduce(into: [:]) { o, e in for (n, v) in try fields("NodeChange", e.data) { o[n] = v } } }
@@ -38,7 +57,8 @@ extension Scene {
   func says(_ ch: [String: Data?], _ f: [String: Data], _ main: [String: Data], _ was: [String: Data], valued: Set<String> = []) throws -> [String: Data?] {
     var out: [String: Data?] = [:]; let m = "variableModeBySetMap"; if let v = ch[m] { out[m] = .some(try modesToSay(v, over: main[m], was[m])) }
     // Properties of the component around it stand in the second list alone. When only those change, nothing about variables does.
-    if ch[Self.maps[0]] != nil { let codes = Set(valued.flatMap { Bound.fields[$0] ?? [] })
+    if ch[Self.maps[0]] != nil { let scale = try factor(f); var f = f; if abs(scale - 1) > 1e-6 { for n in Self.maps { f[n] = try scaled(ties: f[n], 1, like: [main[n], was[n]]) } }
+      let codes = Set(valued.flatMap { Bound.fields[$0] ?? [] })
       for n in Self.maps where knows("NodeChange", n) { var l = try toSay(f[n], over: main[n], was[n])
         // Beside a value of its own the same variable as the component's has to be named, or the value would stand for itself.
         if l == nil, !codes.isEmpty { let now = try ties(f[n]).filter { !$0.bare && !$0.prop }; if now.contains(where: { codes.contains($0.field) }) { l = try list(now.map(\.raw), like: [was[n]]) } }

@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// For figtool: whether what is written about copies is what real files hold. Counted in public files: the record of a copy is its component's, field by field,
+/// For figtool: whether what is written about copies is what real files hold. Counted in real files: the record of a copy is its component's, field by field,
 /// with what the copy says itself in the place of that (4,036 of 4,036 lists of links, 357 of 357 lists of modes), and both lists of links lead to the same variables.
 public struct PartsCheck {
   let s: Scene; public init(_ s: Scene) { self.s = s }
@@ -32,6 +32,9 @@ public struct PartsCheck {
     for e in list { guard let v = try? s.fields("NodeChange", e.data) else { out.append("unreadable"); continue }
       let a = links(v["variableConsumptionMap"]), b = links(v["parameterConsumptionMap"]); if a != b { out.append("links in a change: \(a.keys.sorted()) and \(b.keys.sorted())") }
       if names.contains(e.path) { own.merge(v) { $1 } } }
+    // How much larger the record says that its size is than the variable, against how much larger the copy is drawn.
+    for t in (try? s.ties(f["variableConsumptionMap"])) ?? [] where t.field == 12 || t.field == 13 { let any = (try? s.fields("VariableDataMapEntry", t.raw)["variableData"].flatMap { try s.fields("VariableData", $0)["value"] }.map { try s.fields("VariableAnyValue", $0) }) ?? nil
+      let by = any.flatMap { (try? s.times($0))?.by } ?? 1; if abs(by - k) > 1e-4 { out.append("a size: \(by) times its variable in a copy drawn \(k) times as large") } }
     for n in ["variableConsumptionMap", "parameterConsumptionMap"] { var want = links(main[n]); for (a, b) in links(own[n]) { want.updateValue(b, forKey: a) }; let has = links(f[n]), there = want.compactMapValues { $0 }
       if has.compactMapValues({ $0 }) != there { out.append("\(n): has \(has.keys.sorted()), should have \(there.keys.sorted())") } }
     var want = modes(main["variableModeBySetMap"]); want.merge(modes(own["variableModeBySetMap"])) { $1 }; want = want.filter { !$0.value.isEmpty }
@@ -79,11 +82,25 @@ public struct PartsCheck {
       let c = p["color"] as? [String: Any] ?? [:]; func v(_ k: String) -> CGFloat { CGFloat(c[k] as? Double ?? 0) }; return [0, v("r"), v("g"), v("b"), v("a") * CGFloat(p["opacity"] as? Double ?? 1)] } }
     func drawn(_ l: [Paint]?) -> [CGFloat] { (l ?? []).filter(\.visible).flatMap { p in p.type == 0 ? [0, p.color[0], p.color[1], p.color[2], p.color[3] * p.opacity] : [CGFloat(p.stops.count) + 10] } }
     if r.fillStyle == nil, !near(stored("fillPaints"), drawn(q.fills)) { out.append("fills") }; if r.strokeStyle == nil, !near(stored("strokePaints"), drawn(q.strokes)) { out.append("strokes") }
+    if let a = r.size, let b = q.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.1 { out.append("size") }
     if !near(r.radii ?? [0, 0, 0, 0], q.radii ?? [0, 0, 0, 0]) { out.append("radii") }; if !near([r.strokeWeight ?? 0, r.gap ?? 0, r.opacity ?? 1], [q.strokeWeight ?? 0, q.gap ?? 0, q.opacity ?? 1]) { out.append("weight, gap or opacity") }
     if !near((r.flow?.pads ?? [0, 0, 0, 0]).map { $0 ?? 0 }, (q.flow?.pads ?? [0, 0, 0, 0]).map { $0 ?? 0 }) { out.append("padding") }; if r.modes ?? [:] != q.modes ?? [:] { out.append("modes") }
     if (r.effects ?? []).filter(\.visible).map(\.radius) != (q.effects ?? []).filter(\.visible).map(\.radius) { out.append("effects") }
     let a = r.binds ?? [:], b = q.binds ?? [:]; if s.modes.numbers, Set(a.filter { $0.value != PropsData.noVariable }.keys) != Set(b.filter { $0.value != PropsData.noVariable }.keys) { out.append("links") }
     return out }
+
+  /// Records that differ in another version of the file though nobody changed them here, but for copies of `main`. There must be none.
+  public func strays(_ o: Scene, main: Int) -> [String] {
+    let g = s.guid(of: main); var out: [String] = []
+    for i in s.heads.indices where s.doc.edits[i] == nil { let a = s.doc.bytes(i); guard !a.isEmpty else { continue }; guard let k = o.byGUID[s.guid(of: i)] else { out.append("\(s.kind(i)) is gone"); continue }
+      if o.doc.bytes(k) != a, !(s.kind(i) == "INSTANCE" && (try? s.load(i))?.symbol == g) { out.append("\(s.kind(i)): " + s.fieldsApart(i, a, o.doc.bytes(k))) } }
+    return out }
+  /// How many collections a record names a mode for, or none.
+  public func modeSets(_ n: Node) -> Int { modes((try? s.own(n.index))?["variableModeBySetMap"]).count }
+  /// The copies of a component on a page, as they are in the window.
+  public func copies(of main: Int, on page: Node) -> [Node] { s.copies(of: [main], on: page).filter { s.component(of: $0) == main && !$0.insideInstance } }
+  /// For tests: a style, a variable or a collection as one that came from a library.
+  public func fromLibrary(_ g: GUID, _ key: String) throws { guard let i = s.byGUID[g] else { return }; _ = try s.recorded { s.note(i, s.recorder!); try s.patch(i, ["key": encoded(text: key)].merging(s.kind(i).hasPrefix("VARIABLE") ? ["sourceLibraryKey": encoded(text: "f00d")] : ["isPublishable": Data?.none]) { $1 }) } }
 
   /// What an instance says about itself and could take back: neither its place, name and size nor what stands for nothing.
   public func own(_ n: Node) -> [String] {

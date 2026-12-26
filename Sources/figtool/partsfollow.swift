@@ -42,6 +42,19 @@ func partsFollow(_ dir: URL, _ only: [String]) throws -> Bool {
   try did("tied gap", { try s.bind([main], Bound.gap, to: space) }); try did("tied width", { try s.bind([main], Bound.width, to: space) }); try did("tied fill", edit(main, .paint(.fills, .follow(0, back)))) { [("in the other mode", color(there) == [0, 0, 1], "\(color(there))")] }
   try did("a mode of its own", { try s.recorded { _ = try s.bind([main], Bound.opacity, to: half); _ = try m.choose(dark, for: set, on: [main]) } }) { [("follows", abs((plain.p.opacity ?? 1) - 0.25) < 0.001, "\(plain.p.opacity ?? 1)")] }
   try did("described", { try s.describe(main, note: "What it is for", link: "https://example.org") })
+  // Sizes: instances grow along, also when the same step gives the component a variable for its size or another name. In a design without modes, so that nothing but the size counts.
+  do { let q = try PartsBench("partsfollow, sizes", dir.appendingPathComponent("sizes")), s = q.s, only1 = try s.modes.addSet("Plain", modes: ["Value"]).1, w = try s.modes.add([.init("wide", .number, [.number(140)]), .init("high", .number, [.number(90)])], to: only1).1
+    let f = try q.k.make("FRAME", "Card", (0, 0, 100, 60)); _ = try q.k.make("ROUNDED_RECTANGLE", "Box", (10, 10, 20, 20), in: f); let main = try s.makeComponent([f]).1; let h = try q.k.make("FRAME", "Hold", (0, 200, 200, 200)); _ = try s.placeCopy(of: main.index, in: h, at: CGPoint(x: 100, y: 300)); let hold = try s.makeComponent([h]).1
+    func copy(_ i: Int, _ x: CGFloat) throws -> Node { try s.placeCopy(of: i, in: q.p, at: CGPoint(x: x, y: 100)).1 }; let a = try copy(main.index, 400), big = try s.scale([try copy(main.index, 700)], by: 2, about: .zero).1[0], o = try copy(hold.index, 1800), own = try copy(main.index, 2200); _ = try s.change([(own, [.resize(CGSize(width: 77, height: 60))])]); q.lags = true; q.settle()
+    func sizes() -> String { [a, big, hold.children[0], o.children[0], own].map { "\(Int(($0.p.size?.width ?? 0).rounded()))x\(Int(($0.p.size?.height ?? 0).rounded()))" }.joined(separator: " ") }
+    func grows(_ w: String, _ want: String, _ f: () throws -> Step) throws { try q.one(w, keep: true, f); k.check("sizes, \(w)", sizes() == want, "\(sizes()), should be \(want)"); _ = s.revert(q.last!, q.g.archive); _ = q.tell() }
+    k.check("sizes, made", sizes() == "100x60 200x120 100x60 100x60 77x60", sizes())
+    try grows("a variable for the width", "140x60 280x120 140x60 140x60 77x60") { try s.bind([main], Bound.width, to: w[0]) }
+    try grows("variables for both", "140x90 280x180 140x90 140x90 77x90") { try s.recorded { _ = try s.bind([main], Bound.width, to: w[0]); _ = try s.bind([main], Bound.height, to: w[1]) } }
+    try grows("larger and another name", "150x60 300x120 150x60 150x60 77x60") { try s.recorded { _ = try s.change([(main, [.resize(CGSize(width: 150, height: 60))])]); _ = try s.rename([(main, "Tile")]) } }
+    _ = try s.bind([main], Bound.width, to: w[0]); _ = q.tell(); q.settle(); k.check("sizes, tied", sizes() == "140x60 280x120 140x60 140x60 77x60", sizes())
+    try grows("let go, then larger", "160x60 320x120 160x60 160x60 77x60") { try s.change([(main, [.resize(CGSize(width: 160, height: 60))])]) }
+    k.check("sizes: the rest", q.k.end()) }
   // Its layers
   try did("box: fill", edit(box, .fill([0.5, 0.5, 0]))) { [("follows", color(b.kid(plain, "Box")) == [0.5, 0.5, 0], ""), ("own", color(b.kid(own, "Box")) == [0, 1, 1], "")] }
   try did("box: larger", edit(box, .resize(CGSize(width: 90, height: 70)))); try did("box: hidden", edit(box, .visible(false))); try did("box: renamed", { try s.rename([(box, "Tile")]) }) { [("follows", b.kid(plain, "Tile").p.name == "Tile", ""), ("its changes stay", color(b.kid(own, "Tile")) == [0, 1, 1], "")] }

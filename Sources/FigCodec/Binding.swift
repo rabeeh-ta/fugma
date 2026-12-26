@@ -48,7 +48,7 @@ extension Scene {
       return (try read(k) { try $0.varuint() }, try read(a) { try self.link(&$0) }, e) } }
   /// The link in a value. For the style of a font it stands one level deeper.
   private func styled(_ f: [String: Data]) throws -> Data? {
-    if let a = try f["alias"] ?? asked(f) { return a }; guard let s = f["fontStyleValue"], let g = try fields("VariableFontStyle", s)["asString"] ?? fields("VariableFontStyle", s)["asFloat"], let v = try fields("VariableData", g)["value"] else { return nil }; return try fields("VariableAnyValue", v)["alias"] }
+    if let a = try f["alias"] ?? asked(f) ?? times(f)?.alias { return a }; guard let s = f["fontStyleValue"], let g = try fields("VariableFontStyle", s)["asString"] ?? fields("VariableFontStyle", s)["asFloat"], let v = try fields("VariableData", g)["value"] else { return nil }; return try fields("VariableAnyValue", v)["alias"] }
   private func links(_ f: [String: Data]) throws -> [Int: GUID?] { var o: [Int: GUID?] = [:]; for m in Self.maps where f[m] != nil { for l in try leads(f[m], bare: true) { o.updateValue(l.to, forKey: l.field) } }; return o }
   /// Which variables decide the numbers of a layer. A copy follows its component, except where it has a value of its own.
   public func bindings(_ n: Node) -> [Int: GUID] {
@@ -94,7 +94,7 @@ extension Scene {
     let f = try own(n.index); guard component(of: n) != nil else { let ch = try relink(f, codes, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) }; return }
     // The record of a copy holds what is in force. What it has to say for that itself follows from there, see `alsoOwn`.
     let now = try standingLinks(f), new = now.merging(try relink(now, codes, to, spelled: false).compactMapValues { $0 ?? Data() }) { $1 }
-    let ch = Self.maps.reduce(into: [String: Data?]()) { o, m in let v = new[m].flatMap { $0.isEmpty ? nil : $0 }; if v != f[m] { o[m] = .some(v) } }; if !ch.isEmpty { try patch(n.index, ch) } }
+    let k = try factor(f), ch = try Self.maps.reduce(into: [String: Data?]()) { o, m in let v = try scaled(ties: new[m].flatMap { $0.isEmpty ? nil : $0 }, k, like: [f[m]]); if v != f[m] { o[m] = .some(v) } }; if !ch.isEmpty { try patch(n.index, ch) } }
 
   /// Numbers a change gives a value of its own, so no variable decides them any more.
   private func freed(_ e: Edit, from was: CGSize, to now: CGSize) -> Set<Int> {
@@ -134,7 +134,7 @@ extension Scene {
       for n in l {
         guard let worth = modes.worth(g, at: n) else { throw Refusal(message: "That variable has no value here") }
         try give(n, codes, worth)
-        _ = try step { s in note(n, s); try link(n, set, to); if modes.numbers { var b = n.p.binds ?? [:]; for c in codes { b[UInt8(c)] = g }; n.p.binds = b }; if n.insideInstance, let h = n.outer { try renew(h) } } } } }
+        _ = try step { s in note(n, s); try link(n, set, to); if modes.numbers { var b = n.p.binds ?? [:]; for c in codes { b[UInt8(c)] = g }; n.p.binds = b; if !n.insideInstance, set.contains(where: [12, 13].contains), n.p.type == "INSTANCE" { n.p.times = try load(n.index).times } }; if n.insideInstance, let h = n.outer { try renew(h) } } } } }
   /// Gives a layer what a variable is worth, without the link.
   func give(_ n: Node, _ codes: [Int], _ worth: Modes.Value) throws {
     let v: CGFloat = if case .number(let d) = worth { CGFloat(d) } else { 0 }
@@ -143,8 +143,8 @@ extension Scene {
       _ = try changeText(n) { s in var m = try s.textModel(n); for c in codes { try s.take(&m, c, worth) }; if let f = m.missingFonts.first { throw Refusal(message: "This Mac doesn't have the font \(f)") }; try s.write(n, m) }
     } else if codes == Bound.visible { if let b = worth.shows { _ = try change([(n, [.visible(b)])]) }
     } else {
-      // In a scaled copy everything but its own size and its limits is drawn larger than the variable says.
-      let k = codes.contains { Bound.placed.contains($0) || $0 == 31 } ? 1 : n.enlargement, e = try values(n, codes, v * k); if !e.isEmpty { _ = try change([(n, e)]) } } }
+      // In a scaled copy everything but its limits is drawn larger than the variable says. The size of a layer in a copy counts as it stands, see `sized`.
+      let k = codes == [31] || codes.allSatisfy([24, 25, 26, 27].contains) || n.insideInstance && codes.contains(where: [12, 13].contains) ? 1 : n.enlargement, e = try values(n, codes, v * k); if !e.isEmpty { _ = try change([(n, e)]) } } }
   /// Layers that follow a variable no longer keep what it is worth where they are. In a copy that value is written out, or the component's would count, which goes on following.
   private func letGo(_ n: Node, _ codes: [Int]) throws {
     let now = bindings(n); guard codes.contains(where: { now[$0] != nil }) else { return }

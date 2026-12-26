@@ -98,6 +98,8 @@ extension Scene {
           var ch: [String: Data?] = [:]; for k in d.fields where !["overriddenSymbolID", "componentPropAssignments", "guidPath"].contains(k) { ch[k] = f[k] }
           // Ties to variables go along with the values they decide.
           let codes = d.fields.reduce(into: Set<Int>()) { $0.formUnion(Bound.fields[$1] ?? []) }; if !codes.isEmpty { ch.merge(try taken(over: f, codes, by: own(t.index))) { $1 } }
+          // Modes it has for other collections stay, and one that the instance took back goes.
+          if let v = ch["variableModeBySetMap"], let v { ch["variableModeBySetMap"] = .some(try modesInForce(own(t.index)["variableModeBySetMap"], v)) }
           let size = ch.removeValue(forKey: "size") ?? nil
           if !ch.isEmpty { try place(t, ch, s) }
           if let size { let z = try read(size) { CGSize(width: try $0.float(), height: try $0.float()) }; if t.p.type != "TEXT" { try setSize(t, z, s) } }

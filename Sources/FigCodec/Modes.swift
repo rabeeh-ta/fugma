@@ -290,7 +290,7 @@ public final class Modes {
     for (f, g) in binds.sorted(by: { $0.key < $1.key }) { guard let v = fresh(g, w) else { continue }
       if Self.wordy.contains(f) { if p.type == "TEXT" { words[f] = v }; continue }
       if f == 10 { if let b = v.shows, (p.visible ?? true) != b { p.visible = b; moved = true }; continue }
-      guard case .number(let d) = v else { continue }; let x = CGFloat(d) * (Bound.placed.contains(Int(f)) ? place : k)
+      guard case .number(let d) = v else { continue }; let x = CGFloat(d) * (Bound.placed.contains(Int(f)) ? place : k) * (f == 12 || f == 13 ? p.times?[f] ?? 1 : 1)
       func pad(_ n: Int) { if open().pads[n] != x { open().pads[n] = x; moved = true } }
       func corner(_ n: Int) { var r = p.radii ?? [0, 0, 0, 0]; if r[n] != x { r[n] = x; p.radii = r } }
       func side(_ n: Int) { var s = p.sides ?? [.nan, .nan, .nan, .nan]; if s[n] != x { s[n] = x; p.sides = s; moved = true } }
@@ -313,7 +313,7 @@ public final class Modes {
     // What is in it was put in place for the size it has in the file. Where only the variable says that, it is what that is worth without a look at another mode.
     if let b = p.size, old.size != nil, binds[12] != nil || binds[13] != nil { var a = old.size!
       if p.sizeStands, let s = p.sizeSaid, [(UInt8(12), s.width), (13, s.height)].allSatisfy({ f, v in binds[f].map { ever($0, v) } ?? true }) { a = CGSize(width: s.width * place, height: s.height * place) }
-      else if p.sizeStands { let usual = w.play?.usual(w.picks) ?? w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * place }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
+      else if p.sizeStands { let usual = w.play?.usual(w.picks) ?? w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * place * (p.times?[f] ?? 1) }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
       if abs(a.width - b.width) + abs(a.height - b.height) > 0.001 { p.sizeWas = a } }
     if !words.isEmpty { p.words = (p.words ?? [:]).merging(words) { $1 } }; if moved || !words.isEmpty { p.moved = true } }
 
@@ -433,7 +433,7 @@ extension Props {
   /// For a copy that took everything from its component: its own size and modes.
   mutating func settleVars(_ p: Props) {
     // Where it is, how large, and whether it shows is said by its own record.
-    let placed: [UInt8] = [10, 12, 13, 24, 25, 26, 27]; if self.binds != nil || p.binds != nil { var b = self.binds ?? [:]; for k in placed { b[k] = p.binds?[k] }; self.binds = b }
+    let placed: [UInt8] = [10, 12, 13, 24, 25, 26, 27]; if self.binds != nil || p.binds != nil { var b = self.binds ?? [:]; for k in placed { b[k] = p.binds?[k] }; self.binds = b; if self.times != nil || p.times != nil { self.times = p.times } }
     if let m = p.saidModes { self.modes = (self.saidModes ?? [:]).merging(m) { $1 } } }
 }
 extension Scene {
@@ -452,19 +452,20 @@ extension Scene {
       if let s { out[s] = m ?? PropsData.noMode } } } }
     if out.isEmpty { return nil }; let some = out.filter { $0.value != PropsData.noMode }; if !some.isEmpty { modes.met(some) }; return out }
   /// Which variables decide the numbers, words and switches of a layer.
-  func binds(_ r: inout Reader) throws -> (plain: [UInt8: GUID]?, variants: [VariantLink]?) {
-    var out: [UInt8: GUID] = [:], variants: [VariantLink]?
+  func binds(_ r: inout Reader) throws -> (plain: [UInt8: GUID]?, variants: [VariantLink]?, times: [UInt8: CGFloat]?) {
+    var out: [UInt8: GUID] = [:], variants: [VariantLink]?, by: [UInt8: CGFloat]?
     try each(.VariableDataMap, &r) { f, r in if f == .entries { _ = try r.list { r in var k = 0, g: GUID?, says = false; let from = r.pos
       try self.each(.VariableDataMapEntry, &r) { f, r in
         if f == .variableField { k = try r.varuint() }
         if f == .variableData { says = true; try self.each(.VariableData, &r) { f, r in if f == .value { try self.each(.VariableAnyValue, &r) { f, r in
           if f == .alias { g = try self.link(&r) } else if f == .fontStyleValue { try self.each(.VariableFontStyle, &r) { f, r in if f == .asString || f == .asFloat { g = try self.alias(&r).alias } } } } } } } }
       // Figma writes these two as a question and as a search, a little deeper.
+      if g == nil, says, k == 12 || k == 13, let v = try self.fields("VariableDataMapEntry", Data(bytes: r.base + from, count: r.pos - from))["variableData"], let any = try self.fields("VariableData", v)["value"], let t = try self.times(self.fields("VariableAnyValue", any)) { g = try self.read(t.alias) { try self.link(&$0) }; by = (by ?? [:]).merging([UInt8(k): t.by]) { $1 } }
       if g == nil, k == 10 || k == Scene.variants { let d = Data(bytes: r.base + from, count: r.pos - from)
         if k == 10 { if let v = try self.fields("VariableDataMapEntry", d)["variableData"], let any = try self.fields("VariableData", v)["value"], let a = try self.asked(self.fields("VariableAnyValue", any)) { g = try self.read(a) { try self.link(&$0) } } } else if let l = try self.variantLinks(entry: d) { variants = l } }
       // A number with nothing behind it follows nothing, though the component's does.
       if let g = says ? g : PropsData.noVariable, k > 0, k < 200 { out[UInt8(k)] = g } } } }
-    return (out.isEmpty ? nil : out, variants) }
+    return (out.isEmpty ? nil : out, variants, by) }
   func link(_ r: inout Reader) throws -> GUID? {
     var g: GUID?; try each(.VariableID, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { g = self.varKeys[try r.string()] } } } }; return g }
   func stopVars(_ r: inout Reader) throws -> [(Int, GUID)]? {
