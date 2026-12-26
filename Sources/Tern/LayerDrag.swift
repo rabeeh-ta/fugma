@@ -54,7 +54,7 @@ final class LayerDrag {
     endNaming(); guard editor.canRename(n), let c = list.view(atColumn: 0, row: r, makeIfNecessary: true) as? NSTableCellView, let t = c.textField else { return false }
     let from = c.convert(t.frame, to: list).minX; guard p.x >= from - 2 else { return false }
     let f = Field(numeric: false, help: "Layer name"), row = list.rect(ofRow: r); f.value = n.p.name ?? ""; f.translatesAutoresizingMaskIntoConstraints = true
-    f.frame = NSRect(x: from - 6, y: row.midY - 13, width: list.bounds.width - from, height: 26); f.autoresizingMask = [.width]; list.addSubview(f); naming = f
+    f.frame = NSRect(x: from - 6, y: row.midY - 13, width: max(list.sightEnd - from, 120), height: 26); f.autoresizingMask = [.width]; list.addSubview(f); naming = f
     f.commit = { [weak self] in self?.editor.rename(n, $0) }
     guard let input = f.subviews.first(where: { ($0 as? NSTextField)?.isEditable == true }) as? NSTextField else { return true }
     list.window?.makeFirstResponder(input); input.currentEditor()?.selectAll(nil)
@@ -73,7 +73,7 @@ final class LayerDrag {
     list.selectRowIndexes([r], byExtendingSelection: false); list.scrollRowToVisible(r); _ = edit(k, r, at: NSPoint(x: list.bounds.width, y: list.rect(ofRow: r).midY)) }
   /// A press on an eye or a lock, drawn over the rows below or above, does the same to all of them.
   private func sweep(_ e: NSEvent, _ r: Int) -> Bool {
-    let p = list.convert(e.locationInWindow, from: nil), x = list.bounds.width - p.x; guard x < 53, x >= 9, let n = node(r), let row = list.rowView(atRow: r, makeIfNecessary: false) as? LayerRow else { return false }; let locks = x >= 31
+    let p = list.convert(e.locationInWindow, from: nil), x = list.sightEnd - p.x; guard x < 53, x >= 9, let n = node(r), let row = list.rowView(atRow: r, makeIfNecessary: false) as? LayerRow else { return false }; let locks = x >= 31
     guard !editor.onlyLooks, locks ? row.lockable : row.toggle != nil else { return false }; let on = locks ? n.p.pinned != true : n.p.visible == false; var l: [Node] = []
     func add(_ i: Int) { guard let k = node(i), !l.contains(where: { $0 === k }), !locks || k.isLoose else { return }; l.append(k); if let w = list.rowView(atRow: i, makeIfNecessary: false) as? LayerRow { if locks { w.locked = on } else { w.forced = !on } } }
     add(r); while let q = list.window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let i = list.row(at: NSPoint(x: 10, y: list.convert(q.locationInWindow, from: nil).y)); if i >= 0 { add(i) }; if q.type == .leftMouseUp { break } }

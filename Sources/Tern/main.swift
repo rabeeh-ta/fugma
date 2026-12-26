@@ -219,9 +219,9 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if let r = root { browser.show(r); ready = true; return }
     slotMarks = SlotMarks(self); slotPlus = SlotPlus(self); setPlus = SetPlus(self); propertyGlow = PropertyGlow(canvas)
     // Pages and layers
-    let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
+    let col = NSTableColumn(identifier: .init("name")); layers.addTableColumn(col); layers.outlineTableColumn = col; layers.autoresizesOutlineColumn = false; layers.columnAutoresizingStyle = .noColumnAutoresizing; layers.headerView = nil; layers.dataSource = self; layers.delegate = self
     layers.backgroundColor = UI.panel; layers.rowHeight = 32; layers.indentationPerLevel = 24; layers.target = self; layers.doubleAction = #selector(zoomToLayer); layers.intercellSpacing = .zero; layers.focusRingType = .none; layers.style = .plain; layers.setAccessibilityLabel("Layers")
-    let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
+    let scroll = PanelScroll(); scroll.documentView = layers; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.verticalScroller = SlimScroller(); scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false; scroll.hasHorizontalScroller = true; scroll.horizontalScroller = SlimScroller(); scroll.horizontalScrollElasticity = .none; layers.wide()
     pages.seek = { [weak self] in self?.seek(replacing: false) }; wirePages(); pages.pick = { [weak self] in self?.changePage($0) }; search.placeholder = "Find a layer"; search.typed = { [weak self] in self?.find($0) }
     layerHead = ListHead("Layers", [Button("", icon: "tern.collapse", .ghost, size: .compact, help: "Collapse layers (⌥L)") { [weak self] in self?.foldAll() }]) { [weak self, weak scroll] in guard let self, let scroll else { return }; layerHead.folded.toggle(); scroll.isHidden = layerHead.folded }
     finder = NSStackView(views: [search, count, hands.sieve, Button("", icon: "xmark", .ghost, size: .compact, help: "Close") { [weak self] in self?.filterLayers() }]); finder.spacing = 4; finder.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 8, right: 4); finder.isHidden = true
@@ -697,8 +697,30 @@ final class LayerList: NSOutlineView {
   func glow(_ l: [Node]) { let on = Set(l.map(ObjectIdentifier.init)); enumerateAvailableRowViews { w, r in (w as? LayerRow)?.hover = (item(atRow: r) as? Node).map { on.contains(ObjectIdentifier($0)) } ?? false } }
   private(set) lazy var pointing = RowPointing(self)
   override func updateTrackingAreas() { super.updateTrackingAreas(); pointing.track() }
-  override func didAdd(_ v: NSTableRowView, forRow r: Int) { super.didAdd(v, forRow: r); (v as? LayerRow)?.hover = false; pointing.soon() }
-  override func layout() { super.layout(); pointing.soon() }
+  override func didAdd(_ v: NSTableRowView, forRow r: Int) { super.didAdd(v, forRow: r); (v as? LayerRow)?.hover = false; pointing.soon(); measureSoon() }
+  override func layout() { super.layout(); pointing.soon(); measureSoon() }     // also after a layer got another name
+
+  // MARK: Sideways
+  /// "Now you can scroll horizontally in the layers panel, making it easier to read long or deeply-nested layer names": Figma's release notes, December 2024.
+  private var measuring = false, watched: NSObjectProtocol?, sideways: CGFloat = 0
+  deinit { watched.map(NotificationCenter.default.removeObserver) }
+  /// Where the part of the list that is in view ends.
+  var sightEnd: CGFloat { enclosingScrollView.map { min($0.contentView.bounds.maxX, bounds.width) } ?? bounds.width }
+  func wide() { guard let c = enclosingScrollView?.contentView else { return }; c.postsBoundsChangedNotifications = true; c.postsFrameChangedNotifications = true
+    watched = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: c, queue: nil) { [weak self, weak c] _ in guard let self, let c else { return }
+      if c.bounds.minX != sideways || c.bounds.width != lastWide { sideways = c.bounds.minX; lastWide = c.bounds.width; enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } }; measureSoon() } }
+  private var lastWide: CGFloat = 0
+  private func measureSoon() { guard !measuring else { return }; measuring = true; DispatchQueue.main.async { [weak self] in self?.measuring = false; self?.measure() } }
+  /// As wide as the widest row in view, but never narrower than the panel. While it is scrolled sideways nothing in view goes away.
+  private func measure() {
+    guard let c = enclosingScrollView?.contentView, c.bounds.width > 0, let col = tableColumns.first else { return }; let l = rows(in: visibleRect); var w = c.bounds.width
+    if l.length > 0 { for r in l.location..<l.location + l.length { guard let v = view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = v.textField else { continue }; w = max(w, start(r) + 39 + t.intrinsicContentSize.width + 60) } }
+    if c.bounds.minX > 0 { w = max(w, c.bounds.maxX) }; if abs(col.width - w) > 0.5 { col.width = w; enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } } }
+  /// A layer so deep in others that nothing of its name shows is brought into view sideways too. Otherwise the names of what it is in stay in sight.
+  override func scrollRowToVisible(_ r: Int) {
+    guard let s = enclosingScrollView else { super.scrollRowToVisible(r); return }; let x = s.contentView.bounds.minX; super.scrollRowToVisible(r); guard r >= 0 else { return }
+    let b = s.contentView.bounds, at = start(r) + 16; var to = x; if at < x { to = max(at - 40, 0) } else if at > x + b.width - 48 { to = max(at - b.width / 2, 0) }; if to > 0, let c = tableColumns.first, c.width < to + b.width { c.width = to + b.width }
+    if to != b.minX { s.contentView.scroll(to: NSPoint(x: to, y: b.minY)); s.reflectScrolledClipView(s.contentView) } }
   var drags: LayerDrag?
   // The arrow stands before the lit part of the row, the picture 16 points after it.
   private func start(_ r: Int) -> CGFloat { CGFloat(max(level(forRow: r), 0)) * indentationPerLevel }

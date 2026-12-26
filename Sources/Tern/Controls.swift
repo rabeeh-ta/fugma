@@ -599,17 +599,34 @@ final class LayerRow: NSTableRowView {
     let on = !still && toggle != nil && (hover || forced); if on, eye == nil { let b = Button("", icon: "eye", .ghost, size: .compact, help: "Show/hide") { [weak self] in self?.toggle?() }; addSubview(b); eye = b; needsLayout = true }
     eye?.isHidden = !on; eye?.icon = forced ? "eye.slash" : "eye"
     let shut = !still && lockable && (hover || locked); if shut, lock == nil { let b = Button("", icon: "lock.open", .ghost, size: .compact, help: "Lock or unlock layer (⇧⌘L)") {}; addSubview(b); lock = b; needsLayout = true }; lock?.isHidden = !shut; lock?.icon = locked ? "lock" : "lock.open" }
-  override func layout() { super.layout(); lock?.frame = NSRect(x: bounds.width - 52, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24); eye?.frame = NSRect(x: bounds.width - 28, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24) }
+  /// The part of the row that is in view, when the list is scrolled sideways. The lit part and the buttons stay in it.
+  private var sight: (from: CGFloat, to: CGFloat) { guard let c = (superview as? LayerList)?.enclosingScrollView?.contentView.bounds, c.width > 0 else { return (0, bounds.width) }; return (max(c.minX, 0), min(c.maxX, bounds.width)) }
+  /// Keeps a long name from showing through the buttons.
+  private lazy var pad: RowPad = { let p = RowPad(self); addSubview(p, positioned: .below, relativeTo: [lock, eye].compactMap { $0 }.first); return p }()
+  func sighted() { needsLayout = true; needsDisplay = true }
+  fileprivate var light: NSColor? {
+    let list = superview as? LayerList, r = list?.row(for: self) ?? -1, inside = !isSelected && r >= 0 && list?.holds(r) == true; guard hover || isSelected || inside else { return nil }
+    return isSelected ? UI.tint : hover ? UI.raised : UI.tint.withAlphaComponent(0.45) }
+  override func layout() { super.layout(); let end = sight.to
+    let on = [lock, eye].compactMap { $0 }.filter { !$0.isHidden }; if on.isEmpty { if subviews.contains(where: { $0 is RowPad }) { pad.isHidden = true } } else { pad.isHidden = false; pad.frame = NSRect(x: end - (on.contains { $0 === lock } ? 54 : 30), y: (bounds.height - 24) / 2, width: on.contains { $0 === lock } ? 50 : 26, height: 24); pad.needsDisplay = true }
+    lock?.frame = NSRect(x: end - 52, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24); eye?.frame = NSRect(x: end - 28, y: ((bounds.height - 24) / 2).rounded(), width: 24, height: 24) }
   override func drawBackground(in r: NSRect) {
-    let list = superview as? LayerList, r = list?.row(for: self) ?? -1, inside = !isSelected && r >= 0 && list?.holds(r) == true; guard hover || isSelected || inside else { return }
-    (isSelected ? UI.tint : hover ? UI.raised : UI.tint.withAlphaComponent(0.45)).setFill()
-    NSBezierPath(roundedRect: NSRect(x: 12, y: (bounds.height - 24) / 2, width: bounds.width - 16, height: 24), xRadius: 5, yRadius: 5).fill()
+    guard let light else { return }; light.setFill(); let s = sight
+    NSBezierPath(roundedRect: NSRect(x: s.from + 12, y: (bounds.height - 24) / 2, width: s.to - s.from - 16, height: 24), xRadius: 5, yRadius: 5).fill()
   }
   override func drawSelection(in r: NSRect) {}
   /// Made just now by a suggestion: a blue dot at the end of the row.
   var isNew = false { didSet { if isNew != oldValue { needsDisplay = true; toolTip = isNew ? "New frame with auto layout" : nil } } }
-  override func draw(_ r: NSRect) { super.draw(r); guard isNew, eye?.isHidden != false else { return }; UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: bounds.width - 19, y: (bounds.height - 6) / 2, width: 6, height: 6)).fill() }
+  override func draw(_ r: NSRect) { super.draw(r); guard isNew, eye?.isHidden != false else { return }; UI.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: sight.to - 19, y: (bounds.height - 6) / 2, width: 6, height: 6)).fill() }
   override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
+private final class RowPad: NSView {
+  private unowned let row: LayerRow
+  init(_ r: LayerRow) { row = r; super.init(frame: .zero) }
+  required init?(coder: NSCoder) { nil }
+  override func hitTest(_ p: NSPoint) -> NSView? { nil }
+  override func draw(_ r: NSRect) { UI.panel.setFill(); bounds.fill(); if let l = row.light { l.setFill(); NSBezierPath(roundedRect: NSRect(x: -8, y: 0, width: bounds.width + 8, height: bounds.height), xRadius: 5, yRadius: 5).fill() } }
 }
 
 /// Slim scroller without a track. Wider under the pointer.
@@ -623,6 +640,7 @@ final class SlimScroller: NSScroller {
   override func draw(_ r: NSRect) { drawKnob() }
   override func drawKnob() {
     let k = rect(for: .knob), w: CGFloat = hover ? 6 : 4; guard k.height > 0, knobProportion < 1 else { return }
+    if bounds.width > bounds.height { (hover ? UI.faint : UI.lineHover).setFill(); NSBezierPath(roundedRect: NSRect(x: k.minX + 2, y: bounds.height - w - 3, width: max(k.width - 4, 12), height: w), xRadius: w / 2, yRadius: w / 2).fill(); return }
     (hover ? UI.faint : UI.lineHover).setFill(); NSBezierPath(roundedRect: NSRect(x: bounds.width - w - 3, y: k.minY + 2, width: w, height: max(k.height - 4, 12)), xRadius: w / 2, yRadius: w / 2).fill()
   }
 }
