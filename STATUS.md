@@ -1,6 +1,6 @@
 # Fugma: where everything stands
 
-**Updated 25 December 2026.** Start here. This is the one file that is kept current; `PROGRESS.md`, `BACKLOG.md`, `HANDTEST.md` and `GOALS.md` are older notes. Rules, build and tests are in [CLAUDE.md](CLAUDE.md), the details of each area in [handover/](handover/).
+**Updated 26 December 2026.** Start here. This is the one file that is kept current; `PROGRESS.md`, `BACKLOG.md`, `HANDTEST.md` and `GOALS.md` are older notes. Rules, build and tests are in [CLAUDE.md](CLAUDE.md), the details of each area in [handover/](handover/).
 
 **Goal:** a designer who has used Figma for years opens Fugma and works at once, only much faster.
 
