@@ -28,6 +28,8 @@ extension Node {
   public var proportions: CGSize? {
     if let r = p.flow?.ratio, r.width > 0, r.height > 0 { return r }
     guard p.flow?.locked == true, let z = p.size, z.width > 0, z.height > 0 else { return nil }; return z }
+  /// A text that is as large as its words. It can't keep its proportions, one with a set size can: https://developers.figma.com/docs/plugins/api/properties/nodes-targetaspectratio/
+  public var sizesItself: Bool { p.type == "TEXT" && (p.flow?.autoSize ?? 0) != 0 }
   /// The frame around it holds this layer by its sides, so it can say what the layer follows.
   public var holdable: Bool { guard !insideInstance, let (q, top) = holder, ["FRAME", "SYMBOL"].contains(q.p.type ?? "") else { return false }; return !q.arranges || top.p.absolute == true }
   /// The frame that holds this layer, past any groups and combined shapes it is in, and the layer of that frame it is or is in.
@@ -51,7 +53,7 @@ extension Scene {
     case .pinned(let on): if n.insideInstance { throw Refusal.instance }; try patch(n.index, lock(on, try own(n.index))); n.p.pinned = on
     case .blend(let v): let v = min(max(v, 0), 18); try put(n, ["blendMode": encoded(v)]); n.p.blend = v
     case .locked(let on):
-      if n.insideInstance { throw Refusal.instance }; guard let z = n.p.size, z.width > 0, z.height > 0 else { throw Refusal(message: "This layer has no proportions to keep") }
+      if n.insideInstance { throw Refusal.instance }; if on, n.sizesItself { throw Refusal(message: "A text that is as large as its words can’t keep its proportions") }; guard let z = n.p.size, z.width > 0, z.height > 0 else { throw Refusal(message: "This layer has no proportions to keep") }
       try write(flow: ["targetAspectRatio": on ? try rewrite("OptionalVector", Data([0]), ["value": encoded(z.width, z.height)]) : nil as Data?, "proportionsConstrained": nil as Data?], n)
     case .smoothing(let v):
       guard n.isBox, n.p.type != "ELLIPSE" else { throw Refusal(message: "This layer has no corners to smooth") }
@@ -89,7 +91,7 @@ extension Scene {
   public func allowed(_ n: Node, _ z: CGSize) -> CGSize {
     let was = n.p.size ?? z, own = n.p.flow?.least ?? .zero, least = CGSize(width: max(own.width, Solver.floor(n, 0)), height: max(own.height, Solver.floor(n, 1))), most = n.p.flow?.most ?? .zero
     func top(_ v: CGFloat) -> CGFloat { v > 0 ? v : .infinity }
-    guard n.p.type != "TEXT", n.p.type != "LINE", let r = n.proportions else { return CGSize(width: max(min(z.width, top(most.width)), least.width), height: max(min(z.height, top(most.height)), least.height)) }
+    guard !n.sizesItself, n.p.type != "LINE", let r = n.proportions else { return CGSize(width: max(min(z.width, top(most.width)), least.width), height: max(min(z.height, top(most.height)), least.height)) }
     // The side that changed more decides, unless both already fit together.
     let dx = abs(z.width / max(was.width, 0.01) - 1), dy = abs(z.height / max(was.height, 0.01) - 1)
     if max(dx, dy) < 1e-6 { return z }

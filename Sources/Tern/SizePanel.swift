@@ -69,7 +69,7 @@ extension Arranger {
   /// The box in proportion, or nil when its sides may change on their own. Dragging a side keeps the middle of the other two in place.
   func even(_ r: CGRect, _ f: CGRect, _ g: CGPoint, _ shift: Bool) -> CGRect? {
     if !shift, !scaling, NSEvent.modifierFlags.contains(.control) { return nil }     // free for this once
-    guard shift || scaling || one.map({ $0.proportions != nil && $0.p.type != "TEXT" }) == true else { return nil }
+    guard shift || scaling || one.map({ $0.proportions != nil && !$0.sizesItself }) == true else { return nil }
     let kx = r.width / max(f.width, 1), ky = r.height / max(f.height, 1), k = g.x == 0.5 ? ky : g.y == 0.5 ? kx : max(kx, ky); return anchored(CGSize(width: f.width * k, height: f.height * k), f, g) }
   private func anchored(_ z: CGSize, _ f: CGRect, _ g: CGPoint) -> CGRect { CGRect(x: g.x == 0 ? f.maxX - z.width : g.x == 1 ? f.minX : f.midX - z.width / 2, y: g.y == 0 ? f.maxY - z.height : g.y == 1 ? f.minY : f.midY - z.height / 2, width: z.width, height: z.height) }
   /// The box kept within the layer's smallest and largest size.

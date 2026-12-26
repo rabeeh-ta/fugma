@@ -113,8 +113,6 @@ extension Scene {
     case .limits(let d, let least, let most):
       func pair(_ z: CGSize?, _ v: CGFloat, none: CGFloat) throws -> Data? { var z = z ?? CGSize(width: none, height: none); if z.width <= 0 { z.width = none }; if z.height <= 0 { z.height = none }     // no limit is endless here, but read as 0
         if d == 0 { z.width = v > 0 ? v : none } else { z.height = v > 0 ? v : none }
-        // With locked proportions the other side gets a limit that goes with it: https://help.figma.com/hc/en-us/articles/360039956914
-        if n.p.type != "TEXT", let r = n.p.flow?.ratio, r.width > 0, r.height > 0 { if d == 0 { z.height = v > 0 ? v * r.height / r.width : none } else { z.width = v > 0 ? v * r.width / r.height : none } }
         if z.width == none, z.height == none, !copy { return nil }; return try rewrite("OptionalVector", Data([0]), ["value": number(z.width) + number(z.height)]) }
       if let least { ch["minSize"] = .some(try pair(n.p.flow?.least, least, none: 0)) }; if let most { ch["maxSize"] = .some(try pair(n.p.flow?.most, most, none: .infinity)) }
     case .size, .start, .grid, .columns, .rows, .track, .gridGap, .span, .cellSide, .reach, .autoRows, .flowing, .tracks: return }
