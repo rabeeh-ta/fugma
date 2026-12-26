@@ -98,7 +98,7 @@ final class SketchBuilder {
       let id = s.fresh(), t = try s.typeID(k.type); var f = k.fields
       f["guid"] = encoded(guid: id); f["phase"] = Data([0]); f["parentIndex"] = s.parentField(home, key); f["type"] = encoded(t); f["name"] = encoded(text: k.name); f["transform"] = s.matrix(Self.neat(k.place.concatenating(back)))
       if f["size"] == nil { f["size"] = encoded(k.size.width, k.size.height) }; f["visible"] = k.from?.visible == false ? Data([0]) : on
-      if let v = k.from { f["horizontalConstraint"] = encoded(v.across); f["verticalConstraint"] = encoded(v.down); if v.locked { f["locked"] = on }; if !v.exports.isEmpty { f["exportSettings"] = encoded(list: try v.exports.map(s.newRecord)) } }
+      if let v = k.from { f["horizontalConstraint"] = encoded(v.across); f["verticalConstraint"] = encoded(v.down); if v.locked { for (k, d) in s.lock(true) { f[k] = d } }; if !v.exports.isEmpty { f["exportSettings"] = encoded(list: try v.exports.map(s.newRecord)) } }
       let i = s.insert(try s.rewrite("NodeChange", k.base ?? Data([0]), f.filter { known.contains($0.key) }), Scene.Head(guid: id, parent: home, order: key, type: t, name: k.name), step); made.append(i)
       // The look of an instance as a whole counts only as something it has of its own.
       if k.type == "INSTANCE", let l = k.from?.look, l.opacity < 1 || l.blend != 0 || !l.effects.isEmpty { try s.patch(i, k.fields.filter { ["opacity", "blendMode", "effects"].contains($0.key) }) }

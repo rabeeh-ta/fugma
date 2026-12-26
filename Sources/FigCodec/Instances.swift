@@ -23,7 +23,7 @@ extension Scene {
   static let noStyle: GUID = 0xffffffff_ffffffff
   /// What a copy's record says about the copy itself. Everything else on it repeats the component.
   static let placed: Set<String> = ["guid", "phase", "parentIndex", "type", "name", "visible", "transform", "size", "symbolData", "derivedSymbolData", "derivedSymbolDataLayoutVersion", "componentPropAssignments", "componentPropRefs", "overrideKey",
-    "parameterConsumptionMap", "propsAreBubbled", "stackChildPrimaryGrow", "stackChildAlignSelf", "stackPositioning", "horizontalConstraint", "verticalConstraint", "mask", "locked", "editInfo", "pluginData", "pluginRelaunchData", "annotations",
+    "parameterConsumptionMap", "propsAreBubbled", "stackChildPrimaryGrow", "stackChildAlignSelf", "stackPositioning", "horizontalConstraint", "verticalConstraint", "mask", "locked", "lockMode", "editInfo", "pluginData", "pluginRelaunchData", "annotations",
     "minSize", "maxSize", "targetAspectRatio", "prototypeInteractions", "sortPosition", "gridRowAnchor", "gridColumnAnchor", "gridRowSpan", "gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "autoRename", "scrollBehavior"]
   /// What only a main component has.
   static let mainOnly: Set<String> = ["isSymbolPublishable", "sharedSymbolVersion", "sharedSymbolReference", "userFacingVersion", "variantPropSpecs", "componentPropDefs", "componentKey", "publishID", "publishFile", "publishedVersion", "sourceLibraryKey", "ancestorPathBeforeDeletion", "exportSettings",

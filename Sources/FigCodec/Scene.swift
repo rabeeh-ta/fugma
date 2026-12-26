@@ -604,7 +604,11 @@ public final class Scene {
   /// `src` owns the bytes when they are not the document's message.
   func props(_ r: inout Reader, _ src: Data?) throws -> Props { var p = PropsData(); try props(&r, src, &p); return Props(p) }
   private func props(_ r: inout Reader, _ src: Data?, _ p: inout PropsData) throws {
-    let fields = propFields; var newer: [PropRef] = [], veil: CGFloat = 1
+    let fields = propFields; var newer: [PropRef] = [], veil: CGFloat = 1, glow: GUID?, lock: Int?
+    // Newer files say it here, and then this counts: 1 is the whole layer. 2 is only the background of a section, whose layers stay free.
+    defer { if let lock { p.pinned = lock == 1 } }
+    // Shadows and blurs that a shared style decides. Often nothing is stored on the layer itself.
+    defer { if let g = glow, let i = byGUID[g], let s = try? load(i) { p.effects = s.effects ?? [] } }
     defer { if veil != 1, p.type == "CANVAS" { p.background = Self.veiled(p.background, veil) } }
     defer { if !newer.isEmpty { p.refs = newer + (p.refs ?? []).filter { r in !newer.contains { $0.field == r.field } } } }
     try each(.NodeChange, &r) { n, r in switch n {
@@ -655,10 +659,12 @@ public final class Scene {
       case .fillGeometry: p.fillGeo = try self.geo(&r)
       case .strokeGeometry: p.strokeGeo = try self.geo(&r)
       case .effects: p.effects = try r.list { try self.effect(&$0) }
+      case .styleIdForEffect: glow = try self.style(&r)
       case .frameMaskDisabled: p.noClip = try r.bool()
       case .resizeToFit: p.resizeToFit = try r.bool()
       case .mask: p.mask = try r.bool()
       case .locked: p.pinned = try r.bool()
+      case .lockMode: lock = try r.varuint()
       case .overrideKey: let g = try r.guid(); if g != .max { p.overrideKey = g }     // the largest id stands for none
       case .overriddenSymbolID: let g = try r.guid(); if g != .max { p.swapped = g }
       case .styleID: p.styleID = try r.varuint()

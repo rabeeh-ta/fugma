@@ -48,7 +48,7 @@ extension Scene {
   func change(_ n: Node, _ c: LookChange) throws {
     let bare: [String: Data?] = ["fillGeometry": nil, "strokeGeometry": nil]
     switch c {
-    case .pinned(let on): if n.insideInstance { throw Refusal.instance }; try patch(n.index, ["locked": on ? Data([1]) : nil as Data?]); n.p.pinned = on
+    case .pinned(let on): if n.insideInstance { throw Refusal.instance }; try patch(n.index, lock(on, try own(n.index))); n.p.pinned = on
     case .blend(let v): let v = min(max(v, 0), 18); try put(n, ["blendMode": encoded(v)]); n.p.blend = v
     case .locked(let on):
       if n.insideInstance { throw Refusal.instance }; guard let z = n.p.size, z.width > 0, z.height > 0 else { throw Refusal(message: "This layer has no proportions to keep") }
@@ -81,6 +81,10 @@ extension Scene {
   /// The smallest width and height a layer takes. The format has layers that are exactly 0 wide or high, as lines are.
   /// Groups, combined shapes, and frames and instances whose layers scale with them stay a hair above it, or what is in them couldn't grow back.
   public static func thinnest(_ n: Node) -> CGFloat { n.isBundle || n.hasChildren && (n.p.stack ?? 0) == 0 && n.children.contains { $0.hold(0) == 4 || $0.hold(1) == 4 } ? 0.01 : 0 }
+  /// The fields that lock a layer or let it go. Older files have only `locked`. Newer ones go by `lockMode`, so an old value there must not be left behind.
+  func lock(_ on: Bool, _ f: [String: Data] = [:]) -> [String: Data?] {
+    guard (try? fieldID("NodeChange", "lockMode")) != nil, on || f["lockMode"] != nil else { return ["locked": on ? Data([1]) : nil as Data?] }
+    return ["locked": Data([on ? 1 : 0]), "lockMode": encoded(on ? 1 : 0)] }
   /// The size a layer takes when `z` is asked for: within its limits, and in proportion when it keeps its proportions.
   public func allowed(_ n: Node, _ z: CGSize) -> CGSize {
     let was = n.p.size ?? z, own = n.p.flow?.least ?? .zero, least = CGSize(width: max(own.width, Solver.floor(n, 0)), height: max(own.height, Solver.floor(n, 1))), most = n.p.flow?.most ?? .zero

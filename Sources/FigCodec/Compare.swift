@@ -220,7 +220,7 @@ private struct Rules {
     (.shape, "vectorData arcData count starInnerScale booleanOperation transformModifiers mask maskType maskIsOutline"),
     (.links, "prototypeInteractions prototypeStartingPoint transitionNodeID"), (.value, "variableDataValues variableSetModes"),
     (.other, "type locked exportSettings layoutGrids styleIdForGrid guides componentPropDefs componentPropRefs variantPropSpecs stateGroupPropertyValueOrders isStateGroup description symbolDescription styleDescription annotations measurements variableModeBySetMap proportionsConstrained sectionStatusInfo codeSyntax variableScopes")]
-  private static let ofCopies = Set("type transform parentIndex size name visible locked symbolData overriddenSymbolID componentPropAssignments mask stackChildPrimaryGrow stackChildAlignSelf stackPositioning horizontalConstraint verticalConstraint minSize maxSize gridRowAnchor gridColumnAnchor gridRowSpan gridColumnSpan gridChildVerticalAlign gridChildHorizontalAlign prototypeInteractions variableModeBySetMap annotations measurements exportSettings".split(separator: " ").map(String.init))
+  private static let ofCopies = Set("type transform parentIndex size name visible locked lockMode symbolData overriddenSymbolID componentPropAssignments mask stackChildPrimaryGrow stackChildAlignSelf stackPositioning horizontalConstraint verticalConstraint minSize maxSize gridRowAnchor gridColumnAnchor gridRowSpan gridColumnSpan gridChildVerticalAlign gridChildHorizontalAlign prototypeInteractions variableModeBySetMap annotations measurements exportSettings".split(separator: " ").map(String.init))
 
   init(_ a: Schema, _ b: Schema) {
     func has(_ s: Schema) -> Set<String> { Set(s.index["NodeChange"].map { s.defs[$0].fields.map(\.name) } ?? []) }

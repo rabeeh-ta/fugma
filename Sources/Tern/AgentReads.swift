@@ -164,7 +164,7 @@ struct AgentReads {
     let deg = angle(p.transform ?? .identity); if deg != 0 { o["rotation"] = tidy(deg) }
     if let v = p.opacity, v < 0.995 { o["opacity"] = tidy(v) }
     if let b = raw["blendMode"] as? String, b != "NORMAL", b != "PASS_THROUGH" { o["blend_mode"] = b }
-    if raw["locked"] as? Bool == true { o["locked"] = true }
+    if p.pinned == true { o["locked"] = true }
     if let r = p.radii, r.contains(where: { $0 > 0 }) { o["corner_radius"] = Set(r).count == 1 ? tidy(r[0]) : ["top_left": tidy(r[0]), "top_right": tidy(r[1]), "bottom_right": tidy(r[2]), "bottom_left": tidy(r[3])] as JSON }
     if let q = p.fills, !q.isEmpty { o["fills"] = q.map(paint) }
     if let q = p.strokes, !q.isEmpty { o["strokes"] = q.map(paint); o["stroke_weight"] = tidy(p.strokeWeight ?? 1); if let a = p.centred ? "CENTER" as Any? : raw["strokeAlign"] { o["stroke_align"] = a }; if let d = raw["dashPattern"] as? [Double], !d.isEmpty { o["dash"] = d.map { tidy($0) } } }

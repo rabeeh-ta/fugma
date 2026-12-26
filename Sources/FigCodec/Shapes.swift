@@ -219,7 +219,7 @@ extension Scene {
     let l = tops(nodes); for n in l { if let o = obstacle(n) { throw o }; if n.parent == nil { throw Refusal.instance }; if ["SECTION", "SYMBOL", "CANVAS"].contains(n.p.type ?? "") || !family(n.index).allSatisfy({ kind($0) != "SYMBOL" }) { throw Refusal(message: "Sections and main components can't be combined") } }
     guard l.count >= least else { throw Refusal(message: least > 1 ? "Select two or more layers to combine" : "Select a layer first") }; return l }
   static let dress = ["fillPaints", "styleIdForFill", "strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeJoin", "strokeCap", "miterLimit", "dashPattern", "effects", "dynamicStrokeSettings", "strokeBrushGuid", "strokeSeed", "scatterStrokeSettings", "stretchStrokeSettings", "variableWidthPoints", "pathTrim", "styleIdForEffect", "opacity", "blendMode"]
-  static let seats = ["horizontalConstraint", "verticalConstraint", "stackPositioning", "stackChildAlignSelf", "stackChildPrimaryGrow", "locked", "exportSettings", "mask", "maskIsOutline", "maskType"]
+  static let seats = ["horizontalConstraint", "verticalConstraint", "stackPositioning", "stackChildAlignSelf", "stackChildPrimaryGrow", "locked", "lockMode", "exportSettings", "mask", "maskIsOutline", "maskType"]
   /// A new record that looks like another layer but is of some other kind.
   func record(_ type: String, _ name: String, like n: Node, _ keys: [String], in p: Node, above: Node?, _ more: [String: Data?], _ s: Step) throws -> Node {
     let home = holder(p), key = newOrders(in: p, above: above, 1)[0], id = fresh(), t = try typeID(type); var nm = Writer(); nm.string(name)
