@@ -94,7 +94,7 @@ final class Handover: NSObject {
     if t.kind == 0 { let h = Specs.hex(t.color); let r = ValueRow(name.isEmpty ? "Color" : name, h + pct, tint: colour(t.color, t.opacity), copy: h); if let k = t.token { return [r, token("Variable", k)] }; return [raw(r, .color(Array(t.color.prefix(3)) + [t.opacity]), use)] }
     if t.stops.isEmpty { return [ValueRow(name, t.kind == 5 ? "Image" + pct : "Other")] }
     let kinds = [1: "Linear gradient", 2: "Radial gradient", 3: "Angular gradient", 4: "Diamond gradient"]
-    return [ValueRow(name, (kinds[t.kind] ?? "Gradient") + pct)] + t.stops.map { s in let h = Specs.hex(s.0); return ValueRow("At \(num(s.1 * 100))%", h + (s.0[3] < 0.995 ? "  \(num(s.0[3] * 100))%" : ""), tint: colour(s.0, s.0[3]), copy: h) }
+    return [ValueRow(name, (kinds[t.kind] ?? "Gradient") + pct)] + t.stops.enumerated().flatMap { i, s -> [NSView] in let h = Specs.hex(s.0); return [ValueRow("At \(num(s.1 * 100))%", h + (s.0[3] < 0.995 ? "  \(num(s.0[3] * 100))%" : ""), tint: colour(s.0, s.0[3]), copy: h)] + (t.mark(i).map { [token("Variable", $0)] } ?? []) }
   }
   private func bound(_ s: Specs, _ name: String, _ v: CGFloat, _ fields: String...) -> [NSView] { let r = row(name, [v]); if let k = fields.lazy.compactMap({ s.bound[$0] }).first { return [r, token("Variable", k)] }; return [raw(r, .number(Double(v)), fields.first.flatMap(Modes.use(field:)))] }
 

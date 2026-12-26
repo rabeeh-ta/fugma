@@ -35,7 +35,7 @@ extension Specs {
   private func cssLength(_ v: CGFloat, _ field: String) -> String { bound[field].map { $0.css(px(v)) } ?? px(v) }
   private func gradient(_ t: Tint) -> String {
     let w = max(size.width, 0.01), h = max(size.height, 0.01), a = CGPoint(x: t.from.x * w, y: t.from.y * h), b = CGPoint(x: t.to.x * w, y: t.to.y * h), dx = b.x - a.x, dy = b.y - a.y, long = max(hypot(dx, dy), 0.001)
-    func stops(_ f: (CGFloat) -> String) -> String { t.stops.map { css($0.0, $0.0[3] * t.opacity) + " " + f($0.1) }.joined(separator: ", ") }
+    func stops(_ f: (CGFloat) -> String) -> String { t.stops.enumerated().map { i, s in let c = css(s.0, s.0[3] * t.opacity); return (t.mark(i)?.css(c) ?? c) + " " + f(s.1) }.joined(separator: ", ") }
     func pct(_ v: CGFloat) -> String { n((v * 1000).rounded() / 10) + "%" }
     switch t.kind {
     case 1:
@@ -79,7 +79,7 @@ extension Specs {
       if w.maxLines > 1 { add("display", "-webkit-box"); add("-webkit-box-orient", "vertical"); add("-webkit-line-clamp", "\(w.maxLines)"); add("overflow", "hidden") } else if w.maxLines == 1 { add("white-space", "nowrap"); add("overflow", "hidden"); add("text-overflow", "ellipsis") }
     } else if isShape { if !fills.isEmpty { o.append("/* Export this shape as SVG. Its fill: \(cssFills(fills)) */") } } else if !fills.isEmpty { add("background", cssFills(fills)) }
     if hasBorder, words == nil, !isShape, let s = strokes.last {
-      let c = s.kind == 0 ? css(s) : s.stops.first.map { css($0.0, $0.0[3]) } ?? "currentColor", kind = dash.isEmpty ? "solid" : "dashed", w = strokeWidths
+      let c = s.kind == 0 ? css(s) : s.stops.first.map { let c = css($0.0, $0.0[3]); return s.mark(0)?.css(c) ?? c } ?? "currentColor", kind = dash.isEmpty ? "solid" : "dashed", w = strokeWidths
       if s.kind != 0 { o.append("/* The border is a gradient or an image; this is its first color. */") }
       if strokeAlign == "INSIDE" || !oneWidth { add("box-sizing", "border-box"); if oneWidth { add("border", "\(px(w[0])) \(kind) \(c)") } else { add("border-style", kind); add("border-color", c); add("border-width", w.map(px).joined(separator: " ")) } }
       else { add("outline", "\(px(w[0])) \(kind) \(c)"); if strokeAlign == "CENTER" { add("outline-offset", exact(-w[0] / 2)) } } }
@@ -99,7 +99,7 @@ extension Specs {
   private func swift(_ t: Tint) -> String {
     if t.kind == 0 { return t.token?.code["iOS"].flatMap { $0.isEmpty ? nil : $0 } ?? swift(t.color, t.opacity) }
     func p(_ q: CGPoint) -> String { "UnitPoint(x: \(n(q.x)), y: \(n(q.y)))" }
-    let g = "Gradient(stops: [\(t.stops.map { ".init(color: \(swift($0.0, $0.0[3] * t.opacity)), location: \(n($0.1)))" }.joined(separator: ", "))])"
+    let g = "Gradient(stops: [\(t.stops.enumerated().map { i, s in ".init(color: \(t.own(i, "iOS") ?? swift(s.0, s.0[3] * t.opacity)), location: \(n(s.1)))" }.joined(separator: ", "))])"
     let long = hypot((t.to.x - t.from.x) * size.width, (t.to.y - t.from.y) * size.height), deg = atan2((t.to.y - t.from.y) * size.height, (t.to.x - t.from.x) * size.width) * 180 / .pi
     switch t.kind {
     case 1: return "LinearGradient(gradient: \(g), startPoint: \(p(t.from)), endPoint: \(p(t.to)))"
@@ -112,7 +112,7 @@ extension Specs {
     return "UnevenRoundedRectangle(topLeadingRadius: \(l(radii[0])), bottomLeadingRadius: \(l(radii[3])), bottomTrailingRadius: \(l(radii[2])), topTrailingRadius: \(l(radii[1])))" }
   private var swiftUI: String {
     var o: [String] = ["// \(note(name))"], m: [String] = []
-    func used(_ t: Tint) { if let k = t.token { o.append("// \(note(k.name)): \(Self.hex(t.color))") } }
+    func used(_ t: Tint) { for (k, c) in t.named { o.append("// \(note(k.name)): \(Self.hex(c))") } }
     (fills + strokes).forEach(used)
     if let w = words {
       if let s = w.style { o.append("// Text style: \(note(s.name))") }
@@ -154,7 +154,7 @@ extension Specs {
   // MARK: Compose
   private func kotlin(_ c: [CGFloat], _ a: CGFloat) -> String { "Color(0x" + String(format: "%02X", Int((min(max(a, 0), 1) * 255).rounded())) + Self.hex(c).dropFirst() + ")" }
   private func brush(_ t: Tint) -> String {
-    let stops = t.stops.map { "\(n($0.1))f to \(kotlin($0.0, $0.0[3] * t.opacity))" }.joined(separator: ", "), dx = (t.to.x - t.from.x) * size.width, dy = (t.to.y - t.from.y) * size.height
+    let stops = t.stops.enumerated().map { i, s in "\(n(s.1))f to \(t.own(i, "ANDROID") ?? kotlin(s.0, s.0[3] * t.opacity))" }.joined(separator: ", "), dx = (t.to.x - t.from.x) * size.width, dy = (t.to.y - t.from.y) * size.height
     if t.kind == 1 { return abs(dx) < 0.5 && dy > 0 ? "Brush.verticalGradient(\(stops))" : abs(dy) < 0.5 && dx > 0 ? "Brush.horizontalGradient(\(stops))" : "Brush.linearGradient(\(stops))" }
     return t.kind == 3 ? "Brush.sweepGradient(\(stops))" : "Brush.radialGradient(\(stops))" }
   private var kotlinShape: String { isOval ? "CircleShape" : !sum(radii) ? "RectangleShape" : Set(radii.map(n)).count == 1 ? "RoundedCornerShape(\(own(dp(radii[0]), "ANDROID", "CORNER_RADIUS", "RECTANGLE_TOP_LEFT_CORNER_RADIUS")))" : "RoundedCornerShape(topStart = \(dp(radii[0])), topEnd = \(dp(radii[1])), bottomEnd = \(dp(radii[2])), bottomStart = \(dp(radii[3])))" }
@@ -163,7 +163,7 @@ extension Specs {
   private func dp(_ v: CGFloat) -> String { (v < 0 ? "(\(l(v)))" : l(v)) + (plain ? ".px" : ".dp") }
   private func sp(_ v: CGFloat) -> String { (v < 0 ? "(\(l(v)))" : l(v)) + (plain ? ".px" : ".sp") }
   private var compose: String {
-    var o: [String] = ["// \(note(name))"] + (plain ? ["// Compose has no .px of its own: turn these into dp and sp with LocalDensity"] : []), m: [String] = []; for t in fills + strokes { if let k = t.token { o.append("// \(note(k.name)): \(Self.hex(t.color))") } }
+    var o: [String] = ["// \(note(name))"] + (plain ? ["// Compose has no .px of its own: turn these into dp and sp with LocalDensity"] : []), m: [String] = []; for t in fills + strokes { for (k, c) in t.named { o.append("// \(note(k.name)): \(Self.hex(c))") } }
     // A comment inside a chain has to end its line, so it goes last.
     let row = parentStack == 1, wide = parentStack > 0 && (row ? grow : stretch), tall = parentStack > 0 && (row ? stretch : grow), hugs = stack.map { $0.axis == 2 ? ($0.hugsCross, $0.hugsMain) : ($0.hugsMain, $0.hugsCross) } ?? (words.map { !$0.fixed } ?? false, words != nil), shape = kotlinShape
     if parentStack == 0, parent != nil { m.append(".offset(x = \(dp(place.x)), y = \(dp(place.y)))") }

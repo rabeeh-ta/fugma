@@ -8,6 +8,8 @@ public struct Specs {
     /// What it is called in code, by platform, and what kind of variable it is. Styles have neither.
     public var code: [String: String] = [:], kind: Modes.Kind? }
   public struct Tint { public var kind = 0, color: [CGFloat] = [0, 0, 0, 1], opacity: CGFloat = 1, token: Token?, stops: [([CGFloat], CGFloat)] = [], scaleMode = 2
+    /// The variables the colors of a gradient follow, one place for each stop.
+    public var marks: [Token?] = []
     /// Where a gradient starts and ends, as parts of the layer's width and height.
     public var from = CGPoint(x: 0.5, y: 0), to = CGPoint(x: 0.5, y: 1) }
   public struct Shade { public let type: Int, offset: CGPoint, radius: CGFloat, spread: CGFloat, color: [CGFloat], token: Token? }
@@ -120,7 +122,7 @@ extension Scene {
       o.beside = ["Above", "Right", "Below", "Left"].compactMap { s in near[s].map { Specs.Beside(side: s, name: $0.0.p.name ?? "", gap: $0.1) } } }
 
     func tint(_ q: Paint) -> Specs.Tint {
-      var c = Specs.Tint(); c.kind = q.type; c.color = q.color; c.opacity = q.opacity * (q.type == 0 ? q.color[3] : 1); c.token = token(q.colorVar); c.stops = q.stops; c.scaleMode = q.scaleMode
+      var c = Specs.Tint(); c.kind = q.type; c.color = q.color; c.opacity = q.opacity * (q.type == 0 ? q.color[3] : 1); c.token = token(q.colorVar); c.stops = q.stops; if let v = q.stopVars { c.marks = q.stops.indices.map { i in v.first { $0.0 == i }.flatMap { token($0.1) } } }; c.scaleMode = q.scaleMode
       if !q.stops.isEmpty, abs(q.transform.a * q.transform.d - q.transform.b * q.transform.c) > 1e-9 {
         let m = q.transform.inverted(), round = q.type != 1
         c.from = CGPoint(x: round ? 0.5 : 0, y: 0.5).applying(m); c.to = CGPoint(x: 1, y: 0.5).applying(m) }

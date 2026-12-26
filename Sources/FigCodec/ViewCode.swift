@@ -19,7 +19,7 @@ extension Specs {
   var uiKit: String {
     let f = filling, stacked = stack.map { $0.axis < 3 } ?? false, picture = fills.last.map { $0.kind > 4 } ?? false, v = words != nil ? "label" : stacked ? "stack" : isShape || picture && children == 0 ? "imageView" : "view"
     var o = ["// \(note(name))"]; func set(_ k: String, _ x: String) { o.append("\(v).\(k) = \(x)") }
-    for t in fills + strokes { if let k = t.token { o.append("// \(note(k.name)): \(Self.hex(t.color))") } }
+    for t in fills + strokes { for (k, c) in t.named { o.append("// \(note(k.name)): \(Self.hex(c))") } }
     if let w = words {
       if let s = w.style { o.append("// Text style: \(note(s.name))") }
       let text = quoted(String((w.casing == "UPPER" ? w.text.uppercased() : w.casing == "LOWER" ? w.text.lowercased() : w.text).prefix(2000))), face = (w.family + "-" + (w.face.isEmpty ? "Regular" : w.face)).filter { $0 != " " }, font = "UIFont(name: \(quoted(face)), size: \(own(l(w.size), "iOS", "FONT_SIZE")))"
@@ -49,11 +49,11 @@ extension Specs {
       if let at = fills.firstIndex(where: { (1...4).contains($0.kind) }), fills.dropFirst(at).contains(where: { $0.kind == 0 }) { o.append("// The color lies above the gradient in the design: give it a layer of its own") }
       for (i, t) in fills.filter({ (1...4).contains($0.kind) }).enumerated() { let g = i == 0 ? "gradient" : "gradient\(i + 1)"
         let long = hypot((t.to.x - t.from.x) * size.width, (t.to.y - t.from.y) * size.height), end = t.kind == 2 || t.kind == 4 ? CGPoint(x: t.from.x + long / max(size.width, 0.01), y: t.from.y + long / max(size.height, 0.01)) : t.to
-        o.append("let \(g) = CAGradientLayer()"); o.append("\(g).type = \(t.kind == 1 ? ".axial" : t.kind == 3 ? ".conic" : ".radial")"); o.append("\(g).colors = [\(t.stops.map { paint($0.0, $0.0[3] * t.opacity) + ".cgColor" }.joined(separator: ", "))]"); o.append("\(g).locations = [\(t.stops.map { n($0.1) }.joined(separator: ", "))]")
+        o.append("let \(g) = CAGradientLayer()"); o.append("\(g).type = \(t.kind == 1 ? ".axial" : t.kind == 3 ? ".conic" : ".radial")"); o.append("\(g).colors = [\(t.stops.enumerated().map { i, s in (t.own(i, "iOS") ?? paint(s.0, s.0[3] * t.opacity)) + ".cgColor" }.joined(separator: ", "))]"); o.append("\(g).locations = [\(t.stops.map { n($0.1) }.joined(separator: ", "))]")
         o.append("\(g).startPoint = CGPoint(x: \(n(t.from.x)), y: \(n(t.from.y)))"); o.append("\(g).endPoint = CGPoint(x: \(n(end.x)), y: \(n(end.y)))"); o.append("\(g).frame = \(v).bounds"); if isOval || sum(radii) { o.append("\(g).cornerRadius = \(v).layer.cornerRadius") }; o.append("\(v).layer.insertSublayer(\(g), at: \(i))") }
       if picture, v != "imageView" { o.append("// The fill is an image: put a UIImageView behind the layers in it") } }
     if hasBorder, words == nil, !isShape, let s = strokes.last {
-      set("layer.borderWidth", l(strokeWidths.max() ?? 1)); set("layer.borderColor", (s.kind == 0 ? paint(s) : s.stops.first.map { paint($0.0, $0.0[3]) } ?? "UIColor.label") + ".cgColor"); if s.kind != 0 { o.append("// The border is a gradient or an image; this is its first color") }
+      set("layer.borderWidth", l(strokeWidths.max() ?? 1)); set("layer.borderColor", (s.kind == 0 ? paint(s) : s.stops.first.map { s.own(0, "iOS") ?? paint($0.0, $0.0[3]) } ?? "UIColor.label") + ".cgColor"); if s.kind != 0 { o.append("// The border is a gradient or an image; this is its first color") }
       if strokeAlign != "INSIDE" { o.append("// The design draws it \(strokeAlign == "CENTER" ? "on the edge" : "outside"), a layer draws it inside") }; if !oneWidth { o.append("// Only some sides have a border: top, right, bottom, left \(strokeWidths.map(l).joined(separator: ", "))") }
       if !dash.isEmpty { o.append("// It is dashed: draw it with a CAShapeLayer and lineDashPattern = [\(dash.map(l).joined(separator: ", "))]") } }
     for (i, s) in shades.filter({ $0.type == 1 }).enumerated() {
@@ -87,7 +87,7 @@ extension Specs {
   var xml: String {
     let f = filling, id = Self.resource(name), t = fills.last, picture = t.map { $0.kind > 4 } ?? false, holds = stack != nil || children > 0 || component != nil, image = isShape || picture && !holds && words == nil
     var o = ["<!-- \(Self.remark(name, .xml)) -->"], a: [String] = [], inside: [String] = []; func say(_ s: String) { o.append("<!-- \(s) -->") }; func add(_ k: String, _ v: String) { a.append("android:\(k)=\"\(v)\"") }
-    for t in fills + strokes { if let k = t.token { say("\(Self.remark(k.name, .xml)): \(Self.hex(t.color))") } }
+    for t in fills + strokes { for (k, c) in t.named { say("\(Self.remark(k.name, .xml)): \(Self.hex(c))") } }
     add("id", "@+id/" + id); add("layout_width", f.wide ? f.row ? "0dp" : "match_parent" : f.hugs.0 ? "wrap_content" : named(size.width, "dp", "WIDTH")); add("layout_height", f.tall ? f.row ? "match_parent" : "0dp" : f.hugs.1 ? "wrap_content" : named(size.height, "dp", "HEIGHT")); if parentStack > 0, grow { add("layout_weight", "1") }
     if parentStack == 0, parent != nil { add("layout_marginStart", dim(place.x)); add("layout_marginTop", dim(place.y)) }
     var tag = "View"
@@ -119,7 +119,7 @@ extension Specs {
           if Set(radii.map(n)).count == 1 { return "    <corners android:radius=\"" + named(radii[0], "dp", "CORNER_RADIUS", "RECTANGLE_TOP_LEFT_CORNER_RADIUS") + "\" />" }
           let each: [String] = Swift.zip(["topLeft", "topRight", "bottomRight", "bottomLeft"], radii).map { k, r in "android:" + k + "Radius=\"" + dim(r) + "\"" }; return "    <corners " + each.joined(separator: " ") + " />" }
         func edge(_ k: Tint) -> String {
-          let color: String = k.kind == 0 ? shadeOf(k) : k.stops.first.map { argb($0.0, $0.0[3]) } ?? "#000000"; var s = "    <stroke android:width=\"" + dim(strokeWidths.max() ?? 1) + "\" android:color=\"" + color + "\""
+          let color: String = k.kind == 0 ? shadeOf(k) : k.stops.first.map { k.own(0, "ANDROID").map(attribute) ?? argb($0.0, $0.0[3]) } ?? "#000000"; var s = "    <stroke android:width=\"" + dim(strokeWidths.max() ?? 1) + "\" android:color=\"" + color + "\""
           if let on = dash.first { s += " android:dashWidth=\"" + dim(on) + "\" android:dashGap=\"" + dim(dash.count > 1 ? dash[1] : on) + "\"" }; return s + " />" }
         func shape(_ t: Tint?, _ border: Bool, _ gap: String) -> [String] {
           var s = ["<shape" + (gap.isEmpty ? space : "") + " android:shape=\"" + (isOval ? "oval" : "rectangle") + "\">"]
@@ -139,10 +139,11 @@ extension Specs {
   /// Three decimals, for a part of something small.
   static func fine(_ v: CGFloat) -> String { let r = (Double(v) * 1000).rounded() / 1000; return !r.isFinite || r == 0 ? "0" : r == r.rounded() ? String(Int(r)) : String(r) }
   private func gradient(_ t: Tint) -> [String] {
+    func shade(_ i: Int, _ s: ([CGFloat], CGFloat)) -> String { t.own(i, "ANDROID").map(attribute) ?? argb(s.0, s.0[3] * t.opacity) }
     guard let a = t.stops.first, let b = t.stops.last else { return ["<solid android:color=\"@android:color/transparent\" />"] }; let dx = (t.to.x - t.from.x) * size.width, dy = (t.to.y - t.from.y) * size.height
     // Counted against the clock from the left, in steps of 45.
     var deg = atan2(-dy, dx) * 180 / .pi; if deg < 0 { deg += 360 }; let near = Int((deg / 45).rounded()) * 45 % 360, off = abs(deg - CGFloat(near)) > 1 && abs(deg - 360) > 1; var s = "<gradient android:type=\"\(t.kind == 1 ? "linear" : t.kind == 3 ? "sweep" : "radial")\"", out: [String] = []
     if t.kind == 1 { s += " android:angle=\"\(near)\""; if off { out.append("<!-- The design has \(n(deg)) degrees, a shape only steps of 45 -->") } } else { s += " android:centerX=\"\(n(t.from.x))\" android:centerY=\"\(n(t.from.y))\""; if t.kind != 3 { s += " android:gradientRadius=\"\(dim(hypot(dx, dy)))\"" } }
-    s += " android:startColor=\"\(argb(a.0, a.0[3] * t.opacity))\""; if t.stops.count > 2 { let m = t.stops[t.stops.count / 2]; s += " android:centerColor=\"\(argb(m.0, m.0[3] * t.opacity))\"" }; s += " android:endColor=\"\(argb(b.0, b.0[3] * t.opacity))\" />"
+    s += " android:startColor=\"\(shade(0, a))\""; if t.stops.count > 2 { let m = t.stops[t.stops.count / 2]; s += " android:centerColor=\"\(shade(t.stops.count / 2, m))\"" }; s += " android:endColor=\"\(shade(t.stops.count - 1, b))\" />"
     if t.stops.count > 3 { out.append("<!-- It has \(t.stops.count) colors, a shape takes three: \(t.stops.map { argb($0.0, $0.0[3] * t.opacity) + " " + n($0.1 * 100) + "%" }.joined(separator: ", ")) -->") }; return out + [s] }
 }
