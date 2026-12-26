@@ -80,32 +80,34 @@ extension Scene {
   func picture(_ n: Node, _ list: PaintList, _ i: Int, _ c: PictureChange) throws {
     var raw = try rawPaints(n, list); let shown = (list == .fills ? n.p.fills : n.p.strokes) ?? []
     guard raw.indices.contains(i) || { if case .use = c { return i == raw.count }; return false }() else { throw Refusal(message: "That picture isn't there any more") }
-    var ch: [String: Data?]
-    if case .use(let p) = c {
-      ch = try record(p); let old = shown.indices.contains(i) ? shown[i] : nil
-      if old?.type != 5 { ch.merge(["imageScaleMode": encoded(2), "transform": matrix(.identity), "scale": encoded(0.5), "rotation": encoded(0), "paintFilter": nil, "filterColorAdjust": nil]) { $1 } }
-      // A crop stays where it was. In a picture of another shape it takes as much of the width, or less where that would reach past its edge, so that nothing is stretched.
-      else if let old, old.scaleMode == 0 { let t = old.transform, was = pictureSize(raw[i], old), k = was.width > 0 && was.height > 0 ? (p.size.width / p.size.height) / (was.width / was.height) : 1
-        if abs(k - 1) > 0.001 { if abs(t.b) + abs(t.c) > 1e-6 { ch["imageScaleMode"] = encoded(2); ch["transform"] = matrix(.identity) } else { let m = t.d * k > 1 && t.d <= 1 ? 1 / (t.d * k) : 1, a = t.a * m, d = t.d * k * m; ch["transform"] = matrix(CGAffineTransform(a: a, b: 0, c: 0, d: d, tx: held(t.tx + (t.a - a) / 2, a), ty: held(t.ty + (t.d - d) / 2, d))) } } }
-      if i == raw.count { ch.merge(["opacity": encoded(1 as CGFloat), "visible": Data([1]), "blendMode": encoded(1)]) { $1 }; raw.append(Data([0])) }
-    } else {
-      guard shown.indices.contains(i), shown[i].type == 5 else { throw Refusal(message: "That picture isn't there any more") }; let p = shown[i], box = n.p.size ?? .zero, size = pictureSize(raw[i], p)
-      switch c {
-      case .mode(let m): ch = ["imageScaleMode": encoded(min(max(m, 0), 3))]
-        if m == 0, p.scaleMode != 0 { try known(size); ch["transform"] = matrix(p.placed(size, in: box)) } else if m != 0, p.scaleMode == 0 { ch["transform"] = matrix(.identity) }
-      // A turned picture is kept as a crop, which says where every corner goes.
-      case .turn: try known(size); ch = ["transform": matrix(p.turned(size, in: box)), "imageScaleMode": encoded(0)]
-      case .crop(let t): guard abs(t.a * t.d - t.b * t.c) > 1e-9 else { return }; ch = ["transform": matrix(t), "imageScaleMode": encoded(0)]
-      case .tile(let k): ch = ["scale": encoded(min(max(k, 0.01), 100))]
-      case .adjust(let k, let v): guard Paint.adjustments.indices.contains(k) else { return }; guard !p.isGif else { throw Refusal(message: "A GIF can't be adjusted") }
-        let old = try fields("Paint", raw[i])["paintFilter"], new = try rewrite("PaintFilterMessage", old ?? Data([0]), [Paint.adjustments[k]: abs(v) < 0.0005 ? nil : encoded(min(max(v, -1), 1))]); ch = ["paintFilter": new == Data([0]) ? nil : new]
-      case .use: return }
-    }
+    guard var ch = try pictured(raw.indices.contains(i) ? raw[i] : Data([0]), shown.indices.contains(i) ? shown[i] : nil, c, in: n.p.size ?? .zero) else { return }
+    if i == raw.count { ch.merge(["opacity": encoded(1 as CGFloat), "visible": Data([1]), "blendMode": encoded(1)]) { $1 }; raw.append(Data([0])) }
     raw[i] = try rewrite("Paint", raw[i], ch.filter { (try? fieldID("Paint", $0.key)) != nil })
     let style = list == .fills ? "styleIdForFill" : "styleIdForStrokeFill"
     try put(n, [list.rawValue: encoded(list: raw), style: nil as Data?])
     if list == .fills { n.p.fills = shownPaints(n, .fills) ?? []; n.p.fillStyle = nil } else { n.p.strokes = shownPaints(n, .strokes) ?? []; n.p.strokeStyle = nil }
   }
+  /// What a change of its picture writes into a paint. `old` is what the paint shows so far, `box` the size of the layer. nil when there is nothing to change.
+  func pictured(_ raw: Data, _ old: Paint?, _ c: PictureChange, in box: CGSize) throws -> [String: Data?]? {
+    if case .use(let p) = c {
+      var ch = try record(p)
+      if old?.type != 5 { ch.merge(["imageScaleMode": encoded(2), "transform": matrix(.identity), "scale": encoded(0.5), "rotation": encoded(0), "paintFilter": nil, "filterColorAdjust": nil]) { $1 } }
+      // A crop stays where it was. In a picture of another shape it takes as much of the width, or less where that would reach past its edge, so that nothing is stretched.
+      else if let old, old.scaleMode == 0 { let t = old.transform, was = pictureSize(raw, old), k = was.width > 0 && was.height > 0 ? (p.size.width / p.size.height) / (was.width / was.height) : 1
+        if abs(k - 1) > 0.001 { if abs(t.b) + abs(t.c) > 1e-6 { ch["imageScaleMode"] = encoded(2); ch["transform"] = matrix(.identity) } else { let m = t.d * k > 1 && t.d <= 1 ? 1 / (t.d * k) : 1, a = t.a * m, d = t.d * k * m; ch["transform"] = matrix(CGAffineTransform(a: a, b: 0, c: 0, d: d, tx: held(t.tx + (t.a - a) / 2, a), ty: held(t.ty + (t.d - d) / 2, d))) } } }
+      return ch }
+    guard let p = old, p.type == 5 else { throw Refusal(message: "That picture isn't there any more") }; let size = pictureSize(raw, p); var ch: [String: Data?]
+    switch c {
+    case .mode(let m): ch = ["imageScaleMode": encoded(min(max(m, 0), 3))]
+      if m == 0, p.scaleMode != 0 { try known(size); ch["transform"] = matrix(p.placed(size, in: box)) } else if m != 0, p.scaleMode == 0 { ch["transform"] = matrix(.identity) }
+    // A turned picture is kept as a crop, which says where every corner goes.
+    case .turn: try known(size); ch = ["transform": matrix(p.turned(size, in: box)), "imageScaleMode": encoded(0)]
+    case .crop(let t): guard abs(t.a * t.d - t.b * t.c) > 1e-9 else { return nil }; ch = ["transform": matrix(t), "imageScaleMode": encoded(0)]
+    case .tile(let k): ch = ["scale": encoded(min(max(k, 0.01), 100))]
+    case .adjust(let k, let v): guard Paint.adjustments.indices.contains(k) else { return nil }; guard !p.isGif else { throw Refusal(message: "A GIF can't be adjusted") }
+      let old = try fields("Paint", raw)["paintFilter"], new = try rewrite("PaintFilterMessage", old ?? Data([0]), [Paint.adjustments[k]: abs(v) < 0.0005 ? nil : encoded(min(max(v, -1), 1))]); ch = ["paintFilter": new == Data([0]) ? nil : new]
+    case .use: return nil }
+    return ch }
   private func known(_ z: CGSize) throws { if z.width <= 0 || z.height <= 0 { throw Refusal(message: "This picture's own size isn't known, so it can't be cropped") } }
   /// The picture's own size. The paint says it.
   private func pictureSize(_ raw: Data, _ p: Paint) -> CGSize {

@@ -10,6 +10,10 @@ public final class Archive {
   /// Images added since opening, by entry name. Read from any thread.
   private var more: [String: Data] = [:]; private let lock = NSLock()
   public var added: [String: Data] { get { lock.lock(); defer { lock.unlock() }; return more } set { lock.lock(); more = newValue; lock.unlock() } }
+  /// A picture that is only shown so far, such as one the Paint tool has in hand. It is not in the file, so it is never saved.
+  private var onLoan: (name: String, data: Data)?
+  public func lend(_ name: String, _ d: Data) { lock.lock(); onLoan = (name, d); lock.unlock() }
+  private func lent(_ name: String) -> Data? { lock.lock(); defer { lock.unlock() }; return onLoan.flatMap { $0.name == name ? $0.data : nil } }
   func u(_ o: Int, _ n: Int) throws -> Int { try Self.u(d, o, n) }
   private static func u(_ d: Data, _ o: Int, _ n: Int) throws -> Int {
     guard o >= 0, o + n <= d.count else { throw FigError.truncated }
@@ -61,7 +65,7 @@ public final class Archive {
   public func read(_ name: String) throws -> Data? { try view(name).map { $0.startIndex == 0 ? $0 : Data($0) } }
   /// Like `read`, but stored entries come back as a slice of the mapped file, without a copy. Slices do not start at index 0.
   public func view(_ name: String) throws -> Data? {
-    guard let e = entries[name] else { return added[name] }
+    guard let e = entries[name] else { return added[name] ?? lent(name) }
     let d = d, s = e.offset + 30 + (try Self.u(d, e.offset + 26, 2)) + (try Self.u(d, e.offset + 28, 2))
     guard s + e.size <= d.count else { throw FigError.truncated }
     let raw = d[s..<s + e.size]

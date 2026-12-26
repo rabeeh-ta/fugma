@@ -377,7 +377,8 @@ final class PointEditor: NSView {
     var again: [CGRect] = []; for q in parts { guard let p = q.put, let n = q.node else { continue }; q.put = nil; let left = !l.contains { $0.0 === q }; if left { again.append(editor.area(n)) }; g.sync { g.scene.restore(n, p) }; if left { again.append(editor.area(n)) } }; if !again.isEmpty { canvas.invalidate(again) }
     if node != nil { var out: [Node] = []; defer { spares = false }
       spares = gone.isEmpty && l.allSatisfy { q in q.0.node?.p.type == "VECTOR" && q.0.base.net.ends.count == q.0.shape.net.ends.count && q.0.base.net.forks == q.0.shape.net.forks }
-      editor.act { g in let r = try g.scene.setPoints(l.map { ($0.0.node!, $0.1) }, without: gone.compactMap(\.node).flatMap(editor.multi.mates), inVariantsOf: editor.multi.set); out = r.1; let new = Dictionary(uniqueKeysWithValues: zip(l, out).map { (ObjectIdentifier($0.0.0), $0.1) })
+      let photo = tool == .paint ? editor.vectorBar.well.fill?.photo : nil
+      editor.act { g in let r = try g.scene.with(photo, g.archive) { try g.scene.setPoints(l.map { ($0.0.node!, $0.1) }, without: gone.compactMap(\.node).flatMap(editor.multi.mates), inVariantsOf: editor.multi.set) }; out = r.1; let new = Dictionary(uniqueKeysWithValues: zip(l, out).map { (ObjectIdentifier($0.0.0), $0.1) })
         return (r.0, parts.filter { q in !gone.contains { $0 === q } }.compactMap { new[ObjectIdentifier($0)] ?? $0.node }) }
       guard out.count == l.count else { return }; for (q, n) in zip(l, out) { q.0.node = n }; if !gone.isEmpty { let now = part; parts.removeAll { q in gone.contains { $0 === q } }; active = parts.firstIndex { $0 === now } ?? parts.count - 1; latest = active }; return }
     let m = l[0].1, home = home; var made: Node?

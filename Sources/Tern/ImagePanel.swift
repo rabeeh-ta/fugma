@@ -69,8 +69,10 @@ extension Editor {
       im.draw(in: NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); NSGraphicsContext.restoreGraphicsState() }
     UI.lineHover.setStroke(); o.lineWidth = 1; o.stroke() }
   /// How a picture sits in the layer and how it is adjusted, for the picker.
-  func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint) -> [NSView] {
+  /// `well` is the swatch of the Paint tool, when they are for the fill in hand and not for one of the layer.
+  func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint, for well: FillWell? = nil) -> [NSView] {
     func edit(_ c: PictureChange) -> Edit { .look(.picture(list, i, c)) }
+    if let well { return loosePicture(well, p) }
     let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in guard let self else { return }; let m = Self.modes[k].0; if m != 0 { leaveCrop() }; apply(n, edit(.mode(m))); if m == 0, picked.count == 1 { cropImage(n, (list, i)) } }
     let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { [weak self] in self?.apply(n, edit(.turn)) }, gap = NSView(), show = PictureView(self, p) { [weak self] in self?.choosePicture(n, list, i) }; show.take = { [weak self] o in guard let self else { return }; work.open = (list, i); fill(picked.contains { $0 === n } ? picked : [n], list, i, from: o) }
     gap.setContentHuggingPriority(.init(1), for: .horizontal); how.widthAnchor.constraint(equalToConstant: 96).isActive = true; let line = NSStackView(views: [how, gap, turn]); line.distribution = .fill; line.spacing = 0; var rows: [NSView] = [line, show]
@@ -80,4 +82,16 @@ extension Editor {
     for (k, name) in Self.adjusting { let full: CGFloat = k == 8 ? 0.3 : 1, a = AdjustRow(name, min(max(CGFloat(p.adjust?[k] ?? 0) / full, -1), 1)); a.preview = { [weak self] v in self?.tryOut(n, [edit(.adjust(k, v * full))]) }; a.commit = { [weak self] v in self?.apply(n, edit(.adjust(k, v * full))) }; rows.append(a) }
     return rows
   }
+}
+extension Editor {
+  /// The same settings for the fill the Paint tool has in hand. Cropping by hand needs a layer that shows the picture, so that comes after painting.
+  private func loosePicture(_ w: FillWell, _ p: Paint) -> [NSView] {
+    let l = Self.modes.filter { $0.0 != 0 || p.scaleMode == 0 }, how = Dropdown(help: "Fill mode"); how.items = l.map(\.1); how.index = l.firstIndex { $0.0 == p.scaleMode } ?? 0
+    func send(_ c: PictureChange) { w.change(picture: c); PaintWindow.current?.picker.back() }; how.pick = { send(.mode(l[$0].0)) }
+    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { send(.turn) }, gap = NSView(), show = PictureView(self, p) { [weak self, weak w] in if let w { self?.choosePicture(for: w) } }; show.take = { [weak self, weak w] o in if let w { self?.take(o, for: w) } }
+    gap.setContentHuggingPriority(.init(1), for: .horizontal); how.widthAnchor.constraint(equalToConstant: 96).isActive = true; let line = NSStackView(views: [how, gap, turn]); line.distribution = .fill; line.spacing = 0; var rows: [NSView] = [line, show]
+    if p.scaleMode == 3 { let f = Field("", suffix: "%", range: 1...1000, help: "Size of one tile"); f.value = Field.text(Double(p.scale) * 100); f.commit = { if let v = Double($0) { send(.tile(CGFloat(v) / 100)) } }; f.scrubbing = { [weak w] in w?.change(picture: .tile(CGFloat($0) / 100)) }; f.scrubbed = { send(.tile(CGFloat($0) / 100)) }; rows.append(Setting("Scale", f, wide: 120)) }
+    if p.isGif { return rows }
+    for (k, name) in Self.adjusting { let full: CGFloat = k == 8 ? 0.3 : 1, a = AdjustRow(name, min(max(CGFloat(p.adjust?[k] ?? 0) / full, -1), 1)); a.preview = { [weak w] v in w?.change(picture: .adjust(k, v * full)) }; a.commit = { v in send(.adjust(k, v * full)) }; rows.append(a) }
+    return rows }
 }

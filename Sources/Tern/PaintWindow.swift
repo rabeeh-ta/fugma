@@ -183,7 +183,7 @@ final class PaintPicker: NSView {
     func put(_ v: NSView, _ x: CGFloat, _ w: CGFloat, _ h: CGFloat = 24) { v.frame = NSRect(x: x, y: (Self.head - h) / 2, width: w, height: h); top.addSubview(v) }
     if mode == .make { put(Button("", icon: "chevron.left", .ghost, help: "Back") { [weak self] in self?.mode = .custom }, 8, 24); put(title(makes == 0 ? "New color style" : "New color variable"), 36, 150, 16) }
     else if hasLibrary { let t = Segmented([.init("Custom"), .init("Libraries")], index: mode == .custom ? 0 : 1, help: "Where the color comes from"); t.tabs = true; t.pick = { [weak self] i in self?.mode = i == 0 ? .custom : .library }; put(t, 8, t.intrinsicContentSize.width) } else { put(title("Color"), 16, 150, 16) }
-    if mode != .make, hasLibrary { put(Button("", icon: "plus", .ghost, help: "Create style or variable") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 60, 24) }
+    if mode != .make, hasLibrary, spot.loose == nil { put(Button("", icon: "plus", .ghost, help: "Create style or variable") { [weak self] in guard let self else { return }; makes = spot.wear != nil && (isGradient || paint?.type != 0) ? 0 : makes == 0 && spot.wear == nil ? 1 : makes; mode = .make }, Self.wide - 60, 24) }
     put(Button("", icon: "xmark", .ghost, help: "Close (Esc)") { [weak self] in self?.window?.close() }, Self.wide - 32, 24)
     if mode != .custom || !isGradient { unmix() }
     if picker.superview === body, mode != .custom || isGradient { picker.removeFromSuperview() }; body.subviews.filter { $0 !== picker }.forEach { $0.removeFromSuperview() }; rows = nil; strip = nil; places = []; line = nil; library = nil; name = nil; note = nil; if mode != .make { reason = "" }
@@ -231,8 +231,8 @@ final class PaintPicker: NSView {
     var out: [NSView] = []
     if let p = paint, let at = spot.paint?.at, let n = spot.node, let e = editor, let list = spot.paint?.list {
       let kinds: [(String, String, Bool, () -> Void)] = [("square.fill", "Solid", p.type == 0, { [weak self] in self?.apply(.kind(at, 0)) }), ("tern.gradient", "Gradient", p.isGradient, { [weak self] in self?.apply(.kind(at, 1)) }),
-        ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak e] in e?.choosePicture(n, list, at) })]
-      var l: [NSView] = []; for (icon, help, on, run) in kinds.prefix(spot.loose == nil ? 4 : 2) { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
+        ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak self, weak e] in if let w = self?.spot.loose { e?.choosePicture(for: w) } else { e?.choosePicture(n, list, at) } })]
+      var l: [NSView] = []; for (icon, help, on, run) in kinds { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
       let gap = NSView(); var mix: Button!; mix = Button("", icon: "drop", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
         MenuList.show(BlendMenu.entries([max(p.blend, 1)], tries: { [weak self] i in guard self?.spot.loose == nil else { return }; let l = e.meant(n); e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.paint(list, .blend(at, i))]) }) } }, pick: { self?.apply(.blend(at, $0)) }), from: mix.bounds, in: mix) { [weak e] in e?.hands.stop() } }; mix.chosen = p.blend > 1
       l += [gap, mix]; if spot.seen, p.type == 0 { l.append(sight()) }; out += [Self.inset(Self.bar(l, wide: gap, 4), top: 8, 8, 8, bottom: 7), Self.thin()] }
@@ -240,7 +240,7 @@ final class PaintPicker: NSView {
     if isOnSight, !isGradient { out.append(contrast()) }
     guard let p = paint, let n = spot.node, let list = spot.paint?.list, let at = spot.paint?.at, let e = editor else { return out }
     func rows(_ l: [NSView]) { out.append(Self.inset(Self.column(l), top: 12, bottom: 4)) }
-    switch p.part { case .colour: break; case .gradient: out += gradient(p, n, list, at, e); case .picture: rows(e.pictureSettings(n, list, at, p)); case .pattern: rows(pattern(p, at))
+    switch p.part { case .colour: break; case .gradient: out += gradient(p, n, list, at, e); case .picture: rows(e.pictureSettings(n, list, at, p, for: spot.loose)); case .pattern: rows(pattern(p, at))
     case .kept: let t = NSTextField(wrappingLabelWithString: p.type == 7 ? "Fugma shows the first picture of a video, but can't play or change it." : p.type == 10 ? "This is a shader. Fugma keeps it as it is, but can't show or change it." : "Fugma keeps this kind of paint as it is, but can't change it."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 208; rows([t]) }
     return out }
   /// How well the color stands out, over the area.
@@ -321,7 +321,7 @@ final class PaintPicker: NSView {
 
   // MARK: Styles and variables
 
-  private func use(_ x: LibraryEntry) { if let s = x.style { spot.wear?(s) } else if isGradient, let at = spot.paint?.at { apply(.followStop(at, editor?.work.stop ?? 0, x.id)) } else if let p = paint, p.type != 0, let n = spot.node, let l = spot.paint { editor?.apply(n, [.paint(l.list, .kind(l.at, 0)), .paint(l.list, .follow(l.at, x.id))]) } else { spot.follow?(x.id) } }
+  private func use(_ x: LibraryEntry) { if let s = x.style { spot.wear?(s) } else if isGradient, let at = spot.paint?.at { apply(.followStop(at, editor?.work.stop ?? 0, x.id)) } else if let w = spot.loose { if w.fill?.paint.type != 0 { w.change(.kind(0, 0)) }; w.change(.follow(0, x.id)); back() } else if let p = paint, p.type != 0, let n = spot.node, let l = spot.paint { editor?.apply(n, [.paint(l.list, .kind(l.at, 0)), .paint(l.list, .follow(l.at, x.id))]) } else { spot.follow?(x.id) } }
   /// Takes over the style or variable a picked color comes from. False where neither can be used.
   private func wears(_ o: ColorOrigin) -> Bool {
     switch o.kind {

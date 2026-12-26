@@ -97,15 +97,24 @@ public struct LooseFill: Equatable, Sendable {
   /// As it is written in a file with this schema, and what that shows.
   public internal(set) var data: Data; let shown: Shown
   final class Shown: @unchecked Sendable { let paint: Paint; init(_ p: Paint) { paint = p } }
+  /// The shared style it follows: which one, how a layer points at it, and all it paints with.
+  struct Worn: Sendable { let id: GUID, link: Data, values: Data }
+  var worn: Worn?
+  /// The picture it shows, as long as that may not be in the file yet.
+  public internal(set) var photo: Photo?
   public var paint: Paint { shown.paint }
-  public static func == (a: LooseFill, b: LooseFill) -> Bool { a.data == b.data || a.paint.looks(like: b.paint) }
+  public var style: GUID? { worn?.id }
+  public static func == (a: LooseFill, b: LooseFill) -> Bool { a.style == b.style && (a.style != nil || a.data == b.data || a.paint.looks(like: b.paint)) }
 }
 extension Paint {
   /// Whether two fills can't be told apart.
   func looks(like o: Paint) -> Bool {
     guard type == o.type, visible == o.visible, abs(opacity - o.opacity) < 0.002, max(blend, 1) == max(o.blend, 1), colorVar == o.colorVar, image == o.image else { return false }
     func same(_ a: [CGFloat], _ b: [CGFloat]) -> Bool { a.count == b.count && Swift.zip(a, b).allSatisfy { abs($0 - $1) < 0.002 } }
-    if type == 0 { return same(color, o.color) }; guard type < 5 else { return false }; func parts(_ t: CGAffineTransform) -> [CGFloat] { [t.a, t.b, t.c, t.d, t.tx, t.ty] }
+    if type == 0 { return same(color, o.color) }; func parts(_ t: CGAffineTransform) -> [CGFloat] { [t.a, t.b, t.c, t.d, t.tx, t.ty] }
+    if type == 5 { return scaleMode == o.scaleMode && abs(scale - o.scale) < 0.002 && adjust == o.adjust && same(parts(transform), parts(o.transform)) }
+    if type == 8, let a = pattern, let b = o.pattern { return a.source == b.source && a.kind == b.kind && a.across == b.across && a.down == b.down && abs(scale - o.scale) < 0.002 && same([a.gap.x, a.gap.y], [b.gap.x, b.gap.y]) }
+    guard type < 5 else { return false }
     return stops.count == o.stops.count && Swift.zip(stops, o.stops).allSatisfy { same($0.0, $1.0) && abs($0.1 - $1.1) < 0.002 } && Swift.zip(parts(transform), parts(o.transform)).allSatisfy { abs($0 - $1) < 0.002 } }
 }
 
@@ -127,25 +136,51 @@ extension Scene {
   public func looseFill(_ data: Data) throws -> LooseFill { LooseFill(data: data, shown: .init(try read(data) { try self.paint(&$0) })) }
   public func looseFill(color c: [CGFloat], opacity: CGFloat = 1) throws -> LooseFill {
     try looseFill(rewrite("Paint", Data([0]), ["type": encoded(0), "color": encoded(c[0], c[1], c[2], 1), "opacity": encoded(opacity), "visible": Data([1]), "blendMode": encoded(1)])) }
-  /// The first fill of a layer that shows, as one to go on with.
-  public func looseFill(of n: Node) -> LooseFill? { guard let l = n.p.fills, let i = l.firstIndex(where: \.visible), let raw = try? rawPaints(n, .fills), raw.count == l.count else { return nil }; return try? looseFill(raw[i]) }
-  /// Changes such a fill. Only what plain colors and gradients have.
-  public func change(_ f: LooseFill, _ c: PaintChange) throws -> LooseFill {
-    var ch: [String: Data?]
+  /// A shared color style as a fill to go on with.
+  public func looseFill(style st: SharedStyle) throws -> LooseFill {
+    let v = try own(st.node)[st.kind.field] ?? Data([0]), l = v == Data([0]) ? [] : try items("Paint", v); guard st.kind == StyleSlot.fill.kind, !l.isEmpty else { throw Refusal(message: "This style has no color") }
+    var f = try looseFill(l.last { d in (try? read(d) { try self.paint(&$0) })?.visible == true } ?? l[l.count - 1]); f.worn = .init(id: st.id, link: try link(st), values: v); return f }
+  /// The first fill of a layer that shows, or its style, as one to go on with.
+  public func looseFill(of n: Node) -> LooseFill? {
+    if case .one(let st)? = styleUses(n)[.fill], let f = try? looseFill(style: st) { return f }
+    guard let l = n.p.fills, let i = l.firstIndex(where: \.visible), let raw = try? rawPaints(n, .fills), raw.count == l.count else { return nil }; return try? looseFill(raw[i]) }
+  /// Changes such a fill. It no longer follows a style then. `n` is the layer it is meant for: a variable has the value of the mode there, and no layer repeats itself.
+  public func change(_ f: LooseFill, _ c: PaintChange, on n: Node? = nil) throws -> LooseFill {
+    func here() throws -> Node { guard let n else { throw Refusal(message: "Select a shape first") }; return n }; var ch: [String: Data?]
     switch c {
-    case .color(_, let v): ch = ["color": encoded(v[0], v[1], v[2], 1), "colorVar": nil as Data?, "authoredColor": nil as Data?]
+    case .color(_, let v): ch = try f.paint.type == 0 ? [:] : gradient(f.data, f.paint, .kind(0, 0)); ch.merge(["color": encoded(v[0], v[1], v[2], 1), "colorVar": nil as Data?, "authoredColor": nil as Data?]) { $1 }
     case .opacity(_, let v): ch = ["opacity": encoded(min(max(v, 0), 1)), "authoredColor": nil as Data?]
     case .blend(_, let v): ch = ["blendMode": encoded(min(max(v, 1), 18))]
+    case .follow(_, let g): ch = try tinted(g, f.paint, here())
+    case .followStop(_, let k, let g): ch = try tinted(stop: k, g, f.data, f.paint, here())
+    case .pattern(_, let p): ch = try woven(f.paint, p, here())
     case .kind, .stops, .transform: ch = try gradient(f.data, f.paint, c)
-    default: throw Refusal(message: "Regions take a color or a gradient") }
-    return try looseFill(rewrite("Paint", f.data, ch.filter { knows("Paint", $0.key) })) }
+    default: throw Refusal(message: "A region takes one fill") }
+    var q = try looseFill(rewrite("Paint", f.data, ch.filter { knows("Paint", $0.key) })); if q.paint.type == 5 { q.photo = f.photo }; return q }
+  /// Another picture for it, or how that lies in the layer.
+  public func change(_ f: LooseFill, picture c: PictureChange, on n: Node) throws -> LooseFill {
+    guard let ch = try pictured(f.data, f.paint, c, in: n.p.size ?? .zero) else { return f }; var q = try looseFill(rewrite("Paint", f.data, ch.filter { knows("Paint", $0.key) })); if case .use(let p) = c { q.photo = p } else { q.photo = f.photo }; return q }
+  /// Does something that shows a picture, as one step with putting that picture in the file.
+  public func with<T>(_ p: Photo?, _ a: Archive, _ f: () throws -> (Step, T)) throws -> (Step, T) {
+    guard let p else { return try f() }; var out: T?; let s = try recorded(a) { addImage("images/" + p.hash, p.data, recorder!, a); out = try f().1 }; return (s, out!) }
 
+  private func styleID(_ d: Data?) -> GUID? { if case .one(let s) = use(d) { s.id } else { nil } }
+  private func styleID(of n: Node) -> GUID? { if case .one(let s)? = styleUses(n)[.fill] { s.id } else { nil } }
+  /// The shared style a region follows.
+  public func style(_ s: Shape, _ r: Region, on n: Node) -> GUID? {
+    var q = s; q.net.nameAreas(); guard let p = r.path.inside(), let i = q.area(at: p) else { return nil }; let id = q.net.areas[i].style; if id == 0 { return styleID(of: n) }
+    return q.table.first { $0.id == id }.flatMap { try? fields("NodeChange", $0.data)["styleIdForFill"] }.flatMap { styleID($0) } }
   /// The style by which a region gets this fill. 0 is the fill of the layer itself.
   func style(_ s: inout Shape, _ f: LooseFill, on n: Node) throws -> UInt32 {
-    if let l = n.p.fills, l.count == 1, l[0].looks(like: f.paint) { return 0 }
-    for (id, d) in s.table { let e = try fields("NodeChange", d); guard e["fillPaints"] != nil, e.keys.allSatisfy({ ["styleID", "styleIdForFill", "fillPaints"].contains($0) }), !isLinked(e), let l = try? items("Paint", e["fillPaints"]), l.count == 1, let q = try? looseFill(l[0]), q == f else { continue }; return id }
+    // What a style paints with may have changed since it was taken in hand.
+    let f = try f.worn.flatMap { w in styleRecord(w.link).flatMap(style(at:)) }.map { try looseFill(style: $0) } ?? f
+    if let l = n.p.fills, styleID(of: n) == f.style, f.style != nil || l.count == 1 && l[0].looks(like: f.paint) { return 0 }
+    for (id, d) in s.table { let e = try fields("NodeChange", d); guard e["fillPaints"] != nil, e.keys.allSatisfy({ ["styleID", "styleIdForFill", "fillPaints"].contains($0) }) else { continue }
+      if f.style != nil { if styleID(e["styleIdForFill"]) == f.style { return id }; continue }
+      guard !isLinked(e), let l = try? items("Paint", e["fillPaints"]), l.count == 1, let q = try? looseFill(l[0]), q == f else { continue }; return id }
     let id = (s.table.map(\.id).max() ?? 0) + 1
-    s.table.append((id, try rewrite("NodeChange", Data([0]), ["styleID": encoded(Int(id)), "styleIdForFill": try nobody(), "fillPaints": encoded(list: [f.data])]))); return id }
+    s.table.append((id, try rewrite("NodeChange", Data([0]), ["styleID": encoded(Int(id)), "styleIdForFill": f.worn?.link ?? nobody(), "fillPaints": f.worn?.values ?? encoded(list: [f.data])]))); return id }
+  public func fillEntriesForTests(_ s: Shape) throws -> Int { try s.table.filter { try fields("NodeChange", $0.data)["fillPaints"] != nil }.count }
   private func isLinked(_ e: [String: Data]) -> Bool { guard let v = e["styleIdForFill"] else { return false }; return v != (try? nobody()) }
   /// Lets a layer show these fills of its regions.
   func setRegions(_ n: Node, _ s: Shape) { let t = s.table.isEmpty ? [:] : regionPaints(s); n.p.styleTable = t.isEmpty ? nil : t }
@@ -155,7 +190,7 @@ extension Scene {
   public func fills(_ s: Shape, _ r: Region, on n: Node) -> [Paint]? {
     var q = s; q.net.nameAreas(); guard let p = r.path.inside(), let i = q.area(at: p) else { return nil }; let id = Int(q.net.areas[i].style), l = (id == 0 ? nil : regionPaints(q)[id]) ?? n.p.fills ?? []; return l.contains { $0.visible && $0.opacity > 0 } ? l : nil }
   /// Whether a region already looks as this fill would make it.
-  public func wears(_ s: Shape, _ r: Region, _ f: LooseFill, on n: Node) -> Bool { guard let l = fills(s, r, on: n), l.count == 1 else { return false }; return l[0].looks(like: f.paint) }
+  public func wears(_ s: Shape, _ r: Region, _ f: LooseFill, on n: Node) -> Bool { guard let l = fills(s, r, on: n), style(s, r, on: n) == f.style else { return false }; return f.style != nil || l.count == 1 && l[0].looks(like: f.paint) }
 
   /// Gives a region a fill, or takes its fill away with nil. False when nothing changed.
   @discardableResult public func fill(_ s: inout Shape, _ r: Region, _ f: LooseFill?, of all: [Region], on n: Node) throws -> Bool {

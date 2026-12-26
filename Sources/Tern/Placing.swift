@@ -27,6 +27,9 @@ extension Editor {
   private func ask(many: Bool) -> [URL] { let p = NSOpenPanel(); p.allowedContentTypes = Photo.kinds + (many ? [.svg] : []); p.allowsMultipleSelection = many; return p.ask() == .OK ? p.urls : [] }
   /// Another picture for one of the paints.
   func choosePicture(_ n: Node, _ list: PaintList, _ i: Int) { if let u = ask(many: false).first { let l = picked.contains { $0 === n } ? picked : [n]; work.open = (list, i); fill(l, list, i, from: .file(u)) } }
+  /// A picture for the fill the Paint tool has in hand.
+  func choosePicture(for w: FillWell) { if let u = ask(many: false).first { take(.file(u), for: w) } }
+  func take(_ o: Outside, for w: FillWell) { read([o]) { [weak w] l in w?.change(picture: .use(l[0])); PaintWindow.current?.picker.back() } }
   /// Layers become pictures, twice as fine as the design, in the same places.
   func rasterize() { if multi.stops() { return };
     guard let g = engine, let root, !picked.isEmpty else { NSSound.beep(); return }; let l = g.sync { g.scene.tops(picked) }, page = canvas.page; if l.contains(where: \.insideInstance) { Toast.show("Layers in an instance can't be rasterized", .info, in: root); return }

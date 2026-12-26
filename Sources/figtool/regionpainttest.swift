@@ -1,0 +1,63 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import FigCodec
+import simd
+
+/// figtool folder regionpainttest : regions of a vector filled with a variable, a shared style, a picture and a pattern; what they show, when the style or the mode changes, undone, copied to another file, written and opened again.
+func regionPaintTest(_ dir: URL) throws -> Bool {
+  setvbuf(stdout, nil, _IOLBF, 0); var ok = 0, bad = 0; func check(_ w: String, _ b: Bool, _ more: @autoclosure () -> String = "") { if b { ok += 1 } else { bad += 1; print("FAIL", w, more()) } }
+  func refused(_ w: String, _ f: () throws -> Void) { do { try f(); check(w + ": refused", false) } catch { check(w, error is Refusal, "\(error)") } }
+  typealias V = SIMD2<Float>; let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("paint.fig"), v = dir.appendingPathComponent("paint-out.fig"), w = dir.appendingPathComponent("paint-two.fig"); defer { for x in [u, v, w] { try? fm.removeItem(at: x) } }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, m = s.modes, page = try s.page(0); defer { g.stop() }; s.shown = page
+  /// What shows at places on the page: its color in hundredths.
+  func seen(_ e: Engine, _ top: Node, _ l: [CGPoint]) -> [String] {
+    let b = l.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -20, dy: -20).integral, done = DispatchSemaphore(value: 0); nonisolated(unsafe) var out: CGImage?
+    e.tile(top, b, scale: 1, live: { true }) { t in if case .final(let i) = t { out = i; done.signal() } }; _ = done.wait(timeout: .now() + 20); guard let i = out else { return [] }; let wide = i.width, high = i.height; var d = [UInt8](repeating: 0, count: wide * high * 4)
+    d.withUnsafeMutableBytes { b in CGContext(data: b.baseAddress, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: wide, height: high)) }
+    return l.map { p in let k = (min(max(Int((p.y - b.minY) / b.height * CGFloat(high)), 0), high - 1) * wide + min(max(Int((p.x - b.minX) / b.width * CGFloat(wide)), 0), wide - 1)) * 4; return d[k + 3] < 100 ? "-" : (0..<3).map { "\(Int((Double(d[k + $0]) / 2.55).rounded()))" }.joined(separator: ",") } }
+  /// A square with a line down its middle and one across: four parts.
+  func four(_ x: CGFloat, _ y: CGFloat) throws -> Node { var n = Network(); n.points = [V(0, 0), V(50, 0), V(100, 0), V(100, 50), V(100, 100), V(50, 100), V(0, 100), V(0, 50), V(50, 50)].map { .init(at: $0) }; for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 0), (1, 8), (3, 8), (5, 8), (7, 8)] { n.connect(a, b) }
+    var q = Shape(), k: Node!; q.net = n; _ = try s.recorded { k = try s.create(Settled(q), in: page, filled: true); try s.edit(k, .transform(CGAffineTransform(translationX: x, y: y))) }; return k }
+  let at = [CGPoint(x: 25, y: 25), CGPoint(x: 75, y: 25), CGPoint(x: 75, y: 75), CGPoint(x: 25, y: 75)]; func places(_ n: Node) -> [CGPoint] { at.map { $0.applying(n.toPage) } }
+  @discardableResult func paint(_ n: inout Node, _ i: Int, _ f: LooseFill?) throws -> Step? { guard let r = try s.with(f?.photo, g.archive, { guard let r = try s.fill(n, at: at[i], f) else { throw Refusal(message: "Nothing to do") }; return r }) as (Step, Node)? else { return nil }; n = r.1; return r.0 }
+  func entries(_ n: Node) throws -> Int { try s.fillEntriesForTests(s.points(of: n)) }
+
+  // A variable, in two modes
+  let set = try m.addSet("Theme", modes: ["Light", "Dark"]).1, day = m.modes(of: set)[0].id, night = m.modes(of: set)[1].id, tone = try m.add([.init("leaf", .color, [.color([0, 0.6, 0, 1]), .color([1, 0.4, 0, 1])])], to: set).1[0]; _ = day
+  var a = try four(0, 0); let gray = seen(g, page, places(a))[0], plain = s.looseFill(of: a)!; let green = try s.change(plain, .follow(0, tone), on: a); check("it has the color of the variable", green.paint.colorLink == tone && abs(green.paint.color[1] - 0.6) < 0.01, "\(green.paint.color)")
+  let st = try paint(&a, 1, green)!; check("only that part", seen(g, page, places(a)) == [gray, "0,60,0", gray, gray], "\(seen(g, page, places(a)))"); do { let q = try s.points(of: a), r = q.net.regions(q.look).first { $0.contains(at[1]) }!; check("it wears it now", s.wears(q, r, green, on: a) && !s.wears(q, r, plain, on: a)) }
+  do { let z = try m.choose(night, for: set, on: [a]); Relook.all(s, page); a = page.children[0]; check("in dark the other color", seen(g, page, places(a))[1] == "100,40,0", "\(seen(g, page, places(a)))"); _ = s.revert(z, g.archive); Relook.all(s, page); a = page.children[0]; check("and back", seen(g, page, places(a))[1] == "0,60,0") }
+  do { let two = try s.change(green, .kind(0, 1)), grad = try s.change(two, .followStop(0, 1, tone), on: a); check("one color of a gradient follows it", grad.paint.link(stop: 1) == tone && grad.paint.isGradient); refused("a variable without a layer") { _ = try s.change(plain, .follow(0, tone)) }
+    let loose = try s.change(green, .follow(0, nil), on: a); check("let go, the color stays", loose.paint.colorLink == nil && abs(loose.paint.color[1] - 0.6) < 0.01); check("another color lets go too", try s.change(green, .color(0, [1, 0, 0])).paint.colorLink == nil); check("half as strong still follows", try s.change(green, .opacity(0, 0.5)).paint.colorLink == tone) }
+  do { let back = s.revert(st, g.archive); check("undone", seen(g, page, places(page.children[0])) == [gray, gray, gray, gray]); _ = s.revert(back, g.archive); a = page.children[0]; check("and again", seen(g, page, places(a))[1] == "0,60,0") }
+
+  // A shared style
+  let brick = try s.newStyle("Paint / Brick", "", color: [0.8, 0.2, 0.1, 1], for: []).1; let worn = try s.looseFill(style: brick); check("a style in hand", worn.style == brick.id && abs(worn.paint.color[0] - 0.8) < 0.01); check("another color is no style any more", try s.change(worn, .color(0, [0, 0, 1])).style == nil)
+  try paint(&a, 0, worn); check("a part with the style", seen(g, page, places(a)) == ["80,20,10", "0,60,0", gray, gray], "\(seen(g, page, places(a)))"); do { let q = try s.points(of: a), l = q.net.regions(q.look); func r(_ i: Int) -> Region { l.first { $0.contains(at[i]) }! }; check("it follows it", s.style(q, r(0), on: a) == brick.id && s.style(q, r(1), on: a) == nil && s.wears(q, r(0), worn, on: a)) ; check("the same color alone is not the style", !s.wears(q, r(0), try s.change(worn, .opacity(0, 1)), on: a)) }
+  try paint(&a, 2, worn); check("two parts share one entry", try entries(a) == 2)
+  do { let z = try s.change(brick, .paint(.color(0, [0.1, 0.2, 0.9]))); s.finishStyles(); Relook.all(s, page); a = page.children[0]; check("the style changes, the parts follow", seen(g, page, places(a)) == ["10,20,90", "0,60,0", "10,20,90", gray], "\(seen(g, page, places(a)))"); _ = s.revert(z, g.archive); Relook.all(s, page); a = page.children[0]; check("and go back", seen(g, page, places(a))[0] == "80,20,10") }
+  do { var b = try four(200, 0); _ = try s.wear([b], .fill, brick); b = page.children[1]; let q = try s.points(of: b), r = q.net.regions(q.look)[0]; check("a layer with the style wears it everywhere", s.wears(q, r, worn, on: b)); check("in hand from there", s.looseFill(of: b)?.style == brick.id); try paint(&b, 0, plain); check("a plain part in it", seen(g, page, places(b)) == [gray, "80,20,10", "80,20,10", "80,20,10"], "\(seen(g, page, places(b)))"); try paint(&b, 0, worn); check("and the style again, without an entry of its own", try entries(b) == 0); _ = try s.delete([b]) }
+
+  // A picture: red on the left, blue on the right
+  func photo(_ name: String, _ l: [CGFloat], _ r: [CGFloat]) throws -> Photo { let c = CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; for (i, k) in [l, r].enumerated() { c.setFillColor(red: k[0], green: k[1], blue: k[2], alpha: 1); c.fill(CGRect(x: i * 20, y: 0, width: 20, height: 40)) }
+    let png = NSMutableData(), to = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(to, c.makeImage()!, nil); CGImageDestinationFinalize(to); return try Photo(png as Data, name: name) }
+  let p = try photo("Two", [1, 0, 0], [0, 0, 1]), pic = try s.change(plain, picture: .use(p), on: a); check("a picture in hand", pic.paint.type == 5 && pic.photo?.hash == p.hash); let names = g.archive.added.count
+  g.archive.lend("images/" + p.hash, p.data); check("shown, but not in the file", try g.archive.added.count == names && g.archive.view("images/" + p.hash) == p.data)
+  let sp = try paint(&a, 3, pic)!; check("a part with a picture", seen(g, page, places(a)) == ["80,20,10", "0,60,0", "80,20,10", "100,0,0"], "\(seen(g, page, places(a)))"); check("now it is in the file", g.archive.added.count == names + 1)
+  do { let back = s.revert(sp, g.archive); check("undone, the picture goes too", g.archive.added.count == names); _ = s.revert(back, g.archive); a = page.children[0]; check("again, and there it is", g.archive.added.count == names + 1 && seen(g, page, places(a))[3] == "100,0,0") }
+  do { let turned = try s.change(pic, picture: .turn, on: a), tiled = try s.change(try s.change(pic, picture: .mode(3), on: a), picture: .tile(0.25), on: a), soft = try s.change(pic, picture: .adjust(7, -1), on: a); check("turned, tiled and paler are others", turned != pic && tiled != pic && soft != pic && turned.photo != nil && tiled.paint.scaleMode == 3); check("the same is the same", try s.change(plain, picture: .use(p), on: a) == pic); check("a color again", try s.change(pic, .color(0, [0, 1, 0])).paint.type == 0 && s.change(pic, .color(0, [0, 1, 0])).photo == nil) }
+
+  // A pattern of another layer
+  var dot: Node!; _ = try s.recorded { dot = try s.create("ROUNDED_RECTANGLE", name: "Tile", in: page, frame: CGRect(x: 400, y: 0, width: 10, height: 10)); try s.edit(dot, .paint(.fills, .color(0, [1, 0, 1]))) }
+  let grid = try s.change(plain, .pattern(0, .source(s.guid(of: dot.index))), on: a); check("a pattern in hand", grid.paint.type == 8 && grid.paint.pattern?.source == s.guid(of: dot.index)); refused("a layer can't repeat itself") { _ = try s.change(plain, .pattern(0, .source(s.guid(of: a.index))), on: a) }
+  try paint(&a, 1, grid); check("a part with a pattern", seen(g, page, places(a))[1] == "100,0,100", "\(seen(g, page, places(a)))"); check("wider apart is another", try s.change(grid, .pattern(0, .gap(x: 1, y: 1)), on: a) != grid)
+  try paint(&a, 1, nil); check("taken away", seen(g, page, places(a))[1] == seen(g, page, [CGPoint(x: 150, y: 50)])[0], "\(seen(g, page, places(a)))"); try paint(&a, 1, green)
+
+  // In the file, and in another one
+  let was = seen(g, page, places(a)); try s.export(from: g.archive, to: v); do { let e = try Engine(v), q = try e.scene.page(0); defer { e.stop() }; e.scene.shown = q; check("opened again", seen(e, q, places(q.children[0])) == was, "\(seen(e, q, places(q.children[0]))) \(was)"); let k = q.children[0], z = try e.scene.points(of: k), r = z.net.regions(z.look).first { $0.contains(at[0]) }!; check("still the style", e.scene.style(z, r, on: k).flatMap { g in e.scene.sharedStyles(.fill).first { $0.id == g }?.name } == "Paint / Brick") }
+  try Blank.write(to: w); do { var b = try four(200, 0); _ = try s.wear([b], .fill, brick); b = page.children.last!; let e = try Engine(w), o = e.scene, q = try o.page(0); defer { e.stop() }; o.shown = q; let c = try s.parcel(s.copied([a, b]), g.archive), l = try o.paste(c, into: q, above: nil, e.archive) { $0 }.1; Relook.all(o, q); let k = q.children[0]; check("copied to another file", l.count == 2 && seen(e, q, places(k)) == was, "\(seen(e, q, places(k))) \(was)"); check("and the picture", e.archive.added.keys.contains("images/" + p.hash))
+    // With its style a region does what a whole layer does.
+    func say(_ u: StyleUse?) -> String { switch u { case .one(let t)?: "follows \(t.name)"; case .lost?: "lost"; default: "none" } }; let z = try o.points(of: k), r = z.net.regions(z.look).first { $0.contains(at[0]) }!, whole = say(o.styleUses(q.children[1])[.fill]), part = o.style(z, r, on: k).flatMap { g in o.sharedStyles(.fill).first { $0.id == g }?.name }.map { "follows " + $0 } ?? "none"; print("  in another file a layer with a style:", whole + ", a region:", part); check("its style like that of a layer", (whole.hasPrefix("follows")) == (part != "none"), whole + " " + part) }
+  print(ok, "passed,", bad, "failed"); return bad == 0
+}

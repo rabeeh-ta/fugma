@@ -11,20 +11,32 @@ final class FillWell: Control, Pickable {
   override var intrinsicContentSize: NSSize { NSSize(width: UI.height, height: UI.height) }
   override var acceptsFirstResponder: Bool { takesFocus }
   /// Starts with the fill of the layer, and keeps what was chosen for as long as the file is open.
-  func ready(_ g: Engine, _ n: Node?) { node = n; if engine !== g || fill == nil { engine = g; hold(g.sync { n.flatMap { g.scene.looseFill(of: $0) }.flatMap { $0.paint.type < 5 ? $0 : nil } ?? (try? g.scene.looseFill(color: [0.85, 0.85, 0.85])) }) } }
-  func hold(_ f: LooseFill?) { guard fill != f || fill?.data != f?.data else { return }; fill = f; needsDisplay = true; setAccessibilityValue(f.map { $0.paint.type == 0 ? "#" + ColorField.hex(NSColor($0.paint.color)) : "Gradient" }); changed() }
+  func ready(_ g: Engine, _ n: Node?) { node = n; if engine !== g || fill == nil { engine = g; hold(g.sync { n.flatMap { g.scene.looseFill(of: $0) }.flatMap { [0, 1, 2, 3, 4, 5, 8].contains($0.paint.type) ? $0 : nil } ?? (try? g.scene.looseFill(color: [0.85, 0.85, 0.85])) }) } }
+  func hold(_ f: LooseFill?) { guard fill != f || fill?.data != f?.data else { return }; fill = f; needsDisplay = true; setAccessibilityValue(f.map(words)); toolTip = "Paint color" + (source.map { ": " + $0.name } ?? ""); changed() }
+  private func make(_ f: (Engine, LooseFill) throws -> LooseFill) { guard let now = fill, let g = engine else { return }; do { hold(try g.sync { try f(g, now) }) } catch { if let r = error as? Refusal { (NSApp.delegate as? App)?.editor.say(r) } } }
   /// Changes it from the color window.
-  func change(_ c: PaintChange) { guard let f = fill, let g = engine else { return }; do { hold(try g.sync { try g.scene.change(f, c) }) } catch { if let r = error as? Refusal { (NSApp.delegate as? App)?.editor.say(r) } } }
+  func change(_ c: PaintChange) { make { g, f in try g.scene.change(f, c, on: node) } }
+  func change(picture c: PictureChange) {
+    guard let node else { return }
+    // It shows before it is in the file.
+    if case .use(let p) = c, let g = engine { g.archive.lend("images/" + p.hash, p.data) }; make { g, f in try g.scene.change(f, picture: c, on: node) } }
+  func wear(_ s: SharedStyle) { make { g, _ in try g.scene.looseFill(style: s) } }
+  /// What it shows, in words.
+  private func words(_ f: LooseFill) -> String {
+    if let t = source { return t.name }; let p = f.paint; return p.type == 0 ? "#" + ColorField.hex(NSColor(p.color)) : p.type == 5 ? "Image" : p.type == 8 ? "Pattern" : "Gradient" }
   override func draw(_ r: NSRect) {
     box(pressed || glows ? UI.raisedDown : hovering ? UI.raised : .clear, nil, focus: focused); let q = NSRect(x: ((bounds.width - 16) / 2).rounded(), y: ((bounds.height - 16) / 2).rounded(), width: 16, height: 16); guard let p = fill?.paint else { return }
-    if p.type == 0 { let o = NSBezierPath(roundedRect: q, xRadius: 3.5, yRadius: 3.5); Checker.split(chosen, o, q); let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3); UI.popoverEdge.setStroke(); e.stroke() } else { Editor.paintSample(p, q, radius: 3) } }
+    if p.type == 0 { let o = NSBezierPath(roundedRect: q, xRadius: 3.5, yRadius: 3.5); Checker.split(chosen, o, q); let e = NSBezierPath(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3); UI.popoverEdge.setStroke(); e.stroke() } else if p.isGradient { Editor.paintSample(p, q, radius: 3) } else { (NSApp.delegate as? App)?.editor.pictureSample(p, q) { [weak self] in self?.needsDisplay = true } } }
   private func open() { guard isEnabled else { return }; PaintWindow.open(self) }
   override func mouseDown(with e: NSEvent) { settle(); open() }
   override func keyDown(with e: NSEvent) { if [36, 49, 125].contains(e.keyCode) { open() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { open(); return isEnabled }
 
-  var spot: PickSpot { var s = PickSpot(role: "paint tool"); s.node = node; s.paint = (.fills, 0); s.loose = self; return s }
-  var source: ColourTag? { nil }
+  var spot: PickSpot { var s = PickSpot(role: "paint tool"); s.node = node; s.paint = (.fills, 0); s.loose = self; s.follow = { [weak self] g in self?.change(.follow(0, g)) }; s.wear = { [weak self] t in self?.wear(t); PaintWindow.current?.picker.back() }; return s }
+  /// The style or variable it follows. Letting go of it keeps the color.
+  var source: ColourTag? {
+    guard let f = fill, let e = (NSApp.delegate as? App)?.editor else { return nil }; let p = f.paint, c = Array(p.color.prefix(3)) + [p.opacity]
+    if let g = f.style { var t = e.tag(g, c) { [weak self] in self?.change(.opacity(0, p.opacity)) }; t?.isStyle = true; return t }; return e.tag(p.colorLink, c) { [weak self] in self?.change(.follow(0, nil)) } }
   var chosen: NSColor { guard let p = fill?.paint else { return .white }; return NSColor(p.type == 0 ? p.color : p.stops.first?.0 ?? [1, 1, 1]).withAlphaComponent(p.opacity) }
   var sees: Bool { true }
   var glows = false { didSet { needsDisplay = true } }
